@@ -42,7 +42,7 @@ type TestWindow = Window & {
   preservedDocument?: string;
   __eduTestRealtime?: { deliver(message: unknown): void };
   __eduRenderProof?: () => { rendering: boolean; sig: string; kind: string };
-  __eduBundleUpdate?: { checkNow(): Promise<void>; evaluate(): void; state(): BundleUpdateState };
+  __eduBundleUpdate?: { checkNow(): Promise<void>; evaluate(): void; state(): BundleUpdateState & { clock: { verified: boolean } } };
   __eduCoverSamples?: Sample[];
 };
 
@@ -54,6 +54,19 @@ async function markLive(page: Page) {
   await expect
     .poll(() => page.evaluate(() => (window as unknown as TestWindow).__eduRenderProof?.()?.sig ?? ''), { timeout: 20_000 })
     .toMatch(/^pl:/);
+  // Live also means the server clock is measured (the realtime AUTH_OK). The
+  // nightly branch decides only on a verified server clock (updateClock.ts,
+  // 2026-11-14); without this wait the first decision raced the stub's
+  // AUTH_OK, which in WebKit lands ~350 ms after the socket dials (Chromium
+  // ~30 ms). Losing the race is `wait:clock-unverified` and the arm moves to
+  // the next 30 s tick, past every poll below (handoff
+  // 2026-11-24-offhours-update-cold-start.md).
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as TestWindow).__eduBundleUpdate?.state().clock.verified ?? false), {
+      timeout: 20_000,
+      message: 'the player never measured the server clock',
+    })
+    .toBe(true);
   await page.evaluate(() => { (window as unknown as TestWindow).preservedDocument = 'live'; });
 }
 
