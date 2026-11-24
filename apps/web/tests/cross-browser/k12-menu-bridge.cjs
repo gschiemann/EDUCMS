@@ -132,8 +132,10 @@ async function clickVideoSlot(page, slotKey) {
  * click-to-edit failure CI saw on 2026-11-24 (#357, a /panic-only change:
  * "click-to-edit wrong: [menu.title only]") is INFERRED to be the same race
  * at the click site: it left no trace, and here that exact message
- * reproduced only with a main-thread stall injected after the photo click,
+ * reproduced with a main-thread stall injected after the photo click,
  * where the board did hit and report both fields and the read ran first.
+ * Without injection, on 2-4 CPUs, the gap that follows the photo click held
+ * its report back 20-29 ms in about 4 % of runs, against the old 40 ms wait.
  * So wait on the real signals:
  *
  * postToBoard: resolve only once the board has HANDLED the message. A listener

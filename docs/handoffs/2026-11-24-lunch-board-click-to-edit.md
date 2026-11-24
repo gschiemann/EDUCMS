@@ -1,6 +1,6 @@
 # 2026-11-24: elem-lunch-v3 "click-to-edit wrong" was the check reading before the board's report arrived
 
-Branch `claude/lunch-board-click-settle`, cut from `origin/master` at cb0b052c1. Two commits: the fix, then a repair round after three independent reviews (the "Review" section at the end). Test harness only: three scripts under `apps/web/tests/cross-browser/`. No board, no shim, no product code, nothing on the emergency path.
+Branch `claude/lunch-board-click-settle`, cut from `origin/master` at cb0b052c1. Three commits: the fix; a repair round after the first three independent reviews; and a record-only round after the second three (this handoff and one script comment, no behaviour change). The "Review" sections are at the end. Test harness only: three scripts under `apps/web/tests/cross-browser/`. No board, no shim, no product code, nothing on the emergency path.
 
 ## Situation
 
@@ -17,9 +17,9 @@ The check clicks `menu.title`, then the lead photo (`choice.0.photo`), and expec
 `k12-menu-bridge.cjs` waited a fixed `delay(40)` after each `postMessage` and each click, then read `window.__menuMessages` or the DOM. The board receives messages and answers by `postMessage`, which the browser delivers as a later task. When the page's main thread stalls, the check's next `page.evaluate` can run before that task, so it reads before the board has handled the message or before the board's report has arrived.
 
 - **Observed** at the unhide site in the same block, with no injection: on one CPU the `educms-overrides` unhide was handled 297 and 307 ms after it was posted, and the check failed "unhide via educms-overrides failed" (16 of 340 runs of the master code, 4 more of 100 in the repair round).
-- **Inferred** at the click site, where CI failed. The CI run left no trace. Here the exact CI message reproduced only with a main-thread stall injected after the photo click, and in every such run the board had hit the right element and sent both reports; the read ran first. The trigger on the CI runner (a pause that starts in the ~50-100 ms between the title report and the photo report) was not observed; see "What the CI stall must have been" below.
+- **Inferred** at the click site, where CI failed. The CI run left no trace. At master's 40 ms wait the exact CI message reproduced here only with a main-thread stall injected after the photo click; in every such run the board had hit the right element and sent both reports, and the read ran first. The trigger is a main-thread gap that follows the photo click itself: the repaint for the editor's hover outline on the filtered 27 MP stress photo (confirmed below). On 2 and 4 CPUs (the shape of a CI runner) a gap of 18-49 ms starts within a few ms of the photo click in most runs, and in about 4 % of runs it starts before the photo report is delivered and holds the report back 20-29 ms. The check reads about 42 ms after the click, so here the race happens but never by enough. With only the check's post-photo wait cut from 40 to 10 ms, the exact CI message appeared with no injection (2 of 150 runs); at 20 ms it did not (0 of 150). The CI failure is attributed to this click-time gap running past about 42 ms on the runner. **That last step is extrapolated, not reproduced**: no run here failed at the click at master's 40 ms wait without injection. See "What paused the page at the click" below.
 
-It is a **test-harness defect, not a product defect** in the click-to-field path (evidence below). One separate, unverified host-side weakness is named under "Can a real operator…".
+The CI failure is a **test-harness defect**. The board's click-to-field path has no defect (evidence below). Separately, the round-2 product review confirmed a **pre-existing product defect** in the template builder that did not cause this failure: after a tab switch, the Properties panel does not jump to the clicked field (it never shows the wrong field). It is fixed on its own branch, not here; see "A confirmed product defect…".
 
 ## Evidence
 
@@ -46,11 +46,17 @@ cd apps/web && heavy.sh node tests/cross-browser/k12-menu-bridge.cjs
 | idle machine | 0 / 100 | |
 | one CPU (`taskset -c 0`) | 6 / 100, 5 / 100, then 4 / 100 in the repair round | all `unhide via educms-overrides failed`: the same race at the other `delay(40)` in this block |
 | one CPU, with a 4 ms in-page heartbeat | 2 / 40 | same |
-| 150 ms stall after the photo click | 18 / 20, 20 / 20, then 19 / 20 in the repair round | exactly the CI message |
+| one CPU, recorder + heartbeat (round-2 mechanism review) | 3 / 60 | all `unhide via educms-overrides failed` |
+| 2 CPUs, recorder + heartbeat (round 2) | 0 / 60 | none; the photo report was held back 21-22 ms in 3 runs |
+| 4 CPUs (unpinned), recorder + heartbeat (round 2) | 0 / 60 | none; held back 20 ms in 2 runs |
+| 2 CPUs plus 3 CPU hogs; 2 CPUs plus 2 hogs at nice 5 (round 2) | 0 / 120; 0 / 80 | none; held back up to 29 ms |
+| 4 CPUs (unpinned), no instrumentation, a scratch copy with only the post-photo wait cut from 40 to 20 ms (its unhide site is master's code) (round 2) | 1 / 150 | `unhide via educms-overrides failed`: the sibling race is not one-CPU only. No failure at the click site |
+| the same, post-photo wait cut to 10 ms (round 2) | 2 / 150 | exactly the CI message, with no injection |
+| 150 ms stall after the photo click | 18 / 20, 20 / 20, then 19 / 20 in the repair round, 11 / 12 in round 2 | exactly the CI message |
 | 1000 ms stall after the photo click | 10 / 10 | exactly the CI message |
 | every `postMessage` 150 ms late | 20 / 20 | `unhide via educms-overrides failed; click-to-edit wrong: []` (edit mode arrived after the clicks) |
 
-The CI message itself was reproduced only with the injected stall. Without injection, one CPU gives the sibling failure. Both come from the same fixed wait.
+At master's own 40 ms wait the CI message reproduced only with the injected stall; with no injection it took a copy whose post-photo wait was cut to 10 ms. Every natural failure at master's waits was the sibling `unhide` race: on one CPU, and once in 150 runs on 4 CPUs. Both sites fail for the same reason, a fixed wait.
 
 ### The mechanism, seen rather than guessed
 
@@ -60,16 +66,44 @@ The CI message itself was reproduced only with the injected stall. Without injec
 - Natural one-CPU failures: the `educms-overrides` message was delivered 297 ms and 307 ms after it was posted, against a 40 ms wait. In the 38 passing runs it was delivered in 1 ms (median), 9 ms at most.
 - Where the load stalls come from: a 4 ms in-page heartbeat while this board loads on one CPU (`runner/probe-gaps.cjs`, 10 loads each) measured a longest main-thread stall per load of 348 ms median (407 ms max) with the check's stress query, and 227 ms median (283 ms max) with the same query minus the `img` overrides. The stress photos are big: `quesadilla.jpg` is 6960 × 3915 (27 MP) and `teriyaki-chicken.jpg` 3840 × 4800. **This is evidence for the unhide site only.** Locally that load stall never reached the click site, which runs about 250 ms later; it is not the measured cause of the click failure.
 
-### What the CI stall must have been (from the mechanism review)
+### What paused the page at the click (mechanism reviews, rounds 1 and 2)
 
-A reviewer ran the master code 220 more times under CPU starvation (one CPU plus 2 or 4 CPU hogs) with the recorder on every run:
+**One CPU (round 1).** A reviewer ran the master code 220 more times on one CPU, with 2 or 4 CPU hogs on it, and the recorder on every run:
 
-- The photo report was delivered within 8 ms of the click in 100 of 100 runs, and the check's read came at least 44 ms after delivery.
-- 52 of those 100 runs had a main-thread gap of up to 120 ms starting within a few ms of the photo click (the hover repaint of the filtered 27 MP photo). In all 52 the report had already been delivered when the gap began.
+- The photo report was delivered within 8 ms of the click in 100 of 100 recorded runs, and the check's read came at least 44 ms after delivery.
+- 52 of those 100 runs had a main-thread gap of up to 120 ms starting within a few ms of the photo click. In all 52 the report had already been delivered when the gap began.
 - A modelled slow frame (a 150 ms busy `requestAnimationFrame` armed on hover, 60 runs) fired 23-39 ms after the hover, always after delivery.
 - The only failures were the sibling `unhide` message (2 / 60, 4 / 100), with the overrides delivery lag bimodal: 15 ms or less, or 553-646 ms.
 
-So the click does not cause the stall that failed CI. The scratch stall hook's comment ("the way a slow hover repaint of a 27-megapixel photo would") was wrong about that. What is left is a pause of 40 ms or more that is independent of the click and starts in the ~50-100 ms between the title report and the photo report: the load-phase decode stall landing later on a slower runner than it does here, or the web process being descheduled on a shared runner. That is plausible at a rate of one in hundreds, but it is not shown. The attribution of the CI failure is by elimination:
+From those runs, round 1 of this record concluded that the click does not cause the stall that failed CI, and looked for a pause independent of the click. **That holds on one CPU only, and is withdrawn.**
+
+**2 and 4 CPUs (round 2).** The round-2 reviewer ran the same master code on 2 and 4 CPUs, the shape of a GitHub runner, with the passive recorder and a 4 ms in-page heartbeat and no injection (logs: `test-rootcause/lunch/v2m-run/` in the session scratch directory):
+
+| CPUs | runs | runs with a gap starting −5 to +15 ms from the photo click | gap length | photo report held back | check's read, after the click | failures |
+|---|---|---|---|---|---|---|
+| 2 | 60 | 52 | 21-45 ms | 3 runs, by 21-22 ms | 41 ms or later | 0 |
+| 4 (unpinned) | 60 | 51 | 18-34 ms | 2 runs, by 20 ms | 41 ms or later | 0 |
+| 2, plus 3 CPU hogs | 120 | 62 | 24-43 ms | 2 runs, by 26 and 29 ms | 41 ms or later | 0 |
+| 2, plus 2 hogs at nice 5 | 80 | 61 | 23-40 ms (and one of 49 ms starting 48 ms after the click) | 1 run, by 24 ms | 43 ms or later | 0 |
+| 1, for comparison | 60 | 0 (5 runs had one starting 18-35 ms after the click) | 39-43 ms | none (6 ms at most) | 41 ms or later | 3, all `unhide` |
+
+- On 2-4 CPUs the gap can start before the board's report is delivered; on one CPU it never did (the report is delivered within 8 ms there, and in round 2's one-CPU runs the gap started 18-35 ms after the click). Without hogs it did in 5 of 120 runs (about 4 %) and held the report back 20-22 ms; with hogs, by up to 29 ms. The check reads about 42 ms after the click (median; 41-53 ms without hogs, and 41-46 ms in the runs where the report was held back), so here the race happens but never by enough.
+- Shortening only the check's own post-photo wait, in scratch copies of the master script with no page instrumentation at all (4 CPUs, 150 runs each): `delay(10)` gave exactly the CI message in 2 of 150 runs; `delay(20)` gave no failure at the click site (0 of 150; its one failure was the `unhide` race, in the Red table).
+- The CI log fits a pause of tens of milliseconds. The failing block took 0.84 s (07:42:20.535 to 07:42:21.371, job log line 1899), against 0.78 s and 0.75 s for the same landscape block on `elem-lunch-v2` and `elem-lunch-v7` in the same run. That rules out a stall of seconds and is consistent with a gap of this size.
+
+**Attribution.** The CI failure is attributed to this click-time gap running past about 42 ms on the runner: about 1.5 times the longest hold-back measured here (29 ms). **That last step is extrapolated, not reproduced.** At master's 40 ms wait no run here failed at the click without injection: 320 recorded runs on 2-4 CPUs in round 2 and 40 more below, 440 one-CPU runs in round 1 and the 220 starved one-CPU runs above.
+
+**What the gap is: the hover-outline repaint of the filtered lead photo**, confirmed on 4 CPUs while answering the round-2 reviews. The gap starts within a few ms of the photo click, which is when Playwright's pointer enters the photo and `armEdit` draws its dashed hover outline round `.lead-photo`, a box with a CSS `filter` (`saturate(.9) contrast(1.03)`) showing the 27 MP stress image (`quesadilla.jpg`). A scratch copy of the round-2 recorder added one init-time stylesheet and measured the master code again, 40 runs each, 4 unpinned CPUs, no injection (`test-rootcause/lunch/v3b-gapcause/` in the session scratch directory; the computed style of the photo was recorded at each click to prove the stylesheet applied):
+
+| variant | runs with a gap starting −5 to +15 ms from the photo click | photo report held back | failures |
+|---|---|---|---|
+| unchanged board | 34 / 40, 17-30 ms long | 1 run, by 21 ms | 0 |
+| `.lead-photo { filter: none !important }` | 0 / 40 | 1 ms at most | 0 |
+| hot zones' `outline: none !important` (filter kept) | 0 / 40 | 1 ms at most | 0 |
+
+Either change alone removes the gap, so it needs both: the outline appearing triggers the repaint, and the filter over a multi-megapixel image is what makes that repaint take 17-30 ms. `armEdit` runs only in edit mode, so a screen never draws this outline. The scratch stall hook injects its stall "the way a slow hover repaint of a 27-megapixel photo would", which is what this is, only shorter. Round 1 of this record called that comment wrong, from one-CPU data; that statement is withdrawn.
+
+The click-site attribution is also supported by elimination. The photo click hit the right element and the board reported it:
 
 - A wrong-target photo click would have added a second report with another key: every element overlapping the photo is a `data-field` or `data-imgslot`.
 - A click that reported nothing needs the pointer to miss `.lead-photo`: an absolutely positioned 818 × 392 box clicked at its centre; the stamp covers only its top-left, and fonts cannot move it.
@@ -83,8 +117,33 @@ So the click does not cause the stall that failed CI. The scratch stall hook's c
 - Web fonts pending, then loaded (`runner/probe-hit-fonts.cjs`): the board's font files are held for 4 s with `page.route`, edit mode is armed right after `DOMContentLoaded`, and real mouse clicks land at the current centres of the title and the photo. The title's box was 379 × 55 with fonts pending and 349 × 58 after. In 5 of 5 runs both clicks reported `menu.title/text` then `choice.0.photo/img`, before and after the fonts loaded.
 - **The way the dashboard really hosts it** (product review, its own probe, `v1-product-probe/probe.cjs` in the session scratch directory): the board inside a `sandbox="allow-scripts"` null-origin iframe, CSS-scaled, with a host page that arms edit mode like `PropertiesPanel`, and real mouse clicks at random points from frame commit through held web fonts and the stress photos decoding. Truth was the hot zone under the pointer, recorded inside the frame; the claim was what the host received. 252 of 252 hot-zone clicks were reported correctly, with none wrong, missed, unarmed or phantom: 103 / 103 at scale 0.7 on 4 CPUs, 74 / 74 on one CPU with the board HTML delayed 2000 ms (past the last 1200 ms arm timer, so only the `educms-ready` re-arm could work), and 75 / 75 at scale 0.43 on one CPU.
 - The portrait warning `[["menu.title","clock.time"]]` is the over-budget stress copy wrapping into the clock's box, a warning on purpose (the operator's 2026-08-16 directive keeps the approved geometry). Probe (portrait, stress copy): the overlap is 9 × 11 px at the title's right edge; `elementFromPoint` at its centre and at 81 of 81 grid points over the title answered `menu.title`, and a real click at the overlap's centre reported `menu.title/text`.
-- The editor host is event-driven. `PropertiesPanel.tsx` (`ExternalHtmlTextEditor`), `ExternalBoardFieldBridge.tsx` and `DirectoryBoardEditor.tsx` act inside the `message` listener on each delivered `educms-field-click`. A report delivered 170 ms late is handled 170 ms late, not lost. None reads a message list after a fixed wait.
-- **One host-side fixed-wait assumption does exist. It is not this bug, it is not fixed here, and it is unverified (code reading only).** When the operator is on a tab other than Properties, `BuilderShell.tsx` (its `educms-field-click` effect) switches to Properties and replays the click 60 ms later. `PropertiesPanel` mounts only when that tab is open, and `ExternalHtmlTextEditor` renders its `[data-edit-field]` rows only after `fetch(url)` of the board and a parse; `next.config.ts` sets no cache header for `/templates/`, so that fetch is probably a revalidation round trip. On a link slower than about 50 ms the replay would find no row and stop at `if (!row) return`: the tab switches, the panel does not jump to the field. The symptom is "no jump", never "wrong field", and it predates this branch. No test references `__replayed`. **Follow-up for the Lead to file as a tracked issue** (this session does not write to GitHub), and to take to the owner as a proposal because it is a user-facing change: hold the pending click in the builder store and have `ExternalHtmlTextEditor` consume it once its discovered fields are non-null, plus a WebKit e2e that clicks a field from a non-Properties tab with the board fetch delayed.
+- `PropertiesPanel.tsx` (`ExternalHtmlTextEditor`), `ExternalBoardFieldBridge.tsx` and `DirectoryBoardEditor.tsx` act inside the `message` listener on each delivered `educms-field-click`. A report delivered 170 ms late is handled 170 ms late, not lost, and none of the three reads a message list after a fixed wait. The fourth receiver, `BuilderShell.tsx`, does wait a fixed time, and that is a real defect: the next section. It loses the jump to the field, never the field.
+
+### A confirmed product defect (round-2 product review): no jump to the field after a tab switch
+
+**Scope.** In the template builder, a click on a board field made while any tab other than Properties is open switches to Properties but does not jump to the field: the field's row is not scrolled to, focused or outlined. It happened in WebKit on 12 of 15 first clicks with zero added latency, and in both engines on every first click with 100 ms or more added. It never jumps to the wrong field. It predates this branch, and it is **not the cause of the CI failure**: the cross-browser check loads the board in a bare page, with no builder.
+
+**Why.** `BuilderShell.tsx` (its `educms-field-click` effect) switches to the Properties tab and replays the click after a fixed 60 ms. `PropertiesPanel` mounts only when that tab is open, and `ExternalHtmlTextEditor` renders its `[data-edit-field]` rows only after it has fetched and parsed the board. When the replay arrives before that discovery, it finds no row and stops at `if (!row) return`. It is the same class of defect this branch fixes in the harness: a fixed wait after a `postMessage` instead of the readiness signal.
+
+**How it was measured.** The real builder on a local prebuilt production server, with the API mocked the way `homebuilder-image-controls.spec.ts` does it and `elem-lunch-v3.html` as an EXTERNAL_HTML zone. The probe opens the builder, clicks the Widgets tab so Properties unmounts, then clicks `menu.title` in the board's iframe. It records whether the `[data-edit-field="menu.title"]` row existed when the replayed message arrived, and whether the row got its jump outline.
+
+| engine | added delay on the editor's board fetch | first click did not jump |
+|---|---|---|
+| WebKit 2272 | 0 ms | 12 of 15 (2 of 3, then 10 of 12) |
+| WebKit 2272 | 100 ms | 3 of 3 |
+| WebKit 2272 | 400 ms | 3 of 3 |
+| Chromium headless shell 1243 | 0 ms | 0 of 6 |
+| Chromium headless shell 1243 | 100 ms | 6 of 6 |
+
+- In every failing run the row was absent when the replay arrived. At zero added delay it appeared 15-54 ms later in 11 of the 12 WebKit failures, and 114 ms later in one.
+- In every run the tab switched to Properties and the reported key was `menu.title`.
+- Controls: a second click with Properties already open jumped in 33 of 33 runs, and with Properties open from the start the first click jumped in 9 of 9.
+- Chromium passes at zero added delay because the row mounts about 33-45 ms after the click, inside the 60 ms.
+- No committed test exercises this path. `openBuilder` in `homebuilder-image-controls.spec.ts` opens the builder with Properties already selected and asserts only that the row's button is visible.
+- Limits: one board, one field, one starting tab (Widgets), 33 runs; Chromium was the headless shell 1243, not the pinned 1217; production cache headers for `/templates/` were not checked.
+- Probe and logs, in the session scratch directory: `test-rootcause/lunch/runner/v2-product-replay-probe.spec.ts`, and `test-rootcause/lunch/v2-product-probe1.log` (Properties open from the start), `v2-product-probe2.log`, `v2-product-probe3-webkit-d0.log` and `v2-product-probe4-chromium.log`.
+
+**Fix.** On its own branch, `claude/builder-field-jump`, for a separate pull request. This branch changes no product code.
 
 ### Green: with the fix (repair-round code)
 
@@ -133,7 +192,7 @@ The review's own product mutants (M1-M5, K6, G1, G3, G4, T1, T2) were all killed
 - Matching is on the message type only. That is sound because every wait is awaited before the next click and each click yields exactly one report (`armEdit`'s innermost-zone guard plus `stopPropagation`; the media-controls shim's `stopImmediatePropagation`; the `__menuMessages` recorder is registered first by `addInitScript`). A board that posted two reports per click would let the next waiter resolve on the stale one. This is written in the helper's comment.
 - Sites: the three-choice boards (unhide: `observeMs` 40; click-to-edit: 40), the MS carousel boards' clicks (none: master read right after them, and the `page.clock.fastForward(100)` stays), the news board (40) and the wayfinder (40), and the Menu Lab video slot (50). The Menu Lab used to post edit mode and click with **no** wait between them.
 - `enterEditMode`, the same fix made for the MS boards' edit-mode message after CI 2026-10-12 and 2026-10-17, now calls `postToBoard`: one mechanism instead of two copies.
-- The doc comment says the click-site attribution is inferred and the 297 / 307 ms figures belong to the unhide site.
+- The doc comment says the click-site attribution is inferred and the 297 / 307 ms figures belong to the unhide site, and (round 2) that on 2-4 CPUs the gap after the photo click held its report back 20-29 ms in about 4 % of runs.
 - The portrait line no longer says "hot zones". Portrait never clicked one (that block is `if (orientation === 'landscape')`), but its success line claimed it, and it read as "portrait passed its hot-zone check" in this very investigation.
 
 `apps/web/tests/cross-browser/gym-media-boards.cjs`: the three `postMessage` + `waitForTimeout(140 | 200)` sites use a local `postToBoard`, which also waits one zero-delay timer (`_media-runtime.js` re-asserts its truth labels from `setTimeout(..., 0)` after a message with no `media` key; equal-delay timers run in the order they were set) and then the old 140 / 200 ms. For the "an operator text override changes nothing" check, the 200 ms is the whole observation period of an absence assertion, and the comment says so.
@@ -159,19 +218,19 @@ No assertion was loosened, skipped or removed, and no timeout was raised. Each f
 
 ## Investigation 1: why the check failed
 
-It assumed a message is handled, and a report delivered, within 40 ms. On a fast, idle machine that always held (0 / 100 here). Whenever the page's main thread was busy, it did not. At the unhide site the busy thread is this board decoding its multi-megapixel stress photos while it loads, which on one CPU stalls the page for 300-400 ms. At the click site, CI needed a separate pause that starts between the two reports; that is inferred, not observed (above).
+It assumed a message is handled, and a report delivered, within 40 ms. On a fast, idle machine that always held (0 / 100 here). Whenever the page's main thread was busy, it did not. At the unhide site the busy thread is this board decoding its multi-megapixel stress photos while it loads, which on one CPU stalls the page for 300-400 ms. At the click site the busy thread is a gap that follows the photo click itself, the hover-outline repaint of the filtered stress photo: on 2-4 CPUs here it held the photo report back 20-29 ms in about 4 % of runs, and on CI it is attributed to running past about 42 ms. That last step is extrapolated, not observed (above).
 
 The three observations:
 
 1. **#357 changes only /panic.** The outcome depends on the runner's timing, not on the code under test, so any PR can draw it.
-2. **It passed on the re-run, on #357's previous head, on #355 and on #358.** It needs a stall to land inside a 40 ms window: 0 of 100 runs idle, about 5 % on one CPU here for the sibling site, and rarer still at the click site, where no natural failure was seen in 440 one-CPU runs here or in a reviewer's 220 runs under CPU starvation. One failure in a handful of CI runs is consistent with a rate of one in hundreds.
+2. **It passed on the re-run, on #357's previous head, on #355 and on #358.** It needs a stall to land inside a 40 ms window: 0 of 100 runs idle. At the sibling unhide site, about 5 % on one CPU here and once in 150 runs on 4 CPUs. At the click site, the gap holds the report back in about 4 % of multi-CPU runs here, but by 29 ms at most, and no natural failure at master's wait was seen in 440 one-CPU runs, a reviewer's 220 starved one-CPU runs or 360 recorded runs on 2-4 CPUs. A rate of roughly one in a thousand (a few percent for the gap starting before delivery, times a few percent for it lasting past about 42 ms on a runner) fits one red on an unrelated PR that then passed on its re-run. That rate is an estimate, not a measurement.
 3. **Portrait "passed its hot-zone check" and landscape passed "no clipping or text collisions".** Portrait never runs the click-to-edit block; its success line claimed "hot zones" regardless (fixed). The landscape "no clipping" line is the generic layout pass: a separate page load with default copy and no clicks. The portrait over-budget warning is the by-design stress-copy warning, unrelated to which element a click hits.
 
 ## Investigation 2: why our system let it reach CI and keep coming back
 
 - **The same race was fixed before, at one site.** After CI 2026-10-12 and 2026-10-17, `enterEditMode` was made to wait for the board to handle its message. That fix had a comment explaining exactly this mechanism, but its siblings in the same file, and the same pattern in `gym-media-boards.cjs` and `text-style-contract.cjs`, kept their fixed waits. `holiday-bridge.cjs` learned the lesson again on 2026-06-08 with its own helper. The knowledge lived in comments, not in a shared helper or a check.
-- **The job reports and does not block merge**, and runs once per PR. A race that fails a few percent of the time shows up as a red on a random, unrelated PR, gets re-run green, and is forgotten.
-- **Local runs cannot see it.** A developer's idle machine gives 0 / 100. It took one-CPU pinning or an injected stall to make it visible.
+- **The job reports and does not block merge**, and runs once per PR. A race that fails rarely shows up as a red on a random, unrelated PR, gets re-run green, and is forgotten.
+- **Local runs cannot see it.** A developer's idle machine gives 0 / 100. It took one-CPU pinning, an injected stall, or an in-page recorder on 2-4 CPUs (the race happens there, but never by enough to fail) to make it visible.
 - **The failure message could not tell a late report from a dead hot zone** (mutant K3 prints the CI message exactly). It can now.
 - **A success line claimed more than the check proved** ("hot zones" in portrait), which pointed the first reading of the log the wrong way.
 - **Replacing a fixed wait with a signal can quietly shorten what a check observes.** The first commit did exactly that at five sites (the mutation table). The rule this branch now follows, and the one to apply next time: wait for the real signal, then keep the old window before reading, so the race is gone and nothing is observed for less time than before.
@@ -179,11 +238,12 @@ The three observations:
 
 ## Unverified
 
-- No CI run on this branch (it is not pushed). The fix is proven here under injected stalls, injected late delivery, one-CPU pinning and mutants, not on a GitHub runner.
-- Without injection, the exact CI message never reproduced: 0 / 100 idle, none in 440 one-CPU runs of the master code here and none in a reviewer's 220 runs under CPU starvation (60 of them with a modelled slow frame). Every natural failure was the sibling `unhide` failure. The click-site attribution is by elimination (above), not by observation.
+- No CI run on this branch (it is not pushed). The fix is proven here under injected stalls, injected late delivery, one-CPU pinning, natural runs on 4 CPUs and mutants, not on a GitHub runner.
+- At master's 40 ms wait the exact CI message never reproduced without injection: 0 / 100 idle, none in 440 one-CPU runs of the master code here, none in a reviewer's 220 starved one-CPU runs (60 of them with a modelled slow frame), none in 360 recorded runs on 2-4 CPUs. Every natural failure at master's waits was the sibling `unhide` failure. Without injection it reproduced only with the check's post-photo wait cut to 10 ms (2 / 150). That the CI runner's click-time gap ran past about 42 ms is extrapolated from a measured 29 ms at most.
+- The click-time gap's cause (the hover-outline repaint of the filtered lead photo) is confirmed on 4 CPUs here, 40 runs per variant; not on 2 CPUs and not on a runner.
 - `gym-media-boards.cjs` and `text-style-contract.cjs` have no recorded CI failure from this race; their red here is under injected late delivery only.
 - Chromium results used headless shell 1243, not the pinned 1217.
-- The `BuilderShell.tsx` 60 ms replay is a code-reading finding, not run.
+- The builder's no-jump defect is measured (above), on one board, one field and one starting tab. Its fix on `claude/builder-field-jump` is not verified by this record; that pull request carries its own evidence.
 - Separate and not investigated: CI on PR #318 (2026-11-14) and PR #327 (2026-11-16) failed this script with `ms-lunch-signal-deck.html landscape carousel contract: slide 0 clipped/outside: choice.0.side`, a layout check, not this race.
 
 ## Review (round 1) and dispositions
@@ -195,7 +255,7 @@ Three independent reviews, none of which refuted the root cause.
 | finding | disposition |
 |---|---|
 | The `postToBoard` comment and the first commit's message state as fact that CI read with the photo's report still queued and that the board had reported both fields | **Done.** The comment now says the click site is inferred and the unhide site is observed. The first commit's message cannot be changed without rewriting the branch; the repair commit's message carries the correction, so a squash merge should use the repair commit's wording |
-| Add the narrowing result: under starvation the photo report arrived within 8 ms, and the hover-repaint gaps after the click always began after delivery, so the CI stall had to be independent of the click | **Done:** "What the CI stall must have been" |
+| Add the narrowing result: under starvation the photo report arrived within 8 ms, and the hover-repaint gaps after the click always began after delivery, so the CI stall had to be independent of the click | **Done in round 1, withdrawn in round 2:** true on one CPU only. On 2-4 CPUs the gap after the click can start before delivery (round-2 mechanism review, below) |
 | The 300-400 ms load-stall figure is evidence for the unhide site only | **Done:** said in the Evidence bullet, in Investigation 1 and in the k12 comment |
 | Optional: make a click-to-edit failure say "late" versus "never" | **Done.** The check now waits up to 5 s for each report, so "late" no longer fails; a failure says which clicks never reported (`noReport`, demonstrated by mutant K3) |
 
@@ -214,11 +274,47 @@ Three independent reviews, none of which refuted the root cause.
 
 | finding | disposition |
 |---|---|
-| Follow-up: `BuilderShell.tsx`'s 60 ms replay can drop the jump to the field | **Named, not done:** a user-facing change, so a proposal to the owner in a separate pull request; written up with a proposed fix and test under "Can a real operator…" |
-| Reword `productBug: false` and open a tracked issue | **Reworded** ("no product bug in the click-to-field path; one unverified host-side replay drop, tracked separately"). Filing the issue is left to the Lead: this session does not write to GitHub |
+| Follow-up: `BuilderShell.tsx`'s 60 ms replay can drop the jump to the field | Named in round 1 as an unverified code-reading note. **Measured and confirmed in round 2:** "A confirmed product defect…" |
+| Reword `productBug: false` and open a tracked issue | Reworded in round 1. **Superseded in round 2:** the product defect is confirmed and recorded, scoped, above. Filing an issue is left to the Lead: this session does not write to GitHub |
 | Note that the real host runs the board in a sandboxed null-origin scaled iframe, and that this was probed (252 / 252) | **Done:** "Can a real operator…" |
 | Shared post-and-await helper plus a grep gate | **Named, not done:** proposals (a) and (b) in Investigation 2 |
 
+## Review (round 2) and dispositions
+
+Three more independent reviews of 29ad4276d. None refuted the harness root cause or the harness fix; the product review refuted the record's "no product bug". The third commit, the answer to these reviews, changes only this handoff and one comment in `k12-menu-bridge.cjs`; no script behaves differently.
+
+**Mechanism.** Not refuted: a fixed `delay(40)` followed by a read that can run before the board's report is delivered, removed by the fix. One sub-claim was wrong.
+
+| finding | disposition |
+|---|---|
+| **Must fix:** "the CI trigger was a pause independent of the click" holds only on one CPU. On 2-4 CPUs a gap follows the photo click in nearly every run and holds the report back 20-29 ms in about 4 % of them; a copy with only the post-photo wait cut to 10 ms gives the exact CI message 2 / 150 | **Done:** Root cause and "What paused the page at the click" rewritten with the multi-CPU measurements; the one-CPU numbers are kept and labelled; the attribution to a gap past about 42 ms on the runner is marked extrapolated |
+| The `k12-menu-bridge.cjs` doc comment should say the multi-CPU runs saw the report held back 20-29 ms, not only an injected stall | **Done** (comment only) |
+| Add the CI log's block timing (0.84 s against 0.75-0.78 s) | **Done:** "What paused the page at the click" |
+| The gap's cause is inferred from timing; say so or confirm it | **Confirmed** by removing the filter, and separately the outline, in a scratch copy: the gap went from 34 / 40 runs to 0 / 40 either way ("What paused the page at the click") |
+| Master's `unhide` also failed once in 150 runs on 4 unpinned CPUs | **Done:** a row in the Red table |
+| Drop or reword "the stall-hook comment was wrong" | **Done:** withdrawn |
+
+The same reviewer re-ran the fix at 29ad4276d: 150 ms injected stall 0 / 12 (master 11 / 12, the exact CI message); natural 0 / 100 on one CPU and 0 / 100 on 4 CPUs.
+
+**Test integrity.** Not refuted; no must-fix. On the fixed scripts every product mutant it tried fails: a dead photo hot zone, the image kind reported as `text`, the title reporting another key, edit mode never arming, unhide never restoring or reverting 25 ms later, a gym text override landing in `[data-mediafield]`, and `bold:true` giving weight 700. A `menu.title` report posted 2 s late passes, which is the declared change under "What changed".
+
+| finding | disposition |
+|---|---|
+| State the declared narrowing (a report up to 5 s late now passes) in the PR body, not only here | For the Lead's PR body |
+| Optionally have `clickAndAwaitReport` compare the report's key with the step | **Named, not done:** a behaviour change, outside this record-only round. The unchanged key and kind assertion and the helper's comment cover it today |
+| A red run is slower: 5 s per unanswered click | Already written under "What changed" |
+
+**Product.** Refuted `productBug: false`.
+
+| finding | disposition |
+|---|---|
+| **Must fix:** the record says there is no product bug and calls the `BuilderShell` replay a code-reading note for slow links; measured, WebKit loses the jump on 12 of 15 first clicks at zero added latency | **Done:** recorded as a confirmed, pre-existing product defect, scoped, with the measurements: "A confirmed product defect…" |
+| **Must fix:** replace the fixed 60 ms with the readiness signal, plus a WebKit e2e from a non-Properties tab | **Not in this branch:** fixed on its own branch, `claude/builder-field-jump`, for a separate pull request |
+| No committed e2e exercises the replay path | Recorded in the defect section; for that pull request |
+| Cover one image slot in the new e2e | For that pull request |
+| Re-run the replay probe on the pinned Chromium 1217 | **Named, not done:** this sandbox has only headless shell 1243 |
+| Squash-merge with the later commits' wording | For the Lead: the first commit's message states the click-site mechanism as fact; the second commit's message says the CI pause was independent of the click, which round 2 withdrew. This commit's message carries the correction |
+
 ## Rollback
 
-Revert the two commits. They touch only three test scripts and this handoff; nothing ships to a screen or the dashboard.
+Revert the three commits. They touch only three test scripts and this handoff; nothing ships to a screen or the dashboard.
