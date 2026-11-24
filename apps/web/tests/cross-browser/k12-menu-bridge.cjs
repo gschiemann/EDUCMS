@@ -121,6 +121,64 @@ async function clickVideoSlot(page, slotKey) {
   }
 }
 
+/**
+ * Every message to and from the board is a `postMessage`, which the browser
+ * delivers as a LATER task — and a Playwright evaluate is not queued behind
+ * that task. While the page's main thread is busy, a fixed `delay(40)` can end
+ * before the board has seen a message, or before its `educms-field-click`
+ * report has been delivered. (On one CPU, an in-page heartbeat measured stalls
+ * of 300-400 ms while this board loads with the multi-megapixel stress photos.)
+ * CI 2026-11-24 (#357, a /panic-only change) read the clicks with the photo's
+ * report still queued: "click-to-edit wrong: [menu.title only]"; the board had
+ * hit and reported both fields. So wait on the real signals:
+ *
+ * postToBoard: resolve only once the board has HANDLED the message. A listener
+ * added after the board's runs after it, and the shim applies every message
+ * synchronously inside its listener. No page timer, so it also works under a
+ * fake clock (`page.clock`). The bound is measured in Node and only matters
+ * when a message is never delivered: the caller's assertion then fails as
+ * before, instead of the whole job hanging until its timeout.
+ */
+async function postToBoard(page, message) {
+  const handled = page.evaluate((msg) => new Promise((done) => {
+    const seen = (e) => {
+      if (!e.data || e.data.type !== msg.type) return;
+      removeEventListener('message', seen);
+      done();
+    };
+    addEventListener('message', seen);
+    window.postMessage(msg, '*');
+  }), message).catch(() => {});
+  await Promise.race([handled, delay(5_000, undefined, { ref: false })]);
+}
+
+/**
+ * clickAndAwaitReport: arm a one-shot listener for the NEXT
+ * `educms-field-click`, perform the click, then wait for that report. The
+ * page's own `__menuMessages` recorder was registered first, so it already holds
+ * the report when this resolves. The caller still asserts the key and kind, so a
+ * wrong field fails as before; a click that reports nothing (a dead hot zone)
+ * stops waiting after the bound below — measured in Node, so it also holds on a
+ * page with a fake clock — and then fails the same assertion.
+ */
+async function clickAndAwaitReport(page, click) {
+  const armed = await page.evaluateHandle(() => {
+    let report;
+    const reported = new Promise((done) => { report = done; });
+    const seen = (e) => {
+      if (!e.data || e.data.type !== 'educms-field-click') return;
+      removeEventListener('message', seen);
+      report(true);
+    };
+    addEventListener('message', seen);
+    return { reported };
+  });
+  await click();
+  const reported = armed.evaluate((h) => h.reported).catch(() => false);
+  await Promise.race([reported, delay(5_000, false, { ref: false })]);
+  await armed.dispose().catch(() => {});
+}
+
 function encodeMap(value) {
   return Buffer.from(JSON.stringify(value), 'utf8')
     .toString('base64')
@@ -312,19 +370,15 @@ async function auditLayout(page) {
         }
 
         // Unhide over the live bridge (postMessage transport, not URL).
-        await page.evaluate(() => window.postMessage({ type: 'educms-overrides', textStyles: { 'side.2.name': { hidden: false } } }, '*'));
-        await delay(40);
+        await postToBoard(page, { type: 'educms-overrides', textStyles: { 'side.2.name': { hidden: false } } });
         const unhidden = await page.evaluate(() => getComputedStyle(document.querySelector('[data-field="side.2.name"]')).display);
         if (unhidden === 'none') problems.push('unhide via educms-overrides failed');
 
         if (orientation === 'landscape') {
           // Click-to-edit hot zones report the right key/kind.
-          await page.evaluate(() => window.postMessage({ type: 'educms-edit-mode', on: true }, '*'));
-          await delay(40);
-          await page.locator('[data-field="menu.title"]').click({ force: true });
-          await delay(40);
-          await page.locator('[data-imgslot="choice.0.photo"]').click({ force: true });
-          await delay(40);
+          await postToBoard(page, { type: 'educms-edit-mode', on: true });
+          await clickAndAwaitReport(page, () => page.locator('[data-field="menu.title"]').click({ force: true }));
+          await clickAndAwaitReport(page, () => page.locator('[data-imgslot="choice.0.photo"]').click({ force: true }));
           const clicks = await page.evaluate(() => window.__menuMessages.filter((message) => message.type === 'educms-field-click'));
           const textClick = clicks.find((click) => click.key === 'menu.title' && click.kind === 'text');
           const imgClick = clicks.find((click) => click.key === 'choice.0.photo' && click.kind === 'img');
@@ -336,7 +390,9 @@ async function auditLayout(page) {
           failures += 1;
           console.error(`✗ ${board} ${orientation} editor contract: ${problems.join('; ')}`);
         } else {
-          console.log(`✓ ${board} ${orientation}: overrides, styles, stress copy, hot zones`);
+          // Only landscape clicks the hot zones; the portrait line used to claim
+          // "hot zones" too, which read as a portrait pass of a check never run.
+          console.log(`✓ ${board} ${orientation}: overrides, styles, stress copy${orientation === 'landscape' ? ', hot zones' : ''}`);
         }
         await context.close();
       }
@@ -402,15 +458,8 @@ async function auditLayout(page) {
     // board paused — a slow runner then sat on slide 1 and the slide-2 click
     // timed out (CI 2026-10-12 and 2026-10-17). A listener added after the
     // board's runs after it, so resolving there proves the pause happened.
-    const enterEditMode = (page) => page.evaluate(() => new Promise((done) => {
-      const seen = (e) => {
-        if (!e.data || e.data.type !== 'educms-edit-mode') return;
-        removeEventListener('message', seen);
-        done();
-      };
-      addEventListener('message', seen);
-      window.postMessage({ type: 'educms-edit-mode', on: true }, '*');
-    }));
+    // (The same proof every other message in this file now uses: postToBoard.)
+    const enterEditMode = (page) => postToBoard(page, { type: 'educms-edit-mode', on: true });
 
     for (const board of MS_BOARDS) {
       for (const orientation of ['landscape', 'portrait']) {
@@ -505,8 +554,8 @@ async function auditLayout(page) {
           await page.clock.fastForward(12_500);
           const pausedIdx = await activeSlide(page);
           if (pausedIdx !== 2) problems.push(`carousel did not pause in editor mode (moved to ${pausedIdx})`);
-          await page.locator('.slide.active [data-field="choice.2.name"]').click({ force: true });
-          await page.locator(`[data-imgslot="choice.2.photo"]`).click({ force: true });
+          await clickAndAwaitReport(page, () => page.locator('.slide.active [data-field="choice.2.name"]').click({ force: true }));
+          await clickAndAwaitReport(page, () => page.locator(`[data-imgslot="choice.2.photo"]`).click({ force: true }));
           await page.clock.fastForward(100);
           const clicks = await page.evaluate(() => window.__menuMessages.filter((m) => m.type === 'educms-field-click'));
           if (!clicks.some((c) => c.key === 'choice.2.name' && c.kind === 'text') ||
@@ -709,12 +758,10 @@ async function auditLayout(page) {
           console.warn(`  ⚠ ${board} landscape: over-budget stress copy wraps into a neighbor region: ${JSON.stringify(layout.overlaps)}`);
         }
         // Click-to-edit kinds: text, img (revealed logo), video.
-        await page.evaluate(() => window.postMessage({ type: 'educms-edit-mode', on: true }, '*'));
-        await delay(40);
-        await page.locator('[data-field="story.headline"]').click({ force: true });
-        await page.locator('[data-imgslot="school.logo"]').click({ force: true });
-        await clickVideoSlot(page, 'story.video');
-        await delay(40);
+        await postToBoard(page, { type: 'educms-edit-mode', on: true });
+        await clickAndAwaitReport(page, () => page.locator('[data-field="story.headline"]').click({ force: true }));
+        await clickAndAwaitReport(page, () => page.locator('[data-imgslot="school.logo"]').click({ force: true }));
+        await clickAndAwaitReport(page, () => clickVideoSlot(page, 'story.video'));
         const clicks = await page.evaluate(() => window.__menuMessages.filter((m) => m.type === 'educms-field-click'));
         if (!clicks.some((c) => c.key === 'story.headline' && c.kind === 'text') ||
             !clicks.some((c) => c.key === 'school.logo' && c.kind === 'img') ||
@@ -868,10 +915,8 @@ async function auditLayout(page) {
         if (layout.overlaps?.length) {
           console.warn(`  ⚠ ${board} landscape: over-budget stress copy wraps into a neighbor region: ${JSON.stringify(layout.overlaps)}`);
         }
-        await page.evaluate(() => window.postMessage({ type: 'educms-edit-mode', on: true }, '*'));
-        await delay(40);
-        await page.locator('[data-field="school.name"]').click({ force: true });
-        await delay(40);
+        await postToBoard(page, { type: 'educms-edit-mode', on: true });
+        await clickAndAwaitReport(page, () => page.locator('[data-field="school.name"]').click({ force: true }));
         const clicks = await page.evaluate(() => window.__menuMessages.filter((m) => m.type === 'educms-field-click'));
         if (!clicks.some((c) => c.key === 'school.name' && c.kind === 'text')) {
           problems.push(`click-to-edit wrong: ${JSON.stringify(clicks)}`);
@@ -972,9 +1017,8 @@ async function auditLayout(page) {
       text: encodeMap({ 'video.playbackRate': '1.25', 'video.loop': 'no' }),
     });
     await page.goto(`${BASE}/templates/school/elem-lunch-v6-menu-lab.html?${query}`, { waitUntil: 'load' });
-    await page.evaluate(() => window.postMessage({ type: 'educms-edit-mode', on: true }, '*'));
-    await clickVideoSlot(page, 'entree.video');
-    await delay(50);
+    await postToBoard(page, { type: 'educms-edit-mode', on: true });
+    await clickAndAwaitReport(page, () => clickVideoSlot(page, 'entree.video'));
     const videoState = await page.evaluate(() => {
       const video = document.querySelector('[data-videoslot="entree.video"]');
       const click = window.__menuMessages.filter((message) => message.type === 'educms-field-click').at(-1);

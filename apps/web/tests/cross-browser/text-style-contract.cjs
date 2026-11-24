@@ -108,13 +108,27 @@ function readStyle(page, key) {
   }, key);
 }
 
-/** Post the exact message shape the live-edit path sends, then settle. */
+/**
+ * Post the exact message shape the live-edit path sends, and resolve once the
+ * board has HANDLED it. `postMessage` is delivered as a later task, and the
+ * fixed `delay(250)` that stood here until 2026-11-24 ends early whenever the
+ * page's main thread is stalled (the race that failed k12-menu-bridge on CI
+ * that day). A listener added after the shim's runs after it, and both shims
+ * (the baked one and kiosk `_edit-shim.js`) apply the styles synchronously
+ * inside their listener. The Node-side bound only matters if the message is
+ * never delivered: the reads below then fail as before.
+ */
 async function applyStyles(page, key, style) {
-  await page.evaluate(
-    ({ k, s }) => window.postMessage({ type: 'educms-overrides', text: {}, textStyles: { [k]: s }, img: {} }, '*'),
-    { k: key, s: style },
-  );
-  await delay(250);
+  const handled = page.evaluate(({ k, s }) => new Promise((done) => {
+    const seen = (e) => {
+      if (!e.data || e.data.type !== 'educms-overrides') return;
+      removeEventListener('message', seen);
+      done();
+    };
+    addEventListener('message', seen);
+    window.postMessage({ type: 'educms-overrides', text: {}, textStyles: { [k]: s }, img: {} }, '*');
+  }), { k: key, s: style }).catch(() => {});
+  await Promise.race([handled, delay(5000, undefined, { ref: false })]);
 }
 
 const hasUnderline = (v) => typeof v === 'string' && v.includes('underline');
