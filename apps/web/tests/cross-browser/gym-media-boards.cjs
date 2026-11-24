@@ -159,15 +159,21 @@ function measure({ width, height }) {
 /* Drive a state the way the host does, and resolve only once the board has
  * HANDLED it. `postMessage` is delivered as a later task, and a fixed wait
  * after it (140 / 200 ms here until 2026-11-24) ends early whenever the page's
- * main thread is stalled — the same race that failed k12-menu-bridge on CI
- * that day. A listener added after the board's runs after them; the runtime
- * re-asserts its labels from a zero-delay timer after a message with no
- * `media` key, so wait one more zero-delay timer too (equal-delay timers run
- * in the order they were set). That also keeps the "changed nothing" check
- * below honest: it can no longer read before the override was even seen.
- * The Node-side bound only matters if a message is never delivered: the
- * checks below then fail as before, instead of the job hanging. */
-async function postToBoard(page, message) {
+ * main thread is stalled: the race found in k12-menu-bridge that day. A
+ * listener added after the board's runs after them; the runtime re-asserts
+ * its labels from a zero-delay timer after a message with no `media` key, so
+ * wait one more zero-delay timer too (equal-delay timers run in the order they
+ * were set). The Node-side bound only matters if a message is never
+ * delivered: the checks below then fail as before, instead of the job hanging.
+ *
+ * `observeMs` then keeps the old 140 / 200 ms, measured from that signal. It
+ * is no longer a delivery wait; it is how long the check watches the board
+ * before it reads. For the "changes nothing" check below it is the whole
+ * observation period of an absence assertion: without it, a board that wrote
+ * operator text into a source-owned value 50 ms after the message would pass
+ * (a review mutant did exactly that). So every read here happens after the
+ * board handled the message AND no sooner than the old code read it. */
+async function postToBoard(page, message, { observeMs = 0 } = {}) {
   const handled = page.evaluate((msg) => new Promise((done) => {
     const seen = (e) => {
       if (!e.data || e.data.type !== msg.type) return;
@@ -178,6 +184,7 @@ async function postToBoard(page, message) {
     window.postMessage(msg, '*');
   }), message).catch(() => {});
   await Promise.race([handled, new Promise((bound) => setTimeout(bound, 5000).unref())]);
+  if (observeMs) await page.waitForTimeout(observeMs);
 }
 
 (async () => {
@@ -204,7 +211,7 @@ async function postToBoard(page, message) {
       await page.goto(`http://127.0.0.1:${port}/templates/fitness/${board}.html`, { waitUntil: 'networkidle' });
 
       for (const [state, rule] of Object.entries(STATES)) {
-        await postToBoard(page, { type: 'educms-overrides', media: { state } });
+        await postToBoard(page, { type: 'educms-overrides', media: { state } }, { observeMs: 140 });
         const res = await page.evaluate(measure, { width: W, height: H });
         const at = `${engineName}/${board}/${state}`;
         checks += 1;
@@ -238,7 +245,8 @@ async function postToBoard(page, message) {
           [...document.querySelectorAll('[data-mediafield]')].map((n) => n.textContent.trim()));
         const text = {};
         for (const k of keys) text[k] = 'TYPED BY OPERATOR';
-        await postToBoard(page, { type: 'educms-overrides', text });
+        // Absence check: observeMs is its observation window (see postToBoard).
+        await postToBoard(page, { type: 'educms-overrides', text }, { observeMs: 200 });
         const after = await page.evaluate(() =>
           [...document.querySelectorAll('[data-mediafield]')].map((n) => n.textContent.trim()));
         const typed = after.filter((t) => t === 'TYPED BY OPERATOR');
@@ -250,7 +258,7 @@ async function postToBoard(page, message) {
         }
 
         // 2. Unbound, they show a placeholder — never the demo readout.
-        await postToBoard(page, { type: 'educms-overrides', media: { state: 'unconfigured' } });
+        await postToBoard(page, { type: 'educms-overrides', media: { state: 'unconfigured' } }, { observeMs: 200 });
         const unbound = await page.evaluate(() =>
           [...document.querySelectorAll('[data-mediafield]')].map((n) => n.textContent.trim()));
         // The progress BAR is geometry, so it has no text at all; time
