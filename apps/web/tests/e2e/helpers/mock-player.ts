@@ -322,6 +322,7 @@ export async function bootMockPlayer(page: Page, opts: BootOptions): Promise<Boo
   // judged the nightly window on the CI runner's wall clock. When the page
   // cannot answer (mid-navigation), the measurement fails rather than lies.
   await page.route('**/api/v1/realtime/time*', async (route) => {
+    // A real protocol round trip, not a page timer: the fake clock neither delays nor advances it.
     const serverNow = await page.evaluate(() => Date.now()).catch(() => null);
     if (serverNow === null) return route.abort('failed').catch(() => undefined);
     return ok(route, { serverNow });

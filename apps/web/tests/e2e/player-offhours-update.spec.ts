@@ -15,6 +15,9 @@
  *      the gap is measured, and the `update` evidence rides telemetry
  *   3. 03:30 with an emergency on the glass: blocked
  *   4. 14:00 — an operator's REFRESH_WEB still reloads immediately
+ *   5. 03:30 on a screen that never measured the server clock (no AUTH_OK):
+ *      the first decision waits for the clock, the player measures it from
+ *      `GET /api/v1/realtime/time`, and the window arms at the next tick
  *
  * Harness rules (player rule 14): the realtime socket is the helper's stub,
  * mocks key on STATE, every wait is on a rendered element or an exposed
@@ -36,13 +39,15 @@ type BundleUpdateState = {
   lastDecision: string;
   boundaryArmed: boolean;
   zone: { zone: string; source: string };
+  /** updateClock.ts `UpdateClock`: the clock the nightly branch decides on. */
+  clock: { verified: true; offsetMs: number } | { verified: false; reason: string };
 };
 type Sample = { t: number; cover: boolean; splashVisible: boolean; slides: number; marker: string | null };
 type TestWindow = Window & {
   preservedDocument?: string;
   __eduTestRealtime?: { deliver(message: unknown): void };
   __eduRenderProof?: () => { rendering: boolean; sig: string; kind: string };
-  __eduBundleUpdate?: { checkNow(): Promise<void>; evaluate(): void; state(): BundleUpdateState & { clock: { verified: boolean } } };
+  __eduBundleUpdate?: { checkNow(): Promise<void>; evaluate(): void; state(): BundleUpdateState };
   __eduCoverSamples?: Sample[];
 };
 
@@ -57,9 +62,15 @@ async function markLive(page: Page) {
   // Live also means the server clock is measured (the realtime AUTH_OK). The
   // nightly branch decides only on a verified server clock (updateClock.ts,
   // 2026-11-14); without this wait the first decision raced the stub's
-  // AUTH_OK, which in WebKit lands ~350 ms after the socket dials (Chromium
-  // ~30 ms). Losing the race is `wait:clock-unverified` and the arm moves to
-  // the next 30 s tick, past every poll below (handoff
+  // AUTH_OK. Playwright's fake clock runs the page timers that are due one
+  // per real macrotask, and a timer that comes due during that batch waits
+  // for the whole batch, so the stub's 5 ms + 10 ms AUTH_OK chain queues
+  // behind every due app timer, the faked requestAnimationFrame and (test 2,
+  // WebKit) the sampler below: in WebKit it lands ~350 ms after the socket
+  // dials (Chromium ~30 ms). A fastForward that starts first moves the 5 ms
+  // "open" to its target and leaves AUTH_OK 10 ms beyond it. Losing the race
+  // is `wait:clock-unverified` and the arm moves to the next 30 s tick, past
+  // every poll below; test 5 takes that path on purpose (handoff
   // 2026-11-24-offhours-update-cold-start.md).
   await expect
     .poll(() => page.evaluate(() => (window as unknown as TestWindow).__eduBundleUpdate?.state().clock.verified ?? false), {
@@ -111,10 +122,19 @@ async function installSampler(page: Page) {
         if (w.__eduCoverSamples!.length > 4000) w.__eduCoverSamples!.splice(0, 1000);
       } catch { /* sampling only */ }
     };
-    // A REAL interval, untouched by the page's fake clock: the sampler is
-    // installed before clock.install() patches setInterval in this document.
-    const realSetInterval = window.setInterval.bind(window);
-    realSetInterval(sample, 25);
+    // A REAL interval in Chromium, a PAGE-CLOCK one in WebKit (Playwright
+    // 1.59.1). page.clock.install() adds the fake clock as a context init
+    // script. Chromium registers init scripts on an open page in call order,
+    // so this one, registered first, binds the native setInterval; WebKit
+    // rebuilds one bootstrap script with the context scripts first, so here
+    // setInterval is already the fake one. Measured 2026-11-24: 20 samples
+    // per real 500 ms in both, one more per fastForward in WebKit only, the
+    // same after a reload. `Date.now()` is read per sample, so `t` is the
+    // page clock in both. Either way it samples every ~25 ms while the clock
+    // runs in real time (the swap in test 2); in WebKit it is also one of the
+    // due timers the stub's AUTH_OK waits behind (see markLive).
+    const setIntervalAtInit = window.setInterval.bind(window);
+    setIntervalAtInit(sample, 25);
   });
 }
 
@@ -262,5 +282,64 @@ test.describe('off-hours background update', () => {
     });
     await expect.poll(() => marker(page), { timeout: 20_000, message: 'operator refresh did not reload' }).toBeNull();
     await expect(page.locator(SLIDES)).toHaveCount(3, { timeout: 30_000 });
+  });
+
+  // The path markLive keeps tests 1, 2 and 4 away from. On a real screen
+  // whose first build-info check comes before any server-time measurement (a
+  // socket that never authenticates), the nightly branch must not guess:
+  // it waits (`clock-unverified`), measures the server clock itself from
+  // `GET /api/v1/realtime/time`, and arms at the next UPDATE_TICK_MS (30 s)
+  // tick. Deterministic: no AUTH_OK can ever arrive, so nothing races.
+  test('5. inside the nightly window with the clock never measured: the first decision waits, the player measures the server clock itself, and the window arms at the next tick', async ({ page }) => {
+    test.setTimeout(90_000);
+    const logs: string[] = [];
+    page.on('console', (m) => { if (/\[bundle-(drift|update)\]/.test(m.text())) logs.push(m.text()); });
+    const timeAsks: string[] = [];
+    page.on('request', (r) => { if (r.url().includes('/api/v1/realtime/time')) timeAsks.push(r.url()); });
+    const armed = () => logs.some((l) => l.includes('nightly window open') && l.includes('applying at the next item boundary'));
+    await page.clock.install({ time: chicago('03:30') });
+    // wsMode 'fail': every realtime socket errors and closes, and the SSE stub
+    // the page falls back to opens but never authenticates, so no AUTH_OK
+    // stamps the clock. The only measurement is the window's own, answered by
+    // the helper on the page clock (one clock, as a real API).
+    await bootMockPlayer(page, { tag: 'ohu-cold', kind: 'images', wsMode: 'fail', extraRoutes: bootInfo });
+    await expect(page.locator(SLIDES)).toHaveCount(3, { timeout: 30_000 });
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as TestWindow).__eduRenderProof?.()?.sig ?? ''), { timeout: 20_000 })
+      .toMatch(/^pl:/);
+    // The premise: content on the glass, the server clock never measured.
+    expect((await updateState(page))?.clock, 'precondition: no AUTH_OK measured the clock').toEqual({ verified: false, reason: 'never-measured' });
+
+    await page.clock.fastForward(31_000); // the first build-info check → pending → the first decision
+    await expect.poll(() => logs.some((l) => l.includes(`server=${NEW_BUNDLE}`)), { timeout: 10_000, message: 'the newer bundle was not detected' }).toBe(true);
+    // The first decision refused the window for want of a clock: the test
+    // really is on the cold path (the page logs this line when the decision changes).
+    await expect
+      .poll(() => logs.find((l) => l.includes('waiting for idle or the off-hours window')) ?? '', { timeout: 10_000, message: 'no first decision' })
+      .toContain('(clock-unverified;');
+    expect(armed(), 'armed on an unmeasured clock').toBe(false);
+
+    // The player measures the server clock itself, before the next tick.
+    await expect
+      .poll(async () => (await updateState(page))?.clock.verified ?? false, { timeout: 10_000, message: 'the player never measured the server clock itself' })
+      .toBe(true);
+    const measured = (await updateState(page))?.clock;
+    const offsetMs = measured?.verified ? measured.offsetMs : Number.NaN;
+    await expect
+      .poll(() => logs.some((l) => l.includes(`server clock measured for the update window: offset ${offsetMs} ms`)), { timeout: 5_000, message: 'not measured by the update window' })
+      .toBe(true);
+    expect(timeAsks.length, 'the measurement asked GET /api/v1/realtime/time').toBeGreaterThanOrEqual(1);
+    // Sane: one clock, so the offset is within half a round trip (the player
+    // rejects a trip over 5 s). The two-clock mock measured +3.8e9 ms (44 days).
+    expect(Math.abs(offsetMs), `measured offset ${offsetMs} ms`).toBeLessThanOrEqual(2_500);
+    const before = await updateState(page);
+    expect(before?.lastDecision).toBe('wait:clock-unverified');
+    expect(before?.boundaryArmed).toBe(false);
+
+    // The next UPDATE_TICK_MS tick decides again, on the measured clock, and arms.
+    await page.clock.fastForward(30_000);
+    await expect.poll(armed, { timeout: 10_000, message: 'the nightly window did not arm at the next tick' }).toBe(true);
+    expect(logs.filter((l) => l.includes('waiting for idle or the off-hours window')), 'one refusal, then the arm').toHaveLength(1);
+    console.log(`[offhours-update e2e] cold clock: first=wait:clock-unverified measuredOffsetMs=${offsetMs} timeAsks=${timeAsks.length} armedAtNextTick=true`);
   });
 });
