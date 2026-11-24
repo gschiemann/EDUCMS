@@ -135,7 +135,8 @@ async function clickVideoSlot(page, slotKey) {
  * reproduced with a main-thread stall injected after the photo click,
  * where the board did hit and report both fields and the read ran first.
  * Without injection, on 2-4 CPUs, the gap that follows the photo click held
- * its report back 20-29 ms in about 4 % of runs, against the old 40 ms wait.
+ * its report back 20-22 ms in 5 of 120 runs (up to 29 ms with CPU hogs),
+ * against the old 40 ms wait.
  * So wait on the real signals:
  *
  * postToBoard: resolve only once the board has HANDLED the message. A listener
