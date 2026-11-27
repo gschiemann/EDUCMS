@@ -15,6 +15,7 @@ import { EmergencyTargetBar } from '@/components/emergency/EmergencyTargetBar';
 // never persisted (see LiveDrillSwitch.tsx for the rule).
 import { LiveDrillSwitch } from '@/components/emergency/LiveDrillSwitch';
 import { fetchEmergencyTargets } from '@/lib/emergency-api';
+import { CONFIRM_INPUT_PROPS, confirmMatches } from '@/lib/emergency-confirm';
 import {
   DEFAULT_EMERGENCY_MODE,
   allScreensTarget,
@@ -141,6 +142,11 @@ export function EmergencyTriggerModal({ onClose }: Props) {
 
   const currentType = types.find((tt) => tt.id === selectedType);
   const confirmWord = currentType?.confirm || '';
+  // The ONE comparison behind the fire button, the Enter key and
+  // handleTrigger: the typed word, ignoring only whitespace at its ends (a
+  // phone keyboard appends a space when a suggestion is accepted). The word
+  // itself must still be exact — see `lib/emergency-confirm.ts`.
+  const confirmed = confirmMatches(confirmKey, confirmWord);
 
   const fireTrigger = (payload: {
     schoolId: string;
@@ -220,7 +226,7 @@ export function EmergencyTriggerModal({ onClose }: Props) {
   };
 
   const handleTrigger = () => {
-    if (!selectedType || confirmKey !== confirmWord) return;
+    if (!selectedType || !confirmed) return;
     fireTrigger({
       schoolId,
       type: selectedType,
@@ -398,17 +404,18 @@ export function EmergencyTriggerModal({ onClose }: Props) {
                     onChange={(e) => setConfirmKey(e.target.value.toUpperCase())}
                     // Keyboard equivalence (a11y §18-1): Enter in the confirm
                     // field fires the SAME guarded handleTrigger — it still
-                    // requires confirmKey === confirmWord, so this is purely an
+                    // requires the same `confirmed`, so this is purely an
                     // added keyboard path, not a weakened safeguard. The fire
                     // button (also keyboard-operable) remains the primary CTA.
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !isPending && selectedType && confirmKey === confirmWord) {
+                      if (e.key === 'Enter' && !isPending && selectedType && confirmed) {
                         e.preventDefault();
                         handleTrigger();
                       }
                     }}
                     placeholder={confirmWord}
                     autoFocus
+                    {...CONFIRM_INPUT_PROPS}
                     aria-label={t('emergency.modal.confirmAria', { word: confirmWord })}
                     className={`w-full px-4 py-2.5 border border-white/15 rounded-md bg-slate-950/60 text-white placeholder-white/60 font-mono text-sm outline-none focus:ring-2 ${isDrill ? 'focus:ring-indigo-500' : 'focus:ring-red-500'} focus:border-transparent transition-all uppercase tracking-wider`}
                   />
@@ -455,7 +462,7 @@ export function EmergencyTriggerModal({ onClose }: Props) {
           </button>
           <button
             onClick={handleTrigger}
-            disabled={!selectedType || confirmKey !== confirmWord || isPending}
+            disabled={!selectedType || !confirmed || isPending}
             data-testid="emergency-fire"
             data-mode={mode}
             className="px-6 py-2.5 text-white text-sm font-bold rounded-md shadow-sm transition-all flex justify-center items-center gap-2 min-w-[160px] disabled:opacity-40 active:scale-[0.99]"

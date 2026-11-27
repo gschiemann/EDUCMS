@@ -11,6 +11,7 @@ import { useOverlayLock } from '@/hooks/use-overlay-lock';
 import { useTenantStatus } from '@/hooks/use-api';
 import { canSendAllClear, hasPanicAuthority } from '@/lib/emergency-capability';
 import { fetchActiveAlerts } from '@/lib/emergency-api';
+import { CONFIRM_INPUT_PROPS, confirmMatches } from '@/lib/emergency-confirm';
 import {
   activeAlertLabel,
   allAlertsAreDrills,
@@ -224,7 +225,7 @@ export function EmergencyOverlay() {
   // before targeting existed (only when a tenant-wide alert is known).
   const canSubmit =
     mayClear &&
-    confirmKey === 'CLEAR' &&
+    confirmMatches(confirmKey, 'CLEAR') &&
     !isPending &&
     (selected !== null || (alerts.length === 0 && tenantWideActive));
 
@@ -528,6 +529,7 @@ export function EmergencyOverlay() {
                     }
                   }}
                   placeholder={t('emergency.overlay.placeholder')}
+                  {...CONFIRM_INPUT_PROPS}
                   className={`w-full px-4 py-3 bg-black/50 border rounded-lg text-white font-mono text-center tracking-[0.5em] focus:ring-2 outline-none uppercase ${tone.input} ${tone.ring}`}
                 />
               </div>
