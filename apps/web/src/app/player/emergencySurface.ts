@@ -142,9 +142,29 @@ export function drawnPushedMessage<T extends SurfaceMessage>(pushed: T | null | 
  * message still hides them, as before 2026-11-23: the takeover surface is then
  * only the full-screen form of an INFO / WARN broadcast (the app refused banner
  * posture), and the words would claim an emergency that is not there.
+ *
+ * `polledBanner` (2026-11-27): the same rule for a banner the page knows only
+ * from the overlay's own poll. Such a message joins the pushed set only when a
+ * push lands (`acceptPushedMessage`) or while the 12 s reconcile already runs
+ * for another pushed message, so a screen that booted after the broadcast was
+ * sent keeps it poll-only for as long as it lasts, and `pushed` stays null.
+ * With no tenant alert the takeover surface under it is, again, only its
+ * full-screen form, so the words are hidden. Banner class only: under a
+ * poll-only FULL-SCREEN message (SOS / media / CRITICAL text) the words stay,
+ * as before. Under a tenant alert nothing changes: the banner is not drawn and
+ * the words stay.
  */
-export function pendingTextHiddenBy(pushed: SurfaceMessage | null | undefined, tenantAlert: boolean): boolean {
-  if (!pushed) return false;
+export function pendingTextHiddenBy(pushed: SurfaceMessage | null | undefined, tenantAlert: boolean, polledBanner = false): boolean {
+  if (!pushed) return polledBanner && !tenantAlert;
   if (!isBannerEmergencyMessage(pushed)) return true;
   return !tenantAlert;
+}
+
+/**
+ * The overlay's own poll is showing a banner-class message (INFO / WARN text):
+ * polled, and not a full-screen one. The two flags come from the overlay's
+ * `onPolledActiveChange`, which the surface decision already reads.
+ */
+export function polledBannerShown(i: Pick<EmergencySurfaceInput, 'polledActive' | 'polledTakeover'>): boolean {
+  return i.polledActive && !i.polledTakeover;
 }

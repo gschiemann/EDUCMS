@@ -7,7 +7,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as ts from 'typescript';
-import { decideEmergencySurface, drawnPushedMessage, isBannerEmergencyMessage, pendingTextHiddenBy, tenantAlertOnGlass, type EmergencySurfaceInput } from '../emergencySurface';
+import { decideEmergencySurface, drawnPushedMessage, isBannerEmergencyMessage, pendingTextHiddenBy, polledBannerShown, tenantAlertOnGlass, type EmergencySurfaceInput } from '../emergencySurface';
 
 const base: EmergencySurfaceInput = {
   activeEmergency: false,
@@ -149,6 +149,29 @@ describe('a tenant alert outranks a banner (2026-11-23, a drill over a broadcast
     expect(pendingTextHiddenBy(sos, false)).toBe(true);
     expect(pendingTextHiddenBy(null, false)).toBe(false);
   });
+  // 2026-11-27 — a banner the page knows only from the overlay's poll (no push
+  // reached this screen) is the same case with `pushed` still null.
+  it('a poll-only banner hides the words like a pushed one when no tenant alert is up, and never under a tenant alert', () => {
+    expect(decideEmergencySurface({ ...base, polledActive: true, polledTakeover: false, renderHold: true, bannerRefused: true })).toBe('takeover');
+    expect(pendingTextHiddenBy(null, false, true)).toBe(true);
+    expect(pendingTextHiddenBy(null, true, true)).toBe(false);
+    expect(pendingTextHiddenBy(null, false, false)).toBe(false);
+  });
+  it('a pushed message decides when one is held; the polled flag then changes nothing', () => {
+    for (const polledBanner of [false, true]) {
+      expect(pendingTextHiddenBy(info, true, polledBanner)).toBe(false);
+      expect(pendingTextHiddenBy(info, false, polledBanner)).toBe(true);
+      expect(pendingTextHiddenBy(sos, true, polledBanner)).toBe(true);
+      expect(pendingTextHiddenBy(critical, false, polledBanner)).toBe(true);
+    }
+  });
+  it('only a banner-class poll counts: under a poll-only full-screen message the words stay, as before', () => {
+    expect(polledBannerShown({ polledActive: true, polledTakeover: false })).toBe(true);
+    expect(polledBannerShown({ polledActive: true, polledTakeover: true })).toBe(false);
+    expect(polledBannerShown({ polledActive: false, polledTakeover: false })).toBe(false);
+    expect(polledBannerShown({ polledActive: false, polledTakeover: true })).toBe(false);
+    expect(pendingTextHiddenBy(null, false, polledBannerShown({ polledActive: true, polledTakeover: true }))).toBe(false);
+  });
 });
 
 // The helpers above are only half the protection: the page must hand them the
@@ -186,11 +209,24 @@ describe('page.tsx hands the tenant alert to the banner, the paint identity and 
   });
 
   it('the pending words, the drawn message and the overlay banner all take tenantAlertUp', () => {
-    expect(callArgs('pendingTextHiddenBy')).toEqual([['pushedEmergencyMessage', 'tenantAlertUp']]);
+    // 2026-11-27: a third argument, the poll-only banner. The first two are unchanged.
+    expect(callArgs('pendingTextHiddenBy')).toEqual([['pushedEmergencyMessage', 'tenantAlertUp', 'polledBannerUp']]);
     expect(callArgs('drawnPushedMessage')).toEqual([['pushedEmergencyMessage', 'tenantAlertUp']]);
     const suppress = nodes
       .filter((n): n is ts.JsxAttribute => ts.isJsxAttribute(n) && text(n.name) === 'suppressBanner')
       .map((a) => (a.initializer ? text(a.initializer) : ''));
     expect(suppress).toEqual(['{tenantAlertUp}']);
+  });
+
+  it('polledBannerUp is the overlay poll\'s banner, from the two flags the surface decision reads', () => {
+    const decl = nodes.find((n): n is ts.VariableDeclaration => ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === 'polledBannerUp');
+    expect(decl?.initializer && ts.isCallExpression(decl.initializer) && text(decl.initializer.expression)).toBe('polledBannerShown');
+    const shown = callArgs('polledBannerShown');
+    expect(shown).toHaveLength(1);
+    expect(objectProp(shown[0], 'polledActive')).toBe('polledEmergencyHeld');
+    expect(objectProp(shown[0], 'polledTakeover')).toBe('polledEmergencyTakeover');
+    const surface = callArgs('decideEmergencySurface');
+    expect(objectProp(surface[0], 'polledActive')).toBe('polledEmergencyHeld');
+    expect(objectProp(surface[0], 'polledTakeover')).toBe('polledEmergencyTakeover');
   });
 });
