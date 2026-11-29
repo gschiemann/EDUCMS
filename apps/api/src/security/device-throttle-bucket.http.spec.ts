@@ -29,9 +29,15 @@ import 'reflect-metadata';
 import request from 'supertest';
 import * as jwt from 'jsonwebtoken';
 import { Test } from '@nestjs/testing';
-import { Controller, Get, Param, type INestApplication } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Param,
+  Post,
+  type INestApplication,
+} from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
-import { ThrottlerModule } from '@nestjs/throttler';
+import { Throttle, ThrottlerModule } from '@nestjs/throttler';
 
 jest.mock('./required-secret', () => ({
   requireSecret: (_name: string, opts?: { devFallback?: string }) =>
@@ -66,6 +72,23 @@ class ScreensController {
 
   @Get(':id/manifest')
   getManifest(@Param('id') id: string) {
+    return { id };
+  }
+}
+
+/** The route's own ceiling in `gpio.controller.ts`; lower than the device ceiling. */
+const GPIO_EVENT_LIMIT = 30;
+
+/**
+ * The hardware-button route (a wired panic button reports here). Its own
+ * ceiling is the lowest of the listed device routes, so its bucket is the
+ * cheapest one to spend.
+ */
+@Controller('api/v1/screens')
+class GpioController {
+  @Post(':id/gpio-event')
+  @Throttle({ default: { limit: GPIO_EVENT_LIMIT, ttl: 60_000 } })
+  gpioEvent(@Param('id') id: string) {
     return { id };
   }
 }
@@ -130,7 +153,7 @@ beforeEach(async () => {
     imports: [
       ThrottlerModule.forRoot({ throttlers: [{ ttl: 60_000, limit: 600 }] }),
     ],
-    controllers: [ScreensController],
+    controllers: [ScreensController, GpioController],
     providers: [{ provide: APP_GUARD, useClass: ClientIpThrottlerGuard }],
   }).compile();
   app = moduleRef.createNestApplication({ logger: false });
@@ -174,12 +197,31 @@ async function burst(
   return tally;
 }
 
+async function buttonEvent(token: string, address: string): Promise<number> {
+  const res = await request(http)
+    .post(`/api/v1/screens/${SCREEN}/gpio-event`)
+    .set('Authorization', `Bearer ${token}`)
+    .set('X-Forwarded-For', address)
+    .send({});
+  return res.status;
+}
+
+async function buttonBurst(token: string, address: string, count: number) {
+  const tally: Record<number, number> = {};
+  for (let sent = 0; sent < count; sent += 1) {
+    const s = await buttonEvent(token, address);
+    tally[s] = (tally[s] ?? 0) + 1;
+  }
+  return tally;
+}
+
 const ELSEWHERE = '198.51.100.7';
 const THE_VENUE = '203.0.113.20';
 
 it('the stand-in handlers are listed device routes', () => {
   expect(DEVICE_THROTTLE_ROUTES).toContain('ScreensController#getEmergencyRev');
   expect(DEVICE_THROTTLE_ROUTES).toContain('ScreensController#getManifest');
+  expect(DEVICE_THROTTLE_ROUTES).toContain('GpioController#gpioEvent');
 });
 
 describe.each([
@@ -198,6 +240,19 @@ describe.each([
       expect(await poll(current(), route, THE_VENUE)).toBe(200);
     },
   );
+
+  it("does not count against the screen's own hardware-button event", async () => {
+    // The route's own ceiling (30 a minute) is the whole bucket here.
+    const spent = await buttonBurst(other(), ELSEWHERE, GPIO_EVENT_LIMIT);
+    expect(spent).toEqual({ 201: GPIO_EVENT_LIMIT });
+
+    expect(await buttonEvent(current(), THE_VENUE)).toBe(201);
+  });
+
+  it("is itself still bounded at the hardware-button route's own ceiling", async () => {
+    const tally = await buttonBurst(other(), ELSEWHERE, GPIO_EVENT_LIMIT + 5);
+    expect(tally).toEqual({ 201: GPIO_EVENT_LIMIT, 429: 5 });
+  });
 
   it('is itself still bounded at the per-device ceiling', async () => {
     const tally = await burst(
@@ -231,6 +286,11 @@ describe("the screen's own credential", () => {
     });
     expect(await poll(current(), 'emergency-rev', THE_VENUE)).toBe(429);
     expect(await poll(current(), 'emergency-rev', ELSEWHERE)).toBe(429);
+  });
+
+  it("keeps the hardware-button route's own ceiling", async () => {
+    const tally = await buttonBurst(current(), THE_VENUE, GPIO_EVENT_LIMIT + 5);
+    expect(tally).toEqual({ 201: GPIO_EVENT_LIMIT, 429: 5 });
   });
 
   it('is counted per route, as before', async () => {
