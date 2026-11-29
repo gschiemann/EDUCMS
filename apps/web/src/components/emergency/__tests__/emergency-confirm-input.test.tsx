@@ -65,9 +65,10 @@ const WRONG_FOR = (word: string, other: string) => [
 const NBSP = '\u00a0';
 const ENDS = (word: string) => [word, `${word} `, ` ${word}`, `  ${word}  `, `${word}${NBSP}`, `${word}\t`, `${word}\n`, `\t${NBSP}${word}`];
 
-/** The two shapes of the Enter that commits an IME composition (the second is Safari's). */
+/** The shapes of the Enter that commits an IME composition (the last is Safari's). */
 const IME_ENTERS = [
   { key: 'Enter', isComposing: true, keyCode: 229 },
+  { key: 'Enter', isComposing: true, keyCode: 13 },
   { key: 'Enter', keyCode: 229 },
 ];
 
