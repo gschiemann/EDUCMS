@@ -48,10 +48,26 @@ one: telemetry 32 KB, play log 64 KB, game state 16 KB, player logs 1 MB. Three 
 | `parameters.too.many` | 413 | `REQUEST_BODY_TOO_MANY_PARAMETERS` |
 | `request.size.invalid` | 400 | `REQUEST_BODY_SIZE_MISMATCH` |
 | `request.aborted` | 400 | `REQUEST_ABORTED` |
+| `querystring.parse.rangeError` (a form nested deeper than 32 levels) | 400 | `REQUEST_BODY_TOO_DEEP` |
+| no `type`; status exactly 400 and a decoder `code` (`Z_*`, `ZSTD_error_*`): a gzip, deflate or zstd body that does not decompress | 400 | `REQUEST_BODY_ENCODING_INVALID` |
 
-Anything else stays a 500: a listed type whose status is not 4xx, an unlisted type
-(`stream.not.readable`, `entity.verify.failed`), an error that merely has a `status` field. The answer
-is the fixed envelope; never the parser's message (V8's JSON error quotes the body), never a stack.
+The last two rows were added in the repair round (see Review). The decoder row is the one refusal
+with no `type`: the parser re-raises the decoder's own stream error with status 400, so the match is
+on that exact shape, not on "has a status".
+
+Anything else stays a 500:
+
+- a listed type whose status is not 4xx;
+- `stream.not.readable` (a parser 500);
+- `entity.verify.failed` (403), deliberately: the parser raises it when a `verify` callback throws,
+  and the only such callbacks (the two webhook raw parsers in `main.ts`) store the bytes and never
+  throw, so reaching it would be a fault in our own callback and should be reported;
+- an error that merely has a `status` field, and a decoder `code` with no status or a status other
+  than 400 (our own zlib call failing);
+- a 400 with no `type` whose `code` is not a decoder code (a socket error while reading, say).
+
+The answer is the fixed envelope; never the parser's message (V8's JSON error quotes the body), never
+a stack.
 
 **One behaviour change a client can see:** a malformed JSON body was already a 400 (Nest maps a
 `SyntaxError`), with the parser's message and code `BAD_REQUEST`; it is now a 400 with
@@ -73,11 +89,21 @@ All from `apps/api`, each through the machine lock. Logs are in the session scra
 | Negative control B: classifier unused in the filter, handler passes through | both specs | 32 failed, 158 passed |
 | Negative control C: remove the same-limit JSON and form parsers | route spec | 10 failed, 144 passed |
 | Restored | both specs | 190 passed |
-| Build | `pnpm turbo run build --filter=api` | 4 tasks successful |
+| **Repair round.** Red (specs written before the fix) | `npx jest --watchman=false src/common/body-parser-errors.http.spec.ts src/common/route-body-parsers.http.spec.ts src/player-logs/player-logs.http.spec.ts` | 56 failed, 238 passed, 294 |
+| Green, same command | | 3 suites, 294 passed, 0 failed |
+| Negative control D1: remove the `querystring.parse.rangeError` row | same command | 11 failed, 283 passed |
+| Negative control D2: the decoder branch returns `null` | same command | 45 failed, 249 passed |
+| Negative control E1 to E4: comment out one mount call in `main.ts` (telemetry, play log, game state, player logs) | same command | 3, 1, 1, 2 failed |
+| Negative control E5: comment out `app.use(bodyParserErrorHandler)` | same command | 2 failed |
+| Negative control E6, E7: the error handler, then the telemetry mount, behind `if (process.env.__never)` | same command | 2 failed each |
+| Negative control E8: the error handler moved above the global parsers | same command | 1 failed |
+| Negative control F1: the route wrapper calls `next()` instead of `next(err)` for a non-413 error | same command | 36 failed, 258 passed |
+| Repair round: green, the area (same command as the area row above) | | 22 suites, 688 passed, 0 failed |
+| Build (re-run after the repair round) | `pnpm turbo run build --filter=api` | 4 tasks successful |
 | Tenant isolation | `node apps/api/tools/check-tenant-isolation.cjs` | 0 unscoped, baseline 0/0 |
 | Env declared | `node apps/api/tools/check-env-declared.cjs` | 0 errors, 0 warnings |
 | Env docs | `node apps/api/tools/generate-env-docs.cjs --check` | both files match |
-| Lint, the six new or rewritten files | `npx eslint <files>` | clean |
+| Lint, the new or rewritten files (repair round: the classifier, the three specs, the reader) | `npx eslint <files>` | clean |
 
 The route spec drives a real Nest app wired in `main.ts` order. Per route, per spelling the router
 accepts (canonical, upper case, mixed case, trailing slash, upper case plus trailing slash, encoded
@@ -86,9 +112,21 @@ handler; a body one byte over the limit is 413 with the route's code and the han
 same body chunked with no `Content-Length` is 413 too. Four spellings the router answers 404 for
 (two trailing slashes, an encoded letter in a fixed segment, a doubled slash, an encoded slash) are
 pinned as 404, which is why no parser needs to cover them. The limit is checked exact on each route
-(at the limit 201, one over 413). The spec also reads `main.ts`: each mount precedes the global JSON
-parser, the error handler follows the last parser, and no hand-written pattern is passed to
-`app.use`.
+(at the limit 201, one over 413).
+
+Added in the repair round. Per route, on the canonical and the upper-case path, seven refusals that
+are not "too large" (malformed JSON, an unread `Content-Encoding`, junk gzip, truncated gzip, junk
+deflate, junk zstd, a 40-level form) each answer their own 4xx with the fixed envelope, the handler
+never runs and nothing is reported. The same bodies are sent down the global chain, with and without
+the error middleware. An absolute-form request target (`POST http://host/PATH`) is pinned per route.
+
+The spec reads `main.ts` from its syntax tree (`apps/api/test/main-bootstrap.ts`, the TypeScript
+compiler API), not from its text. Each of the four mount calls and `app.use(bodyParserErrorHandler)`
+must be exactly one direct statement of `bootstrap()`, in order around the two global parsers; no
+parser call anywhere in the file may sit after the error handler or outside `bootstrap()`; no
+`return` or `throw` statement may precede the handler; no `app.use` may take a RegExp literal or a
+`new` expression. The reader itself is tested against edited copies of `main.ts` (line comment, block
+comment, dead branch, duplicate call). `player-logs.http.spec.ts` uses the same reader.
 
 ## Investigation 1: why the product behaved this way
 
@@ -104,6 +142,13 @@ the spelling the author had in mind proves the pattern matches itself. Two were 
 `main.ts`, so no spec could mount the same thing. Now all four are functions the spec mounts, the
 spec sends every accepted spelling and both parsed content types, and it fails if a hand-written
 pattern returns to `main.ts`.
+
+The first version of this change repeated two of those mistakes, and review caught both. The status
+table was written from the parser's documented `type` list, not from what the installed parser
+raises: a decoder error has no `type`, and the form parser's depth error was missed. And the only
+link between the HTTP spec and what production mounts was a text search of `main.ts`, which a
+commented-out call passes; the API has no unused-import check in the build, in CI lint or in the
+pre-commit hook to catch it either. Both now have a test that goes red.
 
 ## Risk
 
@@ -128,7 +173,20 @@ Revert the commit. No migration, no configuration, no stored data.
 - No WebKit or Chromium run: the change has no browser surface (no file under `apps/web`).
 - No request was sent to a deployed API. Whether the edge in front of Railway normalises case or
   refuses large chunked bodies before they reach the process was not measured.
-- Other routes keep the global 5 MB limit; this change does not survey them.
+- Other routes keep the global 5 MB limit; this change does not survey them. Device and
+  unauthenticated POST routes (render proof, cache status, refresh ack, the OTA state report and
+  others) still buffer up to 5 MB before any guard or the throttle runs. Follow-up: a small global
+  default with 5 MB scoped to the bug-report route. Not started.
+- A Brotli body that does not decompress is not mapped (its decoder codes differ). It cannot reach a
+  parser: `rejectBrotliRequestBody` answers 415 first in `main.ts`. The specs here do not mount that
+  guard, and no Brotli body is sent.
+- A zstd body cut short raised no decoder error on Node 22 here (the stream ends, and the partial
+  text then fails to parse as `REQUEST_BODY_MALFORMED`); only junk zstd is pinned.
+- A bad percent-encoding in a path parameter (`/api/v1/screens/%FF/telemetry`) was already, on
+  `master`, a 400 whose code is `Bad Request` and whose message repeats the path text. Not changed
+  here; follow-up: map `URIError` to a fixed code and message.
+- The syntax-tree check covers statements of `bootstrap()`. It does not prove `bootstrap()` is
+  called, nor catch an `app` variable reassigned to something else.
 
 ## Review
 
@@ -143,3 +201,20 @@ Self-review of the inherited uncommitted work, before finishing it:
 | Webhook raw-body mounts (string paths) | No change needed: a string path in `app.use` is a case-insensitive prefix match, wider than the router |
 | Pre-existing lint errors in `telemetry.controller.ts`, `main.ts`, the filter (183 problems across the four) | Not touched: unrelated to this change, a reformat would bury the diff |
 | A different vendor's review | Open: required before merge |
+
+Repair round, after two independent verifications of the first commit:
+
+| Finding | Disposition |
+|---|---|
+| Must fix: two parser 4xx refusals still answered 500 and were reported: a compressed body that does not decompress (status 400, no `type`, a decoder `code`), and `querystring.parse.rangeError` | Fixed in `body-parser-errors.ts`: `REQUEST_BODY_ENCODING_INVALID` and `REQUEST_BODY_TOO_DEEP`. Specs first (56 red), green 294, negative controls D1 and D2. An error that only has a `status` is still a 500 (the `upstream` 404 spec is unchanged) |
+| Must fix: the `main.ts` assertions were a text search; a commented-out or dead-branch mount passed them and the build | Fixed: `main.ts` is read from its syntax tree. Negative controls E1 to E8 each go red |
+| Should fix: nothing pinned that a route parser passes a non-413 error on (with `next()` the handler ran with no body) | Fixed: seven refusals per route on two spellings; negative control F1, 36 red |
+| Should fix: `player-logs.http.spec.ts` had the same text-search check | Fixed: same reader; control E4 fails in that suite too |
+| Should fix: absolute-form request target not pinned | Fixed: two tests per route |
+| Should fix: "wired like main.ts" overstated | Fixed: the header now says the parser section, and names what is not mounted |
+| Should fix: the inline-pattern check only matched `app.use(/^` | Fixed: any RegExp literal or `new` expression as the first argument of `app.use` |
+| Should fix: `entity.verify.failed` (403) pinned as a 500 against the goal's wording | Kept a 500 on purpose; reason written in the classifier and under the table above |
+| Should fix: protection against the malformed-JSON echo depends on the error handler being last | Fixed in the same check: no parser call may follow the handler, anywhere in `main.ts` |
+| Should fix: bad percent-encoding in a path parameter | Not done: predates this change, named under Unverified |
+| Should fix: other routes on the 5 MB default | Not done: named under Unverified as a follow-up |
+| Found while writing the specs: `supertest` JSON-encodes a `Buffer` sent as `application/json`, so the first draft's "truncated gzip" was not that | Fixed before the red run counted: those requests send exact bytes |

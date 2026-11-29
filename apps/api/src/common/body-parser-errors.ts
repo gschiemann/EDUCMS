@@ -19,9 +19,16 @@
  *     it by any other road.
  *
  * Only the listed `type`s are mapped, and only when the error itself carries a
- * 4xx status. An error that merely has a `status` field (an upstream HTTP
- * client's, say) is NOT a body-parser refusal and stays a 500. The answer
- * never includes the parser's message, the request body, or a stack.
+ * 4xx status. One refusal has no `type`: a compressed body that does not
+ * decompress (see `DECODER_ERROR_CODE`). An error that merely has a `status`
+ * field (an upstream HTTP client's, say) is NOT a body-parser refusal and
+ * stays a 500. The answer never includes the parser's message, the request
+ * body, or a stack.
+ *
+ * Deliberately NOT mapped: `entity.verify.failed` (403). The parser raises it
+ * when a `verify` callback throws; the only such callbacks (the two webhook
+ * raw parsers in main.ts) store the bytes and never throw, so reaching it
+ * would be a fault in our own callback, and that should stay a reported 500.
  */
 import { HttpException } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
@@ -63,7 +70,26 @@ const BODY_PARSER_REFUSALS: Record<string, { code: string; message: string }> =
       code: 'REQUEST_ABORTED',
       message: 'Request was aborted before the body arrived',
     },
+    // The form parser's nesting-depth limit (`a[b][b]…`, deeper than 32).
+    'querystring.parse.rangeError': {
+      code: 'REQUEST_BODY_TOO_DEEP',
+      message: 'Request body is nested too deeply',
+    },
   };
+
+/**
+ * A compressed body (`Content-Encoding: gzip`, `deflate` or `zstd`) that does
+ * not decompress. The parser re-raises the decoder's own stream error with
+ * status 400 and no `type`; all it carries is the decoder's `code`: zlib's
+ * `Z_DATA_ERROR` / `Z_BUF_ERROR` / …, or zstd's `ZSTD_error_*`. (Brotli never
+ * reaches a parser: main.ts refuses it first.)
+ */
+const DECODER_ERROR_CODE = /^(Z_|ZSTD_error_)/;
+const DECODER_REFUSAL: BodyParserRefusal = {
+  status: 400,
+  code: 'REQUEST_BODY_ENCODING_INVALID',
+  message: 'Request body could not be decompressed',
+};
 
 /**
  * The refusal a body-parser error stands for, or `null` when `err` is not a
@@ -74,11 +100,25 @@ export function classifyBodyParserError(
 ): BodyParserRefusal | null {
   if (!err || typeof err !== 'object' || err instanceof HttpException)
     return null;
-  const e = err as { type?: unknown; status?: unknown; statusCode?: unknown };
+  const e = err as {
+    type?: unknown;
+    status?: unknown;
+    statusCode?: unknown;
+    code?: unknown;
+  };
+  const status = typeof e.status === 'number' ? e.status : e.statusCode;
+  if (e.type === undefined) {
+    // Exactly the parser's shape: status 400 and a decoder code. A decoder
+    // error from our own code has no status, and stays a 500.
+    return status === 400 &&
+      typeof e.code === 'string' &&
+      DECODER_ERROR_CODE.test(e.code)
+      ? { ...DECODER_REFUSAL }
+      : null;
+  }
   if (typeof e.type !== 'string') return null;
   if (!Object.prototype.hasOwnProperty.call(BODY_PARSER_REFUSALS, e.type))
     return null;
-  const status = typeof e.status === 'number' ? e.status : e.statusCode;
   if (typeof status !== 'number' || !Number.isInteger(status)) return null;
   if (status < 400 || status > 499) return null;
   return { status, ...BODY_PARSER_REFUSALS[e.type] };

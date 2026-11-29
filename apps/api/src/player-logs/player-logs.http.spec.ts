@@ -14,14 +14,13 @@
  * doubles.
  */
 import 'reflect-metadata';
-import { readFileSync } from 'fs';
-import { join } from 'path';
 import request from 'supertest';
 import { json, urlencoded } from 'express';
 import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import { PlayerLogsController } from './player-logs.controller';
 import { mountPlayerLogsBodyParser } from './player-logs-body';
+import { readMainBootstrap } from '../../test/main-bootstrap';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../realtime/redis.service';
 import { verifyDeviceForScreen } from '../screens/device-auth';
@@ -129,9 +128,12 @@ it('a body over 1 MB is refused by the parser before the handler or the verifier
 });
 
 it('main.ts mounts the route parser BEFORE the global JSON parser', () => {
-  const main = readFileSync(join(__dirname, '..', 'main.ts'), 'utf8');
-  const mount = main.indexOf('mountPlayerLogsBodyParser(app)');
-  const globalJson = main.indexOf("expressBody.json({ limit: '5mb' })");
+  // Read from the syntax tree: a commented-out call is not a statement.
+  const main = readMainBootstrap();
+  const mount = main.indexOfCall('mountPlayerLogsBodyParser(app)');
+  const globalJson = main.indexOfCall(
+    "app.use(expressBody.json({ limit: '5mb' }))",
+  );
   expect(mount).toBeGreaterThan(-1);
   expect(globalJson).toBeGreaterThan(-1);
   expect(mount).toBeLessThan(globalJson);

@@ -9,9 +9,11 @@
  * through the 5 MB parser (and an upper-cased player-logs upload arrived with
  * no body at all).
  *
- * The app here is wired like main.ts: the global filter, the four route
- * mounts (the same functions main.ts calls), the global parsers, then the
- * body-parser error handler. The controllers are stand-ins declared with the
+ * The app here is wired like the parser section of main.ts: the global filter,
+ * the four route mounts (the same functions main.ts calls), the global
+ * parsers, then the body-parser error handler (main.ts's other middleware,
+ * such as compression and helmet, is not mounted here). That main.ts really
+ * makes those calls, in that order, is read from its syntax tree at the end. The controllers are stand-ins declared with the
  * real routes' paths (checked against the real controllers' source below);
  * what is under test is the parser layer in front of them.
  *
@@ -24,6 +26,7 @@ import * as fs from 'fs';
 import * as http from 'http';
 import * as path from 'path';
 import type { AddressInfo } from 'net';
+import * as zlib from 'zlib';
 import request from 'supertest';
 import { json, urlencoded } from 'express';
 import { Test } from '@nestjs/testing';
@@ -47,6 +50,10 @@ import {
 import { TELEMETRY_MAX_BODY_BYTES } from '../telemetry/telemetry.schema';
 import { PLAY_LOG_MAX_BODY_BYTES } from '../play-log/play-log.policy';
 import { GAME_STATE_MAX_BODY_BYTES } from '../screens/game-state';
+import {
+  isPatternArgument,
+  readMainBootstrap,
+} from '../../test/main-bootstrap';
 
 jest.mock('@sentry/nestjs', () => ({
   withScope: jest.fn(),
@@ -378,6 +385,202 @@ describe.each(ROUTES)('$name', (route) => {
 });
 
 /**
+ * A request line in absolute form (`POST http://host/path HTTP/1.1`), which
+ * Node accepts and the router matches by its path alone.
+ */
+function postAbsoluteForm(
+  url: string,
+  contentType: string,
+  body: string,
+): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        host: '127.0.0.1',
+        port,
+        method: 'POST',
+        path: `http://127.0.0.1:${port}${url}`,
+        headers: {
+          'Content-Type': contentType,
+          'Content-Length': Buffer.byteLength(body),
+        },
+      },
+      (res) => {
+        let text = '';
+        res.setEncoding('utf8');
+        res.on('data', (d: string) => (text += d));
+        res.on('end', () =>
+          resolve({ status: res.statusCode ?? 0, body: text }),
+        );
+      },
+    );
+    req.on('error', (e: NodeJS.ErrnoException) => {
+      if (e.code !== 'EPIPE' && e.code !== 'ECONNRESET') reject(e);
+    });
+    req.end(body);
+  });
+}
+
+describe.each(ROUTES)(
+  '$name, with an absolute-form request target',
+  (route) => {
+    const url = route.template.toUpperCase().replace('ID', ID);
+
+    it('the router accepts it, and the route parser reads the body', async () => {
+      const res = await postAbsoluteForm(
+        url,
+        route.contentType,
+        route.body(64),
+      );
+      expect(res.status).toBe(201);
+      expect(JSON.parse(res.body)).toEqual({
+        reached: route.name,
+        bodyType: route.parsedBodyType,
+      });
+    });
+
+    it('a body one byte over the limit is refused 413 and the handler never runs', async () => {
+      const res = await postAbsoluteForm(
+        url,
+        route.contentType,
+        route.body(route.limit + 1),
+      );
+      expect(res.status).toBe(413);
+      expect((JSON.parse(res.body) as { code: string }).code).toBe(
+        route.tooLargeCode,
+      );
+      expect(reached).toHaveLength(0);
+    });
+  },
+);
+
+/**
+ * A route-scoped parser refuses more than oversize bodies. Every OTHER
+ * refusal must leave the route's parser as an error too: if the route's
+ * wrapper swallowed it, the body would already be consumed, the global parser
+ * would skip it, and the handler would run with no body at all.
+ */
+const MARKER = 'PRIVATE_MARKER_c41d';
+const JUNK = Buffer.from(`${MARKER} is not a compressed stream, at all`);
+
+const PARSER_REFUSALS: {
+  name: string;
+  status: number;
+  code: string;
+  message: string;
+  /** Headers and body for `route`; `contentType` defaults to the route's own. */
+  build: (route: RouteCase) => {
+    contentType: string;
+    encoding?: string;
+    body: Buffer;
+  };
+}[] = [
+  {
+    name: 'a JSON body that is not valid JSON',
+    status: 400,
+    code: 'REQUEST_BODY_MALFORMED',
+    message: 'Request body could not be parsed',
+    build: () => ({
+      contentType: 'application/json',
+      body: Buffer.from(`${MARKER} is not json`),
+    }),
+  },
+  {
+    name: 'a Content-Encoding the server does not read',
+    status: 415,
+    code: 'REQUEST_BODY_ENCODING_UNSUPPORTED',
+    message: 'Unsupported content encoding',
+    build: (route) => ({
+      contentType: route.contentType,
+      encoding: 'compress',
+      body: Buffer.from(route.body(64)),
+    }),
+  },
+  {
+    name: 'a gzip body that is not gzip',
+    status: 400,
+    code: 'REQUEST_BODY_ENCODING_INVALID',
+    message: 'Request body could not be decompressed',
+    build: (route) => ({
+      contentType: route.contentType,
+      encoding: 'gzip',
+      body: JUNK,
+    }),
+  },
+  {
+    name: 'a gzip body cut short',
+    status: 400,
+    code: 'REQUEST_BODY_ENCODING_INVALID',
+    message: 'Request body could not be decompressed',
+    build: (route) => ({
+      contentType: route.contentType,
+      encoding: 'gzip',
+      body: zlib.gzipSync(Buffer.from(route.body(4096))).subarray(0, 20),
+    }),
+  },
+  {
+    name: 'a deflate body that is not deflate',
+    status: 400,
+    code: 'REQUEST_BODY_ENCODING_INVALID',
+    message: 'Request body could not be decompressed',
+    build: (route) => ({
+      contentType: route.contentType,
+      encoding: 'deflate',
+      body: JUNK,
+    }),
+  },
+  {
+    name: 'a zstd body that is not zstd',
+    status: 400,
+    code: 'REQUEST_BODY_ENCODING_INVALID',
+    message: 'Request body could not be decompressed',
+    build: (route) => ({
+      contentType: route.contentType,
+      encoding: 'zstd',
+      body: JUNK,
+    }),
+  },
+  {
+    name: 'a form nested deeper than the parser allows',
+    status: 400,
+    code: 'REQUEST_BODY_TOO_DEEP',
+    message: 'Request body is nested too deeply',
+    build: () => ({
+      contentType: 'application/x-www-form-urlencoded',
+      body: Buffer.from(`a${'[b]'.repeat(40)}=${MARKER}`),
+    }),
+  },
+];
+
+describe.each(ROUTES)('$name, sent', (route) => {
+  describe.each(PARSER_REFUSALS)('$name', (refusal) => {
+    it.each([
+      ['canonical', route.template.replace('ID', ID)],
+      ['UPPER CASE', route.template.toUpperCase().replace('ID', ID)],
+    ])(
+      'on the %s path it is refused with its own 4xx, and the handler never runs',
+      async (_spelling, url) => {
+        const { contentType, encoding, body } = refusal.build(route);
+        let req = request(server).post(url).set('Content-Type', contentType);
+        if (encoding) req = req.set('Content-Encoding', encoding);
+        // `serialize`: send these exact bytes (superagent would otherwise
+        // JSON-encode a Buffer sent as application/json).
+        const res = await req.serialize((b) => b as string).send(body);
+        expect(res.status).toBe(refusal.status);
+        expect(res.body).toEqual({
+          error: true,
+          code: refusal.code,
+          message: refusal.message,
+        });
+        expect(res.text).not.toContain(MARKER);
+        expect(reached).toHaveLength(0);
+        expect(sentry.withScope).not.toHaveBeenCalled();
+      },
+    );
+  });
+});
+
+/**
  * Content types a GLOBAL parser reads. A route's own parser claims one type;
  * a body of another type the global JSON or form parser reads must meet the
  * route's limit as well, or the type is a way round it.
@@ -436,35 +639,142 @@ describe.each(ROUTES)('$name, sent as', (route) => {
   });
 });
 
+/**
+ * main.ts really makes the calls this spec mounts, in this order. Read from
+ * the syntax tree (test/main-bootstrap.ts), not the text: a commented-out
+ * call, or one inside a branch, is not a direct statement of bootstrap().
+ */
 describe('main.ts', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.ts'), 'utf8');
-  const globalJson = main.indexOf("expressBody.json({ limit: '5mb' })");
-  const globalForm = main.indexOf(
-    "expressBody.urlencoded({ limit: '5mb', extended: true })",
+  const main = readMainBootstrap();
+  const GLOBAL_JSON = "app.use(expressBody.json({ limit: '5mb' }))";
+  const GLOBAL_FORM =
+    "app.use(expressBody.urlencoded({ limit: '5mb', extended: true }))";
+  const ERROR_HANDLER = 'app.use(bodyParserErrorHandler)';
+  const MOUNTS = [
+    'mountTelemetryBodyParser',
+    'mountPlayLogBodyParser',
+    'mountGameStateBodyParser',
+    'mountPlayerLogsBodyParser',
+  ];
+  /** A call that puts a body parser on the app. */
+  const isParserCall = (callee: string) =>
+    /^expressBody\.(json|urlencoded|raw|text)$/.test(callee) ||
+    /(^|\.)useBodyParser$/.test(callee) ||
+    /^mount\w*BodyParser$/.test(callee);
+
+  it.each(MOUNTS)(
+    'calls %s(app) once, as a statement of bootstrap(), BEFORE the global JSON parser',
+    (mount) => {
+      expect(main.indexOfCall(`${mount}(app)`)).toBeLessThan(
+        main.indexOfCall(GLOBAL_JSON),
+      );
+      // …and nowhere else (not a second time inside a branch or a callback).
+      expect(main.calls.filter((c) => c.callee === mount)).toHaveLength(1);
+    },
   );
 
-  it.each([
-    'mountTelemetryBodyParser(app)',
-    'mountPlayLogBodyParser(app)',
-    'mountGameStateBodyParser(app)',
-    'mountPlayerLogsBodyParser(app)',
-  ])('calls %s BEFORE the global JSON parser', (call) => {
-    expect(globalJson).toBeGreaterThan(-1);
-    expect(main.indexOf(call)).toBeGreaterThan(-1);
-    expect(main.indexOf(call)).toBeLessThan(globalJson);
+  it('mounts the body-parser error handler once, as a statement of bootstrap(), AFTER the last parser', () => {
+    const handler = main.indexOfCall(ERROR_HANDLER);
+    expect(main.indexOfCall(GLOBAL_FORM)).toBeGreaterThan(
+      main.indexOfCall(GLOBAL_JSON),
+    );
+    expect(handler).toBeGreaterThan(main.indexOfCall(GLOBAL_FORM));
+    expect(
+      main.calls.filter((c) => c.args.includes('bodyParserErrorHandler')),
+    ).toHaveLength(1);
+    // No parser anywhere in the file is mounted after it (or outside
+    // bootstrap()): its refusals would never reach the handler.
+    const parsers = main.calls.filter((c) => isParserCall(c.callee));
+    expect(parsers.length).toBeGreaterThanOrEqual(MOUNTS.length + 2);
+    for (const parser of parsers) {
+      expect({
+        callee: parser.callee,
+        beforeHandler:
+          parser.statementIndex >= 0 && parser.statementIndex < handler,
+      }).toEqual({ callee: parser.callee, beforeHandler: true });
+    }
   });
 
-  it('mounts the body-parser error handler AFTER the last parser', () => {
-    const handler = main.indexOf('app.use(bodyParserErrorHandler)');
-    expect(globalForm).toBeGreaterThan(globalJson);
-    expect(handler).toBeGreaterThan(globalForm);
+  it('nothing ends bootstrap() before the error handler is mounted', () => {
+    // A `return` or `throw` placed above the mounts would leave them dead.
+    const handler = main.indexOfCall(ERROR_HANDLER);
+    const exits = main.statements
+      .slice(0, handler)
+      .filter((s) => /^(return|throw)\b/.test(s.text));
+    expect(exits).toEqual([]);
   });
 
   it('has no inline route-scoped parser left with a hand-written pattern', () => {
     // Every route-scoped JSON/text parser goes through a mount function whose
-    // pattern this spec exercises; a RegExp literal handed to app.use() here
-    // would be one it does not.
-    expect(main).not.toMatch(/app\.use\(\s*\/\^/);
+    // pattern this spec exercises; a RegExp (a literal or `new RegExp`) handed
+    // to app.use() here would be one it does not.
+    const uses = main.calls.filter((c) => c.callee === 'app.use');
+    expect(uses.length).toBeGreaterThan(0);
+    expect(
+      uses.filter((c) => isPatternArgument(c.firstArgKind)).map((c) => c.args),
+    ).toEqual([]);
+  });
+});
+
+/**
+ * The reader itself: it must not count what is not a statement. Each case is
+ * main.ts with one edit that the old text search could not see.
+ */
+describe('reading main.ts from its syntax tree', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'main.ts'), 'utf8');
+  const edit = (from: string, to: string) => {
+    expect(source.split(from)).toHaveLength(2);
+    return readMainBootstrap(source.replace(from, to));
+  };
+
+  it.each([
+    'mountTelemetryBodyParser(app);',
+    'mountPlayLogBodyParser(app);',
+    'mountGameStateBodyParser(app);',
+    'mountPlayerLogsBodyParser(app);',
+    'app.use(bodyParserErrorHandler);',
+  ])('does not find `%s` once it is commented out', (call) => {
+    const edited = edit(call, `// ${call}`);
+    expect(() => edited.indexOfCall(call.replace(/;$/, ''))).toThrow(/found 0/);
+  });
+
+  it.each([
+    'mountTelemetryBodyParser(app);',
+    'app.use(bodyParserErrorHandler);',
+  ])('does not find `%s` inside a block comment either', (call) => {
+    const edited = edit(call, `/* ${call} */`);
+    expect(() => edited.indexOfCall(call.replace(/;$/, ''))).toThrow(/found 0/);
+  });
+
+  it.each([
+    'mountTelemetryBodyParser(app);',
+    'app.use(bodyParserErrorHandler);',
+  ])('does not count `%s` inside a branch as a statement', (call) => {
+    const edited = edit(call, `if (process.env.NEVER_SET) ${call}`);
+    expect(() => edited.indexOfCall(call.replace(/;$/, ''))).toThrow(/found 0/);
+  });
+
+  it('refuses a call that appears twice', () => {
+    const call = 'mountTelemetryBodyParser(app);';
+    const edited = edit(call, `${call}\n  ${call}`);
+    expect(() => edited.indexOfCall(call.replace(/;$/, ''))).toThrow(/found 2/);
+  });
+
+  it("is not confused by the `'*/*'` in main.ts's raw parsers", () => {
+    expect(source).toContain("type: '*/*'");
+    expect(readMainBootstrap(source).statements.length).toBeGreaterThan(20);
+  });
+
+  it('sees a RegExp handed to app.use(), literal or constructed', () => {
+    const call = 'mountTelemetryBodyParser(app);';
+    for (const first of ['/\\/api\\/x/i', "new RegExp('/api/x')"]) {
+      const edited = edit(call, `app.use(${first}, expressBody.json());`);
+      expect(
+        edited.calls.filter(
+          (c) => c.callee === 'app.use' && isPatternArgument(c.firstArgKind),
+        ),
+      ).toHaveLength(1);
+    }
   });
 });
 

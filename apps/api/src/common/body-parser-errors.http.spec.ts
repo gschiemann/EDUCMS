@@ -12,6 +12,7 @@
  * leaves the handler out, to prove the filter is a backstop on its own.
  */
 import 'reflect-metadata';
+import * as zlib from 'zlib';
 import request from 'supertest';
 import { json, urlencoded } from 'express';
 import { Test } from '@nestjs/testing';
@@ -97,6 +98,50 @@ function expectRefusal(
   expect(sentry.withScope).not.toHaveBeenCalled();
 }
 
+const JUNK = Buffer.from(`${MARKER} is not a compressed stream, at all`);
+
+/** Bodies whose Content-Encoding the parser reads, and which do not decode. */
+const BROKEN_COMPRESSED: {
+  name: string;
+  encoding: string;
+  contentType: string;
+  body: () => Buffer;
+}[] = [
+  {
+    name: 'a gzip JSON body that is not gzip',
+    encoding: 'gzip',
+    contentType: 'application/json',
+    body: () => JUNK,
+  },
+  {
+    name: 'a gzip JSON body cut short',
+    encoding: 'gzip',
+    contentType: 'application/json',
+    body: () =>
+      zlib
+        .gzipSync(Buffer.from(`{"k":"${MARKER.repeat(400)}"}`))
+        .subarray(0, 20),
+  },
+  {
+    name: 'a deflate JSON body that is not deflate',
+    encoding: 'deflate',
+    contentType: 'application/json',
+    body: () => JUNK,
+  },
+  {
+    name: 'a zstd JSON body that is not zstd',
+    encoding: 'zstd',
+    contentType: 'application/json',
+    body: () => JUNK,
+  },
+  {
+    name: 'a gzip form body that is not gzip',
+    encoding: 'gzip',
+    contentType: 'application/x-www-form-urlencoded',
+    body: () => JUNK,
+  },
+];
+
 describe.each([
   { name: 'wired like main.ts', errorHandler: true },
   { name: 'with the global filter alone (backstop)', errorHandler: false },
@@ -154,6 +199,42 @@ describe.each([
       415,
       'REQUEST_BODY_CHARSET_UNSUPPORTED',
       'Unsupported charset',
+    );
+  });
+
+  // A compressed body that does not decompress. The parser re-raises the
+  // decoder's own error with status 400 and NO `type`, only the decoder's
+  // `code`; it answered 500 and was reported as a server fault.
+  it.each(BROKEN_COMPRESSED)(
+    '$name is a 400',
+    async ({ encoding, contentType, body }) => {
+      const res = await request(http)
+        .post('/api/v1/echo')
+        .set('Content-Type', contentType)
+        .set('Content-Encoding', encoding)
+        // Send these exact bytes (superagent would otherwise JSON-encode a
+        // Buffer sent as application/json).
+        .serialize((b) => b as string)
+        .send(body());
+      expectRefusal(
+        res,
+        400,
+        'REQUEST_BODY_ENCODING_INVALID',
+        'Request body could not be decompressed',
+      );
+    },
+  );
+
+  it('a form nested deeper than the parser allows is a 400', async () => {
+    const res = await request(http)
+      .post('/api/v1/echo')
+      .set('Content-Type', 'application/x-www-form-urlencoded')
+      .send(`a${'[b]'.repeat(40)}=${MARKER}`);
+    expectRefusal(
+      res,
+      400,
+      'REQUEST_BODY_TOO_DEEP',
+      'Request body is nested too deeply',
     );
   });
 });
@@ -237,6 +318,7 @@ describe('classifyBodyParserError', () => {
     ['parameters.too.many', 413, 'REQUEST_BODY_TOO_MANY_PARAMETERS'],
     ['request.size.invalid', 400, 'REQUEST_BODY_SIZE_MISMATCH'],
     ['request.aborted', 400, 'REQUEST_ABORTED'],
+    ['querystring.parse.rangeError', 400, 'REQUEST_BODY_TOO_DEEP'],
   ])('%s (%i) → %s, with the parser status', (type, status, code) => {
     const refusal = classifyBodyParserError(bp(type, status, { body: MARKER }));
     expect(refusal).toMatchObject({ status, code });
@@ -254,6 +336,30 @@ describe('classifyBodyParserError', () => {
     ['an unlisted type with a 4xx', bp('entity.verify.failed', 403)],
     ['a prototype key as type', bp('constructor', 400)],
     ['a status and no type', Object.assign(new Error('x'), { status: 404 })],
+    [
+      'a decoder code with a status that is not 400',
+      Object.assign(new Error('x'), { status: 404, code: 'Z_DATA_ERROR' }),
+    ],
+    [
+      'a decoder code with a 5xx status',
+      Object.assign(new Error('x'), { status: 500, code: 'Z_DATA_ERROR' }),
+    ],
+    [
+      'a decoder code with no status (our own zlib call failing)',
+      Object.assign(new Error('x'), { code: 'Z_DATA_ERROR' }),
+    ],
+    [
+      'a 400 whose code is not a decoder code',
+      Object.assign(new Error('x'), { status: 400, code: 'ECONNRESET' }),
+    ],
+    [
+      'a 400 whose code only contains a decoder prefix',
+      Object.assign(new Error('x'), { status: 400, code: 'NOT_Z_DATA_ERROR' }),
+    ],
+    [
+      'a 400 with a non-string code',
+      Object.assign(new Error('x'), { status: 400, code: -3 }),
+    ],
     ['a plain Error', new Error('x')],
     ['an HttpException', new HttpException({ type: 'entity.too.large' }, 413)],
     ['a string', 'entity.too.large'],
@@ -262,6 +368,26 @@ describe('classifyBodyParserError', () => {
   ])('%s is not a refusal (stays a 500)', (_name, err) => {
     expect(classifyBodyParserError(err)).toBeNull();
   });
+});
+
+describe('classifyBodyParserError, a body that did not decompress', () => {
+  it.each([['Z_DATA_ERROR'], ['Z_BUF_ERROR'], ['ZSTD_error_prefix_unknown']])(
+    'status 400, no type, code %s → REQUEST_BODY_ENCODING_INVALID',
+    (code) => {
+      const err = Object.assign(new Error(`decoder said: ${MARKER}`), {
+        status: 400,
+        statusCode: 400,
+        expose: true,
+        code,
+      });
+      const refusal = classifyBodyParserError(err);
+      expect(refusal).toEqual({
+        status: 400,
+        code: 'REQUEST_BODY_ENCODING_INVALID',
+        message: 'Request body could not be decompressed',
+      });
+    },
+  );
 });
 
 describe('AllExceptionsFilter, called directly', () => {
