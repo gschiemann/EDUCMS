@@ -15,18 +15,26 @@
  *
  *   1. `CONFIRM_INPUT_PROPS` turns the keyboard's rewriting off — no
  *      autocorrect, no suggestions from spell check, no autofill, capitals
- *      by default (both fields upper-case what is typed anyway).
- *      `spellCheck={false}` is also what keeps the dashboard's focus-time
- *      spell-check default (`spellcheck-default.ts`) away from this field: it
- *      never touches a field that states its own choice.
- *   2. `confirmMatches` ignores whitespace at the START and END of what was
- *      typed, and nothing else.
+ *      by default. `spellCheck={false}` is also what keeps the dashboard's
+ *      focus-time spell-check default (`spellcheck-default.ts`) away from
+ *      this field: it never touches a field that states its own choice.
+ *   2. `typedConfirms` is the comparison a field uses: the field's value AS
+ *      TYPED, upper-cased here, whitespace at its START and END ignored, and
+ *      nothing else. The field never rewrites its own value (the capitals on
+ *      screen are CSS): a page that replaces the text while a keyboard is
+ *      still composing the word fights the keyboard, and the word can come
+ *      out doubled. `confirmMatches` is the exact half of it.
+ *   3. `isConfirmEnter` is the Enter that submits. The Enter that commits an
+ *      IME composition (a Chinese, Japanese or Korean keyboard commits Latin
+ *      letters with it) is not a submit and must never send or end an alert.
  *
  * What this deliberately does NOT do — the confirmation is a safeguard, and
- * it is exactly as strict about the WORD as it was: no case folding of its
- * own (the fields upper-case on input, as before), no partial word, no
- * near-miss, no whitespace inside the word, no other word. An empty word
- * never matches.
+ * it is exactly as strict about the WORD as it was: no partial word, no
+ * near-miss, no whitespace inside the word, no other word, no folding of
+ * look-alike letters (a full-width letter, or the dotted capital a Turkish
+ * layout produces for the i key, is not the letter — a decision, recorded in
+ * the handoff), and upper-casing is the only case handling, as before. An
+ * empty word never matches.
  */
 
 /** Spread onto a typed-confirmation `<input>`. Attributes only — no handlers. */
@@ -39,9 +47,35 @@ export const CONFIRM_INPUT_PROPS = {
 
 /**
  * True when `typed`, with leading and trailing whitespace removed, is exactly
- * `word`. The one comparison behind both the send button and the Enter key.
+ * `word`. No case handling of its own.
  */
 export function confirmMatches(typed: string | null | undefined, word: string | null | undefined): boolean {
   if (typeof typed !== 'string' || typeof word !== 'string' || word === '') return false;
   return typed.trim() === word;
+}
+
+/**
+ * The one comparison behind a field's send button, its Enter key and its
+ * handler's own guard: the field's value as typed, upper-cased, against the
+ * (upper-case) word.
+ */
+export function typedConfirms(value: string | null | undefined, word: string | null | undefined): boolean {
+  return typeof value === 'string' && confirmMatches(value.toUpperCase(), word);
+}
+
+/**
+ * True for an Enter keydown that is a submit. False for the Enter that commits
+ * an IME composition: `isComposing` while it is open, and keyCode 229 for
+ * Safari, which sends that Enter after `compositionend` with `isComposing`
+ * already false.
+ */
+export function isConfirmEnter(e: {
+  key: string;
+  keyCode?: number;
+  isComposing?: boolean;
+  nativeEvent?: { isComposing?: boolean };
+}): boolean {
+  if (e.key !== 'Enter') return false;
+  if (e.isComposing === true || e.nativeEvent?.isComposing === true) return false;
+  return e.keyCode !== 229;
 }

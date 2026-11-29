@@ -11,7 +11,7 @@ import { useOverlayLock } from '@/hooks/use-overlay-lock';
 import { useTenantStatus } from '@/hooks/use-api';
 import { canSendAllClear, hasPanicAuthority } from '@/lib/emergency-capability';
 import { fetchActiveAlerts } from '@/lib/emergency-api';
-import { CONFIRM_INPUT_PROPS, confirmMatches } from '@/lib/emergency-confirm';
+import { CONFIRM_INPUT_PROPS, isConfirmEnter, typedConfirms } from '@/lib/emergency-confirm';
 import {
   activeAlertLabel,
   allAlertsAreDrills,
@@ -225,7 +225,7 @@ export function EmergencyOverlay() {
   // before targeting existed (only when a tenant-wide alert is known).
   const canSubmit =
     mayClear &&
-    confirmMatches(confirmKey, 'CLEAR') &&
+    typedConfirms(confirmKey, 'CLEAR') &&
     !isPending &&
     (selected !== null || (alerts.length === 0 && tenantWideActive));
 
@@ -512,7 +512,10 @@ export function EmergencyOverlay() {
                   id="all-clear-input"
                   type="text"
                   value={confirmKey}
-                  onChange={(e) => setConfirmKey(e.target.value.toUpperCase())}
+                  // Kept as typed (the capitals on screen are the `uppercase`
+                  // class): the page never rewrites a word a keyboard is
+                  // still composing.
+                  onChange={(e) => setConfirmKey(e.target.value)}
                   // Keyboard equivalence (a11y §18-1), as the trigger modal's
                   // confirm field has: Enter fires the SAME guarded
                   // handleAllClear, which returns unless canSubmit (CLEAR typed,
@@ -520,10 +523,10 @@ export function EmergencyOverlay() {
                   // flight) — an added keyboard path, not a weaker gate. Enter
                   // that commits an IME composition is not a submit: Safari
                   // sends that Enter AFTER compositionend with isComposing
-                  // false, so keyCode 229 (the IME marker) is checked too.
+                  // false, so keyCode 229 (the IME marker) is checked too —
+                  // both in `isConfirmEnter`, shared with the trigger modal.
                   onKeyDown={(e) => {
-                    const imeCommit = e.nativeEvent.isComposing || e.keyCode === 229;
-                    if (e.key === 'Enter' && !imeCommit && canSubmit) {
+                    if (isConfirmEnter(e) && canSubmit) {
                       e.preventDefault();
                       handleAllClear();
                     }
