@@ -10,6 +10,7 @@
  * No page is opened here; these are checks on the harness itself.
  */
 import { test, expect } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveE2EBase, exportE2EBase } from '../e2e-base';
@@ -50,8 +51,30 @@ test.describe('E2E origin: one derived base', () => {
     expect(preset.PLAYWRIGHT_BASE_URL).toBe('http://localhost:9');
   });
 
-  test('no spec or helper writes the web origin itself', () => {
+  test('the helper specs import follows the environment, in a process of its own', () => {
+    // In CI every origin is the default, so the first test compares :3000 with
+    // :3000 and would pass on a helper that ignores the environment. Load the
+    // real helper in a fresh process on another port, and on none.
+    const webRoot = path.resolve(__dirname, '..', '..');
+    const originWith = (vars: Record<string, string>) => {
+      const env: NodeJS.ProcessEnv = { ...process.env, ...vars };
+      for (const name of ['E2E_BASE', 'E2E_PORT', 'PLAYWRIGHT_BASE_URL', 'NODE_OPTIONS']) {
+        if (!(name in vars)) delete env[name];
+      }
+      return execFileSync(
+        process.execPath,
+        ['--import', 'tsx', '-e', "console.log(require('./tests/e2e/helpers/e2e-origin.ts').E2E_ORIGIN)"],
+        { cwd: webRoot, env, encoding: 'utf8', timeout: 30_000 },
+      ).trim();
+    };
+    expect(originWith({ E2E_PORT: '3299' })).toBe('http://localhost:3299');
+    expect(originWith({ E2E_BASE: 'http://127.0.0.1:3417' })).toBe('http://127.0.0.1:3417');
+    expect(originWith({})).toBe('http://localhost:3000');
+  });
+
+  test('no spec, helper or fixture writes the web origin itself', () => {
     const dir = __dirname;
+    const testsRoot = path.resolve(dir, '..');
     const files: string[] = [];
     const walk = (d: string) => {
       for (const entry of fs.readdirSync(d, { withFileTypes: true })) {
@@ -60,12 +83,25 @@ test.describe('E2E origin: one derived base', () => {
         else if (/\.(ts|tsx|cjs|mjs|js)$/.test(entry.name)) files.push(full);
       }
     };
+    // Specs and their helpers, and the fixtures specs import.
     walk(dir);
-    // The file that resolves the origin for specs, and this one (which names the patterns).
-    const exempt = new Set([path.join(dir, 'helpers', 'e2e-origin.ts'), __filename]);
-    // A literal web origin on the default port, or a private read of the two variables.
-    const literal = /(?:localhost|127\.0\.0\.1):3000\b/;
-    const envRead = /process\.env\.(?:E2E_BASE|E2E_PORT)\b|process\.env\[['"](?:E2E_BASE|E2E_PORT)['"]\]/;
+    walk(path.join(testsRoot, 'fixtures'));
+    // Only this file, which names the patterns. The helper every spec imports
+    // (helpers/e2e-origin.ts) is held to the rule too: it is one line that
+    // calls the resolver, and a literal there would be invisible at the
+    // default port, which is the only port CI runs.
+    const exempt = new Set([__filename]);
+    // A literal web origin on the default port (written out, or as a template
+    // expression), or a private read of the two variables (member, optional
+    // member, index or destructuring).
+    const literal = /(?:localhost|127\.0\.0\.1):(?:3000\b|\$\{\s*['"`]?3000\b)/;
+    const envRead = new RegExp(
+      [
+        String.raw`process\.env\??\.(?:E2E_BASE|E2E_PORT)\b`,
+        String.raw`process\.env(?:\?\.)?\[\s*['"\`](?:E2E_BASE|E2E_PORT)['"\`]\s*\]`,
+        String.raw`\{[^}]*\bE2E_(?:BASE|PORT)\b[^}]*\}\s*=\s*process\.env\b`,
+      ].join('|'),
+    );
     const offenders: string[] = [];
     for (const file of files) {
       if (exempt.has(file)) continue;
@@ -76,10 +112,12 @@ test.describe('E2E origin: one derived base', () => {
         if (inBlock) { if (trimmed.includes('*/')) inBlock = false; return; }
         if (trimmed.startsWith('/*')) { if (!trimmed.includes('*/')) inBlock = true; return; }
         if (trimmed.startsWith('//') || trimmed.startsWith('*')) return;
-        if (literal.test(line) || envRead.test(line)) offenders.push(`${path.relative(dir, file)}:${index + 1}: ${trimmed.slice(0, 120)}`);
+        if (literal.test(line) || envRead.test(line)) offenders.push(`${path.relative(testsRoot, file)}:${index + 1}: ${trimmed.slice(0, 120)}`);
       });
     }
     expect(files.length, 'the scan found the suite').toBeGreaterThan(50);
+    expect(files, 'the helper every spec imports is scanned').toContain(path.join(dir, 'helpers', 'e2e-origin.ts'));
+    expect(files.some((f) => f.startsWith(path.join(testsRoot, 'fixtures') + path.sep)), 'the fixtures are scanned').toBe(true);
     expect(offenders, 'use E2E_ORIGIN from tests/e2e/helpers/e2e-origin.ts (or the baseURL fixture) instead').toEqual([]);
   });
 });
