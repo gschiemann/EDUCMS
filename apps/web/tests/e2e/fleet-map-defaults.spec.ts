@@ -1,9 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 
 // Synthetic continental fleet with one Hawaii office and unresolved Canadian
 // addresses. No customer data or production requests are used by this test.
 const HQ = 'atlas-test-hq';
-const ORIGIN = process.env.E2E_BASE || 'http://localhost:3000';
+const ORIGIN = E2E_ORIGIN;
 const USER = { id: 'atlas-test-user', email: 'atlas@example.test', role: 'DISTRICT_ADMIN', tenantId: HQ };
 const CITIES = [
   [47.61, -122.33], [45.52, -122.68], [37.77, -122.42], [34.05, -118.24],

@@ -15,9 +15,10 @@
  *   E2E_BASE=http://localhost:3157 pnpm exec playwright test -c playwright.sandbox.config.ts tests/e2e/customer-activity.spec.ts
  */
 import { test, expect, type Page } from '@playwright/test';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 
 const T = 'northwind-media';
-const ORIGIN = process.env.E2E_BASE || 'http://localhost:3000';
+const ORIGIN = E2E_ORIGIN;
 const SHOTS = process.env.ACTIVITY_SHOTS;
 const USER = { id: 'me', email: 'pat@northwind.example', firstName: 'Pat', role: 'DISTRICT_ADMIN', tenantId: T, canTriggerPanic: true };
 

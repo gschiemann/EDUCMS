@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 
 const TENANT = { id: 'e2e-followups', name: 'Setup test', slug: 'e2e-followups', vertical: 'K12', parentId: null };
 const USER = { id: 'followups-user', email: 'setup@example.com', role: 'SCHOOL_ADMIN', tenantId: TENANT.id, canTriggerPanic: false };
@@ -25,7 +26,7 @@ async function prepare(page: Page) {
       '/assets': [], '/assets/folders': [], '/branding/me': {},
       '/playlists': [PLAYLIST], [`/playlists/${PLAYLIST.id}`]: PLAYLIST,
     };
-    const headers = { 'Access-Control-Allow-Origin': 'http://localhost:3000', 'Access-Control-Allow-Credentials': 'true', 'Access-Control-Allow-Headers': 'authorization,content-type,x-csrf-token,x-requested-with', 'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS' };
+    const headers = { 'Access-Control-Allow-Origin': E2E_ORIGIN, 'Access-Control-Allow-Credentials': 'true', 'Access-Control-Allow-Headers': 'authorization,content-type,x-csrf-token,x-requested-with', 'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS' };
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     return route.fulfill({ contentType: 'application/json', headers, body: JSON.stringify(bodies[path] ?? []) });
   });

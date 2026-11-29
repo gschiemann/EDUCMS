@@ -10,10 +10,11 @@
  * rename / reorder / delete round-trip exactly like the server.
  */
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 
 const SCHOOL_ID = 'e2e-school';
 const TEMPLATE_ID = 'e2e-pages-template';
-const ORIGIN = process.env.E2E_BASE || 'http://localhost:3000';
+const ORIGIN = E2E_ORIGIN;
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': ORIGIN,
   'Access-Control-Allow-Credentials': 'true',
