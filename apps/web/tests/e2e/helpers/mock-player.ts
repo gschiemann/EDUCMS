@@ -313,7 +313,20 @@ export async function bootMockPlayer(page: Page, opts: BootOptions): Promise<Boo
   await page.route('**/api/v1/player/latest-version-public', (route) => ok(route, {}));
   await page.route('**/api/v1/player/update-check', (route) => ok(route, { available: false }));
   await page.route('**/api/v1/security/**', (route) => route.fulfill({ status: 204, body: '' }));
-  await page.route('**/api/v1/realtime/time*', (route) => ok(route, { serverNow: Date.now() }));
+  // The mock server has ONE clock, the page's, as a real API does: the stub's
+  // AUTH_OK above stamps `serverTime` with the page's `Date.now()`, so this
+  // answer must read the same clock. Node's `Date.now()` here was a second
+  // clock: under a spec's `page.clock.install({ time })` it put the "server"
+  // weeks away (2026-11-24: +44 days), and the player's own re-measure (the
+  // update window's `clock-unverified` path, the stale-drop relearn) then
+  // judged the nightly window on the CI runner's wall clock. When the page
+  // cannot answer (mid-navigation), the measurement fails rather than lies.
+  await page.route('**/api/v1/realtime/time*', async (route) => {
+    // A real protocol round trip, not a page timer: the fake clock neither delays nor advances it.
+    const serverNow = await page.evaluate(() => Date.now()).catch(() => null);
+    if (serverNow === null) return route.abort('failed').catch(() => undefined);
+    return ok(route, { serverNow });
+  });
   // Tiny real PNGs so every <img> decodes instantly. CORS-readable, like
   // Supabase storage: the off-hours update's cover frame re-fetches the
   // active slide with `crossorigin` when the live canvas is tainted.
