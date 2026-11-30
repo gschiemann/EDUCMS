@@ -137,7 +137,8 @@ This is a **proposed** human workflow, not an implemented automation:
      → owner of the affected area; fix within the business day.
 3. **Act.** Use the runbooks in `INCIDENT_RESPONSE.md`. First moves:
    `curl https://<api>/api/v1/health` (is the container up?), check Railway
-   Deploy Logs, check Sentry for the stack trace.
+   Deploy Logs, check Sentry for the stack trace. A customer reporting an
+   alert that is false or will not clear: `INCIDENT_RESPONSE.md` section 2a.
 4. **Recover.** Railway → Restart latest (auto-restart covers most blips: 10
    retries / 300 s); or roll back to the last-good git tag
    (`docs/BACKUP_AND_ROLLBACK.md`).

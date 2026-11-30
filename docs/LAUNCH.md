@@ -15,13 +15,13 @@ Each gate is a yes/no question. The owner answers them; one "no" is a no-go unle
 
 | # | Question | What counts as "yes" | Where |
 |---|---|---|---|
-| 1 | Does every REQUIRED hardware class have a qualification PASS for the player release in the field, or a named, dated override? | The release's section of the matrix has a PASS, or an override with a name and a reason, in every REQUIRED column. An empty cell is "no". | `apps/player/HARDWARE-QUALIFICATION.md`, `docs/player/HARDWARE-QUAL-CHECKLIST.md` |
+| 1 | Does every REQUIRED hardware class have a qualification PASS for the player release in the field, or a named, dated override? | The release's section of the matrix has a PASS, or an override with a name and a reason, for every REQUIRED class (a row of the matrix), on every check (its columns). An empty cell is "no". | `apps/player/HARDWARE-QUALIFICATION.md`, `docs/player/HARDWARE-QUAL-CHECKLIST.md` |
 | 2 | Does a monitor outside our own hosting phone a person when the service fails? | Four checks exist: `/api/v1/health/ready`, `/api/v1/health/emergency-path`, the home page, and `/panic`. A test failure has made a named person's phone ring, not only sent an email. The monitoring guide lists the first three; the `/panic` check is added to them. | `docs/UPTIME_MONITORING.md`, `docs/SLO_AND_ONCALL.md` |
 | 3 | Is the billing position decided? | The owner has written down which plans are sold, how a customer pays on day one, and what happens to screens when a payment fails. | `apps/web/src/content/help/billing.md` |
 | 4 | Do our public claims match the product? | Every statement on the public site, in the help pages and in sales material has been read against what the product does today, and anything not yet true has been removed or reworded. Copy claims only what the evidence proves. | `CLAUDE.md` (the player section) |
 | 5 | Is the post-deploy smoke green on the commit that is live? | `/api/v1/health` reports a `commit` equal to the merge SHA, CI is green on it, and the production smoke run for it passed. | `docs/DEPLOY.md` |
 | 6 | Can a second person restart or roll back the service? | Someone other than the owner has signed in to the hosting consoles, knows the rollback steps and has walked through them once. | `docs/BACKUP_AND_ROLLBACK.md` |
-| 7 | Is the fleet size held? | No new hardware class, no fleet-wide app update and no bulk screen onboarding is planned inside the launch window. The number of live screens on launch day is the number qualified under gate 1. | `apps/player/CLAUDE.md` |
+| 7 | Is the fleet size held? | No new hardware class, no fleet-wide app update and no bulk screen onboarding is planned inside the launch window. Live screens on launch day are only screens of hardware classes that pass gate 1. | `apps/player/CLAUDE.md` |
 
 Also confirm, before answering gate 6, that the newest nightly database backup exists and the weekly restore drill last passed; both are read from their Actions run history (`docs/BACKUP_AND_ROLLBACK.md`).
 

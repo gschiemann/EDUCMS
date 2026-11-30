@@ -2,7 +2,7 @@
 
 Branch `claude/launch-runbooks`, cut from `origin/master` `2cd91e258`. Repository documents only: no product code, no emergency code, no schema, no configuration, no CI definition, no user-facing string. Not pushed; the Lead owns the pull request and the owner approves it.
 
-Who: Claude Fable 5.2, a workflow subagent in Claude Code on the web (author). No review yet; see Review.
+Who: Claude Fable 5.2, a workflow subagent in Claude Code on the web (author). One review round by an independent verifier, then a repair round by the author; see Review.
 
 ## Situation
 
@@ -20,6 +20,7 @@ Three documents in the repository could mislead a reader in launch week, and two
 3. `docs/LAUNCH.md` is new: seven go/no-go gates as yes/no questions with what counts as "yes"; a launch-day checklist; a one-page runbook for bringing one customer live (13 steps, a supervised drill on every screen before the customer is live, four operating rules).
 4. `docs/spec/INCIDENT_RESPONSE.md` gains section 2a, "VenueOS staff: clearing a stuck or false alert on a customer's screens": the customer's administrator clears first; otherwise the owner console, break-glass with a reason (60 minutes), look at what is active, all-clear, verify on a screen and in the audit log, close the access.
 5. `docs/handoffs/2026-11-24-offhours-update-cold-start.md`: the "Who" line now names the three round-1 reviewers as Claude Fable 5.2 and keeps the author as Claude Opus 5.5, with the date of the correction.
+7. Repair round after review: section 2a corrected against the code (see Review), `docs/SLO_AND_ONCALL.md` gains one line pointing a customer-reported stuck alert at section 2a, the archived launch snapshot's banner moved above its title, two gates in `docs/LAUNCH.md` reworded, one `AGENTS.md` row relabelled.
 6. Links: `docs/handoffs/2026-11-10-mobile-remember-me-logout.md` pointed at the old pilot-guide path; it now points at the archived path. `AGENTS.md` ("Where the detail lives") gains two rows, for `docs/LAUNCH.md` and the incident runbook.
 
 ## Evidence
@@ -67,7 +68,7 @@ Revert the commit. Nothing else depends on it.
 ## Unverified
 
 - Section 2a has not been walked end to end by a person on a bench organisation. The button names and the audit actions come from the source, not from a screen.
-- The exact label of the customer page's "Access" tab was taken from the component's section key, not read off the rendered page.
+- The three cases of the Support access card in step 2.2 (request waiting, grant that covers the alert, grant that does not) are read from the component and the policy code; none was reproduced on a bench organisation.
 - Item 5: the reviewer model in the 2026-11-24 handoff was corrected on the Lead's instruction for this track. Nothing in the repository records which model ran those reviewers; the commits prove only the author (Claude Opus 5.5).
 - `docs/LAUNCH.md` gate 3 cites the customer help page on billing as the place the position shows; the decision itself is the owner's and is not written anywhere in the repository yet.
 - Whether the weekly restore drill last passed: read it from the Actions run history, as the rulebook says.
@@ -78,11 +79,22 @@ Revert the commit. Nothing else depends on it.
 2. Approve section 2a as the staff procedure, and say who besides the owner may open break-glass.
 3. Whether the archived pilot guide should be deleted outright instead of kept with a banner. It is kept here because the rulebook says history is not discarded.
 4. Whether the two operating rules that are procedure today (the person who raises clears; a district phones the school first) should also be said in the in-product guide. That would be a user-facing change in three languages and is not part of this track.
+5. Keep or drop the two rows added to the `AGENTS.md` "Where the detail lives" table (`docs/LAUNCH.md` and the incident response runbook). They were not in the brief; they are there so the new documents can be found.
 
 ## Review
 
-No verifier has reviewed this change yet. Findings and their disposition are added here by the Lead as they arrive.
+Round 1: one independent verifier (documents lens: do the documents match the code, do cited paths exist, are links fixed, is it safe for a public repository). It confirmed the moves, the banners, the links, the cited paths and the `docs/LAUNCH.md` claims, and refuted the accuracy of section 2a on three points. The author re-read the code for each and repaired them in a second commit. No second review round has run on the repair.
 
 | # | Reviewer | Finding | Disposition |
 |---|---|---|---|
-| - | - | none yet | - |
+| 1 | Round 1, must fix | Section 2a step 2.2 did not match the Support access card: while a request is waiting the break-glass button is not shown, and a grant limited to other locations neither reaches the alert nor allows break-glass. | Fixed. Step 2.2 now lists four cases read from `SupportAccessCard.tsx`, `support-access.policy.ts` (`grantCoversTenant`) and `breakGlass`: nothing open; request waiting (withdraw first); a grant that covers the alert (use it); a grant that does not (end it, then break-glass). |
+| 2 | Round 1, must fix | The all-clear was described as hold-to-confirm everywhere. The hold is on `/panic` only; the dashboard panel is choose, type `CLEAR`, press the button. | Fixed in step 1 (both places described with their labels from `en.json`) and in step 2.6 (dashboard steps). |
+| 3 | Round 1, must fix | The tab is labelled "Setup access", not "Access". | Fixed, with the `#customer-access` link; removed from Unverified. |
+| 4 | Round 1, should fix | Drill audit actions and the case of an existing customer-approved grant were missing from step 4. | Fixed: `TRIGGER_EMERGENCY_DRILL`, `CLEAR_EMERGENCY_DRILL`, `SUPPORT_ACCESS_APPROVED`, `SUPPORT_ACCESS_INVITED` named. |
+| 5 | Round 1, should fix | Step 2 did not say who confirms the alert is false or stuck. | Fixed: the on-site reporter and, if reachable, the person who raised it; in doubt the alert stays up. |
+| 6 | Round 1, should fix | "Every administrator is emailed" was broader than the code. | Fixed: district administrators anywhere in the organisation and school administrators on the organisation itself; a location's school administrator is told by phone. |
+| 7 | Round 1, should fix | `docs/LAUNCH.md` gate 1 said "column" for a class; gate 7 counted screens against a gate that qualifies classes. | Fixed in both gates. |
+| 8 | Round 1, should fix | The new `AGENTS.md` row read like the existing "Incidents (one file each)" row. | Relabelled "Incident response runbook (severity ladder, false or stuck alert)". Keeping or dropping the two added rows stays an owner decision (5). |
+| 9 | Round 1, should fix | The archived launch snapshot's banner sat below its title. | Fixed: the banner is now the first thing in the file. |
+| 10 | Round 1, should fix | The runbook header's "Last verified" date read as covering section 2a. | Fixed: the header says 2a was added on 2026-11-30 from source and not yet walked. The "(EDU CMS)" in the title is left as is; renaming that document is outside this track. |
+| 11 | Round 1, optional | `docs/SLO_AND_ONCALL.md` could point a customer-reported stuck alert at section 2a. | Done: one line added under "First moves". |
