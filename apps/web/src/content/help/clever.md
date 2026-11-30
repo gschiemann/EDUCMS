@@ -1,54 +1,61 @@
 ---
-title: Connecting Clever for rostering
+title: Staff sync with Clever
 category: Clever
-updated: 2026-10-26
-excerpt: Auto-sync staff, classrooms, and bell schedules from your SIS via Clever's secure data API.
+updated: 2026-11-30
+excerpt: Keep staff accounts in VenueOS in step with your district's Clever directory. What the sync does, what it does not do, and how to connect it.
 ---
 
-# Connecting Clever for rostering
+# Staff sync with Clever
 
-Clever is the most common way US K-12 districts share SIS data with edtech vendors. VenueOS uses Clever to keep staff accounts, classrooms, and bell schedules in sync — so you don't have to re-enter them every August.
+Clever is a common way US K-12 districts share directory data with education software. VenueOS can use a district's Clever connection to create and update **staff accounts**, so you don't have to invite every person by hand.
 
-## What we sync
+This connection is in early access and may not be switched on for your account. If the **Staff sync (Clever)** page says Clever is not set up for your account, contact support before planning around it.
 
-- **Staff users** — email, name, role (mapped from Clever's job title)
-- **Schools** — each Clever school becomes a child location of your district
-- **Sections / classrooms** — powers the Class Schedule Board template
-- **Bell schedules** — where available in Clever; otherwise we use your manually entered schedule
-- **Terms / grading periods** — for countdowns and term-based scheduling
+## What the sync does
 
-We do **not** sync student PII. Student data is scoped to the Clever `students` endpoint and we intentionally do not request it. See our [FERPA statement](/ferpa) for details.
+- **Staff accounts** — creates a VenueOS account for each staff member in your Clever district, with their email, name and a role mapped from their Clever role
+- **Role updates** — when someone's role changes in Clever, their VenueOS role follows on the next sync
+- **Leavers** — an account that came from Clever and is no longer in your Clever district is counted in the sync result as flagged. It is **not** turned off automatically: disable the person under **Settings → Team → People** (see [Inviting staff and assigning roles](/help/invite-users))
+
+## What it does not do
+
+- It does not import classrooms, sections, bell schedules or terms. Enter schedules in VenueOS as usual.
+- It does not create locations from your Clever schools.
+- It does not receive live change notifications from Clever. Changes arrive on the nightly sync, or when you press **Sync now**.
+- It does not request student records. See our [FERPA statement](/ferpa) for details.
+
+Clever staff sync is separate from how people sign in. Staff sign in with Google, Microsoft or your identity provider — see [Setting up single sign-on](/help/sso).
 
 ## Connecting your district
 
-1. In the VenueOS dashboard, as a **Super Admin**, go to **Settings → Connections → Student rosters**.
-2. Click **Connect via Clever OAuth**.
-3. A Clever-hosted consent screen opens. Log in as a Clever district admin and approve the data scopes we request.
-4. You'll be redirected back and the first sync kicks off automatically. Initial syncs for a 10-school district take about 5 minutes.
+1. In the VenueOS dashboard, as a **Super Admin**, go to **Settings → Connections → Staff sync (Clever)**.
+2. Click **Connect to Clever**.
+3. A Clever-hosted consent screen opens. Log in as a Clever district admin and approve the access we request.
+4. You are sent back to VenueOS. Open **Staff sync (Clever)** again, press **Preview changes** to see how many accounts would be added or updated and how many are no longer in Clever, then press **Sync now**.
 
 ## Ongoing sync
 
-Clever pushes deltas to us via webhook as changes happen, plus a full reconciliation nightly. You can force a manual sync from the integrations page if you've just made a big change in your SIS.
+A sync runs once a night. You can also press **Sync now** on the same page after a big change in your directory, and **Preview changes** shows what a sync would do before you run it. The page shows when the last sync ran and what it changed.
 
 ## Mapping Clever roles to VenueOS roles
 
-| Clever job title | VenueOS role |
+| Clever role | VenueOS role |
 |---|---|
-| District Administrator | Super Admin |
-| School Administrator / Principal | Admin |
+| District admin | Super Admin |
+| School admin / Principal | Admin |
 | Teacher, Staff | Editor |
 | (anything else) | Viewer |
 
-You can override individual users after they're created — the sync won't overwrite manual role changes.
+The sync sets each synced person's role from Clever every time it runs. If you change a synced person's role by hand in VenueOS, the next sync sets it back to the mapped role — change the role in Clever instead. Every role change the sync makes is recorded in your audit log.
 
 ## Disconnecting
 
-Disconnect from **Settings → Connections → Student rosters → Disconnect**. Existing users and classrooms stay put; they just stop receiving updates. You can re-connect later and a full sync will reconcile any changes.
+Disconnect from **Settings → Connections → Staff sync (Clever) → Disconnect**. Existing accounts stay as they are; they just stop receiving updates. You can connect again later.
 
 ## Security + privacy
 
-- We receive only the scopes you approve in the Clever consent screen
-- Your Clever access tokens are encrypted by VenueOS (AES-256-GCM) before they are written to the database, so a database dump does not hand over a usable Clever credential
-- Synced roster records are stored as ordinary rows in our managed Postgres database and rely on that platform's disk-level encryption at rest, not on a separate application-layer cipher
-- We never redistribute Clever-sourced data to third parties
+- We receive only the access you approve on the Clever consent screen
+- Your Clever access token is encrypted by VenueOS (AES-256-GCM) before it is written to the database, and it is removed when you disconnect
+- Synced staff records are stored as ordinary rows in our managed Postgres database and rely on that platform's disk-level encryption at rest, not on a separate application-layer cipher
+- We do not pass Clever-sourced data on to third parties
 - You can request a full data deletion by contacting privacy@venue-os.app — see our [privacy policy](/privacy)

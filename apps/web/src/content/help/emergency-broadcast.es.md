@@ -45,7 +45,7 @@ La alerta ocupa toda la pantalla durante el tiempo elegido. Los archivos usan lo
 | Una alerta con multimedia | Toda la pantalla, con el color de la gravedad: **Emergency Alert**, su mensaje, sus imágenes o videos (los videos se reproducen sin sonido y en bucle) y un reproductor de audio si agregó sonido. |
 | Un SOS del personal | Toda la pantalla: **Staff SOS**, el correo de quien lo envió y el lugar que indicó. |
 
-El texto se reduce para caber en pantallas verticales, franjas y pantallas LED pequeñas en lugar de cortarse. Las pantallas reciben el mensaje en segundos por su conexión en vivo; una pantalla cuya conexión en vivo esté caída lo recibe en su siguiente consulta, aproximadamente cada 10 segundos.
+El texto se reduce para caber en pantallas verticales, franjas y pantallas LED pequeñas en lugar de cortarse. Las pantallas conectadas reciben el mensaje por su conexión en vivo; una pantalla cuya conexión en vivo esté caída lo recibe en su siguiente consulta, aproximadamente cada 10 segundos.
 
 ## SOS del personal y notas de voz
 
@@ -79,7 +79,7 @@ La página de transmisión no tiene el interruptor **REAL | SIMULACRO**: cada tr
 
 ## Qué guarda el registro de auditoría
 
-Cada envío y cada finalización agregan una entrada permanente al registro de auditoría. Los administradores lo abren desde **Ajustes → Emergencias → Ver quién hizo qué**, pueden filtrarlo y exportarlo como archivo CSV. Las entradas no se pueden editar ni borrar.
+Cada envío y cada finalización agregan una entrada al registro de auditoría, que se conserva mientras exista su cuenta. Los administradores lo abren desde **Ajustes → Emergencias → Ver quién hizo qué**, pueden filtrarlo y exportarlo como archivo CSV. Las entradas no se pueden editar ni borrar.
 
 | Entrada | Qué guarda |
 |---|---|

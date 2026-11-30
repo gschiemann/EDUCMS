@@ -206,7 +206,7 @@ function Welcome() {
           <h3>What you&rsquo;ll need</h3>
           <ul>
             <li>A laptop and a stable internet connection</li>
-            <li>One screen with a browser (any Smart TV, Chromebook, or kiosk)</li>
+            <li>One screen: a supported Android display or media player, or a Chromebook or PC with a browser</li>
             <li>Your admin login from the welcome email</li>
             <li>A few images, videos, or PDFs to show on the screen</li>
           </ul>
@@ -275,16 +275,19 @@ function Chapter1Pair() {
     <section className="guide-page">
       <PageHeader chapter="Chapter 1" title="Connect your first screen" />
       <p className="guide-lede">
-        Any web browser becomes a VenueOS display. You don&rsquo;t need
-        special hardware — Smart TVs, Chromebooks on a wheeled cart, and
-        existing wall-mounted kiosks all work the same way. <strong>Don&rsquo;t
+        VenueOS runs as an app on supported Android displays, media
+        players and LED controllers, and in a desktop or ChromeOS browser
+        on a best-effort basis (a browser screen cannot be woken from
+        standby or updated remotely). The Pair a screen help article has
+        the full list. <strong>Don&rsquo;t
         have a screen handy?</strong> Pair a browser tab as your first display
         — see the test-it-from-your-laptop tip below the steps.
       </p>
 
       <div className="guide-steps">
-        <Step n={1} title="Open the player URL on the screen">
-          On your TV or Chromebook, open <code>venue-os.app/player</code>.
+        <Step n={1} title="Start the player on the screen">
+          On a supported Android display, open the VenueOS player app; on a
+          Chromebook or PC, open <code>venue-os.app/player</code>.
           You&rsquo;ll see a 6-character pairing code on a branded splash
           screen.
         </Step>
@@ -308,7 +311,7 @@ function Chapter1Pair() {
       <Tip>
         <strong>Test it from your laptop browser — no hardware needed.</strong>
         On a second tab (or a second window), open
-        <code> venue-os.app/player</code> exactly like you would on a TV.
+        <code> venue-os.app/player</code> exactly like you would on a Chromebook.
         Pair it from the dashboard the same way. That browser tab now
         behaves as a real screen — anything you publish from the dashboard
         plays in it within a few seconds. It&rsquo;s the fastest way to
@@ -523,10 +526,11 @@ function Chapter5Emergency() {
     <section className="guide-page">
       <PageHeader chapter="Chapter 5" title="Emergency alerts" />
       <p className="guide-lede">
-        VenueOS can flash a lockdown, weather, or fire / evacuation message
-        across every screen in your venue within seconds. The same
-        infrastructure that pushes daily content carries the alerts —
-        no extra hardware, no separate app to install.
+        VenueOS sends a lockdown, weather, or fire / evacuation message
+        to every connected screen in your venue as a signed push, with an
+        automatic polling backup. The same infrastructure that pushes
+        daily content carries the alerts — no extra hardware, no
+        separate app to install.
       </p>
 
       <div className="guide-steps">
@@ -550,7 +554,7 @@ function Chapter5Emergency() {
           or one screen), choose an alert type, then type the confirm word
           or hold the button for 3 seconds. Targeted screens show your drill
           content with a <strong>&ldquo;THIS IS A DRILL&rdquo;</strong>
-          banner within seconds, and the drill is recorded in the Drill log
+          banner, and the drill is recorded in the Drill log
           on Settings &rarr; Emergency. End it with the all-clear. A live
           alert always wins over a drill.
         </Step>

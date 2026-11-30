@@ -11,7 +11,7 @@ The emergency system is the most load-bearing feature in VenueOS. It's designed 
 
 ## What it does
 
-A triggered alert instantly replaces whatever is showing on the targeted screens with the full-screen content you set up for that alert type. The alert types are:
+A triggered alert replaces whatever is showing on the targeted screens with the full-screen content you set up for that alert type. It goes to every connected screen as a signed push, with an automatic polling backup (see **Redundancy** below). The alert types are:
 
 - **Lockdown** — threat inside the building
 - **Fire / Evacuate** — leave the building and go to the meeting point

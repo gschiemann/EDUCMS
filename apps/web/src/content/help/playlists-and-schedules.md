@@ -21,7 +21,7 @@ Click **New Playlist**. The wizard has five short steps:
 4. **Publishing** — **Activate immediately** plays it around the clock until you stop it. **Schedule a window** plays it only on the days, times and dates you pick (use **Weekdays**, **Weekends** or **Every day** for quick choices).
 5. **Review** — check everything, then create it.
 
-Screens pick up the change within seconds over their live connection — no need to restart a display.
+Connected screens pick up the change over their live connection — no need to restart a display.
 
 ## Fine-tune each slide
 

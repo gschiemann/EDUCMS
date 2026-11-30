@@ -2,12 +2,12 @@
 title: Kiosk and touch display hardening
 category: Screens
 updated: 2026-10-26
-excerpt: Lock down Chromeboxes, Fire TVs, and Raspberry Pi displays so the public can't escape to the browser or OS.
+excerpt: Lock down Chromeboxes, Raspberry Pi and touch displays so the public can't escape to the browser or OS.
 ---
 
 # Kiosk and touch display hardening
 
-Public-facing signage needs to survive curious visitors. Here are the configurations we recommend for each supported device.
+Public-facing signage needs to survive curious visitors. Here are the configurations we recommend for browser-based screens. For the list of supported displays, see [How to pair a new screen](/help/pair-a-screen).
 
 ## Chrome OS (managed kiosk)
 
@@ -24,13 +24,6 @@ VenueOS has no separate Chrome app to install — the player is a web page, `htt
 The pairing is kept in the device's browser storage, so the screen stays paired across restarts. Don't run the player in Guest or other wipe-on-exit modes — the screen would ask to be paired again after every restart.
 
 Disable developer mode at the hardware level with a **cr50 lock** if possible.
-
-## Amazon Fire TV
-
-1. Install the **Silk browser** or Firefox.
-2. Navigate to `https://venue-os.app/player` and pair.
-3. Use an Android kiosk app (e.g. **Fully Kiosk Browser**) to lock the home button.
-4. Disable the Alexa button on the remote.
 
 ## Raspberry Pi (Chromium kiosk)
 
