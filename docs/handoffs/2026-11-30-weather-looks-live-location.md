@@ -51,7 +51,7 @@ Looks: Storybook, Scorebug, Sunshine Academy, Sunny Meadow.
 
 **Request count** (`themed-weather-request-count.test.tsx`, real `fetchWeather`): five looks for one place → 1 request, then 1 per 15-minute refresh (3 after 30 minutes, not 15); no place → 0 requests in an hour; metric → 1 request carrying `units=metric`.
 
-**Gates:** `npx tsc --noEmit -p tsconfig.json` exit 0 · `node apps/web/tools/check-inset-serialization.cjs` clean (0 confirmed) · the `inset` grep in `apps/web/CLAUDE.md` returns 21, the documented baseline · `node apps/web/tools/check-request-budget.cjs` OK with unchanged totals and timer baselines (44 / 8) · `node apps/web/tools/check-i18n-parity.cjs` OK (7691 keys; this change adds no user-facing string) · `node scripts/check-rulebook.cjs` (see the commit).
+**Gates:** `npx tsc --noEmit -p tsconfig.json` exit 0 · `node apps/web/tools/check-inset-serialization.cjs` clean (0 confirmed) · the `inset` grep in `apps/web/CLAUDE.md` returns 21, the documented baseline · `node apps/web/tools/check-request-budget.cjs` OK with unchanged totals and timer baselines (44 / 8) · `node apps/web/tools/check-i18n-parity.cjs` OK (7691 keys; this change adds no user-facing string) · `node scripts/check-rulebook.cjs` PASS, no offences · the pre-commit hook ran on the commit and passed.
 
 ## Investigation 1: why the product failed
 
