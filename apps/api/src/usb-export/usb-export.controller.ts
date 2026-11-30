@@ -60,6 +60,7 @@ import { pdfDelivery, withheldFromScreens } from '@cms/api-types';
 import { pdfPageManifestItems } from '../screens/pdf-page-items';
 import { manifestMediaDims } from '../screens/screens.controller';
 import { ensureUsbSigningKey } from './usb-signing-key';
+import { usbExportGate } from './usb-export-gate';
 
 /** When the package plays — the same three fields a Schedule row carries. */
 interface BundleSchedule {
@@ -203,6 +204,20 @@ const MAX_ASSET_FETCH_DEADLINE_MS = 15 * 60_000;
 // Informational only: nothing refuses an old package (an offline site may run
 // one stick for a whole term).
 const BUNDLE_VALID_DAYS = 365;
+// How long a caller is told to wait when another export is being prepared.
+const BUSY_RETRY_AFTER_SECONDS = 60;
+// A lease outlives the build budget by this much, so the budget — not the
+// lease expiry — is what normally ends a slow build.
+const LEASE_GRACE_MS = 2 * 60_000;
+
+/** One export's stop conditions: its deadline, and whether the caller left. */
+interface BuildRun {
+  deadlineAt: number;
+  clientGone: boolean;
+}
+
+/** Thrown inside a build whose caller has gone; never reaches a client. */
+class ExportAbandoned extends Error {}
 const HH_MM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DAYS = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)(,(Mon|Tue|Wed|Thu|Fri|Sat|Sun))*$/;
 
@@ -250,6 +265,20 @@ export class UsbExportController {
   private readonly logger = new Logger('UsbExport');
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * Wall-clock budget for one build. The hosting proxy ends a request at 15
+   * minutes, so past that nobody is waiting for the package; stopping at 14
+   * frees the memory and the turn. (Static so a spec can shorten it.)
+   */
+  static buildBudgetMs = 14 * 60_000;
+
+  /**
+   * One export at a time in this process, and never two for one tenant
+   * (usb-export-gate.ts): the package is assembled in this process's memory.
+   * A request that arrives while one is running gets a retryable 429. The
+   * turn is handed back in `finally` — on success, on any thrown error, when
+   * the caller disconnects and when the build runs out of time.
+   */
   @Post('bundle')
   @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN)
   @Throttle({ default: { limit: 30, ttl: 60 * 60_000 } })
@@ -258,7 +287,48 @@ export class UsbExportController {
     @Res() res: Response,
     @Body() body: BundleBody,
   ) {
+    const budgetMs = UsbExportController.buildBudgetMs;
+    const lease = usbExportGate.acquire(String(req.user.tenantId), budgetMs + LEASE_GRACE_MS);
+    if (!lease) {
+      res.setHeader('Retry-After', String(BUSY_RETRY_AFTER_SECONDS));
+      throw new HttpException(
+        { code: 'USB_EXPORT_BUSY', message: 'An export is already being prepared; try again in a minute.' },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    const run: BuildRun = { deadlineAt: Date.now() + budgetMs, clientGone: false };
+    // 'close' before the response was written = the caller went away.
+    const onClose = () => { if (!res.writableFinished) run.clientGone = true; };
+    res.once?.('close', onClose);
+    try {
+      await this.buildBundle(req, res, body, run);
+    } catch (e) {
+      if (!(e instanceof ExportAbandoned)) throw e;
+      this.logger.log('[usb-export] caller disconnected — build stopped');
+    } finally {
+      res.off?.('close', onClose);
+      usbExportGate.release(lease);
+    }
+  }
+
+  private async buildBundle(
+    req: Request & { user: any },
+    res: Response,
+    body: BundleBody,
+    run: BuildRun,
+  ) {
     const tenantId = req.user.tenantId;
+    // Called between steps: stop as soon as nobody is waiting for the package
+    // or the budget is spent, rather than keep filling memory.
+    const checkpoint = () => {
+      if (run.clientGone) throw new ExportAbandoned();
+      if (Date.now() >= run.deadlineAt) {
+        throw new HttpException(
+          { code: 'USB_EXPORT_TIMED_OUT', message: 'This playlist took too long to prepare for USB. Try again.' },
+          HttpStatus.SERVICE_UNAVAILABLE,
+        );
+      }
+    };
 
     const tenant = await this.prisma.client.tenant.findUnique({
       where: { id: tenantId },
@@ -482,12 +552,18 @@ export class UsbExportController {
       }
       if (assetCount >= MAX_ASSETS_PER_BUNDLE) { truncated = true; return null; }
       let bytes: Buffer | null = null;
+      checkpoint();
       try {
-        const fetched = await safeFetch(url, { maxBytes: MAX_ASSET_BYTES, timeoutMs: MAX_ASSET_FETCH_TIMEOUT_MS, deadlineMs: MAX_ASSET_FETCH_DEADLINE_MS });
+        // One download never runs past what is left of the build budget.
+        const deadlineMs = Math.min(MAX_ASSET_FETCH_DEADLINE_MS, run.deadlineAt - Date.now());
+        const fetched = await safeFetch(url, { maxBytes: MAX_ASSET_BYTES, timeoutMs: MAX_ASSET_FETCH_TIMEOUT_MS, deadlineMs });
         bytes = fetched.body;
       } catch (e: any) {
         this.logger.warn(`Asset fetch failed for ${url}: ${e?.message}`);
       }
+      // Before the result is used: a download cut short by the budget fails
+      // the export; it is never recorded as a file that was left out.
+      checkpoint();
       if (!bytes) { skipped += 1; return null; }
       const hash = createHash('sha256').update(bytes).digest('hex');
       if (assetId && hash !== storedHash) {
@@ -656,6 +732,7 @@ export class UsbExportController {
       ].filter(Boolean).join('\n'),
     );
 
+    checkpoint();
     await this.prisma.client.auditLog.create({
       data: {
         tenantId,
@@ -680,6 +757,7 @@ export class UsbExportController {
       compression: 'DEFLATE',
       compressionOptions: { level: 6 },
     });
+    if (run.clientGone) throw new ExportAbandoned();
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
     const shortSig = signature.slice(0, 8);
     const filename = `VenueOS-USB-${stamp}-${shortSig}.zip`;

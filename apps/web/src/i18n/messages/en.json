@@ -7412,6 +7412,7 @@
     "doneZipSafari": "{name} is in your Downloads folder. Drag the file onto your USB drive and plug it into any paired screen — no unzipping needed. To pick the USB drive yourself next time: in Safari, open Settings → General and set “File download location” to “Ask for each download”.",
     "doneZipFirefox": "{name} is in your Downloads folder. Drag the file onto your USB drive and plug it into any paired screen — no unzipping needed. To pick the USB drive yourself next time: in Firefox, open Settings → General → Downloads and turn on “Always ask you where to save files”.",
     "failed": "Couldn't prepare the USB copy: {message}",
+    "busy": "An export is already being prepared; try again in a minute.",
     "dismiss": "Dismiss",
     "destinationTitle": "USB drive",
     "destinationBody": "Also download this playlist for a USB drive — for screens without internet. Plug the drive into a paired screen and it plays by itself.",

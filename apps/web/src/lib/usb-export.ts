@@ -32,6 +32,18 @@ export function canWriteToUsbFolder(): boolean {
   return typeof window !== 'undefined' && 'showDirectoryPicker' in window;
 }
 
+/**
+ * The API prepares one USB export at a time. This is its "another export is
+ * being prepared" answer (429, `code: USB_EXPORT_BUSY`) — retryable, and shown
+ * with its own sentence rather than as a failure of this playlist.
+ */
+export class UsbExportBusyError extends Error {
+  constructor() {
+    super('An export is already being prepared; try again in a minute.');
+    this.name = 'UsbExportBusyError';
+  }
+}
+
 /** Ask the API for the signed package. */
 export async function fetchUsbBundle(args: {
   token: string | null | undefined;
@@ -56,7 +68,8 @@ export async function fetchUsbBundle(args: {
     }),
   });
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}) as { message?: string });
+    const body: { code?: string; message?: string } = await res.json().catch(() => ({}));
+    if (body.code === 'USB_EXPORT_BUSY') throw new UsbExportBusyError();
     throw new Error(body.message || `HTTP ${res.status}`);
   }
   return res.arrayBuffer();
