@@ -89,10 +89,37 @@ function makeRes() {
   };
   res.end = (buf: Buffer) => {
     res.body = buf;
+    res.writableEnded = true;
     res.writableFinished = true;
   };
   return res;
 }
+
+/**
+ * A response whose caller downloads slowly: end() only queues the package.
+ * It stays in this process until the test calls sent() (the last byte left)
+ * or dropped() (the caller went away part-way through the download).
+ */
+function makeSlowRes() {
+  const res = makeRes();
+  res.end = (buf: Buffer) => {
+    res.body = buf;
+    res.writableEnded = true;
+  };
+  res.sent = () => {
+    res.writableFinished = true;
+    res.emit('finish');
+    res.emit('close');
+  };
+  res.dropped = () => {
+    res.destroyed = true;
+    res.emit('close');
+  };
+  return res;
+}
+
+/** Lets every already-queued microtask and timer callback run. */
+const settle = () => new Promise<void>((r) => setTimeout(r, 50));
 
 const BODY = { playlistIds: ['pl-1'] };
 const bytesFor = (url: string) => ({
@@ -289,6 +316,65 @@ describe('USB export — one at a time', () => {
     expect(Buffer.isBuffer(res.body)).toBe(true);
     expect(client.auditLog.create).toHaveBeenCalledTimes(1);
     expect(res.listenerCount('close')).toBe(0);
+  });
+
+  it('keeps the turn until the package has left this process, then hands it back', async () => {
+    const { controller, req, client } = harness();
+    const res = makeSlowRes();
+    let returned = false;
+    const run = controller.bundle(req, res, BODY).then(() => {
+      returned = true;
+    });
+    await settle();
+    // Built and queued, but the caller has not received it yet.
+    expect(Buffer.isBuffer(res.body)).toBe(true);
+    expect(client.auditLog.create).toHaveBeenCalledTimes(1);
+    expect(returned).toBe(false);
+    expect(usbExportGate.active()).toBe(1);
+
+    const b = harness();
+    const resB = makeRes();
+    await expectBusy(b.controller.bundle(b.req, resB, BODY), resB);
+    const c = harness({ tenantId: 'tenant-2' });
+    const resC = makeRes();
+    await expectBusy(c.controller.bundle(c.req, resC, BODY), resC);
+
+    res.sent();
+    await run;
+    expect(usbExportGate.active()).toBe(0);
+    expect(res.listenerCount('close')).toBe(0);
+    expect(res.listenerCount('finish')).toBe(0);
+    await expectExportWorks();
+  });
+
+  it('hands the turn back when the caller goes away part-way through the download', async () => {
+    const { controller, req } = harness();
+    const res = makeSlowRes();
+    let returned = false;
+    const run = controller.bundle(req, res, BODY).then(() => {
+      returned = true;
+    });
+    await settle();
+    expect(returned).toBe(false);
+    expect(usbExportGate.active()).toBe(1);
+
+    res.dropped();
+    await run;
+    expect(usbExportGate.active()).toBe(0);
+    expect(res.listenerCount('close')).toBe(0);
+    await expectExportWorks();
+  });
+
+  it('does not build for a caller who had already gone when the request was handled', async () => {
+    const { controller, req, client } = harness();
+    const res = makeRes();
+    res.destroyed = true; // the connection closed before the handler ran
+    await controller.bundle(req, res, BODY);
+    expect(mockedSafeFetch).not.toHaveBeenCalled();
+    expect(client.auditLog.create).not.toHaveBeenCalled();
+    expect(res.body).toBeNull();
+    expect(usbExportGate.active()).toBe(0);
+    await expectExportWorks();
   });
 
   it('fails with a clear answer and hands the turn back when the build runs out of time', async () => {

@@ -7413,6 +7413,7 @@
     "doneZipFirefox": "{name} está en su carpeta Descargas. Arrastre el archivo a su unidad USB y conéctela a cualquier pantalla vinculada; no hace falta descomprimirlo. Para elegir la unidad USB usted mismo la próxima vez: en Firefox, abra Ajustes → General → Descargas y active «Preguntar siempre dónde guardar los archivos».",
     "failed": "No se pudo preparar la copia USB: {message}",
     "busy": "Ya se está preparando una exportación; inténtalo de nuevo en un minuto.",
+    "timedOut": "Esta lista de reproducción tardó demasiado en prepararse para USB. Inténtalo de nuevo.",
     "dismiss": "Cerrar",
     "destinationTitle": "Unidad USB",
     "destinationBody": "Descargue también esta lista para una unidad USB, para pantallas sin internet. Conecte la unidad a una pantalla vinculada y se reproducirá sola.",

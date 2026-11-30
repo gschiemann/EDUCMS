@@ -276,8 +276,9 @@ export class UsbExportController {
    * One export at a time in this process, and never two for one tenant
    * (usb-export-gate.ts): the package is assembled in this process's memory.
    * A request that arrives while one is running gets a retryable 429. The
-   * turn is handed back in `finally` — on success, on any thrown error, when
-   * the caller disconnects and when the build runs out of time.
+   * turn is handed back in `finally` — on any thrown error, when the caller
+   * disconnects, when the build runs out of time, and on success only once
+   * the package has left this process (`untilSent`).
    */
   @Post('bundle')
   @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN)
@@ -296,12 +297,15 @@ export class UsbExportController {
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
-    const run: BuildRun = { deadlineAt: Date.now() + budgetMs, clientGone: false };
+    // A caller who had already gone when the request was handled never sends
+    // a 'close' this handler could hear, so that is read from the response.
+    const run: BuildRun = { deadlineAt: Date.now() + budgetMs, clientGone: res.destroyed === true };
     // 'close' before the response was written = the caller went away.
     const onClose = () => { if (!res.writableFinished) run.clientGone = true; };
     res.once?.('close', onClose);
     try {
       await this.buildBundle(req, res, body, run);
+      await this.untilSent(res);
     } catch (e) {
       if (!(e instanceof ExportAbandoned)) throw e;
       this.logger.log('[usb-export] caller disconnected — build stopped');
@@ -309,6 +313,28 @@ export class UsbExportController {
       res.off?.('close', onClose);
       usbExportGate.release(lease);
     }
+  }
+
+  /**
+   * Resolves when the finished package has left this process, or the caller
+   * has gone. `res.end(buffer)` returns as soon as the package is queued; it
+   * stays in memory until the caller has downloaded it, so the turn is kept
+   * until then. A slow download is bounded by the lease expiry.
+   */
+  private untilSent(res: Response): Promise<void> {
+    return new Promise<void>((resolve) => {
+      if (!res.writableEnded || res.writableFinished || res.destroyed || typeof res.once !== 'function') {
+        resolve();
+        return;
+      }
+      const done = () => {
+        res.off('finish', done);
+        res.off('close', done);
+        resolve();
+      };
+      res.once('finish', done);
+      res.once('close', done);
+    });
   }
 
   private async buildBundle(

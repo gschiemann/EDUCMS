@@ -24,6 +24,11 @@ const BUSY = {
   es: 'Ya se está preparando una exportación; inténtalo de nuevo en un minuto.',
   zh: '已有一个导出正在准备中；请一分钟后再试。',
 };
+const TIMED_OUT = {
+  en: 'This playlist took too long to prepare for USB. Try again.',
+  es: 'Esta lista de reproducción tardó demasiado en prepararse para USB. Inténtalo de nuevo.',
+  zh: '此播放列表准备 USB 副本的时间过长。请重试。',
+};
 const MESSAGES = { en, es, zh } as const;
 type Locale = keyof typeof MESSAGES;
 const catalog = (locale: Locale) => (MESSAGES[locale] as unknown as { usbDelivery: Record<string, string> }).usbDelivery;
@@ -97,6 +102,31 @@ describe('Download to USB — another export is being prepared', () => {
   });
 });
 
+describe('Download to USB — the export took too long to prepare', () => {
+  it('says so in the catalog sentence, not in the server words', async () => {
+    respond(503, { code: 'USB_EXPORT_TIMED_OUT', message: 'server words that must not be shown' });
+    mount();
+    expect(await clickAndReadStatus()).toBe(TIMED_OUT.en);
+  });
+
+  it.each(['en', 'es', 'zh'] as const)('has the sentence in %s, with no placeholder', (locale) => {
+    expect(catalog(locale).timedOut).toBe(TIMED_OUT[locale]);
+    expect(catalog(locale).timedOut).not.toContain('{');
+  });
+
+  it('is translated, not copied, in es and zh', () => {
+    expect(new Set([catalog('en').timedOut, catalog('es').timedOut, catalog('zh').timedOut]).size).toBe(3);
+  });
+
+  it('fetchUsbBundle throws UsbExportTimedOutError for it', async () => {
+    respond(503, { code: 'USB_EXPORT_TIMED_OUT', message: 'slow' });
+    const err = await usbLib.fetchUsbBundle({ token: 't', playlistId: 'pl-1', playlistName: 'Lobby' }).then(() => null, (e) => e);
+    const TimedOut = (usbLib as unknown as { UsbExportTimedOutError: new () => Error }).UsbExportTimedOutError;
+    expect(typeof TimedOut).toBe('function');
+    expect(err).toBeInstanceOf(TimedOut);
+  });
+});
+
 describe('fetchUsbBundle', () => {
   const args = { token: 't', playlistId: 'pl-1', playlistName: 'Lobby' };
 
@@ -135,6 +165,13 @@ describe('usbFailureLabel (shared with the create wizard)', () => {
     const err = await usbLib.fetchUsbBundle({ token: null, playlistId: 'p', playlistName: 'n' }).then(() => null, (e) => e);
     show(err);
     expect(screen.getByTestId('label').textContent).toBe(BUSY.en);
+  });
+
+  it('timed out has its own sentence', async () => {
+    respond(503, { code: 'USB_EXPORT_TIMED_OUT', message: 'slow' });
+    const err = await usbLib.fetchUsbBundle({ token: null, playlistId: 'p', playlistName: 'n' }).then(() => null, (e) => e);
+    show(err);
+    expect(screen.getByTestId('label').textContent).toBe(TIMED_OUT.en);
   });
 
   it('anything else keeps its own words', () => {
