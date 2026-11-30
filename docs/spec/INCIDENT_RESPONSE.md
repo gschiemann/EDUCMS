@@ -67,6 +67,81 @@ containment tool — it is faster and safer than a rollback.**
 5. **DO NOT** weaken the emergency safeguards to "make it stop" — never disable
    the HMAC gate, never skip the audit write (apps/api/src/emergency/CLAUDE.md).
 
+## 2a. VenueOS staff · clearing a stuck or false alert on a customer's screens
+
+Use this when a customer reports an alert that should not be showing, or one that
+will not go away, and asks VenueOS for help. It is the staff-side detail of step 1
+above. An agent session never does any of this: a live all-clear in production is
+the owner's (or a named staff member's) own action.
+
+**Order matters. The customer clears first; VenueOS clears only when nobody at the
+customer can.**
+
+1. **Ask the customer's administrator to clear it.** They can do it faster than we
+   can, and the person on site knows whether the alert is real. Stay on the phone
+   and have them:
+   - look at what is active before clearing (the dashboard's active-alerts panel,
+     or the active-alerts sheet on `/panic`): which alert type, which location,
+     live or drill;
+   - confirm with the person who raised it, or with the school or site concerned,
+     that it is safe to clear. A real alert is never cleared to tidy up a screen;
+   - send the all-clear ("Hold to send all-clear"; for a drill, "End Drill (All
+     Clear)").
+   If the all-clear is refused with "the alert changed" (HTTP 409
+   `ALERT_CHANGED`), a different alert is now the active one: have them reload,
+   read the list again and clear the alert that is actually listed. If the
+   district's all-clear leaves one school's alert up, that school holds its own,
+   separate alert: it is cleared at that school, after phoning the school.
+2. **If no administrator at the customer can be reached** and the alert is
+   confirmed false or stuck, a VenueOS super admin clears it under break-glass:
+   1. Sign in and open the **Owner console → Customers →** the customer
+      (`/super/customers/<id>`), **Access** section, card **Support access**.
+      An organisation marked internal needs no grant; skip to step 4.
+   2. If the card already shows access granted, use that grant; a second one is
+      refused (HTTP 409 `SUPPORT_ACCESS_ALREADY_ACTIVE`). Otherwise choose
+      **Emergency access (break glass)**.
+   3. **Type the reason.** It is mandatory, the customer sees it, and it is
+      written to their audit log: say what is on the screens, who reported it
+      and who was tried first. Confirm with **Open emergency access**. The grant
+      covers the whole organisation, lasts **60 minutes** and cannot be longer.
+      Every administrator of the customer is emailed at once and a banner shows
+      in their dashboard; they can end the access themselves from Settings →
+      Advanced → VenueOS support.
+   4. Switch into the customer's organisation (or the affected location) with
+      the workspace switcher.
+   5. **Look before clearing.** Open the active-alerts panel and read every
+      alert listed: type, location, live or drill, and when it was raised. Clear
+      only the alert the customer reported.
+   6. Send the **all-clear** for that alert, with the same hold-to-confirm step
+      a customer uses. Do not use any other route: no database edit, no restart,
+      no rollback and no kill switch is a way to end an alert.
+3. **Verify on a screen.** Ask someone on site to look at a screen, or check the
+   screens' cards in the dashboard: normal content is back and no alert state is
+   shown. A screen that was offline keeps its alert until it reconnects and
+   receives the all-clear; it is not cleared by waiting. If a reachable screen
+   still shows the alert a minute after the all-clear, treat it as a product
+   failure (SEV-1) and escalate to the owner.
+4. **Verify in the audit log** (Activity → All events; the break-glass row is on
+   the organisation, the others on the organisation or location you worked in).
+   These rows must exist, in this order:
+   - `SUPPORT_ACCESS_BREAK_GLASS`: who opened access, the reason, the expiry
+     (absent when the customer cleared it themselves or the organisation is
+     internal);
+   - `SUPPORT_ACCESS_ACTION`: one per change made under the grant;
+   - `CLEAR_EMERGENCY`: the all-clear, carrying the grant id when staff sent it.
+   The original `TRIGGER_EMERGENCY` row names who raised the alert and from
+   where; that is the start of the cause analysis in step 3 of section 2.
+5. **Close the access.** When the screens are verified, choose **End our
+   access** on the same card instead of letting the hour run out
+   (`SUPPORT_ACCESS_REVOKED`). A grant that lapses by itself is recorded as
+   `SUPPORT_ACCESS_EXPIRED`.
+6. **Tell the customer** what was cleared, by whom and when, and write the
+   incident file (`docs/incidents/README.md`).
+
+What break-glass is not: it is not a way to look around a customer's account, and
+it is not for an alert the customer could have cleared. Each use is a logged event
+the customer is told about; expect to explain it.
+
 ## 2b. SEV-1 · Emergency FAILED to fire (operator triggered, screens didn't change)
 
 1. **Check `/api/v1/health/emergency-path`** — it verifies DB + WS-signer chain.

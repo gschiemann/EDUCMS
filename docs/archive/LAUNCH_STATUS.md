@@ -1,5 +1,16 @@
 # VenueOS — Launch Status (2026-05-03)
 
+> # SUPERSEDED — archived 2026-11-30
+>
+> **This is a May 2026 snapshot, not the launch status.** The current go/no-go gates, the launch-day checklist and the per-customer onboarding runbook are in `docs/LAUNCH.md`.
+>
+> Two things in this file are wrong today and must not be followed:
+>
+> - **"Code-side launch readiness: DONE" is not a current claim.** Launch readiness is decided by the gates in `docs/LAUNCH.md`, each answered yes or no on the day.
+> - **`pnpm db:push` is local-only. Never run it against production.** Production applies migration files at boot (`prisma migrate deploy`) and nothing else; `db:push`, `db:seed`, `db:migrate` and `db:reset` refuse a non-local database (`scripts/guard-destructive-db.cjs`). The "run `pnpm db:push` against prod" step below is forbidden. See `packages/database/CLAUDE.md` and `docs/DEPLOY.md`.
+>
+> The text below is unchanged apart from this banner and is kept for history only.
+
 > **⚠️ POINT-IN-TIME SNAPSHOT — partially stale (banner added 2026-05-30).**
 > This is a 2026-05-03 launch-day checklist, preserved for its taxonomy (the
 > DIRECT / PARTNER / BRIDGE / CLOSED tiering is still the right mental model).

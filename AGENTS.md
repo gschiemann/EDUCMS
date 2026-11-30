@@ -68,6 +68,8 @@ Until 2026-09-08 this file was a 1,091-line copy of `CLAUDE.md` frozen at 2026-0
 | Env vars, one row each | `docs/ENVIRONMENT.md`, `.env.example` |
 | Deploy, health endpoints, CI gates, repository visibility | `docs/DEPLOY.md` |
 | Backup and rollback | `docs/BACKUP_AND_ROLLBACK.md` |
+| Launch gates, launch day, bringing a customer live | `docs/LAUNCH.md` |
+| Incidents, including a false or stuck alert | `docs/spec/INCIDENT_RESPONSE.md` |
 | The 27-section audit map | `docs/governance/AUDIT-SURFACE.md` |
 | Dispatching agents, the merge cycle, workspace hygiene | `docs/governance/AGENT-DISPATCH.md` |
 | Concierge, AI economics, design imports | `docs/product/CONCIERGE.md` |

@@ -2,7 +2,7 @@
 
 Branch `claude/offhours-update-cold-start`, cut from `origin/master` `cb0b052c1`. Test-harness change only: `apps/web/tests/e2e/player-offhours-update.spec.ts` and `apps/web/tests/e2e/helpers/mock-player.ts`. No product code, no emergency code, no schema, no CI definition. Not pushed; the Lead owns the pull request and the merge.
 
-Who: Claude Opus 5.5, workflow subagents in Claude Code on the web. Round 1 wrote the fix. Three round-1 reviewers (mechanism, test integrity, product), also Claude Opus 5.5, each failed to refute it, and all three asked for a committed e2e of the cold path. Round 2 added that test (test 5) and the reviewers' should-fix items. No different-vendor review yet.
+Who: workflow subagents in Claude Code on the web. The author of both rounds was Claude Opus 5.5 (the commits are signed so). Round 1 wrote the fix. The three round-1 reviewers (mechanism, test integrity, product) were Claude Fable 5.2 (corrected 2026-11-30; this line first named them as Claude Opus 5.5). Each failed to refute it, and all three asked for a committed e2e of the cold path. Round 2 added that test (test 5) and the reviewers' should-fix items. No different-vendor review yet.
 
 ## Situation
 

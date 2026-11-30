@@ -1,3 +1,18 @@
+> # DO NOT SEND TO CUSTOMERS
+>
+> **Superseded by the in-product guide at `/guide/getting-started` (drill-first).** Archived 2026-11-30.
+>
+> This file is kept for history only. It must not be sent, printed or quoted to a customer, because:
+>
+> - it walks a new customer through raising a **live** lockdown from a phone. A first test is always a supervised **DRILL**; the current procedure is in `docs/LAUNCH.md` (per-customer onboarding);
+> - it uses the retired product name "EDU CMS". The product is VenueOS;
+> - its screen-pairing steps are in the wrong order;
+> - its contact section was never filled in.
+>
+> The same applies to the copies beside it, `CUSTOMER_PILOT_GUIDE.html` and `CUSTOMER_PILOT_GUIDE.docx` (see `docs/archive/README.md`).
+
+---
+
 # EDU CMS Pilot — Your First Demo
 
 Welcome! This guide walks you through your first end-to-end demo of EDU CMS. No technical background needed — we explain every click. Take your time; each step is designed to give you a working feel for the product in about 20 minutes.
