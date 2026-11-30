@@ -50,10 +50,21 @@ Two defects in the RSS / calendar (ICS) feed path.
     COUNT jumps straight to the window, so a daily event that began years ago is
     still shown.
   - Property parameters may be quoted and contain `:` or `;`.
+  - Second round: COUNT together with UNTIL, and a series with an `EXRULE`, are
+    treated like any other rule that cannot be honoured exactly (own start only,
+    flagged). "Still current" is judged for a screen anywhere: a calendar date or
+    a time written without a zone stays in the result for 12 hours longer (the
+    westernmost offset), so today's all-day event no longer leaves the result at
+    00:00 UTC — mid-afternoon of the same day for a screen west of UTC. A
+    document with more than 2,000 occurrences is still cut there, and now says so
+    (`meta.collectionLimitReached`). Each distinct zone name is resolved once per
+    document, and at most 64 unknown names are looked up.
 - `ics-timezone.ts` (new): IANA names, vendor-prefixed IANA names, 70 Windows zone
   names and 11 Outlook display names, resolved with `Intl` (Node 22 full ICU).
   A wall time that happens twice is its first occurrence; one that never happens
-  is read with the offset before the change (RFC 5545 §3.3.5).
+  is read with the offset before the change (RFC 5545 §3.3.5). Second round: the
+  zone's offset at the surrounding UTC midnights is remembered (bounded map), so
+  a time nowhere near a change of offset costs no further `Intl` call.
 - `feeds-rate-limiter.ts`: `check(host, limit, addressKey?)`. With an address key
   the allowance is per address (`PER_ADDRESS` = 20 an hour) under a per-host
   ceiling the caller passes (`FEED_HOST_CEILING` = 600 an hour for RSS / ICS). The
@@ -76,8 +87,13 @@ Two defects in the RSS / calendar (ICS) feed path.
   become text. All-day and floating values are printed with `timeZone: 'UTC'`
   (as written); real instants in the screen's zone.
 - `CalendarFeedBoundary.tsx` (`calendarDisplayEvents`, used by every calendar
-  design) and `WidgetRenderer.tsx` (`formatIcsEventDate`) use it. These were the
-  only two places that format a feed event's date or time: searched
+  design) and `WidgetRenderer.tsx` (`formatIcsEventDate`) use it. Correction from
+  review: `formatIcsEventDate` is not reached on the CALENDAR route today — every
+  calendar, the standard one included, is wrapped by `withCalendarFeed`, which
+  formats with `calendarDisplayEvents` and hands the design `feedUrl: ""`, so
+  `mergeCalendarEvents` never runs with live events. It is fixed and now tested
+  directly (exported for the test) so it is right if it is ever reached again.
+  These were the only two places that format a feed event's date or time: searched
   `apps/web/src`, `apps/web/public/templates`, `packages`, `apps/player/app/src`,
   `apps/renderer`, `apps/edge` for `feeds/ics`, `allDay`, `calendarDisplayEvents`
   and `new Date(<event>.start)`; boards and the APK do not read the ICS route.
@@ -89,6 +105,8 @@ Two defects in the RSS / calendar (ICS) feed path.
 
 Machine: Node 22.23.4, Linux. Commands run from the app directory.
 
+Round 1 (commit 9a128e4b4), kept for the record:
+
 | Area | Command | Before the fix | With the fix |
 |---|---|---|---|
 | API parser | `npx jest src/feeds/ics-parser` | 146 failed / 65 passed (211) | 211 passed |
@@ -96,12 +114,44 @@ Machine: Node 22.23.4, Linux. Commands run from the app directory.
 | API feeds, all suites | `npx jest src/feeds` | — | 17 suites, 356 passed |
 | Web widgets | `npx jest calendar-feed-dates calendar-feed-boundary feed-widgets` (full paths) | 7 failed / 39 passed (46) | 46 passed |
 
+Round 2 (this commit), same commands:
+
+| Area | Before | With the fix |
+|---|---|---|
+| API limiter, cache, service against master's service + limiter + cache | 22 failed / 60 passed (82) | 82 passed |
+| New parser spec (`ics-parser.current-and-limits`) against master's parser | 21 failed / 19 passed (40) | 40 passed |
+| The same spec against the round-1 parser and zone file | 21 failed / 19 passed (40) | 40 passed |
+| API feeds, all suites | — | 18 suites, 405 passed |
+| Web widgets against master's two formatters | 11 failed / 39 passed (50) | 50 passed |
+| Web widgets against master's `WidgetRenderer.tsx` only | 3 failed / 47 passed (50) | 50 passed |
+
 "Before the fix" is the new and changed specs run against the source files from
 `origin/master` (parser; service + limiter + cache; the two web formatters), then
 the fixed files restored. It is also the negative control: only the fix was
 reverted. For the service run, master's files had the constant names the new spec
 imports appended and an ignored third parameter on `check`, so the suite compiles;
-behaviour was master's.
+behaviour was master's. For the parser runs the collection constant was exported
+the same way.
+
+Round 2 also reverted one mechanism at a time (file swapped, suite run, file
+restored), because whole-file reverts do not show which test guards which line:
+
+| Change to the fixed service | Result of `npx jest src/feeds/feeds` (82) |
+|---|---|
+| Address key not passed to the allowance | 4 failed: "asks the allowance per address" and "one address over its own allowance", both kinds |
+| Failure hold 60 minutes, last good calendar 30 days | 4 failed: the two "figures" tests and "fetched once per failure hold", both kinds |
+| Host-only allowance of 60 an hour, hold kept | 6 failed: the two per-address tests and "many healthy addresses", both kinds |
+| No failure hold, per-address allowance kept | 8 failed: the four hold tests, both kinds; the starvation test passes, as it should — the per-address allowance alone protects the other address |
+| Neither (host-only 60, no hold) | the starvation test fails, both kinds |
+| Master's service and limiter | the starvation test fails at the healthy address's request with the host refusal (429), not at a count |
+| Midnight-offset shortcut narrowed to one day (zone file) | 2 failed: the round-trip against `Intl` in Australia/Sydney and Australia/Lord_Howe |
+
+Parse time, one document, this machine, measured with a throwaway spec (not
+committed): 60 events with COUNT and UNTIL on a zoned start, 8 KB — 3,277 ms on
+the round-1 parser, 18 ms now; 38,000 events each naming a different unknown
+zone, 3.4 MB — 3,199 ms, now 357 ms; 1,900 zoned daily series with every
+occurrence in the window excluded, 3.5 MB — 2,636 ms, now 502 ms. These are
+measurements, not assertions; the committed "stays fast" bound is unchanged.
 
 Time zones: the API parser spec and the web spec run every case with the process
 in America/Chicago, America/Los_Angeles, Asia/Tokyo and UTC. Jest gives a test a
@@ -194,6 +244,11 @@ never reads them.
   beyond "ICU accepts the target".
 - Redis-backed behaviour: specs use the in-memory fallback; the Redis path is the
   same `setCachedFeed` / `getCachedFeed` calls already in production.
+- The offset shortcut assumes a zone does not change offset twice within three
+  days; the round-trip spec checks nine zones over 2026–2027, not every zone.
+- An all-day or unzoned event now stays in the API result up to 36 hours after
+  its start; no screen-side check was made of how each calendar design presents
+  an event from the previous day (they presented one before, for up to 24 hours).
 - Not on master, CI not run, not deployed.
 
 ## Owner decisions
@@ -208,8 +263,70 @@ never reads them.
    Left unchanged because it is shared by other polled widgets and is a
    request-budget change; recommended as a follow-up.
 4. RDATE (extra dates) is flagged, not added.
+5. An event whose own `TZID` cannot be resolved is shown as written. Using the
+   calendar's `X-WR-TIMEZONE` for it instead would be a guess about what the
+   unknown name meant; say if that guess is wanted.
+6. `meta.collectionLimitReached` is on the response but no screen says anything
+   for it; showing it would need a new string in three languages.
 
 ## Review
 
-No verifier findings yet — this is the author's first round. Dispositions will be
-recorded here.
+Round 1 was checked by two independent verifiers (correctness; test integrity,
+with single-line reverts in a separate worktree). Neither refuted the change.
+Each finding and what was done with it:
+
+Must-fix (test integrity):
+
+1. The test "an address that keeps failing does not use up the allowance of
+   another address on the same host" never filled the old host allowance (one
+   request a minute is 59 in an hour), so it passed for the wrong reason and
+   failed on master only at a fetch count. **Fixed.** Three screens now retry
+   once a minute for half an hour (90 requests); the healthy address must be
+   fetched once and be fresh. On master it fails at the healthy request with the
+   host refusal. The count assertion is its own test, named after the failure
+   hold, with the figure written out (18).
+2. No spec proved the service passes a per-address key to the allowance.
+   **Fixed.** Two service-level tests: one spies on the real limiter and asserts
+   host, ceiling (600) and key — the same key for one address, a different one
+   for another on the same host; one spends an address's 20 fetches under the
+   key the service used and asserts that address is served stale while another
+   on the host is fetched. Both fail when the third argument is dropped.
+
+Should-fix (test integrity):
+
+3. Nothing bounded the failure hold or the last-good periods, since expected
+   values came from the exported constants. **Fixed**: a block writes the figures
+   out (600 s and inside 300–900; 24 h; 1 h; 20; 600).
+4. `feeds.ssrf.spec.ts` "never surfaces the resolved private IP" was answered
+   from the remembered refusal of an earlier test. **Fixed**: its own address.
+5. `formatIcsEventDate` untested and not reached on the CALENDAR route.
+   **Fixed and stated** (see "What changed"): tested directly in all four zones;
+   red against master's `WidgetRenderer.tsx` in Chicago, Los Angeles and Tokyo.
+6. "Shows the right date in the standard calendar widget" depended on an English
+   machine. **Fixed**: day numbers only; passes with `LC_ALL=de_DE.UTF-8`.
+7. Collection stops at 2,000 occurrences without saying so. **Fixed**:
+   `meta.collectionLimitReached`, with specs for a long document, a single long
+   series, and a document read to the end. No screen shows this flag yet.
+8. Record these results here. **Done**; the single-mechanism reverts are now in
+   "Evidence".
+
+Should-fix (correctness):
+
+9. Today's all-day event left the result at 00:00 UTC (present on master too).
+   **Fixed** as described in "What changed"; specs in four process zones, red on
+   master and on round 1. A real instant is kept no longer than before (asserted).
+10. Parse cost of COUNT with UNTIL, and of many unknown zone names. **Fixed**:
+    the first is no longer expanded (the RFC forbids the pair), offsets are
+    remembered per day, unknown-name lookups are capped per document. Figures in
+    "Evidence".
+11. `EXRULE` ignored (present on master too). **Fixed**: such a series shows only
+    its own start and is flagged.
+12. Same as 7.
+13. Many failing addresses on one large host can still fill the 600-an-hour host
+    ceiling (about 100 of them, at 6 an hour each). **Not changed** — owner
+    decision 1; healthy calendars would then be served stale, not refused.
+14. A feed that has never loaded is still retried by the screen every 60 s.
+    **Not changed** — owner decision 3; the retries make no outbound call.
+15. Controller comment did not list `floating` and `stale`. **Fixed.**
+16. An unknown `TZID` is shown as written even when the calendar has an
+    `X-WR-TIMEZONE`. **Not changed** — owner decision 5.

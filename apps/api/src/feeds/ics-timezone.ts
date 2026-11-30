@@ -167,6 +167,21 @@ function offsetAt(fmt: Intl.DateTimeFormat, utcMs: number): number {
   return asUtc - Math.floor(utcMs / 1000) * 1000;
 }
 
+const MAX_OFFSET_CACHE = 20_000;
+const midnightOffsets = new Map<string, number>();
+
+/** The zone's offset at 00:00 UTC of a day number (days since 1970-01-01). */
+function midnightOffset(fmt: Intl.DateTimeFormat, zone: string, day: number): number {
+  const key = `${zone}|${day}`;
+  const hit = midnightOffsets.get(key);
+  if (hit !== undefined) return hit;
+  const offset = offsetAt(fmt, day * DAY_MS);
+  // Bounded: the zone names come from fetched documents.
+  if (midnightOffsets.size >= MAX_OFFSET_CACHE) midnightOffsets.clear();
+  midnightOffsets.set(key, offset);
+  return offset;
+}
+
 /**
  * The UTC instant of a wall-clock time in a zone. `wallMs` is the wall clock
  * written as if it were UTC (Date.UTC of its fields).
@@ -179,7 +194,14 @@ function offsetAt(fmt: Intl.DateTimeFormat, utcMs: number): number {
 export function wallTimeToInstant(wallMs: number, zone: string): number | null {
   const fmt = formatterFor(zone);
   if (!fmt) return null;
-  // The offsets on either side of any change near this time.
+  // Almost every time is nowhere near a change of offset: the zone's offset
+  // at the midnights (UTC) around it is the same, and that is the answer.
+  // Those midnight offsets are remembered, so a long series costs two Intl
+  // calls per day rather than two per occurrence.
+  const day = Math.floor(wallMs / DAY_MS);
+  const lower = midnightOffset(fmt, zone, day - 1);
+  if (lower === midnightOffset(fmt, zone, day + 2)) return wallMs - lower;
+  // The offsets on either side of the change near this time.
   const before = offsetAt(fmt, wallMs - DAY_MS);
   const after = offsetAt(fmt, wallMs + DAY_MS);
   if (before === after) return wallMs - before;

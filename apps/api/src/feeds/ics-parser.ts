@@ -27,10 +27,15 @@
  *     is skipped, as the RFC says.
  *   - EXDATE exclusions, STATUS:CANCELLED events and RECURRENCE-ID overrides
  *     (a moved or cancelled single occurrence) are honoured.
- *   - Anything else (BYWEEKNO, BYYEARDAY, BYHOUR…, a malformed rule, RDATE):
- *     only the event's own DTSTART is returned and
- *     `meta.hasUnexpandedRecurrence` is set, so the caller can say that some
- *     recurring events may be incomplete.
+ *   - Anything else (BYWEEKNO, BYYEARDAY, BYHOUR…, a malformed rule, COUNT
+ *     together with UNTIL, an EXRULE, RDATE): only the event's own DTSTART is
+ *     returned and `meta.hasUnexpandedRecurrence` is set, so the caller can
+ *     say that some recurring events may be incomplete.
+ *   - "Still current" is judged for the westernmost screen: a calendar date
+ *     (or a time written without a zone) stays in the result until that date
+ *     has been over for a day everywhere, not when it ends in UTC.
+ *   - A document with more occurrences than `MAX_COLLECTED_EVENTS` is cut
+ *     there and says so (`meta.collectionLimitReached`).
  */
 
 import { CalendarEvent, IcsFeedResult } from './feeds.types';
@@ -149,6 +154,34 @@ type TimeBasis =
    *  written wherever the screen is, never shifted. */
   | { kind: 'floating' };
 
+/** How the zone names of one document are resolved. */
+interface ZoneContext {
+  /** The calendar's own zone (X-WR-TIMEZONE), for times written without one. */
+  calendarZone: string | null;
+  resolve(tzid: string): string | null;
+}
+
+/** A document may name any number of zones. Each distinct name is resolved
+ *  once per parse; past this many names ICU does not know, further unknown
+ *  names are not looked up — their times are kept as written, exactly like
+ *  any other unknown zone — so a document cannot buy unbounded lookups. */
+const MAX_UNKNOWN_ZONE_LOOKUPS = 64;
+
+function zoneContext(calendarZoneRaw: string | undefined): ZoneContext {
+  const seen = new Map<string, string | null>();
+  let unknown = 0;
+  const resolve = (tzid: string): string | null => {
+    const hit = seen.get(tzid);
+    if (hit !== undefined) return hit;
+    if (unknown >= MAX_UNKNOWN_ZONE_LOOKUPS) return null;
+    const zone = resolveTimeZone(tzid);
+    if (!zone) unknown++;
+    seen.set(tzid, zone);
+    return zone;
+  };
+  return { calendarZone: calendarZoneRaw ? resolve(calendarZoneRaw) : null, resolve };
+}
+
 interface ParsedTime {
   /** The wall clock written as if it were UTC (Date.UTC of its fields). */
   wall: number;
@@ -162,7 +195,7 @@ interface ParsedTime {
 function parseIcsDate(
   value: string,
   params: Record<string, string>,
-  calendarZone: string | null,
+  zones: ZoneContext | null,
 ): ParsedTime | null {
   const v = value.trim();
   const isDateOnly = params['VALUE'] === 'DATE' || /^\d{8}$/.test(v);
@@ -194,7 +227,7 @@ function parseIcsDate(
   }
   const wall = date.getTime();
   if (m[7]) return { wall, allDay: false, basis: { kind: 'utc' } };
-  const zone = params['TZID'] ? resolveTimeZone(params['TZID']) : calendarZone;
+  const zone = zones ? (params['TZID'] ? zones.resolve(params['TZID']) : zones.calendarZone) : null;
   return { wall, allDay: false, basis: zone ? { kind: 'zone', zone } : { kind: 'floating' } };
 }
 
@@ -331,6 +364,9 @@ function parseRRule(value: string): Rule | null {
       ? { at: until.wall + DAY_MS - 1, instant: false } // through the end of that date
       : { at: until.wall, instant: until.basis.kind === 'utc' };
   }
+  // RFC 5545 allows COUNT or UNTIL, never both: which one ends the series is
+  // then undefined, so the rule is not expanded.
+  if (rule.count != null && rule.until) return null;
   if (parts['WKST'] !== undefined) {
     if (!(parts['WKST'] in WEEKDAYS)) return null;
     rule.wkst = WEEKDAYS[parts['WKST']];
@@ -522,7 +558,9 @@ function expandRule(
 /** Events collected before sorting. The newest 200 by date are what is
  *  returned, so collection is allowed to run past 200 — otherwise a busy
  *  recurring event listed first would push out tomorrow's one-off. */
-const MAX_COLLECTED_EVENTS = 2000;
+export const MAX_COLLECTED_EVENTS = 2000;
+/** The furthest a screen's clock can be behind UTC. */
+const WESTERNMOST_OFFSET_MS = 12 * 60 * 60 * 1000;
 
 interface Exclusions {
   /** Excluded instants (EXDATE / RECURRENCE-ID with a time). */
@@ -531,9 +569,9 @@ interface Exclusions {
   days: Set<number>;
 }
 
-function addExclusion(into: Exclusions, prop: RawProperty, calendarZone: string | null): void {
+function addExclusion(into: Exclusions, prop: RawProperty, zones: ZoneContext): void {
   for (const raw of prop.value.split(',')) {
-    const parsed = parseIcsDate(raw, prop.params, calendarZone);
+    const parsed = parseIcsDate(raw, prop.params, zones);
     if (!parsed) continue;
     if (parsed.allDay) into.days.add(dayOf(parsed.wall));
     else into.instants.add(toInstant(parsed.wall, parsed.basis));
@@ -550,14 +588,21 @@ export function parseIcs(text: string, now: Date = new Date()): IcsFeedResult {
 
   // The calendar's own zone, for times written without one.
   const zoneLine = lines.find((l) => /^X-WR-TIMEZONE[;:]/i.test(l));
-  const calendarZone = zoneLine ? resolveTimeZone(parseLine(zoneLine)?.value) : null;
+  const zones = zoneContext(zoneLine ? parseLine(zoneLine)?.value : undefined);
 
   const events: CalendarEvent[] = [];
   let recurringEventCount = 0;
   let hasUnexpandedRecurrence = false;
+  let collectionLimitReached = false;
   const budget = { left: MAX_PERIODS_PER_DOCUMENT };
 
   const windowStart = now.getTime() - DAY_MS; // yesterday still counts as "current"
+  // A calendar date, or a time written without a zone, is read on the screen
+  // as written — and the screen may be anywhere. On the westernmost screens
+  // (UTC-12) a date ends twelve hours after it ends in UTC, so such an event
+  // stays "current" that much longer; otherwise today's all-day event leaves
+  // the result in the afternoon of the same day for every screen west of UTC.
+  const floatingWindowStart = windowStart - WESTERNMOST_OFFSET_MS;
   const windowEnd = now.getTime() + EXPAND_WINDOW_DAYS * DAY_MS;
   const oneOffHorizon = now.getTime() + ONE_OFF_HORIZON_DAYS * DAY_MS;
   // A wall clock and its instant are never more than a day apart; the wall
@@ -574,15 +619,18 @@ export function parseIcs(text: string, now: Date = new Date()): IcsFeedResult {
     if (!rid || !uid) continue;
     let set = overrides.get(uid);
     if (!set) overrides.set(uid, (set = { instants: new Set(), days: new Set() }));
-    addExclusion(set, rid, calendarZone);
+    addExclusion(set, rid, zones);
   }
 
   for (const ev of vevents) {
-    if (events.length >= MAX_COLLECTED_EVENTS) break;
+    if (events.length >= MAX_COLLECTED_EVENTS) {
+      collectionLimitReached = true;
+      break;
+    }
 
     const dtStartProp = getProp(ev.props, 'DTSTART');
     if (!dtStartProp) continue; // DTSTART is mandatory; skip anything without it
-    const start = parseIcsDate(dtStartProp.value, dtStartProp.params, calendarZone);
+    const start = parseIcsDate(dtStartProp.value, dtStartProp.params, zones);
     if (!start) continue;
 
     // A cancelled event is not happening: it is never shown. (A cancelled
@@ -599,6 +647,7 @@ export function parseIcs(text: string, now: Date = new Date()): IcsFeedResult {
     const title = clamp(unescapeText(summaryProp?.value || '(untitled event)'), MAX_TITLE_LEN);
     const location = locationProp?.value ? clamp(unescapeText(locationProp.value), MAX_LOCATION_LEN) : null;
     const floating = !start.allDay && start.basis.kind === 'floating';
+    const earliest = start.basis.kind === 'floating' ? floatingWindowStart : windowStart;
 
     // Worked out once, and only when an occurrence is actually returned.
     let durationMs: number | null = null;
@@ -606,7 +655,7 @@ export function parseIcs(text: string, now: Date = new Date()): IcsFeedResult {
       if (durationMs != null) return durationMs;
       durationMs = 0;
       if (dtEndProp) {
-        const end = parseIcsDate(dtEndProp.value, dtEndProp.params, calendarZone);
+        const end = parseIcsDate(dtEndProp.value, dtEndProp.params, zones);
         if (end) durationMs = toInstant(end.wall, end.basis) - toInstant(start.wall, start.basis);
       }
       return durationMs;
@@ -626,7 +675,7 @@ export function parseIcs(text: string, now: Date = new Date()): IcsFeedResult {
     };
 
     const exclusions: Exclusions = { instants: new Set(), days: new Set() };
-    for (const ex of getProps(ev.props, 'EXDATE')) addExclusion(exclusions, ex, calendarZone);
+    for (const ex of getProps(ev.props, 'EXDATE')) addExclusion(exclusions, ex, zones);
     const replaced = !isOverride && uid ? overrides.get(uid) : undefined;
     const isExcluded = (wall: number, instant: number) =>
       exclusions.instants.has(instant) ||
@@ -637,7 +686,7 @@ export function parseIcs(text: string, now: Date = new Date()): IcsFeedResult {
     const pushOwnStart = () => {
       if (start.wall < windowStart - WALL_SLACK || start.wall > oneOffHorizon + WALL_SLACK) return;
       const instant = toInstant(start.wall, start.basis);
-      if (instant < windowStart || instant > oneOffHorizon) return;
+      if (instant < earliest || instant > oneOffHorizon) return;
       if (isExcluded(start.wall, instant)) return;
       pushEvent(instant);
     };
@@ -658,7 +707,10 @@ export function parseIcs(text: string, now: Date = new Date()): IcsFeedResult {
     // Extra dates (RDATE) are not added: the calendar is flagged instead.
     if (getProp(ev.props, 'RDATE')) hasUnexpandedRecurrence = true;
 
-    const rule = getProps(ev.props, 'RRULE').length === 1 ? parseRRule(rruleProp.value) : null;
+    // An exclusion RULE (EXRULE) is not expanded, so the series it trims is
+    // not either: showing the full series would print the excluded dates.
+    const rule =
+      getProps(ev.props, 'RRULE').length === 1 && !getProp(ev.props, 'EXRULE') ? parseRRule(rruleProp.value) : null;
     if (!rule) {
       // A rule we cannot honour exactly. The event's own start is a date the
       // calendar states, so it is shown; no other occurrence is guessed.
@@ -676,12 +728,16 @@ export function parseIcs(text: string, now: Date = new Date()): IcsFeedResult {
       budget,
     );
     if (!complete) hasUnexpandedRecurrence = true;
-    for (const wall of walls) {
+    for (let i = 0; i < walls.length; i++) {
+      const wall = walls[i];
       const instant = toInstant(wall, start.basis);
-      if (instant < windowStart || instant > windowEnd) continue;
+      if (instant < earliest || instant > windowEnd) continue;
       if (isExcluded(wall, instant)) continue;
       pushEvent(instant);
-      if (events.length >= MAX_COLLECTED_EVENTS) break;
+      if (events.length >= MAX_COLLECTED_EVENTS) {
+        if (i < walls.length - 1) collectionLimitReached = true;
+        break;
+      }
     }
   }
 
@@ -695,6 +751,7 @@ export function parseIcs(text: string, now: Date = new Date()): IcsFeedResult {
       recurringEventCount,
       recurrenceExpansionDays: EXPAND_WINDOW_DAYS,
       hasUnexpandedRecurrence,
+      ...(collectionLimitReached ? { collectionLimitReached: true } : {}),
     },
   };
 }

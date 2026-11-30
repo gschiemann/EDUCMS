@@ -83,15 +83,86 @@ describe.each([
     upstream({ [broken]: new Error('ECONNREFUSED'), [healthy]: sample });
     const svc = service();
 
+    // Three screens show the broken address and each retries about once a
+    // minute: 90 requests in half an hour, more than a whole host was once
+    // allowed in an hour.
+    for (let minute = 0; minute < 30; minute++) {
+      for (let screen = 0; screen < 3; screen++) await expect(get(svc, broken)).rejects.toThrow();
+      advance(MINUTE);
+    }
+
+    // The other customer's address on that host is fetched, and is fresh.
+    const result = await get(svc, healthy);
+    expect(result.stale).toBeUndefined();
+    expect(result.cached).toBeUndefined();
+    expect(fetchesOf(healthy)).toBe(1);
+  });
+
+  it('an address that keeps failing is fetched once per failure hold, however often it is asked for', async () => {
+    const url = `https://${host()}/broken.${ext}`;
+    upstream({ [url]: new Error('ECONNREFUSED') });
+    const svc = service();
+
     // A screen retries about once a minute; three hours of that.
     for (let i = 0; i < 180; i++) {
-      await expect(get(svc, broken)).rejects.toThrow();
+      await expect(get(svc, url)).rejects.toThrow();
       advance(MINUTE + 1);
     }
-    await expect(get(svc, healthy)).resolves.toBeDefined();
-    // 180 minutes at one attempt per failure hold.
-    expect(fetchesOf(broken)).toBe(180 / (FAILURE_TTL_SECONDS / 60));
-    expect(fetchesOf(healthy)).toBe(1);
+    // 180 minutes at one attempt per 10-minute hold.
+    expect(fetchesOf(url)).toBe(18);
+  });
+
+  it('asks the allowance per address: the same key for one address, another key for another on the same host', async () => {
+    const h = host();
+    const a = `https://${h}/school-a.${ext}`;
+    const b = `https://${h}/school-b.${ext}`;
+    upstream({ [a]: sample, [b]: sample });
+    const limiter = new FeedsRateLimiter();
+    const check = jest.spyOn(limiter, 'check');
+    const svc = new FeedsService({ publisher: null } as RedisService, limiter);
+
+    await get(svc, a);
+    await get(svc, b);
+    advance(freshTtlMs + 1000);
+    await get(svc, a);
+
+    expect(check).toHaveBeenCalledTimes(3);
+    const [first, second, third] = check.mock.calls;
+    for (const call of [first, second, third]) {
+      expect(call[0]).toBe(h);
+      expect(call[1]).toBe(600);
+      expect(typeof call[2]).toBe('string');
+      expect((call[2] as string).length).toBeGreaterThan(0);
+      expect(call[2]).not.toContain(h); // a digest, not the address itself
+    }
+    expect(third[2]).toBe(first[2]);
+    expect(second[2]).not.toBe(first[2]);
+  });
+
+  it('one address over its own allowance is refused without holding up another on the same host', async () => {
+    const h = host();
+    const busy = `https://${h}/busy.${ext}`;
+    const other = `https://${h}/other.${ext}`;
+    upstream({ [busy]: sample, [other]: sample });
+    const limiter = new FeedsRateLimiter();
+    const check = jest.spyOn(limiter, 'check'); // calls through
+    const svc = new FeedsService({ publisher: null } as RedisService, limiter);
+
+    await get(svc, busy);
+    // 19 more fetches of the same address inside the hour, counted under the
+    // key the service itself used: its allowance of 20 is now spent.
+    const key = check.mock.calls[0][2] as string;
+    for (let i = 0; i < 19; i++) limiter.check(h, 600, key);
+    advance(freshTtlMs + 1000);
+
+    // Its next refresh is refused, so the last good copy is served…
+    const refused = await get(svc, busy);
+    expect(refused.stale).toBe(true);
+    expect(fetchesOf(busy)).toBe(1);
+    // …and another address on the same host is fetched as usual.
+    const fine = await get(svc, other);
+    expect(fine.stale).toBeUndefined();
+    expect(fetchesOf(other)).toBe(1);
   });
 
   it('many healthy addresses on one host all keep refreshing', async () => {
@@ -217,6 +288,27 @@ describe.each([
     expect(held).toBeInstanceOf(SsrfError);
     expect(held.message).not.toMatch(/10\.0\.0\.1/);
     expect(fetchesOf(url)).toBe(1);
+  });
+});
+
+describe('the figures the rest of this file is computed from', () => {
+  // Written out here on purpose: the specs above use the exported names, so
+  // without this a hold of an hour, or a last good copy kept for a month,
+  // would pass every one of them.
+  it('holds a failed address back for 10 minutes — inside the 5 to 15 the design allows', () => {
+    expect(FAILURE_TTL_SECONDS).toBe(600);
+    expect(FAILURE_TTL_SECONDS).toBeGreaterThanOrEqual(300);
+    expect(FAILURE_TTL_SECONDS).toBeLessThanOrEqual(900);
+  });
+
+  it('serves a last good calendar for at most a day and last good headlines for at most an hour', () => {
+    expect(ICS_LAST_GOOD_SECONDS).toBe(24 * 60 * 60);
+    expect(RSS_LAST_GOOD_SECONDS).toBe(60 * 60);
+  });
+
+  it('allows one address 20 fetches an hour and one outside host 600', () => {
+    expect(PER_ADDRESS).toBe(20);
+    expect(FEED_HOST_CEILING).toBe(600);
   });
 });
 

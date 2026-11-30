@@ -666,8 +666,9 @@ function normalizeCalendarEvents(value: unknown, maxEvents: number): CalendarEve
   return DEFAULT_EVENTS.slice(0, maxEvents);
 }
 
-/** "Jul 5 · 2:00 PM" (timed) or "Jul 5" (all-day) — compact, signage-safe. */
-function formatIcsEventDate(ev: CalendarFeedEvent): string {
+/** "Jul 5 · 2:00 PM" (timed) or "Jul 5" (all-day) — compact, signage-safe.
+ *  Exported for its test only. */
+export function formatIcsEventDate(ev: CalendarFeedEvent): string {
   // calendar-feed-format.ts owns the zone rule: an all-day date is printed as
   // the calendar date it is, never shifted into the screen's zone.
   const datePart = formatCalendarEventDate(ev, 'en-US');

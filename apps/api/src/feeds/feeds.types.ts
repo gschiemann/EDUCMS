@@ -64,5 +64,9 @@ export interface IcsFeedResult {
      *  its own start date, never by a guessed occurrence. Lets the UI show
      *  an honest caveat instead of silently under-representing a meeting. */
     hasUnexpandedRecurrence: boolean;
+    /** Present (true) when the document held more occurrences than the
+     *  parser collects (ics-parser.ts MAX_COLLECTED_EVENTS): events listed
+     *  after that point were not read, so the list may be incomplete. */
+    collectionLimitReached?: boolean;
   };
 }

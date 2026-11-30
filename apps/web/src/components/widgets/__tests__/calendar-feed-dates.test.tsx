@@ -7,7 +7,7 @@
  * so every case here runs with the process in three zones plus UTC.
  */
 import { render, screen, waitFor } from '@testing-library/react';
-import { WidgetPreview } from '../WidgetRenderer';
+import { WidgetPreview, formatIcsEventDate } from '../WidgetRenderer';
 import { calendarDisplayEvents, withCalendarFeed } from '../CalendarFeedBoundary';
 import { formatCalendarEventDate, formatCalendarEventTime } from '../calendar-feed-format';
 import { RenderSurfaceProvider } from '../render-surface';
@@ -135,11 +135,20 @@ describe.each(Object.keys(OFFSETS))('calendar feed dates on a screen in %s', (tz
     );
     await waitFor(() => expect(screen.getByText('No School - Thanksgiving')).toBeInTheDocument());
     const text = plain(view.container.textContent || '');
-    expect(text).toContain('Nov 26');
-    expect(text).not.toContain('Nov 25');
+    // The month is printed in the machine's own language here, so only the
+    // day numbers are matched: the 26th, never the 25th or 27th.
+    expect(text).toMatch(/(?<!\d)26(?!\d)/);
+    expect(text).not.toMatch(/(?<!\d)(25|27)(?!\d)/);
     // This design prints a row's date only; a timed event's date is the
-    // screen's own.
-    expect(text).toContain(MEETING_LOCAL[tz][0]);
+    // screen's own (1 or 2 December).
+    expect(text).toMatch(new RegExp(`(?<!\\d)${MEETING_LOCAL[tz][0].replace('Dec ', '')}(?!\\d)`));
+    expect(text).not.toMatch(new RegExp(`(?<!\\d)${MEETING_LOCAL[tz][0] === 'Dec 1' ? 2 : 1}(?!\\d)`));
+  });
+
+  it('formats the merged-list row of the standard calendar widget the same way', () => {
+    expect(formatIcsEventDate(thanksgiving)).toBe('Nov 26');
+    expect(plain(formatIcsEventDate(concert))).toBe('Dec 10 · 7:30 PM');
+    expect(plain(formatIcsEventDate(boardMeeting))).toBe(`${MEETING_LOCAL[tz][0]} · ${MEETING_LOCAL[tz][1]}`);
   });
 });
 
