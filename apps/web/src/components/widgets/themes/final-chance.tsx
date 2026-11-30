@@ -213,9 +213,9 @@ export function FinalChanceWeather({ config }: { config: any }) {
   const live = useLiveWeather(config);
   const temp = live.temp;
   const cond = live.condition;
-  // Springfield / H 78 / L 64 are the builder's sample — they used to sit
-  // under a live temperature on real screens too.
-  const loc  = config.location || (live.sample ? 'Springfield' : live.locationName);
+  // H 78 / L 64 are the builder's sample. The place is the one that was
+  // set, or none: the sample names no city.
+  const loc  = config.location || live.locationName;
   const hi   = live.sample ? Number(config.high || 78) : live.high;
   const lo   = live.sample ? Number(config.low || 64) : live.low;
   const icon = !live.available ? '' : cond.toLowerCase().includes('rain') ? '🌧️' : cond.toLowerCase().includes('cloud') ? '⛅' : cond.toLowerCase().includes('snow') ? '❄️' : '☀️';

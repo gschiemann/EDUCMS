@@ -20,7 +20,8 @@ import { useEffect, useState } from 'react';
 import { FitText } from './FitText';
 import { EditableText } from './EditableText';
 import { resolveCountdownTarget } from '../countdown-utils';
-import { fetchWeather, getWMO } from '../weather-api';
+import { useLiveWeather, withDegrees } from '../use-live-weather';
+import { SampleStamp } from '../v2/_shared/live-data-truth';
 
 // ─── Palette ────────────────────────────────────────────────────────────────
 export const LH = {
@@ -386,13 +387,14 @@ export function LockerHallwayWeather({
   config,
   compact,
 }: { config: any; compact?: boolean; onConfigChange?: (p: Record<string, any>) => void }) {
-  const location  = config.location || 'Springfield';
-  const isCelsius = config.units === 'celsius';
-  const [weather, setWeather] = useState<any>(null);
-  useEffect(() => { fetchWeather(location, isCelsius).then(setWeather); }, [location, isCelsius]);
-
-  const temp = weather ? weather.temp : (config.tempF ?? '--');
-  const cond = weather ? getWMO(weather.weatherCode).label : (config.condition || 'Loading…');
+  // The shared live-weather hook: one request per place and units, a
+  // 15-minute refresh, °C/°F from the zone's setting, and a dash — never a
+  // place nobody set, never "Loading" — when there is no reading.
+  const live = useLiveWeather(config);
+  const temp = live.temp;
+  const cond = live.condition;
+  // Condition art states a condition, so it is drawn only for a real one.
+  const sky = live.available && cond !== '';
 
   const low      = (cond || '').toLowerCase();
   const isSnow   = low.includes('snow') || low.includes('flurr');
@@ -494,7 +496,7 @@ export function LockerHallwayWeather({
           <rect x="440" y="55" width="70" height="22" rx="3" fill={LH.magnetAlt} opacity="0.55"
             stroke={LH.steelDark} strokeWidth="1.5" transform="rotate(4 475 66)" />
           {/* Condition icon area */}
-          <WeatherIcon />
+          {sky && <WeatherIcon />}
         </svg>
         {/* Temp + condition text */}
         <div style={{
@@ -506,7 +508,7 @@ export function LockerHallwayWeather({
           <div style={{ flex: !compact ? '1 1 65%' : '1 1 100%', minHeight: 0 }}>
             <FitText max={130} min={14} wrap={false}
               style={{ fontWeight: 900, color: LH.ink, letterSpacing: '-0.01em' }}>
-              {temp}°
+              {withDegrees(temp)}
             </FitText>
           </div>
           {!compact && (
@@ -519,6 +521,7 @@ export function LockerHallwayWeather({
           )}
         </div>
       </div>
+      {live.sample && <SampleStamp />}
     </div>
   );
 }

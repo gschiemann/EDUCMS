@@ -45,6 +45,16 @@
  * true there and the variants stamp it SAMPLE. A refresh that fails keeps
  * the last good reading for up to an hour, then lets it go — a reading from
  * this morning is not the weather now.
+ *
+ * ── NO BUILT-IN PLACE (2026-11-30) ───────────────────────────────────
+ * The hook asks for the place in `config.location` / `config.zipCode` and
+ * nothing else. A look must not fall back to a city of its own: with no
+ * place there is no request, and the screen shows the dash. Every themed
+ * look goes through here, so the 15-minute refresh, the units setting and
+ * the failed-request state are the same on all of them
+ * (`__tests__/themed-weather-looks.test.tsx`,
+ * `__tests__/weather-no-built-in-place.test.ts`). The builder sample follows
+ * the units setting (72°F / 22°C).
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -71,6 +81,14 @@ export interface LiveWeatherResult {
   available: boolean;
   /** The builder is showing the 72° sample (no location, or its fetch failed). */
   sample: boolean;
+  /**
+   * The WMO weather code behind `condition`: the live reading's, or the nearest
+   * one for a typed condition. Null when there is none (no reading, an unknown
+   * code, or the builder sample — which reads "Sunny").
+   */
+  code: number | null;
+  /** The live reading's wind speed in mph; null with no live reading. */
+  wind: number | null;
 }
 
 /** "72°" for a reading, the bare dash for none — never "—°". */
@@ -90,6 +108,18 @@ function emojiForCode(code: number | null | undefined): string {
   if (code <= 86) return '❄️';
   if (code <= 99) return '⛈';
   return '☀️';
+}
+
+/** The nearest WMO code for a typed condition ("Light rain" → 61). */
+function codeForWords(words: string): number {
+  const w = words.toLowerCase();
+  if (/thunder|storm/.test(w)) return 95;
+  if (/snow|flurr|sleet/.test(w)) return 71;
+  if (/rain|drizzle|shower/.test(w)) return 61;
+  if (/fog|mist|haze/.test(w)) return 45;
+  if (/overcast/.test(w)) return 3;
+  if (/cloud/.test(w)) return 2;
+  return 0;
 }
 
 export function useLiveWeather(config: any): LiveWeatherResult {
@@ -140,7 +170,7 @@ export function useLiveWeather(config: any): LiveWeatherResult {
   const available = hasOverride || liveTemp != null;
   const temp: number | string = hasOverride
     ? Number(overrideTemp)
-    : (liveTemp != null ? liveTemp : realScreen ? NO_READING : 72);
+    : (liveTemp != null ? liveTemp : realScreen ? NO_READING : isCelsius ? 22 : 72);
 
   const overrideHigh = config?.high;
   const high: number | string = given(overrideHigh)
@@ -172,5 +202,9 @@ export function useLiveWeather(config: any): LiveWeatherResult {
     temp, high, low, condition, icon, locationName, unit, loading, source,
     available: available || !realScreen,
     sample: !realScreen && !available,
+    code: overrideCondition
+      ? codeForWords(overrideCondition)
+      : weather && weather.weatherCode >= 0 ? weather.weatherCode : null,
+    wind: typeof weather?.wind === 'number' ? weather.wind : null,
   };
 }

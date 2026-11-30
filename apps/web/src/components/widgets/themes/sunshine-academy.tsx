@@ -1,6 +1,8 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { CalendarDays, Cloud, CloudRain, CloudSnow, CloudLightning, Sun, Wind, Droplets } from 'lucide-react';
-import { fetchWeather, getWMO } from '../weather-api';
+import { getWMO } from '../weather-api';
+import { useLiveWeather, withDegrees } from '../use-live-weather';
+import { SampleStamp } from '../v2/_shared/live-data-truth';
 import { sceneCss } from '../scene-css';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -119,39 +121,32 @@ export function SunshineAcademyClock({ config, compact }: { config: any; compact
 }
 
 export function SunshineAcademyWeather({ config, compact }: { config: any; compact?: boolean }) {
-  const location = config.location || 'Springfield';
-  const isCelsius = config.units === 'celsius';
-  const [weather, setWeather] = useState<any>(null);
-  
-  useEffect(() => {
-    fetchWeather(location, isCelsius).then(setWeather);
-  }, [location, isCelsius]);
-
+  // The shared live-weather hook: one request per place and units, a
+  // 15-minute refresh, °C/°F from the zone's setting, and a dash — never a
+  // place nobody set, never "Loading" — when there is no reading.
+  const live = useLiveWeather(config);
+  const location = live.locationName;
+  const temp = live.temp;
+  // Condition art states a condition, so it is drawn only for a real one.
+  const sky = live.available && live.condition !== '';
   /**
-   * 2026-09-12 — this used to `return null` until the forecast arrived, so with
-   * no network (a picker thumbnail, a kiosk that has not reached the internet
-   * yet, a slow first paint) the widget rendered NOTHING: an empty rectangle
-   * where the operator expected weather, and a picker tile with 0% of its box
-   * painted — the tile measurer found it at exactly 0.0% ink. Every other
-   * weather variant already had a fallback; this one was the outlier.
-   *
-   * The placeholder shows the LAYOUT and the location, and an em-dash where the
-   * temperature goes. It does NOT invent a number — a made-up 72° on a lobby
-   * screen is worse than a blank one, which is the same rule the "NOW"/
-   * availability audit finding turns on.
+   * With no reading the look keeps its LAYOUT and shows a dash where the
+   * temperature goes. It does not invent a number, a condition or a place:
+   * a made-up reading on a lobby screen is worse than a blank one.
    */
-  const wmo = weather ? getWMO(weather.weatherCode) : null;
-  const Icon = wmo ? wmo.icon : Sun;
+  const wmo = getWMO(live.code ?? 0);
+  const Icon = wmo.icon;
 
   return (
-    <div className="absolute top-0 right-0 bottom-0 left-0 flex flex-col items-center justify-center" style={{ color: '#3A2E2A', textShadow: '0 4px 12px rgba(255,255,255,0.6)' }} data-weather-state={weather ? 'live' : 'pending'}>
+    <div className="absolute top-0 right-0 bottom-0 left-0 flex flex-col items-center justify-center" style={{ color: '#3A2E2A', textShadow: '0 4px 12px rgba(255,255,255,0.6)' }} data-weather-state={live.source === 'default' ? 'pending' : 'live'}>
       <div className="flex items-center gap-4">
-        <Icon style={{ width: compact ? '2em' : '4em', height: compact ? '2em' : '4em', color: wmo ? wmo.iconColor : '#F59E0B', filter: 'drop-shadow(0 4px 8px rgba(0,0,0,0.15))', opacity: weather ? 1 : 0.8 }} />
-        <div style={{ fontSize: compact ? '3em' : '6em', fontWeight: 900, lineHeight: 1, opacity: weather ? 1 : 0.55 }}>{weather ? `${weather.temp}°` : '—°'}</div>
+        {sky && <Icon style={{ width: compact ? '2em' : '4em', height: compact ? '2em' : '4em', color: wmo.iconColor, filter: 'drop-shadow(0 4px 8px rgba(0,0,0,0.15))' }} />}
+        <div style={{ fontSize: compact ? '3em' : '6em', fontWeight: 900, lineHeight: 1, opacity: live.available ? 1 : 0.55 }}>{withDegrees(temp)}</div>
       </div>
       <div style={{ fontSize: compact ? '0.9em' : '1.5em', fontWeight: 800, opacity: 0.8, marginTop: '0.2em', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
         {location}
       </div>
+      {live.sample && <SampleStamp />}
     </div>
   );
 }

@@ -20,7 +20,8 @@ import { useEffect, useState, useRef } from 'react';
 import { FitText } from './FitText';
 import { EditableText } from './EditableText';
 import { resolveCountdownTarget } from '../countdown-utils';
-import { fetchWeather, getWMO } from '../weather-api';
+import { useLiveWeather, withDegrees } from '../use-live-weather';
+import { SampleStamp } from '../v2/_shared/live-data-truth';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL
   ? process.env.NEXT_PUBLIC_API_URL.replace(/\/$/, '')
@@ -396,12 +397,15 @@ export function VarsityAthleticClock({ config, compact }: { config: any; compact
 // WEATHER — jumbotron "FORECAST" panel with LED condition icons
 // ═══════════════════════════════════════════════════════════
 export function VarsityAthleticWeather({ config, compact }: { config: any; compact?: boolean }) {
-  const location = config.location || 'Springfield';
-  const isCelsius = config.units === 'celsius';
-  const [weather, setWeather] = useState<any>(null);
-  useEffect(() => { fetchWeather(location, isCelsius).then(setWeather); }, [location, isCelsius]);
-  const temp = weather ? weather.temp : (config.tempF ?? '--');
-  const cond = weather ? getWMO(weather.weatherCode).label : (config.condition || 'Loading…');
+  // The shared live-weather hook: one request per place and units, a
+  // 15-minute refresh, °C/°F from the zone's setting, and a dash — never a
+  // place nobody set, never "Loading" — when there is no reading.
+  const live = useLiveWeather(config);
+  const location = live.locationName;
+  const temp = live.temp;
+  const cond = live.condition;
+  // Condition art states a condition, so it is drawn only for a real one.
+  const sky = live.available && cond !== '';
 
   const low = (cond || '').toLowerCase();
   const isSnow  = low.includes('snow') || low.includes('flurr');
@@ -502,7 +506,7 @@ export function VarsityAthleticWeather({ config, compact }: { config: any; compa
             fontFamily={VA_FONT_DISPLAY} fontSize="20" fontWeight="700"
             fill={VA.white} letterSpacing="6">▶ FORECAST ◀</text>
           {/* LED dot icon */}
-          {icon.map((row, ri) =>
+          {sky && icon.map((row, ri) =>
             row.map((v, ci) => (
               <circle key={`d-${ri}-${ci}`}
                 cx={iconX + ci * stride + dotSize / 2}
@@ -526,7 +530,7 @@ export function VarsityAthleticWeather({ config, compact }: { config: any; compa
             fontFamily={VA_FONT_MONO} fontWeight="700" fontSize="160"
             fill={VA.scoreboardAmber}
             style={{ filter: `drop-shadow(0 0 12px ${VA.scoreboardAmber})` }}>
-            {temp}°
+            {withDegrees(temp)}
           </text>
           {/* LED row bottom */}
           {Array.from({ length: 20 }).map((_, i) => (
@@ -535,6 +539,7 @@ export function VarsityAthleticWeather({ config, compact }: { config: any; compa
           ))}
         </svg>
       </div>
+      {live.sample && <SampleStamp />}
     </div>
   );
 }

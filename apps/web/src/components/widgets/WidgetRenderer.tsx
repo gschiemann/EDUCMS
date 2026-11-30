@@ -1516,6 +1516,8 @@ function ClockWidget({ config, compact }: { config: any; compact: boolean }) {
 // that cycle had to go. Re-exported here because they were exported from
 // this module before and other code still imports them from it.
 import { getWMO, fetchWeather, WEATHER_CACHE_MS as CACHE_MS } from './weather-api';
+import { useLiveWeather } from './use-live-weather';
+import { SampleStamp } from './v2/_shared/live-data-truth';
 export { getWMO, fetchWeather } from './weather-api';
 
 function WeatherWidget({ config, compact }: { config: any; compact: boolean }) {
@@ -5435,27 +5437,15 @@ function getSunnyWeatherBucket(code: number) {
 }
 
 function SunnyMeadowWeather({ config, compact }: { config: any; compact: boolean }) {
-  const location = config.location || 'Springfield';
-  const isCelsius = config.units === 'celsius';
-  const unit = isCelsius ? '°C' : '°F';
-  const [weather, setWeather] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    fetchWeather(location, isCelsius).then(data => {
-      if (!cancelled) { setWeather(data); setLoading(false); }
-    });
-    const t = setInterval(() => {
-      fetchWeather(location, isCelsius).then(data => {
-        if (!cancelled) setWeather(data);
-      });
-    }, CACHE_MS);
-    return () => { cancelled = true; clearInterval(t); };
-  }, [location, isCelsius]);
-
-  const bucketInfo = getSunnyWeatherBucket(weather?.weatherCode ?? 0);
+  // The shared live-weather hook: one request per place and units, a
+  // 15-minute refresh, °C/°F from the zone's setting, and a dash — never a
+  // place nobody set — when there is no reading.
+  const live = useLiveWeather(config);
+  const unit = live.unit;
+  // Condition art states a condition, so it is drawn only for a real one.
+  const sky = live.available && live.condition !== '';
+  const bucketInfo = getSunnyWeatherBucket(live.code ?? 0);
+  const withUnit = (v: number | string) => (typeof v === 'number' ? `${v}${unit}` : v);
 
   const renderIllustration = (size: number) => {
     switch (bucketInfo.bucket) {
@@ -5488,12 +5478,14 @@ function SunnyMeadowWeather({ config, compact }: { config: any; compact: boolean
     }
   };
 
-  if (loading || !weather) {
+  if (!sky) {
+    // No reading, or one with no condition: the meadow and the number (or a
+    // dash). No sun, no "fair weather", no place.
     return (
       <div className="absolute top-0 right-0 bottom-0 left-0 overflow-hidden flex items-center justify-center" style={{ background: bucketInfo.sky, fontFamily: SUNNY_FONT_DISPLAY }}>
         <style>{sceneCss(SUNNY_KEYFRAMES)}</style>
-        <div style={{ animation: 'sunny-bob 2.5s ease-in-out infinite', color: SUNNY.textSoft, fontSize: '0.6em', fontWeight: 600 }}>
-          {loading ? 'Checking the sky...' : 'Location not found'}
+        <div style={{ color: SUNNY.text, fontSize: compact ? '2.4em' : '4.2em', fontWeight: 700, opacity: live.available ? 1 : 0.55 }}>
+          {withUnit(live.temp)}
         </div>
       </div>
     );
@@ -5504,6 +5496,7 @@ function SunnyMeadowWeather({ config, compact }: { config: any; compact: boolean
       <style>{sceneCss(SUNNY_KEYFRAMES)}</style>
 
       {/* Twinkling stars on clear */}
+      {live.sample && <SampleStamp />}
       {bucketInfo.bucket === 'clear' && (
         <>
           <SunnyStar size={16} color={SUNNY.rose} style={{ position: 'absolute', top: '14%', left: '10%', animation: 'sunny-twinkle 2.4s ease-in-out infinite' }} />
@@ -5525,7 +5518,7 @@ function SunnyMeadowWeather({ config, compact }: { config: any; compact: boolean
               lineHeight: 0.9, letterSpacing: '-0.02em',
               textShadow: '0 3px 0 rgba(255,255,255,0.5)',
             }}>
-              {weather.temp}
+              {live.temp}
             </span>
             <span style={{ fontSize: compact ? '0.9em' : '1.4em', fontWeight: 600, color: SUNNY.textSoft, marginTop: '0.15em' }}>{unit}</span>
           </div>
@@ -5536,12 +5529,13 @@ function SunnyMeadowWeather({ config, compact }: { config: any; compact: boolean
               fontSize: '0.95em', fontWeight: 700, color: SUNNY.text,
               marginTop: '0.1em', letterSpacing: '0.01em',
             }}>
-              {bucketInfo.label}
+              {String(config.condition || config.staticDesc || '').trim() || bucketInfo.label}
             </div>
           )}
 
           {!compact && (
             <div style={{ display: 'flex', gap: '0.5em', marginTop: '0.5em', flexWrap: 'wrap' }}>
+              {live.locationName && (
               <span style={{
                 display: 'inline-flex', alignItems: 'center', gap: '0.3em',
                 background: SUNNY.polaroid, color: SUNNY.text,
@@ -5551,15 +5545,16 @@ function SunnyMeadowWeather({ config, compact }: { config: any; compact: boolean
                 border: `2px solid ${SUNNY.buttercup}`,
               }}>
                 <MapPin style={{ width: '1em', height: '1em', color: SUNNY.coral }} />
-                {weather.locationName || location}
+                {live.locationName}
               </span>
+              )}
               <span style={{
                 display: 'inline-flex', alignItems: 'center', gap: '0.2em',
                 background: '#FFE4EC', color: SUNNY.text,
                 padding: '0.25em 0.7em', borderRadius: 999,
                 fontSize: '0.5em', fontWeight: 700,
               }}>
-                ↑ {weather.high}{unit}
+                ↑ {withUnit(live.high)}
               </span>
               <span style={{
                 display: 'inline-flex', alignItems: 'center', gap: '0.2em',
@@ -5567,7 +5562,7 @@ function SunnyMeadowWeather({ config, compact }: { config: any; compact: boolean
                 padding: '0.25em 0.7em', borderRadius: 999,
                 fontSize: '0.5em', fontWeight: 700,
               }}>
-                ↓ {weather.low}{unit}
+                ↓ {withUnit(live.low)}
               </span>
             </div>
           )}
