@@ -504,7 +504,7 @@ function CTA() {
           />
           <div className="relative">
             <h2 className="text-3xl md:text-4xl font-semibold tracking-tight text-white">
-              Put it on every screen.
+              Put it on your screens.
             </h2>
             <p className="mt-4 text-slate-400 text-base md:text-lg max-w-xl mx-auto">
               {SIGNUP_OPEN

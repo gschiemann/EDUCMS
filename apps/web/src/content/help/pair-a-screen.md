@@ -13,9 +13,10 @@ VenueOS has no proprietary hardware to buy. It runs as an app on the Android dis
 
 **Supported — Android displays running the VenueOS player app.** The player app is built for these display classes:
 
-- Goodview commercial displays on Android 9, 11 and 13 (G43, GUQ55, GUQ65, M43, M86 and the double-sided DH43)
+- Goodview commercial displays: G43, GUQ55, GUQ65 and M86 (Android 11), M43 (Android 13), and one Goodview LCD model on Android 9
+- Goodview DH43 double-sided display (Rockchip rk3288, Android 7.1)
 - MAXHUB L55VEC (Android 13)
-- Rockchip-based Android media players and all-in-one displays (rk3288 on Android 7.1, rk3328 on Android 11)
+- Specific Rockchip-based media players and all-in-one displays: the rk3288 models on Android 7.1 and one rk3328 media player on Android 11. Other Rockchip devices are not covered — ask us for the model list
 - NovaStar Taurus LED controllers (Android 11)
 
 **Best effort — desktop and ChromeOS browsers.** The player also runs as a web page, `https://venue-os.app/player`, in a current browser on:
@@ -23,7 +24,7 @@ VenueOS has no proprietary hardware to buy. It runs as an app on the Android dis
 - Chromebooks and Chromeboxes in kiosk mode
 - Windows, macOS or Linux computers in full-screen browser mode, including a Raspberry Pi 4 or newer running Chromium in kiosk mode
 
-A browser screen plays the same content and receives the same alerts while its page is open, with two limits: VenueOS cannot wake it from standby, and there is no player app on it for us to update remotely — keeping the browser open and up to date is up to you.
+A browser screen plays the same content and receives the same alerts while its page is open. The main limits are that VenueOS cannot wake it from standby, and that there is no player app on it for us to update remotely — keeping the browser open and up to date is up to you. Other features that depend on the player app are not available in a browser either.
 
 **Anything else — ask us first.** If your display is not on these lists, contact support before you buy or mount it and we will tell you whether it can run the player.
 

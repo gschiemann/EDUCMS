@@ -14,6 +14,10 @@
  *     "logged forever", "one-tap" alerts, an alert "in seconds") in en, es
  *     and zh
  *
+ * Text is matched the way a page shows it: a line break inside a paragraph is
+ * a space on the page, so each paragraph is collapsed to one line before it
+ * is matched. A phrase wrapped over two source lines is still found.
+ *
  * Plain `node:test` — no jest, no deps, runnable as:
  *   node scripts/__tests__/public-copy-claims.test.cjs
  *   node --test scripts/__tests__/*.test.cjs
@@ -54,11 +58,16 @@ function publicSourceFiles() {
 const PUBLIC_NAMESPACES = ['signup', 'publicSite'];
 const LOCALES = ['en', 'es', 'zh'];
 
-/** Typographic and HTML-entity apostrophes read as a plain one. */
+/**
+ * Typographic, HTML-entity and JSX-expression apostrophes read as a plain
+ * one, and a string split with `' + '` reads as one string.
+ */
 function normalize(text) {
   return text
-    .replace(/&rsquo;|&#8217;|&apos;|’/g, "'")
-    .replace(/&nbsp;| /g, ' ');
+    .replace(/\{\s*(["'`])(?:\\?')\1\s*\}/g, "'")
+    .replace(/&rsquo;|&lsquo;|&#8217;|&#8216;|&#0?39;|&#x0*27;|&#x2019;|&#x2018;|&apos;|[\u2018\u2019]/gi, "'")
+    .replace(/&nbsp;|&#160;|\u00a0/g, ' ')
+    .replace(/(['"`])[ \t]*\+[ \t]*\r?\n?[ \t]*\1/g, '');
 }
 
 const BANNED = [
@@ -87,14 +96,40 @@ const BANNED = [
   { name: '瞬间 / 即刻 (zh)', re: /瞬间|即刻|瞬時/ },
 ];
 
+/**
+ * Paragraphs of `text` as the page shows them: split on blank lines, with
+ * every run of whitespace (line breaks included) collapsed to one space.
+ * Each paragraph keeps the 1-based source line it starts on.
+ */
+function paragraphs(text) {
+  const out = [];
+  let current = [];
+  let start = 0;
+  const flush = () => {
+    if (current.length) out.push({ line: start, text: current.join(' ').replace(/\s+/g, ' ').trim() });
+    current = [];
+  };
+  normalize(text)
+    .split('\n')
+    .forEach((line, i) => {
+      if (line.trim() === '') return flush();
+      if (!current.length) start = i + 1;
+      current.push(line);
+    });
+  flush();
+  return out;
+}
+
 function findBanned(text) {
   const hits = [];
-  const lines = normalize(text).split('\n');
-  lines.forEach((line, i) => {
+  for (const para of paragraphs(text)) {
     for (const b of BANNED) {
-      if (b.re.test(line)) hits.push({ line: i + 1, phrase: b.name, text: line.trim().slice(0, 140) });
+      const m = b.re.exec(para.text);
+      if (!m) continue;
+      const from = Math.max(0, m.index - 40);
+      hits.push({ line: para.line, phrase: b.name, text: para.text.slice(from, from + 140) });
     }
-  });
+  }
   return hits;
 }
 
@@ -132,12 +167,33 @@ test('the scanner recognises every banned phrase (the guard is not vacuous)', ()
     'Alertas de emergencia con un toque',
     '一键发出紧急警报',
     '警报瞬间送达',
+    // The same phrases wrapped over two source lines, as JSX and markdown
+    // wrap prose: the page shows a space where the source has a line break.
+    'K-12 districts get Clever\n          rostering with staff sync built in.',
+    'Also works on Apple\nTV.',
+    'Fire TV sticks and\nRoku players',
+    'VenueOS can flash a lockdown, weather, or fire / evacuation message\n          across every screen in your venue within seconds.',
+    'A lockdown alert reaches\nevery screen in seconds.',
+    'When seconds matter, it\ndoesn&rsquo;t miss.',
+    // Every way a page can spell the apostrophe.
+    'it doesn&#39;t miss',
+    'it doesn&#x27;t miss',
+    'it doesn&lsquo;t miss',
+    'it doesn‘t miss',
+    'it doesn{"\'"}t miss',
+    "it doesn{'\\''}t miss",
+    // A phrase split across a string concatenation.
+    "'K-12 districts get Clever ' +\n      'rostering'",
   ];
   for (const s of samples) {
     assert.ok(findBanned(s).length > 0, `not detected: ${s}`);
   }
   assert.deepEqual(findBanned('A signed push to every connected screen, with an automatic polling backup.'), []);
   assert.deepEqual(findBanned('layouts scale gracefully to any screen resolution.'), []);
+  // A blank line ends a paragraph: two separate paragraphs are not one claim.
+  assert.deepEqual(findBanned('## Emergency alerts\n\nA page loads in seconds'), []);
+  // A hit is reported at the line its paragraph starts on.
+  assert.equal(findBanned('Intro.\n\nAlso works on Apple\nTV.')[0].line, 3);
 });
 
 test('the scan covers the public pages, the marketing components and the help center', () => {
@@ -149,6 +205,9 @@ test('the scan covers the public pages, the marketing components and the help ce
   assert.ok(rel.includes('apps/web/src/content/help/pair-a-screen.md'));
   assert.ok(rel.includes('apps/web/src/content/help/clever.md'));
   assert.ok(rel.filter((r) => r.endsWith('.md')).length >= 30, 'help articles are in the scan');
+  // publicSite covers publicSite.help, the help-center chrome and categories.
+  assert.ok(PUBLIC_NAMESPACES.includes('signup'), 'the sign-up catalog namespace is in the scan');
+  assert.ok(PUBLIC_NAMESPACES.includes('publicSite'), 'the public-site catalog namespace is in the scan');
 });
 
 test('public pages and help content make no claim the product cannot back up', () => {
@@ -189,7 +248,36 @@ test('the Clever settings labels describe a staff sync in every language', () =>
     for (const label of labels) {
       assert.doesNotMatch(label, /student|estudiante|学生/i, `${locale}: ${label}`);
     }
+    const tab = { en: /^Staff sync \(Clever\)$/, es: /personal.*\(Clever\)/i, zh: /教职员工.*Clever/ }[locale];
+    assert.match(catalog.settings.shell.tabs.rosters, tab, `${locale}: the Settings entry is named as a staff sync`);
   }
+});
+
+test('the Clever names outside the catalogs describe a staff sync too', () => {
+  const fallback = fs.readFileSync(path.join(WEB, 'components', 'settings', 'integrations', 'catalog.ts'), 'utf8');
+  const name = /export function cleverEntry\([^)]*?name = '([^']+)'/s.exec(fallback);
+  assert.ok(name, 'the Clever row has a fallback name');
+  assert.match(name[1], /staff/i);
+  assert.doesNotMatch(name[1], /student|roster/i);
+  const controller = fs.readFileSync(
+    path.join(ROOT, 'apps', 'api', 'src', 'integrations', 'clever', 'clever.controller.ts'),
+    'utf8',
+  );
+  assert.doesNotMatch(controller, /Connections → Student rosters/);
+  assert.match(controller, /Connections → Staff sync \(Clever\)/);
+});
+
+test('the Clever help promises no classroom, bell-schedule or live-notification sync', () => {
+  const body = fs.readFileSync(path.join(WEB, 'content', 'help', 'clever.md'), 'utf8');
+  const start = body.indexOf('## What it does not do');
+  assert.ok(start > 0, 'the article keeps its "What it does not do" section');
+  const end = body.indexOf('\n## ', start + 1);
+  const notDone = body.slice(start, end);
+  assert.match(notDone, /does not import classrooms, sections, bell schedules/);
+  assert.match(notDone, /does not receive live change notifications/);
+  // Outside that section the article does not mention them at all.
+  const rest = body.slice(0, start) + body.slice(end);
+  assert.doesNotMatch(rest, /webhook|classroom|bell[- ]schedule|\bsections?\b/i);
 });
 
 test('the supported-devices help lists two tiers and an ask-us fallback', () => {
@@ -199,4 +287,5 @@ test('the supported-devices help lists two tiers and an ask-us fallback', () => 
   assert.match(body, /cannot wake it from standby/);
   assert.match(body, /ask us first/i);
   assert.doesNotMatch(body, /certified/i);
+  assert.doesNotMatch(body, /fire\s*tv/i);
 });

@@ -7684,7 +7684,7 @@
     "signIn": "Iniciar sesión",
     "trialBadge": "Prueba gratis de 14 días — hasta 3 pantallas, sin tarjeta",
     "title": "Crea tu espacio de trabajo gratis.",
-    "lead": "Configura VenueOS para {where} en menos de tres minutos — luego programa cada pantalla y envía una alerta de emergencia a todas las pantallas conectadas con un botón que se mantiene pulsado.",
+    "lead": "Configura VenueOS para {where} en menos de tres minutos — luego programa cada pantalla y envía una alerta de emergencia a todas las pantallas conectadas manteniendo pulsado un botón.",
     "industryLabel": "¿Qué tipo de organización administras?",
     "industryPlaceholder": "Elige tu industria…",
     "workspaceUrl": "URL del espacio de trabajo",
@@ -7739,7 +7739,7 @@
       "templatesTitle": "Más de 170 plantillas para cada industria",
       "templatesDesc": "Totalmente editables, con los colores de tu marca y listas para tus pantallas.",
       "screensTitle": "Sin hardware propietario",
-      "screensDesc": "Pantallas Android, reproductores multimedia y controladores LED compatibles; los navegadores de escritorio y ChromeOS funcionan en la medida de lo posible."
+      "screensDesc": "Pantallas Android, reproductores multimedia y controladores LED compatibles y, con soporte limitado, navegadores de escritorio y ChromeOS."
     },
     "defaults": {
       "nameLabel": "Nombre de la organización",

@@ -9,7 +9,7 @@ excerpt: Keep staff accounts in VenueOS in step with your district's Clever dire
 
 Clever is a common way US K-12 districts share directory data with education software. VenueOS can use a district's Clever connection to create and update **staff accounts**, so you don't have to invite every person by hand.
 
-This connection is in early access and may not be switched on for your account. If the **Staff sync (Clever)** page says Clever is not set up for your account, contact support before planning around it.
+This connection is in early access and may not be switched on for your account. Contact support before planning around it. If pressing **Connect to Clever** reports that Clever is not configured, it is not switched on for your account yet.
 
 ## What the sync does
 
@@ -25,6 +25,11 @@ This connection is in early access and may not be switched on for your account. 
 - It does not request student records. See our [FERPA statement](/ferpa) for details.
 
 Clever staff sync is separate from how people sign in. Staff sign in with Google, Microsoft or your identity provider — see [Setting up single sign-on](/help/sso).
+
+## Before your first sync
+
+- **Set up single sign-on first.** An account the sync creates has no VenueOS password and cannot set one through password reset, so that person can sign in only through single sign-on.
+- **Existing accounts are matched by email.** If someone already has a VenueOS account with the same email address as their Clever record, the sync links that account to Clever and sets its role from the table below — including the account of the person who connects Clever. Press **Preview changes** first to see how many accounts would be updated.
 
 ## Connecting your district
 

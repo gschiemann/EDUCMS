@@ -238,11 +238,11 @@ function Welcome() {
    ────────────────────────────────────────────────────────────────── */
 function TableOfContents() {
   const items = [
-    { n: 1, title: 'Connect your first screen', blurb: 'Pair a TV, media player, Chromebook, or kiosk in a few minutes.', icon: Tv },
+    { n: 1, title: 'Connect your first screen', blurb: 'Pair a supported Android display, media player or Chromebook in a few minutes.', icon: Tv },
     { n: 2, title: 'Upload your content', blurb: 'Drop images, videos, PDFs, or web links into your library.', icon: Upload },
     { n: 3, title: 'Build & publish a playlist', blurb: 'Choose what plays, when, and on which screen.', icon: CalendarDays },
     { n: 4, title: 'Or skip the slideshow — pick a template', blurb: '480+ ready-made layouts, with a gallery for your industry. Same Publish flow, different content.', icon: Layers },
-    { n: 5, title: 'Emergency alerts', blurb: 'Lockdown, weather, fire / evacuation — wired to every screen.', icon: Shield },
+    { n: 5, title: 'Emergency alerts', blurb: 'Lockdown, weather, fire / evacuation — sent to every connected screen.', icon: Shield },
   ];
   return (
     <section className="guide-page">
