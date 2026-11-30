@@ -45,6 +45,7 @@ import { AiAllowanceService } from '../ai/ai-allowance.service';
 import { AI_BOARD_PACKS, BOARD_PACK_VALID_MONTHS, boardPackById } from '../ai/ai-board-credits';
 import { AI_ADDON_MONTHLY_CENTS, aiEntitlementOf, aiPlanOffered, PLAN_PRICES } from './ai-plan';
 import { cardCheckoutAllowed, isInvoiceBilled } from '../customers/customer-console.policy';
+import { BillingNotReadyError, cardBillingBlocker } from './billing-readiness';
 
 /**
  * CUSTOMER CONSOLE (2026-10-10): an organisation the owner bills by INVOICE /
@@ -152,6 +153,11 @@ export class BillingController {
       });
       return { url };
     } catch (e) {
+      // Card billing is not ready on this deploy (billing-readiness.ts): a stable code, the reason
+      // as a code for support, and a message that is safe to show. Nothing reached Stripe.
+      if (e instanceof BillingNotReadyError) {
+        throw new HttpException({ code: e.code, reason: e.reason, message: e.message }, HttpStatus.SERVICE_UNAVAILABLE);
+      }
       throw new HttpException({ code: 'BILLING_CHECKOUT_FAILED', message: (e as Error).message }, HttpStatus.BAD_GATEWAY);
     }
   }
@@ -441,7 +447,10 @@ export class BillingController {
       return {
         enabled: true,
         webhookSecretSet: !!process.env.STRIPE_WEBHOOK_SECRET,
+        // Read AFTER the check above, so it reflects the result just produced.
         cardBillingReady: cardBillingReady(),
+        // Why card billing is not ready ({ code, detail }), or null when it is.
+        notReady: cardBillingBlocker(),
         ...r,
       };
     } catch (e) {

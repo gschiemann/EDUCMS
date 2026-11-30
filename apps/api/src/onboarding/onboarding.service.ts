@@ -15,6 +15,7 @@ import { cardBillingReady, newTrialEndsAt, TRIAL_SCREENS } from '../billing/tria
 import { assertSupportReach } from '../support-access/support-access.context';
 import { emailOwnershipProofRequired } from '../auth/setup-email-verification';
 import { isValidEmail } from '../common/is-valid-email';
+import { assertSignupOpen } from './signup-switch';
 
 export const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;     // 1 hour
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;    // 7 days
@@ -183,6 +184,9 @@ export class OnboardingService {
     longitude?: number;
     locale?: string;
   }) {
+    // The server-side sign-up switch (signup-switch.ts). The route's guard already refused; this
+    // is the same check for any other caller of this method.
+    assertSignupOpen();
     const districtName = (input.districtName || '').trim();
     const rawSlug = slugify(input.slug || districtName);
     const email = (input.adminEmail || '').trim().toLowerCase();

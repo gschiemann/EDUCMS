@@ -43,7 +43,20 @@ const FIELD_KEYS: Readonly<Record<string, SignupErrorKey>> = {
 
 export interface SignupErrorBody {
   message?: unknown;
+  code?: unknown;
   issues?: Array<{ path?: unknown }> | unknown;
+}
+
+/** The code the API answers (with 403) when sign-up is switched off on the server (`SIGNUP_DISABLED=1`). */
+export const SIGNUP_DISABLED_CODE = 'SIGNUP_DISABLED';
+
+/**
+ * True when the API refused because sign-up is closed on the server. The page then shows the
+ * same closed panel it shows when `NEXT_PUBLIC_SIGNUP_OPEN` is off, instead of an error under
+ * the form — the two switches are set separately and can disagree for a while.
+ */
+export function isSignupClosedAnswer(status: number, body: SignupErrorBody | null | undefined): boolean {
+  return status === 403 && body?.code === SIGNUP_DISABLED_CODE;
 }
 
 /**

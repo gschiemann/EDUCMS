@@ -9,12 +9,37 @@ import path from 'path';
 import en from '../../../i18n/messages/en.json';
 import es from '../../../i18n/messages/es.json';
 import zh from '../../../i18n/messages/zh.json';
-import { SIGNUP_SERVER_MESSAGES, signupErrorFor } from '../signup-errors';
+import { SIGNUP_DISABLED_CODE, SIGNUP_SERVER_MESSAGES, isSignupClosedAnswer, signupErrorFor } from '../signup-errors';
+
+const SIGNUP_SWITCH = fs.readFileSync(
+  path.resolve(__dirname, '../../../../../api/src/onboarding/signup-switch.ts'),
+  'utf8',
+);
+const SIGNUP_PAGE = fs.readFileSync(path.resolve(__dirname, '../page.tsx'), 'utf8');
 
 const ONBOARDING_SERVICE = fs.readFileSync(
   path.resolve(__dirname, '../../../../../api/src/onboarding/onboarding.service.ts'),
   'utf8',
 );
+
+describe('isSignupClosedAnswer — the API says sign-up is closed', () => {
+  it('is true only for 403 with the API’s code', () => {
+    expect(isSignupClosedAnswer(403, { code: 'SIGNUP_DISABLED', message: 'Sign-up is not open right now. Contact us to get started.' })).toBe(true);
+    expect(isSignupClosedAnswer(403, { code: 'FORBIDDEN', message: 'Forbidden' })).toBe(false);
+    expect(isSignupClosedAnswer(403, { message: 'Signups are paused.' })).toBe(false);
+    expect(isSignupClosedAnswer(409, { code: 'SIGNUP_DISABLED' })).toBe(false);
+    expect(isSignupClosedAnswer(403, null)).toBe(false);
+  });
+
+  it('stays in step with the API: the code is the one signup-switch.ts answers', () => {
+    expect(SIGNUP_SWITCH).toContain(`export const SIGNUP_DISABLED_CODE = '${SIGNUP_DISABLED_CODE}';`);
+  });
+
+  it('the page swaps the form for its existing closed panel on that answer', () => {
+    expect(SIGNUP_PAGE).toContain('isSignupClosedAnswer(res.status, data)');
+    expect(SIGNUP_PAGE).toMatch(/SIGNUP_OPEN && !closedByServer \? <SignupForm onClosed=\{\(\) => setClosedByServer\(true\)\} \/> : <SignupClosed \/>/);
+  });
+});
 
 describe('signupErrorFor', () => {
   it('maps every sentence the signup service throws', () => {

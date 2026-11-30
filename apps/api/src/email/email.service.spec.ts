@@ -4,7 +4,10 @@ import {
   deliveryStatusFromEvent,
   escapeHtml,
   inviteHtml,
+  redactLinkToken,
 } from './email.service';
+import * as fs from 'fs';
+import * as path from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 
 // isDeliverableToArbitraryRecipients() only reads process.env.EMAIL_FROM and
@@ -326,6 +329,60 @@ describe('EmailService — one-time link tokens are redacted in email_logs', () 
     expect(rows[0].kind).toBe('INVITE');
     expect(JSON.stringify(rows[0])).not.toContain('invite-tok-0987654321');
     expect(rows[0].body).toContain('/accept-invite/[redacted]');
+  });
+
+  it('starter owner claim link: sends the real link, stores the link with the token redacted', async () => {
+    const token = 'claim-tok-abcDEF_123-xyz';
+    await expect(
+      service().sendStarterOwnerLink({
+        to: 'a@b.test',
+        orgName: 'Acme Schools',
+        claimUrl: `https://app.example.test/claim-account/${token}`,
+        expiresAt: '2026-12-07T00:00:00.000Z',
+      }),
+    ).resolves.toBe('SENT');
+    expect(sent().subject).toBe('Set up your Acme Schools account');
+    expect(sent().text).toContain(`https://app.example.test/claim-account/${token}`);
+    expect(sent().text).toContain('2026-12-07T00:00:00.000Z');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].kind).toBe('CUSTOMER_OWNER_INVITE');
+    expect(JSON.stringify(rows[0])).not.toContain(token);
+    expect(rows[0].body).toContain('https://app.example.test/claim-account/[redacted]');
+    // Apart from the token, the stored copy is the message as sent.
+    expect(String(rows[0].body).replace('[redacted]', token)).toBe(sent().text);
+  });
+
+  it('redactLinkToken keeps the address and drops the token, a query string and a fragment', () => {
+    expect(redactLinkToken('https://app.example.test/claim-account/tok')).toBe('https://app.example.test/claim-account/[redacted]');
+    expect(redactLinkToken('https://app.example.test/claim-account/tok?t=other#frag')).toBe('https://app.example.test/claim-account/[redacted]');
+    expect(redactLinkToken('tok-with-no-path')).toBe('[redacted]');
+  });
+
+  // Every helper that stores a different text than it sends is listed here with what it hides.
+  // A sender that takes a caller-written body (sendBillingNotice, sendCustomerAlert) stores it as
+  // sent, so a one-time link must never be passed through one: the two call sites that exist send
+  // dashboard page addresses only, and the customer console uses sendStarterOwnerLink.
+  it('no caller hands a one-time link to a sender that stores the body as sent', () => {
+    const root = path.resolve(__dirname, '..');
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (e.name.endsWith('.ts') && !e.name.endsWith('.spec.ts')) {
+          const src = fs.readFileSync(p, 'utf8');
+          const re = /\.(sendBillingNotice|sendCustomerAlert)\(\{[\s\S]{0,600}?\}\)/g;
+          for (const m of src.matchAll(re)) {
+            if (/token|claimUrl|link\.url|resetUrl|inviteUrl/i.test(m[0])) offenders.push(`${path.relative(root, p)}: ${m[1]}`);
+          }
+        }
+      }
+    };
+    walk(root);
+    expect(offenders).toEqual([]);
+    const service = fs.readFileSync(path.join(root, 'customers/customer-business.service.ts'), 'utf8');
+    expect(service).toContain('this.email.sendStarterOwnerLink(');
+    expect(service).not.toContain('sendBillingNotice');
   });
 });
 

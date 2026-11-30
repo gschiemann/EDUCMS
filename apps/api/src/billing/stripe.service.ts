@@ -42,6 +42,7 @@ import {
   type PriceCheckSummary,
   type PriceSlotResult,
 } from './price-config-check';
+import { BillingNotReadyError, cardBillingBlocker, recordPriceCheck } from './billing-readiness';
 
 /** Outcome of `retryAfterCardUpdate` — what the Billing page tells the customer. */
 export type RetryPaymentResult =
@@ -148,6 +149,9 @@ export class SeatChangeError extends Error {
   }
 }
 
+/** How long after a FAILED price check the next one runs. Nothing repeats after a pass. */
+export const PRICE_RECHECK_MS = 15 * 60 * 1000;
+
 @Injectable()
 export class StripeService implements OnApplicationBootstrap {
   private readonly logger = new Logger(StripeService.name);
@@ -160,15 +164,37 @@ export class StripeService implements OnApplicationBootstrap {
    * says plainly whether the four STRIPE_PRICE_* ids charge what the dashboard advertises (see
    * price-config-check.ts). Never blocks boot, never throws, a no-op without Stripe, under
    * NODE_ENV=test, or with BILLING_PRICE_CHECK_DISABLED=1. Read-only: four `prices.retrieve`.
+   *
+   * The verdict is recorded (billing-readiness.ts): while the last check failed, card billing is
+   * not ready. A failed check is repeated every PRICE_RECHECK_MS until one passes, so a price
+   * corrected in Stripe — or a read that failed once at boot — heals without a redeploy.
    */
   onApplicationBootstrap(): void {
     if (!this.enabled() || process.env.NODE_ENV === 'test' || process.env.BILLING_PRICE_CHECK_DISABLED === '1') return;
-    const t = setTimeout(() => {
-      this.verifyPriceConfig()
-        .then((r) => r && this.logPriceCheck(r))
-        .catch((e) => this.logger.warn(`billing: price check could not run — ${(e as Error)?.message ?? e}`));
-    }, 5000);
-    t.unref?.();
+    this.schedulePriceCheck(5000);
+  }
+
+  private priceCheckTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private schedulePriceCheck(delayMs: number): void {
+    if (this.priceCheckTimer) clearTimeout(this.priceCheckTimer);
+    this.priceCheckTimer = setTimeout(() => {
+      this.priceCheckTimer = null;
+      void this.runPriceCheck();
+    }, delayMs);
+    this.priceCheckTimer.unref?.();
+  }
+
+  /** One logged price check; schedules the next one only while the result is a failure. Never throws. */
+  async runPriceCheck(): Promise<void> {
+    try {
+      const r = await this.verifyPriceConfig();
+      if (!r) return;
+      this.logPriceCheck(r);
+      if (!r.ok && process.env.BILLING_PRICE_CHECK_DISABLED !== '1') this.schedulePriceCheck(PRICE_RECHECK_MS);
+    } catch (e) {
+      this.logger.warn(`billing: price check could not run — ${(e as Error)?.message ?? e}`);
+    }
   }
 
   private logPriceCheck(r: PriceCheckSummary): void {
@@ -213,7 +239,10 @@ export class StripeService implements OnApplicationBootstrap {
         slots.push(checkPlanPrice(spec, priceId, null, keyLive, msg));
       }
     }
-    return summarizePriceCheck(slots, keyMode);
+    const summary = summarizePriceCheck(slots, keyMode);
+    // Every result — the boot check, a repeat, GET /billing/config-check — updates the ready signal.
+    recordPriceCheck(summary.ok);
+    return summary;
   }
 
   /** True only when STRIPE_SECRET_KEY is set — i.e. billing is live. */
@@ -400,6 +429,13 @@ export class StripeService implements OnApplicationBootstrap {
   }): Promise<{ url: string; existing?: boolean }> {
     const stripe = this.getClient();
     if (!stripe) throw new Error('Stripe is not configured on this deployment.');
+    // Fail closed: no new subscription checkout while the price check has failed or a test-mode
+    // key sits in production (billing-readiness.ts). A missing price id keeps its own error below.
+    const blocker = cardBillingBlocker();
+    if (blocker && blocker.code !== 'BILLING_NOT_CONFIGURED') {
+      this.logger.error(`checkout refused for tenant ${opts.tenantId}: ${blocker.code} — ${blocker.detail}`);
+      throw new BillingNotReadyError(blocker.code);
+    }
     const ai = opts.ai === true;
     const price = this.priceIdFor(opts.period, ai);
     if (!price) {

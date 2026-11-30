@@ -35,6 +35,17 @@ export function friendlyRoleLabel(role: string): string {
 /** What the durable `email_logs` row holds in place of a link's one-time token. */
 export const REDACTED_TOKEN = '[redacted]';
 
+/**
+ * A one-time link as the durable `email_logs` row may hold it: the last path segment (the token)
+ * replaced by `[redacted]`, and any query string or fragment dropped. A value with no path
+ * separator is redacted whole — it is never stored as given.
+ */
+export function redactLinkToken(url: string): string {
+  const bare = url.split(/[?#]/)[0];
+  const cut = bare.lastIndexOf('/');
+  return cut < 0 ? REDACTED_TOKEN : `${bare.slice(0, cut + 1)}${REDACTED_TOKEN}`;
+}
+
 /** How one dispatch ended —`SENT_UNVERIFIED` is the shared-sender case (see #dispatch). */
 export type EmailDispatchStatus = 'SENT' | 'SENT_UNVERIFIED' | 'FAILED';
 
@@ -226,6 +237,36 @@ export class EmailService {
       html: inviteHtml({ who, tenantName, role, url: url(encodeURIComponent(params.inviteToken)) }),
       kind: 'INVITE',
       logBody: lines(REDACTED_TOKEN).join('\n'),
+    });
+  }
+
+  /**
+   * The one-time "set up your organization" link the platform owner sends from the console to a
+   * new customer's first owner. Like the reset and invitation links, the durable `email_logs` row
+   * records the link with its token replaced by `[redacted]`; the real link is what is dispatched.
+   * `claimUrl` is `<web origin>/claim-account/<token>` (customer-console.service.ts `claimUrlFor`):
+   * everything after the last `/` is the token.
+   */
+  async sendStarterOwnerLink(params: {
+    to: string;
+    orgName: string;
+    claimUrl: string;
+    /** ISO time the link stops working. */
+    expiresAt: string;
+  }): Promise<EmailDispatchStatus> {
+    const lines = (url: string) => [
+      `You have been invited to set up your VenueOS organization. This single-use link expires ${params.expiresAt}:`,
+      ``,
+      url,
+      ``,
+      `Choose your own email and password when you sign in.`,
+    ];
+    return this.#enqueue({
+      to: params.to,
+      subject: `Set up your ${params.orgName} account`,
+      body: lines(params.claimUrl).join('\n'),
+      kind: 'CUSTOMER_OWNER_INVITE',
+      logBody: lines(redactLinkToken(params.claimUrl)).join('\n'),
     });
   }
 
