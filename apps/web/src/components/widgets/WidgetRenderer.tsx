@@ -70,6 +70,7 @@ import { useLiveRssFeed, useLiveIcsFeed } from './use-live-feed';
 // anonymously. See WebpageWidget below and lib/render-capability.ts.
 import { renderCapabilityParam } from '@/lib/render-capability';
 import type { FeedItem, CalendarFeedEvent } from './feed-types';
+import { formatCalendarEventDate, formatCalendarEventTime } from './calendar-feed-format';
 // ════════════════════════════════════════════════════════════════════════
 // LAZY WIDGET FAMILIES (P1-1, 2026-09-03 — efficiency audit, "Player bundle").
 //
@@ -667,12 +668,11 @@ function normalizeCalendarEvents(value: unknown, maxEvents: number): CalendarEve
 
 /** "Jul 5 · 2:00 PM" (timed) or "Jul 5" (all-day) — compact, signage-safe. */
 function formatIcsEventDate(ev: CalendarFeedEvent): string {
-  const start = new Date(ev.start);
-  if (Number.isNaN(start.getTime())) return '';
-  const datePart = start.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  if (ev.allDay) return datePart;
-  const timePart = start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  return `${datePart} · ${timePart}`;
+  // calendar-feed-format.ts owns the zone rule: an all-day date is printed as
+  // the calendar date it is, never shifted into the screen's zone.
+  const datePart = formatCalendarEventDate(ev, 'en-US');
+  if (!datePart || ev.allDay) return datePart;
+  return `${datePart} · ${formatCalendarEventTime(ev, 'en-US')}`;
 }
 
 /**
