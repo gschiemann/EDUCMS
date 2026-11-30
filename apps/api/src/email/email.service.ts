@@ -37,13 +37,30 @@ export const REDACTED_TOKEN = '[redacted]';
 
 /**
  * A one-time link as the durable `email_logs` row may hold it: the last path segment (the token)
- * replaced by `[redacted]`, and any query string or fragment dropped. A value with no path
- * separator is redacted whole — it is never stored as given.
+ * replaced by `[redacted]`, and any query string, fragment or trailing slash dropped. A value with
+ * no path separator is redacted whole — it is never stored as given.
  */
 export function redactLinkToken(url: string): string {
-  const bare = url.split(/[?#]/)[0];
+  const bare = url.split(/[?#]/)[0].replace(/\/+$/, '');
   const cut = bare.lastIndexOf('/');
   return cut < 0 ? REDACTED_TOKEN : `${bare.slice(0, cut + 1)}${REDACTED_TOKEN}`;
+}
+
+/**
+ * The dashboard pages whose last path segment is a one-time token: the starter-owner claim link,
+ * the password reset link, the invitation link and the account set-up link.
+ */
+export const ONE_TIME_LINK_PATHS = ['claim-account', 'reset-password', 'accept-invite', 'setup-account'] as const;
+const ONE_TIME_LINK_RE = new RegExp(`(/(?:${ONE_TIME_LINK_PATHS.join('|')})/)[A-Za-z0-9._~%+=-]+`, 'g');
+
+/**
+ * Text as the durable `email_logs` row may hold it when the sender has no stored copy of its own:
+ * the token of every one-time link (ONE_TIME_LINK_PATHS) replaced by `[redacted]`, everything else
+ * unchanged. #enqueue applies it to every body it stores as sent, so a caller-written body can
+ * never put a usable link in the log, however the caller built it.
+ */
+export function redactOneTimeLinks(text: string): string {
+  return text.replace(ONE_TIME_LINK_RE, `$1${REDACTED_TOKEN}`);
 }
 
 /** How one dispatch ended —`SENT_UNVERIFIED` is the shared-sender case (see #dispatch). */
@@ -581,7 +598,8 @@ export class EmailService {
         data: {
           toEmail: params.to,
           subject: params.logSubject ?? params.subject,
-          body: params.logBody ?? params.body,
+          // A sender's own stored copy wins; any other body is stored with one-time links redacted.
+          body: params.logBody ?? redactOneTimeLinks(params.body),
           kind: params.kind,
           status: 'QUEUED',
         },

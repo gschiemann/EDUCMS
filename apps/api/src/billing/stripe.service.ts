@@ -166,8 +166,9 @@ export class StripeService implements OnApplicationBootstrap {
    * NODE_ENV=test, or with BILLING_PRICE_CHECK_DISABLED=1. Read-only: four `prices.retrieve`.
    *
    * The verdict is recorded (billing-readiness.ts): while the last check failed, card billing is
-   * not ready. A failed check is repeated every PRICE_RECHECK_MS until one passes, so a price
-   * corrected in Stripe — or a read that failed once at boot — heals without a redeploy.
+   * not ready. ANY failed check — the boot check, a repeat, or the on-demand one behind
+   * GET /billing/config-check — leaves one repeat pending PRICE_RECHECK_MS later, until a check
+   * passes, so a price corrected in Stripe — or a read that failed once — heals without a redeploy.
    */
   onApplicationBootstrap(): void {
     if (!this.enabled() || process.env.NODE_ENV === 'test' || process.env.BILLING_PRICE_CHECK_DISABLED === '1') return;
@@ -177,7 +178,7 @@ export class StripeService implements OnApplicationBootstrap {
   private priceCheckTimer: ReturnType<typeof setTimeout> | null = null;
 
   private schedulePriceCheck(delayMs: number): void {
-    if (this.priceCheckTimer) clearTimeout(this.priceCheckTimer);
+    this.cancelPriceCheck();
     this.priceCheckTimer = setTimeout(() => {
       this.priceCheckTimer = null;
       void this.runPriceCheck();
@@ -185,13 +186,31 @@ export class StripeService implements OnApplicationBootstrap {
     this.priceCheckTimer.unref?.();
   }
 
-  /** One logged price check; schedules the next one only while the result is a failure. Never throws. */
+  private cancelPriceCheck(): void {
+    if (this.priceCheckTimer) clearTimeout(this.priceCheckTimer);
+    this.priceCheckTimer = null;
+  }
+
+  /**
+   * Called with every verdict verifyPriceConfig produces, whoever asked for the check. A failure
+   * leaves exactly one repeat pending (an already pending one is kept, so on-demand checks never
+   * bring it forward or stack a second); a pass cancels it. Nothing is scheduled while the check
+   * is switched off, because its result is then never consulted.
+   */
+  private afterPriceCheck(ok: boolean): void {
+    if (ok || process.env.BILLING_PRICE_CHECK_DISABLED === '1') {
+      this.cancelPriceCheck();
+      return;
+    }
+    if (!this.priceCheckTimer) this.schedulePriceCheck(PRICE_RECHECK_MS);
+  }
+
+  /** One logged price check (the boot check and every repeat). Never throws. */
   async runPriceCheck(): Promise<void> {
     try {
       const r = await this.verifyPriceConfig();
       if (!r) return;
       this.logPriceCheck(r);
-      if (!r.ok && process.env.BILLING_PRICE_CHECK_DISABLED !== '1') this.schedulePriceCheck(PRICE_RECHECK_MS);
     } catch (e) {
       this.logger.warn(`billing: price check could not run — ${(e as Error)?.message ?? e}`);
     }
@@ -242,6 +261,7 @@ export class StripeService implements OnApplicationBootstrap {
     const summary = summarizePriceCheck(slots, keyMode);
     // Every result — the boot check, a repeat, GET /billing/config-check — updates the ready signal.
     recordPriceCheck(summary.ok);
+    this.afterPriceCheck(summary.ok);
     return summary;
   }
 

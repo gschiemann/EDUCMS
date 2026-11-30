@@ -153,10 +153,12 @@ export class BillingController {
       });
       return { url };
     } catch (e) {
-      // Card billing is not ready on this deploy (billing-readiness.ts): a stable code, the reason
-      // as a code for support, and a message that is safe to show. Nothing reached Stripe.
+      // Card billing is not ready on this deploy (billing-readiness.ts): a stable code and a
+      // message that is safe to show. Nothing reached Stripe. WHY it is not ready is not in this
+      // answer (the global filter keeps only code + message): it is in the service's error log
+      // and in GET /billing/config-check `notReady`.
       if (e instanceof BillingNotReadyError) {
-        throw new HttpException({ code: e.code, reason: e.reason, message: e.message }, HttpStatus.SERVICE_UNAVAILABLE);
+        throw new HttpException({ code: e.code, message: e.message }, HttpStatus.SERVICE_UNAVAILABLE);
       }
       throw new HttpException({ code: 'BILLING_CHECKOUT_FAILED', message: (e as Error).message }, HttpStatus.BAD_GATEWAY);
     }

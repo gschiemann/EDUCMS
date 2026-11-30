@@ -17,13 +17,24 @@
  * `SignupOpenGuard`; signup-switch.spec.ts lists the tenant / first-owner / trial writers in the
  * API source and fails when one appears that is not accounted for.
  */
-import { CanActivate, ForbiddenException, Injectable } from '@nestjs/common';
+import { CanActivate, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 
 export const SIGNUP_DISABLED_CODE = 'SIGNUP_DISABLED';
 
 /** True when the API refuses self-serve sign-up on this deploy. */
 export function signupDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.SIGNUP_DISABLED === '1';
+}
+
+/**
+ * The switch follows the repository's convention: only `1` turns it on. A value that is set but
+ * is not `1` (`true`, `yes`, …) therefore leaves sign-up OPEN; this returns the sentence to log
+ * for that case, or `null`. It names the variable, never the value.
+ */
+export function signupSwitchWarning(env: NodeJS.ProcessEnv = process.env): string | null {
+  const raw = env.SIGNUP_DISABLED;
+  if (raw === undefined || raw === '' || raw === '1') return null;
+  return 'SIGNUP_DISABLED is set to a value other than "1", so it is ignored and self-serve sign-up is OPEN. Set it to exactly 1 to close sign-up.';
 }
 
 /** Throws the one stable refusal when sign-up is switched off; otherwise does nothing. */
@@ -38,8 +49,19 @@ export function assertSignupOpen(env: NodeJS.ProcessEnv = process.env): void {
 /** Route guard: answers 403 `SIGNUP_DISABLED` before the body is validated. */
 @Injectable()
 export class SignupOpenGuard implements CanActivate {
+  private readonly logger = new Logger(SignupOpenGuard.name);
+  private warned = false;
+
   canActivate(): boolean {
     assertSignupOpen();
+    // Said once per process, on the first sign-up request it lets through (signupSwitchWarning).
+    if (!this.warned) {
+      const warning = signupSwitchWarning();
+      if (warning) {
+        this.warned = true;
+        this.logger.warn(warning);
+      }
+    }
     return true;
   }
 }

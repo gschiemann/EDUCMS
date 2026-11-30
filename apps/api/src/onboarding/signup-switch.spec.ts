@@ -8,7 +8,8 @@ import * as path from 'path';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { OnboardingController } from './onboarding.controller';
 import { OnboardingService } from './onboarding.service';
-import { SIGNUP_DISABLED_CODE, SignupOpenGuard, assertSignupOpen, signupDisabled } from './signup-switch';
+import { SIGNUP_DISABLED_CODE, SignupOpenGuard, assertSignupOpen, signupDisabled, signupSwitchWarning } from './signup-switch';
+import { AllExceptionsFilter } from '../common/all-exceptions.filter';
 
 const SRC = path.resolve(__dirname, '..');
 
@@ -59,6 +60,56 @@ describe('SIGNUP_DISABLED — the API sign-up switch', () => {
     expect(signupDisabled({ SIGNUP_DISABLED: 'true' })).toBe(false);
     expect(signupDisabled({ SIGNUP_DISABLED: '1' })).toBe(true);
     expect(() => assertSignupOpen({})).not.toThrow();
+  });
+
+  // The value convention is the repository's ("1"). A value that looks like "on" but is not "1"
+  // leaves sign-up open, so it is said out loud once instead of passing silently.
+  it('a set value other than "1" yields a warning that names the variable and never the value', () => {
+    expect(signupSwitchWarning({})).toBeNull();
+    expect(signupSwitchWarning({ SIGNUP_DISABLED: '' })).toBeNull();
+    expect(signupSwitchWarning({ SIGNUP_DISABLED: '1' })).toBeNull();
+    for (const v of ['true', 'TRUE', 'yes', 'on', ' 1', '0', 'false']) {
+      const w = signupSwitchWarning({ SIGNUP_DISABLED: v });
+      expect(w).toEqual(expect.stringContaining('SIGNUP_DISABLED'));
+      expect(w).toEqual(expect.stringContaining('OPEN'));
+    }
+  });
+
+  it('the guard logs that warning once, and still lets the request through', () => {
+    process.env.SIGNUP_DISABLED = 'true';
+    const warn = jest.fn();
+    const guard = new SignupOpenGuard();
+    (guard as any).logger = { warn };
+    expect(guard.canActivate()).toBe(true);
+    expect(guard.canActivate()).toBe(true);
+    expect(warn).toHaveBeenCalledTimes(1);
+    process.env.SIGNUP_DISABLED = '1';
+    const quiet = new SignupOpenGuard();
+    (quiet as any).logger = { warn };
+    expect(() => quiet.canActivate()).toThrow();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  // The web sign-up page reads `code` from the body the client receives, i.e. after the global
+  // exception filter has rewritten it.
+  it('on the wire: 403 with code SIGNUP_DISABLED at the top level of the body', () => {
+    process.env.SIGNUP_DISABLED = '1';
+    let thrown: unknown = null;
+    try {
+      new SignupOpenGuard().canActivate();
+    } catch (e) {
+      thrown = e;
+    }
+    const json = jest.fn();
+    const res: any = { headersSent: false, status: jest.fn(() => ({ json })) };
+    const host: any = { switchToHttp: () => ({ getRequest: () => ({ method: 'POST', url: '/api/v1/signup' }), getResponse: () => res }) };
+    new AllExceptionsFilter().catch(thrown, host);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(json.mock.calls[0][0]).toEqual({
+      error: true,
+      code: SIGNUP_DISABLED_CODE,
+      message: 'Sign-up is not open right now. Contact us to get started.',
+    });
   });
 
   it('POST /signup carries the guard, so the refusal comes before the body is validated', () => {

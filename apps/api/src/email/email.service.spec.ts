@@ -5,6 +5,7 @@ import {
   escapeHtml,
   inviteHtml,
   redactLinkToken,
+  redactOneTimeLinks,
 } from './email.service';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -356,15 +357,68 @@ describe('EmailService — one-time link tokens are redacted in email_logs', () 
     expect(redactLinkToken('https://app.example.test/claim-account/tok')).toBe('https://app.example.test/claim-account/[redacted]');
     expect(redactLinkToken('https://app.example.test/claim-account/tok?t=other#frag')).toBe('https://app.example.test/claim-account/[redacted]');
     expect(redactLinkToken('tok-with-no-path')).toBe('[redacted]');
+    // A query that itself contains a "/" must not move the cut.
+    expect(redactLinkToken('https://app.example.test/claim-account/SECRETTOK?next=/home')).toBe('https://app.example.test/claim-account/[redacted]');
+    expect(redactLinkToken('https://app.example.test/claim-account/SECRETTOK#/a/b')).toBe('https://app.example.test/claim-account/[redacted]');
+    // A trailing slash does not leave the token in place.
+    expect(redactLinkToken('https://app.example.test/claim-account/SECRETTOK/')).toBe('https://app.example.test/claim-account/[redacted]');
+    expect(redactLinkToken('https://app.example.test/claim-account/SECRETTOK//')).toBe('https://app.example.test/claim-account/[redacted]');
+    expect(redactLinkToken('SECRETTOK/')).toBe('[redacted]');
+    expect(redactLinkToken('')).toBe('[redacted]');
   });
 
-  // Every helper that stores a different text than it sends is listed here with what it hides.
-  // A sender that takes a caller-written body (sendBillingNotice, sendCustomerAlert) stores it as
-  // sent, so a one-time link must never be passed through one: the two call sites that exist send
-  // dashboard page addresses only, and the customer console uses sendStarterOwnerLink.
+  // THE MECHANISM. A sender that stores what it sends (every sender without its own stored copy)
+  // still never stores a one-time link: the stored copy has the token of every known one-time
+  // link path replaced, whatever the caller wrote and however it built the body.
+  const ONE_TIME_PATHS = ['claim-account', 'reset-password', 'accept-invite', 'setup-account'];
+
+  it('redactOneTimeLinks replaces the token of every one-time link path and nothing else', () => {
+    for (const p of ONE_TIME_PATHS) {
+      expect(redactOneTimeLinks(`Open https://app.example.test/${p}/SECRET-tok_123?x=1 now`)).toBe(`Open https://app.example.test/${p}/[redacted]?x=1 now`);
+    }
+    expect(redactOneTimeLinks('a https://x.test/claim-account/AAA b https://x.test/accept-invite/BBB.')).toBe(
+      'a https://x.test/claim-account/[redacted] b https://x.test/accept-invite/[redacted]',
+    );
+    expect(redactOneTimeLinks('<a href="https://x.test/reset-password/AAA">go</a>')).toBe('<a href="https://x.test/reset-password/[redacted]">go</a>');
+    // Ordinary page addresses are stored as sent.
+    const plain = 'Billing: https://app.example.test/taco/settings/billing and https://app.example.test/login';
+    expect(redactOneTimeLinks(plain)).toBe(plain);
+    // Already redacted text is unchanged.
+    expect(redactOneTimeLinks('https://x.test/claim-account/[redacted]')).toBe('https://x.test/claim-account/[redacted]');
+  });
+
+  it.each(['sendBillingNotice', 'sendCustomerAlert'] as const)(
+    '%s: a caller-written body with a one-time link is sent as written and stored without the token',
+    async (sender) => {
+      const token = 'gen-tok-ABCDEFGHIJKLMNOP';
+      for (const p of ONE_TIME_PATHS) {
+        fetchMock.mockClear();
+        // Built in a variable and passed by spread, the way the real call sites pass a body.
+        const mail = { subject: 'A notice', body: `Hello.\n\nhttps://app.example.test/${p}/${token}\n\nBye.`, kind: 'TEST_NOTICE' };
+        const svc = service();
+        await svc[sender]({ to: 'a@b.test', ...mail });
+        expect(sent().text).toBe(mail.body);
+        expect(rows).toHaveLength(1);
+        expect(String(rows[0].body)).not.toContain(token);
+        expect(rows[0].body).toBe(`Hello.\n\nhttps://app.example.test/${p}/[redacted]\n\nBye.`);
+      }
+    },
+  );
+
+  it('a body with no one-time link is stored exactly as sent', async () => {
+    const body = 'Your trial ends soon.\n\nhttps://app.example.test/taco/settings/billing';
+    await service().sendBillingNotice({ to: 'a@b.test', subject: 's', body, kind: 'TRIAL_REMINDER' });
+    expect(rows[0].body).toBe(body);
+    expect(sent().text).toBe(body);
+  });
+
+  // A SOURCE TRIPWIRE ONLY, beside the mechanism above. It reads call sites written as an inline
+  // object literal; a body passed by variable or spread is invisible to it (that is every call
+  // site today), which is why the stored copy is redacted at run time instead of relying on this.
   it('no caller hands a one-time link to a sender that stores the body as sent', () => {
     const root = path.resolve(__dirname, '..');
     const offenders: string[] = [];
+    let seen = 0;
     const walk = (dir: string) => {
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
         const p = path.join(dir, e.name);
@@ -373,12 +427,15 @@ describe('EmailService — one-time link tokens are redacted in email_logs', () 
           const src = fs.readFileSync(p, 'utf8');
           const re = /\.(sendBillingNotice|sendCustomerAlert)\(\{[\s\S]{0,600}?\}\)/g;
           for (const m of src.matchAll(re)) {
+            seen += 1;
             if (/token|claimUrl|link\.url|resetUrl|inviteUrl/i.test(m[0])) offenders.push(`${path.relative(root, p)}: ${m[1]}`);
           }
         }
       }
     };
     walk(root);
+    // Not vacuous: it did read call sites.
+    expect(seen).toBeGreaterThan(0);
     expect(offenders).toEqual([]);
     const service = fs.readFileSync(path.join(root, 'customers/customer-business.service.ts'), 'utf8');
     expect(service).toContain('this.email.sendStarterOwnerLink(');

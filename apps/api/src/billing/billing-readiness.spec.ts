@@ -21,6 +21,18 @@ import { keyModeOf as keyModeOfFromPriceCheck } from './price-config-check';
 import { BillingController } from './billing.controller';
 import { BillingReadOnlyGate } from './billing-gate.interceptor';
 import { PRICE_RECHECK_MS, StripeService } from './stripe.service';
+import { AllExceptionsFilter } from '../common/all-exceptions.filter';
+
+/** The body a client receives: the thrown exception passed through the real global filter. */
+function onTheWire(exception: unknown): { status: number; body: Record<string, unknown> } {
+  const json = jest.fn();
+  const res: any = { headersSent: false, status: jest.fn(() => ({ json })) };
+  const host: any = { switchToHttp: () => ({ getRequest: () => ({ method: 'POST', url: '/api/v1/billing/checkout' }), getResponse: () => res }) };
+  const filter = new AllExceptionsFilter();
+  (filter as any).logger = { error: jest.fn() };
+  filter.catch(exception, host);
+  return { status: res.status.mock.calls[0][0], body: json.mock.calls[0][0] };
+}
 
 const LIVE = { STRIPE_SECRET_KEY: 'sk_live_unit', STRIPE_PRICE_MONTHLY: 'price_m', STRIPE_PRICE_ANNUAL: 'price_y' };
 const TEST = { ...LIVE, STRIPE_SECRET_KEY: 'sk_test_unit' };
@@ -30,6 +42,12 @@ const ENV_KEYS = [
 ];
 const savedEnv: Record<string, string | undefined> = {};
 beforeAll(() => ENV_KEYS.forEach((k) => (savedEnv[k] = process.env[k])));
+// Every test states its own environment: nothing the shell carries reaches a test.
+beforeEach(() => {
+  for (const k of ENV_KEYS) delete process.env[k];
+  process.env.NODE_ENV = 'test';
+  resetPriceCheckForTests();
+});
 afterEach(() => {
   for (const k of ENV_KEYS) {
     if (savedEnv[k] === undefined) delete process.env[k];
@@ -131,6 +149,66 @@ describe('StripeService records every price check', () => {
     await jest.advanceTimersByTimeAsync(PRICE_RECHECK_MS * 3);
     expect(retrieve.mock.calls.length).toBe(readsAfterPass);
   });
+
+  // GET /billing/config-check calls verifyPriceConfig directly. A failure there (a read that
+  // fails once is enough) must heal by itself too, exactly like a failed boot check.
+  it('a failed ON-DEMAND check after a passing one also looks again, and stops once it passes', async () => {
+    jest.useFakeTimers();
+    Object.assign(process.env, LIVE);
+    const prices: Record<string, any> = { price_m: goodPrice(2000, 'month'), price_y: goodPrice(20000, 'year') };
+    const { svc, retrieve } = stripeService(prices);
+    await svc.runPriceCheck();
+    expect(cardBillingReady()).toBe(true);
+    retrieve.mockRejectedValueOnce(new Error('socket hang up'));
+    expect((await svc.verifyPriceConfig())!.ok).toBe(false);
+    expect(cardBillingReady()).toBe(false);
+    const readsAfterFailure = retrieve.mock.calls.length;
+    await jest.advanceTimersByTimeAsync(PRICE_RECHECK_MS - 1);
+    expect(retrieve.mock.calls.length).toBe(readsAfterFailure);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(retrieve.mock.calls.length).toBe(readsAfterFailure + 2);
+    expect(cardBillingReady()).toBe(true);
+    await jest.advanceTimersByTimeAsync(PRICE_RECHECK_MS * 3);
+    expect(retrieve.mock.calls.length).toBe(readsAfterFailure + 2);
+  });
+
+  it('two failed on-demand checks in a row leave ONE repeat pending, not two', async () => {
+    jest.useFakeTimers();
+    Object.assign(process.env, LIVE);
+    const prices: Record<string, any> = { price_m: goodPrice(2000, 'month') }; // price_y unreadable
+    const { svc, retrieve } = stripeService(prices);
+    await svc.verifyPriceConfig();
+    await svc.verifyPriceConfig();
+    const reads = retrieve.mock.calls.length;
+    prices.price_y = goodPrice(20000, 'year');
+    await jest.advanceTimersByTimeAsync(PRICE_RECHECK_MS);
+    expect(retrieve.mock.calls.length).toBe(reads + 2);
+    expect(cardBillingReady()).toBe(true);
+  });
+
+  it('an on-demand pass cancels the pending repeat', async () => {
+    jest.useFakeTimers();
+    Object.assign(process.env, LIVE);
+    const prices: Record<string, any> = { price_m: goodPrice(2000, 'month') };
+    const { svc, retrieve } = stripeService(prices);
+    await svc.verifyPriceConfig();
+    prices.price_y = goodPrice(20000, 'year');
+    expect((await svc.verifyPriceConfig())!.ok).toBe(true);
+    const reads = retrieve.mock.calls.length;
+    await jest.advanceTimersByTimeAsync(PRICE_RECHECK_MS * 3);
+    expect(retrieve.mock.calls.length).toBe(reads);
+  });
+
+  it('with the check switched off, a failed on-demand check schedules nothing', async () => {
+    jest.useFakeTimers();
+    Object.assign(process.env, LIVE, { BILLING_PRICE_CHECK_DISABLED: '1' });
+    const { svc, retrieve } = stripeService({ price_m: goodPrice(2000, 'month') });
+    expect((await svc.verifyPriceConfig())!.ok).toBe(false);
+    const reads = retrieve.mock.calls.length;
+    await jest.advanceTimersByTimeAsync(PRICE_RECHECK_MS * 3);
+    expect(retrieve.mock.calls.length).toBe(reads);
+    expect(cardBillingReady()).toBe(true);
+  });
 });
 
 describe('checkout refuses while card billing is not ready', () => {
@@ -178,15 +256,31 @@ describe('checkout refuses while card billing is not ready', () => {
   }
   const req = { headers: { origin: 'https://app.example' }, protocol: 'https', user: { id: 'u1', tenantId: 't1', tenantSlug: 'taco', role: AppRole.DISTRICT_ADMIN } };
 
-  it('POST /billing/checkout answers 503 BILLING_NOT_READY with the reason code, not a provider error', async () => {
+  // The controller tests below use a stand-in checkoutForTenant (see controller()): they cover the
+  // controller's mapping only. The real refusal is covered by the two StripeService tests above.
+  it('POST /billing/checkout answers 503 BILLING_NOT_READY, not a provider error; the client gets the code and a safe message only', async () => {
     Object.assign(process.env, LIVE);
     recordPriceCheck(false);
     const { c } = controller();
     const err = (await c.checkout(req, { billingPeriod: 'monthly' }).catch((e) => e)) as HttpException;
     expect(err).toBeInstanceOf(HttpException);
     expect(err.getStatus()).toBe(503);
-    expect(err.getResponse()).toMatchObject({ code: 'BILLING_NOT_READY', reason: 'BILLING_PRICE_CHECK_FAILED' });
-    expect(JSON.stringify(err.getResponse())).not.toContain('sk_live_unit');
+    // What is thrown carries nothing the client does not receive: the reason is in the server
+    // log and in GET /billing/config-check, never in this answer.
+    expect(err.getResponse()).toEqual({
+      code: 'BILLING_NOT_READY',
+      message: 'Online payments are not available right now. Nothing was charged. Please try again later.',
+    });
+    // The body on the wire, after the global filter.
+    const wire = onTheWire(err);
+    expect(wire.status).toBe(503);
+    const { traceId: _traceId, ...body } = wire.body;
+    expect(body).toEqual({
+      error: true,
+      code: 'BILLING_NOT_READY',
+      message: 'Online payments are not available right now. Nothing was charged. Please try again later.',
+    });
+    expect(JSON.stringify(wire.body)).not.toMatch(/sk_live_unit|PRICE_CHECK|TEST_KEY/);
   });
 
   it('POST /billing/checkout still works when billing is ready', async () => {
@@ -209,6 +303,22 @@ describe('checkout refuses while card billing is not ready', () => {
     expect(r.notReady).toMatchObject({ code: 'BILLING_TEST_KEY_IN_PRODUCTION' });
     expect(typeof r.notReady.detail).toBe('string');
     expect(JSON.stringify(r)).not.toContain('sk_test_unit');
+  });
+
+  it('GET /billing/config-check reads the signal AFTER the check it just ran', async () => {
+    Object.assign(process.env, LIVE);
+    // Ready before the call; the check this call runs is the one that fails.
+    const { c } = controller({
+      verifyPriceConfig: jest.fn(async () => {
+        recordPriceCheck(false);
+        return { ok: false, keyMode: 'live', aiPlanOffered: false, slots: [], problems: ['x'] };
+      }),
+    });
+    expect(cardBillingReady()).toBe(true);
+    const r: any = await c.configCheck();
+    expect(r.ok).toBe(false);
+    expect(r.cardBillingReady).toBe(false);
+    expect(r.notReady).toMatchObject({ code: 'BILLING_PRICE_CHECK_FAILED' });
   });
 
   it('GET /billing/config-check reports notReady=null when ready', async () => {
