@@ -13,7 +13,10 @@
  *   • the units setting         → the request asks for metric;
  *   • a failed request          → the dash, never "Loading";
  *   • 15 minutes later          → the reading is refreshed;
+ *   • a typed temperature       → wins over the live reading;
  *   • builder, no location      → the sample, stamped SAMPLE, with no place.
+ * And for every registered weather look, on both surfaces: no word on the
+ * glass that is there only because no place was set.
  */
 import * as React from 'react';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
@@ -80,6 +83,20 @@ const LOOKS: Record<string, Look> = {
   'weather-gym': GymPEWeather as Look,
 };
 
+/**
+ * Registered looks that read the shared hook before the others were moved to
+ * it. They get the place check below with every other registered look; the
+ * rest of their behaviour is the hook's, proved in `live-data-real-screen.test.tsx`.
+ */
+const ALREADY_ON_THE_HOOK = [
+  'weather-wood-sign', 'weather-hero', 'weather-glass', 'weather-diner-sign',
+  'weather-hallway-phone', 'weather-bus-board', 'weather-final-chance', 'weather-lobby',
+];
+/** The v2 pack: its own refreshing data path and tests (`v2/__tests__`). It gets the place check below too. */
+const V2_PACK = ['wx-crayon', 'wx-glass', 'wx-neon', 'wx-ops', 'wx-paper'];
+/** The multi-day forecast: its own data path and tests (`forecast-customization.test.tsx`). */
+const NOT_CURRENT_WEATHER = ['weather-outlook'];
+
 const SunnyMeadow: Look = ({ config }) => (
   <WidgetPreview widgetType="WEATHER" config={{ ...config, theme: 'sunny-meadow' }} width={50} height={50} />
 );
@@ -145,8 +162,12 @@ afterEach(() => {
 });
 
 describe('themed weather looks read the shared live-weather hook', () => {
-  it('covers every registered themed look that is not already proved elsewhere', () => {
-    expect(looks().length).toBe(21);
+  it('covers every registered weather look: a new one fails here until it is tested', () => {
+    const registered = listVariants({ widgetType: 'WEATHER', includeHidden: true }).map((v) => v.id).sort();
+    const accountedFor = [...Object.keys(LOOKS), ...ALREADY_ON_THE_HOOK, ...V2_PACK, ...NOT_CURRENT_WEATHER].sort();
+    expect(registered).toEqual(accountedFor);
+    // Sunny Meadow is a theme of the plain weather widget, not a registered look.
+    expect(looks().length).toBe(Object.keys(LOOKS).length + 1);
   });
 
   for (const [id, Component, defaults] of looks()) {
@@ -208,6 +229,15 @@ describe('themed weather looks read the shared live-weather hook', () => {
         expect(textIn(container)).not.toContain('48');
       });
 
+      it('a typed temperature wins over the live reading', async () => {
+        fetchWeatherMock.mockResolvedValue(READING);
+        const { container } = mount(Component, { ...defaults, location: 'Erie', tempF: 99 }, 'player');
+        await waitFor(() => expect(fetchWeatherMock).toHaveBeenCalledWith('Erie', false));
+        await settle();
+        expect(textIn(container)).toContain('99');
+        expect(textIn(container)).not.toContain('48');
+      });
+
       it('builder, no location → the sample, stamped, with no place name', async () => {
         fetchWeatherMock.mockResolvedValue(READING);
         const { container } = mount(Component, defaults, 'builder');
@@ -219,6 +249,103 @@ describe('themed weather looks read the shared live-weather hook', () => {
       });
     });
   }
+});
+
+/**
+ * The place check, for every registered weather look, through the component
+ * the registry hands the builder and the screen.
+ *
+ * It names no banned city. Each look is drawn twice with no reading: once
+ * with no location, once with a made-up location whose request fails. With
+ * the made-up name taken out, the first drawing may hold no word the second
+ * does not — any extra word is something the look printed because no place
+ * was set, which is where a built-in place shows up. The only extra words
+ * allowed are the generic ones listed here; they name nowhere.
+ */
+const MADE_UP_PLACE = 'Zqxv';
+/** Every piece of text on the look, kept apart: neighbouring elements must not read as one word. */
+function piecesIn(container: HTMLElement): string {
+  const copy = container.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll('style, script').forEach((n) => n.remove());
+  const pieces: string[] = [];
+  const walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) pieces.push(n.textContent || '');
+  return pieces.join(' ').replace(/\s+/g, ' ').trim();
+}
+const GENERIC_WORDS = new Set<string>(['set', 'location', 'local', 'weather', 'forecast', 'campus', 'our', 'school', 'city', 'or', 'zip', 'code']);
+const wordsIn = (text: string) => (text.toLowerCase().match(/\p{L}{2,}/gu) || []);
+function extraWords(withNoPlace: string, withMadeUpPlace: string): string[] {
+  const allowed = new Map<string, number>();
+  for (const w of wordsIn(withMadeUpPlace.replace(new RegExp(MADE_UP_PLACE, 'gi'), ' '))) allowed.set(w, (allowed.get(w) || 0) + 1);
+  const extra: string[] = [];
+  for (const w of wordsIn(withNoPlace)) {
+    const left = allowed.get(w) || 0;
+    if (left > 0) allowed.set(w, left - 1);
+    else if (!GENERIC_WORDS.has(w)) extra.push(w);
+  }
+  return extra;
+}
+
+describe('no registered weather look prints a place nobody set', () => {
+  const registered = listVariants({ widgetType: 'WEATHER', includeHidden: true });
+
+  it('reads the registry', () => {
+    expect(registered.length).toBeGreaterThan(25);
+  });
+
+  it('the comparison sees a built-in place, and passes a generic label', () => {
+    expect(extraWords('Austin, TX — Set a location', 'ZQXV —')).toEqual(['austin', 'tx']);
+    expect(extraWords('72° Sunny SAMPLE springfield', '72° Sunny SAMPLE Zqxv')).toEqual(['springfield']);
+    expect(extraWords('Local Weather —', 'Zqxv —')).toEqual([]);
+    expect(extraWords('— SAMPLE', 'ZQXV · — SAMPLE')).toEqual([]);
+  });
+
+  async function drawn(variant: (typeof registered)[number], config: Record<string, unknown>, surface: 'builder' | 'player') {
+    const view = mount(variant.render as unknown as Look, { ...(variant.defaultConfig || {}), ...config }, surface);
+    // The registry hands out a proxy that draws once its module has loaded.
+    await waitFor(() => expect(view.container.firstChild).not.toBeNull());
+    await settle();
+    const text = piecesIn(view.container);
+    view.unmount();
+    return text;
+  }
+
+  for (const variant of registered) {
+    it.each(['player', 'builder'] as const)(`${variant.id} on the %s`, async (surface) => {
+      fetchWeatherMock.mockResolvedValue(null);
+      const withNoPlace = await drawn(variant, { location: '' }, surface);
+      const withMadeUpPlace = await drawn(variant, { location: MADE_UP_PLACE }, surface);
+      expect(withNoPlace).not.toBe('');
+      expect(extraWords(withNoPlace, withMadeUpPlace)).toEqual([]);
+    });
+  }
+});
+
+describe('what a look prints from the hook', () => {
+  it('Sunny Meadow prints °C on a metric zone and °F otherwise', async () => {
+    fetchWeatherMock.mockResolvedValue({ ...READING, temp: 9, high: 11, low: 4 });
+    const metric = mount(SunnyMeadow, { location: 'Erie', units: 'metric' }, 'player');
+    await waitFor(() => expect(textIn(metric.container)).toContain('9'));
+    expect(textIn(metric.container)).toContain('°C');
+    expect(textIn(metric.container)).not.toContain('°F');
+    metric.unmount();
+    fetchWeatherMock.mockResolvedValue(READING);
+    const imperial = mount(SunnyMeadow, { location: 'Erie' }, 'player');
+    await waitFor(() => expect(textIn(imperial.container)).toContain('48'));
+    expect(textIn(imperial.container)).toContain('°F');
+    expect(textIn(imperial.container)).not.toContain('°C');
+  });
+
+  it('Scorebug prints the live wind, and no wind line without a reading', async () => {
+    fetchWeatherMock.mockResolvedValue(READING);
+    const live = mount(ScorebugWeather as Look, { location: 'Erie' }, 'player');
+    await waitFor(() => expect(textIn(live.container)).toContain('48'));
+    expect(textIn(live.container)).toContain('WIND 5 MPH');
+    live.unmount();
+    const bare = mount(ScorebugWeather as Look, {}, 'player');
+    await settle();
+    expect(textIn(bare.container)).not.toMatch(/WIND/);
+  });
 });
 
 describe('useLiveWeather', () => {
@@ -241,6 +368,16 @@ describe('useLiveWeather', () => {
       <RenderSurfaceProvider surface="player"><Probe config={{ location: 'Erie' }} /></RenderSurfaceProvider>,
     );
     await waitFor(() => expect(getByTestId('t').textContent).toBe('48|°F|45|Erie, PA'));
+  });
+
+  it('a typed temperature wins over a live reading', async () => {
+    fetchWeatherMock.mockResolvedValue(READING);
+    const { getByTestId } = render(
+      <RenderSurfaceProvider surface="player"><Probe config={{ location: 'Erie', tempF: 99 }} /></RenderSurfaceProvider>,
+    );
+    await waitFor(() => expect(fetchWeatherMock).toHaveBeenCalled());
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(getByTestId('t').textContent).toBe('99|°F|45|Erie, PA');
   });
 
   it('a typed condition carries its nearest weather code', () => {

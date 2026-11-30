@@ -55,10 +55,18 @@
  * (`__tests__/themed-weather-looks.test.tsx`,
  * `__tests__/weather-no-built-in-place.test.ts`). The builder sample follows
  * the units setting (72°F / 22°C).
+ *
+ * ── HOW OFTEN THE READING MOVES ──────────────────────────────────────
+ * The hook asks every 15 minutes and the shared cache in `weather-api.ts`
+ * also lasts 15 minutes, so a look on its own gets a new reading on every
+ * second tick (30 minutes). On a screen the source-credit strip under the
+ * look asks for the same place just after the cache runs out, and the hook is
+ * told when that reading lands, so the look moves with it, every 15 minutes,
+ * with no request of its own (`__tests__/themed-weather-request-count.test.tsx`).
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { fetchWeather, getWMO } from './weather-api';
+import { fetchWeather, getWMO, onWeatherReading } from './weather-api';
 import { useRenderSurface } from './render-surface';
 
 /** What a missing number reads as on a real screen. */
@@ -154,11 +162,22 @@ export function useLiveWeather(config: any): LiveWeatherResult {
       take(data);
       setLoading(false);
     });
-    // Refresh every 15 minutes (matches the legacy widget cadence).
+    // Ask again every 15 minutes (matches the legacy widget cadence). The
+    // shared cache also lasts 15 minutes, so this tick is usually answered
+    // from it; the reading on show moves forward when any request for the
+    // same place and units brings a new one in (below).
     const t = setInterval(() => {
       fetchWeather(location, isCelsius).then(take);
     }, 15 * 60 * 1000);
-    return () => { cancelled = true; clearInterval(t); };
+    // A reading another request for this place brought in (the source-credit
+    // strip under the look, another look on the board) is shown at once. No
+    // request is made here.
+    const stopWatching = onWeatherReading(location, isCelsius, (data) => {
+      if (cancelled) return;
+      take(data as Awaited<ReturnType<typeof fetchWeather>>);
+      setLoading(false);
+    });
+    return () => { cancelled = true; clearInterval(t); stopWatching(); };
   }, [location, isCelsius]);
 
   // Resolve each field. Operator's explicit override wins over live;
