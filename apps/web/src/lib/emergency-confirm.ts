@@ -30,11 +30,13 @@
  *
  * What this deliberately does NOT do — the confirmation is a safeguard, and
  * it is exactly as strict about the WORD as it was: no partial word, no
- * near-miss, no whitespace inside the word, no other word, no folding of
- * look-alike letters (a full-width letter, or the dotted capital a Turkish
- * layout produces for the i key, is not the letter — a decision, recorded in
- * the handoff), and upper-casing is the only case handling, as before. An
- * empty word never matches.
+ * near-miss, no whitespace inside the word, no other word, and no folding of
+ * look-alike letters beyond what upper-casing itself does. `toUpperCase`
+ * turns the dotless i (U+0131) into I and the long s (U+017F) into S, exactly
+ * as the old `onChange` did; nothing else is folded. A full-width letter, the
+ * dotted capital İ (U+0130) a Turkish layout produces for the i key, a
+ * zero-width space or a soft hyphen is not the letter — a decision, recorded
+ * in the handoff. An empty word never matches.
  */
 
 /** Spread onto a typed-confirmation `<input>`. Attributes only — no handlers. */

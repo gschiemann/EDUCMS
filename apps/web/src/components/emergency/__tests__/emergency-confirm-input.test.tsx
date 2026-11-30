@@ -267,8 +267,11 @@ describe('EmergencyTriggerModal — the typed confirm word', () => {
     expect(fire).toBeEnabled();
   });
 
-  it.each(WRONG_FOR('LOCKDOWN', 'HOLD'))('%j stays refused: button disabled, Enter and the handler called directly send nothing', async (typed) => {
-    const { input, fire } = await open('drill');
+  // Both modes: LIVE is the mode that sends a real alert, and its comparison
+  // was rewritten too (the button, handleTrigger's guard and the Enter path).
+  it.each((['live', 'drill'] as const).flatMap((mode) => WRONG_FOR('LOCKDOWN', 'HOLD').map((typed) => [mode, typed] as const)))(
+    '%s: %j stays refused: button disabled, Enter and the handler called directly send nothing', async (mode, typed) => {
+    const { input, fire } = await open(mode);
     fireEvent.change(input, { target: { value: typed } });
     expect(fire).toBeDisabled();
     await act(async () => {
@@ -295,9 +298,12 @@ describe('EmergencyOverlay — the typed CLEAR', () => {
     type: 'LOCKDOWN', severity: 'CRITICAL', screenCount: 6, showingCount: 6, triggeredAt: '2026-10-05T10:00:00Z', isDrill: true,
   };
 
-  async function open() {
+  // A LIVE alert's all-clear ("Terminate Emergency") takes the same typed CLEAR.
+  const LIVE = { ...DRILL, alertId: 'ovr_gym_live', isDrill: false };
+
+  async function open(alert: typeof DRILL = DRILL) {
     useUIStore.setState({ isEmergencyActive: true });
-    fetchActiveAlerts.mockResolvedValue([DRILL]);
+    fetchActiveAlerts.mockResolvedValue([alert]);
     await act(async () => {
       render(wrap(<EmergencyOverlay />));
     });
@@ -370,8 +376,9 @@ describe('EmergencyOverlay — the typed CLEAR', () => {
     expect(end).toBeEnabled();
   });
 
-  it.each(WRONG_FOR('CLEAR', 'LOCKDOWN'))('%j stays refused: button disabled, Enter and the handler called directly send nothing', async (typed) => {
-    const { input, end } = await open();
+  it.each((['live', 'drill'] as const).flatMap((mode) => WRONG_FOR('CLEAR', 'LOCKDOWN').map((typed) => [mode, typed] as const)))(
+    '%s alert: %j stays refused: button disabled, Enter and the handler called directly send nothing', async (mode, typed) => {
+    const { input, end } = await open(mode === 'live' ? LIVE : DRILL);
     fireEvent.change(input, { target: { value: typed } });
     expect(end).toBeDisabled();
     await act(async () => {
