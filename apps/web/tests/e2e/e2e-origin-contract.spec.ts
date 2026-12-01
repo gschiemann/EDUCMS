@@ -92,9 +92,11 @@ test.describe('E2E origin: one derived base', () => {
     // default port, which is the only port CI runs.
     const exempt = new Set([__filename]);
     // A literal web origin on the default port (written out, or as a template
-    // expression), or a private read of the two variables (member, optional
-    // member, index or destructuring).
-    const literal = /(?:localhost|127\.0\.0\.1):(?:3000\b|\$\{\s*['"`]?3000\b)/;
+    // expression), any template-expression port after localhost (a spec's own
+    // `const PORT = '3000'` reaches the origin that way; the specs' own servers
+    // use 127.0.0.1:${port} and stay allowed), or a private read of the two
+    // variables (member, optional member, index or destructuring).
+    const literal = /(?:localhost|127\.0\.0\.1):(?:3000\b|\$\{\s*['"`]?3000\b)|localhost:\$\{/;
     const envRead = new RegExp(
       [
         String.raw`process\.env\??\.(?:E2E_BASE|E2E_PORT)\b`,

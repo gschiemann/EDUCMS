@@ -1,6 +1,6 @@
 # E2E: `E2E_PORT` now moves the CORS origin too (2026-11-27)
 
-**Status.** Branch `claude/e2e-port-cors-origin`, cut from `origin/master` `2cd91e258`. Test harness only: no product code, no CI workflow file. Not pushed, no pull request. Written by Claude Fable 5.2 in Claude Code; one independent verification round has run (see Review); not yet reviewed by a second vendor.
+**Status.** Branch `claude/e2e-port-cors-origin`, cut from `origin/master` `2cd91e258`. Test harness only: no product code, no CI workflow file. Written by Claude Fable 5.2 in Claude Code; two independent verification rounds have run (see Review); the round-2 must-fix was applied by the Lead (Claude Opus 5.5). The owner waived the different-vendor review in writing.
 
 ## Situation
 
@@ -96,7 +96,7 @@ CI runs only the default, where the three answers coincide, so nothing could go 
 - 38 spec files changed by one import and one line each. A branch that edits the same line of the same spec will conflict; the resolution is to keep `E2E_ORIGIN`.
 - The sandbox config now follows `E2E_PORT` when it is set alone; before, it browsed :3100 whatever the port said. Local only: no workflow uses the sandbox config.
 - The own-process test starts `node --import tsx` three times (about 0.3 s each here) from `apps/web`. `tsx` is an existing devDependency of `apps/web`; if it were removed the test would fail loudly, not pass.
-- The scan is a line-pattern check, not a parser. It now covers member, optional-member, index and destructuring reads and a template-expression port, under `tests/e2e/` and `tests/fixtures/`. It does not follow an origin assembled from parts (`'local' + 'host:' + 3000`) or an alias of `process.env` (`const e = process.env; e.E2E_BASE`). The own-process test and the first test cover the helper against those; a spec that did it would be caught only at a non-default port.
+- The scan is a line-pattern check, not a parser. It covers member, optional-member, index and destructuring reads, a template-expression port of 3000, and (since review round 2) any template expression after `localhost:` (`const PORT = '3000'; \`http://localhost:${PORT}\``, `${process.env.PORT || '3000'}`). Still invisible to the contract at every port: an origin built by concatenation (`'local' + 'host:' + 3000`), an alias of `process.env` (`const e = process.env; e.E2E_BASE`), `new URL(...).origin + ':3000'`, a numeric separator (`${3_000}`), and a literal on a line that starts with an inline comment. A spec that did one of those would go red only on its own CORS assertions, and only at a non-default port, which is the misleading symptom this branch exists to remove. The contract runs in the E2E shards, which are not required checks, so it reports and does not block a merge.
 - The scan treats a line starting with `//`, `*` or `/*` as a comment. A literal origin placed after code on the same line as a trailing comment is still caught; one hidden inside a multi-line template string that starts with `*` would be missed.
 
 ## Rollback
@@ -126,3 +126,14 @@ Round 1, independent verification (test integrity lens), 2026-11-29. Verdict: th
 | Should-fix: the collection count (1144 in 119 files) did not reproduce | Withdrawn and replaced with this round's own counts (Evidence, "Collection"). |
 | Should-fix: the sandbox config now follows `E2E_PORT`, missing from the table | Row added to the table and a line under Risk. |
 | Should-fix: fill in this section | Done. |
+
+Round 2, independent verification (test integrity lens), 2026-11-30. Not refuted; the core claim, the 38 spec diffs and the own-process test held under its own mutations (200 of 200 with `--repeat-each=25`). One must-fix and four should-fix.
+
+| Finding | Disposition |
+|---|---|
+| Must-fix: the scan passed on `const PORT = '3000'` with `` `http://localhost:${PORT}` `` (and `process.env.PORT \|\| '3000'`), the exact shape two specs had on master, so the claim "caught only at a non-default port" was false for the contract | Fixed by the Lead: `localhost:\$\{` added to the pattern (it matches nothing in `tests/e2e` or `tests/fixtures` today; the specs' own servers use `127.0.0.1:${port}` and stay allowed). WebKit, scratch config = the real config minus `webServer`/`globalSetup`: unmutated 4 passed with nothing set and at `E2E_PORT=3205`; with both shapes planted in a new file, 1 failed (the scan, naming both lines) at both ports; negative control, the previous pattern with the same plant: 4 passed at both ports. Risk rewritten to list what the contract still cannot see. |
+| Should-fix: the config itself is not held to the contract at the default port (a literal `use.baseURL` passes with nothing set) | Not done here; named under Risk's successor work. Loading `playwright.config.ts` in the own-process child with `E2E_PORT=3299` would close it. |
+| Should-fix: the contract reports in CI but cannot block a merge | Said under Risk. |
+| Should-fix: `tests/global-setup.ts` and helpers at the `tests/` root are outside the scan | Not done; named here. |
+| Should-fix: a line that starts with `/* ... */` and continues with code is skipped | Not done; listed under Risk among the evasions. |
+
