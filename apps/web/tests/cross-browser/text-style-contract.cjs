@@ -108,12 +108,33 @@ function readStyle(page, key) {
   }, key);
 }
 
-/** Post the exact message shape the live-edit path sends, then settle. */
+/**
+ * Post the exact message shape the live-edit path sends, wait until the board
+ * has HANDLED it, then keep the old 250 ms window before the caller reads.
+ * `postMessage` is delivered as a later task, and the fixed `delay(250)` that
+ * stood here alone until 2026-11-24 ends early whenever the page's main
+ * thread is stalled (the race found in k12-menu-bridge that day). A listener
+ * added after the shim's runs after it, and both shims (the baked one and
+ * kiosk `_edit-shim.js`) apply the styles synchronously inside their listener
+ * (`applyAll` schedules nothing). The 250 ms after that signal is no longer a
+ * delivery wait: it is the period the check observes the board for, so a
+ * style that lands and is lost again within it is still caught, as before
+ * (for example a kiosk re-render that stopped re-applying the overrides; the
+ * shim re-applies them from a zero-delay timer after every engine render).
+ * The Node-side bound only matters if the message is never delivered: the
+ * reads below then fail as before.
+ */
 async function applyStyles(page, key, style) {
-  await page.evaluate(
-    ({ k, s }) => window.postMessage({ type: 'educms-overrides', text: {}, textStyles: { [k]: s }, img: {} }, '*'),
-    { k: key, s: style },
-  );
+  const handled = page.evaluate(({ k, s }) => new Promise((done) => {
+    const seen = (e) => {
+      if (!e.data || e.data.type !== 'educms-overrides') return;
+      removeEventListener('message', seen);
+      done();
+    };
+    addEventListener('message', seen);
+    window.postMessage({ type: 'educms-overrides', text: {}, textStyles: { [k]: s }, img: {} }, '*');
+  }), { k: key, s: style }).catch(() => {});
+  await Promise.race([handled, delay(5000, undefined, { ref: false })]);
   await delay(250);
 }
 
