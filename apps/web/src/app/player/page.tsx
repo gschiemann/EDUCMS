@@ -6,7 +6,7 @@ import { decideFaceEngine, type FaceEngineDecision, type FaceYield } from './dec
 import { NATIVE_FIRST_PROTOCOL, nativeManifestTag, nativePresenting, reconcileFace, storeModeReadiness, type NativeIntentIdentity } from './nativeFirst';
 import { NativeFirstFace, nativeFirstDecisionSignature } from './nativeFirstFace';
 import { NativeTransientEnds } from './nativeEndReasons';
-import { committedNativeVideo } from './nativeMediaCommit';
+import { commitUnderTakeover, committedNativeVideo } from './nativeMediaCommit';
 import { discoverNativeVideoProtocol } from './nativeVideoProtocolProbe';
 import { NativeZoneVideo, nativeZoneTelemetryRows } from './NativeZoneVideo';
 import { holeClipPath, nativeZoneEligible, nativeZoneItemFor, overlappedTemplateZoneIds, readNativeVideoItems, templateZoneConfigEligible, templateZoneFit, templateZoneLocalRect, zoneDegrees, zoneLayout, type NativeVideoItemsDescriptor, type Rect as NativeHoleRect } from './nativeZones';
@@ -61,7 +61,7 @@ import {
 } from './pushedMessages';
 // FLT-09 (2026-11-21): the durable REFRESH_WEB waits while an alert is on the glass.
 import { LS_REFRESH_ACK, refreshWaitsForAlert, runDurableRefresh, type DurableRefreshOutcome } from './durableRefresh';
-import { decideEmergencySurface, drawnPushedMessage, isBannerEmergencyMessage, pendingTextHiddenBy, tenantAlertOnGlass } from './emergencySurface';
+import { decideEmergencySurface, drawnPushedMessage, isBannerEmergencyMessage, pendingTextHiddenBy, polledBannerShown, tenantAlertOnGlass } from './emergencySurface';
 import { broadcastContentStyle, noteNativeBannerSupport, publishBroadcastLayout, type BroadcastLayout } from './broadcastLayout';
 import { cachedManifestWouldClearLiveAlert, emergencyBoardStaysOnGlass, provisionalAlertSurvivesPreCommitManifest } from './emergencyInterlock';
 import {
@@ -8496,7 +8496,15 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           pendingPlaylistCommitRef.current = null;
           // The current manifest decides immediate all-clear; React's alert
           // ref still holds the preceding render until its effect runs.
-          commitMediaPlaylist(commit, holdNow || cachedNormalWouldClearLiveAlert);
+          // 2026-11-27 — only a hold that takes content OFF the glass withholds
+          // the native descriptor. A granted banner posture does not: content
+          // plays under the banner, and a playlist committed there with no
+          // descriptor mounted the web video, then went native on the next
+          // manifest (nativeMediaCommit.ts `commitUnderTakeover`). The hold
+          // itself was raised above, with this same posture, and is untouched.
+          commitMediaPlaylist(commit,
+            commitUnderTakeover({ held: holdNow, bannerOnly: bannerHoldFor(!!em), bannerRefused: displayEmergencyBannerRefused() })
+            || cachedNormalWouldClearLiveAlert);
           return true;
         }
       }
@@ -13664,18 +13672,23 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   // the live manifest decides. The pending surface (a signed OVERRIDE whose
   // payload named no type) stays, coloured by what the push said.
   const pendingSurfaceIsDrill = emergencyIsDrill || pendingOverrideDrill;
+  // 2026-11-27 — a banner the page knows only from the overlay's own poll (no
+  // push reached this screen) hides the pending words like a pushed one when
+  // no tenant alert is up (`pendingTextHiddenBy`).
+  const polledBannerUp = polledBannerShown({ polledActive: polledEmergencyHeld, polledTakeover: polledEmergencyTakeover });
   const holdOnly = emergencySurface === 'hold';
   if ((emergencySurface === 'takeover' || holdOnly) && !playlist?.isEmergency) {
     return (
       <div data-edu-emergency-transition="true" data-edu-emergency-hold={holdOnly ? 'true' : undefined} data-edu-emergency-drill={!holdOnly && pendingSurfaceIsDrill ? 'true' : undefined} style={{ position: 'fixed', top: 0, left: 0, width: emergencyFaceStage?.width ?? 'var(--led-w, 100vw)', height: emergencyFaceStage?.height ?? 'var(--led-h, 100vh)', background: holdOnly ? '#000' : pendingSurfaceIsDrill ? '#3730a3' : '#dc2626', color: '#fff' }}>
-        {emergencyFallback || (!pendingTextHiddenBy(pushedEmergencyMessage, tenantAlertUp) && !holdOnly && (
+        {emergencyFallback || (!pendingTextHiddenBy(pushedEmergencyMessage, tenantAlertUp, polledBannerUp) && !holdOnly && (
           // No alert identity yet: this is a protective pending surface,
           // never an overlay-painted receipt for an unknown alert. A
           // FULL-SCREEN pushed message (which paints its own alert) hides
           // these words; a held banner is not drawn over a tenant alert
           // (2026-11-23), so it never leaves the glass wordless. With no
           // tenant alert a banner-class message hides them too, as before:
-          // this surface is then only its full-screen form.
+          // this surface is then only its full-screen form. The same for a
+          // banner known only to the overlay's poll (2026-11-27).
           <div role="alert" data-edu-emergency-pending="true" style={{ fontSize: 72, fontWeight: 900, textAlign: 'center', padding: 40 }}>{pendingSurfaceIsDrill ? tEmergency('drill.playerBanner') : tEmergency('trigger').toUpperCase()}</div>
         ))}
         {emergencyMessageOverlay}

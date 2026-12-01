@@ -407,3 +407,162 @@ test('a poll-only message survives the render hold without remounting its overla
     return !!root?.isConnected && root === document.querySelector('[data-edu-emergency-root="full"], [data-edu-emergency-root="banner"]');
   })).toBe(true);
 });
+
+// 2026-11-27 — a media playlist committed WHILE a broadcast banner is held.
+// Content keeps playing under an INFO / WARN banner, and on a native-first app
+// (protocol 4) the engine is decided before the mount: the hardware engine
+// from frame 0, never a web lap first. The manifest apply used to commit that
+// playlist with no native descriptor (it read "any hold", and a banner raises
+// the display hold too), so the web <video> mounted and played, and the next
+// same-content manifest restored the descriptor: the glass went from web to
+// native for the same content. One takeover per content, never a flip.
+//
+// The app here is a recording native channel (as emergency-path.spec.ts 8e–8i
+// use): it records every post with its time, answers `sharedVideoState` as a
+// protocol-4 native-first app, and presents whatever the page intends.
+test("a video playlist committed under a held broadcast banner starts on the native engine and never mounts a web video", async ({ page }) => {
+  test.setTimeout(120_000);
+  type Post = { method: string; args: unknown[]; at: number };
+  type D5Window = {
+    __d5: { posted: Post[]; videoMounts: number; webStarts: number };
+    __eduTestRealtime: { deliver(message: unknown): void };
+  };
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>;
+    const d5 = { posted: [] as Array<Record<string, unknown>>, videoMounts: 0, webStarts: 0 };
+    w.__d5 = d5;
+    let listener: ((ev: { data: string }) => void) | null = null;
+    let session: { screenId: string; revision: string; sha256: string; assetId: string; lease: string } | null = null;
+    let frames = 0;
+    w.EduCmsNativeChannel = {
+      postMessage: (m: string) => {
+        let p: { id?: unknown; method?: unknown; args?: unknown[] };
+        try { p = JSON.parse(m); } catch { return; /* not JSON: ignore */ }
+        d5.posted.push({ ...p, at: Date.now() });
+        if (p.method === 'sharedVideoPrepare') {
+          let c: Record<string, string> = {};
+          try { c = JSON.parse(String((p.args ?? [])[(p.args ?? []).length - 1])); } catch { /* a non-JSON argument is not a v4 command */ }
+          if (c.op === 'intend') session = { screenId: c.screenId, revision: c.revision, sha256: c.sha256, assetId: c.assetId, lease: c.lease };
+          if (c.op === 'release') session = null;
+        }
+        if (p.method === 'sharedVideoState' && typeof p.id === 'string') {
+          if (session) frames += 15;
+          const state = {
+            version: 1, protocol: 2, protocolMax: 4, broadcastBannerVersion: 1,
+            device: { nativeSolo: true, nativeFirst: true },
+            ...(session ? {
+              state: 'presenting', sessionId: '55555555-5555-4555-8555-555555555555',
+              revision: session.revision, sha256: session.sha256, faceIndex: 0, lease: session.lease,
+              intent: { screenId: session.screenId, revision: session.revision, sha256: session.sha256, assetId: session.assetId, start: 'now' },
+              output: { attached: true, visible: true, hardwareAccelerated: true, viewUpdates: frames, uniqueFrames: frames,
+                sourcePtsUs: frames * 33333, width: 320, height: 180, lastUpdateElapsedMs: 10000, ageMs: 0 },
+            } : { state: 'idle' }),
+          };
+          const reply = JSON.stringify({ id: p.id, ok: true, result: JSON.stringify(state) });
+          setTimeout(() => listener?.({ data: reply }), 0);
+        }
+      },
+      addEventListener: (type: string, fn: (ev: { data: string }) => void) => { if (type === 'message') listener = fn; },
+    };
+    w.__eduCmsNativeChannelMethods = ['sharedVideoState', 'sharedVideoPrepare', 'sharedVideoCommit', 'sharedVideoStop', 'displayEmergencyHold', 'heartbeat'];
+    // Every web <video> that ever enters this document, and every play() on one.
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () { d5.webStarts++; return play.call(this); };
+    new MutationObserver((records) => {
+      for (const record of records) for (const node of Array.from(record.addedNodes)) {
+        if (node instanceof Element) d5.videoMounts += (node.matches('video') ? 1 : 0) + node.querySelectorAll('video').length;
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+
+  const images = { ...playerManifest(screen, "images"), tenantId: tenant, sync: { enabled: false } };
+  const video = {
+    ...playerManifest(screen, "video", { loopMode: "native" }, 1, true), tenantId: tenant, sync: { enabled: false },
+    nativeVideo: {
+      version: 2, screenId: screen, tenantId: tenant, faceIndex: 0, revision: "d5-revision", nativeFirst: true,
+      asset: { id: asset, url, sha256, size: clip.length, width: 320, height: 180, fps: 30 },
+      transform: { orientation: "LANDSCAPE", rotation: 0, fit: "fill" },
+    },
+  };
+  Object.assign(video.playlists[0].items[0], { asset_id: asset, url, asset_hash: sha256, asset_size: clip.length });
+  let current: typeof images | typeof video = images;
+  let manifestRequests = 0;
+  const BANNER = "Early dismissal at 1 PM";
+  const expiresAt = Math.floor(Date.now() / 1000) + 300;
+  const messages = { active: [] as unknown[] };
+  await bootMockPlayer(page, {
+    tag: "native-d5", kind: "images", manifest: images, query: "&client=android",
+    identity: { screenId: screen, fingerprint: "fake-native-d5", deviceToken: "fake.native.d5" },
+    videoFixtures: { [url]: "loop-clip.mp4" },
+    extraRoutes: async (p) => {
+      await p.route(`**/api/v1/screens/${screen}/manifest*`, (route) => {
+        manifestRequests++;
+        return route.fulfill({
+          status: 200, contentType: "application/json",
+          headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "ETag", ETag: current === images ? '"d5-images"' : '"d5-video"' },
+          body: JSON.stringify(current),
+        });
+      });
+      await p.route("**/api/v1/emergency/messages*", (route) =>
+        ok(route, { tenantId: tenant, tenantStatus: "INACTIVE", tenantPlaylistId: null, active: messages.active }));
+    },
+  });
+  const d5 = () => page.evaluate(() => {
+    const d = (window as unknown as D5Window).__d5;
+    return { videoMounts: d.videoMounts, webStarts: d.webStarts };
+  });
+  const postsSince = (t: number) => page.evaluate((since) => (window as unknown as D5Window).__d5.posted.filter((p) => p.at > since), t);
+  const v4 = (posts: Post[]) => posts.filter((p) => p.method === "sharedVideoPrepare").map((p) => {
+    try { return JSON.parse(String(p.args[p.args.length - 1])) as Record<string, unknown>; } catch { return {}; }
+  });
+  const intends = (posts: Post[]) => v4(posts).filter((c) => c.version === 4 && c.op === "intend");
+  const holds = (posts: Post[]) => posts.filter((p) => p.method === "displayEmergencyHold").map((p) => p.args);
+  const deliver = (message: Record<string, unknown>) => page.evaluate((m) => (window as unknown as D5Window).__eduTestRealtime.deliver(m), message);
+
+  // Baseline: an image playlist is on the glass, nothing native.
+  await expect(page.locator('img[src*="slide-"]:visible').first()).toBeVisible({ timeout: 30_000 });
+  expect(await d5()).toEqual({ videoMounts: 0, webStarts: 0 });
+
+  // The broadcast: a banner over the running content, banner posture on the app.
+  const tBanner = Date.now();
+  messages.active = [{ id: "bcast-d5", type: "TEXT_BROADCAST", severity: "INFO", textBlob: BANNER, mediaUrls: [], audioUrl: null,
+    scopeType: "tenant", scopeId: tenant, expiresAt, createdAt: new Date().toISOString(), triggeredByUserId: "u1" }];
+  await deliver({ type: "TEXT_BROADCAST", timestamp: Date.now(), eventId: "d5-banner", signature: "fake-sig",
+    payload: { messageId: "bcast-d5", severity: "INFO", text: BANNER, expiresAt } });
+  const banner = page.locator('[data-edu-emergency-root="banner"]');
+  await expect(banner).toBeVisible({ timeout: 5_000 });
+  await expect.poll(async () => holds(await postsSince(tBanner))[0] ?? null).toEqual([true, true]);
+  await expect(page.locator("[data-edu-emergency-transition]")).toHaveCount(0);
+
+  // The schedule moves to a solo video while the banner is held.
+  const tVideo = Date.now();
+  const before = manifestRequests;
+  current = video;
+  await deliver({ type: "SYNC", eventId: "d5-video", timestamp: Date.now(), payload: {} });
+  await expect.poll(() => manifestRequests).toBeGreaterThan(before);
+  await expect.poll(async () => intends(await postsSince(tVideo)).map((c) => [c.sha256, c.revision, c.start]), {
+    message: "the playlist committed under the banner must start on the native engine: one intend for its file, at once",
+    timeout: 15_000,
+  }).toEqual([[sha256, "d5-revision", "now"]]);
+  await expect(page.locator("[data-native-first]")).toHaveAttribute("data-native-first", "presenting", { timeout: 15_000 });
+  expect(await d5(), "no web <video> may ever mount (or play) for content the native engine shows").toEqual({ videoMounts: 0, webStarts: 0 });
+  // The hold itself is untouched: still raised, still banner posture, the banner still on the glass.
+  await expect(banner).toBeVisible();
+  await expect(banner).toContainText(BANNER);
+  const afterCommit = holds(await postsSince(tVideo));
+  expect(afterCommit.length).toBeGreaterThan(0);
+  expect(afterCommit.every((a) => a[0] === true && a[1] === true), "every hold post under the banner is a banner-posture raise").toBe(true);
+
+  // The next same-content manifest (what used to restore the descriptor and flip the glass): nothing changes.
+  const tAgain = Date.now();
+  const again = manifestRequests;
+  await deliver({ type: "SYNC", eventId: "d5-video-again", timestamp: Date.now(), payload: {} });
+  await expect.poll(() => manifestRequests).toBeGreaterThan(again);
+  await page.waitForTimeout(1_500); // three native polls: an engine change would have happened by now
+  await expect(page.locator("[data-native-first]")).toHaveAttribute("data-native-first", "presenting");
+  expect(await d5(), "still no web <video> after the next manifest").toEqual({ videoMounts: 0, webStarts: 0 });
+  const later = v4(await postsSince(tAgain));
+  expect(later.filter((c) => c.op === "release"), "the page never releases the session it started").toEqual([]);
+  expect(later.filter((c) => c.op === "intend").every((c) => c.sha256 === sha256 && c.revision === "d5-revision")).toBe(true);
+  await expect(banner).toBeVisible();
+});

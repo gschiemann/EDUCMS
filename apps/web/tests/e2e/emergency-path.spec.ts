@@ -1779,6 +1779,59 @@ test.describe('Emergency path — P0-8 regression suite', () => {
       await page.waitForTimeout(2_000);
       await expect(page.locator('[data-edu-emergency-root]')).toHaveCount(0);
     });
+
+    // 2026-11-27 — 8j. The same refused posture as 8i, but NO push ever reaches
+    // this screen (it booted after the broadcast was sent): the banner is known
+    // only to the overlay's own poll, and the page's pushed set stays empty for
+    // as long as the broadcast lasts (a polled message joins it only when a
+    // push lands, or while the 12 s reconcile already runs for a pushed one).
+    // The takeover surface under the full broadcast must not carry the
+    // protective "EMERGENCY" words: no alert is up, and they would claim one.
+    test('8j. our app, banner posture refused, the broadcast known only to the overlay poll: no pending EMERGENCY words under the full broadcast; a drill still gets its own surface', async ({ page }) => {
+      test.setTimeout(150_000);
+      const expiresAt = inMinutes(5);
+      const messages = { tenantStatus: 'INACTIVE', active: [bannerRow('bcast-8j', expiresAt)] as unknown[] };
+      await installDemoRoutes(page, messages);
+      await installNativeChannel(page, { broadcastBannerVersion: 1, broadcastBannerPosture: { posture: 'refused', reason: 'display-rotated' } });
+      let n = 0;
+      const send = (type: string, payload: Record<string, unknown>) =>
+        pushWs(page, { type, timestamp: Date.now(), eventId: `e8j-${++n}`, signature: 'fake-sig', payload });
+      const full = page.locator('[data-edu-emergency-root="full"]');
+      const banner = page.locator('[data-edu-emergency-root="banner"]');
+      const pending = page.locator('[data-edu-emergency-pending]');
+
+      manifestRef.value = websiteManifest();
+      await page.goto(`/player?fp=${FAKE_FINGERPRINT}&client=android&w=1920&h=1080`);
+      await waitForPlayerReady(page);
+
+      // The overlay's poll finds the broadcast; the app refuses banner posture: the full presentation.
+      await expect(full, 'a refused banner posture is shown as the full broadcast presentation').toBeVisible({ timeout: 30_000 });
+      await expect(full).toContainText(BANNER_TEXT);
+      await expect(banner).toHaveCount(0);
+      await expect(page.locator('[data-edu-emergency-transition]')).toBeVisible();
+      await expect(pending, 'no pending EMERGENCY words under a poll-only broadcast when no alert is up').toHaveCount(0);
+      // Not a transient: past the 12 s reconcile cadence the broadcast is still poll-only and the words are still absent.
+      await page.waitForTimeout(13_000);
+      await expect(full).toBeVisible();
+      await expect(pending, 'still no pending EMERGENCY words 13 s later').toHaveCount(0);
+
+      // A signed OVERRIDE that names no alert yet, with the manifest still normal:
+      // the tenant alert outranks the broadcast, and its protective words are shown.
+      messages.tenantStatus = 'ACTIVE';
+      expect(await send('OVERRIDE', { overrideId: 'or-8j', severity: 'CRITICAL', textBlob: '', expiresAt: 0, isDrill: true })).toBe(true);
+      await expect(pending, 'a pending tenant alert shows its protective words, poll-only broadcast or not').toBeVisible({ timeout: 10_000 });
+      await expect(full, 'the full-screen broadcast must not cover the pending alert').toHaveCount(0);
+
+      // The committed drill manifest: the drill owns the glass.
+      manifestRef.value = drillManifest();
+      expect(await send('SYNC', {})).toBe(true);
+      const drill = page.locator('[data-edu-emergency-root="fallback"][data-edu-emergency-drill="true"]');
+      await expect(drill).toBeVisible({ timeout: 15_000 });
+      await expect(full).toHaveCount(0);
+      for (const y of [20, 540, 1060]) {
+        expect(await insideTakeover(page, 960, y), `the takeover must own the glass at (960, ${y})`).toBe(true);
+      }
+    });
   });
 
   test('9. power-cycle ride-through: cached emergency renders on first paint', async ({
