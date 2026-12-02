@@ -939,8 +939,8 @@ export class AiService {
    * FUNCTIONAL BINDING (2026-06-28) — read the tenant CONTEXT a generated board
    * needs to be live, beyond brand colors:
    *   - weatherLocation: the venue's coordinates ("lat,lng") when geocoded, else
-   *     its city/name — seeds the WEATHER widget so it shows THIS venue, not the
-   *     placeholder "Springfield".
+   *     its city/name — seeds the WEATHER widget so it shows THIS venue; with no
+   *     location the widget shows a dash and no weather.
    *   - logoUrl: the tenant's brand-kit logo — seeds a requested LOGO widget so
    *     it isn't an empty slot.
    * Best-effort: returns {} on any error / missing row so a generation NEVER

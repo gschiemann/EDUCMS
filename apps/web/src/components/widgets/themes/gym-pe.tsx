@@ -1,6 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { CalendarDays, Cloud, CloudRain, CloudSnow, CloudLightning, Sun, Wind, Droplets, Trophy, Activity, Flame } from 'lucide-react';
-import { fetchWeather, getWMO } from '../weather-api';
+import { getWMO } from '../weather-api';
+import { useLiveWeather, withDegrees } from '../use-live-weather';
+import { SampleStamp } from '../v2/_shared/live-data-truth';
 // 2026-05-03 — operator: no military time anywhere in the app. The GymPE
 // bell schedule reads schedule as a string like "Period 1: 8:00 - 8:50";
 // we re-format the time half through the shared helper so 24-hour input
@@ -44,16 +46,14 @@ export function GymPEText({ config }: { config: any } & { onConfigChange?: (p: R
 }
 
 export function GymPEWeather({ config, compact }: { config: any; compact?: boolean }) {
-  const location = config.location || 'Springfield';
-  const isCelsius = config.units === 'celsius';
-  const [weather, setWeather] = useState<any>(null);
-  
-  useEffect(() => {
-    fetchWeather(location, isCelsius).then(setWeather);
-  }, [location, isCelsius]);
-
-  if (!weather) return null;
-  const wmo = getWMO(weather.weatherCode);
+  // The shared live-weather hook: one request per place and units, a
+  // 15-minute refresh, °C/°F from the zone's setting, and a dash — never a
+  // place nobody set, never "Loading" — when there is no reading.
+  const live = useLiveWeather(config);
+  const temp = live.temp;
+  // Condition art states a condition, so it is drawn only for a real one.
+  const sky = live.available && live.condition !== '';
+  const wmo = getWMO(live.code ?? 0);
   const Icon = wmo.icon;
 
   return (
@@ -68,11 +68,12 @@ export function GymPEWeather({ config, compact }: { config: any; compact?: boole
         OUTDOOR CONDITIONS
       </div>
       <div className="flex items-center gap-6">
-        <Icon style={{ width: compact ? '2.5em' : '4em', height: compact ? '2.5em' : '4em', color: wmo.iconColor, filter: 'drop-shadow(0 0 15px rgba(255,255,255,0.2))' }} />
+        {sky && <Icon style={{ width: compact ? '2.5em' : '4em', height: compact ? '2.5em' : '4em', color: wmo.iconColor, filter: 'drop-shadow(0 0 15px rgba(255,255,255,0.2))' }} />}
         <div style={{ fontSize: compact ? '4cqi' : '7cqi', fontWeight: 900, lineHeight: 1, fontFamily: 'monospace', textShadow: '0 0 20px rgba(255,255,255,0.2)' }}>
-          {weather.temp}°
+          {withDegrees(temp)}
         </div>
       </div>
+      {live.sample && <SampleStamp />}
     </div>
   );
 }
