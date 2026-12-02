@@ -82,9 +82,12 @@ customer can.**
 1. **Ask the customer's administrator to clear it.** They can do it faster than we
    can, and the person on site knows whether the alert is real. Stay on the phone
    and have them:
-   - look at what is active before clearing (the dashboard's active-alerts panel,
-     or the active-alerts sheet on `/panic`): which alert type, which location,
-     live or drill;
+   - look at what is active before clearing (the dashboard's active-alerts panel
+     in the workspace the alert was raised in, or the active-alerts sheet on
+     `/panic`): which alert type, which location, live or drill. A district
+     administrator in the organisation's workspace does not see a school's own
+     all-screens alert in the dashboard panel; it shows in `/panic`'s
+     active-alerts sheet, or in the panel after switching into that school;
    - confirm with the person who raised it, or with the school or site concerned,
      that it is safe to clear. A real alert is never cleared to tidy up a screen;
    - send the all-clear. On the dashboard: in **Active alerts**, choose the
@@ -133,8 +136,14 @@ customer can.**
       the access themselves from Settings → Advanced → VenueOS support. A school
       administrator at a single location is not on that email: tell them by
       phone.
-   4. Switch into the customer's organisation (or the affected location) with
-      the workspace switcher.
+   4. With the workspace switcher, switch into the workspace **the alert was
+      raised in**: the location for a location's own alert, the organisation only
+      for an alert raised on the organisation. The customer's report, or the
+      `TRIGGER_EMERGENCY` row's location in the audit log, says which. In the
+      organisation's workspace a location's own all-screens alert neither locks
+      the dashboard nor appears in **Active alerts**, so "no panel" means the
+      wrong workspace, never "nothing is active". `/panic` opened in the
+      organisation's workspace lists every location's alerts.
    5. **Look before clearing.** In the dashboard's **Active alerts** panel read
       every alert listed: type, location, live or drill, and when it was raised.
       Clear only the alert the customer reported.

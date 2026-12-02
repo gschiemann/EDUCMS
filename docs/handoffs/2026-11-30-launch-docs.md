@@ -98,3 +98,9 @@ Round 1: one independent verifier (documents lens: do the documents match the co
 | 9 | Round 1, should fix | The archived launch snapshot's banner sat below its title. | Fixed: the banner is now the first thing in the file. |
 | 10 | Round 1, should fix | The runbook header's "Last verified" date read as covering section 2a. | Fixed: the header says 2a was added on 2026-11-30 from source and not yet walked. The "(EDU CMS)" in the title is left as is; renaming that document is outside this track. |
 | 11 | Round 1, optional | `docs/SLO_AND_ONCALL.md` could point a customer-reported stuck alert at section 2a. | Done: one line added under "First moves". |
+
+### Round 2 must-fix, fixed by the Lead (2026-12-02)
+
+| Finding | Disposition |
+|---|---|
+| `INCIDENT_RESPONSE.md` 2a step 2.4 said "switch into the customer's organisation (or the affected location)". The dashboard's Active alerts panel shows only alerts that set the current workspace's emergency state, and a location's own all-screens alert does not set the organisation root's (`DashboardLayout.tsx`, `tenants.controller.ts` `scopedEmergencyAlertActive`). So a staffer in the organisation's workspace would see no panel while the school's alert was still up | Fixed. Step 2.4 now says to switch into the workspace the alert was raised in (the report or the `TRIGGER_EMERGENCY` row's location says which), that "no panel" means the wrong workspace and never "nothing is active", and that `/panic` in the organisation's workspace lists every location's alerts. Step 1 says the same for a district administrator. No code change. |
