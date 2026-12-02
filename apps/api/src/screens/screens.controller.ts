@@ -141,6 +141,14 @@ import {
   resolveTenantEmergencyState,
   tenantEmergencyActive,
 } from './tenant-emergency-state';
+import {
+  emergencyContentReadableBy,
+  claimedScreenName,
+  screenOwnerChanged,
+  screenOwnershipResetData,
+  screenOwnershipResetSummary,
+} from './screen-ownership-reset';
+import { ancestorTenantIdsCached } from '../emergency/tenant-ancestors';
 // Owner-only alert mail for a refused (possibly forged) raise descriptor.
 import { PlatformAlertMailer } from '../email/platform-alert-mailer.service';
 // 2026-08-30 — deterministic manifest schedule ordering (reliability W1-8):
@@ -3509,6 +3517,10 @@ export class ScreensController {
     return want;
   }
 
+  /** The organisations above a screen's own, for `emergencyContentReadableBy` (memoised 30 s). */
+  private readonly alertAncestorIds = (tenantId: string) =>
+    ancestorTenantIdsCached(this.prisma.client.tenant as any, tenantId);
+
   private async readableTenantIds(rootId: string): Promise<string[]> {
     const children = await this.prisma.client.tenant.findMany({
       where: { parentId: rootId, archivedAt: null },
@@ -3712,11 +3724,14 @@ export class ScreensController {
 
     if (hours !== null) {
       // Read-only: a service built here needs nothing the injected one holds.
-      return (this.ledger ?? new ScreenEventsService(this.prisma, this.redisService)).window(id, hours);
+      return (this.ledger ?? new ScreenEventsService(this.prisma, this.redisService)).window(id, hours, Date.now(), tenantIds);
     }
 
+    // 2026-12-02 - an event belongs to the organisation the screen was in when
+    // it happened. A screen that has since changed hands shows its new owner
+    // only what happened under an organisation that owner may read.
     const events = await this.prisma.client.screenEvent.findMany({
-      where: { screenId: id, kind: { notIn: LEDGER_KIND_LIST } },
+      where: { screenId: id, tenantId: { in: tenantIds }, kind: { notIn: LEDGER_KIND_LIST } },
       orderBy: { createdAt: 'desc' },
       take: limit,
       select: { id: true, kind: true, detail: true, createdAt: true },
@@ -3785,6 +3800,16 @@ export class ScreensController {
     // returns its value with no added latency.
     // Re-pairing a screen that already belongs to this tenant is free.
     const isNewPair = !screen.tenantId;
+    // 2026-12-02 - a row claimed by an organisation other than the one it last
+    // belonged to (or whose owner was cleared by an unpair, so the previous
+    // owner is unknown) starts clean: no per-screen alert content, no alert
+    // row, no name or placement from before (screen-ownership-reset.ts). A
+    // re-pair inside the organisation that already owns the row keeps all of
+    // it. With nothing of its own, an alert on the screen resolves to the
+    // claiming organisation's own alert content.
+    const ownerChanged = screenOwnerChanged(screen.tenantId, req.user.tenantId);
+    const typedName = body.name?.trim() || '';
+    const claimedName = typedName || (ownerChanged ? claimedScreenName(screen) : screen.name);
     const updated = await withDbRetry(
       () =>
         this.prisma.client.$transaction(
@@ -3809,7 +3834,8 @@ export class ScreensController {
               },
               data: {
                 tenantId: req.user.tenantId,
-                name: body.name?.trim() || screen.name,
+                name: claimedName,
+                ...(ownerChanged ? screenOwnershipResetData() : {}),
                 screenGroupId: body.screenGroupId || null,
                 status: 'ONLINE',
                 pairedAt: new Date(),
@@ -3843,6 +3869,39 @@ export class ScreensController {
             // The dashboard has carried a `SCREEN_PAIRED` label for months for
             // a row nobody wrote. INSIDE the tx, not after it, so a paired
             // screen with no row is impossible. Never the pairing code (SDE-03).
+            if (ownerChanged) {
+              // The per-screen alert row is keyed by the screen alone and
+              // carries the organisation that raised it; that organisation's
+              // all-clear can no longer reach this screen and the claiming
+              // organisation's all-clear never looks for it. It goes with the
+              // claim or the claim does not happen.
+              // ten-ok: the row is addressed by the screen this transaction
+              // just claimed (the compare-and-swap above matched), and the
+              // rows to remove are by definition the ones that do NOT carry
+              // the caller's tenantId.
+              const removed = await (tx as any).screenEmergencyOverride.deleteMany({ where: { screenId: screen.id } });
+              const summary = screenOwnershipResetSummary(screen as any);
+              const alertRowsRemoved = Number(removed?.count ?? 0);
+              const nameReset = !typedName && screen.name !== claimedName;
+              if (
+                summary.alertContentFieldsCleared > 0 ||
+                summary.placementFieldsCleared > 0 ||
+                alertRowsRemoved > 0 ||
+                nameReset
+              ) {
+                // Counts only: the values belonged to the previous owner.
+                await tx.auditLog.create({
+                  data: {
+                    tenantId: req.user.tenantId,
+                    userId: req.user.id ?? null,
+                    action: 'SCREEN_OWNER_STATE_RESET',
+                    targetType: 'Screen',
+                    targetId: screen.id,
+                    details: JSON.stringify({ ...summary, alertRowsRemoved, nameReset }),
+                  },
+                });
+              }
+            }
             await tx.auditLog.create({
               data: {
                 tenantId: req.user.tenantId,
@@ -3851,7 +3910,7 @@ export class ScreensController {
                 targetType: 'Screen',
                 targetId: screen.id,
                 details: JSON.stringify({
-                  name: body.name?.trim() || screen.name,
+                  name: claimedName,
                   isNewPair,
                   previousTenantId: screen.tenantId ?? null,
                   screenGroupId: body.screenGroupId || null,
@@ -6803,6 +6862,19 @@ export class ScreensController {
         }
       }
     } catch { /* schema mismatch / missing table — fall back to tenant-wide */ }
+    // 2026-12-02 - the row is keyed by the screen alone. One raised by an
+    // organisation this screen no longer belongs to (and is not under) is not
+    // this screen's alert: nobody who can see the screen can end it. Ignore it
+    // and resolve from the screen's own organisation below, which still shows
+    // that organisation's alert when it has one. Zero extra reads when the
+    // row is the screen's own; when the check cannot run the row stays.
+    if (
+      activeScreenOverride &&
+      !(await emergencyContentReadableBy(screen.tenantId, activeScreenOverride.tenantId, this.alertAncestorIds))
+    ) {
+      console.warn(`[manifest] screen ${screen.id}: per-screen alert row of another organisation ignored`);
+      activeScreenOverride = null;
+    }
 
     if (screen.tenantId) {
       // Hot-path cache: the emergency-state lookup for this tenant is
@@ -7077,8 +7149,8 @@ export class ScreensController {
           // the lockdown/evacuate delivery path, and a predicate that ever
           // failed to match would blank an emergency board rather than fall
           // back. Load-bearing emergency path; do not restructure.
-          const emergencyPlaylist = await this.prisma.client.playlist.findUnique({
-            where: { id: chosenPlaylistId },
+          const loadEmergencyPlaylist = (playlistId: string) => this.prisma.client.playlist.findUnique({
+            where: { id: playlistId },
             include: {
               items: {
                 // Sprint 1.5 approval gate. Issue #1: previously the
@@ -7095,6 +7167,25 @@ export class ScreensController {
               }
             }
           });
+          let emergencyPlaylist = await loadEmergencyPlaylist(chosenPlaylistId);
+          // 2026-12-02 - the board about to go on the glass must belong to this
+          // screen's organisation or one above it. A per-screen column or row
+          // that still names another organisation's board is answered with
+          // this organisation's own alert board, and with the media / system
+          // board below when it has none: the screen is in alert either way,
+          // only whose board it shows changes. The check reads nothing when
+          // the board is the organisation's own, and keeps the board when it
+          // cannot run.
+          if (
+            emergencyPlaylist &&
+            !(await emergencyContentReadableBy(screen.tenantId, (emergencyPlaylist as any).tenantId, this.alertAncestorIds))
+          ) {
+            console.warn(`[manifest] screen ${screen.id}: alert board of another organisation not served`);
+            emergencyPlaylist =
+              tenantAlertPlaylistId && tenantAlertPlaylistId !== chosenPlaylistId
+                ? await loadEmergencyPlaylist(tenantAlertPlaylistId)
+                : null;
+          }
 
           if (emergencyPlaylist && emergencyPlaylist.items.length > 0) {
             // THE builder (emergency-boards.ts): the staged boards the player

@@ -1,0 +1,201 @@
+# A screen that changes organisation starts clean
+
+Branch `claude/screen-repair-tenant-reset`. Life-safety CHANGE class and tenant isolation: the owner merges, after a different vendor's review and an on-glass drill. API only; no schema change, no new environment variable, no player or web change.
+
+## Situation
+
+A `Screen` row outlives its owner. When a device is unpaired at the screen, the row keeps everything except its organisation, and the next organisation that enters the pairing code claims that same row. Nothing on the claim cleared what the previous organisation had put on the row:
+
+- the 48 per-screen emergency and drill playlist / single-file columns,
+- a per-screen alert row (`ScreenEmergencyOverride`, keyed by the screen alone and stamped with the organisation that raised it),
+- the screen's name, location, address, coordinates, time zone, photo, floor-plan pin and point-of-sale location,
+- the screen's event history, which was read by screen id alone.
+
+So a screen that moved could show alert content chosen by its previous organisation, could keep a per-screen alert that its new organisation's all-clear did not end (the all-clear finds alert rows by organisation, and the row still named the old one), and listed history from before the move.
+
+## What changed
+
+1. `POST /screens/pair` (`apps/api/src/screens/screens.controller.ts`). When the claim changes the row's organisation (the stored one differs, or an unpair cleared it so the previous one is unknown), the claim's own transaction now also:
+   - nulls all 48 per-screen alert content columns and the ten placement fields,
+   - removes the screen's `ScreenEmergencyOverride` row,
+   - replaces a typed name with the admin's name, or `Screen-<last six of the id>` when none was typed (a name the device was registered with, `Screen-<code>`, is kept, so a brand-new screen pairs as before),
+   - writes a `SCREEN_OWNER_STATE_RESET` audit row under the claiming organisation with counts only (`alertContentFieldsCleared`, `placementFieldsCleared`, `alertRowsRemoved`, `nameReset`), beside the existing `SCREEN_PAIRED` row. No row when there was nothing to reset.
+   A re-pair inside the organisation that already owns the row sends none of those columns and removes nothing. If the alert row cannot be removed, the claim fails and nothing is written.
+2. The manifest (`getManifest`, same file).
+   - A per-screen alert row whose organisation is neither the screen's nor one above it is ignored; the screen resolves from its own organisation, so its own alert still shows.
+   - The alert playlist about to be served is checked the same way. When it belongs elsewhere the manifest loads the organisation's own alert playlist instead, and falls through to the single-file board and then the system board as it always did for a missing playlist. The screen stays in alert in every case.
+   - "Own" includes ancestors because a district's trigger writes rows and playlists of the district onto its schools' screens. The ancestor chain comes from the existing 30 s memo (`emergency/tenant-ancestors.ts`).
+   - Failure direction: when the check cannot run, the row and the playlist are kept. When the content is the screen's own (the normal case) the check compares two ids already in memory and reads nothing.
+3. Screen history. `GET /screens/:id/events` adds the caller's readable organisations to both reads (the timeline and the 24 h / 72 h ledger window, `ScreenEventsService.window` takes them as an optional fourth argument).
+4. New pure module `apps/api/src/screens/screen-ownership-reset.ts` holds the column lists, the name rule and the ownership check. Rulebook: `apps/api/src/emergency/CLAUDE.md`, "A screen that changes organisation starts clean"; `CHANGELOG.md` 2026-12-02.
+
+Not changed: the trigger, the all-clear, the signed fan-out, `verifyWsHmac`, `@AllowPanicBypass`, the player, the APK, the staged-board route, the unpair route.
+
+## Evidence
+
+All commands from `apps/api`.
+
+RED (the three new specs against `master`'s `screens.controller.ts` and `screen-events.service.ts`, the helper module and specs present):
+
+```
+npx jest src/screens/screens.repair-owner-reset.spec.ts src/screens/screens.manifest-alert-owner.spec.ts src/screens/screens.events-owner-scope.spec.ts
+Tests: 13 failed, 13 passed, 26 total     (3 suites failed)
+```
+
+The 13 failures are the claims themselves: content, alert row, name and placement left on the row; no reset audit row; the stale alert row served by the manifest with its board; another organisation's board served from a per-screen column; both event reads returning the previous organisation's rows.
+
+GREEN (same command, with the change): `Tests: 26 passed, 26 total`.
+
+NEGATIVE CONTROLS (mutations, each reverted):
+
+- ownership check answers "not own" for every mismatch and on a failed read: `screens.manifest-alert-owner.spec.ts` 3 failed / 7 passed (the two district cases and the "check cannot run" case), so the spec holds the change back from hiding a district's alert and from failing closed.
+- reset applied on a same-organisation re-pair instead of a change of owner: `screens.repair-owner-reset.spec.ts` 7 failed / 3 passed, including both "keeps its content" cases.
+
+Neighbouring suites after the change:
+
+```
+npx jest src/screens src/emergency src/display src/player-ota src/playlists src/device-settings
+Test Suites: 182 passed, 182 total   Tests: 3157 passed, 3157 total
+```
+
+Four existing specs were updated, none loosened: three hand-built transaction mocks gained the `screenEmergencyOverride.deleteMany` delegate the claim now calls (`screens.pair-retry`, `screens.pair-attempt-limit`, `screens.tenant-changed-scope`), and two exact-`where` assertions on the events read now also require the organisation scope (`screens.fleet-command`, `events/screen-events.writers`).
+
+Gates: `node apps/api/tools/check-tenant-isolation.cjs` OK (0 unscoped, 137 reviewed-safe, one new `ten-ok` on the alert-row removal with its reason); `node scripts/check-rulebook.cjs` OK; `tsc -p tsconfig.build.json` clean for `apps/api`. No environment variable, no user-facing string, no player or widget code, no periodic call.
+
+Emergency path E2E, from `apps/web`, the five required specs against a prebuilt production server (`NEXT_PUBLIC_API_URL=http://api.invalid/api/v1 pnpm build`, then `E2E_PREBUILT=1 E2E_PORT=3411 npx playwright test tests/e2e/emergency-path.spec.ts tests/e2e/emergency-drill-paint-proof.spec.ts tests/e2e/emergency-instant-board.spec.ts tests/e2e/player-native-dual-video.spec.ts tests/e2e/player-offline-lazy-renderer.spec.ts`). This branch changes no file under `apps/web` or `packages`, so these runs exercise `master`'s web bundle; they are here because the class requires them, not because they test this change.
+
+| Engine | Result |
+|---|---|
+| Chromium | 48 passed, 1 skipped (the spec's own conditional skip), 0 failed, 3.4 min |
+| WebKit | 47 passed, 1 skipped, **1 failed**, 4.2 min: `player-native-dual-video.spec.ts` "a solo video's browser element survives descriptor withdrawal and re-admission" - no visible `<video>` within 5 s |
+| WebKit, that spec file alone, `--repeat-each=4` | 36 passed, 0 failed (the failed test 4 of 4), 1.9 min |
+
+The WebKit failure is one in five runs of that test, on a web bundle identical to `master`'s. It was not investigated further and is not explained; it is listed under Unverified.
+
+## Investigation 1 - why the product failed
+
+Three independent defaults lined up. The unpair route clears the owner and the schedules and nothing else, on the reasoning that the row must survive so the device can be claimed again. The pair route treated a claim as "set the owner" and carried the row forward. And two reads on the alert path trusted where an id came from instead of who owned what it pointed at: the per-screen alert row is looked up by screen id alone, and the alert playlist is loaded by id with a note saying its sources are already organisation-derived, which is true only while the row never changes organisation. Each was reasonable alone. Together a moved screen kept another organisation's alert content, and an alert row nobody who could see the screen was able to end.
+
+## Investigation 2 - why our system let it through
+
+- The static tenant gate reads the top level of a `where`. Both reads carried a reviewed-safe note, so they were out of the baseline and no test exercised the one situation that breaks the note's premise.
+- The two-tenant role matrix covers who may call what. It has no case in which a row itself moves between organisations.
+- The staged-board route already refused another organisation's playlist and its spec says "the manifest will fall through to the system board". The manifest did not; the two were never compared for that case.
+- The pairing specs asserted the claim's credential and audit behaviour with hand-built transaction mocks, so the content of the row after a claim was never looked at.
+
+What is added: a spec that drives a row from one organisation to another through the real claim, a manifest spec with two unrelated organisations and a district / school pair, and a schema-derived check that the reset list holds every per-screen alert column.
+
+## Risk
+
+- A legitimate alert hidden by the new manifest check. It can only ignore a per-screen row whose organisation is neither the screen's nor an ancestor's. Every writer of that row stamps the screen's own organisation or the triggering ancestor (`emergency.controller.ts`, `screen-emergency.controller.ts`, `gpio.service.ts`); the district cases are pinned. An unreadable organisation tree keeps the alert.
+- A board swapped for the organisation's own. Same rule; the screen stays in alert.
+- A claimed screen loses per-screen alert content when one organisation unpairs a screen at the device and claims it again itself. After an unpair the previous owner is not on the row, so the claim cannot tell this from a move and resets. The screen then shows the organisation's own alert content, which is the safe direction; the per-screen boards have to be chosen again. See Owner decisions.
+- The claim transaction gains one delete and, when something was reset, one audit insert. Both are single-row writes inside the existing serializable transaction.
+- The ancestor memo is 30 s. An organisation re-parented within that window is judged by its old chain for at most 30 s.
+
+## Rollback
+
+Revert the pull request. No migration, no data shape change. Rows already reset stay reset (the cleared values belonged to a previous owner); `SCREEN_OWNER_STATE_RESET` audit rows remain and are inert.
+
+## Unverified
+
+- One WebKit failure in the required Emergency path set (see Evidence): `player-native-dual-video.spec.ts`, the solo-video re-admission test, failed once and passed four times. The web code is `master`'s. Cause unknown; CI's WebKit run on the pull request is the next data point.
+- Not on `master`, not deployed, no on-glass drill. Everything above is unit-level evidence over mocked databases; nothing ran against Postgres.
+- Whether any production screen has already moved between organisations. The queries below answer it; they were not run.
+- Per-screen single-file columns (`*AssetUrl`) hold a URL, not an id. The claim clears them. For a screen that moved before this change the manifest has no indexed way to tell whose file a URL is, so those are found with query 3 and cleared by hand.
+- These were read and left as they are; each is a follow-up to scope, not part of this change: the staged-board route's precache list (`GET /screens/:id/emergency-assets`), a double-sided unit's linked second face when its primary changes organisation, the other per-screen tables that carry an organisation, the playlist delivery view's acknowledgement read, and the two hold readers of the per-screen alert row (`display/display-emergency-hold.ts`, `player-ota/ota-emergency-hold.ts`). After a claim made with this change none of them has anything of a previous owner to read from the reset columns or the alert row.
+
+## Has any screen already moved? (read-only SQL)
+
+Run against production with a read-only role. Each query only selects.
+
+```sql
+-- 1. Per-screen alert rows whose organisation is neither the screen's nor one above it.
+WITH RECURSIVE up AS (
+  SELECT s.id AS screen_id, s.tenant_id AS ancestor_id FROM screens s WHERE s.tenant_id IS NOT NULL
+  UNION ALL
+  SELECT up.screen_id, t.parent_id FROM up JOIN tenants t ON t.id = up.ancestor_id WHERE t.parent_id IS NOT NULL
+)
+SELECT o.screen_id, s.name, s.tenant_id AS screen_org, o.tenant_id AS row_org,
+       o.type, o.is_drill, o.triggered_at, o.expires_at
+FROM screen_emergency_overrides o
+JOIN screens s ON s.id = o.screen_id
+WHERE NOT EXISTS (SELECT 1 FROM up WHERE up.screen_id = o.screen_id AND up.ancestor_id = o.tenant_id)
+ORDER BY o.triggered_at DESC;
+
+-- 2. Per-screen alert playlist columns that point at a playlist of an organisation
+--    that is neither the screen's nor one above it.
+WITH RECURSIVE up AS (
+  SELECT s.id AS screen_id, s.tenant_id AS ancestor_id FROM screens s WHERE s.tenant_id IS NOT NULL
+  UNION ALL
+  SELECT up.screen_id, t.parent_id FROM up JOIN tenants t ON t.id = up.ancestor_id WHERE t.parent_id IS NOT NULL
+)
+SELECT s.id AS screen_id, s.name, s.tenant_id AS screen_org, kv.key AS column_name,
+       p.id AS playlist_id, p.tenant_id AS playlist_org
+FROM screens s
+CROSS JOIN LATERAL jsonb_each_text(to_jsonb(s)) AS kv(key, value)
+JOIN playlists p ON p.id = kv.value
+WHERE kv.key ~ '^(emergency|drill)_.*playlist_id$'
+  AND NOT EXISTS (SELECT 1 FROM up WHERE up.screen_id = s.id AND up.ancestor_id = p.tenant_id)
+ORDER BY s.id, kv.key;
+
+-- 3. Screens the audit trail shows under more than one organisation, with how many
+--    per-screen single-file columns each still carries (those cannot be attributed by id).
+SELECT a.target_id AS screen_id, s.name, s.tenant_id AS screen_org_now,
+       array_agg(DISTINCT a.tenant_id) AS orgs_seen,
+       min(a.created_at) AS first_seen, max(a.created_at) AS last_seen,
+       (SELECT count(*) FROM jsonb_each_text(to_jsonb(s)) kv
+         WHERE kv.key ~ '^(emergency|drill)_.*asset_url$' AND kv.value IS NOT NULL) AS single_file_columns_set
+FROM audit_logs a
+LEFT JOIN screens s ON s.id = a.target_id
+WHERE a.target_type = 'Screen'
+  AND a.action IN ('SCREEN_PAIRED', 'SCREEN_UNPAIRED_BY_DEVICE')
+GROUP BY a.target_id, s.id
+HAVING count(DISTINCT a.tenant_id) > 1
+ORDER BY last_seen DESC;
+
+-- 4. Screens with history recorded under more than one organisation (bounded by the
+--    event retention window, so an older move may no longer show here).
+SELECT e.screen_id, s.tenant_id AS screen_org_now,
+       array_agg(DISTINCT e.tenant_id) AS orgs_in_history, count(*) AS events
+FROM screen_events e
+LEFT JOIN screens s ON s.id = e.screen_id
+GROUP BY e.screen_id, s.tenant_id
+HAVING count(DISTINCT e.tenant_id) > 1;
+```
+
+Reading them: query 1 with a row that has no `expires_at` or a future one is a screen showing an alert its current organisation cannot end; that row should be removed by hand after the owner confirms the screen. Queries 2 and 3 name columns to clear. `SCREEN_PAIRED` rows exist only from 2026-09-21, so query 3 cannot see a claim made before that date; queries 1, 2 and 4 look at current state and do not depend on it. Two schools of one district count as two organisations in queries 3 and 4.
+
+## Drill steps (on glass, bench screens of an internal organisation only)
+
+Two internal organisations are needed, A and B, with no parent in common, and one bench screen. Nothing here touches a customer organisation. Use drills, never a live alert.
+
+1. Deploy this branch to the bench API. Confirm `/api/v1/health` reports the commit and `/api/v1/health/emergency-path` is healthy.
+2. In A: pair the bench screen and name it "A bench". Give it a location and an address. Turn location-based emergency on and set the screen's own LOCKDOWN board to a recognisable A-only image, and its LOCKDOWN drill board likewise.
+3. In A: start a LOCKDOWN drill on that one screen (device scope). Confirm the A board is on the glass with the drill banner. Do not end it.
+4. At the screen: unpair from the device menu. The screen shows a pairing code.
+5. In B: pair the screen with that code and type no name.
+   - Expect: the glass leaves the A drill within one manifest poll and shows B's normal content (or the "no content" state).
+   - Expect in B's screen list: the name is `Screen-` plus six characters, no location, no address, no map pin.
+   - Expect in B's screen emergency settings: every per-screen board is empty.
+   - Expect in B's activity (all events view): `SCREEN_PAIRED` and `SCREEN_OWNER_STATE_RESET` with `alertRowsRemoved: 1`.
+   - Expect in the screen's history drawer in B: nothing dated before the claim.
+6. In B: start an organisation-wide LOCKDOWN drill. Expect B's own lockdown board (or the system board if B has none), with the drill banner, within the usual few seconds. Never the A image.
+7. In B: end the drill. Expect the glass back on normal content within one poll, and the `CLEAR_EMERGENCY_DRILL` row.
+8. In A: open Emergency. Expect no active alert listed for the screen and that A's all-clear control has nothing left to end. A's own `TRIGGER_EMERGENCY_DRILL` and `SCREEN_UNPAIRED_BY_DEVICE` rows are still in A's activity.
+9. Same-organisation control. In B: set a per-screen LOCKDOWN board on the screen. Regenerate its pairing code from the dashboard without unpairing at the device, and pair it again in B. Expect the name, placement and the per-screen board unchanged, and no `SCREEN_OWNER_STATE_RESET` row.
+10. District control, if a bench district with a school exists: trigger a district-wide drill with a district-owned board and confirm the school's screen shows that board, then end it.
+
+Record a photo of the glass at steps 3, 5, 6 and 7.
+
+## Owner decisions
+
+1. Go / no-go to merge (life-safety CHANGE class, tenant isolation).
+2. Run the four queries and decide what to do with any hit: an active stale alert row is the urgent one.
+3. An organisation that unpairs a screen at the device and claims it again itself now gets a clean screen (per-screen alert boards, name and placement gone), because the row no longer says who owned it. Keeping them would need the previous owner recorded on the row at unpair time, which is a schema change. Accept the reset, or ask for that follow-up.
+4. Whether `SCREEN_OWNER_STATE_RESET` should appear in the customer activity feed. It is not on the allowlist today, so only the all-events view shows it and no customer-facing string was added.
+5. Whether to schedule the follow-ups listed under Unverified.
+
+## Review
+
+Author: Claude, in Claude Code, in an isolated worktree (the model is named on the commit and in the pull request). A different vendor's review is required before merge and has not happened. Points worth a second pair of eyes: the ancestor rule in `emergencyContentReadableBy` (is there any writer that stamps a per-screen alert row with an organisation below the screen's own?); the choice to keep the alert when the check cannot run; the name rule for a registered default name.
