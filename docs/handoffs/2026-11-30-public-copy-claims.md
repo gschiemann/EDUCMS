@@ -254,7 +254,7 @@ The sentences were written ahead of the features, as intent: the Clever article 
 
 ## Investigation 2 — why our system let it ship
 
-Nothing compared published copy with the code or the hardware record. The help-content test checked structure and a few facts, the i18n gate checks key parity, not meaning, and marketing pages had no test at all. The rule "copy claims only what the evidence proves" was prose with no mechanism. The guard added here is a first mechanism: a fixed phrase list over the public pages, help center and public catalog namespaces. It catches the phrases named above coming back, including when they wrap over two lines inside a paragraph or spell the apostrophe as an entity. Its limits: it reads source text, not the rendered page, so a phrase assembled at run time from separate variables is not seen; a phrase split by a blank line is treated as two paragraphs; and it cannot judge a new overstatement in new words. Wording review by the owner stays part of the release of any public page.
+One gate did compare published copy with a record, and it passed the Clever claim: `scripts/check-capability-registry.cjs` (TRUTH-001, run by `capability-registry.yml`) scans the landing, sign-up and help surfaces, but it accepts any capability in a CONFIGURED state as claimable, and the registry listed `clever-rostering` as CONFIGURED with exactly the sentence this branch removes as its `publicClaim`. It has no phrases for device support or delivery wording. Apart from that gate, nothing compared published copy with the code or the hardware record. The help-content test checked structure and a few facts, the i18n gate checks key parity, not meaning, and marketing pages had no test at all. The rule "copy claims only what the evidence proves" was prose with no mechanism. The guard added here is a first mechanism: a fixed phrase list over the public pages, help center and public catalog namespaces. It catches the phrases named above coming back, including when they wrap over two lines inside a paragraph or spell the apostrophe as an entity. Its limits: it reads source text, not the rendered page, so a phrase assembled at run time from separate variables is not seen; a phrase split by a blank line is treated as two paragraphs; and it cannot judge a new overstatement in new words. Wording review by the owner stays part of the release of any public page.
 
 ## Risk
 
@@ -330,3 +330,12 @@ Revert the pull request. There is no data, migration or configuration to undo.
 | Optional: "Fire TV" is not banned | Pinned in the device-list test only (the article must not name it); not added to the global list, so other articles may still mention third-party devices |
 | A phrase split across a string concatenation passes | Fixed for the `'…' + '…'` form; a phrase assembled from separate variables is a stated limit (Investigation 2) |
 | Handoff: state the guard's limits; list the code-comment edit as guard-driven | Done: Investigation 2 states the limits. Row I6 is a code comment changed only so the guard's scan of that file is clean; it is not visible copy |
+
+### Round 2 must-fix items, fixed by the Lead (2026-12-02)
+
+| Finding | Disposition |
+|---|---|
+| Several removed sentences could be restored with the guard green: an alert "in a tap", "message … within seconds" (en), "mensaje … en segundos" (es), "几秒内 … 消息" (zh), the es/zh "instantly" words, and a Clever/roster pair in either order | Fixed: rules added for each (bare English "instant" stays allowed: it is used truthfully in `IndustryShowcase.tsx` and `playlists-and-schedules.md`). The guard passes 8/8 on current copy. |
+| Formatting between words (`**Clever** rostering`, `<strong>`, `It *doesn't* miss.`, `Apple{' '}TV`) got past `normalize()` | Fixed: tags are stripped, JSX space expressions become a space, markdown emphasis markers are removed. |
+| Investigation 2 named the wrong cause; `capability-registry.ts` still carried the removed Clever sentence as `publicClaim`, so two gates disagreed | Fixed: Investigation 2 names `check-capability-registry.cjs` and why it passed. The `clever-rostering` entry's `publicClaim` is now `null`. Owner decision (follow-up): whether a CONFIGURED capability should count as publicly claimable at all. |
+

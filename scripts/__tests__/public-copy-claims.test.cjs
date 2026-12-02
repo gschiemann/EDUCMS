@@ -67,6 +67,9 @@ function normalize(text) {
     .replace(/\{\s*(["'`])(?:\\?')\1\s*\}/g, "'")
     .replace(/&rsquo;|&lsquo;|&#8217;|&#8216;|&#0?39;|&#x0*27;|&#x2019;|&#x2018;|&apos;|[\u2018\u2019]/gi, "'")
     .replace(/&nbsp;|&#160;|\u00a0/g, ' ')
+    .replace(/\{\s*(["'`])\s+\1\s*\}/g, ' ')
+    .replace(/<\/?[A-Za-z][\w.-]*(\s[^<>]*)?\/?>/g, '')
+    .replace(/\*{1,3}|__/g, '')
     .replace(/(['"`])[ \t]*\+[ \t]*\r?\n?[ \t]*\1/g, '');
 }
 
@@ -79,6 +82,12 @@ const BANNED = [
   { name: 'cualquier pantalla (es)', re: /cualquier pantalla/i },
   { name: '任何屏幕 (zh)', re: /任何屏幕|任意屏幕/ },
   { name: 'Clever rostering', re: /clever\s+rostering/i },
+  { name: 'Clever + roster (any order)', re: /\bclever\b[^.]{0,40}\broster(ing|s)?\b|\broster(ing|s)?\b[^.]{0,40}\bclever\b/i },
+  { name: 'alert in a tap', re: /(alert|lockdown|emergency|panic)[^.]*\b(in|with) a (single )?tap\b/i },
+  { name: 'message in seconds', re: /\bmessage[^.]*\b(with)?in seconds\b/i },
+  { name: 'mensaje en segundos (es)', re: /mensaje[^.]*\ben segundos\b/i },
+  { name: '消息 几秒内 (zh)', re: /几秒内[^。]*消息/ },
+  { name: 'instant (en adj) / inmediato (es) / 立即 即时 (zh)', re: /de inmediato|inmediatamente|instant[áa]ne[oa]|立即|立刻|即时/i },
   { name: 'Student rosters', re: /student rosters/i },
   { name: 'instantly', re: /\binstantly\b/i },
   { name: "doesn't miss", re: /does(n't| not) miss/i },
