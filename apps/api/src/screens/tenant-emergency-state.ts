@@ -30,6 +30,7 @@
 import { getTenantState, setTenantState, tenantStateEpoch } from './manifest-hot-cache';
 import { MAX_TENANT_TREE_DEPTH } from '../emergency/tenant-hierarchy';
 import { tenantAlertPlaysDrillContent } from '../emergency/emergency-drill';
+import { compareTenantAlerts, shownEntryFromRow } from '../emergency/tenant-alert-stack';
 import type { ConfirmedTenantAlert } from './emergency-rev';
 
 /**
@@ -176,10 +177,75 @@ export async function resolveAncestorEmergencyState(
 }
 
 /**
+ * 2026-12-02 — the highest-ranked active alert among `tenantId`'s ancestors
+ * that OUTRANKS `own` (`compareTenantAlerts`, the one precedence; a tie is
+ * not outranking, so the tenant's own row wins it). Same walk, cache, bounds
+ * and archived rule as `resolveAncestorEmergencyState`; null when none does.
+ */
+async function resolveOutrankingAncestor(
+  tenants: TenantEmergencyRowReader,
+  parentId: string | null | undefined,
+  own: any,
+): Promise<any | null> {
+  const ownEntry = shownEntryFromRow(own);
+  if (!ownEntry) return null;
+  // Raise time and id are not part of the manifest read: rank on live/drill,
+  // severity and type only, so the order is the same on every poll.
+  const rankOf = (row: any) => ({ ...shownEntryFromRow(row)!, alertId: null, triggeredAt: null });
+  let best: any = null;
+  let bestEntry = rankOf(own);
+  let cursor: string | null = parentId ?? null;
+  const seen = new Set<string>();
+  for (let hop = 0; hop < MAX_TENANT_TREE_DEPTH && cursor; hop++) {
+    if (seen.has(cursor)) break; // cycle guard
+    seen.add(cursor);
+    const ancestor = await readTenantEmergencyRow(tenants, cursor);
+    if (!ancestor || ancestor.archivedAt) break;
+    if (tenantEmergencyActive(ancestor)) {
+      const entry = rankOf(ancestor);
+      if (compareTenantAlerts(entry, bestEntry) > 0) {
+        best = ancestor;
+        bestEntry = entry;
+      }
+    }
+    cursor = ancestor.parentId ?? null;
+  }
+  return best;
+}
+
+/** The ancestor's alert merged into a LOCAL copy of the tenant's row. */
+function inheritAlert(tenant: any, ancestor: any): any {
+  return {
+    ...tenant,
+    emergencyStatus: ancestor.emergencyStatus,
+    emergencyType: ancestor.emergencyType,
+    emergencyPlaylistId: ancestor.emergencyPlaylistId,
+    emergencyPortraitPlaylistId: ancestor.emergencyPortraitPlaylistId,
+    emergencyIsDrill: ancestor.emergencyIsDrill === true,
+    // 2026-10-10 — whether the inherited drill's playlist is the
+    // ancestor's DRILL content, decided against the ANCESTOR's drill
+    // columns (the pointer is theirs, so the comparison must be too).
+    emergencyAlertPlaysDrillContent: tenantAlertPlaysDrillContent(ancestor),
+    // NOT inherited: locationBasedEmergencyEnabled stays this
+    // school's own opt-in, because the per-screen emergency config
+    // it gates lives on THIS school's screens.
+  };
+}
+
+/**
  * The tenant row the manifest's emergency branch decides from: the tenant's
  * own row, with an ancestor's active alert merged into a LOCAL copy when its
  * own is INACTIVE (district inheritance — see `resolveAncestorEmergencyState`
  * for the full list of cases).
+ *
+ * 2026-12-02 — and when its own alert is OUTRANKED by an ancestor's (the
+ * one precedence, `tenant-alert-stack.ts`). A school's own row normally
+ * already shows the higher alert (the district's fan-out ranks it there);
+ * this covers a school that ended the district's alert at its own building
+ * while holding a lower alert of its own: one building's admin does not get
+ * to take a district-wide alert off its screens, as the walk above has
+ * always made sure for a school with nothing of its own. Costs one cached
+ * ancestor read per hop, and only while the tenant's own alert is up.
  *
  * The merged object is never written back through `setTenantState`: that
  * would poison this school's cache entry with its district's status.
@@ -194,25 +260,13 @@ export async function resolveTenantEmergencyState(
 ): Promise<{ tenant: any | null; inheritedFromTenantId: string | null }> {
   let tenant = await readTenantEmergencyRow(tenants, tenantId);
   let inheritedFromTenantId: string | null = null;
-  if (tenant && !tenant.archivedAt && !tenantEmergencyActive(tenant) && tenant.parentId) {
-    const ancestor = await resolveAncestorEmergencyState(tenants, tenant.parentId);
+  if (tenant && !tenant.archivedAt && tenant.parentId) {
+    const ancestor = tenantEmergencyActive(tenant)
+      ? await resolveOutrankingAncestor(tenants, tenant.parentId, tenant)
+      : await resolveAncestorEmergencyState(tenants, tenant.parentId);
     if (ancestor) {
       inheritedFromTenantId = ancestor.id ?? tenant.parentId;
-      tenant = {
-        ...tenant,
-        emergencyStatus: ancestor.emergencyStatus,
-        emergencyType: ancestor.emergencyType,
-        emergencyPlaylistId: ancestor.emergencyPlaylistId,
-        emergencyPortraitPlaylistId: ancestor.emergencyPortraitPlaylistId,
-        emergencyIsDrill: ancestor.emergencyIsDrill === true,
-        // 2026-10-10 — whether the inherited drill's playlist is the
-        // ancestor's DRILL content, decided against the ANCESTOR's drill
-        // columns (the pointer is theirs, so the comparison must be too).
-        emergencyAlertPlaysDrillContent: tenantAlertPlaysDrillContent(ancestor),
-        // NOT inherited: locationBasedEmergencyEnabled stays this
-        // school's own opt-in, because the per-screen emergency config
-        // it gates lives on THIS school's screens.
-      };
+      tenant = inheritAlert(tenant, ancestor);
     }
   }
   return { tenant, inheritedFromTenantId };

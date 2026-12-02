@@ -23,6 +23,7 @@ import {
   targetChipLabel,
   targetSummary,
   typeIdOf,
+  otherLocationAlerts,
   type ActiveAlert,
   type EmergencyTargets,
 } from '@/lib/emergency-target';
@@ -208,5 +209,25 @@ describe('small rules the surfaces lean on', () => {
     expect(isSameAlert(scoped, { overrideId: 'ovr_2', target: screenTarget(TARGETS.screens[0]) })).toBe(false);
     expect(isSameAlert(tenantWide, { overrideId: 'ovr_9', target: allScreensTarget('t1') })).toBe(true);
     expect(isSameAlert(tenantWide, { target: allScreensTarget('t2') })).toBe(false);
+  });
+
+  it('2026-12-02 — lists each location below with its own tenant-wide alert once, never the sender’s own', () => {
+    const base: ActiveAlert = { alertId: 'a1', scopeType: 'tenant', scopeId: 'school-b', targetName: 'Baker', tenantId: 'school-b', tenantName: 'Baker', type: 'HOLD', severity: 'CRITICAL', screenCount: 2, showingCount: null, triggeredAt: null };
+    const alerts: ActiveAlert[] = [
+      base,
+      // Same location: a covered live alert and a drill on the glass — the
+      // live one wins the line (a live alert before a drill).
+      { ...base, alertId: 'a2', scopeId: 'school-a', tenantId: 'school-a', tenantName: 'Adams', targetName: 'Adams', type: 'EVACUATE', isDrill: true },
+      { ...base, alertId: 'a3', scopeId: 'school-a', tenantId: 'school-a', tenantName: 'Adams', targetName: 'Adams', type: 'SECURE', onGlass: false },
+      // The sender's own tenant and a scoped alert: not listed.
+      { ...base, alertId: 'a4', scopeId: 'district', tenantId: 'district', tenantName: 'District', type: 'LOCKDOWN' },
+      { ...base, alertId: 'a5', scopeType: 'group', scopeId: 'g1', tenantId: 'school-c', tenantName: 'Clark' },
+    ];
+    expect(otherLocationAlerts(alerts, 'district')).toEqual([
+      { tenantId: 'school-a', tenantName: 'Adams', type: 'SECURE', isDrill: false },
+      { tenantId: 'school-b', tenantName: 'Baker', type: 'HOLD', isDrill: false },
+    ]);
+    expect(otherLocationAlerts(null, 'district')).toEqual([]);
+    expect(otherLocationAlerts([base], 'school-b')).toEqual([]);
   });
 });

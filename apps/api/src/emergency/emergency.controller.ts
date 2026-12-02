@@ -18,7 +18,7 @@ import {
 import type { Response } from 'express';
 import { RedisService } from '../realtime/redis.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { AppRole } from '@cms/database';
+import { AppRole, Prisma } from '@cms/database';
 import { RbacGuard } from '../auth/rbac.guard';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RequireRoles } from '../auth/roles.decorator';
@@ -74,9 +74,23 @@ import {
 // header for the fan-out-vs-inheritance decision and its tradeoff.
 import {
   collectDescendantTenantIds,
+  collectDescendantTenantRows,
   collectOrganisationTenantIds,
   isDescendantTenant,
 } from './tenant-hierarchy';
+import {
+  TENANT_ALERT_STACK_SELECT,
+  describeTenantAlertEntry,
+  placeTenantAlert,
+  planTenantClear,
+  sameTargetFor,
+  stackEntries,
+  stackHoldsAlert,
+  tenantAlertStackDisabled,
+  tenantStackColumns,
+  tenantStackFromRow,
+  type TenantAlertEntry,
+} from './tenant-alert-stack';
 // 2026-10-22 — a district BROADCAST / MEDIA ALERT is fanned out as one row
 // per child tenant whose `scopeId` is the DISTRICT; the device poll pinned
 // `scopeId` to the screen's own tenant and never returned those copies, so
@@ -122,6 +136,7 @@ import {
   entriesOfRow,
   isEntryExpired,
   placeAlert,
+  placeAlertUnder,
   type AlertScopeType,
   type OverrideEntry,
 } from './alert-stack';
@@ -181,7 +196,6 @@ import {
   namedAlertId,
   onePerKeptAlert,
   tenantAlertChanged,
-  tenantClearGuard,
   type KeptTenantAlert,
   type TenantAlertState,
 } from './tenant-alert-identity';
@@ -210,6 +224,55 @@ interface CallerOfKeptList {
 function parentIdOf(row: unknown): string | null {
   const v = (row as { parentId?: unknown } | null)?.parentId;
   return typeof v === 'string' && v.length > 0 ? v : null;
+}
+
+
+/**
+ * 2026-12-02 — how many times a tenant-wide trigger or all-clear builds its
+ * writes against fresh reads when a concurrent write moved a row it read
+ * (`emergencyStackRev`). A trigger's last attempt is unconditional; an
+ * all-clear's last failure is the error (it never ends an alert it did not
+ * read).
+ */
+const TENANT_STACK_WRITE_ATTEMPTS = 3;
+
+/**
+ * The rev-poll raise descriptor for the tenant-wide alert a tenant's screens
+ * show (`emergency-rev.ts`), built from the alert as the tenant holds it —
+ * the same type (upper-case, as stored), severity and drill flag its
+ * manifest emits. Null when no alert is shown or it has no type.
+ */
+function tenantAlertDescriptor(
+  shown: TenantAlertEntry | null,
+): EmergencyAlertDescriptor | null {
+  if (!shown || !shown.type) return null;
+  return {
+    type: shown.type,
+    severity: shown.severity,
+    scopeNote: null,
+    scope: 'tenant',
+    expiresAt: null,
+    ...(shown.isDrill ? { isDrill: true as const } : {}),
+  };
+}
+
+/**
+ * The signed OVERRIDE a tenant gets when an all-clear hands its screens back
+ * to another alert it still holds: that alert, the way its own trigger sent
+ * it (the type as the dashboard names it, this tenant's playlist for it, the
+ * drill flag and words). The player answers it by re-reading its manifest,
+ * which already shows that alert; it never releases anything.
+ */
+function restoredOverridePayload(shown: TenantAlertEntry) {
+  return {
+    overrideId: shown.alertId ?? 'restored_tenant_alert',
+    severity: shown.severity,
+    type: shown.type ? shown.type.toLowerCase() : undefined,
+    playlistId: shown.playlistId ?? undefined,
+    textBlob: drillTextBlob(undefined, shown.isDrill) ?? undefined,
+    expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    ...(shown.isDrill ? { isDrill: true } : {}),
+  };
 }
 
 @Controller('api/v1/emergency')
@@ -551,6 +614,13 @@ export class EmergencyController {
         // EMG-01 — a cleared tenant holds no alert, so no alert identity.
         emergencyAlertId: null,
         emergencyTriggeredAt: null,
+        // 2026-12-02 — and covers nothing. A row showing a drill covers only
+        // drills (a live alert always outranks one), so every alert it holds
+        // ends here; the tenants the live alert itself reached already ended
+        // theirs in its own write (`liveEndsDrills`).
+        emergencyOriginTenantId: null,
+        emergencyDisplaced: Prisma.DbNull,
+        emergencyStackRev: { increment: 1 },
       } as any;
       await this.prisma.client.$transaction([
         ...(drillTenantIds.length > 0
@@ -1133,6 +1203,9 @@ export class EmergencyController {
     // invalidation, pub/sub fan-out, webhooks, GPIO lamps) all iterate this
     // list rather than the single targeted id — that was the whole bug.
     let affectedTenantIds: string[] = [];
+    // 2026-12-02 — tenant scope: the tenants that hold this alert UNDER a
+    // higher one their screens keep showing (tenant-alert-stack.ts).
+    let coveredTenantIds: string[] | undefined;
     // Group / device scope only: how many screens the alert took over
     // (whole displays included), so the operator UI can report it.
     let affectedScreenCount: number | undefined;
@@ -1148,16 +1221,84 @@ export class EmergencyController {
       // its own drilled panic playlists, its own Sprint-8b per-screen config,
       // its own WS channel and its own audit trail — and a per-tenant write
       // is the only thing that gets all four right at once.
-      const descendantTenantIds = await collectDescendantTenantIds(
+      //
+      // 2026-12-02 — EVERY TENANT KEEPS EVERY TENANT-WIDE ALERT AIMED AT IT
+      // (tenant-alert-stack.ts). A school may already hold its own alert when
+      // the district raises one (or the reverse), so whether THIS alert is
+      // what a tenant's screens show depends on what that tenant holds. The
+      // rows are read BEFORE the dispatch, so the signed push goes only where
+      // this alert is what the manifest will show: the root row beside the
+      // walk (no extra round trip in the common two-level case), the
+      // descendants' rows in the walk itself. A root read that fails is
+      // "unknown": the push then goes to every tenant (in doubt, the alert),
+      // and the root is read again below exactly where it always was.
+      const stackOff = tenantAlertStackDisabled();
+      const rootRead = this.prisma.client.tenant.findUnique({ where: { id: scopeId } });
+      rootRead.catch(() => undefined);
+      const descendantRows = await collectDescendantTenantRows(
         this.prisma.client.tenant as any,
         scopeId,
       );
+      const descendantTenantIds = descendantRows.map((r) => r.id);
       affectedTenantIds = [scopeId, ...descendantTenantIds];
 
       // A drill never goes out while a live alert is active ANYWHERE in the
       // organisation ("live alerts always win"). Checked BEFORE the fast-path
       // dispatch below so a refused drill reaches no screen.
       if (isDrill) await this.refuseDrillOverLiveAlert({ tenantId: scopeId });
+
+      const rootFirstRead: any = await rootRead.then(
+        (row) => row,
+        () => undefined,
+      );
+      const rootKnown = rootFirstRead !== undefined;
+      // Every tenant's row as last read, keyed by id (full rows: each
+      // tenant's own panic playlists and location-mode opt-in ride on it).
+      let tenantRowsById = new Map<string, any>([
+        [scopeId, rootFirstRead ?? null],
+        ...descendantRows.map((r) => [r.id, r] as [string, any]),
+      ]);
+
+      // EMG-01 — the alert's raise time, the same instant on every tenant.
+      const tenantTriggeredAt = new Date();
+      // This alert as each tenant will hold it; the playlists are filled in
+      // per tenant below (they never change which alert ranks higher).
+      const incomingAlert: TenantAlertEntry = {
+        alertId: overrideId,
+        originTenantId: scopeId,
+        severity,
+        type: overridePayload.type ? String(overridePayload.type).toUpperCase() : null,
+        playlistId: null,
+        portraitPlaylistId: null,
+        isDrill,
+        triggeredAt: tenantTriggeredAt.toISOString(),
+      };
+      /** Where this alert lands on each tenant, from the rows as read. */
+      const placeOnSubtree = (
+        rows: Map<string, any>,
+        entryFor: (tid: string) => TenantAlertEntry,
+      ) => {
+        const rootStack = tenantStackFromRow(rows.get(scopeId));
+        return new Map(
+          affectedTenantIds.map((tid) => [
+            tid,
+            placeTenantAlert(
+              tenantStackFromRow(rows.get(tid)),
+              entryFor(tid),
+              sameTargetFor(scopeId, rootStack, tid),
+              // A LIVE alert ends every drill it lands on, shown or covered,
+              // so no drill comes back when it clears.
+              { stackDisabled: stackOff, liveEndsDrills: !isDrill },
+            ),
+          ]),
+        );
+      };
+      const firstPlacement = placeOnSubtree(tenantRowsById, () => incomingAlert);
+      const pushedTenantIds = new Set(
+        affectedTenantIds.filter(
+          (tid) => !rootKnown || firstPlacement.get(tid)!.wins,
+        ),
+      );
 
       // Channels are known the instant the subtree is resolved — dispatch
       // now, in parallel with everything below. Cache invalidation rides
@@ -1194,14 +1335,20 @@ export class EmergencyController {
         // line builds the fan-out, so a screen polling `emergency-rev` in
         // this same millisecond already sees "changed" and — since P0-7 #2 —
         // gets the alert itself in that same response, with no manifest
-        // round-trip needed to raise it.
+        // round-trip needed to raise it. A tenant whose screens keep a
+        // higher alert this one only joins (2026-12-02) gets THAT alert's
+        // descriptor: an alert is up there, and it is not this one.
         bumpTenantEmergencyEpoch({ redis: this.redisService }, tid, {
           active: true,
-          alert: raiseDescriptor,
+          alert: pushedTenantIds.has(tid)
+            ? raiseDescriptor
+            : tenantAlertDescriptor(firstPlacement.get(tid)!.stack.shown),
         });
       }
       fanout = this.dispatchEmergencyFanout(
-        affectedTenantIds.map((tid) => `tenant:${tid}`),
+        affectedTenantIds
+          .filter((tid) => pushedTenantIds.has(tid))
+          .map((tid) => `tenant:${tid}`),
         signedMessage,
         { scopeType, overrideId, userId: req.user?.id },
       );
@@ -1209,18 +1356,16 @@ export class EmergencyController {
       const explicitPlaylistId = !!overridePayload.playlistId;
       const typeKey = this.emergencyTypeKey(overridePayload.type);
 
-      // Root tenant stays a findUnique so the (overwhelmingly common)
-      // single-school path issues exactly the query it always did. The
-      // descendants ride ONE extra findMany — never N.
-      const rootTenantInfo = await this.prisma.client.tenant.findUnique({ where: { id: scopeId } });
-      const tenantInfoById = new Map<string, any>([[scopeId, rootTenantInfo]]);
-      if (descendantTenantIds.length > 0) {
-        const childRows = await this.prisma.client.tenant.findMany({
-          where: { id: { in: descendantTenantIds } },
-        });
-        for (const row of childRows as any[]) tenantInfoById.set(row.id, row);
+      // The root row, if the read beside the walk failed: read here, after
+      // the dispatch, exactly where it always was (a failure fails the
+      // request, as it always did — the screens already have the alert).
+      if (!rootKnown) {
+        tenantRowsById.set(
+          scopeId,
+          await this.prisma.client.tenant.findUnique({ where: { id: scopeId } }),
+        );
       }
-
+      const tenantInfoById = tenantRowsById;
       // Sprint-8b location-based mode is a PER-TENANT opt-in, so only the
       // tenants that enabled it need their screens loaded. Single-tenant
       // shape is preserved verbatim; the subtree shape collapses to one
@@ -1255,9 +1400,8 @@ export class EmergencyController {
           ? (await this.overrideRowsFor({ in: locationModeTenantIds })).map((r: any) => [r.screenId, r])
           : [],
       );
-      const locationTriggeredAt = new Date().toISOString();
-      // EMG-01 — the same instant is the tenant-wide alert's raise time.
-      const tenantTriggeredAt = new Date(locationTriggeredAt);
+      // EMG-01 — the same instant as the tenant-wide alert's raise time.
+      const locationTriggeredAt = tenantTriggeredAt.toISOString();
       const locationExpiresAt = this.emergencyExpiresAt(overridePayload.expiresAt);
 
       // Build the whole subtree's writes, then commit them in ONE
@@ -1265,10 +1409,20 @@ export class EmergencyController {
       // locked down four schools and failed on the fifth would be worse
       // than one that failed outright, because the operator would believe
       // the district was covered.
+      //
+      // 2026-12-02 — every tenant row write is a compare-and-set on what was
+      // read (`emergencyStackRev` and the alert on the screens). A concurrent
+      // trigger or all-clear makes it match no row (P2025): the batch rolls
+      // back, the rows are read again and the writes rebuilt. The LAST
+      // attempt is unconditional, as every trigger write was before: a
+      // trigger is never failed by contention.
+      const buildSubtreeOps = async (rows: Map<string, any>, guarded: boolean) => {
       const subtreeOps: any[] = [];
+      const rootStackNow = tenantStackFromRow(rows.get(scopeId));
+      const placement = new Map<string, ReturnType<typeof placeTenantAlert>>();
 
       for (const affectedTenantId of affectedTenantIds) {
-        const tenantInfo = tenantInfoById.get(affectedTenantId) ?? null;
+        const tenantInfo = rows.get(affectedTenantId) ?? null;
         const isOriginTenant = affectedTenantId === scopeId;
 
         let activePlaylistId = overridePayload.playlistId || null;
@@ -1297,6 +1451,29 @@ export class EmergencyController {
             activePortraitPlaylistId = tenantPlaylists.portrait;
           }
         }
+
+        // Where this alert lands on THIS tenant: shown, or covered by a
+        // higher alert the tenant already holds (tenant-alert-stack.ts).
+        const readStack = tenantStackFromRow(tenantInfo);
+        const placed = placeTenantAlert(
+          readStack,
+          {
+            ...incomingAlert,
+            playlistId: activePlaylistId || null,
+            portraitPlaylistId: activePortraitPlaylistId || null,
+          },
+          sameTargetFor(scopeId, rootStackNow, affectedTenantId),
+          { stackDisabled: stackOff, liveEndsDrills: !isDrill },
+        );
+        placement.set(affectedTenantId, placed);
+        const stackCols = tenantStackColumns(placed.stack);
+        // The tenant-wide alerts this tenant still holds: their per-screen
+        // rows stay; every other tenant-wide entry on its screens is replaced.
+        const heldAlertIds = new Set(
+          stackEntries(placed.stack)
+            .map((e) => e.alertId)
+            .filter((id): id is string => !!id),
+        );
 
         const locationBasedOverrides: any[] = [];
         let locationScreenCount = 0;
@@ -1336,29 +1513,39 @@ export class EmergencyController {
             // row now records it belongs to THIS tenant-wide alert, and keeps
             // a group / one-screen alert it lands on underneath it. An older
             // tenant-wide alert is replaced, exactly like the Tenant row is.
-            const placed = placeAlert(
-              existingLocationRows.get(screen.id) ?? null,
-              {
-                alertId: overrideId,
-                scopeType: 'tenant',
-                scopeId: affectedTenantId,
-                type: typeKey || 'CUSTOM',
-                severity,
-                scopeNote: null,
-                playlistId,
-                mediaUrl,
-                textBlob: drillTextBlob(overridePayload.textBlob, isDrill),
-                floorPlanId: null,
-                floorZoneId: null,
-                scenarioId: null,
-                triggeredByUserId: req.user?.id || 'admin_system',
-                triggeredAt: locationTriggeredAt,
-                expiresAt: locationExpiresAt ? locationExpiresAt.toISOString() : null,
-                isDrill,
-              },
-              (e) => e.scopeType === 'tenant',
-            );
-            const rowData = { ...placed.columns, tenantId: affectedTenantId } as any;
+            // 2026-12-02 — "older" now means one the tenant no longer holds;
+            // and where a higher tenant-wide alert covers this one, the row
+            // takes this one UNDER it, so the screen shows what the tenant
+            // shows and gets this alert back when that one clears.
+            const rowEntry: OverrideEntry = {
+              alertId: overrideId,
+              scopeType: 'tenant',
+              scopeId: affectedTenantId,
+              type: typeKey || 'CUSTOM',
+              severity,
+              scopeNote: null,
+              playlistId,
+              mediaUrl,
+              textBlob: drillTextBlob(overridePayload.textBlob, isDrill),
+              floorPlanId: null,
+              floorZoneId: null,
+              scenarioId: null,
+              triggeredByUserId: req.user?.id || 'admin_system',
+              triggeredAt: locationTriggeredAt,
+              expiresAt: locationExpiresAt ? locationExpiresAt.toISOString() : null,
+              isDrill,
+            };
+            const replacesOnRow = (e: OverrideEntry) =>
+              e.scopeType === 'tenant' && (stackOff || !e.alertId || !heldAlertIds.has(e.alertId));
+            const onRow = placed.wins
+              ? placeAlert(existingLocationRows.get(screen.id) ?? null, rowEntry, replacesOnRow)
+              : placeAlertUnder(
+                  existingLocationRows.get(screen.id) ?? null,
+                  rowEntry,
+                  replacesOnRow,
+                  placed.stack.shown?.alertId ?? null,
+                );
+            const rowData = { ...onRow.columns, tenantId: affectedTenantId } as any;
             locationBasedOverrides.push((this.prisma.client as any).screenEmergencyOverride.upsert({
               where: { screenId: screen.id },
               create: { screenId: screen.id, ...rowData },
@@ -1375,28 +1562,40 @@ export class EmergencyController {
         // same emergency transition at the same moment.
         subtreeOps.push(
           this.prisma.client.tenant.update({
-            where: { id: affectedTenantId },
+            // 2026-12-02 — compare-and-set on the row as read (see above).
+            where: (guarded
+              ? {
+                  id: affectedTenantId,
+                  emergencyStackRev: readStack.rev,
+                  emergencyAlertId: readStack.shown?.alertId ?? null,
+                }
+              : { id: affectedTenantId }) as any,
+            // The alert the tenant's screens show — this one, or the higher
+            // one it already held — and the alerts it covers.
             data: {
-              emergencyStatus: severity,
+              emergencyStatus: stackCols.emergencyStatus,
               // 2026-07-25 — persist the INCIDENT TYPE too. emergencyStatus holds
               // the SEVERITY, and Severity/OverrideIncidentType are disjoint enums,
               // so without this the type was lost on a tenant-scope trigger and the
               // manifest fell back to the severity — screens rendered "CRITICAL
-              // PROTOCOL ACTIVE" instead of LOCKDOWN or EVACUATE.
-              emergencyType: overridePayload.type
-                ? String(overridePayload.type).toUpperCase()
-                : null,
-              emergencyPlaylistId: activePlaylistId || null,
-              emergencyPortraitPlaylistId: activePortraitPlaylistId || null,
-              // 2026-10-10 — a live trigger writes `false` here, so a live
-              // alert over a running drill REPLACES it (one slot per tenant).
-              emergencyIsDrill: isDrill,
-              // 2026-11-21 (EMG-01) — WHICH alert this is, in the same write
-              // as the status: the tenant all-clear compares against it, so a
-              // clear sent for the alert this one replaced cannot end it. A
-              // district alert writes its one id on every descendant.
-              emergencyAlertId: overrideId,
-              emergencyTriggeredAt: tenantTriggeredAt,
+              // PROTOCOL ACTIVE" instead of LOCKDOWN or EVACUATE. (Upper-case:
+              // `incomingAlert.type`.)
+              emergencyType: stackCols.emergencyType,
+              emergencyPlaylistId: stackCols.emergencyPlaylistId,
+              emergencyPortraitPlaylistId: stackCols.emergencyPortraitPlaylistId,
+              // 2026-10-10 — a live trigger writes `false` here, and a live
+              // alert ends every drill the tenant holds (`liveEndsDrills`).
+              emergencyIsDrill: stackCols.emergencyIsDrill,
+              // 2026-11-21 (EMG-01) — WHICH alert the screens show, in the same
+              // write as the status: the tenant all-clear compares against it.
+              // A district alert writes its one id on every descendant it is
+              // shown on.
+              emergencyAlertId: stackCols.emergencyAlertId,
+              emergencyTriggeredAt: stackCols.emergencyTriggeredAt,
+              // 2026-12-02 — who raised it, what it covers, and the revision.
+              emergencyOriginTenantId: stackCols.emergencyOriginTenantId,
+              emergencyDisplaced: (stackCols.emergencyDisplaced ?? Prisma.DbNull) as any,
+              emergencyStackRev: { increment: 1 },
             } as any,
           }),
           // AUDIT: one immutable row PER AFFECTED TENANT. The forensic
@@ -1431,6 +1630,21 @@ export class EmergencyController {
                 originTenantId: scopeId,
                 propagatedFromTenantId: isOriginTenant ? null : scopeId,
                 subtreeTenantCount: affectedTenantIds.length,
+                // 2026-12-02 — whether this alert is what the tenant's screens
+                // show, or the higher alert that covers it there; and any
+                // alert it ended on this tenant (an escalation from the same
+                // origin, a drill a live alert ended, the lowest alert past
+                // the bound).
+                shownOnGlass: placed.wins,
+                ...(placed.wins ? {} : { coveredBy: describeTenantAlertEntry(placed.stack.shown) }),
+                replacedAlertIds: placed.replaced.map((e) => e.alertId),
+                ...(placed.endedDrills.length > 0
+                  ? { endedDrillAlertIds: placed.endedDrills.map((e) => e.alertId) }
+                  : {}),
+                ...(placed.dropped.length > 0
+                  ? { droppedAlertIds: placed.dropped.map((e) => e.alertId) }
+                  : {}),
+                ...(stackOff ? { alertStackDisabled: true } : {}),
                 // Sent with a panic phone: which one, and from where.
                 ...panicDeviceAuditFields(req.user),
               }),
@@ -1439,8 +1653,51 @@ export class EmergencyController {
           ...locationBasedOverrides,
         );
       }
+      return { ops: subtreeOps, placement };
+      };
 
-      await this.prisma.client.$transaction(subtreeOps);
+      let committedPlacement = firstPlacement;
+      for (let attempt = 1; ; attempt++) {
+        const guarded = attempt < TENANT_STACK_WRITE_ATTEMPTS;
+        const built = await buildSubtreeOps(tenantRowsById, guarded);
+        try {
+          await this.prisma.client.$transaction(built.ops);
+          committedPlacement = built.placement;
+          break;
+        } catch (e) {
+          if (!guarded || !isRecordNotFound(e)) throw e;
+          // Another write moved a row between the read and this commit:
+          // read every row again and rebuild.
+          const fresh = (await this.prisma.client.tenant.findMany({
+            where: { id: { in: affectedTenantIds } },
+          })) as any[];
+          tenantRowsById = new Map(fresh.map((r) => [r.id as string, r]));
+        }
+      }
+      // A tenant where this alert turned out to be on top only at commit
+      // (a higher alert ended meanwhile) gets the signed push now; its
+      // revision is moved again either way, so it carries what was written.
+      const latePushIds = affectedTenantIds.filter(
+        (tid) => committedPlacement.get(tid)!.wins && !pushedTenantIds.has(tid),
+      );
+      for (const tid of affectedTenantIds) {
+        const placed = committedPlacement.get(tid)!;
+        if (placed.wins === firstPlacement.get(tid)!.wins) continue;
+        bumpTenantEmergencyEpoch({ redis: this.redisService }, tid, {
+          active: true,
+          alert: placed.wins ? raiseDescriptor : tenantAlertDescriptor(placed.stack.shown),
+        });
+      }
+      if (latePushIds.length > 0) {
+        const firstFanout = fanout;
+        const late = this.dispatchEmergencyFanout(
+          latePushIds.map((tid) => `tenant:${tid}`),
+          signedMessage,
+          { scopeType, overrideId, userId: req.user?.id },
+        );
+        fanout = Promise.all([firstFanout, late]).then(() => undefined);
+      }
+      coveredTenantIds = affectedTenantIds.filter((tid) => !committedPlacement.get(tid)!.wins);
       // 2026-10-26 — invalidate AGAIN now that the rows are committed. The
       // invalidation above ran before the commit, and the fan-out it sits
       // next to makes every screen read its manifest while the transaction
@@ -1699,6 +1956,9 @@ export class EmergencyController {
       // 38 screens" instead of implying a district trigger hit one row.
       affectedTenantIds,
       affectedTenantCount: affectedTenantIds.length,
+      // 2026-12-02 — tenant scope: where this alert is held under a higher
+      // alert the screens keep showing (it comes up when that one clears).
+      ...(coveredTenantIds !== undefined ? { coveredTenantIds } : {}),
       // Group / device scope: how many screens the alert took over, both
       // sides of a double-sided display counted. Absent for tenant scope.
       ...(affectedScreenCount !== undefined ? { affectedScreenCount } : {}),
@@ -1859,26 +2119,36 @@ export class EmergencyController {
         ? collectDescendantTenantIds(this.prisma.client.tenant as any, scopeId)
         : null;
     descendantsRead?.catch(() => undefined);
-    // The same single read as before (now also the alert's identity), plus a
-    // read for an "End Drill" that names its drill — before the dispatch, so
-    // a refused all-clear pushes nothing to any screen.
-    let rootState: TenantAlertState | null = null;
+    // 2026-12-02 — THE ALERT STACK (tenant-alert-stack.ts). A tenant holds
+    // every tenant-wide alert aimed at it; an all-clear that names its alert
+    // takes it out of every tenant that holds it, shown or covered, and each
+    // goes back to the next alert it still holds, or to normal content. The
+    // owner's kill switch EMERGENCY_ALERT_STACK_DISABLED looks at the alert on
+    // the screens only, as before.
+    const stackOff = scopeType === 'tenant' && tenantAlertStackDisabled();
+    // The same single read as before (now also the alerts the row covers),
+    // plus a read for an "End Drill" that names its drill — before the
+    // dispatch, so a refused all-clear pushes nothing to any screen.
+    let rootState: any = null;
+    let rootKnown = false;
     if (scopeType === 'tenant' && (!drillIntent || expectedAlertId)) {
       try {
-        rootState = (await this.prisma.client.tenant.findUnique({
+        rootState = await this.prisma.client.tenant.findUnique({
           where: { id: scopeId },
-          select: {
-            emergencyStatus: true,
-            emergencyIsDrill: true,
-            emergencyType: true,
-            emergencyAlertId: true,
-            emergencyTriggeredAt: true,
-          } as any,
-        })) as TenantAlertState | null;
+          select: { ...TENANT_ALERT_STACK_SELECT } as any,
+        });
+        rootKnown = true;
         if (!drillIntent) {
-          clearingDrill =
-            isTenantAlertActive(rootState) &&
-            rootState?.emergencyIsDrill === true;
+          // The alert this all-clear names decides it, wherever the root
+          // holds it; otherwise the alert on the screens, as before.
+          const named = expectedAlertId
+            ? stackEntries(tenantStackFromRow(rootState)).find(
+                (e) => e.alertId === expectedAlertId,
+              )
+            : undefined;
+          clearingDrill = named
+            ? named.isDrill
+            : isTenantAlertActive(rootState) && rootState?.emergencyIsDrill === true;
         }
       } catch {
         // A read that fails reads as "live" (the wider clear) and as "the
@@ -1888,12 +2158,14 @@ export class EmergencyController {
         if (!drillIntent) clearingDrill = false;
       }
     }
-    // A newer alert replaced the one this all-clear names: refuse with 409
-    // before anything is dispatched or written, and audit the refusal.
+    // A newer alert replaced the one this all-clear names, and the root does
+    // not hold it underneath either: refuse with 409 before anything is
+    // dispatched or written, and audit the refusal.
     if (
       scopeType === 'tenant' &&
       expectedAlertId &&
-      tenantAlertChanged(rootState, expectedAlertId)
+      tenantAlertChanged(rootState, expectedAlertId) &&
+      !stackHoldsAlert(tenantStackFromRow(rootState), expectedAlertId)
     ) {
       await this.refuseStaleTenantClear({
         scopeId,
@@ -1905,73 +2177,70 @@ export class EmergencyController {
       });
     }
 
-    // EMG-01 review round 1 — schools below the root that hold their OWN
-    // alert (see the tenant branch). Empty unless the request names an id.
-    // Every kept location, one per row (the audit trail and the exclusion
-    // from the writes); the response reports them one per ALERT (round 3).
+    // EMG-01 review round 1 — locations below the root that keep an alert of
+    // their own on their screens. Every kept location, one per row (the audit
+    // trail); the response reports them one per ALERT (round 3).
     let keptTenants: KeptTenantRow[] = [];
+    // 2026-12-02 — the tenants whose screens went back to another alert they
+    // still hold (each got that alert's signed push).
+    let restoredTenantIds: string[] = [];
 
-    if (scopeType === 'tenant') {
+    /** One immutable CLEAR row on `tid`'s own trail. */
+    const clearAuditRow = (
+      tid: string,
+      subtreeRows: any[],
+      restoredScreenIds: string[],
+      extra: Record<string, unknown> = {},
+    ) =>
+      this.prisma.client.auditLog.create({
+        data: {
+          action: clearingDrill ? DRILL_CLEAR_ACTION : 'CLEAR_EMERGENCY',
+          targetType: scopeType,
+          targetId: tid,
+          tenantId: tid,
+          userId: req.user?.id,
+          details: JSON.stringify({
+            overrideId,
+            isDrill: clearingDrill,
+            triggeredByTenant: req.user?.tenantId,
+            originTenantId: scopeId,
+            propagatedFromTenantId: tid === scopeId ? null : scopeId,
+            subtreeTenantCount: affectedTenantIds.length,
+            // Screens that went back to a group / one-screen alert they
+            // had been covering, rather than to normal content.
+            restoredScreenIds: restoredScreenIds.filter((sid) =>
+              subtreeRows.some((r: any) => r.screenId === sid && r.tenantId === tid),
+            ),
+            // EMG-01 — the alert this all-clear named (null = the caller
+            // did not know it: the whole subtree cleared, as before), and
+            // the schools left alone because they keep an alert of their own.
+            expectedAlertId,
+            ...(identityOff ? { alertIdentityDisabled: true } : {}),
+            ...(stackOff ? { alertStackDisabled: true } : {}),
+            // Every kept location, one per row, as read.
+            ...(keptTenants.length > 0
+              ? {
+                  keptTenants: keptTenants.map((k) => ({
+                    tenantId: k.tenantId,
+                    alertId: k.alertId,
+                    type: k.type,
+                    isDrill: k.isDrill,
+                  })),
+                }
+              : {}),
+            ...extra,
+          }),
+        },
+      });
+
+    if (scopeType === 'tenant' && !expectedAlertId) {
+      // ── NO ALERT NAMED ─────────────────────────────────────────────────
+      // An older client, a `clear_<uuid>`, `global_clear`, or the owner's
+      // identity kill switch: the all-clear it always was — the whole
+      // subtree, and everything each tenant holds (an "End Drill": every
+      // drill). Same writes as before, plus the stack's own columns.
       const descendantTenantIds = (await descendantsRead) ?? [];
-      // ── THE DISTRICT PATH (EMG-01 review round 1) ─────────────────────
-      // A district alert writes its one id on every school, so a school
-      // whose row now holds a DIFFERENT, identified, active alert raised it
-      // for itself after the district's (or a sub-district did). An
-      // all-clear that names the district's alert ends the district's alert
-      // — never that school's. The school is left out of everything below:
-      // no ALL_CLEAR push, no epoch drop, no row write (and its descendants'
-      // write carries the same compare-and-set as the root's, for a school
-      // that raises one after this read), no override-row change, no CLEAR
-      // row, no "cleared" email. Its own alert stays listed in
-      // /emergency/active, and it is ended by its own all-clear.
-      //
-      // Read BEFORE the dispatch, override rows first: a school that raises
-      // between the two reads is then seen as kept and its rows untouched;
-      // one that raises after both keeps its row (the write's guard), and
-      // the row plan is compare-and-set on the rows as read.
-      //
-      // A request that names no real id (an older client, `clear_<uuid>`)
-      // skips all of this and clears the whole subtree exactly as before.
-      //
-      // Review round 2 — BOUNDED. The two reads hold the release back, so
-      // together they get `districtPreReadBudgetMs`. Past it (a pooler stall)
-      // the all-clear goes ahead as if both had failed: nobody is kept, the
-      // rows are read after the dispatch as before, and the descendants'
-      // guarded write still keeps a school's own alert on its row, which is
-      // what its manifest shows. A late answer is ignored.
-      let preReadRows: any[] | null = null;
-      let clearedDescendantIds = descendantTenantIds;
-      if (expectedAlertId && descendantTenantIds.length > 0) {
-        const preRead = await withTimeout(
-          (async () => {
-            // A read that fails here never fails the all-clear: the rows are
-            // then read after the dispatch, as before.
-            const rows = await this.overrideRowsFor({
-              in: [scopeId, ...descendantTenantIds],
-            }).catch(() => null);
-            const kept = await this.descendantsHoldingAnotherAlert(
-              descendantTenantIds,
-              expectedAlertId,
-            );
-            return { rows, kept };
-          })(),
-          this.districtPreReadBudgetMs,
-        ).catch((e: unknown) => {
-          console.warn(
-            `[Emergency] district all-clear pre-read skipped; the guarded write still applies: ${String(e)}`,
-          );
-          return null;
-        });
-        preReadRows = preRead?.rows ?? null;
-        keptTenants = preRead?.kept ?? [];
-        if (keptTenants.length > 0) {
-          const kept = new Set(keptTenants.map((k) => k.tenantId));
-          clearedDescendantIds = descendantTenantIds.filter(
-            (id) => !kept.has(id),
-          );
-        }
-      }
-      affectedTenantIds = [scopeId, ...clearedDescendantIds];
+      affectedTenantIds = [scopeId, ...descendantTenantIds];
 
       // Same life-safety fast path as `trigger` — and it matters just as much
       // here. A stalled write on all-clear leaves screens STUCK IN LOCKDOWN
@@ -2012,6 +2281,11 @@ export class EmergencyController {
         // 2026-11-21 (EMG-01) — and holds no alert identity.
         emergencyAlertId: null,
         emergencyTriggeredAt: null,
+        // 2026-12-02 — and covers nothing (a drill-showing row covers only
+        // drills: a live alert always outranks a drill).
+        emergencyOriginTenantId: null,
+        emergencyDisplaced: Prisma.DbNull,
+        emergencyStackRev: { increment: 1 },
       } as any;
       // A DRILL all-clear writes only rows that are still in a drill — the
       // compare-and-set on `emergencyIsDrill` is what keeps a school that went
@@ -2022,15 +2296,6 @@ export class EmergencyController {
           id: typeof ids === 'string' ? ids : { in: ids },
           ...(clearingDrill ? { emergencyIsDrill: true } : {}),
         }) as any;
-      // EMG-01 — the ROOT row is written only while it still holds the alert
-      // this all-clear names (or an unidentified one, or none). A trigger that
-      // landed after the read above makes the live path's `tenant.update`
-      // match no row: Prisma throws P2025 and the WHOLE batch below rolls back
-      // (descendants, override rows, audit rows). Empty when the request names
-      // no real id, so that write is exactly the one it always was. The
-      // descendants' write carries the same condition (review round 1): a
-      // school that raised its own alert after the read above keeps it.
-      const rootGuard = tenantClearGuard(expectedAlertId);
 
       // Per-screen override rows across the WHOLE subtree that belong to the
       // tenant-wide alert. Without them a rebooted screen in a child school
@@ -2045,13 +2310,7 @@ export class EmergencyController {
       // all-clear: clearing the building-wide weather alert must not end the
       // nurse's medical alert (gap G5). A screen that was covering one gets it
       // back instead of going dark.
-      // A kept school's rows are not read, so not one of them is touched.
-      const affectedSet = new Set(affectedTenantIds);
-      const subtreeRows = preReadRows
-        ? preReadRows.filter((r: { tenantId: string }) =>
-            affectedSet.has(r.tenantId),
-          )
-        : await this.overrideRowsFor({ in: affectedTenantIds });
+      const subtreeRows = await this.overrideRowsFor({ in: affectedTenantIds });
       // 2026-10-10 — a drill all-clear ends ONLY the drill's own tenant-wide
       // rows; it never touches a live row, nor a pre-identity row (those are
       // live alerts from before drills existed).
@@ -2062,48 +2321,24 @@ export class EmergencyController {
           : (_row, e) => e.scopeType === 'tenant' || !e.alertId,
       );
 
-      const tenantClearOps = [
+      await this.prisma.client.$transaction([
         clearingDrill
           ? this.prisma.client.tenant.updateMany({
-              where: { ...tenantClearWhere(scopeId), ...rootGuard },
+              where: tenantClearWhere(scopeId),
               data: clearedState,
             })
           : this.prisma.client.tenant.update({
-              where: { id: scopeId, ...rootGuard } as any,
+              where: { id: scopeId } as any,
               data: clearedState,
             }),
-        // EMG-01 review round 3 — the DRILL root's compare-and-set. The drill
-        // write above is an updateMany, which matches no row (and throws
-        // nothing) when a newer alert replaced the named drill between the
-        // read and this commit — so the batch used to commit its CLEAR rows
-        // and report success while ending nothing. This statement writes
-        // nothing (`data: {}` is a guarded read of the row) and matches every
-        // state the drill write may leave or skip — the named alert, no id,
-        // INACTIVE — so an End Drill on an already-calm tenant, or on one a
-        // live alert with the same or no id replaced, behaves exactly as
-        // before. Only a root that now holds a DIFFERENT identified alert
-        // makes it throw P2025, which rolls the whole batch back and takes
-        // the same 409 path as the live write below. Proved against Postgres
-        // with Prisma 5.22 (review round 3 notes). No id named = not added.
-        ...(clearingDrill && expectedAlertId
-          ? [
-              this.prisma.client.tenant.update({
-                where: { id: scopeId, ...rootGuard } as { id: string },
-                data: {},
-              }),
-            ]
-          : []),
         // Descendants clear in ONE statement — the data is identical for
         // every school, unlike the trigger path where each resolves its own
         // playlists. Empty `in` list is a no-op, so the leaf-school path
         // costs nothing.
-        ...(clearedDescendantIds.length > 0
+        ...(descendantTenantIds.length > 0
           ? [
               this.prisma.client.tenant.updateMany({
-                where: {
-                  ...tenantClearWhere(clearedDescendantIds),
-                  ...rootGuard,
-                },
+                where: tenantClearWhere(descendantTenantIds),
                 data: clearedState,
               }),
             ]
@@ -2114,104 +2349,331 @@ export class EmergencyController {
         // One audit row per affected tenant, same reasoning as the trigger:
         // each school's own trail has to record that IT was cleared.
         ...affectedTenantIds.map((tid) =>
-          this.prisma.client.auditLog.create({
-            data: {
-              action: clearingDrill ? DRILL_CLEAR_ACTION : 'CLEAR_EMERGENCY',
-              targetType: scopeType,
-              targetId: tid,
-              tenantId: tid,
-              userId: req.user?.id,
-              details: JSON.stringify({
-                overrideId,
-                isDrill: clearingDrill,
-                triggeredByTenant: req.user?.tenantId,
-                originTenantId: scopeId,
-                propagatedFromTenantId: tid === scopeId ? null : scopeId,
-                subtreeTenantCount: affectedTenantIds.length,
-                // Screens that went back to a group / one-screen alert they
-                // had been covering, rather than to normal content.
-                restoredScreenIds: tenantRowPlan.restoredScreenIds.filter((sid) =>
-                  subtreeRows.some((r: any) => r.screenId === sid && r.tenantId === tid),
-                ),
-                // EMG-01 — the alert this all-clear named (null = the caller
-                // did not know it: the whole subtree cleared, as before), and
-                // the schools left alone because they hold their own alert.
-                expectedAlertId,
-                ...(identityOff ? { alertIdentityDisabled: true } : {}),
-                // Every kept location, one per row, as read.
-                ...(keptTenants.length > 0
-                  ? {
-                      keptTenants: keptTenants.map((k) => ({
-                        tenantId: k.tenantId,
-                        alertId: k.alertId,
-                        type: k.type,
-                        isDrill: k.isDrill,
-                      })),
-                    }
-                  : {}),
-              }),
-            },
-          }),
+          clearAuditRow(tid, subtreeRows, tenantRowPlan.restoredScreenIds),
         ),
-      ];
-      try {
-        await this.prisma.client.$transaction(tenantClearOps);
-      } catch (e) {
-        // EMG-01 — the root compare-and-set matched no row: a newer alert was
-        // raised between the read above and this commit, and the batch rolled
-        // back. Anything else (and a root that simply does not exist) is the
-        // error it always was. Review round 3 — the drill path too (its guard
-        // statement above), so an End Drill that loses that race is the 409.
-        if (!expectedAlertId || !isRecordNotFound(e)) throw e;
-        // Every affected tenant as it is now (the batch rolled back, so each
-        // row still holds what it held before this all-clear).
-        let rows: Array<TenantAlertState & { id: string }> = [];
-        try {
-          rows = (await this.prisma.client.tenant.findMany({
-            where: { id: { in: affectedTenantIds } },
-            select: {
-              id: true,
-              emergencyStatus: true,
-              emergencyIsDrill: true,
-              emergencyType: true,
-              emergencyAlertId: true,
-              emergencyTriggeredAt: true,
-            } as any,
-          })) as any[];
-        } catch {
-          rows = [];
-        }
-        const current = rows.find((r) => r.id === scopeId) ?? null;
-        // Only a root that now holds a DIFFERENT identified alert is the
-        // "newer alert" refusal. Any other P2025 is the error it always was,
-        // never a 409 that names the same alert.
-        if (!current || !tenantAlertChanged(current, expectedAlertId)) throw e;
-        // The ALL_CLEAR push already went out (fast path). The player answers
-        // it by re-reading its manifest, which reads the rows this rollback
-        // kept, so the newer alert stays on the glass. Move every affected
-        // tenant's revision again so no screen trusts a read taken while the
-        // clear was in flight, and put "an alert is up" back on EVERY affected
-        // tenant whose row still holds one (review round 1: the fast path
-        // dropped it on all of them, not only the root), so their screens
-        // stay in the preempt lane.
-        for (const tid of affectedTenantIds) {
+      ]);
+    } else if (scopeType === 'tenant') {
+      const named = expectedAlertId as string;
+      const descendantTenantIds = (await descendantsRead) ?? [];
+      const subtreeIds = [scopeId, ...descendantTenantIds];
+      // ── THE DISTRICT PATH (EMG-01 review round 1; 2026-12-02) ─────────
+      // Each tenant is planned from its own row (`planTenantClear`): the
+      // alert this all-clear names comes out of every tenant that holds it,
+      // shown or covered. A tenant whose screens showed it and that holds
+      // nothing else is RELEASED (signed ALL_CLEAR, before the writes); one
+      // that still holds another alert is RESTORED to it (that alert's signed
+      // OVERRIDE, after the writes, so the manifest it re-reads already shows
+      // it); one where it was covered is UNCHANGED (no push). A school that
+      // never held it but holds its own alert is KEPT, exactly as EMG-01 kept
+      // it: no push, no epoch drop, no row write, no CLEAR row, no "cleared"
+      // email, and its own alert stays listed in /emergency/active.
+      //
+      // Read BEFORE the dispatch, override rows first, and BOUNDED (review
+      // round 2): the two reads hold the release back, so together they get
+      // `districtPreReadBudgetMs`. Past it (a pooler stall) every tenant of
+      // the subtree gets the ALL_CLEAR as before — the player answers it by
+      // re-reading its manifest, so it never takes an alert down by itself —
+      // the rows are read after the dispatch, and every tenant that still
+      // holds an alert gets its revision (and, restored, its push) back below.
+      let preReadRows: any[] | null = null;
+      let preReadTenants: Map<string, any> | null = descendantTenantIds.length > 0 ? null : new Map();
+      if (descendantTenantIds.length > 0) {
+        const preRead = await withTimeout(
+          (async () => {
+            // A read that fails here never fails the all-clear: the rows are
+            // then read after the dispatch.
+            const rows = await this.overrideRowsFor({ in: subtreeIds }).catch(() => null);
+            const tenants = await this.readTenantStackRows(descendantTenantIds).catch(() => null);
+            return { rows, tenants };
+          })(),
+          this.districtPreReadBudgetMs,
+        ).catch((e: unknown) => {
+          console.warn(
+            `[Emergency] district all-clear pre-read skipped; the guarded write still applies: ${String(e)}`,
+          );
+          return null;
+        });
+        preReadRows = preRead?.rows ?? null;
+        preReadTenants = preRead?.tenants ?? null;
+      }
+      const knownBeforeDispatch = rootKnown && preReadTenants !== null;
+      const planOpts = { drillOnly: clearingDrill, stackDisabled: stackOff };
+      let tenantRows = new Map<string, any>([
+        [scopeId, rootState],
+        ...(preReadTenants ?? new Map<string, any>()),
+      ]);
+      const firstPlan = knownBeforeDispatch
+        ? planTenantClear(subtreeIds, tenantRows, named, planOpts)
+        : null;
+      // Unknown = every tenant of the subtree, as before.
+      const releasedFirst = subtreeIds.filter(
+        (tid) => !firstPlan || firstPlan.get(tid)?.kind === 'released',
+      );
+
+      // Same life-safety fast path as `trigger`: dispatch now, persist after
+      // (see the no-id branch above for why the descriptor drops with it).
+      for (const tid of releasedFirst) {
+        invalidateTenantState(tid);
+        bumpTenantEmergencyEpoch({ redis: this.redisService }, tid, {
+          active: false,
+          alert: null,
+        });
+      }
+      clearFanout =
+        releasedFirst.length > 0
+          ? this.dispatchEmergencyFanout(
+              releasedFirst.map((tid) => `tenant:${tid}`),
+              signedMessage,
+              { scopeType, overrideId, userId: req.user?.id, action: 'all-clear' },
+            )
+          : Promise.resolve();
+
+      /**
+       * The 409 after the dispatch: a newer alert replaced the named one on
+       * the root between the read and the commit. Nothing was written (the
+       * batch rolled back, or never ran). Every tenant's revision moves again
+       * and says what its row holds, so a screen stays in the preempt lane
+       * with the alert's descriptor.
+       */
+      const refuseAtCommit = async (rowsNow: Map<string, any>): Promise<never> => {
+        for (const tid of subtreeIds) {
           invalidateTenantState(tid);
-          const row = rows.find((r) => r.id === tid);
+          const shown = tenantStackFromRow(rowsNow.get(tid)).shown;
           bumpTenantEmergencyEpoch(
             { redis: this.redisService },
             tid,
-            isTenantAlertActive(row) ? { active: true } : {},
+            shown ? { active: true, alert: tenantAlertDescriptor(shown) } : {},
           );
         }
         if (clearFanout !== null) await clearFanout.catch(() => undefined);
-        await this.refuseStaleTenantClear({
+        return this.refuseStaleTenantClear({
           scopeId,
-          expectedAlertId,
-          current,
+          expectedAlertId: named,
+          current: rowsNow.get(scopeId) ?? null,
           drillIntent,
           stage: 'at-commit',
           req,
         });
+      };
+      const readSubtree = async () =>
+        new Map<string, any>([
+          [
+            scopeId,
+            await this.prisma.client.tenant.findUnique({
+              where: { id: scopeId },
+              select: { ...TENANT_ALERT_STACK_SELECT } as any,
+            }),
+          ],
+          ...(await this.readTenantStackRows(descendantTenantIds)),
+        ]);
+
+      // Rows not read before the dispatch are read now (a failure fails the
+      // request, as it always did — the ALL_CLEAR never took an alert down).
+      if (!knownBeforeDispatch) tenantRows = await readSubtree();
+      let overrideRows: any[] = preReadRows ?? (await this.overrideRowsFor({ in: subtreeIds }));
+      let plan = firstPlan ?? planTenantClear(subtreeIds, tenantRows, named, planOpts);
+      let checkRoot = !knownBeforeDispatch;
+      for (let attempt = 1; ; attempt++) {
+        if (checkRoot) {
+          const root = tenantRows.get(scopeId);
+          if (
+            tenantAlertChanged(root, named) &&
+            !stackHoldsAlert(tenantStackFromRow(root), named)
+          ) {
+            await refuseAtCommit(tenantRows);
+          }
+          plan = planTenantClear(subtreeIds, tenantRows, named, planOpts);
+        }
+        const planNow = plan;
+        // The kept schools, as planned (one per row; reported per alert).
+        keptTenants = descendantTenantIds.flatMap((tid) => {
+          const step = planNow.get(tid);
+          if (!step || (step.kind !== 'kept' && step.kind !== 'unchanged')) return [];
+          const shown = step.next.shown;
+          if (!shown?.alertId) return [];
+          return [
+            {
+              tenantId: tid,
+              parentId: parentIdOf(tenantRows.get(tid)),
+              alertId: shown.alertId,
+              type: shown.type,
+              isDrill: shown.isDrill,
+            },
+          ];
+        });
+        const writeIds = subtreeIds.filter((tid) => {
+          const step = planNow.get(tid);
+          return !!step && step.kind !== 'kept';
+        });
+        affectedTenantIds = subtreeIds.filter((tid) => {
+          const kind = planNow.get(tid)?.kind;
+          return tid === scopeId || kind === 'released' || kind === 'restored';
+        });
+        // Per-screen override rows of the tenants written: a tenant-wide entry
+        // goes when its tenant no longer holds that alert (and, on a live
+        // all-clear, every row from before alert identity, as before).
+        const writeSet = new Set(writeIds);
+        const heldAfter = new Map(
+          writeIds.map((tid) => [
+            tid,
+            new Set(
+              stackEntries(planNow.get(tid)!.next)
+                .map((e) => e.alertId)
+                .filter((id): id is string => !!id),
+            ),
+          ]),
+        );
+        const stillHeld = (row: any, e: OverrideEntry) =>
+          !!e.alertId && !!heldAfter.get(row.tenantId)?.has(e.alertId);
+        const subtreeRows = overrideRows.filter((r: { tenantId: string }) =>
+          writeSet.has(r.tenantId),
+        );
+        const tenantRowPlan = this.planAllClear(
+          subtreeRows,
+          clearingDrill
+            ? (row, e) => e.scopeType === 'tenant' && e.isDrill && !stillHeld(row, e)
+            : (row, e) => (e.scopeType === 'tenant' ? !stillHeld(row, e) : !e.alertId),
+        );
+        const ops = [
+          ...writeIds.map((tid) => {
+            const step = planNow.get(tid)!;
+            const cols = tenantStackColumns(step.next);
+            return this.prisma.client.tenant.update({
+              // Compare-and-set on the row as read: its revision and the alert
+              // on its screens. Any write since makes this match no row
+              // (P2025): the batch rolls back and is planned again below.
+              where: {
+                id: tid,
+                emergencyStackRev: step.read.rev,
+                emergencyAlertId: step.read.shown?.alertId ?? null,
+              } as any,
+              data: {
+                emergencyStatus: cols.emergencyStatus,
+                emergencyType: cols.emergencyType,
+                emergencyPlaylistId: cols.emergencyPlaylistId,
+                emergencyPortraitPlaylistId: cols.emergencyPortraitPlaylistId,
+                emergencyIsDrill: cols.emergencyIsDrill,
+                emergencyAlertId: cols.emergencyAlertId,
+                emergencyTriggeredAt: cols.emergencyTriggeredAt,
+                emergencyOriginTenantId: cols.emergencyOriginTenantId,
+                emergencyDisplaced: (cols.emergencyDisplaced ?? Prisma.DbNull) as any,
+                emergencyStackRev: { increment: 1 },
+              } as any,
+            });
+          }),
+          ...tenantRowPlan.ops,
+          // One CLEAR row on every tenant the alert was taken out of, and on
+          // the root whatever happened there.
+          ...[...new Set([scopeId, ...writeIds])].map((tid) => {
+            const step = planNow.get(tid);
+            return clearAuditRow(tid, subtreeRows, tenantRowPlan.restoredScreenIds, {
+              change: step?.kind ?? 'released',
+              ...(step?.next.shown
+                ? { stillShowing: describeTenantAlertEntry(step.next.shown) }
+                : {}),
+            });
+          }),
+        ];
+        try {
+          await this.prisma.client.$transaction(ops);
+          break;
+        } catch (e) {
+          if (!isRecordNotFound(e)) throw e;
+          // A row moved between the read and this commit (a trigger, another
+          // all-clear). Read everything again: the root check above runs on
+          // the fresh rows, then the plan is rebuilt.
+          let fresh: Map<string, any> | null = null;
+          try {
+            fresh = await readSubtree();
+            overrideRows = await this.overrideRowsFor({ in: subtreeIds });
+          } catch {
+            fresh = null;
+          }
+          if (!fresh) throw e;
+          tenantRows = fresh;
+          checkRoot = true;
+          if (attempt >= TENANT_STACK_WRITE_ATTEMPTS) {
+            const root = tenantRows.get(scopeId);
+            if (
+              tenantAlertChanged(root, named) &&
+              !stackHoldsAlert(tenantStackFromRow(root), named)
+            ) {
+              await refuseAtCommit(tenantRows);
+            }
+            // Never an all-clear on rows it did not read: the error, with
+            // every tenant's revision saying what its row holds.
+            for (const tid of subtreeIds) {
+              invalidateTenantState(tid);
+              const shown = tenantStackFromRow(tenantRows.get(tid)).shown;
+              bumpTenantEmergencyEpoch(
+                { redis: this.redisService },
+                tid,
+                shown ? { active: true, alert: tenantAlertDescriptor(shown) } : {},
+              );
+            }
+            throw e;
+          }
+        }
+      }
+
+      // ── After the commit: each tenant's revision says what its screens
+      // show, and a tenant RESTORED to another alert gets that alert's signed
+      // OVERRIDE — the player answers it by re-reading the manifest that now
+      // shows it, so push and manifest agree. (An ALL_CLEAR would also make
+      // it re-read; the OVERRIDE also says an alert is up, and never
+      // releases.)
+      const finalPlan = plan;
+      const releasedFirstSet = new Set(releasedFirst);
+      const lateClear: string[] = [];
+      const restoredPushes: Promise<void>[] = [];
+      for (const tid of subtreeIds) {
+        const step = finalPlan.get(tid);
+        if (!step) continue;
+        if (step.kind !== 'kept') invalidateTenantState(tid);
+        if (step.kind === 'released') {
+          if (!releasedFirstSet.has(tid)) {
+            bumpTenantEmergencyEpoch({ redis: this.redisService }, tid, {
+              active: false,
+              alert: null,
+            });
+            lateClear.push(tid);
+          }
+          continue;
+        }
+        if (step.kind === 'kept' && !releasedFirstSet.has(tid)) continue;
+        const shown = step.next.shown;
+        bumpTenantEmergencyEpoch({ redis: this.redisService }, tid, {
+          active: true,
+          alert: tenantAlertDescriptor(shown),
+        });
+        if (step.kind === 'restored' && shown) {
+          restoredPushes.push(
+            this.dispatchEmergencyFanout(
+              [`tenant:${tid}`],
+              this.signer.signMessage('OVERRIDE', restoredOverridePayload(shown)),
+              {
+                scopeType,
+                overrideId: shown.alertId ?? overrideId,
+                userId: req.user?.id,
+                action: 'restored-after-all-clear',
+              },
+            ),
+          );
+        }
+      }
+      if (lateClear.length > 0) {
+        restoredPushes.push(
+          this.dispatchEmergencyFanout(
+            lateClear.map((tid) => `tenant:${tid}`),
+            signedMessage,
+            { scopeType, overrideId, userId: req.user?.id, action: 'all-clear' },
+          ),
+        );
+      }
+      restoredTenantIds = subtreeIds.filter((tid) => finalPlan.get(tid)?.kind === 'restored');
+      if (restoredPushes.length > 0) {
+        const firstClear = clearFanout;
+        clearFanout = Promise.all([firstClear, ...restoredPushes]).then(() => undefined);
       }
     } else {
       // ── GROUP / DEVICE — end EXACTLY this alert (2026-10-05) ──────────────
@@ -2408,6 +2870,9 @@ export class EmergencyController {
       // whose own tenant is the scope or above it). False otherwise: a
       // school admin's list shows only their own tenant.
       keptListedForCaller,
+      // 2026-12-02 — tenant scope: the tenants whose screens went back to
+      // another alert they still hold (each got that alert's signed push).
+      ...(scopeType === 'tenant' ? { restoredTenantIds } : {}),
       message:
         (affectedTenantIds.length > 1
           ? `All clear dispatched to ${channel} and ${affectedTenantIds.length - 1} child location(s) for ${overrideId}`
@@ -2450,50 +2915,17 @@ export class EmergencyController {
   }
 
   /**
-   * EMG-01 review round 1 — the descendants of a tenant all-clear's scope
-   * that hold a DIFFERENT, identified, active tenant-wide alert than the one
-   * the all-clear names (the school raised its own after the district's).
-   * Those keep their alert.
-   *
-   * Failure direction: a read that fails returns nobody, so the subtree is
-   * planned as before — and the descendants' write still carries the
-   * compare-and-set, so a school holding another alert keeps its row (the
-   * alert stays on its glass) even then.
+   * 2026-12-02 — the alert-stack columns of these tenants (plus `parentId`, so
+   * a kept school can be reported once per alert), keyed by id. Throws when
+   * the read fails; every caller decides what that means.
    */
-  private async descendantsHoldingAnotherAlert(
-    descendantTenantIds: string[],
-    expectedAlertId: string,
-  ): Promise<KeptTenantRow[]> {
-    try {
-      const rows = (await this.prisma.client.tenant.findMany({
-        where: { id: { in: descendantTenantIds } },
-        select: {
-          id: true,
-          // Review round 3 — so the response can report one entry per alert.
-          parentId: true,
-          emergencyStatus: true,
-          emergencyIsDrill: true,
-          emergencyType: true,
-          emergencyAlertId: true,
-        } as any,
-      })) as any[];
-      return rows
-        .filter((r) =>
-          tenantAlertChanged(r as TenantAlertState, expectedAlertId),
-        )
-        .map((r) => ({
-          tenantId: r.id as string,
-          parentId: parentIdOf(r),
-          alertId: r.emergencyAlertId as string,
-          type: (r.emergencyType as string | null) ?? null,
-          isDrill: r.emergencyIsDrill === true,
-        }));
-    } catch (e) {
-      console.warn(
-        `[Emergency] descendant alert identities could not be read; the guarded write still applies: ${e}`,
-      );
-      return [];
-    }
+  private async readTenantStackRows(ids: string[]): Promise<Map<string, any>> {
+    if (ids.length === 0) return new Map();
+    const rows = (await this.prisma.client.tenant.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, parentId: true, ...TENANT_ALERT_STACK_SELECT } as any,
+    })) as any[];
+    return new Map(rows.map((r) => [r.id as string, r]));
   }
 
   // ───────────────────────────────────────────────────────────
@@ -3434,6 +3866,9 @@ export class EmergencyController {
           // EMG-01 — the tenant-wide alert's identity, so its all-clear names it.
           emergencyAlertId: true,
           emergencyTriggeredAt: true,
+          // 2026-12-02 — the alerts the row covers (tenant-alert-stack.ts).
+          emergencyOriginTenantId: true,
+          emergencyDisplaced: true,
         } as any,
       }),
       this.prisma.client.screen.findMany({
@@ -3481,68 +3916,64 @@ export class EmergencyController {
     // A child whose visible, active parent holds the same identified alert is
     // that parent's entry. A child with no id (an alert raised before alert
     // identity) still lists on its own, exactly as before.
+    //
+    // 2026-12-02 — the alert stack (tenant-alert-stack.ts). A tenant holds
+    // every tenant-wide alert aimed at it, so an alert can be held UNDER a
+    // higher one its screens show (a school's HOLD under the district's
+    // LOCKDOWN). It is still live, comes back when the higher one clears,
+    // and its own operators must be able to end it: it lists, with
+    // `onGlass: false`. The rules above become one rule for every alert a
+    // tenant holds, shown or covered: an identified alert lists ONCE, at
+    // the location that holds it whose listed parent does not (the district
+    // for a district alert, the school for its own); an alert with no id
+    // (raised before alert identity) lists on its own location as before.
     const root = tenants.get(rootId);
-    const alertIdOf = (t: any): string | null =>
-      typeof t?.emergencyAlertId === 'string' && t.emergencyAlertId
-        ? t.emergencyAlertId
-        : null;
-    const rootAlertId = alertIdOf(root);
-    /** True when `id`'s identified alert is its listed parent's alert, written down the tree. */
-    const coveredByParent = (id: string): boolean => {
-      const own = alertIdOf(tenants.get(id));
-      if (!own) return false;
-      const parentId = (tenants.get(id) as { parentId?: unknown } | undefined)
-        ?.parentId;
+    const rootActive = isActive(root);
+    const stackOf = (id: string) => tenantStackFromRow(tenants.get(id));
+    const parentHolds = (id: string, alertId: string): boolean => {
+      const parentId = (tenants.get(id) as { parentId?: unknown } | undefined)?.parentId;
       if (typeof parentId !== 'string' || !visible.has(parentId)) return false;
-      const parent = tenants.get(parentId);
-      return isActive(parent) && alertIdOf(parent) === own;
+      return stackHoldsAlert(stackOf(parentId), alertId);
     };
-    const ownAlertUnderRoot = (id: string): boolean => {
-      const t = tenants.get(id);
-      const own = alertIdOf(t);
-      if (!isActive(t) || !own || own === rootAlertId) return false;
-      return !coveredByParent(id);
-    };
-    const tenantWideIds = isActive(root)
-      ? [
-          rootId,
-          ...visibleIds.filter((id) => id !== rootId && ownAlertUnderRoot(id)),
-        ]
-      : visibleIds.filter(
-          (id) =>
-            id !== rootId && isActive(tenants.get(id)) && !coveredByParent(id),
-        );
-    for (const tid of tenantWideIds) {
+    const isoOf = (v: unknown): string | null =>
+      v instanceof Date ? v.toISOString() : typeof v === 'string' ? v : null;
+    for (const tid of visibleIds) {
       const t = tenants.get(tid);
-      const raisedAt = t?.emergencyTriggeredAt;
-      alerts.push({
-        // 2026-11-21 (EMG-01) — the trigger's overrideId, written with the
-        // status. The dashboard and /panic send it back on the all-clear, and
-        // the server refuses one that names an alert the tenant no longer
-        // holds. NULL = an alert raised before alert identity: its all-clear
-        // behaves exactly as before.
-        alertId:
-          typeof t?.emergencyAlertId === 'string' && t.emergencyAlertId
-            ? t.emergencyAlertId
-            : null,
-        scopeType: 'tenant',
-        scopeId: tid,
-        targetName: t?.name ?? null,
-        tenantId: tid,
-        tenantName: t?.name ?? null,
-        type: t?.emergencyType ?? null,
-        severity: t?.emergencyStatus ?? null,
-        // 2026-10-10 — a drill, so the dashboard and /panic can say so.
-        isDrill: t?.emergencyIsDrill === true,
-        screenCount: subtreeScreenCount(tid),
-        showingCount: null,
-        triggeredAt:
-          raisedAt instanceof Date
-            ? raisedAt.toISOString()
-            : typeof raisedAt === 'string'
-              ? raisedAt
-              : null,
-      });
+      const stack = stackOf(tid);
+      for (const entry of stackEntries(stack)) {
+        const onGlass = entry === stack.shown;
+        if (entry.alertId) {
+          if (parentHolds(tid, entry.alertId)) continue;
+        } else if (!onGlass || (tid !== rootId && rootActive)) {
+          // As before: a pre-identity alert lists on its own location, and a
+          // child's only while the caller's own tenant is calm.
+          continue;
+        }
+        alerts.push({
+          // 2026-11-21 (EMG-01) — the trigger's overrideId. The dashboard and
+          // /panic send it back on the all-clear, and the server refuses one
+          // that names an alert the tenant no longer holds. NULL = an alert
+          // raised before alert identity: its all-clear behaves as before.
+          alertId: entry.alertId,
+          scopeType: 'tenant',
+          scopeId: tid,
+          targetName: t?.name ?? null,
+          tenantId: tid,
+          tenantName: t?.name ?? null,
+          // The shown alert reads its own columns exactly as before; a
+          // covered one reads its stored entry.
+          type: onGlass ? (t?.emergencyType ?? null) : entry.type,
+          severity: onGlass ? (t?.emergencyStatus ?? null) : entry.severity,
+          // 2026-10-10 — a drill, so the dashboard and /panic can say so.
+          isDrill: entry.isDrill === true,
+          // 2026-12-02 — false: held under a higher alert this location's
+          // screens show; it comes up when that one clears.
+          onGlass,
+          screenCount: subtreeScreenCount(tid),
+          showingCount: null,
+          triggeredAt: onGlass ? isoOf(t?.emergencyTriggeredAt) : entry.triggeredAt,
+        });
+      }
     }
 
     // ── Group / one-screen alerts ───────────────────────────────────────
@@ -3623,7 +4054,13 @@ export class EmergencyController {
       })
       .sort((x, y) => String(y.triggeredAt).localeCompare(String(x.triggeredAt)));
 
-    return { alerts: [...alerts, ...scopedAlerts] };
+    return {
+      alerts: [...alerts, ...scopedAlerts],
+      // 2026-12-02 — whether a tenant-wide alert stacks over a location's
+      // own (`tenant-alert-stack.ts`) or replaces it (the kill switch). The
+      // dashboard's confirm step words its note from it.
+      alertStack: tenantAlertStackDisabled() ? 'off' : 'on',
+    };
   }
 
   // SDW-01: an unpaired screen keeps this read; with no tenant it answers

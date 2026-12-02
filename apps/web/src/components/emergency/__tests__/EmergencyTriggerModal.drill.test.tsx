@@ -23,6 +23,7 @@ jest.mock('@/lib/emergency-api', () => ({
     tenantId: 't1', tenantName: 'Lincoln High', allScreensCount: 24, groups: [], screens: [],
   })),
   fetchActiveAlerts: jest.fn(async () => []),
+  fetchActiveAlertsForConfirm: jest.fn(async () => ({ stacks: true, alerts: [] })),
 }));
 jest.mock('@sentry/nextjs', () => ({ captureException: jest.fn() }));
 

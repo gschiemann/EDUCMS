@@ -85,6 +85,12 @@ export interface ActiveAlert {
   severity: string | null;
   /** 2026-10-10 — a DRILL, not a live alert. Absent on older servers = live. */
   isDrill?: boolean;
+  /**
+   * 2026-12-02 — false: a tenant-wide alert held UNDER a higher one this
+   * location's screens show (it comes up when that one clears). Absent on
+   * older servers = on the glass.
+   */
+  onGlass?: boolean;
   screenCount: number;
   showingCount: number | null;
   triggeredAt: string | null;
@@ -328,4 +334,44 @@ export function isSameAlert(
     return alert.scopeType === 'tenant' && alert.scopeId === fired.target.scopeId;
   }
   return !!fired.overrideId && alert.alertId === fired.overrideId;
+}
+
+/**
+ * 2026-12-02 — the confirm step of a tenant-wide trigger: the tenant-wide
+ * alerts that locations BELOW the sender's own tenant hold (a school's own
+ * alert, seen by its district), one line per location, each with its alert
+ * type and whether it is a drill. The server ranks each against the new
+ * alert by its one precedence (`apps/api/src/emergency/tenant-alert-stack.ts`);
+ * this only tells the sender, before they send. Words only: the request is
+ * the same whatever this returns, and an empty or failed read never blocks a
+ * trigger.
+ */
+export interface OtherLocationAlert {
+  tenantId: string;
+  tenantName: string | null;
+  type: string | null;
+  isDrill: boolean;
+}
+
+export function otherLocationAlerts(
+  alerts: readonly ActiveAlert[] | null | undefined,
+  ownTenantId: string | null | undefined,
+): OtherLocationAlert[] {
+  // One line per location: a live alert before a drill, then the one its
+  // screens show before one held under it.
+  const rank = (a: ActiveAlert) => (a.isDrill === true ? 0 : 2) + (a.onGlass === false ? 0 : 1);
+  const byTenant = new Map<string, { alert: ActiveAlert; rank: number }>();
+  for (const a of alerts ?? []) {
+    if (a.scopeType !== 'tenant' || !a.tenantId || a.tenantId === ownTenantId) continue;
+    const held = byTenant.get(a.tenantId);
+    if (!held || rank(a) > held.rank) byTenant.set(a.tenantId, { alert: a, rank: rank(a) });
+  }
+  return [...byTenant.values()]
+    .map(({ alert: a }) => ({
+      tenantId: a.tenantId,
+      tenantName: a.tenantName ?? a.targetName ?? null,
+      type: a.type,
+      isDrill: a.isDrill === true,
+    }))
+    .sort((x, y) => String(x.tenantName ?? x.tenantId).localeCompare(String(y.tenantName ?? y.tenantId)));
 }

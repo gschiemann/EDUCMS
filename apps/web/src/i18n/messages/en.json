@@ -95,7 +95,17 @@
       "errUnknown": "Unknown server error",
       "annSelected": "{type} selected. Type {word} to confirm, then trigger.",
       "willSend": "This will immediately send <b>{summary}</b>.",
-      "sendingTo": "Sending {summary}…"
+      "sendingTo": "Sending {summary}…",
+      "otherAlertsHeading": "{count, plural, one {# location below yours has its own alert up:} other {# locations below yours have their own alerts up:}}",
+      "otherAlertLine": "{location}: {type}",
+      "otherAlertLineDrill": "{location}: {type} (drill)",
+      "otherAlertUnnamed": "A location",
+      "otherAlertsMore": "and {count} more",
+      "otherAlertsKept": "Each keeps its own alert. Its screens show whichever of the two ranks higher, and ending yours does not end its own.",
+      "otherAlertsKeptDrill": "Each keeps its own drill. Its screens show whichever of the two ranks higher, and ending yours does not end its own.",
+      "otherAlertsReplaced": "Sending replaces their alerts on their screens.",
+      "otherAlertsDrillsEnd": "A drill running at one of these locations ends when you send this live alert.",
+      "otherAlertsDrillRefused": "A drill is not sent while a live alert is up anywhere in your organization. End the live alert first."
     },
     "overlay": {
       "srAlert": "Emergency active. All screens are currently locked and displaying the emergency override broadcast. Normal scheduling is suspended. To restore normal screen scheduling, type CLEAR and authorize the all-clear signal.",

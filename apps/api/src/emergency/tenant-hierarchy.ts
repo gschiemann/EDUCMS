@@ -109,6 +109,43 @@ export async function collectDescendantTenantIds(
 }
 
 /**
+ * The same walk as `collectDescendantTenantIds` (same levels, same filters,
+ * same bounds, same order), returning each descendant's FULL row (2026-12-02):
+ * the tenant-wide trigger needs every school's alert columns before its
+ * dispatch, to know which schools a higher alert already holds, and reading
+ * them in the walk itself costs no extra round trip.
+ */
+export async function collectDescendantTenantRows(
+  tenant: TenantHierarchyDelegate,
+  rootTenantId: string,
+): Promise<Array<Record<string, any> & { id: string }>> {
+  if (!rootTenantId) return [];
+
+  const out: Array<Record<string, any> & { id: string }> = [];
+  const seen = new Set<string>([rootTenantId]);
+  let frontier: string[] = [rootTenantId];
+
+  for (let depth = 0; depth < MAX_TENANT_TREE_DEPTH && frontier.length > 0; depth++) {
+    const rows = await tenant.findMany({
+      where: { parentId: { in: frontier }, archivedAt: null },
+    });
+
+    const next: string[] = [];
+    for (const row of (rows ?? []) as Array<Record<string, any>>) {
+      const id = row?.id;
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      out.push(row as Record<string, any> & { id: string });
+      next.push(id);
+      if (out.length >= MAX_TENANT_SUBTREE_TENANTS) return out;
+    }
+    frontier = next;
+  }
+
+  return out;
+}
+
+/**
  * Walk UP from `tenantId` to the TOP-LEVEL tenant — the organisation (the
  * "customer": the district above its schools, the chain above its
  * locations). A tenant with no parent is its own root. Used by the drill

@@ -33,6 +33,7 @@ jest.mock('@/lib/emergency-api', () => ({
     tenantId: 't1', tenantName: 'Lincoln High', allScreensCount: 24, groups: [], screens: [],
   })),
   fetchActiveAlerts: (...args: unknown[]) => fetchActiveAlerts(...args),
+  fetchActiveAlertsForConfirm: jest.fn(async () => ({ stacks: true, alerts: [] })),
 }));
 jest.mock('@/hooks/use-api', () => ({
   useTenantStatus: () => ({ data: { emergencyStatus: 'INACTIVE', emergencyScopedAlertActive: true } }),
