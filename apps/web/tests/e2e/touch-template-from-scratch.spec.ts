@@ -1,0 +1,628 @@
+/**
+ * A basic user builds a TOUCH template from scratch — the whole journey, the
+ * way a person does it, and then the screen itself (2026-12-02).
+ *
+ * The owner's words: "building a touch template from scratch and that it's
+ * easy, it works, and any basic user could do it." A walkthrough of exactly
+ * that found a first-time user could not get there without tricks. This spec
+ * is that walkthrough as a test:
+ *
+ *   New template → "Will people touch this screen?" → a blank portrait board
+ *   that already has a Home page → a real Button with a label → "When tapped →
+ *   Go to page" → three pages with Home / Back buttons that are already linked
+ *   → Save → Preview that shows ONE page and follows taps → close, reopen,
+ *   nothing lost and no false "you have unsaved changes" → the template on a
+ *   screen with touch: tap through every page, walk away, it returns Home.
+ *
+ * The first test is the journey end to end. The tests after it pin one fix
+ * each, so a regression names the thing that broke instead of "the journey".
+ *
+ * Harness: the real dashboard and the real player against a STATEFUL mocked
+ * API (create / save / pages round-trip like the server), same pattern as
+ * builder-pages-strip.spec.ts and helpers/mock-player.ts.
+ */
+import { test, expect, type Browser, type Page, type Route } from '@playwright/test';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
+import { bootMockPlayer, playerIds, playerManifest } from './helpers/mock-player';
+
+const SCHOOL_ID = 'e2e-school';
+const TPL = 'tpl-touch-scratch';
+const CORS: Record<string, string> = {
+  'Access-Control-Allow-Origin': E2E_ORIGIN,
+  'Access-Control-Allow-Credentials': 'true',
+  'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
+  'Access-Control-Allow-Headers': 'authorization,content-type,x-csrf-token,x-requested-with',
+};
+const USER = { id: 'u1', email: 'e2e-user', role: 'SCHOOL_ADMIN', tenantId: SCHOOL_ID, canTriggerPanic: false };
+const PNG_1PX = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+type Scene = { id: string; templateId: string; name: string; sortOrder: number; isDefault: boolean };
+type ZoneRow = {
+  id: string; name: string; widgetType: string;
+  x: number; y: number; width: number; height: number; zIndex: number; sortOrder: number;
+  defaultConfig: Record<string, unknown> | null; sceneId: string | null; touchAction: { type: string; target?: string } | null;
+  locked?: boolean;
+};
+type TemplateRow = {
+  id: string; name: string; tenantId: string; isSystem: boolean; category: string;
+  screenWidth: number; screenHeight: number; orientation: string; bgColor: string;
+  isTouchEnabled: boolean; idleResetMs: number; updatedAt: string; createdAt: string;
+};
+/** The mocked server: one template, its pages, its zones, and what was asked of it. */
+type Server = {
+  template: TemplateRow | null;
+  scenes: Scene[];
+  zones: ZoneRow[];
+  seq: number;
+  calls: { templateDeletes: number; sceneDeletes: string[]; zoneSaves: number; metaSaves: Array<Record<string, unknown>> };
+};
+
+function newServer(): Server {
+  return { template: null, scenes: [], zones: [], seq: 0, calls: { templateDeletes: 0, sceneDeletes: [], zoneSaves: 0, metaSaves: [] } };
+}
+
+/** A saved portrait template, for the tests that start in the builder. */
+function seed(s: Server, opts: { touch: boolean; scenes?: Array<Partial<Scene> & { id: string; name: string }>; zones?: Array<Partial<ZoneRow> & { id: string; widgetType: string }> }) {
+  s.template = {
+    id: TPL, name: 'Front lobby', tenantId: SCHOOL_ID, isSystem: false, category: 'CUSTOM',
+    screenWidth: 1080, screenHeight: 1920, orientation: 'PORTRAIT', bgColor: '#ffffff',
+    isTouchEnabled: opts.touch, idleResetMs: 60000,
+    updatedAt: '2026-12-01T10:00:00.000Z', createdAt: '2026-12-01T09:00:00.000Z',
+  };
+  s.scenes = (opts.scenes ?? []).map((p, i) => ({ templateId: TPL, sortOrder: i, isDefault: i === 0, ...p }));
+  s.zones = (opts.zones ?? []).map((z, i) => ({
+    name: `Zone ${i + 1}`, x: 10, y: 10 + i * 12, width: 40, height: 10, zIndex: i + 1, sortOrder: i,
+    defaultConfig: {}, sceneId: null, touchAction: null, ...z,
+  }));
+}
+
+const detail = (s: Server) => ({ ...s.template, zones: s.zones, scenes: s.scenes.slice().sort((a, b) => a.sortOrder - b.sortOrder) });
+
+async function mockApi(page: Page, s: Server) {
+  const json = (route: Route, body: unknown, status = 200) =>
+    route.fulfill({ status, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) });
+  const none = (route: Route) => route.fulfill({ status: 204, headers: CORS, body: '' });
+
+  await page.route(/http:\/\/api\.invalid\/.*/, async (route) => {
+    const req = route.request();
+    const method = req.method();
+    if (method === 'OPTIONS') return none(route);
+    const url = new URL(req.url());
+    const path = url.pathname.replace(/^.*\/api\/v1/, '');
+    const body = (): Record<string, any> => { try { return JSON.parse(req.postData() || '{}'); } catch { return {}; } };
+
+    if (path === '/auth/me') return json(route, USER);
+    if (path === '/tenants') return json(route, [{ id: SCHOOL_ID, name: 'E2E School', slug: SCHOOL_ID, vertical: 'K12' }]);
+    if (path === '/tenants/accessible') return json(route, [{ id: SCHOOL_ID, name: 'E2E School', slug: SCHOOL_ID }]);
+    if (path === '/branding/me') return json(route, {});
+    if (path === '/assets/pic.png') return route.fulfill({ status: 200, contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: PNG_1PX });
+    if (['/screens', '/playlists', '/schedules'].includes(path) || path.startsWith('/assets')) return json(route, []);
+    if (path === '/templates/usage-summary') return json(route, {});
+
+    if (path === '/templates' && method === 'GET') return json(route, s.template ? [detail(s)] : []);
+    if (path === '/templates' && method === 'POST') {
+      const b = body();
+      const now = new Date().toISOString();
+      s.template = {
+        id: TPL, name: b.name, tenantId: SCHOOL_ID, isSystem: false, category: b.category || 'CUSTOM',
+        screenWidth: b.screenWidth, screenHeight: b.screenHeight, orientation: b.orientation, bgColor: '#ffffff',
+        isTouchEnabled: false, idleResetMs: 60000, updatedAt: now, createdAt: now,
+      };
+      s.zones = (b.zones || []).map((z: any, i: number) => ({
+        id: `z-${++s.seq}`, name: z.name, widgetType: z.widgetType, x: z.x, y: z.y, width: z.width, height: z.height,
+        zIndex: i + 1, sortOrder: i, defaultConfig: z.defaultConfig ?? null, sceneId: null, touchAction: null,
+      }));
+      s.scenes = [];
+      return json(route, detail(s), 201);
+    }
+    if (!s.template) return none(route);
+
+    if (path === `/templates/${TPL}` && method === 'GET') return json(route, detail(s));
+    if (path === `/templates/${TPL}` && method === 'DELETE') { s.calls.templateDeletes += 1; return json(route, { deleted: true }); }
+    if (path === `/templates/${TPL}` && method === 'PUT') {
+      const { expectedUpdatedAt: _ignored, id: _id, ...patch } = body();
+      s.calls.metaSaves.push(patch);
+      Object.assign(s.template, patch, { updatedAt: new Date().toISOString() });
+      return json(route, detail(s));
+    }
+    if (path === `/templates/${TPL}/zones` && method === 'PUT') {
+      // Delete-all-and-recreate, like the server: every save hands out new ids.
+      s.calls.zoneSaves += 1;
+      s.zones = (body().zones || []).map((z: any, i: number) => ({
+        id: `z-${++s.seq}`, name: z.name, widgetType: z.widgetType, x: z.x, y: z.y, width: z.width, height: z.height,
+        zIndex: z.zIndex ?? i, sortOrder: i, defaultConfig: z.defaultConfig ?? null,
+        sceneId: z.sceneId ?? null, touchAction: z.touchAction ?? null, locked: !!z.locked,
+      }));
+      s.template.updatedAt = new Date().toISOString();
+      return json(route, detail(s));
+    }
+    if (path === `/templates/${TPL}/scenes` && method === 'GET') return json(route, detail(s).scenes);
+    if (path === `/templates/${TPL}/scenes` && method === 'POST') {
+      const made: Scene = { id: `scene-${++s.seq}`, templateId: TPL, name: body().name || 'Page', sortOrder: s.scenes.length, isDefault: false };
+      s.scenes.push(made);
+      return json(route, made, 201);
+    }
+    const one = path.match(new RegExp(`^/templates/${TPL}/scenes/([^/]+)$`));
+    if (one) {
+      const i = s.scenes.findIndex((p) => p.id === one[1]);
+      if (i < 0) return json(route, { code: 'TEMPLATE_SCENE_NOT_FOUND' }, 404);
+      if (method === 'PUT') {
+        const patch = body();
+        if (patch.isDefault) s.scenes.forEach((p) => { p.isDefault = false; });
+        Object.assign(s.scenes[i], patch);
+        return json(route, s.scenes[i]);
+      }
+      if (method === 'DELETE') {
+        // The server's contract: `zones=delete` removes the page's widgets,
+        // otherwise they move to the default page; links to it are cleared.
+        const id = one[1];
+        s.calls.sceneDeletes.push(`${id}${url.search}`);
+        const def = s.scenes.find((p) => p.isDefault) ?? null;
+        s.scenes.splice(i, 1);
+        if (url.searchParams.get('zones') === 'delete') s.zones = s.zones.filter((z) => z.sceneId !== id);
+        else s.zones.forEach((z) => { if (z.sceneId === id) z.sceneId = def?.id ?? null; });
+        s.zones.forEach((z) => { if (z.touchAction?.type === 'goto-scene' && z.touchAction.target === id) z.touchAction = null; });
+        return json(route, { ok: true });
+      }
+    }
+    return none(route);
+  });
+  await page.addInitScript((user) => {
+    try { localStorage.setItem('edu_cms_eula_accepted_v1.0', '1'); } catch { /* ignore */ }
+    // The gallery is behind the session gate (the builder route is not): seed what the client reads.
+    try {
+      const b64 = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+      const token = `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ sub: user.id, tenantId: user.tenantId, role: user.role, exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`;
+      sessionStorage.setItem('edu_cms_token', token);
+      sessionStorage.setItem('edu_cms_user', JSON.stringify(user));
+    } catch { /* ignore */ }
+  }, USER);
+  await page.setViewportSize({ width: 1440, height: 900 }); // the laptop the walkthrough used
+}
+
+// ── What a person does in the builder ─────────────────────────────────────
+
+const canvas = (page: Page) => page.locator('[data-template-canvas]').first();
+const strip = (page: Page) => page.locator('[data-page-strip]');
+const tab = (page: Page, name: RegExp) => page.getByRole('tab', { name });
+const zoneOfType = (page: Page, type: string) => canvas(page).locator(`[data-zone-id][data-widget-type="${type}"]`);
+
+async function openBuilder(page: Page) {
+  await page.goto(`/${SCHOOL_ID}/templates/builder/${TPL}`, { waitUntil: 'domcontentloaded' });
+  await tab(page, /^widgets$/i).waitFor({ state: 'visible', timeout: 60_000 });
+  await canvas(page).waitFor({ state: 'visible', timeout: 60_000 });
+}
+
+/** Widgets → search → click the tile, like a person looking for "button". */
+async function addWidget(page: Page, search: string, tileName: string) {
+  await tab(page, /^widgets$/i).click();
+  const box = page.getByRole('searchbox', { name: /search widgets/i });
+  await box.fill(search);
+  const tile = page.getByRole('button', { name: new RegExp(`^Add ${tileName}( to your empty board)?$`, 'i') }).first();
+  await tile.scrollIntoViewIfNeeded();
+  await tile.click();
+}
+
+async function openPage(page: Page, name: string) {
+  await strip(page).getByRole('button', { name: new RegExp(`^Open page ${name}$`, 'i') }).click();
+  await expect(strip(page).locator('[data-page-active="true"]')).toContainText(name);
+}
+
+async function renameOpenPage(page: Page, to: string) {
+  await strip(page).getByRole('button', { name: /^Rename page$/i }).click();
+  const input = strip(page).getByLabel(/Rename page/i);
+  await input.fill(to);
+  await input.press('Enter');
+  await expect(strip(page).locator('[data-page-active="true"]')).toContainText(to);
+}
+
+/** Add a button, name it, and send it to a brand-new page — three steps, no jargon. */
+async function addButtonToNewPage(page: Page, label: string) {
+  await addWidget(page, 'button', 'Button');
+  await tab(page, /^properties$/i).click();
+  await page.getByLabel('Button label').fill(label);
+  await expect(zoneOfType(page, 'TOUCH_BUTTON').filter({ hasText: label })).toBeVisible();
+  const before = await strip(page).locator('[data-page-id]').count();
+  await page.locator('[data-when-tapped] select').selectOption({ label: '+ New page…' });
+  await expect(strip(page).locator('[data-page-id]')).toHaveCount(before + 1);
+}
+
+async function addText(page: Page, text: string) {
+  await addWidget(page, 'text', 'Text');
+  await tab(page, /^properties$/i).click();
+  await page.getByPlaceholder('Your headline…').fill(text);
+  await expect(canvas(page).getByText(text, { exact: true }).first()).toBeVisible();
+}
+
+async function save(page: Page, s: Server) {
+  const before = s.calls.zoneSaves;
+  await page.getByRole('button', { name: /^Save$/ }).click();
+  await expect.poll(() => s.calls.zoneSaves, { timeout: 20_000 }).toBe(before + 1);
+  await expect(page.getByRole('button', { name: /^Save$/ })).toBeDisabled();
+}
+
+/** The template on a screen: a paired, touch-capable portrait panel. */
+async function openOnScreen(browser: Browser, s: Server, tag: string) {
+  const context = await browser.newContext({
+    baseURL: E2E_ORIGIN, viewport: { width: 540, height: 960 }, hasTouch: true, serviceWorkers: 'block',
+  });
+  const screen = await context.newPage();
+  const ids = playerIds(tag);
+  const manifest = {
+    ...playerManifest(ids.screenId, 'images'),
+    orientation: 'PORTRAIT',
+    playlists: [{
+      id: 'pl-touch', name: 'Front lobby', contentRev: `rev-${s.template!.updatedAt}`,
+      schedule: { daysOfWeek: null, timeStart: null, timeEnd: null, mutedOverride: null },
+      template: { ...detail(s) },
+      items: [],
+    }],
+  };
+  await bootMockPlayer(screen, { tag, kind: 'images', manifest: manifest as never });
+  return { context, screen };
+}
+
+test.describe('a basic user builds a touch template from scratch', () => {
+  test('the whole journey: create, three pages, buttons, save, preview, reopen, tap through on a screen, idle returns Home', async ({ page, browser }) => {
+    test.setTimeout(300_000);
+    const s = newServer();
+    await mockApi(page, s);
+
+    await test.step('New template asks whether people will touch the screen', async () => {
+      await page.goto(`/${SCHOOL_ID}/templates`, { waitUntil: 'domcontentloaded' });
+      await page.getByRole('button', { name: /new template/i }).first().click({ timeout: 60_000 });
+      await page.locator('#new-template-name').fill('Front lobby');
+      await page.getByRole('button', { name: /^Portrait/ }).click();
+      await page.getByRole('button', { name: /Advanced/ }).click();
+      await page.getByRole('button', { name: /Full HD.*Portrait.*1080×1920/ }).click();
+      const touch = page.locator('[data-create-touch]');
+      await expect(touch).toContainText('Will people touch this screen?');
+      await touch.getByRole('button', { name: /Yes, a touch screen/ }).click();
+      await page.getByRole('button', { name: /^Continue/ }).click();
+      await page.getByRole('button', { name: /Start from blank/ }).click();
+      await page.waitForURL(new RegExp(`/templates/builder/${TPL}`), { timeout: 60_000 });
+      expect(s.template).toMatchObject({ screenWidth: 1080, screenHeight: 1920, isTouchEnabled: true });
+    });
+
+    await test.step('the blank touch board already has a Home page, and says so', async () => {
+      await tab(page, /^widgets$/i).waitFor({ state: 'visible', timeout: 60_000 });
+      await expect(strip(page).locator('[data-page-id]')).toHaveCount(1);
+      await expect(strip(page).locator('[data-page-start="true"]')).toContainText('Home');
+      await expect(page.locator('[data-empty-page-hint="home"]')).toContainText('the page your screen starts on');
+      await expect(page.locator('[data-touch-toggle]')).toHaveAttribute('aria-checked', 'true');
+      expect(s.scenes.map((p) => [p.name, p.isDefault])).toEqual([['Home', true]]);
+    });
+
+    await test.step('Home: two buttons, each sent to a new page', async () => {
+      await addButtonToNewPage(page, 'Lunch Menu');
+      // The first button is a button, not a full-screen slab and not an invisible box.
+      const first = await zoneOfType(page, 'TOUCH_BUTTON').first().boundingBox();
+      const board = await canvas(page).boundingBox();
+      expect(first!.width).toBeGreaterThan(board!.width * 0.25);
+      expect(first!.height).toBeLessThan(board!.height * 0.2);
+      await addButtonToNewPage(page, 'Staff');
+      await addText(page, 'Welcome');
+      await expect(zoneOfType(page, 'TOUCH_BUTTON')).toHaveCount(2);
+    });
+
+    await test.step('the other two pages: a line of text and a way back that is already linked', async () => {
+      await openPage(page, 'Page 2');
+      await renameOpenPage(page, 'Lunch');
+      await addText(page, 'Today: pizza');
+      await addWidget(page, 'home', 'Home Button');
+      await expect(zoneOfType(page, 'TOUCH_POINT')).toContainText('→ Home');
+
+      await openPage(page, 'Page 3');
+      await renameOpenPage(page, 'Staff');
+      await addText(page, 'Front office');
+      await addWidget(page, 'back', 'Back Chip');
+      await expect(zoneOfType(page, 'TOUCH_POINT')).toContainText('→ Home');
+    });
+
+    await test.step('go back Home after 5 seconds without a touch', async () => {
+      await openPage(page, 'Home'); // opening a page clears the selection: Properties shows the template
+      await tab(page, /^properties$/i).click();
+      const idle = page.locator('#tpl-idle-return');
+      await idle.scrollIntoViewIfNeeded();
+      await idle.fill('5');
+      await idle.press('Enter');
+    });
+
+    await test.step('Save keeps every page, widget and link', async () => {
+      await save(page, s);
+      expect(s.template).toMatchObject({ isTouchEnabled: true, idleResetMs: 5000 });
+      const pageId = (name: string) => s.scenes.find((p) => p.name === name)!.id;
+      expect(s.scenes.map((p) => p.name).sort()).toEqual(['Home', 'Lunch', 'Staff']);
+      const button = (label: string) => s.zones.find((z) => z.widgetType === 'TOUCH_BUTTON' && z.defaultConfig?.label === label)!;
+      expect(button('Lunch Menu')).toMatchObject({ sceneId: pageId('Home'), touchAction: { type: 'goto-scene', target: pageId('Lunch') } });
+      expect(button('Staff')).toMatchObject({ sceneId: pageId('Home'), touchAction: { type: 'goto-scene', target: pageId('Staff') } });
+      const backs = s.zones.filter((z) => z.widgetType === 'TOUCH_POINT');
+      expect(backs.map((z) => z.sceneId).sort()).toEqual([pageId('Lunch'), pageId('Staff')].sort());
+      for (const z of backs) expect(z.touchAction).toEqual({ type: 'goto-scene', target: pageId('Home') });
+      expect(s.zones.every((z) => z.sceneId !== null)).toBe(true);
+    });
+
+    await test.step('Preview shows one page and follows the taps', async () => {
+      await page.getByRole('button', { name: /fullscreen preview/i }).click();
+      const preview = page.getByRole('dialog', { name: /^Preview:/ });
+      await expect(preview.getByText('Welcome', { exact: true })).toBeVisible();
+      await expect(preview.getByText('Today: pizza', { exact: true })).toHaveCount(0);
+      await expect(preview.getByText('Front office', { exact: true })).toHaveCount(0);
+      await expect(preview.locator('[data-preview-page-name]')).toHaveText('Home');
+
+      await preview.getByRole('button', { name: 'Lunch Menu' }).click();
+      await expect(preview.getByText('Today: pizza', { exact: true })).toBeVisible();
+      await expect(preview.getByText('Welcome', { exact: true })).toHaveCount(0);
+      await expect(preview.locator('[data-preview-page-name]')).toHaveText('Lunch');
+
+      await preview.locator('[data-preview-home]').click();
+      await expect(preview.getByText('Welcome', { exact: true })).toBeVisible();
+      await preview.getByRole('button', { name: 'Staff' }).click();
+      await expect(preview.getByText('Front office', { exact: true })).toBeVisible();
+      await preview.getByRole('button', { name: /close preview/i }).click();
+      await expect(preview).toHaveCount(0);
+    });
+
+    await test.step('close and reopen: everything is there, and nothing claims a crash', async () => {
+      // Longer than the local-draft timer (3 s) that a pre-Save edit armed.
+      await page.waitForTimeout(4_000);
+      await page.getByRole('button', { name: /^Close$/ }).click();
+      await page.waitForURL(new RegExp(`/${SCHOOL_ID}/templates$`), { timeout: 60_000 });
+      // Back in the gallery, the way a person reopens it: the card's Edit.
+      await page.getByRole('button', { name: /^Edit\b/ }).first().click({ timeout: 60_000 });
+      await page.waitForURL(new RegExp(`/templates/builder/${TPL}`), { timeout: 60_000 });
+      await tab(page, /^widgets$/i).waitFor({ state: 'visible', timeout: 60_000 });
+      await expect(strip(page).locator('[data-page-id]')).toHaveCount(3);
+      await expect(page.getByText(/You have unsaved changes/)).toHaveCount(0);
+      await expect(zoneOfType(page, 'TOUCH_BUTTON')).toHaveCount(2);
+      await expect(canvas(page).getByText('Welcome', { exact: true })).toBeVisible();
+    });
+
+    await test.step('on a screen with touch: tap through every page, then walk away', async () => {
+      const { context, screen } = await openOnScreen(browser, s, 'touch-journey');
+      try {
+        const glass = screen.locator('[data-edu-player-root="template"]');
+        await expect(glass.getByText('Welcome', { exact: true })).toBeVisible({ timeout: 60_000 });
+        await expect(glass.getByText('Today: pizza', { exact: true })).toHaveCount(0);
+        const backOn = (name: string) => {
+          const id = s.scenes.find((p) => p.name === name)!.id;
+          return glass.locator(`[data-zone-id="${s.zones.find((z) => z.widgetType === 'TOUCH_POINT' && z.sceneId === id)!.id}"]`);
+        };
+
+        await glass.getByRole('button', { name: 'Lunch Menu' }).tap();
+        await expect(glass.getByText('Today: pizza', { exact: true })).toBeVisible();
+        await expect(glass.getByText('Welcome', { exact: true })).toHaveCount(0);
+        await backOn('Lunch').tap();
+        await expect(glass.getByText('Welcome', { exact: true })).toBeVisible();
+
+        await glass.getByRole('button', { name: 'Staff' }).tap();
+        await expect(glass.getByText('Front office', { exact: true })).toBeVisible();
+        await backOn('Staff').tap();
+        await expect(glass.getByText('Welcome', { exact: true })).toBeVisible();
+
+        // Walk away from a detail page: the 5 s the builder was told brings Home back.
+        await glass.getByRole('button', { name: 'Staff' }).tap();
+        await expect(glass.getByText('Front office', { exact: true })).toBeVisible();
+        const left = Date.now();
+        await expect(glass.getByText('Welcome', { exact: true })).toBeVisible({ timeout: 15_000 });
+        expect(Date.now() - left).toBeGreaterThan(3_500);
+      } finally {
+        await context.close();
+      }
+    });
+  });
+
+  test('turning the Touch switch on in a plain template makes a Home start page and moves the widgets onto it', async ({ page }) => {
+    const s = newServer();
+    seed(s, { touch: false, zones: [{ id: 'z-title', widgetType: 'TEXT', defaultConfig: { content: 'Hello', fontSize: 48 } }] });
+    await mockApi(page, s);
+    await openBuilder(page);
+    await expect(strip(page)).toHaveCount(0);
+
+    const toggle = page.locator('[data-touch-toggle]');
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-checked', 'true');
+
+    await expect(strip(page).locator('[data-page-start="true"]')).toContainText('Home');
+    expect(s.scenes).toEqual([expect.objectContaining({ name: 'Home', isDefault: true })]);
+    // The widget that was already there is on Home, so the next page starts empty.
+    await strip(page).getByRole('button', { name: /Add page/i }).click();
+    await expect(strip(page).locator('[data-page-active="true"]')).toContainText('Page 2');
+    await expect(canvas(page).getByText('Hello', { exact: true })).toHaveCount(0);
+    await expect(page.locator('[data-empty-page-hint="true"]')).toContainText('Home');
+  });
+
+  test('opening an existing touch template that has widgets and no pages changes nothing', async ({ page }) => {
+    // The Home page is made for a blank board or when touch is switched on
+    // here — never by merely opening an older kiosk built before pages.
+    const s = newServer();
+    seed(s, { touch: true, zones: [{ id: 'z-title', widgetType: 'TEXT', defaultConfig: { content: 'Hello', fontSize: 48 } }] });
+    await mockApi(page, s);
+    await openBuilder(page);
+    await expect(strip(page)).toBeVisible();
+    await expect(canvas(page).getByText('Hello', { exact: true })).toBeVisible();
+    await page.waitForTimeout(2_000); // the page list has long since loaded
+    expect(s.scenes).toEqual([]);
+    await expect(strip(page).locator('[data-page-id]')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Save$/ })).toBeDisabled();
+  });
+
+  test('the "Button" and "Button list" tiles make a visible, labelled widget (not an invisible hotspot)', async ({ page }) => {
+    const s = newServer();
+    seed(s, { touch: true, scenes: [{ id: 'scene-home', name: 'Home' }, { id: 'scene-menu', name: 'Menu' }], zones: [{ id: 'z-title', widgetType: 'TEXT', sceneId: 'scene-home', defaultConfig: { content: 'Hello', fontSize: 48 } }] });
+    await mockApi(page, s);
+    await openBuilder(page);
+
+    await addWidget(page, 'button', 'Button');
+    const button = zoneOfType(page, 'TOUCH_BUTTON');
+    await expect(button).toHaveCount(1);
+    await expect(button.getByTestId('touch-button')).toBeVisible();
+    await expect(button.getByTestId('touch-button')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await tab(page, /^properties$/i).click();
+    await expect(page.getByLabel('Button label')).toHaveValue('Button');
+    await expect(page.locator('[data-when-tapped] select')).toBeVisible();
+    // Named in plain words, not "TOUCH_BUTTON 2".
+    await tab(page, /^layers$/i).click();
+    await expect(page.getByText(/TOUCH_BUTTON/)).toHaveCount(0);
+
+    await addWidget(page, 'button list', 'Button list');
+    const list = zoneOfType(page, 'TOUCH_MENU');
+    await expect(list.getByTestId('touch-menu-item-0')).toBeVisible();
+    await tab(page, /^properties$/i).click();
+    await expect(page.getByText('Opens page').first()).toBeVisible();
+  });
+
+  test('text on the canvas is drawn to scale: 48 px on a 1080 px-wide template is 48/1080 of the canvas width', async ({ page }) => {
+    const s = newServer();
+    seed(s, { touch: true, scenes: [{ id: 'scene-home', name: 'Home' }], zones: [{ id: 'z-title', widgetType: 'TEXT', sceneId: 'scene-home', width: 80, height: 14, defaultConfig: { content: 'Welcome to the lobby', fontSize: 48, fontFamily: 'Inter, sans-serif', color: '#172033', alignment: 'left' } }] });
+    await mockApi(page, s);
+    await openBuilder(page);
+
+    const text = canvas(page).getByText('Welcome to the lobby', { exact: true }).first();
+    await expect(text).toBeVisible();
+    const measure = async () => {
+      const board = await canvas(page).boundingBox();
+      const px = await text.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+      return { px, expected: 48 * (board!.width / 1080), board: board! };
+    };
+    await expect.poll(async () => { const m = await measure(); return Math.abs(m.px - m.expected); }, { timeout: 10_000 }).toBeLessThan(1);
+    const m = await measure();
+    // And the stepper still says 48 — the size the SCREEN will draw.
+    await canvas(page).locator('[data-zone-id]').first().click();
+    await expect(page.getByRole('spinbutton', { name: /font size/i }).first()).toHaveValue('48');
+    // The page strip leaves the portrait canvas most of the window (it was ~440 px tall).
+    expect(m.board.height).toBeGreaterThan(520);
+  });
+
+  test('an image can be dragged on the canvas', async ({ page }) => {
+    const s = newServer();
+    seed(s, { touch: false, zones: [{ id: 'z-pic', widgetType: 'IMAGE', x: 20, y: 20, width: 50, height: 25, defaultConfig: { assetUrl: 'http://api.invalid/api/v1/assets/pic.png', fitMode: 'cover' } }] });
+    await mockApi(page, s);
+    await openBuilder(page);
+
+    const zone = zoneOfType(page, 'IMAGE');
+    await expect(zone.locator('img').first()).toBeVisible();
+    const before = (await zone.boundingBox())!;
+    const cx = before.x + before.width / 2;
+    const cy = before.y + before.height / 2;
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx + 10, cy + 20, { steps: 4 });
+    await page.mouse.move(cx + 30, cy + 90, { steps: 12 });
+    await page.mouse.up();
+    await expect.poll(async () => Math.round((await zone.boundingBox())!.y - before.y), { timeout: 5_000 }).toBeGreaterThan(50);
+  });
+
+  test('picking the colour the picker opens on applies it', async ({ page }) => {
+    const s = newServer();
+    seed(s, { touch: true, scenes: [{ id: 'scene-home', name: 'Home' }], zones: [{ id: 'z-tap', widgetType: 'TOUCH_POINT', sceneId: 'scene-home', width: 40, height: 10, defaultConfig: { variant: 'touch-tap-prompt', label: 'Tap to continue', bgColor: 'transparent' } }] });
+    await mockApi(page, s);
+    await openBuilder(page);
+
+    await zoneOfType(page, 'TOUCH_POINT').click();
+    await tab(page, /^properties$/i).click();
+    const trigger = page.getByRole('button', { name: 'Button background (optional)' });
+    await expect(trigger).toContainText('transparent');
+    await trigger.click();
+    const picker = page.getByRole('dialog', { name: 'Color picker' });
+    // Nothing is shown as already chosen for a colour that is not set.
+    await expect(picker.locator('[aria-pressed="true"]')).toHaveCount(0);
+    await picker.getByRole('button', { name: 'Set color to #3b82f6' }).click();
+    await picker.getByRole('button', { name: 'Done' }).click();
+    await expect(trigger).toContainText('#3b82f6');
+  });
+
+  test('"Discard changes" goes back to the last save and never deletes the template', async ({ page }) => {
+    const s = newServer();
+    seed(s, { touch: true, scenes: [{ id: 'scene-home', name: 'Home' }], zones: [{ id: 'z-title', widgetType: 'TEXT', sceneId: 'scene-home', defaultConfig: { content: 'Hello', fontSize: 48 } }] });
+    await mockApi(page, s);
+    await openBuilder(page);
+
+    const discard = page.locator('[data-discard-changes]');
+    await expect(discard).toHaveText(/Discard changes/);
+    await expect(discard).toBeDisabled();
+    await addWidget(page, 'button', 'Button');
+    await expect(zoneOfType(page, 'TOUCH_BUTTON')).toHaveCount(1);
+    await discard.click();
+    const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog')).filter({ hasText: 'Discard your unsaved changes?' });
+    await expect(dialog).toContainText('The template itself is not deleted');
+    await dialog.getByRole('button', { name: 'Discard changes' }).click();
+
+    await expect(zoneOfType(page, 'TOUCH_BUTTON')).toHaveCount(0);
+    await expect(canvas(page).getByText('Hello', { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/templates/builder/${TPL}`));
+    expect(s.calls.templateDeletes).toBe(0);
+    expect(s.template).not.toBeNull();
+  });
+
+  test('deleting a page deletes its widgets, says which buttons stop working, and Review flags them', async ({ page }) => {
+    const s = newServer();
+    seed(s, {
+      touch: true,
+      scenes: [{ id: 'scene-home', name: 'Home' }, { id: 'scene-lunch', name: 'Lunch' }],
+      zones: [
+        { id: 'z-go', name: 'Lunch button', widgetType: 'TOUCH_BUTTON', sceneId: 'scene-home', defaultConfig: { label: 'Lunch Menu' }, touchAction: { type: 'goto-scene', target: 'scene-lunch' } },
+        { id: 'z-l1', widgetType: 'TEXT', sceneId: 'scene-lunch', defaultConfig: { content: 'Pizza', fontSize: 48 } },
+        { id: 'z-l2', widgetType: 'TEXT', sceneId: 'scene-lunch', defaultConfig: { content: 'Salad', fontSize: 48 } },
+      ],
+    });
+    await mockApi(page, s);
+    await openBuilder(page);
+
+    await openPage(page, 'Lunch');
+    await strip(page).getByRole('button', { name: /^Delete page$/i }).click();
+    const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog')).filter({ hasText: 'Delete “Lunch”?' });
+    await expect(dialog).toContainText('Its 2 widgets are deleted too.');
+    await expect(dialog).toContainText('1 button opens this page and will do nothing afterwards: “Lunch button”.');
+    await dialog.getByRole('button', { name: /^Delete page$/i }).click();
+
+    await expect(strip(page).locator('[data-page-id]')).toHaveCount(1);
+    expect(s.calls.sceneDeletes).toEqual(['scene-lunch?zones=delete']);
+    // Home keeps exactly what it had: the deleted page's widgets did not pile onto it.
+    await expect(canvas(page).locator('[data-zone-id]')).toHaveCount(1);
+    await expect(canvas(page).getByText('Pizza', { exact: true })).toHaveCount(0);
+    expect(s.zones.map((z) => z.id)).toEqual(['z-go']);
+    expect(s.zones[0].touchAction).toBeNull();
+
+    await tab(page, /^review$/i).click();
+    await expect(page.getByText('Button does nothing: Lunch button')).toBeVisible();
+  });
+
+  test('Review flags a page no button opens', async ({ page }) => {
+    const s = newServer();
+    seed(s, {
+      touch: true,
+      scenes: [{ id: 'scene-home', name: 'Home' }, { id: 'scene-lost', name: 'Visitor Info' }],
+      zones: [
+        { id: 'z-title', widgetType: 'TEXT', sceneId: 'scene-home', defaultConfig: { content: 'Hello', fontSize: 48 } },
+        { id: 'z-lost', widgetType: 'TEXT', sceneId: 'scene-lost', defaultConfig: { content: 'Sign in at the desk', fontSize: 48 } },
+      ],
+    });
+    await mockApi(page, s);
+    await openBuilder(page);
+    await tab(page, /^review$/i).click();
+    await expect(page.getByText('No button opens: Visitor Info')).toBeVisible();
+  });
+
+  test('a saved template does not come back claiming unsaved changes', async ({ page }) => {
+    const s = newServer();
+    seed(s, { touch: true, scenes: [{ id: 'scene-home', name: 'Home' }], zones: [{ id: 'z-title', widgetType: 'TEXT', sceneId: 'scene-home', defaultConfig: { content: 'Hello', fontSize: 48 } }] });
+    await mockApi(page, s);
+    await openBuilder(page);
+
+    // A Text widget (present on every build, so this test fails on the banner
+    // itself and not on a missing tile).
+    await addWidget(page, 'text', 'Text');
+    await expect(zoneOfType(page, 'TEXT')).toHaveCount(2);
+    await save(page, s); // inside the 3 s the local draft waits before it is written
+    await page.waitForTimeout(4_000);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await tab(page, /^widgets$/i).waitFor({ state: 'visible', timeout: 60_000 });
+    await expect(zoneOfType(page, 'TEXT')).toHaveCount(2);
+    await expect(page.getByText(/You have unsaved changes/)).toHaveCount(0);
+  });
+});

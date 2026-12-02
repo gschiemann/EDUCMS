@@ -70,3 +70,95 @@ export function isTapTargetZone(z: Pick<Zone, 'widgetType' | 'touchAction'>): bo
   const t = String(z.widgetType || '').toUpperCase();
   return t === 'TOUCH_POINT' || t.startsWith('TOUCH_') || t.includes('BUTTON') || !!z.touchAction;
 }
+
+// ── 2026-12-02 — "a basic user builds a touch template from scratch" ───────
+
+type PageLike = { id: string; isDefault?: boolean; sortOrder?: number };
+type TapLike = { touchAction?: unknown };
+
+function goToPageTarget(z: TapLike): string {
+  const a = z.touchAction as { type?: string; target?: string } | null | undefined;
+  return a && a.type === 'goto-scene' && typeof a.target === 'string' ? a.target : '';
+}
+
+/**
+ * The page a screen opens on: the marked start page; with none marked (pages
+ * made before the first one was auto-marked), the first in strip order. Same
+ * answer as the player (`scenes.find(isDefault) || scenes[0]`; the API
+ * returns pages by sortOrder).
+ */
+export function startPage<T extends PageLike>(scenes: readonly T[] | null | undefined): T | null {
+  const list = (scenes || []).slice().sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+  return list.find((s) => !!s.isDefault) || list[0] || null;
+}
+
+/**
+ * What a screen draws for one page: that page's own widgets plus the shared
+ * ones. `currentSceneId` null = the start page. No pages at all = every zone
+ * (a plain single-page template). This is the player's own filter
+ * (app/player/page.tsx, "scene-aware zone filter"), so Preview, thumbnails
+ * and the screen agree about which widgets are on the glass.
+ */
+export function zonesForPage<Z extends { sceneId?: string | null }>(
+  zones: readonly Z[],
+  scenes: readonly PageLike[] | null | undefined,
+  currentSceneId: string | null,
+): Z[] {
+  const active = currentSceneId || startPage(scenes)?.id || null;
+  if (!active) return zones.slice();
+  return zones.filter((z) => !z.sceneId || z.sceneId === active);
+}
+
+/** Zones whose tap opens `sceneId`. */
+export function zonesLinkingTo<Z extends TapLike>(zones: readonly Z[], sceneId: string): Z[] {
+  return zones.filter((z) => goToPageTarget(z) === sceneId);
+}
+
+/**
+ * A page delete applied to the builder's own copy: the page's widgets go with
+ * it (the API deletes them too) and every button that opened it goes back to
+ * "does nothing" instead of pointing at a page that no longer exists.
+ */
+export function zonesAfterPageDelete<Z extends TapLike & { sceneId?: string | null }>(zones: readonly Z[], sceneId: string): Z[] {
+  return zones
+    .filter((z) => (z.sceneId ?? null) !== sceneId)
+    .map((z) => (goToPageTarget(z) === sceneId ? { ...z, touchAction: null } : z));
+}
+
+/** Tiles a visitor reads as "take me back": dropped already linked to the start page. */
+const BACK_TO_START_VARIANTS = new Set(['home', 'back', 'close']);
+
+/**
+ * The tap a freshly dropped touch tile starts with. A Home / Back / Close
+ * button on a template that has a start page opens that page (the operator
+ * can change it under "When tapped"). Everything else starts with no action.
+ */
+export function defaultTapActionFor(
+  variantId: string | undefined,
+  scenes: readonly PageLike[] | null | undefined,
+): { type: 'goto-scene'; target: string } | null {
+  const v = String(variantId || '').toLowerCase().replace(/^touch-/, '');
+  if (!BACK_TO_START_VARIANTS.has(v)) return null;
+  const start = startPage(scenes);
+  return start ? { type: 'goto-scene', target: start.id } : null;
+}
+
+/** Pages no button opens. The start page never needs one. */
+export function unreachablePages<S extends PageLike>(
+  scenes: readonly S[],
+  zones: ReadonlyArray<TapLike & { defaultConfig?: unknown }>,
+): S[] {
+  if (scenes.length < 2) return [];
+  const start = startPage(scenes);
+  const reached = new Set<string>();
+  for (const z of zones) {
+    const target = goToPageTarget(z);
+    if (target) reached.add(target);
+    const buttons = (z.defaultConfig as { buttons?: unknown } | null | undefined)?.buttons;
+    if (Array.isArray(buttons)) for (const b of buttons) {
+      const page = (b as { goToPage?: unknown } | null)?.goToPage;
+      if (typeof page === 'string' && page) reached.add(page);
+    }
+  }
+  return scenes.filter((s) => s.id !== start?.id && !reached.has(s.id));
+}

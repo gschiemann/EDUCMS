@@ -26,6 +26,7 @@ import { appAlert } from '@/components/ui/app-dialog';
 import { useBuilderStore } from './useBuilderStore';
 import { assignMediaSource } from './media-source';
 import { cssStringValue } from './css-string-value';
+import { scaleFontSizeRules } from './canvas-scale';
 import { appZoneInfo } from '@/components/apps/app-zone';
 import { AppSetupCard } from '@/components/apps/AppSetupCard';
 
@@ -611,7 +612,10 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
         // One behaviour change, strictly safer: a null `_styles[key]` used
         // to THROW here (the player's copy carried an explicit null guard
         // and this one did not) and now yields no rules.
-        const buildRules = buildTextStyleRules;
+        // 2026-12-02 — px font sizes are REAL screen pixels; the canvas is a
+        // scale model, so draw them to scale (canvas-scale.ts). The player and
+        // Preview draw at the design size and need no factor.
+        const buildRules = (style: unknown) => scaleFontSizeRules(buildTextStyleRules(style));
 
         // Element-level controls must target the field itself only. Applying
         // a background or display rule to every descendant would paint each
@@ -697,7 +701,17 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
           the same zone, so font-size !important grew the badge text.
           Scoping to `[data-widget-content]` keeps chrome at its fixed
           design size and only restyles the actual widget rendering. */}
-      <div data-widget-content="true" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}>
+      {/* 2026-12-02 — a press-and-move on a picture started the BROWSER's own
+          image drag (dragstart on the <img>, then pointercancel), which
+          cancelled the zone move: an image could only be moved with the arrow
+          keys. Nothing inside a widget body is a native drag source in the
+          builder; files and palette tiles are dropped ONTO zones, which is
+          dragover / drop and is not affected. */}
+      <div
+        data-widget-content="true"
+        style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+        onDragStartCapture={(e) => { e.preventDefault(); }}
+      >
         <WidgetErrorBoundary resetKey={zone.id} widgetLabel={label}>
           {/* 2026-05-17 — celebration widgets are motion-first (sparkle
               bursts, stadium-light shake, ribbon sweep). A frozen
@@ -822,11 +836,15 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
           Visible touch variants get the corner badge like any
           regular zone with a touchAction. */}
       {!previewMode && !isHotspotVariant && zone.touchAction && (() => {
-        const isTiny = zone.width < 15 || zone.height < 15;
-        const actionType = zone.touchAction.type;
+        // 2026-12-02 — a button that opens a page says WHICH page ("→ Lunch"),
+        // at any size: that is the one thing a builder needs to see on every
+        // button. Other actions keep the icon-only badge on a tiny zone.
+        const pageLabel = zone.touchAction.type === 'goto-scene' && linkedPageName ? `→ ${linkedPageName}` : '';
+        const isTiny = !pageLabel && (zone.width < 15 || zone.height < 15);
+        const actionType = pageLabel || zone.touchAction.type;
         return (
           <div
-            className={`absolute right-1 z-30 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider opacity-80 group-hover:opacity-100 transition-opacity pointer-events-none ${isTiny ? '' : 'max-w-[80px]'}`}
+            className={`absolute right-1 z-30 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold ${pageLabel ? '' : 'uppercase'} tracking-wider opacity-80 group-hover:opacity-100 transition-opacity pointer-events-none ${isTiny ? '' : pageLabel ? 'max-w-[140px]' : 'max-w-[80px]'}`}
             style={{
               background: 'var(--brand-primary, #6366f1)',
               color: 'white',

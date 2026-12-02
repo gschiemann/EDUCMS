@@ -44,6 +44,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import {
   ArrowLeft, ChevronDown, ChevronRight, ImageIcon, Loader2, Monitor,
   Plus, Search, Smartphone, Sparkles, X,
@@ -123,6 +124,10 @@ export function CreateTemplateFlow(props: CreateTemplateFlowProps) {
   // filtered to the opposite of what the operator just clicked.
   const [size, setSize] = useState<{ w: number; h: number }>(DEFAULT_CANVAS.LANDSCAPE);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  // 2026-12-02 — nothing in this flow said a template could be a touch
+  // screen; the switch was at the bottom of Properties in the builder.
+  const [touch, setTouch] = useState(false);
+  const tTouch = useTranslations('touchBuild');
   const [customRes, setCustomRes] = useState(false);
   const [query, setQuery] = useState('');
   const [shown, setShown] = useState(PAGE_SIZE);
@@ -174,7 +179,8 @@ export function CreateTemplateFlow(props: CreateTemplateFlowProps) {
     width: size.w,
     height: size.h,
     orientation: orientationOfSize(size.w, size.h),
-  }), [name, description, category, size]);
+    touch,
+  }), [name, description, category, size, touch]);
 
   const matches = useMemo(() => selectCreatePresets<CreateFlowTemplate>({
     templates,
@@ -253,6 +259,34 @@ export function CreateTemplateFlow(props: CreateTemplateFlowProps) {
         <p className="text-[11px] text-slate-500">
           Starting size {canvasLabel(size.w, size.h)}. You can change this any time.
         </p>
+      </fieldset>
+
+      <fieldset className="space-y-2" data-create-touch="true">
+        <legend className="block text-[13px] font-semibold text-slate-700">{tTouch('createQuestion')}</legend>
+        <div className="grid grid-cols-2 gap-3">
+          {([
+            { key: false, title: tTouch('createNo'), hint: tTouch('createNoHint') },
+            { key: true, title: tTouch('createYes'), hint: tTouch('createYesHint') },
+          ]).map(({ key, title, hint }) => {
+            const active = touch === key;
+            return (
+              <button
+                key={String(key)}
+                type="button"
+                onClick={() => setTouch(key)}
+                aria-pressed={active}
+                className={`flex flex-col items-start gap-0.5 rounded-xl border-2 px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 motion-reduce:transition-none ${
+                  active
+                    ? 'border-indigo-400 bg-indigo-50 text-indigo-700'
+                    : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-200 hover:bg-slate-50'
+                }`}
+              >
+                <span className="text-sm font-bold">{title}</span>
+                <span className="text-[11px] leading-tight opacity-70">{hint}</span>
+              </button>
+            );
+          })}
+        </div>
       </fieldset>
 
       {/* ── Advanced: nothing removed, just no longer asked first ─────── */}

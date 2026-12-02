@@ -224,6 +224,7 @@ export function ColorPickerField({ label, value, onChange, allowTransparent }: C
           <ColorPickerBody
             value={isTransparent ? '#3b82f6' : value}
             onChange={onChange}
+            unset={isTransparent}
           />
           <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100">
             {allowTransparent && (
@@ -253,7 +254,18 @@ export function ColorPickerField({ label, value, onChange, allowTransparent }: C
 
 // ─── Internal body (also exported for callers that want a custom trigger) ───
 
-export function ColorPickerBody({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+export function ColorPickerBody({ value, onChange, unset }: {
+  value: string;
+  onChange: (v: string) => void;
+  /**
+   * The field has NO colour yet and `value` is only where the picker starts
+   * (2026-12-02). Nothing is shown as chosen, and picking the starting colour
+   * itself applies it. Before this the starting blue was ticked as if it were
+   * the saved colour, and clicking it — the same value the picker already
+   * held — changed nothing, so "blue, Done" left the button transparent.
+   */
+  unset?: boolean;
+}) {
   // HSV is the source of truth (see file header).
   const initialHsv = useMemo(
     () => hexToHsv(value) || { h: 0, s: 100, v: 100 },
@@ -402,7 +414,7 @@ export function ColorPickerBody({ value, onChange }: { value: string; onChange: 
               // Selected when the consumer's value IS this live var, or
               // (legacy) the resolved hex matches the current plane.
               const selected = currentVarRef === s.cssVar.toLowerCase()
-                || hexText.toLowerCase() === s.hex.toLowerCase();
+                || (!unset && hexText.toLowerCase() === s.hex.toLowerCase());
               return (
                 <button
                   key={`brand-${i}-${s.cssVar}`}
@@ -447,7 +459,7 @@ export function ColorPickerBody({ value, onChange }: { value: string; onChange: 
         )}
         <div className="grid grid-cols-12 gap-1">
           {STANDARD_COLORS.map(c => {
-            const selected = hexText.toLowerCase() === c.toLowerCase();
+            const selected = !unset && hexText.toLowerCase() === c.toLowerCase();
             // Pick check-mark contrast based on swatch lightness
             const lightish = c === '#ffffff' || c === '#cbd5e1' || c === '#94a3b8' || c === '#eab308' || c === '#f59e0b' || c === '#84cc16';
             return (
@@ -456,7 +468,14 @@ export function ColorPickerBody({ value, onChange }: { value: string; onChange: 
                 type="button"
                 onClick={() => {
                   const next = hexToHsv(c);
-                  if (next) setHsv(next);
+                  if (!next) return;
+                  setHsv(next);
+                  // On an UNSET field the picker merely starts on this colour,
+                  // so picking it is a choice — say so (the HSV effect below
+                  // only reports a CHANGE). A field that already holds a
+                  // colour behaves exactly as before: re-picking it is a no-op.
+                  const hex = hsvToHex(next);
+                  if (unset && hex.toLowerCase() === lastEmittedRef.current) onChange(hex);
                 }}
                 className="w-full aspect-square rounded-md border border-slate-200 hover:scale-110 transition-transform focus:outline-none focus:ring-2 focus:ring-indigo-400 flex items-center justify-center"
                 style={{ background: c }}

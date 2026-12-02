@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import type { Zone, HistoryEntry, TemplateScene, BoardMediaField } from './types';
 import { DEFAULT_GRID_SIZE, MIN_ZONE_SIZE, widgetLabel } from './constants';
+import { startPage, zonesAfterPageDelete } from './pages';
+import { resolveDropSize } from './drop-sizes';
 import { naturalMediaSize, type MediaDimensions } from './media-sizing';
 
 const HISTORY_LIMIT = 50;
@@ -55,7 +57,11 @@ export function seedDefaultConfig(type: string): Record<string, any> {
       case 'TOUCH_BACK':        return { variant: 'back', label: 'Back' };
       case 'TOUCH_NEXT':        return { variant: 'next', label: 'Next' };
       case 'TOUCH_CLOSE':       return { variant: 'close' };
-      case 'TOUCH_MENU':        return { variant: 'menu' };
+      // 2026-12-02 — TOUCH_BUTTON / TOUCH_MENU are REAL widgets (a labelled
+      // button, a list of buttons), not hotspot tiles: see canonicalWidgetType.
+      // The hamburger hotspot is the `touch-menu` TOUCH_POINT variant.
+      case 'TOUCH_BUTTON':      return { label: 'Button' };
+      case 'TOUCH_MENU':        return { buttons: [{ label: 'Button 1' }, { label: 'Button 2' }, { label: 'Button 3' }] };
       case 'TOUCH_HELP':        return { variant: 'help' };
       case 'TOUCH_PLAY':        return { variant: 'play' };
       // Phase D2.11 — comm + engagement + utility touch widgets.
@@ -100,8 +106,21 @@ export function seedDefaultConfig(type: string): Record<string, any> {
  * `setZoneWidget` so a filled placeholder canonicalises identically to a
  * dropped one.
  */
+/**
+ * `TOUCH_`-prefixed types that are widgets in their own right (their own
+ * renderer and their own Properties editor). 2026-12-02: the prefix rule
+ * below swallowed them, so the palette's "Touch Button" and "Touch Menu"
+ * tiles produced an invisible, label-less hotspot.
+ */
+const REAL_TOUCH_WIDGETS: ReadonlySet<string> = new Set(['TOUCH_BUTTON', 'TOUCH_MENU']);
+
+/** A palette tile that lands as a small TOUCH_POINT hotspot. */
+export function isTouchPointTile(type: string): boolean {
+  return type.startsWith('TOUCH_') && !REAL_TOUCH_WIDGETS.has(type);
+}
+
 export function canonicalWidgetType(type: string): string {
-  if (type.startsWith('TOUCH_')) return 'TOUCH_POINT';
+  if (isTouchPointTile(type)) return 'TOUCH_POINT';
   if (type.startsWith('DECORATION_')) return 'DECORATION';
   return type;
 }
@@ -136,6 +155,13 @@ interface BuilderState {
   // Sprint 4 — touch-mode settings. Not part of HistoryEntry (toggle-only UX).
   isTouchEnabled: boolean;
   idleResetMs: number;
+  /**
+   * 2026-12-02 — touch mode as the template was OPENED (set by `init`, never
+   * by an edit). A touch template gets its Home page made for it only when it
+   * is blank or touch was switched on in this session; merely opening an
+   * existing touch template must never write a page to the server.
+   */
+  touchOnAtOpen: boolean;
   // Phase D2.5 (2026-05-12) — multi-scene state. `scenes` mirrors the
   // server's TemplateScene rows; `activeSceneId` tracks which scene the
   // operator is currently editing. Zones with `sceneId === activeSceneId`
@@ -240,6 +266,10 @@ interface BuilderState {
   /** Phase D2.5 — switch which scene the canvas shows + edits. Optimistic
    *  client-only state; doesn't dirty the template. */
   setActiveSceneId(sceneId: string | null): void;
+  /** 2026-12-02 — a page was deleted on the server WITH its widgets: drop the
+   *  page, its widgets, and every "Go to page" that pointed at it. Mirrors
+   *  what the API just did, so it does not by itself make the template dirty. */
+  removePage(sceneId: string): void;
   /** Phase D2.5 — assign one or more zones to a scene (or null = shared
    *  across every scene). Persists via the same updateZone path so the
    *  next zone-save flush picks it up. */
@@ -422,6 +452,7 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
   },
   isTouchEnabled: false,
   idleResetMs: 60000,
+  touchOnAtOpen: false,
   scenes: [],
   activeSceneId: null,
   selectedIds: [],
@@ -456,6 +487,7 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
       zones: zones.map(z => ({ ...z })),
       meta,
       isTouchEnabled: isTouchEnabled ?? false,
+      touchOnAtOpen: isTouchEnabled ?? false,
       idleResetMs: idleResetMs ?? 60000,
       scenes: sceneList,
       activeSceneId: defaultScene?.id ?? null,
@@ -571,10 +603,21 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
       !zone.name ||
       new RegExp(`^${autoName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\d+$`).test(zone.name);
     const index = prev.zones.findIndex((z) => z.id === id) + 1;
+    // 2026-12-02 — a button is not a full-screen thing. Filling the seeded
+    // full-screen placeholder with a touch widget used to make a button the
+    // size of the whole screen (the very first thing a touch builder adds);
+    // it now lands at the size a dropped one gets, near the top. Every other
+    // widget still takes the placeholder's box, as before.
+    const { screenWidth: sw, screenHeight: sh } = prev.meta;
+    const natural = zone.widgetType === 'EMPTY' && widgetType.startsWith('TOUCH_')
+      ? (resolveDropSize(widgetType, variantId) ?? { w: 15, h: sw > 0 && sh > sw ? Math.round((15 * sw / sh) * 10) / 10 : 15 })
+      : null;
+    const box = natural ? { x: (100 - natural.w) / 2, y: 12, width: natural.w, height: natural.h } : {};
     const zones = prev.zones.map((z) =>
       z.id === id
         ? clampZone({
             ...z,
+            ...box,
             widgetType: canonical,
             name: looksAuto ? `${widgetLabel(canonical)} ${index}` : z.name,
             // The SAME seeds addZone uses, then the variant's own config, then
@@ -623,6 +666,19 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
       return z;
     });
     set(moved > 0 ? { scenes, activeSceneId, zones, isDirty: true } : { scenes, activeSceneId });
+  },
+
+  removePage: (sceneId) => {
+    const prev = get();
+    const scenes = prev.scenes.filter((s) => s.id !== sceneId);
+    set({
+      scenes,
+      zones: zonesAfterPageDelete(prev.zones, sceneId),
+      selectedIds: [],
+      activeFieldName: null,
+      activeMediaField: null,
+      activeSceneId: prev.activeSceneId === sceneId ? (startPage(scenes)?.id ?? null) : prev.activeSceneId,
+    });
   },
 
   setActiveSceneId: (sceneId) => {
@@ -750,13 +806,13 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     // TOUCH_CIRCLE, etc.) all canonicalize to widgetType='TOUCH_POINT'
     // with their variant carried in defaultConfig. The seedDefault
     // switch above already sets the variant key.
-    const isTouchTile = widgetType.startsWith('TOUCH_');
+    const isTouchTile = isTouchPointTile(widgetType);
     // 2026-09-28 — Website Tabs is a touch surface too: dropping it turns the
     // template's touch mode on, same as any TOUCH_ tile — but it is NOT a
     // touch TILE: it is the whole screen, so it must not take the 15×15
     // hotspot drop size below. (Nor is it a `TOUCH_` type — that prefix
     // canonicalises to TOUCH_POINT.)
-    const enablesTouch = isTouchTile || widgetType === 'WEBSITE_TABS';
+    const enablesTouch = widgetType.startsWith('TOUCH_') || widgetType === 'WEBSITE_TABS';
     const canonical = canonicalWidgetType(widgetType);
     // A full-canvas drop (Website Tabs asks for 100×100 through drop-sizes)
     // belongs at the origin; the stagger above would push it off the canvas
@@ -776,7 +832,11 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     // of other content as tap hotspots; making them blanket-cover the
     // canvas by default was the "i dont like how the inital touch
     // point is the full screen and you need to shrink it down" issue.
-    const touchSize = isTouchTile ? { w: 15, h: 15 } : null;
+    // 2026-12-02 — on a PORTRAIT canvas 15% × 15% is a tall sliver (162 × 288 px
+    // on 1080 × 1920); keep the tile square there. Landscape is unchanged.
+    const { screenWidth: sw, screenHeight: sh } = get().meta;
+    const portraitH = sw > 0 && sh > sw ? Math.round((15 * sw / sh) * 10) / 10 : 15;
+    const touchSize = isTouchTile ? { w: 15, h: portraitH } : null;
     const finalW = touchSize?.w ?? w;
     const finalH = touchSize?.h ?? h;
     // Recenter if we shrank — the original drop point should still be

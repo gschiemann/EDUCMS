@@ -215,6 +215,7 @@ import { appZoneInfo } from '@/components/apps/app-zone';
 import { resolveMusicDisplay } from '@/components/widgets/MusicPlayerWidget';
 import { GoToPageSelect, WhenTappedGoToPage } from './GoToPage';
 import { isInteractiveTemplate, isTapTargetZone, sortPages } from './pages';
+import { readCanvasScale, toDesignPx } from './canvas-scale';
 import { StreamingSourceField, StreamingVolumeField } from './StreamingSourceField';
 
 
@@ -1402,6 +1403,9 @@ function TemplateProperties() {
   const endTransaction = useBuilderStore((s) => s.endTransaction);
   const isTouchEnabled = useBuilderStore((s) => s.isTouchEnabled);
   const setTouchEnabled = useBuilderStore((s) => s.setTouchEnabled);
+  const idleResetMs = useBuilderStore((s) => s.idleResetMs);
+  const setIdleResetMs = useBuilderStore((s) => s.setIdleResetMs);
+  const tTouchTpl = useTranslations('touchBuild');
   const tPagesTpl = useTranslations('builderPages');
   const zones = useBuilderStore((s) => s.zones);
   const updateZones = useBuilderStore((s) => s.updateZones);
@@ -1518,6 +1522,22 @@ function TemplateProperties() {
             </span>
           </span>
         </label>
+        {/* 2026-12-02 — the idle return was a stored value (60 s) with no
+            control. Seconds, in plain words; the store clamps 5–600. */}
+        {isTouchEnabled && (
+          <div data-idle-return="true" className="px-1 space-y-1">
+            <NumField
+              id="tpl-idle-return"
+              label={tTouchTpl('idleLabel')}
+              value={Math.round(idleResetMs / 1000)}
+              onChange={(v) => setIdleResetMs(Math.round(v) * 1000)}
+              min={5}
+              max={600}
+              step={5}
+            />
+            <p className="text-[10px] text-slate-500 leading-snug">{tTouchTpl('idleHint')}</p>
+          </div>
+        )}
       </section>
 
       {/* ── Phase 1: Field-mapping — template-level "Driven by" picker ──
@@ -2732,6 +2752,9 @@ function CtsLiveCard({
 // passes it. Tests mount it directly to prove the LOGO font/color controls and
 // the converted list/schedule editors fire through to a config write.
 export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any }) {
+  const tTouch = useTranslations('touchBuild');
+  // The template's pages, for a Button list row's "Opens page" (2026-12-02).
+  const pagesForButtons = useBuilderStore((s) => s.scenes);
   const tMusic = useTranslations('musicPlayer');
   const tStream = useTranslations('streamingWidget.editor');
   const activeForecastTextArea = useBuilderStore(s => s.activeFieldName);
@@ -4600,7 +4623,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       if (normalizedVariant === 'hotspot' || normalizedVariant === '') {
         fields.push(
           <div key="hotspot-help" className="text-[11px] text-slate-500 bg-slate-50/80 border border-slate-100 rounded-lg px-3 py-2 leading-snug">
-            <strong>Transparent hotspot.</strong> Renders invisible at runtime — the dashed outline you see in the editor is just for positioning. Wire its Tap Action below.
+            {tTouch('hotspotHelp')}
           </div>
         );
         break;
@@ -4671,11 +4694,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       );
       fields.push(
         <p key="reset-tip" className="text-[10px] text-slate-400 -mt-1 leading-snug">
-          Touch widgets render <strong>icon-only</strong> by default — the zone stays transparent.
-          <br />
-          <strong>Add a button background</strong> by picking a color above; an inscribed circular disc paints behind the icon.
-          <br />
-          <strong>Clear icon color</strong> to fall back to the tenant brand color.
+          {tTouch('touchPointHelp')}
         </p>
       );
       break;
@@ -6909,10 +6928,13 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       const ICONS: [string, string][] = [['', 'None'], ['arrow-right', 'Arrow'], ['chevron-right', 'Chevron'], ['bell', 'Bell'], ['globe', 'Globe'], ['map-pin', 'Map pin'], ['star', 'Star'], ['heart', 'Heart'], ['shield', 'Shield'], ['clock', 'Clock'], ['eye', 'Eye'], ['play', 'Play'], ['image', 'Image'], ['sparkles', 'Sparkles']];
       fields.push(<TextField key="label" label="Button label" value={cfg.label || ''} placeholder="Tap" onChange={(v) => setField({ label: v })} />);
       fields.push(<SelectField key="icon" label="Icon" value={String(cfg.icon || '')} options={ICONS} onChange={(v) => setField({ icon: v })} />);
-      fields.push(<ColorField key="bgColor" label="Button color" value={cfg.bgColor || '#4f46e5'} onChange={(v) => setField({ bgColor: v })} />);
+      // `buttonColor` (2026-12-02): `bgColor` is the universal zone background,
+      // which painted a square behind the rounded button. An older button that
+      // saved `bgColor` still shows it; picking a colour here moves it over.
+      fields.push(<ColorField key="buttonColor" label="Button color" value={cfg.buttonColor || cfg.bgColor || '#4f46e5'} onChange={(v) => setField({ buttonColor: v, bgColor: undefined })} />);
       fields.push(<ColorField key="color" label="Label color" value={cfg.color || '#ffffff'} onChange={(v) => setField({ color: v })} />);
       fields.push(<NumField key="radius" id="tb-radius" label="Corner radius (px)" value={typeof cfg.radius === 'number' ? cfg.radius : 18} onChange={(v) => setField({ radius: v })} min={0} max={120} step={1} />);
-      fields.push(<p key="tb-hint" className="text-[10px] text-slate-400 px-0.5">Set what this button does in the Tap action section below (enable touch on the template first).</p>);
+      fields.push(<p key="tb-hint" className="text-[10px] text-slate-500 px-0.5">{tTouch('buttonHint')}</p>);
       break;
     }
     case 'TOUCH_MENU': {
@@ -6920,6 +6942,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(<NumField key="gap" id="tm-gap" label="Gap between buttons (px)" value={typeof cfg.gap === 'number' ? cfg.gap : 12} onChange={(v) => setField({ gap: v })} min={0} max={80} step={2} />);
       fields.push(<ListItemsEditor key="buttons" label="Menu buttons" itemNoun="button" help="Each row is one button in the menu. Colors are per-button; leave blank for the default dark style." value={cfg.buttons} onChange={(v) => setField({ buttons: v })} newItem={{ label: '', icon: '', bgColor: '', color: '' }} fields={[
         { key: 'label', label: 'Label', type: 'text', placeholder: 'Directory' },
+        { key: 'goToPage', label: tTouch('opensPage'), type: 'select', options: [['', tTouch('opensNothing')], ...sortPages(pagesForButtons || []).map((p) => [p.id, p.name] as [string, string])] },
         { key: 'icon', label: 'Icon', type: 'select', options: [['', 'None'], ['arrow-right', 'Arrow'], ['chevron-right', 'Chevron'], ['bell', 'Bell'], ['globe', 'Globe'], ['map-pin', 'Map pin'], ['star', 'Star'], ['heart', 'Heart'], ['shield', 'Shield'], ['clock', 'Clock'], ['eye', 'Eye'], ['play', 'Play'], ['image', 'Image'], ['sparkles', 'Sparkles']] },
         { key: 'bgColor', label: 'Button color', type: 'color' },
         { key: 'color', label: 'Label color', type: 'color' },
@@ -10546,7 +10569,8 @@ export function measureZoneFontSize(zoneId: string, fieldKey?: string | null): n
     if (!target) target = root;
   }
   const fs = parseFloat(getComputedStyle(target).fontSize);
-  return Number.isFinite(fs) ? fs : null;
+  // The canvas is a scale model: report the size the SCREEN will draw.
+  return Number.isFinite(fs) ? toDesignPx(fs, readCanvasScale(target)) : null;
 }
 
 export function FontFamilyField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {

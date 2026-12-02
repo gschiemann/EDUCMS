@@ -23,11 +23,13 @@ import type { LucideIcon } from 'lucide-react';
 import { AssetLibraryModal, measureZoneFontSize } from './PropertiesPanel';
 import { DndContext, DragOverlay, DragEndEvent, pointerWithin, PointerSensor, KeyboardSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { getZoneColor } from './constants';
-import { useBuilderStore } from './useBuilderStore';
+import { useBuilderStore, seedDefaultConfig } from './useBuilderStore';
 import { OPEN_WIDGET_LIBRARY_EVENT, type OpenWidgetLibraryDetail } from './make-it-live';
 // Wave B / editor-crush B6a (2026-07-02) — smart drop sizes for palette
 // drags (shared with VariantPicker.handlePick's click-add path).
 import { resolveDropSize } from './drop-sizes';
+import { readCanvasScale, toDesignPx } from './canvas-scale';
+import { defaultTapActionFor } from './pages';
 import { BuilderToolbar } from './BuilderToolbar';
 import { BuilderCanvas } from './BuilderCanvas';
 import { ExternalBoardFieldBridge, deleteSelectedBoardField, nudgeSelectedBoardField } from './ExternalBoardFieldBridge';
@@ -59,7 +61,7 @@ import { BrandKitPanel } from './BrandKitPanel';
 import { SuggestionsPanel } from './SuggestionsPanel';
 import { BackgroundPanel } from './BackgroundPanel';
 import { TemplatePreviewModal } from './TemplatePreviewModal';
-import { useUpdateTemplate, useUpdateTemplateZones, useCreateTemplate, useDeleteTemplate, useTemplateVersions, useRestoreTemplateVersion } from '@/hooks/use-api';
+import { useUpdateTemplate, useUpdateTemplateZones, useCreateTemplate, useTemplateVersions, useRestoreTemplateVersion } from '@/hooks/use-api';
 import { apiFetch } from '@/lib/api-client';
 import { appConfirm, appPrompt } from '@/components/ui/app-dialog';
 import { DateField } from '@/components/ui/date-field';
@@ -140,6 +142,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     },
     [tSports],
   );
+  const tTouch = useTranslations('touchBuild');
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -168,7 +171,6 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   const updateTemplate = useUpdateTemplate();
   const updateZonesApi = useUpdateTemplateZones();
   const createTemplate = useCreateTemplate();
-  const deleteTemplate = useDeleteTemplate();
   // C3 — version history. isSystem templates never save, so they never
   // have versions; skip the request entirely for them.
   const versionsQuery = useTemplateVersions(template.id, { enabled: historyOpen && !template.isSystem });
@@ -290,8 +292,13 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // so no stale timer outlives the builder session.
   useEffect(() => {
     if (template.isSystem) return; // nothing to autosave into — system presets have no Save target
-    const scheduler = createAutosaveScheduler((): BuilderDraft => {
+    const scheduler = createAutosaveScheduler((): BuilderDraft | null => {
       const s = useBuilderStore.getState();
+      // 2026-12-02 — nothing unsaved, nothing to keep. A write armed by an
+      // edit used to fire AFTER the Save that covered it (Save clears the
+      // draft, the 3 s timer then wrote a fresh one), so the next open showed
+      // "unsaved changes … tab closed or crashed" over a fully saved template.
+      if (!s.isDirty) return null;
       return {
         templateId: s.templateId,
         savedAt: Date.now(),
@@ -879,31 +886,30 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // off — the user already explicitly confirmed they want to
       // leave via our themed dialog.
       markClean();
+      // They chose to leave without saving: do not offer those same edits
+      // back as a "crash recovery" the next time this template opens.
+      clearDraft(template.id);
     }
     onBack();
-  }, [isDirty, onBack, template.isSystem, markClean]);
+  }, [isDirty, onBack, template.isSystem, template.id, markClean]);
 
+  // 2026-12-02 — "Discard" means "throw away what I have not saved". It used
+  // to DELETE THE TEMPLATE (even one playing on a screen) from a red button
+  // beside Save. Deleting a template is the gallery card's own action, where
+  // it says which playlists and screens use it.
   const handleDiscard = useCallback(async () => {
-    if (template.isSystem) { onBack(); return; } // system presets aren't deletable
+    if (template.isSystem) { onBack(); return; }
+    if (!useBuilderStore.getState().isDirty) return;
     const ok = await appConfirm({
-      title: 'Discard this template?',
-      message: `"${template.name}" will be permanently deleted. This can't be undone.`,
-      tone: 'danger',
-      confirmLabel: 'Delete',
-      cancelLabel: 'Keep it',
+      title: tTouch('discardTitle'),
+      message: tTouch('discardBody'),
+      tone: 'warn',
+      confirmLabel: tTouch('discardConfirm'),
+      cancelLabel: tTouch('keepEditing'),
     });
     if (!ok) return;
-    // Same fix as handleBack — mark clean BEFORE navigating so
-    // Chrome's native beforeunload doesn't pop a second "Leave site?"
-    // dialog on top of our themed Discard confirm.
-    markClean();
-    try {
-      await deleteTemplate.mutateAsync(template.id);
-    } catch (err) {
-      console.error('discard failed', err);
-    }
-    onBack();
-  }, [template.id, template.name, template.isSystem, deleteTemplate, onBack, markClean]);
+    await handleReloadTheirs();
+  }, [template.isSystem, onBack, tTouch, handleReloadTheirs]);
 
   // Paste the zone clipboard onto the canvas (+3/+3 offset, one undo
   // step). Shared by the ⌘V keyboard shortcut AND the A6 right-click
@@ -1064,6 +1070,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // interactive by definition (pages.ts), so no saved page goes unreachable.
   const tPages = useTranslations('builderPages');
   const interactive = useBuilderStore((s) => isInteractiveTemplate(s));
+  const scenesForPreview = useBuilderStore((s) => s.scenes);
   useEffect(() => {
     if (!interactive && panel === 'scenes') setPanel('widgets');
   }, [interactive, panel]);
@@ -1177,8 +1184,11 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // If dragged from the variant picker (no swap target), also seed
       // the variant + its defaultConfig on the new zone.
       if (isVariantTile && variantId) {
+        // A Home / Back / Close button lands already linked to the start page.
+        const tap = defaultTapActionFor(variantId, useBuilderStore.getState().scenes);
         useBuilderStore.getState().updateZone(id, {
-          defaultConfig: { ...variantConfig, variant: variantId },
+          defaultConfig: { ...seedDefaultConfig(type), ...variantConfig, variant: variantId },
+          ...(tap ? { touchAction: tap } : {}),
         });
       }
     }
@@ -1584,6 +1594,8 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         bgGradient={meta.bgGradient || undefined}
         bgImage={meta.bgImage || undefined}
         templateName={meta.name}
+        scenes={scenesForPreview}
+        interactive={interactive}
       />
     </div>
     </DndContext>
@@ -1850,7 +1862,8 @@ function BuilderBottomBar() {
       if (selectedZone && el.closest<HTMLElement>('[data-zone-id]')?.dataset.zoneId !== selectedZone.id) continue;
       if (el.closest('[data-properties-panel]')) continue;
       const fs = parseFloat(getComputedStyle(el).fontSize);
-      if (Number.isFinite(fs)) return Math.round(fs);
+      // The canvas is a scale model: the stepper shows screen pixels.
+      if (Number.isFinite(fs)) return Math.round(toDesignPx(fs, readCanvasScale(el)));
     }
     if (selectedZone) for (const frame of Array.from(document.querySelectorAll<HTMLIFrameElement>('[data-canvas-text-sizes]'))) {
       if (frame.closest<HTMLElement>('[data-zone-id]')?.dataset.zoneId !== selectedZone.id) continue;

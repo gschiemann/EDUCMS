@@ -5756,7 +5756,7 @@ function SunnyMeadowStaffSpotlight({ config, compact }: { config: any; compact: 
 // ═══════════════════════════════════════════════════════════════════════
 
 export interface TouchAction {
-  type: 'navigate' | 'show' | 'url';
+  type: 'navigate' | 'show' | 'url' | 'goto-scene';
   target: string;
 }
 
@@ -5780,6 +5780,12 @@ export function fireTouchAction(action: TouchAction | null | undefined) {
         window.dispatchEvent(new CustomEvent('edu:touch-url', { detail: { url: action.target } }));
       }
       return;
+    }
+    // 2026-12-02 — "Go to page" from inside a widget (a Button list row).
+    // `edu:touch-scene-change` is the event the player already listens for
+    // when a zone's own goto-scene action fires; nothing leaves the screen.
+    if (action.type === 'goto-scene' && action.target && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('edu:touch-scene-change', { detail: { sceneId: action.target, transition: 'cut' } }));
     }
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
       window.dispatchEvent(new CustomEvent('edu:touch-action', { detail: action }));
@@ -5857,16 +5863,33 @@ function touchIcon(name?: string) {
 }
 
 // ─── TOUCH_BUTTON ────────────────────────────────────────────────────────
+// 2026-12-02 — the builder canvas is a scale model of the screen
+// (template-builder/canvas-scale.ts publishes `--builder-canvas-scale` on it).
+// The label size below is sized off the BROWSER WINDOW, so on a canvas a few
+// hundred pixels wide it drew at full screen size. Every length here is
+// multiplied by that scale; on a screen and in Preview the variable is unset,
+// the factor is 1 and nothing changes. Plain calc/var/clamp only: this ships
+// to Chromium-83 LED controllers (no container units, no <style> block).
+function scaled(css: string): string {
+  return `calc(${css} * var(--builder-canvas-scale, 1))`;
+}
+
 export function TouchButtonWidget({ config }: { config: any }) {
   const label: string = config.label ?? 'Tap';
   const action: TouchAction | undefined = config.action;
   const icon = touchIcon(config.icon);
-  const bg = config.bgColor || '#4f46e5';
+  // `buttonColor`, not `bgColor`: the universal zone background override
+  // paints `bgColor` on the whole zone box, which drew a square behind the
+  // rounded button. `bgColor` is still read for a button saved before this.
+  const bg = config.buttonColor || config.bgColor || '#4f46e5';
   const color = config.color || '#ffffff';
-  const radius = config.radius ?? 18;
+  const radius = typeof config.radius === 'number' ? config.radius : 18;
 
   return (
-    <div className="absolute top-0 right-0 bottom-0 left-0 flex items-center justify-center p-2">
+    <div
+      className="absolute top-0 right-0 bottom-0 left-0 flex items-center justify-center"
+      style={{ padding: scaled('8px') }}
+    >
       <TouchPressable
         ariaLabel={label}
         testId="touch-button"
@@ -5875,8 +5898,8 @@ export function TouchButtonWidget({ config }: { config: any }) {
         style={{
           background: bg,
           color,
-          borderRadius: radius,
-          fontSize: 'clamp(1rem, 3vw, 2rem)',
+          borderRadius: scaled(`${radius}px`),
+          fontSize: scaled('clamp(1rem, 3vw, 2rem)'),
         }}
       >
         {icon}
@@ -5889,16 +5912,17 @@ export function TouchButtonWidget({ config }: { config: any }) {
 // ─── TOUCH_MENU ──────────────────────────────────────────────────────────
 export function TouchMenuWidget({ config }: { config: any }) {
   const orientation: 'vertical' | 'horizontal' = config.orientation === 'horizontal' ? 'horizontal' : 'vertical';
-  const buttons: Array<{ label: string; icon?: string; action?: TouchAction; bgColor?: string; color?: string }> =
+  const buttons: Array<{ label: string; icon?: string; action?: TouchAction; goToPage?: string; bgColor?: string; color?: string }> =
     Array.isArray(config.buttons) ? config.buttons : [];
   const gap = config.gap ?? 12;
 
   return (
     <div
-      className="absolute top-0 right-0 bottom-0 left-0 p-3 flex"
+      className="absolute top-0 right-0 bottom-0 left-0 flex"
       style={{
         flexDirection: orientation === 'horizontal' ? 'row' : 'column',
-        gap,
+        gap: scaled(`${gap}px`),
+        padding: scaled('12px'),
       }}
       data-testid="touch-menu"
       data-orientation={orientation}
@@ -5910,19 +5934,22 @@ export function TouchMenuWidget({ config }: { config: any }) {
       )}
       {buttons.map((b, i) => {
         const icon = touchIcon(b.icon);
+        // "Opens page" (2026-12-02): the row's own page link. An older row
+        // that carries a full `action` keeps it.
+        const action: TouchAction | undefined = b.action ?? (b.goToPage ? { type: 'goto-scene', target: b.goToPage } : undefined);
         return (
           <TouchPressable
             key={i}
             ariaLabel={b.label}
             testId={`touch-menu-item-${i}`}
-            onActivate={() => fireTouchAction(b.action)}
+            onActivate={() => fireTouchAction(action)}
             className="flex-1 flex items-center justify-center gap-2 font-bold shadow-md"
             style={{
               background: b.bgColor || '#1e293b',
               color: b.color || '#ffffff',
-              borderRadius: 14,
-              fontSize: 'clamp(0.9rem, 2.2vw, 1.6rem)',
-              padding: '0.75rem 1rem',
+              borderRadius: scaled('14px'),
+              fontSize: scaled('clamp(0.9rem, 2.2vw, 1.6rem)'),
+              padding: `${scaled('0.75rem')} ${scaled('1rem')}`,
             }}
           >
             {icon}
