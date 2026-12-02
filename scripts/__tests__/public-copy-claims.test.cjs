@@ -59,16 +59,32 @@ const PUBLIC_NAMESPACES = ['signup', 'publicSite'];
 const LOCALES = ['en', 'es', 'zh'];
 
 /**
+ * Markup tags removed until none is left, so a tag split by another tag
+ * (`<<b>em>`) cannot reassemble into one after a single pass.
+ */
+function stripTags(text) {
+  let previous;
+  let current = text;
+  do {
+    previous = current;
+    current = current.replace(/<\/?[A-Za-z][\w.-]*(\s[^<>]*)?\/?>/g, '');
+  } while (current !== previous);
+  return current;
+}
+
+/**
  * Typographic, HTML-entity and JSX-expression apostrophes read as a plain
  * one, and a string split with `' + '` reads as one string.
  */
 function normalize(text) {
-  return text
-    .replace(/\{\s*(["'`])(?:\\?')\1\s*\}/g, "'")
-    .replace(/&rsquo;|&lsquo;|&#8217;|&#8216;|&#0?39;|&#x0*27;|&#x2019;|&#x2018;|&apos;|[\u2018\u2019]/gi, "'")
-    .replace(/&nbsp;|&#160;|\u00a0/g, ' ')
-    .replace(/\{\s*(["'`])\s+\1\s*\}/g, ' ')
-    .replace(/<\/?[A-Za-z][\w.-]*(\s[^<>]*)?\/?>/g, '')
+  const withoutTags = stripTags(
+    text
+      .replace(/\{\s*(["'`])(?:\\?')\1\s*\}/g, "'")
+      .replace(/&rsquo;|&lsquo;|&#8217;|&#8216;|&#0?39;|&#x0*27;|&#x2019;|&#x2018;|&apos;|[\u2018\u2019]/gi, "'")
+      .replace(/&nbsp;|&#160;|\u00a0/g, ' ')
+      .replace(/\{\s*(["'`])\s+\1\s*\}/g, ' '),
+  );
+  return withoutTags
     .replace(/\*{1,3}|__/g, '')
     .replace(/(['"`])[ \t]*\+[ \t]*\r?\n?[ \t]*\1/g, '');
 }
