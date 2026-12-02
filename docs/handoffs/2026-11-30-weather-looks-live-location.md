@@ -157,3 +157,12 @@ Round 1 was checked by two independent verifiers (product / UX, and test integri
 | T-s6 | The scratch browser proof checks "no place" by one city's name. | **Not changed** (scratch, not committed). If it becomes an e2e spec it should use the made-up-place comparison from the jest check. |
 
 No second-vendor review has happened yet.
+
+### Round 2 must-fix items, fixed by the Lead (2026-12-02)
+
+| Finding | Disposition |
+|---|---|
+| No test kept a reading with its own place and units (mutations M06: every watcher gets every reading; M07: both unit settings get one reading) | Fixed. New `themed-weather-reading-isolation.test.tsx`: a look for place B (whose request fails) keeps the dash and no digit after place A's reading lands; a metric look never shows the imperial number. Under M06 both fail. |
+| The place check compared printed words only, so a look that requested a built-in place without printing its name passed (M08, M09) | Fixed. Each registered look, drawn with no place, must make no weather request (`fetchWeather` not called) and no `/feeds/forecast?location=…` request (the multi-day outlook's own path). M08 (a `Springfield` fallback in the diner chalkboard) now fails both the player and the builder case. Investigation 2's claim now covers all registered looks. |
+
+Green: 247/247 (`themed-weather-reading-isolation`, `themed-weather-looks`).

@@ -313,7 +313,23 @@ describe('no registered weather look prints a place nobody set', () => {
   for (const variant of registered) {
     it.each(['player', 'builder'] as const)(`${variant.id} on the %s`, async (surface) => {
       fetchWeatherMock.mockResolvedValue(null);
-      const withNoPlace = await drawn(variant, { location: '' }, surface);
+      // The multi-day outlook polls /feeds/forecast itself; watch that path too.
+      const realFetch = global.fetch;
+      const fetchSpy = jest.fn(() => new Promise<Response>(() => {}));
+      global.fetch = fetchSpy as unknown as typeof fetch;
+      let withNoPlace: string;
+      try {
+        withNoPlace = await drawn(variant, { location: '' }, surface);
+      } finally {
+        global.fetch = realFetch;
+      }
+      // No place set means no weather request at all: a look that fetched a
+      // built-in place but never printed its name would otherwise pass.
+      expect(fetchWeatherMock).not.toHaveBeenCalled();
+      const placedForecasts = fetchSpy.mock.calls
+        .map((call) => String((call as unknown[])[0]))
+        .filter((url) => /\/feeds\/forecast\?location=[^&]/.test(url));
+      expect(placedForecasts).toEqual([]);
       const withMadeUpPlace = await drawn(variant, { location: MADE_UP_PLACE }, surface);
       expect(withNoPlace).not.toBe('');
       expect(extraWords(withNoPlace, withMadeUpPlace)).toEqual([]);
