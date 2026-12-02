@@ -1636,6 +1636,12 @@ model Screen {
   // Null = paired before this column existed / no re-registration yet.
   authState                           String?      @map("auth_state")
   authStateChangedAt                  DateTime?    @map("auth_state_changed_at")
+  // 2026-12-02 — the restore code an operator read off this screen's glass
+  // and typed into "Restore trust", stored as a SHA-256 of `<screenId>:<code>`.
+  // The next register is renewed to a proven credential only when the
+  // temporary credential it presents carries the same code. Null = no restore
+  // is waiting. Cleared when the renewal lands and on every pair.
+  trustRestoreCodeHash                String?      @map("trust_restore_code_hash")
   // Durable REFRESH_WEB (2026-08-30): when set, the manifest carries
   // `refreshRequestedAt`; a player whose page booted BEFORE that instant
   // reloads once on its next poll. Survives a dead push channel — the

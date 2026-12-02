@@ -2730,7 +2730,9 @@
       "thisScreen": "this screen",
       "trustHint": "Cached content may keep playing. Restore trust to resume verified reporting.",
       "trustBody": "This screen needs its trust restored.",
-      "trustButtonSub": "No re-pairing or site visit needed.",
+      "trustButtonSub": "Needs the restore code shown on the screen.",
+      "trustCodeLabel": "Restore code",
+      "trustCodeHelp": "Shown on the screen’s “Re-pair required” notice. Press Back on the screen’s remote to see it, then type it exactly as shown.",
       "trustRequested": "Requested. The badge clears once the screen checks in, usually within ten minutes.",
       "trustAlready": "This screen is already trusted. The badge clears at its next check-in.",
       "offlineResyncNote": "This screen isn't answering. Check its power and network; it catches up when it reconnects.",
@@ -8539,6 +8541,7 @@
   },
   "playerMenu": {
     "importFromUsb": "Import from USB",
+    "restoreCode": "Restore code: {code}",
     "unpairPin": {
       "title": "Enter the screen PIN",
       "body": "Your organization protects this screen with a PIN. Enter it to unpair here, or unpair from the dashboard.",

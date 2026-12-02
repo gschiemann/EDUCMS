@@ -48,7 +48,12 @@
  * `unproven` marker, and it does not check that the token names the screen in
  * the path. A caller who presents a valid token for a DIFFERENT screen can
  * therefore skip this floor — and is then bounded at 300/min on the credential
- * they presented, which is an identity an operator can revoke. The real
+ * they presented. For a paired screen's credential that is an identity an
+ * operator can revoke. For a credential `register` issued to an UNPAIRED
+ * screen it is not: no operator owns that screen yet, and such credentials are
+ * issued without proof, so this floor is not a per-address ceiling for them
+ * (an open item, recorded in docs/handoffs/2026-11-27-realtime-unpaired-scope.md
+ * as T2). The real
  * admission decision for this route is `verifyDeviceForScreen`, in the handler,
  * and it is unchanged by anything here.
  */

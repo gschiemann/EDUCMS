@@ -205,7 +205,11 @@ export class SseController {
       // this stream in real time instead of only via the manifest poll.
       tenantId = admitted.tenantId;
       groupId = admitted.screenGroupId;
-      credentialEpoch = admitted.credentialEpoch;
+      // 2026-12-02 — the epoch the TOKEN carries, not the live row's. The
+      // sweep judges this stream by it, so a stream admitted through the
+      // rotation window closes when that window does instead of being
+      // re-based onto the current epoch at the door.
+      credentialEpoch = admitted.presentedEpoch;
     } else {
       res.status(401).json({ error: 'ticket required' });
       return;

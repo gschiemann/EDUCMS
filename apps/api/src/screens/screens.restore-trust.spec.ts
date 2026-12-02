@@ -35,10 +35,13 @@ jest.mock('../security/required-secret', () => ({
 import { ScreensController } from './screens.controller';
 import { SCREEN_TELEMETRY_ONLY_FIELDS } from './manifest-hot-cache';
 import { invalidateDeviceCredentialCache } from './device-auth';
+import { hashRestoreCode } from './trust-restore-code';
 
 const SCREEN_ID = 'screen-repair-1';
 const TENANT_ID = 'tenant-1';
 const CHILD_TENANT_ID = 'tenant-child-1';
+/** 2026-12-02 — the restore code the operator read off the screen's glass. */
+const CODE = { restoreCode: 'ABC123' };
 
 const screenRow = (overrides: Record<string, unknown> = {}) => ({
   id: SCREEN_ID,
@@ -92,7 +95,7 @@ beforeEach(() => invalidateDeviceCredentialCache());
 describe('POST /screens/:id/restore-trust — the missing half of B-P1-7', () => {
   it('restores a REPAIR_REQUIRED screen: epoch +1, rotation stamped, authState PROVEN', async () => {
     const { controller, prisma } = harness(screenRow());
-    const res = await controller.restoreTrust(admin(), SCREEN_ID);
+    const res = await controller.restoreTrust(admin(), SCREEN_ID, CODE);
 
     const data = writtenData(prisma);
     expect(data.credentialEpoch).toEqual({ increment: 1 });
@@ -107,12 +110,16 @@ describe('POST /screens/:id/restore-trust — the missing half of B-P1-7', () =>
 
   it('writes ONLY the pair endpoint’s credential fields — no tenant move, no pairing code, no revoke clear', async () => {
     const { controller, prisma } = harness(screenRow());
-    await controller.restoreTrust(admin(), SCREEN_ID);
+    await controller.restoreTrust(admin(), SCREEN_ID, CODE);
 
     const data = writtenData(prisma);
+    // …plus, since 2026-12-02, the hash of the restore code the operator
+    // typed (trust-restore-code.ts) — the value that names WHICH temporary
+    // credential the renewal goes to.
     expect(Object.keys(data).sort()).toEqual(
-      ['authState', 'authStateChangedAt', 'credentialEpoch', 'credentialEpochRotatedAt'].sort(),
+      ['authState', 'authStateChangedAt', 'credentialEpoch', 'credentialEpochRotatedAt', 'trustRestoreCodeHash'].sort(),
     );
+    expect(data.trustRestoreCodeHash).toBe(hashRestoreCode(SCREEN_ID, 'ABC123'));
     // Named individually so a future edit that adds one of them fails loudly.
     expect(data).not.toHaveProperty('tenantId');
     expect(data).not.toHaveProperty('pairingCode');
@@ -122,7 +129,7 @@ describe('POST /screens/:id/restore-trust — the missing half of B-P1-7', () =>
 
   it('records an immutable AuditLog row naming the operator and the prior state', async () => {
     const { controller, prisma } = harness(screenRow());
-    await controller.restoreTrust(admin(), SCREEN_ID);
+    await controller.restoreTrust(admin(), SCREEN_ID, CODE);
 
     expect(prisma.client.auditLog.create).toHaveBeenCalledTimes(1);
     const row = prisma.client.auditLog.create.mock.calls[0][0].data;
@@ -134,18 +141,22 @@ describe('POST /screens/:id/restore-trust — the missing half of B-P1-7', () =>
     expect(JSON.parse(row.details)).toEqual({
       screenName: 'Gym Lobby',
       priorAuthState: 'REPAIR_REQUIRED',
+      rearmed: false,
     });
+    // Never the code or its hash.
+    expect(row.details).not.toContain('ABC123');
+    expect(row.details).not.toContain(hashRestoreCode(SCREEN_ID, 'ABC123'));
   });
 
   it('scopes the write itself to the tenant, not just the read', async () => {
     const { controller, prisma } = harness(screenRow());
-    await controller.restoreTrust(admin(), SCREEN_ID);
+    await controller.restoreTrust(admin(), SCREEN_ID, CODE);
     expect(writtenWhere(prisma)).toEqual({ id: SCREEN_ID, tenantId: TENANT_ID });
   });
 
   it('404s a screen in another tenant — scope-hiding, and NOTHING is written', async () => {
     const { controller, prisma } = harness(screenRow({ tenantId: 'tenant-other' }));
-    await expect(controller.restoreTrust(admin(), SCREEN_ID)).rejects.toMatchObject({
+    await expect(controller.restoreTrust(admin(), SCREEN_ID, CODE)).rejects.toMatchObject({
       status: 404,
     });
     expect(prisma.client.screen.update).not.toHaveBeenCalled();
@@ -155,7 +166,7 @@ describe('POST /screens/:id/restore-trust — the missing half of B-P1-7', () =>
   it('400s a tenantless principal — readableTenantIds(undefined) would scope to EVERY tenant', async () => {
     const { controller, prisma } = harness(screenRow());
     await expect(
-      controller.restoreTrust({ user: { role: 'SUPER_ADMIN', id: 'u1' } } as any, SCREEN_ID),
+      controller.restoreTrust({ user: { role: 'SUPER_ADMIN', id: 'u1' } } as any, SCREEN_ID, CODE),
     ).rejects.toMatchObject({ status: 400 });
     expect(prisma.client.screen.findFirst).not.toHaveBeenCalled();
     expect(prisma.client.screen.update).not.toHaveBeenCalled();
@@ -163,7 +174,7 @@ describe('POST /screens/:id/restore-trust — the missing half of B-P1-7', () =>
 
   it('404s an id that does not exist at all', async () => {
     const { controller, prisma } = harness(null);
-    await expect(controller.restoreTrust(admin(), 'no-such-screen')).rejects.toMatchObject({
+    await expect(controller.restoreTrust(admin(), 'no-such-screen', CODE)).rejects.toMatchObject({
       status: 404,
     });
     expect(prisma.client.screen.update).not.toHaveBeenCalled();
@@ -174,7 +185,7 @@ describe('POST /screens/:id/restore-trust — the missing half of B-P1-7', () =>
       screenRow({ tenantId: CHILD_TENANT_ID }),
       [CHILD_TENANT_ID],
     );
-    await expect(controller.restoreTrust(admin(), SCREEN_ID)).resolves.toMatchObject({
+    await expect(controller.restoreTrust(admin(), SCREEN_ID, CODE)).resolves.toMatchObject({
       success: true,
     });
     expect(writtenWhere(prisma)).toEqual({ id: SCREEN_ID, tenantId: CHILD_TENANT_ID });
@@ -182,7 +193,7 @@ describe('POST /screens/:id/restore-trust — the missing half of B-P1-7', () =>
 
   it('409s a REVOKED screen — restore-trust must never undo an operator revoke', async () => {
     const { controller, prisma } = harness(screenRow({ status: 'REVOKED' }));
-    await expect(controller.restoreTrust(admin(), SCREEN_ID)).rejects.toMatchObject({
+    await expect(controller.restoreTrust(admin(), SCREEN_ID, CODE)).rejects.toMatchObject({
       status: 409,
     });
     // The critical assertion: no write at all, so `credentialRevokedAt`
@@ -193,16 +204,25 @@ describe('POST /screens/:id/restore-trust — the missing half of B-P1-7', () =>
 
   it('is idempotent on an already-PROVEN screen — no epoch rotation on a healthy credential', async () => {
     const { controller, prisma } = harness(screenRow({ authState: 'PROVEN' }));
-    const res = await controller.restoreTrust(admin(), SCREEN_ID);
+    const res = await controller.restoreTrust(admin(), SCREEN_ID, CODE);
     expect(res).toMatchObject({ success: true, alreadyProven: true });
     // A gratuitous rotation would retire the token the device holds RIGHT
     // NOW and push a healthy screen through a renewal it never needed.
     expect(prisma.client.screen.update).not.toHaveBeenCalled();
   });
 
+  it('400s without a well-formed restore code — and NOTHING is written (2026-12-02)', async () => {
+    for (const body of [undefined, {}, { restoreCode: '' }, { restoreCode: 'abc' }, { restoreCode: 'ABC-123-456-789' }]) {
+      const { controller, prisma } = harness(screenRow());
+      await expect(controller.restoreTrust(admin(), SCREEN_ID, body as any)).rejects.toMatchObject({ status: 400 });
+      expect(prisma.client.screen.update).not.toHaveBeenCalled();
+      expect(prisma.client.auditLog.create).not.toHaveBeenCalled();
+    }
+  });
+
   it('restores a screen whose authState was never stamped (pre-column row)', async () => {
     const { controller, prisma } = harness(screenRow({ authState: null }));
-    await expect(controller.restoreTrust(admin(), SCREEN_ID)).resolves.toMatchObject({
+    await expect(controller.restoreTrust(admin(), SCREEN_ID, CODE)).resolves.toMatchObject({
       success: true,
     });
     expect(writtenData(prisma).authState).toBe('PROVEN');

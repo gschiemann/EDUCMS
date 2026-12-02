@@ -1,6 +1,7 @@
 import * as jwt from 'jsonwebtoken';
 import { ScreensController, _registerFpCooldown } from './screens.controller';
 import { revokeScreenCredentials } from './device-credentials';
+import { hashRestoreCode } from './trust-restore-code';
 
 jest.mock('../security/required-secret', () => ({
   requireSecret: (_name: string, opts?: { devFallback?: string }) =>
@@ -145,8 +146,13 @@ it('a revoke committed after lookup cannot be overwritten by a pending renewal',
 });
 
 it('concurrent uses of an operator restoration consume its pre-pair token only once', async () => {
-  const t = setup(2, { credentialEpochRotatedAt: new Date() });
-  const token = tokenAt(4, { unproven: true, aud: 'venueos:device-bootstrap' });
+  // 2026-12-02 — the restoration names one credential: the row holds the
+  // hash of the restore code the operator typed, the token carries the code.
+  const t = setup(2, {
+    credentialEpochRotatedAt: new Date(),
+    trustRestoreCodeHash: hashRestoreCode(SCREEN, 'RST0R3'),
+  });
+  const token = tokenAt(4, { unproven: true, aud: 'venueos:device-bootstrap', rc: 'RST0R3' });
   const responses = await Promise.all([t.register(token), t.register(token)]);
   expect(t.state.credentialEpoch).toBe(6);
   expect(responses.filter((r) => !r.requiresRePair)).toHaveLength(1);

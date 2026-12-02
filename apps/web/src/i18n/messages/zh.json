@@ -2730,7 +2730,9 @@
       "thisScreen": "此屏幕",
       "trustHint": "缓存内容可能继续播放。恢复信任后，屏幕才能恢复已验证的状态上报。",
       "trustBody": "需要恢复此屏幕的信任。",
-      "trustButtonSub": "无需重新配对或到现场。",
+      "trustButtonSub": "需要屏幕上显示的恢复码。",
+      "trustCodeLabel": "恢复码",
+      "trustCodeHelp": "显示在屏幕的“Re-pair required”提示中。按屏幕遥控器上的返回键即可看到，请按显示内容原样输入。",
       "trustRequested": "已请求。屏幕连接后此标记会消失，通常在十分钟内。",
       "trustAlready": "此屏幕已受信任。此标记会在下次连接时消失。",
       "offlineResyncNote": "此屏幕没有响应。请检查其电源和网络；重新连接后会自动更新。",
@@ -8539,6 +8541,7 @@
   },
   "playerMenu": {
     "importFromUsb": "从 U 盘导入",
+    "restoreCode": "恢复码：{code}",
     "unpairPin": {
       "title": "输入屏幕 PIN 码",
       "body": "您的组织使用 PIN 码保护此屏幕。输入后即可在此解除配对，也可以在控制台中解除配对。",

@@ -2730,7 +2730,9 @@
       "thisScreen": "esta pantalla",
       "trustHint": "El contenido guardado en caché puede seguir reproduciéndose. Restablece la confianza para reanudar los informes verificados.",
       "trustBody": "Hay que restablecer la confianza de esta pantalla.",
-      "trustButtonSub": "No hace falta volver a vincularla ni ir al sitio.",
+      "trustButtonSub": "Necesita el código de restablecimiento que muestra la pantalla.",
+      "trustCodeLabel": "Código de restablecimiento",
+      "trustCodeHelp": "Aparece en el aviso “Re-pair required” de la pantalla. Pulsa Atrás en el mando de la pantalla para verlo y escríbelo tal como aparece.",
       "trustRequested": "Solicitado. El aviso desaparece cuando la pantalla se conecte, normalmente en unos diez minutos.",
       "trustAlready": "Esta pantalla ya es de confianza. El aviso desaparece en su próxima conexión.",
       "offlineResyncNote": "Esta pantalla no responde. Revisa su alimentación y su red; se pondrá al día al reconectarse.",
@@ -8539,6 +8541,7 @@
   },
   "playerMenu": {
     "importFromUsb": "Importar desde USB",
+    "restoreCode": "Código de restablecimiento: {code}",
     "unpairPin": {
       "title": "Introduce el PIN de la pantalla",
       "body": "Tu organización protege esta pantalla con un PIN. Introdúcelo para desvincularla aquí, o desvincúlala desde el panel.",
