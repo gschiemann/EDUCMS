@@ -10,7 +10,7 @@ import { useCallback, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Check, Loader2, AlertCircle, X } from 'lucide-react';
 import { useUIStore } from '@/store/ui-store';
-import { exportPlaylistToUsb, type UsbSchedule } from '@/lib/usb-export';
+import { exportPlaylistToUsb, UsbExportBusyError, UsbExportTimedOutError, type UsbSchedule } from '@/lib/usb-export';
 
 export type UsbExportStatus =
   | { state: 'busy'; label: string }
@@ -29,6 +29,21 @@ export function zipDoneKey(ua: string): 'doneZip' | 'doneZipSafari' | 'doneZipFi
   if (/firefox|fxios/i.test(ua)) return 'doneZipFirefox';
   if (/safari/i.test(ua) && !/chrome|chromium|crios|edg|android|iphone|ipad|ipod/i.test(ua)) return 'doneZipSafari';
   return 'doneZip';
+}
+
+/**
+ * The sentence for a failed "Download to USB" — shared by every surface. When
+ * another export is being prepared the answer is "try again in a minute", not
+ * a failure of this playlist; an export that ran out of time has its own
+ * sentence too. Both come from the catalog, never from the server's words.
+ */
+export function usbFailureLabel(
+  t: (key: 'busy' | 'timedOut' | 'failed', values?: { message: string }) => string,
+  error: unknown,
+): string {
+  if (error instanceof UsbExportBusyError) return t('busy');
+  if (error instanceof UsbExportTimedOutError) return t('timedOut');
+  return t('failed', { message: (error as Error)?.message || '' });
 }
 
 export function useUsbExport() {
@@ -56,7 +71,7 @@ export function useUsbExport() {
         setStatus({ state: 'done', label: out.kind === 'folder' ? t('doneFolder', { name }) : t(zipKey, { name }) });
         return out;
       } catch (e) {
-        setStatus({ state: 'error', label: t('failed', { message: (e as Error)?.message || '' }) });
+        setStatus({ state: 'error', label: usbFailureLabel(t, e) });
         return null;
       }
     },
