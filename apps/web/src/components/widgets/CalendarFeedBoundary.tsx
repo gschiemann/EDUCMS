@@ -7,16 +7,18 @@ import type { CalendarFeedEvent } from "./feed-types";
 import {
   formatCalendarEventDate,
   formatCalendarEventTime,
+  sortCalendarEventsForScreen,
 } from "./calendar-feed-format";
 export function calendarDisplayEvents(events: CalendarFeedEvent[]) {
-  return events
-    .filter(
+  return sortCalendarEventsForScreen(
+    events.filter(
       (event) =>
         event &&
         typeof event.title === "string" &&
         event.title.trim() &&
         Number.isFinite(Date.parse(event.start)),
-    )
+    ),
+  )
     .map((event) => ({
       ...event,
       date: formatCalendarEventDate(event),

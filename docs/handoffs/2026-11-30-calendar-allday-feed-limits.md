@@ -330,3 +330,11 @@ Should-fix (correctness):
 15. Controller comment did not list `floating` and `stale`. **Fixed.**
 16. An unknown `TZID` is shown as written even when the calendar has an
     `X-WR-TIMEZONE`. **Not changed** — owner decision 5.
+
+### Round 2 must-fix items, fixed by the Lead (2026-12-02)
+
+| Finding | Disposition |
+|---|---|
+| Correctness: all-day dates, floating times and real instants were sorted on one UTC axis, so on screens west of UTC an evening meeting sorted below the next day's all-day event (and the reverse east of UTC) | Fixed. `calendarEventSortKey` / `sortCalendarEventsForScreen` in `calendar-feed-format.ts` sort on the screen: a date or floating time at its written wall clock in the screen's zone, a real instant at itself (no Intl; stable). Used by `calendarDisplayEvents` and `mergeCalendarEvents`. New test "lists events in the order a person in this zone reads them" in Chicago, Los Angeles, Tokyo and UTC. Green 58/58 (calendar-feed-dates, calendar-feed-boundary, feed-widgets); with only the sort reverted 3 fail (Chicago, Los Angeles, Tokyo; UTC's order is the API's). |
+| Test integrity: the floating-time display on the CALENDAR route had no test, so master's `toLocaleTimeString` line passed | Fixed. Test "gives every calendar design a time written without a zone exactly as written" on `calendarDisplayEvents` in all four zones. |
+| Limitation | Manual rows stay first; only live rows are re-sorted. |

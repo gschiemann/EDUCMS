@@ -47,3 +47,33 @@ export function formatCalendarEventTime(
     timeZone: zoneFor(event),
   });
 }
+
+/**
+ * The order a screen lists feed events in, in the screen's own zone.
+ *
+ * The API sorts on one UTC axis, where an all-day date is midnight UTC and a
+ * floating time is its written clock read as UTC. West of UTC that puts an
+ * evening meeting (a real instant after midnight UTC) below the next day's
+ * all-day event; east of UTC it puts an all-day date above that morning's
+ * real events in the wrong place. So the screen re-sorts: a date or a
+ * floating time sorts at its written wall-clock time read in the screen's
+ * zone, and a real instant at itself. No Intl: safe on Chromium 83.
+ */
+export function calendarEventSortKey(event: Pick<CalendarFeedEvent, "start" | "allDay" | "floating">): number {
+  const d = new Date(event.start);
+  const t = d.getTime();
+  if (Number.isNaN(t)) return Number.POSITIVE_INFINITY;
+  if (event.allDay || event.floating) {
+    return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes()).getTime();
+  }
+  return t;
+}
+
+/** A stable copy of `events` in screen order (see calendarEventSortKey). */
+export function sortCalendarEventsForScreen<T extends Pick<CalendarFeedEvent, "start" | "allDay" | "floating">>(events: T[]): T[] {
+  return events
+    .map((event, index) => ({ event, index, key: calendarEventSortKey(event) }))
+    .sort((a, b) => a.key - b.key || a.index - b.index)
+    .map(({ event }) => event);
+}
+

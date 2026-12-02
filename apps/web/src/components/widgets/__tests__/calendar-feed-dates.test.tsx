@@ -63,6 +63,17 @@ const MEETING_LOCAL: Record<string, [string, string]> = {
   UTC: ['Dec 2', '12:00 AM'],
 };
 const plain = (s: string) => s.replace(/ /g, ' ');
+/** 7:00 pm on 25 Nov in Chicago, a real instant (01:00 UTC on the 26th). */
+const eveMeeting: CalendarFeedEvent = { title: 'Evening Meeting', start: '2026-11-26T01:00:00.000Z', end: null, location: null, allDay: false };
+/** 8:00 am on 26 Nov in Tokyo, a real instant (23:00 UTC on the 25th). */
+const tokyoMorning: CalendarFeedEvent = { title: 'Morning Assembly', start: '2026-11-25T23:00:00.000Z', end: null, location: null, allDay: false };
+/** What a person in each zone expects, top to bottom, by their own clock. */
+const LOCAL_ORDER: Record<string, string[]> = {
+  'America/Chicago': ['Morning Assembly', 'Evening Meeting', 'No School - Thanksgiving'],
+  'America/Los_Angeles': ['Morning Assembly', 'Evening Meeting', 'No School - Thanksgiving'],
+  'Asia/Tokyo': ['No School - Thanksgiving', 'Morning Assembly', 'Evening Meeting'],
+  UTC: ['Morning Assembly', 'No School - Thanksgiving', 'Evening Meeting'],
+};
 
 describe.each(Object.keys(OFFSETS))('calendar feed dates on a screen in %s', (tz) => {
   beforeAll(() => {
@@ -143,6 +154,18 @@ describe.each(Object.keys(OFFSETS))('calendar feed dates on a screen in %s', (tz
     // screen's own (1 or 2 December).
     expect(text).toMatch(new RegExp(`(?<!\\d)${MEETING_LOCAL[tz][0].replace('Dec ', '')}(?!\\d)`));
     expect(text).not.toMatch(new RegExp(`(?<!\\d)${MEETING_LOCAL[tz][0] === 'Dec 1' ? 2 : 1}(?!\\d)`));
+  });
+
+  it('gives every calendar design a time written without a zone exactly as written', () => {
+    const [row] = calendarDisplayEvents([concert]);
+    expect(row.date).toMatch(/(?<!\d)10(?!\d)/);
+    expect(plain(row.time)).toMatch(/(?<!\d)(7:30|19:30)(?!\d)/);
+  });
+
+  it('lists events in the order a person in this zone reads them, not on one UTC axis', () => {
+    // The API's order is one UTC axis: 23:00Z on the 25th, the 26th as a date, 01:00Z on the 26th.
+    const rows = calendarDisplayEvents([tokyoMorning, thanksgiving, eveMeeting]);
+    expect(rows.map((r) => r.title)).toEqual(LOCAL_ORDER[tz]);
   });
 
   it('formats the merged-list row of the standard calendar widget the same way', () => {

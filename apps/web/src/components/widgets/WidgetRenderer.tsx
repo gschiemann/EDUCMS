@@ -70,7 +70,7 @@ import { useLiveRssFeed, useLiveIcsFeed } from './use-live-feed';
 // anonymously. See WebpageWidget below and lib/render-capability.ts.
 import { renderCapabilityParam } from '@/lib/render-capability';
 import type { FeedItem, CalendarFeedEvent } from './feed-types';
-import { formatCalendarEventDate, formatCalendarEventTime } from './calendar-feed-format';
+import { formatCalendarEventDate, formatCalendarEventTime, sortCalendarEventsForScreen } from './calendar-feed-format';
 // ════════════════════════════════════════════════════════════════════════
 // LAZY WIDGET FAMILIES (P1-1, 2026-09-03 — efficiency audit, "Player bundle").
 //
@@ -706,7 +706,7 @@ function mergeCalendarEvents(
   }
 
   const manualTitles = new Set(manual.map((m) => m.title.trim().toLowerCase()));
-  const liveAsCalendarEvents: CalendarEvent[] = liveEvents
+  const liveAsCalendarEvents: CalendarEvent[] = sortCalendarEventsForScreen(liveEvents)
     .filter((ev) => !manualTitles.has(ev.title.trim().toLowerCase()))
     .map((ev, idx) => ({
       title: ev.title,
