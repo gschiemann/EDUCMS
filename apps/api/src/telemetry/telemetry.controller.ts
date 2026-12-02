@@ -56,6 +56,7 @@ import {
   versionChangeEvent,
   type LedgerEventInput,
 } from '../screens/events/screen-events';
+import { telemetryBodyTooLarge } from '../common/route-body-parsers';
 
 /**
  * POST /api/v1/screens/:id/telemetry — the ONE routine report a player
@@ -267,10 +268,8 @@ export class TelemetryController {
     // ── GATE 1: size, before anything else ──────────────────────────────
     const declared = Number(req?.headers?.['content-length'] ?? NaN);
     if (Number.isFinite(declared) && declared > TELEMETRY_MAX_BODY_BYTES) {
-      throw new HttpException(
-        { code: 'TELEMETRY_BODY_TOO_LARGE', message: 'Telemetry body exceeds 32 KB' },
-        HttpStatus.PAYLOAD_TOO_LARGE,
-      );
+      // The same answer the route's body parser gives (route-body-parsers.ts).
+      throw telemetryBodyTooLarge();
     }
 
     // ── GATE 2: strict schema ───────────────────────────────────────────
