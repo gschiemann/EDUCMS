@@ -82,8 +82,23 @@ const icsMemory = new MemoryLru();
 
 const weatherMemory = new MemoryLru();
 const geocodeMemory = new MemoryLru();
-export type FeedKind = 'rss' | 'ics' | 'weather' | 'geocode';
-const memories = { rss: rssMemory, ics: icsMemory, weather: weatherMemory, geocode: geocodeMemory };
+// The last good copy of a feed (kept long after the fresh entry expires and
+// served when a refresh fails) and the note that an address just failed.
+// They have their own LRUs so that failing addresses never push a good feed
+// out of memory.
+const rssLastGoodMemory = new MemoryLru();
+const icsLastGoodMemory = new MemoryLru();
+const failureMemory = new MemoryLru();
+export type FeedKind = 'rss' | 'ics' | 'weather' | 'geocode' | 'rss-last-good' | 'ics-last-good' | 'feed-failure';
+const memories: Record<FeedKind, MemoryLru> = {
+  rss: rssMemory,
+  ics: icsMemory,
+  weather: weatherMemory,
+  geocode: geocodeMemory,
+  'rss-last-good': rssLastGoodMemory,
+  'ics-last-good': icsLastGoodMemory,
+  'feed-failure': failureMemory,
+};
 
 function keyFor(kind: FeedKind, url: string): string {
   return `feeds:${kind}:${url}`;

@@ -78,7 +78,9 @@ describe('FeedsController error mapping — no IP/body leakage', () => {
     const svc = makeService();
     let thrown: any;
     try {
-      await svc.getRssFeed('http://169.254.169.254/latest/meta-data/');
+      // Its own address: a refusal is remembered per address for a few
+      // minutes, and this test is about the real refusal, not a remembered one.
+      await svc.getRssFeed('http://169.254.169.254/latest/meta-data/error-mapping');
     } catch (e) {
       thrown = e;
     }

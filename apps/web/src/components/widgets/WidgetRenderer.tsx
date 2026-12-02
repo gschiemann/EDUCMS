@@ -70,6 +70,7 @@ import { useLiveRssFeed, useLiveIcsFeed } from './use-live-feed';
 // anonymously. See WebpageWidget below and lib/render-capability.ts.
 import { renderCapabilityParam } from '@/lib/render-capability';
 import type { FeedItem, CalendarFeedEvent } from './feed-types';
+import { formatCalendarEventDate, formatCalendarEventTime, sortCalendarEventsForScreen } from './calendar-feed-format';
 // ════════════════════════════════════════════════════════════════════════
 // LAZY WIDGET FAMILIES (P1-1, 2026-09-03 — efficiency audit, "Player bundle").
 //
@@ -665,14 +666,14 @@ function normalizeCalendarEvents(value: unknown, maxEvents: number): CalendarEve
   return DEFAULT_EVENTS.slice(0, maxEvents);
 }
 
-/** "Jul 5 · 2:00 PM" (timed) or "Jul 5" (all-day) — compact, signage-safe. */
-function formatIcsEventDate(ev: CalendarFeedEvent): string {
-  const start = new Date(ev.start);
-  if (Number.isNaN(start.getTime())) return '';
-  const datePart = start.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  if (ev.allDay) return datePart;
-  const timePart = start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  return `${datePart} · ${timePart}`;
+/** "Jul 5 · 2:00 PM" (timed) or "Jul 5" (all-day) — compact, signage-safe.
+ *  Exported for its test only. */
+export function formatIcsEventDate(ev: CalendarFeedEvent): string {
+  // calendar-feed-format.ts owns the zone rule: an all-day date is printed as
+  // the calendar date it is, never shifted into the screen's zone.
+  const datePart = formatCalendarEventDate(ev, 'en-US');
+  if (!datePart || ev.allDay) return datePart;
+  return `${datePart} · ${formatCalendarEventTime(ev, 'en-US')}`;
 }
 
 /**
@@ -705,7 +706,7 @@ function mergeCalendarEvents(
   }
 
   const manualTitles = new Set(manual.map((m) => m.title.trim().toLowerCase()));
-  const liveAsCalendarEvents: CalendarEvent[] = liveEvents
+  const liveAsCalendarEvents: CalendarEvent[] = sortCalendarEventsForScreen(liveEvents)
     .filter((ev) => !manualTitles.has(ev.title.trim().toLowerCase()))
     .map((ev, idx) => ({
       title: ev.title,
