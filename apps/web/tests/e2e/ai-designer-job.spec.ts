@@ -13,6 +13,7 @@
  *   (a dev server started with NEXT_PUBLIC_API_URL=http://api.invalid/api/v1 — the `web-e2e-mock` preview)
  */
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 import {
   designerOutput,
   producedJobView,
@@ -24,7 +25,7 @@ import {
 import { platformAllowance } from '../fixtures/ai-boards';
 
 const SCHOOL_ID = 'e2e-school';
-const ORIGIN = process.env.E2E_BASE || 'http://localhost:3000';
+const ORIGIN = E2E_ORIGIN;
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': ORIGIN,
   'Access-Control-Allow-Credentials': 'true',

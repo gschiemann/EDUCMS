@@ -25,6 +25,7 @@
  * docs/research/2026-11-07-streaming-widget/, which is gitignored).
  */
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 import path from 'path';
 import { bootMockPlayer, playerIds } from './helpers/mock-player';
 
@@ -268,7 +269,7 @@ test.describe('STREAMING widget on the player', () => {
 // ─── Builder editor ─────────────────────────────────────────────────────
 const SCHOOL_ID = 'e2e-school';
 const TEMPLATE_ID = 'e2e-stream-template';
-const ORIGIN = process.env.E2E_BASE || process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:3000';
+const ORIGIN = E2E_ORIGIN;
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': ORIGIN,
   'Access-Control-Allow-Credentials': 'true',

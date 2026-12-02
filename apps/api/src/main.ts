@@ -32,6 +32,11 @@ import {
 } from './security/redis-session.store';
 import { mountPlayerLogsBodyParser } from './player-logs/player-logs-body';
 import { mountGameStateBodyParser } from './screens/game-state-body';
+import {
+  mountPlayLogBodyParser,
+  mountTelemetryBodyParser,
+} from './common/route-body-parsers';
+import { bodyParserErrorHandler } from './common/body-parser-errors';
 
 // Last-resort crash guards. ioredis, Prisma, and passport-saml can all
 // surface unhandled rejections on network flaps; we'd rather log than
@@ -188,21 +193,17 @@ async function bootstrap() {
   // oversized body is refused by the parser — never buffered to 5 MB and
   // then rejected in the handler. Same ordering mechanic as the Stripe and
   // Square mounts above (express's json() sets req._body, so whichever
-  // parser runs first wins). A RegExp because the path carries a screen id.
-  // The controller re-checks Content-Length as an in-handler backstop for a
-  // chunked request that declares no length.
-  app.use(
-    /^\/api\/v1\/screens\/[^/]+\/telemetry\/?$/,
-    expressBody.json({ limit: '32kb' }),
-  );
+  // parser runs first wins). The path is a RegExp because it carries a screen
+  // id, and it matches every spelling the router accepts (any case, one
+  // trailing slash): see common/route-body-parsers.ts (the HTTP spec mounts
+  // the same one). The controller re-checks Content-Length as an in-handler
+  // backstop for a chunked request that declares no length.
+  mountTelemetryBodyParser(app);
 
   // Device play log (2026-11-09): a batch of ≤ 200 entries is ~34 KB, so this
   // route gets its own 64 KB parser ahead of the global 5 MB one, for the same
   // reason as telemetry above. The controller re-checks Content-Length.
-  app.use(
-    /^\/api\/v1\/screens\/[^/]+\/play-log\/?$/,
-    expressBody.json({ limit: '64kb' }),
-  );
+  mountPlayLogBodyParser(app);
 
   // Scoreboard bridge snapshots (2026-11-23, SDW-02): a real body is 311-579
   // bytes and every accepted one is signed and published on the alert bus, so
@@ -220,6 +221,14 @@ async function bootstrap() {
 
   app.use(expressBody.json({ limit: '5mb' }));
   app.use(expressBody.urlencoded({ limit: '5mb', extended: true }));
+
+  // A body-parser refusal (oversize 413, unparseable 400, unsupported encoding
+  // or charset 415) is the client's error, not ours. Mounted AFTER every
+  // parser above so it sees their errors, and before Nest's own handlers, it
+  // re-raises each as an HttpException with a fixed code and message. Without
+  // it the global filter answered 500 and reported the refusal to Sentry. See
+  // common/body-parser-errors.ts.
+  app.use(bodyParserErrorHandler);
 
   // 2026-07-02 efficiency #1 — gzip every JSON response over 1KB (board
   // polls, manifests, template lists ship 3-6x smaller). Asset bytes never

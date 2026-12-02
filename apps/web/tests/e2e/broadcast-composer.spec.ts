@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -29,7 +30,7 @@ async function setup(page: Page) {
     const request = r.request();
     const url = new URL(request.url());
     const p = url.pathname.replace(/^.*\/api\/v1/, '');
-    const headers = { 'Access-Control-Allow-Origin': new URL(page.url() === 'about:blank' ? process.env.E2E_BASE! : page.url()).origin, 'Access-Control-Allow-Credentials': 'true', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
+    const headers = { 'Access-Control-Allow-Origin': new URL(page.url() === 'about:blank' ? E2E_ORIGIN : page.url()).origin, 'Access-Control-Allow-Credentials': 'true', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
     if (request.method() === 'OPTIONS') return r.fulfill({ status: 204, headers, body: '' });
     let body: unknown = p.endsWith('s') ? [] : {};
     if (p === '/auth/me' || p === '/users/me') body = USER;

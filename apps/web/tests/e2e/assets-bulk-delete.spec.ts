@@ -1,8 +1,9 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 
 const TENANT = 'e2e-school';
 const USER = { id: 'user', tenantId: TENANT, role: 'SCHOOL_ADMIN', email: 'test@example.test' };
-const CORS = { 'Access-Control-Allow-Origin': 'http://localhost:3000', 'Access-Control-Allow-Credentials': 'true', 'Access-Control-Allow-Headers': 'authorization,content-type,x-csrf-token,x-requested-with', 'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS' };
+const CORS = { 'Access-Control-Allow-Origin': E2E_ORIGIN, 'Access-Control-Allow-Credentials': 'true', 'Access-Control-Allow-Headers': 'authorization,content-type,x-csrf-token,x-requested-with', 'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS' };
 const ASSETS = Array.from({ length: 60 }, (_, index) => ({ id: `asset-${index}`, tenantId: TENANT, originalName: `Demo photo ${index}.png`, mimeType: 'image/png', fileSize: 1000, fileUrl: 'https://files.example.test/image.png', createdAt: '2026-10-01T10:00:00Z', folderId: index >= 50 ? 'folder' : null }));
 const FOLDERS = [{ id: 'folder', name: 'Demo folder', parentId: null, _count: { assets: 2, children: 1 } }, { id: 'child', name: 'Nested folder', parentId: 'folder', _count: { assets: 1 } }];
 async function setup(page: Page, opts: { gate?: Promise<void>; protectedId?: string } = {}) {

@@ -13,13 +13,18 @@
  * buffered and never reaches the global parser.
  *
  * STATUS: body-parser reports an oversize body as a plain error carrying
- * `status: 413`. Nest hands that to the global `AllExceptionsFilter`, which
- * answers 500 for anything that is not an `HttpException`, so the refusal is
- * re-raised here as a 413 `HttpException` with the route's own code.
+ * `status: 413`. It is re-raised here as a 413 `HttpException` with the
+ * route's own code, the one the handler's Content-Length backstop sends.
+ * (Since 2026-11-27 a body-parser refusal that is NOT re-raised by its route
+ * also answers its own 4xx, with a generic code: `common/body-parser-errors.ts`.)
  *
  * Exported as a function so main.ts and the HTTP spec mount the SAME thing.
  */
-import { json, type NextFunction, type Request, type Response } from 'express';
+import {
+  jsonRouteParsers,
+  mountRouteBodyParser,
+  type RouteParserHost,
+} from '../common/route-body-parsers';
 import { GAME_STATE_MAX_BODY_BYTES, gameStateBodyTooLarge } from './game-state';
 
 /**
@@ -29,30 +34,11 @@ import { GAME_STATE_MAX_BODY_BYTES, gameStateBodyTooLarge } from './game-state';
  */
 export const GAME_STATE_ROUTE = /^\/api\/v1\/screens\/[^/]+\/game-state\/?$/i;
 
-type Middleware = (req: Request, res: Response, next: NextFunction) => void;
-
-/** Anything with Express's `use(path, handler)` — the Nest app or an Express app. */
-export interface GameStateMiddlewareHost {
-  use(path: RegExp, handler: Middleware): unknown;
-}
-
-function isTooLarge(err: unknown): boolean {
-  return (
-    !!err &&
-    typeof err === 'object' &&
-    (err as { type?: unknown }).type === 'entity.too.large'
+export function mountGameStateBodyParser(app: RouteParserHost): void {
+  mountRouteBodyParser(
+    app,
+    GAME_STATE_ROUTE,
+    jsonRouteParsers(GAME_STATE_MAX_BODY_BYTES),
+    gameStateBodyTooLarge,
   );
-}
-
-export function mountGameStateBodyParser(app: GameStateMiddlewareHost): void {
-  const parse = json({ limit: GAME_STATE_MAX_BODY_BYTES });
-  app.use(GAME_STATE_ROUTE, (req, res, next) => {
-    parse(req, res, (err?: unknown) => {
-      if (isTooLarge(err)) {
-        next(gameStateBodyTooLarge());
-        return;
-      }
-      next(err as Error | undefined);
-    });
-  });
 }
