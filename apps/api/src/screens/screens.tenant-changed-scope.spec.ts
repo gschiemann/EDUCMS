@@ -61,8 +61,9 @@ beforeEach(() => {
   mockPrisma.client.$transaction.mockImplementation(async (fn: any) =>
     fn({
       screen: { update: mockPrisma.client.screen.update },
-      // 2026-12-02 - a claim that changes the owner also removes the screen's alert row.
+      // 2026-12-02 - a claim that changes the owner also removes the screen's alert row and inventory report.
       screenEmergencyOverride: { deleteMany: jest.fn(async () => ({ count: 0 })) },
+      screenDeviceInventory: { deleteMany: jest.fn(async () => ({ count: 0 })) },
       auditLog: { create: jest.fn() },
     }),
   );

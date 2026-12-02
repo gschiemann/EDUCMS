@@ -58,8 +58,9 @@ const txClient: any = {
   // F-03a (2026-09-21): the claim now writes its SCREEN_PAIRED audit row on
   // the SAME tx client, so the row can never outlive a rolled-back claim.
   auditLog: { create: jest.fn() },
-  // 2026-12-02 - a claim that changes the owner also removes the screen's alert row.
+  // 2026-12-02 - a claim that changes the owner also removes the screen's alert row and inventory report.
   screenEmergencyOverride: { deleteMany: jest.fn(async () => ({ count: 0 })) },
+  screenDeviceInventory: { deleteMany: jest.fn(async () => ({ count: 0 })) },
 };
 
 // Build a P2034 (write-conflict / serialization) error the way Prisma does —

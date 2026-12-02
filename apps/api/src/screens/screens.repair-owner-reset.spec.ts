@@ -8,14 +8,16 @@
  * owner), and organisation B claims it with the pairing code.
  *
  * Claims proven:
- *   1. after B's claim no per-screen alert column, alert row, name or
- *      placement of A's is left on the row, and one audit row says so;
- *   2. the alert row is removed in the SAME transaction as the claim;
+ *   1. after B's claim no per-screen alert column, alert row, name,
+ *      placement, game pointer or inventory report of A's is left, and one
+ *      audit row says so;
+ *   2. the alert row and the inventory report are removed in the SAME
+ *      transaction as the claim;
  *   3. a same-organisation re-pair keeps every one of those;
  *   4. a brand-new screen pairs exactly as before (nothing to clear).
  */
 import { ScreensController } from './screens.controller';
-import { SCREEN_ALERT_CONTENT_FIELDS, SCREEN_PLACEMENT_FIELDS } from './screen-ownership-reset';
+import { SCREEN_ALERT_CONTENT_FIELDS, SCREEN_GAME_BOARD_FIELDS, SCREEN_PLACEMENT_FIELDS } from './screen-ownership-reset';
 
 jest.mock('../security/required-secret', () => ({
   requireSecret: (_name: string, opts?: { devFallback?: string }) =>
@@ -47,6 +49,8 @@ function configuredByA(over: Row = {}): Row {
     floorX: 0.4,
     floorY: 0.6,
     posLocationId: 'pos-a',
+    activeBoardGameId: 'game-a',
+    activeBoardSurface: 'BOARD',
     emergencyLockdownPlaylistId: 'pl-a-lockdown',
     emergencyLockdownPortraitPlaylistId: 'pl-a-lockdown-portrait',
     emergencyEvacuateAssetUrl: 'https://cdn.invalid/a/evacuate.png',
@@ -58,10 +62,11 @@ function configuredByA(over: Row = {}): Row {
   };
 }
 
-function world(screen: Row, overrides: Row[] = []) {
+function world(screen: Row, overrides: Row[] = [], inventory: Row[] = []) {
   const db = {
     screen: { ...screen } as Row,
     overrides: overrides.map((o) => ({ ...o })),
+    inventory: inventory.map((r) => ({ ...r })),
     audit: [] as Row[],
   };
   const txLog: string[] = [];
@@ -89,6 +94,14 @@ function world(screen: Row, overrides: Row[] = []) {
         const before = db.overrides.length;
         db.overrides = db.overrides.filter((o) => o.screenId !== args.where.screenId);
         return { count: before - db.overrides.length };
+      }),
+    },
+    screenDeviceInventory: {
+      deleteMany: jest.fn(async (args: any) => {
+        txLog.push(`inventory.deleteMany:${inTx}`);
+        const before = db.inventory.length;
+        db.inventory = db.inventory.filter((r) => r.screenId !== args.where.screenId);
+        return { count: before - db.inventory.length };
       }),
     },
     auditLog: {
@@ -126,6 +139,13 @@ function world(screen: Row, overrides: Row[] = []) {
   return { db, tx, txLog, controller };
 }
 
+const inventoryOf = (tenantId: string): Row => ({
+  screenId: SCREEN,
+  tenantId,
+  report: { app: { sdkInt: 30 } },
+  reportedAt: new Date('2026-11-30T10:00:00Z'),
+});
+
 const admin = (tenantId: string) => ({ user: { id: `admin-${tenantId}`, tenantId } }) as any;
 
 const alertRowOfA = (): Row => ({
@@ -139,8 +159,8 @@ const alertRowOfA = (): Row => ({
 });
 
 describe('a screen claimed by another organisation', () => {
-  it('keeps no per-screen alert content, alert row, name or placement of the previous owner', async () => {
-    const w = world(configuredByA(), [alertRowOfA()]);
+  it('keeps no per-screen alert content, alert row, name, placement, game or inventory report of the previous owner', async () => {
+    const w = world(configuredByA(), [alertRowOfA()], [inventoryOf(ORG_A)]);
     await w.controller.pair(admin(ORG_B), { pairingCode: CODE });
 
     expect(w.db.screen.tenantId).toBe(ORG_B);
@@ -148,7 +168,10 @@ describe('a screen claimed by another organisation', () => {
     expect(leftAlertContent).toEqual([]);
     const leftPlacement = SCREEN_PLACEMENT_FIELDS.filter((f) => w.db.screen[f] != null);
     expect(leftPlacement).toEqual([]);
+    const leftGame = SCREEN_GAME_BOARD_FIELDS.filter((f) => w.db.screen[f] != null);
+    expect(leftGame).toEqual([]);
     expect(w.db.overrides).toEqual([]);
+    expect(w.db.inventory).toEqual([]);
     expect(w.db.screen.name).not.toContain('A - Front office');
     expect(w.db.screen.name).toBe('Screen-NMOVED');
   });
@@ -160,6 +183,7 @@ describe('a screen claimed by another organisation', () => {
     expect(SCREEN_ALERT_CONTENT_FIELDS).toHaveLength(48);
     for (const f of SCREEN_ALERT_CONTENT_FIELDS) expect(data[f]).toBeNull();
     for (const f of SCREEN_PLACEMENT_FIELDS) expect(data[f]).toBeNull();
+    for (const f of SCREEN_GAME_BOARD_FIELDS) expect(data[f]).toBeNull();
   });
 
   it('uses the name the claiming admin typed', async () => {
@@ -168,20 +192,22 @@ describe('a screen claimed by another organisation', () => {
     expect(w.db.screen.name).toBe('B - Gym');
   });
 
-  it('removes the alert row inside the claim transaction, after which the claim and the audit rows are written', async () => {
-    const w = world(configuredByA(), [alertRowOfA()]);
+  it('removes the alert row and the inventory report inside the claim transaction, then writes the audit rows', async () => {
+    const w = world(configuredByA(), [alertRowOfA()], [inventoryOf(ORG_A)]);
     await w.controller.pair(admin(ORG_B), { pairingCode: CODE });
     expect(w.txLog).toEqual([
       'screen.update:true',
       'override.deleteMany:true',
+      'inventory.deleteMany:true',
       'audit.create:true',
       'audit.create:true',
     ]);
     expect(w.tx.screenEmergencyOverride.deleteMany).toHaveBeenCalledWith({ where: { screenId: SCREEN } });
+    expect(w.tx.screenDeviceInventory.deleteMany).toHaveBeenCalledWith({ where: { screenId: SCREEN } });
   });
 
   it('records the reset in an audit row under the claiming organisation, with counts and never the old values', async () => {
-    const w = world(configuredByA(), [alertRowOfA()]);
+    const w = world(configuredByA(), [alertRowOfA()], [inventoryOf(ORG_A)]);
     await w.controller.pair(admin(ORG_B), { pairingCode: CODE });
     const row = w.db.audit.find((a) => a.action === 'SCREEN_OWNER_STATE_RESET');
     expect(row).toBeDefined();
@@ -192,7 +218,9 @@ describe('a screen claimed by another organisation', () => {
     expect(JSON.parse(row!.details)).toEqual({
       alertContentFieldsCleared: 6,
       placementFieldsCleared: 10,
+      gameBoardFieldsCleared: 2,
       alertRowsRemoved: 1,
+      inventoryRowsRemoved: 1,
       nameReset: true,
     });
     const text = JSON.stringify(w.db.audit);
@@ -200,6 +228,8 @@ describe('a screen claimed by another organisation', () => {
     expect(text).not.toContain('cdn.invalid');
     expect(text).not.toContain('Front office');
     expect(text).not.toContain('Old Road');
+    expect(text).not.toContain('game-a');
+    expect(text).not.toContain('sdkInt');
     // The pairing row is still written, as before.
     expect(w.db.audit.some((a) => a.action === 'SCREEN_PAIRED')).toBe(true);
   });
@@ -210,23 +240,32 @@ describe('a screen claimed by another organisation', () => {
     await expect(w.controller.pair(admin(ORG_B), { pairingCode: CODE })).rejects.toThrow('db down');
     expect(w.db.audit).toEqual([]);
   });
+
+  it('fails the claim when the inventory report cannot be removed (nothing half-done)', async () => {
+    const w = world(configuredByA(), [alertRowOfA()], [inventoryOf(ORG_A)]);
+    w.tx.screenDeviceInventory.deleteMany.mockRejectedValueOnce(new Error('db down'));
+    await expect(w.controller.pair(admin(ORG_B), { pairingCode: CODE })).rejects.toThrow('db down');
+    expect(w.db.audit).toEqual([]);
+  });
 });
 
 describe('a screen re-paired inside the organisation that already owns it', () => {
   const owned = () => configuredByA({ tenantId: ORG_A, status: 'ONLINE' });
 
-  it('keeps its per-screen alert content, alert row, name and placement', async () => {
+  it('keeps its per-screen alert content, alert row, name, placement, game and inventory report', async () => {
     const before = owned();
-    const w = world(before, [alertRowOfA()]);
+    const w = world(before, [alertRowOfA()], [inventoryOf(ORG_A)]);
     await w.controller.pair(admin(ORG_A), { pairingCode: CODE });
 
     expect(w.db.screen.tenantId).toBe(ORG_A);
-    for (const f of [...SCREEN_ALERT_CONTENT_FIELDS, ...SCREEN_PLACEMENT_FIELDS]) {
+    for (const f of [...SCREEN_ALERT_CONTENT_FIELDS, ...SCREEN_PLACEMENT_FIELDS, ...SCREEN_GAME_BOARD_FIELDS]) {
       expect(w.db.screen[f]).toEqual(before[f]);
     }
     expect(w.db.screen.name).toBe('A - Front office');
     expect(w.db.overrides).toEqual([alertRowOfA()]);
+    expect(w.db.inventory).toEqual([inventoryOf(ORG_A)]);
     expect(w.tx.screenEmergencyOverride.deleteMany).not.toHaveBeenCalled();
+    expect(w.tx.screenDeviceInventory.deleteMany).not.toHaveBeenCalled();
     expect(w.db.audit.map((a) => a.action)).toEqual(['SCREEN_PAIRED']);
   });
 
@@ -234,7 +273,7 @@ describe('a screen re-paired inside the organisation that already owns it', () =
     const w = world(owned());
     await w.controller.pair(admin(ORG_A), { pairingCode: CODE });
     const data = w.tx.screen.update.mock.calls[0][0].data;
-    for (const f of [...SCREEN_ALERT_CONTENT_FIELDS, ...SCREEN_PLACEMENT_FIELDS]) {
+    for (const f of [...SCREEN_ALERT_CONTENT_FIELDS, ...SCREEN_PLACEMENT_FIELDS, ...SCREEN_GAME_BOARD_FIELDS]) {
       expect(f in data).toBe(false);
     }
   });

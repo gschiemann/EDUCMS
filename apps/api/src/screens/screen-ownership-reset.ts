@@ -9,7 +9,10 @@
  *
  *   - the per-screen emergency and drill playlists / single files (48 columns),
  *   - any per-screen alert row (`ScreenEmergencyOverride`),
- *   - the name, and where the previous owner said the screen was.
+ *   - the name, and where the previous owner said the screen was,
+ *   - which of the previous owner's games the screen was showing,
+ *   - the device inventory report filed under the previous owner (the
+ *     player sends a fresh one as soon as the claim lets it in).
  *
  * After the reset the screen has no content of its own, so an alert on it
  * resolves to the claiming organisation's own alert content - the same answer
@@ -45,6 +48,12 @@ export const SCREEN_PLACEMENT_FIELDS: readonly string[] = [
 ];
 
 /**
+ * The game the previous owner last pushed to the screen. It names a game of
+ * that organisation, so it is not carried into the next one.
+ */
+export const SCREEN_GAME_BOARD_FIELDS: readonly string[] = ['activeBoardGameId', 'activeBoardSurface'];
+
+/**
  * True when the row is being claimed by an organisation other than the one it
  * last belonged to. A row whose owner was cleared by an unpair counts: the
  * previous owner is no longer known, so nothing of theirs may be kept.
@@ -72,6 +81,7 @@ export function screenOwnershipResetData(): Record<string, null> {
   const data: Record<string, null> = {};
   for (const f of SCREEN_ALERT_CONTENT_FIELDS) data[f] = null;
   for (const f of SCREEN_PLACEMENT_FIELDS) data[f] = null;
+  for (const f of SCREEN_GAME_BOARD_FIELDS) data[f] = null;
   return data;
 }
 
@@ -79,11 +89,13 @@ export function screenOwnershipResetData(): Record<string, null> {
 export function screenOwnershipResetSummary(row: Record<string, unknown>): {
   alertContentFieldsCleared: number;
   placementFieldsCleared: number;
+  gameBoardFieldsCleared: number;
 } {
   const isSet = (f: string) => row[f] !== null && row[f] !== undefined && row[f] !== '';
   return {
     alertContentFieldsCleared: SCREEN_ALERT_CONTENT_FIELDS.filter(isSet).length,
     placementFieldsCleared: SCREEN_PLACEMENT_FIELDS.filter(isSet).length,
+    gameBoardFieldsCleared: SCREEN_GAME_BOARD_FIELDS.filter(isSet).length,
   };
 }
 

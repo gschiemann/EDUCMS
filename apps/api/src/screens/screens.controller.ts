@@ -3803,7 +3803,8 @@ export class ScreensController {
     // 2026-12-02 - a row claimed by an organisation other than the one it last
     // belonged to (or whose owner was cleared by an unpair, so the previous
     // owner is unknown) starts clean: no per-screen alert content, no alert
-    // row, no name or placement from before (screen-ownership-reset.ts). A
+    // row, no name, placement, game pointer or device inventory report from
+    // before (screen-ownership-reset.ts). A
     // re-pair inside the organisation that already owns the row keeps all of
     // it. With nothing of its own, an alert on the screen resolves to the
     // claiming organisation's own alert content.
@@ -3880,13 +3881,24 @@ export class ScreensController {
               // rows to remove are by definition the ones that do NOT carry
               // the caller's tenantId.
               const removed = await (tx as any).screenEmergencyOverride.deleteMany({ where: { screenId: screen.id } });
+              // The device inventory report is filed under the organisation
+              // the screen belonged to when it was sent. It goes with the
+              // claim; the player sends a fresh one the moment the claim
+              // lets it in (display-capabilities, keyed on pairing).
+              // ten-ok: same reason as the alert row above - addressed by the
+              // screen this transaction just claimed; the row to remove is
+              // the one filed under the previous organisation.
+              const inventoryRemoved = await (tx as any).screenDeviceInventory.deleteMany({ where: { screenId: screen.id } });
               const summary = screenOwnershipResetSummary(screen as any);
               const alertRowsRemoved = Number(removed?.count ?? 0);
+              const inventoryRowsRemoved = Number(inventoryRemoved?.count ?? 0);
               const nameReset = !typedName && screen.name !== claimedName;
               if (
                 summary.alertContentFieldsCleared > 0 ||
                 summary.placementFieldsCleared > 0 ||
+                summary.gameBoardFieldsCleared > 0 ||
                 alertRowsRemoved > 0 ||
+                inventoryRowsRemoved > 0 ||
                 nameReset
               ) {
                 // Counts only: the values belonged to the previous owner.
@@ -3897,7 +3909,7 @@ export class ScreensController {
                     action: 'SCREEN_OWNER_STATE_RESET',
                     targetType: 'Screen',
                     targetId: screen.id,
-                    details: JSON.stringify({ ...summary, alertRowsRemoved, nameReset }),
+                    details: JSON.stringify({ ...summary, alertRowsRemoved, inventoryRowsRemoved, nameReset }),
                   },
                 });
               }
