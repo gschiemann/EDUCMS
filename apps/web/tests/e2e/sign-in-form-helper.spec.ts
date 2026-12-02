@@ -13,9 +13,10 @@
  *     delete the case once the two-step page has been live for a release.
  */
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 import { fillSignInForm, submitSignIn } from '../cross-browser/sign-in-form.cjs';
 
-const ORIGIN = process.env.E2E_BASE || 'http://localhost:3000';
+const ORIGIN = E2E_ORIGIN;
 const API_ROOT = 'http://api.invalid/api/v1';
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': ORIGIN,

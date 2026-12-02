@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 
 /**
  * WIDGET-RENDER WEBKIT SMOKE — P1-12 from the 2026-05-28 Opus-4.8 audit.
@@ -356,7 +357,7 @@ test.describe('Widget render — WebKit + Chromium smoke (P1-12)', () => {
       let warm: import('@playwright/test').Page | null = null;
       try {
         warm = await browser.newPage();
-        await warm.goto('http://localhost:3000/player?fp=warmup', {
+        await warm.goto(`${E2E_ORIGIN}/player?fp=warmup`, {
           waitUntil: 'domcontentloaded',
           timeout: 90_000,
         });

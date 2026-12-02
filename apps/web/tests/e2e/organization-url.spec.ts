@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 
 interface Scenario {
   /** The server refuses the save (503). */
@@ -18,7 +19,7 @@ async function setup(page: Page, scenario: Scenario = {}) {
   let tenant: Row = { id: user.tenantId, name: 'Harbor Demo', slug: 'harbor-demo', vertical: 'CORPORATE', parentId: null, address: null };
   const location: Row = { id: 'rename-location', name: 'Riverside East', slug: 'riverside-east', vertical: 'CORPORATE', parentId: user.tenantId, address: null };
   let writes = 0;
-  const headers = { 'Access-Control-Allow-Origin': 'http://localhost:3000', 'Access-Control-Allow-Credentials': 'true', 'Access-Control-Allow-Headers': 'authorization,content-type,x-csrf-token,x-requested-with', 'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS' };
+  const headers = { 'Access-Control-Allow-Origin': E2E_ORIGIN, 'Access-Control-Allow-Credentials': 'true', 'Access-Control-Allow-Headers': 'authorization,content-type,x-csrf-token,x-requested-with', 'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS' };
   await page.addInitScript(u => {
     sessionStorage.setItem('edu_cms_token', 'rename-test-token');
     sessionStorage.setItem('edu_cms_user', JSON.stringify(u));

@@ -17,6 +17,7 @@
  *     V7 at render by buildSafeDesignerSrcdoc.
  */
 import { test, expect, type Page, type Route, type FrameLocator } from '@playwright/test';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 import * as fs from 'fs';
 import * as path from 'path';
 import { keptPosBoardHtml } from '../fixtures/kept-pos-board';
@@ -24,7 +25,7 @@ import { keptPosBoardHtml } from '../fixtures/kept-pos-board';
 const SCHOOL_ID = 'e2e-school';
 const TEMPLATE_ID = 'e2e-ai-board';
 // The web origin the mocked API answers CORS for (see builder-tile-click-adds-widget.spec.ts).
-const ORIGIN = process.env.E2E_BASE || 'http://localhost:3000';
+const ORIGIN = E2E_ORIGIN;
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': ORIGIN,
   'Access-Control-Allow-Credentials': 'true',

@@ -31,6 +31,8 @@
  * remove it. It DOES now say plainly when a route came back non-OK, because
  * against a prebuilt server that is a real signal rather than a slow compile.
  */
+import { resolveE2EBase } from './e2e-base';
+
 const ROUTES = [
   '/player?fp=globalsetup-warm',
   // board-live-update.spec.ts (Phase-2 E2E gate, 2026-08-10) cold-boots the
@@ -44,7 +46,7 @@ const ROUTES = [
 // runner, and it is short enough that two failures cost 90 s, not 6 minutes.
 const BUDGET_MS = 45_000;
 const PER_REQUEST_MS = 20_000;
-const BASE = process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:3000';
+const BASE = process.env.PLAYWRIGHT_BASE_URL || resolveE2EBase().baseURL;
 
 async function warm(path: string): Promise<void> {
   const url = `${BASE}${path}`;

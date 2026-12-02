@@ -12,9 +12,10 @@
  * `POLISH_SHOTS=<dir>` to also save a screenshot of each page.
  */
 import { test, expect, type Page } from '@playwright/test';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 
 const HQ = 'polish-hq';
-const ORIGIN = process.env.E2E_BASE || 'http://localhost:3000';
+const ORIGIN = E2E_ORIGIN;
 const SHOTS = process.env.POLISH_SHOTS;
 const USER = { id: 'me', email: 'owner@example.test', role: 'DISTRICT_ADMIN', tenantId: HQ, canTriggerPanic: true };
 

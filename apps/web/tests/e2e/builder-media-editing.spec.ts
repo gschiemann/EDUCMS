@@ -1,8 +1,9 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const ORIGIN = process.env.E2E_BASE || 'http://localhost:3000';
+const ORIGIN = E2E_ORIGIN;
 
 // Pixel ratio 1 in every engine (2026-10-18), like board-media-compatibility:
 // Desktop Safari is deviceScaleFactor 2 and Linux CI's WebKit paints the 4K

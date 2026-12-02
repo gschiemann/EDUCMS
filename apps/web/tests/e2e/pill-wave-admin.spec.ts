@@ -7,12 +7,12 @@
  *     tests/e2e/pill-wave-admin.spec.ts --project=webkit
  */
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 import path from 'node:path';
 import fs from 'node:fs';
 
 const TENANT = 'e2e-school';
-const PORT = process.env.E2E_PORT || '3000';
-const CORS = { 'Access-Control-Allow-Origin': `http://localhost:${PORT}`, 'Access-Control-Allow-Credentials': 'true', 'Access-Control-Allow-Headers': 'authorization,content-type,x-csrf-token,x-requested-with', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS' };
+const CORS = { 'Access-Control-Allow-Origin': E2E_ORIGIN, 'Access-Control-Allow-Credentials': 'true', 'Access-Control-Allow-Headers': 'authorization,content-type,x-csrf-token,x-requested-with', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS' };
 const SHOTS = process.env.PILL_WAVE_SHOTS === '1';
 const OUT = path.resolve(__dirname, '../../../../docs/research/2026-11-02-pill-audit/screens');
 
