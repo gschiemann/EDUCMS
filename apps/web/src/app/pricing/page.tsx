@@ -69,7 +69,7 @@ const INCLUDED = [
   'Live sports scoreboards, ribbon boards & scorebug',
   'Emergency alerts with an immutable audit log',
   'Real-time sync across your whole screen fleet',
-  'Runs on smart TVs, Android players & LED controllers',
+  'Runs on supported Android displays, media players & LED controllers',
   'Google, Microsoft & SSO sign-in',
   'Scheduling, playlists & content approvals',
 ];
@@ -107,7 +107,7 @@ const FAQ = [
   },
   {
     q: 'What hardware do we need?',
-    a: 'Any modern smart TV, Android player, Chromebox, or LED controller with a browser. There’s no proprietary hardware to buy.',
+    a: 'Supported Android displays, media players and LED controllers run the VenueOS player app. Desktop and ChromeOS browsers also work on a best-effort basis, without standby wake or remote app updates. For anything else, ask us before you buy — the full list is in the help center under “How to pair a new screen”.',
   },
 ];
 

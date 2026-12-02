@@ -660,7 +660,7 @@
     },
     "clever": {
       "title": "Integración con Clever",
-      "subtitle": "Conecta la cuenta de Clever de tu distrito para sincronizar usuarios en VenueOS.",
+      "subtitle": "Conecta la cuenta de Clever de tu distrito para sincronizar las cuentas del personal en VenueOS.",
       "adminOnly": "Solo los administradores de distrito pueden gestionar la integración con Clever.",
       "loadingStatus": "Cargando el estado de Clever…",
       "connectionHeading": "Conexión",
@@ -668,7 +668,7 @@
       "since": "desde {date}",
       "notConnected": "Sin conexión.",
       "connectButton": "Conectar con Clever",
-      "rosterSyncHeading": "Sincronización de nombres",
+      "rosterSyncHeading": "Sincronización del personal",
       "previewChanges": "Ver cambios",
       "syncing": "Sincronizando…",
       "syncNow": "Sincronizar ahora",
@@ -898,7 +898,7 @@
         "ai": "IA",
         "pos": "Punto de venta",
         "video": "Video en vivo",
-        "rosters": "Listas de estudiantes",
+        "rosters": "Sincronización del personal (Clever)",
         "billing": "Plan y facturación",
         "developer": "Claves de API y webhooks",
         "support": "Soporte de VenueOS"
@@ -1020,8 +1020,8 @@
           "keywords": "transmisión, en vivo, video, hls"
         },
         "clever": {
-          "label": "Sincronizar listas de estudiantes (Clever)",
-          "keywords": "clever, lista, estudiantes"
+          "label": "Sincronizar cuentas del personal (Clever)",
+          "keywords": "clever, personal, sincronizar, lista"
         },
         "plan": {
           "label": "Cambiar mi plan",
@@ -1838,7 +1838,7 @@
         "railAuditAction": "Ver registro de auditoría",
         "families": {
           "ai": "IA",
-          "clever": "Listas de estudiantes",
+          "clever": "Sincronización del personal (Clever)",
           "streaming": "Video en vivo",
           "pos": "Punto de venta",
           "monetization": "Monetización y redes publicitarias"
@@ -1898,8 +1898,8 @@
             "description": "Conexiones con redes publicitarias, ingresos y los controles de contenido que se les aplican."
           },
           "clever": {
-            "title": "Listas de estudiantes",
-            "description": "Trae las listas de personal y estudiantes desde Clever."
+            "title": "Sincronización del personal (Clever)",
+            "description": "Trae las cuentas del personal desde Clever."
           }
         },
         "providerRail": {
@@ -1916,11 +1916,11 @@
         "notListed": "Netflix, Hulu, Disney+ y otros servicios de streaming para el hogar no se pueden mostrar en pantallas: sus suscripciones no permiten mostrarlos en público.",
         "rows": {
           "aiKey": "Tu clave de IA",
-          "clever": "Sincronización de listas con Clever"
+          "clever": "Sincronización del personal con Clever"
         },
         "blurbs": {
           "key": "Usa tu propia clave de OpenAI, Anthropic o Google para diseños y textos con IA.",
-          "roster": "Trae las listas de personal y estudiantes desde Clever.",
+          "roster": "Trae las cuentas del personal desde Clever.",
           "square": "Artículos del menú, tamaños, precios y agotados, siempre sincronizados.",
           "toast": "Tu menú publicado, precios y fotos, sincronizados desde Toast.",
           "clover": "Tus artículos y precios de Clover, sincronizados cada hora y cuando quieras.",
@@ -7345,7 +7345,7 @@
         },
         "clever": {
           "name": "Clever",
-          "description": "Sincronice automáticamente personal y horarios desde su SIS."
+          "description": "Sincronice las cuentas del personal desde Clever."
         },
         "billing": {
           "name": "Facturación",
@@ -7381,7 +7381,7 @@
       "apiOk": "Atendiendo solicitudes",
       "dbOk": "Consultas en buen estado",
       "dbDown": "No responde a consultas",
-      "realtimeOk": "Envío instantáneo activo",
+      "realtimeOk": "Envío en vivo activo",
       "realtimeDegraded": "Respaldo por consultas — las pantallas buscan cambios cada 10 segundos aproximadamente",
       "emergencyOk": "Cadena de activación verificada",
       "emergencyDown": "Falla la comprobación de la cadena de activación",
@@ -7686,7 +7686,7 @@
     "signIn": "Iniciar sesión",
     "trialBadge": "Prueba gratis de 14 días — hasta 3 pantallas, sin tarjeta",
     "title": "Crea tu espacio de trabajo gratis.",
-    "lead": "Configura VenueOS para {where} en menos de tres minutos — luego programa cada pantalla y activa una alerta de emergencia en todas ellas en segundos.",
+    "lead": "Configura VenueOS para {where} en menos de tres minutos — luego programa cada pantalla y envía una alerta de emergencia a todas las pantallas conectadas manteniendo pulsado un botón.",
     "industryLabel": "¿Qué tipo de organización administras?",
     "industryPlaceholder": "Elige tu industria…",
     "workspaceUrl": "URL del espacio de trabajo",
@@ -7734,14 +7734,14 @@
       "eyebrow": "Por qué los equipos eligen VenueOS",
       "title": "Todas tus pantallas, en un solo lugar.",
       "lead": "Un solo panel para señalización, quioscos, marcadores y la alerta de seguridad que tiene prioridad sobre todo lo demás.",
-      "alertsTitle": "Alertas de emergencia con un toque",
-      "alertsDesc": "Los mensajes de confinamiento, incendio / evacuación y clima cambian todas las pantallas en segundos.",
+      "alertsTitle": "Alertas de emergencia: mantén pulsado para activar",
+      "alertsDesc": "Las alertas de confinamiento, incendio / evacuación y clima llegan a todas las pantallas conectadas mediante un envío firmado, con una consulta automática de respaldo.",
       "scheduleTitle": "Programa una vez, en todas partes",
       "scheduleDesc": "Contenido por día, franja horaria o evento puntual: una pantalla o diez mil.",
       "templatesTitle": "Más de 170 plantillas para cada industria",
-      "templatesDesc": "Totalmente editables, con los colores de tu marca y listas para cualquier pantalla.",
-      "screensTitle": "Funciona en cualquier pantalla",
-      "screensDesc": "Smart TV, reproductores Android, controladores LED, quioscos: sin hardware especial."
+      "templatesDesc": "Totalmente editables, con los colores de tu marca y listas para tus pantallas.",
+      "screensTitle": "Sin hardware propietario",
+      "screensDesc": "Pantallas Android, reproductores multimedia y controladores LED compatibles y, con soporte limitado, navegadores de escritorio y ChromeOS."
     },
     "defaults": {
       "nameLabel": "Nombre de la organización",

@@ -660,7 +660,7 @@
     },
     "clever": {
       "title": "Clever 集成",
-      "subtitle": "连接你所在区域的 Clever 账户，将名册用户同步到 VenueOS。",
+      "subtitle": "连接你所在区域的 Clever 账户，将教职员工账户同步到 VenueOS。",
       "adminOnly": "只有区域管理员可以管理 Clever 集成。",
       "loadingStatus": "正在加载 Clever 状态…",
       "connectionHeading": "连接",
@@ -668,7 +668,7 @@
       "since": "自 {date} 起",
       "notConnected": "尚未连接。",
       "connectButton": "连接 Clever",
-      "rosterSyncHeading": "名册同步",
+      "rosterSyncHeading": "教职员工同步",
       "previewChanges": "预览更改",
       "syncing": "正在同步…",
       "syncNow": "立即同步",
@@ -898,7 +898,7 @@
         "ai": "AI",
         "pos": "收银系统",
         "video": "直播视频",
-        "rosters": "学生名册",
+        "rosters": "教职员工同步（Clever）",
         "billing": "套餐与账单",
         "developer": "API 密钥与 Webhook",
         "support": "VenueOS 支持"
@@ -1020,8 +1020,8 @@
           "keywords": "直播, 视频, 流媒体, HLS"
         },
         "clever": {
-          "label": "同步学生名册（Clever）",
-          "keywords": "Clever, 名册, 学生"
+          "label": "同步教职员工账户（Clever）",
+          "keywords": "Clever, 教职员工, 同步, 名册"
         },
         "plan": {
           "label": "更改套餐",
@@ -1838,7 +1838,7 @@
         "railAuditAction": "查看审计日志",
         "families": {
           "ai": "AI",
-          "clever": "学生名册",
+          "clever": "教职员工同步（Clever）",
           "streaming": "直播视频",
           "pos": "收银系统",
           "monetization": "变现与广告网络"
@@ -1898,8 +1898,8 @@
             "description": "广告网络连接、收益，以及适用于它们的内容控制。"
           },
           "clever": {
-            "title": "学生名册",
-            "description": "从 Clever 导入教职员工和学生名册。"
+            "title": "教职员工同步（Clever）",
+            "description": "从 Clever 导入教职员工账户。"
           }
         },
         "providerRail": {
@@ -1916,11 +1916,11 @@
         "notListed": "Netflix、Hulu、Disney+ 等家庭流媒体服务无法在屏幕上播放：它们的订阅不允许公开展示。",
         "rows": {
           "aiKey": "您的 AI 密钥",
-          "clever": "Clever 名册同步"
+          "clever": "Clever 教职员工同步"
         },
         "blurbs": {
           "key": "使用您自己的 OpenAI、Anthropic 或 Google 密钥进行 AI 设计和写作。",
-          "roster": "从 Clever 导入教职员工和学生名册。",
+          "roster": "从 Clever 导入教职员工账户。",
           "square": "菜单项、规格、价格和售罄状态，自动保持同步。",
           "toast": "从 Toast 同步您已发布的菜单、价格和照片。",
           "clover": "您的 Clover 商品和价格，每小时自动同步，也可随时同步。",
@@ -7345,7 +7345,7 @@
         },
         "clever": {
           "name": "Clever",
-          "description": "从学生信息系统自动同步员工和课表。"
+          "description": "从 Clever 同步教职员工账户。"
         },
         "billing": {
           "name": "账单",
@@ -7381,7 +7381,7 @@
       "apiOk": "正常处理请求",
       "dbOk": "查询正常",
       "dbDown": "查询无响应",
-      "realtimeOk": "即时推送已启用",
+      "realtimeOk": "实时推送已启用",
       "realtimeDegraded": "轮询备用 —— 屏幕约每 10 秒检查一次变更",
       "emergencyOk": "触发链路已验证",
       "emergencyDown": "触发链路检查失败",
@@ -7686,7 +7686,7 @@
     "signIn": "登录",
     "trialBadge": "免费试用 14 天——最多 3 块屏幕，无需信用卡",
     "title": "创建您的免费工作区。",
-    "lead": "三分钟内为{where}设置好 VenueOS——然后为每块屏幕排期，并在几秒内向所有屏幕发出紧急警报。",
+    "lead": "三分钟内为{where}设置好 VenueOS——然后为每块屏幕排期，并通过长按触发的按钮向所有已连接的屏幕发出紧急警报。",
     "industryLabel": "您经营的是什么？",
     "industryPlaceholder": "选择您的行业…",
     "workspaceUrl": "工作区网址",
@@ -7734,14 +7734,14 @@
       "eyebrow": "团队为何选择 VenueOS",
       "title": "您运营的每一块屏幕，尽在一处。",
       "lead": "一个控制台管理标牌、自助终端、记分牌，以及优先于一切的生命安全警报。",
-      "alertsTitle": "一键发出紧急警报",
-      "alertsDesc": "封锁、火警 / 疏散和天气消息可在几秒内切换所有屏幕。",
+      "alertsTitle": "长按触发紧急警报",
+      "alertsDesc": "封锁、火警 / 疏散和天气警报通过签名推送发送到所有已连接的屏幕，并有自动轮询作为备份。",
       "scheduleTitle": "一次排期，处处生效",
       "scheduleDesc": "按天、时段或单次活动安排内容——一块屏幕或一万块都行。",
       "templatesTitle": "170+ 款模板，覆盖各行各业",
       "templatesDesc": "完全可编辑，自动套用您的品牌配色，随时投放到屏幕上。",
-      "screensTitle": "任何屏幕都能运行",
-      "screensDesc": "智能电视、Android 播放器、LED 控制器、自助终端——无需专用硬件。"
+      "screensTitle": "无需专用硬件",
+      "screensDesc": "支持指定的 Android 显示屏、媒体播放器和 LED 控制器；桌面和 ChromeOS 浏览器提供尽力而为的支持。"
     },
     "defaults": {
       "nameLabel": "组织名称",

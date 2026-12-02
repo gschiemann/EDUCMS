@@ -19,7 +19,7 @@ You'll be the admin of your workspace when you sign up yourself. Teammates you i
 
 The code comes from the **screen**, and you type it into the dashboard:
 
-1. On the display, start the VenueOS player. On an Android display or media player that is the player app; on a Chromebook, PC, smart TV browser or Raspberry Pi, open `venue-os.app/player`. The screen shows a 6-character pairing code.
+1. On the display, start the VenueOS player. On an Android display or media player that is the player app; on a Chromebook, PC or Raspberry Pi, open `venue-os.app/player` in the browser. The screen shows a 6-character pairing code.
 2. In the dashboard, open **Screens**, click **Pair Screen**, and enter that code (or scan the QR code on the screen with your phone). Give the screen a name and click **Pair**.
 
 The screen is now bound to your workspace. Once paired, it shows your default content until you schedule something else. See [How to pair a new screen](/help/pair-a-screen) for the details.
@@ -39,7 +39,7 @@ Open **Playlists** in the sidebar and click **New Playlist**. Add your template 
 - **Pick screens**: one screen, several, or a whole screen group
 - **Publishing**: **Activate immediately**, or **Schedule a window** for certain days, times and dates
 
-Review and create it. Your screens pick up the change within seconds over their live connection — no need to restart a display. See [Playlists, schedules, and what plays where](/help/playlists-and-schedules) for the details.
+Review and create it. Connected screens pick up the change over their live connection — no need to restart a display. See [Playlists, schedules, and what plays where](/help/playlists-and-schedules) for the details.
 
 ## 5. Next steps
 
