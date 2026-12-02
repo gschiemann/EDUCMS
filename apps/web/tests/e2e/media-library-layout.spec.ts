@@ -11,13 +11,13 @@
  *     tests/e2e/media-library-layout.spec.ts --project=webkit
  */
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 import path from 'node:path';
 import fs from 'node:fs';
 
 const TENANT = 'e2e-school';
 const USER = { id: 'user', tenantId: TENANT, role: 'SCHOOL_ADMIN', email: 'test@example.test' };
-const PORT = process.env.E2E_PORT || '3000';
-const CORS = { 'Access-Control-Allow-Origin': `http://localhost:${PORT}`, 'Access-Control-Allow-Credentials': 'true', 'Access-Control-Allow-Headers': 'authorization,content-type,x-csrf-token,x-requested-with', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS' };
+const CORS = { 'Access-Control-Allow-Origin': E2E_ORIGIN, 'Access-Control-Allow-Credentials': 'true', 'Access-Control-Allow-Headers': 'authorization,content-type,x-csrf-token,x-requested-with', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS' };
 const SHOTS = process.env.MEDIA_MOCKUP_SHOTS === '1';
 const OUT = process.env.MEDIA_SHOTS_DIR || path.resolve(__dirname, '../../../../docs/research/2026-11-02-media-redesign');
 

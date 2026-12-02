@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 import { emptyDistrictReadiness, emptyScreenEvents, unknownPlaybackCapability } from '../fixtures/api-contract';
 
 const TENANT = 'e2e-preview';
@@ -17,7 +18,7 @@ type Kind = 'template' | 'website' | 'images' | 'carousel';
 async function setup(page: Page, command = false, kind: Kind = 'template', websiteUrl = PUBLIC_SITE) {
   const website = kind === 'website';
   let failure = false;
-  const headers = { 'Access-Control-Allow-Origin': 'http://localhost:3000', 'Access-Control-Allow-Credentials': 'true', 'Access-Control-Allow-Headers': 'authorization,content-type,x-csrf-token,x-requested-with', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS' };
+  const headers = { 'Access-Control-Allow-Origin': E2E_ORIGIN, 'Access-Control-Allow-Credentials': 'true', 'Access-Control-Allow-Headers': 'authorization,content-type,x-csrf-token,x-requested-with', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS' };
   const webAsset = { id: 'website-asset', originalName: 'Example website', mimeType: 'text/html', fileUrl: websiteUrl, status: 'APPROVED' };
   const imageAssets = ['a', 'b', 'c'].map(id => ({ id, originalName: `Image ${id}`, mimeType: 'image/png', fileUrl: `https://preview.example.test/${id}.svg` }));
   const playlist = website ? { ...PLAYLIST, templateId: null, template: null, items: [{ id: 'web-item', sequenceOrder: 0, durationMs: 10000, asset: webAsset }] } : kind === 'images' ? { ...PLAYLIST, templateId: null, template: null, items: imageAssets.map((asset, sequenceOrder) => ({ id: asset.id, sequenceOrder, durationMs: 10000, asset })) } : kind === 'carousel' ? { ...PLAYLIST, template: { ...TEMPLATE, zones: TEMPLATE.zones.map(zone => ({ ...zone, defaultConfig: JSON.stringify({ url: CAROUSEL_BOARD, textOverrides: { 'carousel.intervalSeconds': '2' } }) })) } } : PLAYLIST;

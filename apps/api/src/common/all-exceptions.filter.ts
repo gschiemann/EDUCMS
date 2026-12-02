@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import * as Sentry from '@sentry/nestjs';
+import { classifyBodyParserError } from './body-parser-errors';
 
 /**
  * Stable machine-readable code per HTTP status. Used as the DEFAULT `code`
@@ -85,6 +86,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
     let issues: unknown[] | undefined;
     const paymentFacts: Record<string, unknown> = {};
 
+    const bodyParserRefusal = classifyBodyParserError(exception);
+
     // ── HttpException (NestJS) ──
     if (exception instanceof HttpException) {
       status = exception.getStatus();
@@ -152,6 +155,18 @@ export class AllExceptionsFilter implements ExceptionFilter {
           expose = process.env.NODE_ENV !== 'production';
           if (expose) message = `Prisma error ${ex.code}: ${ex.message}`;
       }
+    }
+    // ── Body-parser refusals (2026-11-27) ──
+    // An oversize, unparseable or unsupported-encoding body is the client's
+    // error: answer the parser's own 4xx with a fixed code and message. Never
+    // the parser's message (it can quote the request body), never a stack,
+    // and — being a 4xx — never a Sentry event. Only a listed body-parser
+    // `type` that itself carries a 4xx; see body-parser-errors.ts.
+    else if (bodyParserRefusal) {
+      status = bodyParserRefusal.status;
+      code = bodyParserRefusal.code;
+      message = bodyParserRefusal.message;
+      expose = true;
     }
     // ── Anything else (plain Error, string, etc.) ──
     else if (exception instanceof Error) {

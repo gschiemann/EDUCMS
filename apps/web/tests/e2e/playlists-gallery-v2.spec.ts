@@ -18,11 +18,12 @@
  * "playing where" popover (offline screen named), bulk select with Delete.
  */
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 import * as fs from 'fs';
 import * as path from 'path';
 
 const SCHOOL_ID = 'e2e-school';
-const ORIGIN = process.env.E2E_BASE || 'http://localhost:3000';
+const ORIGIN = E2E_ORIGIN;
 const SHOTS = process.env.PLV2_SHOTS || '';
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': ORIGIN,

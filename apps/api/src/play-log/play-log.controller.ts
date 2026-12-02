@@ -22,6 +22,7 @@ import {
   playLogDisabled,
   toPlayLogRows,
 } from './play-log.policy';
+import { playLogBodyTooLarge } from '../common/route-body-parsers';
 
 export interface PlayLogIngestResponse {
   accepted: number;
@@ -82,10 +83,8 @@ export class PlayLogController {
 
     const declared = Number(req?.headers?.['content-length'] ?? NaN);
     if (Number.isFinite(declared) && declared > PLAY_LOG_MAX_BODY_BYTES) {
-      throw new HttpException(
-        { code: 'PLAY_LOG_BODY_TOO_LARGE', message: 'Play log body exceeds 64 KB' },
-        HttpStatus.PAYLOAD_TOO_LARGE,
-      );
+      // The same answer the route's body parser gives (route-body-parsers.ts).
+      throw playLogBodyTooLarge();
     }
     const parsed = playLogBatchSchema.safeParse(rawBody ?? {});
     if (!parsed.success) {

@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 import fs from "node:fs";
 import path from "node:path";
 
@@ -6,7 +7,7 @@ const SCHOOL = "e2e-homebuilder";
 const BOARD = "/templates/custom/brookfield/07-tour-takeaway.html";
 const ASSETS = "/templates/signage/corporate/homebuilder/_assets/";
 const CORS = {
-  "Access-Control-Allow-Origin": "http://localhost:3000",
+  "Access-Control-Allow-Origin": E2E_ORIGIN,
   "Access-Control-Allow-Credentials": "true",
   "Access-Control-Allow-Headers":
     "authorization,content-type,x-csrf-token,x-requested-with",
@@ -298,7 +299,7 @@ test("all newly installed designs paint photos, logos and floor plans in the rea
         : { width: 1280, height: 720 },
     );
     await page.setContent(
-      `<iframe title="Board" sandbox="allow-scripts" src="http://localhost:3000${record.url}?freeze=1" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0"></iframe>`,
+      `<iframe title="Board" sandbox="allow-scripts" src="${E2E_ORIGIN}${record.url}?freeze=1" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0"></iframe>`,
     );
     const frame = page.frameLocator("iframe");
     await expect(

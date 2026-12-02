@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { exportE2EBase } from './tests/e2e-base';
 
 /**
  * Web-app-scoped Playwright config.
@@ -30,10 +31,17 @@ import { defineConfig, devices } from '@playwright/test';
  * own prebuilt server beside it instead of killing someone else's process.
  * Default is unchanged (3000) — CI and `pnpm test:e2e` behave exactly as
  * before. global-setup.ts reads `PLAYWRIGHT_BASE_URL`, which this sets too.
+ *
+ * One derived base (2026-11-27). `E2E_PORT` used to move the server and the
+ * browser but not the origin the specs' mocked API answers CORS for
+ * (`E2E_BASE`, default :3000), so a run on another port failed every spec
+ * with a credentialed mock for a reason that was not the code. Both variables
+ * now resolve in tests/e2e-base.ts — `E2E_BASE` defaults to the `E2E_PORT`
+ * origin, a disagreement is an error — and the answer is exported back to the
+ * environment for the workers (tests/e2e/helpers/e2e-origin.ts), global-setup
+ * and the web server.
  */
-const E2E_PORT = process.env.E2E_PORT || '3000';
-const E2E_BASE_URL = `http://localhost:${E2E_PORT}`;
-process.env.PLAYWRIGHT_BASE_URL ||= E2E_BASE_URL;
+const { port: E2E_PORT, baseURL: E2E_BASE_URL } = exportE2EBase();
 
 export default defineConfig({
   // Compile /player once before any browser starts — see the file header.

@@ -21,12 +21,13 @@
  *   E2E_SHOTS=/some/dir …   also writes the review screenshots (both viewports).
  */
 import { createHash, generateKeyPairSync } from 'crypto';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 import * as fs from 'fs';
 import * as path from 'path';
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
 
-const ORIGIN = process.env.E2E_BASE || 'http://localhost:3000';
+const ORIGIN = E2E_ORIGIN;
 const API_ROOT = 'http://api.invalid/api/v1';
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': ORIGIN,

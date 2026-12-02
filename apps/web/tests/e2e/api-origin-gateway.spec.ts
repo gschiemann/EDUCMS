@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 
 /**
  * SAME-ORIGIN GATEWAY FALLBACK — the Android-9 Goodview story, pinned live.
@@ -255,7 +256,7 @@ test.describe('same-origin gateway fallback — the Goodview story', () => {
     test.setTimeout(180_000);
     const state = freshState();
     state.directAvailable = true;
-    const origin = baseURL ?? 'http://localhost:3000';
+    const origin = baseURL ?? E2E_ORIGIN;
     await installWsStub(page);
     await seedIdentity(page);
     await installMocks(page, state, origin);
@@ -309,7 +310,7 @@ test.describe('same-origin gateway fallback — the Goodview story', () => {
     // down until the operator sees the prolonged outage, then restore only
     // the gateway. This tests the toast without relying on random backoff.
     state.gatewayAvailable = false;
-    const origin = baseURL ?? 'http://localhost:3000';
+    const origin = baseURL ?? E2E_ORIGIN;
     await installWsStub(page);
     await seedIdentity(page);
     await installMocks(page, state, origin);
@@ -377,7 +378,7 @@ test.describe('same-origin gateway fallback — the Goodview story', () => {
     test.setTimeout(180_000);
 
     const state = freshState();
-    const origin = baseURL ?? 'http://localhost:3000';
+    const origin = baseURL ?? E2E_ORIGIN;
     await installWsStub(page);
     await seedIdentity(page, { gatewayFallback: true });
     await installMocks(page, state, origin);

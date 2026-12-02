@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 import {
   emptyDistrictReadiness,
   emptyScreenDiagnostics,
@@ -11,7 +12,7 @@ import {
 
 const ADDRESS = '100 Market Street, Sacramento, CA';
 const GROUP = { id: 'group-one', name: 'Allora Neighborhood', address: ADDRESS, latitude: 38.58, longitude: -121.49 };
-const LOGO = 'http://localhost:3000/test-brand-logo.svg';
+const LOGO = `${E2E_ORIGIN}/test-brand-logo.svg`;
 const USER = { id: 'screen-settings-user', email: 'screens@example.com', role: 'SCHOOL_ADMIN', tenantId: 'e2e-settings', canTriggerPanic: false };
 const token = `e30.${Buffer.from(JSON.stringify({ sub: USER.id, exp: 4102444800 })).toString('base64url')}.test`;
 const SCREENS = ['DH43', 'L55VEC'].map((name, i) => ({
