@@ -77,7 +77,7 @@ beforeEach(() => {
   fetchActiveAlertsForConfirm.mockReset();
   useUIStore.setState({
     token: 'tok',
-    user: { id: 'u1', role: 'DISTRICT_ADMIN', tenantId: 'district' } as any,
+    user: { id: 'u1', role: 'DISTRICT_ADMIN', tenantId: 'district' } as unknown as ReturnType<typeof useUIStore.getState>['user'],
     isEmergencyActive: false,
     activeEmergencyOverrideId: null,
   });

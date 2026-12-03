@@ -159,6 +159,26 @@ describe('the confirmation states target and count in plain words', () => {
     expect(listsSeveralTenantAlerts([district])).toBe(false);
     expect(listsSeveralTenantAlerts([])).toBe(false);
   });
+
+  // 2026-12-02 — a location's own alert held UNDER a higher one its screens
+  // show (the district's LOCKDOWN over a school's HOLD) is still live and
+  // still listed, so its operators can end it; its label must not read as if
+  // it were on those screens.
+  it('says when a tenant-wide alert is held under a higher one and not on the screens', () => {
+    const base = { tenantId: 's1', tenantName: null, severity: 'CRITICAL', showingCount: null, triggeredAt: null } as const;
+    const covered: ActiveAlert = { ...base, alertId: 'h', scopeType: 'tenant', scopeId: 's1', targetName: 'Washington Elementary', type: 'HOLD', screenCount: 6, onGlass: false };
+    expect(activeAlertLabel(t, 'Hold', covered, { nameLocation: true })).toBe(
+      'Hold — Washington Elementary, 6 screens · held under a higher alert, not on screens',
+    );
+    expect(activeAlertLabel(t, 'Hold', { ...covered, isDrill: true }, { nameLocation: true })).toBe(
+      'Drill: Hold — Washington Elementary, 6 screens · held under a higher alert, not on screens',
+    );
+    // On the glass, or a server that does not say: the label it always had.
+    expect(activeAlertLabel(t, 'Hold', { ...covered, onGlass: true }, { nameLocation: true })).toBe('Hold — Washington Elementary, 6 screens');
+    const older: ActiveAlert = { ...covered };
+    delete older.onGlass;
+    expect(activeAlertLabel(t, 'Hold', older, { nameLocation: true })).toBe('Hold — Washington Elementary, 6 screens');
+  });
 });
 
 describe('the picker’s search', () => {

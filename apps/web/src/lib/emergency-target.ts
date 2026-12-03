@@ -278,7 +278,7 @@ export function activeAlertLabel(
   alert: ActiveAlert,
   opts: { nameLocation?: boolean } = {},
 ): string {
-  const label =
+  const base =
     alert.scopeType === 'tenant'
       ? opts.nameLocation && alert.targetName
         ? t('emergency.target.activeOne', { type: typeName, name: alert.targetName, count: alert.screenCount })
@@ -293,8 +293,13 @@ export function activeAlertLabel(
               : alert.targetName ?? t('emergency.target.unnamedScreen'),
           count: alert.screenCount,
         });
+  // 2026-12-02 — a location's own alert held under a higher one its screens
+  // show is still live and listed (its operators end it), but it is not on
+  // those screens; the label must not read as if it were. Absent = on glass.
+  const placed =
+    alert.onGlass === false ? t('emergency.target.heldUnder', { label: base }) : base;
   // A drill is named as one everywhere it is listed: "Drill: Lockdown — …".
-  return alert.isDrill === true ? t('emergency.drill.alertPrefix', { label }) : label;
+  return alert.isDrill === true ? t('emergency.drill.alertPrefix', { label: placed }) : placed;
 }
 
 /**

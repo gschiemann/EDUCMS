@@ -363,7 +363,8 @@
       "announceTargetSet": "警报将发送至{target}。",
       "activeCount": "{count, plural, other {# 条警报正在显示}}",
       "viewAlerts": "查看",
-      "deletedGroup": "已删除的分组"
+      "deletedGroup": "已删除的分组",
+      "heldUnder": "{label} · 被更高级别的警报覆盖，未在屏幕上显示"
     },
     "drill": {
       "switchLabel": "警报模式",

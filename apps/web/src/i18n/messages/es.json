@@ -363,7 +363,8 @@
       "announceTargetSet": "La alerta irá a {target}.",
       "activeCount": "{count, plural, one {# alerta activa} other {# alertas activas}}",
       "viewAlerts": "Ver",
-      "deletedGroup": "un grupo eliminado"
+      "deletedGroup": "un grupo eliminado",
+      "heldUnder": "{label} · en espera bajo una alerta de mayor prioridad, no está en pantalla"
     },
     "drill": {
       "switchLabel": "Modo de alerta",

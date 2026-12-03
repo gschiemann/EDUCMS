@@ -363,7 +363,8 @@
       "announceTargetSet": "Alert will go to {target}.",
       "activeCount": "{count, plural, one {# alert is on} other {# alerts are on}}",
       "viewAlerts": "View",
-      "deletedGroup": "a deleted group"
+      "deletedGroup": "a deleted group",
+      "heldUnder": "{label} · held under a higher alert, not on screens"
     },
     "drill": {
       "switchLabel": "Alert mode",
