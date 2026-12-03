@@ -5869,7 +5869,8 @@ function touchIcon(name?: string) {
 // hundred pixels wide it drew at full screen size. Every length here is
 // multiplied by that scale; on a screen and in Preview the variable is unset,
 // the factor is 1 and nothing changes. Plain calc/var/clamp only: this ships
-// to Chromium-83 LED controllers (no container units, no <style> block).
+// to Chromium-83 LED controllers (no container units, no <style> block), and
+// the spacing is margins, not flex `gap`, which Chromium 83 ignores.
 function scaled(css: string): string {
   return `calc(${css} * var(--builder-canvas-scale, 1))`;
 }
@@ -5894,7 +5895,7 @@ export function TouchButtonWidget({ config }: { config: any }) {
         ariaLabel={label}
         testId="touch-button"
         onActivate={() => fireTouchAction(action)}
-        className="w-full h-full flex items-center justify-center gap-3 font-bold shadow-lg active:shadow-md"
+        className="w-full h-full flex items-center justify-center font-bold shadow-lg active:shadow-md"
         style={{
           background: bg,
           color,
@@ -5903,7 +5904,7 @@ export function TouchButtonWidget({ config }: { config: any }) {
         }}
       >
         {icon}
-        <span data-field="label" className="truncate" style={{ whiteSpace: 'pre-wrap' as const }}>{label}</span>
+        <span data-field="label" className="truncate" style={{ whiteSpace: 'pre-wrap' as const, marginLeft: icon ? scaled('0.75rem') : undefined }}>{label}</span>
       </TouchPressable>
     </div>
   );
@@ -5921,7 +5922,6 @@ export function TouchMenuWidget({ config }: { config: any }) {
       className="absolute top-0 right-0 bottom-0 left-0 flex"
       style={{
         flexDirection: orientation === 'horizontal' ? 'row' : 'column',
-        gap: scaled(`${gap}px`),
         padding: scaled('12px'),
       }}
       data-testid="touch-menu"
@@ -5943,8 +5943,10 @@ export function TouchMenuWidget({ config }: { config: any }) {
             ariaLabel={b.label}
             testId={`touch-menu-item-${i}`}
             onActivate={() => fireTouchAction(action)}
-            className="flex-1 flex items-center justify-center gap-2 font-bold shadow-md"
+            className="flex-1 flex items-center justify-center font-bold shadow-md"
             style={{
+              // The space between rows (a margin: Chromium 83 has no flex gap).
+              ...(i > 0 ? (orientation === 'horizontal' ? { marginLeft: scaled(`${gap}px`) } : { marginTop: scaled(`${gap}px`) }) : {}),
               background: b.bgColor || '#1e293b',
               color: b.color || '#ffffff',
               borderRadius: scaled('14px'),
@@ -5953,7 +5955,7 @@ export function TouchMenuWidget({ config }: { config: any }) {
             }}
           >
             {icon}
-            <span className="truncate">{b.label}</span>
+            <span className="truncate" style={icon ? { marginLeft: scaled('0.5rem') } : undefined}>{b.label}</span>
           </TouchPressable>
         );
       })}

@@ -6,7 +6,7 @@
 import {
   defaultTapActionFor, startPage, unreachablePages, zonesAfterPageDelete, zonesForPage, zonesLinkingTo,
 } from '../pages';
-import { CANVAS_SCALE_VAR, canvasScale, scaleFontSizeRules, toDesignPx } from '../canvas-scale';
+import { CANVAS_SCALE_VAR, canvasScale, findDesignStage, readCanvasScale, scaleFontSizeRules, toDesignPx } from '../canvas-scale';
 import { canonicalWidgetType, isTouchPointTile, seedDefaultConfig, useBuilderStore } from '../useBuilderStore';
 import { widgetLabel } from '../constants';
 import { resolveDropSize } from '../drop-sizes';
@@ -79,6 +79,18 @@ describe('deleting a page', () => {
     expect(s.activeSceneId).toBe('home');
     expect(s.isDirty).toBe(false);
   });
+
+  it('Undo cannot bring back a deleted page\'s widgets (the page is gone on the server)', () => {
+    initStore(zones, [scene('home', 'Home', 0, true), scene('lunch', 'Lunch', 1)]);
+    // An edit before the delete leaves an undo step that still holds the page's widgets.
+    useBuilderStore.getState().updateZone('logo', { x: 30 }, true);
+    expect(useBuilderStore.getState().past.length).toBeGreaterThan(0);
+    useBuilderStore.getState().removePage('lunch');
+    expect(useBuilderStore.getState().past).toEqual([]);
+    expect(useBuilderStore.getState().future).toEqual([]);
+    useBuilderStore.getState().undo();
+    expect(useBuilderStore.getState().zones.some((z) => z.sceneId === 'lunch')).toBe(false);
+  });
 });
 
 describe('Home / Back / Close tiles land already linked to the start page', () => {
@@ -138,6 +150,10 @@ describe('the "Touch Button" and "Touch Menu" tiles are real widgets, not hotspo
     initStore([zone('ph', 'home', { widgetType: 'EMPTY', x: 0, y: 0, width: 100, height: 100 })], [scene('home', 'Home', 0, true)]);
     useBuilderStore.getState().setZoneWidget('ph', 'TEXT', 'text-basic', undefined);
     expect(useBuilderStore.getState().zones[0]).toMatchObject({ width: 100, height: 100 });
+    // …and a slot the user placed and sized keeps its place for a button too.
+    initStore([zone('slot', 'home', { widgetType: 'EMPTY', x: 5, y: 70, width: 30, height: 20 })], [scene('home', 'Home', 0, true)]);
+    useBuilderStore.getState().setZoneWidget('slot', 'TOUCH_BUTTON', 'touch-button-basic', undefined);
+    expect(useBuilderStore.getState().zones[0]).toMatchObject({ widgetType: 'TOUCH_BUTTON', x: 5, y: 70, width: 30, height: 20 });
   });
 
   it('a tap tile on a portrait canvas is square, not a tall sliver; landscape is unchanged', () => {
@@ -179,6 +195,93 @@ describe('the canvas is a scale model of the screen', () => {
   it('a size measured on the canvas is reported as the screen pixels it stands for', () => {
     expect(toDesignPx(12, 0.25)).toBe(48);
     expect(toDesignPx(48, 1)).toBe(48);
+  });
+
+  // jsdom has no layout, so each box states its laid-out size (offset*/client*)
+  // and its drawn size (getBoundingClientRect) — the two a transform separates.
+  // `fixed` gives it a fixed inline px size, the signature of a design stage.
+  const box = (tag: string, laid: [number, number], drawn: [number, number], children: HTMLElement[] = [], fixed = false) => {
+    const el = document.createElement(tag);
+    Object.defineProperty(el, 'offsetWidth', { value: laid[0] });
+    Object.defineProperty(el, 'offsetHeight', { value: laid[1] });
+    Object.defineProperty(el, 'clientWidth', { value: laid[0] });
+    Object.defineProperty(el, 'clientHeight', { value: laid[1] });
+    if (fixed) { el.style.width = `${laid[0]}px`; el.style.height = `${laid[1]}px`; }
+    el.getBoundingClientRect = () => ({ width: drawn[0], height: drawn[1], x: 0, y: 0, top: 0, left: 0, right: drawn[0], bottom: drawn[1], toJSON: () => ({}) }) as DOMRect;
+    for (const c of children) el.appendChild(c);
+    return el;
+  };
+  const stageBox = (laid: [number, number], drawn: [number, number]) => box('div', laid, drawn, [], true);
+
+  it('finds a design-size stage shrunk to fit the widget (HS boards, scoreboards), several levels down', () => {
+    const stage = stageBox([3840, 2160], [400, 225]);
+    const body = box('div', [400, 225], [400, 225], [box('div', [400, 225], [400, 225], [box('div', [400, 225], [400, 225], [stage])])]);
+    expect(findDesignStage(body)).toBe(stage);
+  });
+
+  it('finds a small stage drawn LARGER than its design size (a 300 px rainbow countdown in a wide zone)', () => {
+    // Laid out 300 x 300, fitted to a 395 x 200 body: drawn 200 x 200 (scale 0.67)…
+    const fitted = stageBox([300, 300], [200, 200]);
+    expect(findDesignStage(box('div', [395, 200], [395, 200], [fitted]))).toBe(fitted);
+    // …and in a 600 x 520 body: drawn 520 x 520, scale 1.73 — bigger than its layout box.
+    const upscaled = stageBox([300, 300], [520, 520]);
+    expect(findDesignStage(box('div', [600, 520], [600, 520], [upscaled]))).toBe(upscaled);
+  });
+
+  it('finds a stage the canvas happens to draw at exactly its design size (inline scale(1))', () => {
+    // A 300 px rainbow stage in a zone 300 px wide on the canvas: measured
+    // scale 1, but it still lays its text out in stage pixels.
+    const atOne = stageBox([300, 300], [300, 300]);
+    atOne.style.transform = 'scale(1)';
+    expect(findDesignStage(box('div', [300, 300], [300, 300], [atOne]))).toBe(atOne);
+    // The same box with no scale transform is laid out in canvas px: not a stage.
+    expect(findDesignStage(box('div', [300, 300], [300, 300], [stageBox([300, 300], [300, 300])]))).toBeNull();
+    // Before its first fit (scale(0)) it is still not claimed.
+    const unfitted = stageBox([300, 300], [0, 0]);
+    unfitted.style.transform = 'scale(0)';
+    expect(findDesignStage(box('div', [300, 300], [300, 300], [unfitted]))).toBeNull();
+  });
+
+  it('measures the stage against the canvas zoom, not the page', () => {
+    // Canvas zoomed 2x: the body is laid out 400 wide and drawn 800 wide.
+    const stage = stageBox([3840, 2160], [800, 450]);
+    expect(findDesignStage(box('div', [400, 225], [800, 450], [stage]))).toBe(stage);
+    // A fixed-size box drawn at its own size under that zoom is not scaled.
+    expect(findDesignStage(box('div', [400, 225], [800, 450], [stageBox([400, 225], [800, 450])]))).toBeNull();
+  });
+
+  it('text fitters, tickers, lists, small pulsing badges, rotated boxes and unfitted stages are not claimed', () => {
+    const ticker = box('div', [5000, 60], [5000, 60]);
+    const list = box('ul', [400, 900], [400, 900]);
+    // FitScaler / FitOneLine: content laid out in canvas px and shrunk, no fixed size.
+    const fitter = box('div', [620, 300], [400, 194]);
+    const pulse = stageBox([80, 40], [64, 32]);
+    const rotated = stageBox([400, 200], [200, 400]);
+    const unscaled = stageBox([400, 225], [400, 225]);
+    expect(findDesignStage(box('div', [400, 225], [400, 225], [ticker, list, fitter, pulse, rotated, unscaled]))).toBeNull();
+    // Before HsStage measures, the stage is drawn at scale(0): not claimed yet
+    // (BuilderZone looks again once it has fitted itself).
+    expect(findDesignStage(box('div', [400, 225], [400, 225], [stageBox([3840, 2160], [0, 0])]))).toBeNull();
+    // No layout yet (zero-size body): nothing is claimed.
+    expect(findDesignStage(box('div', [0, 0], [0, 0], [stageBox([3840, 2160], [400, 225])]))).toBeNull();
+  });
+
+  it('the size readers use the factor the element itself inherits (1 inside a stage, 1 off the canvas)', () => {
+    const canvas = document.createElement('div');
+    canvas.setAttribute('data-template-canvas', '');
+    canvas.style.setProperty(CANVAS_SCALE_VAR, '0.25');
+    const field = document.createElement('span');
+    canvas.appendChild(field);
+    document.body.appendChild(canvas);
+    try {
+      expect(readCanvasScale(canvas)).toBe(0.25);
+      field.style.setProperty(CANVAS_SCALE_VAR, '1');
+      expect(readCanvasScale(field)).toBe(1);
+      expect(toDesignPx(200, readCanvasScale(field))).toBe(200);
+      expect(readCanvasScale(document.createElement('span'))).toBe(1);
+    } finally {
+      canvas.remove();
+    }
   });
 });
 
@@ -240,6 +343,14 @@ describe('Review checks the touch wiring, not only sizes', () => {
   it('a Button list row counts as a way to reach a page', () => {
     const menu = zone('menu', 'home', { widgetType: 'TOUCH_MENU', defaultConfig: { buttons: [{ label: 'Visitors', goToPage: 'lost' }, { label: 'Lunch', goToPage: 'lunch' }] } });
     expect(unreachablePages(pages, [menu])).toEqual([]);
+  });
+
+  it('a link saved the older way (a Button\'s own action, a row\'s action) still counts, and is not "does nothing"', () => {
+    const legacyButton = zone('old-btn', 'home', { widgetType: 'TOUCH_BUTTON', defaultConfig: { label: 'Visitors', action: { type: 'goto-scene', target: 'lost' } } });
+    const legacyMenu = zone('old-menu', 'home', { widgetType: 'TOUCH_MENU', defaultConfig: { buttons: [{ label: 'Lunch', action: { type: 'goto-scene', target: 'lunch' } }] } });
+    expect(unreachablePages(pages, [legacyButton, legacyMenu])).toEqual([]);
+    const ids = computeSuggestions({ zones: [legacyButton, legacyMenu], screenWidth: 1080, screenHeight: 1920, isTouchEnabled: true, scenes: pages }).map((x) => x.id);
+    expect(ids.filter((id) => id.startsWith('noaction:') || id.startsWith('unreachable:'))).toEqual([]);
   });
 
   it('a signage template, or a caller that passes no pages, gets none of these', () => {

@@ -498,6 +498,166 @@ test.describe('a basic user builds a touch template from scratch', () => {
     expect(m.board.height).toBeGreaterThan(520);
   });
 
+  // HS boards, scoreboards and the rainbow boards lay their text out at a fixed
+  // design size and fit that stage to the zone with a transform: they were to
+  // scale on the canvas before the canvas factor existed, and must not get it a
+  // second time. Measured as the DRAWN text size (CSS px x the stage's own
+  // transform scale) as a share of the zone's drawn width, which is the same
+  // number on the canvas and in Preview when the canvas is a true scale model.
+  // The stage's scale is read off the nearest element with an inline scale
+  // transform, so a decorative animation on the text does not count.
+  const drawnTextShare = (page: Page, zoneSel: string, fieldSel: string) => page.evaluate(([zs, fs]) => {
+    const zone = document.querySelector<HTMLElement>(zs);
+    if (!zone) return null;
+    const zr = zone.getBoundingClientRect();
+    let best = 0;
+    for (const el of Array.from(zone.querySelectorAll<HTMLElement>(fs))) {
+      const ownText = Array.from(el.childNodes).some((n) => n.nodeType === 3 && (n.textContent || '').trim());
+      if (!ownText && fs === '*') continue;
+      const stage = el.closest<HTMLElement>('[style*="scale("]');
+      if (!stage || !(stage.offsetWidth > 0)) continue;
+      const px = parseFloat(getComputedStyle(el).fontSize) * (stage.getBoundingClientRect().width / stage.offsetWidth);
+      if (px > best) best = px;
+    }
+    return best > 0 && zr.width > 0 ? best / zr.width : null;
+  }, [zoneSel, fieldSel] as const);
+  // The largest CSS font size in a zone, read as measureZoneFontSize reads it.
+  const largestCssText = (page: Page, zoneSel: string) => page.evaluate((sel) => {
+    let best = 0;
+    for (const el of Array.from(document.querySelector(sel)?.querySelectorAll('*') ?? [])) {
+      if (!(el.textContent || '').trim()) continue;
+      const fs = parseFloat(getComputedStyle(el).fontSize);
+      if (Number.isFinite(fs) && fs > best) best = fs;
+    }
+    return best;
+  }, zoneSel);
+  const openPreview = async (page: Page) => {
+    await page.getByRole('button', { name: /fullscreen preview/i }).click();
+    return page.getByRole('dialog', { name: /^Preview:/ });
+  };
+
+  test('a board on its own design-size stage (HS) is not scaled a second time, and its size stepper shows and saves stage pixels', async ({ page }) => {
+    const s = newServer();
+    seed(s, { touch: false, zones: [{ id: 'z-hs', widgetType: 'HS_VARSITY', x: 0, y: 0, width: 100, height: 30, defaultConfig: { _styles: { schoolInitials: { fontSize: 200 } } } }] });
+    await mockApi(page, s);
+    await openBuilder(page);
+    const onCanvas = zoneOfType(page, 'HS_VARSITY');
+    await expect(onCanvas.locator('[data-field="schoolInitials"]')).toBeVisible({ timeout: 20_000 });
+
+    // What the screen draws: Preview.
+    const preview = await openPreview(page);
+    await expect(preview.locator('[data-preview-zone="z-hs"] [data-field="schoolInitials"]')).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(500); // the stage fits on the next frames
+    const previewShare = await drawnTextShare(page, '[data-preview-zone="z-hs"]', '[data-field="schoolInitials"]');
+    const previewLargest = await largestCssText(page, '[data-preview-zone="z-hs"]');
+    await page.keyboard.press('Escape');
+    await expect(preview).toBeHidden();
+    expect(previewShare).not.toBeNull();
+    expect(previewLargest).toBeGreaterThan(0);
+
+    // The 200 px field is drawn at the same share of the board on the canvas.
+    const canvasRatio = async () => ((await drawnTextShare(page, '[data-template-canvas] [data-zone-id="z-hs"]', '[data-field="schoolInitials"]')) ?? 0) / previewShare!;
+    await expect.poll(canvasRatio, { timeout: 8_000, message: 'canvas share / Preview share of a 200 px HS field' }).toBeGreaterThan(0.85);
+    expect(await canvasRatio()).toBeLessThan(1.15);
+
+    // Select the board: Properties' "Font size" shows the size its text is
+    // drawn at when none is set (the placeholder), in the board's own (stage)
+    // pixels, the size Preview and the screen use — not that size divided by
+    // the canvas factor — so one "+" saves 2 px more, not 2 to 4 times more.
+    await onCanvas.click({ position: { x: 6, y: 6 } });
+    const panel = page.locator('[data-properties-panel]').first();
+    const size = panel.getByRole('spinbutton', { name: 'Font size', exact: true }).first();
+    await expect(size).toBeVisible({ timeout: 10_000 });
+    await expect.poll(async () => Number(await size.getAttribute('placeholder')), { timeout: 10_000 }).toBeGreaterThan(0);
+    const shown = Number(await size.getAttribute('placeholder'));
+    expect(shown / previewLargest, `stepper shows ${shown}, Preview draws ${previewLargest}`).toBeGreaterThan(0.85);
+    expect(shown / previewLargest, `stepper shows ${shown}, Preview draws ${previewLargest}`).toBeLessThan(1.15);
+    await panel.getByRole('button', { name: 'Increase font size' }).first().click();
+    await expect(size).toHaveValue(String(shown + 2));
+    await expect(onCanvas.locator('[data-widget-content][data-design-stage="true"]')).toHaveCount(1);
+  });
+
+  test('a small design-size stage drawn LARGER than its design size (rainbow countdown) is not scaled a second time either', async ({ page }) => {
+    const s = newServer();
+    seed(s, { touch: false, zones: [{ id: 'z-cd', widgetType: 'COUNTDOWN', x: 0, y: 0, width: 60, height: 100, defaultConfig: { theme: 'rainbow-animated', staticDays: 5, fontSize: 40 } }] });
+    // Landscape, so the 300 x 300 stage is drawn about twice its design size on the canvas.
+    s.template = { ...s.template!, screenWidth: 1920, screenHeight: 1080, orientation: 'LANDSCAPE' };
+    await mockApi(page, s);
+    await openBuilder(page);
+    const onCanvas = zoneOfType(page, 'COUNTDOWN');
+    await expect(onCanvas.locator('.rar-stage')).toBeVisible({ timeout: 20_000 });
+
+    const preview = await openPreview(page);
+    await expect(preview.locator('[data-preview-zone="z-cd"] .rar-stage')).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(500);
+    const previewShare = await drawnTextShare(page, '[data-preview-zone="z-cd"]', '*');
+    await page.keyboard.press('Escape');
+    await expect(preview).toBeHidden();
+    expect(previewShare).not.toBeNull();
+
+    const stageScale = await onCanvas.locator('.rar-stage').evaluate((el) => (el as HTMLElement).getBoundingClientRect().width / (el as HTMLElement).offsetWidth);
+    expect(stageScale, 'the stage is drawn larger than its design size on the canvas').toBeGreaterThan(1.25);
+    const canvasRatio = async () => ((await drawnTextShare(page, '[data-template-canvas] [data-zone-id="z-cd"]', '*')) ?? 0) / previewShare!;
+    await expect.poll(canvasRatio, { timeout: 8_000, message: 'canvas share / Preview share of 40 px countdown text' }).toBeGreaterThan(0.85);
+    expect(await canvasRatio()).toBeLessThan(1.15);
+    await expect(onCanvas.locator('[data-widget-content][data-design-stage="true"]')).toHaveCount(1);
+  });
+
+  test('a Button list row with "Opens page" opens that page in Preview and on a screen with touch', async ({ page, browser }) => {
+    const s = newServer();
+    seed(s, {
+      touch: true,
+      scenes: [{ id: 'scene-home', name: 'Home' }, { id: 'scene-lunch', name: 'Lunch' }],
+      zones: [
+        { id: 'z-welcome', widgetType: 'TEXT', sceneId: 'scene-home', x: 10, y: 5, width: 80, height: 10, defaultConfig: { content: 'Welcome' } },
+        { id: 'z-menu', widgetType: 'TOUCH_MENU', sceneId: 'scene-home', x: 10, y: 30, width: 80, height: 30, defaultConfig: { buttons: [{ label: 'Lunch', goToPage: 'scene-lunch' }, { label: 'Library' }] } },
+        { id: 'z-pizza', widgetType: 'TEXT', sceneId: 'scene-lunch', x: 10, y: 5, width: 80, height: 10, defaultConfig: { content: 'Today: pizza' } },
+      ],
+    });
+    await mockApi(page, s);
+    await openBuilder(page);
+
+    const preview = await openPreview(page);
+    await expect(preview.getByText('Welcome', { exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(preview.getByText('Today: pizza', { exact: true })).toHaveCount(0);
+    await preview.locator('[data-testid="touch-menu-item-0"]').click();
+    await expect(preview.getByText('Today: pizza', { exact: true })).toBeVisible();
+    await expect(preview.getByText('Welcome', { exact: true })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(preview).toBeHidden();
+
+    const { context, screen } = await openOnScreen(browser, s, 'touch-menu-row');
+    try {
+      const glass = screen.locator('[data-edu-player-root="template"]');
+      await expect(glass.getByText('Welcome', { exact: true })).toBeVisible({ timeout: 60_000 });
+      await expect(glass.getByText('Today: pizza', { exact: true })).toHaveCount(0);
+      await glass.locator('[data-testid="touch-menu-item-0"]').tap();
+      await expect(glass.getByText('Today: pizza', { exact: true })).toBeVisible();
+      await expect(glass.getByText('Welcome', { exact: true })).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a gallery card draws the start page (and what is on every page), not every page on top of each other', async ({ page }) => {
+    const s = newServer();
+    seed(s, {
+      touch: true,
+      scenes: [{ id: 'scene-home', name: 'Home' }, { id: 'scene-lunch', name: 'Lunch' }],
+      zones: [
+        { id: 'z-home', widgetType: 'TEXT', sceneId: 'scene-home', x: 10, y: 5, width: 80, height: 10, defaultConfig: { content: 'Front desk welcome' } },
+        { id: 'z-lunch', widgetType: 'TEXT', sceneId: 'scene-lunch', x: 10, y: 5, width: 80, height: 10, defaultConfig: { content: 'Today: pizza' } },
+        { id: 'z-shared', widgetType: 'TEXT', sceneId: null, x: 10, y: 80, width: 80, height: 10, defaultConfig: { content: 'Shared footer' } },
+      ],
+    });
+    await mockApi(page, s);
+    await page.goto(`/${SCHOOL_ID}/templates`, { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('button', { name: /^Edit\b/ }).first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText('Front desk welcome', { exact: true }).first()).toBeAttached({ timeout: 30_000 });
+    await expect(page.getByText('Shared footer', { exact: true }).first()).toBeAttached();
+    await expect(page.getByText('Today: pizza', { exact: true })).toHaveCount(0);
+  });
+
   test('an image can be dragged on the canvas', async ({ page }) => {
     const s = newServer();
     seed(s, { touch: false, zones: [{ id: 'z-pic', widgetType: 'IMAGE', x: 20, y: 20, width: 50, height: 25, defaultConfig: { assetUrl: 'http://api.invalid/api/v1/assets/pic.png', fitMode: 'cover' } }] });
@@ -623,6 +783,25 @@ test.describe('a basic user builds a touch template from scratch', () => {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await tab(page, /^widgets$/i).waitFor({ state: 'visible', timeout: 60_000 });
     await expect(zoneOfType(page, 'TEXT')).toHaveCount(2);
+    await expect(page.getByText(/You have unsaved changes/)).toHaveCount(0);
+  });
+
+  test('choosing "Leave" without saving does not bring those edits back as a crash recovery', async ({ page }) => {
+    const s = newServer();
+    seed(s, { touch: true, scenes: [{ id: 'scene-home', name: 'Home' }], zones: [{ id: 'z-title', widgetType: 'TEXT', sceneId: 'scene-home', defaultConfig: { content: 'Hello', fontSize: 48 } }] });
+    await mockApi(page, s);
+    await openBuilder(page);
+
+    await addWidget(page, 'text', 'Text');
+    await expect(zoneOfType(page, 'TEXT')).toHaveCount(2);
+    await page.waitForTimeout(4_500); // the local draft is written 3 s after an edit
+    await page.getByRole('button', { name: 'Back to template gallery' }).click();
+    await page.getByRole('button', { name: 'Leave', exact: true }).click();
+    await expect(page).not.toHaveURL(/\/templates\/builder\//);
+
+    await openBuilder(page);
+    await expect(zoneOfType(page, 'TEXT')).toHaveCount(1);
+    await page.waitForTimeout(1_000);
     await expect(page.getByText(/You have unsaved changes/)).toHaveCount(0);
   });
 });

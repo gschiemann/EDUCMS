@@ -151,13 +151,25 @@ export function unreachablePages<S extends PageLike>(
   if (scenes.length < 2) return [];
   const start = startPage(scenes);
   const reached = new Set<string>();
+  // A link saved before "Opens page" lives in the widget's own `action` (a
+  // Button) or in a row's `action` (a Button list): those reach a page too.
+  const legacyTarget = (a: unknown): string => {
+    const x = a as { type?: unknown; target?: unknown } | null | undefined;
+    return x && x.type === 'goto-scene' && typeof x.target === 'string' ? x.target : '';
+  };
   for (const z of zones) {
     const target = goToPageTarget(z);
     if (target) reached.add(target);
-    const buttons = (z.defaultConfig as { buttons?: unknown } | null | undefined)?.buttons;
+    const cfg = z.defaultConfig as { buttons?: unknown; action?: unknown } | null | undefined;
+    const own = legacyTarget(cfg?.action);
+    if (own) reached.add(own);
+    const buttons = cfg?.buttons;
     if (Array.isArray(buttons)) for (const b of buttons) {
-      const page = (b as { goToPage?: unknown } | null)?.goToPage;
+      const row = b as { goToPage?: unknown; action?: unknown } | null;
+      const page = row?.goToPage;
       if (typeof page === 'string' && page) reached.add(page);
+      const rowTarget = legacyTarget(row?.action);
+      if (rowTarget) reached.add(rowTarget);
     }
   }
   return scenes.filter((s) => s.id !== start?.id && !reached.has(s.id));

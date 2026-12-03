@@ -65,7 +65,9 @@ const OVERLAP_MIN_RATIO = 0.35; // intersection ≥35% of the smaller block = a 
  */
 function isPlainButton(z: Zone): boolean {
   const type = String(z.widgetType || '').toUpperCase();
-  if (type === 'TOUCH_BUTTON') return true;
+  // A Button saved with its own `action` (before "When tapped" moved to the
+  // zone) still works on the screen: TouchButtonWidget fires it.
+  if (type === 'TOUCH_BUTTON') return !(z.defaultConfig as { action?: { type?: unknown } } | null | undefined)?.action?.type;
   if (type !== 'TOUCH_POINT') return false;
   const variant = String((z.defaultConfig as { variant?: unknown } | null | undefined)?.variant || 'hotspot').toLowerCase().replace(/^touch-/, '');
   return variant !== 'qr';

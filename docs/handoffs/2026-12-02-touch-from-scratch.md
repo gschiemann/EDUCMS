@@ -6,7 +6,8 @@ No schema change, no migration, no environment variable, no new periodic call. N
 path or the alert UI changed (one shared component, the colour picker, is used by the broadcast composer;
 see Risk). Written by Claude Opus 5.5 in Claude Code. An earlier session on the same branch stopped
 before committing; this one reviewed its uncommitted work, corrected five things in it (listed under
-Review) and finished it.
+Review) and finished it. A verifier then refuted the first commit (the canvas scale drew stage-based
+boards a second time smaller); repair round 1, which fixes that, is under Review and Evidence.
 
 ## Situation
 
@@ -53,7 +54,11 @@ template, page delete piling widgets onto Home, a false "tab crashed" banner).
   as `--builder-canvas-scale`; `BuilderZone` multiplies every px font-size override by it; the size
   readers (`measureZoneFontSize`, the bottom bar stepper) convert back to screen pixels. The Button and
   Button list multiply their own lengths by the same variable (unset on a screen and in Preview, so the
-  factor there is 1 and the screen is unchanged).
+  factor there is 1 and the screen is unchanged). A widget that draws its own fixed design-size stage and
+  fits it to the zone with a transform (HS / MS / fitness boards through `HsStage`, the scoreboards and
+  meet boards, the rainbow boards, the music player, CTS) was already to scale; `BuilderZone` finds such
+  a stage from the DOM (`findDesignStage`) and sets the variable back to 1 on that widget's body, and the
+  size readers use the value the element inherits (repair round 1, below).
 - **T05 Image drag.** `BuilderZone` cancels the browser's native drag inside a widget body, which had
   turned a press on an `<img>` into `dragstart` + `pointercancel`.
 - **T06 Touch is findable.** The create question (`CreateTemplateFlow.tsx`, `create-template-flow.ts`,
@@ -145,6 +150,23 @@ from the URL path, because a page delete now carries `?zones=delete`. Its assert
   `calc`/`var`/`clamp` (Chromium 83 has all three), and add no `<style>` block. A Button list row with
   "Opens page" sends the same event a zone's Go to page already sends. A button saved with `bgColor`
   still draws it.
+- **Stage detection (builder only).** `findDesignStage` is a DOM test, not a type list. A stage is an
+  element with a fixed px width and height on its own inline style, drawn at a uniform transform scale of
+  that size (shrunk or enlarged by more than 2%, measured against the canvas zoom, or carrying its own
+  inline `scale(...)` at any scale), covering at least half the widget in one direction: the signature every stage in the widget library shares (`HsStage`,
+  the scoreboards' and meet boards' fit hooks, the rainbow `ScaleWrap`, the music player, CTS). The text
+  fitters (`FitScaler`, `FitOneLine`) shrink content laid out in canvas px and have no fixed inline size,
+  so they keep the canvas factor, which is right for them. A false positive turns the factor off for that
+  one widget (its text is then drawn as before this change, not broken); a false negative draws it
+  smaller on the canvas than on the screen (the refuted bug). Every stage in the library writes its
+  `scale(...)` on the same inline style as its fixed size, so one the canvas happens to draw at exactly
+  its design size (a 300 px rainbow stage in a zone 300 px wide on the canvas) still counts. Known false
+  negative: a stage sized or scaled by a CSS class instead of an inline style (none in the library
+  today). It looks at
+  the widget at 0, 60, 300, 1000 and 2500 ms after it mounts or changes type, variant or theme, and
+  after DOM changes or a resize in it (debounced: one look 120 ms after the first change, one 800 ms
+  after the last), until a stage turns up, then stops. Layout is read only for elements with a fixed
+  inline size. Nothing on a screen runs it.
 - **Gallery list response.** Each zone gains a short `sceneId`; each template gains its pages (three
   small fields each; most templates have none).
 - **Page delete.** The new behaviour needs `?zones=delete`; without it the route behaves as before except
@@ -179,8 +201,8 @@ newer client against an older API gets the old move-to-Home behaviour.
   (all in Chromium 83) and the Taurus gates pass; the factor is 1 on a screen.
 - The APK's native player and a real touch panel were not used; the e2e taps the web player with
   touch emulation.
-- No e2e asserts that a gallery card draws only the start page; that path is covered by the list query
-  (real DB), `zonesForPage` (unit) and the same filter Preview uses (e2e).
+- The gallery-card e2e mocks the list API; that the real list query returns `sceneId` and the pages was
+  run against the throwaway Postgres above, not a deployed API.
 - Firefox was not run.
 
 ## Not fixed (with designs)
@@ -217,6 +239,17 @@ newer client against an older API gets the old move-to-Home behaviour.
   goes to the start page, not the previous page (T08); the selection toolbar still wraps to two rows at
   1440 px (T09); no "Are you still there?" notice before the idle return (T13, optional in the finding);
   "Pair a screen" does not come back to finish the assignment afterwards (T14).
+- **Left from the repair-round verifier's should-fix list (named so nobody assumes them done):**
+  - Thumbnails outside the gallery (`PlaylistPreviewThumb`, the screens page's `ExpectedThumb`) still
+    stack every page: `TemplateContentThumb` passes `template.scenes`, but the playlist and screen API
+    includes do not select scenes or zone `sceneId`. Fix: add `scenes { id, isDefault, sortOrder }` and
+    `sceneId` to those includes.
+  - Opening a blank touch board marks it unsaved at once (the placeholder is moved onto the new Home
+    page as an ordinary edit), so it asks "Leave without saving?" before the user has done anything and
+    the first Ctrl+Z un-assigns the placeholder. Design: assign without a history entry and mark clean,
+    or save the assignment with the page.
+  - T04 is still the largest gap for the stated goal: the ten "Touch & interactive" picture widgets are
+    still offered as touch widgets and do nothing when tapped (design and the owner decision above).
 
 ## Review
 
@@ -241,3 +274,57 @@ This session reviewed the earlier session's uncommitted work before finishing it
 Not a consequential class by `AGENTS.md` (no emergency path, auth, schema, CI or fleet action), but it
 changes a delete route and code that ships to screens, so a different-vendor review is recommended
 before merge: the page-delete route, `WidgetRenderer.tsx` Button / Button list, `usePages.ts`.
+
+### Repair round 1 (after the verifier refuted the first commit)
+
+The verifier passed the journey and most fixes in both engines, and refuted the commit on one point:
+T03's canvas factor also multiplied the font sizes of widgets that draw a fixed design-size stage and
+fit it with a transform (an `HS_VARSITY` field set to 200 px drew at 0.506 of its Preview size; the
+font-size stepper divided the stage's own pixels by the canvas factor, so one "+" could save a size 2
+to 4 times what the canvas showed). Done across four sessions (the first three stopped at a usage limit
+before committing; the third reviewed the earlier uncommitted work, kept it, closed one gap in it and
+ran the browsers; the fourth reviewed the diff again and committed):
+
+1. **Must-fix: stages keep their own scale.** `BuilderZone` finds a design-size stage in a widget body
+   and sets `--builder-canvas-scale` back to 1 on that body; `readCanvasScale` reads the value the
+   measured element inherits, so the steppers show (and "+" saves) the board's own pixels. The verifier
+   suggested marking each stage component; the DOM test was chosen instead because 47 widget files
+   draw through `HsStage` and seven more components fit their own stage, it covers a new stage widget without anyone
+   remembering to mark it, and no code that ships to screens changes. The second session replaced the
+   first session's test ("laid out 25% larger than the body, drawn no larger") with the fixed-inline-
+   size signature under Risk, because the first missed a small stage drawn LARGER than its design size
+   (a 300 px rainbow countdown in a wide zone) and could claim a text fitter, and its single look at
+   mount could run before a layout-effect stage (the scoreboards) had fitted itself; it now looks again
+   on a schedule and on changes. The third session added one more case: a stage the canvas happens to
+   draw at exactly its design size (measured scale 1, so "drawn scaled" could not see it) counts when it
+   carries its own inline `scale(...)`, which every stage in the library does (unit test). Two e2e tests
+   pin it: the verifier's `HS_VARSITY` 200 px field (canvas vs Preview within ±15 %, the stepper shows
+   Preview's size and "+" saves that + 2) and the rainbow countdown drawn about 1.9 times its design
+   size.
+2. **Should-fix done:** an e2e for "Leave clears the local draft"; an e2e for a Button list row with
+   "Opens page" in Preview and on the player with touch; an e2e for a gallery card drawing only the start
+   page (and the shared widgets); filling an EMPTY slot the user placed with a
+   touch tile keeps the slot's box (only the seeded full-screen placeholder is re-boxed); Review counts
+   a Button's own saved `action` and a Button list row's `action` (`isPlainButton`, `unreachablePages`);
+   the Button list's flex `gap` (ignored by Chromium 83) is margins; a page delete ends undo history,
+   so Ctrl+Z cannot bring back widgets on a page the server has already deleted (unit test red without
+   it).
+3. **Should-fix left, named under "Not fixed":** scenes in the playlist and screen thumbnails' API
+   includes (an API change outside this round's must-fix), a blank touch board marked unsaved on open
+   (marking it clean would leave the placeholder unassigned on the server, so a later fill would land on
+   every page; it needs the assignment saved with the page), and T04.
+
+**Evidence for repair round 1** (2026-12-03, same machine and method as Evidence above). Web
+`tsc --noEmit` clean; web jest over `template-builder` and `widgets` passes. On a production build of
+this tree, the new spec plus `builder-pages-strip`, `builder-tile-click-adds-widget`,
+`builder-media-editing`, `builder-apps-add-to-canvas`, `builder-brand-tab`,
+`template-preview-and-startup`, `website-tabs` and `board-font-editing`: **109 passed, 0 failed** in
+Chromium-1243 (10.0 min) and **109 passed** in WebKit (16.7 min), one worker, no retries. Red: a build
+with the stage reset, the Leave draft clear, the Button list row's "Opens page" and the gallery page
+filter undone fails exactly the five new tests (both HS / rainbow stage tests, the Button list row, the
+gallery card, Leave) in both engines; the other 11 pass. A fourth session (the one that committed)
+read the whole uncommitted diff, confirmed the source files are byte-identical to the copies those runs
+were built from, reran the light gates (i18n parity, inset serialization, request budget, rulebook,
+Taurus safety, scene CSS, variant registry, widget truth, font ceilings, mobile perf: all OK) and
+committed. Its own rebuild and browser rerun did not start (the machine's build lock was held by other
+work), so the browser evidence is the third session's.

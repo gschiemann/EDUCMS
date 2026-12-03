@@ -607,9 +607,12 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     // full-screen placeholder with a touch widget used to make a button the
     // size of the whole screen (the very first thing a touch builder adds);
     // it now lands at the size a dropped one gets, near the top. Every other
-    // widget still takes the placeholder's box, as before.
+    // widget still takes the placeholder's box, as before — and so does a
+    // touch widget filling a slot the user placed and sized themselves: only
+    // the full-screen one is re-boxed.
     const { screenWidth: sw, screenHeight: sh } = prev.meta;
-    const natural = zone.widgetType === 'EMPTY' && widgetType.startsWith('TOUCH_')
+    const fullScreenSlot = zone.x <= 0.5 && zone.y <= 0.5 && zone.width >= 99.5 && zone.height >= 99.5;
+    const natural = zone.widgetType === 'EMPTY' && fullScreenSlot && widgetType.startsWith('TOUCH_')
       ? (resolveDropSize(widgetType, variantId) ?? { w: 15, h: sw > 0 && sh > sw ? Math.round((15 * sw / sh) * 10) / 10 : 15 })
       : null;
     const box = natural ? { x: (100 - natural.w) / 2, y: 12, width: natural.w, height: natural.h } : {};
@@ -674,6 +677,12 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     set({
       scenes,
       zones: zonesAfterPageDelete(prev.zones, sceneId),
+      // The page is already gone on the server and the dialog says the delete
+      // cannot be undone. Undo history from before it would bring back
+      // widgets on a page that no longer exists (and the next Save would be
+      // refused for a dead page id), so it ends here.
+      past: [],
+      future: [],
       selectedIds: [],
       activeFieldName: null,
       activeMediaField: null,
