@@ -289,6 +289,34 @@ function extraWords(withNoPlace: string, withMadeUpPlace: string): string[] {
 describe('no registered weather look prints a place nobody set', () => {
   const registered = listVariants({ widgetType: 'WEATHER', includeHidden: true });
 
+  // Every registered look is a lazy proxy, and Jest compiles the look's module
+  // the first time one is drawn. On a loaded runner that compile has outlasted
+  // waitFor's one second, so the first look from each module failed with an
+  // empty container. Draw every look once here, with room for the compile, so
+  // the tests below time drawing and not compiling. A look that never draws
+  // still fails, here, by name.
+  beforeAll(async () => {
+    fetchWeatherMock.mockResolvedValue(null);
+    const realFetch = global.fetch;
+    global.fetch = jest.fn(() => new Promise<Response>(() => {})) as unknown as typeof fetch;
+    try {
+      for (const variant of registered) {
+        const view = mount(variant.render as unknown as Look, { ...(variant.defaultConfig || {}), location: '' }, 'player');
+        try {
+          await waitFor(() => expect(view.container.firstChild).not.toBeNull(), { timeout: 20_000 });
+        } catch (err) {
+          throw new Error(`weather look ${variant.id} never drew: ${(err as Error).message}`);
+        } finally {
+          view.unmount();
+        }
+      }
+    } finally {
+      global.fetch = realFetch;
+      cleanup();
+      fetchWeatherMock.mockReset();
+    }
+  }, 120_000);
+
   it('reads the registry', () => {
     expect(registered.length).toBeGreaterThan(25);
   });
@@ -392,7 +420,12 @@ describe('useLiveWeather', () => {
       <RenderSurfaceProvider surface="player"><Probe config={{ location: 'Erie', tempF: 99 }} /></RenderSurfaceProvider>,
     );
     await waitFor(() => expect(fetchWeatherMock).toHaveBeenCalled());
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    // The reading lands from a resolved promise, outside act, so a fixed
+    // number of ticks raced React's scheduler on a loaded runner. Wait for the
+    // reading's own fields (its code and place), then check once more after
+    // settling that the typed temperature is still the one shown.
+    await waitFor(() => expect(getByTestId('t').textContent).toBe('99|°F|45|Erie, PA'));
+    await settle();
     expect(getByTestId('t').textContent).toBe('99|°F|45|Erie, PA');
   });
 
