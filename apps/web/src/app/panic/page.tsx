@@ -63,6 +63,7 @@ import { EmergencyTargetBar } from '@/components/emergency/EmergencyTargetBar';
 import { LiveDrillSwitch } from '@/components/emergency/LiveDrillSwitch';
 import { EmergencyTargetPicker } from '@/components/emergency/EmergencyTargetPicker';
 import { PanicActiveAlertsSheet } from '@/components/emergency/PanicActiveAlertsSheet';
+import { AlertDeliveryLine } from '@/components/emergency/AlertDeliveryLine';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { usePanicLayout, type PanicLayout } from '@/hooks/use-panic-layout';
 
@@ -338,6 +339,9 @@ export default function MobilePanicPage() {
 
     let cancelled = false;
     const check = async () => {
+      // 2026-12-02 — visible-only: a phone in a pocket runs no timer work
+      // (mobile-perf rule 1); returning to the page checks at once below.
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       try {
         // 2026-10-05 — reads every live alert WITH its target, not just the
         // tenant-wide status: a group / one-screen alert never touches
@@ -378,7 +382,9 @@ export default function MobilePanicPage() {
     // component scope and this local would shadow it inside the effect.
     // Same interval, same cadence, same cleanup.
     const poll = setInterval(check, 5000);
-    return () => { cancelled = true; clearInterval(poll); };
+    const onVisible = () => { if (document.visibilityState === 'visible') void check(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { cancelled = true; clearInterval(poll); document.removeEventListener('visibilitychange', onVisible); };
     // `t` is deliberately NOT a dependency (i18n X7, 2026-08-25). It is only
     // read inside `check()` at announce time, so it always sees the current
     // translator; adding it would tear down and restart the 5s all-clear poll
@@ -944,6 +950,7 @@ export default function MobilePanicPage() {
   if (phase === 'triggered') {
     const fired = TYPES.find((ty) => ty.id === firedType) || TYPES[2];
     const sent = sentAlert;
+    const sentListed = sent ? activeAlerts?.find((a) => isSameAlert(a, sent)) ?? null : null;
 
     // Admin just fired all-clear from the dashboard. Flash a green
     // "All Clear" confirmation before the polling effect transitions
@@ -999,6 +1006,13 @@ export default function MobilePanicPage() {
         <p className="text-white/80 mb-3 max-w-[300px] mx-auto text-center text-base font-semibold leading-snug" data-testid="panic-sent-summary">
           {targetSummary(t, typeName(fired.id), sent?.target ?? allScreens)}
         </p>
+        {/* 2026-12-02 — how far it got, from the all-clear read this page
+            already makes: "Sent to 24 screens · 21 confirmed showing". */}
+        {sentListed && (
+          <p className="text-white/80 mb-3 max-w-[300px] mx-auto text-center text-sm font-semibold leading-snug">
+            <AlertDeliveryLine alert={sentListed} testId="panic-sent-delivery" />
+          </p>
+        )}
         <p className="text-white/55 mb-8 max-w-[280px] mx-auto text-center text-sm leading-relaxed">
           {t('emergency.target.waitingForClear')}
         </p>

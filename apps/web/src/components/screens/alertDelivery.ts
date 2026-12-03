@@ -65,3 +65,38 @@ export function summarizeAlertDelivery(
   const names = unconfirmedNames.length > maxNames ? `${shown.join(', ')} +${unconfirmedNames.length - maxNames}` : shown.join(', ');
   return { total, confirmed, unconfirmedNames, line: { key: 'alertNotConfirmed', values: { count: unconfirmed.length, names } } };
 }
+
+/** What GET /emergency/active says about one alert's reach. */
+export interface AlertReachCounts {
+  /** Screens the alert was sent to. */
+  screenCount: number;
+  /** Screens whose own paint proof shows the alert since it was raised; absent from an older API. */
+  confirmedCount?: number | null;
+  triggeredAt?: string | null;
+}
+
+export interface AlertDeliveryCounts {
+  /** i18n key under `emergency.delivery`. */
+  key: 'sentConfirmed' | 'sentUnknown' | 'sentNone';
+  values: { total: number; confirmed: number };
+  /** Screens still unconfirmed once the wait has passed — 0 inside the wait. */
+  overdue: number;
+}
+
+/**
+ * "Sent to N screens · X confirmed showing" from the server's counts
+ * (2026-12-02). Claims only what the screens proved: with no count from the
+ * server it says how many it was sent to and nothing about the glass.
+ */
+export function alertDeliveryFromCounts(alert: AlertReachCounts, nowMs = Date.now()): AlertDeliveryCounts {
+  const total = Math.max(0, Math.floor(Number(alert.screenCount) || 0));
+  if (total === 0) return { key: 'sentNone', values: { total: 0, confirmed: 0 }, overdue: 0 };
+  const raw = alert.confirmedCount;
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    return { key: 'sentUnknown', values: { total, confirmed: 0 }, overdue: 0 };
+  }
+  const confirmed = Math.min(total, Math.max(0, Math.floor(raw)));
+  const sentAt = alert.triggeredAt ? Date.parse(alert.triggeredAt) : NaN;
+  const waited = Number.isFinite(sentAt) && nowMs - sentAt >= ALERT_CONFIRM_WAIT_MS;
+  return { key: 'sentConfirmed', values: { total, confirmed }, overdue: waited ? total - confirmed : 0 };
+}

@@ -143,7 +143,7 @@ describe('EmergencyOverlay — several alerts, each with its own all-clear', () 
     expect(list).toHaveTextContent('Lockdown — Gym group, 6 screens');
     expect(list).toHaveTextContent('Medical — Lobby, 1 screen');
     // Scoped alerts only: the copy does not claim every screen is locked.
-    expect(screen.getByText('Some screens are showing an emergency alert. The others play their normal schedule.')).toBeInTheDocument();
+    expect(screen.getByText('An emergency alert was sent to some screens. The others play their normal schedule.')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Lockdown — Gym group, 6 screens/ }));
     expect(screen.getByTestId('emergency-overlay-ending')).toHaveTextContent('Ending: Lockdown — Gym group, 6 screens');

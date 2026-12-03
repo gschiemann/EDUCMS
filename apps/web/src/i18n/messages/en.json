@@ -98,15 +98,15 @@
       "sendingTo": "Sending {summary}…"
     },
     "overlay": {
-      "srAlert": "Emergency active. All screens are currently locked and displaying the emergency override broadcast. Normal scheduling is suspended. To restore normal screen scheduling, type CLEAR and authorize the all-clear signal.",
+      "srAlert": "Emergency active. The emergency alert was sent to every screen. Normal scheduling is suspended. To restore normal screen scheduling, type CLEAR and authorize the all-clear signal.",
       "title": "EMERGENCY ACTIVE",
-      "desc": "All screens are currently locked and displaying the emergency override broadcast. Normal scheduling is suspended.",
+      "desc": "The emergency alert was sent to every screen. Normal scheduling is suspended.",
       "authLabel": "All-Clear Authorization",
       "authHint": "To restore normal screen scheduling, type <b>CLEAR</b> and authorize the all-clear signal.",
       "placeholder": "Type CLEAR",
       "submitting": "Submitting...",
       "terminate": "Terminate Emergency (All Clear)",
-      "descScoped": "Some screens are showing an emergency alert. The others play their normal schedule.",
+      "descScoped": "An emergency alert was sent to some screens. The others play their normal schedule.",
       "srAlertScoped": "Emergency active on some screens. To end an alert, choose it, type CLEAR and authorize the all-clear signal.",
       "alertsTitle": "Active alerts",
       "chooseAlert": "Choose the alert to end",
@@ -381,14 +381,20 @@
       "announceModeDrill": "Drill mode. The next alert will be a practice drill.",
       "announceModeLive": "Live mode. The next alert will be a real emergency.",
       "overlayTitle": "DRILL ACTIVE",
-      "overlayDesc": "Screens are showing drill content with a DRILL banner. This is a practice drill, not a real emergency.",
-      "overlaySr": "Emergency drill active. Screens are showing drill content. To end the drill, type CLEAR and authorize the all-clear.",
+      "overlayDesc": "Drill content was sent to the screens, with a DRILL banner. This is a practice drill, not a real emergency.",
+      "overlaySr": "Emergency drill active. Drill content was sent to the screens. To end the drill, type CLEAR and authorize the all-clear.",
       "terminate": "End Drill (All Clear)",
       "playerBanner": "DRILL — THIS IS A DRILL",
       "playerBannerSub": "Practice drill · Not a real emergency",
       "inProgress": "Drill in progress",
       "viewDrill": "View drill",
-      "dashboardDesc": "Screens are showing drill content with a DRILL banner. Practice only, not a real emergency."
+      "dashboardDesc": "Drill content was sent to the screens, with a DRILL banner. Practice only, not a real emergency."
+    },
+    "delivery": {
+      "sentConfirmed": "Sent to {total, plural, one {# screen} other {# screens}} · {confirmed} confirmed showing",
+      "sentUnknown": "Sent to {total, plural, one {# screen} other {# screens}}",
+      "sentNone": "No screen is set to receive this alert",
+      "overdue": "{count, plural, one {# screen hasn't confirmed — check it on the Screens page} other {# screens haven't confirmed — check them on the Screens page}}"
     }
   },
   "auth": {
@@ -2109,7 +2115,7 @@
     "retry": "Retry",
     "activeEmergency": "Active Emergency",
     "emergencyAlertActive": "Emergency Alert Active",
-    "emergencyOverrideAll": "All screens are displaying the emergency override.",
+    "emergencyOverrideAll": "An emergency alert was sent to every screen.",
     "emergencyConsole": "Emergency Console",
     "itemsNeedAttention": "{count, plural, one {# item needs attention} other {# items need attention}}",
     "allSystemsNormal": "All systems normal",

@@ -39,6 +39,7 @@ import {
   type SubmissionRow, useAllDisplaySchedules,
 } from '@/hooks/use-api';
 import { useAppStore } from '@/lib/store';
+import { ActiveAlertsDelivery } from '@/components/emergency/ActiveAlertsDelivery';
 import { useUIStore } from '@/store/ui-store';
 import { useEmergencyDrillOnly } from '@/hooks/use-emergency-drill';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -619,6 +620,7 @@ export default function DashboardPage() {
               <div className="text-[11px] font-bold tracking-widest uppercase opacity-90">{t('emergency.drill.drill')}</div>
               <div className="text-xl font-bold mt-0.5">{t('emergency.drill.inProgress')}</div>
               <div className="text-sm opacity-90 mt-0.5">{t('emergency.drill.dashboardDesc')}</div>
+              <ActiveAlertsDelivery tenantId={(user as { tenantId?: string } | null)?.tenantId ?? null} className="text-sm font-semibold mt-1 space-y-0.5" />
             </div>
             <Link
               href={`${tenantBase}/emergency/broadcast`}
@@ -640,6 +642,7 @@ export default function DashboardPage() {
               <div className="text-[11px] font-bold tracking-widest uppercase opacity-90">{t('dashboard.activeEmergency')}</div>
               <div className="text-xl font-bold mt-0.5">{emergencyMode || t('dashboard.emergencyAlertActive')}</div>
               <div className="text-sm opacity-90 mt-0.5">{t('dashboard.emergencyOverrideAll')}</div>
+              <ActiveAlertsDelivery tenantId={(user as { tenantId?: string } | null)?.tenantId ?? null} className="text-sm font-semibold mt-1 space-y-0.5" />
             </div>
             <Link
               href={`${tenantBase}/emergency/broadcast`}

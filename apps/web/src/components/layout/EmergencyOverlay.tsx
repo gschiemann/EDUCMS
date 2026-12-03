@@ -21,6 +21,7 @@ import {
   type ActiveAlert,
 } from '@/lib/emergency-target';
 import { EmergencyTriggerModal } from '@/components/emergency/EmergencyTriggerModal';
+import { AlertDeliveryLine } from '@/components/emergency/AlertDeliveryLine';
 
 /**
  * A stable key for one live alert. EMG-01 review round 2: a tenant-wide entry
@@ -482,6 +483,13 @@ export function EmergencyOverlay() {
                         </span>
                       )}
                     </button>
+                    {/* 2026-12-02 — how far this alert got, from the same list
+                        read (no request of its own): sent to N, X confirmed. */}
+                    <AlertDeliveryLine
+                      alert={a}
+                      testId="emergency-alert-delivery"
+                      className={`block mt-1 px-1 text-sm font-medium ${tone.hint}`}
+                    />
                   </li>
                 );
               })}

@@ -513,6 +513,51 @@ describe('GET /emergency/active — every live alert, each with its target', () 
   });
 });
 
+// 2026-12-02 — the operator is told what the screens PROVED: "Sent to N
+// screens · X confirmed showing", X from the paint proof each screen reports
+// (render-proof → PLAYER_EMERGENCY_PAINTED + lastRenderedHash `em:`), never
+// "All screens are displaying" from the trigger's own success.
+describe('GET /emergency/active — confirmed showing, from paint proofs', () => {
+  const painted = (w: any, id: string, hash: string, at: Date) =>
+    Object.assign(w.screens.get(id)!, { lastRenderedHash: hash, lastRenderedAt: at });
+  const entryOf = async (w: any, pick: (a: any) => boolean) =>
+    ((await w.emergency.activeAlerts(schoolAdmin)) as any).alerts.find(pick);
+
+  it('a group alert: counts only screens whose accepted paint is stamped after the send', async () => {
+    const w = makeWorld();
+    const gym: any = await w.emergency.triggerEmergency(trigger('group', GYM, 'lockdown'), schoolAdmin);
+    const isGym = (a: any) => a.alertId === gym.overrideId;
+    expect(await entryOf(w, isGym)).toMatchObject({ screenCount: 2, confirmedCount: 0 });
+
+    const later = new Date(Date.now() + 1_000);
+    painted(w, 'gym-1', 'em:abc', later);
+    // A proof left over from an earlier alert is not this alert's.
+    painted(w, 'gym-2', 'em:old', new Date(Date.now() - 3_600_000));
+    expect((await entryOf(w, isGym)).confirmedCount).toBe(1);
+
+    // Raised but not painted never counts.
+    painted(w, 'gym-2', 'pending|em:abc', later);
+    expect((await entryOf(w, isGym)).confirmedCount).toBe(1);
+
+    // Painted with a stale manifest is still a paint (same rule as the web).
+    painted(w, 'gym-2', 'unconfirmed|em:abc', later);
+    expect((await entryOf(w, isGym)).confirmedCount).toBe(2);
+  });
+
+  it('the whole-organisation alert: counts across every screen it reaches; ordinary content is not a paint', async () => {
+    const w = makeWorld();
+    await w.emergency.triggerEmergency(trigger('tenant', SCHOOL, 'weather'), schoolAdmin);
+    const isWhole = (a: any) => a.scopeType === 'tenant' && a.scopeId === SCHOOL;
+    const later = new Date(Date.now() + 1_000);
+    painted(w, 'lobby', 'em:w1', later);
+    painted(w, 'office', 'em:w1', later);
+    painted(w, 'front', 'pl:menu', later);
+    const entry = await entryOf(w, isWhole);
+    expect(entry.screenCount).toBe(SCHOOL_IDS.length);
+    expect(entry.confirmedCount).toBe(2);
+  });
+});
+
 describe('GET /tenants — the dashboard learns a targeted alert is live without a new poller', () => {
   it('flags a group / one-screen alert, and stops flagging it after its all-clear', async () => {
     const w = makeWorld();
