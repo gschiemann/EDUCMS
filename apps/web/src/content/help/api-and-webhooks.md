@@ -1,9 +1,9 @@
 ---
 title: REST API and webhooks
 category: Integrations
-updated: 2026-10-26
+updated: 2026-12-02
 excerpt: Connect your own systems to VenueOS with scoped API keys and signed webhooks — authentication, endpoints, rate limits and signature checks.
-<!-- Source of truth (2026-10-11): apps/api/src/api-keys/api-key-scopes.ts (scopes), auth/jwt-auth.guard.ts (vos_ keys, emergency deny), api-keys.service.ts (90/365-day expiry), webhooks/webhooks.service.ts + webhook-dispatch.service.ts (events, headers, signature, retries). Document only what an API key can really do; re-check these files before adding an endpoint here. -->
+<!-- Source of truth (2026-10-11): apps/api/src/api-keys/api-key-scopes.ts (scopes), auth/jwt-auth.guard.ts (vos_ keys, emergency deny), auth/api-key-alert-config.ts (alert setup deny), api-keys.service.ts (90/365-day expiry), webhooks/webhooks.service.ts + webhook-dispatch.service.ts (events, headers, signature, retries). Document only what an API key can really do; re-check these files before adding an endpoint here. -->
 ---
 
 # REST API and webhooks
@@ -59,6 +59,8 @@ Some areas are never available to scoped keys: sign-in and sessions, people and 
 ## Emergency alerts cannot be sent with an API key
 
 This is deliberate. Sending or clearing a lockdown, evacuation, weather or any other emergency alert always requires a **signed-in person** with emergency permissions, so every alert has a named human in the audit log. Every emergency request made with an API key is refused with 403, whatever the key's role or scopes. To *react* to an alert in another system (a PA bridge, a chat channel, a paging tool), use the `emergency.triggered` webhook below.
+
+The same goes for **alert setup**. No API key can change emergency alert content (the alert boards, a screen's own emergency and drill content, or any playlist, board or file an alert plays), GPIO relays and panic-button wiring, or floor plans and where screens sit on them. Those requests are refused with 403 and the code `API_KEY_ALERT_CONFIG_REFUSED`, whatever the key's role or scopes; reading them still works with the matching `read` scope. A signed-in admin makes these changes in the dashboard.
 
 ## Endpoints
 
@@ -149,6 +151,8 @@ Returns the new playlist in the same shape as above. A playlist shows on screens
 
 An **Editor** key cannot change a playlist that is live on screens — that needs approval, exactly like an Editor in the dashboard. Use an Admin key for live content.
 
+No key can change a playlist that an emergency alert plays (403, `API_KEY_ALERT_CONFIG_REFUSED`) — see above.
+
 ### List assets
 
 `GET /assets` — scope `content:read`, role Editor or higher.
@@ -229,7 +233,7 @@ Errors return a standard HTTP status with a JSON body containing a `message`, an
 | 400 | The request body or a parameter is invalid |
 | 401 | Missing, invalid, revoked or expired API key |
 | 402 | The account is view-only because of billing; reads still work |
-| 403 | The key's role or scopes do not allow this request, or it is an emergency action |
+| 403 | The key's role or scopes do not allow this request, or it is an emergency action or alert setup |
 | 404 | Not found in your organization |
 | 429 | Too many requests — slow down and retry |
 
