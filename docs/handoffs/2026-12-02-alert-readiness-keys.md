@@ -93,7 +93,16 @@ Wider targeted runs on the branch: API `src/auth/jwt-auth.guard src/emergency/em
 
 Gates (local): `check-i18n-parity` OK (7699 keys, en / es / zh), `check-tenant-isolation` OK (0 unscoped), `check-inset-serialization` OK, `check-mobile-perf` OK, `check-request-budget` OK, `check-rulebook` PASS, `check-env-declared` OK (no variable added).
 
-E2E — RESULTS_PLACEHOLDER
+E2E — prebuilt production server (`next build` with `NEXT_PUBLIC_API_URL=http://api.invalid/api/v1`, `E2E_PREBUILT=1`, one worker, no retries, Playwright 1.59.1). The build was made after the last change to web source; the later merge of `origin/master` (`beaf6db28`) changed one web unit test and no web source, and the built output was checked to contain this branch's strings.
+
+| Engine | Specs | Result |
+|---|---|---|
+| Chromium (headless shell 1243) | the five Emergency path specs: `emergency-path`, `emergency-drill-paint-proof`, `emergency-instant-board`, `player-native-dual-video`, `player-offline-lazy-renderer` | **48 passed**, 1 skipped (the spec's own engine condition, unchanged here) |
+| WebKit 2272 | the same five | **48 passed**, 1 skipped (the spec's own engine condition, unchanged here) |
+| Chromium | `emergency-targeting`, `emergency-confirm-input` (both changed here) | **47 passed** |
+| WebKit | the same two | **47 passed** |
+
+After the merge: API targeted jest (`src/auth/jwt-auth.guard src/emergency/emergency-readiness src/emergency/emergency.targeting.spec.ts src/emergency/emergency.alert-identity.spec.ts src/api-keys src/player-ota/latest-release-has-apk.spec.ts`) → 13 suites, **355 passed**; API typecheck (`tsc --noEmit -p tsconfig.build.json`) clean (0 errors); the light gates above re-run, all OK.
 
 ## Investigation 1 — why the product failed
 
@@ -142,8 +151,8 @@ Preconditions: a test tenant with three paired screens: two bench screens on the
 
 ## Owner decisions
 
-1. **Unrestricted (pre-scope) keys** still reach tenant settings outside this list, e.g. `PATCH /api/v1/tenants/me` (`vertical` decides the default for alerts that were never switched on or off; the address sets the weather location). Options: retire unrestricted keys on a date, or extend the refusal to those fields.
-2. **Which screens an alert reaches** also changes when a screen is deleted, moved to another location or regrouped — `screens:write` covers those, and this item's list did not. Decide whether keys may do them.
+1. **Unrestricted (pre-scope) keys.** This item refuses alert configuration to every key, scoped or not. Other tenant settings remain open to an unrestricted key as before. Decide whether to retire unrestricted keys on a date or to review the remaining tenant-settings routes one by one.
+2. **Screen membership.** Deleting a screen, moving it to another location or regrouping it stays a `screens:write` action; this item's list covers alert content, wiring and floor plans. Decide whether those belong to a signed-in person too.
 3. **District rollup senders:** per-location rows are graded on screens, not senders (district admins count as senders for every location below them, so a district viewer is one). Add a per-location sender count if wanted.
 4. **`summarizeAlertDelivery`** (per-screen names, 2026-11-02) remains unmounted: none of these surfaces has per-screen grades. Keep for the Screens page, or delete.
 5. **Customer help article.** Commit 4 changes `api-and-webhooks.md`, which customers read in the help centre; it ships with the merge. Approve the wording with the merge, or ask for it to be split out.
