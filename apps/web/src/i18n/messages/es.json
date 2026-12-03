@@ -1272,7 +1272,8 @@
           "ready": "Tus alertas están listas.",
           "readyHint": "Las alertas se envían desde el botón Emergencia, nunca desde esta página.",
           "stepDone": "Listo",
-          "stepTodo": "Pendiente"
+          "stepTodo": "Pendiente",
+          "stepsDone": "Los dos pasos están hechos. Revisa lo que falta en el resumen de preparación de abajo."
         },
         "practice": {
           "title": "Practica con un simulacro",

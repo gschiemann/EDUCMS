@@ -1272,7 +1272,8 @@
           "ready": "Your alerts are ready.",
           "readyHint": "Alerts are sent from the Emergency button, never from this page.",
           "stepDone": "Done",
-          "stepTodo": "To do"
+          "stepTodo": "To do",
+          "stepsDone": "Both steps are done. See what is left in the readiness summary below."
         },
         "practice": {
           "title": "Practice with a drill",
