@@ -1,3 +1,4 @@
+import { clearSceneLinksInStoredConfig } from './scene-links';
 import {
   Controller, Get, Post, Put, Delete, Body, Param, Query,
   UseGuards, Request, HttpException, HttpStatus, Header, Logger,
@@ -1345,6 +1346,19 @@ export class TemplatesController {
       })
       .map((z) => z.id)
       .filter((zoneId) => !(deleteZones && doomedIds.includes(zoneId)));
+    // The same link kept INSIDE a widget: a Button list row's "Opens page" (or
+    // an older row's action) and an older Button's own action. The screen
+    // follows those too (scene-links.ts), so they are cleared the same way.
+    const linkWidgets = await this.prisma.client.templateZone.findMany({
+      where: { templateId: tpl.id, widgetType: { in: ['TOUCH_MENU', 'TOUCH_BUTTON'] } } as any,
+      select: { id: true, defaultConfig: true } as any,
+    });
+    // `defaultConfig` is stored as a JSON string; a row that does not parse is
+    // left exactly as it is.
+    const configFixes = (linkWidgets as unknown as Array<{ id: string; defaultConfig?: string | null }>)
+      .filter((z) => !(deleteZones && doomedIds.includes(z.id)))
+      .map((z) => ({ id: z.id, ...clearSceneLinksInStoredConfig(z.defaultConfig, sceneId) }))
+      .filter((z) => z.cleared > 0);
     await this.prisma.client.$transaction(async (tx: any) => {
       // Zones first when they are going: the scene FK is ON DELETE SET NULL,
       // which would turn them into shared zones for an instant otherwise.
@@ -1364,6 +1378,12 @@ export class TemplatesController {
           data: { touchAction: Prisma.DbNull },
         });
       }
+      for (const fix of configFixes) {
+        await tx.templateZone.updateMany({
+          where: { id: fix.id, templateId: tpl.id },
+          data: { defaultConfig: fix.stored },
+        });
+      }
     });
     await this.audit(req, 'TEMPLATE_UPDATED', tpl.id, {
       via: 'scene-delete',
@@ -1372,6 +1392,7 @@ export class TemplatesController {
       zonesReassigned: deleteZones ? 0 : doomedIds.length,
       zonesDeleted: deleteZones ? doomedIds.length : 0,
       linksCleared: danglingIds.length,
+      rowLinksCleared: configFixes.reduce((n, z) => n + z.cleared, 0),
     });
     return { ok: true };
   }

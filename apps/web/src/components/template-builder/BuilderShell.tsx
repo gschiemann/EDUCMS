@@ -28,7 +28,6 @@ import { OPEN_WIDGET_LIBRARY_EVENT, type OpenWidgetLibraryDetail } from './make-
 // Wave B / editor-crush B6a (2026-07-02) — smart drop sizes for palette
 // drags (shared with VariantPicker.handlePick's click-add path).
 import { resolveDropSize } from './drop-sizes';
-import { readCanvasScale, toDesignPx } from './canvas-scale';
 import { defaultTapActionFor } from './pages';
 import { BuilderToolbar } from './BuilderToolbar';
 import { BuilderCanvas } from './BuilderCanvas';
@@ -1862,8 +1861,9 @@ function BuilderBottomBar() {
       if (selectedZone && el.closest<HTMLElement>('[data-zone-id]')?.dataset.zoneId !== selectedZone.id) continue;
       if (el.closest('[data-properties-panel]')) continue;
       const fs = parseFloat(getComputedStyle(el).fontSize);
-      // The canvas is a scale model: the stepper shows screen pixels.
-      if (Number.isFinite(fs)) return Math.round(toDesignPx(fs, readCanvasScale(el)));
+      // A widget body on the canvas is laid out in screen pixels
+      // (canvas-scale.ts), so this IS the size the screen draws.
+      if (Number.isFinite(fs)) return Math.round(fs);
     }
     if (selectedZone) for (const frame of Array.from(document.querySelectorAll<HTMLIFrameElement>('[data-canvas-text-sizes]'))) {
       if (frame.closest<HTMLElement>('[data-zone-id]')?.dataset.zoneId !== selectedZone.id) continue;

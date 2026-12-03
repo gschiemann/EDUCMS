@@ -4,9 +4,11 @@
  * .spec.ts; these pin each rule where a regression is cheapest to read.
  */
 import {
-  defaultTapActionFor, startPage, unreachablePages, zonesAfterPageDelete, zonesForPage, zonesLinkingTo,
+  configPageLinks, configWithoutPageLinks, defaultTapActionFor, rowPageTarget, startPage, unreachablePages,
+  zonesAfterPageDelete, zonesForPage, zonesLinkingTo,
 } from '../pages';
-import { CANVAS_SCALE_VAR, canvasScale, findDesignStage, readCanvasScale, scaleFontSizeRules, toDesignPx } from '../canvas-scale';
+import { CANVAS_SCALE_VAR, canvasScale, designSizeBodyStyle } from '../canvas-scale';
+import { measureZoneFontSize } from '../measure-font-size';
 import { canonicalWidgetType, isTouchPointTile, seedDefaultConfig, useBuilderStore } from '../useBuilderStore';
 import { widgetLabel } from '../constants';
 import { resolveDropSize } from '../drop-sizes';
@@ -67,6 +69,64 @@ describe('deleting a page', () => {
     expect(after.map((z) => [z.id, z.sceneId ?? null])).toEqual([['go-lunch', 'home'], ['go-staff', 'home'], ['logo', null]]);
     expect(after.find((z) => z.id === 'go-lunch')?.touchAction).toBeNull();
     expect(after.find((z) => z.id === 'go-staff')?.touchAction).toEqual(goTo('staff'));
+  });
+
+  // 2026-12-03 — a Button list row ("Opens page"), an older row's own action
+  // and an older Button's own action are page links too. They were left
+  // pointing at the deleted page: the dialog did not name them, nothing
+  // cleared them, and on the screen the tap landed on a page that was gone.
+  const menu = zone('menu', 'home', { widgetType: 'TOUCH_MENU', defaultConfig: { gap: 8, buttons: [
+    { label: 'Lunch', goToPage: 'lunch', bgColor: '#111111' },
+    { label: 'Staff', goToPage: 'staff' },
+    { label: 'Old lunch', action: { type: 'goto-scene', target: 'lunch' } },
+    { label: 'Site', action: { type: 'url', target: 'https://example.com' }, goToPage: 'lunch' },
+  ] } });
+  const oldButton = zone('old-btn', 'home', { widgetType: 'TOUCH_BUTTON', defaultConfig: { label: 'Lunch', action: { type: 'goto-scene', target: 'lunch' } } });
+  const staffMenu = zone('staff-menu', 'home', { widgetType: 'TOUCH_MENU', defaultConfig: { buttons: [{ label: 'Staff', goToPage: 'staff' }] } });
+
+  it('a row opens the page its own action names, else its "Opens page" — as the screen fires it', () => {
+    expect(rowPageTarget({ goToPage: 'lunch' })).toBe('lunch');
+    expect(rowPageTarget({ action: { type: 'goto-scene', target: 'staff' }, goToPage: 'lunch' })).toBe('staff');
+    expect(rowPageTarget({ action: { type: 'url', target: 'https://example.com' }, goToPage: 'lunch' })).toBe('');
+    expect(rowPageTarget({ label: 'x' })).toBe('');
+    expect(rowPageTarget(null)).toBe('');
+    expect(configPageLinks(menu.defaultConfig)).toEqual([
+      { target: 'lunch', row: 0, label: 'Lunch' },
+      { target: 'staff', row: 1, label: 'Staff' },
+      { target: 'lunch', row: 2, label: 'Old lunch' },
+    ]);
+    expect(configPageLinks(oldButton.defaultConfig)).toEqual([{ target: 'lunch', row: -1, label: 'Lunch' }]);
+    expect(configPageLinks(null)).toEqual([]);
+  });
+
+  it('names the Button lists and older Buttons that open it, too', () => {
+    expect(zonesLinkingTo([...zones, menu, oldButton, staffMenu], 'lunch').map((z) => z.id)).toEqual(['go-lunch', 'menu', 'old-btn']);
+  });
+
+  it('clears those rows and keeps everything else about them', () => {
+    const after = zonesAfterPageDelete([...zones, menu, oldButton, staffMenu], 'lunch');
+    expect(after.find((z) => z.id === 'menu')?.defaultConfig).toEqual({ gap: 8, buttons: [
+      { label: 'Lunch', bgColor: '#111111' },
+      { label: 'Staff', goToPage: 'staff' },
+      { label: 'Old lunch' },
+      // Its own action (a web link) is what the screen fires; that stays. The
+      // dead "Opens page" underneath it goes.
+      { label: 'Site', action: { type: 'url', target: 'https://example.com' } },
+    ] });
+    expect(after.find((z) => z.id === 'old-btn')?.defaultConfig).toEqual({ label: 'Lunch' });
+    // Untouched zones are the same objects: no needless re-render, no false edit.
+    expect(after.find((z) => z.id === 'staff-menu')).toBe(staffMenu);
+    expect(configWithoutPageLinks(staffMenu.defaultConfig, 'lunch')).toBe(staffMenu.defaultConfig);
+    // The originals are not mutated.
+    expect((menu.defaultConfig as { buttons: Array<{ goToPage?: string }> }).buttons[0].goToPage).toBe('lunch');
+  });
+
+  it('the store clears the rows when the page goes', () => {
+    initStore([...zones, menu], [scene('home', 'Home', 0, true), scene('lunch', 'Lunch', 1), scene('staff', 'Staff', 2)]);
+    useBuilderStore.getState().removePage('lunch');
+    const rows = (useBuilderStore.getState().zones.find((z) => z.id === 'menu')?.defaultConfig as { buttons: unknown[] }).buttons;
+    expect(rows[0]).toEqual({ label: 'Lunch', bgColor: '#111111' });
+    expect(rows[1]).toEqual({ label: 'Staff', goToPage: 'staff' });
   });
 
   it('the store applies the same change without inventing unsaved work', () => {
@@ -183,105 +243,59 @@ describe('the canvas is a scale model of the screen', () => {
     expect(canvasScale(270, 0)).toBe(1);
   });
 
-  it('px font sizes follow the canvas; every other rule is untouched', () => {
-    const rules = buildTextStyleRules({ fontSize: 48, color: '#111', bold: true });
-    expect(scaleFontSizeRules(rules)).toEqual([
-      `font-size: calc(48px * var(${CANVAS_SCALE_VAR}, 1)) !important`,
+  // 2026-12-03 — the widget body is laid out at the size the SCREEN gives the
+  // zone and shrunk as a whole, so no rule inside it needs arithmetic. (The
+  // first version multiplied only the sizes somebody had SET; its per-rule
+  // rewriter, its measured-size divider and its design-stage detector, and the
+  // tests that pinned them, went with it.)
+  it('a widget body is the zone box ÷ the factor, shrunk by the factor, pinned top-left by two sides', () => {
+    const style = designSizeBodyStyle();
+    expect(style.width).toBe(`calc(100% / var(${CANVAS_SCALE_VAR}, 1))`);
+    expect(style.height).toBe(`calc(100% / var(${CANVAS_SCALE_VAR}, 1))`);
+    expect(style.transform).toBe(`scale(var(${CANVAS_SCALE_VAR}, 1))`);
+    expect(style.transformOrigin).toBe('0 0');
+    expect(style).toMatchObject({ position: 'absolute', top: 0, left: 0 });
+    // Four sides in one style object re-serialise to the `inset` shorthand.
+    expect(style).not.toHaveProperty('right');
+    expect(style).not.toHaveProperty('bottom');
+  });
+
+  it('font rules inside the body are the player\'s own: a set size is that many px, untouched', () => {
+    expect(buildTextStyleRules({ fontSize: 48, color: '#111', bold: true })).toEqual([
+      'font-size: 48px !important',
       'color: #111 !important',
       'font-weight: 800 !important',
     ]);
   });
+});
 
-  it('a size measured on the canvas is reported as the screen pixels it stands for', () => {
-    expect(toDesignPx(12, 0.25)).toBe(48);
-    expect(toDesignPx(48, 1)).toBe(48);
-  });
-
-  // jsdom has no layout, so each box states its laid-out size (offset*/client*)
-  // and its drawn size (getBoundingClientRect) — the two a transform separates.
-  // `fixed` gives it a fixed inline px size, the signature of a design stage.
-  const box = (tag: string, laid: [number, number], drawn: [number, number], children: HTMLElement[] = [], fixed = false) => {
-    const el = document.createElement(tag);
-    Object.defineProperty(el, 'offsetWidth', { value: laid[0] });
-    Object.defineProperty(el, 'offsetHeight', { value: laid[1] });
-    Object.defineProperty(el, 'clientWidth', { value: laid[0] });
-    Object.defineProperty(el, 'clientHeight', { value: laid[1] });
-    if (fixed) { el.style.width = `${laid[0]}px`; el.style.height = `${laid[1]}px`; }
-    el.getBoundingClientRect = () => ({ width: drawn[0], height: drawn[1], x: 0, y: 0, top: 0, left: 0, right: drawn[0], bottom: drawn[1], toJSON: () => ({}) }) as DOMRect;
-    for (const c of children) el.appendChild(c);
-    return el;
+describe('the font-size stepper starts from the size the screen draws', () => {
+  afterEach(() => { document.body.innerHTML = ''; });
+  const mount = (body: string) => {
+    document.body.innerHTML = `<div data-zone-id="z1" style="font-size: 16px"><span style="font-size: 90px">chrome badge</span><div data-widget-content="true">${body}</div></div>`;
   };
-  const stageBox = (laid: [number, number], drawn: [number, number]) => box('div', laid, drawn, [], true);
 
-  it('finds a design-size stage shrunk to fit the widget (HS boards, scoreboards), several levels down', () => {
-    const stage = stageBox([3840, 2160], [400, 225]);
-    const body = box('div', [400, 225], [400, 225], [box('div', [400, 225], [400, 225], [box('div', [400, 225], [400, 225], [stage])])]);
-    expect(findDesignStage(body)).toBe(stage);
+  it('a Text box with no size set reads its default (24), so one "+" is 26', () => {
+    // (jsdom does not inherit font-size, so each text element states its own.)
+    mount('<div><span data-field="content" style="font-size: 24px">Hello</span></div>');
+    expect(measureZoneFontSize('z1')).toBe(24);
   });
 
-  it('finds a small stage drawn LARGER than its design size (a 300 px rainbow countdown in a wide zone)', () => {
-    // Laid out 300 x 300, fitted to a 395 x 200 body: drawn 200 x 200 (scale 0.67)…
-    const fitted = stageBox([300, 300], [200, 200]);
-    expect(findDesignStage(box('div', [395, 200], [395, 200], [fitted]))).toBe(fitted);
-    // …and in a 600 x 520 body: drawn 520 x 520, scale 1.73 — bigger than its layout box.
-    const upscaled = stageBox([300, 300], [520, 520]);
-    expect(findDesignStage(box('div', [600, 520], [600, 520], [upscaled]))).toBe(upscaled);
+  it('measures the label, not a wrapper that only contains it (a Button once read 16 from its wrapper)', () => {
+    // The wrapper is larger than the label and holds no text of its own.
+    mount('<div style="font-size: 60px"><button style="font-size: 16px"><span data-field="label" style="font-size: 32px">Lunch</span></button></div>');
+    expect(measureZoneFontSize('z1')).toBe(32);
   });
 
-  it('finds a stage the canvas happens to draw at exactly its design size (inline scale(1))', () => {
-    // A 300 px rainbow stage in a zone 300 px wide on the canvas: measured
-    // scale 1, but it still lays its text out in stage pixels.
-    const atOne = stageBox([300, 300], [300, 300]);
-    atOne.style.transform = 'scale(1)';
-    expect(findDesignStage(box('div', [300, 300], [300, 300], [atOne]))).toBe(atOne);
-    // The same box with no scale transform is laid out in canvas px: not a stage.
-    expect(findDesignStage(box('div', [300, 300], [300, 300], [stageBox([300, 300], [300, 300])]))).toBeNull();
-    // Before its first fit (scale(0)) it is still not claimed.
-    const unfitted = stageBox([300, 300], [0, 0]);
-    unfitted.style.transform = 'scale(0)';
-    expect(findDesignStage(box('div', [300, 300], [300, 300], [unfitted]))).toBeNull();
+  it('never measures the builder\'s own chrome on the zone, and takes the largest text in the body', () => {
+    mount('<p style="font-size: 12px">caption</p><h2 style="font-size: 40px">Headline</h2>');
+    expect(measureZoneFontSize('z1')).toBe(40);
   });
 
-  it('measures the stage against the canvas zoom, not the page', () => {
-    // Canvas zoomed 2x: the body is laid out 400 wide and drawn 800 wide.
-    const stage = stageBox([3840, 2160], [800, 450]);
-    expect(findDesignStage(box('div', [400, 225], [800, 450], [stage]))).toBe(stage);
-    // A fixed-size box drawn at its own size under that zoom is not scaled.
-    expect(findDesignStage(box('div', [400, 225], [800, 450], [stageBox([400, 225], [800, 450])]))).toBeNull();
-  });
-
-  it('text fitters, tickers, lists, small pulsing badges, rotated boxes and unfitted stages are not claimed', () => {
-    const ticker = box('div', [5000, 60], [5000, 60]);
-    const list = box('ul', [400, 900], [400, 900]);
-    // FitScaler / FitOneLine: content laid out in canvas px and shrunk, no fixed size.
-    const fitter = box('div', [620, 300], [400, 194]);
-    const pulse = stageBox([80, 40], [64, 32]);
-    const rotated = stageBox([400, 200], [200, 400]);
-    const unscaled = stageBox([400, 225], [400, 225]);
-    expect(findDesignStage(box('div', [400, 225], [400, 225], [ticker, list, fitter, pulse, rotated, unscaled]))).toBeNull();
-    // Before HsStage measures, the stage is drawn at scale(0): not claimed yet
-    // (BuilderZone looks again once it has fitted itself).
-    expect(findDesignStage(box('div', [400, 225], [400, 225], [stageBox([3840, 2160], [0, 0])]))).toBeNull();
-    // No layout yet (zero-size body): nothing is claimed.
-    expect(findDesignStage(box('div', [0, 0], [0, 0], [stageBox([3840, 2160], [400, 225])]))).toBeNull();
-  });
-
-  it('the size readers use the factor the element itself inherits (1 inside a stage, 1 off the canvas)', () => {
-    const canvas = document.createElement('div');
-    canvas.setAttribute('data-template-canvas', '');
-    canvas.style.setProperty(CANVAS_SCALE_VAR, '0.25');
-    const field = document.createElement('span');
-    canvas.appendChild(field);
-    document.body.appendChild(canvas);
-    try {
-      expect(readCanvasScale(canvas)).toBe(0.25);
-      field.style.setProperty(CANVAS_SCALE_VAR, '1');
-      expect(readCanvasScale(field)).toBe(1);
-      expect(toDesignPx(200, readCanvasScale(field))).toBe(200);
-      expect(readCanvasScale(document.createElement('span'))).toBe(1);
-    } finally {
-      canvas.remove();
-    }
+  it('a named field is measured itself; an unknown zone is null', () => {
+    mount('<h2 style="font-size: 40px">Headline</h2><span data-field="sub" style="font-size: 18px">Sub</span>');
+    expect(measureZoneFontSize('z1', 'sub')).toBe(18);
+    expect(measureZoneFontSize('nope')).toBeNull();
   });
 });
 
@@ -351,6 +365,32 @@ describe('Review checks the touch wiring, not only sizes', () => {
     expect(unreachablePages(pages, [legacyButton, legacyMenu])).toEqual([]);
     const ids = computeSuggestions({ zones: [legacyButton, legacyMenu], screenWidth: 1080, screenHeight: 1920, isTouchEnabled: true, scenes: pages }).map((x) => x.id);
     expect(ids.filter((id) => id.startsWith('noaction:') || id.startsWith('unreachable:'))).toEqual([]);
+  });
+
+  it('a Button list row, an older row and an older Button that open a deleted page are flagged, each by name', () => {
+    const found = computeSuggestions(input([
+      zone('menu', 'home', { name: 'Main menu', widgetType: 'TOUCH_MENU', defaultConfig: { buttons: [
+        { label: 'Lunch', goToPage: 'lunch' },
+        { label: 'Gym', goToPage: 'gone' },
+        { label: '', action: { type: 'goto-scene', target: 'gone-too' } },
+      ] } }),
+      zone('old-btn', 'home', { name: 'Old button', widgetType: 'TOUCH_BUTTON', defaultConfig: { action: { type: 'goto-scene', target: 'gone' } } }),
+      zone('to-lost', 'home', { widgetType: 'TOUCH_BUTTON', touchAction: goTo('lost') }),
+    ]));
+    const byId = new Map(found.map((x) => [x.id, x]));
+    expect(found.map((x) => x.id).filter((id) => id.startsWith('dead'))).toEqual(['deadrow:menu:1', 'deadrow:menu:2', 'deadlink:old-btn']);
+    expect(byId.get('deadrow:menu:1')).toMatchObject({ severity: 'warn', zoneId: 'menu', title: 'Opens a page that is gone: Main menu › Gym', i18n: { title: 'reviewDeadRowTitle', detail: 'reviewDeadRowBody', values: { name: 'Main menu', row: 'Gym' } } });
+    // A row with no label is named by its position.
+    expect(byId.get('deadrow:menu:2')?.i18n?.values).toEqual({ name: 'Main menu', row: '3' });
+    // A page only dead links pointed at is not "reached".
+    expect(found.map((x) => x.id).filter((id) => id.startsWith('unreachable:'))).toEqual([]);
+  });
+
+  it('a row whose page still exists is not flagged', () => {
+    const ids = computeSuggestions(input([
+      zone('menu', 'home', { widgetType: 'TOUCH_MENU', defaultConfig: { buttons: [{ label: 'Lunch', goToPage: 'lunch' }, { label: 'Visitors', goToPage: 'lost' }] } }),
+    ])).map((x) => x.id);
+    expect(ids.filter((id) => id.startsWith('dead'))).toEqual([]);
   });
 
   it('a signage template, or a caller that passes no pages, gets none of these', () => {

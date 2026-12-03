@@ -214,8 +214,9 @@ import { AppZoneSetup } from '@/components/apps/AppZoneSetup';
 import { appZoneInfo } from '@/components/apps/app-zone';
 import { resolveMusicDisplay } from '@/components/widgets/MusicPlayerWidget';
 import { GoToPageSelect, WhenTappedGoToPage } from './GoToPage';
-import { isInteractiveTemplate, isTapTargetZone, sortPages } from './pages';
-import { readCanvasScale, toDesignPx } from './canvas-scale';
+import { measureZoneFontSize } from './measure-font-size';
+export { measureZoneFontSize };
+import { configPageLinks, isInteractiveTemplate, isTapTargetZone, rowPageTarget, sortPages } from './pages';
 import { StreamingSourceField, StreamingVolumeField } from './StreamingSourceField';
 
 
@@ -6925,27 +6926,63 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
     // (none are in MEDIA_ONLY) + the universal Position & size section. The
     // types are conservative additions; nothing is deleted.
     case 'TOUCH_BUTTON': {
-      const ICONS: [string, string][] = [['', 'None'], ['arrow-right', 'Arrow'], ['chevron-right', 'Chevron'], ['bell', 'Bell'], ['globe', 'Globe'], ['map-pin', 'Map pin'], ['star', 'Star'], ['heart', 'Heart'], ['shield', 'Shield'], ['clock', 'Clock'], ['eye', 'Eye'], ['play', 'Play'], ['image', 'Image'], ['sparkles', 'Sparkles']];
-      fields.push(<TextField key="label" label="Button label" value={cfg.label || ''} placeholder="Tap" onChange={(v) => setField({ label: v })} />);
-      fields.push(<SelectField key="icon" label="Icon" value={String(cfg.icon || '')} options={ICONS} onChange={(v) => setField({ icon: v })} />);
+      // 2026-12-03 — these labels were English only; the Button is now the
+      // first thing a touch template is built from (en + es + zh).
+      const ICONS = touchIconOptions(tTouch);
+      fields.push(<TextField key="label" label={tTouch('fieldButtonLabel')} value={cfg.label || ''} placeholder={tTouch('buttonLabelPlaceholder')} onChange={(v) => setField({ label: v })} />);
+      fields.push(<SelectField key="icon" label={tTouch('fieldIcon')} value={String(cfg.icon || '')} options={ICONS} onChange={(v) => setField({ icon: v })} />);
       // `buttonColor` (2026-12-02): `bgColor` is the universal zone background,
       // which painted a square behind the rounded button. An older button that
       // saved `bgColor` still shows it; picking a colour here moves it over.
-      fields.push(<ColorField key="buttonColor" label="Button color" value={cfg.buttonColor || cfg.bgColor || '#4f46e5'} onChange={(v) => setField({ buttonColor: v, bgColor: undefined })} />);
-      fields.push(<ColorField key="color" label="Label color" value={cfg.color || '#ffffff'} onChange={(v) => setField({ color: v })} />);
-      fields.push(<NumField key="radius" id="tb-radius" label="Corner radius (px)" value={typeof cfg.radius === 'number' ? cfg.radius : 18} onChange={(v) => setField({ radius: v })} min={0} max={120} step={1} />);
+      fields.push(<ColorField key="buttonColor" label={tTouch('fieldButtonColor')} value={cfg.buttonColor || cfg.bgColor || '#4f46e5'} onChange={(v) => setField({ buttonColor: v, bgColor: undefined })} />);
+      fields.push(<ColorField key="color" label={tTouch('fieldLabelColor')} value={cfg.color || '#ffffff'} onChange={(v) => setField({ color: v })} />);
+      fields.push(<NumField key="radius" id="tb-radius" label={tTouch('fieldRadius')} value={typeof cfg.radius === 'number' ? cfg.radius : 18} onChange={(v) => setField({ radius: v })} min={0} max={120} step={1} />);
       fields.push(<p key="tb-hint" className="text-[10px] text-slate-500 px-0.5">{tTouch('buttonHint')}</p>);
+      // A Button saved before "When tapped" moved to the zone keeps its page
+      // link in its own config, and the screen still follows it. Say so, and
+      // say when that page is gone: nothing else in this panel shows it.
+      const ownLink = configPageLinks({ action: cfg.action }).find((l) => l.row < 0);
+      if (ownLink) {
+        const page = (pagesForButtons || []).find((p) => p.id === ownLink.target);
+        fields.push(
+          <div key="tb-legacy" data-legacy-page-link={page ? 'page' : 'deleted'} className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 space-y-1">
+            <p className="text-[11px] text-amber-900 leading-snug">{page ? tTouch('legacyOpens', { name: page.name }) : tTouch('legacyOpensDeleted')}</p>
+            <button type="button" className="text-[11px] font-semibold text-amber-900 underline" onClick={() => setField({ action: undefined })}>{tTouch('legacyClear')}</button>
+          </div>,
+        );
+      }
       break;
     }
     case 'TOUCH_MENU': {
-      fields.push(<SelectField key="orientation" label="Layout" value={cfg.orientation === 'horizontal' ? 'horizontal' : 'vertical'} options={[['vertical', 'Vertical (stacked)'], ['horizontal', 'Horizontal (row)']]} onChange={(v) => setField({ orientation: v })} />);
-      fields.push(<NumField key="gap" id="tm-gap" label="Gap between buttons (px)" value={typeof cfg.gap === 'number' ? cfg.gap : 12} onChange={(v) => setField({ gap: v })} min={0} max={80} step={2} />);
-      fields.push(<ListItemsEditor key="buttons" label="Menu buttons" itemNoun="button" help="Each row is one button in the menu. Colors are per-button; leave blank for the default dark style." value={cfg.buttons} onChange={(v) => setField({ buttons: v })} newItem={{ label: '', icon: '', bgColor: '', color: '' }} fields={[
-        { key: 'label', label: 'Label', type: 'text', placeholder: 'Directory' },
-        { key: 'goToPage', label: tTouch('opensPage'), type: 'select', options: [['', tTouch('opensNothing')], ...sortPages(pagesForButtons || []).map((p) => [p.id, p.name] as [string, string])] },
-        { key: 'icon', label: 'Icon', type: 'select', options: [['', 'None'], ['arrow-right', 'Arrow'], ['chevron-right', 'Chevron'], ['bell', 'Bell'], ['globe', 'Globe'], ['map-pin', 'Map pin'], ['star', 'Star'], ['heart', 'Heart'], ['shield', 'Shield'], ['clock', 'Clock'], ['eye', 'Eye'], ['play', 'Play'], ['image', 'Image'], ['sparkles', 'Sparkles']] },
-        { key: 'bgColor', label: 'Button color', type: 'color' },
-        { key: 'color', label: 'Label color', type: 'color' },
+      const pageOptions = sortPages(pagesForButtons || []).map((p) => [p.id, p.name] as [string, string]);
+      const knownPages = new Set(pageOptions.map(([id]) => id));
+      // "Opens page" shows what the SCREEN does with the row: the page an
+      // older row's own action opens counts, and a page that has since been
+      // deleted is named as deleted — it used to read "Nothing" while the
+      // screen still followed the link.
+      const menuRows = (Array.isArray(cfg.buttons) ? cfg.buttons : []).map((row: unknown) => {
+        if (!row || typeof row !== 'object') return row;
+        const target = rowPageTarget(row);
+        return target ? { ...(row as Record<string, unknown>), goToPage: target } : row;
+      });
+      const deadTargets = Array.from(new Set<string>(configPageLinks({ buttons: menuRows }).map((l) => l.target).filter((id) => !knownPages.has(id))));
+      // Choosing a page here is the row's one page link from now on.
+      const saveRows = (rows: Record<string, unknown>[]) => setField({
+        buttons: rows.map((row) => {
+          const act = row?.action as { type?: unknown } | null | undefined;
+          if (!act || typeof act !== 'object' || act.type !== 'goto-scene') return row;
+          const { action: _legacy, ...rest } = row;
+          return rest;
+        }),
+      });
+      fields.push(<SelectField key="orientation" label={tTouch('fieldLayout')} value={cfg.orientation === 'horizontal' ? 'horizontal' : 'vertical'} options={[['vertical', tTouch('layoutVertical')], ['horizontal', tTouch('layoutHorizontal')]]} onChange={(v) => setField({ orientation: v })} />);
+      fields.push(<NumField key="gap" id="tm-gap" label={tTouch('fieldGap')} value={typeof cfg.gap === 'number' ? cfg.gap : 12} onChange={(v) => setField({ gap: v })} min={0} max={80} step={2} />);
+      fields.push(<ListItemsEditor key="buttons" label={tTouch('menuButtons')} itemNoun={tTouch('menuButtonNoun')} help={tTouch('menuHelp')} value={menuRows} onChange={saveRows} newItem={{ label: '', icon: '', bgColor: '', color: '' }} fields={[
+        { key: 'label', label: tTouch('rowLabel'), type: 'text', placeholder: tTouch('rowLabelPlaceholder') },
+        { key: 'goToPage', label: tTouch('opensPage'), type: 'select', options: [['', tTouch('opensNothing')], ...pageOptions, ...deadTargets.map((id) => [id, tTouch('opensDeletedPage')] as [string, string])] },
+        { key: 'icon', label: tTouch('fieldIcon'), type: 'select', options: touchIconOptions(tTouch) },
+        { key: 'bgColor', label: tTouch('fieldButtonColor'), type: 'color' },
+        { key: 'color', label: tTouch('fieldLabelColor'), type: 'color' },
       ]} />);
       break;
     }
@@ -10528,49 +10565,14 @@ export function TemplateBackdropPicker({
   );
 }
 
-/**
- * Measure the actual rendered font-size of a zone (or a specific
- * data-field hotspot inside a zone) on the canvas. Used by FontSizeField
- * to anchor the stepper on the visible size instead of a hardcoded 48.
- *
- * Returns null if the zone isn't on screen yet (template still loading,
- * preview mode hides the canvas, etc). The caller falls back to its
- * hardcoded default in that case.
- *
- * Note: getComputedStyle returns CSS px which is invariant under the
- * canvas's transform: scale wrapper, so what we read IS the design-px
- * size — exactly what the operator should be stepping from.
- */
-export function measureZoneFontSize(zoneId: string, fieldKey?: string | null): number | null {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return null;
-  const zoneSel = `[data-zone-id="${CSS.escape(zoneId)}"]`;
-  const root = document.querySelector(zoneSel) as HTMLElement | null;
-  if (!root) return null;
-  let target: HTMLElement | null = null;
-  if (fieldKey) {
-    target = root.querySelector(`[data-field="${CSS.escape(fieldKey)}"]`) as HTMLElement | null;
-  }
-  if (!target) {
-    // No specific hotspot — find the largest text-bearing descendant so
-    // we measure the headline rather than a tiny caption that happens
-    // to come first in DOM order. Falls back to the zone root itself
-    // when nothing inside has explicit text.
-    const candidates = Array.from(root.querySelectorAll('*')) as HTMLElement[];
-    let bestSize = 0;
-    for (const el of candidates) {
-      const txt = (el.textContent || '').trim();
-      if (!txt) continue;
-      const fs = parseFloat(getComputedStyle(el).fontSize);
-      if (Number.isFinite(fs) && fs > bestSize) {
-        bestSize = fs;
-        target = el;
-      }
-    }
-    if (!target) target = root;
-  }
-  const fs = parseFloat(getComputedStyle(target).fontSize);
-  // The canvas is a scale model: report the size the SCREEN will draw.
-  return Number.isFinite(fs) ? toDesignPx(fs, readCanvasScale(target)) : null;
+/** The icons a Button or a Button list row can carry, named in the reader's language. */
+function touchIconOptions(t: (key: string) => string): [string, string][] {
+  return [
+    ['', t('iconNone')], ['arrow-right', t('iconArrow')], ['chevron-right', t('iconChevron')], ['bell', t('iconBell')],
+    ['globe', t('iconGlobe')], ['map-pin', t('iconMapPin')], ['star', t('iconStar')], ['heart', t('iconHeart')],
+    ['shield', t('iconShield')], ['clock', t('iconClock')], ['eye', t('iconEye')], ['play', t('iconPlay')],
+    ['image', t('iconImage')], ['sparkles', t('iconSparkles')],
+  ];
 }
 
 export function FontFamilyField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {

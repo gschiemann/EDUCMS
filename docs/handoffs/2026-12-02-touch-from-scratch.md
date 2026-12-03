@@ -51,14 +51,14 @@ template, page delete piling widgets onto Home, a false "tab crashed" banner).
   rows, renamed "Button" and "Button list", and lead the Touch & interactive row. A Button list row has
   "Opens page".
 - **T03 Canvas scale.** `canvas-scale.ts` (new): `BuilderCanvas` publishes canvas width ÷ design width
-  as `--builder-canvas-scale`; `BuilderZone` multiplies every px font-size override by it; the size
-  readers (`measureZoneFontSize`, the bottom bar stepper) convert back to screen pixels. The Button and
-  Button list multiply their own lengths by the same variable (unset on a screen and in Preview, so the
-  factor there is 1 and the screen is unchanged). A widget that draws its own fixed design-size stage and
-  fits it to the zone with a transform (HS / MS / fitness boards through `HsStage`, the scoreboards and
-  meet boards, the rainbow boards, the music player, CTS) was already to scale; `BuilderZone` finds such
-  a stage from the DOM (`findDesignStage`) and sets the variable back to 1 on that widget's body, and the
-  size readers use the value the element inherits (repair round 1, below).
+  as `--builder-canvas-scale`. `BuilderZone` lays each widget body out at the size the SCREEN gives its
+  zone (the zone box ÷ the factor) and shrinks the whole body with one `transform: scale(factor)`, the
+  way Preview and the thumbnails shrink the whole stage. Inside a widget body a CSS px is a screen px, so
+  a size somebody set, a widget's own default size and a board on a fixed-size stage are all to scale,
+  and the size readers (`measure-font-size.ts`, the bottom bar stepper) read screen pixels directly. The
+  zone box, the press / drag / resize handling and the selection chrome are outside the transform.
+  (Repair round 2, below, replaced the first design, which multiplied only the px font sizes somebody
+  had set and needed a DOM heuristic to exempt stage boards.)
 - **T05 Image drag.** `BuilderZone` cancels the browser's native drag inside a widget body, which had
   turned a press on an `<img>` into `dragstart` + `pointercancel`.
 - **T06 Touch is findable.** The create question (`CreateTemplateFlow.tsx`, `create-template-flow.ts`,
@@ -76,9 +76,13 @@ template, page delete piling widgets onto Home, a false "tab crashed" banner).
   it. A picker on a field that holds a colour is unchanged.
 - **T11 Discard.** "Discard changes" reloads the last save (`handleReloadTheirs`), never deletes.
 - **T12 Page delete.** `DELETE /templates/:id/scenes/:sceneId?zones=delete` deletes the page's widgets;
-  without the flag they still move (older clients). Buttons that opened the page are cleared in both
-  modes; the audit row records widgets deleted and links cleared. The builder sends the flag, mirrors the
-  result (`removePage`), and the dialog says what is lost. `suggestions.ts` gains the three touch checks.
+  without the flag they still move (older clients). Every link to the page is cleared in both modes: a
+  zone's own "When tapped", a Button list row's "Opens page" (or an older row's own action) and an older
+  Button's own saved action (`scene-links.ts` in the API, `configWithoutPageLinks` in `pages.ts`; the
+  first commit cleared only the zone's own tap, repair round 2 below). The audit row records widgets
+  deleted, links cleared and row links cleared. The builder sends the flag, mirrors the result
+  (`removePage`), and the dialog says what is lost, rows included ("Main menu › Lunch"). `suggestions.ts`
+  gains the touch checks, including a dead link inside a Button list or an older Button.
 - **T13 Idle.** A seconds field in template Properties when touch is on.
 - **T14 No screens.** `AddScreensDialog` with zero screens says so and links to pairing.
 - **T15 False banner.** The autosave timer writes nothing when nothing is unsaved (a Save landed
@@ -145,28 +149,19 @@ from the URL path, because a page delete now carries `?zones=delete`. Its assert
 
 ## Risk
 
-- **Player.** `WidgetRenderer.tsx` ships to screens. The Button and Button list keep their old sizes on a
-  screen (the scale variable is unset there; `calc(x * var(--builder-canvas-scale, 1))` is `x`), use only
-  `calc`/`var`/`clamp` (Chromium 83 has all three), and add no `<style>` block. A Button list row with
-  "Opens page" sends the same event a zone's Go to page already sends. A button saved with `bgColor`
-  still draws it.
-- **Stage detection (builder only).** `findDesignStage` is a DOM test, not a type list. A stage is an
-  element with a fixed px width and height on its own inline style, drawn at a uniform transform scale of
-  that size (shrunk or enlarged by more than 2%, measured against the canvas zoom, or carrying its own
-  inline `scale(...)` at any scale), covering at least half the widget in one direction: the signature every stage in the widget library shares (`HsStage`,
-  the scoreboards' and meet boards' fit hooks, the rainbow `ScaleWrap`, the music player, CTS). The text
-  fitters (`FitScaler`, `FitOneLine`) shrink content laid out in canvas px and have no fixed inline size,
-  so they keep the canvas factor, which is right for them. A false positive turns the factor off for that
-  one widget (its text is then drawn as before this change, not broken); a false negative draws it
-  smaller on the canvas than on the screen (the refuted bug). Every stage in the library writes its
-  `scale(...)` on the same inline style as its fixed size, so one the canvas happens to draw at exactly
-  its design size (a 300 px rainbow stage in a zone 300 px wide on the canvas) still counts. Known false
-  negative: a stage sized or scaled by a CSS class instead of an inline style (none in the library
-  today). It looks at
-  the widget at 0, 60, 300, 1000 and 2500 ms after it mounts or changes type, variant or theme, and
-  after DOM changes or a resize in it (debounced: one look 120 ms after the first change, one 800 ms
-  after the last), until a stage turns up, then stops. Layout is read only for elements with a fixed
-  inline size. Nothing on a screen runs it.
+- **Player.** `WidgetRenderer.tsx` ships to screens. The Button and Button list draw plain px / rem /
+  `clamp` lengths, as on `master`, and know nothing about the canvas. What differs from `master` on a
+  screen: the Button's colour is read from `buttonColor` (falling back to `bgColor`), the icon and row
+  spacing are margins instead of flex `gap` (which Chromium 83 ignores), and a Button list row with
+  "Opens page" sends the same event a zone's Go to page already sends.
+- **Every widget on the canvas is drawn through a transform (builder only).** A widget body is laid out
+  at its screen size and shrunk, so a widget that measures itself now measures screen pixels, as it does
+  in Preview and on the player. Checked by eye on 16 common widgets in both orientations and both
+  engines (canvas next to Preview) and by the builder e2e specs listed under repair round 2. Not swept:
+  every one of the 728 palette variants. A widget sized in `vw` / `vh` reads the browser window, not the
+  design size, on the canvas (as before; the Button label's `clamp(1rem, 3vw, 2rem)` reaches its 2rem cap
+  in any window at least 1067 px wide). A packaged HTML board's iframe now gets the screen-size viewport
+  it has on a screen.
 - **Gallery list response.** Each zone gains a short `sceneId`; each template gains its pages (three
   small fields each; most templates have none).
 - **Page delete.** The new behaviour needs `?zones=delete`; without it the route behaves as before except
@@ -197,8 +192,8 @@ newer client against an older API gets the old move-to-Home behaviour.
 - The create flow's second write (`PUT /templates/:id` with `isTouchEnabled`) is mocked in the e2e; that
   the real handler accepts it alone was read from the code (it takes the field, and the staleness guard
   opts out when `expectedUpdatedAt` is omitted).
-- No Chromium-83 (NovaStar Taurus) run. The Button and Button list use only `calc`, `var` and `clamp`
-  (all in Chromium 83) and the Taurus gates pass; the factor is 1 on a screen.
+- No Chromium-83 (NovaStar Taurus) run. The Button and Button list use plain px / rem / `clamp` lengths
+  and margins (all in Chromium 83) and the Taurus gates pass.
 - The APK's native player and a real touch panel were not used; the e2e taps the web player with
   touch emulation.
 - The gallery-card e2e mocks the list API; that the real list query returns `sceneId` and the pages was
@@ -328,3 +323,98 @@ were built from, reran the light gates (i18n parity, inset serialization, reques
 Taurus safety, scene CSS, variant registry, widget truth, font ceilings, mobile perf: all OK) and
 committed. Its own rebuild and browser rerun did not start (the machine's build lock was held by other
 work), so the browser evidence is the third session's.
+
+### Repair round 2 (after the verifier refuted repair round 1)
+
+The verifier kept everything in repair round 1 and refuted it on two points. Both are fixed here, with
+the should-fix items it listed. `origin/master` was merged in first (no conflicts).
+
+1. **Must-fix: a Button list row that opens a deleted page stayed dead.** A page link also lives inside
+   two widgets: a Button list row ("Opens page", or an older row's own action) and a Button saved before
+   "When tapped" moved to the zone. The screen follows all of them, and the delete dialog, the clean-up,
+   the API and Review looked only at a zone's own tap. Now every one of them counts the same links:
+   - `pages.ts`: `configPageLinks`, `rowPageTarget`, `configWithoutPageLinks`; `zonesLinkingTo` and
+     `zonesAfterPageDelete` use them; `unreachablePages` uses the same reader.
+   - `usePages.ts`: the delete dialog names the rows ("Main menu › Lunch").
+   - API `scene-links.ts` and the scene delete in `templates.controller.ts`: the links inside
+     `TOUCH_MENU` / `TOUCH_BUTTON` configs are cleared in both modes (`?zones=delete` and move), in the
+     same transaction, tenant-scoped through the template; the audit row adds `rowLinksCleared`.
+   - `suggestions.ts`: Review flags a dead link inside a Button list (by row) or an older Button.
+   - Properties: a row whose page is gone shows "A page that was deleted" instead of "Nothing"; an
+     older row's page shows in "Opens page"; an older Button says which page it still opens, with a way
+     to clear it.
+   The T12 line above is corrected.
+2. **Must-fix: the font-size "+" lied for text with no size set (a regression from `master`).** The
+   first design multiplied only the sizes somebody had set by the canvas factor, while the steppers
+   divided everything they measured by it. The verifier's preferred design replaced it: `BuilderZone`
+   lays each widget body out at the size the screen gives its zone and shrinks the whole body with one
+   `transform: scale(factor)` (`canvas-scale.ts` `designSizeBodyStyle`). Default sizes, set sizes and
+   boards on a fixed-size stage are all to scale, the per-rule font arithmetic and the stage-detection
+   heuristic are deleted (so are its false positives), and the steppers read the computed size as it
+   is. `measure-font-size.ts` measures only the widget body and only elements that hold text themselves
+   (a Button once read 16 from a wrapper). The zone box, press / drag / resize and the selection chrome
+   are outside the transform. `WidgetRenderer.tsx` no longer knows about the canvas: the Button and
+   Button list draw the lengths they draw on `master`.
+3. **Should-fix done:** the WebKit Leave test waits for the gallery before reopening; the journey's
+   "Button label" step has a 15 s timeout; the Button and Button list editor labels are in en / es / zh;
+   the Button list spaces rows with margins, not flex `gap`; stage detection is gone.
+4. **Should-fix left:** the player's "This section is empty" fallback is still white on a white
+   template, and the player still accepts an unknown page id (player code; links are now cleared when
+   the page is deleted, so a new template cannot reach it, but one saved before this change can until
+   it is opened and saved, where Review now flags it). The rest is under "Not fixed" above.
+
+**Evidence for repair round 2** (2026-12-03, this machine, one worker, no retries, production build
+with `NEXT_PUBLIC_API_URL=http://api.invalid/api/v1`, Chromium headless shell 1243 and WebKit 2272; all
+run in the session that committed, except where a line says otherwise).
+
+- Web `tsc --noEmit`: clean. Web jest over `template-builder` and `widgets`: 150 suites, 2384 tests
+  pass. API `tsc -p tsconfig.build.json`: clean. API jest over `src/templates`: 41 suites, 436 tests
+  pass.
+- The touch spec (21 tests: the 16 from repair round 1 plus five new) passes 21 / 21 in Chromium and
+  21 / 21 in WebKit. New: one "+" on a fresh Text box and a fresh Button is one step (24 to 26) and
+  canvas, Preview and the screen keep the same share; a 72 px Button label and a 200 px HS field are the
+  same share of their zone on canvas, in Preview and on the screen within 3 %; a press on the text of a
+  Text box or a Button still drags and a click still edits; deleting a page a row opens; a template
+  saved with a dead row or an older Button.
+- With the builder specs this could affect (`builder-pages-strip`, `builder-tile-click-adds-widget`,
+  `builder-media-editing`, `builder-apps-add-to-canvas`, `builder-apps-functional`, `builder-brand-tab`,
+  `template-preview-and-startup`, `website-tabs`, `board-font-editing`, `ai-board-builder-edit`,
+  `homebuilder-image-controls`, `holiday-hotzone`, `streaming-widget`): 130 tests per engine.
+  **Chromium: 129 passed, 1 failed.** **WebKit: 129 passed, 1 failed.** Neither failure is in the touch
+  spec, and they are different tests:
+  - Chromium, `homebuilder-image-controls` "canvas text moves ... (portrait)": the restored caption is
+    0.0743 of the stage away from where it was moved to. This is the intermittent failure
+    `docs/handoffs/2026-11-08-release-train-ci-fixes.md` records on `master` with the same number
+    (14 of 15 there). Rerun here 16 times (8 portrait, 8 landscape): 13 pass, 3 fail. With this round's
+    transform switched off (mutant M2 below) the same 16: 15 pass, 1 fails, the same way. So the failure
+    is not new, and it is not caused by the transform; whether the transform makes it more frequent
+    (4 of 17 against 1 of 16) is not settled by samples this small. An earlier session of this round
+    ran the same tree and saw it pass in both engines. The board's iframe now gets the screen-size
+    viewport (3840 x 2160 in that test) instead of a canvas-size one, which is the likeliest reason
+    a timing race in the board's restore path would show more often.
+  - WebKit, `builder-media-editing` "video picker adds the actual clip ...": the picker dialog was still
+    open 5 s after the clip was chosen, before any widget exists. Rerun 8 times: 8 pass.
+- The WebKit Leave test: 10 of 10 in an earlier session of this round on the same spec file and source
+  tree; in this session it passed in the full run and in both mutant runs (3 of 3).
+- **Red.** Two builds, each with several fixes undone, the whole touch spec in both engines:
+  - *M1* (the page delete and the dialog see only zone taps; Properties shows a dead row as "Nothing"
+    and hides an older Button's link; the steppers divide by the canvas factor; the API leaves config
+    links): 4 fail and 17 pass in Chromium and in WebKit, the same four. The fresh "+" test (stepper
+    shows 83, the screen draws 24), the HS stepper (860 against 320), the row page delete (the dialog
+    does not name the rows) and the saved dead row (the select does not show the deleted page). Unit:
+    7 of 40 fail in `touch-from-scratch.test.ts`; API `scene-delete-with-zones.spec.ts` 2 of 7 fail.
+  - *M2* (Review does not look inside widgets; the widget body is drawn in canvas pixels; the measure
+    takes any element that contains text): 5 fail and 16 pass in Chromium and in WebKit, the same five.
+    Text drawn to scale (34 px off), the fresh "+" test (canvas and Preview shares 69 % apart), the
+    72 px / 200 px share test (5.7 % against the 3 % limit), the HS stage test (0.938 against 0.97) and
+    the saved dead row (Review does not flag it). Unit: 3 of 40 fail (the body style, the label
+    measure reading 60 instead of 32, Review's dead rows).
+- Gates: `check-i18n-parity` (7772 keys, en = es = zh), `check-inset-serialization`,
+  `check-request-budget`, `mobile-perf-guard`, `check-rulebook`, `check-taurus-safety` (within
+  baseline), `check-scene-css`, `check-variant-registry`, `check-widget-truth`, `check-font-ceilings`,
+  `check-tenant-isolation`, `check-env-declared`: all OK. No email address or model id on an added line.
+
+**Unverified in repair round 2.** Not pushed, not on `master`, CI not run. The API change was run
+against mocked Prisma in jest, not a database. Every widget on the canvas is now drawn through a
+transform: the specs above and 16 common widgets (an earlier session, by eye, both engines) were
+checked, not all 728 palette variants. No Chromium-83 run, no APK, no real touch panel, no Firefox.

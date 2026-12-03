@@ -165,6 +165,26 @@ async function mockApi(page: Page, s: Server) {
         if (url.searchParams.get('zones') === 'delete') s.zones = s.zones.filter((z) => z.sceneId !== id);
         else s.zones.forEach((z) => { if (z.sceneId === id) z.sceneId = def?.id ?? null; });
         s.zones.forEach((z) => { if (z.touchAction?.type === 'goto-scene' && z.touchAction.target === id) z.touchAction = null; });
+        // …and the same link kept inside a Button list row or an older Button
+        // (apps/api/src/templates/scene-links.ts).
+        const dead = (a: unknown) => {
+          const x = a as { type?: unknown; target?: unknown } | null | undefined;
+          return !!x && x.type === 'goto-scene' && x.target === id;
+        };
+        s.zones.forEach((z) => {
+          const cfg = z.defaultConfig;
+          if (!cfg) return;
+          const next: Record<string, unknown> = { ...cfg };
+          if (dead(next.action)) delete next.action;
+          if (Array.isArray(next.buttons)) next.buttons = (next.buttons as unknown[]).map((b) => {
+            if (!b || typeof b !== 'object') return b;
+            const row: Record<string, unknown> = { ...(b as Record<string, unknown>) };
+            if (dead(row.action)) delete row.action;
+            if (row.goToPage === id) delete row.goToPage;
+            return row;
+          });
+          z.defaultConfig = next;
+        });
         return json(route, { ok: true });
       }
     }
@@ -223,7 +243,10 @@ async function renameOpenPage(page: Page, to: string) {
 async function addButtonToNewPage(page: Page, label: string) {
   await addWidget(page, 'button', 'Button');
   await tab(page, /^properties$/i).click();
-  await page.getByLabel('Button label').fill(label);
+  // A short wait of its own: when the Button tile is broken there is no such
+  // field, and the journey should say so in seconds, not at its 5-minute limit.
+  await expect(page.getByLabel('Button label')).toBeVisible({ timeout: 15_000 });
+  await page.getByLabel('Button label').fill(label, { timeout: 15_000 });
   await expect(zoneOfType(page, 'TOUCH_BUTTON').filter({ hasText: label })).toBeVisible();
   const before = await strip(page).locator('[data-page-id]').count();
   await page.locator('[data-when-tapped] select').selectOption({ label: '+ New page…' });
@@ -484,9 +507,15 @@ test.describe('a basic user builds a touch template from scratch', () => {
 
     const text = canvas(page).getByText('Welcome to the lobby', { exact: true }).first();
     await expect(text).toBeVisible();
+    // The size the text is DRAWN at on the canvas: its CSS size times the
+    // scale its widget body is drawn at (the body is laid out in screen pixels
+    // and shrunk as a whole).
     const measure = async () => {
       const board = await canvas(page).boundingBox();
-      const px = await text.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+      const px = await text.evaluate((el) => {
+        const body = el.closest<HTMLElement>('[data-widget-content]')!;
+        return parseFloat(getComputedStyle(el).fontSize) * (body.getBoundingClientRect().width / body.offsetWidth);
+      });
       return { px, expected: 48 * (board!.width / 1080), board: board! };
     };
     await expect.poll(async () => { const m = await measure(); return Math.abs(m.px - m.expected); }, { timeout: 10_000 }).toBeLessThan(1);
@@ -498,34 +527,47 @@ test.describe('a basic user builds a touch template from scratch', () => {
     expect(m.board.height).toBeGreaterThan(520);
   });
 
-  // HS boards, scoreboards and the rainbow boards lay their text out at a fixed
-  // design size and fit that stage to the zone with a transform: they were to
-  // scale on the canvas before the canvas factor existed, and must not get it a
-  // second time. Measured as the DRAWN text size (CSS px x the stage's own
-  // transform scale) as a share of the zone's drawn width, which is the same
-  // number on the canvas and in Preview when the canvas is a true scale model.
-  // The stage's scale is read off the nearest element with an inline scale
-  // transform, so a decorative animation on the text does not count.
-  const drawnTextShare = (page: Page, zoneSel: string, fieldSel: string) => page.evaluate(([zs, fs]) => {
+  // ── The canvas is a scale model of the screen ──────────────────────────
+  // A widget body on the canvas is laid out at the size the SCREEN gives its
+  // zone and shrunk as a whole, as Preview and the player shrink the whole
+  // stage. So the same text is the same SHARE of its zone on all three, for a
+  // size somebody set, for a widget's own default size, and for a board that
+  // lays itself out on a fixed-size stage (HS boards, scoreboards, the rainbow
+  // boards). These helpers measure what is DRAWN: the CSS size times every
+  // scale above it, read off the nearest element that carries an inline scale
+  // (a decorative animation on the text itself does not count).
+  const SHARE_FN = `(el) => {
+    const zone = el.closest('[data-zone-id],[data-preview-zone]');
+    if (!zone) return null;
+    const scaled = el.closest('[style*="scale("]') || zone;
+    if (!(scaled.offsetWidth > 0)) return null;
+    const drawn = parseFloat(getComputedStyle(el).fontSize) * (scaled.getBoundingClientRect().width / scaled.offsetWidth);
+    const width = zone.getBoundingClientRect().width;
+    return drawn > 0 && width > 0 ? drawn / width : null;
+  }`;
+  /** Drawn text size ÷ drawn zone width, for one element. */
+  const shareOf = (target: ReturnType<Page['locator']>) => target.first().evaluate((el, fn) => (0, eval)(fn)(el) as number | null, SHARE_FN);
+  /** The same, for the largest text in a zone (`fieldSel` '*' = any element holding text itself). */
+  const drawnTextShare = (page: Page, zoneSel: string, fieldSel: string) => page.evaluate(([zs, fs, fn]) => {
     const zone = document.querySelector<HTMLElement>(zs);
     if (!zone) return null;
-    const zr = zone.getBoundingClientRect();
     let best = 0;
     for (const el of Array.from(zone.querySelectorAll<HTMLElement>(fs))) {
       const ownText = Array.from(el.childNodes).some((n) => n.nodeType === 3 && (n.textContent || '').trim());
       if (!ownText && fs === '*') continue;
-      const stage = el.closest<HTMLElement>('[style*="scale("]');
-      if (!stage || !(stage.offsetWidth > 0)) continue;
-      const px = parseFloat(getComputedStyle(el).fontSize) * (stage.getBoundingClientRect().width / stage.offsetWidth);
-      if (px > best) best = px;
+      const share = (0, eval)(fn)(el) as number | null;
+      if (share && share > best) best = share;
     }
-    return best > 0 && zr.width > 0 ? best / zr.width : null;
-  }, [zoneSel, fieldSel] as const);
-  // The largest CSS font size in a zone, read as measureZoneFontSize reads it.
+    return best > 0 ? best : null;
+  }, [zoneSel, fieldSel, SHARE_FN] as const);
+  /** The CSS font size of one element: screen pixels in Preview, on the player and inside a widget body on the canvas. */
+  const cssPx = (target: ReturnType<Page['locator']>) => target.first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  // The largest CSS font size in a zone's widget body, read as the stepper
+  // reads it (measure-font-size.ts): elements that hold text themselves.
   const largestCssText = (page: Page, zoneSel: string) => page.evaluate((sel) => {
     let best = 0;
     for (const el of Array.from(document.querySelector(sel)?.querySelectorAll('*') ?? [])) {
-      if (!(el.textContent || '').trim()) continue;
+      if (!Array.from(el.childNodes).some((n) => n.nodeType === 3 && (n.textContent || '').trim())) continue;
       const fs = parseFloat(getComputedStyle(el).fontSize);
       if (Number.isFinite(fs) && fs > best) best = fs;
     }
@@ -535,6 +577,169 @@ test.describe('a basic user builds a touch template from scratch', () => {
     await page.getByRole('button', { name: /fullscreen preview/i }).click();
     return page.getByRole('dialog', { name: /^Preview:/ });
   };
+  const closePreview = async (page: Page) => {
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: /^Preview:/ })).toBeHidden();
+  };
+  /** `a` and `b` agree within `tolerance` (a fraction of the larger). */
+  const expectSameShare = (a: number | null, b: number | null, what: string, tolerance = 0.03) => {
+    expect(a, what).not.toBeNull();
+    expect(b, what).not.toBeNull();
+    expect(Math.abs(a! - b!) / Math.max(a!, b!), `${what}: ${a} vs ${b}`).toBeLessThan(tolerance);
+  };
+  /** The Properties "Font size" stepper for the selected widget. */
+  const sizeStepper = (page: Page) => {
+    const panel = page.locator('[data-properties-panel]').first();
+    return { field: panel.getByRole('spinbutton', { name: 'Font size', exact: true }).first(), plus: panel.getByRole('button', { name: 'Increase font size' }).first() };
+  };
+  /** The size the stepper starts from when none is set (its placeholder). */
+  const shownSize = async (page: Page) => {
+    const { field } = sizeStepper(page);
+    await expect(field).toBeVisible({ timeout: 10_000 });
+    await expect.poll(async () => Number(await field.getAttribute('placeholder')), { timeout: 10_000 }).toBeGreaterThan(0);
+    return Number(await field.getAttribute('placeholder'));
+  };
+
+  test('one "+" on a fresh Text box and on a fresh Button is one step on the screen, and canvas, Preview and the screen stay in proportion', async ({ page, browser }) => {
+    // Neither has a size set: each draws its own default (Text 24 px, the
+    // Button's label 32 px). The first scale model multiplied only sizes
+    // somebody had SET, so these defaults drew in canvas pixels while the
+    // stepper divided what it measured by the canvas factor: one "+" on the
+    // Text saved 65 (or 81) instead of 26, and nothing moved on the canvas.
+    const s = newServer();
+    seed(s, {
+      touch: true,
+      scenes: [{ id: 'scene-home', name: 'Home' }],
+      zones: [
+        { id: 'z-text', name: 'Headline box', widgetType: 'TEXT', sceneId: 'scene-home', x: 10, y: 8, width: 80, height: 10, defaultConfig: { content: 'Fresh text' } },
+        { id: 'z-btn', name: 'Lunch button box', widgetType: 'TOUCH_BUTTON', sceneId: 'scene-home', x: 10, y: 30, width: 80, height: 10, defaultConfig: { label: 'Fresh button' } },
+      ],
+    });
+    await mockApi(page, s);
+    await openBuilder(page);
+    const canvasText = canvas(page).locator('[data-zone-id="z-text"] [data-widget-content]').getByText('Fresh text', { exact: true });
+    const canvasLabel = canvas(page).locator('[data-zone-id="z-btn"] [data-field="label"]');
+    await expect(canvasText).toBeVisible({ timeout: 20_000 });
+    await expect(canvasLabel).toBeVisible();
+
+    const inPreview = async () => {
+      const preview = await openPreview(page);
+      const text = preview.locator('[data-preview-zone="z-text"]').getByText('Fresh text', { exact: true });
+      const label = preview.locator('[data-preview-zone="z-btn"] [data-field="label"]');
+      await expect(text).toBeVisible({ timeout: 20_000 });
+      await expect(label).toBeVisible();
+      const got = { textPx: await cssPx(text), labelPx: await cssPx(label), textShare: await shareOf(text), labelShare: await shareOf(label) };
+      await closePreview(page);
+      return got;
+    };
+
+    const before = await inPreview();
+    expect(before.textPx).toBe(24);
+    expect(before.labelPx).toBeGreaterThan(16); // the label's own size, not its 16 px wrapper
+    // The defaults are to scale before anything is set.
+    expectSameShare(await shareOf(canvasText), before.textShare, 'default Text, canvas vs Preview');
+    expectSameShare(await shareOf(canvasLabel), before.labelShare, 'default Button label, canvas vs Preview');
+    expect(await cssPx(canvasText)).toBe(before.textPx);
+    expect(await cssPx(canvasLabel)).toBe(before.labelPx);
+
+    // Text: the stepper starts from what the screen draws, and "+" is one step.
+    await tab(page, /^layers$/i).click();
+    await page.getByText('Headline box', { exact: true }).first().click(); // select from Layers: no inline edit
+    await tab(page, /^properties$/i).click();
+    expect(await shownSize(page)).toBe(before.textPx);
+    await sizeStepper(page).plus.click();
+    await expect(sizeStepper(page).field).toHaveValue(String(before.textPx + 2));
+    await expect.poll(() => cssPx(canvasText)).toBe(before.textPx + 2);
+
+    // Button: the same, from the label's own size.
+    await tab(page, /^layers$/i).click();
+    await page.getByText('Lunch button box', { exact: true }).first().click();
+    await tab(page, /^properties$/i).click();
+    expect(await shownSize(page)).toBe(before.labelPx);
+    await sizeStepper(page).plus.click();
+    await expect(sizeStepper(page).field).toHaveValue(String(before.labelPx + 2));
+    await expect.poll(() => cssPx(canvasLabel)).toBe(before.labelPx + 2);
+
+    const after = await inPreview();
+    expect(after.textPx).toBe(before.textPx + 2);
+    expect(after.labelPx).toBe(before.labelPx + 2);
+    const canvasTextShare = await shareOf(canvasText);
+    const canvasLabelShare = await shareOf(canvasLabel);
+    expectSameShare(canvasTextShare, after.textShare, 'Text after "+", canvas vs Preview');
+    expectSameShare(canvasLabelShare, after.labelShare, 'Button label after "+", canvas vs Preview');
+    // What changed on the canvas is what changed on the screen: one step.
+    expect(after.textShare! / before.textShare!).toBeCloseTo((before.textPx + 2) / before.textPx, 2);
+
+    await save(page, s);
+    expect(s.zones.find((z) => z.widgetType === 'TEXT')!.defaultConfig).toMatchObject({ fontSize: before.textPx + 2 });
+    expect(s.zones.find((z) => z.widgetType === 'TOUCH_BUTTON')!.defaultConfig).toMatchObject({ fontSize: before.labelPx + 2 });
+
+    const { context, screen } = await openOnScreen(browser, s, 'touch-fresh-sizes');
+    try {
+      const glass = screen.locator('[data-edu-player-root="template"]');
+      const text = glass.getByText('Fresh text', { exact: true });
+      const label = glass.locator('[data-field="label"]');
+      await expect(text).toBeVisible({ timeout: 60_000 });
+      await expect(label).toBeVisible();
+      expect(await cssPx(text)).toBe(before.textPx + 2);
+      expect(await cssPx(label)).toBe(before.labelPx + 2);
+      expectSameShare(await shareOf(text), canvasTextShare, 'Text, screen vs canvas');
+      expectSameShare(await shareOf(label), canvasLabelShare, 'Button label, screen vs canvas');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a 72 px Button label and a 200 px field on an HS board are the same share of their zone on the canvas, in Preview and on the screen', async ({ page, browser }) => {
+    const s = newServer();
+    seed(s, {
+      touch: false,
+      zones: [
+        { id: 'z-hs', widgetType: 'HS_VARSITY', x: 0, y: 0, width: 100, height: 30, defaultConfig: { _styles: { schoolInitials: { fontSize: 200 } } } },
+        { id: 'z-btn', widgetType: 'TOUCH_BUTTON', x: 10, y: 40, width: 80, height: 14, defaultConfig: { label: 'Lunch Menu', fontSize: 72 } },
+      ],
+    });
+    await mockApi(page, s);
+    await openBuilder(page);
+    const onCanvas = { label: canvas(page).locator('[data-zone-id="z-btn"] [data-field="label"]'), field: canvas(page).locator('[data-zone-id="z-hs"] [data-field="schoolInitials"]') };
+    await expect(onCanvas.label).toBeVisible({ timeout: 20_000 });
+    await expect(onCanvas.field).toBeVisible({ timeout: 20_000 });
+
+    const preview = await openPreview(page);
+    const inPreview = { label: preview.locator('[data-preview-zone="z-btn"] [data-field="label"]'), field: preview.locator('[data-preview-zone="z-hs"] [data-field="schoolInitials"]') };
+    await expect(inPreview.label).toBeVisible({ timeout: 20_000 });
+    await expect(inPreview.field).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(500); // the HS stage fits on the next frames
+    expect(await cssPx(inPreview.label)).toBe(72);
+    expect(await cssPx(inPreview.field)).toBe(200);
+    const previewShare = { label: await shareOf(inPreview.label), field: await shareOf(inPreview.field) };
+    await closePreview(page);
+
+    expect(await cssPx(onCanvas.label)).toBe(72);
+    expect(await cssPx(onCanvas.field)).toBe(200);
+    await expect.poll(async () => Math.abs(((await shareOf(onCanvas.field)) ?? 0) / previewShare.field! - 1), { timeout: 8_000, message: 'HS field: canvas share vs Preview share' }).toBeLessThan(0.03);
+    const canvasShare = { label: await shareOf(onCanvas.label), field: await shareOf(onCanvas.field) };
+    expectSameShare(canvasShare.label, previewShare.label, '72 px Button label, canvas vs Preview');
+    expectSameShare(canvasShare.field, previewShare.field, '200 px HS field, canvas vs Preview');
+
+    const { context, screen } = await openOnScreen(browser, s, 'touch-set-sizes');
+    try {
+      const glass = screen.locator('[data-edu-player-root="template"]');
+      const label = glass.locator('[data-zone-id="z-btn"] [data-field="label"]');
+      const field = glass.locator('[data-zone-id="z-hs"] [data-field="schoolInitials"]');
+      await expect(label).toBeVisible({ timeout: 60_000 });
+      await expect(field).toBeVisible({ timeout: 20_000 });
+      await screen.waitForTimeout(500);
+      expect(await cssPx(label)).toBe(72);
+      expect(await cssPx(field)).toBe(200);
+      expectSameShare(await shareOf(label), canvasShare.label, '72 px Button label, screen vs canvas');
+      expectSameShare(await shareOf(field), canvasShare.field, '200 px HS field, screen vs canvas');
+      expectSameShare(await shareOf(label), previewShare.label, '72 px Button label, screen vs Preview');
+      expectSameShare(await shareOf(field), previewShare.field, '200 px HS field, screen vs Preview');
+    } finally {
+      await context.close();
+    }
+  });
 
   test('a board on its own design-size stage (HS) is not scaled a second time, and its size stepper shows and saves stage pixels', async ({ page }) => {
     const s = newServer();
@@ -550,31 +755,26 @@ test.describe('a basic user builds a touch template from scratch', () => {
     await page.waitForTimeout(500); // the stage fits on the next frames
     const previewShare = await drawnTextShare(page, '[data-preview-zone="z-hs"]', '[data-field="schoolInitials"]');
     const previewLargest = await largestCssText(page, '[data-preview-zone="z-hs"]');
-    await page.keyboard.press('Escape');
-    await expect(preview).toBeHidden();
+    await closePreview(page);
     expect(previewShare).not.toBeNull();
     expect(previewLargest).toBeGreaterThan(0);
 
     // The 200 px field is drawn at the same share of the board on the canvas.
     const canvasRatio = async () => ((await drawnTextShare(page, '[data-template-canvas] [data-zone-id="z-hs"]', '[data-field="schoolInitials"]')) ?? 0) / previewShare!;
-    await expect.poll(canvasRatio, { timeout: 8_000, message: 'canvas share / Preview share of a 200 px HS field' }).toBeGreaterThan(0.85);
-    expect(await canvasRatio()).toBeLessThan(1.15);
+    await expect.poll(canvasRatio, { timeout: 8_000, message: 'canvas share / Preview share of a 200 px HS field' }).toBeGreaterThan(0.97);
+    expect(await canvasRatio()).toBeLessThan(1.03);
 
     // Select the board: Properties' "Font size" shows the size its text is
     // drawn at when none is set (the placeholder), in the board's own (stage)
     // pixels, the size Preview and the screen use — not that size divided by
     // the canvas factor — so one "+" saves 2 px more, not 2 to 4 times more.
     await onCanvas.click({ position: { x: 6, y: 6 } });
-    const panel = page.locator('[data-properties-panel]').first();
-    const size = panel.getByRole('spinbutton', { name: 'Font size', exact: true }).first();
-    await expect(size).toBeVisible({ timeout: 10_000 });
-    await expect.poll(async () => Number(await size.getAttribute('placeholder')), { timeout: 10_000 }).toBeGreaterThan(0);
-    const shown = Number(await size.getAttribute('placeholder'));
-    expect(shown / previewLargest, `stepper shows ${shown}, Preview draws ${previewLargest}`).toBeGreaterThan(0.85);
-    expect(shown / previewLargest, `stepper shows ${shown}, Preview draws ${previewLargest}`).toBeLessThan(1.15);
-    await panel.getByRole('button', { name: 'Increase font size' }).first().click();
-    await expect(size).toHaveValue(String(shown + 2));
-    await expect(onCanvas.locator('[data-widget-content][data-design-stage="true"]')).toHaveCount(1);
+    const shown = await shownSize(page);
+    expect(shown, `stepper shows ${shown}, Preview draws ${previewLargest}`).toBe(Math.round(previewLargest));
+    await sizeStepper(page).plus.click();
+    await expect(sizeStepper(page).field).toHaveValue(String(shown + 2));
+    // The body is laid out at the zone's size on the SCREEN (1080 px wide here).
+    expect(await onCanvas.locator('[data-widget-content]').evaluate((el) => (el as HTMLElement).offsetWidth)).toBeGreaterThan(1070);
   });
 
   test('a small design-size stage drawn LARGER than its design size (rainbow countdown) is not scaled a second time either', async ({ page }) => {
@@ -591,16 +791,19 @@ test.describe('a basic user builds a touch template from scratch', () => {
     await expect(preview.locator('[data-preview-zone="z-cd"] .rar-stage')).toBeVisible({ timeout: 20_000 });
     await page.waitForTimeout(500);
     const previewShare = await drawnTextShare(page, '[data-preview-zone="z-cd"]', '*');
-    await page.keyboard.press('Escape');
-    await expect(preview).toBeHidden();
+    await closePreview(page);
     expect(previewShare).not.toBeNull();
 
-    const stageScale = await onCanvas.locator('.rar-stage').evaluate((el) => (el as HTMLElement).getBoundingClientRect().width / (el as HTMLElement).offsetWidth);
-    expect(stageScale, 'the stage is drawn larger than its design size on the canvas').toBeGreaterThan(1.25);
+    // The stage's own fit, inside the widget body: larger than its design size.
+    const stageScale = await onCanvas.locator('.rar-stage').evaluate((el) => {
+      const stage = el as HTMLElement;
+      const body = stage.closest<HTMLElement>('[data-widget-content]')!;
+      return (stage.getBoundingClientRect().width / stage.offsetWidth) / (body.getBoundingClientRect().width / body.offsetWidth);
+    });
+    expect(stageScale, 'the stage is drawn larger than its design size').toBeGreaterThan(1.25);
     const canvasRatio = async () => ((await drawnTextShare(page, '[data-template-canvas] [data-zone-id="z-cd"]', '*')) ?? 0) / previewShare!;
-    await expect.poll(canvasRatio, { timeout: 8_000, message: 'canvas share / Preview share of 40 px countdown text' }).toBeGreaterThan(0.85);
-    expect(await canvasRatio()).toBeLessThan(1.15);
-    await expect(onCanvas.locator('[data-widget-content][data-design-stage="true"]')).toHaveCount(1);
+    await expect.poll(canvasRatio, { timeout: 8_000, message: 'canvas share / Preview share of 40 px countdown text' }).toBeGreaterThan(0.97);
+    expect(await canvasRatio()).toBeLessThan(1.03);
   });
 
   test('a Button list row with "Opens page" opens that page in Preview and on a screen with touch', async ({ page, browser }) => {
@@ -675,6 +878,50 @@ test.describe('a basic user builds a touch template from scratch', () => {
     await page.mouse.move(cx + 30, cy + 90, { steps: 12 });
     await page.mouse.up();
     await expect.poll(async () => Math.round((await zone.boundingBox())!.y - before.y), { timeout: 5_000 }).toBeGreaterThan(50);
+  });
+
+  test('a press on the text of a Text box or a Button still drags it, and a plain click still edits (the widget body is drawn through a transform)', async ({ page }) => {
+    // apps/web/CLAUDE.md rule 9: a press on an IDLE hotspot must still drag.
+    const s = newServer();
+    seed(s, {
+      touch: false,
+      zones: [
+        { id: 'z-text', widgetType: 'TEXT', x: 10, y: 10, width: 80, height: 10, defaultConfig: { content: 'Drag me by my text', fontSize: 48, alignment: 'left' } },
+        { id: 'z-btn', widgetType: 'TOUCH_BUTTON', x: 10, y: 40, width: 80, height: 10, defaultConfig: { label: 'Drag me too' } },
+      ],
+    });
+    await mockApi(page, s);
+    await openBuilder(page);
+
+    for (const [zoneId, words] of [['z-text', 'Drag me by my text'], ['z-btn', 'Drag me too']] as const) {
+      const zone = canvas(page).locator(`[data-zone-id="${zoneId}"]`);
+      const text = zone.locator('[data-widget-content]').getByText(words, { exact: true });
+      await expect(text).toBeVisible({ timeout: 20_000 });
+      const before = (await zone.boundingBox())!;
+      const grip = (await text.boundingBox())!;
+      // The words are where the pointer goes: inside the zone, drawn to scale.
+      expect(grip.x).toBeGreaterThanOrEqual(before.x - 1);
+      expect(grip.x + grip.width).toBeLessThanOrEqual(before.x + before.width + 1);
+      const cx = grip.x + Math.min(grip.width / 2, 20);
+      const cy = grip.y + grip.height / 2;
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      await page.mouse.move(cx + 6, cy + 12, { steps: 3 });
+      await page.mouse.move(cx + 10, cy + 70, { steps: 10 });
+      await page.mouse.up();
+      await expect.poll(async () => Math.round((await zone.boundingBox())!.y - before.y), { timeout: 5_000, message: `${zoneId} moved down` }).toBeGreaterThan(40);
+      await expect(zone.locator('[contenteditable="true"]')).toHaveCount(0); // a drag is not an edit
+    }
+
+    // A plain click on the words edits them in place, at the size the screen draws.
+    const words = canvas(page).locator('[data-zone-id="z-text"] [data-widget-content]').getByText('Drag me by my text', { exact: true });
+    await words.click();
+    const editing = canvas(page).locator('[data-zone-id="z-text"] [contenteditable="true"]');
+    await expect(editing).toHaveCount(1);
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('Typed on the canvas');
+    await page.keyboard.press('Enter');
+    await expect(canvas(page).getByText('Typed on the canvas', { exact: true }).first()).toBeVisible();
   });
 
   test('picking the colour the picker opens on applies it', async ({ page }) => {
@@ -752,6 +999,118 @@ test.describe('a basic user builds a touch template from scratch', () => {
     await expect(page.getByText('Button does nothing: Lunch button')).toBeVisible();
   });
 
+  test('deleting a page a Button list row opens: the dialog names the row, the row is cleared for good, and the tap does nothing in Preview and on a screen', async ({ page, browser }) => {
+    // A row's "Opens page" is a page link like a button's "When tapped". It
+    // was left pointing at the deleted page: not named in the dialog, kept by
+    // the next Save, invisible to Review, shown as "Nothing" in Properties —
+    // and on the screen the tap landed on a page that was gone.
+    const s = newServer();
+    seed(s, {
+      touch: true,
+      scenes: [{ id: 'scene-home', name: 'Home' }, { id: 'scene-lunch', name: 'Lunch' }, { id: 'scene-staff', name: 'Staff' }],
+      zones: [
+        { id: 'z-welcome', widgetType: 'TEXT', sceneId: 'scene-home', x: 10, y: 5, width: 80, height: 10, defaultConfig: { content: 'Welcome' } },
+        { id: 'z-menu', name: 'Main menu', widgetType: 'TOUCH_MENU', sceneId: 'scene-home', x: 10, y: 30, width: 80, height: 40, defaultConfig: { buttons: [
+          { label: 'Lunch', goToPage: 'scene-lunch' },
+          { label: 'Staff', goToPage: 'scene-staff' },
+          { label: 'Old lunch', action: { type: 'goto-scene', target: 'scene-lunch' } },
+        ] } },
+        { id: 'z-pizza', widgetType: 'TEXT', sceneId: 'scene-lunch', x: 10, y: 5, width: 80, height: 10, defaultConfig: { content: 'Today: pizza' } },
+        { id: 'z-desk', widgetType: 'TEXT', sceneId: 'scene-staff', x: 10, y: 5, width: 80, height: 10, defaultConfig: { content: 'Front office' } },
+      ],
+    });
+    await mockApi(page, s);
+    await openBuilder(page);
+
+    await openPage(page, 'Lunch');
+    await strip(page).getByRole('button', { name: /^Delete page$/i }).click();
+    const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog')).filter({ hasText: 'Delete “Lunch”?' });
+    await expect(dialog).toContainText('2 buttons open this page and will do nothing afterwards: “Main menu › Lunch”, “Main menu › Old lunch”.');
+    await dialog.getByRole('button', { name: /^Delete page$/i }).click();
+    await expect(strip(page).locator('[data-page-id]')).toHaveCount(2);
+
+    // The builder's own copy is cleared too: an edit and a Save must not write
+    // the dead link back.
+    await addText(page, 'Open 8 to 4');
+    await save(page, s);
+    const rows = () => (s.zones.find((z) => z.widgetType === 'TOUCH_MENU')!.defaultConfig as { buttons: Array<Record<string, unknown>> }).buttons;
+    expect(rows()).toEqual([{ label: 'Lunch' }, { label: 'Staff', goToPage: 'scene-staff' }, { label: 'Old lunch' }]);
+
+    // Review has nothing to say about a dead link, because there is none left.
+    await tab(page, /^review$/i).click();
+    await expect(page.getByText(/Opens a page that is gone/)).toHaveCount(0);
+
+    // Preview: the cleared row does nothing; the other row still opens its page.
+    const preview = await openPreview(page);
+    await expect(preview.getByText('Welcome', { exact: true })).toBeVisible({ timeout: 20_000 });
+    await preview.locator('[data-testid="touch-menu-item-0"]').click();
+    await preview.locator('[data-testid="touch-menu-item-2"]').click();
+    await expect(preview.getByText('Welcome', { exact: true })).toBeVisible();
+    await expect(preview.locator('[data-preview-page-name]')).toHaveText('Home');
+    await preview.locator('[data-testid="touch-menu-item-1"]').click();
+    await expect(preview.getByText('Front office', { exact: true })).toBeVisible();
+    await closePreview(page);
+
+    const { context, screen } = await openOnScreen(browser, s, 'touch-dead-row');
+    try {
+      const glass = screen.locator('[data-edu-player-root="template"]');
+      await expect(glass.getByText('Welcome', { exact: true })).toBeVisible({ timeout: 60_000 });
+      await glass.locator('[data-testid="touch-menu-item-0"]').tap();
+      await glass.locator('[data-testid="touch-menu-item-2"]').tap();
+      await screen.waitForTimeout(500);
+      await expect(glass.getByText('Welcome', { exact: true })).toBeVisible();
+      await expect(screen.getByText('This section is empty')).toHaveCount(0);
+      await glass.locator('[data-testid="touch-menu-item-1"]').tap();
+      await expect(glass.getByText('Front office', { exact: true })).toBeVisible();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a template saved with a Button list row (or an older Button) that opens a deleted page: Review flags it and Properties says so', async ({ page }) => {
+    const s = newServer();
+    seed(s, {
+      touch: true,
+      scenes: [{ id: 'scene-home', name: 'Home' }, { id: 'scene-staff', name: 'Staff' }],
+      zones: [
+        { id: 'z-menu', name: 'Main menu', widgetType: 'TOUCH_MENU', sceneId: 'scene-home', x: 10, y: 30, width: 80, height: 30, defaultConfig: { buttons: [
+          { label: 'Lunch', goToPage: 'scene-gone' },
+          { label: 'Staff', goToPage: 'scene-staff' },
+        ] } },
+        { id: 'z-old', name: 'Old button', widgetType: 'TOUCH_BUTTON', sceneId: 'scene-home', x: 10, y: 70, width: 60, height: 10, defaultConfig: { label: 'Gym', action: { type: 'goto-scene', target: 'scene-gone' } } },
+      ],
+    });
+    await mockApi(page, s);
+    await openBuilder(page);
+
+    await tab(page, /^review$/i).click();
+    await expect(page.getByText('Opens a page that is gone: Main menu › Lunch')).toBeVisible();
+    await expect(page.getByText('Opens a page that is gone: Old button')).toBeVisible();
+    await expect(page.getByText(/Opens a page that is gone: Main menu › Staff/)).toHaveCount(0);
+
+    // Properties: the row says what the screen would do, not "Nothing".
+    await tab(page, /^layers$/i).click();
+    await page.getByText('Main menu', { exact: true }).first().click();
+    await tab(page, /^properties$/i).click();
+    const panel = page.locator('[data-properties-panel]').first();
+    const deadSelect = panel.locator('select').filter({ has: page.locator('option', { hasText: 'A page that was deleted' }) }).first();
+    await expect(deadSelect).toHaveValue('scene-gone');
+    // Picking a real page fixes it, and Review agrees.
+    await deadSelect.selectOption({ label: 'Staff' });
+    await tab(page, /^review$/i).click();
+    await expect(page.getByText(/Opens a page that is gone: Main menu/)).toHaveCount(0);
+
+    await tab(page, /^layers$/i).click();
+    await page.getByText('Old button', { exact: true }).first().click();
+    await tab(page, /^properties$/i).click();
+    const legacy = page.locator('[data-legacy-page-link="deleted"]');
+    await expect(legacy).toContainText('also opens a page that was deleted');
+    await legacy.getByRole('button', { name: 'Remove that link' }).click();
+    await expect(page.locator('[data-legacy-page-link]')).toHaveCount(0);
+    await tab(page, /^review$/i).click();
+    await expect(page.getByText(/Opens a page that is gone/)).toHaveCount(0);
+  });
+
   test('Review flags a page no button opens', async ({ page }) => {
     const s = newServer();
     seed(s, {
@@ -798,6 +1157,10 @@ test.describe('a basic user builds a touch template from scratch', () => {
     await page.getByRole('button', { name: 'Back to template gallery' }).click();
     await page.getByRole('button', { name: 'Leave', exact: true }).click();
     await expect(page).not.toHaveURL(/\/templates\/builder\//);
+    // The gallery has to have arrived before the template is opened again: a
+    // page.goto fired while the Leave navigation was still in flight was
+    // interrupted by it in WebKit (about 1 run in 7).
+    await expect(page.getByRole('button', { name: /^Edit\b/ }).first()).toBeVisible({ timeout: 60_000 });
 
     await openBuilder(page);
     await expect(zoneOfType(page, 'TEXT')).toHaveCount(1);

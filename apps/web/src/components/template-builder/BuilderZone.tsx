@@ -1,6 +1,6 @@
 "use client";
 
-import { createElement, memo, useEffect, useRef, useState } from 'react';
+import { createElement, memo, useRef, useState } from 'react';
 import { beginInlineTextEdit } from '@/lib/inline-text-edit';
 import { Lock, Loader2, Upload, Hand } from 'lucide-react';
 import { uploadAssetDirect } from '@/lib/direct-upload';
@@ -26,7 +26,7 @@ import { appAlert } from '@/components/ui/app-dialog';
 import { useBuilderStore } from './useBuilderStore';
 import { assignMediaSource } from './media-source';
 import { cssStringValue } from './css-string-value';
-import { CANVAS_SCALE_RESET, findDesignStage, scaleFontSizeRules } from './canvas-scale';
+import { designSizeBodyStyle } from './canvas-scale';
 import { appZoneInfo } from '@/components/apps/app-zone';
 import { AppSetupCard } from '@/components/apps/AppSetupCard';
 
@@ -121,65 +121,6 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
   // don't also enter edit mode on a drag-end click.
   const dragStartRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const wasJustDraggedRef = useRef(false);
-  // 2026-12-02 — a widget that draws a fixed design-size stage and fits it to
-  // the zone with a transform (HS boards, scoreboards, the rainbow boards…) is
-  // already to scale on the canvas, so the canvas factor must not apply inside
-  // it a second time (canvas-scale.ts). Found from the DOM, not a type list.
-  // A stage sizes itself after it mounts (a layout effect, an animation frame,
-  // a ResizeObserver) and a lazy widget mounts later still, so the body is
-  // looked at again at fixed moments after mount, after a change in its
-  // children and after a resize, until a stage turns up; then it stops.
-  // Builder-only: nothing here reaches a screen.
-  const contentRef = useRef<HTMLDivElement>(null);
-  const stageCfg = (zone.defaultConfig || {}) as { variant?: unknown; theme?: unknown };
-  // A theme can swap the whole widget for a stage one (rainbow-animated).
-  const stageKey = `${zone.widgetType}|${String(stageCfg.variant ?? '')}|${String(stageCfg.theme ?? '')}`;
-  // Which widget the stage was found in: a different widget starts unclaimed.
-  const [stageFoundFor, setStageFoundFor] = useState<string | null>(null);
-  const onDesignStage = stageFoundFor === stageKey;
-  useEffect(() => {
-    const root = contentRef.current;
-    if (!root) return;
-    let done = false;
-    const mountTimers: ReturnType<typeof setTimeout>[] = [];
-    let soon: ReturnType<typeof setTimeout> | null = null;
-    let later: ReturnType<typeof setTimeout> | null = null;
-    let observer: MutationObserver | null = null;
-    let resizeObserver: ResizeObserver | null = null;
-    const stop = () => {
-      done = true;
-      for (const t of mountTimers) clearTimeout(t);
-      if (soon !== null) clearTimeout(soon);
-      if (later !== null) clearTimeout(later);
-      soon = null;
-      later = null;
-      observer?.disconnect();
-      resizeObserver?.disconnect();
-      observer = null;
-      resizeObserver = null;
-    };
-    const check = () => {
-      if (done || findDesignStage(root) === null) return;
-      setStageFoundFor(stageKey);
-      stop();
-    };
-    const nudge = () => {
-      if (done) return;
-      if (soon === null) soon = setTimeout(() => { soon = null; check(); }, 120);
-      if (later !== null) clearTimeout(later);
-      later = setTimeout(() => { later = null; check(); }, 800);
-    };
-    for (const ms of [0, 60, 300, 1000, 2500]) mountTimers.push(setTimeout(check, ms));
-    if (typeof MutationObserver !== 'undefined') {
-      observer = new MutationObserver(nudge);
-      observer.observe(root, { childList: true, subtree: true });
-    }
-    if (typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(nudge);
-      resizeObserver.observe(root);
-    }
-    return stop;
-  }, [stageKey]);
   const color = getZoneColor(zone.widgetType);
   const icon = widgetIcon(zone.widgetType);
   const label = widgetLabel(zone.widgetType);
@@ -671,10 +612,10 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
         // One behaviour change, strictly safer: a null `_styles[key]` used
         // to THROW here (the player's copy carried an explicit null guard
         // and this one did not) and now yields no rules.
-        // 2026-12-02 — px font sizes are REAL screen pixels; the canvas is a
-        // scale model, so draw them to scale (canvas-scale.ts). The player and
-        // Preview draw at the design size and need no factor.
-        const buildRules = (style: unknown) => scaleFontSizeRules(buildTextStyleRules(style));
+        // 2026-12-03 — px sizes are REAL screen pixels, and the widget body
+        // below is laid out in screen pixels (canvas-scale.ts), so the rules
+        // are the player's own, unchanged.
+        const buildRules = buildTextStyleRules;
 
         // Element-level controls must target the field itself only. Applying
         // a background or display rule to every descendant would paint each
@@ -741,8 +682,6 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
           if (r.length) cssChunks.push(`${sel}, ${sel} *:not(svg):not(svg *) { ${r.join('; ')} }`);
           if (fieldOnly.length) cssChunks.push(`${sel} { ${fieldOnly.join('; ')} }`);
         }
-        // A design-size stage: its px are stage pixels, already to scale.
-        if (onDesignStage) cssChunks.push(`${contentSel} { ${CANVAS_SCALE_RESET} }`);
         if (!cssChunks.length) return null;
         return <style>{cssChunks.join('\n')}</style>;
       })()}
@@ -768,11 +707,14 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
           keys. Nothing inside a widget body is a native drag source in the
           builder; files and palette tiles are dropped ONTO zones, which is
           dragover / drop and is not affected. */}
+      {/* 2026-12-03 — the body is laid out at the size the SCREEN gives this
+          zone and shrunk to the canvas with one transform (canvas-scale.ts),
+          so everything a widget draws is to scale. The zone box itself, the
+          press / drag / resize handling on it and the selection chrome are
+          outside the transform and unchanged. */}
       <div
-        ref={contentRef}
         data-widget-content="true"
-        data-design-stage={onDesignStage ? 'true' : undefined}
-        style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+        style={designSizeBodyStyle()}
         onDragStartCapture={(e) => { e.preventDefault(); }}
       >
         <WidgetErrorBoundary resetKey={zone.id} widgetLabel={label}>

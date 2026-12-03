@@ -25,6 +25,21 @@ describe('scene delete — widgets and links', () => {
   let controller: TemplatesController;
   let client: any;
   const req = { user: { id: 'u1', tenantId: 't1', role: AppRole.SCHOOL_ADMIN } };
+  // `defaultConfig` as it is stored: a JSON string.
+  const linkWidgets = [
+    { id: 'z-menu', defaultConfig: JSON.stringify({ gap: 8, buttons: [
+      { label: 'Lunch', goToPage: 'lunch', bgColor: '#111111' },
+      { label: 'Staff', goToPage: 'staff' },
+      { label: 'Old lunch', action: { type: 'goto-scene', target: 'lunch' } },
+      { label: 'Site', action: { type: 'url', target: 'https://example.com' }, goToPage: 'staff' },
+    ] }) },
+    { id: 'z-old-button', defaultConfig: JSON.stringify({ label: 'Lunch', action: { type: 'goto-scene', target: 'lunch' } }) },
+    { id: 'z-other-menu', defaultConfig: JSON.stringify({ buttons: [{ label: 'Staff', goToPage: 'staff' }] }) },
+    { id: 'z-broken', defaultConfig: '{not json' },
+    { id: 'z-empty', defaultConfig: null },
+    // On the doomed page itself: deleted with the page in delete mode, cleared when it moves.
+    { id: 'z-menu-on-lunch', defaultConfig: JSON.stringify({ buttons: [{ label: 'Again', goToPage: 'lunch' }] }) },
+  ];
 
   beforeEach(async () => {
     client = {
@@ -39,10 +54,12 @@ describe('scene delete — widgets and links', () => {
         delete: jest.fn().mockResolvedValue({}),
       },
       templateZone: {
-        // First call: the zones ON the page. Second: every zone with a tap action.
+        // The zones ON the page; the Button / Button list zones (links kept in
+        // their config); every zone with a tap action.
         findMany: jest.fn().mockImplementation(({ where }: any) =>
           Promise.resolve(where.sceneId === 'lunch'
-            ? [{ id: 'z-pizza' }, { id: 'z-back' }]
+            ? [{ id: 'z-pizza' }, { id: 'z-back' }, { id: 'z-menu-on-lunch' }]
+            : where.widgetType ? linkWidgets
             : [
                 { id: 'z-go-lunch', touchAction: { type: 'goto-scene', target: 'lunch' } },
                 { id: 'z-go-staff', touchAction: { type: 'goto-scene', target: 'staff' } },
@@ -73,7 +90,7 @@ describe('scene delete — widgets and links', () => {
   it('zones=delete removes the page\'s widgets and never moves them to the default page', async () => {
     await controller.deleteScene(req, 'tpl1', 'lunch', 'delete');
 
-    expect(client.templateZone.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['z-pizza', 'z-back'] }, templateId: 'tpl1' } });
+    expect(client.templateZone.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['z-pizza', 'z-back', 'z-menu-on-lunch'] }, templateId: 'tpl1' } });
     expect(client.templateScene.delete).toHaveBeenCalledWith({ where: { id: 'lunch' } });
     const moved = client.templateZone.updateMany.mock.calls.filter((c: any) => 'sceneId' in c[0].data);
     expect(moved).toEqual([]);
@@ -93,9 +110,39 @@ describe('scene delete — widgets and links', () => {
     await controller.deleteScene(req, 'tpl1', 'lunch');
 
     expect(client.templateZone.deleteMany).not.toHaveBeenCalled();
-    expect(client.templateZone.updateMany).toHaveBeenCalledWith({ where: { id: { in: ['z-pizza', 'z-back'] } }, data: { sceneId: 'home' } });
+    expect(client.templateZone.updateMany).toHaveBeenCalledWith({ where: { id: { in: ['z-pizza', 'z-back', 'z-menu-on-lunch'] } }, data: { sceneId: 'home' } });
     const cleared = client.templateZone.updateMany.mock.calls.filter((c: any) => 'touchAction' in c[0].data);
     expect(cleared.map((c: any) => c[0].where.id.in)).toEqual([['z-go-lunch']]);
+  });
+
+  // 2026-12-03 — a Button list row ("Opens page"), an older row's action and an
+  // older Button's own action are page links too; they were left pointing at
+  // the deleted page and the screen followed them onto nothing.
+  const configWrites = () => client.templateZone.updateMany.mock.calls
+    .filter((c: any) => 'defaultConfig' in c[0].data)
+    .map((c: any) => ({ where: c[0].where, config: JSON.parse(c[0].data.defaultConfig) }));
+
+  it('zones=delete clears the Button list rows and the older Button that opened the page, and nothing else', async () => {
+    await controller.deleteScene(req, 'tpl1', 'lunch', 'delete');
+
+    expect(configWrites()).toEqual([
+      { where: { id: 'z-menu', templateId: 'tpl1' }, config: { gap: 8, buttons: [
+        { label: 'Lunch', bgColor: '#111111' },
+        { label: 'Staff', goToPage: 'staff' },
+        { label: 'Old lunch' },
+        { label: 'Site', action: { type: 'url', target: 'https://example.com' }, goToPage: 'staff' },
+      ] } },
+      { where: { id: 'z-old-button', templateId: 'tpl1' }, config: { label: 'Lunch' } },
+    ]);
+    const row = client.auditLog.create.mock.calls[0]?.[0]?.data;
+    expect(JSON.parse(row.details)).toMatchObject({ linksCleared: 1, rowLinksCleared: 3 });
+  });
+
+  it('without the flag the rows are cleared too, including on the widgets that moved to the default page', async () => {
+    await controller.deleteScene(req, 'tpl1', 'lunch');
+
+    expect(configWrites().map((w: any) => w.where.id)).toEqual(['z-menu', 'z-old-button', 'z-menu-on-lunch']);
+    expect(configWrites()[2].config).toEqual({ buttons: [{ label: 'Again' }] });
   });
 
   it('still refuses to delete the default page, in either mode', async () => {

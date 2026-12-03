@@ -109,20 +109,109 @@ export function zonesForPage<Z extends { sceneId?: string | null }>(
   return zones.filter((z) => !z.sceneId || z.sceneId === active);
 }
 
-/** Zones whose tap opens `sceneId`. */
-export function zonesLinkingTo<Z extends TapLike>(zones: readonly Z[], sceneId: string): Z[] {
-  return zones.filter((z) => goToPageTarget(z) === sceneId);
+// ── Page links kept INSIDE a widget (2026-12-03) ───────────────────────────
+// A zone's own "When tapped" is `zone.touchAction`. Two widgets also keep a
+// page link in their config: a Button list row ("Opens page" =
+// `buttons[i].goToPage`, or an older row's `action`), and a Button saved
+// before "When tapped" moved to the zone (`config.action`). The screen follows
+// all of them (TouchMenuWidget / TouchButtonWidget), so everything that asks
+// "what opens this page?" has to count all of them: the delete dialog, the
+// clean-up after a delete, Review. The API's scene delete clears the same
+// links (apps/api/src/templates/scene-links.ts — keep the two in step).
+
+type ConfigLike = { defaultConfig?: unknown };
+
+function gotoSceneTarget(action: unknown): string {
+  const a = action as { type?: unknown; target?: unknown } | null | undefined;
+  return a && typeof a === 'object' && a.type === 'goto-scene' && typeof a.target === 'string' ? a.target : '';
+}
+
+/** The page one Button list row opens on a screen ('' = none). A row's own
+ *  `action` wins over "Opens page", exactly as TouchMenuWidget fires it. */
+export function rowPageTarget(row: unknown): string {
+  const r = row as { goToPage?: unknown; action?: unknown } | null | undefined;
+  if (!r || typeof r !== 'object') return '';
+  if (r.action && typeof r.action === 'object') return gotoSceneTarget(r.action);
+  return typeof r.goToPage === 'string' ? r.goToPage : '';
+}
+
+export type ConfigPageLink = {
+  /** The page id the link opens. */
+  target: string;
+  /** Row index for a Button list row; -1 for the widget's own saved action. */
+  row: number;
+  /** The row's label, for a message a person reads. */
+  label: string;
+};
+
+/** Every page link kept inside a widget's config (see the note above). */
+export function configPageLinks(defaultConfig: unknown): ConfigPageLink[] {
+  const cfg = defaultConfig as { action?: unknown; buttons?: unknown; label?: unknown } | null | undefined;
+  if (!cfg || typeof cfg !== 'object') return [];
+  const out: ConfigPageLink[] = [];
+  const own = gotoSceneTarget(cfg.action);
+  if (own) out.push({ target: own, row: -1, label: typeof cfg.label === 'string' ? cfg.label : '' });
+  if (Array.isArray(cfg.buttons)) cfg.buttons.forEach((b, i) => {
+    const target = rowPageTarget(b);
+    const label = (b as { label?: unknown } | null)?.label;
+    if (target) out.push({ target, row: i, label: typeof label === 'string' ? label : '' });
+  });
+  return out;
+}
+
+/**
+ * `defaultConfig` with every link to `sceneId` removed: the row keeps its
+ * label, colours and place and goes back to "Nothing". Returns the SAME object
+ * when there was nothing to remove, so callers can tell by identity.
+ */
+export function configWithoutPageLinks<C>(defaultConfig: C, sceneId: string): C {
+  const cfg = defaultConfig as unknown as Record<string, unknown> | null | undefined;
+  if (!cfg || typeof cfg !== 'object' || !sceneId) return defaultConfig;
+  let next: Record<string, unknown> | null = null;
+  if (gotoSceneTarget(cfg.action) === sceneId) {
+    next = { ...cfg };
+    delete next.action;
+  }
+  if (Array.isArray(cfg.buttons)) {
+    let touched = false;
+    const rows = cfg.buttons.map((b) => {
+      if (!b || typeof b !== 'object') return b;
+      const row = b as Record<string, unknown>;
+      const dropAction = gotoSceneTarget(row.action) === sceneId;
+      const dropPage = row.goToPage === sceneId;
+      if (!dropAction && !dropPage) return b;
+      touched = true;
+      const clean = { ...row };
+      if (dropAction) delete clean.action;
+      if (dropPage) delete clean.goToPage;
+      return clean;
+    });
+    if (touched) next = { ...(next ?? cfg), buttons: rows };
+  }
+  return (next ?? cfg) as unknown as C;
+}
+
+/** Zones that open `sceneId`: by their own tap, or from inside (a Button list
+ *  row, an older Button's saved action). */
+export function zonesLinkingTo<Z extends TapLike & ConfigLike>(zones: readonly Z[], sceneId: string): Z[] {
+  return zones.filter((z) => goToPageTarget(z) === sceneId || configPageLinks(z.defaultConfig).some((l) => l.target === sceneId));
 }
 
 /**
  * A page delete applied to the builder's own copy: the page's widgets go with
- * it (the API deletes them too) and every button that opened it goes back to
- * "does nothing" instead of pointing at a page that no longer exists.
+ * it (the API deletes them too) and every button or Button list row that
+ * opened it goes back to "does nothing" instead of pointing at a page that no
+ * longer exists.
  */
-export function zonesAfterPageDelete<Z extends TapLike & { sceneId?: string | null }>(zones: readonly Z[], sceneId: string): Z[] {
+export function zonesAfterPageDelete<Z extends TapLike & ConfigLike & { sceneId?: string | null }>(zones: readonly Z[], sceneId: string): Z[] {
   return zones
     .filter((z) => (z.sceneId ?? null) !== sceneId)
-    .map((z) => (goToPageTarget(z) === sceneId ? { ...z, touchAction: null } : z));
+    .map((z) => {
+      const cfg = configWithoutPageLinks(z.defaultConfig, sceneId);
+      const tapDead = goToPageTarget(z) === sceneId;
+      if (!tapDead && cfg === z.defaultConfig) return z;
+      return { ...z, ...(tapDead ? { touchAction: null } : {}), ...(cfg !== z.defaultConfig ? { defaultConfig: cfg } : {}) };
+    });
 }
 
 /** Tiles a visitor reads as "take me back": dropped already linked to the start page. */
@@ -151,26 +240,11 @@ export function unreachablePages<S extends PageLike>(
   if (scenes.length < 2) return [];
   const start = startPage(scenes);
   const reached = new Set<string>();
-  // A link saved before "Opens page" lives in the widget's own `action` (a
-  // Button) or in a row's `action` (a Button list): those reach a page too.
-  const legacyTarget = (a: unknown): string => {
-    const x = a as { type?: unknown; target?: unknown } | null | undefined;
-    return x && x.type === 'goto-scene' && typeof x.target === 'string' ? x.target : '';
-  };
   for (const z of zones) {
     const target = goToPageTarget(z);
     if (target) reached.add(target);
-    const cfg = z.defaultConfig as { buttons?: unknown; action?: unknown } | null | undefined;
-    const own = legacyTarget(cfg?.action);
-    if (own) reached.add(own);
-    const buttons = cfg?.buttons;
-    if (Array.isArray(buttons)) for (const b of buttons) {
-      const row = b as { goToPage?: unknown; action?: unknown } | null;
-      const page = row?.goToPage;
-      if (typeof page === 'string' && page) reached.add(page);
-      const rowTarget = legacyTarget(row?.action);
-      if (rowTarget) reached.add(rowTarget);
-    }
+    // Links kept inside the widget reach a page too (see configPageLinks).
+    for (const link of configPageLinks(z.defaultConfig)) reached.add(link.target);
   }
   return scenes.filter((s) => s.id !== start?.id && !reached.has(s.id));
 }

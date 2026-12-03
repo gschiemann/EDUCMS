@@ -12,7 +12,7 @@ import { useTranslations } from 'next-intl';
 import { useBuilderStore } from './useBuilderStore';
 import { useTemplateScenes, useCreateScene, useUpdateScene, useDeleteScene } from '@/hooks/use-api';
 import { appConfirm } from '@/components/ui/app-dialog';
-import { isInteractiveTemplate, nextPageName, reorderPages, sortPages, startPage, zonesLinkingTo, zonesOnPage } from './pages';
+import { isInteractiveTemplate, nextPageName, reorderPages, sortPages, startPage, configPageLinks, zonesLinkingTo, zonesOnPage } from './pages';
 
 /** Templates whose first page is being (or has been) made — one Home per template, however many surfaces call usePages. */
 const homeRequested = new Set<string>();
@@ -149,10 +149,21 @@ export function usePages() {
     // 2026-12-02 — say what is lost, and which buttons stop working. The
     // widgets used to MOVE onto the start page (five of them piled on Home)
     // and the buttons that opened this page silently went dead.
-    const linked = zonesLinkingTo(st.zones, sceneId).filter((z) => (z.sceneId ?? null) !== sceneId);
+    // A Button list row that opens the page is named too ("Menu › Lunch"): it
+    // is a button to the person reading this, and it goes dead the same way.
+    const linked: string[] = [];
+    for (const z of zonesLinkingTo(st.zones, sceneId)) {
+      if ((z.sceneId ?? null) === sceneId) continue; // deleted with the page
+      const tap = z.touchAction as { type?: string; target?: string } | null | undefined;
+      if (tap?.type === 'goto-scene' && tap.target === sceneId) linked.push(z.name);
+      for (const link of configPageLinks(z.defaultConfig)) {
+        if (link.target !== sceneId) continue;
+        linked.push(link.row >= 0 && link.label ? `${z.name} › ${link.label}` : z.name);
+      }
+    }
     const parts = [count > 0 ? tTouch('deleteRemoves', { count }) : t('deleteEmpty')];
     if (linked.length > 0) {
-      parts.push(tTouch('deleteLinked', { count: linked.length, names: linked.slice(0, 4).map((z) => `“${z.name}”`).join(', ') }));
+      parts.push(tTouch('deleteLinked', { count: linked.length, names: linked.slice(0, 4).map((n) => `“${n}”`).join(', ') }));
     }
     parts.push(tTouch('deleteNoUndo'));
     const ok = await appConfirm({

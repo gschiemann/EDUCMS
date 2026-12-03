@@ -5859,18 +5859,11 @@ function touchIcon(name?: string) {
 }
 
 // ─── TOUCH_BUTTON ────────────────────────────────────────────────────────
-// 2026-12-02 — the builder canvas is a scale model of the screen
-// (template-builder/canvas-scale.ts publishes `--builder-canvas-scale` on it).
-// The label size below is sized off the BROWSER WINDOW, so on a canvas a few
-// hundred pixels wide it drew at full screen size. Every length here is
-// multiplied by that scale; on a screen and in Preview the variable is unset,
-// the factor is 1 and nothing changes. Plain calc/var/clamp only: this ships
-// to Chromium-83 LED controllers (no container units, no <style> block), and
-// the spacing is margins, not flex `gap`, which Chromium 83 ignores.
-function scaled(css: string): string {
-  return `calc(${css} * var(--builder-canvas-scale, 1))`;
-}
-
+// Sizes here are screen pixels. The builder canvas lays a widget body out in
+// screen pixels and shrinks it as a whole (template-builder/canvas-scale.ts),
+// so nothing in this file knows about the canvas. Plain px / rem / clamp only:
+// this ships to Chromium-83 LED controllers (no container units), and the
+// spacing is margins, not flex `gap`, which Chromium 83 ignores.
 export function TouchButtonWidget({ config }: { config: any }) {
   const label: string = config.label ?? 'Tap';
   const action: TouchAction | undefined = config.action;
@@ -5885,7 +5878,7 @@ export function TouchButtonWidget({ config }: { config: any }) {
   return (
     <div
       className="absolute top-0 right-0 bottom-0 left-0 flex items-center justify-center"
-      style={{ padding: scaled('8px') }}
+      style={{ padding: 8 }}
     >
       <TouchPressable
         ariaLabel={label}
@@ -5895,12 +5888,12 @@ export function TouchButtonWidget({ config }: { config: any }) {
         style={{
           background: bg,
           color,
-          borderRadius: scaled(`${radius}px`),
-          fontSize: scaled('clamp(1rem, 3vw, 2rem)'),
+          borderRadius: radius,
+          fontSize: 'clamp(1rem, 3vw, 2rem)',
         }}
       >
         {icon}
-        <span data-field="label" className="truncate" style={{ whiteSpace: 'pre-wrap' as const, marginLeft: icon ? scaled('0.75rem') : undefined }}>{label}</span>
+        <span data-field="label" className="truncate" style={{ whiteSpace: 'pre-wrap' as const, marginLeft: icon ? '0.75rem' : undefined }}>{label}</span>
       </TouchPressable>
     </div>
   );
@@ -5918,7 +5911,7 @@ export function TouchMenuWidget({ config }: { config: any }) {
       className="absolute top-0 right-0 bottom-0 left-0 flex"
       style={{
         flexDirection: orientation === 'horizontal' ? 'row' : 'column',
-        padding: scaled('12px'),
+        padding: 12,
       }}
       data-testid="touch-menu"
       data-orientation={orientation}
@@ -5942,16 +5935,16 @@ export function TouchMenuWidget({ config }: { config: any }) {
             className="flex-1 flex items-center justify-center font-bold shadow-md"
             style={{
               // The space between rows (a margin: Chromium 83 has no flex gap).
-              ...(i > 0 ? (orientation === 'horizontal' ? { marginLeft: scaled(`${gap}px`) } : { marginTop: scaled(`${gap}px`) }) : {}),
+              ...(i > 0 ? (orientation === 'horizontal' ? { marginLeft: gap } : { marginTop: gap }) : {}),
               background: b.bgColor || '#1e293b',
               color: b.color || '#ffffff',
-              borderRadius: scaled('14px'),
-              fontSize: scaled('clamp(0.9rem, 2.2vw, 1.6rem)'),
-              padding: `${scaled('0.75rem')} ${scaled('1rem')}`,
+              borderRadius: 14,
+              fontSize: 'clamp(0.9rem, 2.2vw, 1.6rem)',
+              padding: '0.75rem 1rem',
             }}
           >
             {icon}
-            <span className="truncate" style={icon ? { marginLeft: scaled('0.5rem') } : undefined}>{b.label}</span>
+            <span className="truncate" style={icon ? { marginLeft: '0.5rem' } : undefined}>{b.label}</span>
           </TouchPressable>
         );
       })}

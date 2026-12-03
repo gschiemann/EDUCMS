@@ -880,9 +880,10 @@ export function BuilderCanvas() {
   }, [dragState, zones, gridSize, snapEnabled, showGrid, showGuides, updateZone, updateZones, endTransaction]);
 
   // 2026-12-02 — the canvas is a scale model of the screen: publish
-  // `canvas width ÷ design width` so px font sizes inside it are drawn to
-  // scale (canvas-scale.ts). Written straight to the node — a resize or a
-  // zoom must not re-render every zone.
+  // `canvas width ÷ design width`; each zone lays its widget out in screen
+  // pixels and shrinks it by this factor (canvas-scale.ts, BuilderZone).
+  // Written straight to the node — a resize or a zoom must not re-render
+  // every zone.
   useEffect(() => {
     const node = canvasRef.current;
     if (!node) return;

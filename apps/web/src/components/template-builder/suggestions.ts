@@ -11,7 +11,7 @@
 // hairline elements. Contrast / 8-ft font-size / brand-palette checks are a
 // fast-follow once the per-widget config keys are confirmed (see BUILD-LOG).
 import type { Zone } from './types';
-import { unreachablePages } from './pages';
+import { configPageLinks, unreachablePages } from './pages';
 
 export type SuggestionSeverity = 'warn' | 'tip';
 
@@ -106,6 +106,29 @@ export function computeSuggestions(input: SuggestionInput): Suggestion[] {
         });
         continue;
       }
+      // The same dead link kept INSIDE the widget: a Button list row's "Opens
+      // page", an older row's action, an older Button's own action. The screen
+      // follows those too, onto a page that is not there (2026-12-03).
+      const deadInside = scenes.length > 0 ? configPageLinks(z.defaultConfig).filter((l) => !known.has(l.target)) : [];
+      for (const link of deadInside) {
+        if (link.row < 0) {
+          out.push({
+            id: `deadlink:${z.id}`, severity: 'warn', zoneId: z.id,
+            title: `Opens a page that is gone: ${label}`,
+            detail: 'This button opens a page that was deleted. Pick another page under “When tapped”.',
+            i18n: { title: 'reviewDeadLinkTitle', detail: 'reviewDeadLinkBody', values: { name: label } },
+          });
+        } else {
+          const row = link.label || String(link.row + 1);
+          out.push({
+            id: `deadrow:${z.id}:${link.row}`, severity: 'warn', zoneId: z.id,
+            title: `Opens a page that is gone: ${label} › ${row}`,
+            detail: 'This row opens a page that was deleted. Pick another page for it under “Opens page”.',
+            i18n: { title: 'reviewDeadRowTitle', detail: 'reviewDeadRowBody', values: { name: label, row } },
+          });
+        }
+      }
+      if (deadInside.length > 0) continue;
       if (!action?.type && isPlainButton(z)) {
         out.push({
           id: `noaction:${z.id}`, severity: 'warn', zoneId: z.id,
