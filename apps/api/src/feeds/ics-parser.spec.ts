@@ -146,18 +146,42 @@ describe('parseIcs — recurrence (RRULE) expansion', () => {
     expect(result.events).toHaveLength(4);
   });
 
-  it('flags hasUnexpandedRecurrence when RRULE has unsupported modifiers (BYDAY)', () => {
+  // BYDAY weekday lists are honoured exactly now (ics-parser.exact-dates.spec.ts),
+  // so the modifier this test flags is one the parser still does not expand.
+  // Both original assertions are kept, plus the exact result.
+  it('flags hasUnexpandedRecurrence when RRULE has unsupported modifiers (BYHOUR)', () => {
     const ics = wrap(
       'BEGIN:VEVENT\r\n' +
         'DTSTART:20260701T180000Z\r\n' +
         'SUMMARY:MWF Practice\r\n' +
-        'RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR\r\n' +
+        'RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;BYHOUR=9,18\r\n' +
         'END:VEVENT\r\n',
     );
     const result = parseIcs(ics, NOW);
     expect(result.meta.hasUnexpandedRecurrence).toBe(true);
     // Still returns SOMETHING — never silently drops the event entirely.
     expect(result.events.length).toBeGreaterThan(0);
+    // …and that something is the event's own start, not a guessed date.
+    expect(result.events.map((e) => e.start)).toEqual(['2026-07-01T18:00:00.000Z']);
+  });
+
+  it('expands WEEKLY;BYDAY=MO,WE,FR onto exactly those weekdays, unflagged', () => {
+    const ics = wrap(
+      'BEGIN:VEVENT\r\n' +
+        'DTSTART:20260701T180000Z\r\n' +
+        'SUMMARY:MWF Practice\r\n' +
+        'RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;COUNT=4\r\n' +
+        'END:VEVENT\r\n',
+    );
+    const result = parseIcs(ics, NOW);
+    expect(result.meta.hasUnexpandedRecurrence).toBe(false);
+    // Wed 1, Fri 3, Mon 6, Wed 8 July 2026.
+    expect(result.events.map((e) => e.start)).toEqual([
+      '2026-07-01T18:00:00.000Z',
+      '2026-07-03T18:00:00.000Z',
+      '2026-07-06T18:00:00.000Z',
+      '2026-07-08T18:00:00.000Z',
+    ]);
   });
 
   it('still surfaces the DTSTART occurrence for a totally unparseable RRULE', () => {

@@ -23,7 +23,8 @@ import { useEffect, useState } from 'react';
 import { FitText } from './FitText';
 import { EditableText } from './EditableText';
 import { resolveCountdownTarget } from '../countdown-utils';
-import { fetchWeather, getWMO } from '../weather-api';
+import { useLiveWeather, withDegrees } from '../use-live-weather';
+import { SampleStamp } from '../v2/_shared/live-data-truth';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL
   ? process.env.NEXT_PUBLIC_API_URL.replace(/\/$/, '')
@@ -388,25 +389,26 @@ export function CampusQuadWeather({
   config,
   compact,
 }: { config: any; compact?: boolean; onConfigChange?: (p: Record<string, any>) => void }) {
-  const location  = config.location || 'Springfield';
-  const isCelsius = config.units === 'celsius';
-  const [weather, setWeather] = useState<any>(null);
-  useEffect(() => { fetchWeather(location, isCelsius).then(setWeather); }, [location, isCelsius]);
-
-  const temp = weather ? weather.temp : (config.tempF ?? '--');
-  const cond = weather ? getWMO(weather.weatherCode).label : (config.condition || 'Loading…');
+  // The shared live-weather hook: one request per place and units, a
+  // 15-minute refresh, °C/°F from the zone's setting, and a dash — never a
+  // place nobody set, never "Loading" — when there is no reading.
+  const live = useLiveWeather(config);
+  const temp = live.temp;
+  const cond = live.condition;
+  // Condition art states a condition, so it is drawn only for a real one.
+  const sky = live.available && cond !== '';
 
   return (
     <div className="absolute top-0 right-0 bottom-0 left-0 flex flex-col items-center justify-center" style={{ padding: '5% 6%', gap: '3%' }}>
       {/* Icon — outline only, no fills */}
       <div style={{ flex: '0 0 38%', minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%' }}>
-        <WeatherIcon cond={cond} size={80} />
+        {sky && <WeatherIcon cond={cond} size={80} />}
       </div>
 
       {/* Huge Fraunces temperature */}
       <div style={{ flex: '0 0 36%', minHeight: 0, width: '100%' }}>
         <FitText max={240} min={14} wrap={false} style={{ fontFamily: CQ_FONT_DISPLAY, fontWeight: 700, color: CQ.ink, letterSpacing: '-0.03em' }}>
-          {temp}°
+          {withDegrees(temp)}
         </FitText>
       </div>
 
@@ -421,6 +423,7 @@ export function CampusQuadWeather({
           </FitText>
         </div>
       )}
+      {live.sample && <SampleStamp />}
     </div>
   );
 }

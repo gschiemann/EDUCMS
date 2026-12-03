@@ -298,7 +298,9 @@ export const CAPABILITY_REGISTRY: ReadonlyArray<Capability> = [
     state: 'CONFIGURED',
     owner: 'integrations',
     surface: 'marketing landing / Clever integration (apps/api/src/integrations/clever/)',
-    publicClaim: 'K-12 districts get Clever rostering with staff sync built in.',
+    // 2026-12-02: the public copy no longer claims Clever rostering (it has only
+    // run against a mock). Staff sync stays configurable; no public claim.
+    publicClaim: null,
     evidenceTest: null,
     verifiedAt: null,
     expiresAt: null,

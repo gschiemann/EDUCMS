@@ -269,8 +269,18 @@ WORKDIR /app
 # openexr among them). The same refresh takes openssl, libssl3 and libcrypto3
 # from 3.5.9-r0 to 3.5.9-r1. The full list is in
 # docs/handoffs/2026-11-21-chromium-158.md.
-ARG OS_PACKAGES_REFRESHED=2026-11-21
-RUN echo "os packages refreshed on ${OS_PACKAGES_REFRESHED}" && apk add --no-cache \
+#
+# 2026-12-02: moved for busybox. CVE-2026-140044 (HIGH) is in busybox,
+# busybox-binsh and ssl_client 1.37.0-r31, which come with the BASE image, not
+# from the list below, and `apk add` never upgrades a package that is already
+# installed - so moving the date alone could not fix it. `apk upgrade` now runs
+# first, so every move refreshes the base image's own packages as well. Alpine
+# 3.24 serves 1.37.0-r32 (the fixed version). The same move takes openssl,
+# libssl3 and libcrypto3 from 3.5.9-r1 to 3.5.10-r0; Chromium is unchanged at
+# 158.0.8127.36-r0. The CVE is in busybox's HTTP daemon, which this image
+# never runs.
+ARG OS_PACKAGES_REFRESHED=2026-12-02
+RUN echo "os packages refreshed on ${OS_PACKAGES_REFRESHED}" && apk upgrade --no-cache && apk add --no-cache \
     openssl \
     chromium \
     nss \

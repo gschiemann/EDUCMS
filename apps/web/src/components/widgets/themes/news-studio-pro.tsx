@@ -23,7 +23,8 @@ import { useEffect, useRef, useState } from 'react';
 import { FitText } from './FitText';
 import { EditableText } from './EditableText';
 import { resolveCountdownTarget } from '../countdown-utils';
-import { fetchWeather, getWMO } from '../weather-api';
+import { useLiveWeather, withDegrees } from '../use-live-weather';
+import { SampleStamp } from '../v2/_shared/live-data-truth';
 
 // ─── Palette ────────────────────────────────────────────────────────────────
 export const NSP = {
@@ -378,18 +379,17 @@ export function NewsStudioProClock({ config, compact }: { config: any; compact?:
 // WEATHER — "WEATHER CENTER" glass panel + condition illustrations
 // ═══════════════════════════════════════════════════════════════════════════
 export function NewsStudioProWeather({ config, compact }: { config: any; compact?: boolean }) {
-  const location  = config.location || 'Springfield';
-  const isCelsius = config.units === 'celsius';
-  const [weather, setWeather] = useState<any>(null);
-
-  useEffect(() => {
-    fetchWeather(location, isCelsius).then(setWeather);
-  }, [location, isCelsius]);
-
-  const temp = weather ? weather.temp : (config.tempF ?? '--');
-  const cond = weather ? getWMO(weather.weatherCode).label : (config.condition || 'Loading…');
+  // The shared live-weather hook: one request per place and units, a
+  // 15-minute refresh, °C/°F from the zone's setting, and a dash — never a
+  // place nobody set, never "Loading" — when there is no reading.
+  const live = useLiveWeather(config);
+  const location = live.locationName;
+  const temp = live.temp;
+  const cond = live.condition;
+  // Condition art states a condition, so it is drawn only for a real one.
+  const sky = live.available && cond !== '';
   const forecast: { day: string; hi: number; lo: number; code: number }[] =
-    weather?.forecast ?? config.forecast ?? [];
+    config.forecast ?? [];
 
   // 6 condition buckets
   const low      = (cond || '').toLowerCase();
@@ -493,7 +493,7 @@ export function NewsStudioProWeather({ config, compact }: { config: any; compact
           {/* Icon */}
           <div style={{ flex: '0 0 38%', aspectRatio: '1' }}>
             <svg viewBox="0 0 200 200" width="100%" height="100%">
-              <CondIcon />
+              {sky && <CondIcon />}
             </svg>
           </div>
 
@@ -506,7 +506,7 @@ export function NewsStudioProWeather({ config, compact }: { config: any; compact
                   color: NSP.glassWhite,
                   letterSpacing: '-0.02em',
                 }}>
-                {temp}°
+                {withDegrees(temp)}
               </FitText>
             </div>
             {!compact && (
@@ -569,6 +569,7 @@ export function NewsStudioProWeather({ config, compact }: { config: any; compact
           </div>
         )}
       </div>
+      {live.sample && <SampleStamp />}
     </div>
   );
 }

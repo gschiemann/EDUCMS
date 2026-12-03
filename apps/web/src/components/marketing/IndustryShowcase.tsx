@@ -44,11 +44,11 @@ const INDUSTRIES: Industry[] = [
     name: 'K-12 Schools',
     tagline: 'Districts, schools, campuses',
     pitch:
-      'Every hallway, lobby, and classroom screen — plus the lockdown alert that flips all of them in seconds.',
+      'Every hallway, lobby, and classroom screen — plus a lockdown alert sent to every connected screen as a signed push.',
     benefits: [
       'Bell schedules, lunch menus, and announcements that update themselves',
-      'One-tap lockdown, fire / evacuate, and weather alerts on every screen',
-      'Clever rostering + SSO — staff sign in with what they already use',
+      'Hold-to-trigger lockdown, fire / evacuate, and weather alerts on every connected screen',
+      'Google and Microsoft sign-in — staff sign in with what they already use',
     ],
     template: {
       src: '/demo/templates/rainbow.html',
@@ -150,9 +150,9 @@ const INDUSTRIES: Industry[] = [
     tagline: 'Apparel, runway, boutique',
     pitch: 'Editorial lookbooks and runway loops that make the floor feel like the brand.',
     benefits: [
-      'Drop new arrivals to every boutique instantly',
+      'Drop new arrivals to every boutique from one dashboard',
       'Runway and lookbook layouts, recolored to your brand',
-      'Fitting-room and window displays from one dashboard',
+      'Fitting-room and window displays managed in one place',
     ],
     // 2026-07-30 — the lookbook flagship was redesigned + de-quarantined on
     // 2026-07-23 (baked photos, shop-the-look rail, QR). Repointed here from
@@ -257,7 +257,7 @@ const INDUSTRIES: Industry[] = [
     // 2026-07-30 — Greg picked the Gold Room over Game Day for the
     // marketing hero: nightclub-luxe bottle vault + tiered VIP packages
     // (from the 2026-07-27 world-class redesign wave) reads "expensive"
-    // instantly; Game Day stays in the product as the game-day scene.
+    // at a glance; Game Day stays in the product as the game-day scene.
     template: {
       src: '/templates/signage/bar/07-bottle-service.html',
       staticImage: '/demo/templates/bar-bottleservice.jpg',

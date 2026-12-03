@@ -4,7 +4,7 @@
  *   GET /api/v1/feeds/rss?url=<https://...>
  *     → { title, items: [{ title, link, publishedAt, source }], cached }
  *   GET /api/v1/feeds/ics?url=<https://...>
- *     → { events: [{ title, start, end, location, allDay }], cached, meta }
+ *     → { events: [{ title, start, end, location, allDay, floating? }], cached?, stale?, meta }
  *
  * AUTH MODEL — deliberately the SAME as `ProxyController`'s `/proxy/web`,
  * NOT the JWT+RBAC model used by `DataSourceController`:

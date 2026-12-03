@@ -28,7 +28,7 @@ Status: **root cause not proven**; narrowed to two candidates, and a fix that co
 - A passkey used on the first step ignores the checkbox: it follows a per-account choice kept in `localStorage` (`keep-signed-in.ts`), default off.
 - `/panic` (the panic home-screen app's `start_url`) redirects to `/login` on a missing token or a 401 without waiting for, or trying, the cookie restore. `app/dashboard/page.tsx` and the legacy `app/screens`, `app/schedules`, `app/assets` pages do the same.
 - No test exercises the real adopt → cookie → refresh round trip; the mobile e2e mocks `/api/session/refresh`.
-- `docs/CUSTOMER_PILOT_GUIDE.md` says a session lasts "up to 8 hours of idle time"; the code has no idle rule (30 days from sign-in when remembered).
+- `docs/archive/CUSTOMER_PILOT_GUIDE.md` (archived 2026-11-30; not for customers) says a session lasts "up to 8 hours of idle time"; the code has no idle rule (30 days from sign-in when remembered).
 
 ## Ruled out
 
@@ -53,7 +53,7 @@ Tests: `src/app/api/session/__tests__/session-routes.test.ts` (the real handlers
 
 ## Left open (not in this change)
 
-- The throttle keyed on Vercel's egress address; no grace window on rotation; a first-step passkey ignoring the checkbox; `/panic` and the legacy `/dashboard`, `/screens`, `/schedules`, `/assets` pages redirecting without trying the restore; the "8 hours idle" line in `docs/CUSTOMER_PILOT_GUIDE.md`.
+- The throttle keyed on Vercel's egress address; no grace window on rotation; a first-step passkey ignoring the checkbox; `/panic` and the legacy `/dashboard`, `/screens`, `/schedules`, `/assets` pages redirecting without trying the restore; the "8 hours idle" line in `docs/archive/CUSTOMER_PILOT_GUIDE.md` (archived 2026-11-30; not for customers).
 - Seen in the same Vercel log, unrelated to sign-in: content-security-policy reports for `connect-src` blocking Supabase storage URLs from the dashboard assets page (signed uploads) and from `sw-player.js`. Not investigated: whether the policy is enforcing or report-only decides whether uploads are affected.
 
 Models: Claude Fable 5.2 (Anthropic, Claude Code on the web) — code investigation by a read-only sub-agent, production evidence by the lead session.

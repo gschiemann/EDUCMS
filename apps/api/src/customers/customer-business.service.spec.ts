@@ -58,7 +58,7 @@ function setup() {
     download: jest.fn(async () => ({ url: 'signed' })),
   };
   const email = {
-    sendBillingNotice: jest.fn(async () => 'SENT'),
+    sendStarterOwnerLink: jest.fn(async () => 'SENT'),
     isConfigured: jest.fn(() => true),
   };
   const svc = new CustomerBusinessService(
@@ -190,7 +190,7 @@ describe('customer business boundaries', () => {
       url: 'https://app.test/claim/single-use',
       expiresAt: '2030-01-01',
     });
-    email.sendBillingNotice.mockResolvedValueOnce('SENT_UNVERIFIED');
+    email.sendStarterOwnerLink.mockResolvedValueOnce('SENT_UNVERIFIED');
     expect(
       await svc.emailStarterLink('root', { email: 'a@example.test' }, actor),
     ).toMatchObject({
@@ -202,6 +202,13 @@ describe('customer business boundaries', () => {
       'owner',
       actor,
     );
+    // The link goes through the sender that redacts it in the stored email log, never a generic one.
+    expect(email.sendStarterOwnerLink).toHaveBeenCalledWith({
+      to: 'a@example.test',
+      orgName: expect.any(String),
+      claimUrl: 'https://app.test/claim/single-use',
+      expiresAt: '2030-01-01',
+    });
   });
   it('refuses branding and location content changes without support consent', async () => {
     const { svc, support, db } = setup();
@@ -235,7 +242,7 @@ describe('customer business boundaries', () => {
     await expect(
       svc.emailStarterLink('root', { email: 'a@example.test' }, actor),
     ).rejects.toThrow('consent required');
-    expect(email.sendBillingNotice).not.toHaveBeenCalled();
+    expect(email.sendStarterOwnerLink).not.toHaveBeenCalled();
   });
   it('preserves domain errors and hides provider error details on card quantity updates', async () => {
     const { svc, stripe } = setup();

@@ -24,10 +24,13 @@
  * /emergency + /panic-content are outside both gates (see billing-gate.ts).
  *
  * CARD BILLING MUST BE LIVE BEFORE ANYTHING IS ENFORCED. `billingReady` is
- * STRIPE_SECRET_KEY + both price ids. When it is false (production today) a
- * customer cannot pay, so nothing may lock them out for not paying: signup
- * creates no trial, and an existing trial never escalates past `trial_ended`.
+ * `cardBillingReady()` (billing-readiness.ts): STRIPE_SECRET_KEY + both price
+ * ids, the key not a test-mode key in production, and the most recent price
+ * check not failed. When it is false a customer cannot pay the advertised
+ * price, so nothing may lock them out for not paying: signup creates no trial,
+ * and an existing trial never escalates past `trial_ended`.
  */
+import { cardBillingReady as cardBillingReadyNow } from './billing-readiness';
 
 export const TRIAL_DAYS = 14;
 /** The advertised trial screen count (FREE_TRIAL in @cms/api-types billing catalog). */
@@ -49,9 +52,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Stripe refuses a Checkout `subscription_data.trial_end` less than 48 h out. */
 export const STRIPE_MIN_TRIAL_END_MS = 48 * 60 * 60 * 1000;
 
-/** True when a customer could actually pay by card on this deploy. */
+/**
+ * True when a customer could actually pay by card, at the advertised price, on this deploy.
+ * Fails closed — the rules and their two escapes are in billing-readiness.ts. Unlike the rest of
+ * this file it also reads the last price-check verdict held in that module.
+ */
 export function cardBillingReady(env: NodeJS.ProcessEnv = process.env): boolean {
-  return !!(env.STRIPE_SECRET_KEY && env.STRIPE_PRICE_MONTHLY && env.STRIPE_PRICE_ANNUAL);
+  return cardBillingReadyNow(env);
 }
 
 export type BillingState =

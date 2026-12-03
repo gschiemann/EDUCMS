@@ -82,9 +82,11 @@ FROM ${NODE_IMAGE} AS runner
 # this one while the instruction and the base image are unchanged. Moving the
 # date below fetches them again - do it when Alpine ships a Chromium security
 # update. The root Dockerfile carries the same line and the full note; move
-# both together.
-ARG OS_PACKAGES_REFRESHED=2026-11-21
-RUN echo "os packages refreshed on ${OS_PACKAGES_REFRESHED}" && apk add --no-cache \
+# both together. 2026-12-02: moved for busybox (CVE-2026-140044, a base-image
+# package); `apk upgrade` runs first so a move refreshes the base image's own
+# packages too.
+ARG OS_PACKAGES_REFRESHED=2026-12-02
+RUN echo "os packages refreshed on ${OS_PACKAGES_REFRESHED}" && apk upgrade --no-cache && apk add --no-cache \
       chromium \
       nss \
       freetype \

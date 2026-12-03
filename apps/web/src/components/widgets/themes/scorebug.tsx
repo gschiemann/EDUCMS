@@ -24,7 +24,8 @@ import { useEffect, useState } from 'react';
 import { FitText } from './FitText';
 import { EditableText } from './EditableText';
 import { resolveCountdownTarget } from '../countdown-utils';
-import { fetchWeather, getWMO } from '../weather-api';
+import { useLiveWeather, withDegrees } from '../use-live-weather';
+import { SampleStamp } from '../v2/_shared/live-data-truth';
 import { sceneCss } from '../scene-css';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ? process.env.NEXT_PUBLIC_API_URL.replace(/\/$/, '') : 'http://localhost:8080';
@@ -378,13 +379,17 @@ export function ScorebugClock({ config, compact }: { config: any; compact?: bool
 // WEATHER — mobile-status-bar weather chip
 // ═══════════════════════════════════════════════════════════
 export function ScorebugWeather({ config, compact }: { config: any; compact?: boolean }) {
-  const location = config.location || 'Springfield';
-  const isCelsius = config.units === 'celsius';
-  const [weather, setWeather] = useState<any>(null);
-  useEffect(() => { fetchWeather(location, isCelsius).then(setWeather); }, [location, isCelsius]);
-  const temp = weather ? weather.temp : (config.tempF ?? '--');
-  const cond = weather ? getWMO(weather.weatherCode).label : (config.condition || 'Loading');
-  const wind = weather?.windSpeed ?? config.windMph ?? '--';
+  // The shared live-weather hook: one request per place and units, a
+  // 15-minute refresh, °C/°F from the zone's setting, and a dash — never a
+  // place nobody set, never "Loading" — when there is no reading.
+  const live = useLiveWeather(config);
+  const location = live.locationName;
+  const temp = live.temp;
+  const cond = live.condition;
+  // Condition art states a condition, so it is drawn only for a real one.
+  const sky = live.available && cond !== '';
+  // Wind in mph: the typed override, else the live reading, else nothing.
+  const wind = config.windMph ?? live.wind;
 
   // 6-bucket weather
   const low = (cond || '').toLowerCase();
@@ -435,7 +440,7 @@ export function ScorebugWeather({ config, compact }: { config: any; compact?: bo
           <polygon points="18,24 26,24 21,32 28,32 16,40 20,30 14,30" fill={SB.gold} />
         </g>
       )}
-      {!isClear && !isOver && !isRain && !isSnow && !isStorm && (
+      {sky && !isClear && !isOver && !isRain && !isSnow && !isStorm && (
         <g>
           <circle cx="14" cy="16" r="6" fill={SB.gold} />
           <ellipse cx="24" cy="22" rx="10" ry="6" fill={SB.inkSoft} />
@@ -460,7 +465,7 @@ export function ScorebugWeather({ config, compact }: { config: any; compact?: bo
         <div style={{ flex: '0 0 28%', height: '68%' }}>
           <FitText max={120} min={10} wrap={false} center={false}
             style={{ fontFamily: SB_FONT_DISPLAY, fontWeight: 800, color: SB.ink, letterSpacing: '-0.02em' }}>
-            {temp}°
+            {withDegrees(temp)}
           </FitText>
         </div>
         {/* Divider */}
@@ -477,12 +482,13 @@ export function ScorebugWeather({ config, compact }: { config: any; compact?: bo
             <div style={{ flex: '0 0 42%', minHeight: 0 }}>
               <FitText max={30} min={7} wrap={false} center={false}
                 style={{ fontFamily: SB_FONT_MONO, color: SB.neon, letterSpacing: '0.15em' }}>
-                {`WIND ${wind} MPH · ${cond.toUpperCase()}`}
+                {[wind != null && wind !== '' ? `WIND ${wind} MPH` : '', cond.toUpperCase()].filter(Boolean).join(' · ')}
               </FitText>
             </div>
           )}
         </div>
       </div>
+      {live.sample && <SampleStamp />}
     </div>
   );
 }

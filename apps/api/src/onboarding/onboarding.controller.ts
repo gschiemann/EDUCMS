@@ -14,6 +14,7 @@ import { RbacGuard } from '../auth/rbac.guard';
 import { RequireRoles } from '../auth/roles.decorator';
 import { ZodValidationPipe } from '../security/zod-validation.pipe';
 import { clientIpFromRequest } from '../security/client-ip';
+import { SignupOpenGuard } from './signup-switch';
 import { AppRole } from '@cms/database';
 
 @Controller('api/v1')
@@ -21,7 +22,10 @@ export class OnboardingController {
   constructor(private readonly onboarding: OnboardingService) {}
 
   // --- District signup --------------------------------------------------
+  // SIGNUP_DISABLED=1 closes this route at the API (403 SIGNUP_DISABLED), whatever the web page
+  // shows — see signup-switch.ts. It is the only self-serve route that creates an organisation.
   @Post('signup')
+  @UseGuards(SignupOpenGuard)
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { ttl: 60_000, limit: 5 } })
   async signup(@Body(new ZodValidationPipe(SignupInputSchema)) body: SignupInput) {
