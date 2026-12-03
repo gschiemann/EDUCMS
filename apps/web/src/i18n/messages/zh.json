@@ -1397,6 +1397,7 @@
         "systemDesc": "地址和版本号，以备 VenueOS 支持人员询问。",
         "apiKeysTitle": "API 密钥",
         "apiKeysDesc": "调用 REST API 的 Bearer 令牌。令牌只在创建时显示一次。",
+        "apiKeysHumanOnly": "任何 API 密钥都不能触发或解除紧急警报，也不能更改警报内容、警报接线或平面图——这些操作始终需要已登录的人员。",
         "webhooksTitle": "Webhook",
         "webhooksDesc": "带签名的出站 POST。签名密钥只在创建时显示一次。",
         "docsTitle": "指南",

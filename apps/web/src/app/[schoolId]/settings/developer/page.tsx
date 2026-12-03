@@ -291,7 +291,8 @@ function ApiKeysSection() {
   // key (the old behaviour); a Set = a narrowed grant. Default is a NARROWED
   // key with nothing ticked, so the least-privilege path is the one you get by
   // not thinking about it. There is no emergency scope to tick — those routes
-  // are refused for every API key, scoped or not.
+  // are refused for every API key, scoped or not, and so are writes to alert
+  // configuration (apps/api/src/auth/api-key-alert-config.ts).
   const [scopes, setScopes] = useState<Set<string> | null>(new Set<string>());
   const [justMinted, setJustMinted] = useState<{ token: string; prefix: string } | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
@@ -381,8 +382,7 @@ function ApiKeysSection() {
         plus an optional scope grant that narrows it further. Keys{' '}
         <strong>expire after {catalog?.defaultExpiryDays ?? 90} days</strong> by
         default ({catalog?.maxExpiryDays ?? 365}-day maximum); rotate by minting
-        a new one and revoking the old. No API key can trigger or clear an
-        emergency — that always needs a signed-in person.
+        a new one and revoking the old. {t('settings.cc.developer.apiKeysHumanOnly')}
       </p>
 
       {/* Just-minted reveal banner — shows ONCE on creation. */}

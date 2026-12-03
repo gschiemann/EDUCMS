@@ -1397,6 +1397,7 @@
         "systemDesc": "Addresses and the build number, in case VenueOS support asks for them.",
         "apiKeysTitle": "API keys",
         "apiKeysDesc": "Bearer tokens for the REST API. A token is shown once, at creation.",
+        "apiKeysHumanOnly": "No API key can trigger or clear an emergency, or change alert content, alert wiring or floor plans — those always need a signed-in person.",
         "webhooksTitle": "Webhooks",
         "webhooksDesc": "Signed outbound POSTs. A signing secret is shown once, at creation.",
         "docsTitle": "Guides",
