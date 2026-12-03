@@ -58,6 +58,16 @@
     candidate `x.y.z-field.N` renames the Manager too only when it changed in that line;
     the field-candidate registry records both digests.
 
+    **The release must carry its files (2026-12-03).** The publish job finds each APK in
+    its downloaded artifact (exactly one per artifact, named for the tag) and never takes
+    a file name from a job output: GitHub drops a job output it considers secret-bearing.
+    The release step fails on an unmatched pattern, and the job reads the release back
+    and fails unless the Player APK is attached. The API serves as "latest" the newest
+    `player-v*` release that carries a Player APK (`releaseHasPlayerApk`). After every tag,
+    check that `/api/v1/player/apk/latest` redirects to the new version code; if a release
+    went out without files, attach the run's artifacts with `gh release upload` rather than
+    rebuilding. Incident: `docs/incidents/2026-12-03-empty-player-release.md`.
+
 ## The companion Manager's alert-watch watchdog (2026-11-08, wave 5 — unmerged until a different-vendor review and the on-glass drill)
 
 The native alert watch (1.1.22+) is the one thing that can raise an alert on a dark panel, and until this wave nothing outside the Player's process checked that it was running. Now the watch writes a STAMP into the Manager's health provider after every pass (`alertwatch/AlertWatchStamp.kt`: `elapsedRealtime`, watching / idle / not-watchable, faces, the Player's own dark verdict — vendor-dark counts —, hold held, and the server's mode), and the Manager's `AlertWatchWatchdog` judges it on its 30 s tick (`apps/player/manager/.../alertwatch/AlertWatchWatchdogPolicy.kt`, rules 1–7 in its header). **Add only:** its two actions can only START the watch — a signature-permission broadcast into `alertwatch/AlertWatchKickReceiver.kt` (`rearm`), then the same after `HeartbeatService.ensureRunning` (`restart-host`). Never the Activity (its manifest `turnScreenOn` would light a scheduled-dark panel), never the hold (a hold stands it down), never a reboot, and it defers while the Player heartbeat is stale (the liveness watchdog owns a dead process). Silence is counted in Manager ticks past a 2-minute stamp age, a tick gap of ≥ 90 s (a t982 deep standby) restarts the count, one ladder per 30 minutes and six interventions per 24 h, persisted. One stamp per PROCESS, so a double-sided DH43 gets one ladder (the echo class). Off unless the manifest's `display.alertWatchWatchdog` says `on` or `observe` (`MANAGER_ALERT_WATCH_WATCHDOG`, `docs/ENVIRONMENT.md`); every verdict rides the Player's signed heartbeat as `x-venueos-alert-watch-watchdog` into `nativeRuntimeReport.alertWatchWatchdog` and the screen drawer's Device card. Drill: `docs/player/ALERT-WATCH-WATCHDOG-DRILL.md`. Tests: `AlertWatchWatchdogPolicyTest` (every rung, the backoff, the 48-hour no-loop property, "never clears or suppresses"), the wiring tests on both sides, `AlertWatchStampTest`, `NativeAlertWatchStatusTest`.
