@@ -579,6 +579,7 @@ export function EmergencyOverlay() {
           <button
             type="button"
             onClick={() => setSendAnotherOpen(true)}
+            data-testid="emergency-overlay-send-another"
             className={`min-h-[44px] px-5 rounded-lg border text-sm font-bold focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${tone.link}`}
           >
             {t('emergency.overlay.sendAnother')}
