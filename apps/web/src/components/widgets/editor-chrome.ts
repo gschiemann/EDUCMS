@@ -51,6 +51,15 @@ export function editorChromePx(px: number): string {
   return `calc(${px}px / ${FACTOR})`;
 }
 
+/**
+ * A share of the parent's size for an element these helpers scale back up:
+ * the share is taken before the scale, so it is reduced by the factor first
+ * and the drawn element still stays inside its parent.
+ */
+export function editorChromeShare(percent: number): string {
+  return `calc(${percent}% * ${FACTOR})`;
+}
+
 type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 
 /**

@@ -773,7 +773,9 @@ test.describe('a basic user builds a touch template from scratch', () => {
         { id: 'z-app', widgetType: 'STREAMING', x: 5, y: 3, width: 90, height: 28, defaultConfig: { _appId: 'vimeo', _appValues: {}, _appSetupPending: true } },
         { id: 'z-img', widgetType: 'IMAGE', x: 5, y: 34, width: 90, height: 20, defaultConfig: {} },
         { id: 'z-vid', widgetType: 'VIDEO', x: 5, y: 57, width: 90, height: 20, defaultConfig: { assetUrl: '/e2e-missing-clip.mp4', assetName: 'Morning show.mp4' } },
-        { id: 'z-txt', widgetType: 'TEXT', x: 5, y: 80, width: 90, height: 10, defaultConfig: { content: 'To scale', fontSize: 48 } },
+        { id: 'z-txt', widgetType: 'TEXT', x: 5, y: 80, width: 40, height: 10, defaultConfig: { content: 'To scale', fontSize: 48 } },
+        // A scoreboard with no game bound plays a demo, stamped SAMPLE on the widget root (outside its fitted stage).
+        { id: 'z-sb', widgetType: 'SCOREBOARD', x: 50, y: 80, width: 45, height: 14, defaultConfig: { variant: 'scoreboard-hs', tier: 'hs', gameId: '' } },
       ],
     });
     await mockApi(page, s);
@@ -833,6 +835,19 @@ test.describe('a basic user builds a touch template from scratch', () => {
     const icon = await drawn(canvas(page).locator('[data-zone-id="z-img"] [data-editor-chrome="empty-state"] svg'));
     expect(icon.height, '"Add Image" icon height').toBeGreaterThanOrEqual(24);
     await expect(canvas(page).locator('[data-zone-id="z-img"]').getByText('Add Image')).toBeVisible();
+    // The scoreboard's SAMPLE stamp: 13 px type, pinned inside the zone's bottom-right corner.
+    const stamp = canvas(page).locator('[data-zone-id="z-sb"] [data-sb-sample-stamp]');
+    await expect(stamp).toBeVisible({ timeout: 30_000 });
+    const stampDrawn = await stamp.evaluate((el) => {
+      const node = el as HTMLElement;
+      const a = node.getBoundingClientRect();
+      const z = node.closest('[data-zone-id]')!.getBoundingClientRect();
+      return { font: parseFloat(getComputedStyle(node).fontSize) * (a.height / node.offsetHeight), right: z.right - a.right, bottom: z.bottom - a.bottom, left: a.left - z.left };
+    });
+    expect(Math.abs(stampDrawn.font - 13), `SAMPLE stamp type ${stampDrawn.font} px`).toBeLessThan(0.5);
+    expect(Math.abs(stampDrawn.right - 14), `SAMPLE stamp right offset ${stampDrawn.right} px`).toBeLessThan(2);
+    expect(Math.abs(stampDrawn.bottom - 12), `SAMPLE stamp bottom offset ${stampDrawn.bottom} px`).toBeLessThan(2);
+    expect(stampDrawn.left, 'SAMPLE stamp stays inside the zone').toBeGreaterThan(0);
     // The paused video's play button.
     const play = await drawn(canvas(page).locator('[data-zone-id="z-vid"] [data-editor-chrome="video-play"] > div'));
     expect(play.height, 'play button height').toBeGreaterThanOrEqual(24);
@@ -842,7 +857,7 @@ test.describe('a basic user builds a touch template from scratch', () => {
   // the strip in layout pixels and the text in drawn pixels, so on the canvas
   // the text looked ~2.7x narrower than it is: 58 px and not scrolling there,
   // 29 px and scrolling on the screen.
-  test('a ticker that fits its own text (Sunshine) picks the same size on the canvas as on the screen', async ({ page, browser }) => {
+  test('a ticker that fits its own text (Sunshine) picks the same size on the canvas, on a screen at the template\'s size and on a smaller screen', async ({ page, browser }) => {
     const s = newServer();
     // One message that fits the strip, and a list too long to fit (a marquee).
     const long = ['Welcome back, Sunshine Stars!', 'Picture day is this Friday in the gym', 'The book fair opens Monday morning', 'Bring a water bottle for field day'];
@@ -902,6 +917,30 @@ test.describe('a basic user builds a touch template from scratch', () => {
       }
       // The long list is the marquee case, so both branches of the fit are covered.
       expect(onScreen.long.copies, 'the long list scrolls on the screen').toBe(2);
+
+      // A screen that is NOT the template's size draws the template through a
+      // transform too (540 x 960: half size). The fit there is the same fit:
+      // the same layout size, the same marquee. Before 2026-12-03 it was not —
+      // the short message was drawn at 60 px instead of 37, and the long list
+      // did not scroll and was cut off.
+      const half = await openOnScreen(browser, s, 'touch-ticker-fit-half');
+      try {
+        const smallGlass = half.screen.locator('[data-edu-player-root="template"]');
+        const onHalf = { short: await settled(stripIn(smallGlass, 'z-tick'), half.screen), long: await settled(stripIn(smallGlass, 'z-tick-long'), half.screen) };
+        const drawnPerLayout = await stripIn(smallGlass, 'z-tick').first().evaluate((el) => el.getBoundingClientRect().width / (el as HTMLElement).offsetWidth);
+        expect(Math.abs(drawnPerLayout - 0.5), `the half-size screen draws at ${drawnPerLayout}`).toBeLessThan(0.02);
+        expect(Math.abs(onHalf.short.stripWidth - 1080), `half-size screen strip layout width ${onHalf.short.stripWidth}`).toBeLessThan(3);
+        for (const which of ['short', 'long'] as const) {
+          expect(
+            Math.abs(onHalf[which].font - onScreen[which].font) / onScreen[which].font,
+            `${which} ticker font: half-size screen ${onHalf[which].font} px vs full-size screen ${onScreen[which].font} px`,
+          ).toBeLessThan(0.03);
+          expect(onHalf[which].copies, `${which} ticker marquee copies, half-size vs full-size screen`).toBe(onScreen[which].copies);
+        }
+        expect(onHalf.long.copies, 'the long list scrolls on the half-size screen').toBe(2);
+      } finally {
+        await half.context.close();
+      }
     } finally {
       await context.close();
     }

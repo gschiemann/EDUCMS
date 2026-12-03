@@ -11,7 +11,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CANVAS_SCALE_VAR, editorChromeBadgeStyle, editorChromeLayerStyle, editorChromePx } from '../editor-chrome';
+import { CANVAS_SCALE_VAR, editorChromeBadgeStyle, editorChromeLayerStyle, editorChromePx, editorChromeShare } from '../editor-chrome';
 import { CANVAS_SCALE_VAR as BUILDER_VAR, designSizeBodyStyle } from '../../template-builder/canvas-scale';
 import { layoutWidthOfDrawn } from '../themes/sunshine-academy';
 
@@ -47,6 +47,28 @@ describe('editor-only chrome keeps its UI size inside a scaled widget body', () 
 
   it('a UI length is written in body pixels', () => {
     expect(editorChromePx(2)).toBe(`calc(2px / ${F})`);
+  });
+
+  it('a share of the parent is reduced by the factor before the element is scaled back up', () => {
+    // 90 % of a 1080 px body, scaled by 1 / 0.39, would be drawn wider than the zone.
+    expect(editorChromeShare(90)).toBe(`calc(90% * ${F})`);
+  });
+
+  it('the "Missing style" badge is a corner badge whose width limit stays inside the zone', () => {
+    const src = readFileSync(join(__dirname, '../WidgetRenderer.tsx'), 'utf8');
+    const badge = src.slice(src.indexOf('function SubstitutedVariantFrame'), src.indexOf('Missing style\n'));
+    expect(badge).toContain("editorChromeBadgeStyle('top-right', 2, 2)");
+    expect(badge).toContain('maxWidth: editorChromeShare(90)');
+    expect(badge).not.toContain("maxWidth: '90%'");
+  });
+
+  it('the scoreboard SAMPLE stamp, which sits outside the fitted stage, is a corner badge at UI size', () => {
+    const src = readFileSync(join(__dirname, '../v2/SportsScoreboardWidgets.tsx'), 'utf8');
+    const at = src.indexOf('data-sb-sample-stamp=""');
+    expect(at).toBeGreaterThan(0);
+    const stamp = src.slice(at, at + 400);
+    expect(stamp).toContain("editorChromeBadgeStyle('bottom-right', 14, 12)");
+    expect(stamp).not.toMatch(/position: 'absolute', bottom: 12/);
   });
 
   it('the "Set up <App>" card is drawn beside the widget body, never inside its transform', () => {

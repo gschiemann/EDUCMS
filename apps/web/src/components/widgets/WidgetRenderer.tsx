@@ -908,7 +908,7 @@ function SubstitutedVariantFrame({ title, children }: { title: string; children:
         title={title}
         style={{
           ...editorChromeBadgeStyle('top-right', 2, 2),
-          maxWidth: '90%', padding: '1px 5px', borderRadius: 3,
+          maxWidth: editorChromeShare(90), padding: '1px 5px', borderRadius: 3,
           background: '#b91c1c', color: '#fff',
           font: '600 9px/1.4 system-ui, sans-serif', letterSpacing: 0.2,
           whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
@@ -1521,7 +1521,7 @@ function ClockWidget({ config, compact }: { config: any; compact: boolean }) {
 import { getWMO, fetchWeather, WEATHER_CACHE_MS as CACHE_MS } from './weather-api';
 import { useLiveWeather } from './use-live-weather';
 import { SampleStamp } from './v2/_shared/live-data-truth';
-import { editorChromeBadgeStyle, editorChromeLayerStyle } from './editor-chrome';
+import { editorChromeBadgeStyle, editorChromeLayerStyle, editorChromeShare } from './editor-chrome';
 export { getWMO, fetchWeather } from './weather-api';
 
 function WeatherWidget({ config, compact }: { config: any; compact: boolean }) {

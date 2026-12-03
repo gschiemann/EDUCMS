@@ -443,8 +443,10 @@ widget body broke, in Chromium and WebKit. Both are fixed here; nothing else in 
 2. **The Sunshine ticker grew on the canvas.** `useTickerFit` measured the strip with `clientWidth` (a
    layout size) and the text with a rect (what is drawn, shrunk by the transform), so the text looked
    2.5 times narrower than it is. The text's width is now taken back to layout pixels by the strip's own
-   drawn ÷ layout ratio (`layoutWidthOfDrawn`); with no transform the ratio is 1 and a screen computes
-   what it did. A search of `components/widgets`, `components/player`, `app/player` and `lib` for a rect
+   drawn ÷ layout ratio (`layoutWidthOfDrawn`). **This reaches the glass** (corrected after review; this
+   line first said a screen computes what it did): the player's `TemplateScaler` draws the template
+   through `transform: scale(s)`, so on every screen that is not the template's own size the old fit was
+   wrong in the same way. Only at s = 1 is the result identical. See "After the review of round 3". A search of `components/widgets`, `components/player`, `app/player` and `lib` for a rect
    mixed with a layout size found no other fit that does this: the other hits are comments, a native
    view rectangle on a real screen, and a click position.
 
@@ -479,8 +481,34 @@ uncommitted scratch config, because the repo pins builds this machine does not h
 styles are `calc()` over a custom property inside `transform` and lengths, with the property unset on a
 screen. Not every builder-only element in the 728 palette variants was looked at: the list above came
 from a search for `!live` / `!isLive` / "builder only" / "editor only" and the empty states in
-`WidgetRenderer.tsx`; a fixed-pixel builder stamp inside a variant that is not on a stage (for example
-the 13 px SAMPLE chip in `v2/SportsScoreboardWidgets.tsx`) may still be drawn small. Seen while testing,
+`WidgetRenderer.tsx`; a fixed-pixel builder stamp inside a variant that is not on a stage may still be
+drawn small (the 13 px SAMPLE chip in `v2/SportsScoreboardWidgets.tsx`, named here first, is fixed in
+the next commit). Seen while testing,
 not changed: in headless WebKit the factor the canvas publishes followed a late canvas resize (424 px to
 404 px on load) by about a second, during which a body is laid out 5 % narrow; the new tests wait for
 the factor to settle.
+
+#### After the review of round 3 (one more commit)
+
+The review did not refute round 3 and asked for three things.
+
+1. **The ticker fix changes screens, for the better, and is now tested there.** A Sunshine ticker on a
+   screen that is not the template's size was fitted against text measured in drawn pixels. The
+   reviewer's numbers for a 1080 × 1920 template: on a 540 × 960 screen (s = 0.5) the short message was
+   73.7 px capped to 60.3 where the design-size screen draws 36.8, and the long list did not scroll and
+   was cut off where it now scrolls at 29.2; a one-third-width zone 24.4 → 12.2; a 1920 × 1080 landscape
+   template at s = 0.5625, 65.5 → 36.8. The touch spec's ticker test now also opens the template on a
+   540 × 960 screen and holds it to the design-size screen: measured here, short 36.8158 px on both
+   (36.9452 in WebKit), long 29.16 px and scrolling on both, drawn ÷ layout 0.5.
+2. **The scoreboard's SAMPLE stamp** (`data-sb-sample-stamp`) sits on the widget root, outside the fitted
+   stage, so it was about 5 px on the canvas. It is a corner badge now: measured 12.8 px type, 14 px
+   from the right edge and 12 px from the bottom of its zone, both engines. (It renders in the mocked
+   builder when the zone carries its variant: `widgetType: 'SCOREBOARD'`,
+   `defaultConfig: { variant: 'scoreboard-hs', tier: 'hs', gameId: '' }`.)
+3. **The "Missing style" badge** limited its width to 90 % of the body before being scaled back up, so it
+   could be drawn wider than its zone. The limit is 90 % × the factor (`editorChromeShare`).
+
+Evidence for this commit is in its message and in the session report; same machine, same scratch browser
+config, one worker, no retries. Still unverified: not pushed, CI not run, no Chromium-83 run, no real
+panel. Screens in the field that are not at their template's size will draw a Sunshine ticker smaller
+than they do today (correctly fitted, and scrolling where it was cut off) once this is deployed.
