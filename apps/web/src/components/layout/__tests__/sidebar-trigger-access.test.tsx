@@ -18,7 +18,7 @@ jest.mock('next/navigation', () => ({
 }));
 jest.mock('next/link', () => ({
   __esModule: true,
-  default: ({ children, ...props }: any) => <a {...props}>{children}</a>,
+  default: ({ children, ...props }: { children?: React.ReactNode } & Record<string, unknown>) => <a {...props}>{children}</a>,
 }));
 let mockTenant: Record<string, unknown> | undefined = {};
 jest.mock('@/hooks/use-api', () => ({

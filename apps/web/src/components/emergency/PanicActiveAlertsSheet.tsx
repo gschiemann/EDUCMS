@@ -15,7 +15,7 @@
  * A bottom sheet, so the trigger grid behind it keeps its size and position.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { CheckCircle2, Loader2, ShieldAlert, X } from 'lucide-react';
 import type { ActiveAlert } from '@/lib/emergency-target';
@@ -107,7 +107,10 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
     onExpire: () => announce(t('emergency.holdAlt.endExpired')),
   });
   const armedRef = useRef(false);
-  armedRef.current = holdAlt.armed !== null;
+  const isArmed = holdAlt.armed !== null;
+  useLayoutEffect(() => {
+    armedRef.current = isArmed;
+  }, [isArmed]);
 
   const sendingRef = useRef(sending);
   useEffect(() => {

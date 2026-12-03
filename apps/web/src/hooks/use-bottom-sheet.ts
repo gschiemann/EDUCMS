@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useOverlayLock } from './use-overlay-lock';
 
 /**
@@ -60,7 +60,9 @@ export function useBottomSheet(opts: {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const pausedRef = useRef(paused === true);
-  pausedRef.current = paused === true;
+  useLayoutEffect(() => {
+    pausedRef.current = paused === true;
+  }, [paused]);
 
   useEffect(() => {
     if (!open) return;

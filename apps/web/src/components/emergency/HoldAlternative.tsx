@@ -14,8 +14,9 @@
  * exactly what will happen (the type, the screens, LIVE or DRILL — fixed at
  * the moment it was armed, as the hold fixes them when it starts); its
  * Confirm button does nothing until the same 3 seconds have passed, and the
- * confirmation withdraws itself, unanswered, after 30 seconds. Cancel,
- * Escape and the backdrop all close it with nothing sent. Confirming calls
+ * confirmation withdraws itself, unanswered, after 30 seconds. Cancel and
+ * Escape close it with nothing sent; a tap beside it does nothing (and never
+ * reaches the buttons behind it). Confirming calls
  * the page's own send — the same credential check, the same request, the
  * same audit row as a completed hold.
  *
@@ -30,7 +31,7 @@
  * touch and keyboard users see is unchanged.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useBottomSheet } from '@/hooks/use-bottom-sheet';
 
 /** An armed confirmation is withdrawn, unanswered, after this long. */
@@ -53,8 +54,11 @@ export function useHoldAlternative<T>(opts: { holdMs: number; onExpire?: (payloa
   const pressRef = useRef<{ key: string; at: number } | null>(null);
   const [armed, setArmed] = useState<Armed<T> | null>(null);
   const [ready, setReady] = useState(false);
+  // The latest callback for the expiry timer, without re-arming it each render.
   const onExpireRef = useRef(opts.onExpire);
-  onExpireRef.current = opts.onExpire;
+  useLayoutEffect(() => {
+    onExpireRef.current = opts.onExpire;
+  });
 
   useEffect(() => {
     if (!armed) return;
@@ -133,8 +137,10 @@ const TONE = {
 
 /**
  * The confirmation itself: an alert dialog over the page. Focus moves to
- * Cancel (the safe control), Tab stays inside, Escape and the backdrop
- * cancel, and focus returns to the control that armed it.
+ * Cancel (the safe control), Tab stays inside, Escape cancels, and focus
+ * returns to the control that armed it. The scrim takes no action: Cancel
+ * and Escape are the ways out, and a stray tap neither cancels nor reaches
+ * the page behind.
  */
 export function HoldAlternativeConfirm(props: HoldAlternativeConfirmProps) {
   const { title, body, waiting, readyText, confirmLabel, cancelLabel, ready, tone, onConfirm, onCancel, testId } = props;
@@ -142,10 +148,7 @@ export function HoldAlternativeConfirm(props: HoldAlternativeConfirmProps) {
   useBottomSheet({ open: true, onClose: onCancel, sheetRef: dialogRef });
   const colours = TONE[tone];
   return (
-    <div
-      className="fixed top-0 right-0 bottom-0 left-0 z-[120] flex items-end sm:items-center justify-center bg-black/70 p-4"
-      onClick={onCancel}
-    >
+    <div className="fixed top-0 right-0 bottom-0 left-0 z-[120] flex items-end sm:items-center justify-center bg-black/70 p-4">
       <div
         ref={dialogRef}
         role="alertdialog"
@@ -154,7 +157,6 @@ export function HoldAlternativeConfirm(props: HoldAlternativeConfirmProps) {
         aria-describedby={`${testId}-body ${testId}-status`}
         data-testid={testId}
         data-ready={ready ? 'true' : 'false'}
-        onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md rounded-3xl border px-5 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-white"
         style={{ background: 'linear-gradient(180deg, #16203b 0%, #0b1124 100%)', borderColor: colours.border }}
       >
