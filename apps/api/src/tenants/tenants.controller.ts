@@ -992,9 +992,23 @@ export class TenantsController {
         // NULL = no alert, or one raised before alert identity existed.
         emergencyAlertId: true,
         emergencyTriggeredAt: true,
+        // Which alert types have content of their own — all six types and
+        // their portrait twins (2026-12-02). The dashboard chrome shows the
+        // trigger once ANY is set (apps/web/src/lib/emergency-content.ts); it
+        // used to see only the first three, so a school with only Hold,
+        // Secure or Medical was told to set up alerts it already had.
         panicLockdownPlaylistId: true,
         panicWeatherPlaylistId: true,
         panicEvacuatePlaylistId: true,
+        panicHoldPlaylistId: true,
+        panicSecurePlaylistId: true,
+        panicMedicalPlaylistId: true,
+        panicLockdownPortraitPlaylistId: true,
+        panicWeatherPortraitPlaylistId: true,
+        panicEvacuatePortraitPlaylistId: true,
+        panicHoldPortraitPlaylistId: true,
+        panicSecurePortraitPlaylistId: true,
+        panicMedicalPortraitPlaylistId: true,
         // Org-wide "require approval before content goes live" gate. Exposed
         // here so the settings page can render the current toggle state.
         requireContentApproval: true,

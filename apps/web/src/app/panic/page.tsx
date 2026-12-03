@@ -63,6 +63,7 @@ import { EmergencyTargetBar } from '@/components/emergency/EmergencyTargetBar';
 import { LiveDrillSwitch } from '@/components/emergency/LiveDrillSwitch';
 import { EmergencyTargetPicker } from '@/components/emergency/EmergencyTargetPicker';
 import { PanicActiveAlertsSheet } from '@/components/emergency/PanicActiveAlertsSheet';
+import { HoldAlternativeConfirm, useHoldAlternative } from '@/components/emergency/HoldAlternative';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { usePanicLayout, type PanicLayout } from '@/hooks/use-panic-layout';
 
@@ -560,6 +561,15 @@ export default function MobilePanicPage() {
   // buttons' height: 800 px and taller (as always), and in landscape, where
   // that slot is in the status column.
   const rowAbove = layout === 'tall' || landscape;
+  // A screen reader, switch or voice control activates a button with one
+  // click and no press, so it cannot hold. Such a click ARMS the type
+  // instead, and a confirmation sends it — no sooner than the hold would
+  // have (@/components/emergency/HoldAlternative). Type, screens and mode are
+  // fixed when it is armed, exactly as a hold fixes them when it starts.
+  const holdAlt = useHoldAlternative<{ typeId: string; target: EmergencyTarget; mode: EmergencyMode }>({
+    holdMs: HOLD_DURATION_MS,
+    onExpire: () => announce(t('emergency.holdAlt.expired')),
+  });
   const announcedReadyRef = useRef(false);
   useEffect(() => {
     if (authState.status !== 'ready' || announcedReadyRef.current) return;
@@ -623,6 +633,8 @@ export default function MobilePanicPage() {
       // operator might have to re-position the finger if they drift
       // off the circle. Better than failing the press entirely.
     }
+    // This press's own click (on release) is the end of the hold, never an arming click.
+    holdAlt.notePress(typeId);
     startHold(typeId);
   };
 
@@ -634,7 +646,18 @@ export default function MobilePanicPage() {
     if (e.key !== ' ' && e.key !== 'Enter') return;
     if (e.repeat) return;
     e.preventDefault();
+    holdAlt.notePress(typeId);
     startHold(typeId);
+  };
+
+  // A click that ended no press of its own on this button came from a screen
+  // reader, switch or voice control: arm the type for the confirmation. A
+  // finger, a mouse and Space / Enter all start the hold instead, and the
+  // click their release produces is ignored here.
+  const handleActivate = (typeId: string) => () => {
+    if (holdAlt.pressEnds(typeId)) return;
+    if (phase !== 'idle' || holdingId) return;
+    holdAlt.arm({ typeId, target, mode });
   };
 
   const handleKeyUp = (e: React.KeyboardEvent) => {
@@ -1255,6 +1278,7 @@ export default function MobilePanicPage() {
               onPointerCancel={clearHold}
               onKeyDown={handleKeyDown(type.id)}
               onKeyUp={handleKeyUp}
+              onClick={handleActivate(type.id)}
               onBlur={clearHold}
               onContextMenu={(e) => e.preventDefault()}
               aria-label={isDrill ? t('emergency.drill.buttonAria', { type: typeName(type.id) }) : t('emergency.panic.buttonAria', { type: typeName(type.id) })}
@@ -1269,8 +1293,10 @@ export default function MobilePanicPage() {
               // --panic-btn-max (the column's width, at most 156 px), so the
               // button is min(row, column, 156) and stays round; max-w-full
               // stays as the never-overlap safety net.
+              // 2026-12-02 — a visible keyboard focus ring: an OUTLINE, since
+              // the inline box-shadow below would hide a ring utility.
               className={`relative aspect-square h-full ${layout === 'tall' ? 'max-h-[156px]' : 'max-h-[var(--panic-btn-max)]'} max-w-full rounded-full flex flex-col items-center justify-center
-                transition-all duration-150 outline-none
+                transition-all duration-150 focus-visible:outline-solid focus-visible:outline-[3px] focus-visible:outline-offset-4 focus-visible:outline-white
                 ${dim ? 'opacity-30' : ''}
                 ${isHolding ? 'scale-95' : ''}
               `}
@@ -1355,6 +1381,29 @@ export default function MobilePanicPage() {
         onClose={() => setPickerOpen(false)}
         onRetry={() => { if (credential) void loadTargets(credential); }}
       />
+      {holdAlt.armed && (
+        <HoldAlternativeConfirm
+          testId="panic-confirm"
+          tone={holdAlt.armed.mode === 'drill' ? 'drill' : 'live'}
+          title={holdAlt.armed.mode === 'drill' ? t('emergency.holdAlt.titleDrill') : t('emergency.holdAlt.titleLive')}
+          body={t(holdAlt.armed.mode === 'drill' ? 'emergency.holdAlt.bodyDrill' : 'emergency.holdAlt.bodyLive', {
+            summary: targetSummary(t, typeName(holdAlt.armed.typeId), holdAlt.armed.target),
+          })}
+          waiting={t('emergency.holdAlt.waiting')}
+          readyText={t('emergency.holdAlt.ready')}
+          confirmLabel={holdAlt.armed.mode === 'drill' ? t('emergency.holdAlt.startDrill') : t('emergency.holdAlt.sendLive')}
+          cancelLabel={t('emergency.holdAlt.cancel')}
+          ready={holdAlt.ready}
+          onConfirm={() => {
+            const armed = holdAlt.take();
+            if (armed && phase === 'idle') void fireEmergency(armed.typeId, armed.target, armed.mode);
+          }}
+          onCancel={() => {
+            holdAlt.cancel();
+            announce(t('emergency.holdAlt.cancelled'));
+          }}
+        />
+      )}
       {alertsSheetOpen && (
         <PanicActiveAlertsSheet
           alerts={activeAlerts ?? []}

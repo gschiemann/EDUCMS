@@ -43,8 +43,15 @@ export function useBottomSheet(opts: {
   restoreFocusSelector?: string;
   /** More navigation keeps its primary tabs reachable alongside the sheet. */
   navigationRef?: React.RefObject<HTMLElement | null>;
+  /**
+   * True while a dialog opened FROM this one is on top (the alert trigger's
+   * "Choose screens" picker). Escape and Tab then belong to that dialog: this
+   * sheet neither closes nor pulls focus back. Read at key time, so pausing
+   * never re-runs the open/close effect (no refocus, no focus restore).
+   */
+  paused?: boolean;
 }) {
-  const { open, onClose, sheetRef, triggerRef, restoreFocusSelector, navigationRef } = opts;
+  const { open, onClose, sheetRef, triggerRef, restoreFocusSelector, navigationRef, paused } = opts;
   // More includes the primary tabs in its dialog and focus scope. Other
   // workflows still hide the global tab bar while they own the screen.
   useOverlayLock(open && !navigationRef);
@@ -52,6 +59,8 @@ export function useBottomSheet(opts: {
   // Keep the latest onClose without re-arming the listener every render.
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const pausedRef = useRef(paused === true);
+  pausedRef.current = paused === true;
 
   useEffect(() => {
     if (!open) return;
@@ -75,6 +84,7 @@ export function useBottomSheet(opts: {
     const raf = requestAnimationFrame(() => focusables()[0]?.focus());
 
     const onKey = (e: KeyboardEvent) => {
+      if (pausedRef.current) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         onCloseRef.current();

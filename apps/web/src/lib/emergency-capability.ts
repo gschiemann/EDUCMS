@@ -52,10 +52,16 @@ export interface PanicCapableUser {
  * Fails CLOSED: a null/absent user is not authorized. `canTriggerPanic` must
  * be exactly `true` — an absent flag on a session that predates the column is
  * "no evidence", never a grant.
+ *
+ * A RESTRICTED_VIEWER is never authorized, flag or not (2026-12-02): the API
+ * refuses them on every emergency route (`rbac.guard.ts`, the
+ * `@AllowPanicBypass` branch; `panic-device.policy.ts`), so a control shown
+ * to them could only fail. The UI mirrors the server, in both directions.
  */
 export function hasPanicAuthority(user: PanicCapableUser | null | undefined): boolean {
   if (!user) return false;
   if (PANIC_AUTHORITY_ROLES.has(user.role || '')) return true;
+  if (user.role === 'RESTRICTED_VIEWER') return false;
   return user.canTriggerPanic === true;
 }
 

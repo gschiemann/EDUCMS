@@ -1,9 +1,9 @@
 import { useAppStore } from '@/lib/store';
 import { X, Flame, ShieldAlert, FlaskConical, Hand, Lock, HeartPulse, CloudLightning, AlertTriangle, RotateCcw } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useMemo, useState, useTransition } from 'react';
+import { useId, useMemo, useRef, useState, useTransition } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useOverlayLock } from '@/hooks/use-overlay-lock';
+import { useBottomSheet } from '@/hooks/use-bottom-sheet';
 import { broadcastEmergency } from '@/actions/trigger-emergency';
 import { clog } from '@/lib/client-logger';
 import * as Sentry from '@sentry/nextjs';
@@ -48,12 +48,19 @@ import {
 
 interface Props {
   onClose: () => void;
+  /**
+   * Where "alert sent" is spoken (2026-12-02). The modal closes the moment
+   * the server confirms, so a live region INSIDE it is unmounted in the same
+   * commit that would have spoken the result. A caller that stays on screen
+   * — the emergency overlay's "Send another alert" — passes its own
+   * announcer, rendered outside this modal, so the confirmation survives.
+   * Without one, the modal's own region is used (the overlay that opens on
+   * a first alert announces itself).
+   */
+  announceOutcome?: (text: string) => void;
 }
 
-export function EmergencyTriggerModal({ onClose }: Props) {
-  // Life-safety modal — hide the mobile tab bar so the confirm/fire footer
-  // (bottom-anchored on mobile, items-end) is never occluded by the tab bar.
-  useOverlayLock();
+export function EmergencyTriggerModal({ onClose, announceOutcome }: Props) {
   // i18n (X7, 2026-08-25): every operator-visible string on this life-safety
   // surface resolves through the catalog. The SRP CONFIRM WORDS
   // (HOLD/SECURE/LOCKDOWN/EVACUATE/SHELTER/MEDICAL) deliberately stay
@@ -74,6 +81,7 @@ export function EmergencyTriggerModal({ onClose }: Props) {
   // sending → success/failure.
   const { announce, region: liveRegion } = useEmergencyAnnouncer();
   const queryClient = useQueryClient();
+  const titleId = useId();
 
   // ── WHERE the alert goes (2026-10-05) ──────────────────────────────────
   // Default: All screens — the target every trigger has always had, so the
@@ -103,6 +111,24 @@ export function EmergencyTriggerModal({ onClose }: Props) {
   // are exactly the live ones.
   const [mode, setMode] = useState<EmergencyMode>(DEFAULT_EMERGENCY_MODE);
   const isDrill = mode === 'drill';
+
+  // ── A dialog for assistive tech (2026-12-02) ───────────────────────────
+  // The shared sheet behaviour: focus moves in on open (the first control,
+  // the close button — the safe one), Tab and Shift+Tab stay inside, the
+  // page behind is hidden from screen readers, focus returns to the trigger
+  // on close, and the mobile tab bar is hidden while it is open (the
+  // overlay lock this modal always held). Escape closes it — except while
+  // the alert is being sent, when the operator must see the result. While
+  // "Choose screens" is open on top, Escape and Tab belong to the picker.
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useBottomSheet({
+    open: true,
+    onClose: () => {
+      if (!isPending) onClose();
+    },
+    sheetRef: dialogRef,
+    paused: pickerOpen,
+  });
   // Live = red; drill = indigo. Raw triplets for the inline rgba() glows.
   const accent = isDrill ? '#6366f1' : '#ef4444';
   const accentRgb = isDrill ? '99,102,241' : '239,68,68';
@@ -199,7 +225,11 @@ export function EmergencyTriggerModal({ onClose }: Props) {
           elapsedMs: Math.round(performance.now() - started),
           overrideId: result.overrideId,
         });
-        announce(drill ? t('emergency.drill.announceSent', { summary }) : t('emergency.target.announceSent', { summary }));
+        // Spoken by the caller's announcer when it has one: this modal closes
+        // below, and its own region goes with it.
+        (announceOutcome ?? announce)(
+          drill ? t('emergency.drill.announceSent', { summary }) : t('emergency.target.announceSent', { summary }),
+        );
         // ONLY flip local emergency state after the server confirms the broadcast.
         // Carry the overrideId into the store so EmergencyOverlay can pass it
         // back on all-clear (audit P2 #3 — forensic chain-of-custody fix).
@@ -259,19 +289,26 @@ export function EmergencyTriggerModal({ onClose }: Props) {
     // dashboard theme, matching the mobile /panic board so the two emergency
     // trigger surfaces feel like one serious life-safety product.
     <div className="fixed top-0 right-0 bottom-0 left-0 z-[100] flex items-end md:items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-      {liveRegion}
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        data-testid="emergency-trigger-dialog"
         className="w-full max-w-2xl max-h-[90dvh] rounded-2xl shadow-2xl border border-white/10 overflow-hidden flex flex-col text-white"
         style={{ background: 'linear-gradient(180deg, #121a30 0%, #0b1020 100%)' }}
       >
+        {/* Inside the dialog: with aria-modal, a screen reader may ignore a
+            live region outside it. */}
+        {liveRegion}
         {/* Header */}
         <div
           className="px-6 py-4 border-b border-white/10 flex justify-between items-center"
           style={{ background: `linear-gradient(180deg, rgba(${accentRgb},0.14) 0%, rgba(${accentRgb},0.04) 100%)` }}
         >
           <div>
-            <h2 className="text-lg font-bold flex items-center gap-2" style={{ color: accentText }} data-testid="emergency-modal-title">
-              <ShieldAlert className="w-5 h-5" />
+            <h2 id={titleId} className="text-lg font-bold flex items-center gap-2" style={{ color: accentText }} data-testid="emergency-modal-title">
+              <ShieldAlert className="w-5 h-5" aria-hidden="true" />
               {isDrill ? t('emergency.drill.modalTitle') : t('emergency.modal.title')}
               {isDrill && (
                 <span
@@ -294,11 +331,12 @@ export function EmergencyTriggerModal({ onClose }: Props) {
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="text-white/70 hover:text-white transition-colors"
+            className="text-white/70 hover:text-white transition-colors rounded-md focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             aria-label={t('emergency.modal.close')}
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -310,6 +348,11 @@ export function EmergencyTriggerModal({ onClose }: Props) {
             onChange={(next) => {
               setMode(next);
               setDispatchError(null);
+              // The typed word belongs to the mode it was typed in
+              // (2026-12-02): a word typed for a drill must never leave the
+              // LIVE button armed, and a word typed for a live alert must
+              // never send it as a drill. Either switch empties the field.
+              if (next !== mode) setConfirmKey('');
               announce(next === 'drill' ? t('emergency.drill.announceModeDrill') : t('emergency.drill.announceModeLive'));
             }}
           />
@@ -345,8 +388,14 @@ export function EmergencyTriggerModal({ onClose }: Props) {
                 return (
                   <button
                     key={type.id}
+                    type="button"
+                    // Which type is chosen, for assistive tech (the colour
+                    // alone said it). A visible focus OUTLINE: the inline
+                    // box-shadow below would hide a ring utility.
+                    aria-pressed={isSel}
+                    data-testid={`emergency-type-${type.id}`}
                     onClick={() => { setSelectedType(type.id); setConfirmKey(''); setDispatchError(null); announce(t('emergency.modal.annSelected', { type: type.name, word: type.confirm })); }}
-                    className="p-3 rounded-xl text-left transition-all outline-none"
+                    className="p-3 rounded-xl text-left transition-all focus-visible:outline-solid focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-white"
                     style={{
                       background: isSel ? selBg : restBg,
                       border: `1px solid ${isSel ? type.accent : `rgba(${type.rgb},0.30)`}`,
@@ -355,7 +404,7 @@ export function EmergencyTriggerModal({ onClose }: Props) {
                         : '0 6px 18px rgba(0,0,0,0.35)',
                     }}
                   >
-                    <type.icon className="w-6 h-6 mb-2 transition-colors" style={{ color: type.accent }} />
+                    <type.icon className="w-6 h-6 mb-2 transition-colors" style={{ color: type.accent }} aria-hidden="true" />
                     <div className="font-bold text-sm transition-colors" style={{ color: isSel ? '#ffffff' : 'rgba(255,255,255,0.85)' }}>
                       {type.name}
                     </div>
@@ -422,7 +471,10 @@ export function EmergencyTriggerModal({ onClose }: Props) {
                     placeholder={confirmWord}
                     autoFocus
                     {...CONFIRM_INPUT_PROPS}
-                    aria-label={t('emergency.modal.confirmAria', { word: confirmWord })}
+                    // DRILL names its own button ("…or Start Drill").
+                    aria-label={isDrill
+                      ? t('emergency.drill.confirmAria', { word: confirmWord })
+                      : t('emergency.modal.confirmAria', { word: confirmWord })}
                     className={`w-full px-4 py-2.5 border border-white/15 rounded-md bg-slate-950/60 text-white placeholder-white/60 font-mono text-sm outline-none focus:ring-2 ${isDrill ? 'focus:ring-indigo-500' : 'focus:ring-red-500'} focus:border-transparent transition-all uppercase tracking-wider`}
                   />
                 </div>
@@ -461,17 +513,19 @@ export function EmergencyTriggerModal({ onClose }: Props) {
         {/* Footer */}
         <div className="px-6 py-4 border-t border-white/10 bg-black/20 flex justify-end gap-3">
           <button
+            type="button"
             onClick={onClose}
-            className="px-4 py-2 text-sm font-medium text-white/60 hover:text-white transition-colors"
+            className="px-4 py-2 text-sm font-medium text-white/60 hover:text-white transition-colors rounded-md focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           >
             {t('emergency.modal.cancel')}
           </button>
           <button
+            type="button"
             onClick={handleTrigger}
             disabled={!selectedType || !confirmed || isPending}
             data-testid="emergency-fire"
             data-mode={mode}
-            className="px-6 py-2.5 text-white text-sm font-bold rounded-md shadow-sm transition-all flex justify-center items-center gap-2 min-w-[160px] disabled:opacity-40 active:scale-[0.99]"
+            className="px-6 py-2.5 text-white text-sm font-bold rounded-md shadow-sm transition-all flex justify-center items-center gap-2 min-w-[160px] disabled:opacity-40 active:scale-[0.99] focus-visible:outline-solid focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-white"
             style={{
               background: isDrill
                 ? 'linear-gradient(160deg, #6366f1 0%, #4338ca 100%)'
