@@ -660,7 +660,7 @@
     },
     "clever": {
       "title": "Clever Integration",
-      "subtitle": "Connect your district’s Clever account to roster-sync users into VenueOS.",
+      "subtitle": "Connect your district’s Clever account to sync staff accounts into VenueOS.",
       "adminOnly": "Only district administrators can manage Clever integration.",
       "loadingStatus": "Loading Clever status…",
       "connectionHeading": "Connection",
@@ -668,7 +668,7 @@
       "since": "since {date}",
       "notConnected": "Not connected.",
       "connectButton": "Connect to Clever",
-      "rosterSyncHeading": "Roster sync",
+      "rosterSyncHeading": "Staff sync",
       "previewChanges": "Preview changes",
       "syncing": "Syncing…",
       "syncNow": "Sync now",
@@ -898,7 +898,7 @@
         "ai": "AI",
         "pos": "Point of sale",
         "video": "Live video",
-        "rosters": "Student rosters",
+        "rosters": "Staff sync (Clever)",
         "billing": "Plan & billing",
         "developer": "API keys & webhooks",
         "support": "VenueOS support"
@@ -1020,8 +1020,8 @@
           "keywords": "stream, live, video, hls"
         },
         "clever": {
-          "label": "Sync student rosters (Clever)",
-          "keywords": "clever, roster, students"
+          "label": "Sync staff accounts (Clever)",
+          "keywords": "clever, staff, sync, roster"
         },
         "plan": {
           "label": "Change my plan",
@@ -1838,7 +1838,7 @@
         "railAuditAction": "View audit log",
         "families": {
           "ai": "AI",
-          "clever": "Student rosters",
+          "clever": "Staff sync (Clever)",
           "streaming": "Live video",
           "pos": "Point of sale",
           "monetization": "Monetization & ad networks"
@@ -1898,8 +1898,8 @@
             "description": "Ad-network connections, earnings and the content controls that apply to them."
           },
           "clever": {
-            "title": "Student rosters",
-            "description": "Bring staff and student rosters in from Clever."
+            "title": "Staff sync (Clever)",
+            "description": "Bring staff accounts in from Clever."
           }
         },
         "providerRail": {
@@ -1916,11 +1916,11 @@
         "notListed": "Netflix, Hulu, Disney+ and other home streaming services can’t be shown on screens: their subscriptions don’t allow showing them in public.",
         "rows": {
           "aiKey": "Your AI key",
-          "clever": "Clever roster sync"
+          "clever": "Clever staff sync"
         },
         "blurbs": {
           "key": "Use your own OpenAI, Anthropic or Google key for AI designs and writing.",
-          "roster": "Bring staff and student rosters in from Clever.",
+          "roster": "Bring staff accounts in from Clever.",
           "square": "Menu items, sizes, prices and sold-out items, kept in sync.",
           "toast": "Your published menu, prices and photos, synced from Toast.",
           "clover": "Your Clover items and prices, synced every hour and whenever you ask.",
@@ -7345,7 +7345,7 @@
         },
         "clever": {
           "name": "Clever",
-          "description": "Auto-sync staff and schedules from your SIS."
+          "description": "Sync staff accounts from Clever."
         },
         "billing": {
           "name": "Billing",
@@ -7381,7 +7381,7 @@
       "apiOk": "Serving requests",
       "dbOk": "Queries healthy",
       "dbDown": "Not responding to queries",
-      "realtimeOk": "Instant push active",
+      "realtimeOk": "Live push active",
       "realtimeDegraded": "Polling fallback — screens check for changes about every 10 seconds",
       "emergencyOk": "Trigger chain verified",
       "emergencyDown": "Trigger chain check failing",
@@ -7412,6 +7412,8 @@
     "doneZipSafari": "{name} is in your Downloads folder. Drag the file onto your USB drive and plug it into any paired screen — no unzipping needed. To pick the USB drive yourself next time: in Safari, open Settings → General and set “File download location” to “Ask for each download”.",
     "doneZipFirefox": "{name} is in your Downloads folder. Drag the file onto your USB drive and plug it into any paired screen — no unzipping needed. To pick the USB drive yourself next time: in Firefox, open Settings → General → Downloads and turn on “Always ask you where to save files”.",
     "failed": "Couldn't prepare the USB copy: {message}",
+    "busy": "An export is already being prepared; try again in a minute.",
+    "timedOut": "This playlist took too long to prepare for USB. Try again.",
     "dismiss": "Dismiss",
     "destinationTitle": "USB drive",
     "destinationBody": "Also download this playlist for a USB drive — for screens without internet. Plug the drive into a paired screen and it plays by itself.",
@@ -7684,7 +7686,7 @@
     "signIn": "Sign in",
     "trialBadge": "Free 14-day trial — up to 3 screens, no card",
     "title": "Start your free workspace.",
-    "lead": "Set up VenueOS for your {where} in under three minutes — then schedule every screen, and trigger an emergency alert across all of them in seconds.",
+    "lead": "Set up VenueOS for your {where} in under three minutes — then schedule every screen, and send an emergency alert to every connected screen with a hold-to-trigger button.",
     "industryLabel": "What are you running?",
     "industryPlaceholder": "Choose your industry…",
     "workspaceUrl": "Workspace URL",
@@ -7732,14 +7734,14 @@
       "eyebrow": "Why teams choose VenueOS",
       "title": "Every screen you run, in one place.",
       "lead": "One dashboard for signage, kiosks, scoreboards, and the life-safety alert that overrides them all.",
-      "alertsTitle": "Emergency alerts in a tap",
-      "alertsDesc": "Lockdown, fire / evacuate, and weather messages flip every screen in seconds.",
+      "alertsTitle": "Emergency alerts, hold to trigger",
+      "alertsDesc": "Lockdown, fire / evacuate, and weather alerts go to every connected screen as a signed push, with an automatic polling backup.",
       "scheduleTitle": "Schedule once, everywhere",
       "scheduleDesc": "Content by day, time block, or one-off event — one screen or ten thousand.",
       "templatesTitle": "170+ templates, every industry",
       "templatesDesc": "Fully editable, recolored to your brand, ready to drop on a screen.",
-      "screensTitle": "Runs on any screen",
-      "screensDesc": "Smart TVs, Android players, LED controllers, kiosks — no special hardware."
+      "screensTitle": "No proprietary hardware",
+      "screensDesc": "Supported Android displays, media players and LED controllers, plus desktop and ChromeOS browsers on a best-effort basis."
     },
     "defaults": {
       "nameLabel": "Organization name",

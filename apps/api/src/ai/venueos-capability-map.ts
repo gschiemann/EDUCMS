@@ -97,7 +97,7 @@ export const VENUEOS_WIDGET_CAPABILITIES: WidgetCapability[] = [
     key: 'WEATHER',
     kind: 'live',
     does: 'Live local weather (Open-Meteo, free, no key). Auto-fetches.',
-    needs: 'config.location = the venue\'s city, US ZIP, or "lat,lng". WITHOUT it the widget shows the placeholder city "Springfield". Always seed the venue\'s location.',
+    needs: 'config.location = the venue\'s city, US ZIP, or "lat,lng". WITHOUT it the widget shows a dash and no weather. Always seed the venue\'s location.',
   },
   {
     key: 'COUNTDOWN',

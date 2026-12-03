@@ -21,7 +21,8 @@ import { EditableText } from './EditableText';
 
 import { useEffect, useState } from 'react';
 import { resolveCountdownTarget } from '../countdown-utils';
-import { fetchWeather, getWMO } from '../weather-api';
+import { useLiveWeather, withDegrees } from '../use-live-weather';
+import { SampleStamp } from '../v2/_shared/live-data-truth';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ? process.env.NEXT_PUBLIC_API_URL.replace(/\/$/, '') : 'http://localhost:8080';
 function resolveUrl(url: string | undefined | null): string {
@@ -279,12 +280,14 @@ export function BulletinBoardClock({ config, compact }: { config: any; compact?:
 // WEATHER — lined index card held by a red pushpin
 // ═══════════════════════════════════════════════════════════
 export function BulletinBoardWeather({ config, compact }: { config: any; compact?: boolean }) {
-  const location = config.location || 'Springfield';
-  const isCelsius = config.units === 'celsius';
-  const [weather, setWeather] = useState<any>(null);
-  useEffect(() => { fetchWeather(location, isCelsius).then(setWeather); }, [location, isCelsius]);
-  const temp = weather ? weather.temp : (config.tempF ?? '--');
-  const cond = weather ? getWMO(weather.weatherCode).label : (config.condition || 'Loading…');
+  // The shared live-weather hook: one request per place and units, a
+  // 15-minute refresh, °C/°F from the zone's setting, and a dash — never a
+  // place nobody set, never "Loading" — when there is no reading.
+  const live = useLiveWeather(config);
+  const temp = live.temp;
+  const cond = live.condition;
+  // Condition art states a condition, so it is drawn only for a real one.
+  const sky = live.available && cond !== '';
 
   const low = (cond || '').toLowerCase();
   const isSnow = low.includes('snow') || low.includes('flurr');
@@ -298,7 +301,7 @@ export function BulletinBoardWeather({ config, compact }: { config: any; compact
   // ruled index card — it was nearly invisible at preview scale, so
   // kids couldn't tell whether it was sunny or stormy at a glance.
   const W_CLOUD = "M-120 30 Q-160 30 -160 0 Q-160 -40 -120 -40 Q-105 -80 -55 -80 Q0 -110 55 -80 Q110 -85 130 -30 Q170 -30 170 10 Q170 50 130 50 L-110 50 Q-120 50 -120 30 Z";
-  const Illus = isStorm ? (
+  const Illus = !sky ? null : isStorm ? (
     <g transform="translate(350 180)">
       <path d={W_CLOUD} fill="#CDD3DE" stroke={BB.ink} strokeWidth="5" />
       <path d="M0 60 L50 60 L20 130 L70 130 L-30 220 L10 130 L-20 130 Z"
@@ -387,7 +390,7 @@ export function BulletinBoardWeather({ config, compact }: { config: any; compact
           <div style={{ flex: !compact ? '1 1 68%' : '1 1 100%', minHeight: 0 }}>
             <FitText max={320} min={12} wrap={false}
               style={{ fontWeight: 800, color: BB.ink, letterSpacing: '-0.02em' }}>
-              {temp}°
+              {withDegrees(temp)}
             </FitText>
           </div>
           {!compact && (
@@ -400,6 +403,7 @@ export function BulletinBoardWeather({ config, compact }: { config: any; compact
           )}
         </div>
       </div>
+      {live.sample && <SampleStamp />}
     </div>
   );
 }

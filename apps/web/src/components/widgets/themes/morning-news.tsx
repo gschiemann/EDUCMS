@@ -21,7 +21,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { FitText } from './FitText';
 import { EditableText } from './EditableText';
-import { fetchWeather, getWMO } from '../weather-api';
+import { useLiveWeather, withDegrees } from '../use-live-weather';
+import { SampleStamp } from '../v2/_shared/live-data-truth';
 import { resolveCountdownTarget } from '../countdown-utils';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL
@@ -351,12 +352,15 @@ export function MorningNewsClock({ config, compact }: { config: any; compact?: b
 // WEATHER — WEATHER CENTER lower-third card
 // ═══════════════════════════════════════════════════════════
 export function MorningNewsWeather({ config, compact }: { config: any; compact?: boolean }) {
-  const location   = config.location || 'Springfield';
-  const isCelsius  = config.units === 'celsius';
-  const [weather, setWeather] = useState<any>(null);
-  useEffect(() => { fetchWeather(location, isCelsius).then(setWeather); }, [location, isCelsius]);
-  const temp = weather ? weather.temp : (config.tempF ?? '--');
-  const cond = weather ? getWMO(weather.weatherCode).label : (config.condition || 'Loading…');
+  // The shared live-weather hook: one request per place and units, a
+  // 15-minute refresh, °C/°F from the zone's setting, and a dash — never a
+  // place nobody set, never "Loading" — when there is no reading.
+  const live = useLiveWeather(config);
+  const location = live.locationName;
+  const temp = live.temp;
+  const cond = live.condition;
+  // Condition art states a condition, so it is drawn only for a real one.
+  const sky = live.available && cond !== '';
 
   const low       = (cond || '').toLowerCase();
   const isSnow    = low.includes('snow') || low.includes('flurr');
@@ -445,14 +449,14 @@ export function MorningNewsWeather({ config, compact }: { config: any; compact?:
       <div style={{ flex: 1, minHeight: 0, display: 'flex', alignItems: 'center', padding: '3% 4%', gap: '4%' }}>
         {/* Condition SVG */}
         <svg viewBox="0 0 80 80" style={{ height: '80%', aspectRatio: '1', flexShrink: 0 }}>
-          <CondIcon />
+          {sky && <CondIcon />}
         </svg>
 
         {/* Temp */}
         <div style={{ flex: '0 0 40%', height: '85%', minWidth: 0 }}>
           <FitText max={800} min={20} wrap={false}
             style={{ fontFamily: MN_FONT_DISPLAY, fontWeight: 800, color: MN.paper, letterSpacing: '-0.04em' }}>
-            {temp}°
+            {withDegrees(temp)}
           </FitText>
         </div>
 
@@ -477,6 +481,7 @@ export function MorningNewsWeather({ config, compact }: { config: any; compact?:
 
       {/* Gold bottom rule */}
       <div style={{ height: 3, background: MN.gold, flexShrink: 0 }} />
+      {live.sample && <SampleStamp />}
     </div>
   );
 }

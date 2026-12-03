@@ -31,7 +31,7 @@ import { BrandMark } from '@/components/marketing/BrandMark';
 import { AddressAutocomplete } from '@/components/ui/AddressAutocomplete';
 import { LanguageSwitcherInline } from '@/components/layout/LanguageMenu';
 import { useLocaleSwitch } from '@/i18n/I18nProvider';
-import { signupErrorFor, type SignupErrorKey } from './signup-errors';
+import { isSignupClosedAnswer, signupErrorFor, type SignupErrorKey } from './signup-errors';
 import { SIGNUP_OPEN, REQUEST_INFO_HREF } from '@/lib/signup-gate';
 
 const NAVY = '#070a14';
@@ -88,7 +88,10 @@ const legalLink = (href: string) => function LegalLink(chunks: ReactNode) {
  * brings it back — see `lib/signup-gate.ts`.
  */
 export default function SignupPage() {
-  return SIGNUP_OPEN ? <SignupForm /> : <SignupClosed />;
+  // The API has its own switch (`SIGNUP_DISABLED`). When it refuses a submission with that code,
+  // this page shows the same closed panel rather than an error under a form that cannot succeed.
+  const [closedByServer, setClosedByServer] = useState(false);
+  return SIGNUP_OPEN && !closedByServer ? <SignupForm onClosed={() => setClosedByServer(true)} /> : <SignupClosed />;
 }
 
 function SignupClosed() {
@@ -117,7 +120,7 @@ function SignupClosed() {
   );
 }
 
-function SignupForm() {
+function SignupForm({ onClosed }: { onClosed: () => void }) {
   const t = useTranslations('signup');
   const [districtName, setDistrictName] = useState('');
   const [slug, setSlug] = useState('');
@@ -204,6 +207,8 @@ function SignupForm() {
         // auto-branding); that page has its own "Skip for now" to the
         // dashboard, so the step is never a dead end.
         router.push('/onboarding/branding');
+      } else if (isSignupClosedAnswer(res.status, data)) {
+        onClosed();
       } else {
         setError(signupErrorFor(res.status, data));
       }

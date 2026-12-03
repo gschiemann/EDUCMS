@@ -743,7 +743,7 @@ export function WeatherHero({ config }: { config: any }) {
   const live = useLiveWeather(config);
   const temp = live.temp;
   const cond = live.condition;
-  const loc = live.locationName || config.location || (live.sample ? 'Springfield' : '');
+  const loc = live.locationName || config.location || '';
   const icon = live.icon;
   return (
     <div className="absolute top-0 right-0 bottom-0 left-0 overflow-hidden flex flex-col justify-center" style={{
@@ -772,7 +772,7 @@ export function WeatherGlass({ config }: { config: any }) {
   const live = useLiveWeather(config);
   const temp = live.temp;
   const cond = live.condition;
-  const loc = live.locationName || config.location || (live.sample ? 'Springfield' : '');
+  const loc = live.locationName || config.location || '';
   const icon = live.icon;
   return (
     <div className="absolute top-0 right-0 bottom-0 left-0 overflow-hidden flex items-center" style={{

@@ -4747,7 +4747,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
         const palette = NEWSROOM_PALETTES[cfg.newsLayout as keyof typeof NEWSROOM_PALETTES] || NEWSROOM_PALETTES['front-page'];
         fields.push(<TextField key="title" label="Heading" value={cfg.title ?? 'The Daily Brief'} onFocus={() => useBuilderStore.getState().setActiveFieldName('title')} onChange={v => setNewsField({ title: v })} />);
         fields.push(<SelectField key="newsLayout" label="Look" value={cfg.newsLayout || 'front-page'} options={NEWSROOM_LAYOUTS.map(v => [v[0], v[1]])} onChange={v => setNewsField({ newsLayout: v })} />);
-        fields.push(<TextField key="newsLocation" label="Local news · ZIP or city" value={cfg.newsLocation ?? '94583'} placeholder="94583 or San Ramon, CA" onChange={v => setNewsField({ newsLocation: v })} />);
+        fields.push(<TextField key="newsLocation" label="Local news · ZIP or city" value={cfg.newsLocation ?? ''} onChange={v => setNewsField({ newsLocation: v })} />);
         fields.push(<div key="coverage" className="space-y-2">{NEWSROOM_SCOPES.map(([id, label]) => <ToggleField key={id} label={label} value={coverage.includes(id)} onChange={on => setNewsField({ coverage: on ? [...coverage, id] : coverage.filter(s => s !== id) })} />)}</div>);
         if (cfg.newsLayout === 'banner') fields.push(<SelectField key="scrollSpeed" label="Scroll speed" value={cfg.scrollSpeed || 'normal'} options={[["slow","Slow"],["normal","Normal"],["fast","Fast"]]} onChange={v => setNewsField({ scrollSpeed: v })} />);
         else fields.push(<NumField key="intervalSec" id="newsroom-interval" label="Seconds per headline" value={cfg.intervalSec || 12} min={5} max={120} onChange={v => setNewsField({ intervalSec: v })} />);

@@ -194,13 +194,37 @@ export function getWMO(code: number) {
 // provider data across displays, honors source expiry and supplies attribution.
 const weatherCache = new Map<string, { data: any; ts: number }>();
 const pending = new Map<string, Promise<any>>();
+// Who is showing each place and units. A reading that lands in the cache is
+// handed to all of them, so a look whose own request failed, or whose refresh
+// tick fell just inside the cache window, shows the reading another request
+// for the same place brought in. It adds no request.
+const watchers = new Map<string, Set<(data: unknown) => void>>();
+const cacheKey = (location: string, isCelsius: boolean) =>
+  `${location.trim()}|${isCelsius}`;
+/** Be told when a new reading for this place and units lands. Returns the unsubscribe. */
+export function onWeatherReading(
+  location: string,
+  isCelsius: boolean,
+  listener: (data: unknown) => void,
+): () => void {
+  const key = cacheKey(location, isCelsius);
+  let set = watchers.get(key);
+  if (!set) watchers.set(key, (set = new Set()));
+  set.add(listener);
+  return () => {
+    const current = watchers.get(key);
+    if (!current) return;
+    current.delete(listener);
+    if (current.size === 0) watchers.delete(key);
+  };
+}
 const WEATHER_API = (
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api/v1"
 ).replace(/\/$/, "");
 export async function fetchWeather(location: string, isCelsius: boolean) {
   const place = location.trim();
   if (!place) return null;
-  const key = `${place}|${isCelsius}`;
+  const key = cacheKey(place, isCelsius);
   const cached = weatherCache.get(key);
   if (cached && Date.now() - cached.ts < WEATHER_CACHE_MS) return cached.data;
   const running = pending.get(key);
@@ -226,6 +250,13 @@ export async function fetchWeather(location: string, isCelsius: boolean) {
       weatherCache.set(key, { data: result, ts: Date.now() });
       while (weatherCache.size > 80)
         weatherCache.delete(weatherCache.keys().next().value!);
+      watchers.get(key)?.forEach((tell) => {
+        try {
+          tell(result);
+        } catch {
+          /* one look failing to draw must not cost the others the reading */
+        }
+      });
       return result;
     } catch {
       return null;

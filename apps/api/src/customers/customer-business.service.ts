@@ -218,11 +218,12 @@ export class CustomerBusinessService {
     );
     let emailDelivered = false;
     try {
-      const result = await this.email.sendBillingNotice({
+      // A dedicated sender, so the stored email log holds the link with its token redacted.
+      const result = await this.email.sendStarterOwnerLink({
         to,
-        kind: 'CUSTOMER_OWNER_INVITE',
-        subject: `Set up your ${org.name} account`,
-        body: `You have been invited to set up your VenueOS organization. This single-use link expires ${link.expiresAt}:\n\n${link.url}\n\nChoose your own email and password when you sign in.`,
+        orgName: org.name,
+        claimUrl: link.url,
+        expiresAt: link.expiresAt,
       });
       emailDelivered = result === 'SENT' && this.email.isConfigured();
     } catch {

@@ -13,7 +13,7 @@ A menu board should never show yesterday's price. VenueOS menu boards are design
 
 Restaurant, bar, and cafe workspaces get a menu-board gallery out of the box — full-service menus, drive-thru boards, tap lists, wine lists, brunch and bakery boards. Open **Templates**, pick one, hit **Customize**, and every section, item, price, and photo is editable in the side panel.
 
-No POS? Stop here — edit prices right in the panel and you still have a beautiful, instantly updatable menu.
+No POS? Stop here — edit prices right in the panel and you still have a beautiful menu you can update from the panel at any time.
 
 ## Connect your point-of-sale
 

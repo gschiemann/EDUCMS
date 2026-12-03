@@ -45,10 +45,28 @@
  * true there and the variants stamp it SAMPLE. A refresh that fails keeps
  * the last good reading for up to an hour, then lets it go — a reading from
  * this morning is not the weather now.
+ *
+ * ── NO BUILT-IN PLACE (2026-11-30) ───────────────────────────────────
+ * The hook asks for the place in `config.location` / `config.zipCode` and
+ * nothing else. A look must not fall back to a city of its own: with no
+ * place there is no request, and the screen shows the dash. Every themed
+ * look goes through here, so the 15-minute refresh, the units setting and
+ * the failed-request state are the same on all of them
+ * (`__tests__/themed-weather-looks.test.tsx`,
+ * `__tests__/weather-no-built-in-place.test.ts`). The builder sample follows
+ * the units setting (72°F / 22°C).
+ *
+ * ── HOW OFTEN THE READING MOVES ──────────────────────────────────────
+ * The hook asks every 15 minutes and the shared cache in `weather-api.ts`
+ * also lasts 15 minutes, so a look on its own gets a new reading on every
+ * second tick (30 minutes). On a screen the source-credit strip under the
+ * look asks for the same place just after the cache runs out, and the hook is
+ * told when that reading lands, so the look moves with it, every 15 minutes,
+ * with no request of its own (`__tests__/themed-weather-request-count.test.tsx`).
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { fetchWeather, getWMO } from './weather-api';
+import { fetchWeather, getWMO, onWeatherReading } from './weather-api';
 import { useRenderSurface } from './render-surface';
 
 /** What a missing number reads as on a real screen. */
@@ -71,6 +89,14 @@ export interface LiveWeatherResult {
   available: boolean;
   /** The builder is showing the 72° sample (no location, or its fetch failed). */
   sample: boolean;
+  /**
+   * The WMO weather code behind `condition`: the live reading's, or the nearest
+   * one for a typed condition. Null when there is none (no reading, an unknown
+   * code, or the builder sample — which reads "Sunny").
+   */
+  code: number | null;
+  /** The live reading's wind speed in mph; null with no live reading. */
+  wind: number | null;
 }
 
 /** "72°" for a reading, the bare dash for none — never "—°". */
@@ -90,6 +116,18 @@ function emojiForCode(code: number | null | undefined): string {
   if (code <= 86) return '❄️';
   if (code <= 99) return '⛈';
   return '☀️';
+}
+
+/** The nearest WMO code for a typed condition ("Light rain" → 61). */
+function codeForWords(words: string): number {
+  const w = words.toLowerCase();
+  if (/thunder|storm/.test(w)) return 95;
+  if (/snow|flurr|sleet/.test(w)) return 71;
+  if (/rain|drizzle|shower/.test(w)) return 61;
+  if (/fog|mist|haze/.test(w)) return 45;
+  if (/overcast/.test(w)) return 3;
+  if (/cloud/.test(w)) return 2;
+  return 0;
 }
 
 export function useLiveWeather(config: any): LiveWeatherResult {
@@ -124,11 +162,22 @@ export function useLiveWeather(config: any): LiveWeatherResult {
       take(data);
       setLoading(false);
     });
-    // Refresh every 15 minutes (matches the legacy widget cadence).
+    // Ask again every 15 minutes (matches the legacy widget cadence). The
+    // shared cache also lasts 15 minutes, so this tick is usually answered
+    // from it; the reading on show moves forward when any request for the
+    // same place and units brings a new one in (below).
     const t = setInterval(() => {
       fetchWeather(location, isCelsius).then(take);
     }, 15 * 60 * 1000);
-    return () => { cancelled = true; clearInterval(t); };
+    // A reading another request for this place brought in (the source-credit
+    // strip under the look, another look on the board) is shown at once. No
+    // request is made here.
+    const stopWatching = onWeatherReading(location, isCelsius, (data) => {
+      if (cancelled) return;
+      take(data as Awaited<ReturnType<typeof fetchWeather>>);
+      setLoading(false);
+    });
+    return () => { cancelled = true; clearInterval(t); stopWatching(); };
   }, [location, isCelsius]);
 
   // Resolve each field. Operator's explicit override wins over live;
@@ -140,7 +189,7 @@ export function useLiveWeather(config: any): LiveWeatherResult {
   const available = hasOverride || liveTemp != null;
   const temp: number | string = hasOverride
     ? Number(overrideTemp)
-    : (liveTemp != null ? liveTemp : realScreen ? NO_READING : 72);
+    : (liveTemp != null ? liveTemp : realScreen ? NO_READING : isCelsius ? 22 : 72);
 
   const overrideHigh = config?.high;
   const high: number | string = given(overrideHigh)
@@ -172,5 +221,9 @@ export function useLiveWeather(config: any): LiveWeatherResult {
     temp, high, low, condition, icon, locationName, unit, loading, source,
     available: available || !realScreen,
     sample: !realScreen && !available,
+    code: overrideCondition
+      ? codeForWords(overrideCondition)
+      : weather && weather.weatherCode >= 0 ? weather.weatherCode : null,
+    wind: typeof weather?.wind === 'number' ? weather.wind : null,
   };
 }

@@ -25,3 +25,4 @@ One file per incident whose story used to sit inside a rule. The rule keeps its 
 | 2026-09-25 | [4k-field-follow-ups](2026-09-25-4k-field-follow-ups.md) | A 4K screen kept dropping frames while its cache report said 0 files. | `apps/web/src/app/player/CLAUDE.md` — rule 16 field follow-up |
 | 2026-09-26 | [4k-cache-fill](2026-09-26-4k-cache-fill.md) | A 4K screen never filled its cache and streamed a 141 MB clip from origin. | `apps/web/src/app/player/CLAUDE.md` — rule 17 |
 | 2026-10-23 | [retired-signing-key](2026-10-23-retired-signing-key.md) | A rotation finished and 14 screens went dark for 16 hours unnoticed. | `docs/ENVIRONMENT.md` — `DEVICE_*_PREVIOUS` and the owner fleet alarms |
+| 2026-12-03 | [empty-player-release](2026-12-03-empty-player-release.md) | A player release was published with no files and the Player download answered 503 for about three hours. | `apps/player/CLAUDE.md` — Rule 13, the release must carry its files |

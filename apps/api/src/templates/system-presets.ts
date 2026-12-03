@@ -248,7 +248,7 @@ const RAW_SYSTEM_PRESETS: SystemPreset[] = [
           title: 'Welcome, Friends!',
           subtitle: 'Today is going to be amazing \u2728',
           logoEmoji: '\ud83c\udf4e',
-          weatherLocation: 'Chardon, OH',
+          weatherLocation: '',
           announcementLabel: 'Big News',
           announcementMessage: 'Book Fair starts Monday! Come find your new favorite story \ud83d\udcda',
           countdownLabel: 'Field Trip in',

@@ -21,7 +21,8 @@ import { EditableText } from './EditableText';
 
 import { useEffect, useState } from 'react';
 import { resolveCountdownTarget } from '../countdown-utils';
-import { fetchWeather, getWMO } from '../weather-api';
+import { useLiveWeather, withDegrees } from '../use-live-weather';
+import { SampleStamp } from '../v2/_shared/live-data-truth';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ? process.env.NEXT_PUBLIC_API_URL.replace(/\/$/, '') : 'http://localhost:8080';
 function resolveUrl(url: string | undefined | null): string {
@@ -257,12 +258,14 @@ export function RainbowRibbonClock({ config, compact }: { config: any; compact?:
 // WEATHER — multi-bump cloud cutout
 // ═══════════════════════════════════════════════════════════
 export function RainbowRibbonWeather({ config, compact }: { config: any; compact?: boolean }) {
-  const location = config.location || 'Springfield';
-  const isCelsius = config.units === 'celsius';
-  const [weather, setWeather] = useState<any>(null);
-  useEffect(() => { fetchWeather(location, isCelsius).then(setWeather); }, [location, isCelsius]);
-  const temp = weather ? weather.temp : (config.tempF ?? '--');
-  const cond = weather ? getWMO(weather.weatherCode).label : (config.condition || 'Loading…');
+  // The shared live-weather hook: one request per place and units, a
+  // 15-minute refresh, °C/°F from the zone's setting, and a dash — never a
+  // place nobody set, never "Loading" — when there is no reading.
+  const live = useLiveWeather(config);
+  const temp = live.temp;
+  const cond = live.condition;
+  // Condition art states a condition, so it is drawn only for a real one.
+  const sky = live.available && cond !== '';
 
   // Pick the illustration from the current condition. Groups collapse
   // the 30+ WMO codes into five visual buckets so kids can read the
@@ -273,7 +276,7 @@ export function RainbowRibbonWeather({ config, compact }: { config: any; compact
   const isRain = !isSnow && !isStorm && (low.includes('rain') || low.includes('drizzle') || low.includes('shower'));
   const isOvercast = !isRain && !isSnow && !isStorm && (low.includes('overcast') || low.includes('cloudy'));
   const isClear = !isOvercast && !isRain && !isSnow && !isStorm && (low.includes('clear') || low.includes('sun') || low.includes('fair'));
-  const isPartly = !isClear && !isOvercast && !isRain && !isSnow && !isStorm;
+  const isPartly = sky && !isClear && !isOvercast && !isRain && !isSnow && !isStorm;
 
   const CloudShape = (
     <path d="M140 320 Q80 320 80 260 Q80 200 140 200 Q150 120 240 120 Q300 80 360 120 Q420 80 480 140 Q560 140 580 220 Q640 220 640 290 Q640 360 560 360 L180 360 Q140 360 140 320Z"
@@ -370,7 +373,7 @@ export function RainbowRibbonWeather({ config, compact }: { config: any; compact
           <div style={{ flex: !compact ? '1 1 68%' : '1 1 100%', minHeight: 0 }}>
             <FitText max={160} min={14} wrap={false}
               style={{ fontWeight: 700, color: RR.sky, letterSpacing: '-0.02em' }}>
-              {temp}°
+              {withDegrees(temp)}
             </FitText>
           </div>
           {!compact && (
@@ -383,6 +386,7 @@ export function RainbowRibbonWeather({ config, compact }: { config: any; compact
           )}
         </div>
       </div>
+      {live.sample && <SampleStamp />}
     </div>
   );
 }

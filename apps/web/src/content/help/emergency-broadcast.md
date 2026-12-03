@@ -45,7 +45,7 @@ A media alert fills the whole screen for the duration you choose. Files use the 
 | A media alert | The whole screen, in the severity's color: **Emergency Alert**, your message, your pictures or videos (videos play muted, on a loop) and an audio player if you added sound. |
 | A staff SOS | The whole screen: **Staff SOS**, the sender's email and the place they gave. |
 
-The text shrinks to fit portrait, ribbon and small LED screens instead of being cut off. Screens receive the message within seconds over their live connection; a screen whose live connection is down picks it up on its next check, about every 10 seconds.
+The text shrinks to fit portrait, ribbon and small LED screens instead of being cut off. Connected screens receive the message over their live connection; a screen whose live connection is down picks it up on its next check, about every 10 seconds.
 
 ## Staff SOS and voice notes
 
@@ -79,7 +79,7 @@ The Broadcast page has no **LIVE | DRILL** switch: every broadcast is real, and 
 
 ## What the audit log records
 
-Every send and every clear adds a permanent entry to the audit log. Admins open it from **Settings → Emergency → See who did what**, can filter it and can export it as a CSV file. Entries can't be edited or deleted.
+Every send and every clear adds an entry to the audit log, kept for the life of your account. Admins open it from **Settings → Emergency → See who did what**, can filter it and can export it as a CSV file. Entries can't be edited or deleted.
 
 | Entry | What it records |
 |---|---|

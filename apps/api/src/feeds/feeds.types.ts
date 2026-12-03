@@ -23,6 +23,9 @@ export interface RssFeedResult {
   /** True when the upstream response was served from cache (RSS/ICS
    *  cache layer), so callers/tests can distinguish origin hits. */
   cached?: boolean;
+  /** True when the source could not be refreshed and this is the last good
+   *  copy — the caller must not present it as freshly connected. */
+  stale?: boolean;
 }
 
 export interface CalendarEvent {
@@ -32,12 +35,22 @@ export interface CalendarEvent {
   /** ISO-8601 end, or null when the source only gave a start time. */
   end: string | null;
   location: string | null;
+  /** An all-day event is a calendar DATE, not an instant: `start` is midnight
+   *  UTC of that date and must be printed in UTC, or a screen west of UTC
+   *  shows the day before. */
   allDay: boolean;
+  /** Present (true) on a timed event whose source gave no time zone we could
+   *  resolve: `start` / `end` carry the wall-clock time as written, as if it
+   *  were UTC, and must be printed in UTC — as written, never shifted. */
+  floating?: boolean;
 }
 
 export interface IcsFeedResult {
   events: CalendarEvent[];
   cached?: boolean;
+  /** True when the calendar could not be refreshed and this is the last good
+   *  copy — the caller must not present it as freshly connected. */
+  stale?: boolean;
   meta: {
     /** How many VEVENTs carried an RRULE (recurrence). */
     recurringEventCount: number;
@@ -46,10 +59,14 @@ export interface IcsFeedResult {
      *  this window is simply not present in `events`; we never silently
      *  drop a recurring event without saying so here. */
     recurrenceExpansionDays: number;
-    /** True if any RRULE used a form we don't expand (e.g. COUNT with an
-     *  unsupported FREQ) — such events are represented ONLY by their
-     *  first (DTSTART) occurrence. Lets the UI show an honest caveat
-     *  instead of silently under-representing a recurring meeting. */
+    /** True if any recurring event used a form the parser does not expand
+     *  exactly (see ics-parser.ts) — such an event is represented ONLY by
+     *  its own start date, never by a guessed occurrence. Lets the UI show
+     *  an honest caveat instead of silently under-representing a meeting. */
     hasUnexpandedRecurrence: boolean;
+    /** Present (true) when the document held more occurrences than the
+     *  parser collects (ics-parser.ts MAX_COLLECTED_EVENTS): events listed
+     *  after that point were not read, so the list may be incomplete. */
+    collectionLimitReached?: boolean;
   };
 }
