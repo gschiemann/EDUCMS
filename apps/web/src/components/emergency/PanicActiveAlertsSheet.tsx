@@ -225,7 +225,12 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
                 holdAlt.notePress('end');
                 startHold();
               }}
-              onPointerUp={stopHold}
+              // The click this release produces is the end of the hold, however
+              // long the finger stayed down.
+              onPointerUp={() => {
+                holdAlt.noteRelease('end');
+                stopHold();
+              }}
               onPointerCancel={stopHold}
               onBlur={stopHold}
               onKeyDown={(e) => {
@@ -244,6 +249,7 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
               onKeyUp={(e) => {
                 if (e.key !== ' ' && e.key !== 'Enter') return;
                 e.preventDefault();
+                holdAlt.noteRelease('end');
                 stopHold();
               }}
               onContextMenu={(e) => e.preventDefault()}

@@ -1268,4 +1268,31 @@ describe('9 — a click with no press of its own: arm, then confirm', () => {
       if (defaultActive) fetchActiveAlerts.mockImplementation(defaultActive);
     }
   });
+
+  it('9.8 the all-clear: a finger kept down after a failed send arms nothing when it lifts', async () => {
+    const defaultActive = fetchActiveAlerts.getMockImplementation();
+    (fetchActiveAlerts as jest.Mock).mockImplementation(async () => [{ ...LIVE_TENANT_ALERT, alertId: 'ovr_hold', type: 'HOLD' }]);
+    allClearEmergency.mockResolvedValue({ success: false, error: 'Network error' });
+    try {
+      await renderSignedIn();
+      fireEvent.click(screen.getByTestId('panic-active-alerts'));
+      const end = screen.getByTestId('panic-hold-to-end');
+      fireEvent.pointerDown(end, { pointerId: 1 });
+      // The hold completes at 3 s, the send fails, and the finger stays down.
+      await wait(3000);
+      await flush(10);
+      expect(allClearEmergency).toHaveBeenCalledTimes(1);
+      await wait(5000);
+      fireEvent.pointerUp(screen.getByTestId('panic-hold-to-end'), { pointerId: 1 });
+      fireEvent.click(screen.getByTestId('panic-hold-to-end'));
+      await flush();
+      // That click is the end of the hold: no confirmation, and nothing more is sent.
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      await wait(4000);
+      expect(allClearEmergency).toHaveBeenCalledTimes(1);
+    } finally {
+      if (defaultActive) fetchActiveAlerts.mockImplementation(defaultActive);
+      allClearEmergency.mockReset();
+    }
+  });
 });

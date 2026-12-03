@@ -38,9 +38,9 @@ import { useBottomSheet } from '@/hooks/use-bottom-sheet';
 export const HOLD_ALTERNATIVE_EXPIRES_MS = 30_000;
 
 /**
- * A click this soon after a pointer or key press on the same control is the
- * end of that press (the hold's own release), never an arming click. Longer
- * than any hold (3 s) plus the release.
+ * A click this soon after a pointer or key press on the same control, or
+ * after its release, is the end of that press (the hold's own release), never
+ * an arming click. Longer than any hold (3 s) plus the release.
  */
 const PRESS_TAIL_MS = 5_000;
 
@@ -80,6 +80,16 @@ export function useHoldAlternative<T>(opts: { holdMs: number; onExpire?: (payloa
     /** Call from the control's onPointerDown and from its hold keys' onKeyDown. */
     notePress(key: string) {
       pressRef.current = { key, at: Date.now() };
+    },
+    /**
+     * Call from the control's onPointerUp and from its hold keys' onKeyUp. The
+     * click a release produces follows it at once, however long the press
+     * lasted, so the release renews the press: a finger kept down past the
+     * tail still owns its own click. A release with no press before it on the
+     * same control renews nothing.
+     */
+    noteRelease(key: string) {
+      if (pressRef.current?.key === key) pressRef.current = { key, at: Date.now() };
     },
     /**
      * Call from the control's onClick: true when this click is the end of a

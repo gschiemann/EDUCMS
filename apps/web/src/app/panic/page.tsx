@@ -660,9 +660,10 @@ export default function MobilePanicPage() {
     holdAlt.arm({ typeId, target, mode });
   };
 
-  const handleKeyUp = (e: React.KeyboardEvent) => {
+  const handleKeyUp = (typeId: string) => (e: React.KeyboardEvent) => {
     if (e.key !== ' ' && e.key !== 'Enter') return;
     e.preventDefault();
+    holdAlt.noteRelease(typeId);
     clearHold();
   };
 
@@ -1267,7 +1268,12 @@ export default function MobilePanicPage() {
             <button
               key={type.id}
               onPointerDown={handlePointerDown(type.id)}
-              onPointerUp={clearHold}
+              // The click this release produces is the end of the hold, however
+              // long the finger stayed down.
+              onPointerUp={() => {
+                holdAlt.noteRelease(type.id);
+                clearHold();
+              }}
               // LIFE-SAFETY (audit P1 #8): onPointerLeave intentionally
               // removed — with setPointerCapture in handlePointerDown,
               // pointerleave doesn't fire while the gesture is captured.
@@ -1277,7 +1283,7 @@ export default function MobilePanicPage() {
               // hold cleanly.
               onPointerCancel={clearHold}
               onKeyDown={handleKeyDown(type.id)}
-              onKeyUp={handleKeyUp}
+              onKeyUp={handleKeyUp(type.id)}
               onClick={handleActivate(type.id)}
               onBlur={clearHold}
               onContextMenu={(e) => e.preventDefault()}

@@ -68,6 +68,28 @@ describe('useHoldAlternative', () => {
     expect(r().pressEnds('lockdown')).toBe(false);
   });
 
+  it('a press held longer than the tail still owns the click its release produces', () => {
+    const { view } = setUp();
+    const r = () => view.result.current;
+    // A finger kept down well past the hold: the click arrives right after the release.
+    act(() => r().notePress('lockdown'));
+    act(() => {
+      jest.advanceTimersByTime(8000);
+    });
+    act(() => r().noteRelease('lockdown'));
+    expect(r().pressEnds('lockdown')).toBe(true);
+    // A release on one control never covers another control's click.
+    act(() => r().notePress('hold'));
+    act(() => {
+      jest.advanceTimersByTime(8000);
+    });
+    act(() => r().noteRelease('hold'));
+    expect(r().pressEnds('lockdown')).toBe(false);
+    // A release with no press before it covers nothing.
+    act(() => r().noteRelease('lockdown'));
+    expect(r().pressEnds('lockdown')).toBe(false);
+  });
+
   it('an unanswered confirmation withdraws itself after 30 s and says so', () => {
     const { view, onExpire } = setUp();
     act(() => view.result.current.arm({ typeId: 'evacuate' }));
