@@ -268,9 +268,9 @@ async function save(page: Page, s: Server) {
 }
 
 /** The template on a screen: a paired, touch-capable portrait panel. */
-async function openOnScreen(browser: Browser, s: Server, tag: string) {
+async function openOnScreen(browser: Browser, s: Server, tag: string, viewport = { width: 540, height: 960 }) {
   const context = await browser.newContext({
-    baseURL: E2E_ORIGIN, viewport: { width: 540, height: 960 }, hasTouch: true, serviceWorkers: 'block',
+    baseURL: E2E_ORIGIN, viewport, hasTouch: true, serviceWorkers: 'block',
   });
   const screen = await context.newPage();
   const ids = playerIds(tag);
@@ -736,6 +736,172 @@ test.describe('a basic user builds a touch template from scratch', () => {
       expectSameShare(await shareOf(field), canvasShare.field, '200 px HS field, screen vs canvas');
       expectSameShare(await shareOf(label), previewShare.label, '72 px Button label, screen vs Preview');
       expectSameShare(await shareOf(field), previewShare.field, '200 px HS field, screen vs Preview');
+    } finally {
+      await context.close();
+    }
+  });
+
+  /**
+   * The canvas has stopped changing size and the factor it publishes is the
+   * one it is drawn at (the builder's panels settle after first paint, and the
+   * published factor follows on a later frame — about a second in WebKit).
+   */
+  const canvasFactorSettled = async (page: Page, designWidth = 1080) => {
+    const read = () => canvas(page).evaluate((el, w) => {
+      const node = el as HTMLElement;
+      return { drawn: node.getBoundingClientRect().width / w, published: parseFloat(node.style.getPropertyValue('--builder-canvas-scale')) };
+    }, designWidth);
+    let last = await read();
+    await expect.poll(async () => {
+      await page.waitForTimeout(250);
+      const next = await read();
+      const same = Math.abs(next.drawn - last.drawn) < 0.0005 && Math.abs(next.published - next.drawn) < 0.002;
+      last = next;
+      return same;
+    }, { timeout: 20_000, message: 'the canvas factor settles' }).toBe(true);
+    return last.drawn;
+  };
+
+  // 2026-12-03 — the widget body is drawn through a transform. What only an
+  // operator sees inside it (a "Set up" card, a paused video's play button, an
+  // empty state) shrank with it: "Set up Vimeo" was 38 x 10 px on this canvas.
+  test('builder-only chrome on a scaled canvas is drawn at normal size: the "Set up" button, an empty Image, a paused video\'s play button', async ({ page }) => {
+    const s = newServer();
+    seed(s, {
+      touch: false,
+      zones: [
+        { id: 'z-app', widgetType: 'STREAMING', x: 5, y: 3, width: 90, height: 28, defaultConfig: { _appId: 'vimeo', _appValues: {}, _appSetupPending: true } },
+        { id: 'z-img', widgetType: 'IMAGE', x: 5, y: 34, width: 90, height: 20, defaultConfig: {} },
+        { id: 'z-vid', widgetType: 'VIDEO', x: 5, y: 57, width: 90, height: 20, defaultConfig: { assetUrl: '/e2e-missing-clip.mp4', assetName: 'Morning show.mp4' } },
+        { id: 'z-txt', widgetType: 'TEXT', x: 5, y: 80, width: 90, height: 10, defaultConfig: { content: 'To scale', fontSize: 48 } },
+      ],
+    });
+    await mockApi(page, s);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openBuilder(page);
+
+    // The canvas really is a small model of the screen, and real content is
+    // still drawn to scale (the control: the fix must not undo the transform).
+    const text = canvas(page).locator('[data-zone-id="z-txt"]').getByText('To scale', { exact: true }).first();
+    await expect(text).toBeVisible({ timeout: 20_000 });
+    const factor = await canvasFactorSettled(page);
+    expect(factor, 'canvas px per screen px').toBeLessThan(0.6);
+    const textDrawn = await text.evaluate((el) => {
+      const body = el.closest<HTMLElement>('[data-widget-content]')!;
+      return parseFloat(getComputedStyle(el).fontSize) * (body.getBoundingClientRect().width / body.offsetWidth);
+    });
+    expect(Math.abs(textDrawn / (48 * factor) - 1), `48 px text drawn ${textDrawn} px at factor ${factor}`).toBeLessThan(0.03);
+
+    /** What the operator's display draws: the box, and the text size after every transform above it. */
+    const drawn = (target: ReturnType<Page['locator']>) => target.first().evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      const node = el as HTMLElement;
+      const ratio = node.offsetHeight > 0 ? rect.height / node.offsetHeight : 1;
+      return { width: rect.width, height: rect.height, font: parseFloat(getComputedStyle(el).fontSize) * ratio };
+    });
+
+    // "Set up Vimeo": beside the body, not inside it; a button a person can read and hit.
+    const card = canvas(page).locator('[data-zone-id="z-app"] [data-app-setup-card="vimeo"]');
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    expect(await card.evaluate((el) => !!el.closest('[data-widget-content]')), 'the card is inside the scaled body').toBe(false);
+    const setUp = await drawn(card.getByRole('button', { name: /Set up Vimeo/i }));
+    expect(setUp.height, '"Set up Vimeo" button height').toBeGreaterThanOrEqual(24);
+    expect(setUp.font, '"Set up Vimeo" label size').toBeGreaterThanOrEqual(11.5);
+    // The card still covers its zone.
+    const cover = await card.evaluate((el) => {
+      const a = el.getBoundingClientRect();
+      const b = el.closest('[data-zone-id]')!.getBoundingClientRect();
+      return Math.max(Math.abs(a.width - b.width), Math.abs(a.height - b.height));
+    });
+    expect(cover, 'card box vs zone box, px').toBeLessThan(6);
+
+    // Chrome that stays inside the body is drawn 1 : 1 — a layer that undoes
+    // the body's factor and still covers the zone.
+    for (const [zoneId, kind] of [['z-img', 'empty-state'], ['z-vid', 'video-play'], ['z-vid', 'asset-name']] as const) {
+      const layer = canvas(page).locator(`[data-zone-id="${zoneId}"] [data-editor-chrome="${kind}"]`);
+      await expect(layer, `${zoneId} ${kind}`).toHaveCount(1, { timeout: 20_000 });
+      const m = await layer.evaluate((el) => {
+        const node = el as HTMLElement;
+        const a = node.getBoundingClientRect();
+        const b = node.closest('[data-zone-id]')!.getBoundingClientRect();
+        return { ratio: a.width / node.offsetWidth, dw: Math.abs(a.width - b.width), dh: Math.abs(a.height - b.height) };
+      });
+      expect(Math.abs(m.ratio - 1), `${zoneId} ${kind}: drawn px per CSS px`).toBeLessThan(0.02);
+      expect(Math.max(m.dw, m.dh), `${zoneId} ${kind}: layer box vs zone box, px`).toBeLessThan(6);
+    }
+    // The empty Image's icon is the size it has outside a canvas (2em of the page's text).
+    const icon = await drawn(canvas(page).locator('[data-zone-id="z-img"] [data-editor-chrome="empty-state"] svg'));
+    expect(icon.height, '"Add Image" icon height').toBeGreaterThanOrEqual(24);
+    await expect(canvas(page).locator('[data-zone-id="z-img"]').getByText('Add Image')).toBeVisible();
+    // The paused video's play button.
+    const play = await drawn(canvas(page).locator('[data-zone-id="z-vid"] [data-editor-chrome="video-play"] > div'));
+    expect(play.height, 'play button height').toBeGreaterThanOrEqual(24);
+  });
+
+  // 2026-12-03 — the Sunshine ticker fits its text to the strip. It measured
+  // the strip in layout pixels and the text in drawn pixels, so on the canvas
+  // the text looked ~2.7x narrower than it is: 58 px and not scrolling there,
+  // 29 px and scrolling on the screen.
+  test('a ticker that fits its own text (Sunshine) picks the same size on the canvas as on the screen', async ({ page, browser }) => {
+    const s = newServer();
+    // One message that fits the strip, and a list too long to fit (a marquee).
+    const long = ['Welcome back, Sunshine Stars!', 'Picture day is this Friday in the gym', 'The book fair opens Monday morning', 'Bring a water bottle for field day'];
+    seed(s, {
+      touch: false,
+      zones: [
+        { id: 'z-tick', widgetType: 'TICKER', x: 0, y: 30, width: 100, height: 8, defaultConfig: { theme: 'sunshine-academy' } },
+        { id: 'z-tick-long', widgetType: 'TICKER', x: 0, y: 46, width: 100, height: 8, defaultConfig: { theme: 'sunshine-academy', messages: long } },
+      ],
+    });
+    await mockApi(page, s);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openBuilder(page);
+
+    const read = (target: ReturnType<Page['locator']>) => target.first().evaluate((el) => {
+      const strip = el as HTMLElement;
+      return {
+        font: parseFloat(getComputedStyle(strip).fontSize),
+        stripWidth: strip.offsetWidth,
+        copies: strip.querySelectorAll('span').length,
+      };
+    });
+    /** The fit has settled: two reads 300 ms apart agree. */
+    const settled = async (target: ReturnType<Page['locator']>, host: Page) => {
+      await expect(target).toBeVisible({ timeout: 60_000 });
+      let last = await read(target);
+      await expect.poll(async () => {
+        await host.waitForTimeout(300);
+        const next = await read(target);
+        const same = Math.abs(next.font - last.font) < 0.01 && next.copies === last.copies && next.font !== 16;
+        last = next;
+        return same;
+      }, { timeout: 15_000, message: 'the ticker fit settles' }).toBe(true);
+      return last;
+    };
+    const stripIn = (root: ReturnType<Page['locator']>, zoneId: string) => root.locator(`[data-zone-id="${zoneId}"] [data-field-jump="messages"]`);
+
+    await expect(stripIn(canvas(page), 'z-tick')).toBeVisible({ timeout: 20_000 });
+    expect(await canvasFactorSettled(page), 'canvas px per screen px').toBeLessThan(0.6);
+    const onCanvas = { short: await settled(stripIn(canvas(page), 'z-tick'), page), long: await settled(stripIn(canvas(page), 'z-tick-long'), page) };
+    // The body is laid out at screen size: the strip is the screen's 1080 px.
+    expect(Math.abs(onCanvas.short.stripWidth - 1080), `canvas strip layout width ${onCanvas.short.stripWidth}`).toBeLessThan(3);
+
+    // The screen at the template's own size, so its layout is the unscaled one.
+    const { context, screen } = await openOnScreen(browser, s, 'touch-ticker-fit', { width: 1080, height: 1920 });
+    try {
+      const glass = screen.locator('[data-edu-player-root="template"]');
+      const onScreen = { short: await settled(stripIn(glass, 'z-tick'), screen), long: await settled(stripIn(glass, 'z-tick-long'), screen) };
+      expect(Math.abs(onScreen.short.stripWidth - 1080), `screen strip layout width ${onScreen.short.stripWidth}`).toBeLessThan(3);
+      for (const which of ['short', 'long'] as const) {
+        expect(
+          Math.abs(onCanvas[which].font - onScreen[which].font) / onScreen[which].font,
+          `${which} ticker font: canvas ${onCanvas[which].font} px vs screen ${onScreen[which].font} px`,
+        ).toBeLessThan(0.03);
+        // Scrolling (two copies of the message) or not: the same on both.
+        expect(onCanvas[which].copies, `${which} ticker marquee copies, canvas vs screen`).toBe(onScreen[which].copies);
+      }
+      // The long list is the marquee case, so both branches of the fit are covered.
+      expect(onScreen.long.copies, 'the long list scrolls on the screen').toBe(2);
     } finally {
       await context.close();
     }

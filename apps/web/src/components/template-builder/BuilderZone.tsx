@@ -27,6 +27,7 @@ import { useBuilderStore } from './useBuilderStore';
 import { assignMediaSource } from './media-source';
 import { cssStringValue } from './css-string-value';
 import { designSizeBodyStyle } from './canvas-scale';
+import { editorChromePx } from '@/components/widgets/editor-chrome';
 import { appZoneInfo } from '@/components/apps/app-zone';
 import { AppSetupCard } from '@/components/apps/AppSetupCard';
 
@@ -727,9 +728,7 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
               keyframes. Data-driven widgets (SCOREBOARD polls
               /sports/board/:id, WEATHER fetches) stay `live={false}`
               so the builder never hammers an API. */}
-          {pendingApp ? (
-            <AppSetupCard zoneId={zone.id} appId={pendingApp.app.id} appName={pendingApp.app.name} icon={pendingApp.app.icon} />
-          ) : (
+          {pendingApp ? null : (
           <WidgetPreview
             widgetType={zone.widgetType}
             config={zone.defaultConfig || {}}
@@ -741,6 +740,13 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
           )}
         </WidgetErrorBoundary>
       </div>
+      {/* 2026-12-03 — the "Set up <App>" card is builder chrome, not something a
+          screen draws, so it sits BESIDE the widget body, outside its
+          transform: at a canvas factor of 0.37 its button was 38 x 10 px
+          inside the body. Same box as the body (the zone), normal UI size. */}
+      {pendingApp && (
+        <AppSetupCard zoneId={zone.id} appId={pendingApp.app.id} appName={pendingApp.app.name} icon={pendingApp.app.icon} />
+      )}
 
       {/* Always-visible widget-type label badge in edit mode. Lives
           in the top-left corner so freshly-dropped zones with empty
@@ -906,17 +912,17 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
           ${selected ? `
           [data-zone-id="${zone.id}"] [data-widget-content] [data-field]:not([contenteditable="true"]),
           [data-zone-id="${zone.id}"] [data-widget-content] [data-field-jump] {
-            outline: 1px dotted rgba(99, 102, 241, 0.55);
-            outline-offset: 2px;
-            border-radius: 3px;
+            outline: ${editorChromePx(1)} dotted rgba(99, 102, 241, 0.55);
+            outline-offset: ${editorChromePx(2)};
+            border-radius: ${editorChromePx(3)};
           }
           ` : ''}
           [data-zone-id="${zone.id}"] [data-widget-content] [data-field]:not([contenteditable="true"]):hover,
           [data-zone-id="${zone.id}"] [data-widget-content] [data-field-jump]:hover {
-            outline: 2px dashed #6366f1;
-            outline-offset: 2px;
+            outline: ${editorChromePx(2)} dashed #6366f1;
+            outline-offset: ${editorChromePx(2)};
             background: rgba(99, 102, 241, 0.08);
-            border-radius: 3px;
+            border-radius: ${editorChromePx(3)};
           }
         `}</style>
       )}

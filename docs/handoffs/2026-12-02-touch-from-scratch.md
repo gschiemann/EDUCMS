@@ -418,3 +418,69 @@ run in the session that committed, except where a line says otherwise).
 against mocked Prisma in jest, not a database. Every widget on the canvas is now drawn through a
 transform: the specs above and 16 common widgets (an earlier session, by eye, both engines) were
 checked, not all 728 palette variants. No Chromium-83 run, no APK, no real touch panel, no Firefox.
+
+### Repair round 3 (two regressions of the canvas transform)
+
+An independent review of repair round 2 confirmed its results and found two things the transform on the
+widget body broke, in Chromium and WebKit. Both are fixed here; nothing else in round 2 changed.
+
+1. **Builder-only chrome inside the body shrank with it.** On a 1080 × 1920 template in a 1440 × 900
+   window (factor 0.39) the "Set up Vimeo" button was 40 × 11 px with a 4.7 px label.
+   - `AppSetupCard` is drawn beside the widget body in `BuilderZone`, outside the transform. It is also
+     no longer restyled by the zone's text rules or read by the font-size stepper.
+   - `widgets/editor-chrome.ts` holds the inverse of the body's factor, read from the variable the canvas
+     publishes (unset anywhere else, so the styles are the identity on a screen, in Preview and in a
+     thumbnail): a layer that covers its parent and lays out in UI pixels, a corner badge, and a UI
+     length. Used for: the play button and the file-name badge on a paused video and video carousel; the
+     "Add Image / Photos / Video / Videos / Logo" and playlist empty states; the "Pick a … style" hint;
+     the "Missing style" badge; the fixed-size SAMPLE chip (`live-data-truth.tsx`); the Website tabs
+     builder card (its type is sized in `vw`); the dotted / dashed outlines on editable text and the
+     outline while typing (`inline-text-edit.ts`), which were 0.4 px wide.
+   - Left as they are, on purpose: chrome inside a board's own fixed-size stage (the SAMPLE watermark on
+     the sports boards, the edit hotspots on the animated boards) — the stage's fit sizes it and the
+     canvas transform did not change it; stamps sized off the tile's height, which are to scale with the
+     tile as before.
+2. **The Sunshine ticker grew on the canvas.** `useTickerFit` measured the strip with `clientWidth` (a
+   layout size) and the text with a rect (what is drawn, shrunk by the transform), so the text looked
+   2.5 times narrower than it is. The text's width is now taken back to layout pixels by the strip's own
+   drawn ÷ layout ratio (`layoutWidthOfDrawn`); with no transform the ratio is 1 and a screen computes
+   what it did. A search of `components/widgets`, `components/player`, `app/player` and `lib` for a rect
+   mixed with a layout size found no other fit that does this: the other hits are comments, a native
+   view rectangle on a real screen, and a click position.
+
+**Evidence for repair round 3** (2026-12-03, this machine, one worker, no retries, production build with
+`NEXT_PUBLIC_API_URL=http://api.invalid/api/v1`; Chromium headless shell 1243 and WebKit 2272 through an
+uncommitted scratch config, because the repo pins builds this machine does not have).
+
+- Two new tests in the touch spec and one new unit suite (`widgets/__tests__/editor-chrome.test.ts`).
+- Measured on the canvas, factor 0.39, before → after. "Set up Vimeo" button: 40 × 11 px, label 4.7 px →
+  102 × 28 px, label 12 px, both engines. Empty Image icon 32 px, paused-video play button 40 px after.
+  A 48 px Text box next to them is still drawn at 48 × factor (the control). Sunshine ticker in a
+  100 % × 8 % zone, default messages: canvas 60.3 px → 36.8 px, the screen 36.8 px (36.9 in WebKit); a
+  longer list: canvas 38.9 px and not scrolling → 29.16 px and scrolling, the screen 29.16 px and
+  scrolling.
+- **Red.** With the source fix undone and the new tests kept: both new tests fail in Chromium and in
+  WebKit (4 of 4), at "the card is inside the scaled body" and at the ticker size (0.64 apart against
+  the 3 % limit).
+- **Green.** The touch spec, now 23 tests: 23 / 23 in Chromium and 23 / 23 in WebKit, including the
+  round 2 acceptance (one "+" on a fresh Text box is 24 to 26; a 72 px Button label and a 200 px HS
+  field are the same share on canvas, in Preview and on the screen within 3 %). With
+  `builder-apps-functional`, `builder-apps-add-to-canvas`, `website-tabs`, `builder-media-editing`,
+  `streaming-widget`, `template-preview-and-startup`, `board-font-editing` and
+  `builder-tile-click-adds-widget`: Chromium 92 passed, 3 skipped (the three `streaming-widget` tests
+  that skip themselves when their public test stream is unreachable); WebKit 95 passed.
+- Web `tsc --noEmit`: clean. Web jest over `template-builder`, `widgets`, `lib` and `apps`: 265 suites,
+  4487 tests pass. ESLint: no finding on a changed or added line (the files touched carry 126 older
+  `no-explicit-any` findings). Gates OK: `check-inset-serialization`, `check-i18n-parity` (7772 keys; no
+  string was added), `check-taurus-safety` (within baseline), `check-scene-css`, `check-widget-truth`,
+  `check-font-ceilings`, `check-mobile-perf`, `check-request-budget`, `check-rulebook`.
+
+**Unverified in repair round 3.** Not pushed, not on `master`, CI not run. No Chromium-83 run: the new
+styles are `calc()` over a custom property inside `transform` and lengths, with the property unset on a
+screen. Not every builder-only element in the 728 palette variants was looked at: the list above came
+from a search for `!live` / `!isLive` / "builder only" / "editor only" and the empty states in
+`WidgetRenderer.tsx`; a fixed-pixel builder stamp inside a variant that is not on a stage (for example
+the 13 px SAMPLE chip in `v2/SportsScoreboardWidgets.tsx`) may still be drawn small. Seen while testing,
+not changed: in headless WebKit the factor the canvas publishes followed a late canvas resize (424 px to
+404 px on load) by about a second, during which a body is laid out 5 % narrow; the new tests wait for
+the factor to settle.

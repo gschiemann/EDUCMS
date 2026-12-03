@@ -907,7 +907,7 @@ function SubstitutedVariantFrame({ title, children }: { title: string; children:
       <div
         title={title}
         style={{
-          position: 'absolute', top: 2, right: 2,
+          ...editorChromeBadgeStyle('top-right', 2, 2),
           maxWidth: '90%', padding: '1px 5px', borderRadius: 3,
           background: '#b91c1c', color: '#fff',
           font: '600 9px/1.4 system-ui, sans-serif', letterSpacing: 0.2,
@@ -1381,13 +1381,15 @@ function WidgetTypeDispatch({ widgetType, config, width, height, live, freeze, o
       reportVariantSubstitution(cfg.variant, widgetType, 'no-variants-registered');
       if (live) return null;
       return (
-        <div style={{
-          width: '100%', height: '100%', display: 'flex',
-          alignItems: 'center', justifyContent: 'center',
-          background: '#0f172a', color: '#94a3b8', fontSize: 13,
-          fontFamily: 'system-ui, sans-serif', textAlign: 'center', padding: 16,
-        }}>
-          Pick a {String(widgetType).toLowerCase().replace(/_/g, ' ')} style
+        <div style={{ position: 'relative', width: '100%', height: '100%', background: '#0f172a' }}>
+          <div data-editor-chrome="pick-style" style={{
+            ...editorChromeLayerStyle(), display: 'flex',
+            alignItems: 'center', justifyContent: 'center',
+            color: '#94a3b8', fontSize: 13,
+            fontFamily: 'system-ui, sans-serif', textAlign: 'center', padding: 16,
+          }}>
+            Pick a {String(widgetType).toLowerCase().replace(/_/g, ' ')} style
+          </div>
         </div>
       );
     }
@@ -1519,6 +1521,7 @@ function ClockWidget({ config, compact }: { config: any; compact: boolean }) {
 import { getWMO, fetchWeather, WEATHER_CACHE_MS as CACHE_MS } from './weather-api';
 import { useLiveWeather } from './use-live-weather';
 import { SampleStamp } from './v2/_shared/live-data-truth';
+import { editorChromeBadgeStyle, editorChromeLayerStyle } from './editor-chrome';
 export { getWMO, fetchWeather } from './weather-api';
 
 function WeatherWidget({ config, compact }: { config: any; compact: boolean }) {
@@ -3295,9 +3298,11 @@ function ImageWidget({ config }: { config: any }) {
     );
   }
   return (
-    <div className="absolute top-0 right-0 bottom-0 left-0 flex flex-col items-center justify-center" style={{ background: 'linear-gradient(135deg, #f0f9ff, #e0f2fe)' }}>
+    <div className="absolute top-0 right-0 bottom-0 left-0" style={{ background: 'linear-gradient(135deg, #f0f9ff, #e0f2fe)' }}>
+      <div data-editor-chrome="empty-state" className="flex flex-col items-center justify-center" style={editorChromeLayerStyle()}>
       <ImageIcon style={{ width: '2em', height: '2em', color: '#93c5fd', opacity: 0.5 }} />
       <span style={{ fontSize: '0.5em', color: '#93c5fd', fontWeight: 600, marginTop: '0.3em' }}>Add Image</span>
+      </div>
     </div>
   );
 }
@@ -3430,9 +3435,11 @@ function ImageCarouselWidget({ config }: { config: any }) {
   }
 
   return (
-    <div className="absolute top-0 right-0 bottom-0 left-0 flex flex-col items-center justify-center" style={{ background: 'linear-gradient(135deg, #f0f9ff, #e0f2fe)' }}>
+    <div className="absolute top-0 right-0 bottom-0 left-0" style={{ background: 'linear-gradient(135deg, #f0f9ff, #e0f2fe)' }}>
+      <div data-editor-chrome="empty-state" className="flex flex-col items-center justify-center" style={editorChromeLayerStyle()}>
       <ImageIcon style={{ width: '2em', height: '2em', color: '#93c5fd', opacity: 0.5 }} />
       <span style={{ fontSize: '0.5em', color: '#93c5fd', fontWeight: 600, marginTop: '0.3em' }}>Add Photos</span>
+      </div>
     </div>
   );
 }
@@ -3505,7 +3512,7 @@ function VideoWidget({ config, live }: { config: any; live?: boolean }) {
         />
         {/* Play button overlay — only show in editor preview, not on live player */}
         {!live && (
-          <div className="absolute top-0 right-0 bottom-0 left-0 flex items-center justify-center">
+          <div data-editor-chrome="video-play" className="flex items-center justify-center" style={editorChromeLayerStyle()}>
             <div style={{
               width: '2.5em', height: '2.5em', borderRadius: 999,
               background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)',
@@ -3517,14 +3524,16 @@ function VideoWidget({ config, live }: { config: any; live?: boolean }) {
         )}
         {/* Name badge — only in editor */}
         {!live && config.assetName && (
-          <div className="absolute bottom-[5%] left-[5%] right-[5%]">
-            <div style={{
-              background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)',
-              borderRadius: 6, padding: '0.2em 0.4em',
-              fontSize: '0.4em', color: 'rgba(255,255,255,0.8)', fontWeight: 500,
-              whiteSpace: 'nowrap' as const, overflow: 'hidden', textOverflow: 'ellipsis',
-            }}>
-              {config.assetName}
+          <div data-editor-chrome="asset-name" style={{ ...editorChromeLayerStyle(), pointerEvents: 'none' }}>
+            <div className="absolute bottom-[5%] left-[5%] right-[5%]">
+              <div style={{
+                background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)',
+                borderRadius: 6, padding: '0.2em 0.4em',
+                fontSize: '0.4em', color: 'rgba(255,255,255,0.8)', fontWeight: 500,
+                whiteSpace: 'nowrap' as const, overflow: 'hidden', textOverflow: 'ellipsis',
+              }}>
+                {config.assetName}
+              </div>
             </div>
           </div>
         )}
@@ -3532,11 +3541,13 @@ function VideoWidget({ config, live }: { config: any; live?: boolean }) {
     );
   }
   return (
-    <div className="absolute top-0 right-0 bottom-0 left-0 flex flex-col items-center justify-center" style={{ background: 'linear-gradient(135deg, #faf5ff, #f3e8ff)' }}>
+    <div className="absolute top-0 right-0 bottom-0 left-0" style={{ background: 'linear-gradient(135deg, #faf5ff, #f3e8ff)' }}>
+      <div data-editor-chrome="empty-state" className="flex flex-col items-center justify-center" style={editorChromeLayerStyle()}>
       <div style={{ width: '2.5em', height: '2.5em', borderRadius: 999, background: 'linear-gradient(135deg, #8b5cf6, #a78bfa)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 15px rgba(139,92,246,0.3)' }}>
         <Play style={{ width: '1em', height: '1em', color: 'white', marginLeft: '0.15em' }} />
       </div>
       <span style={{ fontSize: '0.5em', color: '#a78bfa', fontWeight: 600, marginTop: '0.3em' }}>Add Video</span>
+      </div>
     </div>
   );
 }
@@ -3601,11 +3612,13 @@ function VideoCarouselWidget({ config, live }: { config: any; live?: boolean }) 
 
   if (urls.length === 0) {
     return (
-      <div className="absolute top-0 right-0 bottom-0 left-0 flex flex-col items-center justify-center" style={{ background: 'linear-gradient(135deg, #faf5ff, #f3e8ff)' }}>
+      <div className="absolute top-0 right-0 bottom-0 left-0" style={{ background: 'linear-gradient(135deg, #faf5ff, #f3e8ff)' }}>
+        <div data-editor-chrome="empty-state" className="flex flex-col items-center justify-center" style={editorChromeLayerStyle()}>
         <div style={{ width: '2.5em', height: '2.5em', borderRadius: 999, background: 'linear-gradient(135deg, #8b5cf6, #a78bfa)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 15px rgba(139,92,246,0.3)' }}>
           <Play style={{ width: '1em', height: '1em', color: 'white', marginLeft: '0.15em' }} />
         </div>
         <span style={{ fontSize: '0.5em', color: '#a78bfa', fontWeight: 600, marginTop: '0.3em' }}>Add Videos</span>
+        </div>
       </div>
     );
   }
@@ -3668,14 +3681,16 @@ function VideoCarouselWidget({ config, live }: { config: any; live?: boolean }) 
       )}
       {/* Name badge — editor preview only */}
       {!live && config.assetName && (
-        <div className="absolute bottom-[5%] left-[5%] right-[5%]">
-          <div style={{
-            background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)',
-            borderRadius: 6, padding: '0.2em 0.4em',
-            fontSize: '0.4em', color: 'rgba(255,255,255,0.8)', fontWeight: 500,
-            whiteSpace: 'nowrap' as const, overflow: 'hidden', textOverflow: 'ellipsis',
-          }}>
-            {config.assetName} ({idx + 1}/{urls.length})
+        <div data-editor-chrome="asset-name" style={{ ...editorChromeLayerStyle(), pointerEvents: 'none' }}>
+          <div className="absolute bottom-[5%] left-[5%] right-[5%]">
+            <div style={{
+              background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)',
+              borderRadius: 6, padding: '0.2em 0.4em',
+              fontSize: '0.4em', color: 'rgba(255,255,255,0.8)', fontWeight: 500,
+              whiteSpace: 'nowrap' as const, overflow: 'hidden', textOverflow: 'ellipsis',
+            }}>
+              {config.assetName} ({idx + 1}/{urls.length})
+            </div>
           </div>
         </div>
       )}
@@ -3724,9 +3739,11 @@ function LogoWidget({ config }: { config: any }) {
     );
   }
   return (
-    <div className="absolute top-0 right-0 bottom-0 left-0 flex flex-col items-center justify-center" style={{ background: 'linear-gradient(135deg, #eef2ff, #e0e7ff)' }}>
+    <div className="absolute top-0 right-0 bottom-0 left-0" style={{ background: 'linear-gradient(135deg, #eef2ff, #e0e7ff)' }}>
+      <div data-editor-chrome="empty-state" className="flex flex-col items-center justify-center" style={editorChromeLayerStyle()}>
       <Shield style={{ width: '2em', height: '2em', color: '#818cf8', opacity: 0.5 }} />
       <span style={{ fontSize: '0.5em', color: '#818cf8', fontWeight: 600, marginTop: '0.3em' }}>Add Logo</span>
+      </div>
     </div>
   );
 }
@@ -5137,11 +5154,13 @@ export { SocialFeedTile };
 
 export function PlaylistWidget({ config }: { config: any }) {
   return (
-    <div className="absolute top-0 right-0 bottom-0 left-0 flex flex-col items-center justify-center" style={{ background: 'linear-gradient(135deg, #f5f3ff, #ede9fe)' }}>
+    <div className="absolute top-0 right-0 bottom-0 left-0" style={{ background: 'linear-gradient(135deg, #f5f3ff, #ede9fe)' }}>
+      <div data-editor-chrome="empty-state" className="flex flex-col items-center justify-center" style={editorChromeLayerStyle()}>
       <Play style={{ width: '2em', height: '2em', color: '#8b5cf6', opacity: 0.5 }} />
       <span style={{ fontSize: '0.5em', color: '#8b5cf6', fontWeight: 600, marginTop: '0.3em' }}>
         {config.playlistId ? 'Playlist Assigned' : 'Assign Playlist'}
       </span>
+      </div>
     </div>
   );
 }

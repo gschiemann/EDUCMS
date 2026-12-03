@@ -32,7 +32,11 @@
  */
 import type { CSSProperties } from 'react';
 
-export const CANVAS_SCALE_VAR = '--builder-canvas-scale';
+// The variable's name lives with the widgets' editor-chrome helpers, which
+// undo this factor for the things only an operator sees.
+import { CANVAS_SCALE_VAR } from '@/components/widgets/editor-chrome';
+
+export { CANVAS_SCALE_VAR };
 
 /** canvas px per design px. 1 when either side is unknown. */
 export function canvasScale(canvasWidthPx: number, designWidthPx: number): number {
