@@ -13651,7 +13651,8 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           onPolledActiveChange={onPolledEmergencyActiveChange}
           onPolledMessageChange={onPolledEmergencyMessageChange}
           onBannerLayoutChange={onBannerLayoutChange}
-          fullPresentation={emergencyBannerRefused}
+          // A folded poster shows a banner as the full, two-sided presentation.
+          fullPresentation={emergencyBannerRefused || ledFolded}
           // 2026-11-23 — a tenant alert outranks a banner: held, not drawn
           // (see `tenantAlertUp`). The message prop stays set, so the
           // overlay's own poll does not start and re-raise it.
@@ -13680,7 +13681,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     polledTakeover: polledEmergencyTakeover,
     renderHold: emergencyRenderHold,
     playbackHeld: emergencyPlaybackHold,
-    bannerRefused: emergencyBannerRefused,
+    bannerRefused: emergencyBannerRefused || ledFolded,
     pendingOverrideConfirm: !!pendingOverrideConfirmRef.current,
     playlistIsEmergency: playlist?.isEmergency === true,
   });

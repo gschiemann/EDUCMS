@@ -3568,7 +3568,14 @@
       "srcGetSerial": "permiso de estado del teléfono de Android",
       "srcProp": "propiedad del sistema {key}"
     },
-    "pairModalGetApp": "¿Aún no hay código en la pantalla? Descarga la app del reproductor (APK)"
+    "pairModalGetApp": "¿Aún no hay código en la pantalla? Descarga la app del reproductor (APK)",
+    "ledFoldLabel": "Plegado",
+    "ledFoldUnfolded": "Desplegado",
+    "ledFoldFolded": "Plegado (dos caras)",
+    "ledFoldSaving": "guardando…",
+    "ledFoldSaveError": "No se pudo guardar — toque de nuevo.",
+    "ledFoldHelpFolded": "Plegado: las alertas se muestran en ambas caras; la copia inferior se gira para que se lea correctamente. Los avisos de banner se muestran a pantalla completa en ambas caras. Use una plantilla de dos mitades para el contenido diario. Las listas de alerta personalizadas aún no se dividen.",
+    "ledFoldHelpUnfolded": "Para un póster que se pliega por la mitad en forma de caballete. Elija Plegado cuando esté plegado para que las alertas se vean en ambas caras."
   },
   "selection": {
     "selectItem": "Seleccionar {name}",

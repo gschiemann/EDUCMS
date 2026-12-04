@@ -613,6 +613,7 @@ function LedCanvasSection({ screen, readOnly }: { screen: any; readOnly?: boolea
  * not required here (dashboard), but no flex `gap` is used anyway.
  */
 function LedFoldControl({ screen, readOnly }: { screen: any; readOnly?: boolean }) {
+  const t = useTranslations();
   const setFold = useSetScreenLedFold();
   const folded = !!(screen?.config && typeof screen.config === 'object' && (screen.config as any).ledFold === 'FOLDED');
   const pick = (next: boolean) => {
@@ -626,20 +627,20 @@ function LedFoldControl({ screen, readOnly }: { screen: any; readOnly?: boolean 
   return (
     <div className="mt-2.5" data-testid="led-fold-control">
       <div className="flex items-center flex-wrap">
-        <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 mr-1.5">Fold</span>
+        <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 mr-1.5">{t('screens.ledFoldLabel')}</span>
         <button type="button" disabled={readOnly || setFold.isPending} aria-pressed={!folded} className={btn(!folded)} onClick={() => pick(false)}>
-          Unfolded
+          {t('screens.ledFoldUnfolded')}
         </button>
         <button type="button" disabled={readOnly || setFold.isPending} aria-pressed={folded} className={btn(folded)} onClick={() => pick(true)}>
-          Folded (two sides)
+          {t('screens.ledFoldFolded')}
         </button>
-        {setFold.isPending && <span className="text-[10px] text-slate-400">saving…</span>}
-        {setFold.isError && <span className="text-[10px] text-red-600">Could not save — tap again.</span>}
+        {setFold.isPending && <span className="text-[10px] text-slate-400">{t('screens.ledFoldSaving')}</span>}
+        {setFold.isError && <span className="text-[10px] text-red-600">{t('screens.ledFoldSaveError')}</span>}
       </div>
       <div className="text-[10px] text-slate-500 mt-1">
         {folded
-          ? 'Folded: alerts are shown on both sides, the bottom copy turned upside down so it reads correctly. Use a two-half template for everyday content. Custom alert playlists and top banners are not split yet.'
-          : 'For a poster that folds in half into an A-frame. Set Folded when it is folded so alerts show on both sides.'}
+          ? t('screens.ledFoldHelpFolded')
+          : t('screens.ledFoldHelpUnfolded')}
       </div>
     </div>
   );

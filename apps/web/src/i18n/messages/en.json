@@ -3568,7 +3568,14 @@
       "srcGetSerial": "Android phone-state permission",
       "srcProp": "system property {key}"
     },
-    "pairModalGetApp": "No code on the display yet? Download the player app (APK)"
+    "pairModalGetApp": "No code on the display yet? Download the player app (APK)",
+    "ledFoldLabel": "Fold",
+    "ledFoldUnfolded": "Unfolded",
+    "ledFoldFolded": "Folded (two sides)",
+    "ledFoldSaving": "saving…",
+    "ledFoldSaveError": "Could not save — tap again.",
+    "ledFoldHelpFolded": "Folded: alerts are shown on both sides, the bottom copy turned upside down so it reads correctly. Banner broadcasts show full-screen on both sides. Use a two-half template for everyday content. Custom alert playlists are not split yet.",
+    "ledFoldHelpUnfolded": "For a poster that folds in half into an A-frame. Set Folded when it is folded so alerts show on both sides."
   },
   "selection": {
     "selectItem": "Select {name}",
