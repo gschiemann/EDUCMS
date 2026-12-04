@@ -19,6 +19,7 @@
  *     module, so the routes are not mounted and the status endpoint
  *     404s. See the report to the lead.)
  */
+import { settingsButtonClass } from '@/components/settings/shell/kit';
 import { useTenantCopy } from '@/hooks/use-tenant-copy';
 import { useCallback, useEffect, useState, useMemo } from 'react';
 import { useParams } from 'next/navigation';
@@ -223,7 +224,7 @@ function CleverIntegrationInner() {
                 <button
                   type="button"
                   onClick={() => void refreshStatus()}
-                  className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-[9px] border border-slate-300 text-[13px] font-medium hover:bg-slate-50"
+                  className={settingsButtonClass('secondary')}
                 >
                   <RefreshCw className="w-3.5 h-3.5" aria-hidden />
                   {t('settings.cc.integrations.actions.refresh')}
@@ -244,7 +245,7 @@ function CleverIntegrationInner() {
                 <button
                   type="button"
                   onClick={handleDisconnect}
-                  className="min-h-[44px] rounded-[9px] border border-slate-300 px-3 text-[13px] font-medium hover:bg-slate-50"
+                  className={settingsButtonClass('secondary')}
                 >
                   {t('settings.common.disconnect')}
                 </button>
@@ -255,7 +256,7 @@ function CleverIntegrationInner() {
                 <button
                   type="button"
                   onClick={handleConnect}
-                  className="min-h-[44px] rounded-[9px] bg-indigo-600 px-3 text-[13px] font-medium text-white hover:bg-indigo-700"
+                  className={settingsButtonClass('primary')}
                 >
                   {t('settings.clever.connectButton')}
                 </button>
@@ -270,7 +271,7 @@ function CleverIntegrationInner() {
                   type="button"
                   onClick={handlePreview}
                   disabled={syncing}
-                  className="min-h-[44px] rounded-[9px] border border-slate-300 px-3 text-[13px] font-medium hover:bg-slate-50 disabled:opacity-50"
+                  className={settingsButtonClass('secondary')}
                 >
                   {t('settings.clever.previewChanges')}
                 </button>
@@ -278,7 +279,7 @@ function CleverIntegrationInner() {
                   type="button"
                   onClick={handleSync}
                   disabled={syncing}
-                  className="min-h-[44px] rounded-[9px] bg-emerald-600 px-3 text-[13px] font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                  className={settingsButtonClass('primary')}
                 >
                   {syncing ? t('settings.clever.syncing') : t('settings.clever.syncNow')}
                 </button>

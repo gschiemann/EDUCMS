@@ -26,7 +26,7 @@ import { useTranslations } from 'next-intl';
 import { useLocaleSwitch } from '@/i18n/I18nProvider';
 import { Plug, ExternalLink, RefreshCw, Search, Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { Button } from '@/components/settings/shell/kit';
+import { Button, SelectInput } from '@/components/settings/shell/kit';
 import { SettingsPageFrame } from '@/components/settings/shell/SettingsPageFrame';
 import { useSettingsShellActions, type SettingsSearchItem } from '@/components/settings/shell/SettingsShellContext';
 import {
@@ -166,15 +166,18 @@ export default function SettingsIntegrationsPage() {
 
       {/* The kinds of connection are the tabs above (All · AI · Point of sale ·
           Live video · …), so this page filters only by status. */}
-      <div className="flex flex-wrap gap-1.5 mb-5" role="group" aria-label={t('settings.cc.integrations.stateFilterLabel')}>
-        <FilterChip active={stateFilter === 'all'} onClick={() => setStateFilter('all')}>
-          {t('settings.cc.integrations.filterAll')}
-        </FilterChip>
-        {STATE_FILTERS.map((s) => (
-          <FilterChip key={s} active={stateFilter === s} onClick={() => setStateFilter(s)}>
-            {t(`settings.cc.integrations.states.${s}`)}
-          </FilterChip>
-        ))}
+      <div className="mb-5 sm:max-w-[260px]">
+        <SelectInput
+          aria-label={t('settings.cc.integrations.stateFilterLabel')}
+          data-testid="connections-state-filter"
+          value={stateFilter}
+          onChange={(e) => setStateFilter(e.target.value as IntegrationStateFilter | 'all')}
+        >
+          <option value="all">{t('settings.cc.integrations.filterAll')}</option>
+          {STATE_FILTERS.map((st) => (
+            <option key={st} value={st}>{t(`settings.cc.integrations.states.${st}`)}</option>
+          ))}
+        </SelectInput>
       </div>
 
       {loading && entries.length === 0 ? (
@@ -230,30 +233,6 @@ export default function SettingsIntegrationsPage() {
   );
 }
 
-function FilterChip({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={cn(
-        'inline-flex items-center justify-center min-h-[44px] min-w-[44px] md:min-h-[32px] md:min-w-0 px-2.5 rounded-full border text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1',
-        active ? 'border-transparent text-slate-900' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50',
-      )}
-      style={active ? { background: 'var(--brand-primary-soft)' } : undefined}
-    >
-      {children}
-    </button>
-  );
-}
 
 function CatalogRow({
   entry,

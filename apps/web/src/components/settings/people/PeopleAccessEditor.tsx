@@ -805,8 +805,10 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                             there is none, grey when neither applies. */}
                         <StatusPill
                           kind={methods.length > 0 ? 'ready' : (user.mfaRequired ? 'attention' : 'notConfigured')}
-                          label={methodLabel(methods)}
+                          label={t(`settings.cc.people.signInPill.${methods.length > 0 ? 'protected' : user.mfaRequired ? 'required' : 'unprotected'}`)}
                         />
+                        {/* The pill is the state in one word; which methods, in words beside it. */}
+                        <span className="text-[12px] leading-[17px] text-slate-600">{methodLabel(methods)}</span>
                         {/* 2026-10-11 — user scoping, from counts on the list (absent on an older API → nothing). */}
                         {(user.extraLocationCount ?? 0) > 0 && (
                           <StatusPill kind="ready" label={t('settings.cc.people.accessPillLocations', { count: user.extraLocationCount ?? 0 })} />
@@ -1422,10 +1424,8 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
               <li key={a.id} className="flex flex-wrap items-center gap-2 px-2 py-2.5">
                 <span className="text-[13px] text-slate-900 min-w-0 truncate">{a.tenantName || a.email}</span>
                 <span className="text-[12px] text-slate-500 min-w-0 truncate">{a.email}</span>
-                <StatusPill
-                  className="ml-auto"
-                  kind={a.hasTwoStep ? 'blocked' : a.link === 'active' ? 'ready' : 'attention'}
-                  label={
+                <span className="ml-auto text-[12px] leading-[17px] text-slate-600">
+                  {
                     a.hasTwoStep
                       ? t('settings.cc.people.linkStatusTwoStep')
                       : a.link === 'active' && a.linkExpiresAt
@@ -1436,6 +1436,10 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                             ? t('settings.cc.people.linkStatusExpired')
                             : t('settings.cc.people.linkStatusNone')
                   }
+                </span>
+                <StatusPill
+                  kind={a.hasTwoStep ? 'blocked' : a.link === 'active' ? 'ready' : 'attention'}
+                  label={t(`settings.cc.people.linkPill.${a.hasTwoStep ? 'twoStep' : a.link === 'active' && a.linkExpiresAt ? 'active' : a.link === 'used' ? 'used' : a.link === 'expired' ? 'expired' : 'none'}`)}
                 />
               </li>
             ))}
@@ -1505,6 +1509,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
       >
         {/* ── Org-wide enforcement (2026-09-11) ───────────────────────── */}
         <div className="flex flex-wrap items-center gap-3">
+          <span data-testid="mfa-enforce-state" className="inline-flex">
           <StatusPill
             // While the tenant is still loading we say UNKNOWN, not "optional".
             // `enforced` is false before the answer arrives, and painting that
@@ -1515,8 +1520,9 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
               ? t('settings.common.loadingEllipsis')
               : mfa.isError
                 ? t('settings.common.unavailable')
-                : mfa.enforced ? t('settings.cc.people.mfaEnforceOn') : t('settings.cc.people.mfaEnforceOff')}
+                : mfa.enforced ? t('settings.cc.people.mfaPillOn') : t('settings.cc.people.mfaPillOff')}
           />
+          </span>
           <p className="text-[12px] leading-[17px] text-slate-500 flex-1 min-w-[200px]">
             {mfa.isLoading || mfa.isError
               ? ' '
@@ -1608,7 +1614,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
             kind={approval.isError ? 'unknown' : approvalEnabled ? 'ready' : 'notConfigured'}
             label={approval.isError
               ? t('settings.common.unavailable')
-              : approvalEnabled ? t('settings.approval.stateOn') : t('settings.approval.stateOff')}
+              : approvalEnabled ? t('settings.approval.pillOn') : t('settings.approval.pillOff')}
           />
           <p className="text-[12px] leading-[17px] text-slate-500 flex-1 min-w-[200px]">
             {approvalEnabled ? t('settings.cc.people.approvalOnNote') : t('settings.cc.people.approvalOffNote')}

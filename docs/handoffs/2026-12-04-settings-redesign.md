@@ -167,21 +167,77 @@ First control, WebKit at the iPhone 15 profile (659 px of page visible), en / es
 | API keys & webhooks | 291 | 291 | 272 |
 | My account | 287 | 287 | 287 |
 
+## Phase 2b — R4 finished
+
+One more commit after phase 2. No URL, role, API or Emergency-page change. On the password, two-step and passkey cards and on Billing, only markup and class names changed.
+
+### Pages moved onto the kit
+
+- **How.** Every hand-drawn button, text field, select and field label on these pages now takes its look from the kit: `Button`, `SelectInput`, or the kit's class exports (`settingsButtonClass`, `settingsControlClass`, `settingsLabelClass`, `settingsCheckRowClass`) where the element has to stay a native `<button>`, `<input>` or `<label>` because existing logic and tests hold on to it. Filled red buttons became the kit's outlined danger button.
+- **Live video.** The "quick start" tile is gone: the page opens on an `EditorSection` with one primary button, "Add custom stream". Connections are divided rows with a `StatusPill`.
+- **API keys & webhooks.** Kit buttons and fields. Webhook events are checkboxes, not a strip of pressable pills.
+- **AI.** The key form and "AI boards" are sections of the page, not cards.
+- **Billing.** The two remaining hand-drawn buttons use the kit; its sections and pills already did.
+- **Staff sync, Single sign-on.** Kit buttons, fields and labels.
+- **Logo & colors.** Kit buttons and field; the reset block inside "Apply to templates" lost its card.
+- **My account.** One surface with divided sections (profile, sign-in and security, language, notifications, organization) in place of five cards holding three more. Password, two-step and passkeys are `EditorSection`s; their "On" marks are `StatusPill`s.
+- **Connections.** The status filter is one `SelectInput`, not a row of pills.
+- **LED poster defaults.** The presets are kit buttons.
+
+### StatusPill wording
+
+One word per state, sentence case, in en, es and zh.
+
+- Kit defaults: Ready, Connected, Attention (also for "degraded"), Blocked, Inactive, External, Planned, Unsupported, Unknown.
+- People: Limited; Required / Optional for the two-factor rule; On / Off for approval; Protected / Required / Unprotected for a person's sign-in, with the method names in words beside the pill; link state is Protected / Valid / Used / Expired / None, with the sentence beside it.
+- Single sign-on: Enabled / Stored / Inactive. VenueOS support: Active / Waiting / None. Billing: Connected / Inactive for the payment service; "Past due" reads "Overdue".
+- A count pill ("+2 locations") was left as it is; it is not a state.
+
+### Clickable pills
+
+`check-pill-rules` went from 58 in 34 files to **55 in 31**, and the baseline file was lowered with the tool's own `baseline` command. Gone: the webhook event chips, the Connections filter chips, the LED preset chips. The one left in Settings is on the Emergency page.
+
+### Point of sale and VenueOS support lead with the action
+
+- **Point of sale.** With nothing connected, the providers come first; once something is connected, the connections do. The "catalog sync is live" explanation moved to the end of the page.
+- **VenueOS support.** With no access active, the form to give access comes first; "nobody has access" and the form's explanation sit under it.
+
+### Tests (phase 2b)
+
+- jest, Settings scope plus `components/ai` and `components/super` (66 suites): 671 passed. Seven assertions were updated to the new wording or the new control (select in place of a filter pill); none was removed.
+- `settings-audit`: 54 of 54 in WebKit and in Chromium.
+- The twelve Settings-touching e2e specs: Chromium 102 passed; WebKit 98 passed, 4 skipped (the same four that skip themselves).
+- `tsc --noEmit` clean; i18n parity at 7,915 keys; mobile-perf, pill-rules, inset, taurus, request budget, font ceilings, bundle budget and rulebook clean.
+
+### Measurements (phase 2b)
+
+Bundle, all JS chunks: **21,041,632 bytes** (master 21,058,090; phase 2 21,086,594; ceiling 21,218,000). Largest chunk 852,265 bytes, 199 KB gzipped, unchanged.
+
+First control, WebKit iPhone 15 profile, where it moved (en / es / zh):
+
+| Page | before | after |
+|---|---|---|
+| Point of sale | 525 / 580 / 486 | 339 / 355 / 339 |
+| VenueOS support | 559 / 599 / 500 | 330 / 330 / 311 |
+
+Other pages are within a line of the phase 2 table. Two readings moved between runs with no layout change behind them (Locations in Spanish read 570 once, AI in Chinese 371 and 414): the check takes the first control present when the page first settles, so a late-loading list changes the number. Both stay inside the first screen.
+
 ## Remaining
 
-- **R4, not done.** Live video, API keys & webhooks, AI, Billing and My account still draw their own cards, buttons and fields; only sizes changed. `check-pill-rules` still counts 58 legacy pills in 34 files. StatusPill labels are still passed by callers and were not reduced to one word everywhere.
-- **Point of sale and VenueOS support** pass the phone check but their first control is low (525–599 px). Both lead with explanation; shortening it is a copy decision.
+- **R4 leftovers.** Selectable tiles (POS providers, AI providers, the channel picker) and the dialogs on Live video and Point of sale are still drawn by hand: the kit has no tile or dialog. Icon-only buttons (delete, copy, close) are hand-drawn at 44 px: the kit has no icon button. The non-`applyOnly` branch of `BrandingSettingsCard.tsx` is not mounted anywhere and was not touched.
+- **Unused strings.** `streamingSso.quickStartTitle` and `streamingSso.badgeOwnUrl` are no longer read.
 - **R5.** No SPORTS persona exists in the e2e mocks, so the venue paths (tab name, venue wording, the sports link, Live video first) are covered by jest only. Single-location hiding covers the places listed above, not every sentence in Settings.
-- **R7 (Emergency page)** — not touched, by instruction.
+- **R7 (Emergency page)** — not touched, by instruction. It holds the last clickable pill in Settings.
 - **Compliance review** of the venue privacy wording and the school-worded statement (see R5).
 - **Wire `settings-audit` into CI** if the owner approves.
+- **One-word status wording** ("Inactive", "External", "Planned") is the model's choice; the owner may prefer other words. es and zh were not reviewed by a speaker.
 - The dashboard chrome around Settings (top bar, tab bar) has 36 px buttons; the check scopes to Settings content and does not cover them.
-- es and zh strings were written by the model and not reviewed by a speaker.
 
 ## Not verified
 
 - No real iPhone and no real Safari; WebKit here is Playwright's.
 - Phase 2: the venue (SPORTS) paths were not seen in a browser, only in jest. The QR code was checked for being drawn, not scanned with a phone.
+- Phase 2b: seven phone screenshots were looked at (My account, AI, Point of sale among them); the other pages and every desktop layout were checked by tests only. The customer console (`CustomerDetailView`, outside Settings) reads the same status strings, so it picks up the "Overdue" wording; it was not looked at.
 - CI has not run on this branch. Only the settings-related e2e specs were run, not the whole e2e suite, and not `test:cross-browser`.
 - One WebKit run in each of two full passes failed with "WebKit encountered an internal error" on a `page.goto`, in a different test each time; the same tests then passed 3 of 3 and 4 of 4 on repeat. Whether master shows the same flake was not measured.
 - `eslint` is not clean in the shell files (refs read during render, set-state in effect) in the same style the files had before; web eslint is not a CI gate.

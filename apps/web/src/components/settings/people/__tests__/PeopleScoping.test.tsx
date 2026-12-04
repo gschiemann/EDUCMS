@@ -111,7 +111,7 @@ it('shows "+N locations" / "Limited to screens" pills from the list counts, noth
   renderEditor();
   await screen.findAllByText('regional@riot.test');
   expect(within(rowFor('regional@riot.test')).getByText('+2 locations')).toBeInTheDocument();
-  expect(within(rowFor('lobby@riot.test')).getByText('Limited to screens')).toBeInTheDocument();
+  expect(within(rowFor('lobby@riot.test')).getByText('Limited')).toBeInTheDocument();
   expect(within(rowFor('old@riot.test')).queryByText(/locations|Limited to screens/)).toBeNull();
 });
 

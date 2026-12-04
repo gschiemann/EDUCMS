@@ -651,8 +651,8 @@
       "description": "When on, an Editor’s publish is sent to the review queue for an",
       "turnOffTitle": "Turn off the approval gate",
       "turnOnTitle": "Require admin approval before content goes live",
-      "stateOn": "Approval On",
-      "stateOff": "Approval Off"
+      "pillOn": "On",
+      "pillOff": "Off"
     },
     "branding": {
       "title": "Branding",
@@ -1111,13 +1111,13 @@
       "status": {
         "ready": "Ready",
         "connected": "Connected",
-        "attention": "Needs attention",
-        "degraded": "Needs attention",
-        "blocked": "Not working",
-        "notConfigured": "Not set up",
-        "external": "Uses its own device",
-        "planned": "Not available yet",
-        "unsupported": "Not available",
+        "attention": "Attention",
+        "degraded": "Attention",
+        "blocked": "Blocked",
+        "notConfigured": "Inactive",
+        "external": "External",
+        "planned": "Planned",
+        "unsupported": "Unsupported",
         "unknown": "Unknown"
       },
       "inheritance": {
@@ -1438,8 +1438,6 @@
         "railNextInvoiceLabel": "Next invoice",
         "railNextInvoiceNone": "No billing date on this plan",
         "railServiceLabel": "Payment service",
-        "railServiceOn": "Stripe configured",
-        "railServiceOff": "Not configured",
         "railServiceOnBody": "Checkout, the customer portal and invoice history are live on this deployment.",
         "railServiceOffBody": "No online payment provider is set up here, so no checkout action is offered.",
         "railServiceUnknown": "Checking…",
@@ -1613,8 +1611,6 @@
         "mfaDescription": "Organization policy for two-factor authentication.",
         "mfaCount": "{required} of {total} accounts are required to use two-factor authentication.",
         "mfaPolicyNote": "Set this per person above. Turning it on signs them out and asks them to set it up at their next sign-in.",
-        "mfaEnforceOn": "Two-factor required",
-        "mfaEnforceOff": "Two-factor optional",
         "mfaEnforceOnNote": "Admins and anyone who can trigger an emergency must set up an authenticator app before they can sign in.",
         "mfaEnforceOffNote": "Nobody is forced to set up an authenticator app. You can still require it for individual people on their row above.",
         "mfaEnforceTurnOn": "Require two-factor",
@@ -1779,7 +1775,7 @@
         "accessFailed": "Couldn't save access. Please try again.",
         "accessLoadFailed": "Couldn't load this person's access.",
         "accessPillLocations": "{count, plural, one {+# location} other {+# locations}}",
-        "accessPillLimited": "Limited to screens",
+        "accessPillLimited": "Limited",
         "ssoDomainVerifyTitle": "Email domain: {domain}",
         "ssoDomainVerified": "Verified",
         "ssoDomainNotVerified": "Not verified",
@@ -1813,7 +1809,22 @@
         "mfaEnforceOrgAdminOnly": "Only an organization administrator can change this for the whole organization.",
         "ssoDomainPlaceholder": "yourcompany.com",
         "manage": "Manage",
-        "manageFor": "Manage {email}"
+        "manageFor": "Manage {email}",
+        "linkPill": {
+          "twoStep": "Protected",
+          "active": "Valid",
+          "used": "Used",
+          "expired": "Expired",
+          "none": "None"
+        },
+        "mfaPillOn": "Required",
+        "mfaPillOff": "Optional",
+        "signInPill": {
+          "protected": "Protected",
+          "required": "Required",
+          "unprotected": "Unprotected"
+        },
+        "ssoPillStored": "Stored"
       },
       "overview": {
         "readinessTitle": "Configuration readiness",
@@ -2167,12 +2178,6 @@
       "supportAccess": {
         "searchGive": "Give VenueOS support access",
         "railStateLabel": "Right now",
-        "railState": {
-          "active": "VenueOS has access",
-          "pending": "Request waiting",
-          "none": "No access",
-          "unknown": "Unknown"
-        },
         "railStateBody": {
           "active": "VenueOS support can see and change this organization until the time shown. You can end it at any moment.",
           "pending": "VenueOS is asking for access. Nothing happens until an administrator approves it.",
@@ -2184,7 +2189,13 @@
         "railRuleBody": "VenueOS has no standing access to your data. Every grant is time-boxed, scoped to the whole organization or to the locations you pick, and everything VenueOS does under it is written to your audit log.",
         "editorTitle": "VenueOS support access",
         "editorDesc": "Approve or deny a request from VenueOS, give access yourself when you want help, and end it whenever you like.",
-        "sectionDesc": "Only your organization’s administrators can approve, give or end access."
+        "sectionDesc": "Only your organization’s administrators can approve, give or end access.",
+        "railPill": {
+          "active": "Active",
+          "pending": "Waiting",
+          "none": "None",
+          "unknown": "Unknown"
+        }
       },
       "screensTab": {
         "lead": "Set up a new screen, protect screens with a PIN, and see how their software stays current.",
@@ -4947,7 +4958,7 @@
     "storeLocationFor": "Location for {store}",
     "disconnectNamed": "Disconnect {name}",
     "posStatusLabel": "{status, select, ACTIVE {Active} PENDING {Pending} ERROR {Error} EXPIRED {Expired} REVOKED {Disconnected} DISABLED {Off} other {{status}}}",
-    "licenseStatusLabel": "{status, select, ACTIVE {Active} TRIALING {Trial} PAST_DUE {Past due} CANCELED {Canceled} CANCELLED {Canceled} EXPIRED {Expired} SUSPENDED {Suspended} other {{status}}}",
+    "licenseStatusLabel": "{status, select, ACTIVE {Active} TRIALING {Trial} PAST_DUE {Overdue} CANCELED {Canceled} CANCELLED {Canceled} EXPIRED {Expired} SUSPENDED {Suspended} other {{status}}}",
     "invoiceStatusLabel": "{status, select, paid {Paid} open {Open} draft {Draft} void {Void} uncollectible {Uncollectible} other {{status}}}",
     "downloadPdf": "Download PDF"
   },
@@ -6380,7 +6391,7 @@
       "status": {
         "SENT": "Sent",
         "PAID": "Paid",
-        "PAST_DUE": "Past due",
+        "PAST_DUE": "Overdue",
         "VOID": "Void"
       }
     },

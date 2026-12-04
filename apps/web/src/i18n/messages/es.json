@@ -651,8 +651,8 @@
       "description": "Cuando está activo, la publicación de un editor pasa a la cola de revisión de un",
       "turnOffTitle": "Desactivar el control de aprobación",
       "turnOnTitle": "Requerir aprobación del administrador antes de publicar",
-      "stateOn": "Aprobación activada",
-      "stateOff": "Aprobación desactivada"
+      "pillOn": "Activada",
+      "pillOff": "Desactivada"
     },
     "branding": {
       "title": "Marca",
@@ -1111,13 +1111,13 @@
       "status": {
         "ready": "Listo",
         "connected": "Conectado",
-        "attention": "Requiere atención",
-        "degraded": "Requiere atención",
-        "blocked": "No funciona",
-        "notConfigured": "Sin configurar",
-        "external": "Usa su propio dispositivo",
-        "planned": "Aún no disponible",
-        "unsupported": "No disponible",
+        "attention": "Atención",
+        "degraded": "Atención",
+        "blocked": "Bloqueado",
+        "notConfigured": "Inactivo",
+        "external": "Externo",
+        "planned": "Previsto",
+        "unsupported": "Incompatible",
         "unknown": "Desconocido"
       },
       "inheritance": {
@@ -1438,8 +1438,6 @@
         "railNextInvoiceLabel": "Próxima factura",
         "railNextInvoiceNone": "Este plan no tiene fecha de facturación",
         "railServiceLabel": "Servicio de pago",
-        "railServiceOn": "Stripe configurado",
-        "railServiceOff": "Sin configurar",
         "railServiceOnBody": "El pago, el portal de cliente y el historial de facturas están activos en esta instalación.",
         "railServiceOffBody": "Aquí no hay ningún proveedor de pagos en línea, así que no se ofrece ninguna acción de pago.",
         "railServiceUnknown": "Comprobando…",
@@ -1613,8 +1611,6 @@
         "mfaDescription": "Política de la organización para la autenticación en dos pasos.",
         "mfaCount": "{required} de {total} cuentas deben usar autenticación en dos pasos.",
         "mfaPolicyNote": "Configúralo por persona arriba. Al activarlo se cierra su sesión y se le pide configurarlo en su próximo inicio de sesión.",
-        "mfaEnforceOn": "Doble factor obligatorio",
-        "mfaEnforceOff": "Doble factor opcional",
         "mfaEnforceOnNote": "Los administradores y cualquier persona que pueda activar una emergencia deben configurar una app de autenticación antes de poder iniciar sesión.",
         "mfaEnforceOffNote": "Nadie está obligado a configurar una app de autenticación. Todavía puedes exigirlo a personas concretas en su fila de arriba.",
         "mfaEnforceTurnOn": "Exigir doble factor",
@@ -1779,7 +1775,7 @@
         "accessFailed": "No se pudo guardar el acceso. Inténtelo de nuevo.",
         "accessLoadFailed": "No se pudo cargar el acceso de esta persona.",
         "accessPillLocations": "{count, plural, one {+# ubicación} other {+# ubicaciones}}",
-        "accessPillLimited": "Limitado a pantallas",
+        "accessPillLimited": "Limitado",
         "ssoDomainVerifyTitle": "Dominio de correo: {domain}",
         "ssoDomainVerified": "Verificado",
         "ssoDomainNotVerified": "Sin verificar",
@@ -1813,7 +1809,22 @@
         "mfaEnforceOrgAdminOnly": "Solo un administrador de la organización puede cambiar esto para toda la organización.",
         "ssoDomainPlaceholder": "tuempresa.com",
         "manage": "Gestionar",
-        "manageFor": "Gestionar a {email}"
+        "manageFor": "Gestionar a {email}",
+        "linkPill": {
+          "twoStep": "Protegida",
+          "active": "Vigente",
+          "used": "Usado",
+          "expired": "Caducado",
+          "none": "Ninguno"
+        },
+        "mfaPillOn": "Obligatorio",
+        "mfaPillOff": "Opcional",
+        "signInPill": {
+          "protected": "Protegida",
+          "required": "Obligatorio",
+          "unprotected": "Desprotegida"
+        },
+        "ssoPillStored": "Guardado"
       },
       "overview": {
         "readinessTitle": "Preparación de la configuración",
@@ -2167,12 +2178,6 @@
       "supportAccess": {
         "searchGive": "Dar acceso de soporte a VenueOS",
         "railStateLabel": "Ahora mismo",
-        "railState": {
-          "active": "VenueOS tiene acceso",
-          "pending": "Solicitud pendiente",
-          "none": "Sin acceso",
-          "unknown": "Desconocido"
-        },
         "railStateBody": {
           "active": "El soporte de VenueOS puede ver y cambiar esta organización hasta la hora indicada. Puedes terminarlo en cualquier momento.",
           "pending": "VenueOS está pidiendo acceso. No pasa nada hasta que un administrador lo apruebe.",
@@ -2184,7 +2189,13 @@
         "railRuleBody": "VenueOS no tiene acceso permanente a tus datos. Cada permiso tiene un límite de tiempo, se aplica a toda la organización o a las ubicaciones que elijas, y todo lo que VenueOS hace con él queda en tu registro de auditoría.",
         "editorTitle": "Acceso de soporte de VenueOS",
         "editorDesc": "Aprueba o rechaza una solicitud de VenueOS, da acceso tú mismo cuando necesites ayuda y termínalo cuando quieras.",
-        "sectionDesc": "Solo los administradores de tu organización pueden aprobar, dar o terminar el acceso."
+        "sectionDesc": "Solo los administradores de tu organización pueden aprobar, dar o terminar el acceso.",
+        "railPill": {
+          "active": "Activo",
+          "pending": "Pendiente",
+          "none": "Ninguno",
+          "unknown": "Desconocido"
+        }
       },
       "screensTab": {
         "lead": "Configura una pantalla nueva, protege las pantallas con un PIN y consulta cómo se mantiene al día su software.",
@@ -4947,7 +4958,7 @@
     "storeLocationFor": "Ubicación para {store}",
     "disconnectNamed": "Desconectar {name}",
     "posStatusLabel": "{status, select, ACTIVE {Activa} PENDING {Pendiente} ERROR {Error} EXPIRED {Caducada} REVOKED {Desconectada} DISABLED {Desactivada} other {{status}}}",
-    "licenseStatusLabel": "{status, select, ACTIVE {Activo} TRIALING {Prueba} PAST_DUE {Pago vencido} CANCELED {Cancelado} CANCELLED {Cancelado} EXPIRED {Caducado} SUSPENDED {Suspendido} other {{status}}}",
+    "licenseStatusLabel": "{status, select, ACTIVE {Activo} TRIALING {Prueba} PAST_DUE {Vencido} CANCELED {Cancelado} CANCELLED {Cancelado} EXPIRED {Caducado} SUSPENDED {Suspendido} other {{status}}}",
     "invoiceStatusLabel": "{status, select, paid {Pagada} open {Pendiente} draft {Borrador} void {Anulada} uncollectible {Incobrable} other {{status}}}",
     "downloadPdf": "Descargar PDF"
   },

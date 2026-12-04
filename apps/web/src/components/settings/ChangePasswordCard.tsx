@@ -1,8 +1,10 @@
 "use client";
 
+import { EditorSection } from '@/components/settings/shell/primitives';
+import { settingsButtonClass, settingsControlClass, settingsLabelClass } from '@/components/settings/shell/kit';
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { AlertCircle, CheckCircle2, KeyRound, Loader2, ShieldAlert } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Loader2, ShieldAlert } from 'lucide-react';
 import { useChangePassword } from '@/hooks/use-api';
 import { useUIStore } from '@/store/ui-store';
 
@@ -78,23 +80,11 @@ export function ChangePasswordCard() {
     }
   };
 
-  const inputCls =
-    'w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 ' +
-    'placeholder:text-slate-400 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition';
+  const inputCls = settingsControlClass;
 
   return (
-    <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-      <div className="px-4 sm:px-6 py-4 border-b border-slate-100 flex items-center gap-3">
-        <div className="w-9 h-9 rounded-lg bg-slate-100 flex items-center justify-center shrink-0">
-          <KeyRound className="w-4 h-4 text-slate-500" />
-        </div>
-        <div className="min-w-0">
-          <h2 className="text-sm font-bold text-slate-800">{t('changePassword.title')}</h2>
-          <p className="text-[12px] text-slate-500 mt-0.5">{t('changePassword.subtitle')}</p>
-        </div>
-      </div>
-
-      <div className="p-4 sm:p-6">
+    <EditorSection title={t('changePassword.title')} description={t('changePassword.subtitle')}>
+      <div>
         {error && (
           <div className="flex items-start gap-2 px-3 py-2.5 mb-4 bg-rose-50 border border-rose-200 rounded-lg">
             <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
@@ -123,7 +113,7 @@ export function ChangePasswordCard() {
               updates land on the wrong entry or not at all. */}
           <input spellCheck={false} type="text" name="username" autoComplete="username" className="hidden" tabIndex={-1} readOnly value="" />
           <div>
-            <label htmlFor="cp-current" className="block text-xs font-semibold text-slate-700 mb-1.5">
+            <label htmlFor="cp-current" className={settingsLabelClass}>
               {t('changePassword.currentLabel')}
             </label>
             <input
@@ -138,7 +128,7 @@ export function ChangePasswordCard() {
             />
           </div>
           <div>
-            <label htmlFor="cp-new" className="block text-xs font-semibold text-slate-700 mb-1.5">
+            <label htmlFor="cp-new" className={settingsLabelClass}>
               {t('changePassword.newLabel')}
             </label>
             <input
@@ -158,7 +148,7 @@ export function ChangePasswordCard() {
             </p>
           </div>
           <div>
-            <label htmlFor="cp-confirm" className="block text-xs font-semibold text-slate-700 mb-1.5">
+            <label htmlFor="cp-confirm" className={settingsLabelClass}>
               {t('changePassword.confirmLabel')}
             </label>
             <input
@@ -176,7 +166,7 @@ export function ChangePasswordCard() {
           <button
             type="submit"
             disabled={changePassword.isPending}
-            className="min-h-[44px] px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg inline-flex items-center gap-2 transition-colors"
+            className={settingsButtonClass('primary')}
           >
             {changePassword.isPending ? (
               <><Loader2 className="w-4 h-4 animate-spin" /> {t('changePassword.updating')}</>
@@ -187,6 +177,6 @@ export function ChangePasswordCard() {
           <p className="text-[12px] text-slate-400">{t('changePassword.revokeNote')}</p>
         </form>
       </div>
-    </div>
+    </EditorSection>
   );
 }

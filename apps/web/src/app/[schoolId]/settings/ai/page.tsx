@@ -93,8 +93,12 @@ export default function SettingsAiPage() {
           </div>
         }
       >
-        <div className="space-y-5">
-          <AiKeyCard onKeyChanged={refreshAiBoards} />
+        <div>
+          {/* The page head already names this part; a <section> so the next
+              one draws its dividing rule. */}
+          <section id="ai-key" aria-label={t('settings.ai.title')} className="pb-[19px] scroll-mt-24">
+            <AiKeyCard onKeyChanged={refreshAiBoards} />
+          </section>
           {/* 2026-09-23 — how many AI boards are left, Buy more, and the packs bought. */}
           <AiBoardsCard />
           <BrandVoiceCard />

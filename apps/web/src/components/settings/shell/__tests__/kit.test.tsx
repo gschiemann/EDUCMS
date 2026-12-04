@@ -125,7 +125,7 @@ describe('ToggleRow', () => {
 describe('StatusPill', () => {
   it('is read-only text with one wording per state', () => {
     render(<StatusPill kind="notConfigured" />);
-    const pill = screen.getByText('Not set up');
+    const pill = screen.getByText('Inactive');
     expect(pill.tagName).toBe('SPAN');
     expect(pill).not.toHaveAttribute('tabindex');
     expect(Math.min(...pxSizes(pill.className))).toBeGreaterThanOrEqual(12);

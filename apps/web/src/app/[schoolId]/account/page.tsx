@@ -22,6 +22,7 @@
  * Nothing here is tenant-scoped except the organization row: these are the
  * person's own sign-in and preferences.
  */
+import { settingsButtonClass } from '@/components/settings/shell/kit';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useParams } from 'next/navigation';
@@ -133,8 +134,11 @@ export default function AccountPage() {
         </p>
       )}
 
+      {/* One surface for the whole page; its parts are divided sections, not
+          cards inside cards (Settings kit, 2026-12-04). */}
+      <div className="rounded-2xl bg-white border border-slate-200 px-5 divide-y divide-slate-200">
       {/* Profile */}
-      <div className="rounded-2xl bg-white border border-slate-200 p-5">
+      <div className="py-5">
         <div className="flex items-center gap-4">
           <div
             className="shrink-0 w-14 h-14 rounded-2xl text-white text-xl font-bold flex items-center justify-center"
@@ -156,7 +160,7 @@ export default function AccountPage() {
           <button
             type="button"
             onClick={() => setEditOpen(true)}
-            className="hidden sm:inline-flex shrink-0 items-center gap-1.5 min-h-[44px] px-3.5 rounded-[10px] border border-slate-200 text-[13px] font-medium text-slate-700 hover:bg-slate-50"
+            className={settingsButtonClass('secondary', 'hidden sm:inline-flex shrink-0')}
           >
             <Pencil className="w-3.5 h-3.5" aria-hidden /> {t('account.editProfile')}
           </button>
@@ -164,7 +168,7 @@ export default function AccountPage() {
         <button
           type="button"
           onClick={() => setEditOpen(true)}
-          className="sm:hidden mt-4 w-full min-h-[44px] rounded-[10px] border border-slate-200 text-[13px] font-medium text-slate-700 flex items-center justify-center gap-1.5"
+          className={settingsButtonClass('secondary', 'sm:hidden mt-4 w-full')}
         >
           <Pencil className="w-3.5 h-3.5" aria-hidden /> {t('account.editProfile')}
         </button>
@@ -174,7 +178,7 @@ export default function AccountPage() {
       {/* Each card carries its own heading; the wrappers hold the anchors
           old links and sign-in prompts land on. */}
       <Card icon={KeyRound} title={t('account.securityTitle')} description={t('account.securityDesc')}>
-        <div className="space-y-3">
+        <div>
           <div id="sec-password" className="scroll-mt-20">
             <ChangePasswordCard />
           </div>
@@ -220,10 +224,12 @@ export default function AccountPage() {
         )}
       </Card>
 
+      </div>
+
       <button
         type="button"
         onClick={handleSignOut}
-        className="w-full min-h-[48px] rounded-2xl bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 transition-colors font-semibold text-[14px] flex items-center justify-center gap-2"
+        className={settingsButtonClass('danger', 'w-full')}
       >
         <LogOut className="w-4 h-4" aria-hidden /> {t('account.signOut')}
       </button>
@@ -258,8 +264,8 @@ function Card({
   children: React.ReactNode;
 }) {
   return (
-    <section id={id} className="rounded-2xl bg-white border border-slate-200 overflow-hidden scroll-mt-20" aria-labelledby={id ? `${id}-title` : undefined}>
-      <div className="flex items-start gap-3 px-5 pt-4 pb-3">
+    <section id={id} className="py-5 scroll-mt-20" aria-labelledby={id ? `${id}-title` : undefined}>
+      <div className="flex items-start gap-3">
         <span className="w-9 h-9 shrink-0 grid place-items-center rounded-xl" style={{ background: 'var(--brand-primary-soft)', color: 'var(--brand-primary)' }}>
           <Icon className="w-[18px] h-[18px]" aria-hidden />
         </span>
@@ -268,7 +274,7 @@ function Card({
           {description && <HelpText text={description} className="mt-0.5 text-[12px] leading-[17px] text-slate-500" />}
         </div>
       </div>
-      <div className={cn(!flush && 'px-5 pb-5', flush && 'border-t border-slate-100')}>{children}</div>
+      <div className={cn('mt-4', flush && '-mx-5 border-t border-slate-100')}>{children}</div>
     </section>
   );
 }
@@ -286,10 +292,7 @@ function LanguagePicker() {
             type="button"
             onClick={() => setLocale(l)}
             aria-pressed={on}
-            className={cn(
-              'min-h-[44px] px-3 rounded-[10px] border text-[13px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors',
-              on ? 'text-slate-900' : 'border-slate-200 text-slate-600 hover:bg-slate-50',
-            )}
+            className={settingsButtonClass('secondary', on ? 'text-slate-900' : undefined)}
             style={on ? { borderColor: 'var(--brand-primary)', background: 'var(--brand-primary-soft)' } : undefined}
           >
             {on && <Check className="w-4 h-4" aria-hidden style={{ color: 'var(--brand-primary)' }} />}

@@ -23,6 +23,7 @@
  *    row), so the destructive action is labelled "Remove brand" and its
  *    confirmation names the real impact.
  */
+import { settingsButtonClass, settingsControlClass } from '@/components/settings/shell/kit';
 import { useSingleLocation } from '@/components/settings/shell/inside-shell';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -538,7 +539,7 @@ export default function SettingsBrandingPage() {
                       onClick={() => setLogoEditorOpen((v) => !v)}
                       aria-expanded={logoEditorOpen}
                       aria-controls="brand-logo-editor"
-                      className="min-h-[44px] md:min-h-[36px] px-3 rounded-lg text-[13px] font-medium text-[var(--brand-primary-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+                      className={settingsButtonClass('primary')}
                       style={{ background: 'var(--brand-primary)' }}
                     >
                       {logoEditorOpen ? t('settings.cc.brand.closeLogoEditor') : t('settings.cc.brand.replaceLogo')}
@@ -547,7 +548,7 @@ export default function SettingsBrandingPage() {
                       <button
                         type="button"
                         onClick={() => setConfirmRemove(true)}
-                        className="min-h-[44px] md:min-h-[36px] px-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 text-[13px] font-medium text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+                        className={settingsButtonClass('secondary')}
                       >
                         <Trash2 className="w-4 h-4" aria-hidden />
                         {t('settings.cc.brand.removeBrand')}
@@ -581,7 +582,7 @@ export default function SettingsBrandingPage() {
                     type="button"
                     onClick={onRemoveBrand}
                     disabled={removing}
-                    className="min-h-[44px] md:min-h-[36px] px-3 inline-flex items-center gap-1.5 rounded-lg bg-red-600 text-[13px] font-medium text-white disabled:opacity-60"
+                    className={settingsButtonClass('danger')}
                   >
                     {removing ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : <ImageOff className="w-4 h-4" aria-hidden />}
                     {t('settings.cc.brand.removeConfirm')}
@@ -590,7 +591,7 @@ export default function SettingsBrandingPage() {
                     type="button"
                     onClick={() => setConfirmRemove(false)}
                     disabled={removing}
-                    className="min-h-[44px] md:min-h-[36px] px-3 rounded-lg border border-slate-200 bg-white text-[13px] font-medium text-slate-700"
+                    className={settingsButtonClass('secondary')}
                   >
                     {t('settings.common.cancel')}
                   </button>
@@ -667,7 +668,7 @@ export default function SettingsBrandingPage() {
                   }}
                   aria-invalid={hexInvalid || undefined}
                   aria-describedby={hexInvalid ? 'brand-hex-error' : undefined}
-                  className="w-full min-h-[44px] md:min-h-[42px] px-2.5 rounded-[9px] border border-slate-200 bg-slate-50 text-[13px] text-slate-900 disabled:opacity-60"
+                  className={settingsControlClass}
                 />
                 {hexInvalid && (
                   <p id="brand-hex-error" className="text-[12px] text-red-700">{t('settings.cc.brand.hexInvalid')}</p>
@@ -710,7 +711,7 @@ export default function SettingsBrandingPage() {
                   type="button"
                   onClick={onApplyToTemplates}
                   disabled={applyBrand.isPending || !branding}
-                  className="min-h-[44px] md:min-h-[38px] px-3 inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white text-[13px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+                  className={settingsButtonClass('secondary')}
                 >
                   {applyBrand.isPending ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : <Wand2 className="w-4 h-4" aria-hidden />}
                   {applyBrand.isPending ? t('settings.cc.brand.applying') : t('settings.cc.brand.applyTemplates')}

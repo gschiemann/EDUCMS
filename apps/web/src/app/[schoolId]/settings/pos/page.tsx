@@ -19,6 +19,7 @@
  * ones (Aloha/NCR) are no longer drawn as tiles: a tile that opens
  * "connector in development" is a choice that is not a choice.
  */
+import { cn } from '@/lib/utils';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { useTranslations } from 'next-intl';
 import { useLocaleSwitch } from '@/i18n/I18nProvider';
@@ -32,7 +33,7 @@ import { SettingsPageFrame } from '@/components/settings/shell/SettingsPageFrame
 import { WebhookSecretReveal } from './WebhookSecretReveal';
 import { posProviderConnectable } from '@/components/settings/integrations/connectable';
 import { ContextModule, EditorHead, EditorSection, StatusPill, type SettingsStatusKind } from '@/components/settings/shell/primitives';
-import { Button } from '@/components/settings/shell/kit';
+import { Button, settingsButtonClass, settingsControlClass } from '@/components/settings/shell/kit';
 import { useSingleLocation } from '@/components/settings/shell/inside-shell';
 
 interface PosProvider {
@@ -152,6 +153,7 @@ export default function PosSettingsPage() {
   );
 
   const singleLocation = useSingleLocation();
+  const hasConnections = (connections.data?.length ?? 0) > 0;
   return (
     <SettingsPageFrame
       section="integrations"
@@ -168,21 +170,11 @@ export default function PosSettingsPage() {
         description={t('billingCommerce.posHeroSubtitle')}
       />
 
-      {/* 2026-06-02: catalog sync is LIVE for self-serve providers. */}
-      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 flex items-start gap-3 text-emerald-900">
-        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-        <div className="text-xs leading-relaxed">
-          <strong className="font-bold">{t('billingCommerce.catalogSyncIsLive')}</strong> {t('billingCommerce.catalogSyncLiveDetail')}
-          {/* An account with one location is not told how chains map stores. */}
-          {!singleLocation && (
-            <>
-              {' '}<strong>{t('billingCommerce.multiLocationChains')}</strong>{' '}
-              {t('billingCommerce.onceConnectedMapStore')} <em>{t('billingCommerce.storesLabel')}</em> {t('billingCommerce.posDrivesPricesDetail')}
-            </>
-          )}
-        </div>
-      </div>
-
+      {/* The action leads. With nothing connected yet the providers come
+          first; once something is connected, the connections do. The
+          explanation closes the page. */}
+      {hasConnections ? (
+        <>
       {/* Connections */}
       <EditorSection id="pos-connections" title={t('billingCommerce.yourConnections')}>
         {connections.isLoading ? (
@@ -245,6 +237,90 @@ export default function PosSettingsPage() {
           </div>
         )}
       </EditorSection>
+
+        </>
+      ) : (
+        <>
+      {/* Provider catalog */}
+      <EditorSection id="pos-providers" title={t('billingCommerce.availablePosProviders')}>
+        {providers.isLoading ? (
+          <div className="flex justify-center py-8"><Loader2 className="w-5 h-5 animate-spin text-slate-400" /></div>
+        ) : (
+          <div className="space-y-6">
+            {Object.entries(grouped).map(([scope, list]) => (
+              <div key={scope}>
+                <h3 className="text-[12px] font-bold text-slate-400 uppercase tracking-widest mb-2">
+                  {SCOPE_KEYS.has(scope) ? `${SCOPE_EMOJI[scope]} ${t(`billingCommerce.posScopes.${scope}`)}` : scope}
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {list.map((p) => (
+                    <ProviderTile
+                      key={p.id}
+                      provider={p}
+                      connected={connections.data?.some((c) => c.providerId === p.id)}
+                      onConnect={() => setConnectModalProvider(p)}
+                      singleLocation={singleLocation}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </EditorSection>
+
+      {/* Connections */}
+      <EditorSection id="pos-connections" title={t('billingCommerce.yourConnections')}>
+        {connections.isLoading ? (
+          <div className="flex justify-center py-8"><Loader2 className="w-5 h-5 animate-spin text-slate-400" /></div>
+        ) : connections.data && connections.data.length > 0 ? (
+          <div className="divide-y divide-slate-200">
+            {connections.data.map((c) => (
+              <ConnectionRow
+                key={c.id}
+                connection={c}
+                onSync={async () => {
+                  const r: any = await apiFetch(`/pos/connections/${c.id}/sync`, { method: 'POST' });
+                  if (r?.message) await appAlert({ title: t('billingCommerce.posSync'), message: r.message, tone: 'info' });
+                  qc.invalidateQueries({ queryKey: ['pos-connections'] });
+                }}
+                onDisconnect={async () => {
+                  if (!(await appConfirm({
+                    title: t('billingCommerce.disconnectPosProvider'),
+                    message: t('billingCommerce.posDisconnectMessage', { name: c.providerName }),
+                    confirmLabel: t('billingCommerce.disconnect'),
+                    tone: 'danger',
+                  }))) return;
+                  await apiFetch(`/pos/connections/${c.id}`, { method: 'DELETE' });
+                  qc.invalidateQueries({ queryKey: ['pos-connections'] });
+                }}
+              />
+            ))}
+          </div>
+        ) : (
+          <p className="text-[13px] leading-[19px] text-slate-600">
+            {t('billingCommerce.noPosConnected')}
+          </p>
+        )}
+      </EditorSection>
+
+        </>
+      )}
+
+      {/* 2026-06-02: catalog sync is LIVE for self-serve providers. */}
+      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 flex items-start gap-3 text-emerald-900">
+        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+        <div className="text-xs leading-relaxed">
+          <strong className="font-bold">{t('billingCommerce.catalogSyncIsLive')}</strong> {t('billingCommerce.catalogSyncLiveDetail')}
+          {/* An account with one location is not told how chains map stores. */}
+          {!singleLocation && (
+            <>
+              {' '}<strong>{t('billingCommerce.multiLocationChains')}</strong>{' '}
+              {t('billingCommerce.onceConnectedMapStore')} <em>{t('billingCommerce.storesLabel')}</em> {t('billingCommerce.posDrivesPricesDetail')}
+            </>
+          )}
+        </div>
+      </div>
 
       {connectModalProvider && (
         <ConnectModal
@@ -355,7 +431,7 @@ function StoreMappingPanel({ connectionId, providerName }: { connectionId: strin
               aria-label={t('billingCommerce.storeLocationFor', { store: s.name })}
               value={s.locationTenantId || ''}
               onChange={(e) => mapStore.mutate({ locationId: s.id, locationTenantId: e.target.value || null })}
-              className="px-2 py-1 min-h-[44px] md:min-h-0 rounded-md border border-slate-300 bg-white text-slate-700 max-w-[13rem]"
+              className={cn(settingsControlClass, 'max-w-[13rem]')}
             >
               <option value="">{t('billingCommerce.notMapped')}</option>
               {children.data?.districtId && <option value={children.data.districtId}>{t('billingCommerce.toast.mainAccount')}</option>}
@@ -571,7 +647,7 @@ function ConnectModal({ provider, onClose, onConnected }: { provider: PosProvide
               )}
               {manualToastStores && <label className="block">
                 <span className="text-xs font-bold text-slate-600">{t('billingCommerce.toast.manualLabel')}</span>
-                <textarea spellCheck={false} className="mt-1 w-full min-h-28 px-3 py-2 text-sm rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-400" placeholder={t('billingCommerce.toast.manualPlaceholder')} value={toastLocations} onChange={(e) => setToastLocations(e.target.value)} />
+                <textarea spellCheck={false} className={cn(settingsControlClass, 'mt-1 py-2')} placeholder={t('billingCommerce.toast.manualPlaceholder')} value={toastLocations} onChange={(e) => setToastLocations(e.target.value)} />
                 <span className="text-[12px] text-slate-500">{t('billingCommerce.toast.manualHint')}</span>
               </label>}
             </>
@@ -634,14 +710,14 @@ function ConnectModal({ provider, onClose, onConnected }: { provider: PosProvide
         )}
 
         <div className="flex gap-2 justify-end pt-2">
-          <button onClick={onClose} className="px-4 py-2 text-sm font-bold rounded-lg text-slate-600 hover:bg-slate-50">{provider.integrationTier === 'PARTNER' && provider.id !== 'toast' ? t('billingCommerce.close') : t('billingCommerce.cancel')}</button>
+          <button onClick={onClose} className={settingsButtonClass('secondary')}>{provider.integrationTier === 'PARTNER' && provider.id !== 'toast' ? t('billingCommerce.close') : t('billingCommerce.cancel')}</button>
           {/* No Connect for PARTNER (no handler — would save a dead row)
               or oauth2 (uses its own redirect button). */}
           {provider.auth !== 'oauth2' && (provider.integrationTier !== 'PARTNER' || provider.id === 'toast') && (
             <button
               onClick={submit}
               disabled={submitting}
-              className="px-4 py-2 text-sm font-bold rounded-lg bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2"
+              className={settingsButtonClass('primary')}
             >
               {submitting && <Loader2 className="w-3 h-3 animate-spin" />}
               {provider.id === 'toast' && !manualToastStores && !discoveredStores ? t('billingCommerce.toast.findAndConnect') : t('billingCommerce.connect')}
@@ -696,14 +772,14 @@ function OAuthConnectPanel({ provider, onStart }: { provider: { id: string; name
             value={shop}
             onChange={(e) => setShop(e.target.value)}
             placeholder="your-store.myshopify.com"
-            className="mt-1 w-full px-2 py-1.5 rounded-md border border-emerald-300 text-emerald-900 placeholder:text-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+            className={cn(settingsControlClass, 'mt-1')}
           />
         </label>
       )}
       <button
         onClick={start}
         disabled={loading || (needsShop && !shop.trim())}
-        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-50"
+        className={settingsButtonClass('primary')}
       >
         {loading ? <Loader2 className="w-3 h-3 animate-spin" /> : <ExternalLink className="w-3 h-3" />}
         {t('billingCommerce.signInWith', { name: provider.name })}
@@ -725,7 +801,7 @@ function Field({ label, value, onChange, placeholder, type = 'text', words = fal
         value={value}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
-        className="mt-1 w-full px-3 py-2 text-sm rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-300"
+        className={cn(settingsControlClass, 'mt-1')}
       />
     </label>
   );

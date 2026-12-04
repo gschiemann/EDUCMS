@@ -329,7 +329,8 @@ it('states the MFA policy count and points personal enrollment at My account', a
 it('shows the organization as ENFORCING when the tenant says so, and offers to make it optional', async () => {
   mockApi([JUNIOR], { '/tenants': { id: 't1', mfaEnforced: true, mfaEnforcedEffective: true } });
   renderEditor();
-  expect(await screen.findByText('Two-factor required')).toBeInTheDocument();
+  // The pill is one word (2026-12-04); the section heading says what it is about.
+  await waitFor(() => expect(screen.getByTestId('mfa-enforce-state')).toHaveTextContent('Required'));
   expect(screen.getByRole('button', { name: 'Make two-factor optional' })).toBeEnabled();
 });
 
@@ -338,7 +339,7 @@ it('shows OPTIONAL for a tenant that never stated a preference (the new-customer
   // "optional", which is the whole operator decision.
   mockApi([JUNIOR], { '/tenants': { id: 't1', mfaEnforced: null, mfaEnforcedEffective: false } });
   renderEditor();
-  expect(await screen.findByText('Two-factor optional')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByTestId('mfa-enforce-state')).toHaveTextContent('Optional'));
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Require two-factor' })).toBeEnabled(),
   );
@@ -354,14 +355,16 @@ it('never claims "optional" before the answer has arrived', async () => {
   );
   renderEditor();
   await screen.findByText('jr@x.edu');
-  expect(screen.queryByText('Two-factor optional')).toBeNull();
+  expect(screen.getByTestId('mfa-enforce-state')).not.toHaveTextContent('Optional');
+  expect(screen.getByTestId('mfa-enforce-state')).not.toHaveTextContent('Required');
   expect(screen.getByRole('button', { name: 'Require two-factor' })).toBeDisabled();
 });
 
 it('resolves LOCALLY when an older API build omits the derived field', async () => {
   mockApi([JUNIOR], { '/tenants': { id: 't1', mfaEnforced: true } });
   renderEditor();
-  expect(await screen.findByText('Two-factor required')).toBeInTheDocument();
+  // The pill is one word (2026-12-04); the section heading says what it is about.
+  await waitFor(() => expect(screen.getByTestId('mfa-enforce-state')).toHaveTextContent('Required'));
 });
 
 it('PUTs the new posture and never shows success optimistically', async () => {
@@ -393,7 +396,8 @@ it('a SCHOOL_ADMIN can READ the setting but cannot flip it', async () => {
   caller = { id: 'me', role: 'SCHOOL_ADMIN', tenantVertical: 'K12' };
   mockApi([JUNIOR], { '/tenants': { id: 't1', mfaEnforced: true, mfaEnforcedEffective: true } });
   renderEditor();
-  expect(await screen.findByText('Two-factor required')).toBeInTheDocument();
+  // The pill is one word (2026-12-04); the section heading says what it is about.
+  await waitFor(() => expect(screen.getByTestId('mfa-enforce-state')).toHaveTextContent('Required'));
   expect(screen.getByRole('button', { name: 'Make two-factor optional' })).toBeDisabled();
   expect(
     screen.getAllByText('Only an organization administrator can change this for the whole organization.').length,

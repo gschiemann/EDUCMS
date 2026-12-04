@@ -30,7 +30,7 @@ import {
 } from '@/hooks/use-api';
 import { useUIStore } from '@/store/ui-store';
 import { useSettingsSave } from '@/components/settings/shell/SettingsShellContext';
-import { Button } from '@/components/settings/shell/kit';
+import { Button, settingsButtonClass } from '@/components/settings/shell/kit';
 import { EditorSection } from '@/components/settings/shell/primitives';
 
 /** The two pitches in the fleet today. Anything else is typed in the fields. */
@@ -106,12 +106,8 @@ export function LedPosterStandardCard() {
                 type="button"
                 disabled={readOnly}
                 onClick={() => { setW(String(p.w)); setH(String(p.h)); setSaved(false); }}
-                aria-pressed={active}
-                className={`px-3 min-h-[44px] pointer-fine:md:min-h-[36px] rounded-lg text-[13px] font-medium border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-                  active
-                    ? 'bg-amber-50 text-amber-700 border-amber-300'
-                    : 'bg-white text-slate-600 border-slate-200 hover:border-amber-300 hover:bg-amber-50/60'
-                }`}
+                aria-current={active ? 'true' : undefined}
+                className={settingsButtonClass('secondary', active ? 'border-slate-900 text-slate-900' : undefined)}
               >
                 {p.label}
               </button>

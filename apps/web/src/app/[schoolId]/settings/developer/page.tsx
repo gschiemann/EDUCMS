@@ -35,6 +35,8 @@
  * (§10), not a redirect to somewhere unrelated.
  */
 
+import { cn } from '@/lib/utils';
+import { settingsButtonClass, settingsCheckRowClass, settingsControlClass } from '@/components/settings/shell/kit';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -400,7 +402,7 @@ function ApiKeysSection() {
             <button
               type="button"
               onClick={copyToken}
-              className="text-xs font-semibold px-3 min-h-[44px] md:min-h-[30px] rounded bg-emerald-600 text-white hover:bg-emerald-700 flex items-center gap-1.5 shrink-0"
+              className={settingsButtonClass('primary', 'shrink-0')}
             >
               {copiedToken ? (
                 <>
@@ -434,7 +436,7 @@ function ApiKeysSection() {
                 onChange={(e) => setName(e.target.value)}
                 placeholder={t('settings.cc.developer.keyNamePlaceholder')}
                 maxLength={80}
-                className="px-3 py-2 min-h-[44px] md:min-h-0 border border-slate-200 rounded-lg text-sm font-normal text-slate-800"
+                className={settingsControlClass}
               />
             </label>
             <label className="text-[12px] font-bold text-slate-600 flex flex-col gap-1">
@@ -442,7 +444,7 @@ function ApiKeysSection() {
               <select
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
-                className="px-3 py-2 min-h-[44px] md:min-h-0 border border-slate-200 rounded-lg text-sm font-normal text-slate-800 bg-white"
+                className={settingsControlClass}
               >
                 {ALLOWED_API_KEY_ROLES.map((r) => (
                   <option key={r} value={r}>
@@ -519,7 +521,7 @@ function ApiKeysSection() {
               type="button"
               onClick={handleMint}
               disabled={mint.isPending || !name.trim() || (scopes !== null && scopes.size === 0)}
-              className="text-[13px] font-medium px-4 min-h-[44px] rounded-[10px] text-[var(--brand-primary-ink)] disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+              className={settingsButtonClass('primary')}
               style={{ background: 'var(--brand-primary)' }}
             >
               {mint.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
@@ -578,7 +580,7 @@ function ApiKeysSection() {
                       onClick={() => handleRevoke(k.id, k.name)}
                       disabled={revoke.isPending}
                       data-testid="api-key-revoke"
-                      className="mt-3 w-full min-h-[44px] rounded-[10px] border border-rose-200 text-[13px] font-medium text-rose-700 hover:bg-rose-50 inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                      className={settingsButtonClass('danger', 'mt-3 w-full')}
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden /> {t('settings.cc.developer.revoke')}
                     </button>
@@ -769,7 +771,7 @@ function WebhooksSection() {
             <button
               type="button"
               onClick={copySecret}
-              className="text-xs font-semibold px-3 min-h-[44px] md:min-h-[30px] rounded bg-emerald-600 text-white hover:bg-emerald-700 flex items-center gap-1.5 shrink-0"
+              className={settingsButtonClass('primary', 'shrink-0')}
             >
               {copiedSecret ? (
                 <>
@@ -803,7 +805,7 @@ function WebhooksSection() {
                 onChange={(e) => setName(e.target.value)}
                 placeholder={t('settings.cc.developer.webhookNamePlaceholder')}
                 maxLength={80}
-                className="px-3 py-2 min-h-[44px] md:min-h-0 border border-slate-200 rounded-lg text-sm font-normal text-slate-800"
+                className={settingsControlClass}
               />
             </label>
             <label className="text-[12px] font-bold text-slate-600 flex flex-col gap-1">
@@ -813,7 +815,7 @@ function WebhooksSection() {
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 placeholder="https://your.receiver/webhook"
-                className="px-3 py-2 min-h-[44px] md:min-h-0 border border-slate-200 rounded-lg text-sm font-normal text-slate-800 font-mono"
+                className={cn(settingsControlClass, 'font-mono')}
               />
             </label>
           </div>
@@ -821,25 +823,13 @@ function WebhooksSection() {
             <div className="text-[12px] font-bold text-slate-600">
               {t('settings.cc.developer.eventsLabel')}
             </div>
-            <div className="flex flex-wrap gap-2">
-              {ALLOWED_WEBHOOK_EVENTS.map((e) => {
-                const active = events.includes(e.value);
-                return (
-                  <button
-                    key={e.value}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => toggleEvent(e.value)}
-                    className={`text-xs px-3 py-1.5 min-h-[44px] md:min-h-0 rounded-full border transition-colors ${
-                      active
-                        ? 'bg-indigo-600 text-white border-indigo-600'
-                        : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'
-                    }`}
-                  >
-                    {t(e.labelKey)}
-                  </button>
-                );
-              })}
+            <div className="grid gap-x-4 sm:grid-cols-2">
+              {ALLOWED_WEBHOOK_EVENTS.map((e) => (
+                <label key={e.value} className={settingsCheckRowClass}>
+                  <input type="checkbox" checked={events.includes(e.value)} onChange={() => toggleEvent(e.value)} />
+                  {t(e.labelKey)}
+                </label>
+              ))}
             </div>
           </div>
           <div className="flex gap-2">
@@ -852,7 +842,7 @@ function WebhooksSection() {
                 !url.trim() ||
                 events.length === 0
               }
-              className="text-[13px] font-medium px-4 min-h-[44px] rounded-[10px] text-[var(--brand-primary-ink)] disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+              className={settingsButtonClass('primary')}
               style={{ background: 'var(--brand-primary)' }}
             >
               {create.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
@@ -923,7 +913,7 @@ function WebhooksSection() {
                 onClick={() => handleDelete(h.id, h.name)}
                 disabled={del.isPending}
                 data-testid="webhook-delete"
-                className="text-xs text-rose-600 hover:text-rose-700 font-semibold inline-flex items-center justify-center gap-1 shrink-0 min-h-[44px] min-w-[44px] px-2"
+                className={settingsButtonClass('danger', 'shrink-0')}
               >
                 <Trash2 className="w-3 h-3" /> {t('settings.cc.developer.delete')}
               </button>

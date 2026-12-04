@@ -20,6 +20,7 @@
  * A card number never touches this UI. Card entry happens only on
  * Stripe-hosted pages (PCI-SAQ-A).
  */
+import { settingsButtonClass } from '@/components/settings/shell/kit';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
@@ -325,9 +326,9 @@ export default function BillingPage() {
           stripeEnabled === null ? (
             <StatusPill kind="unknown" label={t('settings.cc.billing.railServiceUnknown')} />
           ) : stripeEnabled ? (
-            <StatusPill kind="connected" label={t('settings.cc.billing.railServiceOn')} />
+            <StatusPill kind="connected" />
           ) : (
-            <StatusPill kind="notConfigured" label={t('settings.cc.billing.railServiceOff')} />
+            <StatusPill kind="notConfigured" />
           )
         }
       >
@@ -592,7 +593,7 @@ function CurrentPlanCard({
             onClick={onManage}
             disabled={managing}
             data-testid="billing-manage"
-            className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 text-[13px] font-medium rounded-[10px] text-[var(--brand-primary-ink)] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+            className={settingsButtonClass('primary')}
             style={{ background: 'var(--brand-primary)' }}
           >
             {managing ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : <ExternalLink className="w-4 h-4" aria-hidden />}
@@ -876,7 +877,7 @@ function TierTile({
           type="button"
           onClick={() => onChoose(period)}
           disabled={busy !== null}
-          className="w-full min-h-[44px] text-[13px] font-medium rounded-[10px] inline-flex items-center justify-center gap-1.5 disabled:opacity-50 text-[var(--brand-primary-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+          className={settingsButtonClass('primary', 'w-full')}
           style={{ background: 'var(--brand-primary)' }}
         >
           {busy === period && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />}

@@ -68,15 +68,16 @@ export function SupportAccessSettings() {
       {pending.map((g) => (
         <PendingRequest key={g.id} grant={g} canDecide={canDecide} locations={locations} />
       ))}
-      {data.active ? (
-        <ActiveGrant grant={data.active} canDecide={canDecide} locations={locations} />
-      ) : (
+      {/* The action leads: with nothing active, the form to give access comes
+          first and "nobody has access" is said under it. */}
+      {data.active && <ActiveGrant grant={data.active} canDecide={canDecide} locations={locations} />}
+      {canDecide && !data.active && <InviteForm locations={locations} />}
+      {!data.active && (
         <section className={CARD} aria-labelledby="sa-none">
           <h3 id="sa-none" className="font-semibold text-slate-900 inline-flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-emerald-600" aria-hidden /> {t('noneTitle')}</h3>
           <p className="text-sm text-slate-600 mt-1">{t('noneBody')}</p>
         </section>
       )}
-      {canDecide && !data.active && <InviteForm locations={locations} />}
       <History rows={history} locations={locations} />
     </div>
   );
@@ -206,7 +207,6 @@ function InviteForm({ locations }: { locations: SupportAccessLocation[] }) {
   return (
     <form onSubmit={submit} className={CARD} aria-labelledby="sa-invite" data-testid="support-access-invite">
       <h3 id="sa-invite" className="font-semibold text-slate-900">{t('inviteTitle')}</h3>
-      <p className="text-sm text-slate-600 mt-1">{t('inviteBody')}</p>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <label>
           <span className={LABEL}>{t('duration')}</span>
@@ -241,6 +241,7 @@ function InviteForm({ locations }: { locations: SupportAccessLocation[] }) {
         </button>
         {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
       </div>
+      <p className="text-[12px] leading-[17px] text-slate-600 mt-3">{t('inviteBody')}</p>
     </form>
   );
 }

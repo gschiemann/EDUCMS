@@ -37,7 +37,7 @@ export default function SupportAccessSettingsPage() {
         title={
           <StatusPill
             kind={state === 'active' ? 'attention' : state === 'pending' ? 'attention' : state === 'none' ? 'ready' : 'unknown'}
-            label={t(`settings.cc.supportAccess.railState.${state}`)}
+            label={t(`settings.cc.supportAccess.railPill.${state}`)}
           />
         }
       >

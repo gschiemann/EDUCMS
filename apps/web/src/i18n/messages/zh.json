@@ -651,8 +651,8 @@
       "description": "开启后，编辑的发布会进入审核队列，交由",
       "turnOffTitle": "关闭审批门槛",
       "turnOnTitle": "内容上线前需要管理员审批",
-      "stateOn": "审批已开启",
-      "stateOff": "审批已关闭"
+      "pillOn": "已开启",
+      "pillOff": "已关闭"
     },
     "branding": {
       "title": "品牌",
@@ -1111,13 +1111,13 @@
       "status": {
         "ready": "已就绪",
         "connected": "已连接",
-        "attention": "需要处理",
-        "degraded": "需要处理",
-        "blocked": "无法使用",
-        "notConfigured": "未设置",
-        "external": "使用自带设备",
-        "planned": "暂不可用",
-        "unsupported": "不可用",
+        "attention": "注意",
+        "degraded": "注意",
+        "blocked": "受阻",
+        "notConfigured": "未启用",
+        "external": "外部",
+        "planned": "计划中",
+        "unsupported": "不支持",
         "unknown": "未知"
       },
       "inheritance": {
@@ -1438,8 +1438,6 @@
         "railNextInvoiceLabel": "下一张发票",
         "railNextInvoiceNone": "本套餐没有账单日期",
         "railServiceLabel": "支付服务",
-        "railServiceOn": "已配置 Stripe",
-        "railServiceOff": "未配置",
         "railServiceOnBody": "本部署的结账、客户门户和发票记录均已启用。",
         "railServiceOffBody": "这里没有配置在线支付服务，因此不提供任何结账操作。",
         "railServiceUnknown": "正在检查…",
@@ -1613,8 +1611,6 @@
         "mfaDescription": "本组织的双重身份验证策略。",
         "mfaCount": "{total} 个账户中有 {required} 个被要求使用双重验证。",
         "mfaPolicyNote": "在上方按人设置。开启后对方会被登出，并在下次登录时被要求完成设置。",
-        "mfaEnforceOn": "必须使用双重验证",
-        "mfaEnforceOff": "双重验证为可选",
         "mfaEnforceOnNote": "管理员以及任何可以触发紧急警报的人，必须先设置身份验证器应用才能登录。",
         "mfaEnforceOffNote": "没有人被强制设置身份验证器应用。你仍可以在上方的成员行中单独要求某个人使用。",
         "mfaEnforceTurnOn": "要求双重验证",
@@ -1779,7 +1775,7 @@
         "accessFailed": "无法保存访问权限，请重试。",
         "accessLoadFailed": "无法加载此人的访问权限。",
         "accessPillLocations": "{count, plural, other {另有 # 个地点}}",
-        "accessPillLimited": "限于部分屏幕",
+        "accessPillLimited": "受限",
         "ssoDomainVerifyTitle": "邮箱域名：{domain}",
         "ssoDomainVerified": "已验证",
         "ssoDomainNotVerified": "未验证",
@@ -1813,7 +1809,22 @@
         "mfaEnforceOrgAdminOnly": "只有组织管理员才能为整个组织更改此设置。",
         "ssoDomainPlaceholder": "yourcompany.com",
         "manage": "管理",
-        "manageFor": "管理 {email}"
+        "manageFor": "管理 {email}",
+        "linkPill": {
+          "twoStep": "已保护",
+          "active": "有效",
+          "used": "已使用",
+          "expired": "已过期",
+          "none": "无"
+        },
+        "mfaPillOn": "必需",
+        "mfaPillOff": "可选",
+        "signInPill": {
+          "protected": "已保护",
+          "required": "必需",
+          "unprotected": "未保护"
+        },
+        "ssoPillStored": "已保存"
       },
       "overview": {
         "readinessTitle": "配置就绪情况",
@@ -2167,12 +2178,6 @@
       "supportAccess": {
         "searchGive": "授予 VenueOS 支持访问",
         "railStateLabel": "当前状态",
-        "railState": {
-          "active": "VenueOS 已获访问",
-          "pending": "请求待处理",
-          "none": "无访问",
-          "unknown": "未知"
-        },
         "railStateBody": {
           "active": "VenueOS 支持可以在显示的时间之前查看和更改这个组织。你可以随时结束。",
           "pending": "VenueOS 正在请求访问。在管理员批准之前不会发生任何事情。",
@@ -2184,7 +2189,13 @@
         "railRuleBody": "VenueOS 对你的数据没有长期访问权。每次授权都有时限，范围为整个组织或你选择的场所，VenueOS 在此期间的所有操作都会写入你的审计日志。",
         "editorTitle": "VenueOS 支持访问",
         "editorDesc": "批准或拒绝 VenueOS 的请求，需要帮助时主动授予访问，并可随时结束。",
-        "sectionDesc": "只有你组织的管理员可以批准、授予或结束访问。"
+        "sectionDesc": "只有你组织的管理员可以批准、授予或结束访问。",
+        "railPill": {
+          "active": "生效中",
+          "pending": "待处理",
+          "none": "无",
+          "unknown": "未知"
+        }
       },
       "screensTab": {
         "lead": "设置新屏幕、用 PIN 保护屏幕，并了解屏幕软件如何保持最新。",
@@ -4947,7 +4958,7 @@
     "storeLocationFor": "{store} 对应的地点",
     "disconnectNamed": "断开 {name}",
     "posStatusLabel": "{status, select, ACTIVE {已启用} PENDING {待处理} ERROR {错误} EXPIRED {已过期} REVOKED {已断开} DISABLED {已关闭} other {{status}}}",
-    "licenseStatusLabel": "{status, select, ACTIVE {有效} TRIALING {试用} PAST_DUE {逾期未付} CANCELED {已取消} CANCELLED {已取消} EXPIRED {已过期} SUSPENDED {已暂停} other {{status}}}",
+    "licenseStatusLabel": "{status, select, ACTIVE {有效} TRIALING {试用} PAST_DUE {逾期} CANCELED {已取消} CANCELLED {已取消} EXPIRED {已过期} SUSPENDED {已暂停} other {{status}}}",
     "invoiceStatusLabel": "{status, select, paid {已支付} open {待支付} draft {草稿} void {已作废} uncollectible {无法收款} other {{status}}}",
     "downloadPdf": "下载 PDF"
   },
