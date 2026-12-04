@@ -125,7 +125,7 @@ describe('ToggleRow', () => {
 describe('StatusPill', () => {
   it('is read-only text with one wording per state', () => {
     render(<StatusPill kind="notConfigured" />);
-    const pill = screen.getByText('Inactive');
+    const pill = screen.getByText('Not set up');
     expect(pill.tagName).toBe('SPAN');
     expect(pill).not.toHaveAttribute('tabindex');
     expect(Math.min(...pxSizes(pill.className))).toBeGreaterThanOrEqual(12);
@@ -182,5 +182,46 @@ describe('a red brand must not read as danger', () => {
       expect(scope).not.toHaveAttribute('data-brand-reads-as-danger');
       expect(scope.style.getPropertyValue('--settings-primary')).toBe('var(--brand-primary)');
     });
+  });
+});
+
+// 2026-12-04 (review) — a link-shaped Button inside Settings asks the
+// unsaved-changes guard before it leaves the page.
+describe('Button as a link', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { GuardedNavigateContext } = require('../inside-shell');
+
+  it('inside Settings a plain click goes through the guard, not straight to the address', () => {
+    const navigate = jest.fn();
+    render(
+      <GuardedNavigateContext.Provider value={navigate}>
+        <Button href="/s/screens">Open Screens</Button>
+      </GuardedNavigateContext.Provider>,
+    );
+    const link = screen.getByRole('link', { name: 'Open Screens' });
+    expect(link).toHaveAttribute('href', '/s/screens');
+    const notPrevented = fireEvent.click(link);
+    expect(notPrevented).toBe(false);
+    expect(navigate).toHaveBeenCalledWith('/s/screens');
+  });
+
+  it('a new-tab click, a download and an external link are left to the browser', () => {
+    const navigate = jest.fn();
+    render(
+      <GuardedNavigateContext.Provider value={navigate}>
+        <Button href="/s/screens">Open Screens</Button>
+        <Button href="/download/player" download>Get the app</Button>
+        <Button href="https://example.test/" external>Console</Button>
+      </GuardedNavigateContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole('link', { name: 'Open Screens' }), { metaKey: true });
+    fireEvent.click(screen.getByRole('link', { name: 'Get the app' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Console' }));
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('outside Settings it is an ordinary link', () => {
+    render(<Button href="/s/screens">Open Screens</Button>);
+    expect(fireEvent.click(screen.getByRole('link', { name: 'Open Screens' }))).toBe(true);
   });
 });

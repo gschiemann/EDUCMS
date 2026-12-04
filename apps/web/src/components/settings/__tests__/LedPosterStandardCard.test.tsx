@@ -16,7 +16,8 @@ jest.mock('@/lib/api-client', () => ({
   apiFetch: (path: string, opts?: any) => apiFetch(path, opts),
 }));
 
-let role = 'SCHOOL_ADMIN';
+// An organization admin: the only role that changes the size (2026-12-04).
+let role = 'DISTRICT_ADMIN';
 jest.mock('@/store/ui-store', () => ({
   useUIStore: (sel: any) => sel({ user: { role } }),
 }));
@@ -35,7 +36,7 @@ function renderCard() {
 }
 
 beforeEach(() => {
-  role = 'SCHOOL_ADMIN';
+  role = 'DISTRICT_ADMIN';
   apiFetch.mockReset();
 });
 
@@ -111,7 +112,9 @@ it('refuses to save a size outside 32–8192 and says why', async () => {
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 });
 
-it.each(['CONTRIBUTOR', 'RESTRICTED_VIEWER'])('is read-only for %s', async (r) => {
+// A location admin can open Organization → Screens, where this section now
+// lives; the size is the organization's, so they read it (as the Screen PIN).
+it.each(['SCHOOL_ADMIN', 'CONTRIBUTOR', 'RESTRICTED_VIEWER'])('is read-only for %s', async (r) => {
   role = r;
   tenant(360, 1200);
   renderCard();

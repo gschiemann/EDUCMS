@@ -43,13 +43,16 @@ const MIN = 32;
 const MAX = 8192;
 
 /** Roles that may only look. Mirrors the server's RequireRoles on the PUT. */
-const READ_ONLY_ROLES = ['CONTRIBUTOR', 'RESTRICTED_VIEWER'];
+// The size is the organization's: a location admin reads it, as on the
+// Screen PIN card (2026-12-04, when this section moved to Organization → Screens,
+// which location admins can open).
+const WRITE_ROLES = ['SUPER_ADMIN', 'DISTRICT_ADMIN'];
 
 export function LedPosterStandardCard() {
   const standard = useTenantPosterStandard();
   const save = useSetTenantPosterStandard();
   const role = useUIStore((s) => s.user?.role);
-  const readOnly = !!role && READ_ONLY_ROLES.includes(role);
+  const readOnly = !role || !WRITE_ROLES.includes(role);
 
   const [w, setW] = useState<string>('');
   const [h, setH] = useState<string>('');

@@ -775,6 +775,14 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                         ) : (
                           <StatusPill kind="ready" label={t('settings.cc.people.statusActive')} />
                         )}
+                        {/* Two-step is required of this person and they have not set it
+                            up: said on the closed row, so it is seen without opening it. */}
+                        {!isDisabled && user.mfaRequired && methods.length === 0 && (
+                          <span title={t('settings.cc.people.rowTwoStepMissingHint')} data-testid={`people-row-two-step-missing-${user.id}`} className="inline-flex">
+                            <StatusPill kind="attention" label={t('settings.cc.people.signInPill.unprotected')} />
+                            <span className="sr-only">{t('settings.cc.people.rowTwoStepMissingHint')}</span>
+                          </span>
+                        )}
                         {/* 2026-12-04 (redesign, F-30) — a row is who, role, status and ONE
                             button. Everything else about the person — sign-in methods,
                             access, and every action — opens under it. */}
@@ -1626,9 +1634,10 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
             // previous value back with the same call.
             onClick={() => {
               const next = !approvalEnabled;
-              const put = (value: boolean) => new Promise<void>((resolve, reject) => {
-                toggleApproval.mutate(value, { onSuccess: () => resolve(), onError: reject });
-              });
+              // mutateAsync, not per-call mutate callbacks: those are dropped when
+              // this section unmounts, and an Undo pressed from the toast after
+              // leaving the page would then never say "undone".
+              const put = (value: boolean) => toggleApproval.mutateAsync(value).then(() => undefined);
               void applyNow({
                 message: next ? t('settings.approval.appliedOn') : t('settings.approval.appliedOff'),
                 apply: () => put(next),
@@ -1638,7 +1647,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
             disabled={toggleApproval.isPending || approval.data === undefined}
             aria-pressed={approvalEnabled}
             title={approvalEnabled ? t('settings.approval.turnOffTitle') : t('settings.approval.turnOnTitle')}
-            className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[36px] px-3 rounded-[9px] border border-slate-200 bg-white text-[12px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            className={settingsButtonClass('secondary')}
           >
             {toggleApproval.isPending || approval.isLoading
               ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />

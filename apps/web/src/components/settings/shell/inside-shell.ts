@@ -23,6 +23,17 @@ export function useInsideSettingsShell(): boolean {
  */
 export const SingleLocationContext = createContext(false);
 
+/**
+ * The shell's guarded navigation ("you have unsaved changes"), or null outside
+ * Settings. The kit's link-shaped `Button` goes through it, so a link on a
+ * page cannot drop what was typed. A function that never changes identity.
+ */
+export const GuardedNavigateContext = createContext<((href: string) => void) | null>(null);
+
+export function useGuardedNavigate(): ((href: string) => void) | null {
+  return useContext(GuardedNavigateContext);
+}
+
 export function useSingleLocation(): boolean {
   return useContext(SingleLocationContext);
 }

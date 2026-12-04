@@ -455,6 +455,27 @@ test.describe('Settings shell on a desktop', () => {
     expect(log.pageErrors).toEqual([]);
   });
 
+  // 2026-12-04 (review): the section moved to a page location admins can open.
+  test('a location admin reads the LED poster defaults: fields and buttons disabled, no Save bar', async ({ page }) => {
+    const { schoolId, log } = await signIn(page, 'k12-local');
+    await page.route('http://api.invalid/api/v1/screens', (route) => {
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS, body: '' });
+      return route.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify([{ id: 'led-1', name: 'Gym LED wall', hardwareModel: 'novastar-taurus', status: 'ONLINE' }]) });
+    });
+    await page.goto(`/${schoolId}/settings/screens`);
+    await settled(page);
+    const card = page.getByTestId('led-poster-standard-card');
+    await expect(card).toBeVisible();
+    for (const box of await card.getByRole('spinbutton').all()) await expect(box).toBeDisabled();
+    expect(await card.getByRole('spinbutton').count()).toBe(2);
+    for (const b of await card.getByRole('button').all()) await expect(b).toBeDisabled();
+    await expect(card).toContainText('Read-only for your role');
+    await expect(page.getByTestId('settings-save-bar')).toHaveCount(0);
+    // The Screen PIN beside it is read-only for the same person.
+    await expect(page.getByTestId('screen-pin-card')).toContainText('Only organization admins can change the screen PIN.');
+    expect(log.writes).toEqual([]);
+  });
+
   test('Support & API lists VenueOS support first', async ({ page }) => {
     const { schoolId } = await signIn(page, 'k12-org');
     await page.goto(`/${schoolId}/settings/support-access`);
@@ -515,6 +536,23 @@ test.describe('Settings shell on a desktop', () => {
     await expect(prompt).toBeVisible();
     await prompt.getByRole('button', { name: 'Discard and continue' }).click();
     await expect(page).toHaveURL(new RegExp(`/${schoolId}/settings/people$`));
+  });
+
+  // 2026-12-04 (review): a link drawn as a button asks too. "Open Screens"
+  // used to leave at once and drop the PIN that was typed.
+  test('a link button on the page asks before it drops what was typed', async ({ page }) => {
+    const { schoolId } = await signIn(page, 'k12-org');
+    await page.goto(`/${schoolId}/settings/screens`);
+    await settled(page);
+    await page.getByTestId('screen-pin-input').fill('4821');
+    await expect(page.getByTestId('settings-save-bar')).toHaveAttribute('data-state', 'dirty');
+    await page.getByTestId('screens-tab-open-screens').click();
+    const prompt = page.getByRole('alertdialog');
+    await expect(prompt).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/${schoolId}/settings/screens$`));
+    await expect(page.getByTestId('screen-pin-input')).toHaveValue('4821');
+    await prompt.getByRole('button', { name: 'Discard and continue' }).click();
+    await expect(page).toHaveURL(new RegExp(`/${schoolId}/screens$`));
   });
 
   test('a save that fails shows in the bar and next to the field', async ({ page }) => {

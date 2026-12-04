@@ -604,3 +604,19 @@ it('the two-factor count says Loading — never "0 of 0" — until the roster ar
   release([ME, PEER]);
   await waitFor(() => expect(screen.getByTestId('people-mfa-count')).toHaveTextContent('1 of 2 accounts'));
 });
+
+// 2026-12-04 (review) — required but not set up is said on the closed row.
+it('a closed row marks a person who must use two-step and has not set it up', async () => {
+  mockApi([{ ...JUNIOR, mfaRequired: true }, { ...JUNIOR, id: 'ok', email: 'ok@x.edu' }]);
+  renderEditor();
+  await screen.findByText('jr@x.edu');
+  rowOpener?.disconnect();
+  for (const b of screen.queryAllByTestId(/^people-row-menu-/)) {
+    if (b.getAttribute('aria-expanded') === 'true') fireEvent.click(b);
+  }
+  const mark = screen.getByTestId('people-row-two-step-missing-jr');
+  expect(mark).toHaveTextContent('Unprotected');
+  expect(mark).toHaveTextContent('Two-step sign-in is required for this person and is not set up yet.');
+  // Not required of them: no mark.
+  expect(screen.queryByTestId('people-row-two-step-missing-ok')).toBeNull();
+});

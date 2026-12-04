@@ -49,6 +49,7 @@ import {
 import Link from 'next/link';
 import { Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useGuardedNavigate } from './inside-shell';
 
 type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
 
@@ -190,6 +191,7 @@ export const Button = forwardRef<HTMLButtonElement, SettingsButtonProps>(functio
   ref,
 ) {
   const cls = settingsButtonClass(variant, cn(fullWidthOnPhone && 'w-full md:w-auto', className));
+  const guardedNavigate = useGuardedNavigate();
   const inner = (
     <>
       {loading ? <Loader2 className="w-4 h-4 shrink-0 animate-spin" aria-hidden /> : Icon ? <Icon className="w-4 h-4 shrink-0" aria-hidden /> : null}
@@ -206,7 +208,18 @@ export const Button = forwardRef<HTMLButtonElement, SettingsButtonProps>(functio
       );
     }
     return (
-      <Link href={href} className={cls} {...data}>
+      <Link
+        href={href}
+        className={cls}
+        // Inside Settings a plain click goes through the unsaved-changes
+        // guard. A modified click (new tab) is the browser's, as before.
+        onClick={guardedNavigate ? (e) => {
+          if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          e.preventDefault();
+          guardedNavigate(href);
+        } : undefined}
+        {...data}
+      >
         {inner}
       </Link>
     );

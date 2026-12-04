@@ -188,7 +188,7 @@ One more commit after phase 2. No URL, role, API or Emergency-page change. On th
 
 One word per state, sentence case, in en, es and zh.
 
-- Kit defaults: Ready, Connected, Attention (also for "degraded"), Blocked, Inactive, External, Planned, Unsupported, Unknown.
+- Kit defaults: Ready, Connected, Attention (also for "degraded"), Blocked, Not set up, External, Planned, Unsupported, Unknown.
 - People: Limited; Required / Optional for the two-factor rule; On / Off for approval; Protected / Required / Unprotected for a person's sign-in, with the method names in words beside the pill; link state is Protected / Valid / Used / Expired / None, with the sentence beside it.
 - Single sign-on: Enabled / Stored / Inactive. VenueOS support: Active / Waiting / None. Billing: Connected / Inactive for the payment service; "Past due" reads "Overdue".
 - A count pill ("+2 locations") was left as it is; it is not a state.
@@ -222,15 +222,34 @@ First control, WebKit iPhone 15 profile, where it moved (en / es / zh):
 
 Other pages are within a line of the phase 2 table. Two readings moved between runs with no layout change behind them (Locations in Spanish read 570 once, AI in Chinese 371 and 414): the check takes the first control present when the page first settles, so a late-loading list changes the number. Both stay inside the first screen.
 
+## Review fixes (after phase 2b)
+
+An independent review of phase 2b found two must-fix and six should-fix items. All are in one commit.
+
+1. **LED poster defaults are read-only for a location admin.** `LedPosterStandardCard` now lets only SUPER_ADMIN and DISTRICT_ADMIN change the size, the same list as the Screen PIN card. Before phase 2 the section sat on a page only organization admins could open; on Organization → Screens a SCHOOL_ADMIN could edit it. Read-only roles still see a disabled Save and Reset in the card and no save bar. Pinned by jest (`is read-only for SCHOOL_ADMIN`) and by an e2e (`k12-local` with a NovaStar controller: both fields and every button disabled, no save bar, no write).
+2. **Notifications name the area as it is now.** `notifications.server.supportRequestedBody`, `notifications.server.supportBreakGlassBody` and `customerConsole.support.none` say "Settings → Support & API → VenueOS support" (es "Soporte y API", zh "支持与 API"). The API strings in `support-access.service.ts` changed in wording only, with two assertions added to its spec. `notificationCopy.ts` reads the API text by pattern, so its two patterns now accept three forms: "Support access" (before 2026-10-26), "Advanced → VenueOS support" (until this change) and the new one. A stored row in either old form still reads and is shown with the current name; a test covers each.
+3. **`settings-audit.spec.ts` takes the web origin from `helpers/e2e-origin`** instead of writing it. `e2e-origin-contract` passes in both engines.
+4. **A link drawn as a kit `Button` goes through the unsaved-changes guard.** `inside-shell.ts` carries `GuardedNavigateContext`; the shell provides its `navigate`; `Button` with `href` calls it on a plain left click. A modified click, an `external` link and a `download` link are left to the browser. Outside Settings the context is null and the link is ordinary. Pinned by jest and by an e2e (type a PIN, click "Open Screens": the prompt appears, the PIN stays).
+5. **Wording.** The default pill for "not configured" reads "Not set up" again. Spanish past due reads "Atrasado" (licence) and "Atrasada" (invoice); "Caducado" stays for expired. Chinese keeps "逾期", which means overdue and is distinct from "已过期" (expired).
+6. **People: a closed row shows "Unprotected"** when two-step is required of that person and they have no method set up. The reason is in the pill's title and in screen-reader text. Not shown for a disabled account.
+7. **Undo on the approval switch** uses `mutateAsync`, so the "undone" confirmation no longer depends on callbacks that are dropped when the section unmounts.
+8. **Removed** `streamingSso.quickStartTitle` and `streamingSso.badgeOwnUrl` from en, es and zh.
+
+### Tests (review fixes)
+
+- jest, Settings scope plus `components/notifications` (69 suites): 755 passed. API `src/support-access` (4 suites): 119 passed.
+- e2e, the twelve Settings specs plus `settings-audit` and `e2e-origin-contract`: Chromium 162 passed. WebKit 157 passed, 4 skipped, 1 failed: `settings-emergency.spec.ts` "desktop: shell header, §7.5 section order" read the section list before `emergency-setup` had rendered. Repeated three times it failed 2 of 21 in WebKit and is unchanged by this commit (no Emergency file is touched); the spec reads the list without waiting for the first section. It was left alone because the Emergency page and its tests are outside this work. A wait for `#emergency-setup` before the read would settle it.
+- `tsc --noEmit` clean; i18n parity at 7,914 keys; mobile-perf, pill-rules (55 in 31), inset, taurus, request budget, font ceilings, bundle budget and rulebook clean.
+- Bundle, all JS chunks: 21,042,883 bytes (phase 2b 21,041,632; ceiling 21,218,000). Largest chunk 852,265 bytes.
+
 ## Remaining
 
 - **R4 leftovers.** Selectable tiles (POS providers, AI providers, the channel picker) and the dialogs on Live video and Point of sale are still drawn by hand: the kit has no tile or dialog. Icon-only buttons (delete, copy, close) are hand-drawn at 44 px: the kit has no icon button. The non-`applyOnly` branch of `BrandingSettingsCard.tsx` is not mounted anywhere and was not touched.
-- **Unused strings.** `streamingSso.quickStartTitle` and `streamingSso.badgeOwnUrl` are no longer read.
 - **R5.** No SPORTS persona exists in the e2e mocks, so the venue paths (tab name, venue wording, the sports link, Live video first) are covered by jest only. Single-location hiding covers the places listed above, not every sentence in Settings.
 - **R7 (Emergency page)** — not touched, by instruction. It holds the last clickable pill in Settings.
 - **Compliance review** of the venue privacy wording and the school-worded statement (see R5).
 - **Wire `settings-audit` into CI** if the owner approves.
-- **One-word status wording** ("Inactive", "External", "Planned") is the model's choice; the owner may prefer other words. es and zh were not reviewed by a speaker.
+- **One-word status wording** ("External", "Planned", "Overdue") is the model's choice; the owner may prefer other words. es and zh were not reviewed by a speaker.
 - The dashboard chrome around Settings (top bar, tab bar) has 36 px buttons; the check scopes to Settings content and does not cover them.
 
 ## Not verified

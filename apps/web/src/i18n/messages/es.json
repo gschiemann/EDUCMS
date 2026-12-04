@@ -1114,7 +1114,7 @@
         "attention": "Atención",
         "degraded": "Atención",
         "blocked": "Bloqueado",
-        "notConfigured": "Inactivo",
+        "notConfigured": "Sin configurar",
         "external": "Externo",
         "planned": "Previsto",
         "unsupported": "Incompatible",
@@ -1824,7 +1824,8 @@
           "required": "Obligatorio",
           "unprotected": "Desprotegida"
         },
-        "ssoPillStored": "Guardado"
+        "ssoPillStored": "Guardado",
+        "rowTwoStepMissingHint": "Esta persona debe usar el inicio de sesión en dos pasos y aún no lo ha configurado."
       },
       "overview": {
         "readinessTitle": "Preparación de la configuración",
@@ -4607,7 +4608,6 @@
     "settings": "Configuración",
     "streamingHeading": "Video en vivo",
     "heroSubtitle": "Elige qué quieres reproducir. Nosotros nos encargamos de la configuración. Tu contenido aparece en el widget de transmisión en vivo de cualquier plantilla en segundos.",
-    "quickStartTitle": "Inicio rápido: ¿qué quieres reproducir?",
     "connectedDropWidget": "Conectado. Arrastra un widget de transmisión en vivo a cualquier plantilla para reproducir.",
     "badge1ClickFree": "1 CLIC · GRATIS",
     "freeTvTitle": "TV gratis para locales",
@@ -4617,7 +4617,6 @@
     "youtubeChannelTitle": "Canal de YouTube",
     "youtubeBlurb": "Los embeds de YouTube y Twitch para consumidores no son programación con licencia para gimnasios. Vimeo se limita a medios propios o con licencia explícita.",
     "connectYoutube": "Conectar YouTube",
-    "badgeOwnUrl": "URL PROPIA",
     "myVideoStreamTitle": "Mi propia transmisión de video",
     "customStreamBlurb": "Añade una URL HLS que poseas o tengas licencia explícita para distribuir. Una URL .m3u8 accesible no demuestra derechos para el recinto.",
     "addCustomStream": "Agregar transmisión personalizada",
@@ -4958,7 +4957,7 @@
     "storeLocationFor": "Ubicación para {store}",
     "disconnectNamed": "Desconectar {name}",
     "posStatusLabel": "{status, select, ACTIVE {Activa} PENDING {Pendiente} ERROR {Error} EXPIRED {Caducada} REVOKED {Desconectada} DISABLED {Desactivada} other {{status}}}",
-    "licenseStatusLabel": "{status, select, ACTIVE {Activo} TRIALING {Prueba} PAST_DUE {Vencido} CANCELED {Cancelado} CANCELLED {Cancelado} EXPIRED {Caducado} SUSPENDED {Suspendido} other {{status}}}",
+    "licenseStatusLabel": "{status, select, ACTIVE {Activo} TRIALING {Prueba} PAST_DUE {Atrasado} CANCELED {Cancelado} CANCELLED {Cancelado} EXPIRED {Caducado} SUSPENDED {Suspendido} other {{status}}}",
     "invoiceStatusLabel": "{status, select, paid {Pagada} open {Pendiente} draft {Borrador} void {Anulada} uncollectible {Incobrable} other {{status}}}",
     "downloadPdf": "Descargar PDF"
   },
@@ -6391,7 +6390,7 @@
       "status": {
         "SENT": "Enviada",
         "PAID": "Pagada",
-        "PAST_DUE": "Vencida",
+        "PAST_DUE": "Atrasada",
         "VOID": "Anulada"
       }
     },
@@ -6404,7 +6403,7 @@
       "active": "Acceso otorgado hasta {until}.",
       "activeBreakGlass": "Acceso de emergencia abierto hasta {until}.",
       "pending": "Solicitud enviada {on}: esperando a los administradores del cliente.",
-      "none": "Sin acceso ahora mismo. Pídeselo al cliente, o él puede darlo desde Ajustes → Avanzado → Soporte de VenueOS.",
+      "none": "Sin acceso ahora mismo. Pídeselo al cliente, o él puede darlo desde Ajustes → Soporte y API → Soporte de VenueOS.",
       "reason": "Motivo (el cliente lo verá)",
       "reasonPlaceholder": "p. ej. Vídeo en bucle en la pantalla del vestíbulo: hay que revisar la lista",
       "reasonRequired": "Se requiere un motivo.",
@@ -8092,8 +8091,8 @@
       "submissionLiveBody": "El contenido ya está publicado.",
       "submissionNoFeedbackBody": "El revisor no dejó comentarios. Edítalo y vuelve a enviarlo cuando esté listo.",
       "ownerLinkBody": "Se emitió un enlace de inicio de sesión de un solo uso para un nuevo propietario de la organización, con base en el acceso de soporte que aprobaste. Si no lo esperabas, revoca el acceso de soporte en Ajustes.",
-      "supportRequestedBody": "{who} solicitó acceso a {org} durante {duration}: \"{reason}\". Apruébalo o recházalo en Ajustes → Avanzado → Soporte de VenueOS.",
-      "supportBreakGlassBody": "{who} abrió acceso de emergencia a {org} hasta {until}: \"{reason}\". Puedes terminarlo ahora en Ajustes → Avanzado → Soporte de VenueOS.",
+      "supportRequestedBody": "{who} solicitó acceso a {org} durante {duration}: \"{reason}\". Apruébalo o recházalo en Ajustes → Soporte y API → Soporte de VenueOS.",
+      "supportBreakGlassBody": "{who} abrió acceso de emergencia a {org} hasta {until}: \"{reason}\". Puedes terminarlo ahora en Ajustes → Soporte y API → Soporte de VenueOS.",
       "supportEndedBody": "VenueOS terminó su acceso de soporte a {org}.",
       "accessUntil": "Acceso hasta {until}.",
       "venueosSupport": "El soporte de VenueOS",

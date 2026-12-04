@@ -116,9 +116,9 @@ describe('Connections rows', () => {
   it('renders every provider with a plain status', () => {
     renderPage();
     expect(within(rowFor('Your AI key')).getByText('Connected')).toBeInTheDocument();
-    expect(within(rowFor('Custom HLS Stream')).getByText('Inactive')).toBeInTheDocument();
+    expect(within(rowFor('Custom HLS Stream')).getByText('Not set up')).toBeInTheDocument();
     expect(within(rowFor('Square')).getByText('Attention')).toBeInTheDocument();
-    expect(within(rowFor('Toast')).getByText('Inactive')).toBeInTheDocument();
+    expect(within(rowFor('Toast')).getByText('Not set up')).toBeInTheDocument();
   });
 
   it('gives each row exactly one action, in plain words, pointed at its page', () => {

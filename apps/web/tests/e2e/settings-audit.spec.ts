@@ -27,6 +27,7 @@
  */
 import { test, expect, devices, type Page } from '@playwright/test';
 import { installMocks } from './helpers/settings-mock';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 import { personaFromId } from './helpers/settings-personas';
 
 const { defaultBrowserType: _engine, ...IPHONE_15 } = devices['iPhone 15'];
@@ -180,7 +181,7 @@ test.describe('Settings on a phone, page by page', () => {
       test(`${target.path} (${locale}): tap targets, no sideways scroll, nothing cut off, first control on the first screen`, async ({ page, context }) => {
         const persona = personaFromId(target.persona);
         await installMocks(page, persona);
-        await context.addCookies([{ name: 'venueos_locale', value: locale, url: test.info().project.use.baseURL ?? 'http://localhost:3000' }]);
+        await context.addCookies([{ name: 'venueos_locale', value: locale, url: E2E_ORIGIN }]);
         await page.goto(`/${persona.tenant.slug}/${target.path}`);
         await expect(page.locator('main').first()).toBeVisible();
         await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);

@@ -22,7 +22,7 @@ import {
 import { useRouter } from 'next/navigation';
 import type { SettingsSectionId } from './registry';
 import { registerUnsavedWork } from '@/lib/unsaved-work';
-import { InsideSettingsShellContext } from './inside-shell';
+import { InsideSettingsShellContext, GuardedNavigateContext } from './inside-shell';
 
 export type SettingsScopeKind = 'account' | 'organization' | 'location';
 export type SettingsSectionStatus = 'attention' | 'error' | null;
@@ -367,7 +367,9 @@ export function SettingsShellProvider({ children }: { children: ReactNode }) {
   return (
     <InsideSettingsShellContext.Provider value>
       <SettingsShellActionsContext.Provider value={actions}>
-        <SettingsShellContext.Provider value={value}>{children}</SettingsShellContext.Provider>
+        <GuardedNavigateContext.Provider value={navigate}>
+          <SettingsShellContext.Provider value={value}>{children}</SettingsShellContext.Provider>
+        </GuardedNavigateContext.Provider>
       </SettingsShellActionsContext.Provider>
     </InsideSettingsShellContext.Provider>
   );
