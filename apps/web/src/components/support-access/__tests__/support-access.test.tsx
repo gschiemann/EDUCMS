@@ -12,6 +12,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { SupportAccessState, SupportGrant } from '@/lib/support-access';
 import { approvableDurations, grantTone, minutesLeft } from '@/lib/support-access';
+import enMessages from '@/i18n/messages/en.json';
 
 const calls: Array<{ path: string; method: string; body?: any }> = [];
 let role = 'DISTRICT_ADMIN';
@@ -54,7 +55,7 @@ jest.mock('@/components/ui/app-dialog', () => ({ appConfirm: (o: any) => appConf
 jest.mock('next/link', () => ({ __esModule: true, default: ({ href, children, ...rest }: any) => <a href={href} {...rest}>{children}</a> }));
 
 import { SupportAccessBanner } from '../SupportAccessBanner';
-import { SupportAccessSettings } from '../SupportAccessSettings';
+import { SupportAccessSettings, grantKindLabel } from '../SupportAccessSettings';
 import { SupportAccessCard } from '@/components/super/customers/SupportAccessCard';
 
 function wrap(ui: React.ReactElement) {
@@ -232,5 +233,24 @@ describe('SupportAccessCard (customer console)', () => {
     wrap(<SupportAccessCard orgId="org" orgName="Acme" />);
     expect((await screen.findByTestId('console-support-access')).textContent).toMatch(/Internal organization/);
     expect(screen.queryByTestId('console-support-request')).toBeNull();
+  });
+});
+
+// 2026-12-04 — a grant kind the web build does not know yet used to print its
+// raw key ("supportAccess.kind.SCHEDULED") on the customer's page.
+describe('grant kind label', () => {
+  const read = (key: string): unknown =>
+    key.split('.').reduce<unknown>((o, k) => (o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined), enMessages.supportAccess);
+  const t = Object.assign((key: string) => String(read(key)), { has: (key: string) => typeof read(key) === 'string' });
+
+  it('names the kinds it knows', () => {
+    expect(grantKindLabel(t, 'INVITE')).toBe('Given by you');
+    expect(grantKindLabel(t, 'BREAK_GLASS')).toBe('Emergency access opened by VenueOS');
+  });
+
+  it('falls back to plain words for a kind it does not know, or none', () => {
+    expect(grantKindLabel(t, 'SCHEDULED')).toBe('Other support access');
+    expect(grantKindLabel(t, null)).toBe('Other support access');
+    expect(grantKindLabel(t, '')).toBe('Other support access');
   });
 });

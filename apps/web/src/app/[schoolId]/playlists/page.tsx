@@ -33,6 +33,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
+import { useTranslations } from 'next-intl';
+import { Usb } from 'lucide-react';
 import { normalizeVertical } from '@cms/api-types';
 import {
   useCreatePlaylist, useDeletePlaylist, useDeletePlaylistsBatch, useFleet, usePlaylists, usePlaylistSummary,
@@ -59,7 +61,7 @@ export default function PlaylistsPage() {
   const currentUser = useUIStore((s) => s.user);
   const isViewer = currentUser?.role === 'RESTRICTED_VIEWER';
   const canFleetPublish = currentUser?.role === 'SUPER_ADMIN' || currentUser?.role === 'DISTRICT_ADMIN';
-  // USB has no on/off setting any more (2026-10-22): "Export to USB" always
+  // USB has no on/off setting any more (2026-10-22): "Download to USB" always
   // works for anyone who can open the menu; the API signs the package itself.
 
   // ── §5: the ?newPlaylist=1 contract ──────────────────────────────
@@ -68,8 +70,23 @@ export default function PlaylistsPage() {
   // stripped, so a refresh does not re-open the wizard.
   const [wizardOpen, setWizardOpen] = useState(false);
   const [pendingAssetIds, setPendingAssetIds] = useState<string[] | undefined>(undefined);
-  // Export to USB reports itself through the shared status line.
+  // Download to USB reports itself through the shared status line.
   const usb = useUsbExport();
+  const tUsb = useTranslations('usbDelivery');
+  // `?from=usb` — an old /settings/usb or /settings/player/offline address
+  // landed here. Say why, once, until dismissed (read on mount like
+  // ?newPlaylist below; the param is stripped so a refresh does not repeat it).
+  const [usbMovedHint, setUsbMovedHint] = useState(false);
+  useEffect(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get('from') !== 'usb') return;
+      setUsbMovedHint(true);
+      sp.delete('from');
+      const qs = sp.toString();
+      window.history.replaceState(window.history.state, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`);
+    } catch { /* nothing to read */ }
+  }, []);
   const [publishToLocationsOpen, setPublishToLocationsOpen] = useState(false);
   // Which row opened the sheet — it used to open with no playlist chosen.
   const [publishToLocationsId, setPublishToLocationsId] = useState<string | undefined>(undefined);
@@ -192,7 +209,7 @@ export default function PlaylistsPage() {
     });
   }, [playlists, schedules, screens, groups, summaryQuery.data]);
 
-  /** Export to USB — the shared implementation (folder on Chrome/Edge, else .zip). */
+  /** Download to USB — the shared implementation (folder on Chrome/Edge, else .zip). */
   const runUsbExport = useCallback(async (id: string) => {
     const name = rows.find((r) => r.id === id)?.name ?? 'Playlist';
     await usb.run({ playlistId: id, playlistName: name });
@@ -392,6 +409,15 @@ export default function PlaylistsPage() {
 
   return (
     <>
+      {usbMovedHint && (
+        <div role="status" data-testid="usb-moved-hint" className="mb-4 flex items-start gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700">
+          <Usb className="w-4 h-4 mt-0.5 shrink-0 text-slate-500" aria-hidden />
+          <p className="min-w-0 flex-1">{tUsb('settingsMoved')}</p>
+          <button type="button" onClick={() => setUsbMovedHint(false)} className="shrink-0 -my-2 min-h-[44px] px-2 text-sm font-semibold text-slate-600 hover:text-slate-900">
+            {tUsb('dismiss')}
+          </button>
+        </div>
+      )}
       <PlaylistGalleryV2
         rows={rows}
         rawById={rawById}

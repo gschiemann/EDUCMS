@@ -23,6 +23,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { useLocaleSwitch } from '@/i18n/I18nProvider';
 import { Plug, ExternalLink, RefreshCw, Search, Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SettingsPageFrame } from '@/components/settings/shell/SettingsPageFrame';
@@ -52,6 +53,9 @@ const STATE_FILTERS: readonly IntegrationStateFilter[] = [
 
 export default function SettingsIntegrationsPage() {
   const t = useTranslations();
+  // The catalog for the chosen language loads after the first (English) render;
+  // `locale` is the dependency that changes when it does.
+  const { locale } = useLocaleSwitch();
   const params = useParams<{ schoolId: string }>();
   const schoolId = params?.schoolId ?? '';
   const { setSectionStatus } = useSettingsShellActions();
@@ -119,7 +123,7 @@ export default function SettingsIntegrationsPage() {
     // fresh function identity on every render, which would defeat the
     // memo and re-register the page in a loop. Copy is static per locale.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [connectedCount, attentionCount],
+    [locale, connectedCount, attentionCount],
   );
 
   return (
@@ -154,7 +158,7 @@ export default function SettingsIntegrationsPage() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('settings.cc.integrations.searchPlaceholder')}
-            className="w-full min-h-[42px] pl-9 pr-3 rounded-[10px] border border-slate-200 bg-white text-[13px] text-slate-900 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+            className="w-full min-h-[44px] md:min-h-[42px] pl-9 pr-3 rounded-[10px] border border-slate-200 bg-white text-[13px] text-slate-900 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
           />
         </div>
       </div>
@@ -228,7 +232,7 @@ function FilterChip({
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        'inline-flex items-center min-h-[32px] px-2.5 rounded-full border text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1',
+        'inline-flex items-center min-h-[44px] md:min-h-[32px] px-2.5 rounded-full border text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1',
         active ? 'border-transparent text-slate-900' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50',
       )}
       style={active ? { background: 'var(--brand-primary-soft)' } : undefined}
@@ -259,7 +263,7 @@ function CatalogRow({
     ? t(blurbKey)
     : entry.detail ?? t(`settings.cc.integrations.stateHelp.${entry.state}`);
   const actionCls =
-    'shrink-0 inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-[9px] border text-[12px] font-medium hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1';
+    'shrink-0 inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[36px] px-3 rounded-[9px] border text-[12px] font-medium hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1';
   const actionStyle = {
     color: 'var(--brand-primary)',
     borderColor: 'color-mix(in srgb, var(--brand-primary) 35%, white)',

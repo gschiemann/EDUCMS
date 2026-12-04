@@ -659,7 +659,7 @@
       "revertToDefault": "Volver al predeterminado"
     },
     "clever": {
-      "title": "Integración con Clever",
+      "title": "Sincronización del personal (Clever)",
       "subtitle": "Conecta la cuenta de Clever de tu distrito para sincronizar las cuentas del personal en VenueOS.",
       "adminOnly": "Solo los administradores de distrito pueden gestionar la integración con Clever.",
       "loadingStatus": "Cargando el estado de Clever…",
@@ -842,8 +842,8 @@
       "saveCount": "Guardar {count, plural, one {# cambio} other {# cambios}}",
       "noChanges": "Sin cambios",
       "discard": "Descartar",
-      "allSettings": "Toda la configuración",
-      "palettePlaceholder": "Buscar en Ajustes: prueba «logotipo» o «invitar»",
+      "allSettings": "Todos los ajustes",
+      "palettePlaceholder": "Buscar: «logotipo», «invitar»",
       "paletteLabel": "Buscar en Ajustes",
       "paletteEmpty": "Ningún ajuste coincide con “{query}”.",
       "paletteSwitchScope": "Cambiar alcance",
@@ -858,7 +858,11 @@
         "organization": {
           "label": "Organización",
           "description": "Nombre, dirección, logotipo, colores y ubicaciones.",
-          "keywords": "nombre, dirección, zona horaria, logotipo, colores, marca, ubicaciones, escuelas, privacidad"
+          "keywords": "nombre, dirección, zona horaria, logotipo, colores, marca, ubicaciones",
+          "scoped": {
+            "school": "escuelas, campus, plantel",
+            "privacy": "privacidad, privacidad de estudiantes, ferpa"
+          }
         },
         "emergency": {
           "label": "Emergencias",
@@ -873,7 +877,10 @@
         "connections": {
           "label": "Conexiones",
           "description": "IA, punto de venta, video en vivo y otros servicios.",
-          "keywords": "integraciones, ia, clave, punto de venta, menú, precios, video, transmisión, lista"
+          "keywords": "integraciones, ia, clave, punto de venta, menú, precios, video, transmisión",
+          "scoped": {
+            "rosters": "lista, clever"
+          }
         },
         "billing": {
           "label": "Plan y facturación",
@@ -969,7 +976,7 @@
         },
         "addLocation": {
           "label": "Agregar una ubicación",
-          "keywords": "ubicación, escuela, sitio, tienda"
+          "keywords": "ubicación, agregar ubicación, segunda ubicación, campus, escuela, sitio, tienda, sucursal"
         },
         "studentPrivacy": {
           "label": "Lo que las pantallas muestran sobre los estudiantes",
@@ -1005,7 +1012,7 @@
         },
         "sso": {
           "label": "Configurar el inicio de sesión único",
-          "keywords": "sso, okta, azure, entra, oidc"
+          "keywords": "sso, okta, azure, entra, oidc, google, microsoft"
         },
         "aiKey": {
           "label": "Agregar una clave de IA",
@@ -1025,7 +1032,7 @@
         },
         "plan": {
           "label": "Cambiar mi plan",
-          "keywords": "plan, mejorar, puestos, prueba"
+          "keywords": "plan, mejorar, puestos, prueba, cancelar"
         },
         "invoices": {
           "label": "Facturas y pago",
@@ -1054,11 +1061,46 @@
         "myLanguage": {
           "label": "Cambiar mi idioma",
           "keywords": "idioma, inglés, español, chino"
+        },
+        "screenPin": {
+          "label": "Definir el PIN de las pantallas",
+          "keywords": "pin, pin de pantalla, código de salida"
+        },
+        "removeUser": {
+          "label": "Quitar a un usuario",
+          "keywords": "quitar usuario, eliminar usuario, borrar usuario, desactivar, dar de baja"
+        },
+        "nextBill": {
+          "label": "Ver mi próxima factura",
+          "keywords": "próxima factura, próximo pago, renovación, cobro, cancelar"
+        },
+        "getPlayerApp": {
+          "label": "Obtener la app del reproductor",
+          "keywords": "apk, descargar, descarga, android, instalar, reproductor, app del reproductor, emparejar, vincular, tv box, caja de tv, pantalla nueva, nueva pantalla"
+        },
+        "screenUpdates": {
+          "label": "Actualizaciones del software de las pantallas",
+          "keywords": "actualizar, actualización, actualizaciones, software, versión"
+        },
+        "usbCopy": {
+          "label": "Descargar una lista a USB",
+          "keywords": "usb, sin conexión, sin internet, exportar, memoria usb"
+        },
+        "sportsData": {
+          "label": "Marcador y día de partido",
+          "keywords": "deportes, marcador, puntuación, partido, día de partido"
+        },
+        "my2Step": {
+          "label": "Configurar mi inicio de sesión en dos pasos",
+          "keywords": "2fa, mfa, dos pasos, autenticador, app de autenticación, código"
         }
       },
       "jobAreas": {
         "account": "Mi cuenta",
-        "activity": "Actividad"
+        "activity": "Actividad",
+        "screens": "Pantallas",
+        "playlists": "Listas",
+        "sports": "Deportes"
       },
       "status": {
         "ready": "Listo",
@@ -1084,7 +1126,10 @@
         "body": "{grantedBy} puede darte acceso.",
         "defaultGrantor": "Un administrador de la organización"
       },
-      "errorSummaryTitle": "No se pudo guardar"
+      "errorSummaryTitle": "No se pudo guardar",
+      "paletteEmptyHelp": "Buscar en la Ayuda",
+      "tabsScrollMore": "Mostrar más páginas",
+      "tabsScrollBack": "Mostrar páginas anteriores"
     },
     "cc": {
       "emergency": {
@@ -1287,7 +1332,7 @@
         "readOnly": "Solo lectura. Un administrador de la organización puede cambiar la marca.",
         "identityTitle": "Identidad",
         "identityDesc": "Se muestra en la navegación del panel, el inicio de sesión y las vistas compartidas.",
-        "viewUsage": "Ver dónde se usa",
+        "viewUsage": "Ver dónde se usa el logotipo",
         "hideUsage": "Ocultar dónde se usa",
         "usageTitle": "Dónde aparece esta marca",
         "usageDashboard": "Navegación, botones y estados de foco del panel.",
@@ -1320,9 +1365,9 @@
         "swatchGold": "Dorado",
         "appearanceTitle": "Apariencia de la aplicación",
         "appearanceDesc": "Conserva el carácter de la marca sin reducir el contraste operativo.",
-        "appearanceBranded": "Interfaz con la marca",
+        "appearanceBranded": "Usar nuestros colores en el panel",
         "appearanceBrandedDesc": "La marca aparece en la navegación, el foco y las acciones principales.",
-        "appearanceNeutral": "Operación neutra",
+        "appearanceNeutral": "Mantener el panel neutro",
         "appearanceNeutralDesc": "La marca se mantiene en la identidad mientras la interfaz operativa sigue siendo neutra.",
         "templatesTitle": "Plantillas",
         "templatesDesc": "Lleva esta marca a las plantillas de pantalla o elimina la marca por completo.",
@@ -1336,7 +1381,7 @@
         "previewUnsaved": "Sin guardar",
         "previewSaved": "Estado guardado",
         "previewLabel": "Vista previa de la marca en el panel",
-        "previewNeutralNote": "Operación neutra: el panel conserva la interfaz neutra. El color de marca sigue aplicándose a la identidad y a las plantillas que marques.",
+        "previewNeutralNote": "Panel neutro: el panel conserva su aspecto estándar. Tu color de marca se sigue aplicando al área del logotipo y a las plantillas que marques.",
         "appliesToLabel": "Se aplica a",
         "countLocations": "{count, plural, one {# ubicación} other {# ubicaciones}}",
         "countScreens": "{count, plural, one {# pantalla} other {# pantallas}}",
@@ -1392,7 +1437,7 @@
       "developer": {
         "editorTitle": "Claves de API y webhooks",
         "editorDesc": "Permite que tu propio software lea datos de VenueOS o reaccione a ellos.",
-        "deniedGrantedBy": "Un administrador de distrito o un superadministrador",
+        "deniedGrantedBy": "Un administrador de la organización",
         "systemTitle": "Acerca de este espacio de trabajo",
         "systemDesc": "Direcciones y número de compilación, por si el soporte de VenueOS los pide.",
         "apiKeysTitle": "Claves de API",
@@ -1423,7 +1468,61 @@
         "apiEndpoint": "Dirección de la API",
         "dashboardBuild": "Compilación del panel",
         "healthTitle": "Estado del servicio",
-        "healthBlurb": "Muestra si el servicio de VenueOS está activo y su compilación."
+        "healthBlurb": "Muestra si el servicio de VenueOS está activo y su compilación.",
+        "newKey": "Nueva clave",
+        "newWebhook": "Nuevo webhook",
+        "keysIntro": "Cada clave tiene un rol y solo puede hacer lo que ese rol puede hacer en el panel (acceso basado en roles). Puedes limitarla aún más eligiendo qué puede tocar. Las claves <b>caducan a los {days} días</b> de forma predeterminada (máximo {max} días); para reemplazar una, crea una clave nueva y revoca la anterior. Ninguna clave de API puede activar ni finalizar una emergencia: eso siempre requiere una persona con sesión iniciada.",
+        "createKeyFailed": "No se pudo crear la clave de API",
+        "revokeFailed": "No se pudo revocar la clave",
+        "createWebhookFailed": "No se pudo crear el webhook",
+        "deleteWebhookFailed": "No se pudo eliminar el webhook",
+        "genericError": "Algo salió mal.",
+        "deleteWebhookTitle": "¿Eliminar el webhook?",
+        "deleteWebhookMessage": "«{label}» dejará de recibir eventos. Esto no se puede deshacer.",
+        "delete": "Eliminar",
+        "revoke": "Revocar",
+        "keyCreated": "Clave creada. Cópiala ahora: no se volverá a mostrar.",
+        "webhookCreated": "Webhook creado. Copia ahora el secreto de firma: no se volverá a mostrar.",
+        "copy": "Copiar",
+        "copied": "Copiado",
+        "dismiss": "Cerrar",
+        "nameLabel": "Nombre",
+        "keyNamePlaceholder": "p. ej., Integración del sitio web",
+        "webhookNamePlaceholder": "p. ej., Avisos de alerta",
+        "roleLabel": "Rol",
+        "postUrl": "Dirección de envío (URL de POST)",
+        "scopeQuestion": "¿Qué puede tocar esta clave?",
+        "fullAccessOption": "Acceso total (sin límite)",
+        "fullAccessWarning": "Esta clave llegará a todo lo que su rol permite. Es mejor marcar solo lo que la integración necesita: una clave de acceso total filtrada entrega todo lo que el rol puede hacer.",
+        "scopeRead": "leer",
+        "scopeWrite": "escribir",
+        "nothingSelected": "Nada seleccionado: esta clave sería rechazada en todas partes. Marca al menos una opción.",
+        "createKey": "Crear clave",
+        "createWebhook": "Crear webhook",
+        "expiresIn": "Caduca en {days} días.",
+        "noKeys": "Aún no hay claves de API. Elige <b>Nueva clave</b> para crear una.",
+        "noWebhooks": "Aún no hay webhooks. Elige <b>Nuevo webhook</b> para recibir un aviso cuando ocurra algo.",
+        "webhooksIntro": "VenueOS envía JSON firmado a tu dirección cuando ocurre un evento que elegiste. Comprueba la cabecera <header></header> con el secreto de firma (HMAC-SHA256) que se muestra al crear el webhook.",
+        "eventsLabel": "Eventos de los que quieres recibir aviso",
+        "eventTriggered": "Emergencia activada",
+        "eventCleared": "Emergencia finalizada",
+        "colName": "Nombre",
+        "colPrefix": "Empieza por",
+        "colRole": "Rol",
+        "colScopes": "Puede tocar",
+        "colExpires": "Caduca",
+        "colLastUsed": "Último uso",
+        "colStatus": "Estado",
+        "scopeFull": "Acceso total",
+        "scopeFullHint": "Sin límite: llega a todo lo que este rol permite.",
+        "scopeNone": "Ninguno",
+        "scopeNoneHint": "No se concedió nada: toda solicitud es rechazada.",
+        "statusRevoked": "Revocada",
+        "statusActive": "Activa",
+        "expiryNever": "Nunca (clave antigua)",
+        "expiryExpired": "Caducada",
+        "expiryInDays": "en {days, plural, one {# día} other {# días}}",
+        "soon": "Pronto"
       },
       "people": {
         "editorTitle": "Personas",
@@ -1507,7 +1606,6 @@
         "mfaEnforceTurnOn": "Exigir doble factor",
         "mfaEnforceTurnOff": "Hacer opcional el doble factor",
         "mfaEnforceNoSignOutNote": "Esto no cierra la sesión de nadie. Se les pedirá en su próximo inicio de sesión.",
-        "mfaEnforceDistrictOnly": "Solo un administrador de distrito puede cambiar esto para toda la organización.",
         "mfaEnforceFailed": "No se pudo cambiar la configuración de doble factor de la organización.",
         "mfaPersonalNote": "Configurar tu propio autenticador es una tarea personal y está en",
         "ssoTitle": "Inicio de sesión único",
@@ -1695,7 +1793,11 @@
         "panicPhoneOffTitle": "¿Desactivar este teléfono de emergencia de {email}?",
         "panicPhoneOffMessage": "Deja de funcionar de inmediato. La persona solo podrá volver a configurarlo iniciando sesión en ese teléfono.",
         "panicPhoneOffConfirm": "Desactivar",
-        "panicPhoneOffFailed": "No se pudo desactivar este teléfono. Inténtelo de nuevo."
+        "panicPhoneOffFailed": "No se pudo desactivar este teléfono. Inténtelo de nuevo.",
+        "removeUserMessageNamed": "{email} perderá su acceso de {role} de inmediato. Puedes volver a invitarle más adelante.",
+        "addUserSubmit": "Agregar usuario",
+        "mfaEnforceOrgAdminOnly": "Solo un administrador de la organización puede cambiar esto para toda la organización.",
+        "ssoDomainPlaceholder": "tuempresa.com"
       },
       "overview": {
         "readinessTitle": "Preparación de la configuración",
@@ -2038,8 +2140,10 @@
         "oneScreenNow": "¿Necesitas actualizar una pantalla ahora? Ábrela en Pantallas y pulsa «Enviar actualización» en sus ajustes.",
         "openScreens": "Abrir Pantallas",
         "ownerConsoleLink": "Los ajustes de actualización de esta organización están en la consola del propietario",
-        "apkBody": "¿Vas a instalar una pantalla Android nueva? Instala la app del reproductor una vez:",
-        "apkLink": "Descargar la app del reproductor (APK)"
+        "apkBody": "¿Vas a instalar una pantalla Android o una TV box nueva? Instala en ella la app del reproductor una sola vez.",
+        "apkLink": "Descargar la app del reproductor (APK)",
+        "apkTitle": "App del reproductor para Android",
+        "apkAfter": "Abre esta página en la propia pantalla, o descarga el archivo y cópialo. Después la app muestra un código que se introduce en Pantallas > Emparejar pantalla."
       },
       "supportAccess": {
         "searchGive": "Dar acceso de soporte a VenueOS",
@@ -2229,7 +2333,8 @@
         "test-screen": "Pantalla de prueba en el navegador de un teléfono o computadora"
       },
       "downCheckFull": "Revisa la corriente y la conexión a internet de cada pantalla."
-    }
+    },
+    "quickActions": "Acciones rápidas"
   },
   "screens": {
     "title": "Pantallas",
@@ -3462,7 +3567,8 @@
       "srcBuildSerial": "información de compilación de Android",
       "srcGetSerial": "permiso de estado del teléfono de Android",
       "srcProp": "propiedad del sistema {key}"
-    }
+    },
+    "pairModalGetApp": "¿Aún no hay código en la pantalla? Descarga la app del reproductor (APK)"
   },
   "selection": {
     "selectItem": "Seleccionar {name}",
@@ -4010,7 +4116,7 @@
     "libReview": "Revisar",
     "libMenuSendForReview": "Enviar a revisión",
     "libMenuDuplicate": "Duplicar",
-    "libMenuExportUsb": "Exportar a USB",
+    "libMenuExportUsb": "Descargar a USB",
     "libMenuPublish": "Publicar",
     "libMenuRemove": "Eliminar lista",
     "libMoreActions": "Más acciones para {name}",
@@ -4077,7 +4183,7 @@
       "menuStop": "Detener en todas las pantallas",
       "menuStart": "Reanudar",
       "menuDuplicate": "Duplicar",
-      "menuUsb": "Exportar a USB",
+      "menuUsb": "Descargar a USB",
       "menuPublishLocations": "Publicar en ubicaciones",
       "menuRemove": "Eliminar lista",
       "moreFor": "Más acciones para {name}",
@@ -4460,7 +4566,7 @@
   },
   "streamingSso": {
     "settings": "Configuración",
-    "streamingHeading": "Transmisión",
+    "streamingHeading": "Video en vivo",
     "heroSubtitle": "Elige qué quieres reproducir. Nosotros nos encargamos de la configuración. Tu contenido aparece en el widget de transmisión en vivo de cualquier plantilla en segundos.",
     "quickStartTitle": "Inicio rápido: ¿qué quieres reproducir?",
     "connectedDropWidget": "Conectado. Arrastra un widget de transmisión en vivo a cualquier plantilla para reproducir.",
@@ -4503,7 +4609,7 @@
     "blocked": "Bloqueado",
     "externalDevice": "Dispositivo externo",
     "adapterPending": "Adaptador pendiente",
-    "selfServe": "Autoservicio",
+    "selfServe": "Lo configuras tú",
     "licenseRequired": "Lic. requerida",
     "noOverlayTooltip": "Se muestran los anuncios del proveedor; no se permiten superposiciones del local",
     "noOverlay": "sin superposición",
@@ -4586,8 +4692,8 @@
     "ssoHeading": "Inicio de sesión único (SSO)",
     "ssoSubtitle": "Conecta tu proveedor de identidad (Google Workspace, Microsoft Entra, Okta, ADFS) para que los administradores puedan iniciar sesión con su cuenta de trabajo.",
     "districtAdminAccessRequired": "Se requiere acceso de administrador de distrito",
-    "onlyDistrictAdmins": "Solo los administradores de distrito pueden configurar el SSO. Contacta a tu administrador de distrito.",
-    "spMetadata": "Metadatos del proveedor de servicios (entrégalos a tu IdP)",
+    "onlyDistrictAdmins": "Solo los administradores de la organización pueden configurar el inicio de sesión único. Pídeselo a tu administrador de la organización.",
+    "spMetadata": "Datos para tu proveedor de inicio de sesión (metadatos del proveedor de servicios)",
     "entityIdAudience": "ID de entidad / Audiencia",
     "oidcRedirectUri": "URI de redirección OIDC",
     "ssoEnabledForTenant": "El SSO está habilitado actualmente para esta organización.",
@@ -4666,7 +4772,7 @@
     "choosePlanToStart": "Elige un plan abajo para iniciar una suscripción y luego vuelve para gestionarla.",
     "contactSalesManageBilling": "Escribe a sales@venue-os.app para gestionar la facturación.",
     "couldntOpenBilling": "No se pudo abrir la facturación",
-    "posCatalogSync": "Sincronización de catálogo POS",
+    "posCatalogSync": "Punto de venta",
     "posHeroSubtitle": "Conecta tu punto de venta y tus menús mantendrán sus precios al día por sí solos.",
     "catalogSyncIsLive": "La sincronización de catálogo está activa",
     "catalogSyncLiveDetail": "para Square, Clover, Lightspeed y Shopify: conéctalos y tus menús actualizan sus precios automáticamente. Square también gestiona los artículos agotados.",
@@ -4690,9 +4796,9 @@
     "noLocationsFound": "No se encontraron ubicaciones en esta cuenta. Agrega tus ubicaciones primero y luego asigna cada tienda aquí.",
     "infoOnly": "Solo información",
     "partnership": "Alianza",
-    "selfServe": "Autoservicio",
+    "selfServe": "Lo configuras tú",
     "realtimeBadge": "⚡ en tiempo real",
-    "multiLoc": "multiubicación",
+    "multiLoc": "Varias ubicaciones",
     "connectProvider": "Conectar {name}",
     "providerDocumentation": "Documentación del proveedor",
     "connectorInDevelopment": "El conector de {name} está en desarrollo",
@@ -4804,10 +4910,16 @@
       "pickStore": "Elige al menos una tienda de Toast.",
       "needsAttention": "La conexión con Toast requiere atención",
       "mainAccount": "Cuenta principal",
-      "mapEveryStore": "Asigna cada tienda a la ubicación cuyas pantallas la muestran, para que cada tienda muestre sus propios precios de Toast.",
       "mapFailed": "No se pudo actualizar esta tienda."
     },
-    "priceCustom": "Personalizado"
+    "priceCustom": "Personalizado",
+    "mapEveryStoreNamed": "Asigna cada tienda a la ubicación cuyas pantallas la muestran, para que cada tienda muestre sus propios precios de {provider}.",
+    "storeLocationFor": "Ubicación para {store}",
+    "disconnectNamed": "Desconectar {name}",
+    "posStatusLabel": "{status, select, ACTIVE {Activa} PENDING {Pendiente} ERROR {Error} EXPIRED {Caducada} REVOKED {Desconectada} DISABLED {Desactivada} other {{status}}}",
+    "licenseStatusLabel": "{status, select, ACTIVE {Activo} TRIALING {Prueba} PAST_DUE {Pago vencido} CANCELED {Cancelado} CANCELLED {Cancelado} EXPIRED {Caducado} SUSPENDED {Suspendido} other {{status}}}",
+    "invoiceStatusLabel": "{status, select, paid {Pagada} open {Pendiente} draft {Borrador} void {Anulada} uncollectible {Incobrable} other {{status}}}",
+    "downloadPdf": "Descargar PDF"
   },
   "changePassword": {
     "title": "Cambiar contraseña",
@@ -5354,7 +5466,7 @@
     "hide": "Ocultar en esta ubicación",
     "unhide": "Dejar de ocultar en esta ubicación",
     "needsReconfirm": "La declaración cambió desde que se confirmó. Léala y confírmela de nuevo.",
-    "readOnly": "Solo un administrador de la escuela o del distrito puede cambiar esto.",
+    "readOnly": "Solo un administrador de la ubicación o de la organización puede cambiar esto.",
     "someone": "un administrador",
     "saving": "Guardando",
     "error": "No se pudo guardar; inténtelo de nuevo.",
@@ -6471,7 +6583,8 @@
       "endConfirmTitle": "¿Terminar el acceso de soporte de VenueOS?",
       "endConfirmBody": "VenueOS perderá el acceso a esta organización de inmediato. Puedes volver a darlo cuando quieras.",
       "endFailed": "No se pudo terminar el acceso. Inténtalo de nuevo."
-    }
+    },
+    "kindOther": "Otro acceso de soporte"
   },
   "switcher": {
     "needsAccess": "Requiere aprobación del cliente"
@@ -8793,5 +8906,10 @@
     "available": "Hay una versión nueva disponible",
     "reload": "Recargar",
     "later": "Más tarde"
+  },
+  "helpDrawer": {
+    "playerApp": "Obtener la app del reproductor (APK)",
+    "playerAppHint": "El instalador para una pantalla Android o una TV box.",
+    "setUpInOneSitting": "Configura tu {vertical, select, K12 {escuela} RESTAURANT {restaurante} QSR {restaurante} GYM {gimnasio} FITNESS {gimnasio} RETAIL {tienda} WORSHIP {parroquia} HOSPITALITY {hotel} BAR {bar} HEALTHCARE {clínica} CORPORATE {oficina} FASHION {boutique} other {recinto}} de una sola vez"
   }
 }

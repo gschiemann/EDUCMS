@@ -11,6 +11,10 @@
  * gone: the API signs every package with a key it mints itself, a paired
  * screen fetches that key with its own credential, and "Download to USB" sits
  * on every playlist. Old bookmarks and support links land on Playlists.
+ *
+ * 2026-12-04 — the one-line explanation used to vanish with the redirect; the
+ * visitor arrived on Playlists with no idea why. The redirect now carries
+ * `?from=usb` and Playlists shows the same line until it is dismissed.
  */
 
 import { useEffect } from 'react';
@@ -23,7 +27,7 @@ export default function UsbSettingsMovedPage() {
   const t = useTranslations('usbDelivery');
   const schoolId = params?.schoolId || '';
   useEffect(() => {
-    if (schoolId) router.replace(`/${schoolId}/playlists`);
+    if (schoolId) router.replace(`/${schoolId}/playlists?from=usb`);
   }, [router, schoolId]);
   return (
     <p role="status" className="p-6 text-sm text-slate-600">

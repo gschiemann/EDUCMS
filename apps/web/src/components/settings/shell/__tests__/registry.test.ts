@@ -154,7 +154,7 @@ describe('search jobs', () => {
 
   it('a person only finds what they can open', () => {
     const editorJobs = visibleJobs('CONTRIBUTOR', 'K12').map((j) => j.id);
-    expect(editorJobs).toEqual(['myPassword', 'myPasskey', 'myLanguage']);
+    expect(editorJobs).toEqual(['my2Step', 'myPassword', 'myPasskey', 'myLanguage']);
     expect(visibleJobs('SCHOOL_ADMIN', 'K12').map((j) => j.id)).not.toContain('apiKeys');
     expect(visibleJobs('DISTRICT_ADMIN', 'GYM').map((j) => j.id)).not.toContain('clever');
   });

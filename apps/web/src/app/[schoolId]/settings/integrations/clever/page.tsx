@@ -22,6 +22,7 @@
 import { useCallback, useEffect, useState, useMemo } from 'react';
 import { useParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { useLocaleSwitch } from '@/i18n/I18nProvider';
 import { RefreshCw, Users } from 'lucide-react';
 import { RoleGate } from '@/components/RoleGate';
 import { apiFetch } from '@/lib/api-client';
@@ -80,6 +81,9 @@ export default function CleverIntegrationPage() {
 
 function CleverIntegrationInner() {
   const t = useTranslations();
+  // The catalog for the chosen language loads after the first (English) render;
+  // `locale` is the dependency that changes when it does.
+  const { locale } = useLocaleSwitch();
   const params = useParams();
   const schoolId = params?.schoolId as string;
   const [status, setStatus] = useState<CleverStatus | null>(null);
@@ -158,7 +162,7 @@ function CleverIntegrationInner() {
     ? new Date(status.lastSync.syncCompletedAt ?? status.lastSync.syncStartedAt).toLocaleString()
     : null;
 
-  const searchItems = useMemo(() => ([{ label: t('settings.clever.title'), keywords: ['clever', 'roster', 'sis'] }] as const), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const searchItems = useMemo(() => ([{ label: t('settings.clever.title'), keywords: ['clever', 'roster', 'sis'] }] as const), [locale]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // MUST be memoized: <SettingsPageFrame> lists `context` / `searchItems`
   // in its registration effect's dependency array, so an inline node or a
@@ -185,7 +189,7 @@ function CleverIntegrationInner() {
     // fresh function identity on every render, which would defeat the
     // memo and re-register the page in a loop. Copy is static per locale.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [schoolId, state, reachable, lastSyncLabel],
+    [locale, schoolId, state, reachable, lastSyncLabel],
   );
 
   return (

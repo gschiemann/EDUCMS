@@ -77,6 +77,11 @@ export function BugReporterButton() {
     return !HIDDEN_PREFIXES.some((p) => pathname === p || pathname.startsWith(p));
   }, [pathname]);
 
+  // Settings rows end in a right-aligned action (Invite user, New key, Revoke,
+  // Download). On a phone the chip sat on top of them, so on Settings pages it
+  // moves to the left edge, where rows carry labels, not controls. Desktop is
+  // unchanged (md: classes).
+  const onSettings = /^\/[^/]+\/settings(\/|$)/.test(pathname);
   const isAdmin = !!user && ADMIN_ROLES.has(user.role);
   const shouldRender = mounted && isAdmin && isVisibleSurface;
 
@@ -137,7 +142,9 @@ export function BugReporterButton() {
           // overlay. ICON ONLY (2026-09-28, Greg): the "Report bug" pill sat
           // on top of the playlist page numbers; a 36px icon takes a third of
           // the room. The accessible name + tooltip carry the words.
-          className="fixed right-4 bottom-24 md:bottom-6 md:right-6 z-[70] inline-flex items-center justify-center w-9 h-9 rounded-full bg-slate-900 text-white shadow-lg hover:bg-slate-700 transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:ring-offset-2"
+          data-testid="bug-reporter-fab"
+          data-side={onSettings ? 'start' : 'end'}
+          className="fixed bottom-24 md:bottom-6 right-4 md:right-6 z-[70] max-md:data-[side=start]:right-auto max-md:data-[side=start]:left-4 inline-flex items-center justify-center w-9 h-9 rounded-full bg-slate-900 text-white shadow-lg hover:bg-slate-700 transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:ring-offset-2"
         >
           <Bug className="w-4 h-4" aria-hidden />
         </button>

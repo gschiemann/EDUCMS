@@ -299,7 +299,10 @@ export function PlaylistGalleryV2(props: PlaylistGalleryV2Props) {
           />
         }
         sort={
-          <div className="relative shrink-0 min-w-11 min-h-11 md:min-h-9 rounded-lg border border-slate-200 bg-white flex items-center gap-1.5 px-2.5 text-slate-700" title={tUi('sortValue', { label: t(`sort.${sort}`) })}>
+          // overflow-hidden: WebKit lays the invisible <select> out as wide as
+          // its longest option, which made the page 35 px wider than an iPhone
+          // and let it scroll sideways when a card menu took focus.
+          <div className="relative overflow-hidden shrink-0 min-w-11 min-h-11 md:min-h-9 rounded-lg border border-slate-200 bg-white flex items-center gap-1.5 px-2.5 text-slate-700" title={tUi('sortValue', { label: t(`sort.${sort}`) })}>
             <ArrowUpDown className="w-4 h-4" aria-hidden />
             <span className="hidden min-[1440px]:inline text-[13px] font-semibold">{t(`sort.${sort}`)}</span>
             <select

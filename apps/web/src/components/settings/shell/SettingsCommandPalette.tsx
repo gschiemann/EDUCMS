@@ -15,11 +15,15 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { useParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { Search, ChevronRight, UserRound, History } from 'lucide-react';
+import { Search, ChevronRight, UserRound, History, MonitorSmartphone, ListVideo, Trophy, LifeBuoy } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   areaById,
   areaHref,
+  scopedKeywordGroups,
+  SETTINGS_JOB_PLACES,
+  type SettingsAreaId,
+  type SettingsJobPlace,
   tabHref,
   visibleAreas,
   visibleJobs,
@@ -27,6 +31,17 @@ import {
 } from './registry';
 import { useSettingsShell, type SettingsSearchItem } from './SettingsShellContext';
 import { useTenantCopy } from '@/hooks/use-tenant-copy';
+import { scoreSearchMatch } from './searchMatch';
+import { OPEN_HELP_EVENT } from '@/components/help/open-help';
+
+const PLACE_ICON: Record<SettingsJobPlace, IconType> = {
+  account: UserRound,
+  activity: History,
+  screens: MonitorSmartphone,
+  playlists: ListVideo,
+  sports: Trophy,
+};
+const isPlace = (area: string): area is SettingsJobPlace => (SETTINGS_JOB_PLACES as readonly string[]).includes(area);
 
 type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
 
@@ -70,22 +85,19 @@ export function SettingsCommandPalette({
   const results = useMemo<PaletteResult[]>(() => {
     const q = query.trim().toLowerCase();
     const out: PaletteResult[] = [];
-    const scoreOf = (hay: readonly string[]) => {
-      if (!q) return 0;
-      let best = 0;
-      for (const h of hay) {
-        const s = h.toLowerCase();
-        if (s === q) best = Math.max(best, 100);
-        else if (s.startsWith(q)) best = Math.max(best, 80);
-        else if (s.includes(q)) best = Math.max(best, 50);
-      }
-      return best;
-    };
+    // Whole query first, then word by word in any order ("add location"
+    // finds "Add a location") — see searchMatch.ts.
+    const scoreOf = (hay: readonly string[]) => scoreSearchMatch(q, hay);
     const areas = visibleAreas(role, vertical);
 
     for (const area of areas) {
       const label = t(`settings.shell.areas.${area.id}.label`);
       const hay = [label, ...area.keywords, ...words(t(`settings.shell.areas.${area.id}.keywords`))];
+      // School-only synonyms ("ferpa", "clever") answer only for the customer
+      // types that have the page they point at.
+      for (const group of scopedKeywordGroups(area, vertical)) {
+        hay.push(...group.keywords, ...words(t(`settings.shell.areas.${area.id}.scoped.${group.id}`)));
+      }
       const score = q ? scoreOf(hay) : 1;
       if (score > 0) {
         out.push({
@@ -113,8 +125,8 @@ export function SettingsCommandPalette({
         const score = scoreOf([label, ...job.keywords, ...words(t(`settings.shell.jobs.${job.id}.keywords`))]);
         if (score <= 0) continue;
         const [path, anchor] = job.href.split('#');
-        const icon: IconType = job.area === 'account' ? UserRound : job.area === 'activity' ? History : areaById(job.area).icon;
-        const detail = job.area === 'account' || job.area === 'activity'
+        const icon: IconType = isPlace(job.area) ? PLACE_ICON[job.area] : areaById(job.area as SettingsAreaId).icon;
+        const detail = isPlace(job.area)
           ? t(`settings.shell.jobAreas.${job.area}`)
           : t(`settings.shell.areas.${job.area}.label`);
         out.push({ key: `job:${job.id}`, icon, label, detail, href: `/${slug}/${path}`, anchor, score: score + 2 });
@@ -241,7 +253,21 @@ export function SettingsCommandPalette({
         </div>
         <div id="sv-palette-list" ref={listRef} role="listbox" className="max-h-[52vh] overflow-y-auto py-1.5">
           {results.length === 0 && query.trim() && (
-            <div className="px-4 py-6 text-center text-[13px] text-slate-500">{t('settings.shell.paletteEmpty', { query })}</div>
+            <div className="px-4 py-6 text-center text-[13px] text-slate-500" data-testid="settings-palette-empty">
+              <p>{t('settings.shell.paletteEmpty', { query })}</p>
+              <button
+                type="button"
+                data-testid="settings-palette-help"
+                onClick={() => {
+                  setPaletteOpen(false);
+                  window.dispatchEvent(new CustomEvent(OPEN_HELP_EVENT, { detail: { query: query.trim() } }));
+                }}
+                className="mt-3 inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+              >
+                <LifeBuoy className="w-4 h-4" aria-hidden />
+                {t('settings.shell.paletteEmptyHelp')}
+              </button>
+            </div>
           )}
           {results.map((r, i) => {
             const Icon = r.icon;
@@ -250,6 +276,7 @@ export function SettingsCommandPalette({
                 key={r.key}
                 id={`sv-palette-${r.key}`}
                 role="option"
+                data-testid={`settings-palette-result-${r.key}`}
                 tabIndex={-1}
                 aria-selected={i === cursor}
                 onMouseEnter={() => setCursor(i)}

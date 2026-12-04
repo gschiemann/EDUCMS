@@ -110,7 +110,7 @@ describe('API keys & webhooks — permission', () => {
     setRole('SCHOOL_ADMIN');
     renderInShell(<DeveloperPage />);
     expect(screen.getByText(/You don’t have access to API keys & webhooks/)).toBeInTheDocument();
-    expect(screen.getByText(/A district or super administrator can give you access/)).toBeInTheDocument();
+    expect(screen.getByText(/An organization administrator can give you access/)).toBeInTheDocument();
     // No developer surface leaked into the denied view.
     expect(screen.queryByText('API keys')).not.toBeInTheDocument();
   });
@@ -154,7 +154,7 @@ describe('Integration test tool — owner console only', () => {
       path.join(__dirname, '../../../app/[schoolId]/settings/test-integrations/page.tsx'),
       'utf8',
     );
-    expect(src).toMatch(/redirect\('\/super\/test-integrations'\)/);
+    expect(src).toMatch(/role === 'SUPER_ADMIN'\) router\.replace\('\/super\/test-integrations'\)/);
   });
 
   it('runs in the owner console', async () => {

@@ -104,15 +104,16 @@ export function SettingsHome() {
         <h1 className="text-[26px] leading-[32px] md:text-[30px] md:leading-[36px] font-semibold tracking-[-.03em] text-slate-900">
           {t('nav.settings')}
         </h1>
-        <p className="mt-1 text-[13px] leading-[18px] text-slate-500 flex flex-wrap items-center gap-x-1.5">
+        {/* Two lines on a phone, one from sm up. The "·" used to be its own
+            flex item, so when the subtitle wrapped it was left hanging after
+            the organization name. */}
+        <p className="mt-1 text-[13px] leading-[18px] text-slate-500 flex flex-col gap-y-0.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-1.5">
           {tenantName && (
-            <>
-              <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
-                <Building2 className="w-3.5 h-3.5" aria-hidden />
-                {tenantName}
-              </span>
-              <span aria-hidden>·</span>
-            </>
+            <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+              <Building2 className="w-3.5 h-3.5 shrink-0" aria-hidden />
+              {tenantName}
+              <span aria-hidden className="hidden sm:inline font-normal text-slate-500">·</span>
+            </span>
           )}
           <span>{t('settings.shell.home.subtitle')}</span>
         </p>
