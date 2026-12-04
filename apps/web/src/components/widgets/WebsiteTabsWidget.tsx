@@ -41,6 +41,7 @@
  * focus ring uses `:focus`.
  */
 
+import { editorChromeLayerStyle } from './editor-chrome';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { sceneCss } from './scene-css';
 import { hasNativeBridge, nativeFire, nativeHas } from '@/app/player/nativeBridge';
@@ -708,11 +709,9 @@ export function WebsiteTabsWidget({ config, live }: { config: unknown; live?: bo
         <div
           data-testid="website-tabs-preview"
           style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            width: '100%',
-            height: '100%',
+            // Builder-only card with UI-sized type: keeps its size on the
+            // canvas, where the widget body is drawn through a transform.
+            ...editorChromeLayerStyle(),
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',

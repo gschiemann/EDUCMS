@@ -32,6 +32,12 @@ export interface CreateDraft {
   width: number;
   height: number;
   orientation: CreateOrientation;
+  /**
+   * "Will people touch this screen?" (2026-12-02). Optional so every existing
+   * caller and test that builds a draft without it means "no". Only the
+   * blank door reads it: a ready-made board already is, or is not, a kiosk.
+   */
+  touch?: boolean;
 }
 
 /**

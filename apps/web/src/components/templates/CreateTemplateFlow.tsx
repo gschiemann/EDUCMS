@@ -44,6 +44,8 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
+import { Segmented } from '@/components/ui/segmented';
 import {
   ArrowLeft, ChevronDown, ChevronRight, ImageIcon, Loader2, Monitor,
   Plus, Search, Smartphone, Sparkles, X,
@@ -123,6 +125,10 @@ export function CreateTemplateFlow(props: CreateTemplateFlowProps) {
   // filtered to the opposite of what the operator just clicked.
   const [size, setSize] = useState<{ w: number; h: number }>(DEFAULT_CANVAS.LANDSCAPE);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  // 2026-12-02 — nothing in this flow said a template could be a touch
+  // screen; the switch was at the bottom of Properties in the builder.
+  const [touch, setTouch] = useState(false);
+  const tTouch = useTranslations('touchBuild');
   const [customRes, setCustomRes] = useState(false);
   const [query, setQuery] = useState('');
   const [shown, setShown] = useState(PAGE_SIZE);
@@ -174,7 +180,8 @@ export function CreateTemplateFlow(props: CreateTemplateFlowProps) {
     width: size.w,
     height: size.h,
     orientation: orientationOfSize(size.w, size.h),
-  }), [name, description, category, size]);
+    touch,
+  }), [name, description, category, size, touch]);
 
   const matches = useMemo(() => selectCreatePresets<CreateFlowTemplate>({
     templates,
@@ -254,6 +261,25 @@ export function CreateTemplateFlow(props: CreateTemplateFlowProps) {
           Starting size {canvasLabel(size.w, size.h)}. You can change this any time.
         </p>
       </fieldset>
+
+      {/* A choose-one of two: the shared Segmented control (role="radiogroup",
+          arrow keys), with the chosen answer explained underneath. */}
+      <div className="space-y-2" data-create-touch="true">
+        <p className="block text-[13px] font-semibold text-slate-700">{tTouch('createQuestion')}</p>
+        <Segmented
+          value={touch ? 'yes' : 'no'}
+          onChange={(v) => setTouch(v === 'yes')}
+          ariaLabel={tTouch('createQuestion')}
+          fullWidthOnMobile
+          options={[
+            { value: 'no', label: tTouch('createNo') },
+            { value: 'yes', label: tTouch('createYes') },
+          ]}
+        />
+        <p className="text-[11px] text-slate-500" aria-live="polite">
+          {touch ? tTouch('createYesHint') : tTouch('createNoHint')}
+        </p>
+      </div>
 
       {/* ── Advanced: nothing removed, just no longer asked first ─────── */}
       <div className="rounded-xl border border-slate-200">

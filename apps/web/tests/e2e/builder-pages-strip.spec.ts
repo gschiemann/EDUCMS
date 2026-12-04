@@ -76,7 +76,8 @@ async function openBuilder(page: Page, interactive: boolean) {
   });
   await page.route(`**/templates/${TEMPLATE_ID}/scenes/*`, async (route) => {
     const m = route.request().method();
-    const id = route.request().url().split('/').pop()!;
+    // The page id is the last path segment; a delete carries `?zones=delete` (2026-12-02).
+    const id = new URL(route.request().url()).pathname.split('/').pop()!;
     const i = scenes.findIndex((s) => s.id === id);
     if (m === 'PUT' && i >= 0) {
       const patch = JSON.parse(route.request().postData() || '{}');

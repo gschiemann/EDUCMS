@@ -271,7 +271,9 @@ export const WIDGET_CATEGORIES: readonly WidgetCategory[] = [
     id: 'touch',
     label: 'Touch & interactive',
     blurb: 'Tap targets for a screen people can actually press.',
-    types: ['TOUCH_POINT'],
+    // 2026-12-02 — the real Button and Button list lead this row (they sat in
+    // "More" and, worse, produced an invisible hotspot when picked).
+    types: ['TOUCH_BUTTON', 'TOUCH_MENU', 'TOUCH_POINT'],
   },
   {
     id: 'venue',
@@ -418,7 +420,9 @@ const BASIC_MEDIA_IDS = new Set(['image-basic', 'video-basic', 'text-basic', 'im
 export function orderWidgetVariants(visible: readonly WidgetVariant[]): WidgetVariant[] {
   const first = new Map<string, WidgetVariant>();
   for (const v of visible) if (!first.has(String(v.widgetType)) || BASIC_MEDIA_IDS.has(v.id)) first.set(String(v.widgetType), v);
-  const front = EVERYDAY_WIDGET_TYPES.map(type => first.get(type)).filter((v): v is WidgetVariant => !!v);
+  // Within a list that holds them, the plain Button and Button list come
+  // before the long run of tap-tile variants (they are absent from most lists).
+  const front = [...EVERYDAY_WIDGET_TYPES, 'TOUCH_BUTTON', 'TOUCH_MENU'].map(type => first.get(type)).filter((v): v is WidgetVariant => !!v);
   const ids = new Set(front.map(v => v.id));
   return [...front, ...visible.filter(v => !ids.has(v.id))];
 }

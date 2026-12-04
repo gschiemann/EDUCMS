@@ -70,6 +70,8 @@ export function TemplateContentThumb({
   // Only what the thumbnail draws from — not every field of the template record.
   const artwork = {
     zones: template.zones,
+    // The start page only, for a template with pages (2026-12-02).
+    scenes: (template as { scenes?: Array<{ id: string; isDefault?: boolean; sortOrder?: number }> }).scenes,
     screenWidth: template.screenWidth,
     screenHeight: template.screenHeight,
     bgImage: template.bgImage,
