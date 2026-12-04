@@ -17,5 +17,10 @@ export interface CalendarFeedEvent {
   start: string;
   end: string | null;
   location: string | null;
+  /** A calendar DATE, not an instant: `start` is midnight UTC of that date.
+   *  Print it through calendar-feed-format.ts, never in the screen's zone. */
   allDay: boolean;
+  /** A time the calendar wrote without a usable time zone: `start` carries
+   *  the wall-clock time as if it were UTC and is printed as written. */
+  floating?: boolean;
 }

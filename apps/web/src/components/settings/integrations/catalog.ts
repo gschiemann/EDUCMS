@@ -454,7 +454,7 @@ export function brandVoiceEntry(
 
 export function cleverEntry(
   status: CleverStatusLike | null | undefined,
-  name = 'Clever roster sync',
+  name = 'Clever staff sync',
 ): IntegrationCatalogEntry {
   const route = FAMILY_ROUTES.clever;
   let state: IntegrationState;

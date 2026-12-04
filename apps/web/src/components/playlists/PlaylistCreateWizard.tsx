@@ -128,6 +128,7 @@ import {
 } from '@/lib/screen-faces';
 import { useUIStore } from '@/store/ui-store';
 import { exportPlaylistToUsb } from '@/lib/usb-export';
+import { usbFailureLabel } from './UsbExport';
 import { Usb } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ScaledTemplateThumbnail } from '@/components/templates/ScaledTemplateThumbnail';
@@ -1393,7 +1394,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
           });
           await appAlert({ title: tUsb('destinationTitle'), message: tUsb('doneZip', { name: usbName }), tone: 'info' });
         } catch (usbErr) {
-          await appAlert({ title: tUsb('destinationTitle'), message: tUsb('failed', { message: (usbErr as Error)?.message || '' }), tone: 'danger' });
+          await appAlert({ title: tUsb('destinationTitle'), message: usbFailureLabel(tUsb, usbErr), tone: 'danger' });
         }
       }
 

@@ -108,9 +108,12 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
+    # No APK FILE NAMES cross to publish-release as job outputs. GitHub drops
+    # any job output whose value contains a masked secret value ("Skip output
+    # ... since it may contain secret"), and since the 2026-11-08 rename the
+    # file names did: player-v1.1.68 was published with no files at all.
+    # publish-release finds the files in the downloaded artifacts instead.
     outputs:
-      player_apk_name: ${{ steps.locate.outputs.name }}
-      manager_apk_name: ${{ steps.locate-manager.outputs.name }}
       manager_version: ${{ steps.locate-manager.outputs.manager_version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -625,16 +628,29 @@ jobs:
           name: venueos-manager-apk
           path: dist/manager
 
-      - name: Confirm the downloaded files are the ones build-apk named
-        env:
-          PLAYER_APK: dist/player/${{ needs.build-apk.outputs.player_apk_name }}
-          MANAGER_APK: dist/manager/${{ needs.build-apk.outputs.manager_apk_name }}
+      # Each artifact holds exactly one APK, named for this release. Check the
+      # FILES themselves (-f, not -s: a non-empty directory passes -s, which is
+      # how an empty release got through once). Versions come from the tag
+      # and the checked-out versions.properties, never from job outputs.
+      - name: Confirm each artifact holds exactly one APK for this release
         run: |
           set -eu
-          for f in "$PLAYER_APK" "$MANAGER_APK"; do
-            [ -s "$f" ] || { echo "::error::missing artifact file $f"; exit 1; }
+          PLAYER_VERSION="${GITHUB_REF_NAME#player-v}"
+          MANAGER_VERSION="$(sed -n 's/^manager\.version=//p' apps/player/versions.properties | tr -d '[:space:]')"
+          check_one() {
+            dir="$1"; suffix="$2"
+            count=$(find "$dir" -maxdepth 1 -type f -name '*.apk' | wc -l)
+            [ "$count" -eq 1 ] || { echo "::error::$dir holds $count APK files; expected exactly 1"; ls -la "$dir" || true; exit 1; }
+            f=$(find "$dir" -maxdepth 1 -type f -name '*.apk')
+            [ -f "$f" ] && [ -s "$f" ] || { echo "::error::$f is missing or empty"; exit 1; }
+            case "$f" in
+              *"$suffix") ;;
+              *) echo "::error::$f is not the APK for this release (expected a name ending in $suffix)"; exit 1 ;;
+            esac
             ls -la "$f"
-          done
+          }
+          check_one dist/player "-player-v${PLAYER_VERSION}.apk"
+          check_one dist/manager "-manager-v${MANAGER_VERSION}.apk"
 
       # On tag push (player-v*) attach the APK to a GitHub Release so
       # /api/v1/player/apk/latest can resolve it without any Railway env
@@ -650,9 +666,13 @@ jobs:
       - name: Attach APKs to GitHub Release (on tag push)
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
+          # The step above proved each directory holds exactly one APK.
+          # fail_on_unmatched_files: a pattern that matches nothing fails the
+          # job instead of publishing a release with no files.
           files: |
-            dist/player/${{ needs.build-apk.outputs.player_apk_name }}
-            dist/manager/${{ needs.build-apk.outputs.manager_apk_name }}
+            dist/player/*.apk
+            dist/manager/*.apk
+          fail_on_unmatched_files: true
           tag_name: ${{ github.ref_name }}
           name: Player ${{ github.ref_name }}
           body: |
@@ -674,6 +694,25 @@ jobs:
             the Player asset automatically.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Read the release back: a release the API would serve as "latest" must
+      # carry the Player APK. Red here means attach the files by hand
+      # (gh release upload) before anyone relies on the release.
+      - name: Confirm the release carries both APKs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          # A few tries: the asset list can trail the upload by a moment.
+          for attempt in 1 2 3 4; do
+            names=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${GITHUB_REF_NAME}" --jq '.assets[].name')
+            if echo "$names" | grep -q -- "-player-v${GITHUB_REF_NAME#player-v}\.apk$" \
+              && echo "$names" | grep -q -- '-manager-v[0-9][0-9.]*\.apk$'; then break; fi
+            [ "$attempt" -lt 4 ] && sleep 5
+          done
+          echo "$names"
+          echo "$names" | grep -q -- "-player-v${GITHUB_REF_NAME#player-v}\.apk$" || { echo "::error::release ${GITHUB_REF_NAME} has no Player APK attached"; exit 1; }
+          echo "$names" | grep -q -- '-manager-v[0-9][0-9.]*\.apk$' || { echo "::error::release ${GITHUB_REF_NAME} has no Manager APK attached"; exit 1; }
 
       # ─── PUBLISH TO OBJECT STORAGE (efficiency audit P0-5, 2026-09-02) ───
       #
@@ -717,8 +756,11 @@ jobs:
           # both are mirrored. The uploader never overwrites: a Manager whose
           # version did not move in this release is already in the bucket and
           # is reported as "already published", not rewritten.
-          node scripts/upload-apks-to-storage.mjs --file "dist/player/${{ needs.build-apk.outputs.player_apk_name }}" --kind player
-          node scripts/upload-apks-to-storage.mjs --file "dist/manager/${{ needs.build-apk.outputs.manager_apk_name }}" --kind manager --version "$MANAGER_VERSION"
+          set -eu
+          PLAYER_FILE=$(find dist/player -maxdepth 1 -type f -name '*.apk')
+          MANAGER_FILE=$(find dist/manager -maxdepth 1 -type f -name '*.apk')
+          node scripts/upload-apks-to-storage.mjs --file "$PLAYER_FILE" --kind player
+          node scripts/upload-apks-to-storage.mjs --file "$MANAGER_FILE" --kind manager --version "$MANAGER_VERSION"
 
       - name: Note the storage publish in the summary
         run: |

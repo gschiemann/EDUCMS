@@ -14,7 +14,8 @@
  * thumbnail of the actual template instead of a squished mess.
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { zonesForPage } from '@/components/template-builder/pages';
 import { healPatternCss } from '@/lib/pattern-css';
 import dynamic from 'next/dynamic';
 import { templatePosterUrl } from '@/lib/template-poster';
@@ -39,10 +40,18 @@ interface Zone {
   x: number; y: number; width: number; height: number;
   zIndex?: number | null;
   defaultConfig?: any;
+  /** The page this zone is on (null / absent = shared, on every page). */
+  sceneId?: string | null;
 }
 
 interface Props {
   zones: Zone[];
+  /**
+   * The template's pages, when it has any (2026-12-02). A touch template's
+   * thumbnail then shows its START page — what a screen opens on — instead of
+   * every page drawn on top of the others. Omitted = every zone, as before.
+   */
+  scenes?: ReadonlyArray<{ id: string; isDefault?: boolean; sortOrder?: number }> | null;
   screenWidth: number;
   screenHeight: number;
   bgImage?: string | null;
@@ -107,9 +116,10 @@ function bgStyle(bgImage?: string | null, bgGradient?: string | null, bgColor?: 
  * image to show. */
 
 export function ScaledTemplateThumbnail({
-  zones, screenWidth, screenHeight, bgImage, bgGradient, bgColor, maxHeight = 150, freeze = false,
+  zones: allZones, scenes, screenWidth, screenHeight, bgImage, bgGradient, bgColor, maxHeight = 150, freeze = false,
   flush = false, fill = false,
 }: Props) {
+  const zones = useMemo(() => (scenes && scenes.length > 0 ? zonesForPage(allZones, scenes, null) : allZones), [allZones, scenes]);
   const outerRef = useRef<HTMLDivElement | null>(null);
   const [scale, setScale] = useState<number>(0);
   // If a board's static poster 404s (e.g. a custom board with no generated

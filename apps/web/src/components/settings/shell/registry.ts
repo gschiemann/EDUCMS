@@ -116,13 +116,35 @@ export interface SettingsAreaDefinition {
   tabs: readonly SettingsTabDefinition[];
   /** English search synonyms. Localized synonyms live in `settings.shell.areas.<id>.keywords`. */
   keywords: readonly string[];
+  /**
+   * Synonyms that only make sense for some customer types ("schools",
+   * "ferpa", "clever"). A restaurant searching "clever" used to be sent to an
+   * area with no such page. Search wording only — this hides no page and no
+   * tab. Localized: `settings.shell.areas.<id>.scoped.<scopeId>`.
+   */
+  scopedKeywords?: readonly SettingsScopedKeywords[];
+}
+
+export interface SettingsScopedKeywords {
+  id: string;
+  verticals: readonly string[];
+  keywords: readonly string[];
+}
+
+/** The scoped synonym groups of an area that apply to this customer type. */
+export function scopedKeywordGroups(area: SettingsAreaDefinition, vertical?: string | null): SettingsScopedKeywords[] {
+  return (area.scopedKeywords ?? []).filter((g) => !vertical || g.verticals.includes(vertical));
 }
 
 export const SETTINGS_AREAS: readonly SettingsAreaDefinition[] = [
   {
     id: 'organization',
     icon: Building2,
-    keywords: ['name', 'address', 'time zone', 'timezone', 'logo', 'colors', 'colours', 'brand', 'locations', 'schools', 'student privacy', 'ferpa', 'industry'],
+    keywords: ['name', 'address', 'time zone', 'timezone', 'logo', 'colors', 'colours', 'brand', 'locations', 'industry'],
+    scopedKeywords: [
+      { id: 'school', verticals: ['K12'], keywords: ['schools', 'campus'] },
+      { id: 'privacy', verticals: ['K12', 'SPORTS'], keywords: ['student privacy', 'ferpa'] },
+    ],
     // Logo & colors first: it is the day-1 job (name and industry are set at
     // signup), so the area opens where most people want to be.
     tabs: [
@@ -156,7 +178,8 @@ export const SETTINGS_AREAS: readonly SettingsAreaDefinition[] = [
   {
     id: 'connections',
     icon: Plug,
-    keywords: ['integrations', 'ai', 'ai key', 'openai', 'anthropic', 'gemini', 'pos', 'menu', 'square', 'toast', 'clover', 'lightspeed', 'shopify', 'stream', 'live video', 'hls', 'clever', 'roster'],
+    keywords: ['integrations', 'ai', 'ai key', 'openai', 'anthropic', 'gemini', 'pos', 'menu', 'square', 'toast', 'clover', 'lightspeed', 'shopify', 'stream', 'live video', 'hls'],
+    scopedKeywords: [{ id: 'rosters', verticals: ['K12'], keywords: ['clever', 'roster'] }],
     tabs: [
       { id: 'connections', section: 'integrations', path: 'integrations', matches: ['integrations', 'integrations/monetization', 'monetize'], roles: ADMIN_ROLES },
       { id: 'ai', section: 'integrations', path: 'ai', matches: ['ai', 'integrations/ai'], roles: ADMIN_ROLES },
@@ -202,6 +225,9 @@ export const HIDDEN_ROUTE_SECTIONS: Readonly<Record<string, SettingsSectionId>> 
   usb: 'player',
   security: 'security',
 };
+
+/** Old addresses that only forward somewhere outside Settings. */
+const REDIRECT_ONLY_ROUTES: ReadonlySet<string> = new Set(['imports']);
 
 /** Pages a visitor of ANY role may open (they render their own message). */
 const OPEN_TO_EVERY_ROLE: ReadonlySet<SettingsSectionId> = new Set<SettingsSectionId>(['player', 'security']);
@@ -279,6 +305,10 @@ export function routeAllowed(pathname: string, role: string | null | undefined):
   if (route) return roleAllows(route.tab.roles, role);
   const section = sectionForPathname(pathname);
   if (section && OPEN_TO_EVERY_ROLE.has(section)) return !!role;
+  // Redirect stubs must RENDER to redirect: `/settings/imports` forwards to
+  // Templates, which Editors and Viewers can open.
+  const first = (settingsSubpath(pathname) ?? '').split('/')[0];
+  if (REDIRECT_ONLY_ROUTES.has(first)) return !!role;
   return canSeeSettings(role);
 }
 
@@ -337,9 +367,13 @@ export function areaForSection(section: SettingsSectionId): SettingsAreaDefiniti
 // here are extra synonyms. `href` is a path under /[schoolId] (no leading
 // slug), optionally with a #anchor.
 
+/** Where a job lives when it is not one of the six Settings areas. */
+export type SettingsJobPlace = 'account' | 'activity' | 'screens' | 'playlists' | 'sports';
+export const SETTINGS_JOB_PLACES: readonly SettingsJobPlace[] = ['account', 'activity', 'screens', 'playlists', 'sports'];
+
 export interface SettingsJobDefinition {
   id: string;
-  area: SettingsAreaId | 'account' | 'activity';
+  area: SettingsAreaId | SettingsJobPlace;
   href: string;
   keywords: readonly string[];
   roles: readonly SettingsRole[];
@@ -350,7 +384,8 @@ export const SETTINGS_JOBS: readonly SettingsJobDefinition[] = [
   { id: 'changeLogo', area: 'organization', href: 'settings/branding', keywords: ['logo', 'brand', 'image'], roles: ADMIN_ROLES },
   { id: 'changeColors', area: 'organization', href: 'settings/branding', keywords: ['colors', 'colours', 'palette', 'theme'], roles: ADMIN_ROLES },
   { id: 'orgDetails', area: 'organization', href: 'settings/organization', keywords: ['name', 'address', 'time zone', 'timezone', 'industry'], roles: ORG_ADMIN_ROLES },
-  { id: 'addLocation', area: 'organization', href: 'settings/locations', keywords: ['location', 'school', 'site', 'store', 'branch'], roles: ORG_ADMIN_ROLES },
+  { id: 'addLocation', area: 'organization', href: 'settings/locations', keywords: ['location', 'add location', 'second location', 'another location', 'campus', 'school', 'site', 'store', 'branch'], roles: ORG_ADMIN_ROLES },
+  { id: 'screenPin', area: 'organization', href: 'settings/organization#screen-pin', keywords: ['pin', 'screen pin', 'exit code', 'lock screen'], roles: ORG_ADMIN_ROLES },
   { id: 'studentPrivacy', area: 'organization', href: 'settings/sports', keywords: ['ferpa', 'photo release', 'student names', 'minors'], roles: ADMIN_ROLES, verticals: ['K12', 'SPORTS'] },
   { id: 'alertMessages', area: 'emergency', href: 'settings/emergency#emergency-content', keywords: ['lockdown', 'evacuate', 'weather', 'message', 'wording', 'picture'], roles: ADMIN_ROLES },
   { id: 'whoCanSend', area: 'emergency', href: 'settings/people', keywords: ['panic', 'trigger', 'send alert', 'permission'], roles: ADMIN_ROLES },
@@ -358,17 +393,28 @@ export const SETTINGS_JOBS: readonly SettingsJobDefinition[] = [
   { id: 'floorPlans', area: 'emergency', href: 'screens?view=floor', keywords: ['floor plan', 'map', 'building'], roles: ADMIN_ROLES },
   { id: 'invite', area: 'team', href: 'settings/people?invite=1', keywords: ['invite', 'add user', 'add person', 'teammate', 'staff'], roles: ADMIN_ROLES },
   { id: 'changeRole', area: 'team', href: 'settings/people', keywords: ['role', 'permissions', 'editor', 'viewer', 'admin'], roles: ADMIN_ROLES },
+  { id: 'removeUser', area: 'team', href: 'settings/people', keywords: ['remove user', 'remove person', 'delete user', 'deactivate', 'offboard', 'left the company'], roles: ADMIN_ROLES },
   { id: 'require2Step', area: 'team', href: 'settings/people#mfa', keywords: ['2fa', 'mfa', 'two-step', 'two-factor', 'security'], roles: ADMIN_ROLES },
-  { id: 'sso', area: 'team', href: 'settings/people/sso', keywords: ['sso', 'single sign-on', 'okta', 'azure', 'entra', 'oidc'], roles: ORG_ADMIN_ROLES },
+  { id: 'sso', area: 'team', href: 'settings/people/sso', keywords: ['sso', 'single sign-on', 'okta', 'azure', 'entra', 'oidc', 'google', 'microsoft', 'saml'], roles: ORG_ADMIN_ROLES },
   { id: 'aiKey', area: 'connections', href: 'settings/ai', keywords: ['ai', 'openai', 'anthropic', 'gemini', 'key'], roles: ADMIN_ROLES },
   { id: 'connectPos', area: 'connections', href: 'settings/pos', keywords: ['pos', 'menu', 'prices', 'square', 'toast', 'clover', 'lightspeed', 'shopify'], roles: ADMIN_ROLES },
   { id: 'liveVideo', area: 'connections', href: 'settings/streaming', keywords: ['stream', 'live', 'video', 'hls', 'm3u8', 'tv'], roles: ADMIN_ROLES },
   { id: 'clever', area: 'connections', href: 'settings/integrations/clever', keywords: ['clever', 'roster', 'students', 'sis'], roles: ORG_ADMIN_ROLES, verticals: ['K12'] },
-  { id: 'plan', area: 'billing', href: 'settings/billing', keywords: ['plan', 'upgrade', 'seats', 'subscription', 'trial'], roles: ADMIN_ROLES },
+  { id: 'plan', area: 'billing', href: 'settings/billing', keywords: ['plan', 'upgrade', 'seats', 'subscription', 'trial', 'cancel', 'downgrade'], roles: ADMIN_ROLES },
+  { id: 'nextBill', area: 'billing', href: 'settings/billing', keywords: ['next bill', 'next payment', 'renewal', 'renews', 'charge', 'how much'], roles: ADMIN_ROLES },
   { id: 'invoices', area: 'billing', href: 'settings/billing#bill-invoices', keywords: ['invoice', 'receipt', 'payment', 'card'], roles: ADMIN_ROLES },
   { id: 'apiKeys', area: 'advanced', href: 'settings/developer', keywords: ['api', 'key', 'token', 'webhook', 'developer'], roles: ORG_ADMIN_ROLES },
   { id: 'supportAccess', area: 'advanced', href: 'settings/support-access', keywords: ['support', 'help', 'venueos', 'remote access'], roles: ADMIN_ROLES },
   { id: 'activity', area: 'activity', href: 'audit', keywords: ['audit', 'history', 'log', 'who changed', 'activity'], roles: ADMIN_ROLES },
+  // Jobs that live OUTSIDE Settings. The search is where people look first
+  // ("usb", "update", "apk"), so it answers and sends them to the right place.
+  // `settings/player` is the preserved note page that carries the installer;
+  // it stays out of the menu (owner decision 3) and is found by search.
+  { id: 'getPlayerApp', area: 'screens', href: 'settings/player#player-app', keywords: ['apk', 'download', 'android', 'install', 'installer', 'player', 'player app', 'app', 'pair', 'tv box', 'media player', 'fire tv', 'new screen', 'set up a screen', 'sideload'], roles: ADMIN_ROLES },
+  { id: 'screenUpdates', area: 'screens', href: 'settings/player', keywords: ['update', 'updates', 'software', 'version', 'upgrade player', 'firmware', 'auto-update'], roles: ADMIN_ROLES },
+  { id: 'usbCopy', area: 'playlists', href: 'playlists', keywords: ['usb', 'offline', 'export', 'no internet', 'thumb drive', 'flash drive', 'usb stick'], roles: ADMIN_ROLES },
+  { id: 'sportsData', area: 'sports', href: 'sports', keywords: ['sports', 'scoreboard', 'score', 'game', 'game day', 'schedule', 'team'], roles: ADMIN_ROLES, verticals: ['K12', 'SPORTS'] },
+  { id: 'my2Step', area: 'account', href: 'account#sec-mfa', keywords: ['2fa', 'mfa', 'two-step', '2-step', '2 step', 'two-factor', 'authenticator', 'authenticator app', 'totp', 'code'], roles: ALL_ROLES },
   { id: 'myPassword', area: 'account', href: 'account#sec-password', keywords: ['password', 'change password'], roles: ALL_ROLES },
   { id: 'myPasskey', area: 'account', href: 'account#sec-passkeys', keywords: ['passkey', 'face id', 'touch id', 'windows hello', 'fingerprint'], roles: ALL_ROLES },
   { id: 'myLanguage', area: 'account', href: 'account#account-language', keywords: ['language', 'spanish', 'español', 'chinese', '中文'], roles: ALL_ROLES },

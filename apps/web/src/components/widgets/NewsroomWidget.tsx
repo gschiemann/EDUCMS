@@ -101,8 +101,12 @@ export function NewsroomWidget({
   config?: Record<string, any>;
   /** Local review harness only, never read from saved zone config. */ previewData?: NewsResult[];
 }) {
-  const scopes = newsroomScopes(config.coverage);
-  const typedLocation = String(config.newsLocation || "94583").trim();
+  // Local news needs a place someone set. With none there is no local
+  // request and no local column: the look never picks a place of its own.
+  const typedLocation = String(config.newsLocation || "").trim();
+  const scopes = newsroomScopes(config.coverage).filter(
+    (scope) => scope !== "local" || typedLocation !== "" || !!previewData,
+  );
   const [location, setLocation] = useState(typedLocation);
   useEffect(() => {
     const timer = setTimeout(() => setLocation(typedLocation), 600);
@@ -121,7 +125,7 @@ export function NewsroomWidget({
   // The server shares and paces searches. Edition responses use the cached index.
   const local = useChannel(
     "local",
-    !previewData && scopes.includes("local"),
+    !previewData && scopes.includes("local") && location !== "",
     location,
     sources,
     0,
@@ -274,7 +278,7 @@ export function NewsroomWidget({
       <header className="nr-masthead">
         <div>
           <div className="nr-edition" data-field-jump="edition" style={fieldStyle(config, "edition")}>
-            {scopes.includes("local") ? place : "Newsroom"}{" "}
+            {scopes.includes("local") && place ? place : "Newsroom"}{" "}
             <span> / {config.strapline ?? "Your world. In focus."}</span>
           </div>
           <div

@@ -1,27 +1,38 @@
 ---
 title: How to pair a new screen
 category: Screens
-updated: 2026-10-26
-excerpt: Turn an Android display, media player, Chromebook, or any browser-capable screen into a VenueOS display in a few minutes.
+updated: 2026-11-30
+excerpt: Turn a supported Android display, media player or LED controller, or a Chromebook or PC browser, into a VenueOS display in a few minutes.
 ---
 
 # How to pair a new screen
 
-VenueOS doesn't require special hardware. Any device with a modern web browser can become a signage display.
+VenueOS has no proprietary hardware to buy. It runs as an app on the Android display classes listed below, and in a desktop or ChromeOS browser on a best-effort basis.
 
 ## Supported devices
 
+**Supported — Android displays running the VenueOS player app.** The player app is built for these display classes:
+
+- Goodview commercial displays: G43, GUQ55, GUQ65 and M86 (Android 11), M43 (Android 13), and one Goodview LCD model on Android 9
+- Goodview DH43 double-sided display (Rockchip rk3288, Android 7.1)
+- MAXHUB L55VEC (Android 13)
+- Specific Rockchip-based media players and all-in-one displays: the rk3288 models on Android 7.1 and one rk3328 media player on Android 11. Other Rockchip devices are not covered — ask us for the model list
+- NovaStar Taurus LED controllers (Android 11)
+
+**Best effort — desktop and ChromeOS browsers.** The player also runs as a web page, `https://venue-os.app/player`, in a current browser on:
+
 - Chromebooks and Chromeboxes in kiosk mode
-- Fire TV sticks, Roku (with web browser), Apple TV
-- Smart TVs with built-in Chromium browsers (Samsung, LG, Sony)
-- Raspberry Pi 4+ running Chromium in kiosk mode
-- Any Windows, macOS, or Linux computer in full-screen browser mode
+- Windows, macOS or Linux computers in full-screen browser mode, including a Raspberry Pi 4 or newer running Chromium in kiosk mode
+
+A browser screen plays the same content and receives the same alerts while its page is open. The main limits are that VenueOS cannot wake it from standby, and that there is no player app on it for us to update remotely — keeping the browser open and up to date is up to you. Other features that depend on the player app are not available in a browser either.
+
+**Anything else — ask us first.** If your display is not on these lists, contact support before you buy or mount it and we will tell you whether it can run the player.
 
 ## Pairing steps
 
 The code is shown **on the screen**, and you enter it **in the dashboard**:
 
-1. **Start the player on the display.** On an Android display or a VenueOS media player, install and open the player app (the **Screens → Connect a screen** card has a download link and QR code). On a Chromebook, PC or smart TV with a browser, open `https://venue-os.app/player`. Either way the screen shows a 6-character pairing code and a QR code.
+1. **Start the player on the display.** On an Android display or a VenueOS media player, install and open the player app (the **Screens → Connect a screen** card has a download link and QR code). On a Chromebook or PC, open `https://venue-os.app/player` in the browser. Either way the screen shows a 6-character pairing code and a QR code.
 2. **Pair it in the dashboard.** Go to **Screens** and click **Pair Screen**, then type the code from the screen — or scan the QR code on the screen with your phone and confirm there.
 3. Give the screen a name (for example "Front Entrance TV") and, optionally, a screen group, then click **Pair**.
 4. The display flips from the pairing code to a Connected splash, and its card in the dashboard goes **Online** within a few seconds.

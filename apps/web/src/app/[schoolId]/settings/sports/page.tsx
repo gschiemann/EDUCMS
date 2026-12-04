@@ -15,6 +15,7 @@
 import { useMemo } from 'react';
 import { useParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { useLocaleSwitch } from '@/i18n/I18nProvider';
 import { ShieldCheck } from 'lucide-react';
 import { SettingsPageFrame } from '@/components/settings/shell/SettingsPageFrame';
 import { ContextAction, ContextModule, EditorHead } from '@/components/settings/shell/primitives';
@@ -25,6 +26,9 @@ export default function SportsSettingsPage() {
   const params = useParams();
   const schoolId = String(params?.schoolId || '');
   const t = useTranslations();
+  // The catalog for the chosen language loads after the first (English) render;
+  // `locale` is the dependency that changes when it does.
+  const { locale } = useLocaleSwitch();
   const { data: tenant } = useTenant();
   const orgName = (tenant as { name?: string } | undefined)?.name ?? '';
 
@@ -39,7 +43,7 @@ export default function SportsSettingsPage() {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
+    [locale],
   );
   const context = useMemo(
     () => (
@@ -49,7 +53,7 @@ export default function SportsSettingsPage() {
     ),
     // `t` changes identity every render; the copy is static per locale.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [schoolId],
+    [locale, schoolId],
   );
 
   return (

@@ -1,6 +1,6 @@
 /**
  * Download a playlist for a USB drive — the ONE implementation every surface
- * uses (playlists menu "Export to USB", the playlist page's "Download to USB",
+ * uses (playlists menu "Download to USB", the playlist page's "Download to USB",
  * the create wizard's "USB drive" destination).
  *
  * Greg, 2026-10-22: "make the USB process super simple … just allow people to
@@ -32,6 +32,30 @@ export function canWriteToUsbFolder(): boolean {
   return typeof window !== 'undefined' && 'showDirectoryPicker' in window;
 }
 
+/**
+ * The API prepares one USB export at a time. This is its "another export is
+ * being prepared" answer (429, `code: USB_EXPORT_BUSY`) — retryable, and shown
+ * with its own sentence rather than as a failure of this playlist.
+ */
+export class UsbExportBusyError extends Error {
+  constructor() {
+    super('An export is already being prepared; try again in a minute.');
+    this.name = 'UsbExportBusyError';
+  }
+}
+
+/**
+ * The API gives one export a fixed time to be prepared. This is its "took too
+ * long" answer (503, `code: USB_EXPORT_TIMED_OUT`), shown with its own
+ * translated sentence.
+ */
+export class UsbExportTimedOutError extends Error {
+  constructor() {
+    super('This playlist took too long to prepare for USB. Try again.');
+    this.name = 'UsbExportTimedOutError';
+  }
+}
+
 /** Ask the API for the signed package. */
 export async function fetchUsbBundle(args: {
   token: string | null | undefined;
@@ -56,7 +80,9 @@ export async function fetchUsbBundle(args: {
     }),
   });
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}) as { message?: string });
+    const body: { code?: string; message?: string } = await res.json().catch(() => ({}));
+    if (body.code === 'USB_EXPORT_BUSY') throw new UsbExportBusyError();
+    if (body.code === 'USB_EXPORT_TIMED_OUT') throw new UsbExportTimedOutError();
     throw new Error(body.message || `HTTP ${res.status}`);
   }
   return res.arrayBuffer();

@@ -14,6 +14,10 @@
  * after boot (a loud log line either way) and on demand at GET /billing/config-check.
  */
 import { PLAN_PRICES } from './ai-plan';
+import { keyModeOf } from './billing-readiness';
+
+/** Secret-key mode from its prefix (defined in billing-readiness.ts, which also reads it). */
+export { keyModeOf };
 
 export type PriceSlot = 'STRIPE_PRICE_MONTHLY' | 'STRIPE_PRICE_ANNUAL' | 'STRIPE_PRICE_MONTHLY_AI' | 'STRIPE_PRICE_ANNUAL_AI';
 
@@ -143,14 +147,6 @@ export interface PriceCheckSummary {
   slots: PriceSlotResult[];
   /** Problems that are about the slots together, not one price. */
   problems: string[];
-}
-
-/** Secret-key mode from its prefix. Never logs or returns the key itself. */
-export function keyModeOf(secretKey: string | null | undefined): 'test' | 'live' | 'unknown' {
-  const k = (secretKey ?? '').trim();
-  if (/^(sk|rk)_live_/.test(k)) return 'live';
-  if (/^(sk|rk)_test_/.test(k)) return 'test';
-  return 'unknown';
 }
 
 export function summarizePriceCheck(slots: PriceSlotResult[], keyMode: 'test' | 'live' | 'unknown'): PriceCheckSummary {

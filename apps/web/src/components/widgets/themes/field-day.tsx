@@ -18,7 +18,8 @@
 
 import { useEffect, useState } from 'react';
 import { resolveCountdownTarget } from '../countdown-utils';
-import { fetchWeather, getWMO } from '../weather-api';
+import { useLiveWeather, withDegrees } from '../use-live-weather';
+import { SampleStamp } from '../v2/_shared/live-data-truth';
 import { FitText } from './FitText';
 import { EditableText } from './EditableText';
 import { sceneCss } from '../scene-css';
@@ -245,19 +246,21 @@ export function FieldDayClock({ config, compact }: { config: any; compact?: bool
 // WEATHER — shield-shaped badge
 // ═══════════════════════════════════════════════════════════
 export function FieldDayWeather({ config, compact }: { config: any; compact?: boolean }) {
-  const location = config?.location || 'Springfield';
-  const isCelsius = config?.units === 'celsius';
-  const [weather, setWeather] = useState<any>(null);
-  useEffect(() => { fetchWeather(location, isCelsius).then(setWeather); }, [location, isCelsius]);
-  const temp = weather ? weather.temp : (config?.tempF ?? '--');
-  const cond = weather ? getWMO(weather.weatherCode).label : (config?.condition || 'Loading').toString();
+  // The shared live-weather hook: one request per place and units, a
+  // 15-minute refresh, °C/°F from the zone's setting, and a dash — never a
+  // place nobody set, never "Loading" — when there is no reading.
+  const live = useLiveWeather(config);
+  const temp = live.temp;
+  const cond = live.condition;
+  // Condition art states a condition, so it is drawn only for a real one.
+  const sky = live.available && cond !== '';
   const low = cond.toLowerCase();
   const isSnow    = low.includes('snow') || low.includes('flurr');
   const isStorm   = low.includes('storm') || low.includes('thunder');
   const isRain    = !isSnow && !isStorm && (low.includes('rain') || low.includes('drizzle') || low.includes('shower'));
   const isOvercast = !isRain && !isSnow && !isStorm && (low.includes('overcast') || low.includes('cloudy'));
   const isClear   = !isOvercast && !isRain && !isSnow && !isStorm && (low.includes('clear') || low.includes('sun') || low.includes('fair'));
-  const isPartly  = !isClear && !isOvercast && !isRain && !isSnow && !isStorm;
+  const isPartly  = sky && !isClear && !isOvercast && !isRain && !isSnow && !isStorm;
   return (
     <div className="absolute top-0 right-0 bottom-0 left-0 flex items-center justify-center" style={{ padding: '4%' }}>
       <svg viewBox="0 0 640 720" width="100%" height="100%" preserveAspectRatio="xMidYMid meet"
@@ -270,7 +273,7 @@ export function FieldDayWeather({ config, compact }: { config: any; compact?: bo
           fill={FD.gold} stroke={FD.ink} strokeWidth="6" />
         {/* condition icon */}
         <g transform="translate(320 280)">
-          {isSnow ? (
+          {!sky ? null : isSnow ? (
             <g>
               <circle r="90" fill={FD.white} stroke={FD.ink} strokeWidth="8" />
               <g stroke={FD.navy} strokeWidth="8" strokeLinecap="round">
@@ -342,9 +345,10 @@ export function FieldDayWeather({ config, compact }: { config: any; compact?: bo
         <rect x="140" y="500" width="360" height="110" rx="24" fill="none" stroke={FD.gold} strokeWidth="6" />
         <text x="320" y="578" textAnchor="middle" fontFamily={FD_FONT_DISPLAY}
           fontSize={compact ? "78" : "66"} fill={FD.white}>
-          {temp}°{compact ? '' : ` · ${cond.toUpperCase().slice(0, 10)}`}
+          {withDegrees(temp)}{compact || !cond ? '' : ` · ${cond.toUpperCase().slice(0, 10)}`}
         </text>
       </svg>
+      {live.sample && <SampleStamp />}
     </div>
   );
 }

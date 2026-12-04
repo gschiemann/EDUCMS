@@ -23,7 +23,8 @@ import { useEffect, useState } from 'react';
 import { FitText } from './FitText';
 import { EditableText } from './EditableText';
 import { resolveCountdownTarget } from '../countdown-utils';
-import { fetchWeather, getWMO } from '../weather-api';
+import { useLiveWeather, withDegrees } from '../use-live-weather';
+import { SampleStamp } from '../v2/_shared/live-data-truth';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL
   ? process.env.NEXT_PUBLIC_API_URL.replace(/\/$/, '')
@@ -286,13 +287,14 @@ export function SeniorCountdownClock({ config, compact }: { config: any; compact
 // WEATHER — parchment card with 6 engraving-style icons
 // ═══════════════════════════════════════════════════════════
 export function SeniorCountdownWeather({ config, compact }: { config: any; compact?: boolean }) {
-  const location  = config.location || 'Springfield';
-  const isCelsius = config.units === 'celsius';
-  const [weather, setWeather] = useState<any>(null);
-  useEffect(() => { fetchWeather(location, isCelsius).then(setWeather); }, [location, isCelsius]);
-
-  const temp = weather ? weather.temp : (config.tempF ?? '--');
-  const cond = weather ? getWMO(weather.weatherCode).label : (config.condition || 'Loading…');
+  // The shared live-weather hook: one request per place and units, a
+  // 15-minute refresh, °C/°F from the zone's setting, and a dash — never a
+  // place nobody set, never "Loading" — when there is no reading.
+  const live = useLiveWeather(config);
+  const temp = live.temp;
+  const cond = live.condition;
+  // Condition art states a condition, so it is drawn only for a real one.
+  const sky = live.available && cond !== '';
 
   const low      = (cond || '').toLowerCase();
   const isSnow   = low.includes('snow') || low.includes('flurr');
@@ -357,7 +359,7 @@ export function SeniorCountdownWeather({ config, compact }: { config: any; compa
     </g>
   );
 
-  const icon = isSnow ? SnowIcon : isStorm ? StormIcon : isRain ? RainIcon : isOvercast ? CloudIcon : isClear ? SunIcon : PartlyIcon;
+  const icon = !sky ? null : isSnow ? SnowIcon : isStorm ? StormIcon : isRain ? RainIcon : isOvercast ? CloudIcon : isClear ? SunIcon : PartlyIcon;
 
   return (
     <div className="absolute top-0 right-0 bottom-0 left-0 flex items-center justify-center" style={{ padding: '4%' }}>
@@ -384,7 +386,7 @@ export function SeniorCountdownWeather({ config, compact }: { config: any; compa
           <div style={{ flex: !compact ? '1 1 62%' : '1 1 100%', minHeight: 0 }}>
             <FitText max={140} min={14} wrap={false}
               style={{ fontWeight: 700, color: SCD.navyDark, letterSpacing: '-0.02em' }}>
-              {temp}°
+              {withDegrees(temp)}
             </FitText>
           </div>
           {!compact && (
@@ -397,6 +399,7 @@ export function SeniorCountdownWeather({ config, compact }: { config: any; compa
           )}
         </div>
       </div>
+      {live.sample && <SampleStamp />}
     </div>
   );
 }

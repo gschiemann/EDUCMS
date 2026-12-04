@@ -68,7 +68,7 @@ export const metadata: Metadata = {
   // operating system for any venue's screens + safety surfaces
   // rather than a school-only signage tool.
   title: 'VenueOS',
-  description: 'Operating system for venues — content, screens, and emergency response on every display.',
+  description: 'Operating system for venues — content, screens, and emergency alerts on your screens.',
   // 2026-05-14 — PWA wiring (Phase 1 of MOBILE_APP_ROADMAP.md). The
   // manifest opts the dashboard into Add-to-Home-Screen on iOS / Android,
   // applies the indigo theme color to the status bar, and surfaces a

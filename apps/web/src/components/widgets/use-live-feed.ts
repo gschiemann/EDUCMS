@@ -62,6 +62,8 @@ interface RssApiResponse {
 
 interface IcsApiResponse {
   events: CalendarFeedEvent[];
+  /** The API could not refresh the calendar and sent its last good copy. */
+  stale?: boolean;
   meta: { recurringEventCount: number; recurrenceExpansionDays: number; hasUnexpandedRecurrence: boolean };
 }
 
@@ -195,6 +197,9 @@ export interface LiveIcsResult {
   events: CalendarFeedEvent[] | null;
   loading: boolean;
   error: boolean;
+  /** True while the events shown are the API's last good copy of a calendar
+   *  it cannot refresh — the caller must not call that "connected". */
+  stale?: boolean;
   meta: IcsApiResponse['meta'] | null;
 }
 
@@ -209,6 +214,7 @@ export function useLiveIcsFeed(feedUrl: string | undefined): LiveIcsResult {
     events: data?.events ?? null,
     loading,
     error,
+    stale: data?.stale === true,
     meta: data?.meta ?? null,
   };
 }

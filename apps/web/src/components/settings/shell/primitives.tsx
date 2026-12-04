@@ -160,7 +160,7 @@ export function EditorSection({
 /** Small outlined action used in section headings ("View usage"). */
 export function SectionAction({ children, onClick, href, className }: { children: ReactNode; onClick?: () => void; href?: string; className?: string }) {
   const cls = cn(
-    'inline-flex items-center gap-1.5 min-h-[32px] px-2.5 rounded-lg text-[12px] font-medium whitespace-nowrap border transition-colors',
+    'inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[32px] px-2.5 rounded-lg text-[12px] font-medium whitespace-nowrap border transition-colors',
     'hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1',
     className,
   );
@@ -206,7 +206,7 @@ export function ContextModule({
 /** Full-width outlined rail action ("Preview affected surfaces"). */
 export function ContextAction({ children, onClick, href }: { children: ReactNode; onClick?: () => void; href?: string }) {
   const cls =
-    'mt-2.5 w-full min-h-[36px] inline-flex items-center justify-center rounded-[9px] border text-[12px] font-medium hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1';
+    'mt-2.5 w-full min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center rounded-[9px] border text-[12px] font-medium hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1';
   const style = { color: 'var(--brand-primary)', borderColor: 'color-mix(in srgb, var(--brand-primary) 35%, white)' } as const;
   if (href) {
     return (

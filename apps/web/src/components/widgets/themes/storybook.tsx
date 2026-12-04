@@ -22,7 +22,8 @@ import { EditableText } from './EditableText';
 
 import { useEffect, useState } from 'react';
 import { resolveCountdownTarget } from '../countdown-utils';
-import { fetchWeather, getWMO } from '../weather-api';
+import { useLiveWeather, withDegrees } from '../use-live-weather';
+import { SampleStamp } from '../v2/_shared/live-data-truth';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ? process.env.NEXT_PUBLIC_API_URL.replace(/\/$/, '') : 'http://localhost:8080';
 function resolveUrl(url: string | undefined | null): string {
@@ -305,12 +306,14 @@ export function StorybookClock({ config, compact }: { config: any; compact?: boo
 // WEATHER — parchment corner sketch with condition-aware ink illustration
 // ═══════════════════════════════════════════════════════════
 export function StorybookWeather({ config, compact }: { config: any; compact?: boolean }) {
-  const location = config.location || 'Springfield';
-  const isCelsius = config.units === 'celsius';
-  const [weather, setWeather] = useState<any>(null);
-  useEffect(() => { fetchWeather(location, isCelsius).then(setWeather); }, [location, isCelsius]);
-  const temp = weather ? weather.temp : (config.tempF ?? '--');
-  const cond = weather ? getWMO(weather.weatherCode).label : (config.condition || 'Loading…');
+  // The shared live-weather hook: one request per place and units, a
+  // 15-minute refresh, °C/°F from the zone's setting, and a dash — never a
+  // place nobody set, never "Loading" — when there is no reading.
+  const live = useLiveWeather(config);
+  const temp = live.temp;
+  const cond = live.condition;
+  // Condition art states a condition, so it is drawn only for a real one.
+  const sky = live.available && cond !== '';
 
   const low = (cond || '').toLowerCase();
   const isSnow = low.includes('snow') || low.includes('flurr');
@@ -318,7 +321,7 @@ export function StorybookWeather({ config, compact }: { config: any; compact?: b
   const isRain = !isSnow && !isStorm && (low.includes('rain') || low.includes('drizzle') || low.includes('shower'));
   const isOvercast = !isRain && !isSnow && !isStorm && (low.includes('overcast') || low.includes('cloudy'));
   const isClear = !isOvercast && !isRain && !isSnow && !isStorm && (low.includes('clear') || low.includes('sun') || low.includes('fair'));
-  const isPartly = !isClear && !isOvercast && !isRain && !isSnow && !isStorm;
+  const isPartly = sky && !isClear && !isOvercast && !isRain && !isSnow && !isStorm;
 
   // Ink + watercolor wash illustrations — centered around (350, 180)
   const CLOUD = "M-120 30 Q-160 30 -160 0 Q-160 -40 -120 -40 Q-105 -80 -55 -80 Q0 -110 55 -80 Q110 -85 130 -30 Q170 -30 170 10 Q170 50 130 50 L-110 50 Q-120 50 -120 30 Z";
@@ -422,7 +425,7 @@ export function StorybookWeather({ config, compact }: { config: any; compact?: b
           <div style={{ flex: !compact ? '1 1 68%' : '1 1 100%', minHeight: 0 }}>
             <FitText max={300} min={12} wrap={false}
               style={{ fontWeight: 800, color: SB.ink, letterSpacing: '-0.02em' }}>
-              {temp}°
+              {withDegrees(temp)}
             </FitText>
           </div>
           {!compact && (
@@ -435,6 +438,7 @@ export function StorybookWeather({ config, compact }: { config: any; compact?: b
           )}
         </div>
       </div>
+      {live.sample && <SampleStamp />}
     </div>
   );
 }

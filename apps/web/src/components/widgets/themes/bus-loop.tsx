@@ -142,7 +142,7 @@ export function BusLoopWeather({ config, compact }: { config: any; compact?: boo
         </span>
       </div>
       <span data-field="location" style={{ fontFamily: BL_FONT, fontSize: 'clamp(0.8rem, 6cqh, 2rem)', color: BL.textMuted, fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: '0.1em', marginTop: '2cqh', whiteSpace: 'pre-wrap' as const }}>
-        {config.location || (live.sample ? 'Springfield' : '')}
+        {config.location || ''}
       </span>
       {live.sample && <SampleStamp />}
     </div>
