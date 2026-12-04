@@ -230,7 +230,7 @@ export function SettingsLocationsPage() {
                     value={name}
                     onChange={(e) => onNameChange(e.target.value)}
                     placeholder={sample.exampleName}
-                    className="w-full min-h-[42px] px-3 rounded-[9px] border border-slate-200 bg-white text-[13px] text-slate-900 focus:outline-none focus:ring-2 focus:ring-offset-1"
+                    className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-200 bg-white text-[13px] text-slate-900 focus:outline-none focus:ring-2 focus:ring-offset-1"
                   />
                 </div>
                 <div>
@@ -253,7 +253,7 @@ export function SettingsLocationsPage() {
                     type="button"
                     onClick={resetForm}
                     disabled={submitting}
-                    className="min-h-[38px] px-3 rounded-[9px] border border-slate-200 text-[13px] font-medium text-slate-600 hover:bg-white"
+                    className="min-h-[44px] md:min-h-[38px] px-3 rounded-[9px] border border-slate-200 text-[13px] font-medium text-slate-600 hover:bg-white"
                   >
                     {t('settings.common.cancel')}
                   </button>
@@ -261,7 +261,7 @@ export function SettingsLocationsPage() {
                     type="button"
                     onClick={submit}
                     disabled={submitting || !name.trim()}
-                    className="min-h-[38px] px-3 rounded-[9px] text-[13px] font-medium text-[var(--brand-primary-ink)] disabled:opacity-60 inline-flex items-center gap-1.5"
+                    className="min-h-[44px] md:min-h-[38px] px-3 rounded-[9px] text-[13px] font-medium text-[var(--brand-primary-ink)] disabled:opacity-60 inline-flex items-center gap-1.5"
                     style={{ background: 'var(--brand-primary)' }}
                   >
                     {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />}
@@ -285,16 +285,18 @@ export function SettingsLocationsPage() {
               {/* The primary account is always the first location. Its name and
                   address are edited in Organization — one job per editor — so
                   this row links there rather than owning a second form. */}
-              <li className="flex items-center gap-3 min-h-[56px] px-3 py-2 rounded-[11px] border border-slate-200 bg-slate-50/60">
+              {/* Phone: the name gets its own line above the action (it was cut
+                  to "Lincoln El…" beside the button). */}
+              <li className="flex flex-wrap items-center gap-x-3 gap-y-2 min-h-[56px] px-3 py-2 rounded-[11px] border border-slate-200 bg-slate-50/60" data-testid="cc-location-primary">
                 <Home className="w-4 h-4 text-slate-500 shrink-0" aria-hidden />
-                <span className="min-w-0 flex-1">
-                  <strong className="block text-[13px] font-medium text-slate-900 truncate">
+                <span className="min-w-0 flex-1 basis-[calc(100%-2rem)] sm:basis-0">
+                  <strong className="block text-[13px] font-medium text-slate-900 [overflow-wrap:anywhere] sm:truncate">
                     {primaryName || '—'}
                     <span className="ml-2 align-middle text-[11px] font-medium px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">
                       {t('settings.cc.locations.primaryBadge')}
                     </span>
                   </strong>
-                  <span className="block text-[12px] text-slate-500 truncate">
+                  <span className="block text-[12px] text-slate-500 [overflow-wrap:anywhere] sm:truncate">
                     {tenant?.address || t('settings.cc.locations.noAddress')}
                   </span>
                 </span>
@@ -304,7 +306,7 @@ export function SettingsLocationsPage() {
                 <button
                   type="button"
                   onClick={() => navigate(settingsHref(schoolId, 'organization'))}
-                  className="shrink-0 inline-flex items-center gap-1.5 min-h-[36px] px-2.5 rounded-[9px] border border-slate-200 text-[12px] font-medium text-slate-600 hover:bg-white"
+                  className="shrink-0 inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[36px] px-2.5 rounded-[9px] border border-slate-200 text-[12px] font-medium text-slate-600 hover:bg-white"
                 >
                   <Pencil className="w-3.5 h-3.5" aria-hidden />
                   {t('settings.cc.locations.editPrimary')}
@@ -324,10 +326,10 @@ export function SettingsLocationsPage() {
                       type="button"
                       onClick={() => switchToTenant({ id: row.id, slug: row.slug })}
                       disabled={!!switchingId || isRemoving}
-                      className="flex-1 min-w-0 flex items-center justify-between gap-4 text-left disabled:opacity-60 disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 rounded-[9px]"
+                      className="flex-1 min-w-0 flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4 text-left disabled:opacity-60 disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 rounded-[9px]"
                     >
-                      <span className="min-w-0">
-                        <strong className="block text-[13px] font-medium text-slate-900 truncate">{row.name}</strong>
+                      <span className="min-w-0 max-w-full">
+                        <strong className="block text-[13px] font-medium text-slate-900 [overflow-wrap:anywhere] sm:truncate">{row.name}</strong>
                         <span className="block text-[12px] text-slate-500 font-mono truncate">/{row.slug}</span>
                         {/* 2026-10-24 — the location's time zone: set here, or automatic
                             from its address. Shown only when the API answered one. */}
@@ -363,8 +365,8 @@ export function SettingsLocationsPage() {
                       aria-label={t('settings.cc.locations.removeLabel', { name: row.name })}
                       className={
                         isConfirming
-                          ? 'shrink-0 inline-flex items-center gap-1 min-h-[36px] px-2.5 rounded-[9px] bg-red-600 text-white text-[12px] font-medium hover:bg-red-700'
-                          : 'shrink-0 grid place-items-center w-9 h-9 rounded-[9px] text-slate-400 hover:text-red-600 hover:bg-red-50'
+                          ? 'shrink-0 inline-flex items-center gap-1 min-h-[44px] md:min-h-[36px] px-2.5 rounded-[9px] bg-red-600 text-white text-[12px] font-medium hover:bg-red-700'
+                          : 'shrink-0 grid place-items-center w-11 h-11 md:w-9 md:h-9 rounded-[9px] text-slate-400 hover:text-red-600 hover:bg-red-50'
                       }
                     >
                       {isRemoving ? (

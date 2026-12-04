@@ -1,3 +1,4 @@
+import { clearSceneLinksInStoredConfig } from './scene-links';
 import {
   Controller, Get, Post, Put, Delete, Body, Param, Query,
   UseGuards, Request, HttpException, HttpStatus, Header, Logger,
@@ -17,7 +18,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RbacGuard } from '../auth/rbac.guard';
 import { RequireRoles } from '../auth/roles.decorator';
-import { AppRole } from '@cms/database';
+import { AppRole, Prisma } from '@cms/database';
 import { SYSTEM_TEMPLATE_PRESETS } from './system-presets';
 import { FITNESS_TEMPLATE_PRESETS } from './fitness-presets';
 import { verticalMatchOr, QUARANTINED_PRESET_IDS } from './ensure-system-presets';
@@ -797,8 +798,15 @@ export class TemplatesController {
             zIndex: true,
             sortOrder: true,
             defaultConfig: true,
+            // 2026-12-02 — which page the zone is on, so a card thumbnail can
+            // draw the START page of a touch template instead of every page
+            // on top of the others. One short id per zone.
+            sceneId: true,
           },
         },
+        // …and which page is the start page (three small fields per page;
+        // most templates have none).
+        scenes: { orderBy: { sortOrder: 'asc' }, select: { id: true, isDefault: true, sortOrder: true } },
         // playlists: how many playlists use this as their layout. The gallery
         // reads it so the delete confirm can say "in use" up front (one popup)
         // instead of a generic confirm followed by a second "delete anyway".
@@ -1290,6 +1298,11 @@ export class TemplatesController {
     @Request() req: any,
     @Param('id') id: string,
     @Param('sceneId') sceneId: string,
+    // 2026-12-02 — `?zones=delete`: the page's own widgets go with it. Without
+    // the flag the behaviour is unchanged (they move to the default page), so
+    // an older client keeps working. The builder sends it: "delete this page"
+    // piling its five widgets onto Home was never what the operator asked for.
+    @Query('zones') zonesMode?: string,
   ) {
     const tpl = await this.assertOwnedTemplate(id, req.user.tenantId);
     const scene = await (this.prisma.client as any).templateScene.findFirst({
@@ -1316,12 +1329,59 @@ export class TemplatesController {
       where: { templateId: tpl.id, sceneId } as any,
       select: { id: true },
     });
+    const deleteZones = zonesMode === 'delete';
+    const doomedIds = zonesOnDeletedScene.map((z: { id: string }) => z.id);
+    // A button that opened this page must not keep pointing at it: on a
+    // screen a "Go to page" whose page is gone shows only the shared widgets,
+    // i.e. a blank screen. Cleared in both modes — the dangling link was
+    // never a behaviour anyone chose.
+    const tapZones = await this.prisma.client.templateZone.findMany({
+      where: { templateId: tpl.id, NOT: { touchAction: { equals: Prisma.DbNull } } } as any,
+      select: { id: true, touchAction: true } as any,
+    });
+    const danglingIds = (tapZones as unknown as Array<{ id: string; touchAction?: unknown }>)
+      .filter((z) => {
+        const a = z.touchAction as { type?: unknown; target?: unknown } | null;
+        return !!a && typeof a === 'object' && a.type === 'goto-scene' && a.target === sceneId;
+      })
+      .map((z) => z.id)
+      .filter((zoneId) => !(deleteZones && doomedIds.includes(zoneId)));
+    // The same link kept INSIDE a widget: a Button list row's "Opens page" (or
+    // an older row's action) and an older Button's own action. The screen
+    // follows those too (scene-links.ts), so they are cleared the same way.
+    const linkWidgets = await this.prisma.client.templateZone.findMany({
+      where: { templateId: tpl.id, widgetType: { in: ['TOUCH_MENU', 'TOUCH_BUTTON'] } } as any,
+      select: { id: true, defaultConfig: true } as any,
+    });
+    // `defaultConfig` is stored as a JSON string; a row that does not parse is
+    // left exactly as it is.
+    const configFixes = (linkWidgets as unknown as Array<{ id: string; defaultConfig?: string | null }>)
+      .filter((z) => !(deleteZones && doomedIds.includes(z.id)))
+      .map((z) => ({ id: z.id, ...clearSceneLinksInStoredConfig(z.defaultConfig, sceneId) }))
+      .filter((z) => z.cleared > 0);
     await this.prisma.client.$transaction(async (tx: any) => {
+      // Zones first when they are going: the scene FK is ON DELETE SET NULL,
+      // which would turn them into shared zones for an instant otherwise.
+      if (deleteZones && doomedIds.length > 0) {
+        await tx.templateZone.deleteMany({ where: { id: { in: doomedIds }, templateId: tpl.id } });
+      }
       await tx.templateScene.delete({ where: { id: sceneId } });
-      if (def && zonesOnDeletedScene.length > 0) {
+      if (!deleteZones && def && doomedIds.length > 0) {
         await tx.templateZone.updateMany({
-          where: { id: { in: zonesOnDeletedScene.map((z: { id: string }) => z.id) } },
+          where: { id: { in: doomedIds } },
           data: { sceneId: def.id },
+        });
+      }
+      if (danglingIds.length > 0) {
+        await tx.templateZone.updateMany({
+          where: { id: { in: danglingIds }, templateId: tpl.id },
+          data: { touchAction: Prisma.DbNull },
+        });
+      }
+      for (const fix of configFixes) {
+        await tx.templateZone.updateMany({
+          where: { id: fix.id, templateId: tpl.id },
+          data: { defaultConfig: fix.stored },
         });
       }
     });
@@ -1329,7 +1389,10 @@ export class TemplatesController {
       via: 'scene-delete',
       sceneId,
       sceneName: scene.name,
-      zonesReassigned: zonesOnDeletedScene.length,
+      zonesReassigned: deleteZones ? 0 : doomedIds.length,
+      zonesDeleted: deleteZones ? doomedIds.length : 0,
+      linksCleared: danglingIds.length,
+      rowLinksCleared: configFixes.reduce((n, z) => n + z.cleared, 0),
     });
     return { ok: true };
   }

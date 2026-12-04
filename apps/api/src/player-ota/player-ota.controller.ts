@@ -2418,12 +2418,31 @@ export async function resolveLatestReleaseInfo(callerAbi?: string): Promise<Rele
       .filter((x) => x.sortKey > 0)
       .sort((a, b) => b.sortKey - a.sortKey);
 
-    if (playerReleases.length === 0) {
+    // A player-v* release with no Player APK attached is not "the latest
+    // Player": its upload failed or is still running (the release exists a
+    // few seconds before its files). Taking it anyway turned /apk/latest into
+    // a 503 and every update check into "up to date" until someone attached
+    // the files — player-v1.1.68, 2026-12-03, shipped with none. Serve the
+    // newest release that carries one; a screen already past it is still
+    // "up to date" (semverGte), so this never offers a downgrade.
+    const withPlayerApk = playerReleases.find((x) =>
+      releaseHasPlayerApk(x.release.assets),
+    );
+    if (playerReleases.length > 0 && withPlayerApk !== playerReleases[0]) {
+      const tagOf = (r: { tag_name?: string; name?: string }) =>
+        (r.tag_name || r.name || '').trim();
+      const skipped = tagOf(playerReleases[0].release);
+      const served = withPlayerApk ? tagOf(withPlayerApk.release) : 'none';
+      resolveLogger.warn(
+        `[ota] newest player release ${skipped} has no Player APK attached; serving ${served} until it does`,
+      );
+    }
+    if (!withPlayerApk) {
       releaseAssetsCache = { assets: [], tag: '', fetchedAt: now };
       releaseInfoCache = { info: null, fetchedAt: now };
       return null;
     }
-    const playerRelease = playerReleases[0].release;
+    const playerRelease = withPlayerApk.release;
     const tag = (playerRelease.tag_name || playerRelease.name || '').trim();
     releaseAssetsCache = { assets: playerRelease.assets || [], tag, fetchedAt: now };
   }
@@ -2455,6 +2474,16 @@ export async function resolveLatestReleaseInfo(callerAbi?: string): Promise<Rele
     releaseInfoCache = { info, fetchedAt: now };
   }
   return info;
+}
+
+/** True when a release's assets include a Player APK (any `.apk` that is not the Manager). */
+export function releaseHasPlayerApk(
+  assets: Array<{ name?: string }> | undefined | null,
+): boolean {
+  return (assets || []).some((a) => {
+    const name = String(a?.name || '');
+    return /\.apk$/i.test(name) && !isManagerAssetName(name);
+  });
 }
 
 /** A release asset that is the Manager APK (`…manager-v<x.y.z>.apk`, any file-name prefix). */

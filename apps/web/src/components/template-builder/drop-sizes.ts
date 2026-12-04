@@ -69,6 +69,9 @@ const WIDGET_TYPE_DROP_SIZE: Record<string, DropSize> = {
   ICON: { w: 10, h: 16 },
   SHAPE: { w: 25, h: 25 },
   DECORATION: { w: 60, h: 55 },
+  // 2026-12-02 — the plain Button: wide, short, readable from across a lobby.
+  TOUCH_BUTTON: { w: 40, h: 10 },
+  TOUCH_MENU: { w: 40, h: 36 },
 };
 
 /**

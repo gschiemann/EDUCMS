@@ -11,6 +11,7 @@
 // hairline elements. Contrast / 8-ft font-size / brand-palette checks are a
 // fast-follow once the per-widget config keys are confirmed (see BUILD-LOG).
 import type { Zone } from './types';
+import { configPageLinks, unreachablePages } from './pages';
 
 export type SuggestionSeverity = 'warn' | 'tip';
 
@@ -26,6 +27,14 @@ export interface Suggestion {
   detail: string;
   /** Optional one-tap fix: a zone patch applied via updateZone(zoneId, patch, true). */
   fix?: { label: string; patch: Partial<Zone> };
+  /** The page this is about, when it is about a page (the panel opens it). */
+  sceneId?: string;
+  /**
+   * Message keys in the `touchBuild` namespace for the rules added 2026-12-02
+   * (en + es + zh). `title` / `detail` above stay filled in English so a
+   * caller without a translator still has words.
+   */
+  i18n?: { title: string; detail: string; values: Record<string, string | number> };
 }
 
 export interface SuggestionInput {
@@ -33,6 +42,8 @@ export interface SuggestionInput {
   screenWidth: number;
   screenHeight: number;
   isTouchEnabled: boolean;
+  /** The template's pages. Omitted = the page checks do not run. */
+  scenes?: ReadonlyArray<{ id: string; name: string; isDefault?: boolean; sortOrder?: number }>;
 }
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
@@ -47,6 +58,21 @@ const TINY_PCT = 3; // below this in either dimension is almost always a mistake
 const TEXT_WIDGETS = new Set(['TEXT', 'RICH_TEXT', 'ANNOUNCEMENT', 'TICKER', 'QUOTE', 'HEADLINE']);
 const OVERLAP_MIN_RATIO = 0.35; // intersection ≥35% of the smaller block = a real collision
 
+/**
+ * A zone a visitor reads as a button and that needs a "When tapped" of its
+ * own: the Button widget, and the visible tap tiles. Not the QR tile (a
+ * phone scans it), and not the Button list (each row links itself).
+ */
+function isPlainButton(z: Zone): boolean {
+  const type = String(z.widgetType || '').toUpperCase();
+  // A Button saved with its own `action` (before "When tapped" moved to the
+  // zone) still works on the screen: TouchButtonWidget fires it.
+  if (type === 'TOUCH_BUTTON') return !(z.defaultConfig as { action?: { type?: unknown } } | null | undefined)?.action?.type;
+  if (type !== 'TOUCH_POINT') return false;
+  const variant = String((z.defaultConfig as { variant?: unknown } | null | undefined)?.variant || 'hotspot').toLowerCase().replace(/^touch-/, '');
+  return variant !== 'qr';
+}
+
 function zoneLabel(z: Zone): string {
   const n = (z.name || '').trim();
   if (n) return n;
@@ -58,9 +84,69 @@ function zoneLabel(z: Zone): string {
  * Pure + synchronous — safe to call on every render (cheap; O(zones)).
  */
 export function computeSuggestions(input: SuggestionInput): Suggestion[] {
-  const { zones, screenWidth, screenHeight, isTouchEnabled } = input;
+  const { zones, screenWidth, screenHeight, isTouchEnabled, scenes } = input;
   const out: Suggestion[] = [];
   if (!Array.isArray(zones) || zones.length === 0) return out;
+
+  // ── Touch wiring (2026-12-02) ──────────────────────────────────────────
+  // Review said "no issues" on a template whose button did nothing and whose
+  // page no button could reach. Size and overlap are not the only ways a
+  // touch screen fails.
+  if (isTouchEnabled && Array.isArray(scenes)) {
+    const known = new Set(scenes.map((s) => s.id));
+    for (const z of zones) {
+      const label = zoneLabel(z);
+      const action = z.touchAction as { type?: string; target?: string } | null | undefined;
+      if (action?.type === 'goto-scene' && scenes.length > 0 && !known.has(String(action.target || ''))) {
+        out.push({
+          id: `deadlink:${z.id}`, severity: 'warn', zoneId: z.id,
+          title: `Opens a page that is gone: ${label}`,
+          detail: 'This button opens a page that was deleted. Pick another page under “When tapped”.',
+          i18n: { title: 'reviewDeadLinkTitle', detail: 'reviewDeadLinkBody', values: { name: label } },
+        });
+        continue;
+      }
+      // The same dead link kept INSIDE the widget: a Button list row's "Opens
+      // page", an older row's action, an older Button's own action. The screen
+      // follows those too, onto a page that is not there (2026-12-03).
+      const deadInside = scenes.length > 0 ? configPageLinks(z.defaultConfig).filter((l) => !known.has(l.target)) : [];
+      for (const link of deadInside) {
+        if (link.row < 0) {
+          out.push({
+            id: `deadlink:${z.id}`, severity: 'warn', zoneId: z.id,
+            title: `Opens a page that is gone: ${label}`,
+            detail: 'This button opens a page that was deleted. Pick another page under “When tapped”.',
+            i18n: { title: 'reviewDeadLinkTitle', detail: 'reviewDeadLinkBody', values: { name: label } },
+          });
+        } else {
+          const row = link.label || String(link.row + 1);
+          out.push({
+            id: `deadrow:${z.id}:${link.row}`, severity: 'warn', zoneId: z.id,
+            title: `Opens a page that is gone: ${label} › ${row}`,
+            detail: 'This row opens a page that was deleted. Pick another page for it under “Opens page”.',
+            i18n: { title: 'reviewDeadRowTitle', detail: 'reviewDeadRowBody', values: { name: label, row } },
+          });
+        }
+      }
+      if (deadInside.length > 0) continue;
+      if (!action?.type && isPlainButton(z)) {
+        out.push({
+          id: `noaction:${z.id}`, severity: 'warn', zoneId: z.id,
+          title: `Button does nothing: ${label}`,
+          detail: 'Tapping this does nothing yet. Choose what it opens under “When tapped”.',
+          i18n: { title: 'reviewNoActionTitle', detail: 'reviewNoActionBody', values: { name: label } },
+        });
+      }
+    }
+    for (const page of unreachablePages(scenes, zones)) {
+      out.push({
+        id: `unreachable:${page.id}`, severity: 'tip', sceneId: page.id,
+        title: `No button opens: ${page.name}`,
+        detail: 'Nobody can get to this page. Add a button on another page and link it here.',
+        i18n: { title: 'reviewUnreachableTitle', detail: 'reviewUnreachableBody', values: { name: page.name } },
+      });
+    }
+  }
 
   const w = screenWidth > 0 ? screenWidth : 1920;
   const h = screenHeight > 0 ? screenHeight : 1080;

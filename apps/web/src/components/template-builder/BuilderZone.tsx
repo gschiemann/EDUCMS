@@ -26,6 +26,8 @@ import { appAlert } from '@/components/ui/app-dialog';
 import { useBuilderStore } from './useBuilderStore';
 import { assignMediaSource } from './media-source';
 import { cssStringValue } from './css-string-value';
+import { designSizeBodyStyle } from './canvas-scale';
+import { editorChromePx } from '@/components/widgets/editor-chrome';
 import { appZoneInfo } from '@/components/apps/app-zone';
 import { AppSetupCard } from '@/components/apps/AppSetupCard';
 
@@ -611,6 +613,9 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
         // One behaviour change, strictly safer: a null `_styles[key]` used
         // to THROW here (the player's copy carried an explicit null guard
         // and this one did not) and now yields no rules.
+        // 2026-12-03 — px sizes are REAL screen pixels, and the widget body
+        // below is laid out in screen pixels (canvas-scale.ts), so the rules
+        // are the player's own, unchanged.
         const buildRules = buildTextStyleRules;
 
         // Element-level controls must target the field itself only. Applying
@@ -697,7 +702,22 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
           the same zone, so font-size !important grew the badge text.
           Scoping to `[data-widget-content]` keeps chrome at its fixed
           design size and only restyles the actual widget rendering. */}
-      <div data-widget-content="true" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}>
+      {/* 2026-12-02 — a press-and-move on a picture started the BROWSER's own
+          image drag (dragstart on the <img>, then pointercancel), which
+          cancelled the zone move: an image could only be moved with the arrow
+          keys. Nothing inside a widget body is a native drag source in the
+          builder; files and palette tiles are dropped ONTO zones, which is
+          dragover / drop and is not affected. */}
+      {/* 2026-12-03 — the body is laid out at the size the SCREEN gives this
+          zone and shrunk to the canvas with one transform (canvas-scale.ts),
+          so everything a widget draws is to scale. The zone box itself, the
+          press / drag / resize handling on it and the selection chrome are
+          outside the transform and unchanged. */}
+      <div
+        data-widget-content="true"
+        style={designSizeBodyStyle()}
+        onDragStartCapture={(e) => { e.preventDefault(); }}
+      >
         <WidgetErrorBoundary resetKey={zone.id} widgetLabel={label}>
           {/* 2026-05-17 — celebration widgets are motion-first (sparkle
               bursts, stadium-light shake, ribbon sweep). A frozen
@@ -708,9 +728,7 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
               keyframes. Data-driven widgets (SCOREBOARD polls
               /sports/board/:id, WEATHER fetches) stay `live={false}`
               so the builder never hammers an API. */}
-          {pendingApp ? (
-            <AppSetupCard zoneId={zone.id} appId={pendingApp.app.id} appName={pendingApp.app.name} icon={pendingApp.app.icon} />
-          ) : (
+          {pendingApp ? null : (
           <WidgetPreview
             widgetType={zone.widgetType}
             config={zone.defaultConfig || {}}
@@ -722,6 +740,13 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
           )}
         </WidgetErrorBoundary>
       </div>
+      {/* 2026-12-03 — the "Set up <App>" card is builder chrome, not something a
+          screen draws, so it sits BESIDE the widget body, outside its
+          transform: at a canvas factor of 0.37 its button was 38 x 10 px
+          inside the body. Same box as the body (the zone), normal UI size. */}
+      {pendingApp && (
+        <AppSetupCard zoneId={zone.id} appId={pendingApp.app.id} appName={pendingApp.app.name} icon={pendingApp.app.icon} />
+      )}
 
       {/* Always-visible widget-type label badge in edit mode. Lives
           in the top-left corner so freshly-dropped zones with empty
@@ -822,11 +847,15 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
           Visible touch variants get the corner badge like any
           regular zone with a touchAction. */}
       {!previewMode && !isHotspotVariant && zone.touchAction && (() => {
-        const isTiny = zone.width < 15 || zone.height < 15;
-        const actionType = zone.touchAction.type;
+        // 2026-12-02 — a button that opens a page says WHICH page ("→ Lunch"),
+        // at any size: that is the one thing a builder needs to see on every
+        // button. Other actions keep the icon-only badge on a tiny zone.
+        const pageLabel = zone.touchAction.type === 'goto-scene' && linkedPageName ? `→ ${linkedPageName}` : '';
+        const isTiny = !pageLabel && (zone.width < 15 || zone.height < 15);
+        const actionType = pageLabel || zone.touchAction.type;
         return (
           <div
-            className={`absolute right-1 z-30 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider opacity-80 group-hover:opacity-100 transition-opacity pointer-events-none ${isTiny ? '' : 'max-w-[80px]'}`}
+            className={`absolute right-1 z-30 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold ${pageLabel ? '' : 'uppercase'} tracking-wider opacity-80 group-hover:opacity-100 transition-opacity pointer-events-none ${isTiny ? '' : pageLabel ? 'max-w-[140px]' : 'max-w-[80px]'}`}
             style={{
               background: 'var(--brand-primary, #6366f1)',
               color: 'white',
@@ -883,17 +912,17 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
           ${selected ? `
           [data-zone-id="${zone.id}"] [data-widget-content] [data-field]:not([contenteditable="true"]),
           [data-zone-id="${zone.id}"] [data-widget-content] [data-field-jump] {
-            outline: 1px dotted rgba(99, 102, 241, 0.55);
-            outline-offset: 2px;
-            border-radius: 3px;
+            outline: ${editorChromePx(1)} dotted rgba(99, 102, 241, 0.55);
+            outline-offset: ${editorChromePx(2)};
+            border-radius: ${editorChromePx(3)};
           }
           ` : ''}
           [data-zone-id="${zone.id}"] [data-widget-content] [data-field]:not([contenteditable="true"]):hover,
           [data-zone-id="${zone.id}"] [data-widget-content] [data-field-jump]:hover {
-            outline: 2px dashed #6366f1;
-            outline-offset: 2px;
+            outline: ${editorChromePx(2)} dashed #6366f1;
+            outline-offset: ${editorChromePx(2)};
             background: rgba(99, 102, 241, 0.08);
-            border-radius: 3px;
+            border-radius: ${editorChromePx(3)};
           }
         `}</style>
       )}

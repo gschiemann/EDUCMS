@@ -354,7 +354,9 @@ export function Sidebar() {
         aria-hidden={!mobileSidebarOpen && typeof window !== 'undefined' && window.innerWidth < 768 ? true : undefined}
       >
         <div className="min-h-[73px] flex items-start px-5 pt-4 pb-3 justify-between gap-2">
-          <h1 className="text-xl font-extrabold tracking-tight text-slate-800 flex items-start gap-3 min-w-0 flex-1">
+          {/* A div, not an h1: every page has its own h1, and the brand name
+              made two on each (2026-12-04). Same classes, same look. */}
+          <div data-testid="sidebar-brand" className="text-xl font-extrabold tracking-tight text-slate-800 flex items-start gap-3 min-w-0 flex-1">
             {/* The tenant mark. Every branch it used to draw inline here
                 (img + 404 fallback, inline SVG, initials chip, the default
                 VenueOS hex) now lives in <BrandMark /> so the phone chrome
@@ -416,7 +418,7 @@ export function Sidebar() {
                 </span>
               )}
             </div>
-          </h1>
+          </div>
           {/* Close button — only on mobile */}
           <button
             type="button"

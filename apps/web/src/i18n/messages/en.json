@@ -670,7 +670,7 @@
       "revertToDefault": "Revert to default"
     },
     "clever": {
-      "title": "Clever Integration",
+      "title": "Staff sync (Clever)",
       "subtitle": "Connect your district’s Clever account to sync staff accounts into VenueOS.",
       "adminOnly": "Only district administrators can manage Clever integration.",
       "loadingStatus": "Loading Clever status…",
@@ -869,7 +869,11 @@
         "organization": {
           "label": "Organization",
           "description": "Name, address, logo, colors and locations.",
-          "keywords": "name, address, time zone, logo, colors, brand, locations, schools, student privacy"
+          "keywords": "name, address, time zone, logo, colors, brand, locations",
+          "scoped": {
+            "school": "schools, campus",
+            "privacy": "student privacy, ferpa"
+          }
         },
         "emergency": {
           "label": "Emergency",
@@ -884,7 +888,10 @@
         "connections": {
           "label": "Connections",
           "description": "AI, point of sale, live video and other services.",
-          "keywords": "integrations, ai, key, point of sale, menu, prices, video, stream, roster"
+          "keywords": "integrations, ai, key, point of sale, menu, prices, video, stream",
+          "scoped": {
+            "rosters": "roster, clever"
+          }
         },
         "billing": {
           "label": "Plan & billing",
@@ -980,7 +987,7 @@
         },
         "addLocation": {
           "label": "Add a location",
-          "keywords": "location, school, site, store"
+          "keywords": "location, add location, second location, campus, school, site, store"
         },
         "studentPrivacy": {
           "label": "What screens show about students",
@@ -1016,7 +1023,7 @@
         },
         "sso": {
           "label": "Set up single sign-on",
-          "keywords": "sso, okta, azure, entra, oidc"
+          "keywords": "sso, okta, azure, entra, oidc, google, microsoft"
         },
         "aiKey": {
           "label": "Add an AI key",
@@ -1036,7 +1043,7 @@
         },
         "plan": {
           "label": "Change my plan",
-          "keywords": "plan, upgrade, seats, trial"
+          "keywords": "plan, upgrade, seats, trial, cancel"
         },
         "invoices": {
           "label": "Invoices and payment",
@@ -1065,11 +1072,46 @@
         "myLanguage": {
           "label": "Change my language",
           "keywords": "language, english, spanish, chinese"
+        },
+        "screenPin": {
+          "label": "Set the screen PIN",
+          "keywords": "pin, screen pin, exit code"
+        },
+        "removeUser": {
+          "label": "Remove a user",
+          "keywords": "remove user, delete user, remove person, deactivate"
+        },
+        "nextBill": {
+          "label": "See my next bill",
+          "keywords": "next bill, next payment, renewal, charge, cancel"
+        },
+        "getPlayerApp": {
+          "label": "Get the player app",
+          "keywords": "apk, download, android, install, player, player app, pair, tv box, new screen"
+        },
+        "screenUpdates": {
+          "label": "Screen software updates",
+          "keywords": "update, updates, software, version, auto-update"
+        },
+        "usbCopy": {
+          "label": "Download a playlist to USB",
+          "keywords": "usb, offline, export, no internet, usb drive"
+        },
+        "sportsData": {
+          "label": "Scoreboard and game day",
+          "keywords": "sports, scoreboard, score, game, game day"
+        },
+        "my2Step": {
+          "label": "Set up my own two-step sign-in",
+          "keywords": "2fa, mfa, two-step, authenticator, authenticator app, code"
         }
       },
       "jobAreas": {
         "account": "My account",
-        "activity": "Activity"
+        "activity": "Activity",
+        "screens": "Screens",
+        "playlists": "Playlists",
+        "sports": "Sports"
       },
       "status": {
         "ready": "Ready",
@@ -1095,7 +1137,10 @@
         "body": "{grantedBy} can give you access.",
         "defaultGrantor": "An organization administrator"
       },
-      "errorSummaryTitle": "Could not save"
+      "errorSummaryTitle": "Could not save",
+      "paletteEmptyHelp": "Search Help instead",
+      "tabsScrollMore": "Show more pages",
+      "tabsScrollBack": "Show earlier pages"
     },
     "cc": {
       "emergency": {
@@ -1298,7 +1343,7 @@
         "readOnly": "Read-only. An organization administrator can change the brand.",
         "identityTitle": "Identity",
         "identityDesc": "Shown in dashboard navigation, sign-in and shared previews.",
-        "viewUsage": "View usage",
+        "viewUsage": "See where the logo is used",
         "hideUsage": "Hide usage",
         "usageTitle": "Where this brand appears",
         "usageDashboard": "Dashboard navigation, buttons and focus states.",
@@ -1331,9 +1376,9 @@
         "swatchGold": "Gold",
         "appearanceTitle": "Application appearance",
         "appearanceDesc": "Keep branded character without reducing operational contrast.",
-        "appearanceBranded": "Branded chrome",
+        "appearanceBranded": "Use our colors in the dashboard",
         "appearanceBrandedDesc": "Brand appears in navigation, focus and primary actions.",
-        "appearanceNeutral": "Neutral operations",
+        "appearanceNeutral": "Keep the dashboard neutral",
         "appearanceNeutralDesc": "Brand stays in identity while operational chrome remains neutral.",
         "templatesTitle": "Templates",
         "templatesDesc": "Push this brand into screen templates, or clear the brand entirely.",
@@ -1347,7 +1392,7 @@
         "previewUnsaved": "Unsaved",
         "previewSaved": "Saved state",
         "previewLabel": "Dashboard brand preview",
-        "previewNeutralNote": "Neutral operations: the dashboard keeps the neutral chrome. The brand color still applies to identity and to templates you brand.",
+        "previewNeutralNote": "Neutral dashboard: the dashboard keeps its standard look. Your brand color still applies to your logo area and to templates you brand.",
         "appliesToLabel": "Applies to",
         "countLocations": "{count, plural, one {# location} other {# locations}}",
         "countScreens": "{count, plural, one {# screen} other {# screens}}",
@@ -1403,7 +1448,7 @@
       "developer": {
         "editorTitle": "API keys & webhooks",
         "editorDesc": "Let your own software read from or react to VenueOS.",
-        "deniedGrantedBy": "A district or super administrator",
+        "deniedGrantedBy": "An organization administrator",
         "systemTitle": "About this workspace",
         "systemDesc": "Addresses and the build number, in case VenueOS support asks for them.",
         "apiKeysTitle": "API keys",
@@ -1434,7 +1479,61 @@
         "apiEndpoint": "API address",
         "dashboardBuild": "Dashboard build",
         "healthTitle": "Service status",
-        "healthBlurb": "Shows whether the VenueOS service is up, and its build."
+        "healthBlurb": "Shows whether the VenueOS service is up, and its build.",
+        "newKey": "New key",
+        "newWebhook": "New webhook",
+        "keysIntro": "Each key gets a role and can do only what that role can do in the dashboard (role-based access). You can narrow it further by choosing what it may touch. Keys <b>expire after {days} days</b> by default ({max}-day maximum); to replace one, create a new key and revoke the old one. No API key can trigger or clear an emergency — that always needs a signed-in person.",
+        "createKeyFailed": "Could not create the API key",
+        "revokeFailed": "Could not revoke the key",
+        "createWebhookFailed": "Could not create the webhook",
+        "deleteWebhookFailed": "Could not delete the webhook",
+        "genericError": "Something went wrong.",
+        "deleteWebhookTitle": "Delete webhook?",
+        "deleteWebhookMessage": "“{label}” will stop receiving events. This can't be undone.",
+        "delete": "Delete",
+        "revoke": "Revoke",
+        "keyCreated": "Key created. Copy it now — it will not be shown again.",
+        "webhookCreated": "Webhook created. Copy the signing secret now — it will not be shown again.",
+        "copy": "Copy",
+        "copied": "Copied",
+        "dismiss": "Dismiss",
+        "nameLabel": "Name",
+        "keyNamePlaceholder": "e.g. Website integration",
+        "webhookNamePlaceholder": "e.g. Alert pager",
+        "roleLabel": "Role",
+        "postUrl": "Address to send to (POST URL)",
+        "scopeQuestion": "What can this key touch?",
+        "fullAccessOption": "Full access (no limit)",
+        "fullAccessWarning": "This key will reach everything its role allows. Prefer ticking only what the integration needs — a leaked full-access key gives away everything the role can do.",
+        "scopeRead": "read",
+        "scopeWrite": "write",
+        "nothingSelected": "Nothing selected — this key would be refused everywhere. Tick at least one.",
+        "createKey": "Create key",
+        "createWebhook": "Create webhook",
+        "expiresIn": "Expires in {days} days.",
+        "noKeys": "No API keys yet. Choose <b>New key</b> to create one.",
+        "noWebhooks": "No webhooks yet. Choose <b>New webhook</b> to be told when something happens.",
+        "webhooksIntro": "VenueOS sends signed JSON to your address when an event you chose happens. Check the <header></header> header with the signing secret (HMAC-SHA256) shown when you create the webhook.",
+        "eventsLabel": "Events to be told about",
+        "eventTriggered": "Emergency triggered",
+        "eventCleared": "Emergency cleared",
+        "colName": "Name",
+        "colPrefix": "Starts with",
+        "colRole": "Role",
+        "colScopes": "Can touch",
+        "colExpires": "Expires",
+        "colLastUsed": "Last used",
+        "colStatus": "Status",
+        "scopeFull": "Full access",
+        "scopeFullHint": "No limit — reaches everything this role allows.",
+        "scopeNone": "None",
+        "scopeNoneHint": "Granted nothing — every request is refused.",
+        "statusRevoked": "Revoked",
+        "statusActive": "Active",
+        "expiryNever": "Never (older key)",
+        "expiryExpired": "Expired",
+        "expiryInDays": "in {days, plural, one {# day} other {# days}}",
+        "soon": "Soon"
       },
       "people": {
         "editorTitle": "People",
@@ -1518,7 +1617,6 @@
         "mfaEnforceTurnOn": "Require two-factor",
         "mfaEnforceTurnOff": "Make two-factor optional",
         "mfaEnforceNoSignOutNote": "This doesn't sign anyone out. People are asked at their next sign-in.",
-        "mfaEnforceDistrictOnly": "Only a district administrator can change this for the whole organization.",
         "mfaEnforceFailed": "Couldn't change the organization's two-factor setting.",
         "mfaPersonalNote": "Setting up your own authenticator is a personal task and lives under",
         "ssoTitle": "Single sign-on",
@@ -1706,7 +1804,11 @@
         "panicPhoneOffTitle": "Turn off this emergency phone for {email}?",
         "panicPhoneOffMessage": "It stops working at once. The person can set it up again only by signing in on that phone.",
         "panicPhoneOffConfirm": "Turn off",
-        "panicPhoneOffFailed": "Couldn’t turn this phone off. Try again."
+        "panicPhoneOffFailed": "Couldn’t turn this phone off. Try again.",
+        "removeUserMessageNamed": "{email} will lose their {role} access right away. You can invite them again later.",
+        "addUserSubmit": "Add user",
+        "mfaEnforceOrgAdminOnly": "Only an organization administrator can change this for the whole organization.",
+        "ssoDomainPlaceholder": "yourcompany.com"
       },
       "overview": {
         "readinessTitle": "Configuration readiness",
@@ -2049,8 +2151,10 @@
         "oneScreenNow": "Need one screen updated now? Open it in Screens and press “Push update” in its settings.",
         "openScreens": "Open Screens",
         "ownerConsoleLink": "Update settings for this organization are in the owner console",
-        "apkBody": "Setting up a new Android display? Install the player app once:",
-        "apkLink": "Download the player app (APK)"
+        "apkBody": "Setting up a new Android display or TV box? Install the player app on it once.",
+        "apkLink": "Download the player app (APK)",
+        "apkTitle": "Player app for Android",
+        "apkAfter": "Open this page on the display itself, or download the file and copy it over. The app then shows a code to enter under Screens > Pair screen."
       },
       "supportAccess": {
         "searchGive": "Give VenueOS support access",
@@ -2240,7 +2344,8 @@
         "test-screen": "Test screen in a phone or computer browser"
       },
       "downCheckFull": "Check the power and internet at each screen."
-    }
+    },
+    "quickActions": "Quick Actions"
   },
   "screens": {
     "title": "Screens",
@@ -3473,7 +3578,8 @@
       "srcBuildSerial": "Android build info",
       "srcGetSerial": "Android phone-state permission",
       "srcProp": "system property {key}"
-    }
+    },
+    "pairModalGetApp": "No code on the display yet? Download the player app (APK)"
   },
   "selection": {
     "selectItem": "Select {name}",
@@ -4021,7 +4127,7 @@
     "libReview": "Review",
     "libMenuSendForReview": "Send for review",
     "libMenuDuplicate": "Duplicate",
-    "libMenuExportUsb": "Export to USB",
+    "libMenuExportUsb": "Download to USB",
     "libMenuPublish": "Publish",
     "libMenuRemove": "Remove playlist",
     "libMoreActions": "More actions for {name}",
@@ -4088,7 +4194,7 @@
       "menuStop": "Stop on every screen",
       "menuStart": "Start again",
       "menuDuplicate": "Duplicate",
-      "menuUsb": "Export to USB",
+      "menuUsb": "Download to USB",
       "menuPublishLocations": "Publish to locations",
       "menuRemove": "Delete playlist",
       "moreFor": "More actions for {name}",
@@ -4471,7 +4577,7 @@
   },
   "streamingSso": {
     "settings": "Settings",
-    "streamingHeading": "Streaming",
+    "streamingHeading": "Live video",
     "heroSubtitle": "Pick what you want to play. We handle the setup. Your content shows up in any template's Live Stream widget within seconds.",
     "quickStartTitle": "Quick start — what do you want to play?",
     "connectedDropWidget": "Connected. Drop a Live Stream widget on any template to play.",
@@ -4514,7 +4620,7 @@
     "blocked": "Blocked",
     "externalDevice": "External device",
     "adapterPending": "Adapter pending",
-    "selfServe": "Self-serve",
+    "selfServe": "Set up yourself",
     "licenseRequired": "License req'd",
     "noOverlayTooltip": "Provider's own ads run; venue overlays not permitted",
     "noOverlay": "no overlay",
@@ -4597,8 +4703,8 @@
     "ssoHeading": "Single Sign-On (SSO)",
     "ssoSubtitle": "Connect your identity provider (Google Workspace, Microsoft Entra, Okta, ADFS) so admins can sign in with their work account.",
     "districtAdminAccessRequired": "District Admin Access Required",
-    "onlyDistrictAdmins": "Only District Admins can configure SSO. Contact your district administrator.",
-    "spMetadata": "Service Provider metadata (give these to your IdP)",
+    "onlyDistrictAdmins": "Only organization administrators can set up single sign-on. Ask your organization administrator.",
+    "spMetadata": "Details to give your sign-in provider (service provider metadata)",
     "entityIdAudience": "Entity ID / Audience",
     "oidcRedirectUri": "OIDC Redirect URI",
     "ssoEnabledForTenant": "SSO is currently enabled for this tenant.",
@@ -4677,7 +4783,7 @@
     "choosePlanToStart": "Choose a plan below to start a subscription, then come back to manage it.",
     "contactSalesManageBilling": "Contact sales@venue-os.app to manage billing.",
     "couldntOpenBilling": "Couldn't open billing",
-    "posCatalogSync": "POS catalog sync",
+    "posCatalogSync": "Point of sale",
     "posHeroSubtitle": "Connect your point-of-sale and your menu boards keep their prices up to date on their own.",
     "catalogSyncIsLive": "Catalog sync is live",
     "catalogSyncLiveDetail": "for Square, Clover, Lightspeed and Shopify — connect and your menu boards update their prices automatically. Square also handles sold-out items.",
@@ -4701,9 +4807,9 @@
     "noLocationsFound": "No locations found under this account. Add your locations first, then map each store here.",
     "infoOnly": "Info only",
     "partnership": "Partnership",
-    "selfServe": "Self-serve",
+    "selfServe": "Set up yourself",
     "realtimeBadge": "⚡ realtime",
-    "multiLoc": "multi-loc",
+    "multiLoc": "Multiple locations",
     "connectProvider": "Connect {name}",
     "providerDocumentation": "Provider documentation",
     "connectorInDevelopment": "{name} connector is in development",
@@ -4815,10 +4921,16 @@
       "pickStore": "Choose at least one Toast store.",
       "needsAttention": "Toast connection needs attention",
       "mainAccount": "Main account",
-      "mapEveryStore": "Match every store to the location whose screens show it, so each store shows its own Toast prices.",
       "mapFailed": "Could not update this store."
     },
-    "priceCustom": "Custom"
+    "priceCustom": "Custom",
+    "mapEveryStoreNamed": "Match every store to the location whose screens show it, so each store shows its own prices from {provider}.",
+    "storeLocationFor": "Location for {store}",
+    "disconnectNamed": "Disconnect {name}",
+    "posStatusLabel": "{status, select, ACTIVE {Active} PENDING {Pending} ERROR {Error} EXPIRED {Expired} REVOKED {Disconnected} DISABLED {Off} other {{status}}}",
+    "licenseStatusLabel": "{status, select, ACTIVE {Active} TRIALING {Trial} PAST_DUE {Past due} CANCELED {Canceled} CANCELLED {Canceled} EXPIRED {Expired} SUSPENDED {Suspended} other {{status}}}",
+    "invoiceStatusLabel": "{status, select, paid {Paid} open {Open} draft {Draft} void {Void} uncollectible {Uncollectible} other {{status}}}",
+    "downloadPdf": "Download PDF"
   },
   "changePassword": {
     "title": "Change password",
@@ -5365,7 +5477,7 @@
     "hide": "Hide at this location",
     "unhide": "Stop hiding at this location",
     "needsReconfirm": "The statement changed since it was confirmed. Read it and confirm again.",
-    "readOnly": "Only a school or district administrator can change this.",
+    "readOnly": "Only a location or organization administrator can change this.",
     "someone": "an administrator",
     "saving": "Saving",
     "error": "Could not save — try again.",
@@ -6482,7 +6594,8 @@
       "endConfirmTitle": "End VenueOS support access?",
       "endConfirmBody": "VenueOS will lose access to this organization immediately. You can give it again at any time.",
       "endFailed": "Could not end access. Please try again."
-    }
+    },
+    "kindOther": "Other support access"
   },
   "switcher": {
     "needsAccess": "Needs customer approval"
@@ -8804,5 +8917,91 @@
     "available": "A new version is available",
     "reload": "Reload",
     "later": "Later"
+  },
+  "helpDrawer": {
+    "playerApp": "Get the player app (APK)",
+    "playerAppHint": "The installer for an Android display or TV box.",
+    "setUpInOneSitting": "Set up your {vertical, select, K12 {school} RESTAURANT {restaurant} QSR {restaurant} GYM {gym} FITNESS {gym} RETAIL {store} WORSHIP {parish} HOSPITALITY {hotel} BAR {bar} HEALTHCARE {clinic} CORPORATE {office} FASHION {boutique} other {venue}} in one sitting"
+  },
+  "touchBuild": {
+    "buttonHint": "Choose what this button opens under “When tapped”, above.",
+    "opensPage": "Opens page",
+    "opensNothing": "Nothing",
+    "hotspotHelp": "This is an invisible tap area. Put it over a picture or text to make that tappable. The dashed outline shows only here, never on the screen.",
+    "touchPointHelp": "This button shows only its icon until you pick a background color. Clear the icon color to use your brand color.",
+    "idleLabel": "Go back to the first page after this many seconds without a touch",
+    "idleHint": "When someone walks away, the screen returns to the start page for the next person. 5 to 600 seconds.",
+    "discardChanges": "Discard changes",
+    "discardHint": "Throw away what you have not saved and go back to the last save",
+    "discardNothing": "Nothing to discard",
+    "discardTitle": "Discard your unsaved changes?",
+    "discardBody": "The template goes back to the way it was when you last saved. The template itself is not deleted. Pages you added or deleted stay as they are.",
+    "discardConfirm": "Discard changes",
+    "keepEditing": "Keep editing",
+    "widgetCount": "{count, plural, one {# widget} other {# widgets}}",
+    "touchToggle": "Touch screen",
+    "touchToggleHint": "Turn this on if people will tap this screen. It adds buttons, pages and a Home page.",
+    "on": "On",
+    "off": "Off",
+    "previewTest": "Preview and test taps",
+    "previewCue": "Tap the buttons to test your pages",
+    "previewStartOver": "Back to start",
+    "previewMissingPage": "This button opens a page that no longer exists. Pick another page under “When tapped”.",
+    "previewOtherAction": "This button does something other than open a page. That only happens on a real screen.",
+    "homePage": "Home",
+    "deleteRemoves": "{count, plural, one {Its # widget is deleted too.} other {Its # widgets are deleted too.}}",
+    "deleteLinked": "{count, plural, one {# button opens this page and will do nothing afterwards: {names}.} other {# buttons open this page and will do nothing afterwards: {names}.}}",
+    "deleteNoUndo": "This happens right away and can’t be undone.",
+    "homeEmptyTitle": "This is {name}, the page your screen starts on",
+    "homeEmptyBody": "Add a title and a button from the left. Then choose the page each button opens: Properties → When tapped → Go to page.",
+    "createQuestion": "Will people touch this screen?",
+    "createNo": "No",
+    "createNoHint": "It only shows things",
+    "createYes": "Yes, a touch screen",
+    "createYesHint": "Buttons and pages people tap",
+    "noScreensTitle": "You have no screens yet",
+    "noScreensBody": "Your playlist is saved. Pair a screen first, then open this playlist and add it.",
+    "noScreensAction": "Pair a screen",
+    "reviewDeadLinkTitle": "Opens a page that is gone: {name}",
+    "reviewDeadLinkBody": "This button opens a page that was deleted. Pick another page under “When tapped”.",
+    "reviewNoActionTitle": "Button does nothing: {name}",
+    "reviewNoActionBody": "Tapping this does nothing yet. Choose what it opens under “When tapped”.",
+    "reviewUnreachableTitle": "No button opens: {name}",
+    "reviewUnreachableBody": "Nobody can get to this page. Add a button on another page and link it here.",
+    "reviewDeadRowTitle": "Opens a page that is gone: {name} › {row}",
+    "reviewDeadRowBody": "This row opens a page that was deleted. Pick another page for it under “Opens page”.",
+    "opensDeletedPage": "A page that was deleted",
+    "legacyOpens": "This button also opens the page “{name}”. That link was saved by an older version and does not show under “When tapped”.",
+    "legacyOpensDeleted": "This button also opens a page that was deleted. That link was saved by an older version and does not show under “When tapped”.",
+    "legacyClear": "Remove that link",
+    "fieldButtonLabel": "Button label",
+    "buttonLabelPlaceholder": "Tap",
+    "fieldIcon": "Icon",
+    "fieldButtonColor": "Button color",
+    "fieldLabelColor": "Label color",
+    "fieldRadius": "Corner radius (px)",
+    "fieldLayout": "Layout",
+    "layoutVertical": "Vertical (stacked)",
+    "layoutHorizontal": "Horizontal (row)",
+    "fieldGap": "Gap between buttons (px)",
+    "menuButtons": "Menu buttons",
+    "menuButtonNoun": "button",
+    "menuHelp": "Each row is one button in the menu. Colors are per-button; leave blank for the default dark style.",
+    "rowLabel": "Label",
+    "rowLabelPlaceholder": "Directory",
+    "iconNone": "None",
+    "iconArrow": "Arrow",
+    "iconChevron": "Chevron",
+    "iconBell": "Bell",
+    "iconGlobe": "Globe",
+    "iconMapPin": "Map pin",
+    "iconStar": "Star",
+    "iconHeart": "Heart",
+    "iconShield": "Shield",
+    "iconClock": "Clock",
+    "iconEye": "Eye",
+    "iconPlay": "Play",
+    "iconImage": "Image",
+    "iconSparkles": "Sparkles"
   }
 }

@@ -25,11 +25,12 @@
  */
 import { useEffect, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
-import { useParams, usePathname } from 'next/navigation';
+import { useParams, usePathname, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { ChevronRight, ChevronLeft, Search, PanelRight, Loader2, X, UserRound } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useUIStore } from '@/store/ui-store';
+import { registerBugReportSlot } from '@/components/bug-reporter/report-slot';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useTenantCopy } from '@/hooks/use-tenant-copy';
 import {
@@ -46,6 +47,9 @@ import { SettingsCommandPalette } from './SettingsCommandPalette';
 import { HelpText } from './primitives';
 import { isDirty, useSettingsShell } from './SettingsShellContext';
 
+const isHomePath = (pathname: string) => settingsSubpath(pathname) === '';
+const DETAILS_ID = 'settings-details';
+
 export function SettingsShell({ children }: { children: ReactNode }) {
   const t = useTranslations();
   const params = useParams<{ schoolId: string }>();
@@ -57,13 +61,23 @@ export function SettingsShell({ children }: { children: ReactNode }) {
   const { page, navigate, dirtyPrompt, resolveDirtyPrompt, contextOpen, setContextOpen, paletteOpen, setPaletteOpen } = useSettingsShell();
   const searchButtonRef = useRef<HTMLButtonElement>(null);
 
-  const isHome = settingsSubpath(pathname) === '';
+  const isHome = isHomePath(pathname);
   const route = routeForPathname(pathname);
   const area = route?.area ?? null;
   const tabs = area ? visibleTabs(area, role, vertical) : [];
   // A tab hidden for this vertical but opened by URL still shows as current.
   const stripTabs = route && area && !tabs.some((tab) => tab.id === route.tab.id) ? [...tabs, route.tab] : tabs;
   const allowed = routeAllowed(pathname, role);
+  const router = useRouter();
+  // Editors and Viewers do not have Settings (owner decision 1). The home
+  // already sends them to My account; a sub-page opened by address used to
+  // draw an EMPTY shell (no areas, a search that finds nothing) around a
+  // no-access card. Same rule everywhere now: My account, with one line
+  // saying why (`?from=settings`).
+  const sendToAccount = !isHomePath(pathname) && !!role && !allowed && !canSeeSettings(role) && !!schoolId;
+  useEffect(() => {
+    if (sendToAccount) router.replace(`/${schoolId}/account?from=settings`);
+  }, [sendToAccount, router, schoolId]);
 
   const areaLabel = area ? t(`settings.shell.areas.${area.id}.label`) : null;
   const title = areaLabel ?? page?.title ?? t('nav.settings');
@@ -96,12 +110,28 @@ export function SettingsShell({ children }: { children: ReactNode }) {
   );
 
   // The Settings home renders its own layout (search, attention, six areas).
+  // On a phone, "Report a problem" sits at the foot of the page instead of
+  // floating over the row actions and filters (see report-slot.ts).
+  const reportSlot = isMobile ? (
+    <div ref={registerBugReportSlot} data-testid="settings-report-slot" className="mt-6 flex justify-center empty:hidden" />
+  ) : null;
+
   if (isHome) {
     return (
       <>
         {children}
+        {reportSlot && <div className="px-4 pb-2">{reportSlot}</div>}
         {palette}
       </>
+    );
+  }
+
+  if (sendToAccount) {
+    return (
+      <div className="mx-auto max-w-md px-4 py-16 text-center text-[13px] text-slate-500" role="status" data-testid="settings-to-account">
+        <Loader2 className="w-5 h-5 animate-spin mx-auto mb-3 text-slate-400" aria-hidden />
+        {t('settings.shell.home.notAdmin')}
+      </div>
     );
   }
 
@@ -149,8 +179,21 @@ export function SettingsShell({ children }: { children: ReactNode }) {
   const detailsButton = page?.context ? (
     <button
       type="button"
-      onClick={() => setContextOpen(true)}
-      aria-expanded={contextOpen}
+      // Desktop: a drawer. Phone: the same content is the last section of
+      // the page, so the button takes you there (it used to do nothing).
+      onClick={() => {
+        if (!isMobile) {
+          setContextOpen(true);
+          return;
+        }
+        const target = document.getElementById(DETAILS_ID);
+        if (!target) return;
+        const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        target.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
+        target.focus({ preventScroll: true });
+      }}
+      aria-expanded={isMobile ? undefined : contextOpen}
+      data-testid="settings-details-button"
       className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
     >
       <PanelRight className="w-4 h-4" aria-hidden />
@@ -251,13 +294,15 @@ export function SettingsShell({ children }: { children: ReactNode }) {
             />
           )}
           {isMobile && page?.context && (
-            <div className="mt-8 pt-5 border-t border-slate-200">
+            <div id={DETAILS_ID} tabIndex={-1} data-testid="settings-details-section" className="mt-8 pt-5 border-t border-slate-200 scroll-mt-4 focus:outline-none">
               <h2 className="text-[13px] font-medium text-slate-900 mb-1">{t('settings.shell.details')}</h2>
               {page.context}
             </div>
           )}
         </section>
       </div>
+
+      {reportSlot}
 
       {/* Details drawer (desktop) */}
       {!isMobile && contextOpen && page?.context && (

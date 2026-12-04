@@ -149,7 +149,7 @@ function Field({ id, label, value, onChange, placeholder, type = 'text' }: {
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
+        className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
       />
     </div>
   );
@@ -434,7 +434,7 @@ export function SsoSettingsEditor() {
                   id="sso-provider-select"
                   value={form.provider}
                   onChange={(e) => set('provider', e.target.value as Provider)}
-                  className="w-full min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
+                  className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
                 >
                   <option value="OIDC">{t('settings.cc.people.ssoOidcOption')}</option>
                   {(SAML_AVAILABLE || config?.provider === 'SAML') && (
@@ -443,7 +443,7 @@ export function SsoSettingsEditor() {
                 </select>
               </div>
               <div className="flex items-end">
-                <label className={`inline-flex items-center gap-2 min-h-[42px] text-[13px] font-medium ${form.provider === 'SAML' ? 'text-slate-400' : 'text-slate-700'}`}>
+                <label className={`inline-flex items-center gap-2 min-h-[44px] md:min-h-[42px] text-[13px] font-medium ${form.provider === 'SAML' ? 'text-slate-400' : 'text-slate-700'}`}>
                   <input
                     type="checkbox"
                     checked={form.provider === 'SAML' ? false : form.enabled}
@@ -508,7 +508,7 @@ export function SsoSettingsEditor() {
                     value={form.oidcClientSecret}
                     onChange={(e) => set('oidcClientSecret', e.target.value)}
                     placeholder="••••••••••••"
-                    className="w-full min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
+                    className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
                   />
                 </div>
               </div>
@@ -530,7 +530,7 @@ export function SsoSettingsEditor() {
                   value={form.defaultRole}
                   onChange={(e) => set('defaultRole', e.target.value)}
                   aria-describedby="sso-default-role-help"
-                  className="w-full min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
+                  className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
                 >
                   {roleOptions.map((r) => (
                     <option key={r} value={r}>{tenantCopy.roleLabel(r)}</option>
@@ -541,7 +541,7 @@ export function SsoSettingsEditor() {
                 </p>
               </div>
               <Field id="sso-domain" label={t('streamingSso.allowedEmailDomain')} value={form.allowedEmailDomain}
-                onChange={(v) => set('allowedEmailDomain', v)} placeholder="acme.edu" />
+                onChange={(v) => set('allowedEmailDomain', v)} placeholder={t('settings.cc.people.ssoDomainPlaceholder')} />
             </div>
             <label className="mt-3 inline-flex items-center gap-2 text-[13px] font-medium text-slate-700">
               <input
@@ -579,7 +579,7 @@ export function SsoSettingsEditor() {
                       type="button"
                       onClick={() => handleVerifyDomain(false)}
                       disabled={verifying}
-                      className="inline-flex items-center gap-1.5 min-h-[42px] px-4 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                      className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
                     >
                       {verifying ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : null}
                       {t('settings.cc.people.ssoDomainCheckDns')}
@@ -593,13 +593,13 @@ export function SsoSettingsEditor() {
                           id="sso-domain-manual-reason"
                           value={manualReason}
                           onChange={(e) => setManualReason(e.target.value)}
-                          className="w-full min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
+                          className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
                         />
                         <button
                           type="button"
                           onClick={() => handleVerifyDomain(true)}
                           disabled={verifying || manualReason.trim().length < 5}
-                          className="inline-flex items-center gap-1.5 min-h-[42px] px-4 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                          className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
                         >
                           {t('settings.cc.people.ssoDomainManualVerify')}
                         </button>
@@ -625,7 +625,7 @@ export function SsoSettingsEditor() {
               type="button"
               onClick={handleTest}
               disabled={testing}
-              className="inline-flex items-center gap-1.5 min-h-[42px] px-4 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
             >
               {testing ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : null}
               {testing ? t('streamingSso.testing') : t('streamingSso.testConnection')}

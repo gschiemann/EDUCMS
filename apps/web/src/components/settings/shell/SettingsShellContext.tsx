@@ -77,6 +77,12 @@ interface SettingsShellContextValue {
   setContextOpen: (open: boolean) => void;
   paletteOpen: boolean;
   setPaletteOpen: (open: boolean) => void;
+  /**
+   * What had focus when the search was opened. Recorded by the setter,
+   * because by the time the palette's own effects run its input has already
+   * taken focus.
+   */
+  paletteOpenerRef: React.RefObject<HTMLElement | null>;
 }
 
 const SettingsShellContext = createContext<SettingsShellContextValue | null>(null);
@@ -134,7 +140,12 @@ export function SettingsShellProvider({ children }: { children: ReactNode }) {
   const [statuses, setStatuses] = useState<Partial<Record<SettingsSectionId, SettingsSectionStatus>>>({});
   const [dirtyPrompt, setDirtyPrompt] = useState<DirtyPrompt | null>(null);
   const [contextOpen, setContextOpen] = useState(false);
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteOpen, setPaletteOpenState] = useState(false);
+  const paletteOpenerRef = useRef<HTMLElement | null>(null);
+  const setPaletteOpen = useCallback((open: boolean) => {
+    if (open && typeof document !== 'undefined') paletteOpenerRef.current = document.activeElement as HTMLElement | null;
+    setPaletteOpenState(open);
+  }, []);
   // The guard reads the LATEST registration without re-subscribing.
   const pageRef = useRef<SettingsPageRegistration | null>(null);
   pageRef.current = page;
@@ -229,8 +240,9 @@ export function SettingsShellProvider({ children }: { children: ReactNode }) {
       setContextOpen,
       paletteOpen,
       setPaletteOpen,
+      paletteOpenerRef,
     }),
-    [page, registerPage, statuses, setSectionStatus, navigate, dirtyPrompt, resolveDirtyPrompt, contextOpen, paletteOpen],
+    [page, registerPage, statuses, setSectionStatus, navigate, dirtyPrompt, resolveDirtyPrompt, contextOpen, paletteOpen, setPaletteOpen],
   );
 
   return (

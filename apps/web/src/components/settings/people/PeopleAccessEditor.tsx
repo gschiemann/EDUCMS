@@ -507,10 +507,10 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
             onClick={() => { setShowAddUser((v) => !v); setInviteStatus(null); }}
             aria-expanded={showAddUser}
             aria-controls="people-invite-form"
-            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-[9px] text-[12px] font-medium text-[var(--brand-primary-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+            className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[36px] px-3 rounded-[9px] text-[12px] font-medium text-[var(--brand-primary-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
             style={{ background: 'var(--brand-primary)' }}
           >
-            <UserPlus className="w-3.5 h-3.5" aria-hidden /> {t('settings.cc.people.inviteUser')}
+            <UserPlus className="w-3.5 h-3.5 shrink-0" aria-hidden /> <span className="whitespace-nowrap">{t('settings.cc.people.inviteUser')}</span>
           </button>
         }
       >
@@ -538,7 +538,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                   readOnly
                   value={inviteStatus.acceptUrl}
                   onFocus={(e) => e.currentTarget.select()}
-                  className={`flex-1 min-h-[38px] px-2 rounded-[8px] border bg-white text-[11px] font-mono ${inviteStatus.kind === 'ok' ? 'border-emerald-300' : 'border-amber-300'}`}
+                  className={`flex-1 min-h-[44px] md:min-h-[38px] px-2 rounded-[8px] border bg-white text-[11px] font-mono ${inviteStatus.kind === 'ok' ? 'border-emerald-300' : 'border-amber-300'}`}
                 />
                 <button
                   type="button"
@@ -547,7 +547,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                     setCopied(true);
                     setTimeout(() => setCopied(false), 1500);
                   }}
-                  className={`min-h-[38px] px-3 rounded-[8px] text-white text-[12px] font-medium ${inviteStatus.kind === 'ok' ? 'bg-emerald-700 hover:bg-emerald-800' : 'bg-amber-600 hover:bg-amber-700'}`}
+                  className={`min-h-[44px] md:min-h-[38px] px-3 rounded-[8px] text-white text-[12px] font-medium ${inviteStatus.kind === 'ok' ? 'bg-emerald-700 hover:bg-emerald-800' : 'bg-amber-600 hover:bg-amber-700'}`}
                 >
                   {copied ? t('settings.common.copied') : t('settings.cc.people.copyLink')}
                 </button>
@@ -563,7 +563,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                 type="button"
                 onClick={() => setInviteMode('password')}
                 aria-pressed={inviteMode === 'password'}
-                className={`min-h-[34px] px-3 rounded-[7px] text-[12px] font-medium ${inviteMode === 'password' ? 'text-[var(--brand-primary-ink)]' : 'text-slate-600 hover:text-slate-900'}`}
+                className={`min-h-[44px] md:min-h-[34px] px-3 rounded-[7px] text-[12px] font-medium ${inviteMode === 'password' ? 'text-[var(--brand-primary-ink)]' : 'text-slate-600 hover:text-slate-900'}`}
                 style={inviteMode === 'password' ? { background: 'var(--brand-primary)' } : undefined}
               >
                 {t('settings.team.setPasswordNow')}
@@ -572,7 +572,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                 type="button"
                 onClick={() => setInviteMode('email')}
                 aria-pressed={inviteMode === 'email'}
-                className={`min-h-[34px] px-3 rounded-[7px] text-[12px] font-medium ${inviteMode === 'email' ? 'text-[var(--brand-primary-ink)]' : 'text-slate-600 hover:text-slate-900'}`}
+                className={`min-h-[44px] md:min-h-[34px] px-3 rounded-[7px] text-[12px] font-medium ${inviteMode === 'email' ? 'text-[var(--brand-primary-ink)]' : 'text-slate-600 hover:text-slate-900'}`}
                 style={inviteMode === 'email' ? { background: 'var(--brand-primary)' } : undefined}
               >
                 {t('settings.team.emailInviteLink')}
@@ -587,35 +587,40 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
               <div>
                 <label htmlFor="people-first" className="block text-[12px] font-medium text-slate-700 mb-1">{t('settings.cc.people.firstName')}</label>
                 <input id="people-first" value={newFirstName} onChange={(e) => setNewFirstName(e.target.value)} type="text" maxLength={80}
-                  className="w-full min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]" />
+                  className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]" />
               </div>
               <div>
                 <label htmlFor="people-last" className="block text-[12px] font-medium text-slate-700 mb-1">{t('settings.cc.people.lastName')}</label>
                 <input id="people-last" value={newLastName} onChange={(e) => setNewLastName(e.target.value)} type="text" maxLength={80}
-                  className="w-full min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]" />
+                  className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]" />
               </div>
               <div>
                 <label htmlFor="people-email" className="block text-[12px] font-medium text-slate-700 mb-1">{t('settings.cc.people.emailAddress')}</label>
                 <input id="people-email" ref={inviteEmailRef} value={newEmail} onChange={(e) => setNewEmail(e.target.value)} type="email"
                   placeholder={tenantCopy.vertical === 'K12' ? 'teacher@school.edu' : 'colleague@yourcompany.com'}
-                  className="w-full min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]" />
+                  className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]" />
               </div>
               <div>
                 <label htmlFor="people-role" className="block text-[12px] font-medium text-slate-700 mb-1">{t('settings.cc.people.role')}</label>
-                <select id="people-role" value={newRole} onChange={(e) => setNewRole(e.target.value)}
-                  className="w-full min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]">
+                <select id="people-role" aria-describedby="people-role-help" value={newRole} onChange={(e) => setNewRole(e.target.value)}
+                  className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]">
                   {/* SUPER_ADMIN is never offered from a tenant-scoped surface. */}
                   {ROLES.filter((r) => r !== 'SUPER_ADMIN').map((r) => (
                     <option key={r} value={r}>{tenantCopy.roleLabel(r)}</option>
                   ))}
                 </select>
+                {/* What the chosen role can do, in one line (the same text as
+                    the Roles list further down the page). */}
+                <p id="people-role-help" data-testid="people-role-help" className="mt-1 text-[12px] leading-[17px] text-slate-500">
+                  {t(`settings.cc.people.roleBlurb.${newRole}`)}
+                </p>
               </div>
               {inviteMode === 'password' && (
                 <div className="md:col-span-2">
                   <label htmlFor="people-password" className="block text-[12px] font-medium text-slate-700 mb-1">{t('settings.cc.people.temporaryPassword')}</label>
                   <input spellCheck={false} id="people-password" type="text" value={newPassword} onChange={(e) => setNewPassword(e.target.value)}
                     autoComplete="new-password" aria-describedby="people-password-help"
-                    className="w-full min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px] font-mono" />
+                    className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px] font-mono" />
                   <p id="people-password-help" className="mt-1 text-[12px] text-slate-500">{t('settings.cc.people.passwordHelp')}</p>
                 </div>
               )}
@@ -625,17 +630,17 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                 type="button"
                 onClick={handleInvite}
                 disabled={inviteUser.isPending || createDirect.isPending || !newEmail.trim() || (inviteMode === 'password' && newPassword.length < 8)}
-                className="min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium text-[var(--brand-primary-ink)] disabled:opacity-50"
+                className="min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium text-[var(--brand-primary-ink)] disabled:opacity-50"
                 style={{ background: 'var(--brand-primary)' }}
               >
                 {(inviteUser.isPending || createDirect.isPending)
                   ? (inviteMode === 'password' ? t('settings.team.creating') : t('settings.team.sending'))
-                  : (inviteMode === 'password' ? t('settings.team.createUser') : t('settings.team.sendInvitation'))}
+                  : t('settings.cc.people.addUserSubmit')}
               </button>
               <button
                 type="button"
                 onClick={() => { setShowAddUser(false); setInviteStatus(null); setNewPassword(''); }}
-                className="min-h-[42px] px-4 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-600"
+                className="min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-600"
               >
                 {t('settings.common.cancel')}
               </button>
@@ -654,13 +659,13 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t('settings.cc.people.searchPlaceholder')}
-              className="w-full min-h-[42px] pl-8 pr-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
+              className="w-full min-h-[44px] md:min-h-[42px] pl-8 pr-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
             />
           </div>
           <div>
             <label htmlFor="people-filter-role" className="sr-only">{t('settings.cc.people.filterRole')}</label>
             <select id="people-filter-role" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}
-              className="w-full sm:w-auto min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]">
+              className="w-full sm:w-auto min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]">
               <option value="ALL">{t('settings.cc.people.allRoles')}</option>
               {ROLES.map((r) => <option key={r} value={r}>{tenantCopy.roleLabel(r)}</option>)}
             </select>
@@ -668,7 +673,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
           <div>
             <label htmlFor="people-filter-status" className="sr-only">{t('settings.cc.people.filterStatus')}</label>
             <select id="people-filter-status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
-              className="w-full sm:w-auto min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]">
+              className="w-full sm:w-auto min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]">
               <option value="ALL">{t('settings.cc.people.allStatuses')}</option>
               <option value="ACTIVE">{t('settings.cc.people.statusActive')}</option>
               <option value="INVITED">{t('settings.cc.people.statusInvited')}</option>
@@ -743,7 +748,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                           }}
                           disabled={!manageable}
                           title={manageable ? undefined : t('settings.team.cannotManageHint')}
-                          className={`w-auto max-w-full min-w-[104px] min-h-[34px] px-2 rounded-[8px] border text-[12px] font-medium ${manageable ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'} ${ROLE_TONE[user.role] || 'bg-slate-50 text-slate-600 border-slate-200'}`}
+                          className={`w-auto max-w-full min-w-[104px] min-h-[44px] md:min-h-[34px] px-2 rounded-[8px] border text-[12px] font-medium ${manageable ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'} ${ROLE_TONE[user.role] || 'bg-slate-50 text-slate-600 border-slate-200'}`}
                         >
                           {/* SUPER_ADMIN is only ever listed when the row already IS one,
                               so the select renders its own value without ever offering
@@ -840,7 +845,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                             onClick={() => setPanicPhonesFor((cur) => (cur === user.id ? null : user.id))}
                             aria-expanded={panicPhonesFor === user.id}
                             data-testid={`people-panic-phones-toggle-${user.id}`}
-                            className="inline-flex items-center gap-1.5 min-h-[34px] px-2 rounded-[8px] border border-slate-200 bg-white text-[12px] font-medium text-slate-600 hover:bg-slate-50"
+                            className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[34px] px-2 rounded-[8px] border border-slate-200 bg-white text-[12px] font-medium text-slate-600 hover:bg-slate-50"
                           >
                             <Siren className="w-3.5 h-3.5" aria-hidden />
                             {t('settings.cc.people.panicPhonesButton')}
@@ -875,7 +880,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                             title={user.mfaRequired
                               ? (user.mfaEnrolled ? t('settings.team.mfaRequiredEnrolled') : t('settings.team.mfaRequiredPending'))
                               : t('settings.team.mfaOptional')}
-                            className="inline-flex items-center gap-1 min-h-[34px] px-2 rounded-[8px] border border-slate-200 bg-white text-[12px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                            className="inline-flex items-center gap-1 min-h-[44px] md:min-h-[34px] px-2 rounded-[8px] border border-slate-200 bg-white text-[12px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
                           >
                             {user.mfaRequired ? <ShieldCheck className="w-3.5 h-3.5" aria-hidden /> : <ShieldOff className="w-3.5 h-3.5" aria-hidden />}
                             {user.mfaRequired ? t('settings.cc.people.mfaRelease') : t('settings.cc.people.mfaRequire')}
@@ -898,7 +903,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                             aria-expanded={resetOpen}
                             aria-controls={`people-reset-${user.id}`}
                             title={t('settings.cc.people.resetMfaHint')}
-                            className="inline-flex items-center gap-1 min-h-[34px] px-2 rounded-[8px] border border-slate-200 bg-white text-[12px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                            className="inline-flex items-center gap-1 min-h-[44px] md:min-h-[34px] px-2 rounded-[8px] border border-slate-200 bg-white text-[12px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
                           >
                             <KeyRound className="w-3.5 h-3.5" aria-hidden />
                             {t('settings.cc.people.resetMfa')}
@@ -917,7 +922,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                             aria-expanded={accessFor === user.id}
                             aria-controls={`people-access-${user.id}`}
                             title={t('settings.cc.people.accessHint')}
-                            className="inline-flex items-center gap-1 min-h-[34px] px-2 rounded-[8px] border border-slate-200 bg-white text-[12px] font-medium text-slate-600 hover:bg-slate-50"
+                            className="inline-flex items-center gap-1 min-h-[44px] md:min-h-[34px] px-2 rounded-[8px] border border-slate-200 bg-white text-[12px] font-medium text-slate-600 hover:bg-slate-50"
                           >
                             <MapPin className="w-3.5 h-3.5" aria-hidden />
                             {t('settings.cc.people.accessButton')}
@@ -940,7 +945,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                             aria-expanded={emailFor === user.id}
                             aria-controls={`people-email-${user.id}`}
                             title={t('settings.cc.people.changeEmailHint')}
-                            className="inline-flex items-center gap-1 min-h-[34px] px-2 rounded-[8px] border border-slate-200 bg-white text-[12px] font-medium text-slate-600 hover:bg-slate-50"
+                            className="inline-flex items-center gap-1 min-h-[44px] md:min-h-[34px] px-2 rounded-[8px] border border-slate-200 bg-white text-[12px] font-medium text-slate-600 hover:bg-slate-50"
                           >
                             <AtSign className="w-3.5 h-3.5" aria-hidden />
                             {t('settings.cc.people.changeEmail')}
@@ -959,7 +964,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                             aria-expanded={linkFor === user.id}
                             aria-controls={`people-link-${user.id}`}
                             title={t('settings.cc.people.setupLinkHint')}
-                            className="inline-flex items-center gap-1 min-h-[34px] px-2 rounded-[8px] border border-slate-200 bg-white text-[12px] font-medium text-slate-600 hover:bg-slate-50"
+                            className="inline-flex items-center gap-1 min-h-[44px] md:min-h-[34px] px-2 rounded-[8px] border border-slate-200 bg-white text-[12px] font-medium text-slate-600 hover:bg-slate-50"
                           >
                             <Link2 className="w-3.5 h-3.5" aria-hidden />
                             {t('settings.cc.people.setupLink')}
@@ -993,7 +998,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                               ? t('settings.team.enableUserTitle', { email: user.email })
                               : t('settings.team.disableUserTitle', { email: user.email })}
                             title={isDisabled ? t('settings.team.enableUserHint') : t('settings.team.disableUserHint')}
-                            className="inline-flex items-center gap-1 min-h-[34px] px-2 rounded-[8px] border border-slate-200 bg-white text-[12px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                            className="inline-flex items-center gap-1 min-h-[44px] md:min-h-[34px] px-2 rounded-[8px] border border-slate-200 bg-white text-[12px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
                           >
                             {isDisabled ? <Lock className="w-3.5 h-3.5" aria-hidden /> : <Ban className="w-3.5 h-3.5" aria-hidden />}
                             {isDisabled ? t('settings.team.enableUser') : t('settings.team.disableUser')}
@@ -1004,8 +1009,11 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                             type="button"
                             onClick={async () => {
                               const ok = await appConfirm({
-                                title: t('settings.team.removeUserTitle', { email: user.email }),
-                                message: t('settings.cc.people.removeUserMessage', { role: tenantCopy.roleLabel(user.role) }),
+                                // The person's NAME in the title (it wraps; a long
+                                // address used to be cut off in this destructive
+                                // confirmation) and the address in the sentence.
+                                title: t('settings.team.removeUserTitle', { email: full || user.email }),
+                                message: t('settings.cc.people.removeUserMessageNamed', { email: user.email, role: tenantCopy.roleLabel(user.role) }),
                                 tone: 'danger',
                                 confirmLabel: t('settings.team.removeUser'),
                               });
@@ -1016,7 +1024,8 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                               });
                             }}
                             aria-label={t('settings.team.removeUserTitle', { email: user.email })}
-                            className="inline-flex items-center justify-center w-[34px] h-[34px] ml-1.5 rounded-[8px] border border-slate-200 bg-white text-slate-400 hover:text-red-600 hover:border-red-200"
+                            data-testid="people-remove-user"
+                            className="inline-flex items-center justify-center w-11 h-11 ml-3 md:w-[34px] md:h-[34px] md:ml-1.5 rounded-[8px] border border-slate-200 bg-white text-slate-400 hover:text-red-600 hover:border-red-200"
                           >
                             <Trash2 className="w-3.5 h-3.5" aria-hidden />
                           </button>
@@ -1050,7 +1059,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                                 value={resetReason}
                                 onChange={(e) => setResetReason(e.target.value)}
                                 placeholder={t('settings.cc.people.resetMfaReasonPlaceholder')}
-                                className="w-full min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
+                                className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
                               />
                             </div>
                             <div>
@@ -1064,7 +1073,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                                 value={resetPassword}
                                 onChange={(e) => setResetPassword(e.target.value)}
                                 aria-describedby={`people-reset-password-help-${user.id}`}
-                                className="w-full min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
+                                className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
                               />
                               <p id={`people-reset-password-help-${user.id}`} className="mt-1 text-[12px] text-slate-500">
                                 {t('settings.cc.people.resetMfaPasswordHelp')}
@@ -1080,7 +1089,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                             <button
                               type="submit"
                               disabled={resetUserMfa.isPending || resetPassword.length === 0}
-                              className="min-h-[42px] px-4 rounded-[10px] bg-rose-600 hover:bg-rose-700 text-white text-[13px] font-medium disabled:opacity-50"
+                              className="min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] bg-rose-600 hover:bg-rose-700 text-white text-[13px] font-medium disabled:opacity-50"
                             >
                               {resetUserMfa.isPending
                                 ? t('settings.cc.people.resetMfaWorking')
@@ -1089,7 +1098,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                             <button
                               type="button"
                               onClick={closeResetPanel}
-                              className="min-h-[42px] px-4 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-600"
+                              className="min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-600"
                             >
                               {t('settings.common.cancel')}
                             </button>
@@ -1126,7 +1135,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                                 value={emailNew}
                                 disabled={!!emailCodeSentTo}
                                 onChange={(e) => setEmailNew(e.target.value)}
-                                className="w-full min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px] disabled:opacity-60"
+                                className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px] disabled:opacity-60"
                               />
                             </div>
                             <div>
@@ -1140,7 +1149,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                                 value={emailPassword}
                                 onChange={(e) => setEmailPassword(e.target.value)}
                                 aria-describedby={`people-email-password-help-${user.id}`}
-                                className="w-full min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
+                                className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
                               />
                               <p id={`people-email-password-help-${user.id}`} className="mt-1 text-[12px] text-slate-500">
                                 {t('settings.cc.people.yourPasswordHelp')}
@@ -1163,7 +1172,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                                   maxLength={7}
                                   value={emailCode}
                                   onChange={(e) => setEmailCode(e.target.value)}
-                                  className="w-full md:w-[180px] min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px] font-mono"
+                                  className="w-full md:w-[180px] min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px] font-mono"
                                 />
                               </div>
                             )}
@@ -1178,7 +1187,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                                 sendEmailCode.isPending || changeEmail.isPending || !emailNew.trim() || emailPassword.length === 0 ||
                                 (!!emailCodeSentTo && emailCode.replace(/\D/g, '').length !== 6)
                               }
-                              className="min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium text-[var(--brand-primary-ink)] disabled:opacity-50"
+                              className="min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium text-[var(--brand-primary-ink)] disabled:opacity-50"
                               style={{ background: 'var(--brand-primary)' }}
                             >
                               {sendEmailCode.isPending || changeEmail.isPending
@@ -1188,7 +1197,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                             <button
                               type="button"
                               onClick={closeEmailPanel}
-                              className="min-h-[42px] px-4 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-600"
+                              className="min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-600"
                             >
                               {t('settings.common.cancel')}
                             </button>
@@ -1221,7 +1230,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                                   readOnly
                                   value={linkResult.url}
                                   onFocus={(e) => e.currentTarget.select()}
-                                  className="flex-1 min-h-[38px] px-2 rounded-[8px] border border-slate-300 bg-white text-[11px] font-mono"
+                                  className="flex-1 min-h-[44px] md:min-h-[38px] px-2 rounded-[8px] border border-slate-300 bg-white text-[11px] font-mono"
                                 />
                                 <button
                                   type="button"
@@ -1230,7 +1239,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                                     setLinkCopied(true);
                                     setTimeout(() => setLinkCopied(false), 1500);
                                   }}
-                                  className="min-h-[38px] px-3 rounded-[8px] text-[12px] font-medium text-[var(--brand-primary-ink)]"
+                                  className="min-h-[44px] md:min-h-[38px] px-3 rounded-[8px] text-[12px] font-medium text-[var(--brand-primary-ink)]"
                                   style={{ background: 'var(--brand-primary)' }}
                                 >
                                   {linkCopied ? t('settings.common.copied') : t('settings.cc.people.copyLink')}
@@ -1248,7 +1257,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                                 autoComplete="current-password"
                                 value={linkPassword}
                                 onChange={(e) => setLinkPassword(e.target.value)}
-                                className="w-full min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
+                                className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
                               />
                             </div>
                           )}
@@ -1260,7 +1269,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                               <button
                                 type="submit"
                                 disabled={createLink.isPending || linkPassword.length === 0}
-                                className="min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium text-[var(--brand-primary-ink)] disabled:opacity-50"
+                                className="min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium text-[var(--brand-primary-ink)] disabled:opacity-50"
                                 style={{ background: 'var(--brand-primary)' }}
                               >
                                 {createLink.isPending ? t('settings.cc.people.setupLinkWorking') : t('settings.cc.people.setupLinkCreate')}
@@ -1269,7 +1278,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                             <button
                               type="button"
                               onClick={closeLinkPanel}
-                              className="min-h-[42px] px-4 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-600"
+                              className="min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-600"
                             >
                               {linkResult ? t('settings.cc.people.setupLinkDone') : t('settings.common.cancel')}
                             </button>
@@ -1310,7 +1319,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                         type="button"
                         onClick={() => handleSendAgain(u)}
                         disabled={resendingId !== null}
-                        className="min-h-[38px] px-3 rounded-[8px] border border-slate-300 bg-white hover:bg-slate-50 text-[12px] font-medium text-slate-800 disabled:opacity-60"
+                        className="min-h-[44px] md:min-h-[38px] px-3 rounded-[8px] border border-slate-300 bg-white hover:bg-slate-50 text-[12px] font-medium text-slate-800 disabled:opacity-60"
                       >
                         {resendingId === u.id ? t('settings.cc.people.inviteSendAgainWorking') : t('settings.cc.people.inviteSendAgain')}
                       </button>
@@ -1337,7 +1346,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                             readOnly
                             value={resent.acceptUrl}
                             onFocus={(e) => e.currentTarget.select()}
-                            className="flex-1 min-h-[38px] px-2 rounded-[8px] border border-emerald-300 bg-white text-[11px] font-mono"
+                            className="flex-1 min-h-[44px] md:min-h-[38px] px-2 rounded-[8px] border border-emerald-300 bg-white text-[11px] font-mono"
                           />
                           <button
                             type="button"
@@ -1346,7 +1355,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                               setResentCopied(true);
                               setTimeout(() => setResentCopied(false), 1500);
                             }}
-                            className="min-h-[38px] px-3 rounded-[8px] bg-emerald-700 hover:bg-emerald-800 text-white text-[12px] font-medium"
+                            className="min-h-[44px] md:min-h-[38px] px-3 rounded-[8px] bg-emerald-700 hover:bg-emerald-800 text-white text-[12px] font-medium"
                           >
                             {resentCopied ? t('settings.common.copied') : t('settings.cc.people.copyLink')}
                           </button>
@@ -1413,13 +1422,13 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                   autoComplete="current-password"
                   value={bulkPassword}
                   onChange={(e) => setBulkPassword(e.target.value)}
-                  className="w-full min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
+                  className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
                 />
               </div>
               <button
                 type="submit"
                 disabled={bulkLinks.isPending || bulkPassword.length === 0}
-                className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium text-[var(--brand-primary-ink)] disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium text-[var(--brand-primary-ink)] disabled:opacity-50"
                 style={{ background: 'var(--brand-primary)' }}
               >
                 <Download className="w-4 h-4" aria-hidden />
@@ -1487,9 +1496,9 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
             disabled={!canSetMfaPolicy || setMfaEnforced.isPending || mfa.isLoading || mfa.isError}
             aria-pressed={mfa.enforced}
             title={!canSetMfaPolicy
-              ? t('settings.cc.people.mfaEnforceDistrictOnly')
+              ? t('settings.cc.people.mfaEnforceOrgAdminOnly')
               : mfa.enforced ? t('settings.cc.people.mfaEnforceTurnOff') : t('settings.cc.people.mfaEnforceTurnOn')}
-            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-[9px] border border-slate-200 bg-white text-[12px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[36px] px-3 rounded-[9px] border border-slate-200 bg-white text-[12px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
           >
             {setMfaEnforced.isPending || mfa.isLoading
               ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
@@ -1505,7 +1514,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
         </p>
         {!canSetMfaPolicy && (
           <p className="mt-1.5 text-[12px] leading-[17px] text-slate-500">
-            {t('settings.cc.people.mfaEnforceDistrictOnly')}
+            {t('settings.cc.people.mfaEnforceOrgAdminOnly')}
           </p>
         )}
         {setMfaEnforced.isError && (
@@ -1545,7 +1554,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
             <p className="text-[13px] text-slate-700 flex-1 min-w-[200px]">{t('settings.cc.people.ssoSummary')}</p>
             <Link
               href={ssoHref}
-              className="inline-flex items-center min-h-[36px] px-3 rounded-[9px] border text-[12px] font-medium"
+              className="inline-flex items-center min-h-[44px] md:min-h-[36px] px-3 rounded-[9px] border text-[12px] font-medium"
               style={{ color: 'var(--brand-primary)', borderColor: 'color-mix(in srgb, var(--brand-primary) 35%, white)' }}
             >
               {t('settings.cc.people.ssoManage')}
@@ -1576,7 +1585,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
             disabled={toggleApproval.isPending || approval.data === undefined}
             aria-pressed={approvalEnabled}
             title={approvalEnabled ? t('settings.approval.turnOffTitle') : t('settings.approval.turnOnTitle')}
-            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-[9px] border border-slate-200 bg-white text-[12px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[36px] px-3 rounded-[9px] border border-slate-200 bg-white text-[12px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
           >
             {toggleApproval.isPending || approval.isLoading
               ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
