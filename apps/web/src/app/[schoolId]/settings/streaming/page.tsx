@@ -17,6 +17,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { streamProviderConnectable } from '@/components/settings/integrations/connectable';
 import { useTranslations } from 'next-intl';
+import { useLocaleSwitch } from '@/i18n/I18nProvider';
 import { useParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
@@ -113,6 +114,9 @@ const BLOCKED_PROVIDER_IDS = new Set([
 
 export default function StreamingSettingsPage() {
   const t = useTranslations();
+  // The catalog for the chosen language loads after the first (English) render;
+  // `locale` is the dependency that changes when it does.
+  const { locale } = useLocaleSwitch();
   const params = useParams();
   const schoolId = params?.schoolId as string;
   const qc = useQueryClient();
@@ -150,7 +154,7 @@ export default function StreamingSettingsPage() {
   const searchItems = useMemo(() => ([
         { label: t('streamingSso.myVideoStreamTitle'), keywords: ['hls', 'custom stream', 'm3u8'] },
         { label: t('streamingSso.yourConnections'), keywords: ['streaming connections'] },
-      ] as const), []); // eslint-disable-line react-hooks/exhaustive-deps
+      ] as const), [locale]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // MUST be memoized: <SettingsPageFrame> lists `context` / `searchItems`
   // in its registration effect's dependency array, so an inline node or a
@@ -175,7 +179,7 @@ export default function StreamingSettingsPage() {
     // fresh function identity on every render, which would defeat the
     // memo and re-register the page in a loop. Copy is static per locale.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [schoolId, activeCount, attentionCount],
+    [locale, schoolId, activeCount, attentionCount],
   );
 
   return (

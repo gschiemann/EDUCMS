@@ -137,7 +137,7 @@ export function PersonAccessPanel({ user, onClose }: { user: Pick<TeamUser, 'id'
                 const id = `${panelId}-loc-${l.id}`;
                 return (
                   <li key={l.id}>
-                    <label htmlFor={id} className="flex items-center gap-2 min-h-[36px] px-2 rounded-[8px] border border-slate-200 bg-white text-[13px] text-slate-800">
+                    <label htmlFor={id} className="flex items-center gap-2 min-h-[44px] md:min-h-[36px] px-2 rounded-[8px] border border-slate-200 bg-white text-[13px] text-slate-800">
                       <input
                         id={id}
                         type="checkbox"
@@ -210,7 +210,7 @@ export function PersonAccessPanel({ user, onClose }: { user: Pick<TeamUser, 'id'
                           const id = `${panelId}-${l.id}-grp-${g.id}`;
                           return (
                             <li key={g.id}>
-                              <label htmlFor={id} className="flex items-center gap-2 min-h-[34px] px-2 text-[13px] text-slate-800">
+                              <label htmlFor={id} className="flex items-center gap-2 min-h-[44px] md:min-h-[34px] px-2 text-[13px] text-slate-800">
                                 <input
                                   id={id}
                                   type="checkbox"
@@ -235,7 +235,7 @@ export function PersonAccessPanel({ user, onClose }: { user: Pick<TeamUser, 'id'
                           const id = `${panelId}-${l.id}-scr-${sc.id}`;
                           return (
                             <li key={sc.id}>
-                              <label htmlFor={id} className="flex items-center gap-2 min-h-[34px] px-2 text-[13px] text-slate-800">
+                              <label htmlFor={id} className="flex items-center gap-2 min-h-[44px] md:min-h-[34px] px-2 text-[13px] text-slate-800">
                                 <input
                                   id={id}
                                   type="checkbox"
@@ -267,7 +267,7 @@ export function PersonAccessPanel({ user, onClose }: { user: Pick<TeamUser, 'id'
           <button
             type="submit"
             disabled={save.isPending}
-            className="min-h-[42px] px-4 rounded-[10px] bg-slate-900 hover:bg-slate-800 text-white text-[13px] font-medium disabled:opacity-50"
+            className="min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] bg-slate-900 hover:bg-slate-800 text-white text-[13px] font-medium disabled:opacity-50"
           >
             {save.isPending ? t('settings.cc.people.accessSaving') : t('settings.cc.people.accessSave')}
           </button>
@@ -275,7 +275,7 @@ export function PersonAccessPanel({ user, onClose }: { user: Pick<TeamUser, 'id'
         <button
           type="button"
           onClick={onClose}
-          className="min-h-[42px] px-4 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-600"
+          className="min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-600"
         >
           {t('settings.common.cancel')}
         </button>

@@ -738,11 +738,14 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
             <button
               type="button"
               onClick={() => setHowToOpen(true)}
-              aria-label={t('screensOps.howToConnect')}
               title={t('screensOps.howToConnect')}
-              className="w-10 h-10 rounded-xl border border-slate-200 bg-white flex items-center justify-center text-slate-500 hover:bg-slate-50"
+              data-testid="screens-how-to-connect"
+              className="min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-white inline-flex items-center justify-center gap-2 text-sm font-bold text-slate-700 shadow-sm hover:bg-slate-50"
             >
-              <Info className="w-4 h-4" aria-hidden />
+              <Info className="w-4 h-4 text-slate-500" aria-hidden />
+              {/* A visible label (2026-12-04): this button is the way to the
+                  player app download, and as a bare (i) nobody found it. */}
+              {t('screensOps.howToConnect')}
             </button>
           )}
 

@@ -29,8 +29,20 @@ import {
 } from '@/lib/support-access';
 
 const CARD = 'rounded-2xl border border-slate-200 bg-white p-4 sm:p-5';
-const BTN = 'inline-flex items-center justify-center gap-2 min-h-10 px-4 rounded-lg text-sm font-semibold disabled:opacity-50';
-const PRIMARY = `${BTN} bg-slate-900 text-white`;
+const BTN = 'inline-flex items-center justify-center gap-2 min-h-11 px-4 rounded-lg text-sm font-semibold disabled:opacity-50';
+// The same primary as the Settings shell's Save button (was dark grey).
+const PRIMARY = `${BTN} bg-[var(--brand-primary)] text-[var(--brand-primary-ink)]`;
+
+/**
+ * `kind` is a free string column, so the API can add a kind before this app
+ * knows its name. An unknown one used to print the raw message key
+ * ("supportAccess.kind.CUSTOMER_INVITE"); it now reads as a neutral label.
+ */
+type KindTranslator = ((key: string) => string) & { has: (key: string) => boolean };
+export function grantKindLabel(t: KindTranslator, kind: string | null | undefined): string {
+  const key = `kind.${kind ?? ''}`;
+  return kind && t.has(key) ? t(key) : t('kindOther');
+}
 const SECONDARY = `${BTN} border border-slate-300 text-slate-800 bg-white`;
 const DANGER = `${BTN} bg-rose-600 text-white`;
 const INPUT = 'w-full min-h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900';
@@ -152,7 +164,7 @@ function ActiveGrant({ grant, canDecide, locations }: { grant: SupportGrant; can
       <dl className="mt-2 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
         <div><dt className="text-slate-500">{t('until')}</dt><dd className="text-slate-900 font-semibold">{formatWhen(grant.expiresAt, locale)}</dd></div>
         <div><dt className="text-slate-500">{t('scope')}</dt><dd className="text-slate-900">{scopeLabel(grant, locations, t('wholeOrg'))}</dd></div>
-        <div><dt className="text-slate-500">{t('how')}</dt><dd className="text-slate-900">{t(`kind.${grant.kind}`)}{grant.decidedByEmail ? ` · ${grant.decidedByEmail}` : ''}</dd></div>
+        <div><dt className="text-slate-500">{t('how')}</dt><dd className="text-slate-900">{grantKindLabel(t as unknown as KindTranslator, grant.kind)}{grant.decidedByEmail ? ` · ${grant.decidedByEmail}` : ''}</dd></div>
         {(grant.reason || grant.note) && <div><dt className="text-slate-500">{grant.reason ? t('reason') : t('note')}</dt><dd className="text-slate-900 break-words">{grant.reason ?? grant.note}</dd></div>}
       </dl>
       <p className="text-xs text-slate-600 mt-2">{t('activeExplain')}</p>
@@ -245,7 +257,7 @@ function History({ rows, locations }: { rows: SupportGrant[]; locations: Support
               <li key={g.id} className="py-2 flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
                 <div className="min-w-0">
                   <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold mr-2 ${tone === 'active' ? 'bg-amber-100 text-amber-900' : tone === 'pending' ? 'bg-indigo-100 text-indigo-900' : 'bg-slate-100 text-slate-700'}`}>{t(`status.${g.status}`)}</span>
-                  <span className="text-slate-900">{t(`kind.${g.kind}`)}</span>
+                  <span className="text-slate-900">{grantKindLabel(t as unknown as KindTranslator, g.kind)}</span>
                   <span className="text-slate-500"> · {scopeLabel(g, locations, t('wholeOrg'))}</span>
                   {(g.reason || g.note) && <div className="text-slate-600 break-words">{g.reason ?? g.note}</div>}
                 </div>

@@ -265,14 +265,14 @@ const ALLOWED_API_KEY_ROLES = ['DISTRICT_ADMIN', 'SCHOOL_ADMIN', 'CONTRIBUTOR', 
  * why. `null` can only mean a pre-ACC-06 key now, and it is worth flagging
  * rather than hiding.
  */
-function expiryLabel(expiresAt: string | null): { text: string; cls: string } {
-  if (!expiresAt) return { text: 'Never (legacy)', cls: 'text-amber-600 font-semibold' };
+function expiryLabel(expiresAt: string | null, t: ReturnType<typeof useTranslations>): { text: string; cls: string } {
+  if (!expiresAt) return { text: t('settings.cc.developer.expiryNever'), cls: 'text-amber-600 font-semibold' };
   const ms = new Date(expiresAt).getTime() - Date.now();
   if (!Number.isFinite(ms)) return { text: '—', cls: 'text-slate-500' };
-  if (ms <= 0) return { text: 'Expired', cls: 'text-rose-600 font-semibold' };
+  if (ms <= 0) return { text: t('settings.cc.developer.expiryExpired'), cls: 'text-rose-600 font-semibold' };
   const days = Math.ceil(ms / 86_400_000);
   return {
-    text: days <= 14 ? `in ${days}d` : new Date(expiresAt).toLocaleDateString(),
+    text: days <= 14 ? t('settings.cc.developer.expiryInDays', { days }) : new Date(expiresAt).toLocaleDateString(),
     cls: days <= 14 ? 'text-amber-600 font-semibold' : 'text-slate-500',
   };
 }
@@ -324,8 +324,8 @@ function ApiKeysSection() {
       setShowNew(false);
     } catch (err: any) {
       await appAlert({
-        title: 'Could not create API key',
-        message: err?.message || 'Something went wrong.',
+        title: t('settings.cc.developer.createKeyFailed'),
+        message: err?.message || t('settings.cc.developer.genericError'),
         tone: 'danger',
       });
     }
@@ -345,8 +345,8 @@ function ApiKeysSection() {
       await revoke.mutateAsync(id);
     } catch (err: any) {
       await appAlert({
-        title: 'Could not revoke',
-        message: err?.message || 'Something went wrong.',
+        title: t('settings.cc.developer.revokeFailed'),
+        message: err?.message || t('settings.cc.developer.genericError'),
         tone: 'danger',
       });
     }
@@ -373,16 +373,17 @@ function ApiKeysSection() {
       description={t('settings.cc.developer.apiKeysDesc')}
       action={
         <SectionAction onClick={() => setShowNew((v) => !v)}>
-          <Plus className="w-3.5 h-3.5" aria-hidden /> {showNew ? 'Cancel' : 'New key'}
+          <Plus className="w-3.5 h-3.5" aria-hidden /> {showNew ? t('settings.common.cancel') : t('settings.cc.developer.newKey')}
         </SectionAction>
       }
     >
       <p className="text-[12px] leading-[17px] text-slate-500 mb-4">
-        Each token carries a role — the same RBAC the dashboard uses applies —
-        plus an optional scope grant that narrows it further. Keys{' '}
-        <strong>expire after {catalog?.defaultExpiryDays ?? 90} days</strong> by
-        default ({catalog?.maxExpiryDays ?? 365}-day maximum); rotate by minting
-        a new one and revoking the old. {t('settings.cc.developer.apiKeysHumanOnly')}
+        {t.rich('settings.cc.developer.keysIntro', {
+          days: catalog?.defaultExpiryDays ?? 90,
+          max: catalog?.maxExpiryDays ?? 365,
+          b: (chunks) => <strong>{chunks}</strong>,
+        })}{' '}
+        {t('settings.cc.developer.apiKeysHumanOnly')}
       </p>
 
       {/* Just-minted reveal banner — shows ONCE on creation. */}
@@ -391,7 +392,7 @@ function ApiKeysSection() {
           <div className="flex items-center gap-2 mb-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
             <div className="text-xs font-bold text-emerald-800">
-              Key created. Copy it now — we&rsquo;ll never show it again.
+              {t('settings.cc.developer.keyCreated')}
             </div>
           </div>
           <div className="flex items-center gap-2 bg-white border border-emerald-200 rounded-md px-3 py-2">
@@ -401,15 +402,15 @@ function ApiKeysSection() {
             <button
               type="button"
               onClick={copyToken}
-              className="text-xs font-semibold px-2.5 py-1 rounded bg-emerald-600 text-white hover:bg-emerald-700 flex items-center gap-1.5 shrink-0"
+              className="text-xs font-semibold px-3 min-h-[44px] md:min-h-[30px] rounded bg-emerald-600 text-white hover:bg-emerald-700 flex items-center gap-1.5 shrink-0"
             >
               {copiedToken ? (
                 <>
-                  <Check className="w-3 h-3" /> Copied
+                  <Check className="w-3 h-3" /> {t('settings.cc.developer.copied')}
                 </>
               ) : (
                 <>
-                  <Copy className="w-3 h-3" /> Copy
+                  <Copy className="w-3 h-3" /> {t('settings.cc.developer.copy')}
                 </>
               )}
             </button>
@@ -417,9 +418,9 @@ function ApiKeysSection() {
           <button
             type="button"
             onClick={() => setJustMinted(null)}
-            className="text-[11px] text-emerald-700 hover:underline mt-2"
+            className="text-[11px] text-emerald-700 hover:underline mt-2 min-h-[44px] md:min-h-0 inline-flex items-center"
           >
-            Dismiss
+            {t('settings.cc.developer.dismiss')}
           </button>
         </div>
       )}
@@ -429,21 +430,21 @@ function ApiKeysSection() {
         <div className="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <label className="text-[11px] font-bold text-slate-600 flex flex-col gap-1">
-              Name
+              {t('settings.cc.developer.nameLabel')}
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. CI pipeline"
+                placeholder={t('settings.cc.developer.keyNamePlaceholder')}
                 maxLength={80}
-                className="px-3 py-2 border border-slate-200 rounded-lg text-sm font-normal text-slate-800"
+                className="px-3 py-2 min-h-[44px] md:min-h-0 border border-slate-200 rounded-lg text-sm font-normal text-slate-800"
               />
             </label>
             <label className="text-[11px] font-bold text-slate-600 flex flex-col gap-1">
-              Role
+              {t('settings.cc.developer.roleLabel')}
               <select
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
-                className="px-3 py-2 border border-slate-200 rounded-lg text-sm font-normal text-slate-800 bg-white"
+                className="px-3 py-2 min-h-[44px] md:min-h-0 border border-slate-200 rounded-lg text-sm font-normal text-slate-800 bg-white"
               >
                 {ALLOWED_API_KEY_ROLES.map((r) => (
                   <option key={r} value={r}>
@@ -458,21 +459,19 @@ function ApiKeysSection() {
           {catalog && (
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-[11px] font-bold text-slate-600">What can this key touch?</p>
-                <label className="flex items-center gap-1.5 text-[11px] text-slate-500 cursor-pointer">
+                <p className="text-[11px] font-bold text-slate-600">{t('settings.cc.developer.scopeQuestion')}</p>
+                <label className="flex items-center gap-1.5 min-h-[44px] md:min-h-0 text-[11px] text-slate-500 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={scopes === null}
                     onChange={(e) => setScopes(e.target.checked ? null : new Set<string>())}
                   />
-                  Full access (no scope limit)
+                  {t('settings.cc.developer.fullAccessOption')}
                 </label>
               </div>
               {scopes === null ? (
                 <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
-                  This key will reach every endpoint its role allows. Prefer
-                  ticking only what the integration needs — a leaked
-                  full-access token is a leak of everything the role can do.
+                  {t('settings.cc.developer.fullAccessWarning')}
                 </p>
               ) : (
                 <div className="space-y-1.5">
@@ -493,14 +492,14 @@ function ApiKeysSection() {
                           // satisfied (and locked) once write is ticked.
                           const implied = a === 'read' && writeHeld;
                           return (
-                            <label key={scope} className="flex items-center gap-1 text-[10px] font-semibold text-slate-600 cursor-pointer">
+                            <label key={scope} className="flex items-center gap-1 min-h-[44px] md:min-h-0 px-1 text-[10px] font-semibold text-slate-600 cursor-pointer">
                               <input
                                 type="checkbox"
                                 checked={scopes.has(scope) || implied}
                                 disabled={implied}
                                 onChange={() => toggleScope(scope)}
                               />
-                              {a}
+                              {a === 'read' ? t('settings.cc.developer.scopeRead') : a === 'write' ? t('settings.cc.developer.scopeWrite') : a}
                             </label>
                           );
                         })}
@@ -509,8 +508,7 @@ function ApiKeysSection() {
                   ))}
                   {scopes.size === 0 && (
                     <p className="text-[10px] text-slate-400">
-                      Nothing selected — this key will be refused on every
-                      endpoint. Tick at least one.
+                      {t('settings.cc.developer.nothingSelected')}
                     </p>
                   )}
                 </div>
@@ -523,13 +521,14 @@ function ApiKeysSection() {
               type="button"
               onClick={handleMint}
               disabled={mint.isPending || !name.trim() || (scopes !== null && scopes.size === 0)}
-              className="text-xs font-semibold px-4 py-2 rounded-md bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+              className="text-[13px] font-medium px-4 min-h-[44px] rounded-[10px] text-[var(--brand-primary-ink)] disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+              style={{ background: 'var(--brand-primary)' }}
             >
               {mint.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              Create key
+              {t('settings.cc.developer.createKey')}
             </button>
             <p className="text-[11px] text-slate-400 self-center">
-              Expires in {catalog?.defaultExpiryDays ?? 90} days.
+              {t('settings.cc.developer.expiresIn', { days: catalog?.defaultExpiryDays ?? 90 })}
             </p>
           </div>
         </div>
@@ -537,38 +536,68 @@ function ApiKeysSection() {
 
       {isLoading ? (
         <div className="text-center py-8 text-xs text-slate-400">
-          <Loader2 className="w-4 h-4 animate-spin inline-block" /> Loading…
+          <Loader2 className="w-4 h-4 animate-spin inline-block" /> {t('settings.common.loadingEllipsis')}
         </div>
       ) : active.length === 0 && revoked.length === 0 ? (
         <div className="text-center py-8 text-xs text-slate-400">
-          No API keys yet. Click <strong>New key</strong> to mint one.
+          {t.rich('settings.cc.developer.noKeys', { b: (chunks) => <strong>{chunks}</strong> })}
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <>
+          {/* Phone: one card per key, Revoke always on screen (the table ran
+              to 593 px on a 393 px screen with Revoke in the last column). */}
+          <ul className="md:hidden space-y-2 list-none m-0 p-0" data-testid="api-keys-cards">
+            {[...active, ...revoked].map((k) => {
+              const exp = expiryLabel(k.expiresAt, t);
+              return (
+                <li key={k.id} className="rounded-lg border border-slate-200 p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-semibold text-slate-800 [overflow-wrap:anywhere]">{k.name}</p>
+                      <p className="mt-0.5 text-[11px] font-mono text-slate-500">vos_{k.prefix}…</p>
+                    </div>
+                    <span className={`shrink-0 text-[11px] font-semibold ${k.revokedAt ? 'text-rose-600' : 'text-emerald-600'}`}>
+                      {k.revokedAt ? t('settings.cc.developer.statusRevoked') : t('settings.cc.developer.statusActive')}
+                    </span>
+                  </div>
+                  <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[12px]">
+                    <dt className="text-slate-500">{t('settings.cc.developer.colRole')}</dt>
+                    <dd className="text-slate-700">{tenantCopy.roleLabel(k.role)}</dd>
+                    <dt className="text-slate-500">{t('settings.cc.developer.colScopes')}</dt>
+                    <dd className="text-slate-700 [overflow-wrap:anywhere]">
+                      {k.scopes === null
+                        ? <span className="text-amber-600 font-semibold">{t('settings.cc.developer.scopeFull')}</span>
+                        : k.scopes.length === 0 ? t('settings.cc.developer.scopeNone') : k.scopes.join(', ')}
+                    </dd>
+                    <dt className="text-slate-500">{t('settings.cc.developer.colExpires')}</dt>
+                    <dd className={exp.cls}>{exp.text}</dd>
+                    <dt className="text-slate-500">{t('settings.cc.developer.colLastUsed')}</dt>
+                    <dd className="text-slate-700">{k.lastUsedAt ? new Date(k.lastUsedAt).toLocaleString() : '—'}</dd>
+                  </dl>
+                  {!k.revokedAt && (
+                    <button
+                      type="button"
+                      onClick={() => handleRevoke(k.id, k.name)}
+                      disabled={revoke.isPending}
+                      data-testid="api-key-revoke"
+                      className="mt-3 w-full min-h-[44px] rounded-[10px] border border-rose-200 text-[13px] font-medium text-rose-700 hover:bg-rose-50 inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden /> {t('settings.cc.developer.revoke')}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
               <tr className="text-left border-b border-slate-200">
-                <th className="py-2 font-bold text-slate-500 text-[10px] uppercase tracking-wider">
-                  Name
-                </th>
-                <th className="py-2 font-bold text-slate-500 text-[10px] uppercase tracking-wider">
-                  Prefix
-                </th>
-                <th className="py-2 font-bold text-slate-500 text-[10px] uppercase tracking-wider">
-                  Role
-                </th>
-                <th className="py-2 font-bold text-slate-500 text-[10px] uppercase tracking-wider">
-                  Scopes
-                </th>
-                <th className="py-2 font-bold text-slate-500 text-[10px] uppercase tracking-wider">
-                  Expires
-                </th>
-                <th className="py-2 font-bold text-slate-500 text-[10px] uppercase tracking-wider">
-                  Last used
-                </th>
-                <th className="py-2 font-bold text-slate-500 text-[10px] uppercase tracking-wider">
-                  Status
-                </th>
+                {(['colName', 'colPrefix', 'colRole', 'colScopes', 'colExpires', 'colLastUsed', 'colStatus'] as const).map((col) => (
+                  <th key={col} className="py-2 font-bold text-slate-500 text-[10px] uppercase tracking-wider">
+                    {t(`settings.cc.developer.${col}`)}
+                  </th>
+                ))}
                 <th className="py-2" />
               </tr>
             </thead>
@@ -582,12 +611,12 @@ function ApiKeysSection() {
                   <td className="py-2.5 text-slate-600">{tenantCopy.roleLabel(k.role)}</td>
                   <td className="py-2.5 max-w-[24ch]">
                     {k.scopes === null ? (
-                      <span className="text-amber-600 font-semibold" title="Unrestricted — reaches every endpoint this role allows.">
-                        Full access
+                      <span className="text-amber-600 font-semibold" title={t('settings.cc.developer.scopeFullHint')}>
+                        {t('settings.cc.developer.scopeFull')}
                       </span>
                     ) : k.scopes.length === 0 ? (
-                      <span className="text-slate-400" title="Explicitly granted nothing — every endpoint is refused.">
-                        None
+                      <span className="text-slate-400" title={t('settings.cc.developer.scopeNoneHint')}>
+                        {t('settings.cc.developer.scopeNone')}
                       </span>
                     ) : (
                       <span className="text-slate-600 break-words" title={k.scopes.join(', ')}>
@@ -595,17 +624,17 @@ function ApiKeysSection() {
                       </span>
                     )}
                   </td>
-                  <td className={`py-2.5 ${expiryLabel(k.expiresAt).cls}`}>
-                    {expiryLabel(k.expiresAt).text}
+                  <td className={`py-2.5 ${expiryLabel(k.expiresAt, t).cls}`}>
+                    {expiryLabel(k.expiresAt, t).text}
                   </td>
                   <td className="py-2.5 text-slate-500">
                     {k.lastUsedAt ? new Date(k.lastUsedAt).toLocaleString() : '—'}
                   </td>
                   <td className="py-2.5">
                     {k.revokedAt ? (
-                      <span className="text-rose-600 font-semibold">Revoked</span>
+                      <span className="text-rose-600 font-semibold">{t('settings.cc.developer.statusRevoked')}</span>
                     ) : (
-                      <span className="text-emerald-600 font-semibold">Active</span>
+                      <span className="text-emerald-600 font-semibold">{t('settings.cc.developer.statusActive')}</span>
                     )}
                   </td>
                   <td className="py-2.5 text-right">
@@ -616,7 +645,7 @@ function ApiKeysSection() {
                         disabled={revoke.isPending}
                         className="text-xs text-rose-600 hover:text-rose-700 font-semibold inline-flex items-center gap-1"
                       >
-                        <Trash2 className="w-3 h-3" /> Revoke
+                        <Trash2 className="w-3 h-3" /> {t('settings.cc.developer.revoke')}
                       </button>
                     )}
                   </td>
@@ -624,7 +653,8 @@ function ApiKeysSection() {
               ))}
             </tbody>
           </table>
-        </div>
+          </div>
+        </>
       )}
     </EditorSection>
   );
@@ -632,9 +662,10 @@ function ApiKeysSection() {
 
 // ─── Webhooks section ──────────────────────────────────────────
 
+// Event VALUES are the API contract; the visible names are translated.
 const ALLOWED_WEBHOOK_EVENTS = [
-  { value: 'emergency.triggered', label: 'Emergency triggered' },
-  { value: 'emergency.cleared', label: 'Emergency cleared' },
+  { value: 'emergency.triggered', labelKey: 'settings.cc.developer.eventTriggered' },
+  { value: 'emergency.cleared', labelKey: 'settings.cc.developer.eventCleared' },
 ] as const;
 
 function WebhooksSection() {
@@ -668,8 +699,8 @@ function WebhooksSection() {
       setShowNew(false);
     } catch (err: any) {
       await appAlert({
-        title: 'Could not create webhook',
-        message: err?.message || 'Something went wrong.',
+        title: t('settings.cc.developer.createWebhookFailed'),
+        message: err?.message || t('settings.cc.developer.genericError'),
         tone: 'danger',
       });
     }
@@ -678,9 +709,9 @@ function WebhooksSection() {
   const handleDelete = async (id: string, label: string) => {
     if (
       !(await appConfirm({
-        title: 'Delete webhook?',
-        message: `"${label}" will stop receiving events. Cannot be undone.`,
-        confirmLabel: 'Delete',
+        title: t('settings.cc.developer.deleteWebhookTitle'),
+        message: t('settings.cc.developer.deleteWebhookMessage', { label }),
+        confirmLabel: t('settings.cc.developer.delete'),
         tone: 'danger',
       }))
     )
@@ -689,8 +720,8 @@ function WebhooksSection() {
       await del.mutateAsync(id);
     } catch (err: any) {
       await appAlert({
-        title: 'Could not delete',
-        message: err?.message || 'Something went wrong.',
+        title: t('settings.cc.developer.deleteWebhookFailed'),
+        message: err?.message || t('settings.cc.developer.genericError'),
         tone: 'danger',
       });
     }
@@ -714,14 +745,14 @@ function WebhooksSection() {
       description={t('settings.cc.developer.webhooksDesc')}
       action={
         <SectionAction onClick={() => setShowNew((v) => !v)}>
-          <Plus className="w-3.5 h-3.5" aria-hidden /> {showNew ? 'Cancel' : 'New webhook'}
+          <Plus className="w-3.5 h-3.5" aria-hidden /> {showNew ? t('settings.common.cancel') : t('settings.cc.developer.newWebhook')}
         </SectionAction>
       }
     >
       <p className="text-[12px] leading-[17px] text-slate-500 mb-4">
-        We&rsquo;ll POST signed JSON to your URL when subscribed events fire.
-        Verify <code className="font-mono">X-VenueOS-Signature</code> with the
-        HMAC-SHA256 secret we show you on creation.
+        {t.rich('settings.cc.developer.webhooksIntro', {
+          header: () => <code className="font-mono">X-VenueOS-Signature</code>,
+        })}
       </p>
 
       {/* Just-created reveal banner */}
@@ -730,8 +761,7 @@ function WebhooksSection() {
           <div className="flex items-center gap-2 mb-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
             <div className="text-xs font-bold text-emerald-800">
-              Webhook created. Copy the signing secret now — we won&rsquo;t show it
-              again.
+              {t('settings.cc.developer.webhookCreated')}
             </div>
           </div>
           <div className="flex items-center gap-2 bg-white border border-emerald-200 rounded-md px-3 py-2">
@@ -741,15 +771,15 @@ function WebhooksSection() {
             <button
               type="button"
               onClick={copySecret}
-              className="text-xs font-semibold px-2.5 py-1 rounded bg-emerald-600 text-white hover:bg-emerald-700 flex items-center gap-1.5 shrink-0"
+              className="text-xs font-semibold px-3 min-h-[44px] md:min-h-[30px] rounded bg-emerald-600 text-white hover:bg-emerald-700 flex items-center gap-1.5 shrink-0"
             >
               {copiedSecret ? (
                 <>
-                  <Check className="w-3 h-3" /> Copied
+                  <Check className="w-3 h-3" /> {t('settings.cc.developer.copied')}
                 </>
               ) : (
                 <>
-                  <Copy className="w-3 h-3" /> Copy
+                  <Copy className="w-3 h-3" /> {t('settings.cc.developer.copy')}
                 </>
               )}
             </button>
@@ -757,9 +787,9 @@ function WebhooksSection() {
           <button
             type="button"
             onClick={() => setJustCreated(null)}
-            className="text-[11px] text-emerald-700 hover:underline mt-2"
+            className="text-[11px] text-emerald-700 hover:underline mt-2 min-h-[44px] md:min-h-0 inline-flex items-center"
           >
-            Dismiss
+            {t('settings.cc.developer.dismiss')}
           </button>
         </div>
       )}
@@ -769,29 +799,29 @@ function WebhooksSection() {
         <div className="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <label className="text-[11px] font-bold text-slate-600 flex flex-col gap-1">
-              Name
+              {t('settings.cc.developer.nameLabel')}
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. PagerDuty bridge"
+                placeholder={t('settings.cc.developer.webhookNamePlaceholder')}
                 maxLength={80}
-                className="px-3 py-2 border border-slate-200 rounded-lg text-sm font-normal text-slate-800"
+                className="px-3 py-2 min-h-[44px] md:min-h-0 border border-slate-200 rounded-lg text-sm font-normal text-slate-800"
               />
             </label>
             <label className="text-[11px] font-bold text-slate-600 flex flex-col gap-1">
-              POST URL
+              {t('settings.cc.developer.postUrl')}
               <input
                 spellCheck={false}
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 placeholder="https://your.receiver/webhook"
-                className="px-3 py-2 border border-slate-200 rounded-lg text-sm font-normal text-slate-800 font-mono"
+                className="px-3 py-2 min-h-[44px] md:min-h-0 border border-slate-200 rounded-lg text-sm font-normal text-slate-800 font-mono"
               />
             </label>
           </div>
           <div className="space-y-1.5">
             <div className="text-[11px] font-bold text-slate-600">
-              Events to subscribe to
+              {t('settings.cc.developer.eventsLabel')}
             </div>
             <div className="flex flex-wrap gap-2">
               {ALLOWED_WEBHOOK_EVENTS.map((e) => {
@@ -800,14 +830,15 @@ function WebhooksSection() {
                   <button
                     key={e.value}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => toggleEvent(e.value)}
-                    className={`text-xs px-3 py-1.5 rounded-full border transition-colors ${
+                    className={`text-xs px-3 py-1.5 min-h-[44px] md:min-h-0 rounded-full border transition-colors ${
                       active
                         ? 'bg-indigo-600 text-white border-indigo-600'
                         : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'
                     }`}
                   >
-                    {e.label}
+                    {t(e.labelKey)}
                   </button>
                 );
               })}
@@ -823,10 +854,11 @@ function WebhooksSection() {
                 !url.trim() ||
                 events.length === 0
               }
-              className="text-xs font-semibold px-4 py-2 rounded-md bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+              className="text-[13px] font-medium px-4 min-h-[44px] rounded-[10px] text-[var(--brand-primary-ink)] disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+              style={{ background: 'var(--brand-primary)' }}
             >
               {create.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              Create webhook
+              {t('settings.cc.developer.createWebhook')}
             </button>
           </div>
         </div>
@@ -834,18 +866,18 @@ function WebhooksSection() {
 
       {isLoading ? (
         <div className="text-center py-8 text-xs text-slate-400">
-          <Loader2 className="w-4 h-4 animate-spin inline-block" /> Loading…
+          <Loader2 className="w-4 h-4 animate-spin inline-block" /> {t('settings.common.loadingEllipsis')}
         </div>
       ) : (hooks ?? []).length === 0 ? (
         <div className="text-center py-8 text-xs text-slate-400">
-          No webhooks yet. Click <strong>New webhook</strong> to subscribe to events.
+          {t.rich('settings.cc.developer.noWebhooks', { b: (chunks) => <strong>{chunks}</strong> })}
         </div>
       ) : (
         <div className="space-y-2">
           {(hooks ?? []).map((h) => (
             <div
               key={h.id}
-              className="flex items-center justify-between gap-3 p-3 rounded-lg border border-slate-200"
+              className="flex flex-col items-stretch md:flex-row md:items-center justify-between gap-2 md:gap-3 p-3 rounded-lg border border-slate-200"
             >
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
@@ -892,9 +924,10 @@ function WebhooksSection() {
                 type="button"
                 onClick={() => handleDelete(h.id, h.name)}
                 disabled={del.isPending}
-                className="text-xs text-rose-600 hover:text-rose-700 font-semibold inline-flex items-center gap-1 shrink-0"
+                data-testid="webhook-delete"
+                className="text-xs text-rose-600 hover:text-rose-700 font-semibold inline-flex items-center justify-center gap-1 shrink-0 min-h-[44px] min-w-[44px] px-2"
               >
-                <Trash2 className="w-3 h-3" /> Delete
+                <Trash2 className="w-3 h-3" /> {t('settings.cc.developer.delete')}
               </button>
             </div>
           ))}
@@ -919,6 +952,7 @@ function DocLink({
   external?: boolean;
   unavailable?: boolean;
 }) {
+  const t = useTranslations();
   const body = (
     <div className="flex items-start gap-3 p-3 rounded-lg border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40 transition-colors">
       <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
@@ -929,7 +963,7 @@ function DocLink({
           {title}
           {unavailable && (
             <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-200 text-slate-500">
-              Soon
+              {t('settings.cc.developer.soon')}
             </span>
           )}
           {external && !unavailable && <ExternalLink className="w-3 h-3 text-slate-400" />}

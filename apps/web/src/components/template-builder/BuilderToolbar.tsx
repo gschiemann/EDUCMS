@@ -2,13 +2,14 @@
 
 import {
   ArrowLeft, Save, Copy, Tv,
-  RotateCw, Loader2, CheckCircle2, AlertCircle, Trash2, X,
+  RotateCw, Loader2, CheckCircle2, AlertCircle, Undo2, Hand, X,
   // C3 (Wave C, 2026-07-02) — the History trigger button beside SaveStatusChip.
   History as HistoryIcon,
   // E3 (CRUSH Wave E, 2026-07-03) — the "Put on a screen" express-lane arrow.
   ArrowRight, Tv2,
 } from 'lucide-react';
 import { useMemo } from 'react';
+import { useTranslations } from 'next-intl';
 import { useBuilderStore } from './useBuilderStore';
 import { validateTouchHitTargets } from './constants';
 import { TranslateBoardButton } from '@/components/ai/TranslateBoardButton';
@@ -20,9 +21,9 @@ interface Props {
   /** One-click fork for starter/system templates → the operator's own
    *  editable copy. BuilderShell passes this; shown only when isSystem. */
   onCustomize?: () => void;
-  /** Discard in-progress work and delete the template. BuilderShell
-   *  passes this only for non-system templates; a missing handler hides
-   *  the button. Clicking prompts for confirmation in BuilderShell. */
+  /** Throw away UNSAVED changes and go back to the last save (2026-12-02:
+   *  it used to delete the whole template). BuilderShell passes this only
+   *  for non-system templates; a missing handler hides the button. */
   onDiscard?: () => void;
   /** Open the fullscreen TemplatePreviewModal. Owned by BuilderShell so
    *  the modal can render OVER the entire builder, not just the toolbar. */
@@ -65,6 +66,8 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
   // the warnings chip below the toolbar surfaces hit-target audit
   // when touch mode is on (the toggle lives in Properties panel now).
   const isTouchEnabled = useBuilderStore((s) => s.isTouchEnabled);
+  const setTouchEnabled = useBuilderStore((s) => s.setTouchEnabled);
+  const tTouch = useTranslations('touchBuild');
   const flipCanvas = useBuilderStore((s) => s.flipCanvas);
   // Whole-board Translate (2026-07-05) commits like PropertiesPanel's
   // ChatToEditBox — one updateZones call = one undo step.
@@ -91,7 +94,7 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
         <div className="h-6 w-px bg-slate-200" aria-hidden />
         <div className="min-w-0">
           <div className="text-sm font-bold text-slate-800 truncate">{meta.name || 'Untitled template'}</div>
-          <div className="text-[10px] text-slate-400">{zones.length} {zones.length === 1 ? 'zone' : 'zones'} &middot; v2 builder</div>
+          <div className="text-[10px] text-slate-500">{tTouch('widgetCount', { count: zones.length })}</div>
         </div>
         {isSystem && (
           <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 text-[10px] font-bold uppercase tracking-wide">
@@ -119,13 +122,39 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
               - "+ Touch point" — redundant with the 25-tile Touch
                 palette pinned at the top of Widgets.
             Result: one Preview button. Less ceremony. */}
+        {/* 2026-12-02 — the touch switch, where a first-time builder looks.
+            It was removed from here on 2026-05-12 as redundant with the
+            auto-enable on a touch tile; a new user starting from a blank
+            board never found the one left at the bottom of Properties.
+            Hidden on a starter preset (nothing to save the choice into). */}
+        {!isSystem && (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isTouchEnabled}
+            data-touch-toggle="true"
+            onClick={() => setTouchEnabled(!isTouchEnabled)}
+            title={tTouch('touchToggleHint')}
+            className={`mr-1 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400 ${
+              isTouchEnabled
+                ? 'bg-violet-50 border-violet-300 text-violet-800'
+                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            <Hand className="w-3.5 h-3.5" aria-hidden />
+            <span>{tTouch('touchToggle')}</span>
+            <span className={`px-1.5 py-0.5 rounded text-[10px] ${isTouchEnabled ? 'bg-violet-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
+              {isTouchEnabled ? tTouch('on') : tTouch('off')}
+            </span>
+          </button>
+        )}
         {onPreview && (
           <ToolbarBtn
             label="Open fullscreen preview at native resolution"
             onClick={onPreview}
           >
             <Tv className="w-3.5 h-3.5" aria-hidden />
-            <span className="ml-1 text-[10px] font-bold uppercase tracking-wider hidden md:inline">Preview</span>
+            <span className="ml-1 text-[10px] font-bold uppercase tracking-wider hidden md:inline">{isTouchEnabled ? tTouch('previewTest') : 'Preview'}</span>
           </ToolbarBtn>
         )}
 
@@ -217,11 +246,13 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
           <button
             type="button"
             onClick={onDiscard}
-            title="Discard this template and exit"
-            className="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-lg shadow-sm flex items-center gap-1.5 transition-colors focus:outline-none focus:ring-2 focus:ring-rose-400 border border-rose-200"
+            disabled={!isDirty || saveStatus === 'saving'}
+            data-discard-changes="true"
+            title={isDirty ? tTouch('discardHint') : tTouch('discardNothing')}
+            className="px-3 py-2 bg-white hover:bg-slate-50 text-slate-600 text-xs font-bold rounded-lg shadow-sm flex items-center gap-1.5 transition-colors focus:outline-none focus:ring-2 focus:ring-slate-400 border border-slate-200 disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <Trash2 className="w-3.5 h-3.5" aria-hidden />
-            Discard
+            <Undo2 className="w-3.5 h-3.5" aria-hidden />
+            {tTouch('discardChanges')}
           </button>
         )}
 

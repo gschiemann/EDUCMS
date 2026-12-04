@@ -209,7 +209,7 @@ export interface AutosaveScheduler {
   dispose(): void;
 }
 
-export function createAutosaveScheduler(getSnapshot: () => BuilderDraft): AutosaveScheduler {
+export function createAutosaveScheduler(getSnapshot: () => BuilderDraft | null): AutosaveScheduler {
   let debounceHandle: ReturnType<typeof setTimeout> | null = null;
   let maxIntervalHandle: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
@@ -218,7 +218,11 @@ export function createAutosaveScheduler(getSnapshot: () => BuilderDraft): Autosa
     if (disposed) return;
     if (debounceHandle) { clearTimeout(debounceHandle); debounceHandle = null; }
     if (maxIntervalHandle) { clearTimeout(maxIntervalHandle); maxIntervalHandle = null; }
-    writeDraft(getSnapshot());
+    // `null` = nothing unsaved any more (a Save landed between the edit that
+    // armed this timer and the timer firing): writing now would leave a draft
+    // NEWER than the save and a false "restore your changes" on the next open.
+    const snapshot = getSnapshot();
+    if (snapshot) writeDraft(snapshot);
   };
 
   return {

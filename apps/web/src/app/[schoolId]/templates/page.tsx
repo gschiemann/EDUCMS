@@ -658,6 +658,8 @@ interface Template {
   bgImage?: string | null;
   bgGradient?: string | null;
   zones: Zone[];
+  /** The template's pages (2026-12-02): a thumbnail draws the start page. */
+  scenes?: Array<{ id: string; isDefault?: boolean; sortOrder?: number }>;
   _count?: { zones: number; playlists?: number };
   createdAt: string;
   updatedAt: string;
@@ -2177,6 +2179,15 @@ export default function TemplatesPage() {
       screenHeight: draft.height,
       zones: [{ name: 'Full Screen', widgetType: 'EMPTY', x: 0, y: 0, width: 100, height: 100 }],
     });
+    // "Will people touch this screen?" → yes: the board opens as a touch
+    // template (the builder then makes its Home page). Degrades, never fails:
+    // if this second write is refused the board still opens, and the Touch
+    // switch in the builder's top bar does the same thing.
+    if (draft.touch && result?.id) {
+      try {
+        await updateTemplate.mutateAsync({ id: result.id, isTouchEnabled: true });
+      } catch { /* fall through — see above */ }
+    }
     setShowCreate(false);
     openInBuilder(result);
   }
@@ -4686,6 +4697,7 @@ export function TemplatePreviewModal({
       >
         <ScaledTemplateThumbnail
           zones={(active.zones || []) as any}
+          scenes={active.scenes}
           screenWidth={sw}
           screenHeight={sh}
           bgImage={active.bgImage}
@@ -5327,6 +5339,7 @@ export function GalleryCard({
         ) : (
           <ScaledTemplateThumbnail
             zones={zones as any}
+            scenes={template.scenes}
             screenWidth={sw}
             screenHeight={sh}
             bgImage={template.bgImage}

@@ -4,7 +4,7 @@
  * unchanged. The REAL page over a fake API.
  */
 import React from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const TIERS = [
@@ -48,7 +48,10 @@ it('INVOICE: says billed by invoice, shows PO + ARC invoices, and offers no card
   renderPage();
   expect(await screen.findByText('Billed by invoice')).toBeInTheDocument();
   expect(screen.getByText('PO-77')).toBeInTheDocument();
-  expect(screen.getByText('ARC-1001')).toBeInTheDocument();
+  // The invoice is rendered twice: a table from md up, stacked cards on a
+  // phone (CSS picks one; jsdom shows both).
+  expect(within(screen.getByRole('table')).getByText('ARC-1001')).toBeInTheDocument();
+  expect(within(screen.getByTestId('account-invoice-cards')).getByText('ARC-1001')).toBeInTheDocument();
   expect(screen.queryByText(/Choose Monthly|Choose Annual/)).toBeNull();
   expect(screen.queryByText('Manage billing')).toBeNull();
 });

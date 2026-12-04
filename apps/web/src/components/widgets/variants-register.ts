@@ -513,8 +513,8 @@ const REACHABILITY_TILES: Array<{
   { id: 'wayfinding-map-basic', widgetType: 'WAYFINDING_MAP', name: 'Wayfinding Map', description: 'A floor map with pins. Upload the map and place pins in Properties.', from: 'renderer', exportName: 'WayfindingMapWidget' },
   { id: 'room-finder-basic', widgetType: 'ROOM_FINDER', name: 'Room Finder', description: 'Touch search for a room or a person. Needs touch mode.', from: 'renderer', exportName: 'RoomFinderWidget' },
   { id: 'quick-poll-basic', widgetType: 'QUICK_POLL', name: 'Quick Poll', description: 'A one-question tap poll with live tallies. Needs touch mode.', from: 'renderer', exportName: 'QuickPollWidget' },
-  { id: 'touch-menu-basic', widgetType: 'TOUCH_MENU', name: 'Touch Menu', description: 'A tappable list that jumps to scenes or opens links. Needs touch mode.', from: 'renderer', exportName: 'TouchMenuWidget' },
-  { id: 'touch-button-basic', widgetType: 'TOUCH_BUTTON', name: 'Touch Button', description: 'A single tappable button with an action. Needs touch mode.', from: 'renderer', exportName: 'TouchButtonWidget' },
+  { id: 'touch-menu-basic', widgetType: 'TOUCH_MENU', name: 'Button list', description: 'A list of buttons. Each one opens a page of your touch screen.', from: 'renderer', exportName: 'TouchMenuWidget' },
+  { id: 'touch-button-basic', widgetType: 'TOUCH_BUTTON', name: 'Button', description: 'A button people tap. Give it a label and choose the page it opens.', from: 'renderer', exportName: 'TouchButtonWidget' },
   { id: 'on-screen-keyboard-basic', widgetType: 'ON_SCREEN_KEYBOARD', name: 'On-screen Keyboard', description: 'A keyboard for kiosks with no hardware input. Needs touch mode.', from: 'renderer', exportName: 'OnScreenKeyboardWidget' },
   // NEW 2026-09-11 — the top of the measured market gap. Both generate a real
   // scannable code on the device (offline-safe); RETAIL_LOYALTY_QR's decorative

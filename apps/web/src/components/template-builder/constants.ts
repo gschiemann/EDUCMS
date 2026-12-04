@@ -421,8 +421,28 @@ WIDGET_META['WEBSITE_TABS'] = {
   desc: 'Big tabs over the websites you paste — visitors flip between them and can never leave those sites',
 };
 
+// 2026-12-02 — the real button / button-list widgets and the touch tools
+// whose zones were being named after the raw type ("TOUCH_BUTTON 3",
+// "QR_CODE 17", "ROOM_FINDER 19").
+WIDGET_META['TOUCH_BUTTON'] = { label: 'Button', icon: MousePointerClick, desc: 'A button people tap. Give it a label and choose the page it opens.' };
+WIDGET_META['TOUCH_MENU'] = { label: 'Button list', icon: MenuIcon, desc: 'A list of buttons. Each one opens a page.' };
+for (const [type, label] of [
+  ['QR_CODE', 'QR code'], ['ROOM_FINDER', 'Room finder'], ['ON_SCREEN_KEYBOARD', 'On-screen keyboard'],
+  ['WAYFINDING_MAP', 'Map'], ['QUICK_POLL', 'Poll'],
+] as const) {
+  if (!WIDGET_META[type]) WIDGET_META[type] = { label, icon: Hand, desc: label };
+}
+
+/**
+ * A widget type's plain name. Never the raw type: an unregistered
+ * `FOO_BAR` reads "Foo bar", because this is what new zones are named after.
+ */
 export function widgetLabel(type: string): string {
-  return WIDGET_META[type]?.label ?? type;
+  const known = WIDGET_META[type]?.label;
+  if (known) return known;
+  const words = String(type || '').split(/[_\s]+/).filter(Boolean).map((w) => w.toLowerCase());
+  if (!words.length) return 'Widget';
+  return words[0].charAt(0).toUpperCase() + words[0].slice(1) + (words.length > 1 ? ` ${words.slice(1).join(' ')}` : '');
 }
 
 export function widgetIcon(type: string): LucideIcon {
