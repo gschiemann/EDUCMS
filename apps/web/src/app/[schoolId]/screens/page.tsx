@@ -16,7 +16,7 @@
 
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2, QrCode, Wifi, X } from 'lucide-react';
+import { Download, Loader2, QrCode, Wifi, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import {
   usePlaylists, useSchedules, useScreenGroups, useScreens, useFleet, useFleetOperations,
@@ -370,7 +370,18 @@ export default function ScreensPage() {
                 <X className="w-5 h-5" aria-hidden />
               </button>
             </div>
-            <p className="text-sm text-slate-500 mb-5">{t('screens.pairModalSubtitle')}</p>
+            <p className="text-sm text-slate-500 mb-3">{t('screens.pairModalSubtitle')}</p>
+            {/* No code on the display yet = the player app is not installed.
+                The same installer the Connect-a-screen card offers. */}
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- a file download behind a redirect route, not a page */}
+            <a
+              href="/download/player"
+              data-testid="pair-player-app-link"
+              className="mb-5 flex items-center gap-2 min-h-[44px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-sm font-semibold text-slate-700 hover:bg-white"
+            >
+              <Download className="w-4 h-4 shrink-0 text-slate-500" aria-hidden />
+              <span className="min-w-0">{t('screens.pairModalGetApp')}</span>
+            </a>
             <div className="space-y-4">
               <div>
                 <label htmlFor="pair-code-input" className="block text-xs font-semibold text-slate-600 mb-1.5">{t('screens.pairingCode')}</label>

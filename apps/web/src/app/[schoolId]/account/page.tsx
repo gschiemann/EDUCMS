@@ -63,9 +63,13 @@ export default function AccountPage() {
   // ("Manage passkeys") only scrolls. Read after mount, so the page needs no
   // useSearchParams Suspense boundary.
   const [addPasskeyRequested, setAddPasskeyRequested] = useState(false);
+  // `?from=settings` — an Editor or Viewer opened a Settings address and was
+  // sent here; one line says why.
+  const [fromSettings, setFromSettings] = useState(false);
   useEffect(() => {
     let target: string | null = null;
     try {
+      if (new URLSearchParams(window.location.search).get('from') === 'settings') setFromSettings(true);
       if (new URLSearchParams(window.location.search).get('add') === 'passkey') {
         setAddPasskeyRequested(true);
         target = 'sec-passkeys';
@@ -122,6 +126,12 @@ export default function AccountPage() {
         </h1>
         <p className="mt-1 text-[13px] leading-[18px] text-slate-500">{t('account.subtitle')}</p>
       </header>
+
+      {fromSettings && !isAdmin && (
+        <p role="status" data-testid="account-from-settings" className="rounded-[11px] border border-slate-200 bg-slate-50 px-4 py-3 text-[13px] leading-[18px] text-slate-700">
+          {t('settings.shell.noAccessBodyAccount')}
+        </p>
+      )}
 
       {/* Profile */}
       <div className="rounded-2xl bg-white border border-slate-200 p-5">

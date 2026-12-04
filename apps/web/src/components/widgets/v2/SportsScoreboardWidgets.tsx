@@ -38,6 +38,7 @@ import { formatShotClockReading, SHOT_CLOCK_TENTHS_AT_MS } from '@/lib/game-cloc
 import { subClockMs, useGameState } from '../sports/GameStateContext';
 import { readBoardCache, writeBoardCache } from '@/lib/sports-board-cache';
 import { sceneCss } from '../scene-css';
+import { editorChromeBadgeStyle } from '../editor-chrome';
 
 type Tier = 'hs' | 'college' | 'pro';
 
@@ -385,12 +386,14 @@ export function SportsScoreboardWidget({
       )}
       {/* Builder-only stamp: the numbers on this tile are a demo, not a
           game. Never rendered on a real screen (a provider is always
-          present there — see the state notes above). */}
+          present there — see the state notes above). It sits on the widget
+          root, outside the fitted stage, so on the builder canvas it keeps
+          its UI size (editor-chrome.ts) instead of shrinking with the body. */}
       {preview && (
         <div
           data-sb-sample-stamp=""
           style={{
-            position: 'absolute', bottom: 12, right: 14, zIndex: 6,
+            ...editorChromeBadgeStyle('bottom-right', 14, 12), zIndex: 6,
             background: 'rgba(0,0,0,0.6)', color: '#facc15', fontWeight: 800,
             fontSize: 13, letterSpacing: 3, padding: '4px 10px', borderRadius: 6,
             border: '1px solid rgba(250,204,21,0.45)', fontFamily: DISPLAY_FONT,

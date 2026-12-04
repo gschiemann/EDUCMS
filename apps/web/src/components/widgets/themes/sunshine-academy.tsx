@@ -61,6 +61,16 @@ function useBoxEm(ratio = 0.07): [React.RefObject<HTMLDivElement | null>, number
  *
  * TAURUS (apps/web/CLAUDE.md #10): a ResizeObserver, not a container query.
  */
+/**
+ * A drawn width (a rect) in layout pixels, given a reference box measured both
+ * ways. With no transform between the two the reference reads the same both
+ * ways and the width comes back unchanged.
+ */
+export function layoutWidthOfDrawn(drawn: number, referenceDrawn: number, referenceLayout: number): number {
+  if (!(referenceDrawn > 0) || !(referenceLayout > 0)) return drawn;
+  return drawn * (referenceLayout / referenceDrawn);
+}
+
 function useTickerFit(text: string, cap = 0.62, floorRatio = 0.3): {
   outer: React.RefObject<HTMLDivElement | null>;
   one: React.RefObject<HTMLSpanElement | null>;
@@ -79,7 +89,13 @@ function useTickerFit(text: string, cap = 0.62, floorRatio = 0.3): {
       const w = o.clientWidth || 0;
       const h = o.clientHeight || 0;
       const cur = parseFloat(getComputedStyle(i).fontSize) || 16;
-      const natural = i.getBoundingClientRect().width || 0;
+      // One space for both sides of the fit. `clientWidth` is a LAYOUT size;
+      // a rect is what is DRAWN, which an ancestor transform shrinks (the
+      // builder canvas draws the widget body through one). Read the same
+      // transform off the strip itself and take it back out, so the text is
+      // measured in layout pixels too, with the rect's sub-pixel precision.
+      // No transform (a screen): the ratio is exactly 1.
+      const natural = layoutWidthOfDrawn(i.getBoundingClientRect().width || 0, o.getBoundingClientRect().width || 0, o.offsetWidth || 0);
       if (!w || !h || !natural) return;
       // A square zone is not a strip: bound the height term by the width so
       // a ticker dropped on a full-canvas zone does not render circus type.

@@ -21,6 +21,7 @@
  */
 import React from 'react';
 import { useRenderSurface } from '../../render-surface';
+import { editorChromeBadgeStyle } from '../../editor-chrome';
 
 /** Is this render on a real screen (the player / a public board)? */
 export function useRealScreen(): boolean {
@@ -71,11 +72,17 @@ export function ownLabel(value: unknown, seed: string): string | undefined {
  */
 export function SampleStamp({ height }: { height?: number }) {
   const u = (f: number, min: number, fixed: number) => (height ? Math.max(min, Math.round(height * f)) : fixed);
+  // The fixed chip is UI-sized chrome: on the builder canvas, where the widget
+  // body is drawn through a transform, it keeps its size (editor-chrome.ts).
+  // A chip sized off the tile's height is to scale with the tile, as before.
+  const at: React.CSSProperties = height
+    ? { position: 'absolute', bottom: u(0.02, 8, 6), right: u(0.025, 8, 6) }
+    : editorChromeBadgeStyle('bottom-right', 6, 6);
   return (
     <div
       data-live-data-sample=""
       style={{
-        position: 'absolute', bottom: u(0.02, 8, 6), right: u(0.025, 8, 6), zIndex: 20,
+        ...at, zIndex: 20,
         background: 'rgba(0,0,0,0.62)', color: '#facc15', fontWeight: 800,
         fontSize: u(0.026, 10, 11), letterSpacing: '0.2em', lineHeight: 1.2,
         padding: `${u(0.006, 2, 2)}px ${u(0.014, 4, 6)}px`, borderRadius: u(0.008, 2, 3),

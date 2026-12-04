@@ -110,7 +110,7 @@ it('shows the copyable accept link when the API reports email was not delivered'
   fireEvent.click(screen.getByRole('button', { name: /invite user/i }));
   fireEvent.click(await screen.findByRole('button', { name: /email invite link/i }));
   fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'new@x.edu' } });
-  fireEvent.click(screen.getByRole('button', { name: /send invitation/i }));
+  fireEvent.click(screen.getByRole('button', { name: /^add user$/i }));
 
   const field = await screen.findByLabelText('Invitation accept link');
   expect(field).toHaveValue('https://app.example/accept/tok123');
@@ -133,7 +133,7 @@ it('reports a real invite as sent AND keeps the one-time link on screen', async 
   fireEvent.click(screen.getByRole('button', { name: /invite user/i }));
   fireEvent.click(await screen.findByRole('button', { name: /email invite link/i }));
   fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'new@x.edu' } });
-  fireEvent.click(screen.getByRole('button', { name: /send invitation/i }));
+  fireEvent.click(screen.getByRole('button', { name: /^add user$/i }));
 
   await screen.findByText('Invitation sent to new@x.edu.');
   expect(screen.getByLabelText('Invitation accept link')).toHaveValue('https://app.example/accept/tok123');
@@ -350,7 +350,7 @@ it('a SCHOOL_ADMIN can READ the setting but cannot flip it', async () => {
   expect(await screen.findByText('Two-factor required')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Make two-factor optional' })).toBeDisabled();
   expect(
-    screen.getAllByText('Only a district administrator can change this for the whole organization.').length,
+    screen.getAllByText('Only an organization administrator can change this for the whole organization.').length,
   ).toBeGreaterThan(0);
 });
 

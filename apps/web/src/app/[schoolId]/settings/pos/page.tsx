@@ -21,6 +21,7 @@
  */
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { useTranslations } from 'next-intl';
+import { useLocaleSwitch } from '@/i18n/I18nProvider';
 import { useParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
@@ -78,6 +79,9 @@ const SCOPE_KEYS = new Set(Object.keys(SCOPE_EMOJI));
 
 export default function PosSettingsPage() {
   const t = useTranslations();
+  // The catalog for the chosen language loads after the first (English) render;
+  // `locale` is the dependency that changes when it does.
+  const { locale } = useLocaleSwitch();
   const params = useParams();
   const schoolId = params?.schoolId as string;
   const qc = useQueryClient();
@@ -116,7 +120,7 @@ export default function PosSettingsPage() {
     .filter((d): d is string => !!d)
     .sort()
     .pop();
-  const searchItems = useMemo(() => ([{ label: t('billingCommerce.yourConnections'), keywords: ['pos', 'menu', 'catalog', 'square', 'toast', 'clover'] }] as const), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const searchItems = useMemo(() => ([{ label: t('billingCommerce.yourConnections'), keywords: ['pos', 'menu', 'catalog', 'square', 'toast', 'clover'] }] as const), [locale]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // MUST be memoized: <SettingsPageFrame> lists `context` / `searchItems`
   // in its registration effect's dependency array, so an inline node or a
@@ -142,7 +146,7 @@ export default function PosSettingsPage() {
     // fresh function identity on every render, which would defeat the
     // memo and re-register the page in a loop. Copy is static per locale.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [schoolId, activeCount, attentionCount, lastSyncedAt],
+    [locale, schoolId, activeCount, attentionCount, lastSyncedAt],
   );
 
   return (
@@ -260,15 +264,15 @@ function ConnectionRow({ connection, onSync, onDisconnect }: { connection: PosCo
     : t('billingCommerce.never');
   return (
     <div className="bg-white rounded-xl border border-slate-200 shadow-sm">
-      <div className="flex items-center gap-3 p-4">
+      <div className="flex flex-wrap items-center gap-3 p-4">
         <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-amber-500 to-orange-500 flex items-center justify-center text-white font-bold text-lg flex-shrink-0">
           {connection.providerName.charAt(0)}
         </div>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
+        <div className="flex-1 min-w-0 basis-[55%]">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="font-bold text-slate-800">{connection.providerName}</span>
             <span className={`text-[10px] px-2 py-0.5 rounded-full border font-bold uppercase tracking-wider ${statusColor}`}>
-              {connection.status}
+              {t('billingCommerce.posStatusLabel', { status: connection.status })}
             </span>
           </div>
           <div className="text-xs text-slate-500 mt-0.5">
@@ -276,16 +280,16 @@ function ConnectionRow({ connection, onSync, onDisconnect }: { connection: PosCo
             {connection.statusReason && <span className="ml-2 text-rose-600">· {connection.statusReason}</span>}
           </div>
         </div>
-        <button onClick={onSync} className="px-3 py-1.5 text-xs font-bold rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 inline-flex items-center gap-1.5">
+        <button type="button" onClick={onSync} data-testid="pos-sync-now" className="px-3 py-1.5 min-h-[44px] md:min-h-[30px] text-xs font-bold rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 inline-flex items-center gap-1.5">
           <RefreshCw className="w-3 h-3" /> {t('billingCommerce.syncNow')}
         </button>
-        <button onClick={onDisconnect} aria-label={t('billingCommerce.disconnect')} className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600">
+        <button type="button" onClick={onDisconnect} data-testid="pos-disconnect" aria-label={t('billingCommerce.disconnectNamed', { name: connection.providerName })} title={t('billingCommerce.disconnect')} className="shrink-0 ml-2 md:ml-0 grid place-items-center w-11 h-11 md:w-8 md:h-8 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600">
           <Trash2 className="w-4 h-4" />
         </button>
       </div>
       {connection.status === 'ACTIVE' && (
         <div className="px-4 pb-4">
-          <StoreMappingPanel connectionId={connection.id} />
+          <StoreMappingPanel connectionId={connection.id} providerName={connection.providerName} />
         </div>
       )}
     </div>
@@ -301,7 +305,7 @@ function ConnectionRow({ connection, onSync, onDisconnect }: { connection: PosCo
  * connections (no synced POS locations).
  */
 interface PosStore { id: string; externalId: string; name: string; address?: string | null; locationTenantId?: string | null; isActive?: boolean }
-function StoreMappingPanel({ connectionId }: { connectionId: string }) {
+function StoreMappingPanel({ connectionId, providerName }: { connectionId: string; providerName: string }) {
   const t = useTranslations();
   const qc = useQueryClient();
   const locations = useQuery({
@@ -336,15 +340,16 @@ function StoreMappingPanel({ connectionId }: { connectionId: string }) {
       </div>
       <div className="space-y-1.5">
         {stores.map((s) => (
-          <div key={s.id} className="flex items-center gap-2 text-xs">
+          <div key={s.id} className="flex flex-wrap items-center gap-2 text-xs">
             <span className="flex-1 min-w-0 truncate font-medium text-slate-700">
               {s.name}
               {s.address ? <span className="text-slate-400"> · {s.address}</span> : null}
             </span>
             <select
+              aria-label={t('billingCommerce.storeLocationFor', { store: s.name })}
               value={s.locationTenantId || ''}
               onChange={(e) => mapStore.mutate({ locationId: s.id, locationTenantId: e.target.value || null })}
-              className="px-2 py-1 rounded-md border border-slate-300 bg-white text-slate-700 max-w-[13rem]"
+              className="px-2 py-1 min-h-[44px] md:min-h-0 rounded-md border border-slate-300 bg-white text-slate-700 max-w-[13rem]"
             >
               <option value="">{t('billingCommerce.notMapped')}</option>
               {children.data?.districtId && <option value={children.data.districtId}>{t('billingCommerce.toast.mainAccount')}</option>}
@@ -353,7 +358,7 @@ function StoreMappingPanel({ connectionId }: { connectionId: string }) {
           </div>
         ))}
       </div>
-      {mapped < stores.length && <p className="mt-2 text-[11px] text-amber-700">{t('billingCommerce.toast.mapEveryStore')}</p>}
+      {mapped < stores.length && <p className="mt-2 text-[11px] text-amber-700">{t('billingCommerce.mapEveryStoreNamed', { provider: providerName })}</p>}
       {mapStore.isError && <p className="mt-2 text-[11px] text-rose-700">{mapStore.error instanceof Error ? mapStore.error.message : t('billingCommerce.toast.mapFailed')}</p>}
     </div>
   );

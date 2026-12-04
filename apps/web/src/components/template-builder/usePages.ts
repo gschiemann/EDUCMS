@@ -12,10 +12,16 @@ import { useTranslations } from 'next-intl';
 import { useBuilderStore } from './useBuilderStore';
 import { useTemplateScenes, useCreateScene, useUpdateScene, useDeleteScene } from '@/hooks/use-api';
 import { appConfirm } from '@/components/ui/app-dialog';
-import { nextPageName, reorderPages, sortPages, zonesOnPage } from './pages';
+import { isInteractiveTemplate, nextPageName, reorderPages, sortPages, startPage, configPageLinks, zonesLinkingTo, zonesOnPage } from './pages';
+
+/** Templates whose first page is being (or has been) made — one Home per template, however many surfaces call usePages. */
+const homeRequested = new Set<string>();
 
 export function usePages() {
   const t = useTranslations('builderPages');
+  const tTouch = useTranslations('touchBuild');
+  const isSystem = useBuilderStore((s) => s.isSystem);
+  const interactive = useBuilderStore((s) => isInteractiveTemplate(s));
   const templateId = useBuilderStore((s) => s.templateId);
   const scenes = useBuilderStore((s) => s.scenes);
   const activeSceneId = useBuilderStore((s) => s.activeSceneId);
@@ -33,7 +39,47 @@ export function usePages() {
     if (Array.isArray(serverScenes)) setScenes(serverScenes);
   }, [serverScenes, setScenes]);
 
+  // 2026-12-02 — a touch template always has a Home page. Turning touch on
+  // (the switch, or dropping a button) used to leave ZERO pages: the strip
+  // showed only "Shared" and "Add page", the first page was "Page 1", and no
+  // page was the start page. The first page is now made once, named Home,
+  // marked as the start page, and given the widgets already on the board —
+  // so the next page added starts empty instead of repeating them.
+  //
+  // Only for a blank board (a touch template just created) or when touch
+  // was switched on in THIS session. Opening an existing touch template that
+  // already has widgets and no pages changes nothing: its widgets stay on
+  // every page and "Add page" works as it always did.
+  useEffect(() => {
+    if (!templateId || isSystem || !interactive) return;
+    if (!Array.isArray(serverScenes) || serverScenes.length > 0) return;
+    if (homeRequested.has(templateId)) return;
+    const now = useBuilderStore.getState();
+    const blank = now.zones.every((z) => z.widgetType === 'EMPTY');
+    const switchedOnHere = now.isTouchEnabled && !now.touchOnAtOpen;
+    if (!blank && !switchedOnHere) return;
+    homeRequested.add(templateId);
+    void (async () => {
+      try {
+        const made = await createScene.mutateAsync({ name: tTouch('homePage') });
+        if (!made?.id) { homeRequested.delete(templateId); return; }
+        try { await updateScene.mutateAsync({ sceneId: made.id, patch: { isDefault: true } }); } catch { /* shown as the start page anyway: it is the only page */ }
+        const st = useBuilderStore.getState();
+        if (st.templateId !== templateId) return;
+        if (!st.scenes.some((s) => s.id === made.id)) st.setScenes([...st.scenes, { ...made, isDefault: true }]);
+        const loose = st.zones.filter((z) => !z.sceneId).map((z) => z.id);
+        if (loose.length) st.assignZonesToScene(loose, made.id, true);
+        st.setActiveSceneId(made.id);
+      } catch {
+        homeRequested.delete(templateId); // "Add page" still works; try again next time
+      }
+    })();
+    // The mutations are stable per templateId; re-running on their identity would only re-check the guard.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [templateId, isSystem, interactive, serverScenes]);
+
   const pages = useMemo(() => sortPages(scenes || []), [scenes]);
+  const start = useMemo(() => startPage(scenes || []), [scenes]);
 
   /** Create a page. `open` (default) switches the canvas to it — "Add page"
    *  in Slides / Canva. Returns the new page id, or null. */
@@ -98,25 +144,50 @@ export function usePages() {
     const st = useBuilderStore.getState();
     const page = (st.scenes || []).find((s) => s.id === sceneId);
     if (!page) return;
-    if (page.isDefault) { setError(t('cantDeleteStart')); return; }
+    if (page.id === startPage(st.scenes || [])?.id) { setError(t('cantDeleteStart')); return; }
     const count = zonesOnPage(st.zones, sceneId).length;
+    // 2026-12-02 — say what is lost, and which buttons stop working. The
+    // widgets used to MOVE onto the start page (five of them piled on Home)
+    // and the buttons that opened this page silently went dead.
+    // A Button list row that opens the page is named too ("Menu › Lunch"): it
+    // is a button to the person reading this, and it goes dead the same way.
+    const linked: string[] = [];
+    for (const z of zonesLinkingTo(st.zones, sceneId)) {
+      if ((z.sceneId ?? null) === sceneId) continue; // deleted with the page
+      const tap = z.touchAction as { type?: string; target?: string } | null | undefined;
+      if (tap?.type === 'goto-scene' && tap.target === sceneId) linked.push(z.name);
+      for (const link of configPageLinks(z.defaultConfig)) {
+        if (link.target !== sceneId) continue;
+        linked.push(link.row >= 0 && link.label ? `${z.name} › ${link.label}` : z.name);
+      }
+    }
+    const parts = [count > 0 ? tTouch('deleteRemoves', { count }) : t('deleteEmpty')];
+    if (linked.length > 0) {
+      parts.push(tTouch('deleteLinked', { count: linked.length, names: linked.slice(0, 4).map((n) => `“${n}”`).join(', ') }));
+    }
+    parts.push(tTouch('deleteNoUndo'));
     const ok = await appConfirm({
       title: t('deleteTitle', { name: page.name }),
-      message: count > 0 ? t('deleteMoves', { count }) : t('deleteEmpty'),
+      message: parts.join(' '),
       tone: 'danger',
       confirmLabel: t('delete'),
     });
     if (!ok) return;
     try {
       await deleteScene.mutateAsync(sceneId);
+      // Same change the API just made, before the refetch lands — otherwise
+      // the store's own reconciliation would re-home the widgets instead.
+      useBuilderStore.getState().removePage(sceneId);
     } catch {
       setError(t('errDelete'));
     }
-  }, [deleteScene, t]);
+  }, [deleteScene, t, tTouch]);
 
   return {
     templateId,
     pages,
+    /** The page a screen opens on (the marked one, or the first). */
+    startPageId: start?.id ?? null,
     activeSceneId,
     setActiveSceneId,
     isFetching,

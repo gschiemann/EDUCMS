@@ -2942,7 +2942,9 @@ export function useDeleteScene(templateId: string) {
   const qc = useQueryClient();
   return useMutation<{ success: boolean }, Error, string>({
     mutationFn: (sceneId) =>
-      apiFetch<{ success: boolean }>(`/templates/${templateId}/scenes/${sceneId}`, {
+      // `zones=delete` (2026-12-02): a deleted page takes its widgets with
+      // it instead of piling them onto the start page.
+      apiFetch<{ success: boolean }>(`/templates/${templateId}/scenes/${sceneId}?zones=delete`, {
         method: 'DELETE',
       }),
     onSuccess: () => {

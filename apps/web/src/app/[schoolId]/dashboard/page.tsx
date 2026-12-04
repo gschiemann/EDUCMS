@@ -51,6 +51,7 @@ import Link from 'next/link';
 import { usePathname, useParams } from 'next/navigation';
 import { useEffect, useState, useMemo } from 'react';
 import { useTranslations } from 'next-intl';
+import { canSeeSettings } from '@/components/settings/shell/registry';
 import { transformedImageUrl } from '@/lib/asset-image';
 import { imageUrlOfPreview, previewOf } from '@/components/screens/v3/screenOps';
 import { ExpectedThumb } from '@/components/screens/v3/ExpectedThumb';
@@ -1128,14 +1129,19 @@ export default function DashboardPage() {
 
         <div className="bg-white rounded-2xl border border-slate-200 p-5">
           <h2 className="text-sm font-bold text-slate-700 mb-3 flex items-center gap-2">
-            <Zap className="w-4 h-4 text-amber-500" /> Quick Actions
+            <Zap className="w-4 h-4 text-amber-500" /> {t('dashboard.quickActions')}
           </h2>
           <div className="space-y-1.5">
             <QuickLink href={`${tenantBase}/assets`} Icon={Upload} label={t('dashboard.uploadContent')} tone="sky" />
             <QuickLink href={`${tenantBase}/playlists`} Icon={Plus} label={t('dashboard.newPlaylist')} tone="indigo" />
             <QuickLink href={`${tenantBase}/templates`} Icon={ListVideo} label={t('dashboard.pickTemplate')} tone="violet" />
             <QuickLink href={`${tenantBase}/screens`} Icon={MonitorPlay} label={t('dashboard.pairScreen')} tone="emerald" />
-            <QuickLink href={`${tenantBase}/settings/people?invite=1`} Icon={UsersIcon} label={t('dashboard.inviteTeammate')} tone="slate" />
+            {/* Admins only: Team is a Settings page, and Editors and Viewers
+                do not have Settings — the link used to lead them to a
+                no-access card. */}
+            {canSeeSettings(userRole) && (
+              <QuickLink href={`${tenantBase}/settings/people?invite=1`} Icon={UsersIcon} label={t('dashboard.inviteTeammate')} tone="slate" />
+            )}
           </div>
         </div>
       </div>
