@@ -81,6 +81,7 @@ import {
 import {
   TENANT_ALERT_STACK_SELECT,
   describeTenantAlertEntry,
+  glassAlertSource,
   placeTenantAlert,
   planTenantClear,
   sameTargetFor,
@@ -88,9 +89,12 @@ import {
   stackHoldsAlert,
   tenantAlertStackDisabled,
   tenantStackColumns,
+  shownEntryFromRow,
   tenantStackFromRow,
   type TenantAlertEntry,
+  type TenantClearStep,
 } from './tenant-alert-stack';
+import { readAncestorAlertChain } from '../screens/tenant-emergency-state';
 // 2026-10-22 — a district BROADCAST / MEDIA ALERT is fanned out as one row
 // per child tenant whose `scopeId` is the DISTRICT; the device poll pinned
 // `scopeId` to the screen's own tenant and never returned those copies, so
@@ -257,6 +261,46 @@ function tenantAlertDescriptor(
 }
 
 /**
+ * What a tenant's manifest will show once a write lands (`glassAlertSource`,
+ * the rule the manifest itself uses): from what each tenant of the subtree
+ * will hold (`shownOf`), the subtree's own parent links (`parentOf`), and the
+ * scope's ancestors outside the subtree as the manifest reads them
+ * (`outside`, nearest first; null = that read failed or ran out of time).
+ *
+ * `known` false: the outside ancestors could not be read, so the caller
+ * decides as it would without them (the push goes out). `fromAncestor` true:
+ * an ancestor's alert outranks (or, for a calm tenant, replaces) the
+ * tenant's own, so the tenant gets no push of a lower alert and no
+ * all-clear — its revision describes `entry`, the alert its manifest shows.
+ */
+function glassAlertFor(
+  tid: string,
+  subtree: ReadonlySet<string>,
+  shownOf: (id: string) => TenantAlertEntry | null,
+  parentOf: (id: string) => string | null,
+  outside: readonly any[] | null,
+  stackDisabled: boolean,
+): { known: boolean; entry: TenantAlertEntry | null; fromAncestor: boolean } {
+  const own = shownOf(tid);
+  const ancestors: Array<TenantAlertEntry | null> = [];
+  const seen = new Set<string>([tid]);
+  let cursor = parentOf(tid);
+  while (cursor && subtree.has(cursor) && !seen.has(cursor)) {
+    seen.add(cursor);
+    ancestors.push(shownOf(cursor));
+    cursor = parentOf(cursor);
+  }
+  if (cursor && !seen.has(cursor)) {
+    if (outside === null) return { known: false, entry: own, fromAncestor: false };
+    ancestors.push(...outside.map((row) => shownEntryFromRow(row)));
+  }
+  const i = glassAlertSource(own, ancestors, { stackDisabled });
+  if (i === null) return { known: true, entry: null, fromAncestor: false };
+  if (i < 0) return { known: true, entry: own, fromAncestor: false };
+  return { known: true, entry: ancestors[i], fromAncestor: true };
+}
+
+/**
  * The signed OVERRIDE a tenant gets when an all-clear hands its screens back
  * to another alert it still holds: that alert, the way its own trigger sent
  * it (the type as the dashboard names it, this tenant's playlist for it, the
@@ -286,6 +330,28 @@ export class EmergencyController {
    * clearEmergency). A field, not a variable: tests shorten it.
    */
   protected districtPreReadBudgetMs = 1500;
+
+  /**
+   * 2026-12-02 — the time a tenant trigger or all-clear may spend, before its
+   * dispatch, reading the scope's ancestors (`readScopeAncestors`). Through
+   * the manifest's 2 s cache, so usually no round trip at all; past it the
+   * push goes out as it would without them. A field, not a variable: tests
+   * shorten it.
+   */
+  protected ancestorReadBudgetMs = 500;
+
+  /**
+   * The scope's ancestors as the manifest reads them (nearest first), so a
+   * push names the alert the manifest will show. [] for a root tenant; null
+   * when the read fails or runs out of time ("unknown": the push goes out).
+   */
+  private readScopeAncestors(parentId: string | null): Promise<any[] | null> {
+    if (!parentId) return Promise.resolve([]);
+    return withTimeout(
+      readAncestorAlertChain(this.prisma.client.tenant as any, parentId),
+      this.ancestorReadBudgetMs,
+    ).catch(() => null);
+  }
 
   constructor(
     private readonly redisService: RedisService,
@@ -1235,6 +1301,13 @@ export class EmergencyController {
       const stackOff = tenantAlertStackDisabled();
       const rootRead = this.prisma.client.tenant.findUnique({ where: { id: scopeId } });
       rootRead.catch(() => undefined);
+      // The scope's ancestors, read beside the walk as soon as the root row
+      // names its parent: an ancestor's higher alert is what the manifest
+      // shows on these screens, so this alert is not pushed there.
+      const outsideRead = rootRead.then(
+        (row: any) => this.readScopeAncestors(parentIdOf(row)),
+        () => null,
+      );
       const descendantRows = await collectDescendantTenantRows(
         this.prisma.client.tenant as any,
         scopeId,
@@ -1294,11 +1367,32 @@ export class EmergencyController {
         );
       };
       const firstPlacement = placeOnSubtree(tenantRowsById, () => incomingAlert);
-      const pushedTenantIds = new Set(
-        affectedTenantIds.filter(
-          (tid) => !rootKnown || firstPlacement.get(tid)!.wins,
-        ),
-      );
+      const outsideAncestors = rootKnown ? await outsideRead : null;
+      const subtreeSet = new Set(affectedTenantIds);
+      /**
+       * Each tenant's push decision from a placement: the signed push goes
+       * where this alert is what the manifest will show; elsewhere the
+       * revision describes the alert the manifest shows (`glassAlertFor`).
+       */
+      const glassDecision = (placement: typeof firstPlacement, tid: string) => {
+        const placed = placement.get(tid)!;
+        const glass = glassAlertFor(
+          tid,
+          subtreeSet,
+          (id) => placement.get(id)?.stack.shown ?? null,
+          (id) => parentIdOf(tenantRowsById.get(id)),
+          outsideAncestors,
+          stackOff,
+        );
+        const push = placed.wins && !glass.fromAncestor;
+        return {
+          push,
+          outrankedBy: glass.fromAncestor ? glass.entry : null,
+          descriptor: push
+            ? raiseDescriptor
+            : tenantAlertDescriptor(glass.known ? glass.entry : placed.stack.shown),
+        };
+      };
 
       // Channels are known the instant the subtree is resolved — dispatch
       // now, in parallel with everything below. Cache invalidation rides
@@ -1329,6 +1423,12 @@ export class EmergencyController {
               ...(isDrill ? { isDrill: true } : {}),
             }
           : null;
+      const firstDecision = new Map(
+        affectedTenantIds.map((tid) => [tid, glassDecision(firstPlacement, tid)]),
+      );
+      const pushedTenantIds = new Set(
+        affectedTenantIds.filter((tid) => !rootKnown || firstDecision.get(tid)!.push),
+      );
       for (const tid of affectedTenantIds) {
         invalidateTenantState(tid);
         // Synchronous, local-first: the revision has moved before the next
@@ -1340,9 +1440,7 @@ export class EmergencyController {
         // descriptor: an alert is up there, and it is not this one.
         bumpTenantEmergencyEpoch({ redis: this.redisService }, tid, {
           active: true,
-          alert: pushedTenantIds.has(tid)
-            ? raiseDescriptor
-            : tenantAlertDescriptor(firstPlacement.get(tid)!.stack.shown),
+          alert: pushedTenantIds.has(tid) ? raiseDescriptor : firstDecision.get(tid)!.descriptor,
         });
       }
       fanout = this.dispatchEmergencyFanout(
@@ -1466,6 +1564,7 @@ export class EmergencyController {
           { stackDisabled: stackOff, liveEndsDrills: !isDrill },
         );
         placement.set(affectedTenantId, placed);
+        const glassOfThis = glassDecision(placement, affectedTenantId);
         const stackCols = tenantStackColumns(placed.stack);
         // The tenant-wide alerts this tenant still holds: their per-screen
         // rows stay; every other tenant-wide entry on its screens is replaced.
@@ -1635,8 +1734,16 @@ export class EmergencyController {
                 // alert it ended on this tenant (an escalation from the same
                 // origin, a drill a live alert ended, the lowest alert past
                 // the bound).
-                shownOnGlass: placed.wins,
-                ...(placed.wins ? {} : { coveredBy: describeTenantAlertEntry(placed.stack.shown) }),
+                // (An ancestor's higher alert, which the manifest shows over
+                // the tenant's own, counts as covering it too.)
+                shownOnGlass: glassOfThis.push,
+                ...(glassOfThis.push
+                  ? {}
+                  : {
+                      coveredBy: describeTenantAlertEntry(
+                        glassOfThis.outrankedBy ?? placed.stack.shown,
+                      ),
+                    }),
                 replacedAlertIds: placed.replaced.map((e) => e.alertId),
                 ...(placed.endedDrills.length > 0
                   ? { endedDrillAlertIds: placed.endedDrills.map((e) => e.alertId) }
@@ -1677,15 +1784,24 @@ export class EmergencyController {
       // A tenant where this alert turned out to be on top only at commit
       // (a higher alert ended meanwhile) gets the signed push now; its
       // revision is moved again either way, so it carries what was written.
+      const committedDecision = new Map(
+        affectedTenantIds.map((tid) => [tid, glassDecision(committedPlacement, tid)]),
+      );
       const latePushIds = affectedTenantIds.filter(
-        (tid) => committedPlacement.get(tid)!.wins && !pushedTenantIds.has(tid),
+        (tid) => committedDecision.get(tid)!.push && !pushedTenantIds.has(tid),
       );
       for (const tid of affectedTenantIds) {
-        const placed = committedPlacement.get(tid)!;
-        if (placed.wins === firstPlacement.get(tid)!.wins) continue;
+        const now = committedDecision.get(tid)!;
+        const before = firstDecision.get(tid)!;
+        if (
+          now.push === before.push &&
+          JSON.stringify(now.descriptor) === JSON.stringify(before.descriptor)
+        ) {
+          continue;
+        }
         bumpTenantEmergencyEpoch({ redis: this.redisService }, tid, {
           active: true,
-          alert: placed.wins ? raiseDescriptor : tenantAlertDescriptor(placed.stack.shown),
+          alert: now.descriptor,
         });
       }
       if (latePushIds.length > 0) {
@@ -1697,7 +1813,7 @@ export class EmergencyController {
         );
         fanout = Promise.all([firstFanout, late]).then(() => undefined);
       }
-      coveredTenantIds = affectedTenantIds.filter((tid) => !committedPlacement.get(tid)!.wins);
+      coveredTenantIds = affectedTenantIds.filter((tid) => !committedDecision.get(tid)!.push);
       // 2026-10-26 — invalidate AGAIN now that the rows are committed. The
       // invalidation above ran before the commit, and the fan-out it sits
       // next to makes every screen read its manifest while the transaction
@@ -2135,7 +2251,7 @@ export class EmergencyController {
       try {
         rootState = await this.prisma.client.tenant.findUnique({
           where: { id: scopeId },
-          select: { ...TENANT_ALERT_STACK_SELECT } as any,
+          select: { parentId: true, ...TENANT_ALERT_STACK_SELECT } as any,
         });
         rootKnown = true;
         if (!drillIntent) {
@@ -2375,6 +2491,12 @@ export class EmergencyController {
       // re-reading its manifest, so it never takes an alert down by itself —
       // the rows are read after the dispatch, and every tenant that still
       // holds an alert gets its revision (and, restored, its push) back below.
+      // The scope's ancestors as the manifest reads them, beside the pre-read
+      // (bounded on its own): where an ancestor's alert is what the manifest
+      // shows, a tenant gets neither an all-clear nor a lower alert's push.
+      const outsideRead = rootKnown
+        ? this.readScopeAncestors(parentIdOf(rootState))
+        : Promise.resolve(null);
       let preReadRows: any[] | null = null;
       let preReadTenants: Map<string, any> | null = descendantTenantIds.length > 0 ? null : new Map();
       if (descendantTenantIds.length > 0) {
@@ -2405,9 +2527,44 @@ export class EmergencyController {
       const firstPlan = knownBeforeDispatch
         ? planTenantClear(subtreeIds, tenantRows, named, planOpts)
         : null;
-      // Unknown = every tenant of the subtree, as before.
+      let outsideAncestors = await outsideRead;
+      const subtreeSet = new Set(subtreeIds);
+      /** What `tid`'s manifest will show once `p` is written (`glassAlertFor`). */
+      const glassAfter = (p: Map<string, TenantClearStep>, tid: string) =>
+        glassAlertFor(
+          tid,
+          subtreeSet,
+          (id) => {
+            const step = p.get(id);
+            return step ? step.next.shown : tenantStackFromRow(tenantRows.get(id)).shown;
+          },
+          (id) => parentIdOf(tenantRows.get(id)),
+          outsideAncestors,
+          stackOff,
+        );
+      /**
+       * A KEPT tenant (it never held the named alert) whose screens showed
+       * an ancestor's alert that this all-clear ends there: its manifest now
+       * shows what it holds itself, so its screens are handed back to that.
+       */
+      const keptButHandedBack = (p: Map<string, TenantClearStep>, tid: string) => {
+        if (p.get(tid)?.kind !== 'kept') return false;
+        const before = glassAfter(new Map(), tid);
+        const after = glassAfter(p, tid);
+        return (
+          before.known &&
+          after.known &&
+          before.fromAncestor &&
+          !after.fromAncestor &&
+          (before.entry?.alertId ?? null) !== (after.entry?.alertId ?? null)
+        );
+      };
+      // Unknown = every tenant of the subtree, as before. A tenant whose
+      // manifest will still show an ancestor's alert gets no all-clear.
       const releasedFirst = subtreeIds.filter(
-        (tid) => !firstPlan || firstPlan.get(tid)?.kind === 'released',
+        (tid) =>
+          !firstPlan ||
+          (firstPlan.get(tid)?.kind === 'released' && !glassAfter(firstPlan, tid).fromAncestor),
       );
 
       // Same life-safety fast path as `trigger`: dispatch now, persist after
@@ -2461,7 +2618,7 @@ export class EmergencyController {
             scopeId,
             await this.prisma.client.tenant.findUnique({
               where: { id: scopeId },
-              select: { ...TENANT_ALERT_STACK_SELECT } as any,
+              select: { parentId: true, ...TENANT_ALERT_STACK_SELECT } as any,
             }),
           ],
           ...(await this.readTenantStackRows(descendantTenantIds)),
@@ -2564,12 +2721,24 @@ export class EmergencyController {
           ...tenantRowPlan.ops,
           // One CLEAR row on every tenant the alert was taken out of, and on
           // the root whatever happened there.
-          ...[...new Set([scopeId, ...writeIds])].map((tid) => {
+          ...[
+            ...new Set([
+              scopeId,
+              ...writeIds,
+              ...subtreeIds.filter((tid) => keptButHandedBack(planNow, tid)),
+            ]),
+          ].map((tid) => {
             const step = planNow.get(tid);
+            const glass = glassAfter(planNow, tid);
             return clearAuditRow(tid, subtreeRows, tenantRowPlan.restoredScreenIds, {
-              change: step?.kind ?? 'released',
+              change: keptButHandedBack(planNow, tid) ? 'restored' : (step?.kind ?? 'released'),
               ...(step?.next.shown
                 ? { stillShowing: describeTenantAlertEntry(step.next.shown) }
+                : {}),
+              // An ancestor's alert the manifest shows over this tenant's own
+              // (or over its calm row): what its screens actually show.
+              ...(glass.fromAncestor
+                ? { onScreensFromAbove: describeTenantAlertEntry(glass.entry) }
                 : {}),
             });
           }),
@@ -2623,13 +2792,30 @@ export class EmergencyController {
       // it re-read; the OVERRIDE also says an alert is up, and never
       // releases.)
       const finalPlan = plan;
+      // The ancestors again if the read before the dispatch did not answer.
+      if (outsideAncestors === null && rootKnown) {
+        outsideAncestors = await this.readScopeAncestors(parentIdOf(tenantRows.get(scopeId)));
+      }
       const releasedFirstSet = new Set(releasedFirst);
       const lateClear: string[] = [];
       const restoredPushes: Promise<void>[] = [];
+      const restoredOnGlass: string[] = [];
       for (const tid of subtreeIds) {
         const step = finalPlan.get(tid);
         if (!step) continue;
-        if (step.kind !== 'kept') invalidateTenantState(tid);
+        if (step.kind !== 'kept' || keptButHandedBack(finalPlan, tid)) invalidateTenantState(tid);
+        const glass = glassAfter(finalPlan, tid);
+        if (glass.fromAncestor) {
+          // The manifest shows an ancestor's alert here (it outranks what the
+          // tenant holds, or the tenant holds nothing): no all-clear and no
+          // lower alert's push; the revision describes that alert.
+          if (step.kind === 'kept' && !releasedFirstSet.has(tid)) continue;
+          bumpTenantEmergencyEpoch({ redis: this.redisService }, tid, {
+            active: true,
+            alert: tenantAlertDescriptor(glass.entry),
+          });
+          continue;
+        }
         if (step.kind === 'released') {
           if (!releasedFirstSet.has(tid)) {
             bumpTenantEmergencyEpoch({ redis: this.redisService }, tid, {
@@ -2640,13 +2826,15 @@ export class EmergencyController {
           }
           continue;
         }
-        if (step.kind === 'kept' && !releasedFirstSet.has(tid)) continue;
+        const handedBack = keptButHandedBack(finalPlan, tid);
+        if (step.kind === 'kept' && !releasedFirstSet.has(tid) && !handedBack) continue;
         const shown = step.next.shown;
         bumpTenantEmergencyEpoch({ redis: this.redisService }, tid, {
           active: true,
           alert: tenantAlertDescriptor(shown),
         });
-        if (step.kind === 'restored' && shown) {
+        if ((step.kind === 'restored' || handedBack) && shown) {
+          restoredOnGlass.push(tid);
           restoredPushes.push(
             this.dispatchEmergencyFanout(
               [`tenant:${tid}`],
@@ -2670,7 +2858,7 @@ export class EmergencyController {
           ),
         );
       }
-      restoredTenantIds = subtreeIds.filter((tid) => finalPlan.get(tid)?.kind === 'restored');
+      restoredTenantIds = restoredOnGlass;
       if (restoredPushes.length > 0) {
         const firstClear = clearFanout;
         clearFanout = Promise.all([firstClear, ...restoredPushes]).then(() => undefined);

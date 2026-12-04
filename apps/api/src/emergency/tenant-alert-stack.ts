@@ -531,3 +531,48 @@ export function tenantAlertStackDisabled(env: NodeJS.ProcessEnv = process.env): 
     .toLowerCase();
   return raw === '1' || raw === 'true' || raw === 'yes';
 }
+
+/**
+ * WHICH ALERT A TENANT'S SCREENS SHOW — the one rule the manifest
+ * (`tenant-emergency-state.ts`) and the signed push of a trigger or an
+ * all-clear (`emergency.controller.ts`) both decide by, so a push never names
+ * a different alert from the manifest the screen re-reads.
+ *
+ * `own` is the alert on the tenant's own row; `ancestors` the alert on each
+ * ancestor's row, nearest first (null where calm). The list ends where the
+ * manifest's walk ends: a missing or archived ancestor, a cycle, the depth
+ * bound.
+ *   - own calm: the nearest ancestor's alert (district inheritance);
+ *   - own up, `stackDisabled` (the owner's kill switch): own, as before;
+ *   - own up: the highest-ranked ancestor alert that OUTRANKS own, ranked on
+ *     live/drill, severity and type only (raise time and id are not part of
+ *     the manifest read); a tie keeps own.
+ * Returns -1 for own, the ancestor's index, or null when nothing is up.
+ */
+export function glassAlertSource(
+  own: TenantAlertEntry | null,
+  ancestors: ReadonlyArray<TenantAlertEntry | null>,
+  opts: { stackDisabled?: boolean } = {},
+): number | null {
+  if (!own) {
+    const i = ancestors.findIndex((a) => !!a);
+    return i >= 0 ? i : null;
+  }
+  if (opts.stackDisabled) return -1;
+  const rankOnly = (e: TenantAlertEntry): TenantAlertEntry => ({
+    ...e,
+    alertId: null,
+    triggeredAt: null,
+  });
+  let best = -1;
+  let bestEntry = rankOnly(own);
+  ancestors.forEach((a, i) => {
+    if (!a) return;
+    const entry = rankOnly(a);
+    if (compareTenantAlerts(entry, bestEntry) > 0) {
+      best = i;
+      bestEntry = entry;
+    }
+  });
+  return best;
+}

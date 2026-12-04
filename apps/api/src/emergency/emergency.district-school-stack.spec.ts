@@ -411,12 +411,59 @@ describe('6. a school in location mode keeps the same picture on its per-screen 
 // ═══ 7. A school cannot take a district alert off its own screens ══════════
 
 describe('7. a school ending the district alert at its own building', () => {
-  it('with its own lower alert underneath, the district LOCKDOWN stays on the glass (the manifest ranks the ancestors too)', async () => {
+  /** What reached the school's channel, and what its revision says. */
+  const schoolSide = (sent: Array<{ channel: string; type: string; payload: any }>) => ({
+    pushes: sent
+      .filter((m) => m.channel === `tenant:${SCHOOL}`)
+      .map((m) => `${m.type}:${String(m.payload?.type ?? '')}`),
+    rev: localTenantEmergencyEpoch(SCHOOL)?.active
+      ? String(localTenantEmergencyEpoch(SCHOOL)?.alert?.type ?? '').toUpperCase()
+      : null,
+  });
+
+  it('with its own lower alert underneath, the district LOCKDOWN stays on the glass, and the push and the revision say LOCKDOWN too', async () => {
+    const w = makeWorld();
+    const lockdown = await trigger(w, live(DISTRICT, 'lockdown'), districtAdmin);
+    await trigger(w, live(SCHOOL, 'hold'), schoolAdmin);
+    const sent = capture(w);
+    const res = await end(w, lockdown.overrideId, SCHOOL, schoolAdmin);
+    expect((await picture(w)).school).toBe('LOCKDOWN');
+    // No lower alert's signed push and no all-clear reach the school while
+    // its manifest shows the district LOCKDOWN; its revision describes it.
+    expect(schoolSide(sent)).toEqual({ pushes: [], rev: 'LOCKDOWN' });
+    expect(res.restoredTenantIds).toEqual([]);
+    // The school's trail says what its screens show.
+    const row = w.auditLogs
+      .filter((a: any) => a.tenantId === SCHOOL && a.action === 'CLEAR_EMERGENCY')
+      .map((a: any) => JSON.parse(a.details))
+      .pop();
+    expect(row.onScreensFromAbove).toMatchObject({ type: 'LOCKDOWN', originTenantId: DISTRICT });
+  });
+
+  it('with nothing of its own, the school gets no all-clear: the district LOCKDOWN stays on its glass', async () => {
+    const w = makeWorld();
+    const lockdown = await trigger(w, live(DISTRICT, 'lockdown'), districtAdmin);
+    const sent = capture(w);
+    await end(w, lockdown.overrideId, SCHOOL, schoolAdmin);
+    expect((await picture(w)).school).toBe('LOCKDOWN');
+    expect(schoolSide(sent)).toEqual({ pushes: [], rev: 'LOCKDOWN' });
+  });
+
+  it('a later, lower school alert is not pushed over the district LOCKDOWN its manifest shows', async () => {
     const w = makeWorld();
     const lockdown = await trigger(w, live(DISTRICT, 'lockdown'), districtAdmin);
     await trigger(w, live(SCHOOL, 'hold'), schoolAdmin);
     await end(w, lockdown.overrideId, SCHOOL, schoolAdmin);
+    const sent = capture(w);
+    const secure = await trigger(w, live(SCHOOL, 'secure'), schoolAdmin);
     expect((await picture(w)).school).toBe('LOCKDOWN');
+    expect(schoolSide(sent)).toEqual({ pushes: [], rev: 'LOCKDOWN' });
+    expect(secure.coveredTenantIds).toEqual([SCHOOL]);
+    // Once the district ends its LOCKDOWN, the school's own SECURE is pushed.
+    sent.length = 0;
+    await end(w, lockdown.overrideId, DISTRICT, districtAdmin);
+    expect((await picture(w)).school).toBe('SECURE');
+    expect(schoolSide(sent)).toEqual({ pushes: ['OVERRIDE:secure'], rev: 'SECURE' });
   });
 });
 
@@ -431,6 +478,18 @@ describe('8. EMERGENCY_ALERT_STACK_DISABLED: one alert per tenant, the newest, a
     expect(await picture(w)).toEqual({ school: 'HOLD', sibling: 'HOLD', district: 'HOLD' });
     await end(w, hold.overrideId, DISTRICT, districtAdmin);
     expect(await picture(w)).toEqual({ school: null, sibling: null, district: null });
+  });
+
+  it('set, district first: the newer school HOLD is what its manifest, its push and its revision all show', async () => {
+    process.env.EMERGENCY_ALERT_STACK_DISABLED = '1';
+    const w = makeWorld();
+    await trigger(w, live(DISTRICT, 'lockdown'), districtAdmin);
+    const sent = capture(w);
+    await trigger(w, live(SCHOOL, 'hold'), schoolAdmin);
+    expect(await picture(w)).toEqual({ school: 'HOLD', sibling: 'LOCKDOWN', district: 'LOCKDOWN' });
+    const toSchool = sent.filter((m) => m.channel === `tenant:${SCHOOL}`);
+    expect(toSchool.map((m) => `${m.type}:${m.payload?.type}`)).toEqual(['OVERRIDE:hold']);
+    expect(String(localTenantEmergencyEpoch(SCHOOL)?.alert?.type).toUpperCase()).toBe('HOLD');
   });
 });
 

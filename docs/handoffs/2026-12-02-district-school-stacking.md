@@ -1,6 +1,6 @@
 # District and school tenant alerts stack (2026-12-02)
 
-Branch `claude/district-school-alert-stack`, cut from `origin/master` at `d38ca8853`. Life-safety CHANGE class: a different vendor's review, the owner's go and an on-glass drill before merge. Schema change (three additive columns). Author: Claude Opus 5.5 (Claude Code, workflow agent).
+Branch `claude/district-school-alert-stack`, cut from `origin/master` at `d38ca8853` (master has since moved to `1b304d572`; the branch merges onto it cleanly). Life-safety CHANGE class: a different vendor's review, the owner's go and an on-glass drill before merge. Schema change (three additive columns). Author: Claude Opus 5.5 (Claude Code, workflow agent).
 
 ## Situation
 
@@ -24,11 +24,13 @@ EMG-01 (2026-11-21) had already made the all-clear a compare-and-set on the aler
 
 **Manifest (`apps/api/src/screens/tenant-emergency-state.ts`).** When a tenant's own alert is active, an ancestor's active alert that strictly outranks it (live/drill, severity, type) is shown instead: one cached ancestor read per hop, only while the tenant's own alert is up. A school therefore cannot take a district-wide alert off its own screens by ending it at its building, which the existing walk already ensured for a calm school.
 
+**Push follows the manifest (repair round).** `glassAlertSource` (`tenant-alert-stack.ts`) is the one rule for which alert a tenant's screens show given its own row and its ancestors' rows: a calm tenant inherits the nearest ancestor alert; a tenant with its own alert shows an ancestor alert only when that outranks it; with the kill switch the tenant's own alert always shows. The manifest (`resolveTenantEmergencyState`) and the controller (`glassAlertFor`) both call it. The trigger and the named all-clear read the scope's ancestors through the manifest's cache (`readAncestorAlertChain`, bounded by `ancestorReadBudgetMs`, 500 ms), and so a tenant whose manifest shows an ancestor's alert gets neither the lower alert's push nor an all-clear; its revision describes the ancestor's alert. A school that kept its own alert while a district alert showed over it, and whose screens get that alert back when the district's ends, gets that alert's signed OVERRIDE and a `CLEAR_EMERGENCY` row (`change: restored`).
+
 **`GET /emergency/active`.** Every alert a tenant holds is listed once, at the topmost visible holder, with `onGlass: false` for a covered one so its own operators can end it; the response adds `alertStack: 'on' | 'off'`.
 
 **Web.** The trigger modal's confirm step names each location below the operator's own that holds its own alert, a drill marked as one, and what will happen to it: kept and ranked; a school's drill ended by a live alert; a drill refused while a live alert is up; or, on a server that replaces, replaced. One read of `GET active` per open, no polling, no refetch on focus; a failed read shows nothing and never blocks the trigger; the request sent is unchanged. The overlay and `/panic` label a covered alert "held under a higher alert, not on screens" (`activeAlertLabel`). Strings in en, es, zh.
 
-**Kill switch** `EMERGENCY_ALERT_STACK_DISABLED` (`1 | true | yes`, read per request, subtractive; failure direction closed): one alert per tenant, the newest, and an all-clear looks only at the alert on the screens. Covered alerts stay in the row and come back if it is unset before they are cleared.
+**Kill switch** `EMERGENCY_ALERT_STACK_DISABLED` (`1 | true | yes`, read per request, subtractive; failure direction closed): one alert per tenant, the newest, and an all-clear looks only at the alert on the screens; the manifest shows a tenant's own alert whenever one is up and inherits only onto a calm tenant, as before (repair round), and the push follows the same rule. Covered alerts stay in the row and come back if it is unset before they are cleared.
 
 **Schema.** Migration `20261202120000_tenant_emergency_alert_stack`: one `ALTER` with `ADD COLUMN IF NOT EXISTS`, two nullable columns and one `INTEGER NOT NULL DEFAULT 0`, `lock_timeout = '5s'`. Existing rows read "origin unknown, covering nothing, revision 0".
 
@@ -59,6 +61,13 @@ All commands run in the worktree on the branch rebased onto `d38ca8853`. Numbers
   - `tests/e2e/emergency-district-stack.spec.ts` (new): **4 passed** (2 per engine) — the confirm step names both schools and changes its words with LIVE / DRILL, the drill goes out with exactly the arguments it always had; the overlay labels the covered drill and ending it names exactly that alert.
   - The five Emergency path specs (`emergency-path`, `emergency-drill-paint-proof`, `emergency-instant-board`, `player-native-dual-video`, `player-offline-lazy-renderer`): **96 passed, 2 skipped** (48 per engine). The two skips are the specs' own engine guards on master (a `fixme` on Chromium in the paint-proof spec, an offline service-worker case WebKit cannot run in this harness).
 
+- **Repair round** (on `ee61f8543`; logs in the scratch directory `queue/district-school-stacking/r3/`):
+  - **Red:** the four new cases in `emergency.district-school-stack.spec.ts` (section 7: the school ends the district LOCKDOWN at its building with its own HOLD, and with nothing of its own; a later lower school SECURE; section 8: kill switch, district first) against the round-2 controller, `tenant-emergency-state.ts` and `tenant-alert-stack.ts` (`git checkout ee61f8543 -- <three files>`): **4 failed, 19 passed, 23 total**. Observed on the round-2 code: the school got `OVERRIDE:hold` while its manifest said LOCKDOWN; the calm school got `ALL_CLEAR` and an inactive revision; with the kill switch the manifest said LOCKDOWN while the row and push said HOLD.
+  - **Green:** `npx jest src/emergency/emergency.district-school-stack.spec.ts src/emergency/tenant-alert-stack.spec.ts src/emergency/emergency.alert-identity.spec.ts src/emergency/alert-stack.spec.ts src/screens/screens.emergency-rev-confirmation.spec.ts` → **5 suites, 125 passed**.
+  - **Negative controls** (each alone on the two stack specs, 51 tests, files restored byte for byte): the push ignoring ancestors → **3 failed**; the manifest ignoring the kill switch → **1 failed**; a kept school never handed back → **1 failed**; `glassAlertSource` ignoring the kill switch → **2 failed**.
+  - **Wider:** `npx jest src/emergency src/screens src/tenants src/realtime --silent` → **159 suites, 2715 passed**; API `tsc -p tsconfig.build.json` exit 0; `generate-env-docs --check`, `check-env-declared` (0 errors), `check-tenant-isolation` (0 unscoped), `check-rulebook`, `check-schema-has-migration` OK.
+  - **E2E** on a fresh prebuilt production server: see Review.
+
 ## Investigation 1 — why the product failed
 
 One alert per tenant row, and the district fan-out writes the school rows. Any second tenant-wide alert aimed at a school, from either level, could only overwrite; the clear then had nothing to restore. EMG-01's identity compare-and-set protected one order (school raises, district clears) by refusing to touch a school holding a different id; it could not protect the school's alert from being overwritten in the first place, and there was no rule for which of two alerts a school's screens should show.
@@ -71,7 +80,8 @@ The test world modelled one alert per tenant, so no spec could express "covered 
 
 - The trigger's dispatch now depends on a read (which tenants the new alert wins). A failed root read pushes to every tenant and the manifest decides; the root read runs beside the descendant walk that master already awaited before its dispatch, so time to glass gains no round trip in the two-level case.
 - A covered alert restored by a district all-clear reaches the screen by a signed OVERRIDE and by the manifest. A screen already showing an alert answers an OVERRIDE by re-reading its manifest (`raiseFromSignedPush` raises only from calm), so the manifest decides what stays. With the push channel down the restored alert appears on the next manifest poll.
-- A school admin who ends the district's alert at the school while holding a lower alert of its own: the school's row goes to its own alert and gets that alert's push, while the manifest keeps showing the district's (outranking ancestor). The screen keeps the district alert; its revision descriptor names the school's alert until the next change. Same class as a calm school doing this on master (ALL_CLEAR, then the manifest re-inherits).
+- A school admin who ends the district's alert at the school: the alert comes out of the school's row, but the manifest keeps showing it (an outranking ancestor alert, or inheritance onto a calm school). Since the repair round the push follows the manifest: the school gets neither the lower alert's push nor an all-clear, its revision describes the district alert, and its `CLEAR_EMERGENCY` row records `onScreensFromAbove`. The school's later, lower trigger in that state is not pushed either (its row records `shownOnGlass: false` and the alert that covers it).
+- The trigger and the all-clear read the scope's ancestors before the dispatch, through the manifest's 2 s cache (normally warm while screens poll), bounded at 500 ms; a read that fails or runs out pushes as if there were none (the manifest still decides on the screen). A district (no parent) reads nothing.
 - Manifest cost: one cached ancestor read per hop, only while a tenant's own alert is active.
 - An all-clear that loses its compare-and-set three times returns an error and ends nothing (the operator retries); a trigger never fails that way.
 - A row holds at most 8 covered alerts; past that the lowest-ranked is dropped and named in the trigger's audit row.
@@ -86,6 +96,7 @@ Revert the PR, or redeploy the previous build: the migration is additive and the
 - The controller has not run end to end against Postgres: the specs drive it on the in-memory world; the database mechanics it relies on (the guarded `update`, the batch rollback, `{ increment }`, `DbNull`, the migration) were proved separately against Postgres 16 (Evidence).
 - `/panic` has no confirm step (hold to trigger), so it does not name the locations below before sending; it does label a covered alert in its list.
 - Not deployed; CI not run on the branch.
+- The ancestor read before a trigger's dispatch is bounded at 500 ms and normally served from the manifest cache; its latency under a cold cache on the real pooler was not measured.
 
 ## Drill steps (life-safety)
 
@@ -98,8 +109,9 @@ On bench screens of a test district only (internal organisation, no paying custo
 4. As A's admin: End Drill on Hold. A returns to normal content.
 5. Reverse order: D drills Hold, then A drills Lockdown. A shows Lockdown, B shows Hold. A ends its Lockdown: A goes back to the district Hold. D ends: both normal.
 6. Lower school drill under a district drill: D drills Lockdown, then A drills Hold. A keeps Lockdown; A's overlay lists "Drill: Hold … · held under a higher alert, not on screens". A ends Hold: Lockdown stays on A. D ends: both normal.
+6a. A school ending the district's alert at its own building: D drills Lockdown, A drills Hold, then A's admin ends the district Lockdown at A (End Drill on it from A's overlay). A keeps showing the Lockdown drill with no flash of the Hold drill or of normal content. D ends the Lockdown: A goes to its Hold drill (the signed push arrives; time it). A ends Hold.
 7. Push off: repeat steps 1–3 with A's bench screen's real-time channel blocked (block the socket host on the bench router for less than a poll interval). At step 3 the Hold drill comes back on A by the manifest within one poll interval.
-8. Kill switch (bench API only, never production): set `EMERGENCY_ALERT_STACK_DISABLED=1`, restart, repeat steps 1–3. At step 3 A goes to normal content (the old behaviour). Unset and restart.
+8. Kill switch (bench API only, never production): set `EMERGENCY_ALERT_STACK_DISABLED=1`, restart, repeat steps 1–3. At step 3 A goes to normal content (the old behaviour). Then D drills Lockdown and A drills Hold: A shows the Hold drill and stays on it (no flip back to Lockdown on the next poll). End both. Unset and restart.
 9. Check `/api/v1/health/emergency-path` again.
 
 Live alerts are never triggered from an agent session; a live variant of these steps is the owner's call.
@@ -107,7 +119,7 @@ Live alerts are never triggered from an agent session; a live variant of these s
 ## Owner decisions
 
 1. **Incident-type order** for alerts of equal severity: LOCKDOWN > EVACUATE > WEATHER > SECURE > HOLD > MEDICAL. Every surface sends CRITICAL today, so this order decides in practice (for example a school LOCKDOWN keeps its screens when the district sends WEATHER; the WEATHER comes up there when the LOCKDOWN ends).
-2. **A school cannot take a district alert off its own screens** by ending it at its building while it holds a lower alert of its own (the manifest shows the outranking ancestor's alert, as it already did for a calm school). Confirm.
+2. **A school cannot take a district alert off its own screens** by ending it at its building while it holds a lower alert of its own (the manifest shows the outranking ancestor's alert, as it already did for a calm school). Today such an all-clear still takes the alert out of the school's row and writes its row; the screens, the push and the revision keep the district's alert until the district ends it. Confirm, or choose instead that the server refuses an all-clear at a school for an alert raised above it.
 3. Kept from before: a live alert ends every drill it lands on, and a drill is refused while a live alert is up anywhere in the organisation.
 4. The roll-forward-after-rollback step above.
 5. Whether `/panic` should also name the locations below that hold their own alert before sending.
@@ -115,4 +127,15 @@ Live alerts are never triggered from an agent session; a live variant of these s
 
 ## Review
 
-Not yet reviewed. Needs a different-vendor review of `tenant-alert-stack.ts`; the trigger's tenant branch and the all-clear's named-alert path in `emergency.controller.ts`; `GET active`'s listing; and `screens/tenant-emergency-state.ts`.
+**Round 1 verifier (same vendor, independent session): refuted** with two life-safety defects, both reproduced through the real controller and manifest, both fixed in the repair round:
+
+1. *Push and manifest disagreed when a school ended the district alert at its own building* (district LOCKDOWN, school HOLD, school ends the LOCKDOWN at the school: the school got a signed `OVERRIDE` for HOLD and a HOLD revision while its manifest showed LOCKDOWN; a later lower school trigger in that state was pushed the same way). Fixed by one rule for both sides (`glassAlertSource`) and the scope's ancestors read before the dispatch: a tenant whose manifest shows an ancestor's alert gets no lower push and no all-clear, and its revision describes that alert. Also covers the verifier's should-fix: a calm school ending the district alert at its building no longer gets an ALL_CLEAR. Spec section 7 now asserts the pushes and the revision, not only the manifest.
+2. *The kill switch did not restore the old behaviour* (with `EMERGENCY_ALERT_STACK_DISABLED=1`, district LOCKDOWN then school HOLD: row and push HOLD, manifest LOCKDOWN). Fixed: with the switch on, the manifest shows a tenant's own alert whenever one is up and inherits only onto a calm tenant, as on master; new kill-switch case for the district-first order.
+
+Found while proving fix 1: once the district ended its alert, a school that had kept its own alert under the district's (its own row never held the district's) got no push of its own alert; now it gets that alert's signed OVERRIDE and a `CLEAR_EMERGENCY` row.
+
+Repair-round E2E, fresh `next build` (`NEXT_PUBLIC_API_URL=http://api.invalid/api/v1`), prebuilt server on port 3421, Chromium headless shell 1243 and WebKit 2272: the five Emergency path specs plus `emergency-district-stack.spec.ts` → **100 passed, 2 skipped** (the same two engine guards as before). No web code changed in the repair round.
+
+Owner decision 1 in practice: with every surface sending CRITICAL, a district live EVACUATE does not reach the screens of a school holding its own live LOCKDOWN (LOCKDOWN outranks EVACUATE); the confirm step names that school before sending, but the evacuation is not on its glass until the LOCKDOWN ends.
+
+Still needed: a different-vendor review of `tenant-alert-stack.ts` (`compareTenantAlerts`, `glassAlertSource`), the trigger's tenant branch and the named all-clear path in `emergency.controller.ts` (`glassAlertFor`, `keptButHandedBack`), `GET active`, and `screens/tenant-emergency-state.ts`; then the on-glass drill and the owner's go.

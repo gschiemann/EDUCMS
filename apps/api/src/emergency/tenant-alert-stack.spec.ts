@@ -7,6 +7,7 @@
 import {
   MAX_COVERED_TENANT_ALERTS,
   compareTenantAlerts,
+  glassAlertSource,
   parseCoveredTenantAlerts,
   placeTenantAlert,
   planTenantClear,
@@ -277,5 +278,31 @@ describe('EMERGENCY_ALERT_STACK_DISABLED', () => {
       expect(tenantAlertStackDisabled({ EMERGENCY_ALERT_STACK_DISABLED: v } as any)).toBe(true);
     for (const v of [undefined, '', '0', 'false', 'off', 'no'])
       expect(tenantAlertStackDisabled({ EMERGENCY_ALERT_STACK_DISABLED: v } as any)).toBe(false);
+  });
+});
+
+describe('glassAlertSource: the alert the manifest shows, from the tenant and its ancestors', () => {
+  it('a calm tenant shows its nearest ancestor alert; nothing up anywhere is null', () => {
+    const hold = alert('HOLD');
+    const lockdown = alert('LOCKDOWN');
+    expect(glassAlertSource(null, [null, hold, lockdown])).toBe(1);
+    expect(glassAlertSource(null, [null, null])).toBeNull();
+    expect(glassAlertSource(null, [])).toBeNull();
+  });
+  it('an ancestor alert shows over the tenant only when it outranks it; a tie keeps the tenant alert', () => {
+    const own = alert('HOLD', { originTenantId: 'school' });
+    expect(glassAlertSource(own, [alert('LOCKDOWN')])).toBe(0);
+    expect(glassAlertSource(own, [alert('MEDICAL')])).toBe(-1);
+    // Same rank, newer: still the tenant's own (raise time is not part of the manifest read).
+    expect(glassAlertSource(own, [alert('HOLD')])).toBe(-1);
+    // A live tenant alert is never outranked by an ancestor drill.
+    expect(glassAlertSource(own, [alert('LOCKDOWN', { isDrill: true })])).toBe(-1);
+    // The highest of several ancestors.
+    expect(glassAlertSource(own, [alert('SECURE'), alert('LOCKDOWN'), alert('EVACUATE')])).toBe(1);
+  });
+  it('with the kill switch the tenant alert always shows, and a calm tenant still inherits', () => {
+    const own = alert('HOLD', { originTenantId: 'school' });
+    expect(glassAlertSource(own, [alert('LOCKDOWN')], { stackDisabled: true })).toBe(-1);
+    expect(glassAlertSource(null, [alert('LOCKDOWN')], { stackDisabled: true })).toBe(0);
   });
 });

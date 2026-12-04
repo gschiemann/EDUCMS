@@ -30,7 +30,11 @@
 import { getTenantState, setTenantState, tenantStateEpoch } from './manifest-hot-cache';
 import { MAX_TENANT_TREE_DEPTH } from '../emergency/tenant-hierarchy';
 import { tenantAlertPlaysDrillContent } from '../emergency/emergency-drill';
-import { compareTenantAlerts, shownEntryFromRow } from '../emergency/tenant-alert-stack';
+import {
+  glassAlertSource,
+  shownEntryFromRow,
+  tenantAlertStackDisabled,
+} from '../emergency/tenant-alert-stack';
 import type { ConfirmedTenantAlert } from './emergency-rev';
 
 /**
@@ -177,10 +181,35 @@ export async function resolveAncestorEmergencyState(
 }
 
 /**
- * 2026-12-02 — the highest-ranked active alert among `tenantId`'s ancestors
- * that OUTRANKS `own` (`compareTenantAlerts`, the one precedence; a tie is
- * not outranking, so the tenant's own row wins it). Same walk, cache, bounds
- * and archived rule as `resolveAncestorEmergencyState`; null when none does.
+ * 2026-12-02 — `tenantId`'s ancestor rows as the manifest walks them, nearest
+ * first: through the same cache and bounds as `resolveAncestorEmergencyState`,
+ * ending at a missing or archived ancestor, a cycle or the depth bound. The
+ * trigger and the all-clear read the scope's ancestors this way too, so their
+ * push is decided from the rows the manifest decides from. Throws when the
+ * database read throws.
+ */
+export async function readAncestorAlertChain(
+  tenants: TenantEmergencyRowReader,
+  parentId: string | null | undefined,
+): Promise<any[]> {
+  const out: any[] = [];
+  let cursor: string | null = parentId ?? null;
+  const seen = new Set<string>();
+  for (let hop = 0; hop < MAX_TENANT_TREE_DEPTH && cursor; hop++) {
+    if (seen.has(cursor)) break; // cycle guard
+    seen.add(cursor);
+    const ancestor = await readTenantEmergencyRow(tenants, cursor);
+    if (!ancestor || ancestor.archivedAt) break;
+    out.push(ancestor);
+    cursor = ancestor.parentId ?? null;
+  }
+  return out;
+}
+
+/**
+ * 2026-12-02 — the ancestor whose alert OUTRANKS `own`, decided by
+ * `glassAlertSource` (tenant-alert-stack.ts, the one rule the push uses too);
+ * null when none does.
  */
 async function resolveOutrankingAncestor(
   tenants: TenantEmergencyRowReader,
@@ -189,28 +218,9 @@ async function resolveOutrankingAncestor(
 ): Promise<any | null> {
   const ownEntry = shownEntryFromRow(own);
   if (!ownEntry) return null;
-  // Raise time and id are not part of the manifest read: rank on live/drill,
-  // severity and type only, so the order is the same on every poll.
-  const rankOf = (row: any) => ({ ...shownEntryFromRow(row)!, alertId: null, triggeredAt: null });
-  let best: any = null;
-  let bestEntry = rankOf(own);
-  let cursor: string | null = parentId ?? null;
-  const seen = new Set<string>();
-  for (let hop = 0; hop < MAX_TENANT_TREE_DEPTH && cursor; hop++) {
-    if (seen.has(cursor)) break; // cycle guard
-    seen.add(cursor);
-    const ancestor = await readTenantEmergencyRow(tenants, cursor);
-    if (!ancestor || ancestor.archivedAt) break;
-    if (tenantEmergencyActive(ancestor)) {
-      const entry = rankOf(ancestor);
-      if (compareTenantAlerts(entry, bestEntry) > 0) {
-        best = ancestor;
-        bestEntry = entry;
-      }
-    }
-    cursor = ancestor.parentId ?? null;
-  }
-  return best;
+  const chain = await readAncestorAlertChain(tenants, parentId);
+  const i = glassAlertSource(ownEntry, chain.map(shownEntryFromRow));
+  return i !== null && i >= 0 ? chain[i] : null;
 }
 
 /** The ancestor's alert merged into a LOCAL copy of the tenant's row. */
@@ -261,9 +271,14 @@ export async function resolveTenantEmergencyState(
   let tenant = await readTenantEmergencyRow(tenants, tenantId);
   let inheritedFromTenantId: string | null = null;
   if (tenant && !tenant.archivedAt && tenant.parentId) {
-    const ancestor = tenantEmergencyActive(tenant)
-      ? await resolveOutrankingAncestor(tenants, tenant.parentId, tenant)
-      : await resolveAncestorEmergencyState(tenants, tenant.parentId);
+    // With the owner's kill switch (EMERGENCY_ALERT_STACK_DISABLED) a tenant
+    // whose own alert is up shows it, as before 2026-12-02: one alert per
+    // tenant, the newest, and the trigger pushes by the same rule.
+    const ancestor = !tenantEmergencyActive(tenant)
+      ? await resolveAncestorEmergencyState(tenants, tenant.parentId)
+      : tenantAlertStackDisabled()
+        ? null
+        : await resolveOutrankingAncestor(tenants, tenant.parentId, tenant);
     if (ancestor) {
       inheritedFromTenantId = ancestor.id ?? tenant.parentId;
       tenant = inheritAlert(tenant, ancestor);
