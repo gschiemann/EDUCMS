@@ -69,6 +69,24 @@ describe('AddScreensDialog', () => {
     expect(rtl.getByText('Lobby Wall')).toBeInTheDocument();
   });
 
+  it('with no screens paired at all it says so and points at pairing, instead of "already plays on every screen"', () => {
+    render(
+      <AddScreensDialog
+        open
+        onClose={jest.fn()}
+        playlistId="p1"
+        screens={[] as never}
+        groups={[] as never}
+        schedules={[]}
+        alreadyScreenIds={new Set()}
+        onDone={jest.fn()}
+      />,
+    );
+    expect(rtl.getByText('You have no screens yet')).toBeInTheDocument();
+    expect(rtl.getByRole('link', { name: 'Pair a screen' })).toHaveAttribute('href', expect.stringMatching(/\/screens$/));
+    expect(rtl.queryByText(/already plays on every screen/)).toBeNull();
+  });
+
   it('does not offer a screen the playlist already plays on', () => {
     render(
       <AddScreensDialog

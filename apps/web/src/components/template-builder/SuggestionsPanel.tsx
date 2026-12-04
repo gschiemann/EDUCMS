@@ -6,6 +6,7 @@
 // this also proves the external-mutation→commit→undo contract that the
 // chat-to-edit agent (Slice 2) rides on. Zero network / zero AI cost.
 import { useMemo } from 'react';
+import { useTranslations } from 'next-intl';
 import { AlertTriangle, Lightbulb, Check, Wand2 } from 'lucide-react';
 import { useBuilderStore } from './useBuilderStore';
 import { computeSuggestions } from './suggestions';
@@ -16,6 +17,9 @@ export function SuggestionsPanel() {
   const isTouchEnabled = useBuilderStore((s) => s.isTouchEnabled);
   const updateZone = useBuilderStore((s) => s.updateZone);
   const select = useBuilderStore((s) => s.select);
+  const scenes = useBuilderStore((s) => s.scenes);
+  const setActiveSceneId = useBuilderStore((s) => s.setActiveSceneId);
+  const tTouch = useTranslations('touchBuild');
 
   const suggestions = useMemo(
     () =>
@@ -24,8 +28,9 @@ export function SuggestionsPanel() {
         screenWidth: meta.screenWidth,
         screenHeight: meta.screenHeight,
         isTouchEnabled,
+        scenes,
       }),
-    [zones, meta.screenWidth, meta.screenHeight, isTouchEnabled],
+    [zones, meta.screenWidth, meta.screenHeight, isTouchEnabled, scenes],
   );
 
   const warnCount = suggestions.filter((s) => s.severity === 'warn').length;
@@ -76,7 +81,15 @@ export function SuggestionsPanel() {
               >
                 <button
                   type="button"
-                  onClick={() => s.zoneId && select(s.zoneId, false, { source: 'panel' })}
+                  onClick={() => {
+                    // A page finding opens that page; a widget finding opens
+                    // the widget's page first, or the selection is invisible.
+                    if (s.sceneId) { setActiveSceneId(s.sceneId); return; }
+                    if (!s.zoneId) return;
+                    const zone = zones.find((z) => z.id === s.zoneId);
+                    if (zone?.sceneId && scenes.some((p) => p.id === zone.sceneId)) setActiveSceneId(zone.sceneId);
+                    select(s.zoneId, false, { source: 'panel' });
+                  }}
                   className="w-full text-left flex items-start gap-2 focus:outline-none"
                   title={s.zoneId ? 'Select this element' : undefined}
                 >
@@ -85,8 +98,8 @@ export function SuggestionsPanel() {
                     aria-hidden
                   />
                   <span className="min-w-0">
-                    <span className="block text-[12px] font-bold text-slate-800 truncate">{s.title}</span>
-                    <span className="block text-[11px] text-slate-500 leading-snug mt-0.5">{s.detail}</span>
+                    <span className="block text-[12px] font-bold text-slate-800 truncate">{s.i18n ? tTouch(s.i18n.title, s.i18n.values) : s.title}</span>
+                    <span className="block text-[11px] text-slate-500 leading-snug mt-0.5">{s.i18n ? tTouch(s.i18n.detail, s.i18n.values) : s.detail}</span>
                   </span>
                 </button>
                 {s.fix && s.zoneId && (

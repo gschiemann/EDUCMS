@@ -54,6 +54,7 @@ import {
   type WidgetVariant,
 } from '@/components/widgets/variants';
 import { useBuilderStore, seedDefaultConfig, layoutReplacementTargets } from './useBuilderStore';
+import { defaultTapActionFor } from './pages';
 import { useTenantCopy } from '@/hooks/use-tenant-copy';
 import { WidgetErrorBoundary } from '@/components/widgets/WidgetErrorBoundary';
 // Wave B / editor-crush B6a (2026-07-02) — smart drop sizes so palette adds
@@ -326,10 +327,16 @@ export function VariantPicker({ replaceZoneId }: VariantPickerProps = {}) {
 
   // The curated default — ≤12 flagship widgets for THIS tenant, never the
   // whole catalogue. This is the first thing a first-time operator sees.
-  const curated = useMemo(
-    () => curatedFlagships(visible, tenantCopy.vertical, CURATED_LIMIT),
-    [visible, tenantCopy.vertical],
-  );
+  // 2026-12-02 — on a touch template the first thing a builder needs is a
+  // button, so the plain Button leads the "start here" row there. A signage
+  // template's row is unchanged.
+  const isTouchTemplate = useBuilderStore(s => s.isTouchEnabled);
+  const curated = useMemo(() => {
+    const base = curatedFlagships(visible, tenantCopy.vertical, CURATED_LIMIT);
+    if (!isTouchTemplate) return base;
+    const button = visible.find(v => v.id === 'touch-button-basic');
+    return button ? [button, ...base.filter(v => v.id !== button.id)].slice(0, CURATED_LIMIT) : base;
+  }, [visible, tenantCopy.vertical, isTouchTemplate]);
 
   // Named rows, built from what this tenant can actually see. A category with
   // nothing in it does not render; anything uncategorised lands in "More
@@ -374,12 +381,15 @@ export function VariantPicker({ replaceZoneId }: VariantPickerProps = {}) {
     // Wave B / editor-crush B6a (2026-07-02): smart drop size so a LOGO, a
     // TICKER and a divider line land at their natural footprint.
     const id = addZone(String(v.widgetType), undefined, resolveDropSize(String(v.widgetType), v.id), { replacePlaceholder: true });
+    const tap = defaultTapActionFor(v.id, useBuilderStore.getState().scenes);
     updateZone(id, {
       // Seed first so a widget whose variant config omits its content key
       // (TEXT without `content`, WEBPAGE without `url`) still renders
       // something visible — the same merge order `setZoneWidget` uses, so the
       // add and fill paths cannot drift apart.
       defaultConfig: { ...seedDefaultConfig(String(v.widgetType)), ...(v.defaultConfig || {}), variant: v.id },
+      // A Home / Back / Close button lands already linked to the start page.
+      ...(tap ? { touchAction: tap } : {}),
     });
   };
 

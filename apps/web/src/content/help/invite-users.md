@@ -59,4 +59,4 @@ Disabling is reversible; removing is not.
 
 ## When someone leaves
 
-If you use SSO, de-provisioning from your identity provider (Google Workspace, Entra, Clever) blocks login. We recommend **also** disabling the user in VenueOS to end any active sessions and API tokens.
+If you use SSO, de-provisioning from your identity provider (Google Workspace, Entra) blocks login. We recommend **also** disabling the user in VenueOS to end any active sessions and API tokens.

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import {
   HelpCircle,
   X,
@@ -21,12 +22,43 @@ import {
   Cog,
   Wand2,
   CreditCard,
+  Download,
 } from 'lucide-react';
 import type { HelpArticle } from '@/content/help/types';
 import { searchArticles } from '@/content/help/search';
 import { Markdown } from './Markdown';
 import { useTenantCopy } from '@/hooks/use-tenant-copy';
 import { useOverlayLock } from '@/hooks/use-overlay-lock';
+import { OPEN_HELP_EVENT, type OpenHelpDetail } from './open-help';
+
+/** Help articles about getting a screen connected — they carry the installer link. */
+const PAIRING_SLUGS = new Set(['pair-a-screen']);
+
+/**
+ * The player app installer, one tap from Help (2026-12-04). "Pair a screen"
+ * was the first thing a new customer opened and it offered no download. Same
+ * branded address the Connect-a-screen card's QR code encodes.
+ */
+function PlayerAppLink({ className }: { className?: string }) {
+  const t = useTranslations('helpDrawer');
+  return (
+    // eslint-disable-next-line @next/next/no-html-link-for-pages -- a file download behind a redirect route, not a page
+    <a
+      href="/download/player"
+      data-testid="help-player-app"
+      className={`flex items-center gap-3 min-h-[44px] px-3 py-2.5 rounded-xl border border-slate-200 hover:border-slate-300 hover:bg-slate-50 transition text-left ${className ?? ''}`}
+      style={{ background: '#ffffff' }}
+    >
+      <span className="w-9 h-9 rounded-lg bg-slate-100 flex items-center justify-center shrink-0">
+        <Download className="w-4 h-4 text-slate-700" aria-hidden />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px] font-semibold text-slate-900">{t('playerApp')}</span>
+        <span className="block text-[11px] text-slate-500">{t('playerAppHint')}</span>
+      </span>
+    </a>
+  );
+}
 
 // 2026-05-26 — operator: "its talking about school but i think it
 // needs to be redone to be more general and maybe have sections on
@@ -35,23 +67,8 @@ import { useOverlayLock } from '@/hooks/use-overlay-lock';
 // hero noun + quick-actions + which categories to surface. Sports
 // content already exists (sports-getting-started.md, sports-cues.md,
 // sports-ribbon.md, sports-run-the-game.md, sports-screens.md); was
-// just buried under the generic "school"-flavored hero.
-const VERTICAL_NOUN: Record<string, string> = {
-  K12: 'school',
-  SPORTS: 'venue',
-  RESTAURANT: 'restaurant',
-  QSR: 'restaurant',
-  GYM: 'gym',
-  FITNESS: 'gym',
-  RETAIL: 'store',
-  WORSHIP: 'parish',
-  HOSPITALITY: 'hotel',
-  BAR: 'bar',
-  HEALTHCARE: 'clinic',
-  CORPORATE: 'office',
-  FASHION: 'boutique',
-  OTHER: 'venue',
-};
+// just buried under the generic "school"-flavored hero. The hero noun is
+// translated: helpDrawer.setUpInOneSitting selects on the vertical.
 // Categories that are K-12-specific. Hidden from Browse-by-topic when
 // the tenant is on any other vertical so we don't tease features they
 // can't use.
@@ -107,7 +124,8 @@ const K12_ONLY_CATEGORIES = new Set(['Clever']);
  *     quick action tiles, popular articles, category chips. No
  *     "search box waiting for you to type."
  */
-export function HelpDrawer() {
+export function HelpDrawer({ triggerClassName = 'flex' }: { triggerClassName?: string } = {}) {
+  const th = useTranslations('helpDrawer');
   const [open, setOpen] = useState(false);
   // Hide the mobile tab bar while the help drawer (full-height sheet) is up.
   useOverlayLock(open);
@@ -116,14 +134,54 @@ export function HelpDrawer() {
   const [activeSlug, setActiveSlug] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  // Where focus goes back to on close: whatever had it on open, unless the
+  // opener named something else (see OpenHelpDetail.returnFocusTo).
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   // 2026-05-26 — vertical-aware copy + content surfacing. SSR-safe:
   // useTenantCopy returns 'K12' (the default) on first paint; the
   // hero re-renders with the right noun once the tenant hydrates.
   const tenantCopy = useTenantCopy();
   const vertical = (tenantCopy?.vertical || 'K12').toUpperCase();
-  const venueNoun = VERTICAL_NOUN[vertical] || 'venue';
   const isSports = vertical === 'SPORTS';
   const isK12 = vertical === 'K12';
+
+  // Another surface (the Settings search's no-results state) can ask for help.
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const detail = (e as CustomEvent<OpenHelpDetail>).detail;
+      const query = detail?.query;
+      returnFocusRef.current = detail?.returnFocusTo ?? null;
+      setActiveSlug(null);
+      setActiveCategory(null);
+      if (typeof query === 'string') setQ(query);
+      setOpen(true);
+    };
+    window.addEventListener(OPEN_HELP_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_HELP_EVENT, onOpen);
+  }, []);
+
+  // Focus follows the drawer: into it on open, back out on close. Without
+  // this a keyboard or screen-reader user who opened Help from the Settings
+  // search was left on a button that no longer existed.
+  useEffect(() => {
+    if (!open) return;
+    const panel = panelRef.current;
+    const trigger = triggerRef.current;
+    if (!returnFocusRef.current) returnFocusRef.current = document.activeElement as HTMLElement | null;
+    panel?.focus({ preventScroll: true });
+    return () => {
+      const back = returnFocusRef.current;
+      returnFocusRef.current = null;
+      // A click outside closes Help too: if focus already moved to what was
+      // clicked, leave it there.
+      const active = document.activeElement;
+      if (active && active !== document.body && !panel?.contains(active)) return;
+      const usable = (el: HTMLElement | null) => !!el && el.isConnected && el.getClientRects().length > 0;
+      const target = usable(back) ? back : usable(trigger) ? trigger : document.getElementById('main-content');
+      target?.focus({ preventScroll: true });
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open || articles !== null) return;
@@ -259,9 +317,13 @@ export function HelpDrawer() {
   return (
     <>
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen(true)}
-        className="w-9 h-9 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 flex items-center justify-center text-slate-600 hover:text-indigo-600 transition-all shadow-sm"
+        // The caller decides where the BUTTON shows (the phone header has no
+        // room for it); the panel below is fixed to the viewport either way,
+        // so another surface can still open Help on a phone.
+        className={`w-9 h-9 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 ${triggerClassName} items-center justify-center text-slate-600 hover:text-indigo-600 transition-all shadow-sm`}
         title="Help and documentation"
         aria-label="Open help"
       >
@@ -274,7 +336,8 @@ export function HelpDrawer() {
           role="dialog"
           aria-modal="false"
           aria-label="Help Center"
-          className="rounded-2xl border border-slate-200 shadow-[0_24px_60px_rgba(15,23,42,0.18)]"
+          tabIndex={-1}
+          className="rounded-2xl border border-slate-200 shadow-[0_24px_60px_rgba(15,23,42,0.18)] focus:outline-none"
           style={{
             position: 'fixed',
             top: '12px',
@@ -323,7 +386,14 @@ export function HelpDrawer() {
               <Loader2 className="w-6 h-6 animate-spin" />
             </div>
           ) : active ? (
-            <ArticleBody article={active} />
+            <>
+              {PAIRING_SLUGS.has(active.slug) && (
+                <div className="px-4 pt-3 shrink-0" style={{ background: '#ffffff' }}>
+                  <PlayerAppLink />
+                </div>
+              )}
+              <ArticleBody article={active} />
+            </>
           ) : activeCategory ? (
             <CategoryList articles={categoryArticles} onPick={setActiveSlug} />
           ) : (
@@ -389,7 +459,7 @@ export function HelpDrawer() {
                         <p className="text-sm font-semibold text-slate-900 leading-snug truncate">
                           {isSports
                             ? 'Set up + run your first game day'
-                            : `Set up your ${venueNoun} in one sitting`}
+                            : th('setUpInOneSitting', { vertical })}
                         </p>
                       </div>
                       <ChevronRight className="w-4 h-4 text-indigo-700 shrink-0" />
@@ -418,6 +488,7 @@ export function HelpDrawer() {
                           </button>
                         ))}
                       </div>
+                      <PlayerAppLink className="mt-2" />
                     </section>
 
                     {/* Popular articles — 4 compact rows */}

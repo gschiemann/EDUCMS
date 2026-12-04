@@ -176,7 +176,7 @@ function Gallery() {
           </h2>
           <p className="mt-3 text-base md:text-lg text-slate-600">
             Start from a polished template, change the text, recolor it to your brand —
-            then drop it on any screen.
+            then drop it on your screens.
           </p>
         </div>
         <div className="mt-10 grid grid-cols-1 md:grid-cols-3 gap-5">
@@ -356,9 +356,9 @@ function SportsShowcase() {
 const FEATURES = [
   {
     icon: Shield,
-    title: 'Emergency alerts in a tap',
+    title: 'Emergency alerts, hold to trigger',
     desc:
-      'Every screen flips to a lockdown, fire / evacuation, or weather message in seconds — signed, audited, and hold-to-trigger so nothing fires by accident.',
+      'A lockdown, fire / evacuation, or weather alert goes to every connected screen as a signed push, with an automatic polling backup — audited, and hold-to-trigger so nothing fires by accident.',
   },
   {
     icon: Palette,
@@ -368,15 +368,15 @@ const FEATURES = [
   },
   {
     icon: Zap,
-    title: 'Runs on any screen',
+    title: 'No proprietary hardware',
     desc:
-      'Smart TVs, Android players, LED controllers, kiosks. No proprietary hardware to buy or maintain.',
+      'Supported Android displays, media players and LED controllers, plus desktop and ChromeOS browsers on a best-effort basis.',
   },
   {
     icon: KeyRound,
     title: 'Logs in with what you use',
     desc:
-      'Google, Microsoft, SSO — sign-in works out of the box. K-12 districts get Clever rostering with staff sync built in.',
+      'Single sign-on with Google and Microsoft — staff sign in with the accounts they already use.',
   },
 ];
 
@@ -430,7 +430,7 @@ function EmergencyCallout() {
                 Built for safety
               </div>
               <h2 className="mt-5 text-3xl md:text-4xl font-semibold tracking-tight leading-tight text-white">
-                When seconds matter, it doesn&rsquo;t miss.
+                Built for the moment that matters.
               </h2>
               <p className="mt-4 text-slate-400 leading-relaxed max-w-lg">
                 A hold-to-trigger panic button, a private signed alert channel, and every
@@ -442,8 +442,8 @@ function EmergencyCallout() {
               {[
                 'Lockdown, shelter-in-place, fire / evacuation, and weather alerts',
                 '3-second hold to trigger — no accidental taps',
-                'Every action logged forever, viewable by admins',
-                'Keeps running even if the network goes down',
+                'Every action logged for the life of your account, viewable by admins',
+                'A screen already showing an alert keeps it through a network drop',
               ].map((item) => (
                 <li key={item} className="flex items-start gap-3 text-slate-300">
                   <span
@@ -504,7 +504,7 @@ function CTA() {
           />
           <div className="relative">
             <h2 className="text-3xl md:text-4xl font-semibold tracking-tight text-white">
-              Put it on every screen.
+              Put it on your screens.
             </h2>
             <p className="mt-4 text-slate-400 text-base md:text-lg max-w-xl mx-auto">
               {SIGNUP_OPEN

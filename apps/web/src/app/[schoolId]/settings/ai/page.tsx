@@ -21,6 +21,7 @@ import { useMemo } from 'react';
 import { useParams } from 'next/navigation';
 import { Sparkles } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { useLocaleSwitch } from '@/i18n/I18nProvider';
 import { AiKeyCard } from '@/components/settings/AiKeyCard';
 import { AiBoardsCard } from '@/components/settings/AiBoardsCard';
 import { BrandVoiceCard } from '@/components/settings/BrandVoiceCard';
@@ -33,6 +34,9 @@ export default function SettingsAiPage() {
   const params = useParams();
   const schoolId = params?.schoolId as string;
   const t = useTranslations();
+  // The catalog for the chosen language loads after the first (English) render;
+  // `locale` is the dependency that changes when it does.
+  const { locale } = useLocaleSwitch();
   // 2026-09-23 — saving or removing a key changes whose key draws the AI boards: the boards card
   // re-reads its line (event-driven, never a timer).
   const refreshAiBoards = useRefreshAiBoards();
@@ -41,7 +45,7 @@ export default function SettingsAiPage() {
         { label: t('settings.ai.title'), keywords: ['ai key', 'byok', 'anthropic', 'openai', 'gemini'] },
         { label: t('aiBoards.credits.card.title'), keywords: ['ai boards', 'credits', 'boards left', 'buy boards', 'packs'] },
         { label: t('settings.aiVoice.title'), keywords: ['brand voice', 'tone'] },
-      ] as const), []); // eslint-disable-line react-hooks/exhaustive-deps
+      ] as const), [locale]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // MUST be memoized: <SettingsPageFrame> lists `context` / `searchItems`
   // in its registration effect's dependency array, so an inline node or a
@@ -63,7 +67,7 @@ export default function SettingsAiPage() {
     // fresh function identity on every render, which would defeat the
     // memo and re-register the page in a loop. Copy is static per locale.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [schoolId],
+    [locale, schoolId],
   );
 
   return (

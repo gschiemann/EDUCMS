@@ -25,6 +25,7 @@
 
 import { useMemo, useState, type CSSProperties } from 'react';
 import { useTranslations } from 'next-intl';
+import { useParams } from 'next/navigation';
 import { createPortal } from 'react-dom';
 import { Loader2, X } from 'lucide-react';
 import { Step3Screens, Step4Publish } from '@/components/playlists/PlaylistCreateWizard';
@@ -201,6 +202,9 @@ export function AddScreensDialog({
   const createSchedule = useCreateSchedule();
   // The "one screen, two playlists" question, in the operator's language.
   const tConflict = useTranslations('playlistConflict');
+  const tTouch = useTranslations('touchBuild');
+  // The tenant segment of the dashboard URL, for the "Pair a screen" link.
+  const routeParams = useParams<{ schoolId?: string }>();
   /**
    * The picker renders the double-sided card, so this dialog has to be able to
    * answer "same on both sides / different per side" for real.
@@ -359,7 +363,22 @@ export function AddScreensDialog({
           {mediaNotice}
         </p>
       )}
-      {addable.length === 0 ? (
+      {screens.length === 0 ? (
+        // 2026-12-02 — with no screen paired at all this said "already plays on
+        // every screen you have", which is true and useless: "Put on a screen"
+        // dead-ended. Say what is missing and where to fix it.
+        <div className="py-8 text-center space-y-3" data-no-screens="true">
+          <p className="text-sm font-bold text-slate-800">{tTouch('noScreensTitle')}</p>
+          <p className="text-sm text-slate-500 max-w-sm mx-auto">{tTouch('noScreensBody')}</p>
+          <a
+            href={`/${routeParams?.schoolId || (typeof window !== 'undefined' ? window.location.pathname.split('/')[1] || '' : '')}/screens`}
+            className="inline-flex items-center px-4 py-2 text-sm font-bold rounded-lg text-white"
+            style={{ background: 'var(--brand-primary, #3515E8)' }}
+          >
+            {tTouch('noScreensAction')}
+          </a>
+        </div>
+      ) : addable.length === 0 ? (
         <p className="text-sm text-slate-500 py-10 text-center">
           This playlist already plays on every screen you have.
         </p>

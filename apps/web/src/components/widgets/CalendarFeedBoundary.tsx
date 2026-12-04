@@ -4,27 +4,25 @@ import { useLiveIcsFeed } from "./use-live-feed";
 import { useRenderSurface } from "./render-surface";
 import { SampleStamp, ManualDataStamp } from "./v2/_shared/live-data-truth";
 import type { CalendarFeedEvent } from "./feed-types";
+import {
+  formatCalendarEventDate,
+  formatCalendarEventTime,
+  sortCalendarEventsForScreen,
+} from "./calendar-feed-format";
 export function calendarDisplayEvents(events: CalendarFeedEvent[]) {
-  return events
-    .filter(
+  return sortCalendarEventsForScreen(
+    events.filter(
       (event) =>
         event &&
         typeof event.title === "string" &&
         event.title.trim() &&
         Number.isFinite(Date.parse(event.start)),
-    )
+    ),
+  )
     .map((event) => ({
       ...event,
-      date: new Date(event.start).toLocaleDateString(undefined, {
-        month: "short",
-        day: "numeric",
-      }),
-      time: event.allDay
-        ? "All day"
-        : new Date(event.start).toLocaleTimeString(undefined, {
-            hour: "numeric",
-            minute: "2-digit",
-          }),
+      date: formatCalendarEventDate(event),
+      time: event.allDay ? "All day" : formatCalendarEventTime(event),
       location: event.location || "",
       tag: "",
     }));
@@ -59,7 +57,7 @@ export function withCalendarFeed<P extends { config?: any }>(
     });
     const sample = !url && !manual.length && !player;
     const status = url
-      ? feed.error
+      ? feed.error || feed.stale
         ? "Calendar refresh delayed"
         : feed.loading
           ? "Connecting calendar…"

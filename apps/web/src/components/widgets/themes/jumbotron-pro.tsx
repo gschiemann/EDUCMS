@@ -25,7 +25,8 @@ import { useEffect, useState } from 'react';
 import { FitText } from './FitText';
 import { EditableText } from './EditableText';
 import { resolveCountdownTarget } from '../countdown-utils';
-import { fetchWeather, getWMO } from '../weather-api';
+import { useLiveWeather, withDegrees } from '../use-live-weather';
+import { SampleStamp } from '../v2/_shared/live-data-truth';
 import { sceneCss } from '../scene-css';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ? process.env.NEXT_PUBLIC_API_URL.replace(/\/$/, '') : 'http://localhost:8080';
@@ -498,12 +499,15 @@ export function JumbotronProClock({ config, compact }: { config: any; compact?: 
 // WEATHER — compact LED weather chip (6 condition buckets)
 // ═══════════════════════════════════════════════════════════
 export function JumbotronProWeather({ config, compact }: { config: any; compact?: boolean }) {
-  const location = config.location || 'Springfield';
-  const isCelsius = config.units === 'celsius';
-  const [weather, setWeather] = useState<any>(null);
-  useEffect(() => { fetchWeather(location, isCelsius).then(setWeather); }, [location, isCelsius]);
-  const temp = weather ? weather.temp : (config.tempF ?? '--');
-  const cond = weather ? getWMO(weather.weatherCode).label : (config.condition || 'Loading…');
+  // The shared live-weather hook: one request per place and units, a
+  // 15-minute refresh, °C/°F from the zone's setting, and a dash — never a
+  // place nobody set, never "Loading" — when there is no reading.
+  const live = useLiveWeather(config);
+  const location = live.locationName;
+  const temp = live.temp;
+  const cond = live.condition;
+  // Condition art states a condition, so it is drawn only for a real one.
+  const sky = live.available && cond !== '';
 
   const low = (cond || '').toLowerCase();
   const isSnow = low.includes('snow') || low.includes('flurr');
@@ -511,7 +515,7 @@ export function JumbotronProWeather({ config, compact }: { config: any; compact?
   const isRain = !isSnow && !isStorm && (low.includes('rain') || low.includes('drizzle') || low.includes('shower'));
   const isOvercast = !isRain && !isSnow && !isStorm && (low.includes('overcast') || low.includes('cloudy'));
   const isClear = !isOvercast && !isRain && !isSnow && !isStorm && (low.includes('clear') || low.includes('sun') || low.includes('fair'));
-  const isPartly = !isClear && !isOvercast && !isRain && !isSnow && !isStorm;
+  const isPartly = sky && !isClear && !isOvercast && !isRain && !isSnow && !isStorm;
 
   // 6-bucket icons in LED amber-on-black style
   const Icon = () => (
@@ -606,7 +610,7 @@ export function JumbotronProWeather({ config, compact }: { config: any; compact?
                   textShadow: `0 0 10px ${JP.ledAmber}`,
                   letterSpacing: '-0.02em',
                 }}>
-                {temp}°
+                {withDegrees(temp)}
               </FitText>
             </div>
           </div>
@@ -627,13 +631,14 @@ export function JumbotronProWeather({ config, compact }: { config: any; compact?
                     fontFamily: JP_FONT_MONO, color: JP.ledAmber,
                     letterSpacing: '0.15em', opacity: 0.75,
                   }}>
-                  ◆ {location.toUpperCase()}
+                  {location ? `◆ ${location.toUpperCase()}` : ''}
                 </FitText>
               </div>
             </>
           )}
         </div>
       </div>
+      {live.sample && <SampleStamp />}
     </div>
   );
 }

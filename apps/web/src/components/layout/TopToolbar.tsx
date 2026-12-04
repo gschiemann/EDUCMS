@@ -244,9 +244,9 @@ export function TopToolbar() {
               compact (hamburger + switcher + bell + emergency + avatar) so the
               new top-right emergency control fits without pushing the avatar
               off-screen; help stays reachable on tablet/desktop. */}
-          <div className="hidden sm:block">
-            <HelpDrawer />
-          </div>
+          {/* Only the button is hidden on a phone: the drawer itself must still
+              be able to open there (Settings search → "Search Help instead"). */}
+          <HelpDrawer triggerClassName="hidden sm:flex" />
 
           {/* User avatar + menu.
               §6.3: "Move profile/account into More." On v1 phones this is
