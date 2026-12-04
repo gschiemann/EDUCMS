@@ -3803,7 +3803,7 @@ export class ScreensController {
     // 2026-12-02 - a row claimed by an organisation other than the one it last
     // belonged to (or whose owner was cleared by an unpair, so the previous
     // owner is unknown) starts clean: no per-screen alert content, no alert
-    // row, no name, placement, game pointer or device inventory report from
+    // row raised by another organisation, no name, placement, game pointer or device inventory report from
     // before (screen-ownership-reset.ts). A
     // re-pair inside the organisation that already owns the row keeps all of
     // it. With nothing of its own, an alert on the screen resolves to the
@@ -3811,6 +3811,24 @@ export class ScreensController {
     const ownerChanged = screenOwnerChanged(screen.tenantId, req.user.tenantId);
     const typedName = body.name?.trim() || '';
     const claimedName = typedName || (ownerChanged ? claimedScreenName(screen) : screen.name);
+    // The per-screen alert rows the claim keeps: those raised by the claiming
+    // organisation itself or by one above it (the same rule the manifest
+    // applies when it reads the row). A screen unpaired at the device and
+    // claimed again by the organisation that owned it keeps its own live
+    // alert - the claim is never an all-clear. FAILURE DIRECTION: if the
+    // ancestor read fails, no alert row is removed (`null` below); the
+    // manifest's own check still decides what the glass shows.
+    let alertRowKeepTenantIds: string[] | null = null;
+    if (ownerChanged) {
+      try {
+        alertRowKeepTenantIds = [req.user.tenantId, ...(await this.alertAncestorIds(req.user.tenantId))];
+      } catch (err) {
+        alertRowKeepTenantIds = null;
+        console.warn(
+          `[pair] screen ${screen.id}: organisation hierarchy unreadable, per-screen alert row kept: ${(err as Error)?.message ?? err}`,
+        );
+      }
+    }
     const updated = await withDbRetry(
       () =>
         this.prisma.client.$transaction(
@@ -3871,16 +3889,22 @@ export class ScreensController {
             // a row nobody wrote. INSIDE the tx, not after it, so a paired
             // screen with no row is impossible. Never the pairing code (SDE-03).
             if (ownerChanged) {
-              // The per-screen alert row is keyed by the screen alone and
-              // carries the organisation that raised it; that organisation's
-              // all-clear can no longer reach this screen and the claiming
-              // organisation's all-clear never looks for it. It goes with the
-              // claim or the claim does not happen.
+              // A per-screen alert row raised by ANOTHER organisation is
+              // keyed by the screen alone; that organisation's all-clear can
+              // no longer reach this screen and the claiming organisation's
+              // all-clear never looks for it. It goes with the claim or the
+              // claim does not happen. A row raised by the claiming
+              // organisation (or one above it) is its own live alert and
+              // stays: only an all-clear ends it.
               // ten-ok: the row is addressed by the screen this transaction
               // just claimed (the compare-and-swap above matched), and the
               // rows to remove are by definition the ones that do NOT carry
-              // the caller's tenantId.
-              const removed = await (tx as any).screenEmergencyOverride.deleteMany({ where: { screenId: screen.id } });
+              // the caller's tenantId (or an ancestor's).
+              const removed = alertRowKeepTenantIds
+                ? await (tx as any).screenEmergencyOverride.deleteMany({
+                    where: { screenId: screen.id, tenantId: { notIn: alertRowKeepTenantIds } },
+                  })
+                : { count: 0 };
               // The device inventory report is filed under the organisation
               // the screen belonged to when it was sent. It goes with the
               // claim; the player sends a fresh one the moment the claim

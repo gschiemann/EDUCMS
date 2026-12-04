@@ -19,11 +19,11 @@ So a screen that moved could show alert content chosen by its previous organisat
 
 1. `POST /screens/pair` (`apps/api/src/screens/screens.controller.ts`). When the claim changes the row's organisation (the stored one differs, or an unpair cleared it so the previous one is unknown), the claim's own transaction now also:
    - nulls all 48 per-screen alert content columns, the ten placement fields and the two game-pointer fields,
-   - removes the screen's `ScreenEmergencyOverride` row,
+   - removes the screen's `ScreenEmergencyOverride` row when another organisation raised it. A row raised by the claiming organisation, or by one above it, is that organisation's own live alert and stays: the claim is never an all-clear (repair round; see Review). The organisations to keep are read before the transaction from the same ancestor memo the manifest uses; if that read fails, no alert row is removed and the manifest's own check decides what the glass shows,
    - removes the screen's device inventory report. Everything in it is what the device said about itself, but it was filed under the previous organisation; the player sends a fresh report as soon as the claim lets it in (its capability report is keyed on the pairing transition, `apps/web/src/app/player/page.tsx`), and until then every reader of it already treats "no report" conservatively (no lock-family display trial, silent-update readiness unknown),
    - replaces a typed name with the admin's name, or `Screen-<last six of the id>` when none was typed (a name the device was registered with, `Screen-<code>`, is kept, so a brand-new screen pairs as before),
    - writes a `SCREEN_OWNER_STATE_RESET` audit row under the claiming organisation with counts only (`alertContentFieldsCleared`, `placementFieldsCleared`, `gameBoardFieldsCleared`, `alertRowsRemoved`, `inventoryRowsRemoved`, `nameReset`), beside the existing `SCREEN_PAIRED` row. No row when there was nothing to reset.
-   A re-pair inside the organisation that already owns the row sends none of those columns and removes nothing. If the alert row or the inventory report cannot be removed, the claim fails and nothing is written.
+   A re-pair inside the organisation that already owns the row sends none of those columns and removes nothing. If another organisation's alert row or the inventory report cannot be removed, the claim fails and nothing is written.
 2. The manifest (`getManifest`, same file).
    - A per-screen alert row whose organisation is neither the screen's nor one above it is ignored; the screen resolves from its own organisation, so its own alert still shows.
    - The alert playlist about to be served is checked the same way. When it belongs elsewhere the manifest loads the organisation's own alert playlist instead, and falls through to the single-file board and then the system board as it always did for a missing playlist. The screen stays in alert in every case.
@@ -120,11 +120,14 @@ Three independent defaults lined up. The unpair route clears the owner and the s
 
 What is added: a spec that drives a row from one organisation to another through the real claim, a manifest spec with two unrelated organisations and a district / school pair, and a schema-derived check that the reset list holds every per-screen alert column.
 
+- Repair round: the first two passes tested a move (A to B) and a re-pair inside the owner, but not the case between them, an unpair at the device followed by a claim by the same organisation. The row looks like a move there, and the alert row was treated as "the previous owner's" by where it sat rather than by the organisation stamped on it. An independent verifier found it by running the real controller against Postgres. The spec now has that case, and the removal decides by the row's own organisation.
+
 ## Risk
 
 - A legitimate alert hidden by the new manifest check. It can only ignore a per-screen row whose organisation is neither the screen's nor an ancestor's. Every writer of that row stamps the screen's own organisation or the triggering ancestor (`emergency.controller.ts`, `screen-emergency.controller.ts`, `gpio.service.ts`); the district cases are pinned. An unreadable organisation tree keeps the alert.
 - A board swapped for the organisation's own. Same rule; the screen stays in alert.
-- A claimed screen loses per-screen alert content when one organisation unpairs a screen at the device and claims it again itself. After an unpair the previous owner is not on the row, so the claim cannot tell this from a move and resets. The screen then shows the organisation's own alert content, which is the safe direction; the per-screen boards have to be chosen again. See Owner decisions.
+- A claimed screen loses per-screen alert boards, name, placement, game pointer and inventory report when one organisation unpairs a screen at the device and claims it again itself: the claim treats a cleared owner as a change. Its own live alert row is NOT removed (it carries the organisation that raised it, and the claim keeps the claimer's own and its ancestors' rows), so the screen comes back from pairing still in alert and only that organisation's all-clear ends it. With the per-screen boards cleared, the alert shows the organisation's own alert board or the system board. See Owner decisions.
+- An alert row of another organisation is kept when the organisation tree cannot be read at the claim. That is the in-doubt direction; the manifest ignores such a row on its next read once the tree is readable.
 - The claim transaction gains two deletes and, when something was reset, one audit insert. All are single-row writes inside the existing serializable transaction.
 - A claimed screen has no inventory report until the player sends one (on the pairing transition, with a three-attempt ladder). Until then the display power trial skips lock-family actions and silent-update readiness reads unknown, the same as a brand-new screen.
 - A claimed screen loses the previous organisation's game pointer; the new organisation's console shows it as free.
@@ -237,13 +240,17 @@ Two internal organisations are needed, A and B, with no parent in common, and on
 9. Same-organisation control. In B: set a per-screen LOCKDOWN board on the screen. Regenerate its pairing code from the dashboard without unpairing at the device, and pair it again in B. Expect the name, placement and the per-screen board unchanged, and no `SCREEN_OWNER_STATE_RESET` row.
 10. District control, if a bench district with a school exists: trigger a district-wide drill with a district-owned board and confirm the school's screen shows that board, then end it.
 
-Record a photo of the glass at steps 3, 5, 6 and 7.
+12. Re-claim control (the claim is never an all-clear). In A, on a second bench screen paired in A: start a LOCKDOWN drill on that one screen (device scope) and confirm it is on the glass. Unpair at the device, then pair it again in A with the new code. Expect the drill back on the glass as soon as the screen's first manifest after pairing lands (A's lockdown board or the system board, with the drill banner), the alert still listed as active in A's Emergency page, and `alertRowsRemoved: 0` in any `SCREEN_OWNER_STATE_RESET` row. Then end it with A's all-clear: expect normal content within one poll and a `CLEAR_EMERGENCY_DRILL` row.
+
+At step 6, watch the first second after B's trigger (the instant board raised from the signed push, before the manifest): the player keeps staged boards per screen, so a leftover A board would show there first. Photograph within one second of the trigger.
+
+Record a photo of the glass at steps 3, 5, 6, 7 and 12.
 
 ## Owner decisions
 
 1. Go / no-go to merge (life-safety CHANGE class, tenant isolation).
-2. Run the four queries and decide what to do with any hit: an active stale alert row is the urgent one.
-3. An organisation that unpairs a screen at the device and claims it again itself now gets a clean screen (per-screen alert boards, name and placement gone), because the row no longer says who owned it. Keeping them would need the previous owner recorded on the row at unpair time, which is a schema change. Accept the reset, or ask for that follow-up.
+2. Run the five queries and decide what to do with any hit: an active stale alert row is the urgent one.
+3. An organisation that unpairs a screen at the device and claims it again itself now gets a clean screen (per-screen alert boards, name, placement, game pointer and inventory report gone); its own live alert row is kept. The `Screen` row no longer carries the previous owner after an unpair, but the previous owner is recorded elsewhere: the `SCREEN_UNPAIRED_BY_DEVICE` audit row has `previousTenantId`, and the alert row and the inventory report carry `tenantId`. So keeping the rest of the content for a same-organisation re-claim needs no schema change: the claim could read the latest unpair audit row for the screen. Accept the reset, or ask for that follow-up.
 4. Whether `SCREEN_OWNER_STATE_RESET` should appear in the customer activity feed. It is not on the allowlist today, so only the all-events view shows it and no customer-facing string was added.
 5. Whether to schedule the follow-ups listed under Unverified.
 6. The inventory report is removed at the claim (the brief says "clear"), not re-filed under the claiming organisation. Re-filing would keep the device facts visible without waiting for the player's report; removing it leaves nothing filed under the previous organisation. Either is one line; the removal is what ships.
@@ -251,3 +258,19 @@ Record a photo of the glass at steps 3, 5, 6 and 7.
 ## Review
 
 Author: Claude, in Claude Code, in an isolated worktree (the model is named on the commit and in the pull request). A different vendor's review is required before merge and has not happened. A second Claude session made the second pass in the same worktree. Points worth a second pair of eyes: the ancestor rule in `emergencyContentReadableBy` (is there any writer that stamps a per-screen alert row with an organisation below the screen's own?); the choice to keep the alert when the check cannot run; the name rule for a registered default name.
+
+### Repair round (2026-12-04)
+
+The independent verifier refuted the second pass on one life-safety point: a device-menu unpair clears the screen's organisation but leaves its alert row, so when the same organisation claimed its screen again the claim counted as an owner change and removed that organisation's own live alert row, with no all-clear and no CLEAR audit row. Proven by the verifier on the mocked harness and on the real controller against a throwaway Postgres.
+
+Fix: the claim removes only an alert row raised by an organisation that is neither the claimer nor above it (`tenantId: { notIn: [claimer, ...ancestors] }`, ancestors read before the transaction from the 30 s memo). If the ancestor read fails, no alert row is removed.
+
+Evidence (from `apps/api`):
+
+- RED, controller reverted, new specs in place: `npx jest src/screens/screens.repair-owner-reset.spec.ts` 5 failed, 10 passed (the claimer's own row removed on a bare and on a configured screen, a district row removed, a row removed when the tree is unreadable, the pinned unscoped where).
+- GREEN: 15 passed, 15 total.
+- Negative control 1, scoping removed (`where: { screenId }`): 4 failed, 11 passed.
+- Negative control 2, an unreadable tree falls back to keeping only the claimer's rows: 1 failed, 14 passed.
+
+Also corrected from the verifier's list: owner decision 2 (five queries, not four), owner decision 3 (the previous owner is recorded in the unpair audit row and on the alert and inventory rows; no schema change needed), and drill steps 6 and 12. Left as follow-ups: the removed alert row's id in the reset audit row and a matching row under the organisation that raised it; the GPIO status lamp state on the screen's config after a move; rate-limiting the manifest's "ignored" warnings for a screen that moved before this change; the playlist delivery view's acknowledgement read by organisation.
+

@@ -14,10 +14,14 @@
  *   2. the alert row and the inventory report are removed in the SAME
  *      transaction as the claim;
  *   3. a same-organisation re-pair keeps every one of those;
- *   4. a brand-new screen pairs exactly as before (nothing to clear).
+ *   4. a brand-new screen pairs exactly as before (nothing to clear);
+ *   5. a claim never ends the claiming organisation's own live alert (or one
+ *      raised above it): a screen unpaired at the device and claimed again by
+ *      the organisation that raised the alert comes back in alert.
  */
 import { ScreensController } from './screens.controller';
 import { SCREEN_ALERT_CONTENT_FIELDS, SCREEN_GAME_BOARD_FIELDS, SCREEN_PLACEMENT_FIELDS } from './screen-ownership-reset';
+import { invalidateAncestorTenantIds } from '../emergency/tenant-ancestors';
 
 jest.mock('../security/required-secret', () => ({
   requireSecret: (_name: string, opts?: { devFallback?: string }) =>
@@ -62,6 +66,11 @@ function configuredByA(over: Row = {}): Row {
   };
 }
 
+/** Organisation tree: a district above org-a; org-b stands alone. */
+const PARENTS: Record<string, string | null> = { [ORG_A]: 'district-d', 'district-d': null, [ORG_B]: null };
+
+beforeEach(() => invalidateAncestorTenantIds());
+
 function world(screen: Row, overrides: Row[] = [], inventory: Row[] = []) {
   const db = {
     screen: { ...screen } as Row,
@@ -92,7 +101,10 @@ function world(screen: Row, overrides: Row[] = [], inventory: Row[] = []) {
       deleteMany: jest.fn(async (args: any) => {
         txLog.push(`override.deleteMany:${inTx}`);
         const before = db.overrides.length;
-        db.overrides = db.overrides.filter((o) => o.screenId !== args.where.screenId);
+        const keep: string[] | undefined = args.where.tenantId?.notIn;
+        db.overrides = db.overrides.filter(
+          (o) => o.screenId !== args.where.screenId || (keep !== undefined && keep.includes(o.tenantId)),
+        );
         return { count: before - db.overrides.length };
       }),
     },
@@ -119,6 +131,11 @@ function world(screen: Row, overrides: Row[] = [], inventory: Row[] = []) {
       ),
     },
     screenGroup: { findFirst: jest.fn(async () => null) },
+    tenant: {
+      findUnique: jest.fn(async (args: any) =>
+        args.where.id in PARENTS ? { parentId: PARENTS[args.where.id] } : null,
+      ),
+    },
     $transaction: jest.fn(async (fn: any) => {
       inTx = true;
       try {
@@ -136,7 +153,7 @@ function world(screen: Row, overrides: Row[] = [], inventory: Row[] = []) {
     { syncSubscriptionQuantity: jest.fn(() => Promise.resolve()) } as any,
     {} as any,
   );
-  return { db, tx, txLog, controller };
+  return { db, tx, txLog, controller, client };
 }
 
 const inventoryOf = (tenantId: string): Row => ({
@@ -202,7 +219,9 @@ describe('a screen claimed by another organisation', () => {
       'audit.create:true',
       'audit.create:true',
     ]);
-    expect(w.tx.screenEmergencyOverride.deleteMany).toHaveBeenCalledWith({ where: { screenId: SCREEN } });
+    expect(w.tx.screenEmergencyOverride.deleteMany).toHaveBeenCalledWith({
+      where: { screenId: SCREEN, tenantId: { notIn: [ORG_B] } },
+    });
     expect(w.tx.screenDeviceInventory.deleteMany).toHaveBeenCalledWith({ where: { screenId: SCREEN } });
   });
 
@@ -246,6 +265,54 @@ describe('a screen claimed by another organisation', () => {
     w.tx.screenDeviceInventory.deleteMany.mockRejectedValueOnce(new Error('db down'));
     await expect(w.controller.pair(admin(ORG_B), { pairingCode: CODE })).rejects.toThrow('db down');
     expect(w.db.audit).toEqual([]);
+  });
+});
+
+describe('a claim is never an all-clear for the claiming organisation', () => {
+  // The device was unpaired at the screen (owner cleared, A's alert row left
+  // in place) and A claims its own screen again.
+  const registered = () => ({
+    id: SCREEN,
+    tenantId: null,
+    name: `Screen-${CODE}`,
+    pairingCode: CODE,
+    status: 'PENDING',
+    credentialEpoch: 1,
+  });
+
+  it("keeps the claiming organisation's own live alert row, and writes no reset row when nothing else changed", async () => {
+    const w = world(registered(), [alertRowOfA()]);
+    await w.controller.pair(admin(ORG_A), { pairingCode: CODE });
+    expect(w.db.screen.tenantId).toBe(ORG_A);
+    expect(w.db.overrides).toEqual([alertRowOfA()]);
+    expect(w.db.audit.map((a) => a.action)).toEqual(['SCREEN_PAIRED']);
+  });
+
+  it("keeps it on a configured screen too; the reset row counts no alert row removed", async () => {
+    const w = world(configuredByA(), [alertRowOfA()], [inventoryOf(ORG_A)]);
+    await w.controller.pair(admin(ORG_A), { pairingCode: CODE });
+    expect(w.db.overrides).toEqual([alertRowOfA()]);
+    const row = w.db.audit.find((a) => a.action === 'SCREEN_OWNER_STATE_RESET');
+    expect(JSON.parse(row!.details).alertRowsRemoved).toBe(0);
+  });
+
+  it('keeps an alert row raised by an organisation above the claimer', async () => {
+    const districtRow = { ...alertRowOfA(), id: 'ovr-d', tenantId: 'district-d' };
+    const w = world(registered(), [districtRow]);
+    await w.controller.pair(admin(ORG_A), { pairingCode: CODE });
+    expect(w.db.overrides).toEqual([districtRow]);
+    expect(w.tx.screenEmergencyOverride.deleteMany).toHaveBeenCalledWith({
+      where: { screenId: SCREEN, tenantId: { notIn: [ORG_A, 'district-d'] } },
+    });
+  });
+
+  it('removes no alert row when the organisation tree cannot be read (the alert stays)', async () => {
+    const w = world(configuredByA(), [alertRowOfA()]);
+    (w as any).client.tenant.findUnique.mockRejectedValue(new Error('db down'));
+    await w.controller.pair(admin(ORG_B), { pairingCode: CODE });
+    expect(w.db.screen.tenantId).toBe(ORG_B);
+    expect(w.db.overrides).toEqual([alertRowOfA()]);
+    expect(w.tx.screenEmergencyOverride.deleteMany).not.toHaveBeenCalled();
   });
 });
 
