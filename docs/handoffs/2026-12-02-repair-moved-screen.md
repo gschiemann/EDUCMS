@@ -271,6 +271,10 @@ Evidence (from `apps/api`):
 - GREEN: 15 passed, 15 total.
 - Negative control 1, scoping removed (`where: { screenId }`): 4 failed, 11 passed.
 - Negative control 2, an unreadable tree falls back to keeping only the claimer's rows: 1 failed, 14 passed.
+- Neighbouring suites through `heavy.sh` (`npx jest --maxWorkers=2 src/screens src/tenant-isolation src/sports`): 135 suites passed, 2 skipped (the Postgres-only `*.pg.spec.ts`); 3091 tests passed, 9 skipped.
+- `tsc -p tsconfig.build.json --noEmit`: clean. `check-tenant-isolation`: OK (0 unscoped, 137 reviewed-safe). `check-rulebook`: PASS.
+- The branch now carries `origin/master` (merged at 1b304d572; no file overlaps this change).
+- The five Emergency path E2E specs were not re-run in this round: the change is API-only and those specs run the web bundle against a mocked API, so they cannot exercise it. The previous round's two-engine run (48 passed, 1 engine skip, each) stands, and the pull request's required Chromium and WebKit Emergency path checks run on the merged tree.
 
 Also corrected from the verifier's list: owner decision 2 (five queries, not four), owner decision 3 (the previous owner is recorded in the unpair audit row and on the alert and inventory rows; no schema change needed), and drill steps 6 and 12. Left as follow-ups: the removed alert row's id in the reset audit row and a matching row under the organisation that raised it; the GPIO status lamp state on the screen's config after a move; rate-limiting the manifest's "ignored" warnings for a screen that moved before this change; the playlist delivery view's acknowledgement read by organisation.
 
