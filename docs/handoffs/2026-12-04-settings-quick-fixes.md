@@ -1,6 +1,6 @@
 # Settings quick fixes (2026-12-04)
 
-Branch `claude/settings-quick-fixes`, cut from `origin/master` `beaf6db28`. Web dashboard only (`apps/web`). Not life-safety: no emergency trigger, clear or drill code, no auth, schema, CI or billing logic was changed. Not pushed.
+Branch `claude/settings-quick-fixes`, cut from `origin/master` `beaf6db28`, with `origin/master` `51327fbca` merged in. Web dashboard only (`apps/web`). Not life-safety: no emergency trigger, clear or drill code, no auth, schema, CI or billing logic was changed.
 
 ## Situation
 
@@ -58,14 +58,14 @@ Run from `apps/web` unless noted. The e2e run used a production build (`NEXT_PUB
 | Step | Command | Result |
 |---|---|---|
 | Types | `npx tsc --noEmit -p tsconfig.json` | clean |
-| Unit | `npx jest` | 737 suites; 11,374 passed, 1 failed in the full parallel run (`EmergencyTriggerModal.targeting.test.tsx`, a file this branch does not touch); that suite alone: 6 passed |
+| Unit | `npx jest` | after the merge: 741 suites, 11,438 passed, 0 failed. (One earlier full run had a single failure in `EmergencyTriggerModal.targeting.test.tsx`, a file this branch does not touch; it passed alone and in every later run.) |
 | Unit, new | `npx jest src/components/settings/shell/__tests__/settings-search.test.ts` | 38 passed |
 | e2e, new | `npx playwright test settings-quick-fixes` | Chromium 24 passed, WebKit 24 passed (17 at iPhone 15 size, 7 at 1440 × 900, each engine) |
-| e2e, neighbours | `usb-download local-dashboard-layout dashboard-polish mobile-usability playlists-gallery-v2` | Chromium 33 passed; WebKit 32 passed, 1 skipped (a Chrome-only test) |
+| e2e, neighbours | `usb-download local-dashboard-layout dashboard-polish mobile-usability playlists-gallery-v2 pill-cleanup pill-wave-admin organization-url`, after the merge | Chromium 49 passed; WebKit 48 passed, 1 skipped (a Chrome-only test) |
 | e2e, wider | 18 specs touching Settings, Screens, Playlists and the dashboard, on the build before the last three edits | 181 passed, 3 skipped, 16 failed; all 16 were one heading ("Quick Actions") whose capitalisation had changed, restored and re-run above |
 | Lint | ESLint on each changed file, compared with the same file at `beaf6db28` | no new errors or warnings (the note in fix 14 reads the address with `useSyncExternalStore`, not an effect) |
 | Gates | `check-i18n-parity`, `check-pill-rules`, `check-inset-serialization`, `check-taurus-safety`, `check-mobile-perf`, `check-request-budget`, `scripts/check-rulebook.cjs` | all pass (7,789 keys in each language; pills 58, none above baseline) |
-| Bundle | `node tools/check-bundle-budget.cjs` after the production build | passes, on tolerance only: the largest chunk (`2x3wj7vgvz-iw.js`) is 211,596 bytes gzipped, above the 207,654-byte ceiling and under the +2 % limit of 211,807 bytes by 211 bytes. The chunk is byte-identical on `beaf6db28`, so this branch did not cause it; `master` itself is that close to failing. Total 20.05 MB |
+| Bundle | `node tools/check-bundle-budget.cjs` after the production build | passes, on tolerance only: the largest chunk (`2x3wj7vgvz-iw.js`) is 211,596 bytes gzipped, above the 207,654-byte ceiling and under the +2 % limit of 211,807 bytes by 211 bytes. The chunk is byte-identical on `beaf6db28`, so this branch did not cause it; `master` at that commit was that close to failing. Total 20.05 MB. After merging `origin/master` `51327fbca` the chunks split differently: the largest is `063k2ah4qxknm.js` at 203,696 bytes gzipped, under the ceiling without the tolerance; total 20.08 MB |
 | Mounted | module-graph walk from the 139 route entrypoints | every edited component reachable; an unused control file reported unreachable |
 
 Measured on WebKit at iPhone 15 size (393 px wide) on this branch:
