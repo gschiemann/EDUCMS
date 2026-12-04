@@ -659,7 +659,7 @@
       "revertToDefault": "恢复默认"
     },
     "clever": {
-      "title": "Clever 集成",
+      "title": "教职员工同步（Clever）",
       "subtitle": "连接你所在区域的 Clever 账户，将教职员工账户同步到 VenueOS。",
       "adminOnly": "只有区域管理员可以管理 Clever 集成。",
       "loadingStatus": "正在加载 Clever 状态…",
@@ -858,7 +858,11 @@
         "organization": {
           "label": "组织",
           "description": "名称、地址、标志、颜色和地点。",
-          "keywords": "名称, 地址, 时区, 标志, 颜色, 品牌, 地点, 学校, 学生隐私"
+          "keywords": "名称, 地址, 时区, 标志, 颜色, 品牌, 地点",
+          "scoped": {
+            "school": "学校, 校区",
+            "privacy": "学生隐私, FERPA"
+          }
         },
         "emergency": {
           "label": "紧急警报",
@@ -873,7 +877,10 @@
         "connections": {
           "label": "连接",
           "description": "AI、收银系统、直播视频及其他服务。",
-          "keywords": "集成, AI, 密钥, 收银, 菜单, 价格, 视频, 直播, 名册"
+          "keywords": "集成, AI, 密钥, 收银, 菜单, 价格, 视频, 直播",
+          "scoped": {
+            "rosters": "名册, Clever"
+          }
         },
         "billing": {
           "label": "套餐与账单",
@@ -969,7 +976,7 @@
         },
         "addLocation": {
           "label": "添加地点",
-          "keywords": "地点, 学校, 场所, 门店"
+          "keywords": "地点, 添加地点, 第二个地点, 校区, 学校, 场所, 门店, 分店"
         },
         "studentPrivacy": {
           "label": "屏幕显示的学生信息",
@@ -1005,7 +1012,7 @@
         },
         "sso": {
           "label": "设置单点登录",
-          "keywords": "SSO, Okta, Azure, Entra, OIDC"
+          "keywords": "SSO, Okta, Azure, Entra, OIDC, Google, Microsoft, 谷歌, 微软"
         },
         "aiKey": {
           "label": "添加 AI 密钥",
@@ -1025,7 +1032,7 @@
         },
         "plan": {
           "label": "更改套餐",
-          "keywords": "套餐, 升级, 席位, 试用"
+          "keywords": "套餐, 升级, 席位, 试用, 取消"
         },
         "invoices": {
           "label": "发票与付款",
@@ -1054,11 +1061,46 @@
         "myLanguage": {
           "label": "更改我的语言",
           "keywords": "语言, 英语, 西班牙语, 中文"
+        },
+        "screenPin": {
+          "label": "设置屏幕 PIN 码",
+          "keywords": "PIN, 屏幕 PIN, 密码, 退出码"
+        },
+        "removeUser": {
+          "label": "移除用户",
+          "keywords": "移除用户, 删除用户, 停用, 离职"
+        },
+        "nextBill": {
+          "label": "查看下一期账单",
+          "keywords": "下一期账单, 下次付款, 续费, 扣款, 取消"
+        },
+        "getPlayerApp": {
+          "label": "获取播放器应用",
+          "keywords": "APK, 下载, 安卓, Android, 安装, 播放器, 播放器应用, 配对, 电视盒, 电视盒子, 新屏幕"
+        },
+        "screenUpdates": {
+          "label": "屏幕软件更新",
+          "keywords": "更新, 升级, 软件, 版本, 自动更新"
+        },
+        "usbCopy": {
+          "label": "把播放列表下载到 USB",
+          "keywords": "USB, U盘, 离线, 导出, 没有网络"
+        },
+        "sportsData": {
+          "label": "记分牌与比赛日",
+          "keywords": "体育, 记分牌, 比分, 比赛, 比赛日"
+        },
+        "my2Step": {
+          "label": "设置我自己的两步登录",
+          "keywords": "2FA, MFA, 两步验证, 两步登录, 验证器, 身份验证器, 验证码"
         }
       },
       "jobAreas": {
         "account": "我的账户",
-        "activity": "活动记录"
+        "activity": "活动记录",
+        "screens": "屏幕",
+        "playlists": "播放列表",
+        "sports": "体育"
       },
       "status": {
         "ready": "已就绪",
@@ -1084,7 +1126,10 @@
         "body": "{grantedBy}可以为您授予访问权限。",
         "defaultGrantor": "组织管理员"
       },
-      "errorSummaryTitle": "无法保存"
+      "errorSummaryTitle": "无法保存",
+      "paletteEmptyHelp": "改为搜索帮助",
+      "tabsScrollMore": "显示更多页面",
+      "tabsScrollBack": "显示前面的页面"
     },
     "cc": {
       "emergency": {
@@ -1287,7 +1332,7 @@
         "readOnly": "只读。组织管理员可以更改品牌。",
         "identityTitle": "标识",
         "identityDesc": "显示在控制台导航、登录页和共享预览中。",
-        "viewUsage": "查看使用位置",
+        "viewUsage": "查看标志的使用位置",
         "hideUsage": "隐藏使用位置",
         "usageTitle": "此品牌出现的位置",
         "usageDashboard": "控制台导航、按钮和焦点状态。",
@@ -1320,9 +1365,9 @@
         "swatchGold": "金色",
         "appearanceTitle": "应用外观",
         "appearanceDesc": "保留品牌特征，同时不降低操作界面的对比度。",
-        "appearanceBranded": "品牌化界面",
+        "appearanceBranded": "在控制台中使用我们的颜色",
         "appearanceBrandedDesc": "品牌出现在导航、焦点和主要操作中。",
-        "appearanceNeutral": "中性操作界面",
+        "appearanceNeutral": "控制台保持中性配色",
         "appearanceNeutralDesc": "品牌保留在标识中，操作界面保持中性。",
         "templatesTitle": "模板",
         "templatesDesc": "将此品牌应用到屏幕模板，或彻底清除品牌。",
@@ -1336,7 +1381,7 @@
         "previewUnsaved": "未保存",
         "previewSaved": "已保存状态",
         "previewLabel": "控制台品牌预览",
-        "previewNeutralNote": "中性操作界面：控制台保持中性外观。品牌色仍适用于标识以及你应用了品牌的模板。",
+        "previewNeutralNote": "中性控制台：控制台保持标准外观。品牌色仍会用于标志区域以及你应用了品牌的模板。",
         "appliesToLabel": "适用范围",
         "countLocations": "{count, plural, one {# 个地点} other {# 个地点}}",
         "countScreens": "{count, plural, one {# 块屏幕} other {# 块屏幕}}",
@@ -1392,7 +1437,7 @@
       "developer": {
         "editorTitle": "API 密钥与 Webhook",
         "editorDesc": "让您自己的软件读取 VenueOS 的数据或对其做出响应。",
-        "deniedGrantedBy": "学区管理员或超级管理员",
+        "deniedGrantedBy": "组织管理员",
         "systemTitle": "关于此工作区",
         "systemDesc": "地址和版本号，以备 VenueOS 支持人员询问。",
         "apiKeysTitle": "API 密钥",
@@ -1423,7 +1468,61 @@
         "apiEndpoint": "API 地址",
         "dashboardBuild": "控制台版本",
         "healthTitle": "服务状态",
-        "healthBlurb": "显示 VenueOS 服务是否正常运行及其版本。"
+        "healthBlurb": "显示 VenueOS 服务是否正常运行及其版本。",
+        "newKey": "新建密钥",
+        "newWebhook": "新建 Webhook",
+        "keysIntro": "每个密钥都有一个角色，只能执行该角色在控制台中可以执行的操作（基于角色的访问）。你还可以通过选择它可访问的内容进一步收窄权限。密钥默认<b>在 {days} 天后过期</b>（最长 {max} 天）；如需更换，请新建一个密钥并撤销旧密钥。任何 API 密钥都不能触发或解除紧急警报——这始终需要已登录的人员操作。",
+        "createKeyFailed": "无法创建 API 密钥",
+        "revokeFailed": "无法撤销密钥",
+        "createWebhookFailed": "无法创建 Webhook",
+        "deleteWebhookFailed": "无法删除 Webhook",
+        "genericError": "出了点问题。",
+        "deleteWebhookTitle": "删除 Webhook？",
+        "deleteWebhookMessage": "“{label}”将不再接收事件。此操作无法撤销。",
+        "delete": "删除",
+        "revoke": "撤销",
+        "keyCreated": "密钥已创建。请立即复制——之后不会再显示。",
+        "webhookCreated": "Webhook 已创建。请立即复制签名密钥——之后不会再显示。",
+        "copy": "复制",
+        "copied": "已复制",
+        "dismiss": "关闭",
+        "nameLabel": "名称",
+        "keyNamePlaceholder": "例如：网站集成",
+        "webhookNamePlaceholder": "例如：警报通知",
+        "roleLabel": "角色",
+        "postUrl": "发送地址（POST URL）",
+        "scopeQuestion": "此密钥可以访问什么？",
+        "fullAccessOption": "完全访问（不限范围）",
+        "fullAccessWarning": "此密钥可访问其角色允许的全部内容。建议只勾选集成所需的部分——完全访问密钥一旦泄露，等于泄露该角色能做的一切。",
+        "scopeRead": "读取",
+        "scopeWrite": "写入",
+        "nothingSelected": "未选择任何项——此密钥在任何地方都会被拒绝。请至少勾选一项。",
+        "createKey": "创建密钥",
+        "createWebhook": "创建 Webhook",
+        "expiresIn": "{days} 天后过期。",
+        "noKeys": "还没有 API 密钥。选择<b>新建密钥</b>来创建一个。",
+        "noWebhooks": "还没有 Webhook。选择<b>新建 Webhook</b>，以便在事件发生时收到通知。",
+        "webhooksIntro": "当你选择的事件发生时，VenueOS 会向你的地址发送已签名的 JSON。请使用创建 Webhook 时显示的签名密钥（HMAC-SHA256）校验 <header></header> 请求头。",
+        "eventsLabel": "需要通知的事件",
+        "eventTriggered": "紧急警报已触发",
+        "eventCleared": "紧急警报已解除",
+        "colName": "名称",
+        "colPrefix": "开头",
+        "colRole": "角色",
+        "colScopes": "可访问",
+        "colExpires": "过期时间",
+        "colLastUsed": "上次使用",
+        "colStatus": "状态",
+        "scopeFull": "完全访问",
+        "scopeFullHint": "不限范围——可访问此角色允许的全部内容。",
+        "scopeNone": "无",
+        "scopeNoneHint": "未授予任何权限——所有请求都会被拒绝。",
+        "statusRevoked": "已撤销",
+        "statusActive": "有效",
+        "expiryNever": "永不过期（旧密钥）",
+        "expiryExpired": "已过期",
+        "expiryInDays": "{days} 天后",
+        "soon": "即将推出"
       },
       "people": {
         "editorTitle": "人员",
@@ -1507,7 +1606,6 @@
         "mfaEnforceTurnOn": "要求双重验证",
         "mfaEnforceTurnOff": "将双重验证设为可选",
         "mfaEnforceNoSignOutNote": "这不会让任何人退出登录，而是在下次登录时要求。",
-        "mfaEnforceDistrictOnly": "只有学区管理员才能为整个组织更改此设置。",
         "mfaEnforceFailed": "无法更改组织的双重验证设置。",
         "mfaPersonalNote": "设置你自己的验证器属于个人操作，位于",
         "ssoTitle": "单点登录",
@@ -1695,7 +1793,11 @@
         "panicPhoneOffTitle": "要关闭 {email} 的这部紧急手机吗？",
         "panicPhoneOffMessage": "它会立即停止工作。此人只能在该手机上登录后重新设置。",
         "panicPhoneOffConfirm": "关闭",
-        "panicPhoneOffFailed": "无法关闭此手机，请重试。"
+        "panicPhoneOffFailed": "无法关闭此手机，请重试。",
+        "removeUserMessageNamed": "{email} 将立即失去 {role} 权限。你之后可以再次邀请。",
+        "addUserSubmit": "添加用户",
+        "mfaEnforceOrgAdminOnly": "只有组织管理员才能为整个组织更改此设置。",
+        "ssoDomainPlaceholder": "yourcompany.com"
       },
       "overview": {
         "readinessTitle": "配置就绪情况",
@@ -2038,8 +2140,10 @@
         "oneScreenNow": "需要立即更新某块屏幕？在“屏幕”中打开它，然后在其设置中点击“推送更新”。",
         "openScreens": "打开屏幕",
         "ownerConsoleLink": "此组织的更新设置位于所有者控制台中",
-        "apkBody": "要设置新的 Android 显示屏？只需安装一次播放器应用：",
-        "apkLink": "下载播放器应用（APK）"
+        "apkBody": "要设置新的 Android 显示屏或电视盒？在设备上安装一次播放器应用即可。",
+        "apkLink": "下载播放器应用（APK）",
+        "apkTitle": "Android 播放器应用",
+        "apkAfter": "在显示屏上直接打开本页，或下载文件后拷贝过去。应用随后会显示一个代码，请在“屏幕 > 配对屏幕”中输入。"
       },
       "supportAccess": {
         "searchGive": "授予 VenueOS 支持访问",
@@ -2229,7 +2333,8 @@
         "test-screen": "手机或电脑浏览器中的测试屏幕"
       },
       "downCheckFull": "请检查每块屏幕的电源和网络。"
-    }
+    },
+    "quickActions": "快捷操作"
   },
   "screens": {
     "title": "屏幕",
@@ -3462,7 +3567,8 @@
       "srcBuildSerial": "Android 版本信息",
       "srcGetSerial": "Android 电话状态权限",
       "srcProp": "系统属性 {key}"
-    }
+    },
+    "pairModalGetApp": "显示屏上还没有代码？下载播放器应用（APK）"
   },
   "selection": {
     "selectItem": "选择 {name}",
@@ -4010,7 +4116,7 @@
     "libReview": "查看",
     "libMenuSendForReview": "提交审核",
     "libMenuDuplicate": "复制",
-    "libMenuExportUsb": "导出到 U 盘",
+    "libMenuExportUsb": "下载到 USB",
     "libMenuPublish": "发布",
     "libMenuRemove": "删除播放列表",
     "libMoreActions": "{name} 的更多操作",
@@ -4077,7 +4183,7 @@
       "menuStop": "在所有屏幕上停止",
       "menuStart": "重新开始",
       "menuDuplicate": "复制",
-      "menuUsb": "导出到 USB",
+      "menuUsb": "下载到 USB",
       "menuPublishLocations": "发布到各地点",
       "menuRemove": "删除播放列表",
       "moreFor": "{name} 的更多操作",
@@ -4460,7 +4566,7 @@
   },
   "streamingSso": {
     "settings": "设置",
-    "streamingHeading": "流媒体",
+    "streamingHeading": "直播视频",
     "heroSubtitle": "选择你想播放的内容，其余设置交给我们。你的内容会在几秒内出现在任意模板的直播流小组件中。",
     "quickStartTitle": "快速开始 — 你想播放什么？",
     "connectedDropWidget": "已连接。将直播流小组件拖到任意模板上即可播放。",
@@ -4503,7 +4609,7 @@
     "blocked": "已阻止",
     "externalDevice": "外部设备",
     "adapterPending": "适配器待完成",
-    "selfServe": "自助",
+    "selfServe": "可自行设置",
     "licenseRequired": "需许可证",
     "noOverlayTooltip": "运行提供商自己的广告；不允许场所叠加内容",
     "noOverlay": "无叠加",
@@ -4586,8 +4692,8 @@
     "ssoHeading": "单点登录 (SSO)",
     "ssoSubtitle": "连接你的身份提供商（Google Workspace、Microsoft Entra、Okta、ADFS），让管理员可以使用工作账户登录。",
     "districtAdminAccessRequired": "需要学区管理员权限",
-    "onlyDistrictAdmins": "只有学区管理员可以配置 SSO。请联系你的学区管理员。",
-    "spMetadata": "服务提供商元数据（提供给你的 IdP）",
+    "onlyDistrictAdmins": "只有组织管理员可以设置单点登录。请联系你的组织管理员。",
+    "spMetadata": "提供给你的登录服务商的信息（服务提供商元数据）",
     "entityIdAudience": "实体 ID / 受众",
     "oidcRedirectUri": "OIDC 重定向 URI",
     "ssoEnabledForTenant": "此租户当前已启用 SSO。",
@@ -4666,7 +4772,7 @@
     "choosePlanToStart": "在下方选择方案以开始订阅，然后返回此处进行管理。",
     "contactSalesManageBilling": "请联系 sales@venue-os.app 管理账单。",
     "couldntOpenBilling": "无法打开账单",
-    "posCatalogSync": "POS 目录同步",
+    "posCatalogSync": "收银系统",
     "posHeroSubtitle": "连接你的销售点系统，菜单板上的价格就会自动保持最新。",
     "catalogSyncIsLive": "目录同步已上线",
     "catalogSyncLiveDetail": "适用于 Square、Clover、Lightspeed 和 Shopify——连接后菜单板会自动更新价格。Square 还会处理售罄商品。",
@@ -4690,7 +4796,7 @@
     "noLocationsFound": "此账户下未找到任何地点。请先添加地点，然后在此处映射每家门店。",
     "infoOnly": "仅供参考",
     "partnership": "合作",
-    "selfServe": "自助接入",
+    "selfServe": "可自行设置",
     "realtimeBadge": "⚡ 实时",
     "multiLoc": "多门店",
     "connectProvider": "连接 {name}",
@@ -4804,10 +4910,16 @@
       "pickStore": "请至少选择一家 Toast 门店。",
       "needsAttention": "Toast 连接需要处理",
       "mainAccount": "主账户",
-      "mapEveryStore": "将每家门店匹配到显示它的屏幕所在地点，这样每家门店都会显示自己的 Toast 价格。",
       "mapFailed": "无法更新此门店。"
     },
-    "priceCustom": "自定义"
+    "priceCustom": "自定义",
+    "mapEveryStoreNamed": "将每家门店匹配到显示它的屏幕所在地点，这样每家门店都会显示自己来自 {provider} 的价格。",
+    "storeLocationFor": "{store} 对应的地点",
+    "disconnectNamed": "断开 {name}",
+    "posStatusLabel": "{status, select, ACTIVE {已启用} PENDING {待处理} ERROR {错误} EXPIRED {已过期} REVOKED {已断开} DISABLED {已关闭} other {{status}}}",
+    "licenseStatusLabel": "{status, select, ACTIVE {有效} TRIALING {试用} PAST_DUE {逾期未付} CANCELED {已取消} CANCELLED {已取消} EXPIRED {已过期} SUSPENDED {已暂停} other {{status}}}",
+    "invoiceStatusLabel": "{status, select, paid {已支付} open {待支付} draft {草稿} void {已作废} uncollectible {无法收款} other {{status}}}",
+    "downloadPdf": "下载 PDF"
   },
   "changePassword": {
     "title": "修改密码",
@@ -5354,7 +5466,7 @@
     "hide": "在此地点隐藏",
     "unhide": "停止在此地点隐藏",
     "needsReconfirm": "此声明在确认后已更改。请阅读并再次确认。",
-    "readOnly": "只有学校或学区管理员可以更改此设置。",
+    "readOnly": "只有地点管理员或组织管理员可以更改此设置。",
     "someone": "一位管理员",
     "saving": "正在保存",
     "error": "无法保存，请重试。",
@@ -6471,7 +6583,8 @@
       "endConfirmTitle": "结束 VenueOS 支持访问？",
       "endConfirmBody": "VenueOS 将立即失去对这个组织的访问。你可以随时再次授予。",
       "endFailed": "无法结束访问，请重试。"
-    }
+    },
+    "kindOther": "其他支持访问"
   },
   "switcher": {
     "needsAccess": "需要客户批准"
@@ -8793,6 +8906,11 @@
     "available": "有新版本可用",
     "reload": "重新加载",
     "later": "稍后"
+  },
+  "helpDrawer": {
+    "playerApp": "获取播放器应用（APK）",
+    "playerAppHint": "适用于 Android 显示屏或电视盒的安装包。",
+    "setUpInOneSitting": "一次完成{vertical, select, K12 {学校} RESTAURANT {餐厅} QSR {餐厅} GYM {健身房} FITNESS {健身房} RETAIL {门店} WORSHIP {教堂} HOSPITALITY {酒店} BAR {酒吧} HEALTHCARE {诊所} CORPORATE {办公室} FASHION {精品店} other {场馆}}的设置"
   },
   "touchBuild": {
     "buttonHint": "在上方的“点击时”中选择此按钮打开什么。",

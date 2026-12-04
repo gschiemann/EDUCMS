@@ -30,9 +30,11 @@
  *    §26), and the workspace's Delivery tab says so out loud.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
+import { useTranslations } from 'next-intl';
+import { Usb } from 'lucide-react';
 import { normalizeVertical } from '@cms/api-types';
 import {
   useCreatePlaylist, useDeletePlaylist, useDeletePlaylistsBatch, useFleet, usePlaylists, usePlaylistSummary,
@@ -52,6 +54,35 @@ import {
   type OpsGroupRef, type OpsScheduleRef, type OpsScreenRef, type PlaylistSummaryRow,
 } from '@/components/playlists/v1/playlistOps';
 
+/**
+ * "USB moved here" note. An old /settings/usb or /settings/player/offline
+ * address leaves this marker and sends the person here (see
+ * settings/player/offline/page.tsx); the note stays until dismissed. Kept in
+ * sessionStorage, the way the Assets → new-playlist handoff below is, so the
+ * address stays clean and there is no state to keep in step with it.
+ */
+const USB_MOVED_KEY = 'venueos_usb_moved';
+const usbMovedListeners = new Set<() => void>();
+function subscribeUsbMoved(onChange: () => void): () => void {
+  usbMovedListeners.add(onChange);
+  return () => {
+    usbMovedListeners.delete(onChange);
+  };
+}
+function readUsbMoved(): boolean {
+  try {
+    return sessionStorage.getItem(USB_MOVED_KEY) === '1';
+  } catch {
+    return false; // storage blocked: the settings page already said it
+  }
+}
+function dismissUsbMoved(): void {
+  try {
+    sessionStorage.removeItem(USB_MOVED_KEY);
+  } catch { /* nothing stored */ }
+  usbMovedListeners.forEach((l) => l());
+}
+
 export default function PlaylistsPage() {
   const params = useParams<{ schoolId: string }>();
   const router = useRouter();
@@ -59,7 +90,7 @@ export default function PlaylistsPage() {
   const currentUser = useUIStore((s) => s.user);
   const isViewer = currentUser?.role === 'RESTRICTED_VIEWER';
   const canFleetPublish = currentUser?.role === 'SUPER_ADMIN' || currentUser?.role === 'DISTRICT_ADMIN';
-  // USB has no on/off setting any more (2026-10-22): "Export to USB" always
+  // USB has no on/off setting any more (2026-10-22): "Download to USB" always
   // works for anyone who can open the menu; the API signs the package itself.
 
   // ── §5: the ?newPlaylist=1 contract ──────────────────────────────
@@ -68,8 +99,11 @@ export default function PlaylistsPage() {
   // stripped, so a refresh does not re-open the wizard.
   const [wizardOpen, setWizardOpen] = useState(false);
   const [pendingAssetIds, setPendingAssetIds] = useState<string[] | undefined>(undefined);
-  // Export to USB reports itself through the shared status line.
+  // Download to USB reports itself through the shared status line.
   const usb = useUsbExport();
+  const tUsb = useTranslations('usbDelivery');
+  // False on the server, so hydration agrees; no effect and no local state.
+  const usbMovedHint = useSyncExternalStore(subscribeUsbMoved, readUsbMoved, () => false);
   const [publishToLocationsOpen, setPublishToLocationsOpen] = useState(false);
   // Which row opened the sheet — it used to open with no playlist chosen.
   const [publishToLocationsId, setPublishToLocationsId] = useState<string | undefined>(undefined);
@@ -192,7 +226,7 @@ export default function PlaylistsPage() {
     });
   }, [playlists, schedules, screens, groups, summaryQuery.data]);
 
-  /** Export to USB — the shared implementation (folder on Chrome/Edge, else .zip). */
+  /** Download to USB — the shared implementation (folder on Chrome/Edge, else .zip). */
   const runUsbExport = useCallback(async (id: string) => {
     const name = rows.find((r) => r.id === id)?.name ?? 'Playlist';
     await usb.run({ playlistId: id, playlistName: name });
@@ -392,6 +426,15 @@ export default function PlaylistsPage() {
 
   return (
     <>
+      {usbMovedHint && (
+        <div role="status" data-testid="usb-moved-hint" className="mb-4 flex items-start gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700">
+          <Usb className="w-4 h-4 mt-0.5 shrink-0 text-slate-500" aria-hidden />
+          <p className="min-w-0 flex-1">{tUsb('settingsMoved')}</p>
+          <button type="button" onClick={dismissUsbMoved} className="shrink-0 -my-2 min-h-[44px] px-2 text-sm font-semibold text-slate-600 hover:text-slate-900">
+            {tUsb('dismiss')}
+          </button>
+        </div>
+      )}
       <PlaylistGalleryV2
         rows={rows}
         rawById={rawById}

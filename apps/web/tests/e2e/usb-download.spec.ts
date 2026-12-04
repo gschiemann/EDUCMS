@@ -6,7 +6,7 @@
  * The real dashboard, in a real browser, every API call mocked (no real ids or
  * tokens — the repo is public):
  *   1. creating a playlist with "USB drive" on downloads the package (.zip);
- *   2. "Export to USB" on an existing playlist downloads it (Safari / no
+ *   2. "Download to USB" on an existing playlist downloads it (Safari / no
  *      folder picker) or writes it straight into the picked folder (Chrome);
  *   3. the old USB settings URL lands on Playlists.
  * Nothing on any path asks for a key, a PIN or a setting.
@@ -125,8 +125,8 @@ test.describe('USB — download a playlist for a stick, no settings', () => {
   });
 
   // The Playlists page is the filmstrip gallery since b61944bc8 (2026-11-07), which removed the v1
-  // table and its `playlist-row`s: "Export to USB" lives in each card's "⋯" menu.
-  test('existing playlist → Export to USB → .zip download (no folder picker)', async ({ page }) => {
+  // table and its `playlist-row`s: "Download to USB" lives in each card's "⋯" menu.
+  test('existing playlist → Download to USB → .zip download (no folder picker)', async ({ page }) => {
     test.setTimeout(120_000);
     const { bundles } = await openDashboard(page, { folderPicker: false });
     await page.goto(`/${SCHOOL_ID}/playlists`);
@@ -134,13 +134,13 @@ test.describe('USB — download a playlist for a stick, no settings', () => {
     await row.waitFor({ state: 'visible', timeout: 90_000 });
     await row.getByRole('button', { name: /More actions for Lobby Welcome/ }).click();
     const download = page.waitForEvent('download');
-    await page.getByRole('menuitem', { name: /Export to USB/ }).click();
+    await page.getByRole('menuitem', { name: /Download to USB/ }).click();
     expect((await download).suggestedFilename()).toMatch(/^VenueOS-USB-Lobby_Welcome-.*\.zip$/);
     await expect(page.getByTestId('usb-export-status')).toContainText('no unzipping needed');
     expect(bundles).toEqual([{ playlistIds: ['pl-lobby'], includeEmergency: true, bundleLabel: 'Lobby Welcome' }]);
   });
 
-  test('existing playlist → Export to USB → written straight onto the picked drive (Chrome / Edge)', async ({ page, browserName }) => {
+  test('existing playlist → Download to USB → written straight onto the picked drive (Chrome / Edge)', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'the folder picker is a Chromium API');
     test.setTimeout(120_000);
     await openDashboard(page, { folderPicker: true });
@@ -148,7 +148,7 @@ test.describe('USB — download a playlist for a stick, no settings', () => {
     const row = page.getByTestId('playlist-card-v2').filter({ hasText: 'Lobby Welcome' }).first();
     await row.waitFor({ state: 'visible', timeout: 90_000 });
     await row.getByRole('button', { name: /More actions for Lobby Welcome/ }).click();
-    await page.getByRole('menuitem', { name: /Export to USB/ }).click();
+    await page.getByRole('menuitem', { name: /Download to USB/ }).click();
     await expect(page.getByTestId('usb-export-status')).toContainText('is on the USB drive');
     const written = await page.evaluate(async () => {
       const root = await (navigator.storage as unknown as { getDirectory: () => Promise<FileSystemDirectoryHandle> }).getDirectory();

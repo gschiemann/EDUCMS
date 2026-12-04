@@ -1,6 +1,6 @@
 /**
  * Download a playlist for a USB drive — the ONE implementation every surface
- * uses (playlists menu "Export to USB", the playlist page's "Download to USB",
+ * uses (playlists menu "Download to USB", the playlist page's "Download to USB",
  * the create wizard's "USB drive" destination).
  *
  * Greg, 2026-10-22: "make the USB process super simple … just allow people to

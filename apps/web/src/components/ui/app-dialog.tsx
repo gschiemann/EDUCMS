@@ -435,7 +435,7 @@ export function AppDialogHost() {
             </div>
             <div className="flex-1 min-w-0">
               {current.title && (
-                <h2 id="app-dialog-title" className="text-base font-bold text-slate-900 mb-1.5">
+                <h2 id="app-dialog-title" className="text-base font-bold text-slate-900 mb-1.5 [overflow-wrap:anywhere]">
                   {current.title}
                 </h2>
               )}

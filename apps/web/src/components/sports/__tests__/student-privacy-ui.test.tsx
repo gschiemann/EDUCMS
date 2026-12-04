@@ -144,7 +144,7 @@ describe('Settings → Sports → Student information on public screens', () => 
   it('someone who may not change it reads it, with no controls', async () => {
     apiFetch.mockResolvedValueOnce(settings({ canChange: false }));
     mount(<StudentPrivacySettingsCard orgName="Lincoln High" />);
-    expect(await screen.findByText('Only a school or district administrator can change this.')).toBeInTheDocument();
+    expect(await screen.findByText('Only a location or organization administrator can change this.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
     expect(screen.getByTestId('sp-names-source')).toHaveTextContent('Nobody has confirmed this yet.');
   });

@@ -92,12 +92,12 @@ describe('Brand & appearance editor', () => {
     expect(screen.getByTestId('dirty-count')).toHaveTextContent('1');
     expect(screen.getByLabelText('Hex value')).toHaveValue('#087B70');
 
-    fireEvent.click(screen.getByRole('radio', { name: /Neutral operations/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /Keep the dashboard neutral/ }));
     expect(screen.getByTestId('dirty-count')).toHaveTextContent('2');
 
     // Picking the stored color again is not a change (the stored primary IS
     // the purple swatch here, so no extra "current" swatch is rendered).
-    fireEvent.click(screen.getByRole('radio', { name: /Branded chrome/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /Use our colors in the dashboard/ }));
     fireEvent.click(screen.getByLabelText('Purple'));
     expect(screen.getByTestId('dirty-count')).toHaveTextContent('0');
   });
