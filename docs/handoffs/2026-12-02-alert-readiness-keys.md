@@ -26,13 +26,13 @@ Three commits, one per gap, a fourth for the help article, plus this note.
 | Alerts on/off, location-based alerts | `PUT /api/v1/tenants/me/emergency-enabled`, `PUT /api/v1/tenants/me/location-based-emergency` | prefix |
 | A screen's own emergency and drill content | `PUT /api/v1/screens/:id/emergency-content` | route pattern |
 | GPIO output relays | `POST /api/v1/screens/:id/gpio-set` | route pattern |
-| Panic-button (GPIO) wiring | `PUT /api/v1/screens/:id` whose body carries `config.wiring`, `config.gpioState`, or `config: null` | route pattern + body keys (the handler's own allow-list keys) |
+| Panic-button (GPIO) wiring | `PUT /api/v1/screens/:id` whose body carries `config.wiring`, `config.gpioState`, `config: null`, or a `hardwareModel` field (any value) | route pattern + body keys (the handler's own allow-list keys; `hardwareModel` added in the repair round, see Review) |
 | Floor plans and screen placement | `POST/PUT/DELETE /api/v1/floor-plans…` incl. `PUT/DELETE /floor-plans/:id/screens/:screenId` | prefix |
-| A playlist, board or media file that **is** alert content | any write under `/api/v1/playlists/:id`, `/api/v1/templates/:id`, `/api/v1/assets/:id` | looked up: refused when `playlistEmergencyUse` / `emergencyContentUse` (`apps/api/src/emergency/emergency-content-use.ts`, the check the delete path already runs) names a use; refused when the lookup cannot run |
+| A playlist, board or media file that **is** alert content | any write under `/api/v1/playlists/:id`, `/api/v1/templates/:id`, `/api/v1/assets/:id` | looked up: refused when `playlistEmergencyUse` / `emergencyContentUse` (`apps/api/src/emergency/emergency-content-use.ts`, the check the delete path already runs) names a use; for a playlist or board the check also covers every fleet copy made from it at any location (copies of copies, up to four generations; deeper is refused); refused when the lookup cannot run |
 
 Paths are normalised the way the existing deny checks are (lower case, query stripped, percent-decoded, repeated slashes collapsed), so a spelling variant is refused too. The lookup runs after the scope check, so a request already refused costs no query; it reads the key's own tenant's row first (`tenantId` in the `where`), then the cross-tenant emergency-use check exactly as the delete path does. `/api/v1/assets/<route name>` (upload, presign, folders, …) is not looked up; any other segment is, so a route added later costs a lookup that finds nothing rather than skipping the check.
 
-The developer settings page's line about API keys now says alert content, wiring and floor plans need a signed-in person too (`settings.cc.developer.apiKeysHumanOnly`, en / es / zh).
+The developer settings page's line about API keys now says alert content, wiring and floor plans need a signed-in person too (`settings.cc.developer.apiKeysHumanOnly`, en / es / zh). After `origin/master` translated the key intro (`keysIntro`, which already says no key can trigger or clear an emergency), the line follows the intro and adds only the alert-setup sentence.
 
 Every refused route carries `JwtAuthGuard` (class level on `TenantsController`, `AssetsController`, `FloorPlansController`, `PanicContentController`; method level on the `ScreensController` and `GpioController` handlers), so the refusal runs on each of them; the guard is not an `APP_GUARD`.
 
@@ -40,7 +40,7 @@ Every refused route carries `JwtAuthGuard` (class level on `TenantsController`, 
 
 The customer help article `apps/web/src/content/help/api-and-webhooks.md` ("Document only what an API key can really do") said only that emergency alerts cannot be sent with a key. It now names alert setup (alert content, GPIO and panic-button wiring, floor plans), the 403 code `API_KEY_ALERT_CONFIG_REFUSED`, the playlist case under "Replace a playlist's items", and the 403 row. English only, as the article has no es / zh copy. `help-content.test.ts` pins it: RED 1 failed / 29 before the article change, GREEN 29 / 29, negative control (403 row reverted) 1 failed.
 
-**The search** that produced the list: every `@Controller` under `apps/api/src` whose file mentions emergency / panic / gpio / floor / drill / wiring / alert, each write route read; `grep -rn "wiring"` for every writer of `Screen.config.wiring`; `grep -rn` for writers of the tenant and screen emergency / drill playlist columns (`emergency-content-use.ts` field lists); the asset routes whose effect reaches an alert playlist (reject archives a file, and the manifest serves only `PUBLISHED` items). Not alert configuration and not changed: `POST /screens/:id/gpio-event` (device-authenticated, a key is not a device credential), `/api/v1/panic-device/*` (its own cookie credential), `/api/v1/super/emergency-drill` (platform-staff only), `screens/bulk/*` (OTA / power / resync), the trigger and all-clear (already under `/api/v1/emergency`).
+**The search** that produced the list: every `@Controller` under `apps/api/src` whose file mentions emergency / panic / gpio / floor / drill / wiring / alert, each write route read; `grep -rn "wiring"` for every writer of `Screen.config.wiring`; `grep -rn` for writers of the tenant and screen emergency / drill playlist columns (`emergency-content-use.ts` field lists); the asset routes whose effect reaches an alert playlist (reject archives a file, and the manifest serves only `PUBLISHED` items). Added in the repair round: `hardwareModel` on `PUT /api/v1/screens/:id` (the only writer of that column besides the player's register path, which fills it only while it is unknown; the model decides whether a panic-button press may raise an alert — `hardwareCanRaiseGpioEmergency` in `screens/gpio.controller.ts` — and how the alert board is laid out, `screens/emergency-layout.ts`), found by `grep -rn hardwareModel apps/api/src`; and `POST /api/v1/playlists/:id/publish-to-fleet`, which rewrites each location's fleet copy in place (`playlist-distribution.service.ts`, `sourcePlaylistId`), found by `grep -n sourcePlaylistId` there — a location may wire its copy as an alert playlist, so the lookup follows the copies. Not alert configuration and not changed: `POST /screens/:id/gpio-event` (device-authenticated, a key is not a device credential), `/api/v1/panic-device/*` (its own cookie credential), `/api/v1/super/emergency-drill` (platform-staff only), `screens/bulk/*` (OTA / power / resync), the trigger and all-clear (already under `/api/v1/emergency`).
 
 ### 2 · `fix(emergency): readiness never says an alert would be delivered with no screen or sender`
 
@@ -104,6 +104,37 @@ E2E — prebuilt production server (`next build` with `NEXT_PUBLIC_API_URL=http:
 
 After the merge: API targeted jest (`src/auth/jwt-auth.guard src/emergency/emergency-readiness src/emergency/emergency.targeting.spec.ts src/emergency/emergency.alert-identity.spec.ts src/api-keys src/player-ota/latest-release-has-apk.spec.ts`) → 13 suites, **355 passed**; API typecheck (`tsc --noEmit -p tsconfig.build.json`) clean (0 errors); the light gates above re-run, all OK.
 
+### Repair round (2026-12-04)
+
+Two refusals were missing (see Review). Commit `fix(api-keys): refuse a key's hardware-model write and writes that reach a location's alert copy`; RED = `apps/api/src/auth/api-key-alert-config.ts` put back to the previous branch head (`a19bd1d78`), the new tests kept. Command: `npx jest src/auth/jwt-auth.guard.api-key-alert-config` from `apps/api`.
+
+| Run | Mutation | Result |
+|---|---|---|
+| RED-5 | `api-key-alert-config.ts` at `a19bd1d78` | **12 failed**, 96 passed / 108 — the two `hardwareModel` cases and the three fleet-copy cases (scoped and unrestricted key each), the `hardwareModel` matcher case, the depth cap; every "signed-in admin still passes" case and both new allowed publish-to-fleet controls pass |
+| GREEN-5 | this branch | **108 passed** / 108 |
+| NC11 | the `hardwareModel` body check removed | **5 failed** |
+| NC12 | the fleet-copy expansion removed (source id only) | **7 failed** |
+| NC13 | the depth cap answers "not alert content" instead of refusing | **1 failed** |
+| RED-6 | help article at `a19bd1d78`, new assertions kept (`src/content/help/__tests__/help-content.test.ts`, from `apps/web`) | **1 failed** / 29 |
+| GREEN-6 | this branch | **29 passed** / 29 |
+
+After merging `origin/master` (`1b304d572`, 16 commits; one conflict in the developer settings page, resolved by keeping master's translated intro and adding the alert-setup sentence after it, now worded so it does not repeat the intro's emergency sentence):
+
+- API targeted jest (`src/auth/jwt-auth.guard src/emergency/emergency-readiness src/emergency/emergency.targeting.spec.ts src/emergency/emergency.alert-identity.spec.ts src/api-keys src/playlists/playlist-distribution`): 15 suites, **374 passed**.
+- API `tsc --noEmit -p tsconfig.build.json`: 0 errors. Web `tsc --noEmit`: 0 errors.
+- Web targeted jest (`src/components/emergency src/components/layout/__tests__/EmergencyOverlay src/components/screens/__tests__/alertDelivery src/app/[schoolId]/settings/emergency src/app/panic src/content/help src/app/[schoolId]/settings/developer`): 14 suites, **246 passed**.
+- Gates, all exit 0: `check-i18n-parity`, `check-tenant-isolation` (0 unscoped; the fleet-copy read carries a reviewed `ten-ok` note), `check-inset-serialization`, `check-request-budget`, `check-rulebook`, `check-env-declared`, `generate-env-docs --check`, `check-schema-has-migration` (schema unchanged).
+- Web rebuilt (production, `NEXT_PUBLIC_API_URL=http://api.invalid/api/v1`) after the merge; E2E on that build: E2E-R2 below.
+
+E2E-R2 — the rebuilt production build after the repair round and the merge (`E2E_PREBUILT=1`, port 3431, one worker, no retries; Playwright 1.59.1), the five Emergency path specs plus `emergency-targeting` and `emergency-confirm-input`, in one run per engine:
+
+| Engine | Result |
+|---|---|
+| Chromium (headless shell 1243) | **95 passed**, 1 skipped (`emergency-drill-paint-proof.spec.ts` "a page reloaded under a persisted native hold…", the spec's own engine condition) |
+| WebKit 2272 | **95 passed**, 1 skipped (`player-offline-lazy-renderer.spec.ts` "cached video loops after a cold boot without internet", the spec's own engine condition) |
+
+None of the seven spec files' skip conditions is changed on this branch.
+
 ## Investigation 1 — why the product failed
 
 1. **Key refusal by URL family.** The emergency refusal is a prefix on `/api/v1/emergency`, and scopes are granted per family (`content`, `screens`). Alert configuration was built inside those families (panic content under `/panic-content` in `content`, per-screen alert content and wiring under `/screens`, floor plans in `screens`), so a family grant reached it. Nothing listed "routes that change what an alert shows" as a set.
@@ -121,7 +152,10 @@ After the merge: API targeted jest (`src/auth/jwt-auth.guard src/emergency/emerg
 - **An integration that wrote alert content with a key now gets 403.** That is the intent; the code `API_KEY_ALERT_CONFIG_REFUSED` and the audit row say which key and route. A menu or POS integration's own playlists, boards and files are unaffected unless they are alert content.
 - **Lookup cost:** a key's write under `/playlists/:id`, `/templates/:id` or `/assets/:id` adds 2–6 small indexed reads (the delete path's check). Keys only; signed-in traffic pays nothing.
 - **Readiness reads stricter:** a new tenant with no screens and no sender now reads "Not ready" instead of "Ready, with gaps". Intended.
-- **Confirmed count edge:** right after an alert replaces another on the same screens, a screen still re-posting the earlier alert's paint can count as confirmed for a few seconds (the paint identity is a page-side hash the server does not recompute). Both are alerts on the glass; the line says "confirmed showing", not which alert.
+- **Confirmed count edge:** right after an alert replaces another on the same screens, a screen still re-posting the earlier alert's paint can count as confirmed for a few seconds (the paint identity is a page-side hash the server does not recompute). Both are alerts on the glass; the line says "confirmed showing", not which alert. The follow-up is to match the paint proof to the alert's own identity (its override id / alert id carried in the proof), not only to the send time.
+- **Banner line needs the clear permission:** the dashboard banner's delivery line reads the overlay's query, which runs only for a user who may send the all-clear (`mayClear`). A viewer who cannot clear sees the banner without the line. The overlay and `/panic` are unaffected.
+- **Fleet-copy lookup cost:** a key's write to a playlist or board now also reads its fleet copies (one indexed read per generation on `(tenantId, sourcePlaylistId)` / `sourcePlaylistId`, at most four). Keys only.
+- **Hardware model by key:** an integration that set a screen's `hardwareModel` with a key now gets 403; the dashboard and the player's own detection are unchanged.
 - **`/panic` watch while hidden:** the 5 s timer still ticks but makes no request; return to the page reads at once. The phone's own "All Clear" view appears on return rather than in the background.
 
 ## Rollback
@@ -132,6 +166,7 @@ Revert the merge commit (or any one of the three commits; they are independent).
 
 - On-glass: not run here (no bench screens in this sandbox). The drill below is the proof that the count matches the glass.
 - The district rollup does not grade senders per location (see Owner decisions).
+- The `hardwareModel` and publish-to-fleet refusals are proven by the guard spec with a mocked database; no live publish-to-fleet across real locations was run. The drill's step 1 covers both.
 - HTTP-level proof of the refusal against a running API with a real key: the guard spec drives `JwtAuthGuard.canActivate` with the request shape Express produces; every refused route carries `JwtAuthGuard` (checked per controller above), so this is the path, but no live request was sent.
 
 ## Drill steps (bench screens, test tenant, drill only)
@@ -142,7 +177,9 @@ Preconditions: a test tenant with three paired screens: two bench screens on the
    - `PUT /api/v1/screens/<bench screen>/emergency-content` with `{}` → 403, body code `API_KEY_ALERT_CONFIG_REFUSED`;
    - `POST /api/v1/panic-content/lockdown/assets` with `{}` → 403, same code;
    - `PUT /api/v1/floor-plans/<plan id>` with `{}` → 403, same code;
-   - `PUT /api/v1/screens/<bench screen>` with `{"config":{"wiring":{}}}` → 403, same code.
+   - `PUT /api/v1/screens/<bench screen>` with `{"config":{"wiring":{}}}` → 403, same code;
+   - `PUT /api/v1/screens/<bench screen>` with `{"hardwareModel":"<its current model>"}` → 403, same code;
+   - with a district key: set a school's lockdown playlist (Settings → Emergency at the school, signed in) to the school's fleet copy of a district playlist, then `POST /api/v1/playlists/<district source id>/publish-to-fleet` with `{"screenIds":["<a school bench screen>"]}` → 403, same code. Control: publish an ordinary district playlist whose copies are not alert content → 2xx.
    Activity → All events shows `API_KEY_REQUEST_DENIED` rows naming the key, reason `alert-config`. Controls: the key's `PUT /api/v1/screens/<bench screen>` with `{"name":"<its current name>"}` → 200; `GET /api/v1/floor-plans` → 200. The signed-in admin changes the bench screen's lockdown content in the dashboard and it saves.
 2. **Readiness.** Unplug both bench screens and wait 2 minutes. Settings → Emergency: the readiness card reads **Not ready**, and the setup card does **not** say "Your alerts are ready." (with both steps done it says "Both steps are done. See what is left in the readiness summary below."). Plug one bench screen back in and wait for it to check in: the card reads "Ready, with gaps" (or "Ready" if nothing else is open). Plug the second back in.
 3. **Delivery on the dashboard.** From the dashboard, start a **LOCKDOWN DRILL** to all screens. Film both bench screens. The overlay lists the drill with "Sent to 3 screens · 0 confirmed showing", rising to **2** within one overlay refresh (15 s) of the two bench screens painting. In Activity, the number of distinct screens with a `PLAYER_EMERGENCY_PAINTED` row since the send equals the count. One minute after the send the line adds "1 screen hasn't confirmed — check it on the Screens page" (the unplugged screen). The drill banner on the dashboard, behind the overlay, carries the same line. Type CLEAR, **End Drill**: both bench screens return to content, a `CLEAR_EMERGENCY_DRILL` row is written, the overlay closes.
@@ -161,3 +198,12 @@ Preconditions: a test tenant with three paired screens: two bench screens on the
 ## Review
 
 Needs a different-vendor review of all four commits, with the lenses life safety, security and integrity: the refusal list's completeness (the search above), that no refusal reaches a signed-in person or the device paths, that the lookup fails closed, that `confirmedCount` never counts an unpainted screen, and that no copy claims more than the proofs.
+
+### Repair round (2026-12-04)
+
+A different-model verification of `a19bd1d78` confirmed the route refusals, the readiness verdict, `confirmedCount`, the delivery line and the visible-only `/panic` watch, and found two refusals missing from item (1):
+
+1. **`hardwareModel` on `PUT /api/v1/screens/:id`.** A key could set a known model with no GPIO inputs on a screen that has a panic button; `hardwareCanRaiseGpioEmergency` then refuses the alert from every press, and the value persists because the register path fills the model only while it is unknown. Fixed: the field (any value, including `null`) is refused with the other wiring keys (`SCREEN_ALERT_BODY_KEYS`).
+2. **`POST /api/v1/playlists/:id/publish-to-fleet`.** It rewrites each location's fleet copy in place, and a location may wire that copy as an alert playlist; the lookup checked only the source id. Fixed: for a playlist or board, the lookup adds every fleet copy (`sourcePlaylistId`, copies of copies, up to four generations; a deeper chain is refused) before the emergency-use check, keeping the fail-closed catch. The source's own item writes and a board carried by the source are refused for the same reason.
+
+Also addressed from the same review: merged `origin/master` again and re-ran the targeted suites, gates and the Emergency path specs on a rebuilt web build; the banner's `mayClear` dependency and the identity-match follow-up for the confirmed count are in Risk; the two new cases are in the search notes and the drill. Still needs the different-vendor review, the drill and the owner's go before merge.
