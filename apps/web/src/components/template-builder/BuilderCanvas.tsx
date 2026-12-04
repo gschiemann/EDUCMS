@@ -11,6 +11,7 @@ import { appAlert } from '@/components/ui/app-dialog';
 import { BuilderZone } from './BuilderZone';
 import { SelectionChrome } from './SelectionChrome';
 import { canvasFrameStyle } from './canvas-frame-style';
+import { CANVAS_SCALE_VAR, canvasScale } from './canvas-scale';
 import { healPatternCss } from '@/lib/pattern-css';
 import { snapMove, snapResize } from './snap-engine';
 import type { ResizeHandle, SnapLine, Zone } from './types';
@@ -877,6 +878,25 @@ export function BuilderCanvas() {
       document.removeEventListener('visibilitychange', onHidden);
     };
   }, [dragState, zones, gridSize, snapEnabled, showGrid, showGuides, updateZone, updateZones, endTransaction]);
+
+  // 2026-12-02 — the canvas is a scale model of the screen: publish
+  // `canvas width ÷ design width`; each zone lays its widget out in screen
+  // pixels and shrinks it by this factor (canvas-scale.ts, BuilderZone).
+  // Written straight to the node — a resize or a zoom must not re-render
+  // every zone.
+  useEffect(() => {
+    const node = canvasRef.current;
+    if (!node) return;
+    const apply = () => {
+      const width = node.getBoundingClientRect().width;
+      node.style.setProperty(CANVAS_SCALE_VAR, String(Math.round(canvasScale(width, meta.screenWidth) * 10000) / 10000));
+    };
+    apply();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(apply);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [meta.screenWidth, meta.screenHeight, zoom]);
 
   // Marquee selection
   const onCanvasPointerDown = useCallback((e: React.PointerEvent) => {

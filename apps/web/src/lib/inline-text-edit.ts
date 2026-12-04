@@ -1,3 +1,5 @@
+import { editorChromePx } from '@/components/widgets/editor-chrome';
+
 /** Shared canvas typing behavior for native widgets and sandboxed directory fields. */
 export function beginInlineTextEdit(target: HTMLElement, onCommit: (value: string) => void, maxLength = Infinity) {
   if (target.isContentEditable) return;
@@ -9,10 +11,12 @@ export function beginInlineTextEdit(target: HTMLElement, onCommit: (value: strin
   const paused = pause?.style.animationPlayState ?? '';
   let finished = false;
   target.setAttribute('contenteditable', 'true');
-  target.style.outline = '2px solid #6366f1';
-  target.style.outlineOffset = '2px';
+  // UI pixels: inside a builder zone the widget body is drawn through the
+  // canvas transform (editor-chrome.ts); anywhere else these are plain px.
+  target.style.outline = `${editorChromePx(2)} solid #6366f1`;
+  target.style.outlineOffset = editorChromePx(2);
   target.style.background = 'rgba(99,102,241,0.08)';
-  target.style.borderRadius = '3px';
+  target.style.borderRadius = editorChromePx(3);
   target.style.cursor = 'text';
   target.style.userSelect = 'text';
   target.style.setProperty('-webkit-user-select', 'text');
