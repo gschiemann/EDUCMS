@@ -1449,7 +1449,7 @@
         "systemDesc": "Direcciones y número de compilación, por si el soporte de VenueOS los pide.",
         "apiKeysTitle": "Claves de API",
         "apiKeysDesc": "Tokens Bearer para la API REST. Un token se muestra una sola vez, al crearlo.",
-        "apiKeysHumanOnly": "Ninguna clave de API puede activar ni terminar una emergencia, ni cambiar el contenido de las alertas, su cableado o los planos — eso siempre requiere una persona con sesión iniciada.",
+        "apiKeysHumanOnly": "Las claves de API tampoco pueden cambiar el contenido de las alertas, su cableado ni los planos: eso también requiere una persona con sesión iniciada.",
         "webhooksTitle": "Webhooks",
         "webhooksDesc": "POST salientes firmados. El secreto de firma se muestra una sola vez, al crearlo.",
         "docsTitle": "Guías",
