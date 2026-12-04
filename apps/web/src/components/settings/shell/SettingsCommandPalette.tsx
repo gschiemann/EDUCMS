@@ -32,7 +32,7 @@ import {
 import { useSettingsShell, type SettingsSearchItem } from './SettingsShellContext';
 import { useTenantCopy } from '@/hooks/use-tenant-copy';
 import { scoreSearchMatch } from './searchMatch';
-import { OPEN_HELP_EVENT } from '@/components/help/open-help';
+import { OPEN_HELP_EVENT, type OpenHelpDetail } from '@/components/help/open-help';
 
 const PLACE_ICON: Record<SettingsJobPlace, IconType> = {
   account: UserRound,
@@ -72,7 +72,7 @@ export function SettingsCommandPalette({
   returnFocusTo: React.RefObject<HTMLElement | null>;
 }) {
   const t = useTranslations();
-  const { paletteOpen, setPaletteOpen, navigate, page } = useSettingsShell();
+  const { paletteOpen, setPaletteOpen, navigate, page, paletteOpenerRef } = useSettingsShell();
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -165,10 +165,11 @@ export function SettingsCommandPalette({
 
   // Whatever opened the palette gets focus back on close (the home's search
   // field, the header button, or the element that had focus for ⌘K).
-  const openerRef = useRef<HTMLElement | null>(null);
+  // Recorded where the search is opened (SettingsShellContext): by the time
+  // an effect here runs, the search field itself already has focus.
+  const openerRef = paletteOpenerRef;
   useEffect(() => {
     if (paletteOpen) {
-      openerRef.current = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
       setQuery('');
       setCursor(0);
       const id = window.setTimeout(() => inputRef.current?.focus(), 10);
@@ -260,7 +261,9 @@ export function SettingsCommandPalette({
                 data-testid="settings-palette-help"
                 onClick={() => {
                   setPaletteOpen(false);
-                  window.dispatchEvent(new CustomEvent(OPEN_HELP_EVENT, { detail: { query: query.trim() } }));
+                  window.dispatchEvent(new CustomEvent<OpenHelpDetail>(OPEN_HELP_EVENT, {
+                    detail: { query: query.trim(), returnFocusTo: returnFocusTo.current ?? openerRef.current },
+                  }));
                 }}
                 className="mt-3 inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
               >

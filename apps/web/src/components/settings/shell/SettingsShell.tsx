@@ -30,6 +30,7 @@ import { useTranslations } from 'next-intl';
 import { ChevronRight, ChevronLeft, Search, PanelRight, Loader2, X, UserRound } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useUIStore } from '@/store/ui-store';
+import { registerBugReportSlot } from '@/components/bug-reporter/report-slot';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useTenantCopy } from '@/hooks/use-tenant-copy';
 import {
@@ -109,10 +110,17 @@ export function SettingsShell({ children }: { children: ReactNode }) {
   );
 
   // The Settings home renders its own layout (search, attention, six areas).
+  // On a phone, "Report a problem" sits at the foot of the page instead of
+  // floating over the row actions and filters (see report-slot.ts).
+  const reportSlot = isMobile ? (
+    <div ref={registerBugReportSlot} data-testid="settings-report-slot" className="mt-6 flex justify-center empty:hidden" />
+  ) : null;
+
   if (isHome) {
     return (
       <>
         {children}
+        {reportSlot && <div className="px-4 pb-2">{reportSlot}</div>}
         {palette}
       </>
     );
@@ -293,6 +301,8 @@ export function SettingsShell({ children }: { children: ReactNode }) {
           )}
         </section>
       </div>
+
+      {reportSlot}
 
       {/* Details drawer (desktop) */}
       {!isMobile && contextOpen && page?.context && (

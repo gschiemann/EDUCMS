@@ -134,6 +134,10 @@ export function HelpDrawer({ triggerClassName = 'flex' }: { triggerClassName?: s
   const [activeSlug, setActiveSlug] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  // Where focus goes back to on close: whatever had it on open, unless the
+  // opener named something else (see OpenHelpDetail.returnFocusTo).
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   // 2026-05-26 — vertical-aware copy + content surfacing. SSR-safe:
   // useTenantCopy returns 'K12' (the default) on first paint; the
   // hero re-renders with the right noun once the tenant hydrates.
@@ -145,7 +149,9 @@ export function HelpDrawer({ triggerClassName = 'flex' }: { triggerClassName?: s
   // Another surface (the Settings search's no-results state) can ask for help.
   useEffect(() => {
     const onOpen = (e: Event) => {
-      const query = (e as CustomEvent<OpenHelpDetail>).detail?.query;
+      const detail = (e as CustomEvent<OpenHelpDetail>).detail;
+      const query = detail?.query;
+      returnFocusRef.current = detail?.returnFocusTo ?? null;
       setActiveSlug(null);
       setActiveCategory(null);
       if (typeof query === 'string') setQ(query);
@@ -154,6 +160,28 @@ export function HelpDrawer({ triggerClassName = 'flex' }: { triggerClassName?: s
     window.addEventListener(OPEN_HELP_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_HELP_EVENT, onOpen);
   }, []);
+
+  // Focus follows the drawer: into it on open, back out on close. Without
+  // this a keyboard or screen-reader user who opened Help from the Settings
+  // search was left on a button that no longer existed.
+  useEffect(() => {
+    if (!open) return;
+    const panel = panelRef.current;
+    const trigger = triggerRef.current;
+    if (!returnFocusRef.current) returnFocusRef.current = document.activeElement as HTMLElement | null;
+    panel?.focus({ preventScroll: true });
+    return () => {
+      const back = returnFocusRef.current;
+      returnFocusRef.current = null;
+      // A click outside closes Help too: if focus already moved to what was
+      // clicked, leave it there.
+      const active = document.activeElement;
+      if (active && active !== document.body && !panel?.contains(active)) return;
+      const usable = (el: HTMLElement | null) => !!el && el.isConnected && el.getClientRects().length > 0;
+      const target = usable(back) ? back : usable(trigger) ? trigger : document.getElementById('main-content');
+      target?.focus({ preventScroll: true });
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open || articles !== null) return;
@@ -289,6 +317,7 @@ export function HelpDrawer({ triggerClassName = 'flex' }: { triggerClassName?: s
   return (
     <>
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen(true)}
         // The caller decides where the BUTTON shows (the phone header has no
@@ -307,7 +336,8 @@ export function HelpDrawer({ triggerClassName = 'flex' }: { triggerClassName?: s
           role="dialog"
           aria-modal="false"
           aria-label="Help Center"
-          className="rounded-2xl border border-slate-200 shadow-[0_24px_60px_rgba(15,23,42,0.18)]"
+          tabIndex={-1}
+          className="rounded-2xl border border-slate-200 shadow-[0_24px_60px_rgba(15,23,42,0.18)] focus:outline-none"
           style={{
             position: 'fixed',
             top: '12px',

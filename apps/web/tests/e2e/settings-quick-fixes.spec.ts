@@ -128,11 +128,35 @@ test.describe('Settings on a phone', () => {
     expect(panel.x).toBeGreaterThanOrEqual(0);
     expect(panel.x + panel.width).toBeLessThanOrEqual(page.viewportSize()!.width);
     // Its front page carries the player app.
+    // Focus moved into Help, not left on a button that is gone.
+    expect(await drawer.evaluate((el) => el === document.activeElement || el.contains(document.activeElement))).toBe(true);
     await helpSearch.fill('');
     const link = drawer.getByTestId('help-player-app').first();
     await expect(link).toBeVisible();
     await expect(link).toHaveAttribute('href', '/download/player');
     await expectTapTarget(link, 'Help: player app');
+    // Closing Help hands focus back to what opened the search.
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await expect(page.getByTestId('settings-home-search')).toBeFocused();
+  });
+
+  test('"Report a problem" is part of the page, not floating over its controls', async ({ page }) => {
+    const { schoolId } = await signIn(page, 'k12-org');
+    await page.goto(`/${schoolId}/settings/integrations`);
+    const inline = page.getByTestId('bug-reporter-inline');
+    await inline.scrollIntoViewIfNeeded();
+    await expectTapTarget(inline, 'Report a problem');
+    await expect(page.getByTestId('bug-reporter-fab')).toHaveCount(0);
+    // In the flow of the page: it scrolls with it.
+    expect(await inline.evaluate((el) => {
+      for (let n: HTMLElement | null = el as HTMLElement; n; n = n.parentElement) {
+        if (getComputedStyle(n).position === 'fixed') return 'fixed';
+      }
+      return 'in flow';
+    })).toBe('in flow');
+    await inline.click();
+    await expect(page.locator('[data-bug-modal]')).toBeVisible();
   });
 
   test('the Details button takes you to the details', async ({ page }) => {
@@ -257,6 +281,25 @@ test.describe('Settings on a phone', () => {
     await expect(page.getByRole('menuitem', { name: /download to usb/i })).toBeVisible();
   });
 
+  test('an old USB settings address lands on Playlists and says why, until dismissed', async ({ page }) => {
+    const { schoolId } = await signIn(page, 'k12-single');
+    await page.goto(`/${schoolId}/settings/usb`);
+    await expect(page).toHaveURL(new RegExp(`/${schoolId}/playlists$`));
+    const note = page.getByTestId('usb-moved-hint');
+    await expect(note).toBeVisible();
+    await expect(note).toContainText(/usb/i);
+    // Still there after a refresh; gone for good once dismissed.
+    await page.reload();
+    await expect(note).toBeVisible();
+    const dismiss = note.getByRole('button');
+    await expectTapTarget(dismiss, 'Dismiss');
+    await dismiss.click();
+    await expect(note).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(note).toHaveCount(0);
+  });
+
   test('a Viewer has no Invite link, and an old Settings link lands on My account', async ({ page }) => {
     const { schoolId } = await signIn(page, 'k12-viewer');
     await page.goto(`/${schoolId}/dashboard`);
@@ -312,6 +355,28 @@ test.describe('Settings on a desktop', () => {
     await expect(page.getByRole('table').first()).toBeVisible();
     await expect(page.getByTestId('api-keys-cards')).toBeHidden();
     await expectNoSidewaysScroll(page, 'API keys & webhooks');
+  });
+
+  test('"Report a problem" still floats in its corner', async ({ page }) => {
+    const { schoolId } = await signIn(page, 'k12-org');
+    await page.goto(`/${schoolId}/settings/integrations`);
+    const fab = page.getByTestId('bug-reporter-fab');
+    const b = await box(fab);
+    expect(b.x + b.width).toBeGreaterThan(1440 - 80);
+    await expect(page.getByTestId('bug-reporter-inline')).toHaveCount(0);
+  });
+
+  test('the Help button still opens Help and takes focus back on close', async ({ page }) => {
+    const { schoolId } = await signIn(page, 'k12-single');
+    await page.goto(`/${schoolId}/settings`);
+    const button = page.getByRole('button', { name: 'Open help' });
+    await button.click();
+    const drawer = page.getByRole('dialog', { name: 'Help Center' });
+    await expect(drawer).toBeVisible();
+    expect(await drawer.evaluate((el) => el === document.activeElement || el.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await expect(button).toBeFocused();
   });
 
   test('the tab strip shows no scroll cue when every tab fits', async ({ page }) => {

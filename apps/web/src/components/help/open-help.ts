@@ -7,4 +7,10 @@
 export const OPEN_HELP_EVENT = 'venueos:open-help';
 export interface OpenHelpDetail {
   query?: string;
+  /**
+   * Where focus goes when Help closes. The opener itself is usually gone by
+   * then (the palette's button unmounts with the palette), so it names the
+   * control that opened IT.
+   */
+  returnFocusTo?: HTMLElement | null;
 }

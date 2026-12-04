@@ -27,7 +27,8 @@
  *     in the bug form doesn't spam its own breadcrumbs.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -38,6 +39,7 @@ import { captureBugBundle } from '@/lib/bug-capture';
 import { setBugCaptureIgnoreSelector } from '@/lib/bug-ringbuffers';
 import { useCreateBug } from '@/hooks/use-bugs';
 import { useOverlayLock } from '@/hooks/use-overlay-lock';
+import { getBugReportSlot, getServerBugReportSlot, subscribeBugReportSlot } from './report-slot';
 
 const ADMIN_ROLES = new Set(['SUPER_ADMIN', 'DISTRICT_ADMIN', 'SCHOOL_ADMIN']);
 
@@ -77,11 +79,9 @@ export function BugReporterButton() {
     return !HIDDEN_PREFIXES.some((p) => pathname === p || pathname.startsWith(p));
   }, [pathname]);
 
-  // Settings rows end in a right-aligned action (Invite user, New key, Revoke,
-  // Download). On a phone the chip sat on top of them, so on Settings pages it
-  // moves to the left edge, where rows carry labels, not controls. Desktop is
-  // unchanged (md: classes).
-  const onSettings = /^\/[^/]+\/settings(\/|$)/.test(pathname);
+  // A phone Settings page hosts the button in its own flow (see
+  // report-slot.ts); everywhere else it floats.
+  const slot = useSyncExternalStore(subscribeBugReportSlot, getBugReportSlot, getServerBugReportSlot);
   const isAdmin = !!user && ADMIN_ROLES.has(user.role);
   const shouldRender = mounted && isAdmin && isVisibleSurface;
 
@@ -128,7 +128,19 @@ export function BugReporterButton() {
 
   return (
     <>
-      {showFab && (
+      {shouldRender && slot && createPortal(
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          data-testid="bug-reporter-inline"
+          className="inline-flex items-center gap-2 min-h-[44px] px-3 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+        >
+          <Bug className="w-4 h-4" aria-hidden />
+          {t('open')}
+        </button>,
+        slot,
+      )}
+      {showFab && !slot && (
         <button
           type="button"
           onClick={() => setOpen(true)}
@@ -143,8 +155,7 @@ export function BugReporterButton() {
           // on top of the playlist page numbers; a 36px icon takes a third of
           // the room. The accessible name + tooltip carry the words.
           data-testid="bug-reporter-fab"
-          data-side={onSettings ? 'start' : 'end'}
-          className="fixed bottom-24 md:bottom-6 right-4 md:right-6 z-[70] max-md:data-[side=start]:right-auto max-md:data-[side=start]:left-4 inline-flex items-center justify-center w-9 h-9 rounded-full bg-slate-900 text-white shadow-lg hover:bg-slate-700 transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:ring-offset-2"
+          className="fixed bottom-24 md:bottom-6 right-4 md:right-6 z-[70] inline-flex items-center justify-center w-9 h-9 rounded-full bg-slate-900 text-white shadow-lg hover:bg-slate-700 transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:ring-offset-2"
         >
           <Bug className="w-4 h-4" aria-hidden />
         </button>
