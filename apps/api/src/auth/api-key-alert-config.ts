@@ -15,11 +15,16 @@
  *   • a screen's own emergency and drill content       /api/v1/screens/:id/emergency-content
  *   • GPIO output relays (strobes, horns)              /api/v1/screens/:id/gpio-set
  *   • panic-button (GPIO) wiring                       PUT /api/v1/screens/:id with `config.wiring`,
- *                                                      `config.gpioState`, or `config: null`
+ *                                                      `config.gpioState`, `config: null`, or a
+ *                                                      `hardwareModel` field (the model decides
+ *                                                      whether a GPIO press may raise an alert and
+ *                                                      how the alert board is laid out)
  *   • floor plans and where screens sit on them        /api/v1/floor-plans
  *   • a playlist or board that IS alert content        /api/v1/playlists/:id/*, /api/v1/templates/:id/*
  *     (protected, a tenant or screen alert playlist,   — looked up, see `alertContentUse`
- *     or a live override's playlist)
+ *     or a live override's playlist), or whose fleet
+ *     copy at a location is (publish-to-fleet rewrites
+ *     each copy in place)
  *   • a media file that IS alert content (in such a    /api/v1/assets/:id/* (reject archives it,
  *     playlist, a screen's alert media, a live         and an archived file drops out of the
  *     override or a live message)                      alert's playlist) — looked up
@@ -76,9 +81,21 @@ function normalise(path: string): string {
   return p.replace(/\/+/g, '/').toLowerCase();
 }
 
+/**
+ * Screen-update body fields, outside `config`, that change how a screen's
+ * alert behaves. `hardwareModel` decides whether a panic-button press may
+ * raise an alert (`hardwareCanRaiseGpioEmergency`, screens/gpio.controller.ts)
+ * and how the alert board is laid out (`emergency-layout.ts`); the player's
+ * register path fills it only while it is unknown, so a value written by hand
+ * stays. Refused whatever the value.
+ */
+export const SCREEN_ALERT_BODY_KEYS: readonly string[] = ['hardwareModel'];
+
 /** Does this screen-update body touch alert wiring? Anything unreadable counts as yes. */
 function bodyTouchesAlertWiring(body: unknown): boolean {
-  if (!body || typeof body !== 'object' || !('config' in (body as object))) return false;
+  if (!body || typeof body !== 'object') return false;
+  if (SCREEN_ALERT_BODY_KEYS.some((k) => Object.prototype.hasOwnProperty.call(body, k))) return true;
+  if (!('config' in (body as object))) return false;
   const config = (body as { config?: unknown }).config;
   if (config === undefined) return false;
   if (config === null || typeof config !== 'object' || Array.isArray(config)) return true;
@@ -188,8 +205,39 @@ export async function alertContentUse(
       playlistIds = rows.map((r) => r.id);
     }
     if (playlistIds.length === 0) return null;
-    return await playlistEmergencyUse(db, playlistIds);
+    const withCopies = await withFleetCopies(db, playlistIds);
+    if (typeof withCopies === 'string') return withCopies;
+    return await playlistEmergencyUse(db, withCopies);
   } catch (err) {
     return `the alert-content check could not run: ${err instanceof Error ? err.message : String(err)}`;
   }
+}
+
+/** How many generations of fleet copies the lookup follows before it refuses. */
+const FLEET_COPY_MAX_DEPTH = 4;
+
+/**
+ * The playlists plus every fleet copy made from them, at any location.
+ * `POST /api/v1/playlists/:id/publish-to-fleet` rewrites each location's copy
+ * in place (playlist-distribution.service.ts), and a location may wire its
+ * copy as an alert playlist, so a write to the source is a write to that
+ * location's alert content. Copies of copies are followed; a chain deeper
+ * than FLEET_COPY_MAX_DEPTH answers with a label, so the key is refused.
+ */
+async function withFleetCopies(db: AlertContentDb, playlistIds: string[]): Promise<string[] | string> {
+  const seen = new Set(playlistIds);
+  let frontier = [...seen];
+  for (let depth = 0; frontier.length > 0; depth++) {
+    if (depth >= FLEET_COPY_MAX_DEPTH) {
+      return 'fleet copies deeper than the alert-content check follows';
+    }
+    // ten-ok: the ids are the key's own tenant's playlists (looked up with tenantId above); the copies sit at other locations by design, and the answer only refuses the write
+    const copies = await db.playlist.findMany({
+      where: { sourcePlaylistId: { in: frontier } },
+      select: { id: true },
+    });
+    frontier = copies.map((c) => c.id).filter((id) => !seen.has(id));
+    for (const id of frontier) seen.add(id);
+  }
+  return [...seen];
 }

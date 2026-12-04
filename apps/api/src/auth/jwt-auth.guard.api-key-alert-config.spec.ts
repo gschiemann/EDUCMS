@@ -16,7 +16,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { JwtAuthGuard } from './jwt-auth.guard';
-import { apiKeyAlertConfigDenial, alertContentTargetOf } from './api-key-alert-config';
+import { apiKeyAlertConfigDenial, alertContentTargetOf, alertContentUse } from './api-key-alert-config';
 
 const TEST_SECRET = 'dev_only_jwt_secret_CHANGE_ME';
 const KEY = 'vos_' + 'b'.repeat(32);
@@ -35,12 +35,30 @@ function ctxFor(token: string, opts: { path: string; method: string; body?: unkn
 }
 
 /** The tenant's playlists and the screen column that names one as alert content. */
-const PLAYLISTS = [
-  { id: 'pl-alert', tenantId: TENANT, isProtected: true, templateId: 'tpl-board' },
-  { id: 'pl-screen', tenantId: TENANT, isProtected: false, templateId: null },
-  { id: 'pl-menu', tenantId: TENANT, isProtected: false, templateId: 'tpl-menu' },
+const CHILD = 'tenant-7-school';
+const PLAYLISTS: Array<{
+  id: string;
+  tenantId: string;
+  isProtected: boolean;
+  templateId: string | null;
+  sourcePlaylistId: string | null;
+}> = [
+  { id: 'pl-alert', tenantId: TENANT, isProtected: true, templateId: 'tpl-board', sourcePlaylistId: null },
+  { id: 'pl-screen', tenantId: TENANT, isProtected: false, templateId: null, sourcePlaylistId: null },
+  { id: 'pl-menu', tenantId: TENANT, isProtected: false, templateId: 'tpl-menu', sourcePlaylistId: null },
+  // An ordinary district playlist published to the fleet. Its copy at a school
+  // is that school's lockdown playlist (panic-settings accepts any playlist),
+  // and the school re-published the copy to a site of its own.
+  { id: 'pl-src', tenantId: TENANT, isProtected: false, templateId: 'tpl-src', sourcePlaylistId: null },
+  { id: 'pl-copy-mid', tenantId: CHILD, isProtected: false, templateId: 'tpl-src', sourcePlaylistId: 'pl-src' },
+  { id: 'pl-copy', tenantId: 'tenant-7-site', isProtected: false, templateId: 'tpl-src', sourcePlaylistId: 'pl-copy-mid' },
+  // Another district playlist on the fleet whose copy is NOT alert content.
+  { id: 'pl-news', tenantId: TENANT, isProtected: false, templateId: null, sourcePlaylistId: null },
+  { id: 'pl-news-copy', tenantId: CHILD, isProtected: false, templateId: null, sourcePlaylistId: 'pl-news' },
 ];
 const SCREEN_EMERGENCY_PLAYLIST = 'pl-screen';
+/** The playlist a location's tenant row names as its lockdown playlist. */
+const TENANT_EMERGENCY_PLAYLIST = 'pl-copy';
 /** Media files: one inside the protected alert playlist, one only on a menu. */
 const ASSETS = [
   { id: 'as-alert', tenantId: TENANT, fileUrl: 'https://cdn.example/alert.mp4', playlistId: 'pl-alert' },
@@ -58,7 +76,18 @@ function playlistMatches(where: any, p: (typeof PLAYLISTS)[number]): boolean {
   if (where?.tenantId !== undefined && where.tenantId !== p.tenantId) return false;
   if (where?.isProtected !== undefined && where.isProtected !== p.isProtected) return false;
   if (where?.templateId !== undefined && where.templateId !== p.templateId) return false;
+  if (where?.sourcePlaylistId !== undefined) {
+    const src = where.sourcePlaylistId;
+    const ok = Array.isArray(src?.in) ? src.in.includes(p.sourcePlaylistId) : src === p.sourcePlaylistId;
+    if (!ok) return false;
+  }
   return true;
+}
+
+/** Does a `{ OR: [{ column: { in: [...] } }] }` where name this playlist id? */
+function orClauseNames(where: any, id: string): boolean {
+  const ors: any[] = where?.OR ?? [];
+  return ors.some((clause) => Object.values(clause).some((v: any) => Array.isArray(v?.in) && v.in.includes(id)));
 }
 
 function makeDeps(opts: { scopes?: string[] | null; lookupThrows?: boolean } = {}) {
@@ -83,7 +112,10 @@ function makeDeps(opts: { scopes?: string[] | null; lookupThrows?: boolean } = {
       auditLog: { create: auditCreate },
       tenant: {
         findUnique: jest.fn().mockResolvedValue({ archivedAt: null }),
-        findFirst: jest.fn(async () => (fail(), null)),
+        findFirst: jest.fn(async (args: any) => {
+          fail();
+          return orClauseNames(args?.where, TENANT_EMERGENCY_PLAYLIST) ? { id: 'tenant-7-site' } : null;
+        }),
       },
       playlist: {
         findFirst: jest.fn(async (args: any) => {
@@ -99,13 +131,7 @@ function makeDeps(opts: { scopes?: string[] | null; lookupThrows?: boolean } = {
       screen: {
         findFirst: jest.fn(async (args: any) => {
           fail();
-          const ors: any[] = args?.where?.OR ?? [];
-          const hit = ors.some((clause) =>
-            Object.values(clause).some(
-              (v: any) => Array.isArray(v?.in) && v.in.includes(SCREEN_EMERGENCY_PLAYLIST),
-            ),
-          );
-          return hit ? { id: 'scr-1' } : null;
+          return orClauseNames(args?.where, SCREEN_EMERGENCY_PLAYLIST) ? { id: 'scr-1' } : null;
         }),
       },
       screenEmergencyOverride: { findFirst: jest.fn(async () => (fail(), null)) },
@@ -139,6 +165,8 @@ const REFUSED: Array<{ name: string; method: string; path: string; body?: unknow
   { name: 'panic-button wiring via screen config', method: 'PUT', path: '/api/v1/screens/scr-1', body: { config: { wiring: { gpio: { in1: 'panic_button' } } } }, scope: 'screens:write' },
   { name: 'GPIO state via screen config', method: 'PUT', path: '/api/v1/screens/scr-1', body: { config: { gpioState: { out1: 'high' } } }, scope: 'screens:write' },
   { name: 'wiping the screen config (and its wiring)', method: 'PUT', path: '/api/v1/screens/scr-1', body: { config: null }, scope: 'screens:write' },
+  { name: 'hardware model set to one with no GPIO inputs', method: 'PUT', path: '/api/v1/screens/scr-1', body: { hardwareModel: 'goodview-ecbox3576' }, scope: 'screens:write' },
+  { name: 'hardware model cleared', method: 'PUT', path: '/api/v1/screens/scr-1', body: { name: 'Lobby', hardwareModel: null }, scope: 'screens:write' },
   { name: 'floor plan: create', method: 'POST', path: '/api/v1/floor-plans', body: { name: 'Main' }, scope: 'screens:write' },
   { name: 'floor plan: update', method: 'PUT', path: '/api/v1/floor-plans/fp-1', body: { name: 'Main' }, scope: 'screens:write' },
   { name: 'floor plan: delete', method: 'DELETE', path: '/api/v1/floor-plans/fp-1', scope: 'screens:write' },
@@ -149,6 +177,9 @@ const REFUSED: Array<{ name: string; method: string; path: string; body?: unknow
   { name: 'location-based alerts (tenant)', method: 'PUT', path: '/api/v1/tenants/me/location-based-emergency', body: { enabled: true }, scope: 'content:write' },
   { name: 'items of a protected alert playlist', method: 'PUT', path: '/api/v1/playlists/pl-alert/items', body: { items: [] }, scope: 'content:write' },
   { name: "items of a playlist a screen uses as alert content", method: 'PUT', path: '/api/v1/playlists/pl-screen/items', body: { items: [] }, scope: 'content:write' },
+  { name: "publishing a playlist whose fleet copy is a location's alert playlist", method: 'POST', path: '/api/v1/playlists/pl-src/publish-to-fleet', body: { screenIds: ['scr-9'] }, scope: 'content:write' },
+  { name: "items of a playlist whose fleet copy is a location's alert playlist", method: 'PUT', path: '/api/v1/playlists/pl-src/items', body: { items: [] }, scope: 'content:write' },
+  { name: "a board carried by a playlist whose fleet copy is a location's alert playlist", method: 'PUT', path: '/api/v1/templates/tpl-src', body: { name: 'x' }, scope: 'content:write' },
   { name: 'an alert board template', method: 'PUT', path: '/api/v1/templates/tpl-board', body: { name: 'x' }, scope: 'content:write' },
   { name: "an alert board template's zones", method: 'PUT', path: '/api/v1/templates/tpl-board/zones', body: { zones: [] }, scope: 'content:write' },
   { name: 'restoring an alert board version', method: 'POST', path: '/api/v1/templates/tpl-board/versions/v1/restore', scope: 'content:write' },
@@ -248,6 +279,8 @@ describe('JwtAuthGuard — API keys cannot change alert configuration', () => {
       { name: 'upload ordinary media', method: 'POST', path: '/api/v1/assets/upload', scope: 'content:write' },
       { name: 'reject an ordinary menu file', method: 'PUT', path: '/api/v1/assets/as-menu/reject', body: { reason: 'x' }, scope: 'content:write' },
       { name: 'presign an upload', method: 'POST', path: '/api/v1/assets/presign', body: { fileName: 'a.png' }, scope: 'content:write' },
+      { name: 'publish an ordinary playlist to the fleet', method: 'POST', path: '/api/v1/playlists/pl-menu/publish-to-fleet', body: { screenIds: ['scr-9'] }, scope: 'content:write' },
+      { name: 'publish a playlist whose fleet copy is not alert content', method: 'POST', path: '/api/v1/playlists/pl-news/publish-to-fleet', body: { screenIds: ['scr-9'] }, scope: 'content:write' },
     ];
     it.each(ALLOWED)('$name ($method $path)', async ({ method, path, body, scope }) => {
       const { apiKeys, redis, prisma } = makeDeps({ scopes: [scope] });
@@ -271,11 +304,31 @@ describe('JwtAuthGuard — API keys cannot change alert configuration', () => {
         expect(alertContentTargetOf('POST', `/api/v1/assets/${route}`)).toBeNull();
       }
     });
+    it('refuses when fleet copies chain deeper than the lookup follows', async () => {
+      let n = 0;
+      const none = jest.fn(async () => null);
+      const db: any = {
+        playlist: {
+          findFirst: jest.fn(async (args: any) => (args?.where?.tenantId ? { id: 'pl-0' } : null)),
+          // Every generation has one more copy: the chain never ends.
+          findMany: jest.fn(async () => [{ id: `pl-${++n}` }]),
+        },
+        playlistItem: { findMany: jest.fn(async () => []) },
+        tenant: { findFirst: none },
+        screen: { findFirst: none },
+        screenEmergencyOverride: { findFirst: none },
+        emergencyMessage: { findFirst: none },
+        asset: { findFirst: none },
+      };
+      await expect(alertContentUse(db, TENANT, { kind: 'playlist', id: 'pl-0' })).resolves.toMatch(/fleet copies/);
+    });
     it('ignores reads and leaves unrelated paths alone', () => {
       expect(apiKeyAlertConfigDenial('GET', '/api/v1/floor-plans/fp-1', undefined)).toBeNull();
       expect(apiKeyAlertConfigDenial('PUT', '/api/v1/screens/scr-1/orientation', {})).toBeNull();
       expect(apiKeyAlertConfigDenial('PUT', '/api/v1/screens/scr-1', { config: {} })).toBeNull();
       expect(apiKeyAlertConfigDenial('PUT', '/api/v1/screens/scr-1', { config: { wiring: null } })).not.toBeNull();
+      expect(apiKeyAlertConfigDenial('PUT', '/api/v1/screens/scr-1', { hardwareModel: 'goodview-ecbox3576' })).not.toBeNull();
+      expect(apiKeyAlertConfigDenial('PUT', '/api/v1/screens/scr-1/orientation', { hardwareModel: 'x' })).toBeNull();
     });
   });
 });

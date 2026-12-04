@@ -61,9 +61,11 @@
  * (/api/v1/panic-content), alert media (/api/v1/assets/emergency-upload), a
  * screen's emergency and drill content and GPIO relays
  * (/api/v1/screens/:id/emergency-content, /gpio-set), panic-button wiring
- * (`config.wiring` / `config.gpioState` on PUT /api/v1/screens/:id), floor
- * plans (/api/v1/floor-plans), the tenant's alert settings, and any playlist,
- * board or media file that is alert content. Reads are unchanged.
+ * (`config.wiring` / `config.gpioState` / `hardwareModel` on PUT
+ * /api/v1/screens/:id), floor plans (/api/v1/floor-plans), the tenant's alert
+ * settings, and any playlist, board or media file that is alert content —
+ * including a playlist whose fleet copy at a location is that location's alert
+ * content (publish-to-fleet rewrites the copy). Reads are unchanged.
  *
  * ── EMERGENCY IS NOT A SCOPE, ON PURPOSE ──────────────────────────────────
  * There is no `emergency:*` here and there must not be one. A district-wide

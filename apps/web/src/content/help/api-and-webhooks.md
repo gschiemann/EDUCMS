@@ -60,7 +60,7 @@ Some areas are never available to scoped keys: sign-in and sessions, people and 
 
 This is deliberate. Sending or clearing a lockdown, evacuation, weather or any other emergency alert always requires a **signed-in person** with emergency permissions, so every alert has a named human in the audit log. Every emergency request made with an API key is refused with 403, whatever the key's role or scopes. To *react* to an alert in another system (a PA bridge, a chat channel, a paging tool), use the `emergency.triggered` webhook below.
 
-The same goes for **alert setup**. No API key can change emergency alert content (the alert boards, a screen's own emergency and drill content, or any playlist, board or file an alert plays), GPIO relays and panic-button wiring, or floor plans and where screens sit on them. Those requests are refused with 403 and the code `API_KEY_ALERT_CONFIG_REFUSED`, whatever the key's role or scopes; reading them still works with the matching `read` scope. A signed-in admin makes these changes in the dashboard.
+The same goes for **alert setup**. No API key can change emergency alert content (the alert boards, a screen's own emergency and drill content, or any playlist, board or file an alert plays), GPIO relays and panic-button wiring (including a screen's hardware model, which decides whether its panic button can raise an alert), or floor plans and where screens sit on them. Those requests are refused with 403 and the code `API_KEY_ALERT_CONFIG_REFUSED`, whatever the key's role or scopes; reading them still works with the matching `read` scope. A signed-in admin makes these changes in the dashboard.
 
 ## Endpoints
 
@@ -151,7 +151,7 @@ Returns the new playlist in the same shape as above. A playlist shows on screens
 
 An **Editor** key cannot change a playlist that is live on screens — that needs approval, exactly like an Editor in the dashboard. Use an Admin key for live content.
 
-No key can change a playlist that an emergency alert plays (403, `API_KEY_ALERT_CONFIG_REFUSED`) — see above.
+No key can change a playlist that an emergency alert plays, or publish a playlist whose copy at one of your locations is an alert playlist there (403, `API_KEY_ALERT_CONFIG_REFUSED`) — see above.
 
 ### List assets
 
