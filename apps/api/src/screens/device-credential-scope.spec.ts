@@ -48,7 +48,8 @@ import {
   isUnprovenDeviceClaim,
   verifyDeviceForScreen,
 } from './device-auth';
-import { verifyStreamTicket } from './stream-ticket';
+import { mintStreamTicket, verifyStreamTicket } from './stream-ticket';
+import { SseService } from '../realtime/sse.service';
 import { hashRestoreCode, normalizeRestoreCode, restoreCodeMatches } from './trust-restore-code';
 import { SCREEN_TELEMETRY_ONLY_FIELDS } from './manifest-hot-cache';
 
@@ -261,8 +262,8 @@ describe('1. the pairing code belongs to one holder', () => {
     const legacy = sign({ ep: 5 });
     // Refused like any pre-pair credential once the screen is paired…
     expect(isPrePairDeviceClaim(jwt.decode(legacy))).toBe(true);
-    // …but it was minted when every caller naming the fingerprint got the
-    // same code, so it does not show which caller holds the code.
+    // …but it was minted before the one-holder rule, so it does not name
+    // the holder of the code.
     expect(isMarkedPrePairDeviceClaim(jwt.decode(legacy))).toBe(false);
 
     const res = await t.register(legacy);
@@ -545,36 +546,76 @@ describe('2. a pre-pair credential is not a device credential for a paired scree
     expect(sse.register).not.toHaveBeenCalled();
   });
 
-  it('a stream ticket carries the epoch of the credential that asked, so a superseded credential cannot open a stream', async () => {
+  it('a stream ticket opens for a credential held through the rotation window, and the sweep closes that stream when the window ends; an older credential gets no ticket', async () => {
     const t = setup();
     const screen = await t.register();
     await t.operatorPairs(screen.pairingCode);
     const paired = await t.register(screen.deviceToken);
     const presentedEpoch = paired.claims.ep;
 
-    // Current credential: the ticket opens the stream.
+    // A real event-stream service behind the stream leg, so the sweep that
+    // judges the opened stream is the production one.
     const sseOpen = async (ticket: string) => {
-      const sse = { register: jest.fn() };
-      const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis(), setHeader: jest.fn(), flushHeaders: jest.fn() };
-      const stream = new SseController(sse as any, t.prisma, t.redis);
+      const svc = new SseService(t.redis, t.prisma);
+      (svc as any).logger = { warn: jest.fn(), log: jest.fn() };
+      const register = jest.spyOn(svc, 'register');
+      const res: any = {
+        status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis(), setHeader: jest.fn(),
+        flushHeaders: jest.fn(), on: jest.fn(), write: jest.fn(() => true), end: jest.fn(() => { res.ended = true; }), ended: false,
+      };
+      const stream = new SseController(svc, t.prisma, t.redis);
       (stream as any).logger = { warn: jest.fn(), log: jest.fn() };
       await stream.sseStream(ticket, undefined, { headers: {} } as any, res);
-      return { sse, res };
+      return { svc, register, res };
     };
-    const current = await t.controller.issueStreamTicket(SCREEN, bearer(paired.deviceToken));
-    expect(verifyStreamTicket(current.ticket)).toMatchObject({ ok: true, credentialEpoch: presentedEpoch });
-    expect((await sseOpen(current.ticket)).sse.register).toHaveBeenCalledTimes(1);
 
-    // The row rotates (a renewal elsewhere). The same credential is still
-    // accepted on HTTP inside the rotation window…
-    Object.assign(t.row, { credentialEpoch: presentedEpoch + 1, credentialEpochRotatedAt: new Date() });
+    // Current credential: the ticket opens the stream, held at that epoch.
+    const current = await t.controller.issueStreamTicket(SCREEN, bearer(paired.deviceToken));
+    expect(verifyStreamTicket(current.ticket)).toMatchObject({ ok: true, credentialEpoch: presentedEpoch, heldEpoch: presentedEpoch });
+    const opened = await sseOpen(current.ticket);
+    expect(opened.register).toHaveBeenCalledTimes(1);
+    expect(opened.register.mock.calls[0][0]).toMatchObject({ credentialEpoch: presentedEpoch, tenantId: TENANT });
+
+    // The row rotates (a renewal whose response this screen never received).
+    // The credential it still holds is the previous epoch, inside the window:
+    // HTTP and the socket accept it, and so does the event stream.
+    const rotatedAt = Date.now();
+    Object.assign(t.row, { credentialEpoch: presentedEpoch + 1, credentialEpochRotatedAt: new Date(rotatedAt) });
     invalidateDeviceCredentialCache();
-    const superseded = await t.controller.issueStreamTicket(SCREEN, bearer(paired.deviceToken));
-    // …but its ticket says which epoch asked, and the stream leg requires the live one.
-    expect(verifyStreamTicket(superseded.ticket)).toMatchObject({ ok: true, credentialEpoch: presentedEpoch });
-    const refused = await sseOpen(superseded.ticket);
-    expect(refused.res.status).toHaveBeenCalledWith(401);
-    expect(refused.sse.register).not.toHaveBeenCalled();
+    const held = await t.controller.issueStreamTicket(SCREEN, bearer(paired.deviceToken));
+    expect(verifyStreamTicket(held.ticket)).toMatchObject({ ok: true, credentialEpoch: presentedEpoch + 1, heldEpoch: presentedEpoch });
+    const inWindow = await sseOpen(held.ticket);
+    expect(inWindow.res.status).not.toHaveBeenCalled();
+    expect(inWindow.register).toHaveBeenCalledTimes(1);
+    expect(inWindow.register.mock.calls[0][0]).toMatchObject({ credentialEpoch: presentedEpoch });
+    expect(await inWindow.svc.tickRevocation()).toEqual([]);
+    expect(inWindow.res.ended).toBe(false);
+
+    // The window ends: the sweep closes the stream it held.
+    t.row.credentialEpochRotatedAt = new Date(rotatedAt - CREDENTIAL_EPOCH_GRACE_MS - 1_000);
+    expect((await inWindow.svc.tickRevocation()).length).toBe(1);
+    expect(inWindow.res.ended).toBe(true);
+
+    // Two epochs behind: no ticket at all.
+    Object.assign(t.row, { credentialEpoch: presentedEpoch + 2, credentialEpochRotatedAt: new Date() });
+    invalidateDeviceCredentialCache();
+    await expect(t.controller.issueStreamTicket(SCREEN, bearer(paired.deviceToken))).rejects.toMatchObject({ status: 401 });
+  });
+
+  it('a ticket naming a credential two epochs behind is refused at the stream leg even though its row epoch is current', async () => {
+    const t = setup();
+    const screen = await t.register();
+    await t.operatorPairs(screen.pairingCode);
+    const live = Number(t.row.credentialEpoch ?? 0) || 0;
+    Object.assign(t.row, { credentialEpoch: live + 2, credentialEpochRotatedAt: new Date() });
+    const { ticket } = mintStreamTicket(SCREEN, live + 2, Date.now(), live);
+    const sse = { register: jest.fn() };
+    const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis(), setHeader: jest.fn(), flushHeaders: jest.fn() };
+    const stream = new SseController(sse as any, t.prisma, t.redis);
+    (stream as any).logger = { warn: jest.fn(), log: jest.fn() };
+    await stream.sseStream(ticket, undefined, { headers: {} } as any, res);
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(sse.register).not.toHaveBeenCalled();
   });
 
   describe('the guard surface (the polling backstop)', () => {

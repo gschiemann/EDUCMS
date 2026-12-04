@@ -51,6 +51,8 @@ type State = {
   repair: boolean;
   registerBodies: Array<Record<string, unknown>>;
   statusCalls: number;
+  /** The manifest's `restoreCodeShownAt` ("Show code on screen" from the dashboard). */
+  restoreCodeShownAt?: number | null;
 };
 
 async function installMocks(page: Page, state: State) {
@@ -106,6 +108,7 @@ async function installMocks(page: Page, state: State) {
       tenantName: 'Holder Test Tenant',
       orientation: 'LANDSCAPE',
       isEmergency: false,
+      restoreCodeShownAt: state.restoreCodeShownAt ?? null,
       playlists: [{
         id: 'pl-1',
         name: 'One Image',
@@ -243,5 +246,21 @@ test.describe('the code on the glass belongs to this screen’s credential', () 
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('edu-show-stop-overlay')));
     await expect(content, 'playback resumes').toBeVisible({ timeout: 10_000 });
     await expect(page.getByTestId('player-restore-code')).toHaveCount(0);
+  });
+
+  test('3. "Show code on screen" puts the restore code over content, with no remote', async ({ page }) => {
+    test.setTimeout(150_000);
+    const state: State = { rowEpoch: 8, paired: true, repair: true, registerBodies: [], statusCalls: 0, restoreCodeShownAt: 1_780_000_000_000 };
+    await installWsStub(page);
+    await seedIdentity(page, tokenAt(8, { tenantId: TENANT_ID }));
+    await installMocks(page, state);
+
+    await page.goto('/player?fp=' + FINGERPRINT);
+    const content = page.locator('img[src*="holder.png"]');
+    await expect(content, 'content keeps playing').toBeVisible({ timeout: 60_000 });
+    // No key event, no operator surface: the manifest's request alone.
+    await expect(page.getByTestId('player-restore-code').first(), 'the code over live content').toHaveText('Restore code: K7QP2M', { timeout: 20_000 });
+    await expect(content, 'content stays on the glass under the chip').toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Playback Paused' })).toHaveCount(0);
   });
 });

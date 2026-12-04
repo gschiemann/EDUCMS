@@ -199,8 +199,8 @@ export function isPrePairDeviceClaim(decoded: unknown): boolean {
  *
  * Recognising a credential by its shape is enough to REFUSE it (above). It is
  * not enough to treat its holder as the holder of the row's pairing code:
- * before the marker existed, `register` handed the same code and an
- * equivalent credential to every caller that named the fingerprint. So the
+ * only a credential minted with the marker was issued under the one-holder
+ * rule (screens.controller.ts, `register`). So the
  * two places that let a holder keep its code, or exchange a credential whose
  * lifetime has lapsed, ask for the marker. A screen still holding an unmarked
  * one is issued a new code (and a marked credential) at its next register.

@@ -313,3 +313,49 @@ describe('OTA state RELAUNCH_BLOCKED — installed, but Android blocked the rela
     expect(prisma.client.screen.update).not.toHaveBeenCalled();
   });
 });
+
+describe('POST /screens/:id/restore-trust/show-code — the code on the glass without a remote (2026-12-04)', () => {
+  it('stamps ONLY the request column, scoped to the screen’s tenant, and writes an AuditLog row', async () => {
+    const { controller, prisma } = harness(screenRow());
+    const res = await controller.showRestoreCode(admin(), SCREEN_ID);
+
+    expect(Object.keys(writtenData(prisma))).toEqual(['trustRestoreCodeShownAt']);
+    expect(writtenData(prisma).trustRestoreCodeShownAt).toBeInstanceOf(Date);
+    expect(writtenWhere(prisma)).toEqual({ id: SCREEN_ID, tenantId: TENANT_ID });
+    expect(res).toMatchObject({ success: true, screenId: SCREEN_ID });
+    const audit = prisma.client.auditLog.create.mock.calls[0][0].data;
+    expect(audit).toMatchObject({ action: 'SCREEN_RESTORE_CODE_SHOWN', targetId: SCREEN_ID, tenantId: TENANT_ID, userId: 'user-1' });
+  });
+
+  it('is not a manifest-cache telemetry write — the request must reach the screen’s next poll', () => {
+    expect(SCREEN_TELEMETRY_ONLY_FIELDS.has('trustRestoreCodeShownAt')).toBe(false);
+  });
+
+  it('a screen outside the caller’s scope 404s and nothing is written', async () => {
+    const { controller, prisma } = harness(screenRow({ tenantId: 'tenant-elsewhere' }));
+    await expect(controller.showRestoreCode(admin(), SCREEN_ID)).rejects.toMatchObject({ status: 404 });
+    expect(prisma.client.screen.update).not.toHaveBeenCalled();
+  });
+
+  it('a REVOKED screen 409s and nothing is written', async () => {
+    const { controller, prisma } = harness(screenRow({ status: 'REVOKED' }));
+    await expect(controller.showRestoreCode(admin(), SCREEN_ID)).rejects.toMatchObject({ status: 409 });
+    expect(prisma.client.screen.update).not.toHaveBeenCalled();
+  });
+
+  it('an already-trusted screen with nothing waiting is a no-op', async () => {
+    const { controller, prisma } = harness(screenRow({ authState: 'PROVEN' }));
+    const res = await controller.showRestoreCode(admin(), SCREEN_ID);
+    expect(res).toMatchObject({ alreadyProven: true });
+    expect(prisma.client.screen.update).not.toHaveBeenCalled();
+  });
+
+  it('it rotates and renews nothing: the credential fields are untouched', async () => {
+    const { controller, prisma } = harness(screenRow());
+    await controller.showRestoreCode(admin(), SCREEN_ID);
+    const data = writtenData(prisma);
+    for (const k of ['credentialEpoch', 'credentialEpochRotatedAt', 'authState', 'trustRestoreCodeHash', 'tenantId', 'status']) {
+      expect(data).not.toHaveProperty(k);
+    }
+  });
+});

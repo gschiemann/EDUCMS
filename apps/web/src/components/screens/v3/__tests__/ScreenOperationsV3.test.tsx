@@ -626,6 +626,18 @@ describe('Restore trust', () => {
     });
   });
 
+  it('asks the screen to show its restore code, with no code and no remote needed (2026-12-04)', async () => {
+    const dialog = openActions('G43');
+    fireEvent.click(within(dialog).getByRole('button', { name: /Show code on screen/ }));
+    await waitFor(() => expect(apiFetchMock).toHaveBeenCalledTimes(1));
+    expect(apiFetchMock).toHaveBeenCalledWith('/screens/g43/restore-trust/show-code', { method: 'POST' });
+    await waitFor(() =>
+      expect(within(dialog).getByTestId('restore-trust-show-code-result')).toHaveTextContent(/next check-in/),
+    );
+    // It is not a restore: the Restore trust button still needs the code.
+    expect(within(dialog).getByRole('button', { name: /Restore trust/ })).toBeDisabled();
+  });
+
   it('sends nothing until a well-formed restore code is typed', () => {
     const dialog = openActions('G43');
     const button = within(dialog).getByRole('button', { name: /Restore trust/ });

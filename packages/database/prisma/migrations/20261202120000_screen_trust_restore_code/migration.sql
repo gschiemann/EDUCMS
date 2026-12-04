@@ -13,10 +13,11 @@
 -- because dev databases take the same shape through `pnpm db:push`.
 --
 -- ADDITIVE AND NON-DESTRUCTIVE:
---   * one NULLABLE column on "screens" with no default — catalogue-only in
+--   * two NULLABLE columns on "screens" with no default — catalogue-only in
 --     Postgres, instant at any row count, no table rewrite, no backfill;
 --   * nothing is dropped, renamed or rewritten.
--- Every existing row reads NULL = "no restore is waiting". The previous build
+-- Every existing row reads NULL = "no restore is waiting" and "never asked to
+-- show its code". The previous build
 -- ignores the column and runs unchanged against this database (rollback =
 -- redeploy the previous build).
 --
@@ -28,3 +29,8 @@ SET lock_timeout = '5s';
 
 ALTER TABLE "screens"
   ADD COLUMN IF NOT EXISTS "trust_restore_code_hash" TEXT;
+
+-- When an operator last asked the screen to show its restore code on its
+-- glass (2026-12-04). NULL = never asked.
+ALTER TABLE "screens"
+  ADD COLUMN IF NOT EXISTS "trust_restore_code_shown_at" TIMESTAMP(3);

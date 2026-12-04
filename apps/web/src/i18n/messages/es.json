@@ -2837,7 +2837,7 @@
       "trustBody": "Hay que restablecer la confianza de esta pantalla.",
       "trustButtonSub": "Necesita el código de restablecimiento que muestra la pantalla.",
       "trustCodeLabel": "Código de restablecimiento",
-      "trustCodeHelp": "Aparece en el aviso “Re-pair required” de la pantalla. Pulsa Atrás en el mando de la pantalla para verlo y escríbelo tal como aparece.",
+      "trustCodeHelp": "Aparece en el aviso “Re-pair required” de la pantalla. Pulsa Mostrar código en la pantalla (o Atrás en el mando de la pantalla) y escríbelo tal como aparece.",
       "trustRequested": "Solicitado. El aviso desaparece cuando la pantalla se conecte, normalmente en unos diez minutos.",
       "trustAlready": "Esta pantalla ya es de confianza. El aviso desaparece en su próxima conexión.",
       "offlineResyncNote": "Esta pantalla no responde. Revisa su alimentación y su red; se pondrá al día al reconectarse.",
@@ -2881,7 +2881,11 @@
       "alertWatchHintStamp": "Sello de la vigilancia nativa hace {age} · {faces, plural, one {# manifiesto} other {# manifiestos}}",
       "alertWatchHintObserve": "Modo observación: el acompañante registra veredictos y no envía nada",
       "liveLinkDown": "Conexión en vivo: caída desde hace {ago}. Los cambios siguen llegando cuando la pantalla consulta, cada pocos segundos.",
-      "liveLinkDownNoAge": "Conexión en vivo: caída. Los cambios siguen llegando cuando la pantalla consulta, cada pocos segundos."
+      "liveLinkDownNoAge": "Conexión en vivo: caída. Los cambios siguen llegando cuando la pantalla consulta, cada pocos segundos.",
+      "trustShowCode": "Mostrar código en la pantalla",
+      "trustShowCodeSub": "Muestra el código de restablecimiento en esta pantalla durante 10 minutos. No hace falta el mando.",
+      "trustShowCodeSent": "Solicitado. El código aparece en la pantalla en su próxima conexión, normalmente en unos diez minutos.",
+      "trustShowCodeFailed": "No se pudo pedir a la pantalla que muestre su código:"
     },
     "ops": {
       "noGroupAddress": "Sin dirección de grupo",

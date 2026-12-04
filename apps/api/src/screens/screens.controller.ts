@@ -1179,9 +1179,7 @@ export class ScreensController {
           // LIFETIME. A pairing splash does not renew its credential, so a
           // screen that waited longer than that for its operator arrived
           // here with a lapsed one and was told to re-pair straight after
-          // being paired. The lifetime was the only limit on that credential
-          // when every caller naming the fingerprint was issued the same
-          // one. It is now the holder's credential (see the unpaired branch
+          // being paired. The credential is the holder's (see the unpaired branch
           // below): signed by us, for this screen, at the epoch immediately
           // before the pair, inside the rotation window that follows the
           // pair. That is the whole test for the exchange, expired or not.
@@ -1358,7 +1356,7 @@ export class ScreensController {
               // Any proven renewal does the same — a row that is proven has
               // no restore waiting.
               ...(renewed && (existing as any).trustRestoreCodeHash != null
-                ? { trustRestoreCodeHash: null }
+                ? { trustRestoreCodeHash: null, trustRestoreCodeShownAt: null }
                 : {}),
             },
           });
@@ -1514,8 +1512,7 @@ export class ScreensController {
       //
       // The code on the glass is what an operator types to claim this screen,
       // and the credential issued WITH the code is what the screen exchanges
-      // for its paired credential afterwards. Both used to be handed, the
-      // same, to every caller that named the fingerprint.
+      // for its paired credential afterwards. Both belong to one holder.
       //
       // Now: a caller that shows the pre-pair credential we issued at the
       // row's CURRENT epoch is the holder — it gets the same code and a
@@ -1530,9 +1527,9 @@ export class ScreensController {
       // Expiry is ignored for the holder test (a screen that sat on the
       // splash overnight is still the holder); a lapsed credential opens
       // nothing else. The credential must carry the `prepair` marker: one
-      // recognised only by its shape was minted when every caller got the
-      // same code, so it does not show which caller is the holder. Its
-      // holder gets a new code once, and a marked credential with it.
+      // recognised only by its shape was minted before this rule, so it does
+      // not name a holder. Its holder gets a new code once, and a marked
+      // credential with it.
       //
       // FAILURE DIRECTION. A screen whose code was replaced shows a code the
       // pair endpoint refuses ("invalid code"). The status poll carries the
@@ -1757,12 +1754,16 @@ export class ScreensController {
         HttpStatus.UNAUTHORIZED,
       );
     }
-    // 2026-12-02 — stamped with the epoch the PRESENTED credential carries,
-    // not the live row's. The stream leg requires the ticket's epoch to equal
-    // the live one, so a credential accepted here only through the rotation
-    // window cannot obtain a stream that is then judged as current. (The
-    // HMAC header carries no epoch; it proves a server-side secret.)
-    const { ticket, expiresAt } = mintStreamTicket(id, auth.presentedEpoch ?? auth.screen.credentialEpoch);
+    // 2026-12-04 — the ticket carries two epochs: the live row's (the stream
+    // leg requires it to equal the current one, strictly) and the one the
+    // PRESENTED credential carries. The stream is registered under the
+    // presented one, so a credential accepted here through the rotation
+    // window gets its stream, and the sweep closes that stream when the
+    // window ends — the same lifetime the credential has on every other
+    // transport. (The HMAC header carries no epoch; it proves a server-side
+    // secret, and its stream is held at the live epoch.)
+    const liveEpoch = Number(auth.screen.credentialEpoch ?? 0) || 0;
+    const { ticket, expiresAt } = mintStreamTicket(id, liveEpoch, Date.now(), auth.presentedEpoch ?? liveEpoch);
     return { ticket, expiresAt, expiresInMs: expiresAt - Date.now() };
   }
 
@@ -4045,6 +4046,7 @@ export class ScreensController {
                 authStateChangedAt: new Date(),
                 // A pair is a new start: no restore is waiting on this row.
                 trustRestoreCodeHash: null,
+                trustRestoreCodeShownAt: null,
               } as any,
               include: { screenGroup: { select: { id: true, name: true } } },
             });
@@ -5967,7 +5969,7 @@ export class ScreensController {
       throw new HttpException(
         {
           code: 'SCREEN_RESTORE_CODE_REQUIRED',
-          message: 'Enter the restore code shown on the screen. Press Back on the screen’s remote to see it.',
+          message: 'Enter the restore code shown on the screen. Use Show code on screen, or press Back on the screen’s remote, to see it.',
         },
         HttpStatus.BAD_REQUEST,
       );
@@ -6014,6 +6016,92 @@ export class ScreensController {
       screenId: id,
       message:
         'Trust restored — the screen re-proves its credential on its next check-in (within ~10 minutes).',
+    };
+  }
+
+  /**
+   * POST /screens/:id/restore-trust/show-code — ask the screen to show its
+   * restore code on its glass (2026-12-04).
+   *
+   * Restore trust needs the code the screen shows. Without this request the
+   * code is on the glass only on an operator surface (the Back menu, the
+   * splash) or in the first minutes after boot, which a screen with no
+   * remote, or the second side of a double-sided unit, cannot reach. This
+   * stamps `trustRestoreCodeShownAt`; the manifest carries that stable value
+   * as `restoreCodeShownAt`, and a screen holding a restore code shows it
+   * over its content for a bounded time after it first sees a NEW value
+   * (value identity, never a clock comparison — `restoreCodeRequest.ts` in
+   * the web player). Never over an alert. Nothing is renewed or rotated
+   * here; the code grants nothing until an operator types it into Restore
+   * trust.
+   *
+   * Same scope, roles and answers as Restore trust: out-of-scope ids 404, a
+   * REVOKED screen 409s, an already-trusted screen with nothing waiting is a
+   * no-op. Every request writes an AuditLog row.
+   */
+  @UseGuards(JwtAuthGuard, RbacGuard)
+  @Post(':id/restore-trust/show-code')
+  @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN)
+  async showRestoreCode(@Request() req: any, @Param('id') id: string) {
+    const callerTenantId = req.user?.tenantId as string | undefined;
+    if (!callerTenantId) {
+      throw new HttpException(
+        { code: 'SCREEN_NO_TENANT_CONTEXT', message: 'No tenant context' },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const screen = await this.prisma.client.screen.findFirst({
+      where: { id, tenantId: { in: await this.readableTenantIds(callerTenantId) } },
+      select: {
+        id: true, name: true, tenantId: true, status: true, authState: true,
+        credentialEpochRotatedAt: true, trustRestoreCodeHash: true,
+      } as any,
+    });
+    if (!screen) throw new HttpException({ code: 'SCREEN_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
+    if ((screen as any).status === 'REVOKED') {
+      throw new HttpException(
+        {
+          code: 'SCREEN_CREDENTIAL_REVOKED',
+          message: 'This screen’s credential was revoked. Re-pair it with a fresh pairing code — restoring trust cannot undo a revoke.',
+        },
+        HttpStatus.CONFLICT,
+      );
+    }
+    const restoreWaiting = restoreIsWaiting(
+      (screen as any).trustRestoreCodeHash,
+      (screen as any).credentialEpochRotatedAt,
+      Date.now(),
+      CREDENTIAL_EPOCH_GRACE_MS,
+    );
+    if (((screen as any).authState ?? null) === 'PROVEN' && !restoreWaiting) {
+      return {
+        success: true,
+        alreadyProven: true,
+        screenId: id,
+        message: 'This screen’s credential is already fully trusted — nothing to restore.',
+      };
+    }
+    const shownAt = new Date();
+    await this.prisma.client.screen.update({
+      where: { id, tenantId: (screen as any).tenantId },
+      data: { trustRestoreCodeShownAt: shownAt } as any,
+    });
+    await this.prisma.client.auditLog.create({
+      data: {
+        action: 'SCREEN_RESTORE_CODE_SHOWN',
+        targetType: 'screen',
+        targetId: id,
+        tenantId: (screen as any).tenantId!,
+        userId: req.user.id,
+        details: JSON.stringify({ screenName: (screen as any).name }),
+      },
+    }).catch(() => { /* audit best-effort — mirrors restoreTrust */ });
+    if ((screen as any).tenantId) this.notifySync((screen as any).tenantId);
+    return {
+      success: true,
+      screenId: id,
+      shownAt: shownAt.toISOString(),
+      message: 'The screen shows its restore code on its next check-in, for 10 minutes.',
     };
   }
 
@@ -7563,6 +7651,12 @@ export class ScreensController {
           refreshRequestedAt: screen.pendingRefreshAt
             ? new Date(screen.pendingRefreshAt as Date).getTime()
             : null,
+          // Restore code request (2026-12-04) — a stable column value, set only by
+          // an operator's "Show code on screen"; acknowledged by value on the
+          // player (restoreCodeRequest.ts). Older players ignore it.
+          restoreCodeShownAt: (screen as any).trustRestoreCodeShownAt
+            ? new Date((screen as any).trustRestoreCodeShownAt).getTime()
+            : null,
           // Who asked (never-interrupt, 2026-10-10) — null exactly when the
           // value above is, so the hashed body stays stable between edges.
           refreshRequestedBy: refreshRequestedBy(
@@ -7916,6 +8010,12 @@ export class ScreensController {
         refreshRequestedAt: (screen as any).pendingRefreshAt
           ? new Date((screen as any).pendingRefreshAt).getTime()
           : null,
+        // Restore code request (2026-12-04) — a stable column value, set only by
+        // an operator's "Show code on screen"; acknowledged by value on the
+        // player (restoreCodeRequest.ts). Older players ignore it.
+        restoreCodeShownAt: (screen as any).trustRestoreCodeShownAt
+          ? new Date((screen as any).trustRestoreCodeShownAt).getTime()
+          : null,
         // Who asked (never-interrupt, 2026-10-10) — same contract as the
         // scoreboard branch: null exactly when the value above is.
         refreshRequestedBy: refreshRequestedBy(
@@ -8267,6 +8367,12 @@ export class ScreensController {
       // command edges only). Older players ignore unknown manifest keys.
       refreshRequestedAt: (screen as any).pendingRefreshAt
         ? new Date((screen as any).pendingRefreshAt).getTime()
+        : null,
+      // Restore code request (2026-12-04) — a stable column value, set only by
+      // an operator's "Show code on screen"; acknowledged by value on the
+      // player (restoreCodeRequest.ts). Older players ignore it.
+      restoreCodeShownAt: (screen as any).trustRestoreCodeShownAt
+        ? new Date((screen as any).trustRestoreCodeShownAt).getTime()
         : null,
       // Who asked (never-interrupt, 2026-10-10): 'operator' reloads as it
       // always has; a painting, fetching screen declines 'system'. Older

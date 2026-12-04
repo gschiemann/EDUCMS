@@ -202,6 +202,15 @@ import {
 // (the dashboard chip + every operator surface still say it, forever); only
 // the PERMANENT placement over live public content is retired. Pure module.
 import { shouldShowRepairChip, REPAIR_CHIP_BOOT_WINDOW_MS } from './repairChipPolicy';
+import {
+  NO_RESTORE_CODE_REQUEST,
+  RESTORE_CODE_SHOW_MS,
+  acknowledgeRestoreCodeRequest,
+  foldRestoreCodeRequest,
+  restoreCodeRequestOpen,
+  shouldShowRequestedRestoreCode,
+  type RestoreCodeRequestState,
+} from './restoreCodeRequest';
 import { shouldRefreshPairingCode } from './pairingCodeFreshness';
 // 2026-08-25 — ONE definition of "which page bundle am I running", shared by
 // the bundle-drift detector (which compares it) and the render-proof POST
@@ -4222,6 +4231,21 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   // the operator can type it into "Restore trust"; the server renews only the
   // credential that carries the code that was typed.
   const [restoreCode, setRestoreCode] = useState<string | null>(null);
+  // 2026-12-04 — "Show code on screen" from the dashboard
+  // (`restoreCodeShownAt` in the manifest, restoreCodeRequest.ts): shows the
+  // code over content for a bounded time, for a screen with no remote or a
+  // second side. Value identity on the page's monotonic clock.
+  const [restoreCodeRequest, setRestoreCodeRequest] = useState<RestoreCodeRequestState>(NO_RESTORE_CODE_REQUEST);
+  const restoreCodeStorage = useCallback(() => window.localStorage, []);
+  useEffect(() => {
+    if (!restoreCodeRequestOpen(restoreCodeRequest, performance.now())) return;
+    const remaining = Math.max(0, RESTORE_CODE_SHOW_MS - (performance.now() - (restoreCodeRequest.openedAt ?? 0)));
+    const timer = setTimeout(() => {
+      acknowledgeRestoreCodeRequest(restoreCodeRequest, restoreCodeStorage);
+      setRestoreCodeRequest((prev) => (prev === restoreCodeRequest ? { value: prev.value, openedAt: null } : prev));
+    }, remaining + 50);
+    return () => clearTimeout(timer);
+  }, [restoreCodeRequest, restoreCodeStorage]);
   const applyRepairVerdict = useCallback((data: any) => {
     const needsRePair = data?.requiresRePair === true;
     repairRequiredRef.current = needsRePair;
@@ -8854,6 +8878,8 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
         // value is either already acked or pointless offline). Runs AFTER the
         // apply above, so the alert it waits for (FLT-09) is this manifest's.
         runDurableRefreshNow(manifest);
+        // "Show code on screen" (restoreCodeRequest.ts) — live manifests only.
+        setRestoreCodeRequest((prev) => foldRestoreCodeRequest(prev, manifest, performance.now(), () => window.localStorage));
         // Screen diagnostics (2026-11-08, screenDiagnostics.ts): an open self-test
         // rides the manifest too; fire-and-forget, never touches playback.
         onLiveManifestApplied(manifest, { apiRoot: getApiRoot(), token: getDeviceToken(), screenId });
@@ -13327,7 +13353,18 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   // `onOperatorSurface` is decided per render exit, not once, because two of
   // the exits (the template branch and the main return) can be showing EITHER
   // live content or a diagnostic view depending on state.
+  // The operator asked from the dashboard to see the code (restoreCodeRequest.ts):
+  // shown over content and through quiet glass for its bounded window — never
+  // while any alert is up, never in a preview.
+  const restoreCodeRequested = shouldShowRequestedRestoreCode({
+    repairRequired,
+    restoreCode,
+    requestOpen: restoreCodeRequestOpen(restoreCodeRequest, performance.now()),
+    alertUp: emergencyUp,
+    preview: isPreviewMode(),
+  });
   const renderRepairRequiredChip = (onOperatorSurface: boolean) =>
+    restoreCodeRequested ? repairRequiredChipNode :
     !glassQuiet &&
     !unsignedWsTokenWarning &&
     shouldShowRepairChip({

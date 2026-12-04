@@ -30,7 +30,7 @@ import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } fr
 import { useMutation } from '@tanstack/react-query';
 import {
   AlertTriangle, ArrowRight, ChevronDown, ChevronRight,
-  ExternalLink, Loader2, Moon, RefreshCw, Settings2, ShieldCheck, Trash2, Wifi, WifiOff, X,
+  ExternalLink, Loader2, Monitor, Moon, RefreshCw, Settings2, ShieldCheck, Trash2, Wifi, WifiOff, X,
 } from 'lucide-react';
 import { useOverlayLock } from '@/hooks/use-overlay-lock';
 import { apiFetch } from '@/lib/api-client';
@@ -265,6 +265,20 @@ export function ScreenDetailDrawer({
       ),
   });
   const [restoreCodeDraft, setRestoreCodeDraft] = useState('');
+  /**
+   * POST /screens/:id/restore-trust/show-code (2026-12-04) — asks the screen
+   * to show its restore code over its content for 10 minutes, for a screen
+   * with no remote or a second side. Grants nothing by itself.
+   */
+  const showRestoreCode = useMutation({
+    meta: { suppressGlobalError: true },
+    mutationFn: (screenId: string) =>
+      apiFetch<{ success: boolean; alreadyProven?: boolean }>(
+        `/screens/${screenId}/restore-trust/show-code`,
+        { method: 'POST' },
+      ),
+  });
+  const [showCodeState, setShowCodeState] = useState<{ screenId: string; ok: boolean; message?: string } | null>(null);
   /** Same shape the server accepts: 6-8 letters and digits, spaces ignored. */
   const restoreCodeValue = restoreCodeDraft.replace(/[\s-]/g, '').toUpperCase();
   const restoreCodeReady = /^[A-Z0-9]{6,8}$/.test(restoreCodeValue);
@@ -924,6 +938,45 @@ export function ScreenDetailDrawer({
                     <p className="text-[12.5px] font-semibold text-amber-900 leading-snug">
                       {t('screens.drawer.trustBody')}
                     </p>
+                    <button
+                      type="button"
+                      data-testid="restore-trust-show-code"
+                      onClick={() => {
+                        if (!canControl || showRestoreCode.isPending) return;
+                        const id = screen.id;
+                        showRestoreCode.mutate(id, {
+                          onSuccess: () => {
+                            setShowCodeState({ screenId: id, ok: true });
+                            setAnnouncement(t('screens.drawer.trustShowCodeSent'));
+                          },
+                          onError: (e) => setShowCodeState({ screenId: id, ok: false, message: e?.message || '' }),
+                        });
+                      }}
+                      disabled={!canControl || showRestoreCode.isPending}
+                      className="mt-3 w-full flex items-center px-3.5 py-2.5 rounded-xl text-left text-[12.5px] font-bold text-amber-950 border border-amber-300 bg-white disabled:opacity-70"
+                    >
+                      {showRestoreCode.isPending ? (
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0 mr-3" aria-hidden />
+                      ) : (
+                        <Monitor className="w-4 h-4 shrink-0 mr-3" aria-hidden />
+                      )}
+                      <span className="flex-1 min-w-0">
+                        {t('screens.drawer.trustShowCode')}
+                        <span className="block text-[11px] font-semibold text-amber-900/80 mt-0.5">
+                          {t('screens.drawer.trustShowCodeSub')}
+                        </span>
+                      </span>
+                    </button>
+                    {showCodeState?.screenId === screen.id && (
+                      <p
+                        data-testid="restore-trust-show-code-result"
+                        className={`mt-2 text-[11.5px] font-semibold leading-snug ${showCodeState.ok ? 'text-amber-900' : 'text-rose-700'}`}
+                      >
+                        {showCodeState.ok
+                          ? t('screens.drawer.trustShowCodeSent')
+                          : `${t('screens.drawer.trustShowCodeFailed')} ${showCodeState.message ?? ''}`}
+                      </p>
+                    )}
                     <label
                       htmlFor={restoreCodeInputId}
                       className="mt-3 block text-[11.5px] font-bold text-amber-900"

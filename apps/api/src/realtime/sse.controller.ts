@@ -4,7 +4,7 @@ import { SseService } from './sse.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from './redis.service';
 import { verifyStreamTicket } from '../screens/stream-ticket';
-import { admitDeviceCredential } from '../screens/device-auth';
+import { admitDeviceCredential, isEpochAcceptable } from '../screens/device-auth';
 
 /**
  * SSE realtime endpoint — Sprint 11 Phase B.
@@ -153,10 +153,26 @@ export class SseController {
         res.status(401).json({ error: 'invalid ticket' });
         return;
       }
+      // The credential that asked for the ticket (2026-12-04). Inside the
+      // rotation window that is the previous epoch; it must still be
+      // acceptable now, and the stream is held under it so the sweep closes
+      // the stream when that window ends.
+      if (
+        !isEpochAcceptable(verdict.heldEpoch, {
+          credentialEpoch: liveEpoch,
+          credentialEpochRotatedAt: screen.credentialEpochRotatedAt ?? null,
+        })
+      ) {
+        this.logger.warn(
+          `[SSE] ticket rejected: held epoch ${verdict.heldEpoch} not acceptable at live ${liveEpoch} (screen ${verdict.screenId})`,
+        );
+        res.status(401).json({ error: 'invalid ticket' });
+        return;
+      }
       deviceId = verdict.screenId;
       tenantId = screen.tenantId;
       groupId = screen.screenGroupId ?? null;
-      credentialEpoch = liveEpoch;
+      credentialEpoch = verdict.heldEpoch;
     } else if (token) {
       // ── Legacy device-JWT admission (see the file header) ──────────────
       if (!this.warnedLegacyToken) {

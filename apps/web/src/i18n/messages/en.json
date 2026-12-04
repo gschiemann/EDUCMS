@@ -2837,7 +2837,7 @@
       "trustBody": "This screen needs its trust restored.",
       "trustButtonSub": "Needs the restore code shown on the screen.",
       "trustCodeLabel": "Restore code",
-      "trustCodeHelp": "Shown on the screen’s “Re-pair required” notice. Press Back on the screen’s remote to see it, then type it exactly as shown.",
+      "trustCodeHelp": "Shown on the screen’s “Re-pair required” notice. Press Show code on screen below (or Back on the screen’s remote), then type it exactly as shown.",
       "trustRequested": "Requested. The badge clears once the screen checks in, usually within ten minutes.",
       "trustAlready": "This screen is already trusted. The badge clears at its next check-in.",
       "offlineResyncNote": "This screen isn't answering. Check its power and network; it catches up when it reconnects.",
@@ -2881,7 +2881,11 @@
       "alertWatchHintStamp": "Native watch stamped {age} ago · {faces, plural, one {# manifest} other {# manifests}}",
       "alertWatchHintObserve": "Observe mode — the companion records verdicts and sends nothing",
       "liveLinkDown": "Live connection: down since {ago} ago. Changes still arrive on the screen’s own check-in, every few seconds.",
-      "liveLinkDownNoAge": "Live connection: down. Changes still arrive on the screen’s own check-in, every few seconds."
+      "liveLinkDownNoAge": "Live connection: down. Changes still arrive on the screen’s own check-in, every few seconds.",
+      "trustShowCode": "Show code on screen",
+      "trustShowCodeSub": "Puts the restore code on this screen for 10 minutes. No remote needed.",
+      "trustShowCodeSent": "Requested. The code appears on the screen at its next check-in, usually within ten minutes.",
+      "trustShowCodeFailed": "Couldn’t ask the screen to show its code:"
     },
     "ops": {
       "noGroupAddress": "No group address",

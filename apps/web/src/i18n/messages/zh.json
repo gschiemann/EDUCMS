@@ -2837,7 +2837,7 @@
       "trustBody": "需要恢复此屏幕的信任。",
       "trustButtonSub": "需要屏幕上显示的恢复码。",
       "trustCodeLabel": "恢复码",
-      "trustCodeHelp": "显示在屏幕的“Re-pair required”提示中。按屏幕遥控器上的返回键即可看到，请按显示内容原样输入。",
+      "trustCodeHelp": "显示在屏幕的“Re-pair required”提示中。点击下方的“在屏幕上显示恢复码”（或按屏幕遥控器上的返回键），然后按显示内容原样输入。",
       "trustRequested": "已请求。屏幕连接后此标记会消失，通常在十分钟内。",
       "trustAlready": "此屏幕已受信任。此标记会在下次连接时消失。",
       "offlineResyncNote": "此屏幕没有响应。请检查其电源和网络；重新连接后会自动更新。",
@@ -2881,7 +2881,11 @@
       "alertWatchHintStamp": "原生监视 {age}前打过标记 · {faces, plural, one {# 个清单} other {# 个清单}}",
       "alertWatchHintObserve": "观察模式——伴随程序记录判定，不发送任何操作",
       "liveLinkDown": "实时连接：已断开 {ago}。屏幕每隔几秒自行签到时，更改仍会送达。",
-      "liveLinkDownNoAge": "实时连接：已断开。屏幕每隔几秒自行签到时，更改仍会送达。"
+      "liveLinkDownNoAge": "实时连接：已断开。屏幕每隔几秒自行签到时，更改仍会送达。",
+      "trustShowCode": "在屏幕上显示恢复码",
+      "trustShowCodeSub": "在此屏幕上显示恢复码 10 分钟，无需遥控器。",
+      "trustShowCodeSent": "已请求。屏幕下次连接时会显示恢复码，通常在十分钟内。",
+      "trustShowCodeFailed": "无法让屏幕显示恢复码："
     },
     "ops": {
       "noGroupAddress": "无分组地址",
