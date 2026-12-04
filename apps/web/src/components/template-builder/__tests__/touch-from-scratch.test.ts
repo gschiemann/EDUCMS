@@ -308,6 +308,36 @@ describe('Preview draws the operator\'s text styles, as the screen does', () => 
     expect(css).toContain('background-color: #3b82f6 !important');
     expect(css).toContain('[data-preview-zone="z1"] [data-field="label"]');
   });
+  it('a field key with a backslash or a quote cannot end the attribute selector', () => {
+    // `a\"] *{x:y} [b="` un-escaped (or with only the quote escaped) closes the
+    // string after the backslash and injects a rule.
+    const hostile = 'a\\"] * { color: red } [b="';
+    const css = buildZoneStyleCss('[data-preview-zone="z1"]', 'TEXT', { _styles: { [hostile]: { color: 'blue' }, 'back\\slash': { color: 'green' } } });
+    // Backslash and quote are written as CSS hex escapes; neither survives raw inside the value.
+    expect(css).toContain('[data-field="a\\5c \\22 ] * { color: red } [b=\\22 "]');
+    expect(css).toContain('[data-field="back\\5c slash"]');
+    for (const line of css.split('\n')) {
+      const value = line.slice(line.indexOf('[data-field="') + '[data-field="'.length);
+      const end = value.indexOf('"]');
+      const inside = value.slice(0, end);
+      expect(inside).not.toMatch(/"/);
+      expect(inside.replace(/\\[0-9a-f]+ /g, '')).not.toContain('\\');
+    }
+    // The browser reads the selector back as the original key.
+    const sheet = document.createElement('style');
+    sheet.textContent = css;
+    document.head.appendChild(sheet);
+    const host = document.createElement('div');
+    host.setAttribute('data-preview-zone', 'z1');
+    const field = document.createElement('span');
+    field.setAttribute('data-field', hostile);
+    host.appendChild(field);
+    document.body.appendChild(host);
+    const selector = `[data-preview-zone="z1"] [data-field="${css.split('[data-field="')[1].split('"]')[0]}"]`;
+    expect(document.querySelector(selector)).toBe(field);
+    sheet.remove();
+    host.remove();
+  });
   it('nothing set → no CSS; a transparent background is not a background', () => {
     expect(buildZoneStyleCss('[x]', 'TEXT', {})).toBe('');
     expect(buildZoneStyleCss('[x]', 'TEXT', { bgColor: 'transparent' })).toBe('');

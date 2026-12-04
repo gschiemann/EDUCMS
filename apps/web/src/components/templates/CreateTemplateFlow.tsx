@@ -45,6 +45,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { Segmented } from '@/components/ui/segmented';
 import {
   ArrowLeft, ChevronDown, ChevronRight, ImageIcon, Loader2, Monitor,
   Plus, Search, Smartphone, Sparkles, X,
@@ -261,33 +262,24 @@ export function CreateTemplateFlow(props: CreateTemplateFlowProps) {
         </p>
       </fieldset>
 
-      <fieldset className="space-y-2" data-create-touch="true">
-        <legend className="block text-[13px] font-semibold text-slate-700">{tTouch('createQuestion')}</legend>
-        <div className="grid grid-cols-2 gap-3">
-          {([
-            { key: false, title: tTouch('createNo'), hint: tTouch('createNoHint') },
-            { key: true, title: tTouch('createYes'), hint: tTouch('createYesHint') },
-          ]).map(({ key, title, hint }) => {
-            const active = touch === key;
-            return (
-              <button
-                key={String(key)}
-                type="button"
-                onClick={() => setTouch(key)}
-                aria-pressed={active}
-                className={`flex flex-col items-start gap-0.5 rounded-xl border-2 px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 motion-reduce:transition-none ${
-                  active
-                    ? 'border-indigo-400 bg-indigo-50 text-indigo-700'
-                    : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-200 hover:bg-slate-50'
-                }`}
-              >
-                <span className="text-sm font-bold">{title}</span>
-                <span className="text-[11px] leading-tight opacity-70">{hint}</span>
-              </button>
-            );
-          })}
-        </div>
-      </fieldset>
+      {/* A choose-one of two: the shared Segmented control (role="radiogroup",
+          arrow keys), with the chosen answer explained underneath. */}
+      <div className="space-y-2" data-create-touch="true">
+        <p className="block text-[13px] font-semibold text-slate-700">{tTouch('createQuestion')}</p>
+        <Segmented
+          value={touch ? 'yes' : 'no'}
+          onChange={(v) => setTouch(v === 'yes')}
+          ariaLabel={tTouch('createQuestion')}
+          fullWidthOnMobile
+          options={[
+            { value: 'no', label: tTouch('createNo') },
+            { value: 'yes', label: tTouch('createYes') },
+          ]}
+        />
+        <p className="text-[11px] text-slate-500" aria-live="polite">
+          {touch ? tTouch('createYesHint') : tTouch('createNoHint')}
+        </p>
+      </div>
 
       {/* ── Advanced: nothing removed, just no longer asked first ─────── */}
       <div className="rounded-xl border border-slate-200">

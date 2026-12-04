@@ -10,6 +10,7 @@
  * because Preview's promise is "what the screen will show".
  */
 import { buildTextStyleRules, buildFieldOnlyStyleRules, textBoxRadius } from './text-style-contract';
+import { cssStringValue } from '@/components/template-builder/css-string-value';
 
 function bgRule(config: Record<string, unknown>): string | null {
   const bg = typeof config.bgColor === 'string' && config.bgColor.trim();
@@ -35,7 +36,10 @@ export function buildZoneStyleCss(zoneSelector: string, widgetType: string | und
     const rules = buildTextStyleRules(fieldStyle);
     const fieldOnly = buildFieldOnlyStyleRules(fieldStyle);
     if (!rules.length && !fieldOnly.length) continue;
-    const sel = `${zoneSelector} [data-field="${fieldKey.replace(/"/g, '\\"')}"]`;
+    // A field key is saved data: escape everything that could end the quoted
+    // attribute value — the backslash first of all, or `\"` in a key would
+    // close the string — with the escaper the builder canvas already uses.
+    const sel = `${zoneSelector} [data-field="${cssStringValue(fieldKey)}"]`;
     if (rules.length) chunks.push(`${sel}, ${sel} *:not(svg):not(svg *) { ${rules.join('; ')} }`);
     if (fieldOnly.length) chunks.push(`${sel} { ${fieldOnly.join('; ')} }`);
   }

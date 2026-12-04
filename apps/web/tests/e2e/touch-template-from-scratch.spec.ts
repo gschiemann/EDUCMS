@@ -303,7 +303,9 @@ test.describe('a basic user builds a touch template from scratch', () => {
       await page.getByRole('button', { name: /Full HD.*Portrait.*1080×1920/ }).click();
       const touch = page.locator('[data-create-touch]');
       await expect(touch).toContainText('Will people touch this screen?');
-      await touch.getByRole('button', { name: /Yes, a touch screen/ }).click();
+      const yes = touch.getByRole('radio', { name: /Yes, a touch screen/ });
+      await yes.click();
+      await expect(yes).toBeChecked();
       await page.getByRole('button', { name: /^Continue/ }).click();
       await page.getByRole('button', { name: /Start from blank/ }).click();
       await page.waitForURL(new RegExp(`/templates/builder/${TPL}`), { timeout: 60_000 });

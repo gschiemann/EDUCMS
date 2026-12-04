@@ -3,6 +3,7 @@
 import { isAutomaticPublicData } from '../widgets/widget-data-capabilities';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useRouter, useParams } from 'next/navigation';
+import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
 import { FAN_CAM_TITLE_NOT_SCHOOL_SAFE } from '@cms/api-types';
 import {
@@ -56,10 +57,16 @@ import { ScenesPanel } from './ScenesPanel';
 import { PageStrip, EmptyPageHint } from './PageStrip';
 import { isInteractiveTemplate } from './pages';
 import { PropertiesPanel } from './PropertiesPanel';
-import { BrandKitPanel } from './BrandKitPanel';
 import { SuggestionsPanel } from './SuggestionsPanel';
 import { BackgroundPanel } from './BackgroundPanel';
-import { TemplatePreviewModal } from './TemplatePreviewModal';
+// 2026-12-04 — the Brand tab and the fullscreen Preview are not on the
+// builder's first paint: one is a tab the operator has to open, the other a
+// dialog. Loaded on demand so the builder's own chunk stays under the
+// per-chunk ceiling (tools/check-bundle-budget.cjs). `ssr: false`, nothing
+// while loading: the Brand tab's body appears a moment after its tab, and
+// Preview opens when its chunk has arrived (it is fetched as the builder mounts).
+const BrandKitPanel = dynamic(() => import('./BrandKitPanel').then((m) => ({ default: m.BrandKitPanel })), { ssr: false, loading: () => null });
+const TemplatePreviewModal = dynamic(() => import('./TemplatePreviewModal').then((m) => ({ default: m.TemplatePreviewModal })), { ssr: false, loading: () => null });
 import { useUpdateTemplate, useUpdateTemplateZones, useCreateTemplate, useTemplateVersions, useRestoreTemplateVersion } from '@/hooks/use-api';
 import { apiFetch } from '@/lib/api-client';
 import { appConfirm, appPrompt } from '@/components/ui/app-dialog';
