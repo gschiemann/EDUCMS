@@ -270,7 +270,8 @@ describe('customers see a plain note at /settings/player', () => {
   it('says VenueOS manages updates, offers Screens, and shows no rollout controls', () => {
     role = 'SCHOOL_ADMIN';
     renderPage(ScreenUpdatesNotePage);
-    expect(screen.getByText('VenueOS keeps your screens up to date')).toBeInTheDocument();
+    // The page title is the shell's ("Screen updates"); the lead says who manages them.
+    expect(screen.getByTestId('settings-page-lead')).toHaveTextContent('Screen software updates are managed by VenueOS');
     expect(screen.getByRole('link', { name: /Open Screens/ })).toHaveAttribute('href', '/t1/screens');
     expect(screen.queryByText(/cohort|soak|canary/i)).toBeNull();
     expect(screen.queryByTestId('screen-updates-owner-link')).toBeNull();

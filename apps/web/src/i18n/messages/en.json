@@ -638,12 +638,15 @@
     },
     "aiVoice": {
       "title": "Brand voice",
-      "description": "One or two sentences on how your copy should sound. Every AI feature —",
+      "description": "One or two sentences on how your copy should sound. Every AI feature writes in this voice.",
       "placeholder": "e.g. Warm and plainspoken, a little playful, proud of our community. Never corporate or stiff.",
       "saveButton": "Save voice",
-      "saveFailed": "Could not save. Try again."
+      "saveFailed": "Could not save. Try again.",
+      "fieldLabel": "How your copy should sound"
     },
     "approval": {
+      "appliedOn": "Approval is on. An admin reviews content before it goes live.",
+      "appliedOff": "Approval is off. Content goes live when it is published.",
       "title": "Require approval before content goes live",
       "description": "When on, an Editor’s publish is sent to the review queue for an",
       "turnOffTitle": "Turn off the approval gate",
@@ -840,7 +843,6 @@
       "statusError": "Error",
       "save": "Save changes",
       "saveCount": "Save {count, plural, one {# change} other {# changes}}",
-      "noChanges": "No changes",
       "discard": "Discard",
       "allSettings": "All settings",
       "palettePlaceholder": "Search settings — try “logo” or “invite”",
@@ -911,7 +913,7 @@
         "support": "VenueOS support"
       },
       "tabsLabel": "{area} pages",
-      "details": "Details",
+      "tabSelectLabel": "Page",
       "detailsLabel": "More about this page",
       "searchButton": "Search settings",
       "noAccessBodyAccount": "Your administrators manage this. Your own profile, password and sign-in are in My account.",
@@ -1128,8 +1130,16 @@
       },
       "errorSummaryTitle": "Could not save",
       "paletteEmptyHelp": "Search Help instead",
-      "tabsScrollMore": "Show more pages",
-      "tabsScrollBack": "Show earlier pages"
+      "skipToContent": "Skip to the settings on this page",
+      "activityFor": "See {category} activity",
+      "unsaved": "You have unsaved changes.",
+      "saveBarLabel": "Unsaved changes",
+      "saveFailedBar": "Not saved. Check the message on this page, then try again.",
+      "saveRetry": "Try again",
+      "undo": "Undo",
+      "undone": "Change undone.",
+      "undoFailed": "Could not undo that change.",
+      "applyFailed": "Could not save that change."
     },
     "cc": {
       "emergency": {

@@ -24,6 +24,7 @@
 
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { useSettingsSave } from '@/components/settings/shell/SettingsShellContext';
 import { apiFetch } from '@/lib/api-client';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { Sparkles, Key, Loader2, Check, AlertCircle, Trash2, Eye, EyeOff } from 'lucide-react';
@@ -172,10 +173,24 @@ export function AiKeyCard({
       await load();
     } catch (e: any) {
       setMsg({ kind: 'err', text: e?.message || t('settings.ai.saveKeyFailed') });
+      // Rejects so the page's Save bar can say the key was not saved. The
+      // card's own button (outside Settings) swallows it below.
+      throw e;
     } finally {
       setSaving(false);
     }
   };
+
+  // One save rule (2026-12-04): on a Settings page a typed key is saved by
+  // the page's Save bar and covered by the leave-page prompt — the key is
+  // still TESTED before it is stored, exactly as before. The card draws its
+  // own "Test and save" only when it is rendered outside the Settings shell.
+  const { managed } = useSettingsSave('ai-key', {
+    dirty: apiKey.trim().length > 0,
+    saving,
+    onSave: handleSave,
+    onDiscard: () => { setApiKey(''); setEditing(false); setMsg(null); },
+  });
 
   const handleDisconnect = async () => {
     if (!(await appConfirm({
@@ -427,16 +442,16 @@ export function AiKeyCard({
 
           {/* Action buttons */}
           <div className="flex gap-2">
-            <button
+            {!managed && <button
               type="button"
-              onClick={handleSave}
+              onClick={() => { void handleSave().catch(() => {}); }}
               disabled={saving || !apiKey.trim()}
               className="flex-1 min-h-[44px] px-4 py-2.5 rounded-[10px] text-[var(--brand-primary-ink)] text-sm font-medium inline-flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
               style={{ background: 'var(--brand-primary)' }}
             >
               {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
               {saving ? t('settings.ai.testingKey') : t('settings.ai.testAndSave')}
-            </button>
+            </button>}
             {editing && (
               <button
                 type="button"

@@ -13,6 +13,10 @@ import { useState, type ComponentType, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { GitBranch, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useInsideSettingsShell } from './inside-shell';
+
+// The kit (redesign R1): Button, Field, the inputs, ToggleRow and the brand
+// scope live in ./kit and are re-exported from ./index next to these.
 
 type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
 
@@ -59,20 +63,48 @@ export function HelpText({ text, className, testId }: { text: ReactNode; classNa
   );
 }
 
-/** Editor identity row: 42px tinted icon + title + description + inheritance badge. */
+/**
+ * The lead of a page: one sentence about it, and an inheritance badge when
+ * there is one.
+ *
+ * Inside the Settings shell the page title is the shell's `<h1>` — the tab
+ * you opened — so by default this draws NO second title and no icon tile
+ * (redesign R2: the title used to appear up to three times, and on a phone
+ * the repeated head pushed the first control off the first screen). Pass
+ * `showTitle` only when the title says something the tab name does not (the
+ * organization's own name on Profile).
+ *
+ * Outside the shell (the owner console reuses a few panels) there is no
+ * `<h1>` above it, so the full identity row is drawn as before.
+ */
 export function EditorHead({
   icon: Icon,
   title,
   description,
   badge,
   className,
+  showTitle,
 }: {
   icon?: IconType;
   title: string;
   description?: ReactNode;
   badge?: ReactNode;
   className?: string;
+  /** Draw the icon and title even inside the shell — only when they add something. */
+  showTitle?: boolean;
 }) {
+  const inShell = useInsideSettingsShell();
+  if (inShell && !showTitle) {
+    if (!description && !badge) return null;
+    return (
+      <div className={cn('flex flex-wrap items-start gap-3 mb-4', className)} data-testid="settings-page-lead">
+        {description && (
+          <HelpText text={description} className="min-w-0 flex-1 basis-[220px] text-[13px] leading-[19px] text-slate-600 max-w-2xl" />
+        )}
+        {badge}
+      </div>
+    );
+  }
   return (
     // flex-wrap so a narrow editor column (mobile, §14) drops the inheritance
     // badge onto its own line instead of crushing the title to two words.
@@ -258,7 +290,14 @@ const STATUS_TONE: Record<SettingsStatusKind, string> = {
   unknown: 'bg-slate-100 text-slate-600 border-slate-300',
 };
 
-/** §11 status vocabulary. Text always accompanies color (never color alone). Labels: `settings.shell.status.*`. */
+/**
+ * §11 status vocabulary — the ONLY status chip in Settings (redesign R1).
+ *
+ * Read-only: a `<span>`, never pressed. Text always accompanies color. One
+ * wording per state, in sentence case, from `settings.shell.status.*`: leave
+ * `label` out unless the state needs a fact the kind cannot carry (a date, a
+ * count). A page that needs a pressable thing wants `Button`, not this.
+ */
 export function StatusPill({ kind, label, className }: { kind: SettingsStatusKind; label?: string; className?: string }) {
   const t = useTranslations('settings.shell.status');
   return (

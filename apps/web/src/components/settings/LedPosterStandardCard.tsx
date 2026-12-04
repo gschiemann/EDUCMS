@@ -16,15 +16,22 @@
  * to the button — no toast, so re-saving twice cannot storm the screen. The
  * card carries no `backdrop-blur` (settings mounts under the always-mounted
  * mobile chrome; see apps/web/CLAUDE.md mobile-perf standard).
+ *
+ * 2026-12-04 (one save rule) — on a Settings page a changed size saves with
+ * the page's Save bar and is covered by the leave-page prompt; the card draws
+ * no Save button of its own there. "Reset" stays a button (an action with no
+ * draft). Rendered anywhere else, the card keeps its own Save.
  */
 
 import { useEffect, useState } from 'react';
-import { LayoutPanelTop, Loader2 } from 'lucide-react';
+import { LayoutPanelTop } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import {
   DEFAULT_POSTER_STANDARD, useSetTenantPosterStandard, useTenantPosterStandard,
 } from '@/hooks/use-api';
 import { useUIStore } from '@/store/ui-store';
+import { useSettingsSave } from '@/components/settings/shell/SettingsShellContext';
+import { Button } from '@/components/settings/shell/kit';
 
 /** The two pitches in the fleet today. Anything else is typed in the fields. */
 const PRESETS: Array<{ label: string; w: number; h: number }> = [
@@ -70,6 +77,20 @@ export function LedPosterStandardCard() {
     save.mutate(next, { onSuccess: () => setSaved(true) });
   }
 
+  // The page's Save. Rejects on a size that is not valid (the status line
+  // says why) and when the server refuses.
+  const { managed } = useSettingsSave('led-poster-standard', {
+    dirty: !readOnly && !standard.isLoading && w !== '' && h !== '' && dirty,
+    saving: save.isPending,
+    onSave: async () => {
+      if (!valid) throw new Error('poster-standard-invalid');
+      setSaved(false);
+      await save.mutateAsync({ w: nw, h: nh });
+      setSaved(true);
+    },
+    onDiscard: () => { setW(String(standard.w)); setH(String(standard.h)); setSaved(false); save.reset(); },
+  });
+
   return (
     <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden mt-4">
       <div className="px-6 py-4 border-b border-slate-100 flex items-start gap-3">
@@ -77,8 +98,8 @@ export function LedPosterStandardCard() {
           <LayoutPanelTop className="w-4 h-4 text-amber-600" />
         </div>
         <div className="min-w-0">
-          <h2 className="text-sm font-bold text-slate-700">{t('title')}</h2>
-          <p className="text-[11px] text-slate-500 mt-0.5">{t('desc')}</p>
+          <h2 className="text-[14px] font-medium text-slate-900">{t('title')}</h2>
+          <p className="text-[12px] leading-[17px] text-slate-500 mt-0.5">{t('desc')}</p>
         </div>
       </div>
 
@@ -96,7 +117,7 @@ export function LedPosterStandardCard() {
                 disabled={readOnly}
                 onClick={() => { setW(String(p.w)); setH(String(p.h)); setSaved(false); }}
                 aria-pressed={active}
-                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                className={`px-3 min-h-[44px] pointer-fine:md:min-h-[36px] rounded-lg text-[13px] font-medium border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                   active
                     ? 'bg-amber-50 text-amber-700 border-amber-300'
                     : 'bg-white text-slate-600 border-slate-200 hover:border-amber-300 hover:bg-amber-50/60'
@@ -110,51 +131,46 @@ export function LedPosterStandardCard() {
 
         <div className="flex flex-wrap items-end gap-3 mt-3">
           <label className="flex flex-col gap-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{t('width')}</span>
+            <span className="text-[13px] font-medium text-slate-800">{t('width')}</span>
             <input
               type="number" inputMode="numeric" min={MIN} max={MAX}
               value={w}
               disabled={readOnly}
               onChange={(e) => { setW(e.target.value); setSaved(false); }}
-              className="w-24 px-2 py-1.5 text-sm font-mono text-slate-700 bg-white border border-slate-200 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-28 min-h-[44px] px-3 text-[16px] md:text-[13px] font-mono text-slate-900 bg-white border border-slate-300 rounded-[10px] disabled:opacity-50 disabled:cursor-not-allowed"
             />
           </label>
           <span className="text-slate-300 pb-2">×</span>
           <label className="flex flex-col gap-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{t('height')}</span>
+            <span className="text-[13px] font-medium text-slate-800">{t('height')}</span>
             <input
               type="number" inputMode="numeric" min={MIN} max={MAX}
               value={h}
               disabled={readOnly}
               onChange={(e) => { setH(e.target.value); setSaved(false); }}
-              className="w-24 px-2 py-1.5 text-sm font-mono text-slate-700 bg-white border border-slate-200 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-28 min-h-[44px] px-3 text-[16px] md:text-[13px] font-mono text-slate-900 bg-white border border-slate-300 rounded-[10px] disabled:opacity-50 disabled:cursor-not-allowed"
             />
           </label>
 
-          <button
-            type="button"
-            disabled={readOnly || !valid || !dirty || save.isPending}
-            onClick={() => commit({ w: nw, h: nh })}
-            className="px-3 py-2 rounded-lg text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
-          >
-            {save.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            {t('save')}
-          </button>
+          {/* On a Settings page the size saves with the page's Save bar. */}
+          {!managed && (
+            <Button variant="primary" disabled={readOnly || !valid || !dirty} loading={save.isPending} onClick={() => commit({ w: nw, h: nh })}>
+              {t('save')}
+            </Button>
+          )}
 
-          <button
-            type="button"
+          <Button
             disabled={readOnly || save.isPending || standard.isDefault}
             onClick={() => commit({ w: null, h: null })}
-            className="px-3 py-2 rounded-lg text-xs font-bold text-slate-600 bg-white border border-slate-200 hover:border-slate-400 disabled:opacity-50 disabled:cursor-not-allowed"
             title={t('resetTitle', { w: DEFAULT_POSTER_STANDARD.w, h: DEFAULT_POSTER_STANDARD.h })}
           >
             {t('reset', { w: DEFAULT_POSTER_STANDARD.w, h: DEFAULT_POSTER_STANDARD.h })}
-          </button>
+          </Button>
         </div>
 
         {/* One quiet status line. It states what is actually stored — a
             default is named as a default, never dressed up as a saved choice. */}
-        <div className="text-[11px] text-slate-500 mt-3 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="text-[12px] leading-[17px] text-slate-500 mt-3 flex flex-wrap items-center gap-x-2 gap-y-1">
           <span>
             {t('current')}{' '}
             <span className="font-mono text-slate-700">{standard.w}×{standard.h}</span>

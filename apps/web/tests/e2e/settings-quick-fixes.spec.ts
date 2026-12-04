@@ -159,31 +159,36 @@ test.describe('Settings on a phone', () => {
     await expect(page.locator('[data-bug-modal]')).toBeVisible();
   });
 
-  test('the Details button takes you to the details', async ({ page }) => {
+  // 2026-12-04 (redesign) — the Details button is gone. What it opened is the
+  // last thing on the page, closed until asked for, and it opens with a tap.
+  test('what the Details button held is at the end of the page and opens with a tap', async ({ page }) => {
     const { schoolId } = await signIn(page, 'k12-single');
     await page.goto(`/${schoolId}/settings/billing`);
-    const button = page.getByTestId('settings-details-button');
-    await expectTapTarget(button, 'Details');
-    const section = page.getByTestId('settings-details-section');
-    await expect(section).toBeAttached();
-    await expect(section).not.toBeInViewport();
-    await button.click();
-    await expect(section).toBeInViewport();
-    await expect(section).toBeFocused();
+    await expect(page.getByTestId('settings-details-button')).toHaveCount(0);
+    const about = page.getByTestId('settings-about-page');
+    await expect(about).toBeAttached();
+    const summary = about.locator('summary');
+    await summary.scrollIntoViewIfNeeded();
+    await expectTapTarget(summary, 'More about this page');
+    await summary.click();
+    expect(await about.evaluate((el) => (el as HTMLDetailsElement).open)).toBe(true);
+    await expect(about.getByText('Screen seats', { exact: false }).first()).toBeVisible();
   });
 
-  test('the tab strip shows that it scrolls', async ({ page }) => {
+  // 2026-12-04 (redesign) — the strip that scrolled sideways is gone. The
+  // area's pages are a select: every page is one tap away, none is cut off.
+  test('every page of an area is reachable from the page select, with nothing cut off', async ({ page }) => {
     const { schoolId } = await signIn(page, 'k12-org');
     await page.goto(`/${schoolId}/settings/integrations`);
-    const wrap = page.getByTestId('settings-tabs-wrap');
-    await expect(wrap).toHaveAttribute('data-more-end', 'true');
-    await expect(wrap).toHaveAttribute('data-more-start', 'false');
-    const more = page.getByTestId('settings-tabs-more-end');
-    await expectTapTarget(more, 'More tabs');
-    await expect(page.getByTestId('settings-tabs-more-start')).toBeHidden();
-    await more.click();
-    await expect(wrap).toHaveAttribute('data-more-start', 'true');
-    await expectTapTarget(page.getByTestId('settings-tabs-more-start'), 'Earlier tabs');
+    const select = page.getByTestId('settings-tab-select');
+    await expectTapTarget(select, 'Page select');
+    await expect(select.locator('option')).toHaveText(['All', 'AI', 'Point of sale', 'Live video', 'Staff sync (Clever)']);
+    await expect(page.getByTestId('settings-tabs-wrap')).toHaveCount(0);
+    const b = await box(select);
+    expect(b.x).toBeGreaterThanOrEqual(0);
+    expect(b.x + b.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    await select.selectOption('rosters');
+    await expect(page).toHaveURL(new RegExp(`/${schoolId}/settings/integrations/clever$`));
     await expectNoSidewaysScroll(page, 'Connections');
   });
 
@@ -379,11 +384,14 @@ test.describe('Settings on a desktop', () => {
     await expect(button).toBeFocused();
   });
 
-  test('the tab strip shows no scroll cue when every tab fits', async ({ page }) => {
+  // 2026-12-04 (redesign) — no tab strip on a desktop either: the area's
+  // pages are listed in the rail, all of them visible, none scrolled away.
+  test('every page of the open area is listed in the rail', async ({ page }) => {
     const { schoolId } = await signIn(page, 'k12-org');
     await page.goto(`/${schoolId}/settings/integrations`);
-    const wrap = page.getByTestId('settings-tabs-wrap');
-    await expect(wrap).toHaveAttribute('data-more-end', 'false');
-    await expect(page.getByTestId('settings-tabs-more-end')).toBeHidden();
+    await expect(page.getByTestId('settings-tabs-wrap')).toHaveCount(0);
+    const pages = page.getByTestId('settings-rail-pages').getByRole('link');
+    await expect(pages).toHaveText(['All', 'AI', 'Point of sale', 'Live video', 'Staff sync (Clever)']);
+    for (const link of await pages.all()) await expect(link).toBeInViewport();
   });
 });

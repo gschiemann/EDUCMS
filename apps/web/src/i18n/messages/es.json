@@ -638,12 +638,15 @@
     },
     "aiVoice": {
       "title": "Voz de marca",
-      "description": "Una o dos frases sobre cómo debe sonar tu texto. Todas las funciones de IA —",
+      "description": "Una o dos frases sobre cómo debe sonar tu texto. Todas las funciones de IA escriben con esta voz.",
       "placeholder": "p. ej. Cercano y directo, algo desenfadado, orgulloso de nuestra comunidad. Nunca corporativo ni rígido.",
       "saveButton": "Guardar voz",
-      "saveFailed": "No se pudo guardar. Inténtalo de nuevo."
+      "saveFailed": "No se pudo guardar. Inténtalo de nuevo.",
+      "fieldLabel": "Cómo debe sonar tu texto"
     },
     "approval": {
+      "appliedOn": "La aprobación está activada. Un administrador revisa el contenido antes de publicarlo.",
+      "appliedOff": "La aprobación está desactivada. El contenido se publica de inmediato.",
       "title": "Requerir aprobación antes de publicar contenido",
       "description": "Cuando está activo, la publicación de un editor pasa a la cola de revisión de un",
       "turnOffTitle": "Desactivar el control de aprobación",
@@ -840,7 +843,6 @@
       "statusError": "Error",
       "save": "Guardar cambios",
       "saveCount": "Guardar {count, plural, one {# cambio} other {# cambios}}",
-      "noChanges": "Sin cambios",
       "discard": "Descartar",
       "allSettings": "Todos los ajustes",
       "palettePlaceholder": "Buscar: «logotipo», «invitar»",
@@ -911,7 +913,7 @@
         "support": "Soporte de VenueOS"
       },
       "tabsLabel": "Páginas de {area}",
-      "details": "Detalles",
+      "tabSelectLabel": "Página",
       "detailsLabel": "Más sobre esta página",
       "searchButton": "Buscar en Ajustes",
       "noAccessBodyAccount": "Tus administradores gestionan esto. Tu perfil, tu contraseña y tu inicio de sesión están en Mi cuenta.",
@@ -1128,8 +1130,16 @@
       },
       "errorSummaryTitle": "No se pudo guardar",
       "paletteEmptyHelp": "Buscar en la Ayuda",
-      "tabsScrollMore": "Mostrar más páginas",
-      "tabsScrollBack": "Mostrar páginas anteriores"
+      "skipToContent": "Ir a los ajustes de esta página",
+      "activityFor": "Ver la actividad de {category}",
+      "unsaved": "Tienes cambios sin guardar.",
+      "saveBarLabel": "Cambios sin guardar",
+      "saveFailedBar": "No se guardó. Revisa el mensaje de esta página e inténtalo de nuevo.",
+      "saveRetry": "Reintentar",
+      "undo": "Deshacer",
+      "undone": "Cambio deshecho.",
+      "undoFailed": "No se pudo deshacer ese cambio.",
+      "applyFailed": "No se pudo guardar ese cambio."
     },
     "cc": {
       "emergency": {

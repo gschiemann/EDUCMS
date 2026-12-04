@@ -51,6 +51,7 @@ import { canAssignRole } from '@/lib/role-assignment';
 import { useTenantCopy } from '@/hooks/use-tenant-copy';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { EditorHead, EditorSection, StatusPill, ErrorSummary, HelpText } from '@/components/settings/shell/primitives';
+import { useApplyNow } from '@/components/settings/shell/apply-now';
 import { PersonAccessPanel } from '@/components/settings/people/PersonAccessPanel';
 // 2026-11-14 — panic phones: list and turn off a person's emergency phones.
 import { PanicPhonesPanel } from '@/components/settings/people/PanicPhonesPanel';
@@ -456,6 +457,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
 
   const approval = useContentApprovalConfig();
   const toggleApproval = useToggleContentApproval();
+  const applyNow = useApplyNow();
   const approvalEnabled = !!approval.data?.enabled;
 
   // Per-tenant MFA enforcement (2026-09-11). `enforced` comes from the SAME
@@ -1581,7 +1583,20 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
           </p>
           <button
             type="button"
-            onClick={() => toggleApproval.mutate(!approvalEnabled)}
+            // One save rule (redesign R3): a switch applies at once — the
+            // toast confirms it and carries Undo, since the API can put the
+            // previous value back with the same call.
+            onClick={() => {
+              const next = !approvalEnabled;
+              const put = (value: boolean) => new Promise<void>((resolve, reject) => {
+                toggleApproval.mutate(value, { onSuccess: () => resolve(), onError: reject });
+              });
+              void applyNow({
+                message: next ? t('settings.approval.appliedOn') : t('settings.approval.appliedOff'),
+                apply: () => put(next),
+                undo: () => put(!next),
+              }).catch(() => { /* the toast already said so; the hook rolled the value back */ });
+            }}
             disabled={toggleApproval.isPending || approval.data === undefined}
             aria-pressed={approvalEnabled}
             title={approvalEnabled ? t('settings.approval.turnOffTitle') : t('settings.approval.turnOnTitle')}

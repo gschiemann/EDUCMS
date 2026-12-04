@@ -638,12 +638,15 @@
     },
     "aiVoice": {
       "title": "品牌语气",
-      "description": "用一两句话描述你的文案风格。所有 AI 功能 —",
+      "description": "用一两句话说明文案应有的语气。所有 AI 功能都会按这种语气撰写。",
       "placeholder": "例如：亲切直白，略带俏皮，为我们的社区自豪。绝不刻板或官腔。",
       "saveButton": "保存语气",
-      "saveFailed": "保存失败，请重试。"
+      "saveFailed": "保存失败，请重试。",
+      "fieldLabel": "文案应有的语气"
     },
     "approval": {
+      "appliedOn": "已开启审批。内容上线前由管理员审核。",
+      "appliedOff": "已关闭审批。内容发布后立即上线。",
       "title": "内容上线前需要审批",
       "description": "开启后，编辑的发布会进入审核队列，交由",
       "turnOffTitle": "关闭审批门槛",
@@ -840,7 +843,6 @@
       "statusError": "错误",
       "save": "保存更改",
       "saveCount": "保存 {count, plural, one {# 项更改} other {# 项更改}}",
-      "noChanges": "无更改",
       "discard": "放弃",
       "allSettings": "全部设置",
       "palettePlaceholder": "搜索设置——试试“标志”或“邀请”",
@@ -911,7 +913,7 @@
         "support": "VenueOS 支持"
       },
       "tabsLabel": "{area}页面",
-      "details": "详情",
+      "tabSelectLabel": "页面",
       "detailsLabel": "关于此页面的更多信息",
       "searchButton": "搜索设置",
       "noAccessBodyAccount": "此项由管理员管理。您的个人资料、密码和登录设置都在“我的账户”中。",
@@ -1128,8 +1130,16 @@
       },
       "errorSummaryTitle": "无法保存",
       "paletteEmptyHelp": "改为搜索帮助",
-      "tabsScrollMore": "显示更多页面",
-      "tabsScrollBack": "显示前面的页面"
+      "skipToContent": "跳到本页的设置",
+      "activityFor": "查看“{category}”的活动记录",
+      "unsaved": "有未保存的更改。",
+      "saveBarLabel": "未保存的更改",
+      "saveFailedBar": "未保存。请查看本页的提示，然后重试。",
+      "saveRetry": "重试",
+      "undo": "撤销",
+      "undone": "已撤销更改。",
+      "undoFailed": "无法撤销该更改。",
+      "applyFailed": "无法保存该更改。"
     },
     "cc": {
       "emergency": {

@@ -284,6 +284,9 @@ export function SettingsOrganizationPage() {
           </div>
 
           <EditorHead
+            // The organization's own name: the one page lead that says
+            // something the tab name ("Profile") does not.
+            showTitle
             icon={Building2}
             title={serverName || t('settings.shell.sections.organization.label')}
             description={localizedVerticalIndustry(locale, vertical)}
