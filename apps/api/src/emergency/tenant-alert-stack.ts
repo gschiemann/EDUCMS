@@ -533,6 +533,26 @@ export function tenantAlertStackDisabled(env: NodeJS.ProcessEnv = process.env): 
 }
 
 /**
+ * Can anything outrank this alert on a tenant's screens? False for a LIVE
+ * alert at the top severity and the top incident type: no alert ranks above
+ * it on the three steps the manifest compares (`glassAlertSource` keeps a
+ * tenant's own alert on a tie), and among equals a tenant shows the newer
+ * (`compareTenantAlerts`), which a new alert is. The trigger sends such an
+ * alert to every tenant at once, with no read of what an ancestor holds.
+ * Derived from the two rank tables, so a change to either moves this too.
+ */
+export function tenantAlertCanBeOutranked(
+  e: Pick<TenantAlertEntry, 'isDrill' | 'severity' | 'type'>,
+): boolean {
+  if (e.isDrill) return true;
+  const topSeverity = Math.max(...Object.values(TENANT_ALERT_SEVERITY_RANK));
+  const topType = Math.max(...Object.values(TENANT_ALERT_TYPE_RANK));
+  const severity = TENANT_ALERT_SEVERITY_RANK[String(e.severity).toUpperCase()] ?? 0;
+  const type = e.type ? (TENANT_ALERT_TYPE_RANK[e.type.toUpperCase()] ?? 0) : 0;
+  return severity < topSeverity || type < topType;
+}
+
+/**
  * WHICH ALERT A TENANT'S SCREENS SHOW — the one rule the manifest
  * (`tenant-emergency-state.ts`) and the signed push of a trigger or an
  * all-clear (`emergency.controller.ts`) both decide by, so a push never names

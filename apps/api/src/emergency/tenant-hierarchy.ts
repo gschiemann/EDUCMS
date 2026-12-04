@@ -110,39 +110,64 @@ export async function collectDescendantTenantIds(
 
 /**
  * The same walk as `collectDescendantTenantIds` (same levels, same filters,
- * same bounds, same order), returning each descendant's FULL row (2026-12-02):
- * the tenant-wide trigger needs every school's alert columns before its
- * dispatch, to know which schools a higher alert already holds, and reading
- * them in the walk itself costs no extra round trip.
+ * same bounds, same order), returning each descendant's FULL row and the
+ * ROOT's own row (2026-12-02, 2026-12-04): the tenant-wide trigger needs
+ * every tenant's alert columns before its dispatch, to know which of them a
+ * higher alert already holds. They come back in the walk's own queries — the
+ * root's row with the first level — so the trigger makes the same number of
+ * round trips before its dispatch as the id-only walk, and never waits on a
+ * separate read.
+ *
+ * `root` is undefined when the first query did not return it (it is then not
+ * known, and the caller reads it where it always did). `onRoot` is called
+ * with the root's row as soon as the first level answers.
  */
-export async function collectDescendantTenantRows(
+export async function collectSubtreeTenantRows(
   tenant: TenantHierarchyDelegate,
   rootTenantId: string,
-): Promise<Array<Record<string, any> & { id: string }>> {
-  if (!rootTenantId) return [];
+  onRoot?: (root: Record<string, any>) => void,
+): Promise<{
+  root: (Record<string, any> & { id: string }) | undefined;
+  descendants: Array<Record<string, any> & { id: string }>;
+}> {
+  if (!rootTenantId) return { root: undefined, descendants: [] };
 
+  let root: (Record<string, any> & { id: string }) | undefined;
   const out: Array<Record<string, any> & { id: string }> = [];
   const seen = new Set<string>([rootTenantId]);
   let frontier: string[] = [rootTenantId];
 
   for (let depth = 0; depth < MAX_TENANT_TREE_DEPTH && frontier.length > 0; depth++) {
+    const level = { parentId: { in: frontier }, archivedAt: null };
     const rows = await tenant.findMany({
-      where: { parentId: { in: frontier }, archivedAt: null },
+      // The root's own row (archived or not, as a read by id returns it)
+      // rides with the first level.
+      where: depth === 0 ? { OR: [{ id: rootTenantId }, level] } : level,
     });
 
     const next: string[] = [];
     for (const row of (rows ?? []) as Array<Record<string, any>>) {
       const id = row?.id;
+      if (depth === 0 && id === rootTenantId) {
+        if (!root) {
+          root = row as Record<string, any> & { id: string };
+          onRoot?.(root);
+        }
+        continue;
+      }
+      // The first level's filter is one branch of an OR: a row that is not a
+      // live child of the root is never taken as one, whatever came back.
+      if (depth === 0 && (row?.parentId !== rootTenantId || row?.archivedAt)) continue;
       if (!id || seen.has(id)) continue;
       seen.add(id);
       out.push(row as Record<string, any> & { id: string });
       next.push(id);
-      if (out.length >= MAX_TENANT_SUBTREE_TENANTS) return out;
+      if (out.length >= MAX_TENANT_SUBTREE_TENANTS) return { root, descendants: out };
     }
     frontier = next;
   }
 
-  return out;
+  return { root, descendants: out };
 }
 
 /**

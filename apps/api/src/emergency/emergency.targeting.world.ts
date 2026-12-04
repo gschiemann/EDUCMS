@@ -184,6 +184,18 @@ export function makeWorld() {
     return true;
   };
 
+  // `tenant.findMany`'s where-clause. 2026-12-04: `OR` too (the trigger's
+  // walk reads the root's row with its first level).
+  const tenantListed = (t: Row, where: any): boolean => {
+    if (where?.parentId !== undefined && !idMatches(t.parentId, where.parentId)) return false;
+    if (where?.id !== undefined && !idMatches(t.id, where.id)) return false;
+    if (where?.archivedAt === null && t.archivedAt !== null) return false;
+    // "Live alerts always win" (2026-10-10): the tenants in a drill.
+    if (where?.emergencyIsDrill !== undefined && (t.emergencyIsDrill === true) !== where.emergencyIsDrill) return false;
+    if (Array.isArray(where?.OR) && !where.OR.some((c: any) => tenantListed(t, c))) return false;
+    return true;
+  };
+
   const client: any = {
     tenant: {
       findUnique: jest.fn(async ({ where }: any) => {
@@ -192,11 +204,7 @@ export function makeWorld() {
       }),
       findMany: jest.fn(async ({ where }: any) =>
         [...tenants.values()]
-          .filter((t) => (where?.parentId === undefined ? true : idMatches(t.parentId, where.parentId)))
-          .filter((t) => (where?.id === undefined ? true : idMatches(t.id, where.id)))
-          .filter((t) => (where?.archivedAt === null ? t.archivedAt === null : true))
-          // "Live alerts always win" (2026-10-10): the tenants in a drill.
-          .filter((t) => (where?.emergencyIsDrill === undefined ? true : (t.emergencyIsDrill === true) === where.emergencyIsDrill))
+          .filter((t) => tenantListed(t, where))
           .map((t) => ({ ...t })),
       ),
       update: jest.fn(async ({ where, data }: any) => {

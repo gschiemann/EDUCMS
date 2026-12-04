@@ -6,6 +6,8 @@
  */
 import {
   MAX_COVERED_TENANT_ALERTS,
+  TENANT_ALERT_SEVERITY_RANK,
+  TENANT_ALERT_TYPE_RANK,
   compareTenantAlerts,
   glassAlertSource,
   parseCoveredTenantAlerts,
@@ -15,6 +17,7 @@ import {
   removeTenantAlert,
   sameTargetFor,
   stackEntries,
+  tenantAlertCanBeOutranked,
   tenantAlertStackDisabled,
   tenantStackColumns,
   tenantStackFromRow,
@@ -304,5 +307,34 @@ describe('glassAlertSource: the alert the manifest shows, from the tenant and it
     const own = alert('HOLD', { originTenantId: 'school' });
     expect(glassAlertSource(own, [alert('LOCKDOWN')], { stackDisabled: true })).toBe(-1);
     expect(glassAlertSource(null, [alert('LOCKDOWN')], { stackDisabled: true })).toBe(0);
+  });
+});
+
+describe('tenantAlertCanBeOutranked: the alert the trigger sends with no read of an ancestor', () => {
+  it('a live alert at the top severity and type is never outranked: an equal ancestor is a tie, and a tie keeps own', () => {
+    const own = alert('LOCKDOWN', { originTenantId: 'school' });
+    expect(tenantAlertCanBeOutranked(own)).toBe(false);
+    // The rule the skip rests on, pinned beside it.
+    expect(glassAlertSource(own, [alert('LOCKDOWN')])).toBe(-1);
+    for (const type of Object.keys(TENANT_ALERT_TYPE_RANK))
+      for (const severity of Object.keys(TENANT_ALERT_SEVERITY_RANK))
+        for (const isDrill of [false, true])
+          expect(glassAlertSource(own, [alert(type, { severity, isDrill })])).toBe(-1);
+    // In its own stack it wins too: among equals the newer shows.
+    const older = alert('LOCKDOWN');
+    const newer = alert('LOCKDOWN', { originTenantId: 'school' });
+    const placed = placeTenantAlert({ shown: older, covered: [], rev: 0 }, newer, () => false);
+    expect(placed.wins).toBe(true);
+  });
+  it('anything an alert could outrank says so: a drill, a lower severity, a lower or missing type', () => {
+    expect(tenantAlertCanBeOutranked(alert('LOCKDOWN', { isDrill: true }))).toBe(true);
+    expect(tenantAlertCanBeOutranked(alert('LOCKDOWN', { severity: 'HIGH' }))).toBe(true);
+    expect(tenantAlertCanBeOutranked(alert('LOCKDOWN', { severity: 'UNKNOWN' }))).toBe(true);
+    expect(tenantAlertCanBeOutranked(alert(null))).toBe(true);
+    for (const type of Object.keys(TENANT_ALERT_TYPE_RANK).filter((t) => t !== 'LOCKDOWN'))
+      expect(tenantAlertCanBeOutranked(alert(type))).toBe(true);
+    // Every alert it calls "can be outranked" really has an alert above it.
+    for (const type of Object.keys(TENANT_ALERT_TYPE_RANK).filter((t) => t !== 'LOCKDOWN'))
+      expect(glassAlertSource(alert(type), [alert('LOCKDOWN')])).toBe(0);
   });
 });

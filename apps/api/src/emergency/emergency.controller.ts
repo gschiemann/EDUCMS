@@ -74,7 +74,7 @@ import {
 // header for the fan-out-vs-inheritance decision and its tradeoff.
 import {
   collectDescendantTenantIds,
-  collectDescendantTenantRows,
+  collectSubtreeTenantRows,
   collectOrganisationTenantIds,
   isDescendantTenant,
 } from './tenant-hierarchy';
@@ -87,6 +87,7 @@ import {
   sameTargetFor,
   stackEntries,
   stackHoldsAlert,
+  tenantAlertCanBeOutranked,
   tenantAlertStackDisabled,
   tenantStackColumns,
   shownEntryFromRow,
@@ -94,7 +95,10 @@ import {
   type TenantAlertEntry,
   type TenantClearStep,
 } from './tenant-alert-stack';
-import { readAncestorAlertChain } from '../screens/tenant-emergency-state';
+import {
+  cachedAncestorAlertChain,
+  readAncestorAlertChain,
+} from '../screens/tenant-emergency-state';
 // 2026-10-22 — a district BROADCAST / MEDIA ALERT is fanned out as one row
 // per child tenant whose `scopeId` is the DISTRICT; the device poll pinned
 // `scopeId` to the screen's own tenant and never returned those copies, so
@@ -267,8 +271,9 @@ function tenantAlertDescriptor(
  * scope's ancestors outside the subtree as the manifest reads them
  * (`outside`, nearest first; null = that read failed or ran out of time).
  *
- * `known` false: the outside ancestors could not be read, so the caller
- * decides as it would without them (the push goes out). `fromAncestor` true:
+ * `known` false: the outside ancestors are not known (the read failed, ran
+ * out of time, or has not answered yet), so the caller decides as it would
+ * without them (the push goes out). `fromAncestor` true:
  * an ancestor's alert outranks (or, for a calm tenant, replaces) the
  * tenant's own, so the tenant gets no push of a lower alert and no
  * all-clear — its revision describes `entry`, the alert its manifest shows.
@@ -298,6 +303,23 @@ function glassAlertFor(
   if (i === null) return { known: true, entry: null, fromAncestor: false };
   if (i < 0) return { known: true, entry: own, fromAncestor: false };
   return { known: true, entry: ancestors[i], fromAncestor: true };
+}
+
+/**
+ * `p`'s answer if it is already in, without waiting for it. A rejection is
+ * "not answered". The trigger reads what it needs for a push decision this
+ * way, so its signed dispatch never waits on a read.
+ */
+function answeredSoFar<T>(p: Promise<T>): { readonly answered: boolean; readonly value: T | undefined } {
+  const state = { answered: false, value: undefined as T | undefined };
+  p.then(
+    (v) => {
+      state.answered = true;
+      state.value = v;
+    },
+    () => undefined,
+  );
+  return state;
 }
 
 /**
@@ -332,11 +354,14 @@ export class EmergencyController {
   protected districtPreReadBudgetMs = 1500;
 
   /**
-   * 2026-12-02 — the time a tenant trigger or all-clear may spend, before its
-   * dispatch, reading the scope's ancestors (`readScopeAncestors`). Through
-   * the manifest's 2 s cache, so usually no round trip at all; past it the
-   * push goes out as it would without them. A field, not a variable: tests
-   * shorten it.
+   * 2026-12-02 — the time one read of the scope's ancestors may take
+   * (`readScopeAncestors`). Through the manifest's 2 s cache, so usually no
+   * round trip at all. A TRIGGER never waits on it before its dispatch: it
+   * uses the answer only if it is already in, and otherwise sends the alert
+   * and puts the push right after the commit. An ALL-CLEAR waits this long
+   * at most before its dispatch (a later release, never a later alert); past
+   * it the all-clear goes out as it would without the read. A field, not a
+   * variable: tests shorten it.
    */
   protected ancestorReadBudgetMs = 500;
 
@@ -344,11 +369,15 @@ export class EmergencyController {
    * The scope's ancestors as the manifest reads them (nearest first), so a
    * push names the alert the manifest will show. [] for a root tenant; null
    * when the read fails or runs out of time ("unknown": the push goes out).
+   * `fresh` reads the database past the manifest's cache.
    */
-  private readScopeAncestors(parentId: string | null): Promise<any[] | null> {
+  private readScopeAncestors(
+    parentId: string | null,
+    opts: { fresh?: boolean } = {},
+  ): Promise<any[] | null> {
     if (!parentId) return Promise.resolve([]);
     return withTimeout(
-      readAncestorAlertChain(this.prisma.client.tenant as any, parentId),
+      readAncestorAlertChain(this.prisma.client.tenant as any, parentId, opts),
       this.ancestorReadBudgetMs,
     ).catch(() => null);
   }
@@ -1293,25 +1322,42 @@ export class EmergencyController {
       // the district raises one (or the reverse), so whether THIS alert is
       // what a tenant's screens show depends on what that tenant holds. The
       // rows are read BEFORE the dispatch, so the signed push goes only where
-      // this alert is what the manifest will show: the root row beside the
-      // walk (no extra round trip in the common two-level case), the
-      // descendants' rows in the walk itself. A root read that fails is
-      // "unknown": the push then goes to every tenant (in doubt, the alert),
-      // and the root is read again below exactly where it always was.
+      // this alert is what the manifest will show: every row, the root's
+      // included, in the walk's own queries (`collectSubtreeTenantRows`). If
+      // the walk did not return the root's row it is "unknown": the push then
+      // goes to every tenant (in doubt, the alert), and the root is read
+      // below, after the dispatch, exactly where it always was.
+      //
+      // 2026-12-04 — THE DISPATCH WAITS FOR NOTHING BUT THE WALK, as before
+      // alerts stacked (the same number of round trips, no separate read).
+      //   - An alert nothing can outrank (`tenantAlertCanBeOutranked` false:
+      //     live, top severity, top type) goes to every tenant, and no
+      //     ancestor is read at all.
+      //   - Any other alert uses the ancestors' answer only if it is ALREADY
+      //     IN when the walk ends (`outsideNow`: the read's answer, or the
+      //     manifest's cached rows). If it is not, the alert goes out now and
+      //     is put right after the commit: a tenant whose manifest shows a
+      //     higher alert then gets that alert's signed OVERRIDE and its
+      //     revision (dispatch, then correct).
       const stackOff = tenantAlertStackDisabled();
-      const rootRead = this.prisma.client.tenant.findUnique({ where: { id: scopeId } });
-      rootRead.catch(() => undefined);
-      // The scope's ancestors, read beside the walk as soon as the root row
-      // names its parent: an ancestor's higher alert is what the manifest
-      // shows on these screens, so this alert is not pushed there.
-      const outsideRead = rootRead.then(
-        (row: any) => this.readScopeAncestors(parentIdOf(row)),
-        () => null,
-      );
-      const descendantRows = await collectDescendantTenantRows(
-        this.prisma.client.tenant as any,
-        scopeId,
-      );
+      const canBeOutranked =
+        !stackOff &&
+        tenantAlertCanBeOutranked({
+          isDrill,
+          severity,
+          type: overridePayload.type ? String(overridePayload.type).toUpperCase() : null,
+        });
+      // The scope's ancestors, read as soon as the walk's first level names
+      // the root's parent: an ancestor's higher alert is what the manifest
+      // shows on these screens, so this alert is not pushed there. Not read
+      // for an alert nothing can outrank (or with the stack switched off,
+      // where a tenant's own alert is always what its manifest shows).
+      let outsideSoFar: ReturnType<typeof answeredSoFar<any[] | null>> | null = null;
+      const { root: rootFirstRead, descendants: descendantRows } =
+        await collectSubtreeTenantRows(this.prisma.client.tenant as any, scopeId, (row) => {
+          if (!canBeOutranked) return;
+          outsideSoFar = answeredSoFar(this.readScopeAncestors(parentIdOf(row)));
+        });
       const descendantTenantIds = descendantRows.map((r) => r.id);
       affectedTenantIds = [scopeId, ...descendantTenantIds];
 
@@ -1320,10 +1366,6 @@ export class EmergencyController {
       // dispatch below so a refused drill reaches no screen.
       if (isDrill) await this.refuseDrillOverLiveAlert({ tenantId: scopeId });
 
-      const rootFirstRead: any = await rootRead.then(
-        (row) => row,
-        () => undefined,
-      );
       const rootKnown = rootFirstRead !== undefined;
       // Every tenant's row as last read, keyed by id (full rows: each
       // tenant's own panic playlists and location-mode opt-in ride on it).
@@ -1366,15 +1408,32 @@ export class EmergencyController {
           ]),
         );
       };
+      /**
+       * The ancestors' rows without waiting: the read's answer if it is in,
+       * else the manifest's cached rows if every hop is cached; null = not
+       * known yet.
+       */
+      const outsideNow = (): any[] | null => {
+        if (!canBeOutranked) return [];
+        if (outsideSoFar?.answered && outsideSoFar.value) return outsideSoFar.value;
+        const root = tenantRowsById.get(scopeId);
+        return root ? cachedAncestorAlertChain(parentIdOf(root)) : null;
+      };
       const firstPlacement = placeOnSubtree(tenantRowsById, () => incomingAlert);
-      const outsideAncestors = rootKnown ? await outsideRead : null;
+      // Never awaited here: what the ancestors' read has answered by now.
+      const outsideAtDispatch = outsideNow();
       const subtreeSet = new Set(affectedTenantIds);
       /**
-       * Each tenant's push decision from a placement: the signed push goes
-       * where this alert is what the manifest will show; elsewhere the
-       * revision describes the alert the manifest shows (`glassAlertFor`).
+       * Each tenant's push decision from a placement and the ancestors' rows
+       * (null = not known): the signed push goes where this alert is what
+       * the manifest will show; elsewhere the revision describes the alert
+       * the manifest shows (`glassAlertFor`). Not known = the push goes out.
        */
-      const glassDecision = (placement: typeof firstPlacement, tid: string) => {
+      const glassDecision = (
+        placement: typeof firstPlacement,
+        tid: string,
+        outsideAncestors: readonly any[] | null,
+      ) => {
         const placed = placement.get(tid)!;
         const glass = glassAlertFor(
           tid,
@@ -1387,6 +1446,7 @@ export class EmergencyController {
         const push = placed.wins && !glass.fromAncestor;
         return {
           push,
+          shown: placed.stack.shown,
           outrankedBy: glass.fromAncestor ? glass.entry : null,
           descriptor: push
             ? raiseDescriptor
@@ -1424,10 +1484,24 @@ export class EmergencyController {
             }
           : null;
       const firstDecision = new Map(
-        affectedTenantIds.map((tid) => [tid, glassDecision(firstPlacement, tid)]),
+        affectedTenantIds.map((tid) => [
+          tid,
+          glassDecision(firstPlacement, tid, outsideAtDispatch),
+        ]),
       );
+      // Every tenant when the root row is not known, and for an alert nothing
+      // can outrank; otherwise where this alert is what the manifest shows.
       const pushedTenantIds = new Set(
-        affectedTenantIds.filter((tid) => !rootKnown || firstDecision.get(tid)!.push),
+        affectedTenantIds.filter(
+          (tid) => !rootKnown || !canBeOutranked || firstDecision.get(tid)!.push,
+        ),
+      );
+      /** The descriptor each tenant's revision was moved with at the dispatch. */
+      const firstDescriptor = new Map(
+        affectedTenantIds.map((tid) => [
+          tid,
+          pushedTenantIds.has(tid) ? raiseDescriptor : firstDecision.get(tid)!.descriptor,
+        ]),
       );
       for (const tid of affectedTenantIds) {
         invalidateTenantState(tid);
@@ -1440,7 +1514,7 @@ export class EmergencyController {
         // descriptor: an alert is up there, and it is not this one.
         bumpTenantEmergencyEpoch({ redis: this.redisService }, tid, {
           active: true,
-          alert: pushedTenantIds.has(tid) ? raiseDescriptor : firstDecision.get(tid)!.descriptor,
+          alert: firstDescriptor.get(tid)!,
         });
       }
       fanout = this.dispatchEmergencyFanout(
@@ -1454,9 +1528,9 @@ export class EmergencyController {
       const explicitPlaylistId = !!overridePayload.playlistId;
       const typeKey = this.emergencyTypeKey(overridePayload.type);
 
-      // The root row, if the read beside the walk failed: read here, after
-      // the dispatch, exactly where it always was (a failure fails the
-      // request, as it always did — the screens already have the alert).
+      // The root row, if the walk did not return it: read here, after the
+      // dispatch, exactly where it always was (a failure fails the request,
+      // as it always did — the screens already have the alert).
       if (!rootKnown) {
         tenantRowsById.set(
           scopeId,
@@ -1564,7 +1638,7 @@ export class EmergencyController {
           { stackDisabled: stackOff, liveEndsDrills: !isDrill },
         );
         placement.set(affectedTenantId, placed);
-        const glassOfThis = glassDecision(placement, affectedTenantId);
+        const glassOfThis = glassDecision(placement, affectedTenantId, outsideNow());
         const stackCols = tenantStackColumns(placed.stack);
         // The tenant-wide alerts this tenant still holds: their per-screen
         // rows stay; every other tenant-wide entry on its screens is replaced.
@@ -1781,37 +1855,79 @@ export class EmergencyController {
           tenantRowsById = new Map(fresh.map((r) => [r.id as string, r]));
         }
       }
-      // A tenant where this alert turned out to be on top only at commit
-      // (a higher alert ended meanwhile) gets the signed push now; its
-      // revision is moved again either way, so it carries what was written.
+      // ── After the commit: put every push and revision right. ────────────
+      // The ancestors, now that nothing waits on them: the answer the
+      // dispatch did not have, or — where an ancestor's alert kept this one
+      // off a tenant's screens — a fresh read past the cache, so an ancestor
+      // alert that ended while this trigger ran does not keep it off them.
+      let outsideCommitted = outsideNow();
+      if (canBeOutranked) {
+        const heldBackFromAbove =
+          outsideCommitted !== null &&
+          affectedTenantIds.some(
+            (tid) => glassDecision(committedPlacement, tid, outsideCommitted).outrankedBy !== null,
+          );
+        if (outsideCommitted === null || heldBackFromAbove) {
+          const again = await this.readScopeAncestors(
+            parentIdOf(tenantRowsById.get(scopeId)),
+            { fresh: heldBackFromAbove },
+          );
+          if (again !== null) outsideCommitted = again;
+        }
+      }
       const committedDecision = new Map(
-        affectedTenantIds.map((tid) => [tid, glassDecision(committedPlacement, tid)]),
+        affectedTenantIds.map((tid) => [
+          tid,
+          glassDecision(committedPlacement, tid, outsideCommitted),
+        ]),
       );
+      // A tenant where this alert turned out to be on top only at commit (a
+      // higher alert ended meanwhile) gets the signed push now.
       const latePushIds = affectedTenantIds.filter(
         (tid) => committedDecision.get(tid)!.push && !pushedTenantIds.has(tid),
       );
+      // A tenant that got the push, and whose manifest shows a higher alert
+      // (its own row's, or an ancestor's the dispatch did not wait for), gets
+      // THAT alert's signed OVERRIDE: it never releases anything, and the
+      // manifest the player re-reads on it already shows that alert.
+      const corrections: Promise<void>[] = [];
       for (const tid of affectedTenantIds) {
         const now = committedDecision.get(tid)!;
-        const before = firstDecision.get(tid)!;
-        if (
-          now.push === before.push &&
-          JSON.stringify(now.descriptor) === JSON.stringify(before.descriptor)
-        ) {
-          continue;
+        // The revision moves again wherever it would say something else, so
+        // it carries what was written.
+        if (JSON.stringify(now.descriptor) !== JSON.stringify(firstDescriptor.get(tid))) {
+          bumpTenantEmergencyEpoch({ redis: this.redisService }, tid, {
+            active: true,
+            alert: now.descriptor,
+          });
         }
-        bumpTenantEmergencyEpoch({ redis: this.redisService }, tid, {
-          active: true,
-          alert: now.descriptor,
-        });
-      }
-      if (latePushIds.length > 0) {
-        const firstFanout = fanout;
-        const late = this.dispatchEmergencyFanout(
-          latePushIds.map((tid) => `tenant:${tid}`),
-          signedMessage,
-          { scopeType, overrideId, userId: req.user?.id },
+        if (now.push || !pushedTenantIds.has(tid)) continue;
+        const onGlass = now.outrankedBy ?? now.shown;
+        if (!onGlass || onGlass.alertId === overrideId) continue;
+        corrections.push(
+          this.dispatchEmergencyFanout(
+            [`tenant:${tid}`],
+            this.signer.signMessage('OVERRIDE', restoredOverridePayload(onGlass)),
+            {
+              scopeType,
+              overrideId: onGlass.alertId ?? overrideId,
+              userId: req.user?.id,
+              action: 'higher-alert-after-trigger',
+            },
+          ),
         );
-        fanout = Promise.all([firstFanout, late]).then(() => undefined);
+      }
+      if (latePushIds.length > 0 || corrections.length > 0) {
+        const firstFanout = fanout;
+        const late =
+          latePushIds.length > 0
+            ? this.dispatchEmergencyFanout(
+                latePushIds.map((tid) => `tenant:${tid}`),
+                signedMessage,
+                { scopeType, overrideId, userId: req.user?.id },
+              )
+            : Promise.resolve();
+        fanout = Promise.all([firstFanout, late, ...corrections]).then(() => undefined);
       }
       coveredTenantIds = affectedTenantIds.filter((tid) => !committedDecision.get(tid)!.push);
       // 2026-10-26 — invalidate AGAIN now that the rows are committed. The

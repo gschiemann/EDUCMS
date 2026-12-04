@@ -10,6 +10,7 @@
 import {
   collectDescendantTenantIds,
   collectOrganisationTenantIds,
+  collectSubtreeTenantRows,
   isDescendantTenant,
   MAX_TENANT_TREE_DEPTH,
   resolveRootTenantId,
@@ -212,5 +213,75 @@ describe('resolveRootTenantId / collectOrganisationTenantIds — the ORGANISATIO
       where.id === 'x' ? { parentId: 'y' } : { parentId: 'x' },
     );
     await expect(resolveRootTenantId(d, 'x')).resolves.toMatch(/^[xy]$/);
+  });
+});
+
+describe('collectSubtreeTenantRows — the trigger\'s walk: full rows, the root with the first level', () => {
+  const table = [
+    { id: 'district', parentId: null, archivedAt: null },
+    { id: 'a', parentId: 'district', archivedAt: null },
+    { id: 'b', parentId: 'district', archivedAt: null },
+    { id: 'old', parentId: 'district', archivedAt: new Date(0) },
+    { id: 'annex', parentId: 'a', archivedAt: null },
+    { id: 'elsewhere', parentId: null, archivedAt: null },
+  ];
+  const level = (r: any, w: any) =>
+    r.parentId !== null && w.parentId.in.includes(r.parentId) && r.archivedAt === null;
+  /** A delegate that answers the where-clause as the database does. */
+  const exact = () => ({
+    findMany: jest.fn(async ({ where }: any) =>
+      table
+        .filter((r) =>
+          where.OR ? where.OR.some((c: any) => (c.id ? r.id === c.id : level(r, c))) : level(r, where),
+        )
+        .map((r) => ({ ...r })),
+    ),
+    findUnique: jest.fn(),
+  });
+
+  it('returns the same descendants as the id walk, and the root row, in one query per level', async () => {
+    const d = exact();
+    const seenRoot: any[] = [];
+    const out = await collectSubtreeTenantRows(d as any, 'district', (row) => seenRoot.push(row.id));
+    expect(out.root).toMatchObject({ id: 'district', parentId: null });
+    expect(out.descendants.map((r) => r.id).sort()).toEqual(['a', 'annex', 'b']);
+    expect(seenRoot).toEqual(['district']);
+    // district -> [a, b], [a, b] -> [annex], [annex] -> [] : three levels,
+    // and no read by id.
+    expect(d.findMany).toHaveBeenCalledTimes(3);
+    expect(d.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('a leaf school: one query, its own row, no descendants', async () => {
+    const d = exact();
+    const out = await collectSubtreeTenantRows(d as any, 'b');
+    expect(out).toEqual({ root: expect.objectContaining({ id: 'b', parentId: 'district' }), descendants: [] });
+    expect(d.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('a first level that returns more than was asked takes only the live children of the root', async () => {
+    const d = {
+      findMany: jest.fn(async ({ where }: any) =>
+        where.OR ? table.map((r) => ({ ...r })) : table.filter((r) => level(r, where)),
+      ),
+      findUnique: jest.fn(),
+    };
+    const out = await collectSubtreeTenantRows(d as any, 'district');
+    expect(out.root?.id).toBe('district');
+    expect(out.descendants.map((r) => r.id).sort()).toEqual(['a', 'annex', 'b']);
+  });
+
+  it('a first level that does not return the root leaves it undefined (not known)', async () => {
+    const d = {
+      findMany: jest.fn(async ({ where }: any) =>
+        table.filter((r) => level(r, where.OR ? where.OR[1] : where)),
+      ),
+      findUnique: jest.fn(),
+    };
+    const called = jest.fn();
+    const out = await collectSubtreeTenantRows(d as any, 'district', called);
+    expect(out.root).toBeUndefined();
+    expect(called).not.toHaveBeenCalled();
+    expect(out.descendants.map((r) => r.id).sort()).toEqual(['a', 'annex', 'b']);
   });
 });

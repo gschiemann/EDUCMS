@@ -74,10 +74,10 @@ afterAll(() => {
 
 /** Every signed message the controller published, in order. */
 function capture(w: World) {
-  const sent: Array<{ channel: string; type: string; payload: any }> = [];
+  const sent: Array<{ channel: string; type: string; payload: any; at: number }> = [];
   const real = w.redis.publish;
   w.redis.publish = jest.fn(async (channel: string, msg: any) => {
-    sent.push({ channel, type: msg?.type, payload: msg?.payload });
+    sent.push({ channel, type: msg?.type, payload: msg?.payload, at: performance.now() });
     return real(channel, msg);
   });
   return sent;
@@ -412,7 +412,7 @@ describe('6. a school in location mode keeps the same picture on its per-screen 
 
 describe('7. a school ending the district alert at its own building', () => {
   /** What reached the school's channel, and what its revision says. */
-  const schoolSide = (sent: Array<{ channel: string; type: string; payload: any }>) => ({
+  const schoolSide = (sent: Array<{ channel: string; type: string; payload: any; at?: number }>) => ({
     pushes: sent
       .filter((m) => m.channel === `tenant:${SCHOOL}`)
       .map((m) => `${m.type}:${String(m.payload?.type ?? '')}`),
@@ -454,6 +454,10 @@ describe('7. a school ending the district alert at its own building', () => {
     const lockdown = await trigger(w, live(DISTRICT, 'lockdown'), districtAdmin);
     await trigger(w, live(SCHOOL, 'hold'), schoolAdmin);
     await end(w, lockdown.overrideId, SCHOOL, schoolAdmin);
+    // The district's row is in the manifest's cache (a screen just read its
+    // manifest), so the trigger has the answer when it dispatches.
+    for (const id of [DISTRICT, SCHOOL, SIBLING]) invalidateTenantState(id);
+    expect(await glass(w, 'lobby')).toBe('LOCKDOWN');
     const sent = capture(w);
     const secure = await trigger(w, live(SCHOOL, 'secure'), schoolAdmin);
     expect((await picture(w)).school).toBe('LOCKDOWN');
@@ -507,7 +511,7 @@ describe('9. a school alert that lands while the district acts is never lost', (
     let stale = 0;
     w.client.tenant.findMany = jest.fn(async (args: any) => {
       const rows = await realFindMany(args);
-      return args?.where?.parentId && stale++ === 0
+      return (args?.where?.parentId || args?.where?.OR) && stale++ === 0
         ? rows.map((r: any) => (r.id === SCHOOL ? { ...r, ...schoolCalm } : r))
         : rows;
     });
@@ -539,5 +543,241 @@ describe('9. a school alert that lands while the district acts is never lost', (
     expect(await picture(w)).toEqual({ school: 'HOLD', sibling: null, district: null });
     expect(res.restoredTenantIds).toEqual([SCHOOL]);
     expect(w.tenants.get(SCHOOL)).toMatchObject({ emergencyAlertId: hold.overrideId });
+  });
+});
+
+// ═══ 10. The dispatch waits for no read, and no unanswered read withholds it ═
+
+describe('10. the reads behind a push decision: never a later alert, never a withheld one', () => {
+  /** Shortened budgets, so "did not wait" and "waited the budget" are far apart. */
+  const BUDGET_MS = 300;
+  /** Well under the budget: the dispatch did not wait for the read. */
+  const AT_ONCE_MS = 120;
+
+  const budgets = (w: World, ms = BUDGET_MS) => {
+    (w.emergency as any).ancestorReadBudgetMs = ms;
+  };
+  /**
+   * Make every read of one tenant's row (`findUnique` by id) throw, hang
+   * (answer long after every budget), or answer late. Returns the calls it
+   * saw.
+   */
+  const HANG_MS = 900;
+  function rowRead(w: World, tenantId: string, how: 'throw' | 'hang' | number) {
+    const calls: any[] = [];
+    const real = w.client.tenant.findUnique;
+    w.client.tenant.findUnique = jest.fn(async (args: any) => {
+      if (args?.where?.id === tenantId) {
+        calls.push(args);
+        if (how === 'throw') throw new Error('read failed');
+        await new Promise((r) => setTimeout(r, how === 'hang' ? HANG_MS : how));
+      }
+      return real(args);
+    }) as any;
+    return { calls, restore: () => (w.client.tenant.findUnique = real) };
+  }
+  const coldCache = () => {
+    for (const id of [DISTRICT, SCHOOL, SIBLING]) invalidateTenantState(id);
+  };
+  const toSchool = (sent: ReturnType<typeof capture>) =>
+    sent.filter((m) => m.channel === `tenant:${SCHOOL}`);
+  const names = (sent: ReturnType<typeof capture>) =>
+    toSchool(sent).map((m) => `${m.type}:${String(m.payload?.type ?? '')}`);
+  const schoolRev = () =>
+    localTenantEmergencyEpoch(SCHOOL)?.active
+      ? String(localTenantEmergencyEpoch(SCHOOL)?.alert?.type ?? '').toUpperCase()
+      : null;
+  /** The district LOCKDOWN is on the district row only; the school holds its own HOLD. */
+  async function lockdownFromAboveOnly(w: World) {
+    const lockdown = await trigger(w, live(DISTRICT, 'lockdown'), districtAdmin);
+    const hold = await trigger(w, live(SCHOOL, 'hold'), schoolAdmin);
+    await end(w, lockdown.overrideId, SCHOOL, schoolAdmin);
+    coldCache();
+    return { lockdown, hold };
+  }
+
+  describe('a school trigger while the district row cannot be read', () => {
+    for (const how of ['throw', 'hang'] as const) {
+      it(`the read ${how}s: the school's own signed alert still goes out, at once`, async () => {
+        const w = makeWorld();
+        budgets(w);
+        rowRead(w, DISTRICT, how);
+        const sent = capture(w);
+        const t0 = performance.now();
+        const hold = await trigger(w, live(SCHOOL, 'hold'), schoolAdmin);
+        expect(names(sent)).toEqual(['OVERRIDE:hold']);
+        expect(toSchool(sent)[0].payload).toMatchObject({ overrideId: hold.overrideId });
+        // Not after the budget: the dispatch never waited for the read.
+        expect(toSchool(sent)[0].at - t0).toBeLessThan(AT_ONCE_MS);
+        expect(schoolRev()).toBe('HOLD');
+        expect(w.tenants.get(SCHOOL)).toMatchObject({
+          emergencyStatus: 'CRITICAL',
+          emergencyAlertId: hold.overrideId,
+        });
+        expect(hold.coveredTenantIds).toEqual([]);
+      });
+    }
+
+    it('an alert nothing can outrank waits for no row and reads no ancestor', async () => {
+      const w = makeWorld();
+      budgets(w);
+      const district = rowRead(w, DISTRICT, 'hang');
+      const sent = capture(w);
+      const t0 = performance.now();
+      const lockdown = await trigger(w, live(SCHOOL, 'lockdown'), schoolAdmin);
+      expect(names(sent)).toEqual(['OVERRIDE:lockdown']);
+      expect(toSchool(sent)[0].at - t0).toBeLessThan(AT_ONCE_MS);
+      // No read of the district's alert columns (the organisation walk of
+      // the drill rules reads its parent link only, after the dispatch).
+      expect(district.calls.filter((c) => !c?.select || c.select.emergencyStatus)).toEqual([]);
+      expect(w.tenants.get(SCHOOL)).toMatchObject({ emergencyAlertId: lockdown.overrideId });
+    });
+
+    it("the walk does not return the school's own row: the alert goes to every tenant at once, then the higher alert the school holds", async () => {
+      const w = makeWorld();
+      budgets(w);
+      const lockdown = await trigger(w, live(DISTRICT, 'lockdown'), districtAdmin);
+      coldCache();
+      const realFindMany = w.client.tenant.findMany;
+      w.client.tenant.findMany = jest.fn(async (args: any) => {
+        const rows = await realFindMany(args);
+        return args?.where?.OR ? rows.filter((r: any) => r.id !== SCHOOL) : rows;
+      }) as any;
+      const sent = capture(w);
+      const t0 = performance.now();
+      const hold = await trigger(w, live(SCHOOL, 'hold'), schoolAdmin);
+      // In doubt, the alert; then the LOCKDOWN the school's row holds on top.
+      expect(names(sent)).toEqual(['OVERRIDE:hold', 'OVERRIDE:lockdown']);
+      expect(toSchool(sent)[0].at - t0).toBeLessThan(AT_ONCE_MS);
+      expect(toSchool(sent)[1].payload).toMatchObject({ overrideId: lockdown.overrideId });
+      expect(schoolRev()).toBe('LOCKDOWN');
+      expect(hold.coveredTenantIds).toEqual([SCHOOL]);
+      expect((await picture(w)).school).toBe('LOCKDOWN');
+    });
+  });
+
+  it("a district trigger whose walk does not return the district's own row goes to every tenant, a school under its own higher alert included", async () => {
+    const w = makeWorld();
+    budgets(w);
+    const lockdown = await trigger(w, live(SCHOOL, 'lockdown'), schoolAdmin);
+    const realFindMany = w.client.tenant.findMany;
+    w.client.tenant.findMany = jest.fn(async (args: any) => {
+      const rows = await realFindMany(args);
+      return args?.where?.OR ? rows.filter((r: any) => r.id !== DISTRICT) : rows;
+    }) as any;
+    const sent = capture(w);
+    const hold = await trigger(w, live(DISTRICT, 'hold'), districtAdmin);
+    expect(names(sent)).toEqual(['OVERRIDE:hold', 'OVERRIDE:lockdown']);
+    expect(toSchool(sent)[1].payload).toMatchObject({ overrideId: lockdown.overrideId });
+    expect(schoolRev()).toBe('LOCKDOWN');
+    expect(hold.coveredTenantIds).toEqual([SCHOOL]);
+    expect(await picture(w)).toEqual({ school: 'LOCKDOWN', sibling: 'HOLD', district: 'HOLD' });
+  });
+
+  describe('dispatch, then correct', () => {
+    it('the district answer is not in at the dispatch: the school alert goes out, then the higher alert its manifest shows', async () => {
+      const w = makeWorld();
+      budgets(w);
+      const { lockdown } = await lockdownFromAboveOnly(w);
+      rowRead(w, DISTRICT, 30);
+      const sent = capture(w);
+      const t0 = performance.now();
+      const secure = await trigger(w, live(SCHOOL, 'secure'), schoolAdmin);
+      expect(names(sent)).toEqual(['OVERRIDE:secure', 'OVERRIDE:lockdown']);
+      expect(toSchool(sent)[0].at - t0).toBeLessThan(AT_ONCE_MS);
+      expect(toSchool(sent)[1].payload).toMatchObject({ overrideId: lockdown.overrideId });
+      // Push, revision, response and manifest agree once the read is in.
+      expect(schoolRev()).toBe('LOCKDOWN');
+      expect(secure.coveredTenantIds).toEqual([SCHOOL]);
+      expect((await picture(w)).school).toBe('LOCKDOWN');
+    });
+
+    it('the district read never answers: the school alert stays pushed, and its revision says so', async () => {
+      const w = makeWorld();
+      budgets(w, 40);
+      await lockdownFromAboveOnly(w);
+      const district = rowRead(w, DISTRICT, 'hang');
+      const sent = capture(w);
+      await trigger(w, live(SCHOOL, 'secure'), schoolAdmin);
+      expect(names(sent)).toEqual(['OVERRIDE:secure']);
+      expect(schoolRev()).toBe('SECURE');
+      // The manifest decides once the row can be read again.
+      district.restore();
+      expect((await picture(w)).school).toBe('LOCKDOWN');
+    });
+
+    it('the district alert ended while the trigger ran: the fresh read after the commit pushes the school alert', async () => {
+      const w = makeWorld();
+      budgets(w);
+      await lockdownFromAboveOnly(w);
+      // A screen read its manifest: the district LOCKDOWN is in the cache.
+      expect(await glass(w, 'lobby')).toBe('LOCKDOWN');
+      // The district row goes calm underneath the cached copy.
+      Object.assign(w.tenants.get(DISTRICT)!, {
+        emergencyStatus: 'INACTIVE',
+        emergencyType: null,
+        emergencyAlertId: null,
+        emergencyDisplaced: null,
+      });
+      const sent = capture(w);
+      const secure = await trigger(w, live(SCHOOL, 'secure'), schoolAdmin);
+      expect(names(sent)).toEqual(['OVERRIDE:secure']);
+      expect(schoolRev()).toBe('SECURE');
+      expect(secure.coveredTenantIds).toEqual([]);
+    });
+  });
+
+  describe('a school all-clear while the district row cannot be read', () => {
+    for (const how of ['throw', 'hang'] as const) {
+      it(`the read ${how}s: the school's all-clear still goes out, within the budget`, async () => {
+        const w = makeWorld();
+        budgets(w);
+        const hold = await trigger(w, live(SCHOOL, 'hold'), schoolAdmin);
+        coldCache();
+        rowRead(w, DISTRICT, how);
+        const sent = capture(w);
+        const t0 = performance.now();
+        await end(w, hold.overrideId, SCHOOL, schoolAdmin);
+        expect(names(sent)).toEqual(['ALL_CLEAR:']);
+        expect(toSchool(sent)[0].at - t0).toBeLessThan(BUDGET_MS + AT_ONCE_MS);
+        expect(w.tenants.get(SCHOOL)).toMatchObject({ emergencyStatus: 'INACTIVE' });
+        expect(schoolRev()).toBeNull();
+      });
+
+      it(`the read ${how}s under a district alert the school shows from above: the alert stays on its glass`, async () => {
+        const w = makeWorld();
+        budgets(w, 40);
+        const { lockdown, hold } = await lockdownFromAboveOnly(w);
+        const district = rowRead(w, DISTRICT, how);
+        const sent = capture(w);
+        await end(w, hold.overrideId, SCHOOL, schoolAdmin);
+        // In doubt the school is told to re-read its manifest (an all-clear
+        // never takes an alert down by itself), and no other alert is pushed
+        // over the one it shows. The district's row was never touched.
+        expect(names(sent)).toEqual(['ALL_CLEAR:']);
+        expect(w.tenants.get(DISTRICT)).toMatchObject({
+          emergencyStatus: 'CRITICAL',
+          emergencyAlertId: lockdown.overrideId,
+        });
+        district.restore();
+        expect((await picture(w)).school).toBe('LOCKDOWN');
+      });
+    }
+
+    it('the read fails before the dispatch and answers after the commit: the revision says the district alert is up', async () => {
+      const w = makeWorld();
+      budgets(w);
+      const { hold } = await lockdownFromAboveOnly(w);
+      const real = w.client.tenant.findUnique;
+      let reads = 0;
+      w.client.tenant.findUnique = jest.fn(async (args: any) => {
+        if (args?.where?.id === DISTRICT && reads++ === 0) throw new Error('read failed');
+        return real(args);
+      }) as any;
+      await end(w, hold.overrideId, SCHOOL, schoolAdmin);
+      expect(reads).toBeGreaterThan(1);
+      expect(schoolRev()).toBe('LOCKDOWN');
+      expect((await picture(w)).school).toBe('LOCKDOWN');
+    });
   });
 });

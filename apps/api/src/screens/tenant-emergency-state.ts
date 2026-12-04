@@ -108,8 +108,11 @@ export function tenantEmergencyActive(tenant: any): boolean {
 export async function readTenantEmergencyRow(
   tenants: TenantEmergencyRowReader,
   tenantId: string,
+  opts: { fresh?: boolean } = {},
 ): Promise<any | null> {
-  let row = getTenantState(tenantId) as any;
+  // `fresh`: read the database even when a cached row exists (the row read
+  // is still offered to the cache, under the same epoch guard).
+  let row = opts.fresh ? null : (getTenantState(tenantId) as any);
   if (!row) {
     const readEpoch = tenantStateEpoch(tenantId);
     row = (await tenants.findUnique({
@@ -191,6 +194,7 @@ export async function resolveAncestorEmergencyState(
 export async function readAncestorAlertChain(
   tenants: TenantEmergencyRowReader,
   parentId: string | null | undefined,
+  opts: { fresh?: boolean } = {},
 ): Promise<any[]> {
   const out: any[] = [];
   let cursor: string | null = parentId ?? null;
@@ -198,8 +202,30 @@ export async function readAncestorAlertChain(
   for (let hop = 0; hop < MAX_TENANT_TREE_DEPTH && cursor; hop++) {
     if (seen.has(cursor)) break; // cycle guard
     seen.add(cursor);
-    const ancestor = await readTenantEmergencyRow(tenants, cursor);
+    const ancestor = await readTenantEmergencyRow(tenants, cursor, opts);
     if (!ancestor || ancestor.archivedAt) break;
+    out.push(ancestor);
+    cursor = ancestor.parentId ?? null;
+  }
+  return out;
+}
+
+/**
+ * 2026-12-04 — the same chain from the manifest's cache ALONE, with no read
+ * and no wait: null when any hop is not in the cache. The trigger asks this
+ * at its dispatch, so a cached answer is used without the dispatch ever
+ * waiting on a read.
+ */
+export function cachedAncestorAlertChain(parentId: string | null | undefined): any[] | null {
+  const out: any[] = [];
+  let cursor: string | null = parentId ?? null;
+  const seen = new Set<string>();
+  for (let hop = 0; hop < MAX_TENANT_TREE_DEPTH && cursor; hop++) {
+    if (seen.has(cursor)) break; // cycle guard
+    seen.add(cursor);
+    const ancestor = getTenantState(cursor) as any;
+    if (!ancestor) return null;
+    if (ancestor.archivedAt) break;
     out.push(ancestor);
     cursor = ancestor.parentId ?? null;
   }
