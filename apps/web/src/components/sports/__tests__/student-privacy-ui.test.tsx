@@ -162,6 +162,29 @@ describe('Settings → Sports → Student information on public screens', () => 
   });
 });
 
+// 2026-12-04 (redesign, owner decisions 9b and 12a) — a sports venue reads venue
+// wording; the school wording and the FERPA link stay K-12 only. The statement
+// an administrator ticks is the API's versioned text and is not reworded here.
+describe('the settings card for a sports venue', () => {
+  it('a school sees the FERPA link and student wording', async () => {
+    apiFetch.mockResolvedValueOnce(settings());
+    mount(<StudentPrivacySettingsCard orgName="Lincoln High" />);
+    expect(await screen.findByRole('heading', { name: 'Student names' })).toBeInTheDocument();
+    expect(screen.getAllByRole('link').some((l) => /ferpa/i.test(l.getAttribute('href') ?? ''))).toBe(true);
+    expect(screen.queryByTestId('sp-statement-note')).toBeNull();
+  });
+
+  it('a venue sees athlete wording, no FERPA link, and a note that the statement was written for schools', async () => {
+    apiFetch.mockResolvedValueOnce(settings({ appliesBecause: 'serves-minors', servesMinors: true }));
+    mount(<StudentPrivacySettingsCard orgName="Memorial Stadium" audience="venue" />);
+    expect(await screen.findByRole('heading', { name: 'Athlete names' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Athlete photos' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Student names' })).toBeNull();
+    expect(screen.queryAllByRole('link').some((l) => /ferpa/i.test(l.getAttribute('href') ?? ''))).toBe(false);
+    expect(screen.getByTestId('sp-statement-note')).toHaveTextContent('written for schools');
+  });
+});
+
 describe('per-student flags on the roster', () => {
   it('an editor may protect a student but not show more', () => {
     mount(<StudentFlagControls gameId="g" playerId="p" directoryOptOut={false} photoRelease={false} isAdmin={false} />);

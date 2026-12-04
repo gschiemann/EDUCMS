@@ -85,7 +85,7 @@ export function LicenseCard() {
           {data.status !== 'ACTIVE' && (
             <StatusPill tone="danger" icon={<AlertTriangle className="w-3 h-3" aria-hidden />}>{data.status}</StatusPill>
           )}
-          <span className={`text-[11px] truncate ${data.atLimit ? 'text-rose-700 font-bold' : isWarning ? 'text-amber-700 font-semibold' : 'text-slate-500'}`}>
+          <span className={`text-[12px] truncate ${data.atLimit ? 'text-rose-700 font-bold' : isWarning ? 'text-amber-700 font-semibold' : 'text-slate-500'}`}>
             <span className="font-bold">{data.seatsUsed}</span>
             {hasLimit ? <> {t('settings.license.ofLimit', { limit: seatLimit })}</> : ''}
             {' '}{t('settings.license.screensWord')}

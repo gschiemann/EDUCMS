@@ -91,20 +91,97 @@ These are in the session scratchpad, which is not durable. Copy them out if they
 
 `BrandVoiceCard.tsx` is the worked example for steps 1–3; the approval switch in `PeopleAccessEditor.tsx` for step 4.
 
-## Left for phase 2
+## Phase 2 (R4, R5, R6, R8, decisions 6c and 10b) — what changed
 
-- **R4** — move the remaining pages onto the kit. Most still draw their own buttons and fields. `check-pill-rules` still counts 58 legacy pills in 34 files.
-- **R5, R6, R8** — not started.
-- **R7 (Emergency page)** — not touched, by instruction. Its first control is at 648 px on the phone.
-- **StatusPill wording** — callers still pass their own `label`; one word per state needs a pass over every page.
-- **Other switches** — only content approval uses `useApplyNow`. The panic-permission switch has a confirm step and was left alone (emergency-adjacent).
-- **My account** is outside the shell and unchanged.
-- **`page.context`** — decide per page whether its content belongs in the page body or can go.
-- es and zh strings added here were written by the model and not reviewed by a speaker.
+Phase 2 sits on a merge of `origin/master` (dependency bumps). The owner's decisions were taken as the plan's recommendations.
+
+### R6 — Organization → Screens (decisions 1c, 3b, 11a)
+
+- New tab **Screens** under Organization, at `settings/screens` (`src/components/settings/cc/ScreensSettingsPage.tsx`). It holds: the player app installer (a full-width button to `/download/player`) with a QR code to the same address, drawn in the browser by a lazily loaded `qrcode`; three pairing steps and a link to Screens; the Screen PIN; LED poster defaults; and the note "Updates are managed by VenueOS".
+- `settings/player` still opens and renders the same page (no redirect, so the address in old links and bookmarks is unchanged). The search jobs for the installer, the PIN and screen updates now land on `settings/screens`.
+- **Screen PIN.** The card moved here from Organization profile unchanged. A location admin sees the section; whether they can change it is still the API's answer. No API permission was widened.
+- **LED poster defaults** show only when the account has an LED wall: a screen whose hardware model is `novastar-taurus` or `goodview-ecbox3576`, a screen with its own canvas size, or a poster size already stored. The screen list is read once, with no interval.
+- The per-screen "Automatic app updates" switch was not touched (decision 2 is held).
+
+### R5 — fit to the customer type (decisions 4b, 9b, 12a)
+
+- **Connections order.** "All" stays first, then the customer type's own integration: Staff sync for K-12, Point of sale for restaurants, bars, retail and fashion, Live video for sports venues and gyms. Point of sale is listed for every type.
+- **Sports venues** get a "Scoreboard and sports data" section on Connections that links to Sports.
+- **Privacy page.** The tab reads "Athlete and minor privacy" for a sports venue and a neutral name for other non-school types. A venue reads venue wording and gets no FERPA link; a school reads what it read before.
+  - **The statement an administrator ticks was not reworded.** The API stores it with a version, so changing it in the web app would record consent to text the server does not hold. A venue sees a note under it: "This statement was written for schools and refers to a FERPA notice. Confirm it only if it is true for your organization."
+  - **The owner's compliance owner should confirm the venue wording and decide whether venues need their own statement** (that is an API change with a new version).
+- **Single-location accounts.** `SingleLocationProvider` (Settings layout) answers "one location, nothing above or under it". When true: the "Organization default" badge is hidden, Organization profile drops its "applies to N locations" module, Logo & colors drops the location count, and Point of sale drops the "Multiple locations" badge and the sentence about mapping stores. Emergency pages are not affected.
+- **School-only pages opened by address.** Staff sync (Clever) opened by a non-school account stays reachable and reads a neutral description.
+
+### Decisions 6c and 10b
+
+- The "Advanced" area is now **Support & API**, with VenueOS support first and API keys & webhooks second. The area id in code is still `advanced`.
+- The invite form opens on "email an invitation".
+
+### R4 — pages on the kit
+
+- **People (F-30).** A row is the person, the role, one status and one **Manage** button. Sign-in methods, access and every action open under it. The actions themselves are unchanged.
+- **Point of sale.** Sections are `EditorSection`, the connection status is a `StatusPill`, "Sync now" is a kit `Button`, and connections are divided rows, not cards holding a card.
+- **VenueOS support.** Buttons, fields and labels come from the kit; cards became divided sections; history uses `StatusPill`. The page lost its second heading (see R8).
+- **Privacy, Screen PIN, LED poster defaults.** Card chrome replaced with `EditorSection`; kit buttons.
+- **Class-level only** on Live video, API keys & webhooks, AI, Billing, Staff sync, Single sign-on, Logo & colors and My account: 44 px targets and the 12 px text floor (F-29). The password, two-step and passkey cards had classes changed and nothing else. Billing logic was not touched.
+- The Emergency settings page was left alone.
+
+### R8 — strings and the phone check
+
+- Every string added in phase 2 is in en, es and zh; four hard-coded English labels on Live video moved into the catalogs. `check-i18n-parity` passes at 7,908 keys.
+- New spec `tests/e2e/settings-audit.spec.ts`: 18 Settings pages × en, es, zh at the iPhone 15 profile. It fails a page for a control under 44 px, text under 12 px, a cut-off heading, label, button or tab, sideways page scroll, or a first control below the first screen. Links inside a sentence are exempt; text that is the customer's own value (a location name) is marked `data-user-value` and exempt. The Emergency page is measured and recorded, never failed.
+- What the check found and phase 2 fixed: 42 px swatches, an 18 px "Clear address" button, 36 px copy and Clever buttons, 28–32 px Live video buttons, 32 px account buttons, 40 px links on the Settings home in es and zh, and VenueOS support, whose first control sat at 667 px of 659 in Spanish.
+- **The spec is not wired into a CI workflow.** CI definitions need the owner's approval; it runs locally with the other e2e specs.
+
+### Tests (phase 2)
+
+- jest, Settings scope (59 suites): 615 passed.
+- `settings-audit`: 54 of 54 in WebKit and 54 of 54 in Chromium.
+- The twelve Settings-touching e2e specs: Chromium 102 passed; WebKit 98 passed, 4 skipped (three passkey tests and one USB test that skip themselves in WebKit).
+- `tsc --noEmit` clean. Gates clean: i18n parity, mobile-perf, pill-rules (58 legacy, unchanged), inset serialization, taurus safety, request budget, font ceilings, bundle budget.
+
+### Measurements (phase 2)
+
+Bundle, all JS chunks: master 21,058,090 bytes, phase 1 21,069,338, phase 2 **21,086,594** (ceiling 21,218,000). Largest chunk 852,265 bytes, 199 KB gzipped, unchanged.
+
+First control, WebKit at the iPhone 15 profile (659 px of page visible), en / es / zh:
+
+| Page | en | es | zh |
+|---|---|---|---|
+| Settings home | 183 | 203 | 203 |
+| Logo & colors | 218 | 276 | 199 |
+| Profile | 337 | 354 | 337 |
+| Locations | 199 | 199 | 234 |
+| Screens | 274 | 310 | 274 |
+| Privacy | 218 | 237 | 218 |
+| People | 253 | 253 | 234 |
+| Single sign-on | 358 | 358 | 325 |
+| Connections | 277 | 277 | 277 |
+| AI | 199 | 199 | 414 |
+| Point of sale | 525 | 580 | 486 |
+| Live video | 199 | 199 | 199 |
+| Staff sync | 317 | 317 | 317 |
+| Billing | 357 | 357 | 321 |
+| VenueOS support | 559 | 599 | 500 |
+| API keys & webhooks | 291 | 291 | 272 |
+| My account | 287 | 287 | 287 |
+
+## Remaining
+
+- **R4, not done.** Live video, API keys & webhooks, AI, Billing and My account still draw their own cards, buttons and fields; only sizes changed. `check-pill-rules` still counts 58 legacy pills in 34 files. StatusPill labels are still passed by callers and were not reduced to one word everywhere.
+- **Point of sale and VenueOS support** pass the phone check but their first control is low (525–599 px). Both lead with explanation; shortening it is a copy decision.
+- **R5.** No SPORTS persona exists in the e2e mocks, so the venue paths (tab name, venue wording, the sports link, Live video first) are covered by jest only. Single-location hiding covers the places listed above, not every sentence in Settings.
+- **R7 (Emergency page)** — not touched, by instruction.
+- **Compliance review** of the venue privacy wording and the school-worded statement (see R5).
+- **Wire `settings-audit` into CI** if the owner approves.
+- The dashboard chrome around Settings (top bar, tab bar) has 36 px buttons; the check scopes to Settings content and does not cover them.
+- es and zh strings were written by the model and not reviewed by a speaker.
 
 ## Not verified
 
 - No real iPhone and no real Safari; WebKit here is Playwright's.
+- Phase 2: the venue (SPORTS) paths were not seen in a browser, only in jest. The QR code was checked for being drawn, not scanned with a phone.
 - CI has not run on this branch. Only the settings-related e2e specs were run, not the whole e2e suite, and not `test:cross-browser`.
 - One WebKit run in each of two full passes failed with "WebKit encountered an internal error" on a `page.goto`, in a different test each time; the same tests then passed 3 of 3 and 4 of 4 on repeat. Whether master shows the same flake was not measured.
 - `eslint` is not clean in the shell files (refs read during render, set-state in effect) in the same style the files had before; web eslint is not a CI gate.

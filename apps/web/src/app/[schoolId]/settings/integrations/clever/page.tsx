@@ -19,6 +19,7 @@
  *     module, so the routes are not mounted and the status endpoint
  *     404s. See the report to the lead.)
  */
+import { useTenantCopy } from '@/hooks/use-tenant-copy';
 import { useCallback, useEffect, useState, useMemo } from 'react';
 import { useParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -81,6 +82,7 @@ export default function CleverIntegrationPage() {
 
 function CleverIntegrationInner() {
   const t = useTranslations();
+  const { vertical } = useTenantCopy();
   // The catalog for the chosen language loads after the first (English) render;
   // `locale` is the dependency that changes when it does.
   const { locale } = useLocaleSwitch();
@@ -201,7 +203,7 @@ function CleverIntegrationInner() {
       context={context}
       searchItems={searchItems}
     >
-      <EditorHead icon={Users} title={t('settings.clever.title')} description={t('settings.clever.subtitle')} />
+      <EditorHead icon={Users} title={t('settings.clever.title')} description={t(vertical === 'K12' ? 'settings.clever.subtitle' : 'settings.clever.subtitleNeutral')} />
 
       {error && (
         <div role="alert" className="mb-5 rounded-[11px] border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-900">
@@ -221,7 +223,7 @@ function CleverIntegrationInner() {
                 <button
                   type="button"
                   onClick={() => void refreshStatus()}
-                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-[9px] border border-slate-300 text-[13px] font-medium hover:bg-slate-50"
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-[9px] border border-slate-300 text-[13px] font-medium hover:bg-slate-50"
                 >
                   <RefreshCw className="w-3.5 h-3.5" aria-hidden />
                   {t('settings.cc.integrations.actions.refresh')}
@@ -242,7 +244,7 @@ function CleverIntegrationInner() {
                 <button
                   type="button"
                   onClick={handleDisconnect}
-                  className="min-h-[36px] rounded-[9px] border border-slate-300 px-3 text-[13px] font-medium hover:bg-slate-50"
+                  className="min-h-[44px] rounded-[9px] border border-slate-300 px-3 text-[13px] font-medium hover:bg-slate-50"
                 >
                   {t('settings.common.disconnect')}
                 </button>
@@ -253,7 +255,7 @@ function CleverIntegrationInner() {
                 <button
                   type="button"
                   onClick={handleConnect}
-                  className="min-h-[36px] rounded-[9px] bg-indigo-600 px-3 text-[13px] font-medium text-white hover:bg-indigo-700"
+                  className="min-h-[44px] rounded-[9px] bg-indigo-600 px-3 text-[13px] font-medium text-white hover:bg-indigo-700"
                 >
                   {t('settings.clever.connectButton')}
                 </button>
@@ -268,7 +270,7 @@ function CleverIntegrationInner() {
                   type="button"
                   onClick={handlePreview}
                   disabled={syncing}
-                  className="min-h-[36px] rounded-[9px] border border-slate-300 px-3 text-[13px] font-medium hover:bg-slate-50 disabled:opacity-50"
+                  className="min-h-[44px] rounded-[9px] border border-slate-300 px-3 text-[13px] font-medium hover:bg-slate-50 disabled:opacity-50"
                 >
                   {t('settings.clever.previewChanges')}
                 </button>
@@ -276,7 +278,7 @@ function CleverIntegrationInner() {
                   type="button"
                   onClick={handleSync}
                   disabled={syncing}
-                  className="min-h-[36px] rounded-[9px] bg-emerald-600 px-3 text-[13px] font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                  className="min-h-[44px] rounded-[9px] bg-emerald-600 px-3 text-[13px] font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
                 >
                   {syncing ? t('settings.clever.syncing') : t('settings.clever.syncNow')}
                 </button>

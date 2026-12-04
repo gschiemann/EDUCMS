@@ -42,13 +42,33 @@ function mockApi(users: unknown[], overrides: Record<string, unknown> = {}) {
   });
 }
 
+/**
+ * 2026-12-04 (redesign, F-30) — a person's actions sit under the row's one
+ * "Manage" button. These tests are about the actions, so every row is opened
+ * first; the closed row is pinned in PeopleAccessEditor.test.tsx.
+ */
+let rowOpener: MutationObserver | null = null;
+afterEach(() => { rowOpener?.disconnect(); rowOpener = null; });
+
+function openAllRows() {
+  for (const b of screen.queryAllByTestId(/^people-row-menu-/)) {
+    if (b.getAttribute('aria-expanded') !== 'true') fireEvent.click(b);
+  }
+}
+
 function renderEditor() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={qc}>
       <PeopleAccessEditor ssoManageable ssoHref="/t1/settings/people/sso" securityHref="/t1/account" />
     </QueryClientProvider>,
   );
+  // Rows arrive after the first render; open each as it appears.
+  openAllRows();
+  rowOpener?.disconnect();
+  rowOpener = new MutationObserver(() => openAllRows());
+  rowOpener.observe(document.body, { childList: true, subtree: true });
+  return view;
 }
 
 /** The <li> that holds a given member's row. */
@@ -83,8 +103,9 @@ it('hides every lifecycle control on a PEER row and on the caller’s own row', 
   // A junior row keeps all three actions and an editable role.
   const junior = rowFor('jr@x.edu');
   expect(within(junior).getByRole('combobox')).toBeEnabled();
-  // 2FA policy, locations & screens (2026-10-11), change email (2026-10-10), disable, remove.
-  expect(within(junior).getAllByRole('button').length).toBe(5);
+  // "Manage" (2026-12-04), then under it: 2FA policy, locations & screens
+  // (2026-10-11), change email (2026-10-10), disable, remove.
+  expect(within(junior).getAllByRole('button').length).toBe(6);
 });
 
 it('never offers SUPER_ADMIN in the invite role picker', async () => {
@@ -233,14 +254,39 @@ it('stacks a row — who, then role + badges, then a wrapping actions row — so
   expect(document.querySelector('table')).toBeNull();
   expect(row.className).not.toMatch(/grid-cols/);
   const blocks = Array.from(row.children) as HTMLElement[];
-  // Line 1: the person. Line 2: role select + badges. Line 3: actions.
+  // Line 1: the person. Line 2: role select, status, "Manage". Under it (the
+  // row is opened by renderEditor): sign-in methods, then the actions.
   expect(within(blocks[0]).getAllByText('jr@x.edu').length).toBeGreaterThan(0);
   expect(within(blocks[1]).getByRole('combobox')).toBeInTheDocument();
   expect(within(blocks[1]).getByText('Active')).toBeInTheDocument();
+  expect(within(blocks[1]).getByRole('button', { name: 'Manage jr@x.edu' })).toHaveAttribute('aria-expanded', 'true');
   const actions = within(row).getByRole('group', { name: 'Actions for jr@x.edu' });
-  expect(actions).toBe(blocks[2]);
+  expect(blocks[2]).toContainElement(actions);
   expect(actions.className).toContain('flex-wrap');
   expect(within(actions).queryByText('Active')).toBeNull();
+});
+
+// 2026-12-04 (redesign, F-30) — a closed row is who, role, status and one button.
+it('a row shows one button until it is opened; the actions and the sign-in methods are under it', async () => {
+  mockApi([JUNIOR]);
+  renderEditor();
+  await screen.findByText('jr@x.edu');
+  const row = rowFor('jr@x.edu');
+  const manage = within(row).getByRole('button', { name: 'Manage jr@x.edu' });
+  // renderEditor opened it; close it to see the row as an admin first meets it.
+  fireEvent.click(manage);
+  rowOpener?.disconnect();
+  expect(manage).toHaveAttribute('aria-expanded', 'false');
+  expect(within(row).getAllByRole('button')).toEqual([manage]);
+  expect(within(row).queryByRole('group', { name: 'Actions for jr@x.edu' })).toBeNull();
+  expect(within(row).queryByTestId('people-remove-user')).toBeNull();
+  expect(within(row).getByText('Active')).toBeInTheDocument();
+  expect(within(row).queryByText('Not set up')).toBeNull();
+
+  fireEvent.click(manage);
+  expect(manage).toHaveAttribute('aria-expanded', 'true');
+  expect(within(row).getByTestId('people-remove-user')).toBeInTheDocument();
+  expect(within(row).getByText('Not set up')).toBeInTheDocument();
 });
 
 it('filters by search text and by account status', async () => {
@@ -406,11 +452,11 @@ it('offers the reset only on a row with a factor to remove, and never on a peer 
 
   // Nothing to reset → no action (the server would do nothing).
   expect(within(rowFor('jr@x.edu')).queryByRole('button', { name: 'Reset 2FA' })).toBeNull();
-  // 2FA policy, locations & screens (2026-10-11), change email, disable, remove.
-  expect(within(rowFor('jr@x.edu')).getAllByRole('button').length).toBe(5);
+  // "Manage", then 2FA policy, locations & screens (2026-10-11), change email, disable, remove.
+  expect(within(rowFor('jr@x.edu')).getAllByRole('button').length).toBe(6);
 
-  // Enrolled AND manageable → the fourth action appears.
-  expect(within(rowFor('totp@x.edu')).getAllByRole('button').length).toBe(6);
+  // Enrolled AND manageable → one more action appears.
+  expect(within(rowFor('totp@x.edu')).getAllByRole('button').length).toBe(7);
 
   // A PEER is enrolled but not manageable; so is the caller's own row (ME is
   // mfaEnrolled). Neither may be reset from here — the server would refuse.

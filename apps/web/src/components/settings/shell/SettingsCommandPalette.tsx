@@ -250,7 +250,7 @@ export function SettingsCommandPalette({
             aria-expanded="true"
             className="flex-1 min-h-[44px] text-[14px] bg-transparent outline-none placeholder:text-slate-400"
           />
-          <kbd className="text-[11px] px-1.5 py-0.5 rounded border border-slate-200 text-slate-500">Esc</kbd>
+          <kbd className="text-[12px] px-1.5 py-0.5 rounded border border-slate-200 text-slate-500">Esc</kbd>
         </div>
         <div id="sv-palette-list" ref={listRef} role="listbox" className="max-h-[52vh] overflow-y-auto py-1.5">
           {results.length === 0 && query.trim() && (
@@ -299,7 +299,7 @@ export function SettingsCommandPalette({
                 <Icon className="w-[18px] h-[18px]" aria-hidden />
                 <span className="min-w-0">
                   <span className="block text-[13px] font-medium truncate">{r.label}</span>
-                  <span className="block text-[11px] text-slate-500 truncate">{r.detail}</span>
+                  <span className="block text-[12px] text-slate-500 truncate">{r.detail}</span>
                 </span>
                 <ChevronRight className="w-3.5 h-3.5 text-slate-400" aria-hidden />
               </div>

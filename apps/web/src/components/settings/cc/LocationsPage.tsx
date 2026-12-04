@@ -290,13 +290,13 @@ export function SettingsLocationsPage() {
               <li className="flex flex-wrap items-center gap-x-3 gap-y-2 min-h-[56px] px-3 py-2 rounded-[11px] border border-slate-200 bg-slate-50/60" data-testid="cc-location-primary">
                 <Home className="w-4 h-4 text-slate-500 shrink-0" aria-hidden />
                 <span className="min-w-0 flex-1 basis-[calc(100%-2rem)] sm:basis-0">
-                  <strong className="block text-[13px] font-medium text-slate-900 [overflow-wrap:anywhere] sm:truncate">
+                  <strong className="block text-[13px] font-medium text-slate-900 [overflow-wrap:anywhere] sm:truncate" data-user-value>
                     {primaryName || '—'}
-                    <span className="ml-2 align-middle text-[11px] font-medium px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">
+                    <span className="ml-2 align-middle text-[12px] font-medium px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">
                       {t('settings.cc.locations.primaryBadge')}
                     </span>
                   </strong>
-                  <span className="block text-[12px] text-slate-500 [overflow-wrap:anywhere] sm:truncate">
+                  <span className="block text-[12px] text-slate-500 [overflow-wrap:anywhere] sm:truncate" data-user-value>
                     {tenant?.address || t('settings.cc.locations.noAddress')}
                   </span>
                 </span>
@@ -329,12 +329,12 @@ export function SettingsLocationsPage() {
                       className="flex-1 min-w-0 flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4 text-left disabled:opacity-60 disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 rounded-[9px]"
                     >
                       <span className="min-w-0 max-w-full">
-                        <strong className="block text-[13px] font-medium text-slate-900 [overflow-wrap:anywhere] sm:truncate">{row.name}</strong>
-                        <span className="block text-[12px] text-slate-500 font-mono truncate">/{row.slug}</span>
+                        <strong className="block text-[13px] font-medium text-slate-900 [overflow-wrap:anywhere] sm:truncate" data-user-value>{row.name}</strong>
+                        <span className="block text-[12px] text-slate-500 font-mono truncate" data-user-value>/{row.slug}</span>
                         {/* 2026-10-24 — the location's time zone: set here, or automatic
                             from its address. Shown only when the API answered one. */}
                         {row.timeZone && (
-                          <span className="block text-[12px] text-slate-500 truncate" data-testid="cc-location-timezone">
+                          <span className="block text-[12px] text-slate-500 truncate" data-testid="cc-location-timezone" data-user-value>
                             {row.timeZoneSource === 'location'
                               ? t('settings.cc.locations.timeZoneSet', { zone: describeTimeZone(row.timeZone, Date.now()) })
                               : t('settings.cc.locations.timeZoneAuto', { zone: describeTimeZone(row.timeZone, Date.now()) })}

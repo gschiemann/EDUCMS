@@ -54,6 +54,7 @@ import {
   settingsSubpath,
   tabHref,
   visibleTabs,
+  tabLabelKey,
   type SettingsAreaId,
   type SettingsRouteMatch,
 } from './registry';
@@ -90,9 +91,9 @@ const ACTIVITY_CATEGORY: Record<SettingsAreaId, 'settings' | 'emergency' | 'team
  * after the area ("Emergency", not "Alerts"), and Connections' index tab is
  * "Connections", not "All".
  */
-function titleKey(route: SettingsRouteMatch): string {
+function titleKey(route: SettingsRouteMatch, vertical?: string | null): string {
   if (route.area.tabs.length === 1 || route.tab.id === 'connections') return `settings.shell.areas.${route.area.id}.label`;
-  return `settings.shell.tabs.${route.tab.id}`;
+  return tabLabelKey(route.tab, vertical);
 }
 
 export function SettingsShell({ children }: { children: ReactNode }) {
@@ -126,7 +127,7 @@ export function SettingsShell({ children }: { children: ReactNode }) {
   }, [sendToAccount, router, schoolId]);
 
   const areaLabel = area ? t(`settings.shell.areas.${area.id}.label`) : null;
-  const pageTitle = route ? t(titleKey(route)) : page?.title ?? t('nav.settings');
+  const pageTitle = route ? t(titleKey(route, vertical)) : page?.title ?? t('nav.settings');
   // On a phone an area with several pages shows them as a select right under
   // the header, and the select already names the open page — so the header
   // names the AREA ("Organization" over "Logo & colors"), not the page twice.
@@ -249,7 +250,7 @@ export function SettingsShell({ children }: { children: ReactNode }) {
 
   const body = allowed ? children : (
     <NoAccess
-      sectionLabel={area && route ? t(`settings.shell.tabs.${route.tab.id}`) : title}
+      sectionLabel={area && route ? t(tabLabelKey(route.tab, vertical)) : title}
       isAdmin={canSeeSettings(role)}
       schoolId={schoolId}
     />
@@ -345,7 +346,7 @@ export function SettingsShell({ children }: { children: ReactNode }) {
                 >
                   {pageTabs.map((tab) => (
                     <option key={tab.id} value={tab.id}>
-                      {t(`settings.shell.tabs.${tab.id}`)}
+                      {t(tabLabelKey(tab, vertical))}
                     </option>
                   ))}
                 </SelectInput>

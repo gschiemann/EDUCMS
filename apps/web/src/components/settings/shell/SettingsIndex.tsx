@@ -33,6 +33,7 @@ import {
   tabHref,
   visibleAreas,
   visibleTabs,
+  tabLabelKey,
   type SettingsAreaDefinition,
   type SettingsAreaId,
   type SettingsSectionId,
@@ -158,7 +159,7 @@ export function SettingsIndex({
                             current ? 'font-medium text-slate-900 bg-slate-200/70' : 'text-slate-600 hover:bg-slate-200/50 hover:text-slate-900',
                           )}
                         >
-                          <span className="truncate">{t(`settings.shell.tabs.${tab.id}`)}</span>
+                          <span className="truncate">{t(tabLabelKey(tab, vertical))}</span>
                         </Link>
                       </li>
                     );

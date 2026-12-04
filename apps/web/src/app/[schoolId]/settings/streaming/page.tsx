@@ -308,7 +308,7 @@ function ConnectionRow({ connection, channelCount, onPickChannels, onDisconnect 
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
           <span className="font-bold text-slate-800">{connection.displayName || connection.providerName}</span>
-          <span className={`text-[10px] px-2 py-0.5 rounded-full border font-bold uppercase tracking-wider ${statusColor}`}>
+          <span className={`text-[12px] px-2 py-0.5 rounded-full border font-bold uppercase tracking-wider ${statusColor}`}>
             {connection.status}
           </span>
         </div>
@@ -317,10 +317,10 @@ function ConnectionRow({ connection, channelCount, onPickChannels, onDisconnect 
           {connection.statusReason && <span className="ml-2 text-rose-600">· {connection.statusReason}</span>}
         </div>
       </div>
-      <button onClick={onPickChannels} className="px-3 py-1.5 text-xs font-bold rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100">
+      <button onClick={onPickChannels} className="inline-flex items-center min-h-[44px] px-3 text-xs font-bold rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100">
         {t('streamingSso.pickChannels')}
       </button>
-      <button onClick={onDisconnect} aria-label={t('streamingSso.disconnect')} className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600">
+      <button onClick={onDisconnect} aria-label={t('streamingSso.disconnect')} className="w-11 h-11 grid place-items-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600">
         <Trash2 className="w-4 h-4" />
       </button>
     </div>
@@ -416,7 +416,7 @@ function ConnectModal({ provider, onClose, onConnected }: { provider: Provider; 
 
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <button type="button" aria-label="Close provider connection" className="absolute inset-0 cursor-default" onClick={onClose} />
+      <button type="button" aria-label={t('streamingSso.closeConnect')} className="absolute inset-0 cursor-default" onClick={onClose} />
       <div role="dialog" aria-modal="true" className="relative z-10 bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[85dvh] overflow-y-auto p-6 space-y-4">
         <div className="flex items-start justify-between">
           <div className="flex items-center gap-3">
@@ -426,7 +426,7 @@ function ConnectModal({ provider, onClose, onConnected }: { provider: Provider; 
               <p className="text-xs text-slate-500">{provider.blurb}</p>
             </div>
           </div>
-          <button onClick={onClose} aria-label="Close provider connection" className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
+          <button onClick={onClose} aria-label={t('streamingSso.closeConnect')} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
         </div>
 
         {provider.docsUrl && (
@@ -467,7 +467,7 @@ function ConnectModal({ provider, onClose, onConnected }: { provider: Provider; 
           {provider.auth === 'customHls' && (
             <>
               <Field label={t('streamingSso.playbackUrlLabel')} placeholder="https://example.com/live.m3u8" value={credentials.playbackUrl || ''} onChange={(v) => setCredentials({ ...credentials, playbackUrl: v })} />
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[12px] text-slate-500">
                 {t('streamingSso.customHlsCertify')}
               </p>
             </>
@@ -639,14 +639,14 @@ function ChannelPickerModal({ connection, onClose, onChanged }: {
 
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <button type="button" aria-label="Close channel picker" className="absolute inset-0 cursor-default" onClick={onClose} />
+      <button type="button" aria-label={t('streamingSso.closeChannelPicker')} className="absolute inset-0 cursor-default" onClick={onClose} />
       <div role="dialog" aria-modal="true" className="relative z-10 bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[85dvh] overflow-y-auto">
         <div className="p-6 border-b border-slate-100 flex items-start justify-between">
           <div>
             <h2 className="text-lg font-bold text-slate-800">{t('streamingSso.channelsForProvider', { provider: connection.providerName })}</h2>
             <p className="text-xs text-slate-500 mt-1">{t('streamingSso.pickChannelsForWidget', { count: pickedExternalIds.size })}</p>
           </div>
-          <button onClick={onClose} aria-label="Close channel picker" className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
+          <button onClick={onClose} aria-label={t('streamingSso.closeChannelPicker')} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
         </div>
 
         <div className="p-6 space-y-6">
@@ -689,7 +689,7 @@ function ChannelPickerModal({ connection, onClose, onChanged }: {
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="font-bold text-slate-800 text-sm truncate">{p.title}</div>
-                        {p.description && <div className="text-[11px] text-slate-500 truncate">{p.description}</div>}
+                        {p.description && <div className="text-[12px] text-slate-500 truncate">{p.description}</div>}
                       </div>
                       {picked ? <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" /> : <Plus className="w-5 h-5 text-indigo-500 flex-shrink-0" />}
                     </button>
@@ -706,7 +706,7 @@ function ChannelPickerModal({ connection, onClose, onChanged }: {
             <div className="space-y-2">
               <Field words label={t('streamingSso.title')} placeholder={t('streamingSso.channelTitlePlaceholder')} value={manualTitle} onChange={setManualTitle} />
               <Field label={t('streamingSso.url')} placeholder="https://media.example.com/live/playlist.m3u8" value={manualUrl} onChange={(v) => { setManualUrl(v); setValidationState(null); }} />
-              <p className="text-[11px] text-slate-500">{t('streamingSso.licensedHlsHelp')}</p>
+              <p className="text-[12px] text-slate-500">{t('streamingSso.licensedHlsHelp')}</p>
               {/* 2026-05-25 streaming-overhaul — server-side
                   embeddability probe result. Blocks save when the
                   channel is provably not playable (YouTube Error 153,
@@ -767,7 +767,7 @@ function ChannelPickerModal({ connection, onClose, onChanged }: {
                   <div key={c.id} className="flex items-center gap-3 p-3 bg-emerald-50 border border-emerald-200 rounded-lg">
                     <div className="flex-1 min-w-0">
                       <div className="font-bold text-slate-800 text-sm">{c.title}</div>
-                      {c.description && <div className="text-[11px] text-slate-500 truncate">{c.description}</div>}
+                      {c.description && <div className="text-[12px] text-slate-500 truncate">{c.description}</div>}
                     </div>
                     <button onClick={() => unpick.mutate(c.id)} aria-label={t('streamingSso.remove')} className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-100 hover:text-rose-600">
                       <Trash2 className="w-4 h-4" />
@@ -841,17 +841,17 @@ function QuickStartCard({
         <div className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${t.iconBg} ${t.iconText}`}>
           {icon}
         </div>
-        <span className={`text-[9px] font-bold tracking-wider uppercase px-2 py-0.5 rounded ${t.badge}`}>{badge}</span>
+        <span className={`text-[12px] font-bold tracking-wider uppercase px-2 py-0.5 rounded ${t.badge}`}>{badge}</span>
       </div>
       <div className="flex-1">
         <h3 className="text-sm font-bold text-slate-900">{title}</h3>
-        <p className="text-[11px] text-slate-600 leading-relaxed mt-1">{blurb}</p>
+        <p className="text-[12px] text-slate-600 leading-relaxed mt-1">{blurb}</p>
       </div>
       <button
         type="button"
         onClick={onClick}
         disabled={disabled}
-        className={`w-full text-xs font-bold rounded-lg py-2 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${t.cta}`}
+        className={`w-full min-h-[44px] text-xs font-bold rounded-lg py-2 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${t.cta}`}
       >
         {cta}
       </button>

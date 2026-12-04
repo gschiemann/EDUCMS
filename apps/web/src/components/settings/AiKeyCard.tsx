@@ -246,12 +246,12 @@ export function AiKeyCard({
               </div>
               <div className="text-xs text-emerald-700 mt-0.5 font-mono truncate">{status.keyMask}</div>
               {cfgModel && (
-                <div className="text-[11px] text-emerald-700/80 mt-0.5">
+                <div className="text-[12px] text-emerald-700/80 mt-0.5">
                   {t('settings.ai.paidTo', { cost: formatPerCallCost(t, cfgModel.estCostPerCallUsd), provider: cfgProvider?.label || '' })}
                 </div>
               )}
               {status.setAt && (
-                <div className="text-[11px] text-emerald-700/80 mt-0.5">
+                <div className="text-[12px] text-emerald-700/80 mt-0.5">
                   {t('settings.ai.setAt', { date: `${new Date(status.setAt).toLocaleDateString()} ${new Date(status.setAt).toLocaleTimeString()}` })}
                 </div>
               )}
@@ -262,7 +262,7 @@ export function AiKeyCard({
               picker; the only way to switch was Replace-key + retype. */}
           {cfgProvider && cfgProvider.models.length > 0 && (
             <div>
-              <label htmlFor="ai-model-current" className="block text-[11px] font-bold text-emerald-900 mb-1">{t('settings.ai.modelLabel')}</label>
+              <label htmlFor="ai-model-current" className="block text-[12px] font-bold text-emerald-900 mb-1">{t('settings.ai.modelLabel')}</label>
               <select
                 id="ai-model-current"
                 value={status.model || ''}
@@ -275,7 +275,7 @@ export function AiKeyCard({
                   <option key={m.id} value={m.id}>{m.label}</option>
                 ))}
               </select>
-              <div className="text-[11px] text-emerald-700/80 mt-1 inline-flex items-center gap-1">
+              <div className="text-[12px] text-emerald-700/80 mt-1 inline-flex items-center gap-1">
                 {switchingModel ? (
                   <><Loader2 className="w-3 h-3 animate-spin" /> {t('settings.ai.switchingModel')}</>
                 ) : (
@@ -363,12 +363,12 @@ export function AiKeyCard({
                     className="sr-only"
                   />
                   <div className="text-sm font-semibold text-slate-900">{p.label}</div>
-                  <div className="text-[11px] text-slate-500 leading-snug">{p.description}</div>
+                  <div className="text-[12px] text-slate-500 leading-snug">{p.description}</div>
                   <a
                     href={p.getKeyUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-[11px] text-violet-600 hover:text-violet-700 font-medium mt-auto"
+                    className="inline-flex items-center min-h-[44px] md:min-h-0 text-[12px] text-violet-600 hover:text-violet-700 font-medium mt-auto"
                     onClick={(e) => e.stopPropagation()}
                   >
                     {t('settings.ai.getKey')}
@@ -401,7 +401,7 @@ export function AiKeyCard({
                 ))}
               </select>
               {currentModelInfo && (
-                <p className="mt-1.5 text-[11px] text-slate-500">{currentModelInfo.tagline}</p>
+                <p className="mt-1.5 text-[12px] text-slate-500">{currentModelInfo.tagline}</p>
               )}
             </div>
           )}
@@ -435,7 +435,7 @@ export function AiKeyCard({
                 {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
-            <p className="text-[11px] text-slate-500 mt-1.5">
+            <p className="text-[12px] text-slate-500 mt-1.5">
               {t('settings.ai.testBeforeSave')}
             </p>
           </div>

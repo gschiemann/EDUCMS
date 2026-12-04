@@ -21,6 +21,7 @@ import { SettingsPageFrame } from '@/components/settings/shell/SettingsPageFrame
 import { ContextAction, ContextModule, EditorHead } from '@/components/settings/shell/primitives';
 import { StudentPrivacySettingsCard } from '@/components/sports/StudentPrivacySettingsCard';
 import { useTenant } from '@/hooks/use-api';
+import { useTenantCopy } from '@/hooks/use-tenant-copy';
 
 export default function SportsSettingsPage() {
   const params = useParams();
@@ -31,19 +32,24 @@ export default function SportsSettingsPage() {
   const { locale } = useLocaleSwitch();
   const { data: tenant } = useTenant();
   const orgName = (tenant as { name?: string } | undefined)?.name ?? '';
+  // Owner decision 9b: a school reads "students"; everyone else "athletes".
+  const { vertical } = useTenantCopy();
+  const audience = vertical === 'K12' ? 'school' : 'venue';
+  const titleKey = audience === 'school' ? 'studentPrivacy.title' : 'studentPrivacy.venue.title';
+  const subtitleKey = audience === 'school' ? 'studentPrivacy.subtitle' : 'studentPrivacy.venue.subtitle';
 
   // Memoized: SettingsPageFrame re-registers when `context` / `searchItems`
   // change identity (an inline node would loop the shell's registration).
   const searchItems = useMemo(
     () => [
       {
-        label: t('studentPrivacy.title'),
+        label: t(titleKey),
         anchor: 'sp-names',
         keywords: ['ferpa', 'directory information', 'names', 'photo release', 'opt-out', 'minors'],
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [locale],
+    [locale, titleKey],
   );
   const context = useMemo(
     () => (
@@ -64,8 +70,8 @@ export default function SportsSettingsPage() {
       context={context}
       searchItems={searchItems}
     >
-      <EditorHead icon={ShieldCheck} title={t('studentPrivacy.title')} description={t('studentPrivacy.subtitle')} />
-      <StudentPrivacySettingsCard orgName={orgName} />
+      <EditorHead icon={ShieldCheck} title={t(titleKey)} description={t(subtitleKey)} />
+      <StudentPrivacySettingsCard orgName={orgName} audience={audience} />
     </SettingsPageFrame>
   );
 }

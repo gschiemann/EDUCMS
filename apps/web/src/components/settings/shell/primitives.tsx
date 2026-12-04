@@ -13,7 +13,7 @@ import { useState, type ComponentType, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { GitBranch, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useInsideSettingsShell } from './inside-shell';
+import { useInsideSettingsShell, useSingleLocation } from './inside-shell';
 
 // The kit (redesign R1): Button, Field, the inputs, ToggleRow and the brand
 // scope live in ./kit and are re-exported from ./index next to these.
@@ -131,6 +131,8 @@ export type InheritanceState = 'default' | 'inherited' | 'override' | 'unsupport
 /** §9.3 — one of four presentation states for an inheritable value. */
 export function InheritanceBadge({ state, parentName }: { state: InheritanceState; parentName?: string }) {
   const t = useTranslations('settings.shell.inheritance');
+  // One location has no organization to inherit from or to set a default for.
+  const single = useSingleLocation();
   const label =
     state === 'default'
       ? t('default')
@@ -145,6 +147,7 @@ export function InheritanceBadge({ state, parentName }: { state: InheritanceStat
       : state === 'unsupported'
         ? 'bg-slate-100 text-slate-500'
         : 'bg-sky-50 text-sky-800';
+  if (single && state === 'default') return null;
   return (
     <span className={cn('ml-auto inline-flex items-center gap-1.5 min-h-[30px] px-2.5 rounded-full text-[12px] font-medium whitespace-nowrap', tone)}>
       <GitBranch className="w-3.5 h-3.5" aria-hidden />
@@ -227,7 +230,7 @@ export function ContextModule({
 }) {
   return (
     <div className={cn('py-4 border-b border-slate-200 last:border-b-0 first:pt-0', className)}>
-      <span className="block text-[11px] font-medium tracking-[.08em] uppercase text-slate-500">{label}</span>
+      <span className="block text-[12px] font-medium tracking-[.08em] uppercase text-slate-500">{label}</span>
       {title && <strong className="block mt-1.5 text-[13px] leading-[18px] font-medium text-slate-900">{title}</strong>}
       {children && <div className="mt-1 text-[12px] leading-[17px] text-slate-500">{children}</div>}
       {action}

@@ -34,7 +34,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import {
   UserPlus, Trash2, Loader2, ShieldCheck, ShieldOff, Ban, Lock, KeyRound,
-  Users as UsersIcon, MailCheck, Search, AtSign, Link2, Download, Siren, MapPin,
+  Users as UsersIcon, MailCheck, Search, AtSign, Link2, Download, Siren, MapPin, ChevronDown,
 } from 'lucide-react';
 import {
   useUsers, useInviteUser, useCreateUserDirect, useDeleteUser, useUpdateUserRole,
@@ -52,6 +52,7 @@ import { useTenantCopy } from '@/hooks/use-tenant-copy';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { EditorHead, EditorSection, StatusPill, ErrorSummary, HelpText } from '@/components/settings/shell/primitives';
 import { useApplyNow } from '@/components/settings/shell/apply-now';
+import { settingsButtonClass } from '@/components/settings/shell/kit';
 import { PersonAccessPanel } from '@/components/settings/people/PersonAccessPanel';
 // 2026-11-14 — panic phones: list and turn off a person's emergency phones.
 import { PanicPhonesPanel } from '@/components/settings/people/PanicPhonesPanel';
@@ -207,6 +208,14 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
   };
   // 2026-10-11 — "Locations & screens" (user scoping). The panel owns its own form state.
   const [accessFor, setAccessFor] = useState<string | null>(null);
+  // Which people's rows are open (redesign F-30). A Set: opening one person
+  // does not close another the admin is comparing against.
+  const [openRows, setOpenRows] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleRow = (id: string) => setOpenRows((cur) => {
+    const next = new Set(cur);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
 
   /** One map from the server's structured codes to plain words — never the message text. */
   const adminErrorText = (err: unknown): string => {
@@ -317,7 +326,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
 
   // ── Invite form ──────────────────────────────────────────────────────
   const [showAddUser, setShowAddUser] = useState(false);
-  const [inviteMode, setInviteMode] = useState<'email' | 'password'>('password');
+  const [inviteMode, setInviteMode] = useState<'email' | 'password'>('email');
   const [newEmail, setNewEmail] = useState('');
   const [newFirstName, setNewFirstName] = useState('');
   const [newLastName, setNewLastName] = useState('');
@@ -540,7 +549,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                   readOnly
                   value={inviteStatus.acceptUrl}
                   onFocus={(e) => e.currentTarget.select()}
-                  className={`flex-1 min-h-[44px] md:min-h-[38px] px-2 rounded-[8px] border bg-white text-[11px] font-mono ${inviteStatus.kind === 'ok' ? 'border-emerald-300' : 'border-amber-300'}`}
+                  className={`flex-1 min-h-[44px] md:min-h-[38px] px-2 rounded-[8px] border bg-white text-[12px] font-mono ${inviteStatus.kind === 'ok' ? 'border-emerald-300' : 'border-amber-300'}`}
                 />
                 <button
                   type="button"
@@ -723,7 +732,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                       <div className="min-w-0 flex items-start gap-2.5">
                         <span
                           aria-hidden
-                          className={`w-8 h-8 shrink-0 rounded-[9px] grid place-items-center text-white text-[10px] font-semibold ${isDisabled ? 'opacity-40 grayscale' : ''}`}
+                          className={`w-8 h-8 shrink-0 rounded-[9px] grid place-items-center text-white text-[12px] font-semibold ${isDisabled ? 'opacity-40 grayscale' : ''}`}
                           style={{ background: 'linear-gradient(135deg, var(--brand-primary, #6366f1), color-mix(in srgb, var(--brand-primary, #6366f1) 60%, #8b5cf6))' }}
                         >
                           {initials(user)}
@@ -766,6 +775,28 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                         ) : (
                           <StatusPill kind="ready" label={t('settings.cc.people.statusActive')} />
                         )}
+                        {/* 2026-12-04 (redesign, F-30) — a row is who, role, status and ONE
+                            button. Everything else about the person — sign-in methods,
+                            access, and every action — opens under it. */}
+                        {manageable && (
+                          <button
+                            type="button"
+                            onClick={() => toggleRow(user.id)}
+                            aria-expanded={openRows.has(user.id)}
+                            aria-controls={`people-manage-${user.id}`}
+                            aria-label={t('settings.cc.people.manageFor', { email: user.email })}
+                            data-testid={`people-row-menu-${user.id}`}
+                            className={settingsButtonClass('secondary', 'ml-auto')}
+                          >
+                            {t('settings.cc.people.manage')}
+                            <ChevronDown className={`w-4 h-4 transition-transform ${openRows.has(user.id) ? 'rotate-180' : ''}`} aria-hidden />
+                          </button>
+                        )}
+                      </div>
+
+                      {(openRows.has(user.id) || !manageable) && (
+                      <div id={`people-manage-${user.id}`} className="mt-2 sm:pl-[42px] min-w-0" data-testid={`people-manage-${user.id}`}>
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                         {/* 2026-09-21 — NAME the factors instead of a bare
                             "2FA". A passkey-only account used to read as "not
                             set up" here, which is the wrong thing to show an
@@ -782,9 +813,8 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                         )}
                         {user.screenLimited && <StatusPill kind="attention" label={t('settings.cc.people.accessPillLimited')} />}
                       </div>
-
                       <div
-                        className="mt-2 sm:pl-[42px] flex flex-wrap items-center gap-1.5 min-w-0"
+                        className="mt-2 flex flex-wrap items-center gap-1.5 min-w-0"
                         role="group"
                         aria-label={t('settings.cc.people.actionsFor', { email: user.email })}
                       >
@@ -1033,6 +1063,8 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                           </button>
                         )}
                       </div>
+                      </div>
+                      )}
 
                       {/* The reset panel spans the whole row so the operator
                           can still read WHOSE account is about to change
@@ -1232,7 +1264,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                                   readOnly
                                   value={linkResult.url}
                                   onFocus={(e) => e.currentTarget.select()}
-                                  className="flex-1 min-h-[44px] md:min-h-[38px] px-2 rounded-[8px] border border-slate-300 bg-white text-[11px] font-mono"
+                                  className="flex-1 min-h-[44px] md:min-h-[38px] px-2 rounded-[8px] border border-slate-300 bg-white text-[12px] font-mono"
                                 />
                                 <button
                                   type="button"
@@ -1348,7 +1380,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                             readOnly
                             value={resent.acceptUrl}
                             onFocus={(e) => e.currentTarget.select()}
-                            className="flex-1 min-h-[44px] md:min-h-[38px] px-2 rounded-[8px] border border-emerald-300 bg-white text-[11px] font-mono"
+                            className="flex-1 min-h-[44px] md:min-h-[38px] px-2 rounded-[8px] border border-emerald-300 bg-white text-[12px] font-mono"
                           />
                           <button
                             type="button"

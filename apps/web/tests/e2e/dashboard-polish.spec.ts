@@ -203,11 +203,15 @@ for (const vp of VIEWPORTS) {
       await page.goto(`/${HQ}/settings/people`, { waitUntil: 'domcontentloaded' });
       const row = page.locator('li', { hasText: 'alexandra.montgomery-whitfield@example.test' }).first();
       await row.waitFor({ timeout: 120_000 });
+      // A person's pills and actions open under the row's "Manage" button
+      // (2026-12-04); open it so the check still covers every one of them.
+      await row.getByTestId(/^people-row-menu-/).click();
       // Every pill, the role select and every action button in the row.
       await expectNoOverlap(page, `li:has-text("alexandra.montgomery-whitfield@example.test") :is(button, select, span.rounded-full)`);
       await shot(page, `settings-people-${vp.name}`, browserName);
       // The scope editor says the limit rule once and folds empty locations.
       const sam = page.locator('li', { hasText: 'sam@example.test' }).first();
+      await sam.getByTestId(/^people-row-menu-/).click();
       await sam.getByRole('button', { name: /Locations & screens/ }).click();
       await expect(page.getByText('No screens yet: Chicago, Cincinnati, Denver')).toBeVisible();
       await expect(page.getByText(/Emergency alerts are never limited/)).toHaveCount(1);

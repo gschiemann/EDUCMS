@@ -684,7 +684,8 @@
       "syncResult": "新增 {added}，更新 {updated}，标记 {flagged}。",
       "inProgress": "进行中…",
       "errorPrefix": "错误：{message}",
-      "noSyncs": "尚无同步记录。"
+      "noSyncs": "尚无同步记录。",
+      "subtitleNeutral": "Clever 是学校使用的名册服务。连接 Clever 账户即可将员工账户同步到 VenueOS。"
     },
     "imports": {
       "redirecting": "设计导入已移至“模板” — 正在跳转…"
@@ -859,7 +860,7 @@
       "areas": {
         "organization": {
           "label": "组织",
-          "description": "名称、地址、标志、颜色和地点。",
+          "description": "名称、地址、徽标、颜色、位置和屏幕。",
           "keywords": "名称, 地址, 时区, 标志, 颜色, 品牌, 地点",
           "scoped": {
             "school": "学校, 校区",
@@ -890,8 +891,8 @@
           "keywords": "套餐, 账单, 发票, 付款, 信用卡, 订阅, 试用, 席位"
         },
         "advanced": {
-          "label": "高级",
-          "description": "API 密钥、Webhook 和 VenueOS 支持访问。",
+          "label": "支持与 API",
+          "description": "VenueOS 支持访问、API 密钥和 Webhook。",
           "keywords": "API, 密钥, Webhook, 开发者, 支持"
         }
       },
@@ -900,7 +901,7 @@
         "brand": "标志与颜色",
         "locations": "地点",
         "privacy": "学生隐私",
-        "emergency": "警报",
+        "emergency": "紧急情况",
         "people": "人员",
         "sso": "单点登录",
         "connections": "全部",
@@ -910,7 +911,10 @@
         "rosters": "教职员工同步（Clever）",
         "billing": "套餐与账单",
         "developer": "API 密钥与 Webhook",
-        "support": "VenueOS 支持"
+        "support": "VenueOS 支持",
+        "screens": "屏幕",
+        "privacyVenue": "运动员与未成年人隐私",
+        "privacyNeutral": "未成年人隐私"
       },
       "tabsLabel": "{area}页面",
       "tabSelectLabel": "页面",
@@ -1807,7 +1811,9 @@
         "removeUserMessageNamed": "{email} 将立即失去 {role} 权限。你之后可以再次邀请。",
         "addUserSubmit": "添加用户",
         "mfaEnforceOrgAdminOnly": "只有组织管理员才能为整个组织更改此设置。",
-        "ssoDomainPlaceholder": "yourcompany.com"
+        "ssoDomainPlaceholder": "yourcompany.com",
+        "manage": "管理",
+        "manageFor": "管理 {email}"
       },
       "overview": {
         "readinessTitle": "配置就绪情况",
@@ -2040,7 +2046,10 @@
           "shopify-pos": "来自 Shopify 的商品、规格、库存和地点。",
           "custom-webhook": "从任何系统发送您自己的菜单或价目表。",
           "custom-hls": "粘贴您拥有或获授权播放的直播链接（.m3u8）。"
-        }
+        },
+        "sportsLinkTitle": "记分牌与体育数据",
+        "sportsLinkBody": "比分、赛程和名单在“体育”中设置，不在这里。",
+        "sportsLinkAction": "打开体育"
       },
       "player": {
         "editorTitle": "播放器分发",
@@ -2175,8 +2184,17 @@
         "railRuleBody": "VenueOS 对你的数据没有长期访问权。每次授权都有时限，范围为整个组织或你选择的场所，VenueOS 在此期间的所有操作都会写入你的审计日志。",
         "editorTitle": "VenueOS 支持访问",
         "editorDesc": "批准或拒绝 VenueOS 的请求，需要帮助时主动授予访问，并可随时结束。",
-        "sectionTitle": "支持访问",
         "sectionDesc": "只有你组织的管理员可以批准、授予或结束访问。"
+      },
+      "screensTab": {
+        "lead": "设置新屏幕、用 PIN 保护屏幕，并了解屏幕软件如何保持最新。",
+        "qrAlt": "打开播放器应用下载的二维码",
+        "qrCaption": "也可以用显示屏或手机扫描此二维码，打开的是同一个下载。",
+        "pairTitle": "配对屏幕",
+        "pairStep1": "在显示屏上安装并打开播放器应用。",
+        "pairStep2": "显示屏会显示配对码。",
+        "pairStep3": "在“屏幕”中点按“配对屏幕”，然后输入配对码。",
+        "updatesBody": "更新由 VenueOS 管理，无需任何设置。"
       }
     }
   },
@@ -4729,7 +4747,9 @@
     "testing": "正在测试...",
     "testConnection": "测试连接",
     "defaultRoleRankNote": "你只能分配低于自己等级的角色。",
-    "licensedTvBody": "这些服务在提供商自己的接收器或应用上播放，VenueOS 不会转播。"
+    "licensedTvBody": "这些服务在提供商自己的接收器或应用上播放，VenueOS 不会转播。",
+    "closeConnect": "关闭提供商连接",
+    "closeChannelPicker": "关闭频道选择器"
   },
   "billingCommerce": {
     "settings": "设置",
@@ -5501,6 +5521,28 @@
     "typedNames": {
       "warning": "请勿在此输入学生姓名——贵校尚未确认其名录信息政策。",
       "detail": "在您的屏幕上，与名单中学生相符的姓名会显示为空白。"
+    },
+    "venue": {
+      "title": "公共屏幕上的运动员与未成年人信息",
+      "subtitle": "记分牌、滚动条、比分角标和共享的运动员页面都是公开的。请决定它们可以显示运动员的哪些信息。",
+      "howItWorks": "当运动员中有未成年人时，公共屏幕会显示球队、球衣号码、比分和数据，但不显示姓名和照片，直到管理员确认下面的声明。家庭提出的不公开要求始终会隐藏该运动员。",
+      "notLegalAdvice": "这不是法律意见。确认之前，请对照你自己的隐私政策和肖像授权政策核对每条声明。",
+      "statementNote": "这条声明是为学校撰写的，其中提到 FERPA 通知。只有在它对你的组织属实时才确认。",
+      "names": {
+        "heading": "运动员姓名"
+      },
+      "photos": {
+        "heading": "运动员照片",
+        "shown": "仅显示标记为“已存档照片授权”的运动员"
+      },
+      "perStudent": {
+        "heading": "单个运动员",
+        "help": "在每场比赛的名单中，如果家庭已申请退出，请将运动员标记为“名录退出——永不显示”；在您持有签署的授权书后，将其标记为“已存档照片授权”。名单 CSV 可以包含 opt_out 列。"
+      }
+    },
+    "pill": {
+      "shown": "显示",
+      "hidden": "隐藏"
     }
   },
   "sportsControls": {

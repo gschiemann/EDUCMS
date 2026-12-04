@@ -120,7 +120,8 @@ const AREA_HOMES = [
   { area: 'team', path: 'settings/people' },
   { area: 'connections', path: 'settings/integrations' },
   { area: 'billing', path: 'settings/billing' },
-  { area: 'advanced', path: 'settings/developer' },
+  // Support & API opens on VenueOS support (owner decision 6c, 2026-12-04).
+  { area: 'advanced', path: 'settings/support-access' },
 ] as const;
 
 test.describe('Settings shell on a phone', () => {
@@ -151,7 +152,7 @@ test.describe('Settings shell on a phone', () => {
     const select = page.getByTestId('settings-tab-select');
     await expectTapTarget(select, 'Page select');
     await expect(select).toHaveValue('brand');
-    await expect(select.locator('option')).toHaveText(['Logo & colors', 'Profile', 'Locations', 'Student privacy']);
+    await expect(select.locator('option')).toHaveText(['Logo & colors', 'Profile', 'Locations', 'Screens', 'Student privacy']);
     await expect(page.getByTestId('settings-tabs')).toHaveCount(0);
     await expect(page.getByTestId('settings-rail')).toHaveCount(0);
     await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toHaveCount(0);
@@ -359,7 +360,7 @@ test.describe('Settings shell on a desktop', () => {
     // Only the open area lists its pages.
     const pages = rail.getByTestId('settings-rail-pages');
     await expect(pages).toHaveCount(1);
-    await expect(pages.getByRole('link')).toHaveText(['Logo & colors', 'Profile', 'Locations', 'Student privacy']);
+    await expect(pages.getByRole('link')).toHaveText(['Logo & colors', 'Profile', 'Locations', 'Screens', 'Student privacy']);
     await expect(pages.getByRole('link', { name: 'Logo & colors' })).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('[data-testid="settings-shell"] [aria-current="page"]')).toHaveCount(1);
 
@@ -428,16 +429,42 @@ test.describe('Settings shell on a desktop', () => {
       await expect(page.getByTestId('settings-rail-pages').getByRole('link', { name: title, exact: true }), path).toHaveAttribute('aria-current', 'page');
       await expect(page.getByTestId('settings-no-access'), path).toHaveCount(0);
     }
-    // A page that is not in the menu keeps its address and its own title.
+    // The old "Screen updates" address still opens: it is Organization → Screens.
     await page.goto(`/${schoolId}/settings/player`);
     await settled(page);
-    await expect(page.getByTestId('settings-title')).toHaveText('Screen updates');
+    await expect(page).toHaveURL(new RegExp(`/${schoolId}/settings/player$`));
+    await expect(page.getByTestId('settings-title')).toHaveText('Screens');
     await expect(page.getByTestId('player-app-download')).toBeVisible();
+  });
+
+  // 2026-12-04 (owner decisions 1c and 3b).
+  test('Organization → Screens: the installer and its QR code, pairing help, the PIN and who manages updates', async ({ page }) => {
+    const { schoolId, log } = await signIn(page, 'k12-org');
+    await page.goto(`/${schoolId}/settings/screens`);
+    await settled(page);
+    await expect(page.getByTestId('settings-title')).toHaveText('Screens');
+    await expect(page.getByTestId('settings-rail-pages').getByRole('link', { name: 'Screens', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId('player-app-download')).toHaveAttribute('href', '/download/player');
+    // The QR code is drawn in the browser from the same address.
+    await expect(page.getByTestId('player-app-qr')).toBeVisible();
+    await expect(page.locator('#pair-a-screen')).toBeVisible();
+    await expect(page.getByTestId('screen-pin-card')).toBeVisible();
+    await expect(page.getByTestId('screen-updates-note')).toContainText('managed by VenueOS');
+    // No update switch here: that decision is held.
+    await expect(page.getByRole('switch')).toHaveCount(0);
+    expect(log.pageErrors).toEqual([]);
+  });
+
+  test('Support & API lists VenueOS support first', async ({ page }) => {
+    const { schoolId } = await signIn(page, 'k12-org');
+    await page.goto(`/${schoolId}/settings/support-access`);
+    await settled(page);
+    await expect(page.getByTestId('settings-rail-pages').getByRole('link')).toHaveText(['VenueOS support', 'API keys & webhooks']);
   });
 
   test('the Screen PIN saves with the page: no "Set PIN" button, one bar, and a mismatch is refused', async ({ page }) => {
     const { schoolId, log } = await signIn(page, 'k12-org');
-    await page.goto(`/${schoolId}/settings/organization`);
+    await page.goto(`/${schoolId}/settings/screens`);
     await settled(page);
     const card = page.getByTestId('screen-pin-card');
     await card.scrollIntoViewIfNeeded();

@@ -58,6 +58,7 @@ export type SettingsTabId =
   | 'profile'
   | 'brand'
   | 'locations'
+  | 'screens'
   | 'privacy'
   | 'emergency'
   | 'people'
@@ -153,6 +154,11 @@ export const SETTINGS_AREAS: readonly SettingsAreaDefinition[] = [
       // Org admins only: the page itself requires it (a location admin used to
       // be listed this row and then told "no access" — audit 2.4).
       { id: 'locations', section: 'locations', path: 'locations', matches: ['locations'], roles: ORG_ADMIN_ROLES },
+      // Redesign R6 (2026-12-04, owner decisions 1c and 3b): the player app,
+      // pairing help, the Screen PIN and LED poster defaults in one place.
+      // `player` is the address the old "Screen updates" note lived at; it
+      // keeps opening this page (decision 11a). No update control lives here.
+      { id: 'screens', section: 'player', path: 'screens', matches: ['screens', 'player'], roles: ADMIN_ROLES },
       // K-12 sports launch (2026-09-27): what public screens may show about
       // students. Schools and sports venues only.
       { id: 'privacy', section: 'sports', path: 'sports', matches: ['sports'], roles: ADMIN_ROLES, verticals: ['K12', 'SPORTS'] },
@@ -203,9 +209,13 @@ export const SETTINGS_AREAS: readonly SettingsAreaDefinition[] = [
     id: 'advanced',
     icon: SlidersHorizontal,
     keywords: ['api key', 'api keys', 'webhook', 'webhooks', 'developer', 'support access', 'venueos support', 'build'],
+    // Owner decision 6c (2026-12-04): the area is labelled "Support & API"
+    // and opens on VenueOS support — every admin can use that; only
+    // organization admins use API keys. The id stays `advanced` (URLs, tests
+    // and search entries key on it).
     tabs: [
-      { id: 'developer', section: 'developer', path: 'developer', matches: ['developer'], roles: ORG_ADMIN_ROLES },
       { id: 'support', section: 'supportAccess', path: 'support-access', matches: ['support-access'], roles: ADMIN_ROLES },
+      { id: 'developer', section: 'developer', path: 'developer', matches: ['developer'], roles: ORG_ADMIN_ROLES },
     ],
   },
 ];
@@ -221,7 +231,7 @@ export const SETTINGS_AREAS: readonly SettingsAreaDefinition[] = [
  * Listed so the shell knows which page a hidden route belongs to.
  */
 export const HIDDEN_ROUTE_SECTIONS: Readonly<Record<string, SettingsSectionId>> = {
-  player: 'player',
+  // `player` is a tab again since 2026-12-04 (Organization → Screens).
   usb: 'player',
   security: 'security',
 };
@@ -280,13 +290,36 @@ function verticalAllows(tab: SettingsTabDefinition, vertical?: string | null): b
   return !vertical || !tab.verticals || tab.verticals.includes(vertical);
 }
 
+/**
+ * Connections, fitted to the customer type (owner decision 4b, 2026-12-04):
+ * the integration that customer type came for is listed right after "All".
+ * Order only — nothing is hidden here; Point of sale stays for everyone.
+ */
+const CONNECTIONS_FIRST: Readonly<Record<string, SettingsTabId>> = {
+  K12: 'rosters',
+  RESTAURANT: 'pos', QSR: 'pos', BAR: 'pos', RETAIL: 'pos', FASHION: 'pos',
+  SPORTS: 'video', GYM: 'video',
+};
+
+/** The Connections tab this customer type sees first after "All" (null = the default order). */
+export function connectionsFirstTab(vertical?: string | null): SettingsTabId | null {
+  return (vertical && CONNECTIONS_FIRST[vertical]) || null;
+}
+
 /** Tabs of one area this person sees, in order. */
 export function visibleTabs(
   area: SettingsAreaDefinition,
   role: string | null | undefined,
   vertical?: string | null,
 ): SettingsTabDefinition[] {
-  return area.tabs.filter((tab) => roleAllows(tab.roles, role) && verticalAllows(tab, vertical));
+  const tabs = area.tabs.filter((tab) => roleAllows(tab.roles, role) && verticalAllows(tab, vertical));
+  const first = area.id === 'connections' ? connectionsFirstTab(vertical) : null;
+  const own = first ? tabs.find((tab) => tab.id === first) : undefined;
+  if (!own) return tabs;
+  const rest = tabs.filter((tab) => tab !== own);
+  const all = rest.findIndex((tab) => tab.id === 'connections');
+  rest.splice(all + 1, 0, own);
+  return rest;
 }
 
 /** Areas this person sees (an area with no visible tab is hidden). */
@@ -301,6 +334,9 @@ export function visibleAreas(role: string | null | undefined, vertical?: string 
  * banner on another page).
  */
 export function routeAllowed(pathname: string, role: string | null | undefined): boolean {
+  // `/settings/player` has always opened for every signed-in role (the page
+  // tells an Editor what it can); being a tab's alias now must not close it.
+  if ((settingsSubpath(pathname) ?? '').split('/')[0] === 'player') return !!role;
   const route = routeForPathname(pathname);
   if (route) return roleAllows(route.tab.roles, role);
   const section = sectionForPathname(pathname);
@@ -319,6 +355,19 @@ export function visibleSections(role: string | null | undefined, vertical?: stri
     for (const tab of visibleTabs(area, role, vertical)) ids.add(tab.section);
   }
   return [...ids].map((id) => ({ id }));
+}
+
+/**
+ * The message key of a tab's name. One tab is named by customer type (owner
+ * decision 9b, 2026-12-04): "Student privacy" is a school's phrase — a sports
+ * venue reads "Athlete and minor privacy", and any other customer type that
+ * opens the page by address gets a neutral name (decision 12a).
+ */
+export function tabLabelKey(tab: Pick<SettingsTabDefinition, 'id'>, vertical?: string | null): string {
+  if (tab.id === 'privacy' && vertical && vertical !== 'K12') {
+    return vertical === 'SPORTS' ? 'settings.shell.tabs.privacyVenue' : 'settings.shell.tabs.privacyNeutral';
+  }
+  return `settings.shell.tabs.${tab.id}`;
 }
 
 export function settingsHomeHref(schoolId: string): string {
@@ -385,7 +434,7 @@ export const SETTINGS_JOBS: readonly SettingsJobDefinition[] = [
   { id: 'changeColors', area: 'organization', href: 'settings/branding', keywords: ['colors', 'colours', 'palette', 'theme'], roles: ADMIN_ROLES },
   { id: 'orgDetails', area: 'organization', href: 'settings/organization', keywords: ['name', 'address', 'time zone', 'timezone', 'industry'], roles: ORG_ADMIN_ROLES },
   { id: 'addLocation', area: 'organization', href: 'settings/locations', keywords: ['location', 'add location', 'second location', 'another location', 'campus', 'school', 'site', 'store', 'branch'], roles: ORG_ADMIN_ROLES },
-  { id: 'screenPin', area: 'organization', href: 'settings/organization#screen-pin', keywords: ['pin', 'screen pin', 'exit code', 'lock screen'], roles: ORG_ADMIN_ROLES },
+  { id: 'screenPin', area: 'organization', href: 'settings/screens#screen-pin', keywords: ['pin', 'screen pin', 'exit code', 'lock screen'], roles: ADMIN_ROLES },
   { id: 'studentPrivacy', area: 'organization', href: 'settings/sports', keywords: ['ferpa', 'photo release', 'student names', 'minors'], roles: ADMIN_ROLES, verticals: ['K12', 'SPORTS'] },
   { id: 'alertMessages', area: 'emergency', href: 'settings/emergency#emergency-content', keywords: ['lockdown', 'evacuate', 'weather', 'message', 'wording', 'picture'], roles: ADMIN_ROLES },
   { id: 'whoCanSend', area: 'emergency', href: 'settings/people', keywords: ['panic', 'trigger', 'send alert', 'permission'], roles: ADMIN_ROLES },
@@ -408,10 +457,9 @@ export const SETTINGS_JOBS: readonly SettingsJobDefinition[] = [
   { id: 'activity', area: 'activity', href: 'audit', keywords: ['audit', 'history', 'log', 'who changed', 'activity'], roles: ADMIN_ROLES },
   // Jobs that live OUTSIDE Settings. The search is where people look first
   // ("usb", "update", "apk"), so it answers and sends them to the right place.
-  // `settings/player` is the preserved note page that carries the installer;
-  // it stays out of the menu (owner decision 3) and is found by search.
-  { id: 'getPlayerApp', area: 'screens', href: 'settings/player#player-app', keywords: ['apk', 'download', 'android', 'install', 'installer', 'player', 'player app', 'app', 'pair', 'tv box', 'media player', 'fire tv', 'new screen', 'set up a screen', 'sideload'], roles: ADMIN_ROLES },
-  { id: 'screenUpdates', area: 'screens', href: 'settings/player', keywords: ['update', 'updates', 'software', 'version', 'upgrade player', 'firmware', 'auto-update'], roles: ADMIN_ROLES },
+  // The installer and the updates note are on Organization → Screens.
+  { id: 'getPlayerApp', area: 'screens', href: 'settings/screens#player-app', keywords: ['apk', 'download', 'android', 'install', 'installer', 'player', 'player app', 'app', 'pair', 'tv box', 'media player', 'fire tv', 'new screen', 'set up a screen', 'sideload'], roles: ADMIN_ROLES },
+  { id: 'screenUpdates', area: 'screens', href: 'settings/screens#screen-updates', keywords: ['update', 'updates', 'software', 'version', 'upgrade player', 'firmware', 'auto-update'], roles: ADMIN_ROLES },
   { id: 'usbCopy', area: 'playlists', href: 'playlists', keywords: ['usb', 'offline', 'export', 'no internet', 'thumb drive', 'flash drive', 'usb stick'], roles: ADMIN_ROLES },
   { id: 'sportsData', area: 'sports', href: 'sports', keywords: ['sports', 'scoreboard', 'score', 'game', 'game day', 'schedule', 'team'], roles: ADMIN_ROLES, verticals: ['K12', 'SPORTS'] },
   { id: 'my2Step', area: 'account', href: 'account#sec-mfa', keywords: ['2fa', 'mfa', 'two-step', '2-step', '2 step', 'two-factor', 'authenticator', 'authenticator app', 'totp', 'code'], roles: ALL_ROLES },

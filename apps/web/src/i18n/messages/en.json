@@ -684,7 +684,8 @@
       "syncResult": "Added {added}, updated {updated}, flagged {flagged}.",
       "inProgress": "In progress…",
       "errorPrefix": "Error: {message}",
-      "noSyncs": "No syncs yet."
+      "noSyncs": "No syncs yet.",
+      "subtitleNeutral": "Clever is a roster service that schools use. Connect a Clever account to sync staff accounts into VenueOS."
     },
     "imports": {
       "redirecting": "Design imports moved to Templates — redirecting…"
@@ -859,7 +860,7 @@
       "areas": {
         "organization": {
           "label": "Organization",
-          "description": "Name, address, logo, colors and locations.",
+          "description": "Name, address, logo, colors, locations and screens.",
           "keywords": "name, address, time zone, logo, colors, brand, locations",
           "scoped": {
             "school": "schools, campus",
@@ -890,8 +891,8 @@
           "keywords": "plan, billing, invoice, payment, card, subscription, trial, seats"
         },
         "advanced": {
-          "label": "Advanced",
-          "description": "API keys, webhooks and VenueOS support access.",
+          "label": "Support & API",
+          "description": "VenueOS support access, API keys and webhooks.",
           "keywords": "api, key, webhook, developer, support"
         }
       },
@@ -900,7 +901,7 @@
         "brand": "Logo & colors",
         "locations": "Locations",
         "privacy": "Student privacy",
-        "emergency": "Alerts",
+        "emergency": "Emergency",
         "people": "People",
         "sso": "Single sign-on",
         "connections": "All",
@@ -910,7 +911,10 @@
         "rosters": "Staff sync (Clever)",
         "billing": "Plan & billing",
         "developer": "API keys & webhooks",
-        "support": "VenueOS support"
+        "support": "VenueOS support",
+        "screens": "Screens",
+        "privacyVenue": "Athlete and minor privacy",
+        "privacyNeutral": "Privacy of minors"
       },
       "tabsLabel": "{area} pages",
       "tabSelectLabel": "Page",
@@ -1807,7 +1811,9 @@
         "removeUserMessageNamed": "{email} will lose their {role} access right away. You can invite them again later.",
         "addUserSubmit": "Add user",
         "mfaEnforceOrgAdminOnly": "Only an organization administrator can change this for the whole organization.",
-        "ssoDomainPlaceholder": "yourcompany.com"
+        "ssoDomainPlaceholder": "yourcompany.com",
+        "manage": "Manage",
+        "manageFor": "Manage {email}"
       },
       "overview": {
         "readinessTitle": "Configuration readiness",
@@ -2040,7 +2046,10 @@
           "shopify-pos": "Products, variants, stock and locations, from Shopify.",
           "custom-webhook": "Send your own menu or price list from any system.",
           "custom-hls": "Paste a live stream link (.m3u8) you own or are licensed to show."
-        }
+        },
+        "sportsLinkTitle": "Scoreboard and sports data",
+        "sportsLinkBody": "Scores, schedules and rosters are set up in Sports, not here.",
+        "sportsLinkAction": "Open Sports"
       },
       "player": {
         "editorTitle": "Player delivery",
@@ -2175,8 +2184,17 @@
         "railRuleBody": "VenueOS has no standing access to your data. Every grant is time-boxed, scoped to the whole organization or to the locations you pick, and everything VenueOS does under it is written to your audit log.",
         "editorTitle": "VenueOS support access",
         "editorDesc": "Approve or deny a request from VenueOS, give access yourself when you want help, and end it whenever you like.",
-        "sectionTitle": "Support access",
         "sectionDesc": "Only your organization’s administrators can approve, give or end access."
+      },
+      "screensTab": {
+        "lead": "Set up a new screen, protect screens with a PIN, and see how their software stays current.",
+        "qrAlt": "QR code that opens the player app download",
+        "qrCaption": "Or scan this code with the display or a phone. It opens the same download.",
+        "pairTitle": "Pair a screen",
+        "pairStep1": "Install the player app on the display and open it.",
+        "pairStep2": "The display shows a pairing code.",
+        "pairStep3": "In Screens, press “Pair screen” and type the code.",
+        "updatesBody": "Updates are managed by VenueOS. There is nothing to set."
       }
     }
   },
@@ -4729,7 +4747,9 @@
     "testing": "Testing...",
     "testConnection": "Test connection",
     "defaultRoleRankNote": "You can only assign roles below your own.",
-    "licensedTvBody": "These play on the provider's own receiver or app. VenueOS doesn't rebroadcast them."
+    "licensedTvBody": "These play on the provider's own receiver or app. VenueOS doesn't rebroadcast them.",
+    "closeConnect": "Close provider connection",
+    "closeChannelPicker": "Close channel picker"
   },
   "billingCommerce": {
     "settings": "Settings",
@@ -5501,6 +5521,28 @@
     "typedNames": {
       "warning": "Don't type student names here — your school hasn't confirmed its directory-information policy.",
       "detail": "On your screens, a name that matches a student on your rosters is left blank."
+    },
+    "venue": {
+      "title": "Athlete and minor information on public screens",
+      "subtitle": "Scoreboards, ribbons, scorebugs and shared athlete pages are public. Decide what they may show about your athletes.",
+      "howItWorks": "When your athletes include minors, public screens show teams, jersey numbers, scores and stats — but no names and no photos — until an administrator confirms the statements below. A family's opt-out always hides that athlete.",
+      "notLegalAdvice": "This is not legal advice. Check each statement against your own privacy and media-release policy before you confirm it.",
+      "statementNote": "This statement was written for schools and refers to a FERPA notice. Confirm it only if it is true for your organization.",
+      "names": {
+        "heading": "Athlete names"
+      },
+      "photos": {
+        "heading": "Athlete photos",
+        "shown": "Shown only for athletes marked \"Photo release on file\""
+      },
+      "perStudent": {
+        "heading": "Individual athletes",
+        "help": "In each game's roster, mark an athlete \"Directory opt-out — never display\" when the family opted out, and \"Photo release on file\" once you hold a signed release. A roster CSV can carry an opt_out column."
+      }
+    },
+    "pill": {
+      "shown": "Shown",
+      "hidden": "Hidden"
     }
   },
   "sportsControls": {

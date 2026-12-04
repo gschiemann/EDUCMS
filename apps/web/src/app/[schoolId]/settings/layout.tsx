@@ -9,11 +9,14 @@
  */
 import { SettingsShellProvider } from '@/components/settings/shell/SettingsShellContext';
 import { SettingsShell } from '@/components/settings/shell/SettingsShell';
+import { SingleLocationProvider } from '@/components/settings/shell/SingleLocationProvider';
 
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {
   return (
     <SettingsShellProvider>
-      <SettingsShell>{children}</SettingsShell>
+      <SingleLocationProvider>
+        <SettingsShell>{children}</SettingsShell>
+      </SingleLocationProvider>
     </SettingsShellProvider>
   );
 }

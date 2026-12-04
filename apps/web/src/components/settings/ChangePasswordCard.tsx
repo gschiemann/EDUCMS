@@ -90,7 +90,7 @@ export function ChangePasswordCard() {
         </div>
         <div className="min-w-0">
           <h2 className="text-sm font-bold text-slate-800">{t('changePassword.title')}</h2>
-          <p className="text-[11px] text-slate-500 mt-0.5">{t('changePassword.subtitle')}</p>
+          <p className="text-[12px] text-slate-500 mt-0.5">{t('changePassword.subtitle')}</p>
         </div>
       </div>
 
@@ -153,7 +153,7 @@ export function ChangePasswordCard() {
               onChange={(e) => setNewPassword(e.target.value)}
               aria-describedby="cp-new-help"
             />
-            <p id="cp-new-help" className="mt-1.5 text-[11px] text-slate-400">
+            <p id="cp-new-help" className="mt-1.5 text-[12px] text-slate-400">
               {t('changePassword.newHelp', { min: MIN_LEN })}
             </p>
           </div>
@@ -176,7 +176,7 @@ export function ChangePasswordCard() {
           <button
             type="submit"
             disabled={changePassword.isPending}
-            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg inline-flex items-center gap-2 transition-colors"
+            className="min-h-[44px] px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg inline-flex items-center gap-2 transition-colors"
           >
             {changePassword.isPending ? (
               <><Loader2 className="w-4 h-4 animate-spin" /> {t('changePassword.updating')}</>
@@ -184,7 +184,7 @@ export function ChangePasswordCard() {
               t('changePassword.submit')
             )}
           </button>
-          <p className="text-[11px] text-slate-400">{t('changePassword.revokeNote')}</p>
+          <p className="text-[12px] text-slate-400">{t('changePassword.revokeNote')}</p>
         </form>
       </div>
     </div>

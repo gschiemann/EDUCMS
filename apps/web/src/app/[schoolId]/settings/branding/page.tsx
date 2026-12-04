@@ -23,6 +23,7 @@
  *    row), so the destructive action is labelled "Remove brand" and its
  *    confirmation names the real impact.
  */
+import { useSingleLocation } from '@/components/settings/shell/inside-shell';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useQuery } from '@tanstack/react-query';
@@ -99,6 +100,7 @@ function fileNameFromUrl(url: string | null | undefined): string | null {
 
 export default function SettingsBrandingPage() {
   const t = useTranslations();
+  const singleLocation = useSingleLocation();
   const tenantCopy = useTenantCopy();
   const role = useUIStore((s) => (s.user as { role?: string } | undefined)?.role);
   const canEdit = !!role && EDIT_ROLES.includes(role);
@@ -392,18 +394,18 @@ export default function SettingsBrandingPage() {
             role="img"
           >
             <div className="h-[34px] flex items-center gap-2 px-2.5 text-white" style={{ background: chromeColor }}>
-              <span className="w-5 h-5 grid place-items-center rounded-md bg-white/20 text-[9px] font-medium">{previewInitials}</span>
-              <strong className="text-[11px] font-medium truncate">{orgName}</strong>
+              <span className="w-5 h-5 grid place-items-center rounded-md bg-white/20 text-[12px] font-medium">{previewInitials}</span>
+              <strong className="text-[12px] font-medium truncate">{orgName}</strong>
             </div>
             <div className="p-2.5">
               <div
                 className="h-[50px] p-2.5 rounded-[9px] text-white"
                 style={{ background: `linear-gradient(135deg, ${chromeColor}, ${chromeColorDeep})` }}
               >
-                <strong className="block text-[11px] font-medium">{t('nav.dashboard')}</strong>
-                <span className="block mt-0.5 text-[10px] opacity-80">
+                <strong className="block text-[12px] font-medium">{t('nav.dashboard')}</strong>
+                <span className="block mt-0.5 text-[12px] opacity-80">
                   {[
-                    locationCount !== null ? t('settings.cc.brand.countLocations', { count: locationCount }) : null,
+                    locationCount !== null && !singleLocation ? t('settings.cc.brand.countLocations', { count: locationCount }) : null,
                     screenCount !== null ? t('settings.cc.brand.countScreens', { count: screenCount }) : null,
                   ].filter(Boolean).join(' · ')}
                 </span>
@@ -429,7 +431,7 @@ export default function SettingsBrandingPage() {
           action={<ContextAction onClick={() => { setUsageOpen(true); document.getElementById('brand-identity')?.scrollIntoView({ block: 'start' }); }}>{t('settings.cc.brand.previewSurfaces')}</ContextAction>}
         >
           {[
-            locationCount !== null ? t('settings.cc.brand.countLocations', { count: locationCount }) : null,
+            locationCount !== null && !singleLocation ? t('settings.cc.brand.countLocations', { count: locationCount }) : null,
             screenCount !== null ? t('settings.cc.brand.countScreens', { count: screenCount }) : null,
           ].filter(Boolean).join(' · ')}
         </ContextModule>
@@ -449,7 +451,7 @@ export default function SettingsBrandingPage() {
         ) : null}
       </>
     ),
-    [t, changeCount, chromeColor, chromeColorDeep, previewInitials, orgName, locationCount, screenCount, effAppearance, canEdit, lastChange],
+    [t, changeCount, chromeColor, chromeColorDeep, previewInitials, orgName, locationCount, singleLocation, screenCount, effAppearance, canEdit, lastChange],
   );
 
   const saveState = useMemo(
@@ -626,7 +628,7 @@ export default function SettingsBrandingPage() {
                     title={t(`settings.cc.brand.${s.labelKey}`)}
                     onClick={() => { setColorDraft(s.hex.toUpperCase()); setHexText(null); }}
                     className={
-                      'w-[42px] h-[42px] rounded-xl border-[3px] border-transparent shadow-[inset_0_0_0_1px_rgba(255,255,255,.3)] disabled:cursor-not-allowed ' +
+                      'w-[44px] h-[44px] rounded-xl border-[3px] border-transparent shadow-[inset_0_0_0_1px_rgba(255,255,255,.3)] disabled:cursor-not-allowed ' +
                       (effColor === s.hex.toUpperCase() ? 'outline outline-2 outline-offset-[3px] outline-slate-900' : '')
                     }
                     style={{ background: s.hex }}
@@ -642,7 +644,7 @@ export default function SettingsBrandingPage() {
                     title={`${t('settings.cc.brand.swatchCurrent')} ${basePrimary}`}
                     onClick={() => { setColorDraft(basePrimary); setHexText(null); }}
                     className={
-                      'w-[42px] h-[42px] rounded-xl border-[3px] border-transparent shadow-[inset_0_0_0_1px_rgba(255,255,255,.3)] disabled:cursor-not-allowed ' +
+                      'w-[44px] h-[44px] rounded-xl border-[3px] border-transparent shadow-[inset_0_0_0_1px_rgba(255,255,255,.3)] disabled:cursor-not-allowed ' +
                       (effColor === basePrimary ? 'outline outline-2 outline-offset-[3px] outline-slate-900' : '')
                     }
                     style={{ background: basePrimary }}

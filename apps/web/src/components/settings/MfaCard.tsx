@@ -212,12 +212,12 @@ export function MfaCard() {
             <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
               {t('mfaCard.twoFactorAuthTitle')}
               {(view === 'enabled' || view === 'codes') && (
-                <span className="text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <span className="text-[12px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                   {t('mfaCard.statusOn')}
                 </span>
               )}
             </h2>
-            <p className="text-[11px] text-slate-500 mt-0.5">
+            <p className="text-[12px] text-slate-500 mt-0.5">
               {t('mfaCard.subtitle')}
             </p>
           </div>
@@ -227,7 +227,7 @@ export function MfaCard() {
             type="button"
             onClick={handleEnable}
             disabled={enrollMut.isPending}
-            className="shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 transition-colors disabled:opacity-60"
+            className="shrink-0 inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 transition-colors disabled:opacity-60"
           >
             {enrollMut.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
             {t('mfaCard.enable2fa')}
@@ -271,7 +271,7 @@ export function MfaCard() {
                 )}
               </div>
               <div className="flex-1 min-w-0 w-full">
-                <p className="text-[10px] font-bold text-slate-400 uppercase mb-1">{t('mfaCard.manualEntryKey')}</p>
+                <p className="text-[12px] font-bold text-slate-400 uppercase mb-1">{t('mfaCard.manualEntryKey')}</p>
                 <div className="flex items-center gap-2">
                   <code className="text-xs text-slate-700 select-all break-all flex-1 bg-slate-50 rounded-lg px-2.5 py-2 font-mono">
                     {enroll.secret}
@@ -285,7 +285,7 @@ export function MfaCard() {
                     <Copy className="w-4 h-4" />
                   </button>
                 </div>
-                <p className="text-[11px] text-slate-400 mt-2">
+                <p className="text-[12px] text-slate-400 mt-2">
                   {t('mfaCard.account')} <span className="font-medium text-slate-500">{enroll.label}</span>
                 </p>
               </div>
@@ -390,7 +390,7 @@ export function MfaCard() {
             ) : (
               <form onSubmit={handleRegen} className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3">
                 <p className="text-xs font-semibold text-slate-700">{t('mfaCard.confirmPasswordRegen')}</p>
-                <p className="text-[11px] text-slate-500">{t('mfaCard.regenInvalidates')}</p>
+                <p className="text-[12px] text-slate-500">{t('mfaCard.regenInvalidates')}</p>
                 <input
                   type="password"
                   autoComplete="current-password"
@@ -457,7 +457,7 @@ export function MfaCard() {
               </form>
             )}
 
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[12px] text-slate-400">
               {t('mfaCard.alreadySetUp')}{' '}
               <button
                 type="button"

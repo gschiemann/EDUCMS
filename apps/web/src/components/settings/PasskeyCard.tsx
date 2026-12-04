@@ -325,12 +325,12 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
             <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
               {t('passkeys.title')}
               {hasPasskeys && (
-                <span className="text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <span className="text-[12px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                   {t('passkeys.statusOn')}
                 </span>
               )}
             </h2>
-            <p className="text-[11px] text-slate-500 mt-0.5">{t('passkeys.subtitle')}</p>
+            <p className="text-[12px] text-slate-500 mt-0.5">{t('passkeys.subtitle')}</p>
           </div>
         </div>
         {supported && !showAdd && !atLimit && (
@@ -442,7 +442,7 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
         {showAdd && !pendingOptions && (
           <form onSubmit={handleAdd} className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3">
             <p className="text-xs font-semibold text-slate-700">{t('passkeys.confirmPasswordAdd')}</p>
-            <p className="text-[11px] text-slate-500">{t('passkeys.confirmPasswordAddWhy')}</p>
+            <p className="text-[12px] text-slate-500">{t('passkeys.confirmPasswordAddWhy')}</p>
             <label htmlFor="passkey-add-password" className="sr-only">{t('mfaCard.yourPassword')}</label>
             <input
               id="passkey-add-password"
@@ -480,7 +480,7 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
         )}
 
         {atLimit && supported && (
-          <p className="text-[11px] text-slate-400">{t('passkeys.atLimit', { max })}</p>
+          <p className="text-[12px] text-slate-400">{t('passkeys.atLimit', { max })}</p>
         )}
 
         {/* ── The list ─────────────────────────────────────────────── */}
@@ -499,7 +499,7 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
                       <p className="text-xs font-bold text-slate-800 truncate">
                         {pk.label || t('passkeys.unnamed')}
                       </p>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
+                      <p className="text-[12px] text-slate-500 mt-0.5">
                         {t('passkeys.addedOn', { date: new Date(pk.createdAt).toLocaleDateString(locale) })}
                         {' · '}
                         {lastUsed ? t('passkeys.lastUsed', { when: lastUsed }) : t('passkeys.neverUsed')}
@@ -607,7 +607,7 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
             })}
           </ul>
         ) : supported === false ? null : (
-          <p className="text-[11px] text-slate-400">{t('passkeys.emptyState')}</p>
+          <p className="text-[12px] text-slate-400">{t('passkeys.emptyState')}</p>
         )}
 
         {/* Once a passkey exists the authenticator app is optional. Say so —
@@ -618,7 +618,7 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
             the operator's own deliberate click (MfaCard, below, still owns
             that control). */}
         {hasPasskeys && totpOn && (
-          <p className="text-[11px] text-slate-400 leading-relaxed">
+          <p className="text-[12px] text-slate-400 leading-relaxed">
             {t('passkeys.mayDisableTotp')}
           </p>
         )}

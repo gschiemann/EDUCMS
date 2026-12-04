@@ -62,13 +62,33 @@ function mockApi(users: unknown[], access: unknown = ACCESS) {
   });
 }
 
+/**
+ * 2026-12-04 (redesign, F-30) — a person's actions sit under the row's one
+ * "Manage" button. These tests are about the actions, so every row is opened
+ * first; the closed row is pinned in PeopleAccessEditor.test.tsx.
+ */
+let rowOpener: MutationObserver | null = null;
+afterEach(() => { rowOpener?.disconnect(); rowOpener = null; });
+
+function openAllRows() {
+  for (const b of screen.queryAllByTestId(/^people-row-menu-/)) {
+    if (b.getAttribute('aria-expanded') !== 'true') fireEvent.click(b);
+  }
+}
+
 function renderEditor() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={qc}>
       <PeopleAccessEditor ssoManageable={false} ssoHref="/t1/settings/people/sso" securityHref="/t1/account" />
     </QueryClientProvider>,
   );
+  // Rows arrive after the first render; open each as it appears.
+  openAllRows();
+  rowOpener?.disconnect();
+  rowOpener = new MutationObserver(() => openAllRows());
+  rowOpener.observe(document.body, { childList: true, subtree: true });
+  return view;
 }
 
 function rowFor(email: string): HTMLElement {

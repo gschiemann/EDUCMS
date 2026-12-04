@@ -662,7 +662,7 @@ function Metric({
 }) {
   return (
     <div className="p-4">
-      <div className="flex items-center gap-1.5 text-[11px] font-medium tracking-[.08em] uppercase text-slate-500">
+      <div className="flex items-center gap-1.5 text-[12px] font-medium tracking-[.08em] uppercase text-slate-500">
         {icon}
         {label}
       </div>
@@ -737,7 +737,7 @@ function InvoicesCard({
     <div className="hidden md:block rounded-[13px] bg-white border border-slate-200 overflow-x-auto">
       <table className="w-full text-[13px]">
         <thead>
-          <tr className="text-[11px] font-medium tracking-[.08em] uppercase text-slate-500 border-b border-slate-100">
+          <tr className="text-[12px] font-medium tracking-[.08em] uppercase text-slate-500 border-b border-slate-100">
             <th className="text-left px-4 py-2.5">{t('billingCommerce.date')}</th>
             <th className="text-left px-4 py-2.5">{t('billingCommerce.invoice')}</th>
             <th className="text-right px-4 py-2.5">{t('billingCommerce.amount')}</th>
@@ -840,20 +840,20 @@ function TierTile({
     >
       {tier.recommended && !isCurrent && (
         <div
-          className="absolute -top-2.5 left-4 px-2 py-0.5 text-[11px] font-medium rounded-full inline-flex items-center gap-1 text-[var(--brand-primary-ink)]"
+          className="absolute -top-2.5 left-4 px-2 py-0.5 text-[12px] font-medium rounded-full inline-flex items-center gap-1 text-[var(--brand-primary-ink)]"
           style={{ background: 'var(--brand-primary)' }}
         >
           <Star className="w-2.5 h-2.5" aria-hidden /> {t('billingCommerce.bestValue')}
         </div>
       )}
       {isCurrent && (
-        <div className="absolute -top-2.5 left-4 px-2 py-0.5 bg-emerald-600 text-white text-[11px] font-medium rounded-full inline-flex items-center gap-1">
+        <div className="absolute -top-2.5 left-4 px-2 py-0.5 bg-emerald-600 text-white text-[12px] font-medium rounded-full inline-flex items-center gap-1">
           <CheckCircle2 className="w-2.5 h-2.5" aria-hidden /> {t('billingCommerce.yourPlan')}
         </div>
       )}
       <div className="font-medium text-slate-900 text-[15px]">
         {copy.name}
-        {ai && <span className="ml-1.5 text-[11px] font-semibold text-violet-700">{t('billingAi.withAiBadge')}</span>}
+        {ai && <span className="ml-1.5 text-[12px] font-semibold text-violet-700">{t('billingAi.withAiBadge')}</span>}
       </div>
       <p className="text-[12px] text-slate-500 leading-snug mt-0.5 mb-4">{copy.blurb}</p>
       <div className="mb-4">
@@ -951,7 +951,7 @@ function OfflineBillingCard({ account }: { account: BillingAccount }) {
             <div className="hidden md:block mt-2 overflow-x-auto">
               <table className="w-full text-[13px]">
                 <thead>
-                  <tr className="text-[11px] font-medium tracking-[.08em] uppercase text-slate-500 border-b border-slate-100">
+                  <tr className="text-[12px] font-medium tracking-[.08em] uppercase text-slate-500 border-b border-slate-100">
                     <th className="text-left py-2 pr-3">{t('billingCommerce.invoice')}</th>
                     <th className="text-left py-2 pr-3">{t('billingCommerce.date')}</th>
                     <th className="text-left py-2 pr-3">{t('customerConsole.customerBilling.due')}</th>

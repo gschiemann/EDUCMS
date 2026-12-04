@@ -114,7 +114,7 @@ function CopyField({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="rounded-[10px] bg-slate-50 border border-slate-200 p-3">
-      <p className="text-[11px] font-medium tracking-[.06em] uppercase text-slate-500 mb-1">{label}</p>
+      <p className="text-[12px] font-medium tracking-[.06em] uppercase text-slate-500 mb-1">{label}</p>
       <div className="flex items-center gap-2">
         <code className="flex-1 text-[12px] text-slate-700 select-all break-all">{value}</code>
         <button
@@ -126,7 +126,7 @@ function CopyField({ label, value }: { label: string; value: string }) {
               setTimeout(() => setCopied(false), 1200);
             } catch { /* clipboard unavailable — the value is selectable */ }
           }}
-          className="shrink-0 w-9 h-9 grid place-items-center rounded-[8px] text-slate-400 hover:text-slate-900 hover:bg-white"
+          className="shrink-0 w-11 h-11 grid place-items-center rounded-[8px] text-slate-400 hover:text-slate-900 hover:bg-white"
           aria-label={`${t('settings.common.copy')} ${label}`}
         >
           {copied ? <CheckCircle2 className="w-4 h-4 text-emerald-500" aria-hidden /> : <Copy className="w-4 h-4" aria-hidden />}
@@ -543,7 +543,7 @@ export function SsoSettingsEditor() {
               <Field id="sso-domain" label={t('streamingSso.allowedEmailDomain')} value={form.allowedEmailDomain}
                 onChange={(v) => set('allowedEmailDomain', v)} placeholder={t('settings.cc.people.ssoDomainPlaceholder')} />
             </div>
-            <label className="mt-3 inline-flex items-center gap-2 text-[13px] font-medium text-slate-700">
+            <label className="mt-3 inline-flex items-center gap-2 min-h-[44px] text-[13px] font-medium text-slate-700">
               <input
                 type="checkbox"
                 checked={form.autoProvision}

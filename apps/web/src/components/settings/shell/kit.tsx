@@ -168,6 +168,12 @@ interface ButtonOwnProps {
   href?: string;
   /** With `href`: open in a new tab (an invoice, an external console). */
   external?: boolean;
+  /**
+   * With `href`: a plain `<a>` in the same tab, not a client-side route
+   * change — for an address the server answers with a file or a redirect
+   * (`/download/player`).
+   */
+  download?: boolean;
 }
 
 export type SettingsButtonProps = ButtonOwnProps & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'className'> & { className?: string };
@@ -180,7 +186,7 @@ export type SettingsButtonProps = ButtonOwnProps & Omit<ButtonHTMLAttributes<HTM
  *   danger      removes or revokes something; an outline, never filled
  */
 export const Button = forwardRef<HTMLButtonElement, SettingsButtonProps>(function Button(
-  { variant = 'secondary', loading, icon: Icon, fullWidthOnPhone, href, external, className, children, disabled, type, ...rest },
+  { variant = 'secondary', loading, icon: Icon, fullWidthOnPhone, href, external, download, className, children, disabled, type, ...rest },
   ref,
 ) {
   const cls = settingsButtonClass(variant, cn(fullWidthOnPhone && 'w-full md:w-auto', className));
@@ -192,7 +198,7 @@ export const Button = forwardRef<HTMLButtonElement, SettingsButtonProps>(functio
   );
   if (href && !disabled) {
     const data = Object.fromEntries(Object.entries(rest).filter(([k]) => k.startsWith('data-') || k.startsWith('aria-')));
-    if (external || /^[a-z]+:/i.test(href)) {
+    if (external || download || /^[a-z]+:/i.test(href)) {
       return (
         <a href={href} target={external ? '_blank' : undefined} rel={external ? 'noopener noreferrer' : undefined} className={cls} {...data}>
           {inner}
@@ -219,6 +225,17 @@ const CONTROL_BASE =
   'focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-0 focus-visible:ring-slate-400 ' +
   'disabled:bg-slate-50 disabled:text-slate-500 disabled:cursor-not-allowed ' +
   'border-slate-300 aria-[invalid=true]:border-red-500';
+
+/**
+ * The kit's control and label as class names, for markup that cannot take the
+ * components yet (a native `<select>` inside a third-party form, a `<label>`
+ * that wraps its input). Prefer `Field` + `TextInput`; these exist so a page
+ * moved in steps still gets the 44 px height and the 13 px text.
+ */
+export const settingsControlClass = cn(CONTROL_BASE, 'min-h-[44px]');
+export const settingsLabelClass = 'block text-[13px] leading-[18px] font-medium text-slate-800 mb-1';
+/** A native checkbox or radio with its text: the whole row is the 44 px target. */
+export const settingsCheckRowClass = 'flex min-h-[44px] items-center gap-2 text-[13px] leading-[18px] text-slate-700';
 
 export interface FieldControlProps {
   id: string;

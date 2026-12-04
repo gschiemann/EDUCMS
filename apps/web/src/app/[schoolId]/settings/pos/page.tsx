@@ -31,7 +31,9 @@ import { Loader2, ExternalLink, Trash2, X, AlertCircle, CheckCircle2, ShieldAler
 import { SettingsPageFrame } from '@/components/settings/shell/SettingsPageFrame';
 import { WebhookSecretReveal } from './WebhookSecretReveal';
 import { posProviderConnectable } from '@/components/settings/integrations/connectable';
-import { ContextModule, EditorHead } from '@/components/settings/shell/primitives';
+import { ContextModule, EditorHead, EditorSection, StatusPill, type SettingsStatusKind } from '@/components/settings/shell/primitives';
+import { Button } from '@/components/settings/shell/kit';
+import { useSingleLocation } from '@/components/settings/shell/inside-shell';
 
 interface PosProvider {
   id: string;
@@ -149,6 +151,7 @@ export default function PosSettingsPage() {
     [locale, schoolId, activeCount, attentionCount, lastSyncedAt],
   );
 
+  const singleLocation = useSingleLocation();
   return (
     <SettingsPageFrame
       section="integrations"
@@ -169,18 +172,23 @@ export default function PosSettingsPage() {
       <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 flex items-start gap-3 text-emerald-900">
         <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
         <div className="text-xs leading-relaxed">
-          <strong className="font-bold">{t('billingCommerce.catalogSyncIsLive')}</strong> {t('billingCommerce.catalogSyncLiveDetail')} <strong>{t('billingCommerce.multiLocationChains')}</strong>{' '}
-          {t('billingCommerce.onceConnectedMapStore')} <em>{t('billingCommerce.storesLabel')}</em> {t('billingCommerce.posDrivesPricesDetail')}
+          <strong className="font-bold">{t('billingCommerce.catalogSyncIsLive')}</strong> {t('billingCommerce.catalogSyncLiveDetail')}
+          {/* An account with one location is not told how chains map stores. */}
+          {!singleLocation && (
+            <>
+              {' '}<strong>{t('billingCommerce.multiLocationChains')}</strong>{' '}
+              {t('billingCommerce.onceConnectedMapStore')} <em>{t('billingCommerce.storesLabel')}</em> {t('billingCommerce.posDrivesPricesDetail')}
+            </>
+          )}
         </div>
       </div>
 
       {/* Connections */}
-      <section>
-        <h2 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">{t('billingCommerce.yourConnections')}</h2>
+      <EditorSection id="pos-connections" title={t('billingCommerce.yourConnections')}>
         {connections.isLoading ? (
           <div className="flex justify-center py-8"><Loader2 className="w-5 h-5 animate-spin text-slate-400" /></div>
         ) : connections.data && connections.data.length > 0 ? (
-          <div className="grid gap-3">
+          <div className="divide-y divide-slate-200">
             {connections.data.map((c) => (
               <ConnectionRow
                 key={c.id}
@@ -204,22 +212,21 @@ export default function PosSettingsPage() {
             ))}
           </div>
         ) : (
-          <div className="rounded-xl border-2 border-dashed border-slate-200 bg-white p-6 text-center text-sm text-slate-500">
+          <p className="text-[13px] leading-[19px] text-slate-600">
             {t('billingCommerce.noPosConnected')}
-          </div>
+          </p>
         )}
-      </section>
+      </EditorSection>
 
       {/* Provider catalog */}
-      <section>
-        <h2 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">{t('billingCommerce.availablePosProviders')}</h2>
+      <EditorSection id="pos-providers" title={t('billingCommerce.availablePosProviders')}>
         {providers.isLoading ? (
           <div className="flex justify-center py-8"><Loader2 className="w-5 h-5 animate-spin text-slate-400" /></div>
         ) : (
           <div className="space-y-6">
             {Object.entries(grouped).map(([scope, list]) => (
               <div key={scope}>
-                <h3 className="text-[11px] font-bold text-slate-400 uppercase tracking-widest mb-2">
+                <h3 className="text-[12px] font-bold text-slate-400 uppercase tracking-widest mb-2">
                   {SCOPE_KEYS.has(scope) ? `${SCOPE_EMOJI[scope]} ${t(`billingCommerce.posScopes.${scope}`)}` : scope}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -229,6 +236,7 @@ export default function PosSettingsPage() {
                       provider={p}
                       connected={connections.data?.some((c) => c.providerId === p.id)}
                       onConnect={() => setConnectModalProvider(p)}
+                      singleLocation={singleLocation}
                     />
                   ))}
                 </div>
@@ -236,7 +244,7 @@ export default function PosSettingsPage() {
             ))}
           </div>
         )}
-      </section>
+      </EditorSection>
 
       {connectModalProvider && (
         <ConnectModal
@@ -255,40 +263,38 @@ export default function PosSettingsPage() {
 
 function ConnectionRow({ connection, onSync, onDisconnect }: { connection: PosConnection; onSync: () => void; onDisconnect: () => void }) {
   const t = useTranslations();
-  const statusColor =
-    connection.status === 'ACTIVE' ? 'text-emerald-700 bg-emerald-50 border-emerald-200' :
-    connection.status === 'PENDING' ? 'text-amber-700 bg-amber-50 border-amber-200' :
-    'text-rose-700 bg-rose-50 border-rose-200';
+  const statusKind: SettingsStatusKind =
+    connection.status === 'ACTIVE' ? 'connected' :
+    connection.status === 'PENDING' ? 'attention' :
+    'blocked';
   const lastSync = connection.lastSyncedAt
     ? new Date(connection.lastSyncedAt).toLocaleString()
     : t('billingCommerce.never');
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm">
-      <div className="flex flex-wrap items-center gap-3 p-4">
+    <div className="py-3 first:pt-0 last:pb-0">
+      <div className="flex flex-wrap items-center gap-3">
         <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-amber-500 to-orange-500 flex items-center justify-center text-white font-bold text-lg flex-shrink-0">
           {connection.providerName.charAt(0)}
         </div>
         <div className="flex-1 min-w-0 basis-[55%]">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-bold text-slate-800">{connection.providerName}</span>
-            <span className={`text-[10px] px-2 py-0.5 rounded-full border font-bold uppercase tracking-wider ${statusColor}`}>
-              {t('billingCommerce.posStatusLabel', { status: connection.status })}
-            </span>
+            <StatusPill kind={statusKind} label={t('billingCommerce.posStatusLabel', { status: connection.status })} />
           </div>
           <div className="text-xs text-slate-500 mt-0.5">
             {t('billingCommerce.itemsLastSynced', { count: connection.itemCount, lastSync })}
             {connection.statusReason && <span className="ml-2 text-rose-600">· {connection.statusReason}</span>}
           </div>
         </div>
-        <button type="button" onClick={onSync} data-testid="pos-sync-now" className="px-3 py-1.5 min-h-[44px] md:min-h-[30px] text-xs font-bold rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 inline-flex items-center gap-1.5">
-          <RefreshCw className="w-3 h-3" /> {t('billingCommerce.syncNow')}
-        </button>
+        <Button onClick={onSync} data-testid="pos-sync-now">
+          <RefreshCw className="w-4 h-4" aria-hidden /> {t('billingCommerce.syncNow')}
+        </Button>
         <button type="button" onClick={onDisconnect} data-testid="pos-disconnect" aria-label={t('billingCommerce.disconnectNamed', { name: connection.providerName })} title={t('billingCommerce.disconnect')} className="shrink-0 ml-2 md:ml-0 grid place-items-center w-11 h-11 md:w-8 md:h-8 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600">
           <Trash2 className="w-4 h-4" />
         </button>
       </div>
       {connection.status === 'ACTIVE' && (
-        <div className="px-4 pb-4">
+        <div className="pt-3">
           <StoreMappingPanel connectionId={connection.id} providerName={connection.providerName} />
         </div>
       )}
@@ -358,13 +364,13 @@ function StoreMappingPanel({ connectionId, providerName }: { connectionId: strin
           </div>
         ))}
       </div>
-      {mapped < stores.length && <p className="mt-2 text-[11px] text-amber-700">{t('billingCommerce.mapEveryStoreNamed', { provider: providerName })}</p>}
-      {mapStore.isError && <p className="mt-2 text-[11px] text-rose-700">{mapStore.error instanceof Error ? mapStore.error.message : t('billingCommerce.toast.mapFailed')}</p>}
+      {mapped < stores.length && <p className="mt-2 text-[12px] text-amber-700">{t('billingCommerce.mapEveryStoreNamed', { provider: providerName })}</p>}
+      {mapStore.isError && <p className="mt-2 text-[12px] text-rose-700">{mapStore.error instanceof Error ? mapStore.error.message : t('billingCommerce.toast.mapFailed')}</p>}
     </div>
   );
 }
 
-function ProviderTile({ provider, connected, onConnect }: { provider: PosProvider; connected?: boolean; onConnect: () => void }) {
+function ProviderTile({ provider, connected, onConnect, singleLocation }: { provider: PosProvider; connected?: boolean; onConnect: () => void; singleLocation?: boolean }) {
   const t = useTranslations();
   const caps = provider.capabilities;
   const isClosed = provider.integrationTier === 'CLOSED';
@@ -385,28 +391,28 @@ function ProviderTile({ provider, connected, onConnect }: { provider: PosProvide
         <div className="text-2xl">{provider.iconEmoji || '🛒'}</div>
         <div className="flex items-center gap-1">
           {connected && <CheckCircle2 className="w-5 h-5 text-emerald-600" />}
-          {isClosed && <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 uppercase tracking-wider">{t('billingCommerce.infoOnly')}</span>}
-          {isPartner && provider.id !== 'toast' && <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 uppercase tracking-wider">{t('billingCommerce.partnership')}</span>}
+          {isClosed && <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 uppercase tracking-wider">{t('billingCommerce.infoOnly')}</span>}
+          {isPartner && provider.id !== 'toast' && <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 uppercase tracking-wider">{t('billingCommerce.partnership')}</span>}
           {provider.integrationTier === 'DIRECT' && !connected && (
-            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 uppercase tracking-wider">{t('billingCommerce.selfServe')}</span>
+            <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 uppercase tracking-wider">{t('billingCommerce.selfServe')}</span>
           )}
         </div>
       </div>
       <div className="font-bold text-slate-800 text-sm">{provider.name}</div>
-      <div className="text-[11px] text-slate-500 mt-1 leading-snug line-clamp-2">
+      <div className="text-[12px] text-slate-500 mt-1 leading-snug line-clamp-2">
         {t.has(`settings.cc.integrations.blurbs.${provider.id}`) ? t(`settings.cc.integrations.blurbs.${provider.id}`) : provider.blurb}
       </div>
       <div className="flex items-center gap-1.5 mt-2 flex-wrap">
         {t.has(`billingCommerce.posHow.${provider.id}`) ? (
-          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{t(`billingCommerce.posHow.${provider.id}`)}</span>
+          <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{t(`billingCommerce.posHow.${provider.id}`)}</span>
         ) : provider.pricingNote ? (
-          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{provider.pricingNote}</span>
+          <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{provider.pricingNote}</span>
         ) : null}
         {caps.realtimeUpdates && (
-          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">{t('billingCommerce.realtimeBadge')}</span>
+          <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">{t('billingCommerce.realtimeBadge')}</span>
         )}
-        {caps.locationsSync && (
-          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700">{t('billingCommerce.multiLoc')}</span>
+        {caps.locationsSync && !singleLocation && (
+          <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700">{t('billingCommerce.multiLoc')}</span>
         )}
       </div>
     </button>
@@ -566,7 +572,7 @@ function ConnectModal({ provider, onClose, onConnected }: { provider: PosProvide
               {manualToastStores && <label className="block">
                 <span className="text-xs font-bold text-slate-600">{t('billingCommerce.toast.manualLabel')}</span>
                 <textarea spellCheck={false} className="mt-1 w-full min-h-28 px-3 py-2 text-sm rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-400" placeholder={t('billingCommerce.toast.manualPlaceholder')} value={toastLocations} onChange={(e) => setToastLocations(e.target.value)} />
-                <span className="text-[11px] text-slate-500">{t('billingCommerce.toast.manualHint')}</span>
+                <span className="text-[12px] text-slate-500">{t('billingCommerce.toast.manualHint')}</span>
               </label>}
             </>
           )}
@@ -585,14 +591,14 @@ function ConnectModal({ provider, onClose, onConnected }: { provider: PosProvide
               <p className="text-xs text-slate-600">
                 <span className="font-bold text-slate-700">{t('billingCommerce.webhookSecret')}:</span> {t('billingCommerce.webhookSecretGenerated')}
               </p>
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-600 space-y-2">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-[12px] text-slate-600 space-y-2">
                 <p>
                   {t('billingCommerce.webhookAfterConnecting')} <code className="font-mono">POST</code> {t('billingCommerce.webhookYourCatalogTo')}{' '}
                   <code className="font-mono break-all">/api/v1/pos/webhook/{provider.id}</code> {t('billingCommerce.webhookWithThisSecret')} <code className="font-mono">X-Webhook-Secret</code> {t('billingCommerce.webhookHeaderRepost')} <code className="font-mono">id</code>{' '}
                   {t('billingCommerce.webhookUpdatedInPlace')}
                 </p>
                 <p className="font-bold text-slate-700">{t('billingCommerce.bodyApplicationJson')}</p>
-                <pre className="bg-white border border-slate-200 rounded-md p-2 overflow-x-auto text-[10px] leading-relaxed text-slate-700">{`{
+                <pre className="bg-white border border-slate-200 rounded-md p-2 overflow-x-auto text-[12px] leading-relaxed text-slate-700">{`{
   "items": [
     {
       "id": "burger-01",
@@ -702,7 +708,7 @@ function OAuthConnectPanel({ provider, onStart }: { provider: { id: string; name
         {loading ? <Loader2 className="w-3 h-3 animate-spin" /> : <ExternalLink className="w-3 h-3" />}
         {t('billingCommerce.signInWith', { name: provider.name })}
       </button>
-      {err && <p className="text-rose-700 text-[11px]">{err}</p>}
+      {err && <p className="text-rose-700 text-[12px]">{err}</p>}
     </div>
   );
 }

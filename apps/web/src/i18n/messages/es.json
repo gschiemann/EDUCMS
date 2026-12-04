@@ -684,7 +684,8 @@
       "syncResult": "Añadidos {added}, actualizados {updated}, marcados {flagged}.",
       "inProgress": "En curso…",
       "errorPrefix": "Error: {message}",
-      "noSyncs": "Aún no hay sincronizaciones."
+      "noSyncs": "Aún no hay sincronizaciones.",
+      "subtitleNeutral": "Clever es un servicio de listas que usan las escuelas. Conecta una cuenta de Clever para sincronizar las cuentas del personal con VenueOS."
     },
     "imports": {
       "redirecting": "Las importaciones de diseño están ahora en Plantillas: redirigiendo…"
@@ -859,7 +860,7 @@
       "areas": {
         "organization": {
           "label": "Organización",
-          "description": "Nombre, dirección, logotipo, colores y ubicaciones.",
+          "description": "Nombre, dirección, logotipo, colores, ubicaciones y pantallas.",
           "keywords": "nombre, dirección, zona horaria, logotipo, colores, marca, ubicaciones",
           "scoped": {
             "school": "escuelas, campus, plantel",
@@ -890,8 +891,8 @@
           "keywords": "plan, facturación, factura, pago, tarjeta, suscripción, prueba, puestos"
         },
         "advanced": {
-          "label": "Avanzado",
-          "description": "Claves de API, webhooks y acceso del soporte de VenueOS.",
+          "label": "Soporte y API",
+          "description": "Acceso del soporte de VenueOS, claves de API y webhooks.",
           "keywords": "api, clave, webhook, desarrollador, soporte"
         }
       },
@@ -900,7 +901,7 @@
         "brand": "Logotipo y colores",
         "locations": "Ubicaciones",
         "privacy": "Privacidad de estudiantes",
-        "emergency": "Alertas",
+        "emergency": "Emergencias",
         "people": "Personas",
         "sso": "Inicio de sesión único",
         "connections": "Todas",
@@ -910,7 +911,10 @@
         "rosters": "Sincronización del personal (Clever)",
         "billing": "Plan y facturación",
         "developer": "Claves de API y webhooks",
-        "support": "Soporte de VenueOS"
+        "support": "Soporte de VenueOS",
+        "screens": "Pantallas",
+        "privacyVenue": "Privacidad de deportistas y menores",
+        "privacyNeutral": "Privacidad de menores"
       },
       "tabsLabel": "Páginas de {area}",
       "tabSelectLabel": "Página",
@@ -1807,7 +1811,9 @@
         "removeUserMessageNamed": "{email} perderá su acceso de {role} de inmediato. Puedes volver a invitarle más adelante.",
         "addUserSubmit": "Agregar usuario",
         "mfaEnforceOrgAdminOnly": "Solo un administrador de la organización puede cambiar esto para toda la organización.",
-        "ssoDomainPlaceholder": "tuempresa.com"
+        "ssoDomainPlaceholder": "tuempresa.com",
+        "manage": "Gestionar",
+        "manageFor": "Gestionar a {email}"
       },
       "overview": {
         "readinessTitle": "Preparación de la configuración",
@@ -2040,7 +2046,10 @@
           "shopify-pos": "Productos, variantes, inventario y ubicaciones, desde Shopify.",
           "custom-webhook": "Envía tu propio menú o lista de precios desde cualquier sistema.",
           "custom-hls": "Pega un enlace de transmisión en vivo (.m3u8) que te pertenezca o tengas licencia para mostrar."
-        }
+        },
+        "sportsLinkTitle": "Marcador y datos deportivos",
+        "sportsLinkBody": "Los marcadores, calendarios y plantillas se configuran en Deportes, no aquí.",
+        "sportsLinkAction": "Abrir Deportes"
       },
       "player": {
         "editorTitle": "Entrega del reproductor",
@@ -2175,8 +2184,17 @@
         "railRuleBody": "VenueOS no tiene acceso permanente a tus datos. Cada permiso tiene un límite de tiempo, se aplica a toda la organización o a las ubicaciones que elijas, y todo lo que VenueOS hace con él queda en tu registro de auditoría.",
         "editorTitle": "Acceso de soporte de VenueOS",
         "editorDesc": "Aprueba o rechaza una solicitud de VenueOS, da acceso tú mismo cuando necesites ayuda y termínalo cuando quieras.",
-        "sectionTitle": "Acceso de soporte",
         "sectionDesc": "Solo los administradores de tu organización pueden aprobar, dar o terminar el acceso."
+      },
+      "screensTab": {
+        "lead": "Configura una pantalla nueva, protege las pantallas con un PIN y consulta cómo se mantiene al día su software.",
+        "qrAlt": "Código QR que abre la descarga de la app del reproductor",
+        "qrCaption": "O escanea este código con la pantalla o con un teléfono. Abre la misma descarga.",
+        "pairTitle": "Vincular una pantalla",
+        "pairStep1": "Instala la app del reproductor en la pantalla y ábrela.",
+        "pairStep2": "La pantalla muestra un código de vinculación.",
+        "pairStep3": "En Pantallas, pulsa «Vincular pantalla» y escribe el código.",
+        "updatesBody": "VenueOS gestiona las actualizaciones. No hay nada que configurar."
       }
     }
   },
@@ -4729,7 +4747,9 @@
     "testing": "Probando...",
     "testConnection": "Probar conexión",
     "defaultRoleRankNote": "Solo puedes asignar roles inferiores al tuyo.",
-    "licensedTvBody": "Se reproducen en el receptor o la app del propio proveedor. VenueOS no los retransmite."
+    "licensedTvBody": "Se reproducen en el receptor o la app del propio proveedor. VenueOS no los retransmite.",
+    "closeConnect": "Cerrar la conexión del proveedor",
+    "closeChannelPicker": "Cerrar el selector de canales"
   },
   "billingCommerce": {
     "settings": "Configuración",
@@ -5501,6 +5521,28 @@
     "typedNames": {
       "warning": "No escriba nombres de estudiantes aquí: su escuela no ha confirmado su política de información de directorio.",
       "detail": "En sus pantallas, un nombre que coincida con un estudiante de sus listas se deja en blanco."
+    },
+    "venue": {
+      "title": "Información de deportistas y menores en pantallas públicas",
+      "subtitle": "Los marcadores, cintillos, rótulos de marcador y páginas compartidas de deportistas son públicos. Decide qué pueden mostrar sobre tus deportistas.",
+      "howItWorks": "Cuando entre tus deportistas hay menores, las pantallas públicas muestran equipos, dorsales, marcadores y estadísticas, pero no nombres ni fotos, hasta que un administrador confirme las declaraciones siguientes. La exclusión solicitada por una familia siempre oculta a ese deportista.",
+      "notLegalAdvice": "Esto no es asesoramiento legal. Antes de confirmar cada declaración, compárala con tu propia política de privacidad y de cesión de imagen.",
+      "statementNote": "Esta declaración se redactó para centros educativos y menciona un aviso FERPA. Confírmala solo si es cierta para tu organización.",
+      "names": {
+        "heading": "Nombres de deportistas"
+      },
+      "photos": {
+        "heading": "Fotos de deportistas",
+        "shown": "Se muestran solo para deportistas marcados con \"Autorización de foto archivada\""
+      },
+      "perStudent": {
+        "heading": "Deportistas individuales",
+        "help": "En la lista de cada partido, marque a un deportista con \"Exclusión de directorio: nunca mostrar\" cuando la familia lo haya solicitado, y con \"Autorización de foto archivada\" cuando tenga una autorización firmada. Un CSV de la lista puede incluir una columna opt_out."
+      }
+    },
+    "pill": {
+      "shown": "Visible",
+      "hidden": "Oculto"
     }
   },
   "sportsControls": {

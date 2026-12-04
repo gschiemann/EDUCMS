@@ -12,7 +12,7 @@ import { useMemo } from 'react';
 import { useTranslations } from 'next-intl';
 import { LifeBuoy } from 'lucide-react';
 import { SettingsPageFrame } from '@/components/settings/shell/SettingsPageFrame';
-import { ContextModule, EditorHead, EditorSection, StatusPill } from '@/components/settings/shell/primitives';
+import { ContextModule, EditorHead, StatusPill } from '@/components/settings/shell/primitives';
 import { SupportAccessSettings } from '@/components/support-access/SupportAccessSettings';
 import { useMySupportAccess } from '@/hooks/use-support-access';
 import { useAppStore } from '@/lib/store';
@@ -58,9 +58,12 @@ export default function SupportAccessSettingsPage() {
       context={context}
     >
       <EditorHead icon={LifeBuoy} title={t('settings.cc.supportAccess.editorTitle')} description={t('settings.cc.supportAccess.editorDesc')} />
-      <EditorSection id="sa-section" title={t('settings.cc.supportAccess.sectionTitle')} description={t('settings.cc.supportAccess.sectionDesc')}>
+      {/* No second heading: the page head already names it, and on a phone a
+          repeated title pushed the first control off the first screen in Spanish. */}
+      <div id="sa-section" className="scroll-mt-24">
         <SupportAccessSettings />
-      </EditorSection>
+        <p className="mt-4 text-[12px] leading-[17px] text-slate-600">{t('settings.cc.supportAccess.sectionDesc')}</p>
+      </div>
     </SettingsPageFrame>
   );
 }

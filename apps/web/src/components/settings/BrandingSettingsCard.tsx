@@ -164,7 +164,7 @@ export function BrandingSettingsCard({
             <button
               type="button"
               onClick={() => { setConfirmReset(true); setResetError(null); }}
-              className="flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-rose-600 transition-colors"
+              className="flex items-center gap-2 min-h-[44px] text-sm font-medium text-slate-600 hover:text-rose-600 transition-colors"
             >
               <RotateCcw className="h-4 w-4" />
               {t('brandingCard.resetToDefault')}
@@ -242,7 +242,7 @@ export function BrandingSettingsCard({
             "we'll" everywhere. */}
         <div className="flex items-center gap-2 min-w-0 flex-1 flex-wrap">
           <span className="text-sm font-bold text-slate-800 shrink-0">{t('brandingCard.brandYourCms')}</span>
-          <span className="text-[11px] text-slate-500 truncate">
+          <span className="text-[12px] text-slate-500 truncate">
             {branding
               ? t('brandingCard.updateColorsLogoFonts')
               : t('brandingCard.brandItAsYourOwn')}
@@ -325,7 +325,7 @@ export function BrandingSettingsCard({
                 <button
                   type="button"
                   onClick={() => { setConfirmReset(true); setResetError(null); }}
-                  className="flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-rose-600 transition-colors"
+                  className="flex items-center gap-2 min-h-[44px] text-sm font-medium text-slate-600 hover:text-rose-600 transition-colors"
                 >
                   <RotateCcw className="h-4 w-4" />
                   {t('brandingCard.resetToDefault')}
@@ -412,7 +412,7 @@ function ApplyBrandToTemplatesRow() {
         <Wand2 className="h-5 w-5 text-indigo-500 shrink-0 mt-0.5" />
         <div className="flex-1">
           <div className="text-sm font-bold text-slate-700">{t('brandingCard.applyBrandToAll')}</div>
-          <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
+          <p className="text-[12px] text-slate-500 mt-0.5 leading-relaxed">
             {t('brandingCard.applyBrandDescIntro')}
             <span className="font-semibold"> {t('brandingCard.fillBlanks')}</span> {t('brandingCard.applyBrandDescFill')}{' '}
             <span className="font-semibold">{t('brandingCard.override')}</span> {t('brandingCard.applyBrandDescOverride')}
@@ -424,7 +424,7 @@ function ApplyBrandToTemplatesRow() {
           <button
             type="button"
             onClick={() => setMode('fill-blanks')}
-            className={`px-3 py-1.5 text-[11px] font-bold rounded transition-colors ${
+            className={`px-3 py-1.5 text-[12px] font-bold rounded transition-colors ${
               mode === 'fill-blanks' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700'
             }`}
           >
@@ -433,7 +433,7 @@ function ApplyBrandToTemplatesRow() {
           <button
             type="button"
             onClick={() => setMode('override')}
-            className={`px-3 py-1.5 text-[11px] font-bold rounded transition-colors ${
+            className={`px-3 py-1.5 text-[12px] font-bold rounded transition-colors ${
               mode === 'override' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700'
             }`}
           >
@@ -454,12 +454,12 @@ function ApplyBrandToTemplatesRow() {
         </button>
       </div>
       {doneSummary && (
-        <div className="mt-3 text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-1.5 inline-flex items-center gap-1.5">
+        <div className="mt-3 text-[12px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-1.5 inline-flex items-center gap-1.5">
           <Check className="h-3.5 w-3.5" /> {doneSummary}
         </div>
       )}
       {errMsg && (
-        <div className="mt-3 text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-3 py-1.5">
+        <div className="mt-3 text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-3 py-1.5">
           {errMsg}
         </div>
       )}

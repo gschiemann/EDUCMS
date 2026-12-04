@@ -229,7 +229,7 @@ export default function AccountPage() {
       </button>
 
       <div className="pt-1 pb-2 text-center">
-        <div className="text-[11px] text-slate-400 flex items-center justify-center gap-1.5">
+        <div className="text-[12px] text-slate-400 flex items-center justify-center gap-1.5">
           <Info className="w-3 h-3" aria-hidden />
           {t('account.appInfo')}
           {buildSha && <span className="font-mono">· {buildSha}</span>}

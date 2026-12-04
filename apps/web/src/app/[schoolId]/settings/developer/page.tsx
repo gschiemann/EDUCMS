@@ -234,7 +234,7 @@ function InfoCell({
 }) {
   return (
     <div className="bg-slate-50 rounded-lg p-3">
-      <p className="text-[10px] font-bold text-slate-400 uppercase mb-1">
+      <p className="text-[12px] font-bold text-slate-400 uppercase mb-1">
         {label}
       </p>
       <code
@@ -416,7 +416,7 @@ function ApiKeysSection() {
           <button
             type="button"
             onClick={() => setJustMinted(null)}
-            className="text-[11px] text-emerald-700 hover:underline mt-2 min-h-[44px] md:min-h-0 inline-flex items-center"
+            className="text-[12px] text-emerald-700 hover:underline mt-2 min-h-[44px] md:min-h-0 inline-flex items-center"
           >
             {t('settings.cc.developer.dismiss')}
           </button>
@@ -427,7 +427,7 @@ function ApiKeysSection() {
       {showNew && (
         <div className="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <label className="text-[11px] font-bold text-slate-600 flex flex-col gap-1">
+            <label className="text-[12px] font-bold text-slate-600 flex flex-col gap-1">
               {t('settings.cc.developer.nameLabel')}
               <input
                 value={name}
@@ -437,7 +437,7 @@ function ApiKeysSection() {
                 className="px-3 py-2 min-h-[44px] md:min-h-0 border border-slate-200 rounded-lg text-sm font-normal text-slate-800"
               />
             </label>
-            <label className="text-[11px] font-bold text-slate-600 flex flex-col gap-1">
+            <label className="text-[12px] font-bold text-slate-600 flex flex-col gap-1">
               {t('settings.cc.developer.roleLabel')}
               <select
                 value={role}
@@ -457,8 +457,8 @@ function ApiKeysSection() {
           {catalog && (
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-[11px] font-bold text-slate-600">{t('settings.cc.developer.scopeQuestion')}</p>
-                <label className="flex items-center gap-1.5 min-h-[44px] md:min-h-0 text-[11px] text-slate-500 cursor-pointer">
+                <p className="text-[12px] font-bold text-slate-600">{t('settings.cc.developer.scopeQuestion')}</p>
+                <label className="flex items-center gap-1.5 min-h-[44px] md:min-h-0 text-[12px] text-slate-500 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={scopes === null}
@@ -468,7 +468,7 @@ function ApiKeysSection() {
                 </label>
               </div>
               {scopes === null ? (
-                <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+                <p className="text-[12px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
                   {t('settings.cc.developer.fullAccessWarning')}
                 </p>
               ) : (
@@ -479,8 +479,8 @@ function ApiKeysSection() {
                       className="flex items-start justify-between gap-3 bg-white border border-slate-200 rounded-md px-3 py-2"
                     >
                       <div className="min-w-0">
-                        <p className="text-[11px] font-bold text-slate-700">{f.label}</p>
-                        <p className="text-[10px] text-slate-500">{f.blurb}</p>
+                        <p className="text-[12px] font-bold text-slate-700">{f.label}</p>
+                        <p className="text-[12px] text-slate-500">{f.blurb}</p>
                       </div>
                       <div className="flex items-center gap-3 shrink-0">
                         {f.access.map((a) => {
@@ -490,7 +490,7 @@ function ApiKeysSection() {
                           // satisfied (and locked) once write is ticked.
                           const implied = a === 'read' && writeHeld;
                           return (
-                            <label key={scope} className="flex items-center gap-1 min-h-[44px] md:min-h-0 px-1 text-[10px] font-semibold text-slate-600 cursor-pointer">
+                            <label key={scope} className="flex items-center gap-1 min-h-[44px] md:min-h-0 px-1 text-[12px] font-semibold text-slate-600 cursor-pointer">
                               <input
                                 type="checkbox"
                                 checked={scopes.has(scope) || implied}
@@ -505,7 +505,7 @@ function ApiKeysSection() {
                     </div>
                   ))}
                   {scopes.size === 0 && (
-                    <p className="text-[10px] text-slate-400">
+                    <p className="text-[12px] text-slate-400">
                       {t('settings.cc.developer.nothingSelected')}
                     </p>
                   )}
@@ -525,7 +525,7 @@ function ApiKeysSection() {
               {mint.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               {t('settings.cc.developer.createKey')}
             </button>
-            <p className="text-[11px] text-slate-400 self-center">
+            <p className="text-[12px] text-slate-400 self-center">
               {t('settings.cc.developer.expiresIn', { days: catalog?.defaultExpiryDays ?? 90 })}
             </p>
           </div>
@@ -552,9 +552,9 @@ function ApiKeysSection() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-[13px] font-semibold text-slate-800 [overflow-wrap:anywhere]">{k.name}</p>
-                      <p className="mt-0.5 text-[11px] font-mono text-slate-500">vos_{k.prefix}…</p>
+                      <p className="mt-0.5 text-[12px] font-mono text-slate-500">vos_{k.prefix}…</p>
                     </div>
-                    <span className={`shrink-0 text-[11px] font-semibold ${k.revokedAt ? 'text-rose-600' : 'text-emerald-600'}`}>
+                    <span className={`shrink-0 text-[12px] font-semibold ${k.revokedAt ? 'text-rose-600' : 'text-emerald-600'}`}>
                       {k.revokedAt ? t('settings.cc.developer.statusRevoked') : t('settings.cc.developer.statusActive')}
                     </span>
                   </div>
@@ -592,7 +592,7 @@ function ApiKeysSection() {
             <thead>
               <tr className="text-left border-b border-slate-200">
                 {(['colName', 'colPrefix', 'colRole', 'colScopes', 'colExpires', 'colLastUsed', 'colStatus'] as const).map((col) => (
-                  <th key={col} className="py-2 font-bold text-slate-500 text-[10px] uppercase tracking-wider">
+                  <th key={col} className="py-2 font-bold text-slate-500 text-[12px] uppercase tracking-wider">
                     {t(`settings.cc.developer.${col}`)}
                   </th>
                 ))}
@@ -785,7 +785,7 @@ function WebhooksSection() {
           <button
             type="button"
             onClick={() => setJustCreated(null)}
-            className="text-[11px] text-emerald-700 hover:underline mt-2 min-h-[44px] md:min-h-0 inline-flex items-center"
+            className="text-[12px] text-emerald-700 hover:underline mt-2 min-h-[44px] md:min-h-0 inline-flex items-center"
           >
             {t('settings.cc.developer.dismiss')}
           </button>
@@ -796,7 +796,7 @@ function WebhooksSection() {
       {showNew && (
         <div className="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <label className="text-[11px] font-bold text-slate-600 flex flex-col gap-1">
+            <label className="text-[12px] font-bold text-slate-600 flex flex-col gap-1">
               {t('settings.cc.developer.nameLabel')}
               <input
                 value={name}
@@ -806,7 +806,7 @@ function WebhooksSection() {
                 className="px-3 py-2 min-h-[44px] md:min-h-0 border border-slate-200 rounded-lg text-sm font-normal text-slate-800"
               />
             </label>
-            <label className="text-[11px] font-bold text-slate-600 flex flex-col gap-1">
+            <label className="text-[12px] font-bold text-slate-600 flex flex-col gap-1">
               {t('settings.cc.developer.postUrl')}
               <input
                 spellCheck={false}
@@ -818,7 +818,7 @@ function WebhooksSection() {
             </label>
           </div>
           <div className="space-y-1.5">
-            <div className="text-[11px] font-bold text-slate-600">
+            <div className="text-[12px] font-bold text-slate-600">
               {t('settings.cc.developer.eventsLabel')}
             </div>
             <div className="flex flex-wrap gap-2">
@@ -882,7 +882,7 @@ function WebhooksSection() {
                   <div className="text-xs font-bold text-slate-800">{h.name}</div>
                   {h.lastDeliveryStatus != null && (
                     <span
-                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                      className={`text-[12px] font-bold px-1.5 py-0.5 rounded ${
                         h.lastDeliveryStatus >= 200 && h.lastDeliveryStatus < 300
                           ? 'bg-emerald-100 text-emerald-700'
                           : 'bg-rose-100 text-rose-700'
@@ -898,20 +898,20 @@ function WebhooksSection() {
                     </span>
                   )}
                 </div>
-                <div className="text-[11px] font-mono text-slate-500 truncate">
+                <div className="text-[12px] font-mono text-slate-500 truncate">
                   {h.url}
                 </div>
                 <div className="flex items-center gap-2 mt-1 flex-wrap">
                   {h.events.map((e) => (
                     <span
                       key={e}
-                      className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700"
+                      className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700"
                     >
                       {e}
                     </span>
                   ))}
                   {h.lastDeliveryAt && (
-                    <span className="text-[10px] text-slate-400 flex items-center gap-0.5">
+                    <span className="text-[12px] text-slate-400 flex items-center gap-0.5">
                       <Clock className="w-2.5 h-2.5" />
                       {new Date(h.lastDeliveryAt).toLocaleString()}
                     </span>
@@ -960,13 +960,13 @@ function DocLink({
         <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
           {title}
           {unavailable && (
-            <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-200 text-slate-500">
+            <span className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-200 text-slate-500">
               {t('settings.cc.developer.soon')}
             </span>
           )}
           {external && !unavailable && <ExternalLink className="w-3 h-3 text-slate-400" />}
         </div>
-        <div className="text-[11px] text-slate-500 mt-0.5">{blurb}</div>
+        <div className="text-[12px] text-slate-500 mt-0.5">{blurb}</div>
       </div>
     </div>
   );

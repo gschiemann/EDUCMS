@@ -21,12 +21,12 @@
  */
 
 import { useState } from 'react';
-import { KeyRound } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useClearScreenPin, useScreenPin, useSetScreenPin } from '@/hooks/use-api';
 import { useUIStore } from '@/store/ui-store';
 import { useSettingsSave } from '@/components/settings/shell/SettingsShellContext';
 import { Button } from '@/components/settings/shell/kit';
+import { EditorSection } from '@/components/settings/shell/primitives';
 
 /** Mirrors the server's RequireRoles on PUT / DELETE. */
 const WRITE_ROLES = ['SUPER_ADMIN', 'DISTRICT_ADMIN'];
@@ -77,18 +77,8 @@ export function ScreenPinCard() {
   const showMismatch = valid && !matches && (again.length > 0 || attempted);
 
   return (
-    <div id="screen-pin" className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden mt-4 scroll-mt-20" data-testid="screen-pin-card">
-      <div className="px-6 py-4 border-b border-slate-100 flex items-start gap-3">
-        <div className="w-9 h-9 rounded-lg bg-rose-50 flex items-center justify-center shrink-0">
-          <KeyRound className="w-4 h-4 text-rose-600" />
-        </div>
-        <div className="min-w-0">
-          <h2 className="text-[14px] font-medium text-slate-900">{t('title')}</h2>
-          <p className="text-[12px] leading-[17px] text-slate-500 mt-0.5">{t('desc')}</p>
-        </div>
-      </div>
-
-      <div className="px-6 py-4">
+    <EditorSection id="screen-pin" title={t('title')} description={t('desc')}>
+      <div data-testid="screen-pin-card">
         <p className="text-[13px] text-slate-700" data-testid="screen-pin-status">
           {status.isLoading ? '…' : isSet ? t('statusSet') : t('statusUnset')}
         </p>
@@ -150,6 +140,6 @@ export function ScreenPinCard() {
         </div>
         <p className="text-[12px] leading-[17px] text-slate-500 mt-2">{t('recovery')}</p>
       </div>
-    </div>
+    </EditorSection>
   );
 }

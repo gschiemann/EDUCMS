@@ -39,7 +39,7 @@ export function AiBoardsCard() {
       <AiBoardsLeft onBuy={() => setBuying(true)} className="text-[13px]" />
       {showPurchases && (
         <div className="border-t border-slate-100 pt-3">
-          <h3 className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{t('credits.card.purchases')}</h3>
+          <h3 className="text-[12px] font-bold uppercase tracking-wide text-slate-500">{t('credits.card.purchases')}</h3>
           {purchases.length === 0 ? (
             <p className="mt-1.5 text-xs text-slate-500">{t('credits.card.noPurchases')}</p>
           ) : (

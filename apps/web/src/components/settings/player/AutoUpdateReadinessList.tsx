@@ -40,16 +40,16 @@ export function AutoUpdateReadinessList() {
         {rows.map((s) => (
           <li key={s.screenId} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[12.5px]">
             <span className="min-w-0 flex-1 truncate font-medium text-slate-900">{s.name}</span>
-            <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${STATUS_CLASS[s.readiness]}`}>
+            <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[12px] font-semibold ${STATUS_CLASS[s.readiness]}`}>
               <span className="sr-only">{t('colInstall')}: </span>
               {status(s.readiness)}
             </span>
-            <span className="shrink-0 text-[11.5px] text-slate-600">
+            <span className="shrink-0 text-[12px] text-slate-600">
               <span className="sr-only">{t('colAutomatic')}: </span>
               {s.enabled ? t('autoOn') : t('autoOff')}
               {s.enabledSource === 'screen' ? ` ${t('autoFromScreen')}` : ''}
             </span>
-            <span className="basis-full text-[11px] text-slate-500 sm:basis-auto">
+            <span className="basis-full text-[12px] text-slate-500 sm:basis-auto">
               {s.window
                 ? t('window', { start: s.window.start, end: s.window.end, timezone: s.window.timezone })
                 : t('windowNone')}

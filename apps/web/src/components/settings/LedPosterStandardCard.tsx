@@ -24,7 +24,6 @@
  */
 
 import { useEffect, useState } from 'react';
-import { LayoutPanelTop } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import {
   DEFAULT_POSTER_STANDARD, useSetTenantPosterStandard, useTenantPosterStandard,
@@ -32,6 +31,7 @@ import {
 import { useUIStore } from '@/store/ui-store';
 import { useSettingsSave } from '@/components/settings/shell/SettingsShellContext';
 import { Button } from '@/components/settings/shell/kit';
+import { EditorSection } from '@/components/settings/shell/primitives';
 
 /** The two pitches in the fleet today. Anything else is typed in the fields. */
 const PRESETS: Array<{ label: string; w: number; h: number }> = [
@@ -92,18 +92,8 @@ export function LedPosterStandardCard() {
   });
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden mt-4">
-      <div className="px-6 py-4 border-b border-slate-100 flex items-start gap-3">
-        <div className="w-9 h-9 rounded-lg bg-amber-50 flex items-center justify-center shrink-0">
-          <LayoutPanelTop className="w-4 h-4 text-amber-600" />
-        </div>
-        <div className="min-w-0">
-          <h2 className="text-[14px] font-medium text-slate-900">{t('title')}</h2>
-          <p className="text-[12px] leading-[17px] text-slate-500 mt-0.5">{t('desc')}</p>
-        </div>
-      </div>
-
-      <div className="px-6 py-4">
+    <EditorSection id="led-poster-standard" title={t('title')} description={t('desc')}>
+      <div data-testid="led-poster-standard-card">
         {/* Presets — one tap for the two pitches in the fleet. They fill the
             fields rather than saving behind the operator's back, so the value
             about to be written is always the one on screen. */}
@@ -185,6 +175,6 @@ export function LedPosterStandardCard() {
           {readOnly && <span className="text-slate-400">{t('readOnly')}</span>}
         </div>
       </div>
-    </div>
+    </EditorSection>
   );
 }

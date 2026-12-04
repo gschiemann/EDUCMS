@@ -15,3 +15,14 @@ export const InsideSettingsShellContext = createContext(false);
 export function useInsideSettingsShell(): boolean {
   return useContext(InsideSettingsShellContext);
 }
+
+/**
+ * Is this account one location, with no organization above it and no
+ * locations under it? Filled by `SingleLocationProvider` (the Settings
+ * layout); `false` anywhere else and while the answer is not known.
+ */
+export const SingleLocationContext = createContext(false);
+
+export function useSingleLocation(): boolean {
+  return useContext(SingleLocationContext);
+}

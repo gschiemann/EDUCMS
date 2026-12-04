@@ -17,6 +17,8 @@ import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Check, Loader2, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import { appConfirm } from '@/components/ui/app-dialog';
+import { settingsButtonClass, settingsCheckRowClass, settingsControlClass, settingsLabelClass } from '@/components/settings/shell/kit';
+import { StatusPill } from '@/components/settings/shell/primitives';
 import { useDecideSupport, useEndSupport, useInviteSupport, useMySupportAccess } from '@/hooks/use-support-access';
 import {
   DURATION_PRESETS,
@@ -28,10 +30,12 @@ import {
   type SupportGrant,
 } from '@/lib/support-access';
 
-const CARD = 'rounded-2xl border border-slate-200 bg-white p-4 sm:p-5';
-const BTN = 'inline-flex items-center justify-center gap-2 min-h-11 px-4 rounded-lg text-sm font-semibold disabled:opacity-50';
-// The same primary as the Settings shell's Save button (was dark grey).
-const PRIMARY = `${BTN} bg-[var(--brand-primary)] text-[var(--brand-primary-ink)]`;
+// 2026-12-04 (redesign R4) — on the Settings kit: its buttons, controls and
+// labels; sections divided by a rule instead of a card inside the page's card.
+// A request or an open session keeps a tinted panel: it is a state to notice.
+const CARD = 'py-[19px] border-t border-slate-200 first:border-t-0 first:pt-0';
+const PANEL = 'rounded-[11px] border p-4';
+const PRIMARY = settingsButtonClass('primary');
 
 /**
  * `kind` is a free string column, so the API can add a kind before this app
@@ -43,10 +47,10 @@ export function grantKindLabel(t: KindTranslator, kind: string | null | undefine
   const key = `kind.${kind ?? ''}`;
   return kind && t.has(key) ? t(key) : t('kindOther');
 }
-const SECONDARY = `${BTN} border border-slate-300 text-slate-800 bg-white`;
-const DANGER = `${BTN} bg-rose-600 text-white`;
-const INPUT = 'w-full min-h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900';
-const LABEL = 'block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1';
+const SECONDARY = settingsButtonClass('secondary');
+const DANGER = settingsButtonClass('danger');
+const INPUT = settingsControlClass;
+const LABEL = settingsLabelClass;
 
 const errMessage = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
@@ -100,7 +104,7 @@ function PendingRequest({ grant, canDecide, locations }: { grant: SupportGrant; 
     }
   };
   return (
-    <section className={`${CARD} border-indigo-300 bg-indigo-50/40`} aria-labelledby={`sa-req-${grant.id}`} data-testid="support-access-pending">
+    <section className={`${PANEL} border-indigo-300 bg-indigo-50/40`} aria-labelledby={`sa-req-${grant.id}`} data-testid="support-access-pending">
       <h3 id={`sa-req-${grant.id}`} className="font-semibold text-slate-900">{t('pendingTitle', { by: grant.requestedByEmail ?? 'VenueOS' })}</h3>
       <dl className="mt-2 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
         <div><dt className="text-slate-500">{t('reason')}</dt><dd className="text-slate-900 break-words">{grant.reason}</dd></div>
@@ -156,7 +160,7 @@ function ActiveGrant({ grant, canDecide, locations }: { grant: SupportGrant; can
     }
   };
   return (
-    <section className={`${CARD} ${breakGlass ? 'border-rose-300 bg-rose-50/40' : 'border-amber-300 bg-amber-50/40'}`} aria-labelledby="sa-active" data-testid="support-access-active">
+    <section className={`${PANEL} ${breakGlass ? 'border-rose-300 bg-rose-50/40' : 'border-amber-300 bg-amber-50/40'}`} aria-labelledby="sa-active" data-testid="support-access-active">
       <h3 id="sa-active" className="font-semibold text-slate-900 inline-flex items-center gap-2">
         {breakGlass ? <ShieldAlert className="w-4 h-4 text-rose-600" aria-hidden /> : <ShieldCheck className="w-4 h-4 text-amber-600" aria-hidden />}
         {breakGlass ? t('activeBreakGlassTitle') : t('activeTitle')}
@@ -217,12 +221,12 @@ function InviteForm({ locations }: { locations: SupportAccessLocation[] }) {
         {locations.length > 0 && (
           <fieldset className="sm:col-span-2">
             <legend className={LABEL}>{t('scope')}</legend>
-            <label className="flex items-center gap-2 text-sm min-h-8"><input type="radio" checked={whole} onChange={() => setWhole(true)} /> {t('wholeOrg')}</label>
-            <label className="flex items-center gap-2 text-sm min-h-8"><input type="radio" checked={!whole} onChange={() => setWhole(false)} /> {t('specificLocations')}</label>
+            <label className={settingsCheckRowClass}><input type="radio" checked={whole} onChange={() => setWhole(true)} /> {t('wholeOrg')}</label>
+            <label className={settingsCheckRowClass}><input type="radio" checked={!whole} onChange={() => setWhole(false)} /> {t('specificLocations')}</label>
             {!whole && (
               <div className="mt-1 ml-6 grid gap-1 sm:grid-cols-2">
                 {locations.map((l) => (
-                  <label key={l.id} className="flex items-center gap-2 text-sm min-h-8">
+                  <label key={l.id} className={settingsCheckRowClass}>
                     <input type="checkbox" checked={picked.includes(l.id)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, l.id] : p.filter((x) => x !== l.id)))} /> {l.name}
                   </label>
                 ))}
@@ -256,7 +260,7 @@ function History({ rows, locations }: { rows: SupportGrant[]; locations: Support
             return (
               <li key={g.id} className="py-2 flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
                 <div className="min-w-0">
-                  <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold mr-2 ${tone === 'active' ? 'bg-amber-100 text-amber-900' : tone === 'pending' ? 'bg-indigo-100 text-indigo-900' : 'bg-slate-100 text-slate-700'}`}>{t(`status.${g.status}`)}</span>
+                  <StatusPill className="mr-2" kind={tone === 'active' ? 'attention' : tone === 'pending' ? 'external' : 'notConfigured'} label={t(`status.${g.status}`)} />
                   <span className="text-slate-900">{grantKindLabel(t as unknown as KindTranslator, g.kind)}</span>
                   <span className="text-slate-500"> · {scopeLabel(g, locations, t('wholeOrg'))}</span>
                   {(g.reason || g.note) && <div className="text-slate-600 break-words">{g.reason ?? g.note}</div>}

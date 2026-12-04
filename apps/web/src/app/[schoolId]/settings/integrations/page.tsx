@@ -26,6 +26,7 @@ import { useTranslations } from 'next-intl';
 import { useLocaleSwitch } from '@/i18n/I18nProvider';
 import { Plug, ExternalLink, RefreshCw, Search, Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/settings/shell/kit';
 import { SettingsPageFrame } from '@/components/settings/shell/SettingsPageFrame';
 import { useSettingsShellActions, type SettingsSearchItem } from '@/components/settings/shell/SettingsShellContext';
 import {
@@ -207,6 +208,18 @@ export default function SettingsIntegrationsPage() {
         </div>
       )}
 
+      {/* Owner decision 4b (2026-12-04): a venue's own "integration" is its
+          scoreboard and game data, and that is set up in Sports. */}
+      {vertical === 'SPORTS' && (
+        <section className="mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-slate-200 pt-4" aria-labelledby="cc-int-sports" data-testid="connections-sports-link">
+          <div className="min-w-[200px] flex-1">
+            <h3 id="cc-int-sports" className="text-[13px] font-medium text-slate-900">{t('settings.cc.integrations.sportsLinkTitle')}</h3>
+            <p className="mt-0.5 text-[12px] leading-[17px] text-slate-500">{t('settings.cc.integrations.sportsLinkBody')}</p>
+          </div>
+          <Button href={`/${schoolId}/sports`}>{t('settings.cc.integrations.sportsLinkAction')}</Button>
+        </section>
+      )}
+
       {/* The one question every gym and bar asks, answered once instead of
           as a row that can never connect. */}
       <p className="mt-6 flex items-start gap-2 text-[12px] leading-[17px] text-slate-500" data-testid="connections-not-listed">
@@ -232,7 +245,7 @@ function FilterChip({
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        'inline-flex items-center min-h-[44px] md:min-h-[32px] px-2.5 rounded-full border text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1',
+        'inline-flex items-center justify-center min-h-[44px] min-w-[44px] md:min-h-[32px] md:min-w-0 px-2.5 rounded-full border text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1',
         active ? 'border-transparent text-slate-900' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50',
       )}
       style={active ? { background: 'var(--brand-primary-soft)' } : undefined}
@@ -310,7 +323,7 @@ function CatalogRow({
           <StatusPill kind={entry.state} />
         </div>
         {detail && <p className="mt-1 text-[12px] leading-[17px] text-slate-500">{detail}</p>}
-        <p className="mt-1 text-[11px] text-slate-400">
+        <p className="mt-1 text-[12px] text-slate-400">
           {t('settings.cc.integrations.sourceLabel')}:{' '}
           {t(`settings.cc.integrations.sources.${entry.statusSource}`)}
           {entry.lastSyncAt && (

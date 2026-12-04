@@ -104,7 +104,7 @@ describe('the shell (R2)', () => {
     expect(screen.queryByTestId('settings-tabs')).toBeNull();
     const rail = screen.getByTestId('settings-rail');
     const pages = within(rail).getByTestId('settings-rail-pages');
-    expect(within(pages).getAllByRole('link').map((a) => a.textContent)).toEqual(['All', 'AI', 'Point of sale', 'Live video', 'Staff sync (Clever)']);
+    expect(within(pages).getAllByRole('link').map((a) => a.textContent)).toEqual(['All', 'Staff sync (Clever)', 'AI', 'Point of sale', 'Live video']);
     expect(within(pages).getByRole('link', { name: 'AI' })).toHaveAttribute('aria-current', 'page');
     // Only the open area is expanded.
     expect(within(rail).getAllByTestId('settings-rail-pages')).toHaveLength(1);

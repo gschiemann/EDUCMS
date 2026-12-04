@@ -76,7 +76,7 @@ test.describe('Settings on a phone', () => {
     await expectTapTarget(hit, 'search result');
     await hit.click();
 
-    await expect(page).toHaveURL(new RegExp(`/${schoolId}/settings/player`));
+    await expect(page).toHaveURL(new RegExp(`/${schoolId}/settings/screens`));
     const button = page.getByTestId('player-app-download');
     await expect(button).toHaveAttribute('href', '/download/player');
     await expect(button).toBeInViewport();
@@ -182,7 +182,7 @@ test.describe('Settings on a phone', () => {
     await page.goto(`/${schoolId}/settings/integrations`);
     const select = page.getByTestId('settings-tab-select');
     await expectTapTarget(select, 'Page select');
-    await expect(select.locator('option')).toHaveText(['All', 'AI', 'Point of sale', 'Live video', 'Staff sync (Clever)']);
+    await expect(select.locator('option')).toHaveText(['All', 'Staff sync (Clever)', 'AI', 'Point of sale', 'Live video']);
     await expect(page.getByTestId('settings-tabs-wrap')).toHaveCount(0);
     const b = await box(select);
     expect(b.x).toBeGreaterThanOrEqual(0);
@@ -229,6 +229,10 @@ test.describe('Settings on a phone', () => {
     const { schoolId } = await signIn(page, 'k12-org');
 
     await page.goto(`/${schoolId}/settings/people`);
+    // A person's actions open under the row's one "Manage" button (F-30).
+    const manage = page.getByTestId(/^people-row-menu-/).first();
+    await expectTapTarget(manage, 'Manage a person');
+    await manage.click();
     await expectTapTarget(page.getByTestId('people-remove-user').first(), 'Remove a person');
     await expectTapTarget(page.getByRole('button', { name: /invite user/i }), 'Invite user');
     await expectNoSidewaysScroll(page, 'People');
@@ -328,7 +332,7 @@ test.describe('Settings on a desktop', () => {
     const input = await openSearch(page, schoolId);
     await input.fill('apk');
     await page.getByTestId('settings-palette-result-job:getPlayerApp').click();
-    await expect(page).toHaveURL(new RegExp(`/${schoolId}/settings/player`));
+    await expect(page).toHaveURL(new RegExp(`/${schoolId}/settings/screens`));
     const button = page.getByTestId('player-app-download');
     await expect(button).toHaveAttribute('href', '/download/player');
     const b = await box(button);
@@ -391,7 +395,7 @@ test.describe('Settings on a desktop', () => {
     await page.goto(`/${schoolId}/settings/integrations`);
     await expect(page.getByTestId('settings-tabs-wrap')).toHaveCount(0);
     const pages = page.getByTestId('settings-rail-pages').getByRole('link');
-    await expect(pages).toHaveText(['All', 'AI', 'Point of sale', 'Live video', 'Staff sync (Clever)']);
+    await expect(pages).toHaveText(['All', 'Staff sync (Clever)', 'AI', 'Point of sale', 'Live video']);
     for (const link of await pages.all()) await expect(link).toBeInViewport();
   });
 });
