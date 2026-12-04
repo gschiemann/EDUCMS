@@ -53,6 +53,7 @@ jest.mock('@/hooks/use-api', () => ({
   useSetScreenOrientation: () => ({ mutate: jest.fn(), isPending: false, isError: false }),
   useSetScreenCanvas: () => ({ mutate: setCanvasMutate, isPending: false, isError: false }),
   useSetScreenConsoleProfile: () => ({ mutate: jest.fn(), isPending: false, isError: false }),
+  useSetScreenLedFold: () => ({ mutate: jest.fn(), isPending: false, isError: false }),
   useSetScreenHardwareModel: () => ({ mutate: jest.fn(), isPending: false, isError: false }),
   useSetScreenSyncOffset: () => ({ mutate: jest.fn(), isPending: false, isError: false }),
   useSyncTrimSuggestions: () => ({ data: { suggestions: [] } }),

@@ -281,6 +281,30 @@ function fnv1a(text: string): string {
 }
 
 /**
+ * The two zones of a folded poster's board: the same zone in the top half,
+ * and again in the bottom half rotated 180° (the player and the builder both
+ * honour `defaultConfig._zoneRotation`). Ids stay distinct per half.
+ */
+export function foldedZones(zone: Record<string, unknown>): Array<Record<string, unknown>> {
+  const id = String(zone.id ?? 'zone');
+  const cfg = (zone.defaultConfig && typeof zone.defaultConfig === 'object'
+    ? zone.defaultConfig
+    : {}) as Record<string, unknown>;
+  return [
+    { ...zone, id: `${id}-side-a`, x: 0, y: 0, width: 100, height: 50 },
+    {
+      ...zone,
+      id: `${id}-side-b`,
+      x: 0,
+      y: 50,
+      width: 100,
+      height: 50,
+      defaultConfig: { ...cfg, _zoneRotation: 180 },
+    },
+  ];
+}
+
+/**
  * THE builder of the manifest's bulletproof system board (the text template a
  * screen plays when no content resolved for the alert). Moved verbatim from the
  * manifest branch (2026-10-31) so `emergency-assets` can stage the identical
@@ -299,6 +323,14 @@ export function systemEmergencyBoard(args: {
   canvasH?: number | null;
   textBlob?: string | null;
   scopeNote?: string | null;
+  /**
+   * 2026-12-05 — a FOLDED LED poster (`Screen.config.ledFold`, see
+   * `screen-fold.ts`): one canvas folded top-to-bottom, the top half facing
+   * side A and the bottom half facing side B upside down. The message is drawn
+   * twice — top half upright, bottom half rotated 180° — so it reads on BOTH
+   * sides. Absent/false = the single full-canvas zone, byte-identical to before.
+   */
+  folded?: boolean;
 }): SystemEmergencyBoard {
   const canvasW =
     args.canvasW && args.canvasW > 0
@@ -320,42 +352,45 @@ export function systemEmergencyBoard(args: {
   });
   const bgColor = systemEmergencyBoardColor(args.severity, args.isDrill);
   const fontSize = args.isPortrait ? 140 : 100;
+  const textZone: Record<string, unknown> = {
+    id: 'emergency-zone',
+    x: 0,
+    y: 0,
+    width: 100,
+    height: 100,
+    zIndex: 1,
+    widgetType: 'TEXT',
+    // Routed through the signage-design ENGINE text path
+    // (`sizeMode: 'absolute'`) so the message ALWAYS fits its zone via
+    // FitScaler (measure + transform:scale, Chromium-83/Taurus-safe),
+    // never clipping. `fontSize` is the INTENDED size; FitScaler shrinks
+    // it to fit. fontWeight 800 replaces the legacy `bold` flag.
+    defaultConfig: {
+      sizeMode: 'absolute',
+      content,
+      fontSize,
+      fontWeight: 800,
+      color: 'white',
+      alignment: 'center',
+      lineHeight: 1.15,
+    },
+  };
   return {
     id: SYSTEM_EMERGENCY_BOARD_ID,
     name: `SYSTEM DEFAULT - ${args.type}`,
     contentRev: fnv1a(
-      JSON.stringify([content, bgColor, canvasW, canvasH, fontSize]),
+      JSON.stringify(
+        args.folded
+          ? [content, bgColor, canvasW, canvasH, fontSize, 'folded']
+          : [content, bgColor, canvasW, canvasH, fontSize],
+      ),
     ),
     template: {
       name: 'EMERGENCY OVERRIDE',
       bgColor,
       screenWidth: canvasW,
       screenHeight: canvasH,
-      zones: [
-        {
-          id: 'emergency-zone',
-          x: 0,
-          y: 0,
-          width: 100,
-          height: 100,
-          zIndex: 1,
-          widgetType: 'TEXT',
-          // Routed through the signage-design ENGINE text path
-          // (`sizeMode: 'absolute'`) so the message ALWAYS fits its zone via
-          // FitScaler (measure + transform:scale, Chromium-83/Taurus-safe),
-          // never clipping. `fontSize` is the INTENDED size; FitScaler shrinks
-          // it to fit. fontWeight 800 replaces the legacy `bold` flag.
-          defaultConfig: {
-            sizeMode: 'absolute',
-            content,
-            fontSize,
-            fontWeight: 800,
-            color: 'white',
-            alignment: 'center',
-            lineHeight: 1.15,
-          },
-        },
-      ],
+      zones: args.folded ? foldedZones(textZone) : [textZone],
     },
     items: [],
   };

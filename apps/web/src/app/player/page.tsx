@@ -1,5 +1,6 @@
 'use client';
 import { otaTargetVersion } from './otaTargetVersion';
+import { FoldedHalves, manifestSaysFolded, readLedFold, useLedFolded, writeLedFold } from './ledFold';
 import { NativeDualVideo, reportNativeFallback } from './NativeDualVideo';
 import { NativeSoloSlot } from './NativeSoloSlot';
 import { decideFaceEngine, type FaceEngineDecision, type FaceYield } from './decideFaceEngine';
@@ -2889,6 +2890,8 @@ class PlayerErrorBoundary extends Component<{ children: ReactNode; drillBanner?:
               : { right: 0, bottom: 0 }),
           }}
         >
+          {/* 2026-12-05 — folded LED poster: both halves (ledFold.tsx, persisted flag). */}
+          <FoldedHalves folded={!faceStage && readLedFold()}>
           <FitToViewport padding={40}>
             <div className="flex flex-col items-center justify-center text-center max-w-5xl">
               <AlertTriangle className="w-32 h-32 mb-8 animate-pulse" />
@@ -2905,6 +2908,7 @@ class PlayerErrorBoundary extends Component<{ children: ReactNode; drillBanner?:
               <p className="text-sm mt-12 opacity-70">Player recovering — reloading shortly</p>
             </div>
           </FitToViewport>
+          </FoldedHalves>
         </div>
       );
     }
@@ -4942,6 +4946,10 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   const emergencyPollRef = useRef<NodeJS.Timeout | null>(null);
   const cachedAuthTokenRef = useRef<string | null>(null);
   const [activeEmergency, setActiveEmergency] = useState<any | null>(null);
+  // 2026-12-05 — folded LED poster (ledFold.tsx): alert surfaces this page
+  // draws itself are drawn on both halves. Read after mount (never in the
+  // initializer — hydration), and again whenever a manifest changes it.
+  const ledFolded = useLedFolded();
   // Ref mirror of activeEmergency for fetchContent's closure (2026-07-31
   // stuck-lockdown fix): while an emergency is DISPLAYED, manifest polls
   // must bypass every HTTP cache layer (see the fetch below) — the fetch
@@ -7812,6 +7820,15 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       // applied at runtime.
       const explicitCw = typeof manifest.canvasW === 'number' && manifest.canvasW > 0 ? manifest.canvasW : null;
       const explicitCh = typeof manifest.canvasH === 'number' && manifest.canvasH > 0 ? manifest.canvasH : null;
+      // ── FOLDED LED POSTER (2026-12-05) — see ledFold.tsx ──────────────
+      // Persist what the server says (every manifest branch carries
+      // `ledFold: 'FOLDED'` when folded, nothing otherwise), so an alert
+      // raised from the signed push before the next manifest — and the crash
+      // card — draw on both halves. Only the server of record moves it: a
+      // cached (offline-fallback) manifest leaves the stored flag alone.
+      if (!fromCache) {
+        try { writeLedFold(manifestSaysFolded(manifest)); } catch { /* never blocks the apply */ }
+      }
       // ── LED POSTER CANVAS (2026-09-01) — see posterCanvas.ts ──────────
       // A NovaStar TB poster shows the top-left of its OS canvas, cannot
       // report its module size, and the controller's OS resolution floors at
@@ -13410,6 +13427,9 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
         data-edu-emergency-drill={emergencyIsDrill ? 'true' : undefined}
         style={{ position: 'fixed', top: 0, left: 0, width: emergencyFaceStage?.width ?? 'var(--led-w, 100vw)', height: emergencyFaceStage?.height ?? 'var(--led-h, 100vh)', backgroundColor: systemEmergencyBoardColor(activeEmergency.severity, emergencyIsDrill), color: '#fff', zIndex: 9998 }}
       >
+        {/* 2026-12-05 — on a folded poster the words are drawn on both halves
+            (ledFold.tsx); the root above, which the paint proof finds, stays one. */}
+        <FoldedHalves folded={ledFolded && !emergencyFaceStage}>
         <FitToViewport padding={40}>
           <div style={{ textAlign: 'center', maxWidth: '90vw', overflowWrap: 'break-word' }}>
             {/* The first paragraph is the heading (the type's headline, or the
@@ -13420,6 +13440,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
               : <p key={i} style={{ fontSize: 100, fontWeight: 800, lineHeight: 1.15, whiteSpace: 'pre-wrap', margin: '1.15em 0 0' }}>{para}</p>)}
           </div>
         </FitToViewport>
+        </FoldedHalves>
       </div>
     ) : null;
   const softBlankOverlay =
@@ -13689,7 +13710,9 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           // tenant alert a banner-class message hides them too, as before:
           // this surface is then only its full-screen form. The same for a
           // banner known only to the overlay's poll (2026-11-27).
-          <div role="alert" data-edu-emergency-pending="true" style={{ fontSize: 72, fontWeight: 900, textAlign: 'center', padding: 40 }}>{pendingSurfaceIsDrill ? tEmergency('drill.playerBanner') : tEmergency('trigger').toUpperCase()}</div>
+          <FoldedHalves folded={ledFolded && !emergencyFaceStage}>
+            <div role="alert" data-edu-emergency-pending="true" style={{ fontSize: 72, fontWeight: 900, textAlign: 'center', padding: 40 }}>{pendingSurfaceIsDrill ? tEmergency('drill.playerBanner') : tEmergency('trigger').toUpperCase()}</div>
+          </FoldedHalves>
         ))}
         {emergencyMessageOverlay}
       </div>

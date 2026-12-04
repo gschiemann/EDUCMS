@@ -61,6 +61,7 @@ jest.mock('@/hooks/use-api', () => ({
   useLatestPlayerVersion: () => ({ data: { versionName: '1.1.11' } }),
   useSetScreenCanvas: () => ({ mutate: setCanvasMutate, isPending: false, isError: false }),
   useSetScreenConsoleProfile: () => ({ mutate: setConsoleMutate, isPending: false, isError: false }),
+  useSetScreenLedFold: () => ({ mutate: jest.fn(), isPending: false, isError: false }),
   useSetScreenHardwareModel: () => ({ mutate: setHardwareMutate, isPending: false, isError: false }),
   useSetScreenSyncOffset: () => ({ mutate: setSyncOffsetMutate, isPending: false, isError: false }),
   useSyncTrimSuggestions: () => ({ data: { suggestions: [] } }),
