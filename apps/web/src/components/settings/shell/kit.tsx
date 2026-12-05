@@ -689,7 +689,7 @@ export function Dialog({ title, description, media, onClose, closeLabel, footer,
   const descId = useId();
   // The latest onClose, without making the focus effect depend on it.
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
 
   useEffect(() => {
     const opener = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
@@ -738,6 +738,8 @@ export function Dialog({ title, description, media, onClose, closeLabel, footer,
       {/* The backdrop is a mouse convenience; Escape and the close button
           are the keyboard and screen-reader ways out. */}
       <div aria-hidden className="absolute inset-0 bg-slate-900/50" onClick={() => onCloseRef.current()} data-testid={testId ? `${testId}-backdrop` : undefined} />
+      {/* The dialog owns its keyboard: Escape and the Tab trap. */}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
       <div
         ref={panelRef}
         role="dialog"

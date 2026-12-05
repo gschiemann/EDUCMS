@@ -2,7 +2,7 @@
 
 import { EditorSection, StatusPill } from '@/components/settings/shell/primitives';
 import { cn } from '@/lib/utils';
-import { settingsButtonClass, settingsControlClass } from '@/components/settings/shell/kit';
+import { settingsButtonClass, settingsControlClass, IconButton } from '@/components/settings/shell/kit';
 import { useEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import {
@@ -491,32 +491,27 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
                       </p>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        aria-label={t('passkeys.renameAria', { name: pk.label || t('passkeys.unnamed') })}
+                      <IconButton
+                        icon={Pencil}
+                        label={t('passkeys.renameAria', { name: pk.label || t('passkeys.unnamed') })}
                         onClick={() => {
                           setRenameId(pk.id);
                           setRenameValue(pk.label || '');
                           setRemoveId(null);
                           setError(null);
                         }}
-                        className="p-2 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-slate-100 transition-colors"
-                      >
-                        <Pencil className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={t('passkeys.removeAria', { name: pk.label || t('passkeys.unnamed') })}
+                      />
+                      <IconButton
+                        icon={Trash2}
+                        tone="danger"
+                        label={t('passkeys.removeAria', { name: pk.label || t('passkeys.unnamed') })}
                         onClick={() => {
                           setRemoveId(pk.id);
                           setRemovePassword('');
                           setRenameId(null);
                           setError(null);
                         }}
-                        className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      />
                     </div>
                   </div>
 
