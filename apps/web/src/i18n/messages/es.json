@@ -502,8 +502,8 @@
     "eulaRequired": "Debes aceptar el Acuerdo de licencia de usuario final para continuar.",
     "invalidCredentials": "Correo electrónico o contraseña no válidos. Inténtalo de nuevo.",
     "tooManySignInAttempts": "Demasiados intentos de inicio de sesión con este correo. Espera unos minutos y vuelve a intentarlo, o restablece tu contraseña.",
-    "serverUnreachableAt": "No se puede contactar con el servidor en {url}. Si sigue ocurriendo, contacta con tu administrador.",
-    "serverMissingApiUrl": "No se puede contactar con el servidor. A esta implementación le falta NEXT_PUBLIC_API_URL: pide a tu administrador que la configure en Vercel (debe apuntar a la API de Railway + /api/v1).",
+    "serverUnreachableAt": "No se puede conectar con VenueOS ahora mismo. Revisa tu conexión e inténtalo de nuevo. Si sigue ocurriendo, contacta con tu administrador.",
+    "serverMissingApiUrl": "Ahora mismo no se puede conectar con VenueOS desde este sitio. Contacta con el soporte de VenueOS.",
     "mfaEnterBackupToFinish": "Introduce uno de tus códigos de respaldo.",
     "passkeyMethodApple": "Face ID o Touch ID",
     "passkeyMethodWindows": "Windows Hello",
@@ -6495,7 +6495,7 @@
     "checkFields": "Revisa el correo y la contraseña e inténtalo de nuevo.",
     "sendFailed": "No pudimos enviar el código. Inténtalo de nuevo.",
     "saveFailed": "No pudimos guardarlo. Inténtalo de nuevo.",
-    "unreachable": "No se puede conectar con el servidor en {url}. Revisa tu conexión e inténtalo de nuevo.",
+    "unreachable": "No se puede conectar con VenueOS ahora mismo. Revisa tu conexión e inténtalo de nuevo.",
     "saving": "Guardando…",
     "verifyFinish": "Verificar y terminar",
     "saveContinue": "Guardar y continuar",
@@ -6523,7 +6523,7 @@
     "replaced": "Se envió un enlace más reciente para esta cuenta. Usa el más nuevo.",
     "tooMany": "Demasiados intentos desde esta red. Espera un minuto e inténtalo de nuevo.",
     "failed": "Algo salió mal al abrir este enlace. Inténtalo de nuevo.",
-    "unreachable": "No se puede conectar con el servidor en {url}.",
+    "unreachable": "No se puede conectar con VenueOS ahora mismo. Revisa tu conexión e inténtalo de nuevo.",
     "goToSignIn": "Ir a iniciar sesión"
   },
   "billingTrial": {
@@ -7941,7 +7941,7 @@
       "checkFields": "Algunos datos no son válidos. Revisa el formulario e inténtalo de nuevo.",
       "tooMany": "Demasiados intentos. Espera un minuto e inténtalo de nuevo.",
       "generic": "No se pudo crear la cuenta. Inténtalo de nuevo.",
-      "unreachable": "No se puede conectar con el servidor en {url}."
+      "unreachable": "No se puede conectar con VenueOS ahora mismo. Revisa tu conexión e inténtalo de nuevo."
     },
     "panel": {
       "eyebrow": "Por qué los equipos eligen VenueOS",

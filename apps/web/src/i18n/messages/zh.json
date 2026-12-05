@@ -502,8 +502,8 @@
     "eulaRequired": "你必须接受最终用户许可协议才能继续。",
     "invalidCredentials": "邮箱或密码无效，请重试。",
     "tooManySignInAttempts": "此邮箱的登录尝试次数过多。请稍等几分钟后重试，或重置密码。",
-    "serverUnreachableAt": "无法连接到位于 {url} 的服务器。如果问题持续存在，请联系你的管理员。",
-    "serverMissingApiUrl": "无法连接到服务器。此部署缺少 NEXT_PUBLIC_API_URL——请让管理员在 Vercel 中设置（它应指向 Railway API + /api/v1）。",
+    "serverUnreachableAt": "暂时无法连接 VenueOS。请检查网络后重试。如果问题持续存在，请联系你的管理员。",
+    "serverMissingApiUrl": "目前无法从此网站连接 VenueOS。请联系 VenueOS 支持团队。",
     "mfaEnterBackupToFinish": "请输入你的一个备用码。",
     "passkeyMethodApple": "面容 ID 或触控 ID",
     "passkeyMethodWindows": "Windows Hello",
@@ -6495,7 +6495,7 @@
     "checkFields": "请检查邮箱和密码后重试。",
     "sendFailed": "无法发送验证码，请重试。",
     "saveFailed": "无法保存，请重试。",
-    "unreachable": "无法连接服务器 {url}。请检查网络后重试。",
+    "unreachable": "暂时无法连接 VenueOS。请检查网络后重试。",
     "saving": "正在保存…",
     "verifyFinish": "验证并完成",
     "saveContinue": "保存并继续",
@@ -6523,7 +6523,7 @@
     "replaced": "已为此账户发送了更新的设置链接，请使用最新的链接。",
     "tooMany": "此网络尝试次数过多。请稍等一分钟后重试。",
     "failed": "打开此链接时出错，请重试。",
-    "unreachable": "无法连接服务器 {url}。",
+    "unreachable": "暂时无法连接 VenueOS。请检查网络后重试。",
     "goToSignIn": "前往登录"
   },
   "billingTrial": {
@@ -7941,7 +7941,7 @@
       "checkFields": "部分信息无效，请检查表单后重试。",
       "tooMany": "尝试次数过多，请稍等一分钟再试。",
       "generic": "注册失败，请重试。",
-      "unreachable": "无法连接到服务器 {url}。"
+      "unreachable": "暂时无法连接 VenueOS。请检查网络后重试。"
     },
     "panel": {
       "eyebrow": "团队为何选择 VenueOS",

@@ -2,6 +2,7 @@ import { useUIStore } from '@/store/ui-store';
 import { ensureCsrfToken, invalidateCsrfToken } from './csrf';
 import { API_URL, warnIfMisconfigured } from './api-url';
 import { clog } from './client-logger';
+import { OFFLINE_ERROR_MESSAGE } from './mutation-error-toast';
 import { emitAuthEvent, subscribeAuthEvents } from './auth-events';
 import { hasRememberMarker, refreshRememberedSession } from './session-client';
 
@@ -483,9 +484,9 @@ export async function apiFetch<T = any>(path: string, options: ApiFetchOptions =
       if (isNetwork) {
         clog.error('api', 'API unreachable after retries', { url: fullUrl, attempts: attempt });
         emit('unreachable', attempt, fullUrl, 'API unreachable after retries');
-        throw new Error(
-          `Can't reach the server at ${API_URL}. The API may be restarting — please try again in a moment.`,
-        );
+        // Customer-safe: the API address stays in the clog line above (and
+        // the browser's network panel), never in a sentence a customer reads.
+        throw new Error(OFFLINE_ERROR_MESSAGE);
       }
       // A request the page aborted itself (navigation, an unmounted query,
       // a superseded search) is not a failure. Logging it as an error put a

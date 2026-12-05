@@ -559,14 +559,15 @@ describe('"Sign in with a passkey" on a device that has none', () => {
     ).toBeInTheDocument();
   });
 
-  it('an unreachable server is a catalog sentence that still names the address', async () => {
+  it('an unreachable server is a catalog sentence that never shows the API address', async () => {
     mockFetchByPath({ '/auth/passkeys/login/options': { reject: true } });
     await act(async () => { render(<LoginPage />); });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Sign in with a passkey/i }));
     });
     expect(
-      await screen.findByText(`Can't reach the server at ${API_URL}. If this keeps happening, contact your administrator.`),
+      await screen.findByText("Can't reach VenueOS right now. Check your connection and try again. If this keeps happening, contact your administrator."),
     ).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(API_URL);
   });
 });

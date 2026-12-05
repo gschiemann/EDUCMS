@@ -502,8 +502,8 @@
     "eulaRequired": "You must accept the End User License Agreement to continue.",
     "invalidCredentials": "Invalid email or password. Please try again.",
     "tooManySignInAttempts": "Too many sign-in attempts for this email. Wait a few minutes and try again, or reset your password.",
-    "serverUnreachableAt": "Can't reach the server at {url}. If this keeps happening, contact your administrator.",
-    "serverMissingApiUrl": "Can't reach the server. This deployment is missing NEXT_PUBLIC_API_URL — ask your administrator to set it in Vercel (it should point to the Railway API + /api/v1).",
+    "serverUnreachableAt": "Can't reach VenueOS right now. Check your connection and try again. If this keeps happening, contact your administrator.",
+    "serverMissingApiUrl": "VenueOS can't be reached from this site right now. Please contact VenueOS support.",
     "mfaEnterBackupToFinish": "Enter one of your backup codes.",
     "passkeyMethodApple": "Face ID or Touch ID",
     "passkeyMethodWindows": "Windows Hello",
@@ -6495,7 +6495,7 @@
     "checkFields": "Check the email and password and try again.",
     "sendFailed": "We could not send the code. Please try again.",
     "saveFailed": "We could not save that. Please try again.",
-    "unreachable": "Can’t reach the server at {url}. Check your connection and try again.",
+    "unreachable": "Can't reach VenueOS right now. Check your connection and try again.",
     "saving": "Saving…",
     "verifyFinish": "Verify and finish",
     "saveContinue": "Save and continue",
@@ -6523,7 +6523,7 @@
     "replaced": "A newer setup link was sent for this account. Use the newest one.",
     "tooMany": "Too many tries from this network. Wait a minute and try again.",
     "failed": "Something went wrong opening this link. Try again.",
-    "unreachable": "Can’t reach the server at {url}.",
+    "unreachable": "Can't reach VenueOS right now. Check your connection and try again.",
     "goToSignIn": "Go to sign in"
   },
   "billingTrial": {
@@ -7941,7 +7941,7 @@
       "checkFields": "Some details aren’t valid. Check the form and try again.",
       "tooMany": "Too many attempts. Wait a minute, then try again.",
       "generic": "Signup failed. Please try again.",
-      "unreachable": "Can’t reach the server at {url}."
+      "unreachable": "Can't reach VenueOS right now. Check your connection and try again."
     },
     "panel": {
       "eyebrow": "Why teams choose VenueOS",
