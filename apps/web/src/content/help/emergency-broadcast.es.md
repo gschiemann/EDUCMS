@@ -1,7 +1,7 @@
 ---
 title: Transmisiones de emergencia y SOS del personal
 category: Emergency System
-updated: 2026-10-28
+updated: 2026-12-05
 excerpt: Ponga un mensaje urgente encima de lo que muestran sus pantallas — texto, o imágenes, video y sonido — y vea quién puede enviarlo y finalizarlo, qué muestran las pantallas y qué guarda el registro de auditoría.
 ---
 
@@ -49,7 +49,7 @@ El texto se reduce para caber en pantallas verticales, franjas y pantallas LED p
 
 ## SOS del personal y notas de voz
 
-Un SOS del personal es una llamada de ayuda a pantalla completa de un miembro del personal, que puede incluir una nota de voz grabada. Las pantallas pueden mostrarlo y un SOS activo aparece en **Transmisiones activas** como cualquier otro mensaje, pero todavía no hay un botón, ni en el panel ni en `/panic`, para enviar un SOS o grabar una nota de voz. Para dar la alarma desde un teléfono hoy, abra `/panic`, inicie sesión y mantenga pulsada la alerta que corresponda; vea el [resumen del sistema de emergencia](/help/emergency-system).
+Un SOS del personal es una llamada de ayuda a pantalla completa de un miembro del personal, que puede incluir una nota de voz grabada. El envío está desactivado: el servidor rechaza toda solicitud para enviar un SOS y no hay un botón para ello ni en el panel ni en `/panic`. Las pantallas siguen mostrando un SOS enviado antes, que aparece en **Transmisiones activas** hasta que termina. Para dar la alarma desde un teléfono, abra `/panic`, inicie sesión y mantenga pulsada la alerta que corresponda; vea el [resumen del sistema de emergencia](/help/emergency-system).
 
 El interruptor **Voz activada** / **Silencio** de la parte superior de `/panic` solo hace que su teléfono lea en voz alta el estado de la alerta. No graba ni envía nada.
 
@@ -85,7 +85,7 @@ Cada envío y cada finalización agregan una entrada al registro de auditoría, 
 |---|---|
 | `BROADCAST_TEXT` | Quién la envió y cuándo, adónde fue, la gravedad, la longitud del mensaje, la duración y a cuántas ubicaciones llegó |
 | `MEDIA_ALERT` | Quién la envió y cuándo, adónde fue, la gravedad, cuántos archivos multimedia, si tenía sonido y a cuántas ubicaciones llegó |
-| `SOS_TRIGGER` | Quién lo envió y cuándo, el lugar que escribió y si incluía una nota de voz |
+| `SOS_TRIGGER` | Quién lo envió y cuándo, el lugar que escribió y si incluía una nota de voz (entradas anteriores a la desactivación del envío de SOS) |
 | `CLEAR_EMERGENCY_MESSAGE` | Quién finalizó qué mensaje, y cuándo |
 
 El registro guarda la longitud de una transmisión de texto, no sus palabras. Las alertas y los simulacros tienen entradas propias: `TRIGGER_EMERGENCY`, `CLEAR_EMERGENCY`, `TRIGGER_EMERGENCY_DRILL` y `CLEAR_EMERGENCY_DRILL`.

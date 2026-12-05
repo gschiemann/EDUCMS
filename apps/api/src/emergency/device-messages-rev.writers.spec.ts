@@ -421,8 +421,9 @@ describe('every writer of emergency_messages in apps/api/src', () => {
   it('commits first and bumps the tenant emergency epoch afterwards, every time', () => {
     const text = fs.readFileSync(path.join(API_SRC, CONTROLLER), 'utf8');
     const count = (text.match(new RegExp(WRITE_TEXT.source, 'g')) || []).length;
-    // SOS, broadcast, media alert, hand-picked screens, message all-clear.
-    expect(count).toBe(5);
+    // Broadcast, media alert, hand-picked screens, message all-clear. (The
+    // SOS writer went with the route on 2026-12-05: POST /sos answers 410.)
+    expect(count).toBe(4);
     expect(unsignalledMessageWrites(CONTROLLER, text)).toEqual([]);
   });
 });
