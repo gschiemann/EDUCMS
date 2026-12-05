@@ -307,10 +307,10 @@ export function createPanicAuth(deps: PanicAuthDeps): PanicAuth {
 }
 
 /**
- * The HTTP status inside a server-action error string
+ * The HTTP status inside an emergency-send error string
  * (`"Emergency broadcast failed: 401 — …"`, `"All clear failed: 500"`), or
  * null. `broadcastEmergency` / `allClearEmergency` keep the status first in
- * the string for exactly this kind of routing (`trigger-emergency.ts`).
+ * the string for exactly this kind of routing (`emergency-send.ts`).
  */
 export function failedStatusOf(error: unknown): number | null {
   if (typeof error !== 'string') return null;

@@ -4,7 +4,7 @@ import { ShieldAlert, Loader2, AlertTriangle, CheckCircle2, Flame, LogIn, Hand, 
 import { useState, useRef, useEffect } from 'react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
-import { broadcastEmergency } from '@/actions/trigger-emergency';
+import { broadcastEmergency } from '@/lib/emergency-send';
 // LIFE-SAFETY (2026-05-23 launch audit P0 #1): use the centralized
 // helper so a missing NEXT_PUBLIC_API_URL surfaces a loud warning AND
 // the page can detect the misconfiguration to show an explicit error
@@ -40,7 +40,7 @@ import {
 // All screens stays the default (zero extra taps); "Choose screens" picks
 // ONE group or ONE screen. Live alerts are listed with their targets and
 // each one is ended on its own.
-import { allClearEmergency } from '@/actions/trigger-emergency';
+import { allClearEmergency } from '@/lib/emergency-send';
 import { fetchActiveAlerts, fetchEmergencyTargets } from '@/lib/emergency-api';
 import {
   DEFAULT_EMERGENCY_MODE,
@@ -708,7 +708,7 @@ export default function MobilePanicPage() {
         if (c.kind === 'device') {
           // 2026-11-14 — sent with this phone's panic credential: the same
           // type / drill / target, through /api/panic/trigger. Mapped onto the
-          // server action's result shape so every error path below is shared.
+          // direct send's result shape so every error path below is shared.
           const r = await panicTrigger({
             type: typeId,
             ...(drill ? { isDrill: true as const } : {}),

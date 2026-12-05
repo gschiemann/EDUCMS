@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { allClearEmergency } from '@/actions/trigger-emergency';
+import { allClearEmergency } from '@/lib/emergency-send';
 import { useOverlayLock } from '@/hooks/use-overlay-lock';
 import { useTenantStatus } from '@/hooks/use-api';
 import { canSendAllClear, hasPanicAuthority } from '@/lib/emergency-capability';

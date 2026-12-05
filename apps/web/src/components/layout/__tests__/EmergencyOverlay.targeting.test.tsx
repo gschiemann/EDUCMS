@@ -4,7 +4,7 @@
  *   • every live alert is listed with its target — "Lockdown — Gym group,
  *     6 screens" — separately;
  *   • the all-clear ends EXACTLY the chosen alert: its id and its scope go to
- *     the server action, the typed CLEAR gate is unchanged;
+ *     the all-clear send, the typed CLEAR gate is unchanged;
  *   • a failed all-clear keeps the lock up and says so (the old overlay
  *     ignored the action's failure result and closed anyway).
  */
@@ -12,7 +12,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const allClearEmergency = jest.fn();
-jest.mock('@/actions/trigger-emergency', () => ({
+jest.mock('@/lib/emergency-send', () => ({
   broadcastEmergency: jest.fn(),
   allClearEmergency: (...args: unknown[]) => allClearEmergency(...args),
 }));
