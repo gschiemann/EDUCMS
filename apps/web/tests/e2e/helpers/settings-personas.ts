@@ -3,6 +3,9 @@
  * address and domain here is invented (example.test); nothing points at a
  * real account.
  *
+ * Customer types: a K-12 district, a restaurant group and a sports venue
+ * (vertical SPORTS), each the way Settings fits itself to it.
+ *
  * A persona = a customer type x a role shape:
  *   single — the owner of a one-location account (DISTRICT_ADMIN, no children)
  *   org    — an organization admin (DISTRICT_ADMIN) of a parent with two locations
@@ -11,7 +14,7 @@
  *   editor — CONTRIBUTOR of one location in an organization
  */
 
-export type CustomerKey = 'k12' | 'restaurant';
+export type CustomerKey = 'k12' | 'restaurant' | 'sports';
 export type RoleShape = 'single' | 'org' | 'local' | 'viewer' | 'editor';
 
 export interface Customer {
@@ -70,6 +73,23 @@ export const CUSTOMERS: Record<CustomerKey, Customer> = {
       { first: 'Sam', last: 'Okafor', role: 'RESTRICTED_VIEWER' },
     ],
     hasPos: true, hasStreaming: true, hasSports: false, emergencyEnabled: false,
+  },
+  sports: {
+    key: 'sports', vertical: 'SPORTS', orgName: 'Lakeshore Sports Complex', orgSlug: 'lakeshore-sports',
+    domain: 'lakeshoresports.example.test',
+    locations: [
+      { name: 'Lakeshore Arena', slug: 'lakeshore-arena', address: '500 Shoreline Dr, Duluth, MN 55802', timeZone: 'America/Chicago' },
+      { name: 'Lakeshore Fieldhouse', slug: 'lakeshore-fieldhouse', address: '520 Shoreline Dr, Duluth, MN 55802', timeZone: 'America/Chicago' },
+    ],
+    singleName: 'Lakeshore Arena', singleSlug: 'lakeshore-arena-mn',
+    primaryColor: '#0e7490', secondaryColor: '#facc15',
+    admin: { first: 'Riley', last: 'Brennan' },
+    team: [
+      { first: 'Aisha', last: 'Coleman', role: 'SCHOOL_ADMIN' },
+      { first: 'Ben', last: 'Novak', role: 'CONTRIBUTOR' },
+      { first: 'Mia', last: 'Torres', role: 'RESTRICTED_VIEWER' },
+    ],
+    hasPos: false, hasStreaming: true, hasSports: true, emergencyEnabled: false,
   },
 };
 
