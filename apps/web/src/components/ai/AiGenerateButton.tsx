@@ -223,6 +223,9 @@ export function AiGenerateButton({
     ? routeParams.schoolId[0]
     : routeParams?.schoolId;
   const aiSettingsHref = schoolId ? `/${schoolId}/settings/ai` : '/settings/ai';
+  // Vendor-neutral: which vendor writes depends on routing and on the
+  // tenant's own key, so the button says "AI", never a vendor name.
+  const tSparkle = useTranslations('aiBoards.sparkle');
 
   // Loading — don't flash anything.
   if (aiSource === null) return null;
@@ -269,7 +272,7 @@ export function AiGenerateButton({
         type="button"
         onClick={() => setOpen(true)}
         className={buttonClassName ?? 'inline-flex items-center gap-1 text-[10px] font-bold text-violet-600 hover:text-violet-700 px-1.5 py-0.5 rounded hover:bg-violet-50 transition-colors'}
-        title="Generate with AI (Claude)"
+        title={tSparkle('buttonTitle')}
       >
         <Sparkles className="w-3 h-3" /> {buttonLabel ?? 'AI'}
       </button>
@@ -482,7 +485,8 @@ function AiGenerateModal({
       } else if (/rejected|re-enter/i.test(msg)) {
         setError(msg); // BYOK key invalid/expired — server message is actionable
       } else if (status === 429 || /hourly AI cap|rate.?limit/i.test(msg)) {
-        setError('Hit the hourly AI cap for this tenant. Try again in a bit, or upgrade for a higher cap.');
+        // No plan raises the hourly cap, so the message offers no upgrade.
+        setError(tAi('sparkle.hourlyLimit'));
       } else if (/empty response/i.test(msg)) {
         setError(msg); // model truncated — server message says how to fix
       } else if (status === 503 && msg) {
@@ -528,7 +532,7 @@ function AiGenerateModal({
             </div>
             <div>
               <h2 id={titleId} className="text-lg font-bold text-slate-800 capitalize">Generate {INTENT_LABELS[intent]} with AI</h2>
-              <p className="text-xs text-slate-500 mt-0.5">Claude writes 3 options. Pick one, edit if needed.</p>
+              <p className="text-xs text-slate-500 mt-0.5">{tAi('sparkle.modalSubtitle')}</p>
             </div>
           </div>
           <button onClick={onClose} aria-label="Close" className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>

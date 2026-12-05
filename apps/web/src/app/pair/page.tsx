@@ -1,9 +1,10 @@
 "use client";
 
 /**
- * Mobile pairing page — scan the QR code shown on a screen device with a phone
- * camera to pair it without typing. Falls back to manual entry for iOS Safari
- * quirks where getUserMedia may be blocked on non-HTTPS origins.
+ * Mobile pairing page — type the code the screen shows, or scan the pairing
+ * QR the dashboard's Pair Screen dialog draws ("Scan instead with phone",
+ * a URL carrying ?code=). The screen itself draws no QR. Manual entry also
+ * covers iOS Safari, where getUserMedia may be blocked on non-HTTPS origins.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -154,8 +155,8 @@ export default function PairPage() {
     <main className="min-h-screen bg-slate-950 text-white flex flex-col items-center p-6">
       <h1 className="text-2xl font-bold mt-6 mb-2">Pair a Screen</h1>
       <p className="text-sm text-slate-400 mb-6 text-center max-w-sm">
-        Point your phone camera at the QR code shown on the screen device, or
-        type the 6-character code.
+        Type the 6-character code shown on the screen, or scan the pairing QR
+        code from the dashboard&apos;s Pair Screen dialog.
       </p>
 
       <div className="w-full max-w-sm bg-slate-900 rounded-2xl overflow-hidden border border-slate-800">

@@ -294,6 +294,13 @@ function BugReporterModal({ onClose, reporterRole }: ModalProps) {
               <p className="text-xs text-slate-600 leading-relaxed">
                 {t('intro')}
               </p>
+              {/* Who reads the report. A data-processing notice, kept apart
+                  from the intro: the report is analysed by an AI service
+                  (apps/api/src/bugs/bug-analyzer.service.ts) with the
+                  reporter's email and organization, not only by our team. */}
+              <p className="text-[11px] text-slate-500 leading-relaxed" data-testid="bug-report-processing-note">
+                {t('processingNote')}
+              </p>
 
               <label className="block">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">

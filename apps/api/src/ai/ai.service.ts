@@ -1376,9 +1376,10 @@ export class AiService {
    *
    *   * OUR key: the JOB's route decides the VENDOR as well as the tier — `fast` (chat, extraction,
    *     captions, short copy) on Anthropic Standard (Claude Haiku 4.5); `design` (a full board) on
-   *     OpenAI Premium (GPT-6 Sol), falling back to Anthropic Balanced (Claude Sonnet 5) on a deploy
-   *     without an OpenAI key. The key is ALWAYS the one for the vendor the route names
-   *     (ai-platform-keys.ts) — never another vendor's.
+   *     OpenAI Premium (GPT-6 Sol), then Google Premium — never Anthropic by default
+   *     (DEFAULT_PLATFORM_ROUTES in ai-model-catalog.ts; pinned by ai-model-catalog.spec.ts). A
+   *     deploy with no OpenAI or Google key has no board design on our key. The key is ALWAYS the
+   *     one for the vendor the route names (ai-platform-keys.ts) — never another vendor's.
    *   * The tenant's OWN key: always their vendor. `design` runs on the tier they chose in Settings;
    *     `fast` on their vendor's Standard tier (the 2026-06-28 cost-tiering rule: their premium model
    *     is for boards, not for "what time is happy hour?").
@@ -1410,8 +1411,8 @@ export class AiService {
   /**
    * OUR key only: when the vendor a job was routed to is unavailable — its key rejected, out of
    * credit, rate-limited, down (5xx), refusing the model, or it answered with nothing — the job
-   * moves ONCE to the next route in its list whose vendor we hold a key for (design: GPT-6 Sol →
-   * Claude Sonnet 5). Never:
+   * moves ONCE to the next route in its list whose vendor we hold a key for (design: OpenAI Premium
+   * → Google Premium; never Anthropic by default). Never:
    *   * on a tenant's own key — that is their vendor, their choice;
    *   * on a REFUSAL — the vendor declined the content, and re-sending it elsewhere is not ours to do;
    *   * on a timeout (ours, or a vendor's 408/504) — the request has already spent its time budget

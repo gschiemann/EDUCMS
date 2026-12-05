@@ -2673,7 +2673,7 @@ export default function TemplatesPage() {
                         ? 'One quick check — confirm what I heard before I design your boards.'
                         : (aiIntakeMode === 'chat'
                           ? 'Chat with the Concierge — share a website or a photo of a look you like, and it designs it with you.'
-                          : 'Answer a few quick questions — Claude drafts it for you, on-brand for your venue.')}
+                          : tAi('guidedSubtitle'))}
                   </p>
                 </div>
               </div>
