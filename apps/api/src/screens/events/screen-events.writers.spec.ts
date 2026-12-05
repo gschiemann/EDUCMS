@@ -456,7 +456,11 @@ describe('GET /screens/:id/events', () => {
     const { prisma, controller } = routeHarness();
     await controller.screenEvents(admin, 'scr-r');
     expect(prisma.client.screenEvent.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { screenId: 'scr-r', kind: { notIn: LEDGER_KIND_LIST } }, take: 20 }),
+      // 2026-12-02 - the read also carries the caller's readable organisations.
+      expect.objectContaining({
+        where: { screenId: 'scr-r', tenantId: { in: ['ten-1'] }, kind: { notIn: LEDGER_KIND_LIST } },
+        take: 20,
+      }),
     );
   });
 });
