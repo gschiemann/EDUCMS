@@ -10,9 +10,15 @@
  *
  * A failed save keeps the state the SERVER last confirmed and says so — never
  * an optimistic flip to the value that was clicked.
+ *
+ * 2026-12-05 — honest about the sender. The API reports whether alert emails
+ * are actually reaching customers (`live`, from CUSTOMER_ALERT_EMAILS_MODE).
+ * Unless it says `live: true` — `shadow` (the default), `off`, or an API that
+ * predates the field — the card says plainly that no email will arrive yet.
+ * The switch still saves the person's choice, which applies once they go live.
  */
 import { useState } from 'react';
-import { Mail } from 'lucide-react';
+import { Info, Mail } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useAlertEmailPrefs, useSetAlertEmailPrefs, type AlertEmailPrefs } from '@/hooks/use-api';
 import { LOCALES, LOCALE_LABELS } from '@/i18n/config';
@@ -37,6 +43,7 @@ export function AlertEmailSettings() {
   };
 
   const enabled = data.enabled;
+  const live = data.live === true;
   return (
     <div id="alert-emails" className="px-4 py-3 space-y-3 scroll-mt-20">
       <div className="flex items-center gap-3">
@@ -50,6 +57,7 @@ export function AlertEmailSettings() {
           role="switch"
           aria-checked={enabled}
           aria-label={t('toggle')}
+          aria-describedby={live ? undefined : 'alert-emails-not-live'}
           disabled={save.isPending}
           onClick={() => submit({ enabled: !enabled })}
           className={cn(
@@ -66,6 +74,19 @@ export function AlertEmailSettings() {
           <span className="sr-only">{enabled ? t('on') : t('off')}</span>
         </button>
       </div>
+      {!live && (
+        <div
+          id="alert-emails-not-live"
+          data-testid="alert-emails-not-live"
+          className="ml-7 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2"
+        >
+          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden />
+          <div className="min-w-0 text-[11px] leading-snug text-amber-900">
+            <div className="font-medium">{t('notLiveTitle')}</div>
+            <div>{t('notLive')}</div>
+          </div>
+        </div>
+      )}
       {enabled && (
         <label className="flex items-center justify-between gap-3 pl-7 text-[12px] text-slate-600">
           <span>{t('language')}</span>
