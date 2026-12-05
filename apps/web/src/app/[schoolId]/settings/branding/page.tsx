@@ -23,6 +23,8 @@
  *    row), so the destructive action is labelled "Remove brand" and its
  *    confirmation names the real impact.
  */
+import { settingsButtonClass, settingsControlClass } from '@/components/settings/shell/kit';
+import { useSingleLocation } from '@/components/settings/shell/inside-shell';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useQuery } from '@tanstack/react-query';
@@ -99,6 +101,7 @@ function fileNameFromUrl(url: string | null | undefined): string | null {
 
 export default function SettingsBrandingPage() {
   const t = useTranslations();
+  const singleLocation = useSingleLocation();
   const tenantCopy = useTenantCopy();
   const role = useUIStore((s) => (s.user as { role?: string } | undefined)?.role);
   const canEdit = !!role && EDIT_ROLES.includes(role);
@@ -392,18 +395,18 @@ export default function SettingsBrandingPage() {
             role="img"
           >
             <div className="h-[34px] flex items-center gap-2 px-2.5 text-white" style={{ background: chromeColor }}>
-              <span className="w-5 h-5 grid place-items-center rounded-md bg-white/20 text-[9px] font-medium">{previewInitials}</span>
-              <strong className="text-[11px] font-medium truncate">{orgName}</strong>
+              <span className="w-5 h-5 grid place-items-center rounded-md bg-white/20 text-[12px] font-medium">{previewInitials}</span>
+              <strong className="text-[12px] font-medium truncate">{orgName}</strong>
             </div>
             <div className="p-2.5">
               <div
                 className="h-[50px] p-2.5 rounded-[9px] text-white"
                 style={{ background: `linear-gradient(135deg, ${chromeColor}, ${chromeColorDeep})` }}
               >
-                <strong className="block text-[11px] font-medium">{t('nav.dashboard')}</strong>
-                <span className="block mt-0.5 text-[10px] opacity-80">
+                <strong className="block text-[12px] font-medium">{t('nav.dashboard')}</strong>
+                <span className="block mt-0.5 text-[12px] opacity-80">
                   {[
-                    locationCount !== null ? t('settings.cc.brand.countLocations', { count: locationCount }) : null,
+                    locationCount !== null && !singleLocation ? t('settings.cc.brand.countLocations', { count: locationCount }) : null,
                     screenCount !== null ? t('settings.cc.brand.countScreens', { count: screenCount }) : null,
                   ].filter(Boolean).join(' · ')}
                 </span>
@@ -429,7 +432,7 @@ export default function SettingsBrandingPage() {
           action={<ContextAction onClick={() => { setUsageOpen(true); document.getElementById('brand-identity')?.scrollIntoView({ block: 'start' }); }}>{t('settings.cc.brand.previewSurfaces')}</ContextAction>}
         >
           {[
-            locationCount !== null ? t('settings.cc.brand.countLocations', { count: locationCount }) : null,
+            locationCount !== null && !singleLocation ? t('settings.cc.brand.countLocations', { count: locationCount }) : null,
             screenCount !== null ? t('settings.cc.brand.countScreens', { count: screenCount }) : null,
           ].filter(Boolean).join(' · ')}
         </ContextModule>
@@ -449,7 +452,7 @@ export default function SettingsBrandingPage() {
         ) : null}
       </>
     ),
-    [t, changeCount, chromeColor, chromeColorDeep, previewInitials, orgName, locationCount, screenCount, effAppearance, canEdit, lastChange],
+    [t, changeCount, chromeColor, chromeColorDeep, previewInitials, orgName, locationCount, singleLocation, screenCount, effAppearance, canEdit, lastChange],
   );
 
   const saveState = useMemo(
@@ -536,7 +539,7 @@ export default function SettingsBrandingPage() {
                       onClick={() => setLogoEditorOpen((v) => !v)}
                       aria-expanded={logoEditorOpen}
                       aria-controls="brand-logo-editor"
-                      className="min-h-[44px] md:min-h-[36px] px-3 rounded-lg text-[13px] font-medium text-[var(--brand-primary-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+                      className={settingsButtonClass('primary')}
                       style={{ background: 'var(--brand-primary)' }}
                     >
                       {logoEditorOpen ? t('settings.cc.brand.closeLogoEditor') : t('settings.cc.brand.replaceLogo')}
@@ -545,7 +548,7 @@ export default function SettingsBrandingPage() {
                       <button
                         type="button"
                         onClick={() => setConfirmRemove(true)}
-                        className="min-h-[44px] md:min-h-[36px] px-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 text-[13px] font-medium text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+                        className={settingsButtonClass('secondary')}
                       >
                         <Trash2 className="w-4 h-4" aria-hidden />
                         {t('settings.cc.brand.removeBrand')}
@@ -579,7 +582,7 @@ export default function SettingsBrandingPage() {
                     type="button"
                     onClick={onRemoveBrand}
                     disabled={removing}
-                    className="min-h-[44px] md:min-h-[36px] px-3 inline-flex items-center gap-1.5 rounded-lg bg-red-600 text-[13px] font-medium text-white disabled:opacity-60"
+                    className={settingsButtonClass('danger')}
                   >
                     {removing ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : <ImageOff className="w-4 h-4" aria-hidden />}
                     {t('settings.cc.brand.removeConfirm')}
@@ -588,7 +591,7 @@ export default function SettingsBrandingPage() {
                     type="button"
                     onClick={() => setConfirmRemove(false)}
                     disabled={removing}
-                    className="min-h-[44px] md:min-h-[36px] px-3 rounded-lg border border-slate-200 bg-white text-[13px] font-medium text-slate-700"
+                    className={settingsButtonClass('secondary')}
                   >
                     {t('settings.common.cancel')}
                   </button>
@@ -626,7 +629,7 @@ export default function SettingsBrandingPage() {
                     title={t(`settings.cc.brand.${s.labelKey}`)}
                     onClick={() => { setColorDraft(s.hex.toUpperCase()); setHexText(null); }}
                     className={
-                      'w-[42px] h-[42px] rounded-xl border-[3px] border-transparent shadow-[inset_0_0_0_1px_rgba(255,255,255,.3)] disabled:cursor-not-allowed ' +
+                      'w-[44px] h-[44px] rounded-xl border-[3px] border-transparent shadow-[inset_0_0_0_1px_rgba(255,255,255,.3)] disabled:cursor-not-allowed ' +
                       (effColor === s.hex.toUpperCase() ? 'outline outline-2 outline-offset-[3px] outline-slate-900' : '')
                     }
                     style={{ background: s.hex }}
@@ -642,7 +645,7 @@ export default function SettingsBrandingPage() {
                     title={`${t('settings.cc.brand.swatchCurrent')} ${basePrimary}`}
                     onClick={() => { setColorDraft(basePrimary); setHexText(null); }}
                     className={
-                      'w-[42px] h-[42px] rounded-xl border-[3px] border-transparent shadow-[inset_0_0_0_1px_rgba(255,255,255,.3)] disabled:cursor-not-allowed ' +
+                      'w-[44px] h-[44px] rounded-xl border-[3px] border-transparent shadow-[inset_0_0_0_1px_rgba(255,255,255,.3)] disabled:cursor-not-allowed ' +
                       (effColor === basePrimary ? 'outline outline-2 outline-offset-[3px] outline-slate-900' : '')
                     }
                     style={{ background: basePrimary }}
@@ -665,7 +668,7 @@ export default function SettingsBrandingPage() {
                   }}
                   aria-invalid={hexInvalid || undefined}
                   aria-describedby={hexInvalid ? 'brand-hex-error' : undefined}
-                  className="w-full min-h-[44px] md:min-h-[42px] px-2.5 rounded-[9px] border border-slate-200 bg-slate-50 text-[13px] text-slate-900 disabled:opacity-60"
+                  className={settingsControlClass}
                 />
                 {hexInvalid && (
                   <p id="brand-hex-error" className="text-[12px] text-red-700">{t('settings.cc.brand.hexInvalid')}</p>
@@ -708,7 +711,7 @@ export default function SettingsBrandingPage() {
                   type="button"
                   onClick={onApplyToTemplates}
                   disabled={applyBrand.isPending || !branding}
-                  className="min-h-[44px] md:min-h-[38px] px-3 inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white text-[13px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+                  className={settingsButtonClass('secondary')}
                 >
                   {applyBrand.isPending ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : <Wand2 className="w-4 h-4" aria-hidden />}
                   {applyBrand.isPending ? t('settings.cc.brand.applying') : t('settings.cc.brand.applyTemplates')}

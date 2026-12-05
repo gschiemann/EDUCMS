@@ -1,5 +1,8 @@
 "use client";
 
+import { EditorSection, StatusPill } from '@/components/settings/shell/primitives';
+import { cn } from '@/lib/utils';
+import { settingsButtonClass, settingsControlClass, settingsLabelClass } from '@/components/settings/shell/kit';
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import QRCode from 'qrcode';
@@ -195,47 +198,23 @@ export function MfaCard() {
   };
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-      {/* Header row */}
-      <div className="px-4 sm:px-6 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-        <div className="flex items-center gap-3 min-w-0 flex-1 basis-56">
-          <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-            view === 'enabled' || view === 'codes' ? 'bg-emerald-50' : 'bg-slate-100'
-          }`}>
-            {view === 'enabled' || view === 'codes' ? (
-              <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            ) : (
-              <KeyRound className="w-4 h-4 text-slate-500" />
-            )}
-          </div>
-          <div className="min-w-0">
-            <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-              {t('mfaCard.twoFactorAuthTitle')}
-              {(view === 'enabled' || view === 'codes') && (
-                <span className="text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  {t('mfaCard.statusOn')}
-                </span>
-              )}
-            </h2>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              {t('mfaCard.subtitle')}
-            </p>
-          </div>
-        </div>
+    <EditorSection
+      title={t('mfaCard.twoFactorAuthTitle')}
+      description={t('mfaCard.subtitle')}
+      action={(view === 'enabled' || view === 'codes') ? <StatusPill kind="ready" label={t('mfaCard.statusOn')} /> : undefined}
+    >
+      <div className="space-y-5">
         {view === 'idle' && (
           <button
             type="button"
             onClick={handleEnable}
             disabled={enrollMut.isPending}
-            className="shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 transition-colors disabled:opacity-60"
+            className={settingsButtonClass('primary', 'shrink-0')}
           >
             {enrollMut.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
             {t('mfaCard.enable2fa')}
           </button>
         )}
-      </div>
-
-      <div className="p-4 sm:p-6 space-y-5">
         {error && (
           <div className="flex items-start gap-2 px-3 py-2.5 bg-rose-50 border border-rose-200 rounded-lg">
             <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
@@ -271,7 +250,7 @@ export function MfaCard() {
                 )}
               </div>
               <div className="flex-1 min-w-0 w-full">
-                <p className="text-[10px] font-bold text-slate-400 uppercase mb-1">{t('mfaCard.manualEntryKey')}</p>
+                <p className="text-[12px] font-bold text-slate-400 uppercase mb-1">{t('mfaCard.manualEntryKey')}</p>
                 <div className="flex items-center gap-2">
                   <code className="text-xs text-slate-700 select-all break-all flex-1 bg-slate-50 rounded-lg px-2.5 py-2 font-mono">
                     {enroll.secret}
@@ -285,7 +264,7 @@ export function MfaCard() {
                     <Copy className="w-4 h-4" />
                   </button>
                 </div>
-                <p className="text-[11px] text-slate-400 mt-2">
+                <p className="text-[12px] text-slate-400 mt-2">
                   {t('mfaCard.account')} <span className="font-medium text-slate-500">{enroll.label}</span>
                 </p>
               </div>
@@ -293,7 +272,7 @@ export function MfaCard() {
 
             <form onSubmit={handleVerify} className="space-y-3">
               <div>
-                <label htmlFor="mfa-verify-code" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                <label htmlFor="mfa-verify-code" className={settingsLabelClass}>
                   {t('mfaCard.enterCodeLabel')}
                 </label>
                 <input
@@ -305,21 +284,21 @@ export function MfaCard() {
                   placeholder="123456"
                   value={verifyCode}
                   onChange={(e) => setVerifyCode(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-lg text-base font-mono tracking-[0.4em] text-center text-slate-900 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                  className={cn(settingsControlClass, 'font-mono tracking-[0.4em] text-center')}
                 />
               </div>
               <div className="flex gap-2">
                 <button
                   type="submit"
                   disabled={verifyMut.isPending}
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg inline-flex items-center gap-2"
+                  className={settingsButtonClass('primary')}
                 >
                   {verifyMut.isPending ? <><Loader2 className="w-4 h-4 animate-spin" /> {t('mfaCard.verifying')}</> : t('mfaCard.verifyTurnOn')}
                 </button>
                 <button
                   type="button"
                   onClick={() => { setView('idle'); setEnroll(null); setError(null); }}
-                  className="px-4 py-2 text-slate-500 hover:text-slate-700 text-xs font-semibold"
+                  className={settingsButtonClass('secondary')}
                 >
                   {t('mfaCard.cancel')}
                 </button>
@@ -348,7 +327,7 @@ export function MfaCard() {
               <button
                 type="button"
                 onClick={copyCodes}
-                className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg inline-flex items-center gap-1.5"
+                className={settingsButtonClass('secondary')}
               >
                 {copiedCodes ? <CheckCircle2 className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
                 {copiedCodes ? t('mfaCard.copied') : t('mfaCard.copyCodes')}
@@ -356,14 +335,14 @@ export function MfaCard() {
               <button
                 type="button"
                 onClick={downloadCodes}
-                className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg inline-flex items-center gap-1.5"
+                className={settingsButtonClass('secondary')}
               >
                 <Download className="w-4 h-4" /> {t('mfaCard.download')}
               </button>
               <button
                 type="button"
                 onClick={() => { setBackupCodes(null); setView('enabled'); }}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg ml-auto"
+                className={settingsButtonClass('primary', 'ml-auto')}
               >
                 {t('mfaCard.savedThem')}
               </button>
@@ -383,34 +362,34 @@ export function MfaCard() {
               <button
                 type="button"
                 onClick={() => { setShowRegen(true); setShowDisable(false); setError(null); setPassword(''); }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
+                className={settingsButtonClass('secondary')}
               >
                 <KeyRound className="w-4 h-4" /> {t('mfaCard.regenerateBackupCodes')}
               </button>
             ) : (
               <form onSubmit={handleRegen} className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3">
                 <p className="text-xs font-semibold text-slate-700">{t('mfaCard.confirmPasswordRegen')}</p>
-                <p className="text-[11px] text-slate-500">{t('mfaCard.regenInvalidates')}</p>
+                <p className="text-[12px] text-slate-500">{t('mfaCard.regenInvalidates')}</p>
                 <input
                   type="password"
                   autoComplete="current-password"
                   placeholder={t('mfaCard.yourPassword')}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  className={settingsControlClass}
                 />
                 <div className="flex gap-2">
                   <button
                     type="submit"
                     disabled={regenMut.isPending}
-                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg inline-flex items-center gap-2"
+                    className={settingsButtonClass('primary')}
                   >
                     {regenMut.isPending ? <><Loader2 className="w-4 h-4 animate-spin" /> {t('mfaCard.working')}</> : t('mfaCard.generateNewCodes')}
                   </button>
                   <button
                     type="button"
                     onClick={() => { setShowRegen(false); setPassword(''); setError(null); }}
-                    className="px-4 py-2 text-slate-500 hover:text-slate-700 text-xs font-semibold"
+                    className={settingsButtonClass('secondary')}
                   >
                     {t('mfaCard.cancel')}
                   </button>
@@ -423,7 +402,7 @@ export function MfaCard() {
               <button
                 type="button"
                 onClick={() => { setShowDisable(true); setShowRegen(false); setError(null); setPassword(''); }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold"
+                className={settingsButtonClass('danger')}
               >
                 <ShieldOff className="w-4 h-4" /> {t('mfaCard.disable2fa')}
               </button>
@@ -436,20 +415,20 @@ export function MfaCard() {
                   placeholder={t('mfaCard.yourPassword')}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-rose-300 rounded-lg"
+                  className={settingsControlClass}
                 />
                 <div className="flex gap-2">
                   <button
                     type="submit"
                     disabled={disableMut.isPending}
-                    className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg inline-flex items-center gap-2"
+                    className={settingsButtonClass('danger')}
                   >
                     {disableMut.isPending ? <><Loader2 className="w-4 h-4 animate-spin" /> {t('mfaCard.disabling')}</> : t('mfaCard.disable2fa')}
                   </button>
                   <button
                     type="button"
                     onClick={() => { setShowDisable(false); setPassword(''); setError(null); }}
-                    className="px-4 py-2 text-slate-500 hover:text-slate-700 text-xs font-semibold"
+                    className={settingsButtonClass('secondary')}
                   >
                     {t('mfaCard.cancel')}
                   </button>
@@ -457,7 +436,7 @@ export function MfaCard() {
               </form>
             )}
 
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[12px] text-slate-400">
               {t('mfaCard.alreadySetUp')}{' '}
               <button
                 type="button"
@@ -471,6 +450,6 @@ export function MfaCard() {
           </div>
         )}
       </div>
-    </div>
+    </EditorSection>
   );
 }

@@ -20,6 +20,7 @@
  * A card number never touches this UI. Card entry happens only on
  * Stripe-hosted pages (PCI-SAQ-A).
  */
+import { settingsButtonClass } from '@/components/settings/shell/kit';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
@@ -325,9 +326,9 @@ export default function BillingPage() {
           stripeEnabled === null ? (
             <StatusPill kind="unknown" label={t('settings.cc.billing.railServiceUnknown')} />
           ) : stripeEnabled ? (
-            <StatusPill kind="connected" label={t('settings.cc.billing.railServiceOn')} />
+            <StatusPill kind="connected" />
           ) : (
-            <StatusPill kind="notConfigured" label={t('settings.cc.billing.railServiceOff')} />
+            <StatusPill kind="notConfigured" />
           )
         }
       >
@@ -592,7 +593,7 @@ function CurrentPlanCard({
             onClick={onManage}
             disabled={managing}
             data-testid="billing-manage"
-            className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 text-[13px] font-medium rounded-[10px] text-[var(--brand-primary-ink)] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+            className={settingsButtonClass('primary')}
             style={{ background: 'var(--brand-primary)' }}
           >
             {managing ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : <ExternalLink className="w-4 h-4" aria-hidden />}
@@ -662,7 +663,7 @@ function Metric({
 }) {
   return (
     <div className="p-4">
-      <div className="flex items-center gap-1.5 text-[11px] font-medium tracking-[.08em] uppercase text-slate-500">
+      <div className="flex items-center gap-1.5 text-[12px] font-medium tracking-[.08em] uppercase text-slate-500">
         {icon}
         {label}
       </div>
@@ -737,7 +738,7 @@ function InvoicesCard({
     <div className="hidden md:block rounded-[13px] bg-white border border-slate-200 overflow-x-auto">
       <table className="w-full text-[13px]">
         <thead>
-          <tr className="text-[11px] font-medium tracking-[.08em] uppercase text-slate-500 border-b border-slate-100">
+          <tr className="text-[12px] font-medium tracking-[.08em] uppercase text-slate-500 border-b border-slate-100">
             <th className="text-left px-4 py-2.5">{t('billingCommerce.date')}</th>
             <th className="text-left px-4 py-2.5">{t('billingCommerce.invoice')}</th>
             <th className="text-right px-4 py-2.5">{t('billingCommerce.amount')}</th>
@@ -840,20 +841,20 @@ function TierTile({
     >
       {tier.recommended && !isCurrent && (
         <div
-          className="absolute -top-2.5 left-4 px-2 py-0.5 text-[11px] font-medium rounded-full inline-flex items-center gap-1 text-[var(--brand-primary-ink)]"
+          className="absolute -top-2.5 left-4 px-2 py-0.5 text-[12px] font-medium rounded-full inline-flex items-center gap-1 text-[var(--brand-primary-ink)]"
           style={{ background: 'var(--brand-primary)' }}
         >
           <Star className="w-2.5 h-2.5" aria-hidden /> {t('billingCommerce.bestValue')}
         </div>
       )}
       {isCurrent && (
-        <div className="absolute -top-2.5 left-4 px-2 py-0.5 bg-emerald-600 text-white text-[11px] font-medium rounded-full inline-flex items-center gap-1">
+        <div className="absolute -top-2.5 left-4 px-2 py-0.5 bg-emerald-600 text-white text-[12px] font-medium rounded-full inline-flex items-center gap-1">
           <CheckCircle2 className="w-2.5 h-2.5" aria-hidden /> {t('billingCommerce.yourPlan')}
         </div>
       )}
       <div className="font-medium text-slate-900 text-[15px]">
         {copy.name}
-        {ai && <span className="ml-1.5 text-[11px] font-semibold text-violet-700">{t('billingAi.withAiBadge')}</span>}
+        {ai && <span className="ml-1.5 text-[12px] font-semibold text-violet-700">{t('billingAi.withAiBadge')}</span>}
       </div>
       <p className="text-[12px] text-slate-500 leading-snug mt-0.5 mb-4">{copy.blurb}</p>
       <div className="mb-4">
@@ -876,7 +877,7 @@ function TierTile({
           type="button"
           onClick={() => onChoose(period)}
           disabled={busy !== null}
-          className="w-full min-h-[44px] text-[13px] font-medium rounded-[10px] inline-flex items-center justify-center gap-1.5 disabled:opacity-50 text-[var(--brand-primary-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+          className={settingsButtonClass('primary', 'w-full')}
           style={{ background: 'var(--brand-primary)' }}
         >
           {busy === period && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />}
@@ -951,7 +952,7 @@ function OfflineBillingCard({ account }: { account: BillingAccount }) {
             <div className="hidden md:block mt-2 overflow-x-auto">
               <table className="w-full text-[13px]">
                 <thead>
-                  <tr className="text-[11px] font-medium tracking-[.08em] uppercase text-slate-500 border-b border-slate-100">
+                  <tr className="text-[12px] font-medium tracking-[.08em] uppercase text-slate-500 border-b border-slate-100">
                     <th className="text-left py-2 pr-3">{t('billingCommerce.invoice')}</th>
                     <th className="text-left py-2 pr-3">{t('billingCommerce.date')}</th>
                     <th className="text-left py-2 pr-3">{t('customerConsole.customerBilling.due')}</th>

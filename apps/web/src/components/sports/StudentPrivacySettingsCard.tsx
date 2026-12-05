@@ -22,7 +22,6 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
-import { Loader2 } from 'lucide-react';
 import type {
   StudentPrivacyAction,
   StudentPrivacyCategory,
@@ -30,6 +29,7 @@ import type {
   StudentPrivacySettings,
 } from '@cms/api-types';
 import { EditorSection, EditorSkeleton, StatusPill } from '@/components/settings/shell/primitives';
+import { Button } from '@/components/settings/shell/kit';
 import { useSetServesMinors, useSetStudentPrivacy, useStudentPrivacy } from '@/hooks/use-student-privacy';
 
 /** A refusal in the operator's language: the API's codes, never its English text. */
@@ -40,8 +40,30 @@ function errorText(e: unknown, t: (key: string) => string): string {
   return t('error');
 }
 
-export function StudentPrivacySettingsCard({ orgName }: { orgName: string }) {
+/**
+ * Who is reading (owner decision 9b, 2026-12-04). A school reads "students"
+ * and is pointed at its FERPA notice; every other customer type reads
+ * "athletes", is pointed at its own privacy policy, and gets no FERPA link.
+ *
+ * NOT reworded: the two statements an administrator confirms. The API stores
+ * which wording was confirmed (`attestation.version`), so they change only
+ * together with the API, by whoever owns the compliance text. A venue is told
+ * so next to the statement instead.
+ */
+export type PrivacyAudience = 'school' | 'venue';
+
+const VENUE_KEYS = new Set([
+  'howItWorks', 'notLegalAdvice', 'names.heading', 'photos.heading', 'photos.shown', 'perStudent.heading', 'perStudent.help',
+]);
+
+function useAudienceCopy(audience: PrivacyAudience) {
   const t = useTranslations('studentPrivacy');
+  return (key: string) => (audience === 'venue' && VENUE_KEYS.has(key) ? t(`venue.${key}`) : t(key));
+}
+
+export function StudentPrivacySettingsCard({ orgName, audience = 'school' }: { orgName: string; audience?: PrivacyAudience }) {
+  const t = useTranslations('studentPrivacy');
+  const ta = useAudienceCopy(audience);
   const { data, isLoading, isError } = useStudentPrivacy();
   const setMinors = useSetServesMinors();
 
@@ -56,19 +78,25 @@ export function StudentPrivacySettingsCard({ orgName }: { orgName: string }) {
 
   return (
     <div data-testid="student-privacy-settings">
-      <p className="mb-2 text-[13px] leading-[19px] text-slate-700">{t('howItWorks')}</p>
+      <p className="mb-2 text-[13px] leading-[19px] text-slate-700">{ta('howItWorks')}</p>
       <p className="mb-5 text-[12px] leading-[17px] text-slate-500">
-        {t('notLegalAdvice')}{' '}
-        <Link href="/ferpa" className="underline text-indigo-600">
-          {t('ferpaLink')}
-        </Link>
+        {ta('notLegalAdvice')}
+        {audience === 'school' && (
+          <>
+            {' '}
+            <Link href="/ferpa" className="underline text-indigo-600">
+              {t('ferpaLink')}
+            </Link>
+          </>
+        )}
       </p>
 
       {data.appliesBecause !== 'k12' && (
         <EditorSection id="sp-minors" title={t('servesMinors.label')} description={t('servesMinors.help')}>
-          <label className="inline-flex items-center gap-2 text-[13px] text-slate-700">
+          <label className="inline-flex min-h-[44px] items-center gap-2 text-[13px] text-slate-700">
             <input
               type="checkbox"
+              className="h-4 w-4"
               checked={data.servesMinors === true}
               disabled={!data.canChange || setMinors.isPending}
               onChange={(e) => setMinors.mutate(e.target.checked)}
@@ -85,10 +113,10 @@ export function StudentPrivacySettingsCard({ orgName }: { orgName: string }) {
 
       {data.applies && (
         <>
-          <CategorySection category="names" data={data} orgName={orgName} />
-          <CategorySection category="photos" data={data} orgName={orgName} />
-          <EditorSection id="sp-students" title={t('perStudent.heading')}>
-            <p className="text-[12px] leading-[17px] text-slate-600">{t('perStudent.help')}</p>
+          <CategorySection category="names" data={data} orgName={orgName} audience={audience} />
+          <CategorySection category="photos" data={data} orgName={orgName} audience={audience} />
+          <EditorSection id="sp-students" title={ta('perStudent.heading')}>
+            <p className="text-[12px] leading-[17px] text-slate-600">{ta('perStudent.help')}</p>
           </EditorSection>
         </>
       )}
@@ -104,12 +132,15 @@ function CategorySection({
   category,
   data,
   orgName,
+  audience,
 }: {
   category: StudentPrivacyCategory;
   data: StudentPrivacySettings;
   orgName: string;
+  audience: PrivacyAudience;
 }) {
   const t = useTranslations('studentPrivacy');
+  const ta = useAudienceCopy(audience);
   const locale = useLocale();
   const set = useSetStudentPrivacy();
   const [checked, setChecked] = useState(false);
@@ -143,11 +174,14 @@ function CategorySection({
   return (
     <EditorSection
       id={`sp-${category}`}
-      title={t(`${category}.heading`)}
+      title={ta(`${category}.heading`)}
+      // One word in the pill; the sentence that says what it means is the
+      // section's description.
+      description={view.allowed ? ta(`${category}.shown`) : ta(`${category}.hidden`)}
       action={
         <StatusPill
           kind={view.allowed ? 'ready' : 'attention'}
-          label={view.allowed ? t(`${category}.shown`) : t(`${category}.hidden`)}
+          label={view.allowed ? t('pill.shown') : t('pill.hidden')}
         />
       }
     >
@@ -160,28 +194,31 @@ function CategorySection({
 
       {canConfirm && (
         <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
-          <p className="text-[11px] font-medium uppercase tracking-[.08em] text-slate-500">
+          <p className="text-[12px] font-medium text-slate-600">
             {t('statementLabel')}
           </p>
           <p className="mt-1.5 text-[13px] leading-[19px] text-slate-800">{t(`statement.${category}`)}</p>
-          <label className="mt-3 flex items-start gap-2 text-[13px] text-slate-700">
+          {audience === 'venue' && category === 'names' && (
+            <p className="mt-1.5 text-[12px] leading-[17px] text-slate-600" data-testid="sp-statement-note">{t('venue.statementNote')}</p>
+          )}
+          <label className="mt-3 flex min-h-[44px] items-center gap-2 text-[13px] text-slate-700">
             <input
               type="checkbox"
-              className="mt-0.5"
+              className="h-4 w-4 shrink-0"
               checked={checked}
               onChange={(e) => setChecked(e.target.checked)}
             />
             <span>{t('confirmCheck', { org: orgName })}</span>
           </label>
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            className="mt-3"
             disabled={!checked || set.isPending}
+            loading={set.isPending}
             onClick={() => act('confirm')}
-            className="mt-3 inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 text-[13px] font-semibold text-white disabled:opacity-50"
           >
-            {set.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-label={t('saving')} />}
             {t('confirm')}
-          </button>
+          </Button>
         </div>
       )}
 
@@ -223,13 +260,8 @@ function SmallButton({
   disabled?: boolean;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className="inline-flex min-h-9 items-center rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-    >
+    <Button onClick={onClick} disabled={disabled}>
       {children}
-    </button>
+    </Button>
   );
 }

@@ -148,6 +148,8 @@ describe('(A) VenueOS asks → the customer decides', () => {
     // the owner (DISTRICT_ADMIN on the root) decides; the location SCHOOL_ADMIN, the viewer and the unclaimed starter do not
     const told = notifications.notify.mock.calls.map((c: any[]) => c[0].userId).sort();
     expect(told).toEqual(['owner-1']);
+    // The notification names where the admin decides, by the area's current name.
+    expect(notifications.notify.mock.calls[0][0].body).toContain('Approve or deny it in Settings → Support & API → VenueOS support.');
     expect(email.sendSupportAccessRequested).toHaveBeenCalledTimes(1);
     expect(email.sendSupportAccessRequested.mock.calls[0][0]).toMatchObject({ to: OWNER.email, orgName: 'Acme', durationLabel: '1 day' });
     // nothing is reachable yet
@@ -261,6 +263,7 @@ describe('break-glass — the incident path', () => {
     expect(new Date(out.expiresAt).toISOString()).toBe(min(60).toISOString());
     expect(actions(db)).toEqual(['SUPPORT_ACCESS_BREAK_GLASS']);
     expect(email.sendSupportAccessBreakGlass).toHaveBeenCalledTimes(1);
+    expect(notifications.notify.mock.calls.some((c: any[]) => /You can end it now in Settings → Support & API → VenueOS support\.$/.test(c[0].body ?? ''))).toBe(true);
     expect(email.sendSupportAccessBreakGlass.mock.calls[0][0]).toMatchObject({ to: OWNER.email, reason: expect.stringContaining('Lockdown') });
     expect(notifications.notify.mock.calls.some((c: any[]) => c[0].userId === OWNER.id && /emergency/i.test(c[0].title))).toBe(true);
     expect((await svc.reach(SUPER, ORG, NOW)).allowed).toBe(true);

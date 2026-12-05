@@ -638,18 +638,21 @@
     },
     "aiVoice": {
       "title": "Brand voice",
-      "description": "One or two sentences on how your copy should sound. Every AI feature —",
+      "description": "One or two sentences on how your copy should sound. Every AI feature writes in this voice.",
       "placeholder": "e.g. Warm and plainspoken, a little playful, proud of our community. Never corporate or stiff.",
       "saveButton": "Save voice",
-      "saveFailed": "Could not save. Try again."
+      "saveFailed": "Could not save. Try again.",
+      "fieldLabel": "How your copy should sound"
     },
     "approval": {
+      "appliedOn": "Approval is on. An admin reviews content before it goes live.",
+      "appliedOff": "Approval is off. Content goes live when it is published.",
       "title": "Require approval before content goes live",
       "description": "When on, an Editor’s publish is sent to the review queue for an",
       "turnOffTitle": "Turn off the approval gate",
       "turnOnTitle": "Require admin approval before content goes live",
-      "stateOn": "Approval On",
-      "stateOff": "Approval Off"
+      "pillOn": "On",
+      "pillOff": "Off"
     },
     "branding": {
       "title": "Branding",
@@ -681,7 +684,8 @@
       "syncResult": "Added {added}, updated {updated}, flagged {flagged}.",
       "inProgress": "In progress…",
       "errorPrefix": "Error: {message}",
-      "noSyncs": "No syncs yet."
+      "noSyncs": "No syncs yet.",
+      "subtitleNeutral": "Clever is a roster service that schools use. Connect a Clever account to sync staff accounts into VenueOS."
     },
     "imports": {
       "redirecting": "Design imports moved to Templates — redirecting…"
@@ -840,7 +844,6 @@
       "statusError": "Error",
       "save": "Save changes",
       "saveCount": "Save {count, plural, one {# change} other {# changes}}",
-      "noChanges": "No changes",
       "discard": "Discard",
       "allSettings": "All settings",
       "palettePlaceholder": "Search settings — try “logo” or “invite”",
@@ -857,7 +860,7 @@
       "areas": {
         "organization": {
           "label": "Organization",
-          "description": "Name, address, logo, colors and locations.",
+          "description": "Name, address, logo, colors, locations and screens.",
           "keywords": "name, address, time zone, logo, colors, brand, locations",
           "scoped": {
             "school": "schools, campus",
@@ -888,8 +891,8 @@
           "keywords": "plan, billing, invoice, payment, card, subscription, trial, seats"
         },
         "advanced": {
-          "label": "Advanced",
-          "description": "API keys, webhooks and VenueOS support access.",
+          "label": "Support & API",
+          "description": "VenueOS support access, API keys and webhooks.",
           "keywords": "api, key, webhook, developer, support"
         }
       },
@@ -898,7 +901,7 @@
         "brand": "Logo & colors",
         "locations": "Locations",
         "privacy": "Student privacy",
-        "emergency": "Alerts",
+        "emergency": "Emergency",
         "people": "People",
         "sso": "Single sign-on",
         "connections": "All",
@@ -908,10 +911,13 @@
         "rosters": "Staff sync (Clever)",
         "billing": "Plan & billing",
         "developer": "API keys & webhooks",
-        "support": "VenueOS support"
+        "support": "VenueOS support",
+        "screens": "Screens",
+        "privacyVenue": "Athlete and minor privacy",
+        "privacyNeutral": "Privacy of minors"
       },
       "tabsLabel": "{area} pages",
-      "details": "Details",
+      "tabSelectLabel": "Page",
       "detailsLabel": "More about this page",
       "searchButton": "Search settings",
       "noAccessBodyAccount": "Your administrators manage this. Your own profile, password and sign-in are in My account.",
@@ -1105,13 +1111,13 @@
       "status": {
         "ready": "Ready",
         "connected": "Connected",
-        "attention": "Needs attention",
-        "degraded": "Needs attention",
-        "blocked": "Not working",
+        "attention": "Attention",
+        "degraded": "Attention",
+        "blocked": "Blocked",
         "notConfigured": "Not set up",
-        "external": "Uses its own device",
-        "planned": "Not available yet",
-        "unsupported": "Not available",
+        "external": "External",
+        "planned": "Planned",
+        "unsupported": "Unsupported",
         "unknown": "Unknown"
       },
       "inheritance": {
@@ -1128,8 +1134,16 @@
       },
       "errorSummaryTitle": "Could not save",
       "paletteEmptyHelp": "Search Help instead",
-      "tabsScrollMore": "Show more pages",
-      "tabsScrollBack": "Show earlier pages"
+      "skipToContent": "Skip to the settings on this page",
+      "activityFor": "See {category} activity",
+      "unsaved": "You have unsaved changes.",
+      "saveBarLabel": "Unsaved changes",
+      "saveFailedBar": "Not saved. Check the message on this page, then try again.",
+      "saveRetry": "Try again",
+      "undo": "Undo",
+      "undone": "Change undone.",
+      "undoFailed": "Could not undo that change.",
+      "applyFailed": "Could not save that change."
     },
     "cc": {
       "emergency": {
@@ -1424,8 +1438,6 @@
         "railNextInvoiceLabel": "Next invoice",
         "railNextInvoiceNone": "No billing date on this plan",
         "railServiceLabel": "Payment service",
-        "railServiceOn": "Stripe configured",
-        "railServiceOff": "Not configured",
         "railServiceOnBody": "Checkout, the customer portal and invoice history are live on this deployment.",
         "railServiceOffBody": "No online payment provider is set up here, so no checkout action is offered.",
         "railServiceUnknown": "Checking…",
@@ -1599,8 +1611,6 @@
         "mfaDescription": "Organization policy for two-factor authentication.",
         "mfaCount": "{required} of {total} accounts are required to use two-factor authentication.",
         "mfaPolicyNote": "Set this per person above. Turning it on signs them out and asks them to set it up at their next sign-in.",
-        "mfaEnforceOn": "Two-factor required",
-        "mfaEnforceOff": "Two-factor optional",
         "mfaEnforceOnNote": "Admins and anyone who can trigger an emergency must set up an authenticator app before they can sign in.",
         "mfaEnforceOffNote": "Nobody is forced to set up an authenticator app. You can still require it for individual people on their row above.",
         "mfaEnforceTurnOn": "Require two-factor",
@@ -1765,7 +1775,7 @@
         "accessFailed": "Couldn't save access. Please try again.",
         "accessLoadFailed": "Couldn't load this person's access.",
         "accessPillLocations": "{count, plural, one {+# location} other {+# locations}}",
-        "accessPillLimited": "Limited to screens",
+        "accessPillLimited": "Limited",
         "ssoDomainVerifyTitle": "Email domain: {domain}",
         "ssoDomainVerified": "Verified",
         "ssoDomainNotVerified": "Not verified",
@@ -1797,7 +1807,25 @@
         "removeUserMessageNamed": "{email} will lose their {role} access right away. You can invite them again later.",
         "addUserSubmit": "Add user",
         "mfaEnforceOrgAdminOnly": "Only an organization administrator can change this for the whole organization.",
-        "ssoDomainPlaceholder": "yourcompany.com"
+        "ssoDomainPlaceholder": "yourcompany.com",
+        "manage": "Manage",
+        "manageFor": "Manage {email}",
+        "linkPill": {
+          "twoStep": "Protected",
+          "active": "Valid",
+          "used": "Used",
+          "expired": "Expired",
+          "none": "None"
+        },
+        "mfaPillOn": "Required",
+        "mfaPillOff": "Optional",
+        "signInPill": {
+          "protected": "Protected",
+          "required": "Required",
+          "unprotected": "Unprotected"
+        },
+        "ssoPillStored": "Stored",
+        "rowTwoStepMissingHint": "Two-step sign-in is required for this person and is not set up yet."
       },
       "overview": {
         "readinessTitle": "Configuration readiness",
@@ -2030,7 +2058,10 @@
           "shopify-pos": "Products, variants, stock and locations, from Shopify.",
           "custom-webhook": "Send your own menu or price list from any system.",
           "custom-hls": "Paste a live stream link (.m3u8) you own or are licensed to show."
-        }
+        },
+        "sportsLinkTitle": "Scoreboard and sports data",
+        "sportsLinkBody": "Scores, schedules and rosters are set up in Sports, not here.",
+        "sportsLinkAction": "Open Sports"
       },
       "player": {
         "editorTitle": "Player delivery",
@@ -2148,12 +2179,6 @@
       "supportAccess": {
         "searchGive": "Give VenueOS support access",
         "railStateLabel": "Right now",
-        "railState": {
-          "active": "VenueOS has access",
-          "pending": "Request waiting",
-          "none": "No access",
-          "unknown": "Unknown"
-        },
         "railStateBody": {
           "active": "VenueOS support can see and change this organization until the time shown. You can end it at any moment.",
           "pending": "VenueOS is asking for access. Nothing happens until an administrator approves it.",
@@ -2165,8 +2190,23 @@
         "railRuleBody": "VenueOS has no standing access to your data. Every grant is time-boxed, scoped to the whole organization or to the locations you pick, and everything VenueOS does under it is written to your audit log.",
         "editorTitle": "VenueOS support access",
         "editorDesc": "Approve or deny a request from VenueOS, give access yourself when you want help, and end it whenever you like.",
-        "sectionTitle": "Support access",
-        "sectionDesc": "Only your organization’s administrators can approve, give or end access."
+        "sectionDesc": "Only your organization’s administrators can approve, give or end access.",
+        "railPill": {
+          "active": "Active",
+          "pending": "Waiting",
+          "none": "None",
+          "unknown": "Unknown"
+        }
+      },
+      "screensTab": {
+        "lead": "Set up a new screen, protect screens with a PIN, and see how their software stays current.",
+        "qrAlt": "QR code that opens the player app download",
+        "qrCaption": "Or scan this code with the display or a phone. It opens the same download.",
+        "pairTitle": "Pair a screen",
+        "pairStep1": "Install the player app on the display and open it.",
+        "pairStep2": "The display shows a pairing code.",
+        "pairStep3": "In Screens, press “Pair screen” and type the code.",
+        "updatesBody": "Updates are managed by VenueOS. There is nothing to set."
       }
     }
   },
@@ -4568,7 +4608,6 @@
     "settings": "Settings",
     "streamingHeading": "Live video",
     "heroSubtitle": "Pick what you want to play. We handle the setup. Your content shows up in any template's Live Stream widget within seconds.",
-    "quickStartTitle": "Quick start — what do you want to play?",
     "connectedDropWidget": "Connected. Drop a Live Stream widget on any template to play.",
     "badge1ClickFree": "1 CLICK · FREE",
     "freeTvTitle": "Free venue TV",
@@ -4578,7 +4617,6 @@
     "youtubeChannelTitle": "YouTube channel",
     "youtubeBlurb": "Consumer YouTube and Twitch embeds are not licensed gym programming. Vimeo is limited to customer-owned or explicitly licensed media.",
     "connectYoutube": "Connect YouTube",
-    "badgeOwnUrl": "OWN URL",
     "myVideoStreamTitle": "My own video stream",
     "customStreamBlurb": "Add an HLS URL you own or are explicitly licensed to distribute. A reachable .m3u8 URL alone does not prove venue rights.",
     "addCustomStream": "Add custom stream",
@@ -4719,7 +4757,9 @@
     "testing": "Testing...",
     "testConnection": "Test connection",
     "defaultRoleRankNote": "You can only assign roles below your own.",
-    "licensedTvBody": "These play on the provider's own receiver or app. VenueOS doesn't rebroadcast them."
+    "licensedTvBody": "These play on the provider's own receiver or app. VenueOS doesn't rebroadcast them.",
+    "closeConnect": "Close provider connection",
+    "closeChannelPicker": "Close channel picker"
   },
   "billingCommerce": {
     "settings": "Settings",
@@ -4917,7 +4957,7 @@
     "storeLocationFor": "Location for {store}",
     "disconnectNamed": "Disconnect {name}",
     "posStatusLabel": "{status, select, ACTIVE {Active} PENDING {Pending} ERROR {Error} EXPIRED {Expired} REVOKED {Disconnected} DISABLED {Off} other {{status}}}",
-    "licenseStatusLabel": "{status, select, ACTIVE {Active} TRIALING {Trial} PAST_DUE {Past due} CANCELED {Canceled} CANCELLED {Canceled} EXPIRED {Expired} SUSPENDED {Suspended} other {{status}}}",
+    "licenseStatusLabel": "{status, select, ACTIVE {Active} TRIALING {Trial} PAST_DUE {Overdue} CANCELED {Canceled} CANCELLED {Canceled} EXPIRED {Expired} SUSPENDED {Suspended} other {{status}}}",
     "invoiceStatusLabel": "{status, select, paid {Paid} open {Open} draft {Draft} void {Void} uncollectible {Uncollectible} other {{status}}}",
     "downloadPdf": "Download PDF"
   },
@@ -5491,6 +5531,28 @@
     "typedNames": {
       "warning": "Don't type student names here — your school hasn't confirmed its directory-information policy.",
       "detail": "On your screens, a name that matches a student on your rosters is left blank."
+    },
+    "venue": {
+      "title": "Athlete and minor information on public screens",
+      "subtitle": "Scoreboards, ribbons, scorebugs and shared athlete pages are public. Decide what they may show about your athletes.",
+      "howItWorks": "When your athletes include minors, public screens show teams, jersey numbers, scores and stats — but no names and no photos — until an administrator confirms the statements below. A family's opt-out always hides that athlete.",
+      "notLegalAdvice": "This is not legal advice. Check each statement against your own privacy and media-release policy before you confirm it.",
+      "statementNote": "This statement was written for schools and refers to a FERPA notice. Confirm it only if it is true for your organization.",
+      "names": {
+        "heading": "Athlete names"
+      },
+      "photos": {
+        "heading": "Athlete photos",
+        "shown": "Shown only for athletes marked \"Photo release on file\""
+      },
+      "perStudent": {
+        "heading": "Individual athletes",
+        "help": "In each game's roster, mark an athlete \"Directory opt-out — never display\" when the family opted out, and \"Photo release on file\" once you hold a signed release. A roster CSV can carry an opt_out column."
+      }
+    },
+    "pill": {
+      "shown": "Shown",
+      "hidden": "Hidden"
     }
   },
   "sportsControls": {
@@ -6328,7 +6390,7 @@
       "status": {
         "SENT": "Sent",
         "PAID": "Paid",
-        "PAST_DUE": "Past due",
+        "PAST_DUE": "Overdue",
         "VOID": "Void"
       }
     },
@@ -6341,7 +6403,7 @@
       "active": "Access granted until {until}.",
       "activeBreakGlass": "Emergency access open until {until}.",
       "pending": "Request sent {on} — waiting for the customer’s administrators.",
-      "none": "No access right now. Ask the customer, or they can give access from Settings → Advanced → VenueOS support.",
+      "none": "No access right now. Ask the customer, or they can give access from Settings → Support & API → VenueOS support.",
       "reason": "Reason (the customer sees this)",
       "reasonPlaceholder": "e.g. Looping video on the lobby screen — need to check the playlist",
       "reasonRequired": "A reason is required.",
@@ -8029,8 +8091,8 @@
       "submissionLiveBody": "Content is now live.",
       "submissionNoFeedbackBody": "Reviewer left no feedback. Edit and resubmit when ready.",
       "ownerLinkBody": "A one-time sign-in link for a new organization owner was issued under your support access approval. If you did not expect this, revoke support access in Settings.",
-      "supportRequestedBody": "{who} asked for access to {org} for {duration}: \"{reason}\". Approve or deny it in Settings → Advanced → VenueOS support.",
-      "supportBreakGlassBody": "{who} opened emergency access to {org} until {until}: \"{reason}\". You can end it now in Settings → Advanced → VenueOS support.",
+      "supportRequestedBody": "{who} asked for access to {org} for {duration}: \"{reason}\". Approve or deny it in Settings → Support & API → VenueOS support.",
+      "supportBreakGlassBody": "{who} opened emergency access to {org} until {until}: \"{reason}\". You can end it now in Settings → Support & API → VenueOS support.",
       "supportEndedBody": "VenueOS ended its support access to {org}.",
       "accessUntil": "Access until {until}.",
       "venueosSupport": "VenueOS support",

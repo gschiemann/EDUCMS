@@ -1,5 +1,8 @@
 "use client";
 
+import { EditorSection, StatusPill } from '@/components/settings/shell/primitives';
+import { cn } from '@/lib/utils';
+import { settingsButtonClass, settingsControlClass } from '@/components/settings/shell/kit';
 import { useEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import {
@@ -312,42 +315,24 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
   const totpOn = mfaStatus?.enabled === true;
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-      {/* Header row — same shape as MfaCard's. */}
-      <div className="px-4 sm:px-6 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-        <div className="flex items-center gap-3 min-w-0 flex-1 basis-56">
-          <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-            hasPasskeys ? 'bg-emerald-50' : 'bg-slate-100'
-          }`}>
-            <Fingerprint className={`w-4 h-4 ${hasPasskeys ? 'text-emerald-600' : 'text-slate-500'}`} />
-          </div>
-          <div className="min-w-0">
-            <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-              {t('passkeys.title')}
-              {hasPasskeys && (
-                <span className="text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  {t('passkeys.statusOn')}
-                </span>
-              )}
-            </h2>
-            <p className="text-[11px] text-slate-500 mt-0.5">{t('passkeys.subtitle')}</p>
-          </div>
-        </div>
+    <EditorSection
+      title={t('passkeys.title')}
+      description={t('passkeys.subtitle')}
+      action={hasPasskeys ? <StatusPill kind="ready" label={t('passkeys.statusOn')} /> : undefined}
+    >
+      <div className="space-y-5">
         {supported && !showAdd && !atLimit && (
           <button
             type="button"
             data-testid="passkey-add-for-device"
             onClick={() => { setShowAdd(true); setError(null); setAddPassword(''); setPendingOptions(null); setRemoveId(null); setRenameId(null); }}
-            className="shrink-0 inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 transition-colors disabled:opacity-60"
+            className={settingsButtonClass('primary', 'shrink-0')}
           >
             {/* "Add a passkey for this iPhone" (2026-10-05): a passkey lives on
                 the device that makes it, so the button says which one. */}
             <Plus className="w-4 h-4" /> {t('passkeys.addForDevice', { device: passkeyDeviceKind() })}
           </button>
         )}
-      </div>
-
-      <div className="p-4 sm:p-6 space-y-5">
         {/* aria-live so a screen reader hears the failure without having to
             go hunting for it — same contract the login page uses. */}
         {/* `empty:mb-0`: while there is no error this region is empty but
@@ -387,7 +372,7 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
               <button
                 type="button"
                 onClick={copyCodes}
-                className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg inline-flex items-center gap-1.5"
+                className={settingsButtonClass('secondary')}
               >
                 {copiedCodes ? <CheckCircle2 className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
                 {copiedCodes ? t('mfaCard.copied') : t('mfaCard.copyCodes')}
@@ -395,14 +380,14 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
               <button
                 type="button"
                 onClick={downloadCodes}
-                className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg inline-flex items-center gap-1.5"
+                className={settingsButtonClass('secondary')}
               >
                 <Download className="w-4 h-4" /> {t('mfaCard.download')}
               </button>
               <button
                 type="button"
                 onClick={() => setBackupCodes(null)}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg ml-auto"
+                className={settingsButtonClass('primary', 'ml-auto')}
               >
                 {t('mfaCard.savedThem')}
               </button>
@@ -420,7 +405,7 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
                 type="button"
                 onClick={startCreate}
                 disabled={creating}
-                className="px-4 py-2 min-h-[44px] bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg inline-flex items-center gap-2"
+                className={settingsButtonClass('primary')}
               >
                 {creating
                   ? <><Loader2 className="w-4 h-4 animate-spin" /> {t('passkeys.creating')}</>
@@ -430,7 +415,7 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
                 type="button"
                 onClick={closeAdd}
                 disabled={creating}
-                className="px-4 py-2 min-h-[44px] text-slate-500 hover:text-slate-700 text-xs font-semibold disabled:opacity-50"
+                className={settingsButtonClass('secondary')}
               >
                 {t('mfaCard.cancel')}
               </button>
@@ -442,7 +427,7 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
         {showAdd && !pendingOptions && (
           <form onSubmit={handleAdd} className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3">
             <p className="text-xs font-semibold text-slate-700">{t('passkeys.confirmPasswordAdd')}</p>
-            <p className="text-[11px] text-slate-500">{t('passkeys.confirmPasswordAddWhy')}</p>
+            <p className="text-[12px] text-slate-500">{t('passkeys.confirmPasswordAddWhy')}</p>
             <label htmlFor="passkey-add-password" className="sr-only">{t('mfaCard.yourPassword')}</label>
             <input
               id="passkey-add-password"
@@ -454,13 +439,13 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
               placeholder={t('mfaCard.yourPassword')}
               value={addPassword}
               onChange={(e) => setAddPassword(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              className={settingsControlClass}
             />
             <div className="flex gap-2">
               <button
                 type="submit"
                 disabled={adding}
-                className="px-4 py-2 min-h-[44px] bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg inline-flex items-center gap-2"
+                className={settingsButtonClass('primary')}
               >
                 {/* Only the password check runs on this tap now; the device
                     sheet is the NEXT tap — so no "waiting for your device". */}
@@ -471,7 +456,7 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
               <button
                 type="button"
                 onClick={closeAdd}
-                className="px-4 py-2 min-h-[44px] text-slate-500 hover:text-slate-700 text-xs font-semibold"
+                className={settingsButtonClass('secondary')}
               >
                 {t('mfaCard.cancel')}
               </button>
@@ -480,7 +465,7 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
         )}
 
         {atLimit && supported && (
-          <p className="text-[11px] text-slate-400">{t('passkeys.atLimit', { max })}</p>
+          <p className="text-[12px] text-slate-400">{t('passkeys.atLimit', { max })}</p>
         )}
 
         {/* ── The list ─────────────────────────────────────────────── */}
@@ -499,7 +484,7 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
                       <p className="text-xs font-bold text-slate-800 truncate">
                         {pk.label || t('passkeys.unnamed')}
                       </p>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
+                      <p className="text-[12px] text-slate-500 mt-0.5">
                         {t('passkeys.addedOn', { date: new Date(pk.createdAt).toLocaleDateString(locale) })}
                         {' · '}
                         {lastUsed ? t('passkeys.lastUsed', { when: lastUsed }) : t('passkeys.neverUsed')}
@@ -546,19 +531,19 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
                         value={renameValue}
                         onChange={(e) => setRenameValue(e.target.value)}
                         placeholder={t('passkeys.namePlaceholder')}
-                        className="flex-1 min-w-[10rem] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                        className={cn(settingsControlClass, 'w-auto flex-1 min-w-[10rem]')}
                       />
                       <button
                         type="submit"
                         disabled={renameMut.isPending}
-                        className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg"
+                        className={settingsButtonClass('primary')}
                       >
                         {t('passkeys.save')}
                       </button>
                       <button
                         type="button"
                         onClick={() => { setRenameId(null); setError(null); }}
-                        className="px-3 py-2 text-slate-500 hover:text-slate-700 text-xs font-semibold"
+                        className={settingsButtonClass('secondary')}
                       >
                         {t('mfaCard.cancel')}
                       </button>
@@ -580,13 +565,13 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
                         placeholder={t('mfaCard.yourPassword')}
                         value={removePassword}
                         onChange={(e) => setRemovePassword(e.target.value)}
-                        className="w-full px-3 py-2 text-sm border border-rose-300 rounded-lg"
+                        className={settingsControlClass}
                       />
                       <div className="flex gap-2">
                         <button
                           type="submit"
                           disabled={deleteMut.isPending}
-                          className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg inline-flex items-center gap-2"
+                          className={settingsButtonClass('danger')}
                         >
                           {deleteMut.isPending
                             ? <><Loader2 className="w-4 h-4 animate-spin" /> {t('passkeys.removing')}</>
@@ -595,7 +580,7 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
                         <button
                           type="button"
                           onClick={() => { setRemoveId(null); setRemovePassword(''); setError(null); }}
-                          className="px-4 py-2 text-slate-500 hover:text-slate-700 text-xs font-semibold"
+                          className={settingsButtonClass('secondary')}
                         >
                           {t('mfaCard.cancel')}
                         </button>
@@ -607,7 +592,7 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
             })}
           </ul>
         ) : supported === false ? null : (
-          <p className="text-[11px] text-slate-400">{t('passkeys.emptyState')}</p>
+          <p className="text-[12px] text-slate-400">{t('passkeys.emptyState')}</p>
         )}
 
         {/* Once a passkey exists the authenticator app is optional. Say so —
@@ -618,11 +603,11 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
             the operator's own deliberate click (MfaCard, below, still owns
             that control). */}
         {hasPasskeys && totpOn && (
-          <p className="text-[11px] text-slate-400 leading-relaxed">
+          <p className="text-[12px] text-slate-400 leading-relaxed">
             {t('passkeys.mayDisableTotp')}
           </p>
         )}
       </div>
-    </div>
+    </EditorSection>
   );
 }

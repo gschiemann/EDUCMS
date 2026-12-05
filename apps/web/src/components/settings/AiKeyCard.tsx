@@ -22,8 +22,11 @@
  */
 'use client';
 
+import { cn } from '@/lib/utils';
+import { settingsButtonClass, settingsControlClass, settingsLabelClass } from '@/components/settings/shell/kit';
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { useSettingsSave } from '@/components/settings/shell/SettingsShellContext';
 import { apiFetch } from '@/lib/api-client';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { Sparkles, Key, Loader2, Check, AlertCircle, Trash2, Eye, EyeOff } from 'lucide-react';
@@ -172,10 +175,24 @@ export function AiKeyCard({
       await load();
     } catch (e: any) {
       setMsg({ kind: 'err', text: e?.message || t('settings.ai.saveKeyFailed') });
+      // Rejects so the page's Save bar can say the key was not saved. The
+      // card's own button (outside Settings) swallows it below.
+      throw e;
     } finally {
       setSaving(false);
     }
   };
+
+  // One save rule (2026-12-04): on a Settings page a typed key is saved by
+  // the page's Save bar and covered by the leave-page prompt — the key is
+  // still TESTED before it is stored, exactly as before. The card draws its
+  // own "Test and save" only when it is rendered outside the Settings shell.
+  const { managed } = useSettingsSave('ai-key', {
+    dirty: apiKey.trim().length > 0,
+    saving,
+    onSave: handleSave,
+    onDiscard: () => { setApiKey(''); setEditing(false); setMsg(null); },
+  });
 
   const handleDisconnect = async () => {
     if (!(await appConfirm({
@@ -202,14 +219,14 @@ export function AiKeyCard({
 
   if (loading) {
     return (
-      <div className="rounded-2xl bg-white border border-slate-200 p-6 flex items-center gap-3 text-slate-500">
+      <div className="flex items-center gap-3 text-[13px] text-slate-500">
         <Loader2 className="w-4 h-4 animate-spin" /> {t('settings.ai.loadingIntegration')}
       </div>
     );
   }
 
   return (
-    <div className="rounded-2xl bg-white border border-slate-200 p-6 space-y-4">
+    <div className="space-y-4" data-testid="ai-key-section">
       {/* 2026-05-25 — dropped the inner card header; the page header
           above already says "AI provider" with a one-liner. Keeping
           both was just noise. */}
@@ -231,12 +248,12 @@ export function AiKeyCard({
               </div>
               <div className="text-xs text-emerald-700 mt-0.5 font-mono truncate">{status.keyMask}</div>
               {cfgModel && (
-                <div className="text-[11px] text-emerald-700/80 mt-0.5">
+                <div className="text-[12px] text-emerald-700/80 mt-0.5">
                   {t('settings.ai.paidTo', { cost: formatPerCallCost(t, cfgModel.estCostPerCallUsd), provider: cfgProvider?.label || '' })}
                 </div>
               )}
               {status.setAt && (
-                <div className="text-[11px] text-emerald-700/80 mt-0.5">
+                <div className="text-[12px] text-emerald-700/80 mt-0.5">
                   {t('settings.ai.setAt', { date: `${new Date(status.setAt).toLocaleDateString()} ${new Date(status.setAt).toLocaleTimeString()}` })}
                 </div>
               )}
@@ -247,20 +264,20 @@ export function AiKeyCard({
               picker; the only way to switch was Replace-key + retype. */}
           {cfgProvider && cfgProvider.models.length > 0 && (
             <div>
-              <label htmlFor="ai-model-current" className="block text-[11px] font-bold text-emerald-900 mb-1">{t('settings.ai.modelLabel')}</label>
+              <label htmlFor="ai-model-current" className={settingsLabelClass}>{t('settings.ai.modelLabel')}</label>
               <select
                 id="ai-model-current"
                 value={status.model || ''}
                 disabled={switchingModel || saving}
                 onChange={(e) => handleModelChange(e.target.value)}
-                className="w-full rounded-lg border border-emerald-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 disabled:opacity-60"
+                className={settingsControlClass}
               >
                 {!status.model && <option value="">{t('settings.ai.chooseModel')}</option>}
                 {cfgProvider.models.map((m) => (
                   <option key={m.id} value={m.id}>{m.label}</option>
                 ))}
               </select>
-              <div className="text-[11px] text-emerald-700/80 mt-1 inline-flex items-center gap-1">
+              <div className="text-[12px] text-emerald-700/80 mt-1 inline-flex items-center gap-1">
                 {switchingModel ? (
                   <><Loader2 className="w-3 h-3 animate-spin" /> {t('settings.ai.switchingModel')}</>
                 ) : (
@@ -273,7 +290,7 @@ export function AiKeyCard({
             <button
               type="button"
               onClick={() => { setEditing(true); setMsg(null); setApiKey(''); }}
-              className="flex-1 px-3 py-2 rounded-lg text-xs font-bold bg-white border border-emerald-200 text-emerald-800 hover:bg-emerald-50"
+              className={settingsButtonClass('secondary', 'flex-1')}
             >
               {t('settings.ai.replaceKey')}
             </button>
@@ -281,7 +298,7 @@ export function AiKeyCard({
               type="button"
               onClick={handleDisconnect}
               disabled={saving}
-              className="px-3 py-2 rounded-lg text-xs font-bold bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 disabled:opacity-60 inline-flex items-center gap-1"
+              className={settingsButtonClass('danger')}
             >
               <Trash2 className="w-3 h-3" /> {t('settings.common.disconnect')}
             </button>
@@ -330,7 +347,7 @@ export function AiKeyCard({
               FE picks up new providers (e.g. Google added 2026-05-25)
               without a redeploy of this card. */}
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-2">{t('settings.ai.providerLabel')}</label>
+            <label className={settingsLabelClass}>{t('settings.ai.providerLabel')}</label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {(catalog || []).map((p) => (
                 <label
@@ -348,12 +365,12 @@ export function AiKeyCard({
                     className="sr-only"
                   />
                   <div className="text-sm font-semibold text-slate-900">{p.label}</div>
-                  <div className="text-[11px] text-slate-500 leading-snug">{p.description}</div>
+                  <div className="text-[12px] text-slate-500 leading-snug">{p.description}</div>
                   <a
                     href={p.getKeyUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-[11px] text-violet-600 hover:text-violet-700 font-medium mt-auto"
+                    className="inline-flex items-center min-h-[44px] md:min-h-0 text-[12px] text-violet-600 hover:text-violet-700 font-medium mt-auto"
                     onClick={(e) => e.stopPropagation()}
                   >
                     {t('settings.ai.getKey')}
@@ -372,12 +389,12 @@ export function AiKeyCard({
               admins. */}
           {currentProviderInfo && (
             <div>
-              <label htmlFor="ai-model-new" className="block text-xs font-bold text-slate-700 mb-1.5">{t('settings.ai.modelLabel')}</label>
+              <label htmlFor="ai-model-new" className={settingsLabelClass}>{t('settings.ai.modelLabel')}</label>
               <select
                 id="ai-model-new"
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400 bg-white"
+                className={settingsControlClass}
               >
                 {currentProviderInfo.models.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -386,14 +403,14 @@ export function AiKeyCard({
                 ))}
               </select>
               {currentModelInfo && (
-                <p className="mt-1.5 text-[11px] text-slate-500">{currentModelInfo.tagline}</p>
+                <p className="mt-1.5 text-[12px] text-slate-500">{currentModelInfo.tagline}</p>
               )}
             </div>
           )}
 
           {/* Key input */}
           <div>
-            <label htmlFor="ai-api-key" className="block text-xs font-bold text-slate-700 mb-1.5">{t('settings.ai.apiKeyLabel')}</label>
+            <label htmlFor="ai-api-key" className={settingsLabelClass}>{t('settings.ai.apiKeyLabel')}</label>
             <div className="relative">
               <input
                 id="ai-api-key"
@@ -405,7 +422,7 @@ export function AiKeyCard({
                   : provider === 'openai' ? 'sk-…'
                   : 'AIza…'
                 }
-                className="w-full min-h-[44px] pl-10 pr-12 py-2.5 rounded-lg border border-slate-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-violet-400"
+                className={cn(settingsControlClass, 'font-mono')}
                 autoComplete="off"
                 spellCheck={false}
               />
@@ -420,28 +437,28 @@ export function AiKeyCard({
                 {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
-            <p className="text-[11px] text-slate-500 mt-1.5">
+            <p className="text-[12px] text-slate-500 mt-1.5">
               {t('settings.ai.testBeforeSave')}
             </p>
           </div>
 
           {/* Action buttons */}
           <div className="flex gap-2">
-            <button
+            {!managed && <button
               type="button"
-              onClick={handleSave}
+              onClick={() => { void handleSave().catch(() => {}); }}
               disabled={saving || !apiKey.trim()}
-              className="flex-1 min-h-[44px] px-4 py-2.5 rounded-[10px] text-[var(--brand-primary-ink)] text-sm font-medium inline-flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+              className={settingsButtonClass('primary', 'flex-1')}
               style={{ background: 'var(--brand-primary)' }}
             >
               {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
               {saving ? t('settings.ai.testingKey') : t('settings.ai.testAndSave')}
-            </button>
+            </button>}
             {editing && (
               <button
                 type="button"
                 onClick={() => { setEditing(false); setMsg(null); setApiKey(''); }}
-                className="px-4 py-2.5 rounded-lg bg-slate-100 text-slate-700 text-sm font-bold hover:bg-slate-200"
+                className={settingsButtonClass('secondary')}
               >
                 {t('settings.common.cancel')}
               </button>

@@ -8,15 +8,30 @@
  *
  * Reads /branding/me (brandVoice) and writes the narrow POST /branding/me/voice
  * (doesn't touch palette/logo, unlike the heavy /me/manual adopt).
+ *
+ * 2026-12-04 — the first form moved onto the Settings kit (redesign R1 + R3),
+ * and the pattern for the rest:
+ *   - an `EditorSection`, not a card inside the page's card;
+ *   - `Field` + `TextArea` for the label, help and error;
+ *   - NO Save button of its own on a Settings page: `useSettingsSave` joins the
+ *     page's Save / Discard bar, so an unsaved voice is covered by the
+ *     leave-page prompt (it used to be lost without a word). The button is
+ *     drawn only when the card is rendered outside the Settings shell.
  */
 
 import { useEffect, useState } from 'react';
-import { Loader2, Check, Wand2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { apiFetch } from '@/lib/api-client';
+import { EditorSection } from '@/components/settings/shell/primitives';
+import { Button, Field, TextArea } from '@/components/settings/shell/kit';
+import { useSettingsSave } from '@/components/settings/shell/SettingsShellContext';
+
+const MAX = 600;
 
 export function BrandVoiceCard() {
   const t = useTranslations();
+  /** What the server has. */
+  const [stored, setStored] = useState('');
   const [voice, setVoice] = useState('');
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -25,59 +40,79 @@ export function BrandVoiceCard() {
 
   useEffect(() => {
     let alive = true;
-    apiFetch<any>('/branding/me')
-      .then((b) => { if (alive) { setVoice((b && b.brandVoice) || ''); setLoaded(true); } })
+    apiFetch<{ brandVoice?: string | null } | null>('/branding/me')
+      .then((b) => {
+        if (!alive) return;
+        const v = (b && b.brandVoice) || '';
+        setStored(v);
+        setVoice(v);
+        setLoaded(true);
+      })
       .catch(() => { if (alive) setLoaded(true); });
     return () => { alive = false; };
   }, []);
 
+  const dirty = loaded && voice.trim() !== stored.trim();
+
+  /** Rejects when the server refuses, so the page's Save bar can say so. */
   async function save() {
     setSaving(true);
     setError(null);
     setSaved(false);
     try {
-      await apiFetch('/branding/me/voice', { method: 'POST', body: JSON.stringify({ brandVoice: voice.trim() }) });
+      const next = voice.trim();
+      await apiFetch('/branding/me/voice', { method: 'POST', body: JSON.stringify({ brandVoice: next }) });
+      setStored(next);
+      setVoice(next);
       setSaved(true);
-      setTimeout(() => setSaved(false), 2500);
-    } catch (e: any) {
-      setError(e?.message || t('settings.aiVoice.saveFailed'));
+    } catch (e) {
+      setError((e as { message?: string })?.message || t('settings.aiVoice.saveFailed'));
+      throw e;
     } finally {
       setSaving(false);
     }
   }
 
+  const { managed } = useSettingsSave('brand-voice', {
+    dirty,
+    saving,
+    onSave: save,
+    onDiscard: () => { setVoice(stored); setError(null); setSaved(false); },
+  });
+
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
-      <div className="flex items-center gap-2">
-        <Wand2 className="w-4 h-4 text-violet-500" />
-        <h2 className="font-bold text-slate-800">{t('settings.aiVoice.title')}</h2>
-      </div>
-      <p className="text-sm text-slate-500">
-        {t('settings.aiVoice.description')}
-      </p>
-      <textarea
-        value={voice}
-        onChange={(e) => setVoice(e.target.value)}
-        maxLength={600}
-        rows={3}
-        disabled={!loaded || saving}
-        aria-label={t('settings.aiVoice.title')}
-        placeholder={t('settings.aiVoice.placeholder')}
-        className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400 disabled:opacity-60"
-      />
-      {error && <div role="alert" className="text-xs font-semibold text-rose-700">{error}</div>}
-      <div className="flex items-center justify-between">
-        <span className="text-[11px] text-slate-400">{voice.length}/600</span>
-        <button
-          type="button"
-          onClick={save}
-          disabled={!loaded || saving}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-bold rounded-lg bg-violet-600 text-white hover:bg-violet-700 disabled:opacity-50"
-        >
-          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : saved ? <Check className="w-4 h-4" /> : null}
-          {saving ? t('settings.common.saving') : saved ? t('settings.common.saved') : t('settings.aiVoice.saveButton')}
-        </button>
-      </div>
-    </div>
+    <EditorSection id="ai-brand-voice" title={t('settings.aiVoice.title')} description={t('settings.aiVoice.description')}>
+      <Field
+        label={t('settings.aiVoice.fieldLabel')}
+        help={`${voice.length}/${MAX}`}
+        error={error}
+        className="max-w-[640px]"
+      >
+        {(control) => (
+          <TextArea
+            {...control}
+            value={voice}
+            onChange={(e) => { setVoice(e.target.value); setSaved(false); }}
+            maxLength={MAX}
+            rows={3}
+            disabled={!loaded || saving}
+            placeholder={t('settings.aiVoice.placeholder')}
+            data-testid="brand-voice-input"
+          />
+        )}
+      </Field>
+      {saved && !dirty && (
+        <p role="status" className="mt-2 text-[12px] leading-[17px] text-emerald-700" data-testid="brand-voice-saved">
+          {t('settings.common.saved')}
+        </p>
+      )}
+      {!managed && (
+        <div className="mt-3">
+          <Button variant="primary" onClick={() => { void save().catch(() => {}); }} disabled={!dirty} loading={saving}>
+            {saving ? t('settings.common.saving') : t('settings.aiVoice.saveButton')}
+          </Button>
+        </div>
+      )}
+    </EditorSection>
   );
 }

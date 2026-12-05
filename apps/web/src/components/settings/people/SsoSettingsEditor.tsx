@@ -39,6 +39,8 @@
  *   - an ErrorSummary at the top of the editor on failure, focused after
  *     submit, with every typed value preserved
  */
+import { cn } from '@/lib/utils';
+import { settingsButtonClass, settingsControlClass, settingsLabelClass } from '@/components/settings/shell/kit';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useParams } from 'next/navigation';
@@ -114,7 +116,7 @@ function CopyField({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="rounded-[10px] bg-slate-50 border border-slate-200 p-3">
-      <p className="text-[11px] font-medium tracking-[.06em] uppercase text-slate-500 mb-1">{label}</p>
+      <p className="text-[12px] font-medium tracking-[.06em] uppercase text-slate-500 mb-1">{label}</p>
       <div className="flex items-center gap-2">
         <code className="flex-1 text-[12px] text-slate-700 select-all break-all">{value}</code>
         <button
@@ -126,7 +128,7 @@ function CopyField({ label, value }: { label: string; value: string }) {
               setTimeout(() => setCopied(false), 1200);
             } catch { /* clipboard unavailable — the value is selectable */ }
           }}
-          className="shrink-0 w-9 h-9 grid place-items-center rounded-[8px] text-slate-400 hover:text-slate-900 hover:bg-white"
+          className="shrink-0 w-11 h-11 grid place-items-center rounded-[8px] text-slate-400 hover:text-slate-900 hover:bg-white"
           aria-label={`${t('settings.common.copy')} ${label}`}
         >
           {copied ? <CheckCircle2 className="w-4 h-4 text-emerald-500" aria-hidden /> : <Copy className="w-4 h-4" aria-hidden />}
@@ -141,7 +143,7 @@ function Field({ id, label, value, onChange, placeholder, type = 'text' }: {
 }) {
   return (
     <div>
-      <label htmlFor={id} className="block text-[12px] font-medium text-slate-700 mb-1">{label}</label>
+      <label htmlFor={id} className={settingsLabelClass}>{label}</label>
       <input
         spellCheck={false}
         id={id}
@@ -149,7 +151,7 @@ function Field({ id, label, value, onChange, placeholder, type = 'text' }: {
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
+        className={settingsControlClass}
       />
     </div>
   );
@@ -398,7 +400,7 @@ export function SsoSettingsEditor() {
             icon={Shield}
             title={t('settings.cc.people.ssoTitle')}
             description={t('settings.cc.people.ssoEditorDescription')}
-            badge={<StatusPill kind={statusKind} label={statusLabel} className="ml-auto" />}
+            badge={<StatusPill kind={statusKind} label={!config ? undefined : config.enabled ? t('settings.cc.people.ssoEnabled') : t('settings.cc.people.ssoPillStored')} className="ml-auto" />}
           />
 
           {sp && (
@@ -427,14 +429,14 @@ export function SsoSettingsEditor() {
           >
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
-                <label htmlFor="sso-provider-select" className="block text-[12px] font-medium text-slate-700 mb-1">
+                <label htmlFor="sso-provider-select" className={settingsLabelClass}>
                   {t('streamingSso.providerType')}
                 </label>
                 <select
                   id="sso-provider-select"
                   value={form.provider}
                   onChange={(e) => set('provider', e.target.value as Provider)}
-                  className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
+                  className={settingsControlClass}
                 >
                   <option value="OIDC">{t('settings.cc.people.ssoOidcOption')}</option>
                   {(SAML_AVAILABLE || config?.provider === 'SAML') && (
@@ -473,7 +475,7 @@ export function SsoSettingsEditor() {
                 <Field id="sso-acs-url" label={t('streamingSso.acsUrlLabel')} value={form.acsUrl}
                   onChange={(v) => set('acsUrl', v)} placeholder={sp?.acsUrl} />
                 <div>
-                  <label htmlFor="sso-x509" className="block text-[12px] font-medium text-slate-700 mb-1">
+                  <label htmlFor="sso-x509" className={settingsLabelClass}>
                     {t('streamingSso.idpSigningCert')}
                     {config?.hasX509Cert && (
                       <span className="ml-2 font-normal text-emerald-700">{t('streamingSso.currentlySetLeaveBlank')}</span>
@@ -485,7 +487,7 @@ export function SsoSettingsEditor() {
                     value={form.x509Cert}
                     onChange={(e) => set('x509Cert', e.target.value)}
                     rows={5}
-                    className="w-full px-3 py-2 rounded-[9px] border border-slate-300 bg-white text-[12px] font-mono"
+                    className={cn(settingsControlClass, 'font-mono py-2')}
                   />
                 </div>
               </div>
@@ -496,7 +498,7 @@ export function SsoSettingsEditor() {
                 <Field id="sso-oidc-client" label={t('streamingSso.clientId')} value={form.oidcClientId}
                   onChange={(v) => set('oidcClientId', v)} placeholder="abc.apps.googleusercontent.com" />
                 <div>
-                  <label htmlFor="sso-oidc-secret" className="block text-[12px] font-medium text-slate-700 mb-1">
+                  <label htmlFor="sso-oidc-secret" className={settingsLabelClass}>
                     {t('streamingSso.clientSecret')}
                     {config?.hasOidcClientSecret && (
                       <span className="ml-2 font-normal text-emerald-700">{t('streamingSso.currentlySetLeaveBlank')}</span>
@@ -508,7 +510,7 @@ export function SsoSettingsEditor() {
                     value={form.oidcClientSecret}
                     onChange={(e) => set('oidcClientSecret', e.target.value)}
                     placeholder="••••••••••••"
-                    className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
+                    className={settingsControlClass}
                   />
                 </div>
               </div>
@@ -522,7 +524,7 @@ export function SsoSettingsEditor() {
           >
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
-                <label htmlFor="sso-default-role" className="block text-[12px] font-medium text-slate-700 mb-1">
+                <label htmlFor="sso-default-role" className={settingsLabelClass}>
                   {t('streamingSso.defaultRoleNewUsers')}
                 </label>
                 <select
@@ -530,7 +532,7 @@ export function SsoSettingsEditor() {
                   value={form.defaultRole}
                   onChange={(e) => set('defaultRole', e.target.value)}
                   aria-describedby="sso-default-role-help"
-                  className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
+                  className={settingsControlClass}
                 >
                   {roleOptions.map((r) => (
                     <option key={r} value={r}>{tenantCopy.roleLabel(r)}</option>
@@ -543,7 +545,7 @@ export function SsoSettingsEditor() {
               <Field id="sso-domain" label={t('streamingSso.allowedEmailDomain')} value={form.allowedEmailDomain}
                 onChange={(v) => set('allowedEmailDomain', v)} placeholder={t('settings.cc.people.ssoDomainPlaceholder')} />
             </div>
-            <label className="mt-3 inline-flex items-center gap-2 text-[13px] font-medium text-slate-700">
+            <label className="mt-3 inline-flex items-center gap-2 min-h-[44px] text-[13px] font-medium text-slate-700">
               <input
                 type="checkbox"
                 checked={form.autoProvision}
@@ -579,27 +581,27 @@ export function SsoSettingsEditor() {
                       type="button"
                       onClick={() => handleVerifyDomain(false)}
                       disabled={verifying}
-                      className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                      className={settingsButtonClass('secondary')}
                     >
                       {verifying ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : null}
                       {t('settings.cc.people.ssoDomainCheckDns')}
                     </button>
                     {role === 'SUPER_ADMIN' && (
                       <div className="pt-2 border-t border-slate-100 space-y-2">
-                        <label htmlFor="sso-domain-manual-reason" className="block text-[12px] font-medium text-slate-700">
+                        <label htmlFor="sso-domain-manual-reason" className={settingsLabelClass}>
                           {t('settings.cc.people.ssoDomainManualReason')}
                         </label>
                         <input
                           id="sso-domain-manual-reason"
                           value={manualReason}
                           onChange={(e) => setManualReason(e.target.value)}
-                          className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]"
+                          className={settingsControlClass}
                         />
                         <button
                           type="button"
                           onClick={() => handleVerifyDomain(true)}
                           disabled={verifying || manualReason.trim().length < 5}
-                          className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                          className={settingsButtonClass('secondary')}
                         >
                           {t('settings.cc.people.ssoDomainManualVerify')}
                         </button>
@@ -625,7 +627,7 @@ export function SsoSettingsEditor() {
               type="button"
               onClick={handleTest}
               disabled={testing}
-              className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+              className={settingsButtonClass('secondary')}
             >
               {testing ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : null}
               {testing ? t('streamingSso.testing') : t('streamingSso.testConnection')}

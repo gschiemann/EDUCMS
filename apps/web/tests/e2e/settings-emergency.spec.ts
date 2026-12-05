@@ -108,11 +108,11 @@ test.describe('Settings → Emergency', () => {
     await expect(page.locator('#emergency-enabled').getByText('Emergency alerts are on')).toBeVisible();
     await expect(page.getByRole('button', { name: /turn off emergency alerts/i })).toBeVisible();
 
-    // The context modules (per-type readiness, effective scope) open from
-    // "Details" since Settings Phase 1 (2026-10-26) — the old right-hand rail
-    // took 260 px of the editor on a 1325 px screen.
-    await page.getByRole('button', { name: 'Details', exact: true }).click();
-    const details = page.getByRole('dialog', { name: 'More about this page' });
+    // The context modules (per-type readiness, effective scope) sit at the end
+    // of the page under "More about this page" since the redesign (2026-12-04);
+    // before that a "Details" button opened them in a drawer.
+    const details = page.getByTestId('settings-about-page');
+    await details.locator('summary').click();
     await expect(details.getByText('Alert content', { exact: true })).toBeVisible();
     await expect(details.getByText('Effective scope', { exact: true })).toBeVisible();
 

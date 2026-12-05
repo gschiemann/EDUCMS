@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { FileClock, Download, ChevronDown, ChevronLeft, ChevronRight, Loader2, History, ShieldCheck, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import type { ActivityCategory, ActivityItem } from '@cms/api-types';
@@ -29,6 +29,8 @@ const PAGE_SIZE = 50;
  * switch, and the API refuses that view to everyone else.
  */
 const CATEGORIES: Array<'all' | ActivityCategory> = ['all', 'content', 'screens', 'emergency', 'team', 'security', 'settings'];
+/** Every shelf the API files activity under (`ActivityCategory`). */
+const ALL_CATEGORIES: readonly ActivityCategory[] = ['content', 'screens', 'emergency', 'team', 'security', 'settings', 'integrations', 'billing', 'sports', 'menus'];
 
 /** The owner's raw view keeps its action picker (action codes are an owner tool). */
 const ACTION_OPTIONS = [
@@ -80,6 +82,16 @@ function AuditViewer() {
   const [to, setTo] = useState('');
   const [actorId, setActorId] = useState('');
   const [category, setCategory] = useState<'all' | ActivityCategory>('all');
+  // A link from a Settings page opens the log on that page's shelf
+  // (`?category=billing`). Read once after mount, from the address bar, so
+  // the server and the first client render agree.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get('category');
+    if (wanted && (ALL_CATEGORIES as readonly string[]).includes(wanted)) setCategory(wanted as ActivityCategory);
+  }, []);
+  // A shelf opened by link that has no chip of its own gets one for the visit,
+  // so the filter that is on can be seen and turned off.
+  const categories = CATEGORIES.includes(category) ? CATEGORIES : [...CATEGORIES, category];
   const [action, setAction] = useState('');
   const [page, setPage] = useState(0);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -188,7 +200,7 @@ function AuditViewer() {
               onChange={(c) => { setCategory(c); resetPage(); }}
               ariaLabel={tp('kind')}
               testId="audit-category-tabs"
-              tabs={CATEGORIES.map((c) => ({ key: c, label: tCategory(c) }))}
+              tabs={categories.map((c) => ({ key: c, label: tCategory(c) }))}
             />
           </div>
         )}

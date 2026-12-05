@@ -9,6 +9,7 @@
  */
 'use client';
 
+import { settingsButtonClass } from '@/components/settings/shell/kit';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -150,21 +151,21 @@ export function BrandingSettingsCard({
   if (applyOnly) {
     if (loading) {
       return (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
+        <div>
           <div className="text-sm text-slate-400">{t('brandingCard.loading')}</div>
         </div>
       );
     }
     if (!branding) return null;
     return (
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
+      <div>
         {/* NUKE / Reset row — the single action on this card now. */}
         <div>
           {!confirmReset ? (
             <button
               type="button"
               onClick={() => { setConfirmReset(true); setResetError(null); }}
-              className="flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-rose-600 transition-colors"
+              className="flex items-center gap-2 min-h-[44px] text-sm font-medium text-slate-600 hover:text-rose-600 transition-colors"
             >
               <RotateCcw className="h-4 w-4" />
               {t('brandingCard.resetToDefault')}
@@ -190,7 +191,7 @@ export function BrandingSettingsCard({
                       type="button"
                       onClick={handleReset}
                       disabled={resetting}
-                      className="px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5"
+                      className={settingsButtonClass('danger')}
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                       {resetting ? t('brandingCard.resetting') : t('brandingCard.yesWipeReset')}
@@ -199,7 +200,7 @@ export function BrandingSettingsCard({
                       type="button"
                       onClick={() => setConfirmReset(false)}
                       disabled={resetting}
-                      className="px-3 py-1.5 rounded-md bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-medium"
+                      className={settingsButtonClass('secondary')}
                     >
                       {t('brandingCard.cancel')}
                     </button>
@@ -242,7 +243,7 @@ export function BrandingSettingsCard({
             "we'll" everywhere. */}
         <div className="flex items-center gap-2 min-w-0 flex-1 flex-wrap">
           <span className="text-sm font-bold text-slate-800 shrink-0">{t('brandingCard.brandYourCms')}</span>
-          <span className="text-[11px] text-slate-500 truncate">
+          <span className="text-[12px] text-slate-500 truncate">
             {branding
               ? t('brandingCard.updateColorsLogoFonts')
               : t('brandingCard.brandItAsYourOwn')}
@@ -325,7 +326,7 @@ export function BrandingSettingsCard({
                 <button
                   type="button"
                   onClick={() => { setConfirmReset(true); setResetError(null); }}
-                  className="flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-rose-600 transition-colors"
+                  className="flex items-center gap-2 min-h-[44px] text-sm font-medium text-slate-600 hover:text-rose-600 transition-colors"
                 >
                   <RotateCcw className="h-4 w-4" />
                   {t('brandingCard.resetToDefault')}
@@ -351,7 +352,7 @@ export function BrandingSettingsCard({
                           type="button"
                           onClick={handleReset}
                           disabled={resetting}
-                          className="px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5"
+                          className={settingsButtonClass('danger')}
                         >
                           <RotateCcw className="h-3.5 w-3.5" />
                           {resetting ? t('brandingCard.resetting') : t('brandingCard.yesWipeReset')}
@@ -360,7 +361,7 @@ export function BrandingSettingsCard({
                           type="button"
                           onClick={() => setConfirmReset(false)}
                           disabled={resetting}
-                          className="px-3 py-1.5 rounded-md bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-medium"
+                          className={settingsButtonClass('secondary')}
                         >
                           {t('brandingCard.cancel')}
                         </button>
@@ -412,7 +413,7 @@ function ApplyBrandToTemplatesRow() {
         <Wand2 className="h-5 w-5 text-indigo-500 shrink-0 mt-0.5" />
         <div className="flex-1">
           <div className="text-sm font-bold text-slate-700">{t('brandingCard.applyBrandToAll')}</div>
-          <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
+          <p className="text-[12px] text-slate-500 mt-0.5 leading-relaxed">
             {t('brandingCard.applyBrandDescIntro')}
             <span className="font-semibold"> {t('brandingCard.fillBlanks')}</span> {t('brandingCard.applyBrandDescFill')}{' '}
             <span className="font-semibold">{t('brandingCard.override')}</span> {t('brandingCard.applyBrandDescOverride')}
@@ -424,7 +425,7 @@ function ApplyBrandToTemplatesRow() {
           <button
             type="button"
             onClick={() => setMode('fill-blanks')}
-            className={`px-3 py-1.5 text-[11px] font-bold rounded transition-colors ${
+            className={`px-3 py-1.5 text-[12px] font-bold rounded transition-colors ${
               mode === 'fill-blanks' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700'
             }`}
           >
@@ -433,7 +434,7 @@ function ApplyBrandToTemplatesRow() {
           <button
             type="button"
             onClick={() => setMode('override')}
-            className={`px-3 py-1.5 text-[11px] font-bold rounded transition-colors ${
+            className={`px-3 py-1.5 text-[12px] font-bold rounded transition-colors ${
               mode === 'override' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700'
             }`}
           >
@@ -444,7 +445,7 @@ function ApplyBrandToTemplatesRow() {
           type="button"
           onClick={onApply}
           disabled={apply.isPending}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-bold rounded-md bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
+          className={settingsButtonClass('primary')}
         >
           {apply.isPending ? (
             <><Loader2 className="h-3.5 w-3.5 animate-spin" /> {t('brandingCard.applying')}</>
@@ -454,12 +455,12 @@ function ApplyBrandToTemplatesRow() {
         </button>
       </div>
       {doneSummary && (
-        <div className="mt-3 text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-1.5 inline-flex items-center gap-1.5">
+        <div className="mt-3 text-[12px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-1.5 inline-flex items-center gap-1.5">
           <Check className="h-3.5 w-3.5" /> {doneSummary}
         </div>
       )}
       {errMsg && (
-        <div className="mt-3 text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-3 py-1.5">
+        <div className="mt-3 text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-3 py-1.5">
           {errMsg}
         </div>
       )}

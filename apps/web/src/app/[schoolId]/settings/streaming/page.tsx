@@ -14,6 +14,8 @@
  *     custom URL, "no auth"). On save → POST /streaming/connections.
  *   • Bottom: picked channels list (per-connection drill-down).
  */
+import { cn } from '@/lib/utils';
+import { Button, settingsButtonClass, settingsControlClass } from '@/components/settings/shell/kit';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { streamProviderConnectable } from '@/components/settings/integrations/connectable';
 import { useTranslations } from 'next-intl';
@@ -23,9 +25,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { useOverlayLock } from '@/hooks/use-overlay-lock';
-import { Loader2, Tv, ExternalLink, Trash2, Plus, X, AlertCircle, CheckCircle2, ShieldAlert, Zap, Sparkles } from 'lucide-react';
+import { Loader2, Tv, ExternalLink, Trash2, Plus, X, AlertCircle, CheckCircle2, ShieldAlert } from 'lucide-react';
 import { SettingsPageFrame } from '@/components/settings/shell/SettingsPageFrame';
-import { ContextModule, EditorHead } from '@/components/settings/shell/primitives';
+import { ContextModule, EditorHead, EditorSection, StatusPill, type SettingsStatusKind } from '@/components/settings/shell/primitives';
 
 interface Provider {
   id: string;
@@ -198,40 +200,33 @@ export default function StreamingSettingsPage() {
         description={t('streamingSso.heroSubtitle')}
       />
 
-      {/* ─── Quick Start — only routes VenueOS can describe honestly. ─── */}
-      <section>
-        <h2 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3 flex items-center gap-2">
-          <Sparkles className="w-3.5 h-3.5 text-amber-500" /> {t('streamingSso.quickStartTitle')}
-        </h2>
-        <div className="grid grid-cols-1 sm:max-w-md gap-3">
-          {/* 1. Native HLS — only for customer-owned/licensed feeds. */}
-          <QuickStartCard
-            tone="indigo"
-            icon={<Zap className="w-5 h-5" />}
-            badge={t('streamingSso.badgeOwnUrl')}
-            title={t('streamingSso.myVideoStreamTitle')}
-            blurb={t('streamingSso.customStreamBlurb')}
-            cta={t('streamingSso.addCustomStream')}
-            onClick={() => {
-              const hls = providers.data?.find((p) => p.id === 'custom-hls');
-              if (hls) setConnectModalProvider(hls);
-            }}
-          />
-        </div>
+      {/* The one route VenueOS can describe honestly: a stream the customer
+          owns. The action leads; the explanation is the section's help. */}
+      <EditorSection id="stream-add" title={t('streamingSso.myVideoStreamTitle')} description={t('streamingSso.customStreamBlurb')}>
+        <Button
+          variant="primary"
+          icon={Plus}
+          fullWidthOnPhone
+          onClick={() => {
+            const hls = providers.data?.find((p) => p.id === 'custom-hls');
+            if (hls) setConnectModalProvider(hls);
+          }}
+        >
+          {t('streamingSso.addCustomStream')}
+        </Button>
         {/* Netflix & co. and a provider's own licensed box are not choices
             here (owner, 2026-10-24: show only what really connects). */}
         <p className="text-[12px] text-slate-500 mt-3 leading-relaxed" data-testid="streaming-not-listed">
           {t('settings.cc.integrations.notListed')}
         </p>
-      </section>
+      </EditorSection>
 
       {/* Connections */}
-      <section>
-        <h2 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">{t('streamingSso.yourConnections')}</h2>
+      <EditorSection id="stream-connections" title={t('streamingSso.yourConnections')}>
         {connections.isLoading ? (
           <div className="flex justify-center py-8"><Loader2 className="w-5 h-5 animate-spin text-slate-400" /></div>
         ) : connections.data && connections.data.length > 0 ? (
-          <div className="grid gap-3">
+          <div className="divide-y divide-slate-200">
             {connections.data.map((c) => (
               <ConnectionRow
                 key={c.id}
@@ -253,11 +248,11 @@ export default function StreamingSettingsPage() {
             ))}
           </div>
         ) : (
-          <div className="rounded-xl border-2 border-dashed border-slate-200 bg-white p-6 text-center text-sm text-slate-500">
+          <p className="text-[13px] leading-[19px] text-slate-600">
             {t('streamingSso.noConnections')}
-          </div>
+          </p>
         )}
-      </section>
+      </EditorSection>
 
       {/* Connect modal */}
       {connectModalProvider && (
@@ -295,32 +290,30 @@ function ConnectionRow({ connection, channelCount, onPickChannels, onDisconnect 
   onDisconnect: () => void;
 }) {
   const t = useTranslations();
-  const statusColor =
-    connection.status === 'ACTIVE' ? 'text-emerald-700 bg-emerald-50 border-emerald-200' :
-    connection.status === 'PENDING' ? 'text-amber-700 bg-amber-50 border-amber-200' :
-    'text-rose-700 bg-rose-50 border-rose-200';
+  const statusKind: SettingsStatusKind =
+    connection.status === 'ACTIVE' ? 'connected' :
+    connection.status === 'PENDING' ? 'attention' :
+    'blocked';
 
   return (
-    <div className="flex items-center gap-3 p-4 bg-white rounded-xl border border-slate-200 shadow-sm hover:border-indigo-200 transition-colors">
+    <div className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
       <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-violet-500 to-fuchsia-500 flex items-center justify-center text-white font-bold text-lg flex-shrink-0">
         {connection.providerName.charAt(0)}
       </div>
       <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="font-bold text-slate-800">{connection.displayName || connection.providerName}</span>
-          <span className={`text-[10px] px-2 py-0.5 rounded-full border font-bold uppercase tracking-wider ${statusColor}`}>
-            {connection.status}
-          </span>
+          <StatusPill kind={statusKind} label={t('billingCommerce.posStatusLabel', { status: connection.status })} />
         </div>
         <div className="text-xs text-slate-500 mt-0.5">
           {t('streamingSso.channelsPicked', { count: channelCount })}
           {connection.statusReason && <span className="ml-2 text-rose-600">· {connection.statusReason}</span>}
         </div>
       </div>
-      <button onClick={onPickChannels} className="px-3 py-1.5 text-xs font-bold rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100">
+      <button onClick={onPickChannels} className={settingsButtonClass('secondary')}>
         {t('streamingSso.pickChannels')}
       </button>
-      <button onClick={onDisconnect} aria-label={t('streamingSso.disconnect')} className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600">
+      <button onClick={onDisconnect} aria-label={t('streamingSso.disconnect')} className="w-11 h-11 grid place-items-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600">
         <Trash2 className="w-4 h-4" />
       </button>
     </div>
@@ -416,7 +409,7 @@ function ConnectModal({ provider, onClose, onConnected }: { provider: Provider; 
 
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <button type="button" aria-label="Close provider connection" className="absolute inset-0 cursor-default" onClick={onClose} />
+      <button type="button" aria-label={t('streamingSso.closeConnect')} className="absolute inset-0 cursor-default" onClick={onClose} />
       <div role="dialog" aria-modal="true" className="relative z-10 bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[85dvh] overflow-y-auto p-6 space-y-4">
         <div className="flex items-start justify-between">
           <div className="flex items-center gap-3">
@@ -426,7 +419,7 @@ function ConnectModal({ provider, onClose, onConnected }: { provider: Provider; 
               <p className="text-xs text-slate-500">{provider.blurb}</p>
             </div>
           </div>
-          <button onClick={onClose} aria-label="Close provider connection" className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
+          <button onClick={onClose} aria-label={t('streamingSso.closeConnect')} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
         </div>
 
         {provider.docsUrl && (
@@ -467,7 +460,7 @@ function ConnectModal({ provider, onClose, onConnected }: { provider: Provider; 
           {provider.auth === 'customHls' && (
             <>
               <Field label={t('streamingSso.playbackUrlLabel')} placeholder="https://example.com/live.m3u8" value={credentials.playbackUrl || ''} onChange={(v) => setCredentials({ ...credentials, playbackUrl: v })} />
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[12px] text-slate-500">
                 {t('streamingSso.customHlsCertify')}
               </p>
             </>
@@ -496,13 +489,13 @@ function ConnectModal({ provider, onClose, onConnected }: { provider: Provider; 
         )}
 
         <div className="flex gap-2 justify-end pt-2">
-          <button onClick={onClose} className="px-4 py-2 text-sm font-bold rounded-lg text-slate-600 hover:bg-slate-50">
+          <button onClick={onClose} className={settingsButtonClass('secondary')}>
             {t('streamingSso.cancel')}
           </button>
           <button
             onClick={submit}
             disabled={submitting || provider.auth === 'oauth2' || !agreed}
-            className="px-4 py-2 text-sm font-bold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2"
+            className={settingsButtonClass('primary')}
           >
             {submitting && <Loader2 className="w-3 h-3 animate-spin" />}
             {t('streamingSso.connect')}
@@ -639,14 +632,14 @@ function ChannelPickerModal({ connection, onClose, onChanged }: {
 
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <button type="button" aria-label="Close channel picker" className="absolute inset-0 cursor-default" onClick={onClose} />
+      <button type="button" aria-label={t('streamingSso.closeChannelPicker')} className="absolute inset-0 cursor-default" onClick={onClose} />
       <div role="dialog" aria-modal="true" className="relative z-10 bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[85dvh] overflow-y-auto">
         <div className="p-6 border-b border-slate-100 flex items-start justify-between">
           <div>
             <h2 className="text-lg font-bold text-slate-800">{t('streamingSso.channelsForProvider', { provider: connection.providerName })}</h2>
             <p className="text-xs text-slate-500 mt-1">{t('streamingSso.pickChannelsForWidget', { count: pickedExternalIds.size })}</p>
           </div>
-          <button onClick={onClose} aria-label="Close channel picker" className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
+          <button onClick={onClose} aria-label={t('streamingSso.closeChannelPicker')} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
         </div>
 
         <div className="p-6 space-y-6">
@@ -689,7 +682,7 @@ function ChannelPickerModal({ connection, onClose, onChanged }: {
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="font-bold text-slate-800 text-sm truncate">{p.title}</div>
-                        {p.description && <div className="text-[11px] text-slate-500 truncate">{p.description}</div>}
+                        {p.description && <div className="text-[12px] text-slate-500 truncate">{p.description}</div>}
                       </div>
                       {picked ? <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" /> : <Plus className="w-5 h-5 text-indigo-500 flex-shrink-0" />}
                     </button>
@@ -706,7 +699,7 @@ function ChannelPickerModal({ connection, onClose, onChanged }: {
             <div className="space-y-2">
               <Field words label={t('streamingSso.title')} placeholder={t('streamingSso.channelTitlePlaceholder')} value={manualTitle} onChange={setManualTitle} />
               <Field label={t('streamingSso.url')} placeholder="https://media.example.com/live/playlist.m3u8" value={manualUrl} onChange={(v) => { setManualUrl(v); setValidationState(null); }} />
-              <p className="text-[11px] text-slate-500">{t('streamingSso.licensedHlsHelp')}</p>
+              <p className="text-[12px] text-slate-500">{t('streamingSso.licensedHlsHelp')}</p>
               {/* 2026-05-25 streaming-overhaul — server-side
                   embeddability probe result. Blocks save when the
                   channel is provably not playable (YouTube Error 153,
@@ -750,7 +743,7 @@ function ChannelPickerModal({ connection, onClose, onChanged }: {
               <button
                 onClick={handleManualAdd}
                 disabled={!manualUrl || pick.isPending || validationState?.kind === 'checking'}
-                className="px-4 py-2 text-sm font-bold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 inline-flex items-center gap-2"
+                className={settingsButtonClass('primary')}
               >
                 <Plus className="w-4 h-4" /> {t('streamingSso.addChannel')}
               </button>
@@ -767,7 +760,7 @@ function ChannelPickerModal({ connection, onClose, onChanged }: {
                   <div key={c.id} className="flex items-center gap-3 p-3 bg-emerald-50 border border-emerald-200 rounded-lg">
                     <div className="flex-1 min-w-0">
                       <div className="font-bold text-slate-800 text-sm">{c.title}</div>
-                      {c.description && <div className="text-[11px] text-slate-500 truncate">{c.description}</div>}
+                      {c.description && <div className="text-[12px] text-slate-500 truncate">{c.description}</div>}
                     </div>
                     <button onClick={() => unpick.mutate(c.id)} aria-label={t('streamingSso.remove')} className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-100 hover:text-rose-600">
                       <Trash2 className="w-4 h-4" />
@@ -796,69 +789,13 @@ function Field({ label, value, onChange, placeholder, words = false }: { label: 
         value={value}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
-        className="mt-1 w-full px-3 py-2 text-sm rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-300"
+        className={cn(settingsControlClass, 'mt-1')}
       />
     </label>
   );
 }
 
 // ─── Bridge setup wizard ────────────────────────────────────────────────
-// ─── Quick Start card ──────────────────────────────────────────────────
-//
-// One of the cards in the "what do you want to play?" hero at
-// the top of /settings/streaming. Each card is one CTA — no nested
-// drilldowns. The visual tone (emerald / rose / indigo / etc) is keyed
-// to the action's complexity so the easiest paths read as the most
-// inviting:
-//   • rose / indigo — paste-URL forms
-//   • violet — licensed provider adapter pending
-//   • amber — closed platform / explainer
-//   • sky — approved external provider device
-const TONE_STYLES: Record<string, { bg: string; ring: string; iconBg: string; iconText: string; badge: string; cta: string }> = {
-  emerald: { bg: 'bg-emerald-50/60', ring: 'border-emerald-200 hover:border-emerald-400', iconBg: 'bg-emerald-100', iconText: 'text-emerald-700', badge: 'bg-emerald-100 text-emerald-800', cta: 'bg-emerald-600 hover:bg-emerald-700' },
-  rose:    { bg: 'bg-rose-50/60',    ring: 'border-rose-200 hover:border-rose-400',       iconBg: 'bg-rose-100',    iconText: 'text-rose-700',    badge: 'bg-rose-100 text-rose-800',       cta: 'bg-rose-600 hover:bg-rose-700' },
-  indigo:  { bg: 'bg-indigo-50/60',  ring: 'border-indigo-200 hover:border-indigo-400',   iconBg: 'bg-indigo-100',  iconText: 'text-indigo-700',  badge: 'bg-indigo-100 text-indigo-800',   cta: 'bg-indigo-600 hover:bg-indigo-700' },
-  violet:  { bg: 'bg-violet-50/60',  ring: 'border-violet-200 hover:border-violet-400',   iconBg: 'bg-violet-100',  iconText: 'text-violet-700',  badge: 'bg-violet-100 text-violet-800',   cta: 'bg-violet-600 hover:bg-violet-700' },
-  amber:   { bg: 'bg-amber-50/60',   ring: 'border-amber-200 hover:border-amber-400',     iconBg: 'bg-amber-100',   iconText: 'text-amber-700',   badge: 'bg-amber-100 text-amber-800',     cta: 'bg-amber-600 hover:bg-amber-700' },
-  sky:     { bg: 'bg-sky-50/60',     ring: 'border-sky-200 hover:border-sky-400',         iconBg: 'bg-sky-100',     iconText: 'text-sky-700',     badge: 'bg-sky-100 text-sky-800',         cta: 'bg-sky-600 hover:bg-sky-700' },
-};
-function QuickStartCard({
-  tone, icon, badge, title, blurb, cta, disabled, onClick,
-}: {
-  tone: 'emerald' | 'rose' | 'indigo' | 'violet' | 'amber' | 'sky';
-  icon: React.ReactNode;
-  badge: string;
-  title: string;
-  blurb: string;
-  cta: string;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  const t = TONE_STYLES[tone];
-  return (
-    <div className={`rounded-xl border-2 p-4 flex flex-col gap-3 transition-all shadow-sm hover:shadow-md ${t.bg} ${t.ring}`}>
-      <div className="flex items-start justify-between gap-2">
-        <div className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${t.iconBg} ${t.iconText}`}>
-          {icon}
-        </div>
-        <span className={`text-[9px] font-bold tracking-wider uppercase px-2 py-0.5 rounded ${t.badge}`}>{badge}</span>
-      </div>
-      <div className="flex-1">
-        <h3 className="text-sm font-bold text-slate-900">{title}</h3>
-        <p className="text-[11px] text-slate-600 leading-relaxed mt-1">{blurb}</p>
-      </div>
-      <button
-        type="button"
-        onClick={onClick}
-        disabled={disabled}
-        className={`w-full text-xs font-bold rounded-lg py-2 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${t.cta}`}
-      >
-        {cta}
-      </button>
-    </div>
-  );
-}
-
 // ─── "Why can't I just paste my Hulu password?" explainer ──────────────
 //
 // Operator-friendly answer to the FAQ that comes up the moment they look

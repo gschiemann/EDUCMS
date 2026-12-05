@@ -12,6 +12,7 @@
  *
  * Admin-only by placement (the page's RoleGate) — the same roles the ai-packs endpoints allow.
  */
+import { EditorSection } from '@/components/settings/shell/primitives';
 import { useState } from 'react';
 import { Layers } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
@@ -30,16 +31,12 @@ export function AiBoardsCard() {
   const showPurchases = purchases.length > 0 || allowance.data?.purchaseEnabled === true;
 
   return (
-    <section data-testid="ai-boards-card" className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
-      <div className="flex items-center gap-2">
-        <Layers className="h-4 w-4 text-violet-500" aria-hidden />
-        <h2 className="font-bold text-slate-800">{t('credits.card.title')}</h2>
-      </div>
-      <p className="text-sm text-slate-500">{t('credits.card.description')}</p>
+    <EditorSection id="ai-boards" title={t('credits.card.title')} description={t('credits.card.description')}>
+      <div data-testid="ai-boards-card" className="space-y-3">
       <AiBoardsLeft onBuy={() => setBuying(true)} className="text-[13px]" />
       {showPurchases && (
         <div className="border-t border-slate-100 pt-3">
-          <h3 className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{t('credits.card.purchases')}</h3>
+          <h3 className="text-[12px] font-bold uppercase tracking-wide text-slate-500">{t('credits.card.purchases')}</h3>
           {purchases.length === 0 ? (
             <p className="mt-1.5 text-xs text-slate-500">{t('credits.card.noPurchases')}</p>
           ) : (
@@ -60,6 +57,7 @@ export function AiBoardsCard() {
         </div>
       )}
       {buying && <BuyBoardsSheet packs={allowance.data?.packs ?? []} onClose={() => setBuying(false)} />}
-    </section>
+      </div>
+    </EditorSection>
   );
 }
