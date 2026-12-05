@@ -75,6 +75,7 @@ Notes for IT:
 
 ## Troubleshooting
 
-- **Code doesn't work**: Pairing codes are short-lived. Read the code that is on the screen right now (it can change if the player restarts) and enter that one.
+- **Code doesn't work**: Read the code that is on the screen right now and enter that one — the code can change when the player restarts or registers again.
+- **Treat a visible code like a key**: a pairing code does not expire on a timer; it stays valid until the screen is paired. Pair a new screen soon after you switch it on, and do not leave an unpaired screen showing its code in a public place.
 - **Screen shows "Unpaired" or sits on "Connecting…"**: a firewall or content filter is almost always blocking one of the hosts listed under [Network requirements for IT](#network-requirements-for-it). Allowing only `venue-os.app` is not enough.
 - **Screen is blank**: No schedule applies right now. Assign a default template from the screen's detail page.
