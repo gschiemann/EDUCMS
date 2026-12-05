@@ -52,7 +52,7 @@ import {
 import {
   useHardwareCatalog, useLatestPlayerVersion, useScreenDeviceInventory,
   useCreateScreenFace, useScreenFaces, useSetScreenFaceMode,
-  useSetScreenCanvas, useSetScreenConsoleProfile, useSetScreenHardwareModel,
+  useSetScreenCanvas, useSetScreenConsoleProfile, useSetScreenLedFold, useSetScreenHardwareModel,
   useSetScreenOrientation, useSetScreenSyncOffset, useSyncTrimSuggestions,
   useTenantPosterStandard,
 } from '@/hooks/use-api';
@@ -598,6 +598,50 @@ function LedCanvasSection({ screen, readOnly }: { screen: any; readOnly?: boolea
           Canvas override set on non-LED hardware — "Off" clears it.
         </div>
       )}
+
+      {isLedHardware && <LedFoldControl screen={screen} readOnly={readOnly} />}
+    </div>
+  );
+}
+
+/**
+ * Folded LED poster (2026-12-05) — a foldable poster folds top-to-bottom into
+ * an A-frame: the top half faces side A, the bottom half faces side B upside
+ * down. The controller cannot sense it, so it is stated here
+ * (`Screen.config.ledFold`). Folded, every alert is drawn on both halves;
+ * everyday content is the operator's two-half template. Taurus-safe markup is
+ * not required here (dashboard), but no flex `gap` is used anyway.
+ */
+function LedFoldControl({ screen, readOnly }: { screen: any; readOnly?: boolean }) {
+  const t = useTranslations();
+  const setFold = useSetScreenLedFold();
+  const folded = !!(screen?.config && typeof screen.config === 'object' && (screen.config as any).ledFold === 'FOLDED');
+  const pick = (next: boolean) => {
+    if (readOnly || next === folded) return;
+    setFold.mutate({ id: screen.id, folded: next });
+  };
+  const btn = (active: boolean) =>
+    `px-2 py-0.5 rounded text-[10px] font-semibold border mr-1 ${
+      active ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+    } disabled:opacity-50 disabled:cursor-not-allowed`;
+  return (
+    <div className="mt-2.5" data-testid="led-fold-control">
+      <div className="flex items-center flex-wrap">
+        <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 mr-1.5">{t('screens.ledFoldLabel')}</span>
+        <button type="button" disabled={readOnly || setFold.isPending} aria-pressed={!folded} className={btn(!folded)} onClick={() => pick(false)}>
+          {t('screens.ledFoldUnfolded')}
+        </button>
+        <button type="button" disabled={readOnly || setFold.isPending} aria-pressed={folded} className={btn(folded)} onClick={() => pick(true)}>
+          {t('screens.ledFoldFolded')}
+        </button>
+        {setFold.isPending && <span className="text-[10px] text-slate-400">{t('screens.ledFoldSaving')}</span>}
+        {setFold.isError && <span className="text-[10px] text-red-600">{t('screens.ledFoldSaveError')}</span>}
+      </div>
+      <div className="text-[10px] text-slate-500 mt-1">
+        {folded
+          ? t('screens.ledFoldHelpFolded')
+          : t('screens.ledFoldHelpUnfolded')}
+      </div>
     </div>
   );
 }

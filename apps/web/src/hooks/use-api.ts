@@ -887,6 +887,59 @@ export function useSetScreenConsoleProfile() {
 }
 
 /**
+ * Folded LED poster (2026-12-05) — `Screen.config.ledFold`: 'FOLDED' or null
+ * (unfolded). The API merges just this key (apps/api screen-fold.ts); the
+ * player then draws every alert on both halves. Same optimistic pattern as
+ * useSetScreenConsoleProfile, so sibling config (wiring, console) survives.
+ */
+export function useSetScreenLedFold() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, folded }: { id: string; folded: boolean }) =>
+      apiFetch(`/screens/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ config: { ledFold: folded ? 'FOLDED' : null } }),
+      }),
+    onMutate: async ({ id, folded }) => {
+      await Promise.all([
+        qc.cancelQueries({ queryKey: ['screens'] }),
+        qc.cancelQueries({ queryKey: ['screen-groups'] }),
+      ]);
+      const prevScreens = qc.getQueryData<any>(['screens']);
+      const prevGroups = qc.getQueryData<any>(['screen-groups']);
+      const apply = (s: any) => {
+        if (s?.id !== id) return s;
+        const config = { ...(s.config && typeof s.config === 'object' ? s.config : {}) };
+        if (folded) config.ledFold = 'FOLDED';
+        else delete config.ledFold;
+        return { ...s, config };
+      };
+      qc.setQueryData<any>(['screens'], (old: any) => {
+        if (Array.isArray(old)) return old.map(apply);
+        if (Array.isArray(old?.screens)) return { ...old, screens: old.screens.map(apply) };
+        return old;
+      });
+      qc.setQueryData<any>(['screen-groups'], (old: any) => {
+        if (!Array.isArray(old)) return old;
+        return old.map((g: any) => ({
+          ...g,
+          screens: Array.isArray(g?.screens) ? g.screens.map(apply) : g?.screens,
+        }));
+      });
+      return { prevScreens, prevGroups };
+    },
+    onError: (_e, _v, ctx) => {
+      if (ctx?.prevScreens !== undefined) qc.setQueryData(['screens'], ctx.prevScreens);
+      if (ctx?.prevGroups !== undefined) qc.setQueryData(['screen-groups'], ctx.prevGroups);
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['screens'] });
+      qc.invalidateQueries({ queryKey: ['screen-groups'] });
+    },
+  });
+}
+
+/**
  * Double-sided displays (2026-09-16) — add a second side to a display.
  *
  * One face = one `Screen` row, so the new side appears in every picker, every

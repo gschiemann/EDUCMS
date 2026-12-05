@@ -481,3 +481,33 @@ describe('the staged system board IS the manifest board', () => {
     ).toBe('video/quicktime');
   });
 });
+
+describe('systemEmergencyBoard — a folded LED poster reads on both sides (2026-12-05)', () => {
+  const base = { type: 'LOCKDOWN', severity: 'CRITICAL', isDrill: false, isPortrait: true, canvasW: 320, canvasH: 1080 };
+
+  it('unfolded is unchanged: one full-canvas zone', () => {
+    const b = systemEmergencyBoard(base);
+    expect(b.template.zones).toHaveLength(1);
+    expect(b.template.zones[0]).toMatchObject({ id: 'emergency-zone', x: 0, y: 0, width: 100, height: 100 });
+    expect(systemEmergencyBoard({ ...base, folded: false })).toEqual(b);
+  });
+
+  it('folded draws the same message twice: top half upright, bottom half rotated 180°', () => {
+    const b = systemEmergencyBoard({ ...base, folded: true });
+    const [a, back] = b.template.zones as any[];
+    expect(b.template.zones).toHaveLength(2);
+    expect(a).toMatchObject({ x: 0, y: 0, width: 100, height: 50, widgetType: 'TEXT' });
+    expect(back).toMatchObject({ x: 0, y: 50, width: 100, height: 50, widgetType: 'TEXT' });
+    expect(a.defaultConfig._zoneRotation).toBeUndefined();
+    expect(back.defaultConfig._zoneRotation).toBe(180);
+    expect(back.defaultConfig.content).toBe(a.defaultConfig.content);
+    expect(a.id).not.toBe(back.id);
+    // The canvas is the whole poster; only the layout changes.
+    expect(b.template.screenWidth).toBe(320);
+    expect(b.template.screenHeight).toBe(1080);
+  });
+
+  it('folding changes the content revision, so the player re-applies the board', () => {
+    expect(systemEmergencyBoard({ ...base, folded: true }).contentRev).not.toBe(systemEmergencyBoard(base).contentRev);
+  });
+});

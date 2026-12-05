@@ -85,6 +85,7 @@
  */
 
 import { nativeFireChecked } from './nativeBridge';
+import { readLedFold } from './ledFold';
 
 /** Method name on the APK's native bridge. Must match the Kotlin side. */
 export const DISPLAY_EMERGENCY_HOLD_METHOD = 'displayEmergencyHold';
@@ -273,7 +274,10 @@ export function signalDisplayEmergencyHold(active: boolean, force = false, reque
   // The live-manifest scope covers this one call only (see liveManifestHold).
   const liveScope = liveManifestScope;
   liveManifestScope = null;
-  const isBanner = requestedBanner && !bannerRefused;
+  // 2026-12-05 — a folded LED poster (ledFold.tsx) has no single "top": a
+  // banner would read on side A only. Every banner there is a full hold and
+  // the overlay draws the full presentation on both halves.
+  const isBanner = requestedBanner && !bannerRefused && !readLedFold();
   // A live no-alert manifest ends any page-local native-held suppression,
   // whatever the device does with the release below.
   if (!active) noteNativeEmergencyHeld(false);

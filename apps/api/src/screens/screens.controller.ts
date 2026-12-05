@@ -282,6 +282,7 @@ import { ADMIN_ROLES_FOR_SCREEN_SECRETS } from '../security/screen-secrets';
 // shared list of typed-name fields.
 import { redactTypedStudentNames } from '../sports/typed-student-names';
 import { assertSupportReach, hasSupportReach } from '../support-access/support-access.context';
+import { isValidLedFoldInput, isLedFolded, ledFoldManifestField } from './screen-fold';
 // SDW-01 (2026-11-23): the manifest is the one screens route on the guard
 // surface that answers a screen with no tenant (see getManifest).
 import { AllowUnpairedDevice } from '../security/allow-unpaired-device.decorator';
@@ -4563,7 +4564,20 @@ export class ScreensController {
       'hdmiInSource',    // EP6N HDMI input passthrough (reserved)
       'audioOut',        // future per-screen audio routing (reserved)
       'usbLayout',       // future USB peripheral mapping (reserved)
+      'ledFold',         // 2026-12-05 — 'FOLDED' for a folded LED poster
+                         //   (screen-fold.ts); null clears it. Alerts are
+                         //   then drawn on both halves.
     ]);
+    if (
+      body.config && typeof body.config === 'object' && !Array.isArray(body.config)
+      && 'ledFold' in body.config
+      && !isValidLedFoldInput((body.config as Record<string, unknown>).ledFold)
+    ) {
+      throw new HttpException(
+        { code: 'SCREEN_CONFIG_INVALID', message: "config.ledFold must be 'FOLDED' or null" },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
 
     let mergedConfig: Record<string, unknown> | null | undefined = undefined;
     if (body.config !== undefined) {
@@ -7658,6 +7672,7 @@ export class ScreensController {
             isPortrait,
             canvasW: screen.canvasW,
             canvasH: screen.canvasH,
+            folded: isLedFolded((screen as any).config),
             textBlob: activeScreenOverride?.textBlob ?? null,
             scopeNote: activeScreenOverride?.scopeNote ?? null,
           })];
@@ -7719,6 +7734,8 @@ export class ScreensController {
           // Life-safety: an alert that doesn't fit is an alert unseen.
           canvasW: (screen as any).canvasW ?? null,
           canvasH: (screen as any).canvasH ?? null,
+          // 2026-12-05 — folded LED poster flag (screen-fold.ts); absent unless folded.
+          ...ledFoldManifestField((screen as any).config),
           posterStandard: manifestPosterStandard((screen as any).tenant),
           repeats: (screen as any).repeats ?? 1,
           // 2026-05-27 — EP6N GPIO output state. The player applies
@@ -7810,6 +7827,8 @@ export class ScreensController {
           // canvas-aware synthetic-template sizing in buildScoreboardManifest.
           canvasW: (screen as any).canvasW ?? null,
           canvasH: (screen as any).canvasH ?? null,
+          // 2026-12-05 — folded LED poster flag (screen-fold.ts); absent unless folded.
+          ...ledFoldManifestField((screen as any).config),
           posterStandard: manifestPosterStandard((screen as any).tenant),
           // 2026-10-24 — the screen's effective time zone (static columns
           // only; see the full-manifest copy below for the contract).
@@ -8126,6 +8145,8 @@ export class ScreensController {
         orientation: resolveManifestOrientation((screen as any).orientation, (screen as any).resolution, (screen as any).hardwareModel),
         canvasW: (screen as any).canvasW ?? null,
         canvasH: (screen as any).canvasH ?? null,
+        // 2026-12-05 — folded LED poster flag (screen-fold.ts); absent unless folded.
+        ...ledFoldManifestField((screen as any).config),
         // 2026-09-01 — the tenant's standard LED poster size; the player's
         // poster-canvas rule reads it (see manifestPosterStandard).
         posterStandard: manifestPosterStandard((screen as any).tenant),
@@ -8199,6 +8220,8 @@ export class ScreensController {
       resolution: (screen as any).resolution ?? null,
       canvasW: (screen as any).canvasW ?? null,
       canvasH: (screen as any).canvasH ?? null,
+      // 2026-12-05 — folded LED poster flag (screen-fold.ts); absent unless folded.
+      ...ledFoldManifestField((screen as any).config),
       manifestOrientation: resolveManifestOrientation(
         (screen as any).orientation,
         (screen as any).resolution,
@@ -8444,6 +8467,8 @@ export class ScreensController {
       // the new value within ~150ms of the operator's tap.
       canvasW: (screen as any).canvasW ?? null,
       canvasH: (screen as any).canvasH ?? null,
+      // 2026-12-05 — folded LED poster flag (screen-fold.ts); absent unless folded.
+      ...ledFoldManifestField((screen as any).config),
       // 2026-05-26 — content tile-repeat count for ribbons. Default 1
       // = no tiling. > 1 = player wraps content in flex grid with N
       // children, each rendering same template at canvasW/repeats.
@@ -9101,6 +9126,8 @@ export class ScreensController {
         // orientation with the manifest's own rule (emergency-layout.ts).
         canvasW: true,
         canvasH: true,
+        // 2026-12-05 — a folded poster stages the two-sided system board.
+        config: true,
         orientation: true,
         resolution: true,
         faceOfScreenId: true,
@@ -9315,6 +9342,7 @@ export class ScreensController {
             isPortrait: stagingIsPortrait,
             canvasW: (screen as any).canvasW,
             canvasH: (screen as any).canvasH,
+            folded: isLedFolded((screen as any).config),
           });
         }
       }
