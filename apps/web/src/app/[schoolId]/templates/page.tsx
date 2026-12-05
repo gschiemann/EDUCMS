@@ -2665,7 +2665,7 @@ export default function TemplatesPage() {
                       ? (aiSetMode ? tAi('dialog.setReadySub') : tAi('dialog.pickSub'))
                       : aiPhase === 'confirm'
                         ? tAi('dialog.confirmSub')
-                        : (aiIntakeMode === 'chat' ? tAi('dialog.chatSub') : tAi('dialog.formSub'))}
+                        : (aiIntakeMode === 'chat' ? tAi('dialog.chatSub') : tAi('guidedSubtitle'))}
                   </p>
                 </div>
               </div>

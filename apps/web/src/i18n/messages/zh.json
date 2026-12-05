@@ -3041,7 +3041,7 @@
       "phoneHide": "隐藏手机配对",
       "phoneQrAlt": "打开手机配对扫码器的二维码",
       "phoneScanTitle": "用手机扫描此码",
-      "phoneScanBody": "它会打开配对扫码器。然后用手机对准屏幕上显示的代码 —— 无需输入。",
+      "phoneScanBody": "它会在手机上打开配对页面。请在那里输入屏幕上显示的代码。",
       "copyPhoneLink": "复制手机配对链接"
     },
     "apk": {
@@ -4706,6 +4706,8 @@
     "exportCsv": "导出 CSV",
     "exportErrorTitle": "无法导出审计日志",
     "exportErrorMessage": "服务器返回状态 {status}。请稍后重试，若导出数据量很大，可缩小日期范围。",
+    "exportTruncatedTitle": "仅导出了最新的 {max} 条记录",
+    "exportTruncatedMessage": "你的筛选条件匹配的记录超过单个文件的上限，因此该文件只包含最新的 {max} 条。要获取更早的记录，请缩小日期范围后再次导出。",
     "from": "从",
     "to": "至",
     "actor": "操作者",
@@ -4801,7 +4803,8 @@
     "youtubeBlurb": "面向消费者的 YouTube 和 Twitch 嵌入并不是健身房授权节目。Vimeo 仅限客户自有或明确授权的媒体。",
     "connectYoutube": "连接 YouTube",
     "myVideoStreamTitle": "我自己的视频流",
-    "customStreamBlurb": "添加你拥有或明确获准分发的 HLS 网址。可访问的 .m3u8 网址本身不能证明场所播放权。",
+    "customStreamBlurb": "将摄像机、编码器或流媒体服务提供的流地址（.m3u8）保存一次，即可在任意看板的直播流小组件中选用。仅使用你拥有或获准播放的流——链接能播放并不代表拥有播放权。",
+    "embedLinkTip": "要显示 YouTube Live、Vimeo 或 Twitch 直播？无需在此设置——在看板编辑器的直播流小组件中粘贴其链接即可。",
     "addCustomStream": "添加自定义流",
     "backgroundMusicTitle": "背景音乐",
     "backgroundMusicBlurb": "Soundtrack、Rockbot 和 SoundMachine 是有效的商业音乐路径。VenueOS 的控制和元数据适配器尚未完成。",
@@ -4820,7 +4823,7 @@
     "disconnectConfirmTitle": "断开流媒体提供商的连接？",
     "disconnectConfirmMessage": "{provider} 将被断开连接，从该提供商选择的频道将停止播放。",
     "disconnect": "断开连接",
-    "noConnections": "尚未连接任何流媒体提供商。请在下方选择一个开始。",
+    "noConnections": "尚未保存任何流。使用上方的“添加自定义流”保存一个。",
     "availableProviders": "可用的提供商",
     "channelsPicked": "{count, plural, other {已选择 # 个频道}}",
     "pickChannels": "选择频道",
@@ -5020,6 +5023,10 @@
     "infoOnly": "仅供参考",
     "partnership": "合作",
     "selfServe": "可自行设置",
+    "oauthNotSetUp": "暂不可用",
+    "oauthNotSetUpBody": "此 VenueOS 服务尚未设置使用 {name} 登录。请联系支持团队，我们会为你开启。",
+    "oauthTestMode": "测试模式",
+    "oauthTestModeBody": "{name} 在此服务上连接的是其测试环境，因此真实的 {name} 账户暂时无法在这里登录。请联系支持团队切换到正式环境。",
     "realtimeBadge": "⚡ 实时",
     "multiLoc": "多门店",
     "connectProvider": "连接 {name}",
@@ -5119,7 +5126,7 @@
       "custom-webhook": "免费"
     },
     "toast": {
-      "intro": "输入您的 Toast API 信息。我们会查找您的门店，导入已发布的菜单，并让已连接的屏幕保持最新。",
+      "intro": "输入您的 Toast API 信息——即您申请 API 访问权限后 Toast 发放的客户端 ID 和密钥（可向您的 Toast 代表索取）。我们会查找您的门店，导入已发布的菜单，并让已连接的屏幕保持最新。",
       "clientId": "客户端 ID",
       "clientSecret": "客户端密钥",
       "advancedEndpoint": "高级：Toast API 地址",
@@ -5264,7 +5271,16 @@
       "pickSub": "根据你的想法生成的三个版本 — 点按任意一个可全屏预览，然后保存你喜欢的。",
       "confirmSub": "快速确认一下 — 在我设计展板之前，请确认我理解的内容。",
       "chatSub": "与 Concierge 聊天 — 分享一个网站或你喜欢的风格照片，它会与你一起设计。",
-      "formSub": "回答几个简单问题 — Claude 会为你起草，符合你场所的品牌风格。"
+      "formSub": "回答几个简单问题——AI 会按你场所的品牌风格为你起草。"
+    },
+    "guidedSubtitle": "回答几个简单问题——AI 会按你场所的品牌风格为你起草。",
+    "sparkle": {
+      "buttonTitle": "用 AI 生成",
+      "modalSubtitle": "AI 会写出 3 个选项。选一个，需要时再修改。",
+      "needCopy": "需要文案？让 AI 写 3 个选项。",
+      "needTicker": "需要滚动字幕？AI 起草 3 条。",
+      "needQuotes": "需要新的名言？AI 写 3 个选项。",
+      "hourlyLimit": "本小时的 AI 使用次数已达上限。请几分钟后再试。"
     }
   },
   "sportsTemplates": {
@@ -6849,7 +6865,8 @@
     "openTitle": "报告问题 (⌘⇧B)",
     "title": "报告问题",
     "subtitle": "我们会附上你屏幕上的内容，以便更快地提供帮助。",
-    "intro": "请告诉我们出了什么问题。我们会附上页面截图和你最近的操作，方便团队立即排查。",
+    "intro": "请告诉我们出了什么问题。我们会附上页面截图和你最近的操作。",
+    "processingNote": "你的报告（包括你的邮箱和所属组织）会先由 AI 服务阅读并分类，然后交给我们的团队。",
     "whatHappened": "发生了什么？",
     "optionalHelpful": "（选填，但很有帮助）",
     "placeholder": "我点击了保存，但没有任何反应，或者…",
@@ -9352,7 +9369,7 @@
   },
   "pairPhone": {
     "title": "配对屏幕",
-    "intro": "将手机摄像头对准屏幕设备上显示的二维码，或输入 6 位代码。",
+    "intro": "输入屏幕上显示的 6 位代码，或扫描控制台“配对屏幕”对话框中的配对二维码。",
     "cameraPreview": "摄像头预览",
     "startCamera": "启动摄像头",
     "pairing": "正在配对…",

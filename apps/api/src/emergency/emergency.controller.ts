@@ -13,6 +13,7 @@ import {
   BadRequestException,
   NotFoundException,
   ConflictException,
+  GoneException,
   Optional,
 } from '@nestjs/common';
 import type { Response } from 'express';
@@ -146,7 +147,6 @@ import {
 import {
   TriggerEmergencyInputSchema,
   ClearEmergencyInputSchema,
-  SosInputSchema,
   BroadcastInputSchema,
   MediaAlertInputSchema,
   sanitizeBannerOptions,
@@ -154,7 +154,6 @@ import {
 import type {
   TriggerEmergencyInput,
   ClearEmergencyInput,
-  SosInput,
   BroadcastInput,
   MediaAlertInput,
 } from '@cms/api-types';
@@ -2509,121 +2508,31 @@ export class EmergencyController {
   // ───────────────────────────────────────────────────────────
 
   /**
-   * Staff SOS trigger. Intentionally permissive on role — any authenticated
-   * user EXCEPT RESTRICTED_VIEWER can fire (covers teachers + non-admin
-   * staff who aren't provisioned for /trigger). RESTRICTED_VIEWER is
-   * read-only by definition and shouldn't have any panic capability.
+   * Staff SOS — sending one is turned off (2026-12-05). The route refuses every
+   * caller with 410 Gone before reading the body, and writes nothing: no
+   * EmergencyMessage, no push, no audit row (nothing happened to record).
+   * Nothing in the product calls it — no dashboard page, no /panic, no player,
+   * no APK (the search is recorded in
+   * docs/handoffs/2026-12-05-sos-route-scope.md).
    *
-   * Audit fix (#4): explicitly block RESTRICTED_VIEWER instead of relying
-   * on it never being deployed. Hold-to-trigger UX on the client + audit
-   * log per attempt remain the abuse mitigations.
+   * The guards are unchanged, so an unauthenticated caller still gets 401 and
+   * a role outside this list 403; everyone else gets 410.
+   *
+   * Rendering is unchanged: an SOS message already stored or pushed is still
+   * served by GET /emergency/messages and /status, drawn by the player, and
+   * ended by POST messages/:messageId/all-clear.
+   *
+   * To bring a staff SOS back, design it as its own change on the emergency
+   * path: the same authority as /trigger (admin roles or canTriggerPanic via
+   * @AllowPanicBypass), the same audit row, and a surface that calls it.
    */
   @Post('sos')
   @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN, AppRole.CONTRIBUTOR)
-  async triggerSos(
-    @Body(new ZodValidationPipe(SosInputSchema)) body: SosInput,
-    @Req() req: any,
-  ) {
-    const user = req.user || {};
-    const tenantId = user.schoolId || user.tenantId || user.districtId;
-    if (!tenantId) {
-      return { success: false, message: 'SOS rejected — user has no tenant context' };
-    }
-
-    // SECURITY: SSRF allowlist on the SOS voice clip — same reason as
-    // overridePayload.mediaUrl on /trigger.
-    assertAllowedEmergencyMediaUrl(body.voiceClipUrl, 'voiceClipUrl');
-
-    const messageId = `sos_${crypto.randomUUID()}`;
-    const severity = 'CRITICAL';
-    const expiresAt = new Date(Date.now() + 30 * 60 * 1000); // 30 min
-
-    // emergency-007 fix: even though SosInputSchema caps location at 500
-    // chars, it doesn't strip control characters. The string flows into
-    // (a) textBlob rendered onscreen, (b) AuditLog.details, (c) console
-    // and Sentry log lines. A `\r\n` injection could forge a fake log
-    // entry, splice arbitrary content into the screen overlay, or
-    // confuse downstream log-processing pipelines. Strip CR/LF/TAB and
-    // re-cap length defensively.
-    const safeLocation = body.location
-      ? String(body.location).replace(/[\r\n\t]/g, ' ').trim().slice(0, 500)
-      : null;
-
-    const textBlob = safeLocation
-      ? `SOS from ${user.email || 'staff'} — ${safeLocation}`
-      : `SOS from ${user.email || 'staff'}`;
-
-    // Wrap message + audit in one transaction so a failure in either
-    // one rolls both back — no orphan EmergencyMessage without audit,
-    // no audit row referencing a message that never persisted.
-    await this.prisma.client.$transaction([
-      this.prisma.client.emergencyMessage.create({
-        data: {
-          id: messageId,
-          tenantId,
-          triggeredByUserId: user.id || null,
-          type: 'SOS',
-          severity,
-          textBlob,
-          mediaUrls: null,
-          audioUrl: body.voiceClipUrl || null,
-          scopeType: 'tenant',
-          scopeId: tenantId,
-          expiresAt,
-        },
-      }),
-      this.prisma.client.auditLog.create({
-        data: {
-          action: 'SOS_TRIGGER',
-          targetType: 'tenant',
-          targetId: tenantId,
-          tenantId,
-          userId: user.id,
-          details: JSON.stringify({
-            messageId,
-            severity,
-            // emergency-007: sanitized location goes into the audit log so
-            // a malicious \r\n can't split log entries during forensic review.
-            location: safeLocation,
-            hasVoiceClip: !!body.voiceClipUrl,
-            triggerAt: new Date().toISOString(),
-          }),
-        },
-      }),
-    ]);
-
-    const signedMessage = this.signer.signMessage('SOS', {
-      messageId,
-      severity,
-      textBlob,
-      audioUrl: body.voiceClipUrl,
-      // emergency-007: signed payload also carries the sanitized version.
-      location: safeLocation,
-      triggeredBy: user.email || user.id,
-      expiresAt: Math.floor(expiresAt.getTime() / 1000),
+  triggerSos(): never {
+    throw new GoneException({
+      code: 'SOS_DISABLED',
+      message: 'Staff SOS cannot be sent. To raise an alert, use the emergency trigger.',
     });
-
-    const channel = `tenant:${tenantId}`;
-    // Move the revision so a screen on the cheap poll notices SOMETHING
-    // emergency-shaped happened. `active` is untouched: an SOS is a pushed
-    // message, not a tenant-wide manifest alert (the overlay's own
-    // `/emergency/messages` reconcile is what actually delivers it).
-    bumpTenantEmergencyEpoch({ redis: this.redisService }, tenantId);
-    try {
-      await this.redisService.publish(channel, signedMessage);
-    } catch (error) {
-      Sentry.withScope((s) => {
-        s.setTag('emergency.action', 'sos');
-        s.setTag('emergency.scopeType', 'tenant');
-        s.setUser({ id: user.id });
-        s.setExtra('messageId', messageId);
-        s.setExtra('channel', channel);
-        Sentry.captureException(error);
-      });
-      console.warn(`[Emergency] SOS redis publish failed for ${channel}. Falling back to HTTP polling. Error: ${error}`);
-    }
-
-    return { success: true, messageId, message: `SOS dispatched to ${channel}` };
   }
 
   /**

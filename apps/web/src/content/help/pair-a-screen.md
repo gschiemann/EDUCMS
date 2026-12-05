@@ -32,8 +32,8 @@ A browser screen plays the same content and receives the same alerts while its p
 
 The code is shown **on the screen**, and you enter it **in the dashboard**:
 
-1. **Start the player on the display.** On an Android display or a VenueOS media player, install and open the player app (the **Screens → Connect a screen** card has a download link and QR code). On a Chromebook or PC, open `https://venue-os.app/player` in the browser. Either way the screen shows a 6-character pairing code and a QR code.
-2. **Pair it in the dashboard.** Go to **Screens** and click **Pair Screen**, then type the code from the screen — or scan the QR code on the screen with your phone and confirm there.
+1. **Start the player on the display.** On an Android display or a VenueOS media player, install and open the player app (the **Screens → Connect a screen** card has a download link and QR code). On a Chromebook or PC, open `https://venue-os.app/player` in the browser. Either way the screen shows a 6-character pairing code.
+2. **Pair it in the dashboard.** Go to **Screens** and click **Pair Screen**, then type the code from the screen.
 3. Give the screen a name (for example "Front Entrance TV") and, optionally, a screen group, then click **Pair**.
 4. The display flips from the pairing code to a Connected splash, and its card in the dashboard goes **Online** within a few seconds.
 
@@ -75,6 +75,7 @@ Notes for IT:
 
 ## Troubleshooting
 
-- **Code doesn't work**: Pairing codes are short-lived. Read the code that is on the screen right now (it can change if the player restarts) and enter that one.
+- **Code doesn't work**: Read the code that is on the screen right now and enter that one — the code can change when the player restarts or registers again.
+- **Treat a visible code like a key**: a pairing code does not expire on a timer; it stays valid until the screen is paired. Pair a new screen soon after you switch it on, and do not leave an unpaired screen showing its code in a public place.
 - **Screen shows "Unpaired" or sits on "Connecting…"**: a firewall or content filter is almost always blocking one of the hosts listed under [Network requirements for IT](#network-requirements-for-it). Allowing only `venue-os.app` is not enough.
 - **Screen is blank**: No schedule applies right now. Assign a default template from the screen's detail page.

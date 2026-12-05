@@ -1,9 +1,10 @@
 "use client";
 
 /**
- * Mobile pairing page — scan the QR code shown on a screen device with a phone
- * camera to pair it without typing. Falls back to manual entry for iOS Safari
- * quirks where getUserMedia may be blocked on non-HTTPS origins.
+ * Mobile pairing page — type the code the screen shows, or scan the pairing
+ * QR the dashboard's Pair Screen dialog draws ("Scan instead with phone",
+ * a URL carrying ?code=). The screen itself draws no QR. Manual entry also
+ * covers iOS Safari, where getUserMedia may be blocked on non-HTTPS origins.
  */
 
 import { useEffect, useRef, useState } from 'react';

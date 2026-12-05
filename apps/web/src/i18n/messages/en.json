@@ -3041,7 +3041,7 @@
       "phoneHide": "Hide phone pairing",
       "phoneQrAlt": "QR code that opens the phone pairing scanner",
       "phoneScanTitle": "Scan this with your phone",
-      "phoneScanBody": "It opens the pairing scanner. Then point your phone at the code the screen is showing — no typing.",
+      "phoneScanBody": "It opens the pairing page on your phone. Type the code the screen is showing there.",
       "copyPhoneLink": "Copy the phone pairing link"
     },
     "apk": {
@@ -4706,6 +4706,8 @@
     "exportCsv": "Export CSV",
     "exportErrorTitle": "Couldn't export the audit log",
     "exportErrorMessage": "The server responded with status {status}. Try again in a moment, or narrow the date range if the export was very large.",
+    "exportTruncatedTitle": "Only the newest {max} entries were exported",
+    "exportTruncatedMessage": "Your filters match more entries than one file holds, so this file has the newest {max}. To get the older ones, narrow the dates and export again.",
     "from": "From",
     "to": "To",
     "actor": "Actor",
@@ -4801,7 +4803,8 @@
     "youtubeBlurb": "Consumer YouTube and Twitch embeds are not licensed gym programming. Vimeo is limited to customer-owned or explicitly licensed media.",
     "connectYoutube": "Connect YouTube",
     "myVideoStreamTitle": "My own video stream",
-    "customStreamBlurb": "Add an HLS URL you own or are explicitly licensed to distribute. A reachable .m3u8 URL alone does not prove venue rights.",
+    "customStreamBlurb": "Save a stream address (.m3u8) from your camera, encoder or streaming service once, then pick it in any board's Live Stream widget. Use only a stream you own or are licensed to show — a link that plays is not proof of rights.",
+    "embedLinkTip": "Showing a YouTube Live, Vimeo or Twitch stream? Nothing to set up here — paste its link into the Live Stream widget in the board builder.",
     "addCustomStream": "Add custom stream",
     "backgroundMusicTitle": "Background music",
     "backgroundMusicBlurb": "Soundtrack, Rockbot, and SoundMachine are valid business-music routes. VenueOS control and metadata adapters are not finished yet.",
@@ -4820,7 +4823,7 @@
     "disconnectConfirmTitle": "Disconnect streaming provider?",
     "disconnectConfirmMessage": "{provider} will be disconnected and channels picked from this provider will stop playing.",
     "disconnect": "Disconnect",
-    "noConnections": "No streaming providers connected yet. Pick one below to get started.",
+    "noConnections": "No saved streams yet. Use Add custom stream above to save one.",
     "availableProviders": "Available providers",
     "channelsPicked": "{count, plural, one {# channel picked} other {# channels picked}}",
     "pickChannels": "Pick channels",
@@ -5020,6 +5023,10 @@
     "infoOnly": "Info only",
     "partnership": "Partnership",
     "selfServe": "Set up yourself",
+    "oauthNotSetUp": "Not available yet",
+    "oauthNotSetUpBody": "Signing in with {name} is not set up on this VenueOS service yet. Contact support and we will turn it on.",
+    "oauthTestMode": "Test mode",
+    "oauthTestModeBody": "{name} is connected to its test environment on this service, so a live {name} account cannot sign in here yet. Contact support to switch it to live.",
     "realtimeBadge": "⚡ realtime",
     "multiLoc": "Multiple locations",
     "connectProvider": "Connect {name}",
@@ -5119,7 +5126,7 @@
       "custom-webhook": "Free"
     },
     "toast": {
-      "intro": "Enter your Toast API details. We find your stores, bring in the published menu, and keep connected screens up to date.",
+      "intro": "Enter your Toast API details — the client ID and secret Toast issues when you request API access (ask your Toast representative). We find your stores, bring in the published menu, and keep connected screens up to date.",
       "clientId": "Client ID",
       "clientSecret": "Client secret",
       "advancedEndpoint": "Advanced: Toast API address",
@@ -5264,7 +5271,16 @@
       "pickSub": "Three takes on your idea — tap any to preview full-screen, then save the ones you like.",
       "confirmSub": "One quick check — confirm what I heard before I design your boards.",
       "chatSub": "Chat with the Concierge — share a website or a photo of a look you like, and it designs it with you.",
-      "formSub": "Answer a few quick questions — Claude drafts it for you, on-brand for your venue."
+      "formSub": "Answer a few quick questions — AI drafts it for you, on-brand for your venue."
+    },
+    "guidedSubtitle": "Answer a few quick questions — AI drafts it for you, on-brand for your venue.",
+    "sparkle": {
+      "buttonTitle": "Generate with AI",
+      "modalSubtitle": "AI writes 3 options. Pick one, edit if needed.",
+      "needCopy": "Need copy? Let AI write 3 options.",
+      "needTicker": "Need a ticker line? AI drafts 3.",
+      "needQuotes": "Need fresh quotes? AI writes 3 options.",
+      "hourlyLimit": "You've reached this hour's AI limit. Try again in a few minutes."
     }
   },
   "sportsTemplates": {
@@ -6849,7 +6865,8 @@
     "openTitle": "Report a problem (⌘⇧B)",
     "title": "Report a problem",
     "subtitle": "We'll include what is on your screen so we can help faster.",
-    "intro": "Tell us what went wrong. We'll include a picture of the page and your recent activity so our team can look into it right away.",
+    "intro": "Tell us what went wrong. We'll include a picture of the page and your recent activity.",
+    "processingNote": "Your report, with your email and organization, is read first by an AI service that sorts it, then by our team.",
     "whatHappened": "What happened?",
     "optionalHelpful": "(optional but helpful)",
     "placeholder": "I clicked Save and nothing happened, or…",
@@ -9352,7 +9369,7 @@
   },
   "pairPhone": {
     "title": "Pair a Screen",
-    "intro": "Point your phone camera at the QR code shown on the screen device, or type the 6-character code.",
+    "intro": "Type the 6-character code shown on the screen, or scan the pairing QR code from the dashboard's Pair Screen dialog.",
     "cameraPreview": "Camera preview",
     "startCamera": "Start Camera",
     "pairing": "Pairing…",
