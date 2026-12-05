@@ -77,6 +77,16 @@ function looksLikeEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
+/**
+ * An address on a reserved `.invalid` domain (RFC 2606) can never receive
+ * mail, so it is a placeholder the person was never given — the owner account
+ * a claim link opens has one (customer console). That screen must not say
+ * "replace your temporary email and starter password" or show the address.
+ */
+export function isUndeliverablePlaceholder(email: string | null | undefined): boolean {
+  return /@[^\s@]+\.invalid$/i.test((email ?? '').trim());
+}
+
 type FieldErrors = { email?: string; confirmEmail?: string; password?: string; confirm?: string };
 
 /** What this account's setup asks for: the email AND a password, or the password only (S1). */
@@ -161,6 +171,8 @@ export function CredentialSetupGate() {
   }, [mode]);
 
   const placeholderEmail = user?.email ?? '';
+  // Opened from a claim link: nothing was handed over, there is nothing to replace.
+  const fromClaimLink = !passwordOnly && isUndeliverablePlaceholder(placeholderEmail);
 
   const validate = useMemo(
     () =>
@@ -440,9 +452,9 @@ export function CredentialSetupGate() {
           ) : (
           <>
           <p className="text-xs text-slate-600 leading-relaxed mb-5">
-            {passwordOnly ? t('passwordOnlyIntro') : t('intro')}
+            {passwordOnly ? t('passwordOnlyIntro') : fromClaimLink ? t('claimIntro') : t('intro')}
           </p>
-          {placeholderEmail && (
+          {placeholderEmail && !fromClaimLink && (
             <p className="-mt-3 mb-5 text-xs text-slate-500" data-testid="setup-signin-email">
               {passwordOnly ? t('signingInAsLabel') : t('temporaryEmailLabel')}{' '}
               <span className={`break-all ${passwordOnly ? 'font-semibold text-slate-800' : 'font-mono text-slate-500'}`}>{placeholderEmail}</span>

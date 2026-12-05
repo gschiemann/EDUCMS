@@ -31,7 +31,7 @@ import { bootMockPlayer, ok, playerIds, playerManifest } from './helpers/mock-pl
 test.use({ serviceWorkers: 'block', timezoneId: 'America/Chicago' });
 
 const SLIDES = 'img[data-slide-id]';
-const SPLASH = /Connecting to your CMS/;
+const SPLASH = /Connecting to VenueOS/;
 const NEW_BUNDLE = 'bbbbbbbbbbbb';
 
 type BundleUpdateState = {
@@ -115,7 +115,7 @@ async function installSampler(page: Page) {
         w.__eduCoverSamples!.push({
           t: Date.now(),
           cover: !!html.getAttribute('data-edu-update-cover'),
-          splashVisible: /Connecting to your CMS/.test(text) && vis !== 'hidden',
+          splashVisible: /Connecting to VenueOS/.test(text) && vis !== 'hidden',
           slides: document.querySelectorAll('img[data-slide-id]').length,
           marker: w.preservedDocument ?? null,
         });

@@ -15,7 +15,7 @@ describe('KioskSplash — network chip', () => {
     render(<KioskSplash mode="registering" />);
     expect(chip()).toHaveAttribute('data-edu-network-chip', 'checking');
     expect(chip()).toHaveTextContent('Checking…');
-    expect(screen.getByText(/Connecting to your CMS/)).toBeInTheDocument();
+    expect(screen.getByText(/Connecting to VenueOS/)).toBeInTheDocument();
   });
 
   it.each([
@@ -34,7 +34,7 @@ describe('KioskSplash — the network card', () => {
     render(<KioskSplash mode="registering" network={net({ status: 'offline', onOpenSettings: open })} />);
     expect(screen.getByRole('heading', { name: 'No network connection' })).toBeInTheDocument();
     expect(screen.getByText(/This screen isn.t connected to/)).toHaveTextContent("This screen isn't connected to Wi-Fi or Ethernet.");
-    expect(screen.queryByText(/Connecting to your CMS/)).toBeNull();
+    expect(screen.queryByText(/Connecting to VenueOS/)).toBeNull();
     const button = screen.getByRole('button', { name: 'Open network settings' });
     expect(button).toHaveFocus();
     fireEvent.click(button);
@@ -58,7 +58,7 @@ describe('KioskSplash — the network card', () => {
   it('never while an alert is up: card=false keeps the plain splash (the chip stays honest)', () => {
     render(<KioskSplash mode="registering" network={net({ status: 'offline', card: false, onOpenSettings: () => {} })} />);
     expect(card()).toBeNull();
-    expect(screen.getByText(/Connecting to your CMS/)).toBeInTheDocument();
+    expect(screen.getByText(/Connecting to VenueOS/)).toBeInTheDocument();
     expect(chip()).toHaveTextContent('Offline');
   });
 
@@ -109,5 +109,37 @@ describe('KioskSplash — the network card', () => {
     render(<KioskSplash mode="registering" network={net({ status: 'offline', onOpenSettings: () => {} })} />);
     expect(outside).toHaveFocus();
     outside.remove();
+  });
+});
+
+// The corner strip ("VP 1920×1080 LED … cfg✗") is an LED-canvas set-up aid:
+// shown on LED-canvas hardware or with ?debug=1, never on an ordinary screen.
+describe('KioskSplash — the canvas dimension strip', () => {
+  const strip = () => document.querySelector('[data-edu-canvas-strip]');
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  it('an ordinary screen shows no engineering text', () => {
+    render(<KioskSplash mode="registering" hardwareModel="goodview-ep6n" />);
+    expect(strip()).toBeNull();
+    // Rendered text only: the splash's <style> blocks name `data-led-cfg` selectors.
+    const clone = document.body.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll('style, script').forEach((n) => n.remove());
+    expect(clone.textContent).not.toMatch(/\bVP \d|cfg[✓✗]/);
+  });
+
+  it('an unknown screen shows none either', () => {
+    render(<KioskSplash mode="pairing" pairingCode="ABC123" />);
+    expect(strip()).toBeNull();
+  });
+
+  it('LED-canvas hardware keeps it (it is how the canvas is set up)', () => {
+    render(<KioskSplash mode="registering" hardwareModel="novastar-taurus" />);
+    expect(strip()).not.toBeNull();
+  });
+
+  it('?debug=1 shows it on any screen', () => {
+    window.history.replaceState(null, '', '/player?debug=1');
+    render(<KioskSplash mode="registering" />);
+    expect(strip()).not.toBeNull();
   });
 });

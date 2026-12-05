@@ -48,6 +48,7 @@ import {
 import { setupLinksCsv, setupLinksCsvFilename } from '@/lib/setup-links-csv';
 import { useUIStore } from '@/store/ui-store';
 import { canAssignRole } from '@/lib/role-assignment';
+import { inviteRoleOptions, isRoleRankRefusal, listedRoles, rowRoleOptions } from './people-roles';
 import { useTenantCopy } from '@/hooks/use-tenant-copy';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { EditorHead, EditorSection, StatusPill, ErrorSummary, HelpText } from '@/components/settings/shell/primitives';
@@ -60,7 +61,6 @@ import { PanicPhonesPanel } from '@/components/settings/people/PanicPhonesPanel'
 /** 2026-10-11 — user scoping applies to the location roles only (server: SCOPABLE_ROLES). */
 const SCOPABLE_ROLES = ['SCHOOL_ADMIN', 'CONTRIBUTOR', 'RESTRICTED_VIEWER'];
 
-const ROLES = ['SUPER_ADMIN', 'DISTRICT_ADMIN', 'SCHOOL_ADMIN', 'CONTRIBUTOR', 'RESTRICTED_VIEWER'] as const;
 
 const ROLE_TONE: Record<string, string> = {
   SUPER_ADMIN: 'bg-indigo-50 text-indigo-700 border-indigo-200',
@@ -94,6 +94,12 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
 
   const callerRole = useUIStore((s) => s.user?.role);
   const callerId = useUIStore((s) => s.user?.id);
+  // The platform operator's role is listed only to a caller who holds it, or
+  // when such a member is actually in this list (people-roles.ts).
+  const shownRoles = listedRoles(
+    callerRole,
+    (Array.isArray(users) ? users : []).map((u: { role?: string }) => u?.role),
+  );
 
   const inviteUser = useInviteUser();
   const createDirect = useCreateUserDirect();
@@ -396,7 +402,12 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
       }
       setNewEmail(''); setNewFirstName(''); setNewLastName('');
     } catch (err) {
-      setInviteStatus({ kind: 'err', message: (err as Error)?.message || t('settings.cc.people.inviteFailed') });
+      setInviteStatus({
+        kind: 'err',
+        message: isRoleRankRefusal(err)
+          ? t('settings.cc.people.roleRankRefused')
+          : (err as Error)?.message || t('settings.cc.people.inviteFailed'),
+      });
     }
   };
 
@@ -615,8 +626,9 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                 <label htmlFor="people-role" className="block text-[12px] font-medium text-slate-700 mb-1">{t('settings.cc.people.role')}</label>
                 <select id="people-role" aria-describedby="people-role-help" value={newRole} onChange={(e) => setNewRole(e.target.value)}
                   className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]">
-                  {/* SUPER_ADMIN is never offered from a tenant-scoped surface. */}
-                  {ROLES.filter((r) => r !== 'SUPER_ADMIN').map((r) => (
+                  {/* Only the roles the API lets this caller grant (strictly below
+                      their own rank); SUPER_ADMIN is never among them. */}
+                  {inviteRoleOptions(callerRole).map((r) => (
                     <option key={r} value={r}>{tenantCopy.roleLabel(r)}</option>
                   ))}
                 </select>
@@ -678,7 +690,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
             <select id="people-filter-role" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}
               className="w-full sm:w-auto min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]">
               <option value="ALL">{t('settings.cc.people.allRoles')}</option>
-              {ROLES.map((r) => <option key={r} value={r}>{tenantCopy.roleLabel(r)}</option>)}
+              {shownRoles.map((r) => <option key={r} value={r}>{tenantCopy.roleLabel(r)}</option>)}
             </select>
           </div>
           <div>
@@ -754,17 +766,21 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                           onChange={(e) => {
                             setRowError(null);
                             updateRole.mutate({ id: user.id, role: e.target.value }, {
-                              onError: (err: Error) => setRowError(err?.message || t('settings.cc.people.roleChangeFailed')),
+                              onError: (err: Error) => setRowError(
+                                isRoleRankRefusal(err)
+                                  ? t('settings.cc.people.roleRankRefused')
+                                  : err?.message || t('settings.cc.people.roleChangeFailed'),
+                              ),
                             });
                           }}
                           disabled={!manageable}
                           title={manageable ? undefined : t('settings.team.cannotManageHint')}
                           className={`w-auto max-w-full min-w-[104px] min-h-[44px] md:min-h-[34px] px-2 rounded-[8px] border text-[12px] font-medium ${manageable ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'} ${ROLE_TONE[user.role] || 'bg-slate-50 text-slate-600 border-slate-200'}`}
                         >
-                          {/* SUPER_ADMIN is only ever listed when the row already IS one,
-                              so the select renders its own value without ever offering
-                              a promotion to platform owner from a tenant surface. */}
-                          {ROLES.filter((r) => r !== 'SUPER_ADMIN' || user.role === 'SUPER_ADMIN').map((r) => (
+                          {/* The roles this caller may grant, plus the row's own value so
+                              the select always renders it (a row the caller cannot
+                              change is disabled). Never a promotion to platform owner. */}
+                          {rowRoleOptions(callerRole, user.role).map((r) => (
                             <option key={r} value={r}>{tenantCopy.roleLabel(r)}</option>
                           ))}
                         </select>
@@ -1494,7 +1510,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
         description={t('settings.cc.people.rolesDescription')}
       >
         <ul className="space-y-2">
-          {ROLES.map((r) => (
+          {shownRoles.map((r) => (
             <li key={r} className="flex flex-wrap items-baseline gap-2">
               <span className={`inline-flex items-center min-h-[24px] px-2 rounded-full border text-[12px] font-medium ${ROLE_TONE[r]}`}>
                 {tenantCopy.roleLabel(r)}
