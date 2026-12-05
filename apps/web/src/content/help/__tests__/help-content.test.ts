@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getAllArticles } from '../index';
 import { searchArticles, stem } from '../search';
+import { SIGNUP_OPEN } from '@/lib/signup-gate';
 
 const articles = getAllArticles();
 const slugs = (q: string) => searchArticles(articles, q).map((a) => a.slug);
@@ -360,5 +361,32 @@ describe('signing-in and emergency-broadcast articles match the product', () => 
     expect(article('emergency-broadcast').body).toContain('Sending one is turned off: the server refuses every request to send an SOS');
     const api = repo('api', 'src', 'emergency', 'emergency.controller.ts');
     expect(api).toMatch(/@Post\('sos'\)[\s\S]{0,400}?throw new GoneException\(/);
+  });
+});
+
+describe('help articles — how a customer starts today', () => {
+  // Self-serve sign-up is switched by NEXT_PUBLIC_SIGNUP_OPEN (lib/signup-gate.ts).
+  // While it is closed, /signup shows a "request info" panel, so no article may
+  // send a reader there. Reopening sign-up turns this red on purpose: revisit
+  // the getting-started article before the copy promises a form again.
+  it('sends nobody to the sign-up form while sign-up is closed', () => {
+    if (SIGNUP_OPEN) return;
+    for (const a of articles) {
+      expect({ slug: a.slug, signup: /venue-os\.app\/signup|\]\(\/signup\)/.test(a.body) }).toEqual({ slug: a.slug, signup: false });
+    }
+  });
+
+  it('types no catalogue count (they drift; the gallery itself is the count)', () => {
+    for (const a of articles) {
+      expect({ slug: a.slug, count: /\d{2,}\+ (ready-made )?(layouts|templates|boards)/.test(a.body) }).toEqual({ slug: a.slug, count: false });
+    }
+  });
+
+  it('getting-started step 1 starts from the set-up link, with a way in for someone without one', () => {
+    const gs = articles.find((a) => a.slug === 'getting-started')!;
+    expect(gs.body).toMatch(/set-up link/);
+    expect(gs.body).toMatch(/venue-os\.app\/login/);
+    expect(gs.body).toMatch(/sales@venue-os\.app/);
+    expect(gs.body).not.toMatch(/when you sign up yourself/);
   });
 });

@@ -2438,7 +2438,46 @@
       },
       "downCheckFull": "Check the power and internet at each screen."
     },
-    "quickActions": "Quick Actions"
+    "quickActions": "Quick Actions",
+    "onramp": {
+      "title": "Getting started",
+      "progress": "{done} of {total} done",
+      "next": "Next: {step}",
+      "doneLabel": "Done",
+      "show": "Show getting started",
+      "boardReady": {
+        "title": "Your first board is ready",
+        "desc": "We built a board for your screens. Change the words, colors and photos."
+      },
+      "boardMake": {
+        "title": "Make your first board",
+        "desc": "Pick a template for your industry, or upload your own photos and videos."
+      },
+      "pair": {
+        "title": "Pair a screen",
+        "desc": "Start the VenueOS player on your display and type the code it shows."
+      },
+      "publish": {
+        "title": "Put it on the screen",
+        "desc": "Schedule a playlist to your screen and publish it."
+      },
+      "submit": {
+        "title": "Send it for review",
+        "desc": "Schedule your playlist to a screen. An administrator approves it to go live."
+      },
+      "brand": {
+        "title": "Make it yours",
+        "desc": "Paste your website. We pick up your logo and colors and suggest apps for your screens."
+      }
+    },
+    "status": {
+      "noScreens": "No screens paired yet",
+      "allOnline": "{count, plural, one {The # screen is online} other {All # screens are online}}",
+      "noneExpected": "No screens are expected online right now",
+      "someSlow": "Screens online, some slow to check in"
+    },
+    "sitesSub": "{count, plural, =0 {No screens yet} one {# screen} other {# screens}}",
+    "sitesUngrouped": "Not in a group"
   },
   "screens": {
     "title": "Screens",
