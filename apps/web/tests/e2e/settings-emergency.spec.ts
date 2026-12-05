@@ -92,8 +92,17 @@ test.describe('Settings → Emergency', () => {
     // §7.5 content order, by anchor id — plus the Settings Phase 1 sections
     // (2026-10-26): "Ready in two steps" first, and the practice-drill link
     // (a link to the Emergency page, never a send control) before History.
-    const ids = await page.locator('section[id^="emergency-"]').evaluateAll((els) => els.map((e) => e.id));
-    expect(ids).toEqual([
+    //
+    // "Ready in two steps" renders nothing until the tenant's enablement has
+    // loaded (SetupSteps returns null while it is loading), so it joins the
+    // page one commit after the sections that are there from the first paint.
+    // Wait for it, then read the list until it is the full list: a single read
+    // taken straight after the heading raced that commit (WebKit, about 2 runs
+    // in 21) and saw seven sections with no `emergency-setup`.
+    await expect(page.locator('#emergency-setup')).toBeVisible();
+    await expect.poll(
+      () => page.locator('section[id^="emergency-"]').evaluateAll((els) => els.map((e) => e.id)),
+    ).toEqual([
       'emergency-setup',
       'emergency-readiness',
       'emergency-enabled',
