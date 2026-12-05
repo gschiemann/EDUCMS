@@ -784,7 +784,7 @@ addEventListener('message',function(e){if(e.source!==parent)return;try{var d=e.d
       <aside class="current">
         <div class="current-head">
           <div>
-            <small data-field="board.kicker">Live property day</small>
+            <small data-field="board.kicker">Property day</small>
             <h2 data-field="board.title">The current</h2>
           </div>
           <div class="tide" data-source="weather.sunset">
@@ -794,7 +794,7 @@ addEventListener('message',function(e){if(e.source!==parent)return;try{var d=e.d
         <section class="arrival" data-source="pms.arrivals">
           <div class="arrival-title">
             <strong data-field="arrival.title">Arrival flow</strong
-            ><span>Property PMS</span>
+            ><span data-field="arrival.source">Updated by staff</span>
           </div>
           <div class="stats">
             <div class="stat">
@@ -814,7 +814,7 @@ addEventListener('message',function(e){if(e.source!==parent)return;try{var d=e.d
         <section class="today">
           <div class="today-head">
             <strong data-field="events.title">Today at Solara</strong
-            ><span data-source="events.property">Auto schedule</span>
+            ><span data-source="events.property" data-field="events.source">Today's plan</span>
           </div>
           <div class="item">
             <time data-field="events.0.time">3:00 PM</time>

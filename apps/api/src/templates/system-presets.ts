@@ -2715,7 +2715,7 @@ const RAW_SYSTEM_PRESETS: SystemPreset[] = [
   {
     id: 'preset-sig-healthcare-01',
     name: "Healthcare · Waiting Room",
-    description: "Waiting Room — 3840×2160 industry digital-signage template.",
+    description: "Waiting Room — 3840×2160 industry digital-signage template. Ticket numbers, names and wait times are sample text you type over; the board does not connect to a queue or appointment system.",
     category: 'HEALTHCARE', orientation: 'LANDSCAPE',
     screenWidth: 3840, screenHeight: 2160, bgColor: '#0f172a',
     zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/healthcare/01-waiting-room-flagship.html' } }],
@@ -2771,7 +2771,7 @@ const RAW_SYSTEM_PRESETS: SystemPreset[] = [
   {
     id: 'preset-sig-healthcare-08',
     name: "Healthcare · Pharmacy",
-    description: "Pharmacy — 3840×2160 industry digital-signage template.",
+    description: "Pharmacy — 3840×2160 industry digital-signage template. Names and pickup statuses are sample text you type over; the board does not connect to a pharmacy system.",
     category: 'HEALTHCARE', orientation: 'LANDSCAPE',
     screenWidth: 3840, screenHeight: 2160, bgColor: '#0f172a',
     zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/healthcare/08-pharmacy-pickup.html' } }],
@@ -2879,7 +2879,7 @@ const RAW_SYSTEM_PRESETS: SystemPreset[] = [
   {
     id: 'preset-sig-hospitality-11',
     name: "Hospitality · Lobby · Arrival Atelier",
-    description: "Boutique evening-arrival lobby board: live clock/weather, arrival-flow pulse (rooms ready/waiting, peak window), airport shuttle departure, tonight's events, and amenity hours. Every field — clock, arrivals, events, amenities — is click-to-edit.",
+    description: "Boutique evening-arrival lobby board: live clock, weather line, arrival-flow pulse (rooms ready/waiting, peak window), airport shuttle departure, tonight's events, and amenity hours. Every field — clock, arrivals, events, amenities — is click-to-edit. Arrival counts, events and statuses are sample text you type over; the board does not connect to a property system.",
     category: 'HOSPITALITY', orientation: 'LANDSCAPE',
     screenWidth: 1920, screenHeight: 1080, bgColor: '#080706',
     zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/hospitality/lobby-v1-arrival-atelier-landscape.html' } }],
@@ -2887,7 +2887,7 @@ const RAW_SYSTEM_PRESETS: SystemPreset[] = [
   {
     id: 'preset-sig-hospitality-11-portrait',
     name: "Hospitality · Lobby · Arrival Atelier — Portrait",
-    description: "Boutique evening-arrival lobby board: live clock/weather, arrival-flow pulse (rooms ready/waiting, peak window), airport shuttle departure, tonight's events, and amenity hours. Every field is click-to-edit. Separately authored portrait composition — not a stretched landscape.",
+    description: "Boutique evening-arrival lobby board: live clock, weather line, arrival-flow pulse (rooms ready/waiting, peak window), airport shuttle departure, tonight's events, and amenity hours. Every field is click-to-edit. Arrival counts, events and statuses are sample text you type over; the board does not connect to a property system. Separately authored portrait composition — not a stretched landscape.",
     category: 'HOSPITALITY', orientation: 'PORTRAIT',
     screenWidth: 1080, screenHeight: 1920, bgColor: '#080706',
     zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/hospitality/lobby-v1-arrival-atelier-portrait.html' } }],
@@ -2895,7 +2895,7 @@ const RAW_SYSTEM_PRESETS: SystemPreset[] = [
   {
     id: 'preset-sig-hospitality-12',
     name: "Hospitality · Lobby · Resort Current",
-    description: "Resort day-pulse lobby board: live clock/weather, sunset time, arrival flow, today's events (welcome + golden-hour sail), and amenity status across pool, spa, dining and fitness, plus shuttle times. Every field is click-to-edit.",
+    description: "Resort day-pulse lobby board: live clock, weather line, sunset time, arrival flow, today's events (welcome + golden-hour sail), and amenity status across pool, spa, dining and fitness, plus shuttle times. Every field is click-to-edit. Arrival counts, events and statuses are sample text you type over; the board does not connect to a property system.",
     category: 'HOSPITALITY', orientation: 'LANDSCAPE',
     screenWidth: 1920, screenHeight: 1080, bgColor: '#071719',
     zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/hospitality/lobby-v2-resort-current-landscape.html' } }],
@@ -2903,7 +2903,7 @@ const RAW_SYSTEM_PRESETS: SystemPreset[] = [
   {
     id: 'preset-sig-hospitality-12-portrait',
     name: "Hospitality · Lobby · Resort Current — Portrait",
-    description: "Resort day-pulse lobby board: live clock/weather, sunset time, arrival flow, today's events (welcome + golden-hour sail), and amenity status across pool, spa, dining and fitness, plus shuttle times. Every field is click-to-edit. Separately authored portrait composition — not a stretched landscape.",
+    description: "Resort day-pulse lobby board: live clock, weather line, sunset time, arrival flow, today's events (welcome + golden-hour sail), and amenity status across pool, spa, dining and fitness, plus shuttle times. Every field is click-to-edit. Arrival counts, events and statuses are sample text you type over; the board does not connect to a property system. Separately authored portrait composition — not a stretched landscape.",
     category: 'HOSPITALITY', orientation: 'PORTRAIT',
     screenWidth: 1080, screenHeight: 1920, bgColor: '#071719',
     zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/hospitality/lobby-v2-resort-current-portrait.html' } }],
@@ -2911,7 +2911,7 @@ const RAW_SYSTEM_PRESETS: SystemPreset[] = [
   {
     id: 'preset-sig-hospitality-13',
     name: "Hospitality · Lobby · Grand Grid",
-    description: "Convention-hotel live-operations grid: group arrivals, session/meeting directory, arrivals count, airport express departures, and dining status on one board. Every field is click-to-edit.",
+    description: "Convention-hotel operations grid: group arrivals, session/meeting directory, arrivals count, airport express departures, and dining status on one board. Every field is click-to-edit. Arrival counts, events and statuses are sample text you type over; the board does not connect to a property system.",
     category: 'HOSPITALITY', orientation: 'LANDSCAPE',
     screenWidth: 1920, screenHeight: 1080, bgColor: '#02080d',
     zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/hospitality/lobby-v3-grand-grid-landscape.html' } }],
@@ -2919,7 +2919,7 @@ const RAW_SYSTEM_PRESETS: SystemPreset[] = [
   {
     id: 'preset-sig-hospitality-13-portrait',
     name: "Hospitality · Lobby · Grand Grid — Portrait",
-    description: "Convention-hotel live-operations grid: group arrivals, session/meeting directory, arrivals count, airport express departures, and dining status on one board. Every field is click-to-edit. Separately authored portrait composition — not a stretched landscape.",
+    description: "Convention-hotel operations grid: group arrivals, session/meeting directory, arrivals count, airport express departures, and dining status on one board. Every field is click-to-edit. Arrival counts, events and statuses are sample text you type over; the board does not connect to a property system. Separately authored portrait composition — not a stretched landscape.",
     category: 'HOSPITALITY', orientation: 'PORTRAIT',
     screenWidth: 1080, screenHeight: 1920, bgColor: '#02080d',
     zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/hospitality/lobby-v3-grand-grid-portrait.html' } }],
@@ -2999,7 +2999,7 @@ const RAW_SYSTEM_PRESETS: SystemPreset[] = [
   {
     id: 'preset-sig-menus-pos-10',
     name: "Menu · Takeaway",
-    description: "Takeaway — 3840×2160 industry digital-signage template.",
+    description: "Takeaway — 3840×2160 industry digital-signage template. Order numbers, names and wait times are sample text you type over; the board does not connect to a POS or kitchen queue.",
     category: 'MENUS_POS', orientation: 'LANDSCAPE',
     screenWidth: 3840, screenHeight: 2160, bgColor: '#0f172a',
     zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/menus-pos/10-takeaway-pickup.html' } }],
@@ -3087,7 +3087,7 @@ const RAW_SYSTEM_PRESETS: SystemPreset[] = [
   {
     id: 'preset-sig-qsr-03',
     name: "Order Ready Board",
-    description: "Order Ready — 3840×2160 industry digital-signage template.",
+    description: "Order Ready — 3840×2160 industry digital-signage template. Order numbers, names and wait times are sample text you type over; the board does not connect to a POS or kitchen queue.",
     category: 'QSR', orientation: 'LANDSCAPE',
     screenWidth: 3840, screenHeight: 2160, bgColor: '#0f172a',
     zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/qsr/03-order-ready.html' } }],
@@ -3119,7 +3119,7 @@ const RAW_SYSTEM_PRESETS: SystemPreset[] = [
   {
     id: 'preset-sig-qsr-07',
     name: "Mobile Order Pickup",
-    description: "Mobile Pickup — 3840×2160 industry digital-signage template.",
+    description: "Mobile Pickup — 3840×2160 industry digital-signage template. Order numbers, names and wait times are sample text you type over; the board does not connect to a POS or kitchen queue.",
     category: 'QSR', orientation: 'LANDSCAPE',
     screenWidth: 3840, screenHeight: 2160, bgColor: '#0f172a',
     zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/qsr/07-mobile-pickup.html' } }],
@@ -3165,7 +3165,7 @@ const RAW_SYSTEM_PRESETS: SystemPreset[] = [
   // ensure-system-presets.ts (matches DB rows whose id is no longer in
   // ALL_PRESETS) marks any already-seeded `preset-sig-church-*` rows
   // ARCHIVED — gallery-hidden, existing playlists preserved.
-  { id: 'preset-sig-veterinary-01', name: "Veterinary · Waiting Room", description: "Pet-of-the-day + live in-care board + care tip — 3840×2160 vet signage.", category: 'VETERINARY', orientation: 'LANDSCAPE', screenWidth: 3840, screenHeight: 2160, bgColor: '#f6efe6', zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/veterinary/01-waiting-room-flagship.html' } }] },
+  { id: 'preset-sig-veterinary-01', name: "Veterinary · Waiting Room", description: "Pet-of-the-day + in-care board + care tip — 3840×2160 vet signage. Pet names and statuses are sample text you type over.", category: 'VETERINARY', orientation: 'LANDSCAPE', screenWidth: 3840, screenHeight: 2160, bgColor: '#f6efe6', zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/veterinary/01-waiting-room-flagship.html' } }] },
   { id: 'preset-sig-veterinary-02', name: "Veterinary · Adoptable Pets", description: "Adoptable-pets photo-card gallery — 3840×2160 vet signage.", category: 'VETERINARY', orientation: 'LANDSCAPE', screenWidth: 3840, screenHeight: 2160, bgColor: '#f3ede2', zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/veterinary/02-adopt-gallery.html' } }] },
   { id: 'preset-sig-gym-01', name: "Gym · Floor Board", description: "Live occupancy ring + today's classes — 3840×2160 gym signage.", category: 'GYM', orientation: 'LANDSCAPE', screenWidth: 3840, screenHeight: 2160, bgColor: '#0c0e12', zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/gym/01-floor-board-flagship.html' } }] },
   { id: 'preset-sig-gym-02', name: "Gym · Leaderboard", description: "Champion spotlight + ranked member leaderboard — 3840×2160 gym signage.", category: 'GYM', orientation: 'LANDSCAPE', screenWidth: 3840, screenHeight: 2160, bgColor: '#0a0b0e', zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/gym/02-leaderboard.html' } }] },
@@ -3184,8 +3184,8 @@ const RAW_SYSTEM_PRESETS: SystemPreset[] = [
   { id: 'preset-sig-gym-08-portrait', name: "Gym · Leaderboard · Plate Stack — Portrait", description: "Workouts-logged challenge (\"Stack Your Strong\"): circular medal-plate leader spotlight with streak, top-5 ranked list, prize and join CTA. Every field is click-to-edit. Separately authored portrait composition — not a stretched landscape. 1080×1920 gym signage.", category: 'GYM', orientation: 'PORTRAIT', screenWidth: 1080, screenHeight: 1920, bgColor: '#060309', zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/gym/leaderboard-v3-plate-stack-portrait.html' } }] },
   { id: 'preset-sig-real-estate-01', name: "Real Estate · Availability", description: "Featured residence + now-leasing list — 3840×2160 real-estate signage.", category: 'LOBBY', orientation: 'LANDSCAPE', screenWidth: 3840, screenHeight: 2160, bgColor: '#0f1216', zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/real-estate/01-availability-flagship.html' } }] },
   { id: 'preset-sig-museum-01', name: "Museum · Today", description: "Current exhibition hero + program timeline — 3840×2160 museum signage.", category: 'MUSEUM', orientation: 'LANDSCAPE', screenWidth: 3840, screenHeight: 2160, bgColor: '#120f1a', zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/museum/01-today-flagship.html' } }] },
-  { id: 'preset-sig-office-01', name: "Office · Room Grid", description: "Live meeting-room status tile wall — 3840×2160 office signage.", category: 'CONFERENCE', orientation: 'LANDSCAPE', screenWidth: 3840, screenHeight: 2160, bgColor: '#eef1f6', zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/office/01-room-grid-flagship.html' } }] },
-  { id: 'preset-sig-clinic-01', name: "Clinic · Campaign", description: "Health-campaign poster + live queue strip — 3840×2160 clinic signage.", category: 'CLINIC', orientation: 'LANDSCAPE', screenWidth: 3840, screenHeight: 2160, bgColor: '#0e3a3a', zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/clinic/01-campaign-flagship.html' } }] },
+  { id: 'preset-sig-office-01', name: "Office · Room Grid", description: "Meeting-room status tile wall — 3840×2160 office signage. Room statuses are sample text you type over; the board does not connect to a calendar.", category: 'CONFERENCE', orientation: 'LANDSCAPE', screenWidth: 3840, screenHeight: 2160, bgColor: '#eef1f6', zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/office/01-room-grid-flagship.html' } }] },
+  { id: 'preset-sig-clinic-01', name: "Clinic · Campaign", description: "Health-campaign poster + queue strip — 3840×2160 clinic signage. Queue numbers are sample text you type over; the board does not connect to a queue system.", category: 'CLINIC', orientation: 'LANDSCAPE', screenWidth: 3840, screenHeight: 2160, bgColor: '#0e3a3a', zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/clinic/01-campaign-flagship.html' } }] },
 
   // ── Interactive Touch Kiosks (2026-06-03) ───────────────────────────────
   // Self-contained interactive touch experiences (Claude-design intake), each
