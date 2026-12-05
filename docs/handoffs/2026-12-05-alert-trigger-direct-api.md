@@ -79,6 +79,26 @@ So the fallback can never end a live alert it was not sent for. The two all-clea
 
 Not run: the new stale-id E2E case against a build of the old code (it would need a second production build); the old code's failure on an unknown action id is the documented Next.js behaviour the case simulates.
 
+### The same-origin fallback (review fix): tests and runs
+
+- `apps/web/src/app/api/emergency/__tests__/emergency-send-route.test.ts` (the real route handler): both operations forwarded to the exact URL with only `Content-Type` and the bearer (a cookie on the request is not forwarded, the API's `Set-Cookie` is not copied back); every refusal passed through unchanged, both 409 codes included; 14 shapes refused 400 with nothing sent (unknown or path-like operations, ids with `/`, `%2F`, `.`, `?`, an over-long id, extra `url` / `path` fields, non-object bodies), non-JSON 400, oversized 413; the CSRF gate (no custom header, another origin) 403 with nothing sent; a malformed `Authorization` not forwarded; an unreachable API 502 with the relay-only header; the 12 s bound; the 3 s body bound.
+- `apps/web/src/lib/__tests__/emergency-send.test.ts`: direct success (one request); direct network failure then relay success (bearer, `x-venueos-session`, `credentials: 'omit'`, the exact body, the log lines); a relayed 409 for each code; a direct HTTP 400/401/403/404/409/429/500/502/503 never falls back; the direct 12 s timeout never falls back; a hung relay cut off at 17 s; a relay that cannot reach the API reads as a network error; a live all-clear with no real id, `global_clear`, group or screen scope is not retried; a drill all-clear is, with the same minted id; a non-`TypeError` failure is not retried.
+- `emergency-send.stable-url.test.ts`: still no `"use server"` module under the three surfaces; the relay is a route handler at the path the send module names.
+- E2E, `emergency-targeting.spec.ts`: "the API host is blocked: /panic still sends the alert and its all-clear through the same-origin relay" (direct POSTs aborted; the relay requests carry the op, the id, the exact body, the bearer, the CSRF header and no cookie) and "…the relay cannot reach the API either: /panic says NOT broadcast" (the real route handler of the production build answers 502 `unreachable`; the page shows "NOTIFY SECURITY MANUALLY", never "sent").
+
+Runs after merging `origin/master` (local production build, `NEXT_PUBLIC_API_URL=http://api.invalid/api/v1`, `CI=true`; no retries or flaky results in any log):
+
+| Run | Result |
+|---|---|
+| Jest: `emergency-send*`, `app/api/emergency`, `app/panic`, `components/emergency`, `EmergencyOverlay*`, `panic-auth`, `app/api/panic` | 18 suites, 334 passed |
+| Emergency path set (`emergency-path.yml`), Chromium | 48 passed, 1 skipped |
+| Emergency path set, WebKit | 48 passed, 1 skipped |
+| `emergency-targeting`, `emergency-confirm-input`, `emergency-trigger-keyboard`, Chromium | 55 passed |
+| The same three specs, WebKit | 55 passed |
+| web `tsc --noEmit`, `check-request-budget`, `mobile-perf-guard`, `check-rulebook`, `check-i18n-parity` | clean |
+
+Not covered by an automated test: the real relay reaching a live API and succeeding. Server-side `fetch` from the production build cannot be intercepted by Playwright, so that half is pinned by the route's unit tests; drill step 6 below covers it on the glass.
+
 ## Risk
 
 - **The trade, honestly.** Direct-only, a browser that reaches the web origin but not the API host could not send the alert, where the Server Action could. The first version of this handoff said such a network was "already broken for `/panic`"; that was wrong: `/panic` proceeds when `/users/me` is unreachable (`panic-auth.ts`), so the send was the first thing to fail. The same-origin fallback above now covers it: on such a network the alert, a tenant all-clear that names its alert, and every drill all-clear go through the web origin, as they did through the action.
