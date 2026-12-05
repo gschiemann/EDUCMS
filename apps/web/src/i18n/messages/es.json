@@ -6698,7 +6698,7 @@
     "openTitle": "Informar de un problema (⌘⇧B)",
     "title": "Informar de un problema",
     "subtitle": "Incluiremos lo que ves en pantalla para ayudarte más rápido.",
-    "intro": "Cuéntanos qué salió mal. Incluiremos una imagen de la página y tu actividad reciente para que nuestro equipo lo revise de inmediato.",
+    "intro": "Cuéntanos qué salió mal. Incluiremos una imagen de la página, tu actividad reciente, y tu correo y organización. Un servicio de IA lee primero el informe para clasificarlo y después nuestro equipo lo revisa.",
     "whatHappened": "¿Qué pasó?",
     "optionalHelpful": "(opcional, pero ayuda)",
     "placeholder": "Hice clic en Guardar y no pasó nada, o…",

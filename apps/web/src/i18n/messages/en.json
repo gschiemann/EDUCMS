@@ -6698,7 +6698,7 @@
     "openTitle": "Report a problem (⌘⇧B)",
     "title": "Report a problem",
     "subtitle": "We'll include what is on your screen so we can help faster.",
-    "intro": "Tell us what went wrong. We'll include a picture of the page and your recent activity so our team can look into it right away.",
+    "intro": "Tell us what went wrong. We'll include a picture of the page, your recent activity, and your email and organization. An AI service reads the report first to sort it, then our team looks into it.",
     "whatHappened": "What happened?",
     "optionalHelpful": "(optional but helpful)",
     "placeholder": "I clicked Save and nothing happened, or…",
