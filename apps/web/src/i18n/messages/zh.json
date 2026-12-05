@@ -4977,7 +4977,7 @@
       "custom-webhook": "免费"
     },
     "toast": {
-      "intro": "输入您的 Toast API 信息。我们会查找您的门店，导入已发布的菜单，并让已连接的屏幕保持最新。",
+      "intro": "输入您的 Toast API 信息——即您申请 API 访问权限后 Toast 发放的客户端 ID 和密钥（可向您的 Toast 代表索取）。我们会查找您的门店，导入已发布的菜单，并让已连接的屏幕保持最新。",
       "clientId": "客户端 ID",
       "clientSecret": "客户端密钥",
       "advancedEndpoint": "高级：Toast API 地址",

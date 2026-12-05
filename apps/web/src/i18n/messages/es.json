@@ -4977,7 +4977,7 @@
       "custom-webhook": "Gratis"
     },
     "toast": {
-      "intro": "Ingresa los datos de tu API de Toast. Buscamos tus tiendas, traemos el menú publicado y mantenemos actualizadas las pantallas conectadas.",
+      "intro": "Ingresa los datos de tu API de Toast: el ID de cliente y el secreto que Toast emite cuando solicitas acceso a la API (pídelos a tu representante de Toast). Buscamos tus tiendas, traemos el menú publicado y mantenemos actualizadas las pantallas conectadas.",
       "clientId": "ID de cliente",
       "clientSecret": "Secreto de cliente",
       "advancedEndpoint": "Avanzado: dirección de la API de Toast",
