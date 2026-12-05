@@ -9147,5 +9147,10 @@
       "promo": "仅限今天——16:00-18:00 杯装葡萄酒 8 美元，熟食拼盘半价",
       "daypart": "早午餐新菜单——本周日无限畅饮含羞草鸡尾酒回归，新增北非蛋"
     }
+  },
+  "conciergeConnections": {
+    "heading": "我们在您的网站上发现的系统",
+    "connect": "连接 {name}",
+    "noConnection": "{name}：VenueOS 目前还没有与它的直接连接。"
   }
 }

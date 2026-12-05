@@ -9147,5 +9147,10 @@
       "promo": "Today only — happy hour wine glasses are $8 from 4-6pm, charcuterie board half-off",
       "daypart": "Brunch menu drop — bottomless mimosas back this Sunday, new shakshuka"
     }
+  },
+  "conciergeConnections": {
+    "heading": "Systems we found on your site",
+    "connect": "Connect {name}",
+    "noConnection": "{name}: VenueOS has no direct connection for it yet."
   }
 }

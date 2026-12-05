@@ -9147,5 +9147,10 @@
       "promo": "Solo hoy: copas de vino a $8 de 16 a 18 h, tabla de embutidos a mitad de precio",
       "daypart": "Nuevo menú de brunch: vuelven las mimosas ilimitadas este domingo, nueva shakshuka"
     }
+  },
+  "conciergeConnections": {
+    "heading": "Sistemas que encontramos en tu sitio",
+    "connect": "Conectar {name}",
+    "noConnection": "{name}: VenueOS aún no tiene una conexión directa con este sistema."
   }
 }
