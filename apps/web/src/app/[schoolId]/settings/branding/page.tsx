@@ -723,7 +723,7 @@ export default function SettingsBrandingPage() {
               </>
             )}
             <div className="mt-3">
-              <BrandingSettingsCard applyOnly />
+              <BrandingSettingsCard />
             </div>
           </EditorSection>
         </>
