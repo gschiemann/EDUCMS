@@ -57,6 +57,39 @@ describe('current page', () => {
   });
 });
 
+describe('the closed phone drawer is out of reach', () => {
+  const setWidth = (w: number) => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: w });
+    window.dispatchEvent(new Event('resize'));
+  };
+  afterEach(() => act(() => setWidth(1024)));
+
+  it('below md, closed: hidden from assistive tech AND inert, so Tab cannot walk into it', () => {
+    setWidth(390);
+    seed();
+    render(<Sidebar />);
+    const aside = document.querySelector('aside')!;
+    expect(aside).toHaveAttribute('aria-hidden', 'true');
+    expect(aside).toHaveAttribute('inert');
+  });
+
+  it('follows the viewport: widening to desktop makes it a live navigation rail again', () => {
+    setWidth(390);
+    seed();
+    render(<Sidebar />);
+    act(() => setWidth(1280));
+    const aside = document.querySelector('aside')!;
+    expect(aside).not.toHaveAttribute('inert');
+    expect(aside).not.toHaveAttribute('aria-hidden');
+  });
+
+  it('its landmark name is localized, not hard-coded English', () => {
+    seed();
+    render(<Sidebar />);
+    expect(screen.getByRole('complementary', { name: 'Primary navigation' })).toBeInTheDocument();
+  });
+});
+
 describe('forced-colors (high contrast) styling', () => {
   const css = fs.readFileSync(path.join(__dirname, '../../../app/globals.css'), 'utf8');
   const block = css.slice(css.indexOf('@media (forced-colors: active)'));

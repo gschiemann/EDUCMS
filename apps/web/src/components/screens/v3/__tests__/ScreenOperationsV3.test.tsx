@@ -1229,3 +1229,27 @@ describe('small text reads at WCAG AA contrast (4.5:1)', () => {
   });
 });
 
+describe('no control inside another control (phone cards and desktop rows)', () => {
+  const INTERACTIVE = 'button, a[href], input, select, textarea, [role="button"], [role="link"], [tabindex]:not([tabindex="-1"])';
+
+  it('no interactive element contains another one', () => {
+    const { container } = renderPage();
+    const nested = Array.from(container.querySelectorAll(INTERACTIVE))
+      .filter((el) => el.querySelector(INTERACTIVE))
+      .map((el) => `${el.tagName.toLowerCase()}[${el.getAttribute('role') ?? ''}]: ${(el.textContent ?? '').trim().slice(0, 40)}`);
+    expect(nested).toEqual([]);
+  });
+
+  it('on a phone the screen’s own button opens the drawer, and the action beside it runs only the action', () => {
+    renderPage();
+    const open = rtl.getAllByTestId('mobile-screen-open').find((b) => b.textContent?.includes('G43'))!;
+    expect(open.tagName).toBe('BUTTON');
+    const card = open.parentElement!;
+    fireEvent.click(within(card).getByRole('button', { name: 'Resync' }));
+    expect(refreshMutate).toHaveBeenCalledTimes(1);
+    expect(rtl.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(open);
+    expect(rtl.getByRole('dialog')).toBeInTheDocument();
+  });
+});
+

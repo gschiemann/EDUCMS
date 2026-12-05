@@ -24,7 +24,8 @@
     "help": "Ayuda y soporte",
     "ownerConsole": "Consola del propietario",
     "broadcast": "Transmisión",
-    "classicNavigation": "Usar la navegación clásica"
+    "classicNavigation": "Usar la navegación clásica",
+    "primaryNavigation": "Navegación principal"
   },
   "pageTitle": {
     "dashboard": "Panel",

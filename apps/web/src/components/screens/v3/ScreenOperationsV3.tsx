@@ -1314,26 +1314,32 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                                   className={`border-t border-slate-100 ${selectable ? 'flex items-start' : ''}`}
                                 >
                                   {selectable && <div className="pl-1.5 pt-1">{rowBox(s, false, '-m')}</div>}
-                                  <div
-                                    role="button"
-                                    tabIndex={0}
-                                    onClick={() => { setSelectedId(s.id); setDrawerTab('overview'); }}
-                                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedId(s.id); setDrawerTab('overview'); } }}
-                                    className={`${selectable ? 'flex-1 min-w-0 pl-1 pr-4' : 'px-4'} py-3 flex items-start gap-3`}
-                                  >
-                                    <Monitor className={`w-4 h-4 mt-0.5 shrink-0 ${s.status === 'ONLINE' ? 'text-emerald-500' : 'text-slate-400'}`} aria-hidden />
-                                    <div className="min-w-0 flex-1">
-                                      <p className="text-[14px] font-bold text-slate-900 truncate">{s.name || 'Unnamed screen'}</p>
-                                      <p className={`mt-0.5 text-[12.5px] font-bold ${statusToneClasses(row.status.tone)}`}>
-                                        {text(row.status.label, row.status.messages?.label)}{row.status.age ? ` · ${row.status.age}` : ''}
-                                      </p>
-                                      <p className="mt-0.5 text-[11.5px] font-semibold text-slate-500 truncate">
-                                        {row.expected.name ?? 'Nothing scheduled'} · {lc.primary}
-                                      </p>
-                                    </div>
+                                  {/* The row is a plain container: the screen's own button opens the
+                                      drawer and the action button sits BESIDE it, never inside it (a
+                                      role="button" row holding a button is two controls in one, and the
+                                      inner one is unreachable to a screen reader). Same split as the
+                                      desktop table, where the screen name is the open action. */}
+                                  <div className={`${selectable ? 'flex-1 min-w-0 pl-1 pr-4' : 'px-4'} py-3 flex items-start gap-3`}>
                                     <button
                                       type="button"
-                                      onClick={(e) => { e.stopPropagation(); runRowAction(row); }}
+                                      data-testid="mobile-screen-open"
+                                      onClick={() => { setSelectedId(s.id); setDrawerTab('overview'); }}
+                                      className="min-w-0 flex-1 flex items-start gap-3 text-left"
+                                    >
+                                      <Monitor className={`w-4 h-4 mt-0.5 shrink-0 ${s.status === 'ONLINE' ? 'text-emerald-500' : 'text-slate-400'}`} aria-hidden />
+                                      <span className="block min-w-0 flex-1">
+                                        <span className="block text-[14px] font-bold text-slate-900 truncate">{s.name || 'Unnamed screen'}</span>
+                                        <span className={`block mt-0.5 text-[12.5px] font-bold ${statusToneClasses(row.status.tone)}`}>
+                                          {text(row.status.label, row.status.messages?.label)}{row.status.age ? ` · ${row.status.age}` : ''}
+                                        </span>
+                                        <span className="block mt-0.5 text-[11.5px] font-semibold text-slate-500 truncate">
+                                          {row.expected.name ?? 'Nothing scheduled'} · {lc.primary}
+                                        </span>
+                                      </span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => runRowAction(row)}
                                       disabled={actionable && (!canControl || refreshWeb.isPending)}
                                       className={`min-h-11 px-3 rounded-lg text-[12px] font-bold border shrink-0 disabled:opacity-50 ${
                                         actionable ? 'border-transparent text-white' : 'border-slate-200 text-slate-600'

@@ -5,6 +5,7 @@ import { usePathname, useParams } from 'next/navigation';
 import { useState, useEffect } from 'react';
 import { useAppStore } from '@/lib/store';
 import { cn } from '@/lib/utils';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { fullName as userFullName, initials as userInitials } from '@/lib/user-display';
 import { ShieldAlert, LayoutDashboard, MonitorPlay, Folders, Settings, Upload, LayoutTemplate, LogOut, X, Crown, ClipboardCheck, Map, Trophy, UtensilsCrossed, Tag, Megaphone, UserRound } from 'lucide-react';
 import { canSeeSettings } from '@/components/settings/shell/registry';
@@ -176,6 +177,10 @@ export function Sidebar() {
     logoBackground: readLogoBackground(branding),
   };
 
+  // Below md the sidebar is an off-canvas drawer; closed, it must be inert.
+  const isPhoneWidth = useIsMobile();
+  const drawerHidden = isPhoneWidth && !mobileSidebarOpen;
+
   // Close the mobile sidebar whenever the route changes
   useEffect(() => { setMobileSidebarOpen(false); }, [pathname, setMobileSidebarOpen]);
 
@@ -345,8 +350,14 @@ export function Sidebar() {
           "fixed top-0 left-0 h-dvh w-72 max-w-[85vw] z-40 transition-transform duration-300 ease-out",
           mobileSidebarOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
         )}
-        aria-label="Primary navigation"
-        aria-hidden={!mobileSidebarOpen && typeof window !== 'undefined' && window.innerWidth < 768 ? true : undefined}
+        aria-label={t('nav.primaryNavigation')}
+        // Below md the rail is an off-canvas drawer. While it is closed it is
+        // hidden from assistive tech AND out of the tab order: `aria-hidden`
+        // alone left its links focusable, so Tab walked into an invisible
+        // menu. `inert` does both, and follows the viewport through a media
+        // query instead of one window.innerWidth read at render time.
+        aria-hidden={drawerHidden || undefined}
+        inert={drawerHidden}
       >
         <div className="min-h-[73px] flex items-start px-5 pt-4 pb-3 justify-between gap-2">
           {/* A div, not an h1: every page has its own h1, and the brand name

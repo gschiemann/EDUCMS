@@ -24,7 +24,8 @@
     "help": "帮助与支持",
     "ownerConsole": "所有者控制台",
     "broadcast": "紧急广播",
-    "classicNavigation": "使用经典导航"
+    "classicNavigation": "使用经典导航",
+    "primaryNavigation": "主导航"
   },
   "pageTitle": {
     "dashboard": "仪表盘",
