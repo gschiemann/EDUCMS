@@ -6760,6 +6760,14 @@
       "imagesTrial": "Usaste todas las imágenes con IA de tu prueba gratuita. Agrega tu propia clave de IA en Ajustes → Conexiones → IA, o elige VenueOS + IA en Ajustes → Plan y facturación.",
       "boardsTrial": "Usaste todos los diseños con IA de tu prueba gratuita. Agrega tu propia clave de IA en Ajustes → Conexiones → IA, o elige VenueOS + IA en Ajustes → Plan y facturación.",
       "month": "Ya se usó la IA incluida de este mes. Agrega tu propia clave de IA en Ajustes → Conexiones → IA para seguir, o espera a que se renueve el próximo mes."
+    },
+    "dialog": {
+      "close": "Cerrar"
+    },
+    "notEnabled": {
+      "title": "La IA aún no está configurada",
+      "body": "Esta cuenta aún no tiene un proveedor de IA. Conecta tu propia clave de IA en Ajustes → Conexiones → IA y vuelve a intentarlo.",
+      "ownKey": "Conectar una clave de IA"
     }
   },
   "billingAi": {

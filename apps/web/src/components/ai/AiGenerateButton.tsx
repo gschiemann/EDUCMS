@@ -85,7 +85,7 @@ interface AiOption { text: string; tag?: string }
 // admin enables/disables AI in another tab) is a 60s window where the
 // button is hidden/shown incorrectly — the next mount refreshes.
 type AiStatusSource = 'platform' | 'tenant' | 'none';
-let __aiStatusCache: { source: AiStatusSource; planRequired: boolean; fetchedAt: number } | null = null;
+let __aiStatusCache: { source: AiStatusSource; planRequired: boolean; addonCents?: number; fetchedAt: number } | null = null;
 let __aiStatusInflight: Promise<AiStatusSource> | null = null;
 const AI_STATUS_TTL_MS = 60_000;
 
@@ -95,6 +95,11 @@ const AI_STATUS_TTL_MS = 60_000;
  */
 export function aiStatusPlanRequired(): boolean {
   return !!__aiStatusCache?.planRequired;
+}
+
+/** The AI add-on price (cents) the same cached status carried, when it said; else undefined. */
+export function aiStatusAddonCents(): number | undefined {
+  return __aiStatusCache?.addonCents;
 }
 
 export async function getAiStatusSource(): Promise<AiStatusSource> {
@@ -107,7 +112,13 @@ export async function getAiStatusSource(): Promise<AiStatusSource> {
     try {
       const r = await apiFetch<{ usage?: AiUsage }>('/ai/key');
       const src = (r?.usage?.source as AiStatusSource) || 'none';
-      __aiStatusCache = { source: src, planRequired: src === 'none' && r?.usage?.planRequired === true, fetchedAt: Date.now() };
+      const cents = r?.usage?.aiAddonMonthlyCents;
+      __aiStatusCache = {
+        source: src,
+        planRequired: src === 'none' && r?.usage?.planRequired === true,
+        addonCents: typeof cents === 'number' && cents > 0 ? cents : undefined,
+        fetchedAt: Date.now(),
+      };
       return src;
     } catch {
       // 2026-05-29 audit §3 — reconcile the old FAIL-OPEN quirk. The

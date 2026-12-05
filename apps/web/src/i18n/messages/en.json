@@ -6760,6 +6760,14 @@
       "imagesTrial": "You've used all the AI images in your free trial. Add your own AI key in Settings → Connections → AI, or choose VenueOS + AI in Settings → Plan & billing.",
       "boardsTrial": "You've used all the AI board designs in your free trial. Add your own AI key in Settings → Connections → AI, or choose VenueOS + AI in Settings → Plan & billing.",
       "month": "This month’s included AI is used up. Add your own AI key in Settings → Connections → AI to keep going, or wait for it to reset next month."
+    },
+    "dialog": {
+      "close": "Close"
+    },
+    "notEnabled": {
+      "title": "AI isn't set up yet",
+      "body": "This account has no AI provider yet. Connect your own AI key in Settings → Connections → AI, then try again.",
+      "ownKey": "Connect an AI key"
     }
   },
   "billingAi": {
