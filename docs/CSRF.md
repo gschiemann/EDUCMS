@@ -158,8 +158,9 @@ ways — a `method: 'POST'|'PUT'|'PATCH'|'DELETE'` grep, and a scan of the windo
 after every `fetch(` call site in `apps/web/src` — raw mutating `fetch()` calls
 now sit only on exempt paths, carry a Bearer header, or target Supabase Storage
 directly (`AssetPicker.tsx:150`, `PropertiesPanel.tsx:10276` are signed-URL PUTs
-to Supabase, not to this API); the one server action
-(`apps/web/src/actions/trigger-emergency.ts`) sends `Authorization: Bearer`; and
+to Supabase, not to this API); the emergency trigger and all-clear
+(`apps/web/src/lib/emergency-send.ts`, browser to API since 2026-12-05) send
+`Authorization: Bearer` with `credentials: 'omit'`; and
 no Playwright test issues a bare cookie-session mutation
 (`apps/web/tests/cross-browser/prod-smoke.cjs:306` sets a Bearer header
 globally).

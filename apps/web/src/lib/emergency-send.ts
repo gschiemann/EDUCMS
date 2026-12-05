@@ -1,10 +1,66 @@
-"use server";
-
+/**
+ * The alert trigger and the all-clear, sent from the browser straight to the
+ * API (2026-12-05).
+ *
+ * RULE: both are plain, bounded `fetch` calls to `${API_URL}/emergency/...`
+ * with the operator's own bearer token, the same transport /panic and the
+ * dashboard already use for `/emergency/active` and `/emergency/targets`
+ * (emergency-api.ts). They are NOT Next.js Server Actions and must never
+ * become one again: a Server Action is addressed by an id that belongs to
+ * one build of the web app, so a page opened before a web deploy can hold an
+ * id the current deployment does not know, and its send fails. A plain URL
+ * on the API is the same for every build. `emergency-send.stable-url.test.ts`
+ * pins this: no trigger surface may reach a `"use server"` module.
+ *
+ * Authorization is exactly what the server-side call carried: the
+ * `Authorization: Bearer <token>` header the caller passes, and nothing
+ * else — `credentials: 'omit'`, so no cookie rides along. The API decides,
+ * as before; no guard, CORS rule or exemption changed for this.
+ *
+ * Every result string, code and field is unchanged, so every surface routes
+ * on them exactly as it did (the status first in the error string; a
+ * connectivity failure contains "network"/"fetch").
+ */
+import { API_URL } from '@/lib/api-url';
 import { fetchWithTimeout } from '@/lib/fetch-timeout';
 // 2026-10-05 — alert targeting. The request bodies are built by pure helpers
 // so "All screens" (no `target`) is provably the exact body sent before
 // targeting existed (lib/__tests__/emergency-target.test.ts).
 import { emergencyAllClearBody, emergencyTriggerBody } from '@/lib/emergency-target';
+
+/**
+ * The request options both sends share: JSON, the caller's bearer (when it
+ * has one), no cookies and no HTTP cache.
+ */
+function emergencyPostInit(token: string | undefined, body: unknown): RequestInit {
+  return {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(body),
+    credentials: 'omit',
+    cache: 'no-store',
+  };
+}
+
+/**
+ * A fresh `clear_<uuid>` for an all-clear that names no alert.
+ * `crypto.randomUUID` exists only in secure contexts (and newer browsers), so
+ * fall back to a v4 id from `getRandomValues`, which every supported browser has.
+ */
+function freshClearId(): string {
+  const c: Crypto | undefined = typeof crypto !== 'undefined' ? crypto : undefined;
+  if (c && typeof c.randomUUID === 'function') return `clear_${c.randomUUID()}`;
+  const b = new Uint8Array(16);
+  if (c && typeof c.getRandomValues === 'function') c.getRandomValues(b);
+  else for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+  return `clear_${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
 
 // LIFE-SAFETY (2026-06-16): a hung API used to leave the operator stuck on
 // "Sending alert to all screens…" forever. Bound every emergency POST so a
@@ -17,7 +73,7 @@ const EMERGENCY_FETCH_TIMEOUT_MS = 12000;
 // EMG-01 review round 3 — the response BODY, bounded. `fetchWithTimeout`
 // bounds the request until the headers arrive and then clears its timer, so
 // an unbounded `res.json()` on a body that stalls would hold the operator's
-// trigger or all-clear pending — and a server-action timeout would then read
+// trigger or all-clear pending — and a caller-side timeout would then read
 // as "NOT sent" for a request the server had already accepted. The status
 // line is the verdict; the body only adds detail. A body that has not arrived
 // within this budget reads as "no JSON body", which every caller below
@@ -79,20 +135,11 @@ export interface BroadcastEmergencyResult {
 }
 
 export async function broadcastEmergency(payload: EmergencyPayload): Promise<BroadcastEmergencyResult> {
-  const API_URL = process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1';
-
   let res: Response;
   try {
     res = await fetchWithTimeout(
       `${API_URL}/emergency/trigger`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(payload.token ? { Authorization: `Bearer ${payload.token}` } : {})
-        },
-        body: JSON.stringify(emergencyTriggerBody(payload)),
-      },
+      emergencyPostInit(payload.token, emergencyTriggerBody(payload)),
       EMERGENCY_FETCH_TIMEOUT_MS,
     );
   } catch (err) {
@@ -135,12 +182,7 @@ export async function broadcastEmergency(payload: EmergencyPayload): Promise<Bro
   if (data && typeof data.overrideId === 'string') overrideId = data.overrideId;
   if (data && typeof data.affectedScreenCount === 'number') affectedScreenCount = data.affectedScreenCount;
 
-  // 2026-05-23 launch audit P2 #4 — removed the `revalidatePath`
-  // call that passed a literal "[schoolId]" string. Server Actions
-  // need a real path; the dynamic-segment placeholder was a no-op.
-  // React Query on the client handles the actual dashboard refresh,
-  // so removing the dead call has no behavior change.
-
+  // React Query on the client handles the dashboard refresh.
   return { success: true, overrideId, ...(affectedScreenCount !== undefined ? { affectedScreenCount } : {}) };
 }
 
@@ -195,8 +237,6 @@ export async function allClearEmergency(payload: {
   /** 2026-10-10 — "End Drill": the server may end drill state only, never a live alert. */
   isDrill?: boolean;
 }): Promise<AllClearEmergencyResult> {
-  const API_URL = process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1';
-
   // emergency-002 fix: previously this hardcoded the literal string
   // 'global_clear' as the URL path param, which meant every all-clear
   // landed in the AuditLog with the same overrideId, breaking forensic
@@ -207,20 +247,13 @@ export async function allClearEmergency(payload: {
   const overrideIdForUrl =
     payload.overrideId && payload.overrideId.trim().length > 0
       ? payload.overrideId
-      : `clear_${crypto.randomUUID()}`;
+      : freshClearId();
 
   let res: Response;
   try {
     res = await fetchWithTimeout(
       `${API_URL}/emergency/${encodeURIComponent(overrideIdForUrl)}/all-clear`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(payload.token ? { Authorization: `Bearer ${payload.token}` } : {})
-        },
-        body: JSON.stringify(emergencyAllClearBody(payload)),
-      },
+      emergencyPostInit(payload.token, emergencyAllClearBody(payload)),
       EMERGENCY_FETCH_TIMEOUT_MS,
     );
   } catch (err) {
@@ -271,7 +304,6 @@ export async function allClearEmergency(payload: {
     };
   }
 
-  // See above — same dead `revalidatePath` removed (audit P2 #4).
   // Review round 2 — a district all-clear reports the child locations it
   // left alone (each holds its own, different alert), so the dashboard can
   // say so before its lock comes down. Any other body is plain success.
