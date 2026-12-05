@@ -49,7 +49,7 @@ import { RedisService } from '../realtime/redis.service';
 import { PosService, PosStoreAlreadyConnectedError } from './pos.service';
 import { MenuService } from './menu.service';
 import { newOAuthStateToken, verifySquareSignature } from './providers/square';
-import { getConnector } from './providers/registry';
+import { getConnector, posOAuthConfigured } from './providers/registry';
 import { getPosProvider } from '@cms/api-types';
 import { publicApiBase } from '../security/public-api-base';
 import { clientIpFromRequest } from '../security/client-ip';
@@ -92,10 +92,9 @@ function resolveWebReturnUrl(): string {
 
 /** Each provider module reads `{PREFIX}_CLIENT_ID` / `{PREFIX}_CLIENT_SECRET`
  *  (SQUARE_ / CLOVER_ / SHOPIFY_ / LIGHTSPEED_ — the connector's envPrefix,
- *  which differs from the provider id). True when both are set. */
-function providerOAuthConfigured(envPrefix: string): boolean {
-  return !!(process.env[`${envPrefix}_CLIENT_ID`] && process.env[`${envPrefix}_CLIENT_SECRET`]);
-}
+ *  which differs from the provider id). True when both are set. Shared with
+ *  GET /pos/providers (`oauthConfigured`) so the tile and this route agree. */
+const providerOAuthConfigured = posOAuthConfigured;
 
 /** Normalize a Shopify shop domain. Accepts "acme", "acme.myshopify.com", or
  *  a full URL; returns the canonical "acme.myshopify.com" or null if invalid.
@@ -162,9 +161,13 @@ export class PosOAuthController {
       );
     }
     if (!providerOAuthConfigured(connector.envPrefix)) {
+      // A deploy setting, not an outage: 409 (the web client retries a GET
+      // 503 behind its "reconnecting" banner) and a customer sentence. The
+      // variable names go to the log for the operator, never to the customer.
+      this.logger.warn(`POS OAuth for ${meta.id} is not configured on this deploy (${connector.envPrefix}_CLIENT_ID / ${connector.envPrefix}_CLIENT_SECRET unset)`);
       throw new HttpException(
-        { code: 'POS_OAUTH_NOT_CONFIGURED', message: `${meta.name} OAuth not configured for this deploy. Set ${connector.envPrefix}_CLIENT_ID / ${connector.envPrefix}_CLIENT_SECRET.` },
-        HttpStatus.SERVICE_UNAVAILABLE,
+        { code: 'POS_OAUTH_NOT_CONFIGURED', message: `Signing in with ${meta.name} is not set up on this VenueOS service yet. Contact support to turn it on.` },
+        HttpStatus.CONFLICT,
       );
     }
 

@@ -73,6 +73,25 @@ describe('AuditController', () => {
     expect(body).toContain('admin@example.com');
     // details had newline + comma + quote — must be quoted & escaped
     expect(body).toContain('"line1\n""quoted"",line2"');
+    expect(headers['X-Export-Truncated']).toBe('0');
+    expect(headers['X-Export-Row-Limit']).toBe('10000');
+  });
+
+  it('exportCsv says when the row cap cut the file, and writes only the capped rows', async () => {
+    const row = {
+      createdAt: new Date('2026-04-16T10:00:00.000Z'),
+      action: 'LOGIN', targetType: 'user', targetId: 'u1', details: '',
+      user: { email: 'a@example.com', role: 'SCHOOL_ADMIN' },
+    };
+    auditLog.findMany.mockResolvedValue(Array.from({ length: 10001 }, () => row));
+    const headers: Record<string, string> = {};
+    let body = '';
+    const res: any = { setHeader: (k: string, v: string) => (headers[k] = v), send: (v: string) => (body = v) };
+    await controller.exportCsv(req(), res);
+    expect(auditLog.findMany.mock.calls[0][0].take).toBe(10001);
+    expect(headers['X-Export-Truncated']).toBe('1');
+    // header line + 10,000 rows
+    expect(body.split('\n')).toHaveLength(10001);
   });
 });
 
