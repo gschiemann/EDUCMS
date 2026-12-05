@@ -36,7 +36,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Wifi, WifiOff, QrCode, MonitorPlay } from 'lucide-react';
+import { Wifi, WifiOff, MonitorPlay } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { NetworkStatus } from '@/app/player/networkStatus';
 import { SplashNetworkCard, type SplashNetworkProblem } from './SplashNetworkCard';
@@ -140,10 +140,6 @@ export interface KioskSplashProps {
    *  string / null = "Manager not installed". Pass the value the
    *  APK reports as ?mv= (v1.0.13+ Player). */
   managerVersion?: string | null;
-  /** Optional: when the kiosk knows its dashboard URL, we show a QR
-   *  pointing to /pair?code=... so an admin can scan from their phone
-   *  instead of typing. Pass the fully qualified URL. */
-  pairDeepLinkUrl?: string | null;
   // ─── OTA upgrade banners ──────────────────────────────────────
   // Operator (2026-04-28): "screen paired screen should be our
   // main screen with all the info" + "show progress of the
@@ -212,7 +208,6 @@ export function KioskSplash({
   resolution,
   apkVersion,
   managerVersion,
-  pairDeepLinkUrl,
   otaProgress,
   latestApkVersion,
   onInstallUpdate,
@@ -408,15 +403,9 @@ export function KioskSplash({
               ))}
             </div>
 
-            {/* Optional: QR helper next to the code — scan from phone
-                to pair without typing. Only renders when the URL is
-                actually known; keeps the layout balanced either way. */}
-            {pairDeepLinkUrl && (
-              <div className="kiosk-qr-hint">
-                <QrCode className="kiosk-qr-icon" />
-                <span>Or scan to pair from your phone</span>
-              </div>
-            )}
+            {/* No QR here: the splash draws no QR code and the phone
+                pairing page does not read a code from a link, so the
+                splash promises only the typed code (2026-12-05). */}
 
             {/* Orientation picker — operator (2026-05-25): set portrait
                 vs landscape RIGHT HERE on the kiosk during pairing.
@@ -1374,20 +1363,6 @@ const CSS = `
   50%      { opacity: 0.55; }
 }
 
-/* ─── QR hint ───────────────────────────────────────────────── */
-.kiosk-qr-hint {
-  display: inline-flex; align-items: center; gap: 10px;
-  padding: 10px 18px;
-  border-radius: 999px;
-  background: rgba(255,255,255,0.05);
-  border: 1px solid rgba(255,255,255,0.08);
-  backdrop-filter: blur(8px);
-  color: #94a3b8;
-  font-size: 14px; font-weight: 500;
-  margin-bottom: clamp(16px, 2vh, 28px);
-}
-.kiosk-qr-icon { width: 18px; height: 18px; color: var(--splash-accent); }
-
 /* Orientation picker (pairing splash, 2026-05-25). Per apps/web/CLAUDE.md rule 10 + the Taurus Safety CI gate, no flex spacing-shorthand
    on player-shipped CSS — Chromium 83 (NovaStar Taurus / some
    Goodview ROMs) silently drops it. Spacing comes from per-child
@@ -1643,8 +1618,8 @@ const CSS = `
 
    THE CAUSE, and it is not the orientation bug next to it: at a 4K
    panel's devicePixelRatio the CSS viewport is only ~405px TALL, and
-   the pairing column (brand lockup + instructions + 6 code tiles + QR
-   hint + orientation picker + status row) is far taller than that.
+   the pairing column (brand lockup + instructions + 6 code tiles
+   + orientation picker + status row) is far taller than that.
    .kiosk-stage is justify-content:center with no overflow handling,
    so the excess spills EQUALLY off the top and the bottom — straight
    over .kiosk-tech-chips, which is position:absolute + bottom and
@@ -1689,7 +1664,6 @@ const CSS = `
   .kiosk-instructions { margin-bottom: 1vh !important; }
   .kiosk-orient-row { margin-bottom: 1.5vh !important; }
   .kiosk-orient-btn { padding: 5px 12px !important; }
-  .kiosk-qr-hint { margin-bottom: 1vh !important; }
   /* ⚠️ THE OVERLAP FIX. Absolute + bottom-anchored is what let the
      overflowing column land on top of these. In flow they are simply
      the last row of the column and can never be covered. */
@@ -1769,7 +1743,6 @@ const CSS = `
     max-height: 90px !important;
   }
   .kiosk-code-char { font-size: 5.5vh !important; }
-  .kiosk-qr-hint { font-size: 3vw !important; }
   /* Status footer compresses + wraps so it always reaches the
      bottom of the visible viewport on 320×1080. */
   .kiosk-status-row { font-size: 2.8vw !important; gap: 1vw !important; flex-wrap: wrap; }
@@ -1867,9 +1840,6 @@ const CSS = `
 }
 [data-led-narrow] .kiosk-code-char {
   font-size: calc(var(--led-h, 1080px) * 0.055) !important;
-}
-[data-led-narrow] .kiosk-qr-hint {
-  font-size: calc(var(--led-w, 320px) * 0.035) !important;
 }
 [data-led-narrow] .kiosk-status-row {
   font-size: calc(var(--led-w, 320px) * 0.035) !important;

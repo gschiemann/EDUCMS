@@ -72,6 +72,12 @@ export function csvEscape(v: unknown): string {
   return s;
 }
 
+/** The audit CSV export returns at most this many rows, newest first. When a
+ *  filter matches more, the response says so (`X-Export-Truncated: 1`) and
+ *  the Activity page tells the customer to narrow the dates. The web page
+ *  mirrors this number (apps/web/src/app/[schoolId]/audit/page.tsx). */
+export const AUDIT_EXPORT_MAX_ROWS = 10000;
+
 @Controller('api/v1/audit')
 @UseGuards(JwtAuthGuard, RbacGuard)
 export class AuditController {
@@ -182,15 +188,20 @@ export class AuditController {
     // activity, the owner exports the raw trail.
     const where = resolveAuditView(req, viewRaw) === 'activity' ? customerActivityWhere(base, action, category) : base;
 
-    // Hard cap to protect memory in case the caller omits filters.
-    const items = where
+    // Hard cap to protect memory in case the caller omits filters. One row
+    // past the cap is read only to know whether the cap cut anything; the
+    // file then says so in its response headers (and the Activity page tells
+    // the customer) instead of looking complete.
+    const fetched = where
       ? await this.prisma.client.auditLog.findMany({
           where: where as any,
-          take: 10000,
+          take: AUDIT_EXPORT_MAX_ROWS + 1,
           orderBy: { createdAt: 'desc' },
           include: { user: { select: { email: true, role: true } } },
         })
       : [];
+    const truncated = fetched.length > AUDIT_EXPORT_MAX_ROWS;
+    const items = truncated ? fetched.slice(0, AUDIT_EXPORT_MAX_ROWS) : fetched;
 
     // `apiKeyId` is appended rather than slotted next to the actor columns so
     // an existing consumer parsing this CSV by position keeps working.
@@ -215,6 +226,8 @@ export class AuditController {
 
     const csv = lines.join('\n');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('X-Export-Row-Limit', String(AUDIT_EXPORT_MAX_ROWS));
+    res.setHeader('X-Export-Truncated', truncated ? '1' : '0');
     res.setHeader(
       'Content-Disposition',
       `attachment; filename="audit-${new Date().toISOString().slice(0, 10)}.csv"`,

@@ -114,6 +114,9 @@ import {
 } from './manifest-hot-cache';
 import type { ManifestScreenRow } from './manifest-hot-cache';
 import { enforceDeviceUnpairPin, manifestUnpairPin } from './screen-pin';
+import { noticeDeviceUnpair } from './device-unpair-notice';
+import { NotificationsService } from '../notifications/notifications.service';
+import { CustomerAlertEmailsService } from '../notifications/customer-alerts/customer-alert-emails.service';
 import { PAIR_FAIL_LIMIT, PAIR_FAIL_WINDOW_MS, PairingAttemptLimiter } from './pairing-attempt-limiter';
 // 2026-09-02 (efficiency P0-2/P0-3) — the cheap emergency-revision token
 // served by GET /:id/emergency-rev. The manifest handler RECORDS what it
@@ -598,6 +601,11 @@ export class ScreensController {
     // descriptor the database does not confirm (a forgery signal). Optional
     // for the same reason as `ledger`: hand-built specs send nothing.
     @Optional() private readonly platformAlerts?: PlatformAlertMailer,
+    // 2026-12-05 — a screen unpaired AT THE SCREEN tells its admins (bell +
+    // the customer alert email path; screens/device-unpair-notice.ts).
+    // Optional for the same reason: hand-built specs send nothing.
+    @Optional() private readonly notifications?: NotificationsService,
+    @Optional() private readonly customerAlerts?: CustomerAlertEmailsService,
   ) {
     // 2026-09-02 (efficiency P0-2) — hand `device-auth.ts` a cross-replica
     // home for the credential snapshot. This is where a Redis handle and that
@@ -4301,9 +4309,23 @@ export class ScreensController {
     // 2026-11-09 — SCREEN PIN (player stability gap 6, screen-pin.ts). When
     // the screen's tenant has set one, this DEVICE-initiated route refuses
     // without it: 403 SCREEN_UNPAIR_PIN_REQUIRED / _WRONG, 429 _LOCKED. No PIN
-    // set (no row) = exactly the old behaviour. The dashboard's DELETE
+    // set (no row): since 2026-12-05 CLOSED by default — 403
+    // SCREEN_UNPAIR_PIN_NOT_SET — except in the 24 h install window after
+    // pairing and for a screen already marked REPAIR_REQUIRED; kill switch
+    // SCREEN_UNPAIR_PIN_DEFAULT_DISABLED. The dashboard's DELETE
     // /screens/:id is never gated — it is the forgotten-PIN recovery path.
-    await enforceDeviceUnpairPin(this.prisma as any, { id: screen.id, tenantId: screen.tenantId ?? null }, body?.pin, { ip: (req as any)?.ip ?? null });
+    const unpairVia = await enforceDeviceUnpairPin(
+      this.prisma as any,
+      {
+        id: screen.id,
+        tenantId: screen.tenantId ?? null,
+        pairedAt: (screen as any).pairedAt ?? null,
+        authState: (screen as any).authState ?? null,
+      },
+      body?.pin,
+      { ip: (req as any)?.ip ?? null },
+    );
+    const unpairedAtMs = Date.now();
 
     const previousTenantId = screen.tenantId;
 
@@ -4381,9 +4403,17 @@ export class ScreensController {
             // response below — to the device that just proved possession,
             // which is the one correct recipient.
             pairingCodeRotated: true,
+            // 2026-12-05 — how the gate let it through ('pin',
+            // 'install-window', 'repair-required', 'default-off', 'no-tenant')
+            // and from where. Never the PIN.
+            unpairVia,
+            ip: (req as any)?.ip ?? null,
           }),
         },
-      }).catch(() => { /* non-fatal */ });
+      });
+      // 2026-12-05 — the audit row is no longer swallowed: inside this
+      // transaction a failed insert aborts it anyway, so the unpair and its
+      // record land together or not at all (the screen stays paired).
     });
 
     // The epoch moved — this replica must stop honouring the retired
@@ -4409,6 +4439,13 @@ export class ScreensController {
     // Notify the prior tenant's dashboard so the screen list refreshes.
     if (previousTenantId) {
       try { this.notifySync(previousTenantId); } catch { /* ignore */ }
+      // 2026-12-05 — and tell its admins: the screen is off the alert channel
+      // and will not show up as offline. After the commit, never awaited.
+      noticeDeviceUnpair(
+        { notifications: this.notifications, customerAlerts: this.customerAlerts },
+        { tenantId: previousTenantId, screenId: screen.id, screenName: screen.name ?? null, atMs: unpairedAtMs },
+        (m) => console.warn(m),
+      );
       // The prior tenant just freed a seat — re-sync its Stripe quantity.
       this.stripe.syncSubscriptionQuantity(previousTenantId).catch(() => {});
     }

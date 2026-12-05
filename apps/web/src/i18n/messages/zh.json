@@ -24,7 +24,33 @@
     "help": "帮助与支持",
     "ownerConsole": "所有者控制台",
     "broadcast": "紧急广播",
-    "classicNavigation": "使用经典导航"
+    "classicNavigation": "使用经典导航",
+    "primaryNavigation": "主导航"
+  },
+  "pageTitle": {
+    "dashboard": "仪表盘",
+    "screens": "屏幕",
+    "syncCalibrate": "校准同步",
+    "assets": "素材",
+    "assetReview": "审核上传",
+    "templates": "模板",
+    "templateEditor": "模板编辑器",
+    "templateImports": "模板导入",
+    "playlists": "播放列表",
+    "playlist": "播放列表",
+    "sports": "体育",
+    "game": "比赛",
+    "sponsors": "赞助商",
+    "menu": "菜单",
+    "settings": "设置",
+    "reviews": "审核",
+    "account": "我的账户",
+    "activity": "活动记录",
+    "broadcast": "紧急广播",
+    "notifications": "通知",
+    "proofOfPlay": "播放证明",
+    "announcements": "公告",
+    "floorPlans": "平面图"
   },
   "toolbar": {
     "backToDashboard": "返回控制面板",
@@ -583,7 +609,9 @@
       "language": "提醒邮件的语言",
       "languageDefault": "与我的组织相同",
       "saved": "已保存",
-      "saveFailed": "无法保存，请重试。"
+      "saveFailed": "无法保存，请重试。",
+      "notLiveTitle": "尚未启用",
+      "notLive": "VenueOS 目前尚未发送提醒邮件，因此你暂时不会收到这些邮件。你的选择已保存，启用后将立即生效。紧急警报仍会照常显示在你的屏幕上。"
     },
     "subtitle": "您的个人资料、登录方式和语言。",
     "securityTitle": "登录与安全",
@@ -663,7 +691,12 @@
       "freeTrialHint": "先用免费试用体验 AI，准备好后再添加自己的密钥。",
       "notSetUp": "尚未设置",
       "setupHint": "选择服务商，粘贴密钥，再选择模型。",
-      "adminOnlyTooltip": "请让管理员为本站点配置 AI"
+      "adminOnlyTooltip": "请让管理员为本站点配置 AI",
+      "enables": {
+        "openai": "开启全部功能：文案、屏幕设计和 AI 图片。",
+        "google": "开启全部功能：文案、屏幕设计和 AI 图片。",
+        "anthropic": "仅用于撰写文案和对话。此密钥不能生成 AI 图片，屏幕设计将由 Claude 完成，因此我们推荐 OpenAI 或 Google。"
+      }
     },
     "aiVoice": {
       "title": "品牌语气",
@@ -3008,7 +3041,7 @@
       "phoneHide": "隐藏手机配对",
       "phoneQrAlt": "打开手机配对扫码器的二维码",
       "phoneScanTitle": "用手机扫描此码",
-      "phoneScanBody": "它会打开配对扫码器。然后用手机对准屏幕上显示的代码 —— 无需输入。",
+      "phoneScanBody": "它会在手机上打开配对页面。请在那里输入屏幕上显示的代码。",
       "copyPhoneLink": "复制手机配对链接"
     },
     "apk": {
@@ -4561,6 +4594,8 @@
     "exportCsv": "导出 CSV",
     "exportErrorTitle": "无法导出审计日志",
     "exportErrorMessage": "服务器返回状态 {status}。请稍后重试，若导出数据量很大，可缩小日期范围。",
+    "exportTruncatedTitle": "仅导出了最新的 {max} 条记录",
+    "exportTruncatedMessage": "你的筛选条件匹配的记录超过单个文件的上限，因此该文件只包含最新的 {max} 条。要获取更早的记录，请缩小日期范围后再次导出。",
     "from": "从",
     "to": "至",
     "actor": "操作者",
@@ -4656,7 +4691,8 @@
     "youtubeBlurb": "面向消费者的 YouTube 和 Twitch 嵌入并不是健身房授权节目。Vimeo 仅限客户自有或明确授权的媒体。",
     "connectYoutube": "连接 YouTube",
     "myVideoStreamTitle": "我自己的视频流",
-    "customStreamBlurb": "添加你拥有或明确获准分发的 HLS 网址。可访问的 .m3u8 网址本身不能证明场所播放权。",
+    "customStreamBlurb": "将摄像机、编码器或流媒体服务提供的流地址（.m3u8）保存一次，即可在任意看板的直播流小组件中选用。仅使用你拥有或获准播放的流——链接能播放并不代表拥有播放权。",
+    "embedLinkTip": "要显示 YouTube Live、Vimeo 或 Twitch 直播？无需在此设置——在看板编辑器的直播流小组件中粘贴其链接即可。",
     "addCustomStream": "添加自定义流",
     "backgroundMusicTitle": "背景音乐",
     "backgroundMusicBlurb": "Soundtrack、Rockbot 和 SoundMachine 是有效的商业音乐路径。VenueOS 的控制和元数据适配器尚未完成。",
@@ -4675,7 +4711,7 @@
     "disconnectConfirmTitle": "断开流媒体提供商的连接？",
     "disconnectConfirmMessage": "{provider} 将被断开连接，从该提供商选择的频道将停止播放。",
     "disconnect": "断开连接",
-    "noConnections": "尚未连接任何流媒体提供商。请在下方选择一个开始。",
+    "noConnections": "尚未保存任何流。使用上方的“添加自定义流”保存一个。",
     "availableProviders": "可用的提供商",
     "channelsPicked": "{count, plural, other {已选择 # 个频道}}",
     "pickChannels": "选择频道",
@@ -4875,6 +4911,10 @@
     "infoOnly": "仅供参考",
     "partnership": "合作",
     "selfServe": "可自行设置",
+    "oauthNotSetUp": "暂不可用",
+    "oauthNotSetUpBody": "此 VenueOS 服务尚未设置使用 {name} 登录。请联系支持团队，我们会为你开启。",
+    "oauthTestMode": "测试模式",
+    "oauthTestModeBody": "{name} 在此服务上连接的是其测试环境，因此真实的 {name} 账户暂时无法在这里登录。请联系支持团队切换到正式环境。",
     "realtimeBadge": "⚡ 实时",
     "multiLoc": "多门店",
     "connectProvider": "连接 {name}",
@@ -4974,7 +5014,7 @@
       "custom-webhook": "免费"
     },
     "toast": {
-      "intro": "输入您的 Toast API 信息。我们会查找您的门店，导入已发布的菜单，并让已连接的屏幕保持最新。",
+      "intro": "输入您的 Toast API 信息——即您申请 API 访问权限后 Toast 发放的客户端 ID 和密钥（可向您的 Toast 代表索取）。我们会查找您的门店，导入已发布的菜单，并让已连接的屏幕保持最新。",
       "clientId": "客户端 ID",
       "clientSecret": "客户端密钥",
       "advancedEndpoint": "高级：Toast API 地址",
@@ -5110,6 +5150,15 @@
     },
     "generateHint": "描述一个模板，然后从 2 份 AI 草稿中挑选",
     "generateAdminOnly": "只有管理员可以用 AI 生成模板",
+    "guidedSubtitle": "回答几个简单问题——AI 会按你场所的品牌风格为你起草。",
+    "sparkle": {
+      "buttonTitle": "用 AI 生成",
+      "modalSubtitle": "AI 会写出 3 个选项。选一个，需要时再修改。",
+      "needCopy": "需要文案？让 AI 写 3 个选项。",
+      "needTicker": "需要滚动字幕？AI 起草 3 条。",
+      "needQuotes": "需要新的名言？AI 写 3 个选项。",
+      "hourlyLimit": "本小时的 AI 使用次数已达上限。请几分钟后再试。"
+    },
     "includedFooter": "您的套餐已包含 AI"
   },
   "sportsTemplates": {
@@ -6695,7 +6744,8 @@
     "openTitle": "报告问题 (⌘⇧B)",
     "title": "报告问题",
     "subtitle": "我们会附上你屏幕上的内容，以便更快地提供帮助。",
-    "intro": "请告诉我们出了什么问题。我们会附上页面截图和你最近的操作，方便团队立即排查。",
+    "intro": "请告诉我们出了什么问题。我们会附上页面截图和你最近的操作。",
+    "processingNote": "你的报告（包括你的邮箱和所属组织）会先由 AI 服务阅读并分类，然后交给我们的团队。",
     "whatHappened": "发生了什么？",
     "optionalHelpful": "（选填，但很有帮助）",
     "placeholder": "我点击了保存，但没有任何反应，或者…",
@@ -6760,6 +6810,14 @@
       "imagesTrial": "免费试用中的 AI 图片已用完。请在“设置 → 连接 → AI”中添加您自己的 AI 密钥，或在“设置 → 套餐与账单”中选择 VenueOS + AI。",
       "boardsTrial": "免费试用中的 AI 设计已用完。请在“设置 → 连接 → AI”中添加您自己的 AI 密钥，或在“设置 → 套餐与账单”中选择 VenueOS + AI。",
       "month": "本月包含的 AI 额度已用完。请在“设置 → 连接 → AI”中添加您自己的 AI 密钥以继续使用，或等待下月重置。"
+    },
+    "dialog": {
+      "close": "关闭"
+    },
+    "notEnabled": {
+      "title": "尚未设置 AI",
+      "body": "此账户还没有 AI 服务商。请在“设置 → 连接 → AI”中连接您自己的 AI 密钥，然后重试。",
+      "ownKey": "连接 AI 密钥"
     }
   },
   "billingAi": {
@@ -8150,7 +8208,10 @@
         "unspecified": "未指定的时长"
       },
       "storageAlmostFull": "存储空间即将用尽：{screen}",
-      "storageAlmostFullBody": "新内容可能无法下载。请从其播放列表中移除未使用的媒体，或释放设备空间。"
+      "storageAlmostFullBody": "新内容可能无法下载。请从其播放列表中移除未使用的媒体，或释放设备空间。",
+      "deviceUnpaired": "有一块屏幕通过其屏幕菜单解除了配对",
+      "deviceUnpairedBody": "{screen} 已通过其屏幕菜单解除配对。在通过“屏幕”页面重新配对之前，它将不再接收紧急警报或内容。",
+      "deviceUnpairedBodyNoScreen": "有一块屏幕已通过其屏幕菜单解除配对。在通过“屏幕”页面重新配对之前，它将不再接收紧急警报或内容。"
     },
     "health": {
       "offline": "仍然离线",
@@ -8767,6 +8828,20 @@
       "unreachable": "无法连接服务器验证 PIN 码。屏幕保持配对状态。请在控制台中解除配对。",
       "required": "在此解除配对需要此屏幕的 PIN 码。",
       "checking": "正在验证…"
+    },
+    "unpairConfirm": {
+      "title": "解除此屏幕的配对？",
+      "body": "此屏幕将不再接收紧急警报，也不再显示您的内容。需要从控制台获取新的配对码才能恢复。",
+      "keep": "保持配对",
+      "unpair": "解除配对",
+      "hint": "方向键选择 · OK 确认 · 返回键取消"
+    },
+    "unpairBlocked": {
+      "title": "请在控制台中解除配对",
+      "notSet": "此屏幕仍处于配对状态，仍会接收紧急警报。在此解除配对需要屏幕 PIN 码，但尚未设置。管理员可以在控制台的“屏幕”中移除它，或在“设置 → 屏幕”中设置屏幕 PIN 码。",
+      "unreachable": "无法连接服务器来解除此屏幕的配对。它仍处于配对状态，仍会接收紧急警报。请重试，或在控制台的“屏幕”中移除它。",
+      "ok": "确定",
+      "hint": "按 OK 或返回键关闭"
     }
   },
   "ui": {
@@ -8947,7 +9022,7 @@
     "title": "屏幕 PIN 码",
     "desc": "屏幕菜单解除配对前需要输入此 PIN 码。4 到 8 位数字。在控制台中移除屏幕始终不需要。",
     "statusSet": "已设置屏幕 PIN 码。",
-    "statusUnset": "未设置屏幕 PIN 码。任何人都可以通过屏幕菜单解除配对。",
+    "statusUnset": "未设置屏幕 PIN 码。屏幕只能在配对后的前 24 小时内通过屏幕菜单解除配对；之后只能在控制台中操作。设置 PIN 码后，工作人员即可在现场解除屏幕配对。",
     "pinLabel": "新 PIN 码",
     "confirmLabel": "再次输入 PIN 码",
     "save": "设置 PIN 码",
@@ -8959,7 +9034,11 @@
     "invalid": "请使用 4 到 8 位数字。",
     "saveFailed": "保存失败，请重试。",
     "readOnly": "只有组织管理员可以更改屏幕 PIN 码。",
-    "recovery": "忘记 PIN 码？在“屏幕”中移除该屏幕并重新配对，或在此设置新的 PIN 码。"
+    "recovery": "忘记 PIN 码？在“屏幕”中移除该屏幕并重新配对，或在此设置新的 PIN 码。",
+    "promptTitle": "设置屏幕 PIN 码",
+    "promptBody": "未设置时，屏幕在配对一天后只能通过控制台解除配对。设置后，工作人员可以在现场解除屏幕配对，其他人则无法让屏幕脱离紧急警报通道。",
+    "promptAction": "设置 PIN 码",
+    "promptDismiss": "以后再说"
   },
   "emergencyDrill": {
     "title": "测试屏幕上的紧急测试",
@@ -9115,5 +9194,50 @@
     "heartbeatLate": "已 {minutes} 分钟无报告",
     "updatesLabel": "应用更新",
     "updatesScheduled": "每 6 小时检查一次"
+  },
+  "aiCopy": {
+    "placeholders": {
+      "announcement": {
+        "school": "周四拍集体照——订购表周三截止，两周后补拍",
+        "worship": "周日 10:30 礼拜后举行秋季聚餐——欢迎带一道菜一起分享",
+        "food": "露台周五开放——春季新品鸡尾酒，现已开放预订",
+        "retail": "春季促销周六开始——外套八折，周末营业时间 9:00-21:00",
+        "fitness": "周一起新增早 6 点 HIIT 课——限 12 人，请在 App 中预约",
+        "sports": "周五主场揭幕战 5:30 开门——仅限透明包入场",
+        "workplace": "季度全员大会周四 14:00 在主礼堂举行——远程链接见日历",
+        "healthcare": "本周可接种流感疫苗，无需预约，8:00-16:00 前台办理",
+        "general": "周一节假日休息——周二 9:00 恢复正常营业"
+      },
+      "quote": {
+        "school": "受众：初中学生。主题：善良与再试一次。",
+        "worship": "受众：我们的会众。主题：感恩节这一周的感恩之心。",
+        "food": "受众：社区咖啡馆的常客。主题：放慢脚步，享受美食。",
+        "retail": "受众：精品店的顾客。主题：个人风格。",
+        "fitness": "受众：有氧区的常客。主题：坚持胜过强度。",
+        "sports": "受众：比赛日的球迷。主题：团队荣誉与到场支持。",
+        "workplace": "受众：大堂里的员工。主题：团队合作。",
+        "healthcare": "受众：候诊室里的患者。主题：平静与鼓励。",
+        "general": "受众：我们的访客。主题：温暖的欢迎。"
+      },
+      "ticker": {
+        "school": "周三下午 1 点提前放学。篮球选拔周一举行。图书馆开放至 5 点。",
+        "worship": "周日礼拜上午 9 点和 11 点。青年团契每周三晚 7 点。本月举办食品募捐。",
+        "food": "每天 11:00-22:00 营业。欢乐时光 16:00-18:00。可咨询无麸质菜单。",
+        "retail": "30 天内免费退货。欢迎咨询会员卡。营业至 21:00。",
+        "fitness": "营业时间：工作日 6:00-22:00，周末 7:00-23:00。Wifi：VenueGuest。欢迎！",
+        "sports": "餐饮位于 104 和 212 区。仅限透明包。下一场主场比赛周六 19:00。",
+        "workplace": "访客请在前台登记。餐厅开放时间 11:30-13:30。Wifi：GuestNet。",
+        "healthcare": "请在前台登记。药房营业至 18:00。Wifi：PatientGuest。",
+        "general": "每天 9:00-18:00 营业。Wifi：VenueGuest。欢迎！"
+      },
+      "menu_item": "菜品：烟熏牛胸肉三明治，配腌红洋葱和辣根蒜泥蛋黄酱，布里欧修面包",
+      "promo": "仅限今天——16:00-18:00 杯装葡萄酒 8 美元，熟食拼盘半价",
+      "daypart": "早午餐新菜单——本周日无限畅饮含羞草鸡尾酒回归，新增北非蛋"
+    }
+  },
+  "conciergeConnections": {
+    "heading": "我们在您的网站上发现的系统",
+    "connect": "连接 {name}",
+    "noConnection": "{name}：VenueOS 目前还没有与它的直接连接。"
   }
 }

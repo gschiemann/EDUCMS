@@ -1212,3 +1212,64 @@ describe('location details agree with the fleet map', () => {
   });
 });
 
+describe('small text reads at WCAG AA contrast (4.5:1)', () => {
+  // These shades measure under 4.5:1 on the white and slate-50 surfaces the
+  // list sits on (slate-400 2.6:1, emerald-600 3.7:1, amber-600 3.2:1). They
+  // stay fine for icons and dots; text carries the 500/700 shades instead.
+  const LOW_CONTRAST_TEXT = /(?:^|\s)text-(?:slate-400|emerald-600|amber-600|rose-600)(?:\s|$)/;
+  const ownText = (el: Element) =>
+    Array.from(el.childNodes).some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim() !== '');
+
+  it('no element that carries its own text uses a sub-AA shade, on desktop or phone', () => {
+    const { container } = renderPage();
+    const offenders = Array.from(container.querySelectorAll('[class]'))
+      .filter((el) => !(el instanceof SVGElement) && LOW_CONTRAST_TEXT.test(el.getAttribute('class') ?? '') && ownText(el))
+      .map((el) => `${el.tagName.toLowerCase()}: ${(el.textContent ?? '').trim().slice(0, 40)}`);
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe('"Report a problem" on a phone sits under the list, not over the row actions', () => {
+  const setWidth = (w: number) => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: w });
+    window.dispatchEvent(new Event('resize'));
+  };
+  afterEach(() => act(() => setWidth(1024)));
+
+  it('a phone-width Screens page offers the in-flow slot', () => {
+    setWidth(390);
+    renderPage();
+    expect(rtl.getByTestId('screens-report-slot')).toBeInTheDocument();
+  });
+
+  it('a desktop-width page does not (the floating button sits clear of the table there)', () => {
+    setWidth(1280);
+    renderPage();
+    expect(rtl.queryByTestId('screens-report-slot')).not.toBeInTheDocument();
+  });
+});
+
+describe('no control inside another control (phone cards and desktop rows)', () => {
+  const INTERACTIVE = 'button, a[href], input, select, textarea, [role="button"], [role="link"], [tabindex]:not([tabindex="-1"])';
+
+  it('no interactive element contains another one', () => {
+    const { container } = renderPage();
+    const nested = Array.from(container.querySelectorAll(INTERACTIVE))
+      .filter((el) => el.querySelector(INTERACTIVE))
+      .map((el) => `${el.tagName.toLowerCase()}[${el.getAttribute('role') ?? ''}]: ${(el.textContent ?? '').trim().slice(0, 40)}`);
+    expect(nested).toEqual([]);
+  });
+
+  it('on a phone the screen’s own button opens the drawer, and the action beside it runs only the action', () => {
+    renderPage();
+    const open = rtl.getAllByTestId('mobile-screen-open').find((b) => b.textContent?.includes('G43'))!;
+    expect(open.tagName).toBe('BUTTON');
+    const card = open.parentElement!;
+    fireEvent.click(within(card).getByRole('button', { name: 'Resync' }));
+    expect(refreshMutate).toHaveBeenCalledTimes(1);
+    expect(rtl.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(open);
+    expect(rtl.getByRole('dialog')).toBeInTheDocument();
+  });
+});
+

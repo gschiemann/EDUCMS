@@ -612,3 +612,46 @@ html[lang^="zh"] body {
   transition: none !important;
   scroll-behavior: auto !important;
 }
+
+/* ── Forced colors (Windows high contrast) — dashboard chrome only ──────────
+   In forced-colors mode the browser replaces author backgrounds, tints and
+   box-shadows with system colours, and every "this one is selected" cue the
+   dashboard uses is one of those: the sidebar's tint pill and brand bar, a
+   tab's underline, a segmented control's filled pill, a switch's track. The
+   current page, the active tab and the on toggle looked exactly like their
+   neighbours. An outline survives the mode, so the selected item gets one in
+   the system Highlight colour, keyed on the ARIA state the control already
+   exposes (never on a class).
+
+   Scope: pages that render the dashboard chrome ([data-dashboard-chrome],
+   DashboardLayout), including menus it portals to <body>. The alert path is
+   left out on purpose: the emergency trigger dialog, its LIVE/DRILL switch
+   and the emergency overlay keep their own styling (and /panic never carries
+   the chrome); their forced-colors treatment is a separate alert-path change. */
+@media (forced-colors: active) {
+  body:has([data-dashboard-chrome]) :is(
+    [aria-current="page"],
+    [aria-current="true"],
+    [role="tab"][aria-selected="true"],
+    [role="option"][aria-selected="true"],
+    [role="radio"][aria-checked="true"],
+    [role="menuitemradio"][aria-checked="true"],
+    [role="switch"][aria-checked="true"],
+    [aria-pressed="true"]
+  ):not(:is(
+    [data-testid="emergency-trigger-dialog"],
+    [data-testid="emergency-overlay"],
+    [data-testid="emergency-mode-switch"]
+  ) *) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  /* An "off" switch keeps a visible track so on and off read differently. */
+  body:has([data-dashboard-chrome]) [role="switch"][aria-checked="false"]:not(:is(
+    [data-testid="emergency-trigger-dialog"],
+    [data-testid="emergency-overlay"]
+  ) *) {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+  }
+}

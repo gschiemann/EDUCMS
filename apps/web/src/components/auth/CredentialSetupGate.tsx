@@ -421,7 +421,7 @@ export function CredentialSetupGate() {
     fieldErrors[field] ? `setup-${field}-error` : undefined;
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#fafbfc] px-4 py-10">
+    <main className="min-h-screen flex items-center justify-center bg-[#fafbfc] px-4 py-10">
       <div className="w-full max-w-sm">
         {/* brand — same lockup as the login screen */}
         <div className="text-center mb-7">
@@ -667,6 +667,6 @@ export function CredentialSetupGate() {
           </button>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

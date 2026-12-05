@@ -58,6 +58,12 @@ interface PosProvider {
   };
   salesLedOnly?: boolean;
   tierReason?: string;
+  /** Self-serve OAuth providers only: does this deploy hold the provider's
+   *  OAuth app? false = the sign-in would be refused, so say so up front. */
+  oauthConfigured?: boolean;
+  /** Square / Clover only: true when this deploy talks to the provider's
+   *  sandbox, where a real merchant account cannot sign in. */
+  oauthSandbox?: boolean;
 }
 
 interface PosConnection {
@@ -470,7 +476,13 @@ function ProviderTile({ provider, connected, onConnect, singleLocation }: { prov
           {isClosed && <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 uppercase tracking-wider">{t('billingCommerce.infoOnly')}</span>}
           {isPartner && provider.id !== 'toast' && <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 uppercase tracking-wider">{t('billingCommerce.partnership')}</span>}
           {provider.integrationTier === 'DIRECT' && !connected && (
-            <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 uppercase tracking-wider">{t('billingCommerce.selfServe')}</span>
+            provider.oauthConfigured === false ? (
+              <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 uppercase tracking-wider">{t('billingCommerce.oauthNotSetUp')}</span>
+            ) : provider.oauthSandbox ? (
+              <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 uppercase tracking-wider">{t('billingCommerce.oauthTestMode')}</span>
+            ) : (
+              <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 uppercase tracking-wider">{t('billingCommerce.selfServe')}</span>
+            )
           )}
         </div>
       </div>
@@ -742,7 +754,7 @@ function ConnectModal({ provider, onClose, onConnected }: { provider: PosProvide
  * Shopify needs the shop domain BEFORE the redirect (its authorize URL is
  * per-shop), so for that provider we collect it here and pass `?shop=`.
  */
-function OAuthConnectPanel({ provider, onStart }: { provider: { id: string; name: string }; onStart: () => void }) {
+function OAuthConnectPanel({ provider, onStart }: { provider: { id: string; name: string; oauthConfigured?: boolean; oauthSandbox?: boolean }; onStart: () => void }) {
   const t = useTranslations();
   const needsShop = provider.id === 'shopify-pos';
   const [shop, setShop] = useState('');
@@ -760,9 +772,24 @@ function OAuthConnectPanel({ provider, onStart }: { provider: { id: string; name
       setLoading(false);
     }
   };
+  // This deploy cannot complete the sign-in: say so instead of offering a
+  // button that would end in an error (GET /pos/providers `oauthConfigured`).
+  if (provider.oauthConfigured === false) {
+    return (
+      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-2" data-testid="pos-oauth-not-set-up">
+        <p className="font-bold">{t('billingCommerce.connectWithProvider', { name: provider.name })}</p>
+        <p>{t('billingCommerce.oauthNotSetUpBody', { name: provider.name })}</p>
+      </div>
+    );
+  }
   return (
     <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800 space-y-2">
       <p className="font-bold">{t('billingCommerce.connectWithProvider', { name: provider.name })}</p>
+      {provider.oauthSandbox && (
+        <p className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-amber-800" data-testid="pos-oauth-test-mode">
+          {t('billingCommerce.oauthTestModeBody', { name: provider.name })}
+        </p>
+      )}
       <p>{t('billingCommerce.redirectedToAuthorize', { name: provider.name })}</p>
       {needsShop && (
         <label className="block">

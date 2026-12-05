@@ -134,7 +134,8 @@ import { useTenantCopy } from '@/hooks/use-tenant-copy';
 import { getAiTemplatePrompts } from '@cms/api-types';
 import { appAlert } from '@/components/ui/app-dialog';
 import { DateField } from '@/components/ui/date-field';
-import { getAiStatusSource } from '@/components/ai/AiGenerateButton';
+import { getAiStatusSource, aiStatusPlanRequired, aiStatusAddonCents } from '@/components/ai/AiGenerateButton';
+import { AiPlanUpsellDialog, aiEntryAction } from '@/components/ai/AiPlanUpsellDialog';
 import { useOverlayLock } from '@/hooks/use-overlay-lock';
 import { usePhoneWidth } from '@/lib/use-phone-width';
 import { TabRow } from '@/components/ui/tab-row';
@@ -1195,19 +1196,19 @@ export default function TemplatesPage() {
   // and open ON the guided wizard ("What's this screen for?"), which is the
   // surface that was built, working, and unreachable from the create path.
   // Both are applied AFTER resetAiModal(), which defaults intake to chat.
+  const [aiEntryBlocked, setAiEntryBlocked] = useState<'upsell' | 'notEnabled' | null>(null);
+  const closeAiEntryBlocked = useCallback(() => setAiEntryBlocked(null), []);
   const openAiGenerate = useCallback(async (opts?: {
     intakeMode?: 'chat' | 'wizard';
     canvas?: { w: number; h: number };
   }) => {
     setAiError(null);
     const src = await getAiStatusSource();
-    if (src === 'none') {
-      await appAlert({
-        title: 'AI isn’t enabled yet',
-        message:
-          'This account doesn’t have an AI provider set up. Ask your administrator to enable AI in Settings → Connections → AI, then try again.',
-        tone: 'info',
-      });
+    // 2026-12-05 — our key held back only by the plan opens the same AiPlanUpsell every other
+    // AI surface shows (Add AI · Connect my own key); no key at all points at Settings → AI.
+    const action = aiEntryAction(src, aiStatusPlanRequired());
+    if (action !== 'open') {
+      setAiEntryBlocked(action);
       return;
     }
     resetAiModal();
@@ -2623,6 +2624,9 @@ export default function TemplatesPage() {
           straight into the V2 builder so they can iterate. Failure
           surfaces inline in the modal (rate-limit, no-AI-key, AI
           returned garbage) instead of bouncing them to a toast. */}
+      {aiEntryBlocked && (
+        <AiPlanUpsellDialog mode={aiEntryBlocked} addonCents={aiStatusAddonCents()} onClose={closeAiEntryBlocked} />
+      )}
       {showAiGenerate && (
         <div
           role="dialog"
@@ -2669,7 +2673,7 @@ export default function TemplatesPage() {
                         ? 'One quick check — confirm what I heard before I design your boards.'
                         : (aiIntakeMode === 'chat'
                           ? 'Chat with the Concierge — share a website or a photo of a look you like, and it designs it with you.'
-                          : 'Answer a few quick questions — Claude drafts it for you, on-brand for your venue.')}
+                          : tAi('guidedSubtitle'))}
                   </p>
                 </div>
               </div>

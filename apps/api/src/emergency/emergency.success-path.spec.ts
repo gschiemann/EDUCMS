@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { GoneException } from '@nestjs/common';
 import { EmergencyController } from './emergency.controller';
 import { RedisService } from '../realtime/redis.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -239,10 +240,30 @@ describe('Emergency broadcast SUCCESS path (end-to-end, stateful)', () => {
     expect(after.active).toHaveLength(0);
   });
 
-  it('SOS round-trips to BOTH the user-session /status and the device-JWT /messages poll', async () => {
+  // 2026-12-05 — sending a staff SOS is turned off (POST /sos answers 410),
+  // but an SOS already stored must still reach both polls: the rendering
+  // path does not regress. The row is the shape the old route wrote.
+  it('a stored SOS still round-trips to BOTH the user-session /status and the device-JWT /messages poll', async () => {
     const teacher = { user: { id: 'teacher1', email: 'teacher@school.edu', role: 'CONTRIBUTOR', tenantId: 't1', schoolId: 't1' } };
-    const sent = await controller.triggerSos({ location: 'Room 203' }, teacher);
-    expect(sent.success).toBe(true);
+    expect(() => (controller.triggerSos as (...args: unknown[]) => unknown)({ location: 'Room 203' }, teacher)).toThrow(GoneException);
+    expect(messages).toHaveLength(0);
+    const sent = { messageId: 'sos_stored_1' };
+    messages.push({
+      id: sent.messageId,
+      tenantId: 't1',
+      triggeredByUserId: 'teacher1',
+      type: 'SOS',
+      severity: 'CRITICAL',
+      textBlob: 'SOS from staff — Room 203',
+      mediaUrls: null,
+      audioUrl: null,
+      scopeType: 'tenant',
+      scopeId: 't1',
+      expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+      clearedAt: null,
+      clearedByUserId: null,
+      createdAt: new Date(),
+    } as MsgRow);
 
     // User-session poll sees it.
     const userView = await controller.status(admin, 't1');
@@ -255,6 +276,15 @@ describe('Emergency broadcast SUCCESS path (end-to-end, stateful)', () => {
     expect(deviceView.active[0]).toEqual(
       expect.objectContaining({ id: sent.messageId, type: 'SOS', severity: 'CRITICAL' }),
     );
+
+    // Its all-clear still ends it, with its own ALL_CLEAR_MESSAGE push.
+    const cleared = await controller.clearMessage(sent.messageId, admin);
+    expect(cleared.success).toBe(true);
+    expect(signerService.signMessage).toHaveBeenCalledWith(
+      'ALL_CLEAR_MESSAGE',
+      expect.objectContaining({ messageId: sent.messageId }),
+    );
+    expect((await controller.status(admin, 't1')).active).toHaveLength(0);
   });
 
   it('media-alert persists media urls and the poll read parses them back into an array', async () => {

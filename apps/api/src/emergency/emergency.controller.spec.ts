@@ -1,5 +1,8 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { ForbiddenException, NotFoundException, BadRequestException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException, BadRequestException, GoneException } from '@nestjs/common';
+import { AppRole } from '@cms/database';
+import { ALLOW_PANIC_BYPASS_KEY } from '../auth/panic-bypass.decorator';
+import { ROLES_KEY } from '../auth/roles.decorator';
 import { EmergencyController } from './emergency.controller';
 import { RedisService } from '../realtime/redis.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -363,25 +366,37 @@ describe('EmergencyController', () => {
   // publish to correct channel, HTTP polling fallback returns active rows.
   // ──────────────────────────────────────────────────────────
 
-  it('SOS endpoint creates audit log, persists message, and publishes signed payload', async () => {
-    const req = { user: { id: 'staff1', email: 'teacher@school.edu', tenantId: 't1', schoolId: 't1' } };
-    const res = await controller.triggerSos({ location: 'Room 203' }, req);
-
-    expect(res.success).toBe(true);
-    expect(prismaService.client.emergencyMessage.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ type: 'SOS', severity: 'CRITICAL', scopeType: 'tenant', scopeId: 't1' }) }),
-    );
-    expect(prismaService.client.auditLog.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ action: 'SOS_TRIGGER', tenantId: 't1', userId: 'staff1' }) }),
-    );
-    expect(signerService.signMessage).toHaveBeenCalledWith('SOS', expect.objectContaining({ severity: 'CRITICAL' }));
-    expect(redisService.publish).toHaveBeenCalledWith('tenant:t1', expect.objectContaining({ type: 'SOS' }));
+  // 2026-12-05 — sending a staff SOS is turned off. The route refuses every
+  // caller that reaches it (410), whatever the role or the body, and writes,
+  // signs and publishes nothing.
+  it.each([
+    ['a contributor', { id: 'staff1', email: 'teacher@school.edu', role: 'CONTRIBUTOR', tenantId: 't1', schoolId: 't1' }],
+    ['a school admin', { id: 'admin1', email: 'admin@school.edu', role: 'SCHOOL_ADMIN', tenantId: 't1', schoolId: 't1' }],
+    ['a super admin', { id: 'root1', email: 'root@venueos.test', role: 'SUPER_ADMIN', tenantId: 't1' }],
+    ['a user who holds canTriggerPanic', { id: 'nurse1', role: 'CONTRIBUTOR', tenantId: 't1', canTriggerPanic: true }],
+    ['a user with no tenant', { id: 'orphan' }],
+  ])('SOS refuses %s with 410 and writes, signs and publishes nothing', (_who, user) => {
+    const call = () => (controller.triggerSos as (...args: unknown[]) => unknown)({ location: 'Room 203' }, { user });
+    expect(call).toThrow(GoneException);
+    try {
+      call();
+    } catch (e) {
+      expect((e as GoneException).getStatus()).toBe(410);
+      expect((e as GoneException).getResponse()).toEqual(expect.objectContaining({ code: 'SOS_DISABLED' }));
+    }
+    expect(prismaService.client.$transaction).not.toHaveBeenCalled();
+    expect(prismaService.client.emergencyMessage.create).not.toHaveBeenCalled();
+    expect(prismaService.client.auditLog.create).not.toHaveBeenCalled();
+    expect(signerService.signMessage).not.toHaveBeenCalled();
+    expect(redisService.publish).not.toHaveBeenCalled();
   });
 
-  it('SOS rejects when user has no tenant context', async () => {
-    const req = { user: { id: 'orphan' } };
-    const res = await controller.triggerSos({}, req);
-    expect(res.success).toBe(false);
+  it('the SOS route keeps its guards and gains no panic bypass', () => {
+    const handler = EmergencyController.prototype.triggerSos;
+    expect(Reflect.getMetadata(ALLOW_PANIC_BYPASS_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual([
+      AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN, AppRole.CONTRIBUTOR,
+    ]);
   });
 
   it('broadcast creates audit log, persists message, and publishes signed TEXT_BROADCAST', async () => {

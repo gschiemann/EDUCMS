@@ -382,7 +382,19 @@ import { bootCheck as loopGuardBootCheck, isBlocked as loopIsBlocked } from './l
 import { remoteSurfaceStillUp, type RemoteDialogKind, type RemoteDialogOutcome } from './remoteConfirm';
 import { RemoteDialog, REMOTE_DIALOG_COPY, useRemoteDialog } from './RemoteDialog';
 // 2026-11-09 — screen PIN for the on-screen Unpair (unpairPin.ts).
-import { decideUnpairAnswer, readManifestUnpairPin, readStoredUnpairPin, requestServerUnpair, writeStoredUnpairPin } from './unpairPin';
+import {
+  blockedReasonFor,
+  decideUnpairAnswer,
+  readManifestUnpairDefaultOff,
+  readManifestUnpairPin,
+  readStoredUnpairDefaultOff,
+  readStoredUnpairPin,
+  requestServerUnpair,
+  unpairMode,
+  writeStoredUnpairDefaultOff,
+  writeStoredUnpairPin,
+  type UnpairBlockedReason,
+} from './unpairPin';
 import { UnpairPinPad, usePinPad } from './UnpairPinPad';
 import { RemoteOptions } from './RemoteOptions';
 import { nativeStoreDiscoveryAllowed } from './nativeStoreDiscovery';
@@ -3748,11 +3760,36 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   const unpairPinRequiredRef = useRef<boolean>(
     typeof window === 'undefined' ? false : readStoredUnpairPin(window.localStorage),
   );
+  // 2026-12-05 — with no PIN the on-screen Unpair is closed by default on the
+  // server (unpairPin.ts, rule 5): the player asks the server first and tears
+  // nothing down until it says yes. True only when the manifest says the API's
+  // kill switch is on (`unpairPinDefault: 'off'`): then the old order.
+  const unpairDefaultOffRef = useRef<boolean>(
+    typeof window === 'undefined' ? false : readStoredUnpairDefaultOff(window.localStorage),
+  );
+  /** The control that asked "Unpair this screen?" — the notice hands the remote back to it. */
+  const unpairOpenerRef = useRef<HTMLElement | null>(null);
+  /** What the one-answer "unpair it from the dashboard" notice says. */
+  const [unpairBlockedReason, setUnpairBlockedReason] = useState<UnpairBlockedReason>('not-set');
   const {
     state: pinPad,
     stateRef: pinPadRef,
     dispatch: dispatchPinPad,
-  } = usePinPad({ onSubmit: (pin) => { void handleUnpair(pin); }, onCancel: () => {} });
+  } = usePinPad({
+    onSubmit: (pin) => { void handleUnpair(pin); },
+    // 2026-12-05 — Back on the keypad hands the remote back to "Unpair
+    // device" (rule 15: focus parked, the highlight visible), after the pad
+    // has left the DOM.
+    onCancel: () => {
+      const opener = unpairOpenerRef.current;
+      unpairOpenerRef.current = null;
+      requestAnimationFrame(() => {
+        try {
+          if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+        } catch { /* focus is best-effort */ }
+      });
+    },
+  });
   // The surface that opened it went away (Resume, the menu toggled closed, or
   // the idle card turned into the menu): the question goes with it.
   useEffect(() => {
@@ -5169,16 +5206,35 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     // The screen-PIN keypad too: an alert always wins (it is a cancel).
     if (remoteDialogBlockedByAlert) dispatchPinPad({ type: 'close' });
   }, [remoteDialogBlockedByAlert, dispatchRemoteDialog, dispatchPinPad]);
+  // Read by the unpair notice, which opens after an await (a 4 s server
+  // answer): the alert state of THAT moment, not of the render that asked.
+  const remoteDialogBlockedByAlertRef = useRef(remoteDialogBlockedByAlert);
+  useLayoutEffect(() => {
+    remoteDialogBlockedByAlertRef.current = remoteDialogBlockedByAlert;
+  });
   /** Ask a question from the paired card. `opener` gets the remote back after a cancel. */
   const openRemoteDialog = (kind: RemoteDialogKind, opener: HTMLElement | null) => {
-    if (remoteDialogBlockedByAlert || remoteDialogRef.current.open) return;
+    if (remoteDialogBlockedByAlert || remoteDialogBlockedByAlertRef.current || remoteDialogRef.current.open) return;
     remoteDialogOpenerRef.current = opener;
     dispatchRemoteDialog({
       type: 'open',
       kind,
-      surface: playbackStopped ? 'paused' : 'idle',
+      // The ref, not this render's value: the unpair notice opens after an await.
+      surface: playbackStoppedRef.current ? 'paused' : 'idle',
       danger: kind === 'unpair',
     });
+  };
+  /**
+   * 2026-12-05 — the server refused an on-screen unpair and there is nothing
+   * to type (no PIN is set), or it could not be asked: the screen stays
+   * paired, and a one-answer notice says where to unpair it instead. OK or
+   * Back closes it and the remote goes back to "Unpair device" (rule 15).
+   */
+  const showUnpairBlocked = (reason: UnpairBlockedReason) => {
+    setUnpairBlockedReason(reason);
+    const opener = unpairOpenerRef.current;
+    unpairOpenerRef.current = null;
+    openRemoteDialog('unpair-blocked', opener && opener.isConnected ? opener : null);
   };
 
   // ── SOFT BLANK — the universal, unbrickable blank (2026-08-25) ─────────
@@ -7853,6 +7909,13 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
         if (nextPin !== unpairPinRequiredRef.current) {
           unpairPinRequiredRef.current = nextPin;
           writeStoredUnpairPin(typeof window === 'undefined' ? null : window.localStorage, nextPin);
+        }
+        // 2026-12-05 — and is the no-PIN default switched off (the API's
+        // kill switch)? Absent = the default (server-first).
+        const nextOff = readManifestUnpairDefaultOff(unpairDefaultOffRef.current, manifest);
+        if (nextOff !== unpairDefaultOffRef.current) {
+          unpairDefaultOffRef.current = nextOff;
+          writeStoredUnpairDefaultOff(typeof window === 'undefined' ? null : window.localStorage, nextOff);
         }
       } catch { /* the server enforces the PIN regardless */ }
 
@@ -12807,32 +12870,52 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     // 2026-11-09 — SCREEN PIN (unpairPin.ts). With a PIN known the keypad asks
     // FIRST and nothing is torn down until the server accepts it; offline is
     // a refusal (a local-only teardown would drop the screen off the alert
-    // channel). With NO PIN known everything below runs in today's order.
+    // channel).
+    // 2026-12-05 — with NO PIN known the same holds by default (`server-first`,
+    // unpairPin.ts rule 5): the server refuses a no-PIN unpair outside the
+    // install window, so nothing is torn down before its yes, and offline is a
+    // refusal. Only the API's kill switch (`legacy`) keeps the old order.
     const pinKnown = unpairPinRequiredRef.current;
-    if (pinKnown && pin === undefined) {
+    const mode = unpairMode(pinKnown, unpairDefaultOffRef.current);
+    const gated = mode !== 'legacy';
+    if (mode === 'pin' && pin === undefined) {
       dispatchPinPad({ type: 'open' });
       return;
     }
     // R-P0-02: gate ALL token writers FIRST — before any await gives an
-    // in-flight register response the chance to land mid-teardown. (With a
-    // PIN this waits for the server's yes: nothing is torn down before it.)
-    if (!pinKnown) deviceTokenSession.invalidate();
+    // in-flight register response the chance to land mid-teardown. (Gated,
+    // this waits for the server's yes: nothing is torn down before it.)
+    if (!gated) deviceTokenSession.invalidate();
 
-    // 1. Server: clear tenantId + regenerate pairingCode. 4s budget; with no
-    //    PIN known the answer never blocks the local teardown (as before).
+    // 1. Server: clear tenantId + regenerate pairingCode. 4s budget; in
+    //    `legacy` mode the answer never blocks the local teardown (as before).
     const answer = await requestServerUnpair({ apiRoot: getApiRoot(), fingerprint: fp, token, pin });
-    const decision = decideUnpairAnswer(answer, pinKnown);
+    const decision = decideUnpairAnswer(answer, gated);
     if (decision.kind !== 'proceed') {
-      // Refused: the screen is still paired. Keep its credential (no PIN was
-      // known, so it was retired above), learn that a PIN is set, and ask.
-      if (!pinKnown) deviceTokenSession.restore(token);
+      // Refused: the screen is still paired. Keep its credential (in legacy
+      // mode it was retired above).
+      if (!gated) deviceTokenSession.restore(token);
+      // No PIN to type — or no answer to a no-PIN request: say so, and where
+      // to unpair it instead. A PIN refusal falls through to the keypad.
+      const blocked = mode === 'pin' && decision.kind !== 'pin-not-set' ? null : blockedReasonFor(decision, answer);
+      if (blocked) {
+        if (decision.kind === 'pin-not-set' && unpairPinRequiredRef.current) {
+          // The PIN was removed since the last manifest: forget it.
+          unpairPinRequiredRef.current = false;
+          writeStoredUnpairPin(typeof window === 'undefined' ? null : window.localStorage, false);
+        }
+        dispatchPinPad({ type: 'close' });
+        showUnpairBlocked(blocked);
+        return;
+      }
+      // A PIN refusal: learn that a PIN is set, and ask for it.
       unpairPinRequiredRef.current = true;
       writeStoredUnpairPin(typeof window === 'undefined' ? null : window.localStorage, true);
       if (pinPadRef.current.open) dispatchPinPad({ type: 'refused', decision });
       else dispatchPinPad({ type: 'open', message: decision.kind === 'pin-required' ? 'required' : decision.kind === 'pin-locked' ? 'locked' : decision.kind === 'pin-wrong' ? 'wrong' : 'unreachable' });
       return;
     }
-    if (pinKnown) deviceTokenSession.invalidate();
+    if (gated) deviceTokenSession.invalidate();
     dispatchPinPad({ type: 'close' });
 
     // 2. Local state + caches.
@@ -12872,6 +12955,8 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       const opener = remoteDialogOpenerRef.current;
       remoteDialogOpenerRef.current = null;
       if (outcome.kind === 'unpair' && outcome.result === 'confirm') {
+        // Kept for the "unpair it from the dashboard" notice, if the server says no.
+        unpairOpenerRef.current = opener;
         void handleUnpair();
         return;
       }
@@ -13866,11 +13951,6 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           onInstallUpdate={handleInstallUpdate}
           hardwareModel={manifestHardwareModel}
           network={splashNetwork}
-          pairDeepLinkUrl={
-            typeof window !== 'undefined' && pairingCode
-              ? `${window.location.origin}/pair?code=${encodeURIComponent(pairingCode)}`
-              : null
-          }
           orientation={pendingPairOrientation}
           onOrientationChange={(value) => {
             // 1. Instant local rotation via the native bridge — the
@@ -16673,7 +16753,26 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           {remoteDialog.open && !remoteDialogBlockedByAlert && remoteSurfaceStillUp(remoteDialog, playbackStopped) ? (
             <RemoteDialog
               name={remoteDialog.kind}
-              {...REMOTE_DIALOG_COPY[remoteDialog.kind]}
+              {...(remoteDialog.kind === 'unpair'
+                // 2026-12-05 — the unpair question in the screen's language,
+                // and it says plainly that alerts stop.
+                ? {
+                    ...REMOTE_DIALOG_COPY.unpair,
+                    title: tPlayerMenu('unpairConfirm.title'),
+                    body: tPlayerMenu('unpairConfirm.body'),
+                    safeLabel: tPlayerMenu('unpairConfirm.keep'),
+                    dangerLabel: tPlayerMenu('unpairConfirm.unpair'),
+                    hint: tPlayerMenu('unpairConfirm.hint'),
+                  }
+                : remoteDialog.kind === 'unpair-blocked'
+                  ? {
+                      ...REMOTE_DIALOG_COPY['unpair-blocked'],
+                      title: tPlayerMenu('unpairBlocked.title'),
+                      body: tPlayerMenu(unpairBlockedReason === 'unreachable' ? 'unpairBlocked.unreachable' : 'unpairBlocked.notSet'),
+                      safeLabel: tPlayerMenu('unpairBlocked.ok'),
+                      hint: tPlayerMenu('unpairBlocked.hint'),
+                    }
+                  : REMOTE_DIALOG_COPY[remoteDialog.kind])}
               focus={remoteDialog.focus}
               onEvent={dispatchRemoteDialog}
             />

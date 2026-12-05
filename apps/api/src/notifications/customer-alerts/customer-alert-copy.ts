@@ -529,3 +529,66 @@ export function renderEmergencyEmail(
   );
   return { subject, body: body.join('\n') };
 }
+
+// ─── A screen unpaired at the screen (2026-12-05) ─────────────────────────
+//
+// One record copy per device-initiated unpair (`screens/device-unpair-notice.ts`).
+// It says plainly that the screen no longer receives emergency alerts, and
+// what to do: pair it again, and set a screen PIN.
+
+const U = {
+  en: {
+    subj: (where: string) => `VenueOS: A screen at ${where} was unpaired at the screen`,
+    lead: (screen: string, where: string) => `“${screen}” at ${where} was unpaired from its on-screen menu.`,
+    alerts: 'It no longer receives emergency alerts or content until it is paired again from Screens.',
+    pin: 'If you did not expect this, pair it again and set a screen PIN in Settings → Screens so the screen asks for it.',
+    time: 'Time',
+    open: 'Open Screens',
+    unnamed: 'A screen',
+  },
+  es: {
+    subj: (where: string) => `VenueOS: Se desvinculó una pantalla en ${where} desde la propia pantalla`,
+    lead: (screen: string, where: string) => `“${screen}” en ${where} se desvinculó desde su menú en pantalla.`,
+    alerts: 'Ya no recibe alertas de emergencia ni contenido hasta que se vuelva a vincular desde Pantallas.',
+    pin: 'Si no esperabas esto, vuelve a vincularla y configura un PIN de pantalla en Configuración → Pantallas para que la pantalla lo pida.',
+    time: 'Hora',
+    open: 'Abrir Pantallas',
+    unnamed: 'Una pantalla',
+  },
+  zh: {
+    subj: (where: string) => `VenueOS：${where} 有一块屏幕在屏幕上被解除配对`,
+    lead: (screen: string, where: string) => `${where} 的“${screen}”已通过其屏幕菜单解除配对。`,
+    alerts: '在通过“屏幕”页面重新配对之前，它将不再接收紧急警报或内容。',
+    pin: '如果这不在您的预期之内，请重新配对，并在“设置 → 屏幕”中设置屏幕 PIN 码，让屏幕要求输入该 PIN 码。',
+    time: '时间',
+    open: '打开屏幕页面',
+    unnamed: '一块屏幕',
+  },
+} as const;
+
+export function renderScreenUnpairedEmail(
+  locale: AlertLocale,
+  input: { screenName: string | null; locationName: string; at: Date; zone?: string | null },
+  links: { screensUrl: string; manageUrl: string },
+): RenderedEmail {
+  const u = U[locale];
+  const screen = (input.screenName ?? '').trim() || u.unnamed;
+  const where = input.locationName || '—';
+  return {
+    subject: u.subj(where),
+    body: [
+      u.lead(screen, where),
+      u.alerts,
+      '',
+      u.pin,
+      '',
+      `${u.time}: ${alertTimeLabel(locale, input.at.getTime(), input.zone ?? null)}`,
+      '',
+      `${u.open}: ${links.screensUrl}`,
+      '',
+      `${T[locale].manage}: ${links.manageUrl}`,
+      '',
+      T[locale].sign,
+    ].join('\n'),
+  };
+}
