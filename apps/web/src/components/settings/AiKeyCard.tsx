@@ -23,7 +23,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { settingsButtonClass, settingsControlClass, settingsLabelClass } from '@/components/settings/shell/kit';
+import { settingsButtonClass, settingsControlClass, settingsLabelClass, IconButton, Tile } from '@/components/settings/shell/kit';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -406,35 +406,30 @@ export function AiKeyCard({
               FE picks up new providers (e.g. Google added 2026-05-25)
               without a redeploy of this card. */}
           <div>
-            <label className={settingsLabelClass}>{t('settings.ai.providerLabel')}</label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <span id="ai-provider-label" className={settingsLabelClass}>{t('settings.ai.providerLabel')}</span>
+            <div role="radiogroup" aria-labelledby="ai-provider-label" className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {(catalog || []).map((p) => (
-                <label
+                <Tile
                   key={p.id}
-                  className={`flex flex-col gap-1 rounded-lg border p-3 cursor-pointer transition-colors ${
-                    provider === p.id ? 'border-violet-400 bg-violet-50/40 ring-2 ring-violet-200' : 'border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="ai-provider"
-                    value={p.id}
-                    checked={provider === p.id}
-                    onChange={() => onProviderChange(p.id)}
-                    className="sr-only"
-                  />
-                  <div className="text-sm font-semibold text-slate-900">{p.label}</div>
-                  <div className="text-[12px] text-slate-500 leading-snug">{p.description}</div>
-                  <a
-                    href={p.getKeyUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center min-h-[44px] md:min-h-0 text-[12px] text-violet-600 hover:text-violet-700 font-medium mt-auto"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {t('settings.ai.getKey')}
-                  </a>
-                </label>
+                  kind="radio"
+                  name="ai-provider"
+                  value={p.id}
+                  checked={provider === p.id}
+                  onChange={() => onProviderChange(p.id)}
+                  title={p.label}
+                  description={p.description}
+                  testId={`ai-provider-${p.id}`}
+                  footer={
+                    <a
+                      href={p.getKeyUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center min-h-[44px] md:min-h-[32px] text-[12px] text-indigo-700 hover:underline font-medium"
+                    >
+                      {t('settings.ai.getKey')}
+                    </a>
+                  }
+                />
               ))}
             </div>
           </div>
@@ -486,15 +481,14 @@ export function AiKeyCard({
                 spellCheck={false}
               />
               <Key className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <button
-                type="button"
+              <IconButton
+                icon={showKey ? EyeOff : Eye}
                 onClick={() => setShowKey((s) => !s)}
                 data-testid="ai-show-key"
-                className="absolute right-0 top-1/2 -translate-y-1/2 grid place-items-center w-11 h-11 text-slate-400 hover:text-slate-600"
-                aria-label={showKey ? t('settings.ai.hideKey') : t('settings.ai.showKey')}
-              >
-                {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
+                aria-pressed={showKey}
+                className="absolute right-0 top-1/2 -translate-y-1/2"
+                label={showKey ? t('settings.ai.hideKey') : t('settings.ai.showKey')}
+              />
             </div>
             <p className="text-[12px] text-slate-500 mt-1.5">
               {t('settings.ai.testBeforeSave')}
@@ -508,7 +502,6 @@ export function AiKeyCard({
               onClick={() => { void handleSave().catch(() => {}); }}
               disabled={saving || !apiKey.trim()}
               className={settingsButtonClass('primary', 'flex-1')}
-              style={{ background: 'var(--brand-primary)' }}
             >
               {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
               {saving ? t('settings.ai.testingKey') : t('settings.ai.testAndSave')}
