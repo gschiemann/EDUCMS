@@ -3965,6 +3965,14 @@ export interface AlertEmailPrefs {
   locale: 'en' | 'es' | 'zh' | null;
   /** Only administrators receive alert emails. */
   eligible: boolean;
+  /**
+   * The sender's resolved mode (2026-12-05). Only `on` emails customers; in
+   * `shadow` (the default) and `off` nobody on the customer side gets one.
+   * Optional so an API that predates the field still parses — the card reads
+   * a missing `live` as not live.
+   */
+  mode?: 'off' | 'shadow' | 'on';
+  live?: boolean;
 }
 
 export function useAlertEmailPrefs() {
