@@ -8148,7 +8148,10 @@
         "unspecified": "an unspecified time"
       },
       "storageAlmostFull": "Storage almost full: {screen}",
-      "storageAlmostFullBody": "New content may not download. Remove unused media from its playlists or free space on the device."
+      "storageAlmostFullBody": "New content may not download. Remove unused media from its playlists or free space on the device.",
+      "deviceUnpaired": "A screen was unpaired from its on-screen menu",
+      "deviceUnpairedBody": "{screen} was unpaired from its on-screen menu. It no longer receives emergency alerts or content until it is paired again from Screens.",
+      "deviceUnpairedBodyNoScreen": "A screen was unpaired from its on-screen menu. It no longer receives emergency alerts or content until it is paired again from Screens."
     },
     "health": {
       "offline": "Still offline",
@@ -8765,6 +8768,20 @@
       "unreachable": "Cannot reach the server to check the PIN. The screen stays paired. Unpair it from the dashboard.",
       "required": "This screen needs its PIN to be unpaired here.",
       "checking": "Checking…"
+    },
+    "unpairConfirm": {
+      "title": "Unpair this screen?",
+      "body": "This screen will stop receiving emergency alerts and stop showing your content. It needs a new pairing code from the dashboard to come back.",
+      "keep": "Keep paired",
+      "unpair": "Unpair",
+      "hint": "Arrows to choose · OK to select · Back to cancel"
+    },
+    "unpairBlocked": {
+      "title": "Unpair from the dashboard",
+      "notSet": "This screen is still paired and still receives emergency alerts. Unpairing it here needs a screen PIN, and none is set. An admin can remove it from Screens in the dashboard, or set a screen PIN in Settings → Screens.",
+      "unreachable": "Cannot reach the server to unpair this screen. It is still paired and still receives emergency alerts. Try again, or remove it from Screens in the dashboard.",
+      "ok": "OK",
+      "hint": "OK or Back to close"
     }
   },
   "ui": {
@@ -8945,7 +8962,7 @@
     "title": "Screen PIN",
     "desc": "Asked on a screen before its on-screen menu can unpair it. 4 to 8 digits. Removing a screen from the dashboard never needs it.",
     "statusSet": "A screen PIN is set.",
-    "statusUnset": "No screen PIN. Anyone at a screen can unpair it from its on-screen menu.",
+    "statusUnset": "No screen PIN. A screen can be unpaired from its on-screen menu only in its first 24 hours after pairing; after that, only from the dashboard. Set a PIN so staff can unpair a screen on site.",
     "pinLabel": "New PIN",
     "confirmLabel": "Repeat PIN",
     "save": "Set PIN",
@@ -8957,7 +8974,11 @@
     "invalid": "Use 4 to 8 digits.",
     "saveFailed": "Could not save. Try again.",
     "readOnly": "Only organization admins can change the screen PIN.",
-    "recovery": "Forgot the PIN? Remove the screen from Screens and pair it again, or set a new PIN here."
+    "recovery": "Forgot the PIN? Remove the screen from Screens and pair it again, or set a new PIN here.",
+    "promptTitle": "Set a screen PIN",
+    "promptBody": "Without one, screens can only be unpaired from the dashboard after their first day. With one, staff can unpair a screen on site, and nobody else can take it off the emergency alert channel.",
+    "promptAction": "Set a PIN",
+    "promptDismiss": "Not now"
   },
   "emergencyDrill": {
     "title": "Emergency test on the bench screens",

@@ -23,9 +23,26 @@
  *     owner the hardware Home key leaves the app anyway, so gating it adds no
  *     security and could strand a technician on an offline screen).
  *
- * SUBTRACTIVE. No row in `tenant_screen_pins` = no PIN = today's behaviour on
- * every path, byte for byte (the manifest key is ABSENT, the route answers as
- * before). Clearing the PIN in the dashboard is the kill switch.
+ * NO PIN SET — CLOSED BY DEFAULT (2026-12-05). An unpair takes the screen off
+ * the alert channel, and with no PIN anyone at the screen could do it with two
+ * key presses. So when the screen's tenant has NO PIN, the device-initiated
+ * unpair is refused (403 `SCREEN_UNPAIR_PIN_NOT_SET`) EXCEPT:
+ *   - the install window: the first `SCREEN_UNPAIR_INSTALL_WINDOW_MS` (24 h)
+ *     after the screen was paired, so an installer at a new venue can still
+ *     undo a wrong pairing at the glass;
+ *   - a screen whose credential already needs repair (`authState =
+ *     REPAIR_REQUIRED`) — never strand a broken screen. (A dead credential
+ *     never gets this far: `deviceAuth` answers 401 and the player tears down
+ *     locally, exactly as before.)
+ * The dashboard's "Remove screen" is never gated, and setting a PIN opens the
+ * on-screen unpair again (with the PIN).
+ *
+ * KILL SWITCH: `SCREEN_UNPAIR_PIN_DEFAULT_DISABLED=1` restores the old no-PIN
+ * behaviour (no gate at all) and puts `unpairPinDefault: 'off'` in the
+ * manifest so the player stops refusing an offline unpair too. Unset, the
+ * manifest key is ABSENT, so no screen's ETag moves. A tenant WITH a PIN is
+ * unaffected either way; clearing a PIN no longer re-opens the screen — it
+ * returns it to this default.
  *
  * NEVER returned, logged or audited: the PIN or its hash.
  */
@@ -41,6 +58,32 @@ export const SCREEN_PIN_MAX_DIGITS = 8;
 export const SCREEN_UNPAIR_PIN_REQUIRED = 'SCREEN_UNPAIR_PIN_REQUIRED';
 export const SCREEN_UNPAIR_PIN_WRONG = 'SCREEN_UNPAIR_PIN_WRONG';
 export const SCREEN_UNPAIR_PIN_LOCKED = 'SCREEN_UNPAIR_PIN_LOCKED';
+/** No PIN set and the on-screen unpair is closed by default (outside the install window). */
+export const SCREEN_UNPAIR_PIN_NOT_SET = 'SCREEN_UNPAIR_PIN_NOT_SET';
+
+/** With no PIN set, how long after pairing the screen can still be unpaired at the glass. */
+export const SCREEN_UNPAIR_INSTALL_WINDOW_MS = 24 * 60 * 60_000;
+
+/** `SCREEN_UNPAIR_PIN_DEFAULT_DISABLED` = 1 / true / yes (any case) restores the ungated no-PIN unpair. */
+export function screenUnpairPinDefaultDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return /^(1|true|yes)$/i.test((env.SCREEN_UNPAIR_PIN_DEFAULT_DISABLED ?? '').trim());
+}
+
+/** Why a no-PIN unpair may proceed, or null when the default refuses it. */
+export type NoPinUnpairAllowance = 'default-off' | 'install-window' | 'repair-required';
+
+export function noPinUnpairAllowance(
+  screen: { pairedAt?: Date | string | null; authState?: string | null },
+  nowMs: number,
+  env: NodeJS.ProcessEnv = process.env,
+): NoPinUnpairAllowance | null {
+  if (screenUnpairPinDefaultDisabled(env)) return 'default-off';
+  if (screen.authState === 'REPAIR_REQUIRED') return 'repair-required';
+  const paired = screen.pairedAt ? new Date(screen.pairedAt).getTime() : NaN;
+  // A clock in the future (or an unreadable stamp) opens nothing.
+  if (Number.isFinite(paired) && paired <= nowMs + 60_000 && nowMs - paired < SCREEN_UNPAIR_INSTALL_WINDOW_MS) return 'install-window';
+  return null;
+}
 
 /** The PIN as typed, or null when it is not 4-8 ASCII digits. Nothing is trimmed into validity except surrounding whitespace. */
 export function normalizeScreenPin(input: unknown): string | null {
@@ -181,6 +224,16 @@ export function pinWrongRefusal(attemptsLeft: number): HttpException {
   );
 }
 
+export function pinNotSetRefusal(): HttpException {
+  return new HttpException(
+    {
+      code: SCREEN_UNPAIR_PIN_NOT_SET,
+      message: 'This screen can only be unpaired from the dashboard. An admin can set a screen PIN to allow unpairing here.',
+    },
+    HttpStatus.FORBIDDEN,
+  );
+}
+
 export function pinLockedRefusal(retryAfterMs: number): HttpException {
   return new HttpException(
     {
@@ -192,9 +245,18 @@ export function pinLockedRefusal(retryAfterMs: number): HttpException {
   );
 }
 
-/** The manifest's static flag. Key ABSENT when no PIN, so an unset tenant's payload (and ETag) is unchanged. */
-export function manifestUnpairPin(tenant: { screenPinSetAt?: Date | string | null } | null | undefined): { unpairPinRequired?: true } {
-  return tenant?.screenPinSetAt ? { unpairPinRequired: true } : {};
+/**
+ * The manifest's static flags. `unpairPinRequired: true` when the tenant set a
+ * PIN; `unpairPinDefault: 'off'` only when no PIN is set AND the kill switch is
+ * on. Both keys ABSENT otherwise, so the default leaves every payload (and
+ * ETag) unchanged. No clock: the install window is the server's alone.
+ */
+export function manifestUnpairPin(
+  tenant: { screenPinSetAt?: Date | string | null } | null | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): { unpairPinRequired?: true; unpairPinDefault?: 'off' } {
+  if (tenant?.screenPinSetAt) return { unpairPinRequired: true };
+  return screenUnpairPinDefaultDisabled(env) ? { unpairPinDefault: 'off' } : {};
 }
 
 interface PinPrisma {
@@ -204,26 +266,29 @@ interface PinPrisma {
   };
 }
 
+/** How the gate let the unpair through — recorded on the SCREEN_UNPAIRED_BY_DEVICE audit row. */
+export type DeviceUnpairVia = 'pin' | 'no-tenant' | NoPinUnpairAllowance;
+
 /**
  * The PIN gate on the device-initiated unpair. Call it AFTER device auth and
- * BEFORE any write. Resolves when the unpair may proceed; throws the refusal
- * otherwise. A screen with no tenant, or whose tenant has no PIN, passes
- * without a single extra branch taken beyond one indexed read.
+ * BEFORE any write. Resolves (with how it was allowed) when the unpair may
+ * proceed; throws the refusal otherwise. A screen with no tenant passes; a
+ * tenant with no PIN gets the closed-by-default rule above.
  */
 export async function enforceDeviceUnpairPin(
   prisma: PinPrisma,
-  screen: { id: string; tenantId: string | null },
+  screen: { id: string; tenantId: string | null; pairedAt?: Date | string | null; authState?: string | null },
   presented: unknown,
   meta: { ip?: string | null },
   limiter: ScreenPinAttemptLimiter = screenPinAttempts,
-): Promise<void> {
-  if (!screen.tenantId) return;
+  nowMs: number = Date.now(),
+): Promise<DeviceUnpairVia> {
+  if (!screen.tenantId) return 'no-tenant';
   const row = await prisma.client.tenantScreenPin.findUnique({
     // ten-ok: keyed by the screen's own tenant (the authenticated device's row).
     where: { tenantId: screen.tenantId },
     select: { pinHash: true },
   });
-  if (!row) return;
 
   const audit = (action: string, details: Record<string, unknown>) =>
     prisma.client.auditLog
@@ -239,6 +304,13 @@ export async function enforceDeviceUnpairPin(
       })
       .catch(() => { /* an audit hiccup never turns a refusal into an unpair */ });
 
+  if (!row) {
+    const allowed = noPinUnpairAllowance(screen, nowMs);
+    if (allowed) return allowed;
+    if (limiter.shouldAuditRefusal(screen.id)) await audit('SCREEN_UNPAIR_PIN_REFUSED', { reason: 'not-set' });
+    throw pinNotSetRefusal();
+  }
+
   const gate = limiter.check(screen.id);
   if (gate.kind === 'locked') {
     if (limiter.shouldAuditRefusal(screen.id)) await audit('SCREEN_UNPAIR_PIN_REFUSED', { reason: 'locked' });
@@ -252,7 +324,7 @@ export async function enforceDeviceUnpairPin(
   }
   if (pin && (await verifyScreenPin(row.pinHash, pin))) {
     limiter.recordSuccess(screen.id);
-    return;
+    return 'pin';
   }
   const failure = limiter.recordFailure(screen.id);
   if (failure.locked) {

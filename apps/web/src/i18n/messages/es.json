@@ -8148,7 +8148,10 @@
         "unspecified": "un tiempo no especificado"
       },
       "storageAlmostFull": "Almacenamiento casi lleno: {screen}",
-      "storageAlmostFullBody": "Es posible que el contenido nuevo no se descargue. Quite los medios que no use de sus listas o libere espacio en el dispositivo."
+      "storageAlmostFullBody": "Es posible que el contenido nuevo no se descargue. Quite los medios que no use de sus listas o libere espacio en el dispositivo.",
+      "deviceUnpaired": "Se desvinculó una pantalla desde su menú en pantalla",
+      "deviceUnpairedBody": "{screen} se desvinculó desde su menú en pantalla. Ya no recibe alertas de emergencia ni contenido hasta que se vuelva a vincular desde Pantallas.",
+      "deviceUnpairedBodyNoScreen": "Una pantalla se desvinculó desde su menú en pantalla. Ya no recibe alertas de emergencia ni contenido hasta que se vuelva a vincular desde Pantallas."
     },
     "health": {
       "offline": "Sigue sin conexión",
@@ -8765,6 +8768,20 @@
       "unreachable": "No se puede contactar con el servidor para comprobar el PIN. La pantalla sigue vinculada. Desvincúlala desde el panel.",
       "required": "Esta pantalla necesita su PIN para desvincularla aquí.",
       "checking": "Comprobando…"
+    },
+    "unpairConfirm": {
+      "title": "¿Desvincular esta pantalla?",
+      "body": "Esta pantalla dejará de recibir alertas de emergencia y de mostrar tu contenido. Necesitará un código de vinculación nuevo desde el panel para volver.",
+      "keep": "Mantener vinculada",
+      "unpair": "Desvincular",
+      "hint": "Flechas para elegir · OK para seleccionar · Atrás para cancelar"
+    },
+    "unpairBlocked": {
+      "title": "Desvincúlala desde el panel",
+      "notSet": "Esta pantalla sigue vinculada y sigue recibiendo alertas de emergencia. Para desvincularla aquí se necesita un PIN de pantalla, y no hay ninguno configurado. Un administrador puede quitarla desde Pantallas en el panel, o configurar un PIN de pantalla en Configuración → Pantallas.",
+      "unreachable": "No se puede contactar con el servidor para desvincular esta pantalla. Sigue vinculada y sigue recibiendo alertas de emergencia. Inténtalo de nuevo, o quítala desde Pantallas en el panel.",
+      "ok": "OK",
+      "hint": "OK o Atrás para cerrar"
     }
   },
   "ui": {
@@ -8945,7 +8962,7 @@
     "title": "PIN de pantalla",
     "desc": "Se pide en una pantalla antes de que su menú en pantalla pueda desvincularla. De 4 a 8 dígitos. Quitar una pantalla desde el panel nunca lo necesita.",
     "statusSet": "Hay un PIN de pantalla configurado.",
-    "statusUnset": "Sin PIN de pantalla. Cualquiera frente a una pantalla puede desvincularla desde su menú.",
+    "statusUnset": "Sin PIN de pantalla. Una pantalla solo se puede desvincular desde su menú durante sus primeras 24 horas después de vincularla; después, solo desde el panel. Configura un PIN para que el personal pueda desvincular una pantalla en el lugar.",
     "pinLabel": "PIN nuevo",
     "confirmLabel": "Repite el PIN",
     "save": "Configurar PIN",
@@ -8957,7 +8974,11 @@
     "invalid": "Usa de 4 a 8 dígitos.",
     "saveFailed": "No se pudo guardar. Inténtalo de nuevo.",
     "readOnly": "Solo los administradores de la organización pueden cambiar el PIN de pantalla.",
-    "recovery": "¿Olvidaste el PIN? Quita la pantalla desde Pantallas y vuelve a vincularla, o configura un PIN nuevo aquí."
+    "recovery": "¿Olvidaste el PIN? Quita la pantalla desde Pantallas y vuelve a vincularla, o configura un PIN nuevo aquí.",
+    "promptTitle": "Configura un PIN de pantalla",
+    "promptBody": "Sin él, las pantallas solo se pueden desvincular desde el panel después de su primer día. Con él, el personal puede desvincular una pantalla en el lugar, y nadie más puede sacarla del canal de alertas de emergencia.",
+    "promptAction": "Configurar PIN",
+    "promptDismiss": "Ahora no"
   },
   "emergencyDrill": {
     "title": "Prueba de emergencia en las pantallas de banco",
