@@ -115,6 +115,11 @@ describe('help articles — copy that must stay true', () => {
     // emergency.cleared is subscribable but never dispatched: the docs must say so.
     expect(api.body).toMatch(/`emergency\.cleared`[^\n]*not delivered yet/);
     expect(api.body).toMatch(/cannot be sent with an API key/i);
+    // 2026-12-02 — alert setup is refused to every key too (api-key-alert-config.ts):
+    // the docs name what is refused and the code an integration receives.
+    expect(api.body).toContain('`API_KEY_ALERT_CONFIG_REFUSED`');
+    for (const what of [/alert content/i, /panic-button wiring/i, /hardware model/i, /floor plans/i, /copy at one of your locations/i]) expect(api.body).toMatch(what);
+    expect(api.body).toMatch(/403 \| [^\n]*alert setup/);
   });
 
   it('does not promise a "17 system templates" gallery', () => {

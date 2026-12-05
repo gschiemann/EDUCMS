@@ -141,6 +141,14 @@ import {
   resolveTenantEmergencyState,
   tenantEmergencyActive,
 } from './tenant-emergency-state';
+import {
+  emergencyContentReadableBy,
+  claimedScreenName,
+  screenOwnerChanged,
+  screenOwnershipResetData,
+  screenOwnershipResetSummary,
+} from './screen-ownership-reset';
+import { ancestorTenantIdsCached } from '../emergency/tenant-ancestors';
 // Owner-only alert mail for a refused (possibly forged) raise descriptor.
 import { PlatformAlertMailer } from '../email/platform-alert-mailer.service';
 // 2026-08-30 — deterministic manifest schedule ordering (reliability W1-8):
@@ -234,12 +242,15 @@ import {
   epochFromClaim,
   decodeDeviceTokenUnsafe,
   isUnprovenDeviceClaim,
+  isPrePairDeviceClaim,
+  isMarkedPrePairDeviceClaim,
   isUnverifiableDeviceTokenForScreen,
   DEVICE_JWT_ALGORITHMS,
   DEVICE_TOKEN_TTL_PAIRED,
   DEVICE_TOKEN_TTL_UNPAIRED,
   DEVICE_TOKEN_TTL_UNPROVEN,
   DEVICE_TOKEN_AUD_BOOTSTRAP,
+  CREDENTIAL_EPOCH_GRACE_MS,
   CREDENTIAL_SHARED_TTL_SECONDS,
   setDeviceCredentialSharedStore,
   publishDeviceCredentialState,
@@ -255,6 +266,13 @@ import {
 // header before changing the cap.
 import { acceptStatusPoll } from './status-poll-throttle';
 import { mintStreamTicket } from './stream-ticket';
+import {
+  hashRestoreCode,
+  normalizeRestoreCode,
+  restoreCodeFromClaim,
+  restoreCodeMatches,
+  restoreIsWaiting,
+} from './trust-restore-code';
 // (2026-08-03 district-wide emergency inheritance — the ancestor walk — moved
 // to `tenant-emergency-state.ts` on 2026-11-01, unchanged.)
 import { ADMIN_ROLES_FOR_SCREEN_SECRETS } from '../security/screen-secrets';
@@ -463,6 +481,8 @@ interface HeartbeatCredentialVerdict {
   proved: boolean;
   /** `verifyDeviceForScreen`'s refusal reason, for the 401 body. */
   reason: string | null;
+  /** The epoch the presented token carries (`null`: none, or the HMAC header). */
+  presentedEpoch?: number | null;
 }
 
 // sec-fix(P0 #7) Defense 1: per-fingerprint registration cooldown.
@@ -940,6 +960,8 @@ export class ScreensController {
       ttl?: string,
       tenantId?: string | null,
       credentialEpoch?: number,
+      /** The restore code a temporary credential carries (trust-restore-code.ts). */
+      restoreCode?: string | null,
     ) => {
       const expiresIn = (ttl
         ?? (isPaired ? DEVICE_TOKEN_TTL_PAIRED : DEVICE_TOKEN_TTL_UNPAIRED)
@@ -990,7 +1012,14 @@ export class ScreensController {
       if (bootstrapOnly) {
         payload.unproven = true;
         payload.aud = DEVICE_TOKEN_AUD_BOOTSTRAP;
+        // 2026-12-02 — the code this holder's glass shows. "Restore trust"
+        // renews only the credential that carries the code the operator typed.
+        if (restoreCode) payload.rc = restoreCode;
       }
+      // 2026-12-02 — the PRE-PAIR class, stated in the credential itself (see
+      // `isPrePairDeviceClaim`): minted for a screen that has no tenant, and
+      // refused as a device credential once the screen has one.
+      if (!isPaired && !bootstrapOnly) payload.prepair = true;
       if (tenantId && !bootstrapOnly) payload.tenantId = tenantId;
       return jwt.sign(payload, deviceJwtSecret, { expiresIn, algorithm: DEVICE_JWT_ALGORITHMS[0] });
     };
@@ -1024,8 +1053,28 @@ export class ScreensController {
      * the credential being presented.
      */
     let verifiedPriorClaims: { epoch: number; unproven: boolean } | null = null;
+    /**
+     * The claims of the presented prior token when one of OUR keys signed it
+     * for THIS screen — expired or not. Expiry is deliberately ignored: this
+     * answers "was this caller the one we issued that credential to", which a
+     * lapsed lifetime does not change. It never grants a credential by
+     * itself; the two callers below use it to keep a code with its holder.
+     */
+    const priorClaimsIgnoringExpiry = (screenId: string): Record<string, unknown> | null => {
+      if (!body.priorDeviceToken) return null;
+      try {
+        const decoded = verifyDeviceJwt<any>(body.priorDeviceToken, {
+          algorithms: DEVICE_JWT_ALGORITHMS,
+          ignoreExpiration: true,
+        });
+        if (decoded?.kind !== 'device' || decoded?.sub !== screenId) return null;
+        return decoded;
+      } catch {
+        return null;
+      }
+    };
     const verifyPriorToken = (
-      screen: { id: string; status?: string | null; tenantId?: string | null; authState?: string | null; credentialEpoch?: number | null; credentialEpochRotatedAt?: Date | null },
+      screen: { id: string; status?: string | null; tenantId?: string | null; authState?: string | null; credentialEpoch?: number | null; credentialEpochRotatedAt?: Date | null; trustRestoreCodeHash?: string | null },
     ): 'valid' | 'valid-grace' | 'unproven-restorable' | 'stale' | 'expired' | 'unverifiable' | 'invalid' | 'absent' => {
       if (!body.priorDeviceToken) return 'absent';
       const epochState = {
@@ -1079,14 +1128,44 @@ export class ScreensController {
         // renewal gate and the request gate can never disagree about what a
         // bootstrap credential is (a second copy of this test is exactly how
         // DT-05 happened). It now also catches the `aud` marker.
+        //
+        // 2026-12-02 — THE AUTHORIZER IS THE RESTORE CODE. "The operator just
+        // acted" named a screen row, not a device: every temporary credential
+        // minted for that row before the action satisfied the test above.
+        // The exception now also requires that THIS credential carries the
+        // code the operator read off the glass and typed into "Restore
+        // trust" (`trust-restore-code.ts`). `authState === 'PROVEN'` is no
+        // longer part of the test: the stored hash is the armed state, and a
+        // register by some other caller in between (which stamps
+        // REPAIR_REQUIRED) must not be able to cancel an operator's restore.
+        // The pair endpoint clears the hash, so a pair never arms this branch.
+        //
+        // The code, not the credential's epoch, names the holder: the server
+        // copies `rc` only from a temporary credential it signed for this
+        // screen (see the paired branch below), so every credential carrying
+        // the typed code descends from the screen the operator read it off.
+        // The epoch need only be acceptable (current, or the one before inside
+        // the rotation window). Requiring "minted before the operator acted"
+        // added nothing to that and left the restore impossible once the
+        // screen had checked in between a mistyped code and its correction.
+        // The restore itself is honoured only inside the rotation window that
+        // followed the operator's action (`restoreIsWaiting`).
         if (isUnprovenDeviceClaim(decoded)) {
-          const operatorJustPaired =
-            screen.authState === 'PROVEN' &&
-            isEpochAcceptable(epochFromClaim(decoded), epochState) &&
-            epochFromClaim(decoded) === epochState.credentialEpoch - 1;
-          return operatorJustPaired ? 'unproven-restorable' : 'stale';
+          const operatorRestoredThisHolder =
+            restoreIsWaiting(screen.trustRestoreCodeHash, screen.credentialEpochRotatedAt, Date.now(), CREDENTIAL_EPOCH_GRACE_MS) &&
+            restoreCodeMatches(screen.id, decoded, screen.trustRestoreCodeHash) &&
+            isEpochAcceptable(epochFromClaim(decoded), epochState);
+          return operatorRestoredThisHolder ? 'unproven-restorable' : 'stale';
         }
         if (!isEpochAcceptable(epochFromClaim(decoded), epochState)) return 'stale';
+        // 2026-12-02 — a PRE-PAIR credential renews in exactly one position:
+        // the epoch immediately before the pair, which is the credential
+        // that was issued with the pairing code the operator typed
+        // (`register` moves the epoch for every other caller). It is never
+        // "the current credential" of a paired screen.
+        if (isPrePairDeviceClaim(decoded)) {
+          return epochFromClaim(decoded) === epochState.credentialEpoch - 1 ? 'valid-grace' : 'stale';
+        }
         // 2026-08-30 (deep-audit B-P1-6) — distinguish "holds the CURRENT
         // epoch" from "accepted via the rotation grace window". A
         // grace-window register is a DUPLICATE (the same device racing its
@@ -1104,6 +1183,28 @@ export class ScreensController {
           const decoded = jwt.decode(body.priorDeviceToken) as any;
           if (!decoded || decoded?.kind !== 'device') return 'invalid';
           if (decoded?.sub !== screen.id) return 'invalid';
+          // 2026-12-02 — THE PAIRING EXCHANGE DOES NOT DEPEND ON THE 15-MINUTE
+          // LIFETIME. A pairing splash does not renew its credential, so a
+          // screen that waited longer than that for its operator arrived
+          // here with a lapsed one and was told to re-pair straight after
+          // being paired. The credential is the holder's (see the unpaired branch
+          // below): signed by us, for this screen, at the epoch immediately
+          // before the pair, inside the rotation window that follows the
+          // pair. That is the whole test for the exchange, expired or not.
+          // A lapsed credential of any other class is 'expired' as before,
+          // and so is a lapsed one without the marker: its holder was never
+          // shown to be the one holder of the code (isMarkedPrePairDeviceClaim).
+          const holder = priorClaimsIgnoringExpiry(screen.id);
+          if (
+            holder &&
+            screen.tenantId &&
+            isMarkedPrePairDeviceClaim(holder) &&
+            epochFromClaim(holder) === epochState.credentialEpoch - 1 &&
+            isEpochAcceptable(epochFromClaim(holder), epochState)
+          ) {
+            verifiedPriorClaims = { epoch: epochFromClaim(holder), unproven: false };
+            return 'valid-grace';
+          }
           return 'expired';
         }
         // 2026-10-23 — THE RETIRED-KEY INCIDENT. A DEVICE_JWT_SECRET rotation
@@ -1258,6 +1359,18 @@ export class ScreensController {
               ...(newAuthState !== (existing as any).authState
                 ? { authState: newAuthState, authStateChangedAt: new Date() }
                 : {}),
+              // One-shot: the renewal that used the restore code retires it,
+              // in the same transaction as the rotation below.
+              // Any proven renewal does the same — a row that is proven has
+              // no restore waiting, and no request to show a code. Each
+              // column is written only when it holds a value, so an ordinary
+              // renewal adds no manifest-cache write.
+              ...(renewed && (existing as any).trustRestoreCodeHash != null
+                ? { trustRestoreCodeHash: null }
+                : {}),
+              ...(renewed && (existing as any).trustRestoreCodeShownAt != null
+                ? { trustRestoreCodeShownAt: null }
+                : {}),
             },
           });
 
@@ -1367,13 +1480,24 @@ export class ScreensController {
             },
           });
 
+          // 2026-12-02 — the restore code of a temporary credential. A caller
+          // that shows the temporary credential we issued it keeps its code,
+          // so the code on the glass is stable across the hourly renewals;
+          // any other caller gets a code of its own.
+          const restoreCode = requiresRePair
+            ? (() => {
+                const prior = priorClaimsIgnoringExpiry(existing.id);
+                return (prior && isUnprovenDeviceClaim(prior) ? restoreCodeFromClaim(prior) : null)
+                  ?? generatePairingCode();
+              })()
+            : null;
           return {
             screenId: updated.id,
             pairingCode: updated.pairingCode,
             paired: true,
             name: updated.name,
-            deviceToken: mintDeviceJwt(updated.id, true, issuedTtl, existing.tenantId, issuedEpoch),
-            ...(requiresRePair ? { requiresRePair: true } : {}),
+            deviceToken: mintDeviceJwt(updated.id, true, issuedTtl, existing.tenantId, issuedEpoch, restoreCode),
+            ...(requiresRePair ? { requiresRePair: true, restoreCode } : {}),
           };
         });
         // The helper also invalidates during rotation. Repeat AFTER COMMIT so
@@ -1397,12 +1521,62 @@ export class ScreensController {
         { userAgent: body.userAgent || existing.userAgent, osInfo: body.osInfo || existing.osInfo },
         (existing as any).hardwareModel,
       );
+      // ── 2026-12-02 — THE PAIRING CODE BELONGS TO ONE HOLDER ───────────────
+      //
+      // The code on the glass is what an operator types to claim this screen,
+      // and the credential issued WITH the code is what the screen exchanges
+      // for its paired credential afterwards. Both belong to one holder.
+      //
+      // Now: a caller that shows the pre-pair credential we issued at the
+      // row's CURRENT epoch is the holder — it gets the same code and a
+      // fresh credential at the same epoch. Any other caller (no prior
+      // credential, one for an earlier epoch, one we cannot verify) becomes
+      // the holder: the row gets a NEW code and its epoch moves, so the
+      // previous holder's code is dead and its credential is one epoch
+      // behind. The pair moves the epoch once more, and the exchange accepts
+      // only the epoch immediately before the pair — the credential that was
+      // issued with the code the operator typed.
+      //
+      // Expiry is ignored for the holder test (a screen that sat on the
+      // splash overnight is still the holder); a lapsed credential opens
+      // nothing else. The credential must carry the `prepair` marker: one
+      // recognised only by its shape was minted before this rule, so it does
+      // not name a holder. Its holder gets a new code once, and a marked
+      // credential with it.
+      //
+      // FAILURE DIRECTION. A screen whose code was replaced shows a code the
+      // pair endpoint refuses ("invalid code"). The status poll carries the
+      // row's `pairingEpoch`; the player compares it with its own credential
+      // and re-registers, which makes it the holder again with a new code on
+      // the glass. Pairing is delayed; a credential is never issued to a
+      // caller whose code the operator did not type.
+      const liveEpoch = Number((existing as any).credentialEpoch ?? 0) || 0;
+      const priorPrePair = priorClaimsIgnoringExpiry(existing.id);
+      const sameHolder =
+        !!existing.pairingCode &&
+        !!priorPrePair &&
+        isMarkedPrePairDeviceClaim(priorPrePair) &&
+        epochFromClaim(priorPrePair) === liveEpoch;
+
+      let nextPairingCode: string | null = null;
+      if (!sameHolder) {
+        nextPairingCode = generatePairingCode();
+        let codeLength = 6;
+        for (let attempt = 0; attempt < 50; attempt++) {
+          const taken = await this.prisma.client.screen.findUnique({ where: { pairingCode: nextPairingCode } });
+          if (!taken) break;
+          if (attempt >= 25 && codeLength === 6) codeLength = 8;
+          nextPairingCode = generatePairingCode(codeLength);
+        }
+      }
       // ten-ok: the UNPAIRED branch, by construction — this is the code path
       // for a screen that has no tenantId yet (it is sitting on the pairing
-      // splash). There is no tenant to scope to on either side, and adding one
-      // would make the pre-claim boot unwritable.
-      const updated = await this.prisma.client.screen.update({
-        where: { id: existing.id },
+      // splash). `tenantId: null` in the `where` IS the scope: the write
+      // matches only while the row is still unclaimed, and only at the epoch
+      // this request read, so a pair or another register landing in between
+      // makes it match nothing instead of minting against a row that moved.
+      const written = await this.prisma.client.screen.updateMany({
+        where: { id: existing.id, tenantId: null, credentialEpoch: liveEpoch },
         data: {
           resolution: registeredResolution(existing.resolution, body.resolution, body.resolutionSource),
           osInfo: body.osInfo || existing.osInfo,
@@ -1414,17 +1588,32 @@ export class ScreensController {
           lastPingAt: new Date(),
           status: 'PENDING',
           ...(detectedHardwareUnpaired ? { hardwareModel: detectedHardwareUnpaired } : {}),
-        },
+          ...(nextPairingCode
+            ? {
+                pairingCode: nextPairingCode,
+                credentialEpoch: { increment: 1 },
+                credentialEpochRotatedAt: new Date(),
+              }
+            : {}),
+        } as any,
       });
+      if (written.count !== 1) {
+        throw new HttpException(
+          { code: 'SCREEN_REGISTRATION_CHANGED', message: 'Screen registration changed. Retry registration.' },
+          HttpStatus.CONFLICT,
+        );
+      }
+      if (nextPairingCode) invalidateDeviceCredentialCache(existing.id);
+      const issuedPrePairEpoch = nextPairingCode ? liveEpoch + 1 : liveEpoch;
       return {
-        screenId: updated.id,
-        pairingCode: updated.pairingCode,
+        screenId: existing.id,
+        pairingCode: nextPairingCode ?? existing.pairingCode,
         paired: false,
-        name: updated.name,
-        // sec-fix(P0 #7): unpaired → 15m TTL. The epoch must come from the
-        // LIVE row: an unpair bumps it, and minting at a hard-coded 0 would
-        // hand back a credential the verifier immediately rejects.
-        deviceToken: mintDeviceJwt(updated.id, false, undefined, null, Number((updated as any).credentialEpoch ?? 0) || 0),
+        name: existing.name,
+        // sec-fix(P0 #7): unpaired → 15m TTL, minted at the epoch this
+        // request WROTE (never a hard-coded 0, and never an epoch another
+        // request moved to).
+        deviceToken: mintDeviceJwt(existing.id, false, undefined, null, issuedPrePairEpoch),
       };
     }
 
@@ -1578,7 +1767,16 @@ export class ScreensController {
         HttpStatus.UNAUTHORIZED,
       );
     }
-    const { ticket, expiresAt } = mintStreamTicket(id, auth.screen.credentialEpoch);
+    // 2026-12-04 — the ticket carries two epochs: the live row's (the stream
+    // leg requires it to equal the current one, strictly) and the one the
+    // PRESENTED credential carries. The stream is registered under the
+    // presented one, so a credential accepted here through the rotation
+    // window gets its stream, and the sweep closes that stream when the
+    // window ends — the same lifetime the credential has on every other
+    // transport. (The HMAC header carries no epoch; it proves a server-side
+    // secret, and its stream is held at the live epoch.)
+    const liveEpoch = Number(auth.screen.credentialEpoch ?? 0) || 0;
+    const { ticket, expiresAt } = mintStreamTicket(id, liveEpoch, Date.now(), auth.presentedEpoch ?? liveEpoch);
     return { ticket, expiresAt, expiresInMs: expiresAt - Date.now() };
   }
 
@@ -1621,6 +1819,7 @@ export class ScreensController {
         presented: true,
         proved: verdict.ok,
         reason: verdict.ok ? null : (verdict as { ok: false; reason: string }).reason,
+        presentedEpoch: verdict.ok ? verdict.presentedEpoch : null,
       };
     } catch {
       // Never let an auth-path FAULT break the heartbeat itself — the
@@ -2088,7 +2287,16 @@ export class ScreensController {
     // the threat model; see the fix report for the two-method sweep proving
     // no shipped client reads this field (the pairing splash sources its code
     // from the `POST /screens/register` response, not from here).
-    const provedDevice = screen.pairingCode ? credential.proved : false;
+    //
+    // 2026-12-02 — and only to the CURRENT holder. The code belongs to the
+    // credential issued with it (see `register`); a credential one epoch
+    // behind is still accepted on this route inside the rotation window, and
+    // must not read the code that replaced its own.
+    const liveStatusEpoch = Number((screen as any).credentialEpoch ?? 0) || 0;
+    const provedDevice = screen.pairingCode
+      ? credential.proved &&
+        (credential.presentedEpoch == null || credential.presentedEpoch === liveStatusEpoch)
+      : false;
 
     // ── How many SIDES this display has (2026-09-19, double-sided displays) ──
     // THE ACTIVATION PATH the native face host was missing. The 1.1.18 APK
@@ -2138,6 +2346,11 @@ export class ScreensController {
       // Say so rather than lying with a bare null, so an operator debugging
       // with curl isn't told a screen has no code when it does.
       ...(screen.pairingCode && !provedDevice ? { pairingCodeWithheld: true } : {}),
+      // 2026-12-02 — an UNPAIRED row only: the epoch its current pairing code
+      // was issued at. A splash whose own credential carries a different one
+      // is showing a code that was replaced, and re-registers. A counter, not
+      // a credential: nothing accepts it as input.
+      ...(!screen.tenantId ? { pairingEpoch: liveStatusEpoch } : {}),
       ota: screenAfterUpdate ? {
         state: (screenAfterUpdate as any).lastOtaState || null,
         progress: (screenAfterUpdate as any).lastOtaProgress ?? null,
@@ -2894,7 +3107,7 @@ export class ScreensController {
       // "Page bundle out of date" chip (2026-08-25, +bundleId 2026-09-21).
       // Do not strip them. This route spreads `...rest`, so lastBundleId
       // flows to the list the moment it is a column.
-      const { lastCrashStack: _stack, lastSelfTestReport: _self, ...rest } = s as any;
+      const { lastCrashStack: _stack, lastSelfTestReport: _self, trustRestoreCodeHash: _restore, ...rest } = s as any;
       // ── DT-04 (2026-08-03): stop handing pairing secrets to low-privilege
       // roles. `deviceFingerprint` and `pairingCode` are the two values
       // that let a caller act as, or claim, a screen: the fingerprint is
@@ -3509,6 +3722,10 @@ export class ScreensController {
     return want;
   }
 
+  /** The organisations above a screen's own, for `emergencyContentReadableBy` (memoised 30 s). */
+  private readonly alertAncestorIds = (tenantId: string) =>
+    ancestorTenantIdsCached(this.prisma.client.tenant as any, tenantId);
+
   private async readableTenantIds(rootId: string): Promise<string[]> {
     const children = await this.prisma.client.tenant.findMany({
       where: { parentId: rootId, archivedAt: null },
@@ -3712,11 +3929,14 @@ export class ScreensController {
 
     if (hours !== null) {
       // Read-only: a service built here needs nothing the injected one holds.
-      return (this.ledger ?? new ScreenEventsService(this.prisma, this.redisService)).window(id, hours);
+      return (this.ledger ?? new ScreenEventsService(this.prisma, this.redisService)).window(id, hours, Date.now(), tenantIds);
     }
 
+    // 2026-12-02 - an event belongs to the organisation the screen was in when
+    // it happened. A screen that has since changed hands shows its new owner
+    // only what happened under an organisation that owner may read.
     const events = await this.prisma.client.screenEvent.findMany({
-      where: { screenId: id, kind: { notIn: LEDGER_KIND_LIST } },
+      where: { screenId: id, tenantId: { in: tenantIds }, kind: { notIn: LEDGER_KIND_LIST } },
       orderBy: { createdAt: 'desc' },
       take: limit,
       select: { id: true, kind: true, detail: true, createdAt: true },
@@ -3785,6 +4005,45 @@ export class ScreensController {
     // returns its value with no added latency.
     // Re-pairing a screen that already belongs to this tenant is free.
     const isNewPair = !screen.tenantId;
+    // 2026-12-02 - a row claimed by an organisation other than the one it last
+    // belonged to (or whose owner was cleared by an unpair, so the previous
+    // owner is unknown) starts clean: no per-screen alert content, no alert
+    // row raised by another organisation, no name, placement, game pointer or device inventory report from
+    // before (screen-ownership-reset.ts). A
+    // re-pair inside the organisation that already owns the row keeps all of
+    // it. With nothing of its own, an alert on the screen resolves to the
+    // claiming organisation's own alert content.
+    const ownerChanged = screenOwnerChanged(screen.tenantId, req.user.tenantId);
+    const typedName = body.name?.trim() || '';
+    const claimedName = typedName || (ownerChanged ? claimedScreenName(screen) : screen.name);
+    // The per-screen alert rows the claim keeps: those raised by the claiming
+    // organisation itself or by one above it (the same rule the manifest
+    // applies when it reads the row). A screen unpaired at the device and
+    // claimed again by the organisation that owned it keeps its own live
+    // alert - the claim is never an all-clear. FAILURE DIRECTION: if the
+    // ancestor read fails, no alert row is removed (`null` below); the
+    // manifest's own check still decides what the glass shows.
+    let alertRowKeepTenantIds: string[] | null = null;
+    if (ownerChanged) {
+      try {
+        alertRowKeepTenantIds = [req.user.tenantId, ...(await this.alertAncestorIds(req.user.tenantId))];
+      } catch (err) {
+        alertRowKeepTenantIds = null;
+        console.warn(
+          `[pair] screen ${screen.id}: organisation hierarchy unreadable, per-screen alert row kept: ${(err as Error)?.message ?? err}`,
+        );
+      }
+    }
+    // 2026-12-02 — the claim binds to the code AND the epoch read above.
+    // `register` replaces an unpaired screen's code and moves its epoch in one
+    // write whenever a caller other than the code's holder registers, and the
+    // exchange afterwards accepts only the epoch immediately before this
+    // claim's rotation. So the claim must land on the row exactly as the
+    // lookup saw it: if the code was replaced in between, the operator typed
+    // a code that no longer belongs to any credential, and claiming the row
+    // anyway would hand the exchange to the newer code's holder instead.
+    const claimedPairingCode = code;
+    const claimedEpoch = Number((screen as any).credentialEpoch ?? 0) || 0;
     const updated = await withDbRetry(
       () =>
         this.prisma.client.$transaction(
@@ -3806,10 +4065,13 @@ export class ScreensController {
               where: {
                 id: screen.id,
                 OR: [{ tenantId: null }, { tenantId: req.user.tenantId }],
-              },
+                pairingCode: claimedPairingCode,
+                credentialEpoch: claimedEpoch,
+              } as any,
               data: {
                 tenantId: req.user.tenantId,
-                name: body.name?.trim() || screen.name,
+                name: claimedName,
+                ...(ownerChanged ? screenOwnershipResetData() : {}),
                 screenGroupId: body.screenGroupId || null,
                 status: 'ONLINE',
                 pairedAt: new Date(),
@@ -3832,6 +4094,9 @@ export class ScreensController {
                 // proven 180 d token and keeps it PROVEN.
                 authState: 'PROVEN',
                 authStateChangedAt: new Date(),
+                // A pair is a new start: no restore is waiting on this row.
+                trustRestoreCodeHash: null,
+                trustRestoreCodeShownAt: null,
               } as any,
               include: { screenGroup: { select: { id: true, name: true } } },
             });
@@ -3843,6 +4108,56 @@ export class ScreensController {
             // The dashboard has carried a `SCREEN_PAIRED` label for months for
             // a row nobody wrote. INSIDE the tx, not after it, so a paired
             // screen with no row is impossible. Never the pairing code (SDE-03).
+            if (ownerChanged) {
+              // A per-screen alert row raised by ANOTHER organisation is
+              // keyed by the screen alone; that organisation's all-clear can
+              // no longer reach this screen and the claiming organisation's
+              // all-clear never looks for it. It goes with the claim or the
+              // claim does not happen. A row raised by the claiming
+              // organisation (or one above it) is its own live alert and
+              // stays: only an all-clear ends it.
+              // ten-ok: the row is addressed by the screen this transaction
+              // just claimed (the compare-and-swap above matched), and the
+              // rows to remove are by definition the ones that do NOT carry
+              // the caller's tenantId (or an ancestor's).
+              const removed = alertRowKeepTenantIds
+                ? await (tx as any).screenEmergencyOverride.deleteMany({
+                    where: { screenId: screen.id, tenantId: { notIn: alertRowKeepTenantIds } },
+                  })
+                : { count: 0 };
+              // The device inventory report is filed under the organisation
+              // the screen belonged to when it was sent. It goes with the
+              // claim; the player sends a fresh one the moment the claim
+              // lets it in (display-capabilities, keyed on pairing).
+              // ten-ok: same reason as the alert row above - addressed by the
+              // screen this transaction just claimed; the row to remove is
+              // the one filed under the previous organisation.
+              const inventoryRemoved = await (tx as any).screenDeviceInventory.deleteMany({ where: { screenId: screen.id } });
+              const summary = screenOwnershipResetSummary(screen as any);
+              const alertRowsRemoved = Number(removed?.count ?? 0);
+              const inventoryRowsRemoved = Number(inventoryRemoved?.count ?? 0);
+              const nameReset = !typedName && screen.name !== claimedName;
+              if (
+                summary.alertContentFieldsCleared > 0 ||
+                summary.placementFieldsCleared > 0 ||
+                summary.gameBoardFieldsCleared > 0 ||
+                alertRowsRemoved > 0 ||
+                inventoryRowsRemoved > 0 ||
+                nameReset
+              ) {
+                // Counts only: the values belonged to the previous owner.
+                await tx.auditLog.create({
+                  data: {
+                    tenantId: req.user.tenantId,
+                    userId: req.user.id ?? null,
+                    action: 'SCREEN_OWNER_STATE_RESET',
+                    targetType: 'Screen',
+                    targetId: screen.id,
+                    details: JSON.stringify({ ...summary, alertRowsRemoved, inventoryRowsRemoved, nameReset }),
+                  },
+                });
+              }
+            }
             await tx.auditLog.create({
               data: {
                 tenantId: req.user.tenantId,
@@ -3851,7 +4166,7 @@ export class ScreensController {
                 targetType: 'Screen',
                 targetId: screen.id,
                 details: JSON.stringify({
-                  name: body.name?.trim() || screen.name,
+                  name: claimedName,
                   isNewPair,
                   previousTenantId: screen.tenantId ?? null,
                   screenGroupId: body.screenGroupId || null,
@@ -3873,7 +4188,19 @@ export class ScreensController {
           },
         ),
       { label: 'screen.pair.seatClaim' },
-    );
+    ).catch((e: unknown) => {
+      // The row no longer matches what the lookup saw (the code was replaced,
+      // or another organization claimed it). Same answer as an unknown code,
+      // and not counted against the operator: they typed what the glass
+      // showed a moment ago.
+      if ((e as { code?: string })?.code === 'P2025') {
+        throw new HttpException(
+          { code: 'SCREEN_PAIRING_CODE_INVALID', message: 'Invalid pairing code. Make sure the code matches what is shown on the screen.' },
+          HttpStatus.NOT_FOUND,
+        );
+      }
+      throw e;
+    });
 
     // Audit fix #6: if this re-pair changed the tenant, blast a
     // TENANT_CHANGED message so the physical device wipes its DataStore
@@ -5656,11 +5983,28 @@ export class ScreensController {
    *   • It is NOT a revoke escape hatch: a REVOKED screen is refused
    *     (409) and `credentialRevokedAt` is never written here. Revocation
    *     stays an operator decision undone only by a full re-pair.
+   *
+   * 2026-12-02 — THE RESTORE CODE. The second bullet above assumed that
+   * "minted before this rotation" identified the device. It identifies every
+   * temporary credential issued for the row before the click. The operator
+   * now types the restore code shown on the screen's glass
+   * (`trust-restore-code.ts`); its hash is stored on the row and the renewal
+   * is given only to the temporary credential that carries it. Without a
+   * well-formed code this route changes nothing (400).
+   *
+   * A restore that is still waiting can be re-armed with a corrected code
+   * WITHOUT a second rotation, and inside the window it first opened: the
+   * screen's credential carries its code whether or not it checked in
+   * between, so the corrected code names it either way.
    */
   @UseGuards(JwtAuthGuard, RbacGuard)
   @Post(':id/restore-trust')
   @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN)
-  async restoreTrust(@Request() req: any, @Param('id') id: string) {
+  async restoreTrust(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() body?: { restoreCode?: string },
+  ) {
     const callerTenantId = req.user?.tenantId as string | undefined;
     // Fail CLOSED on a tenantless principal. `readableTenantIds(undefined)`
     // would hand Prisma `parentId: undefined`, which DROPS the filter and
@@ -5678,7 +6022,10 @@ export class ScreensController {
     // scope-hiding, like the siblings.
     const screen = await this.prisma.client.screen.findFirst({
       where: { id, tenantId: { in: await this.readableTenantIds(callerTenantId) } },
-      select: { id: true, name: true, tenantId: true, status: true, authState: true } as any,
+      select: {
+        id: true, name: true, tenantId: true, status: true, authState: true,
+        credentialEpochRotatedAt: true, trustRestoreCodeHash: true,
+      } as any,
     });
     if (!screen) throw new HttpException({ code: 'SCREEN_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
 
@@ -5693,10 +6040,19 @@ export class ScreensController {
     }
 
     const priorAuthState = ((screen as any).authState ?? null) as string | null;
-    // Already trusted → do nothing. Rotating the epoch on a healthy
-    // credential would retire the token the device is holding RIGHT NOW and
-    // push it through a renewal it did not need — the opposite of the goal.
-    if (priorAuthState === 'PROVEN') {
+    // A restore is WAITING when a code is stored and the rotation that armed
+    // it is still inside the window the renewal is accepted in.
+    const restoreWaiting = restoreIsWaiting(
+      (screen as any).trustRestoreCodeHash,
+      (screen as any).credentialEpochRotatedAt,
+      Date.now(),
+      CREDENTIAL_EPOCH_GRACE_MS,
+    );
+    // Already trusted and nothing waiting → do nothing. Rotating the epoch on
+    // a healthy credential would retire the token the device is holding RIGHT
+    // NOW and push it through a renewal it did not need — the opposite of the
+    // goal.
+    if (priorAuthState === 'PROVEN' && !restoreWaiting) {
       return {
         success: true,
         alreadyProven: true,
@@ -5705,18 +6061,36 @@ export class ScreensController {
       };
     }
 
+    // The code the operator read off the glass. Checked AFTER the two
+    // answers above so an already-trusted or revoked screen says so whether
+    // or not a code was typed, and BEFORE any write.
+    const restoreCode = normalizeRestoreCode(body?.restoreCode);
+    if (!restoreCode) {
+      throw new HttpException(
+        {
+          code: 'SCREEN_RESTORE_CODE_REQUIRED',
+          message: 'Enter the restore code shown on the screen. Use Show code on screen, or press Back on the screen’s remote, to see it.',
+        },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const trustRestoreCodeHash = hashRestoreCode((screen as any).id, restoreCode);
+
     // The re-pair's credential fields, and ONLY those: no tenant move, no
     // pairing-code mint, no revoke clear. Rotating the epoch is what puts
     // the device's currently-held token at current-1 so the next register
     // lands on the `unproven-restorable` branch and renews to a proven
-    // 180-day token.
+    // 180-day token. A restore that is already waiting keeps its rotation
+    // and only takes the corrected code.
     await this.prisma.client.screen.update({
       where: { id, tenantId: (screen as any).tenantId },
       data: {
-        credentialEpoch: { increment: 1 },
-        credentialEpochRotatedAt: new Date(),
+        ...(restoreWaiting
+          ? {}
+          : { credentialEpoch: { increment: 1 }, credentialEpochRotatedAt: new Date() }),
         authState: 'PROVEN',
         authStateChangedAt: new Date(),
+        trustRestoreCodeHash,
       } as any,
     });
     // Drop this replica's cached credential snapshot so it stops honouring
@@ -5730,7 +6104,8 @@ export class ScreensController {
         targetId: id,
         tenantId: (screen as any).tenantId!,
         userId: req.user.id,
-        details: JSON.stringify({ screenName: (screen as any).name, priorAuthState }),
+        // Never the code or its hash: what was armed, not with what.
+        details: JSON.stringify({ screenName: (screen as any).name, priorAuthState, rearmed: restoreWaiting }),
       },
     }).catch(() => { /* audit best-effort — mirrors refreshWebOne */ });
 
@@ -5741,6 +6116,94 @@ export class ScreensController {
       screenId: id,
       message:
         'Trust restored — the screen re-proves its credential on its next check-in (within ~10 minutes).',
+    };
+  }
+
+  /**
+   * POST /screens/:id/restore-trust/show-code — ask the screen to show its
+   * restore code on its glass (2026-12-04).
+   *
+   * Restore trust needs the code the screen shows. Without this request the
+   * code is on the glass only on an operator surface (the Back menu, the
+   * splash) or in the first minutes after boot, which a screen with no
+   * remote, or the second side of a double-sided unit, cannot reach. This
+   * stamps `trustRestoreCodeShownAt`; the manifest carries that stable value
+   * as `restoreCodeShownAt`, and a screen holding a restore code shows it
+   * over its content for a bounded time after it first sees a NEW value
+   * (value identity, never a clock comparison — `restoreCodeRequest.ts` in
+   * the web player). Never over an alert. Nothing is renewed or rotated
+   * here; the code grants nothing until an operator types it into Restore
+   * trust.
+   *
+   * Same scope, roles and answers as Restore trust: out-of-scope ids 404, a
+   * REVOKED screen 409s, an already-trusted screen with nothing waiting is a
+   * no-op. Every request writes an AuditLog row.
+   */
+  @UseGuards(JwtAuthGuard, RbacGuard)
+  @Post(':id/restore-trust/show-code')
+  @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN)
+  async showRestoreCode(@Request() req: any, @Param('id') id: string) {
+    const callerTenantId = req.user?.tenantId as string | undefined;
+    if (!callerTenantId) {
+      throw new HttpException(
+        { code: 'SCREEN_NO_TENANT_CONTEXT', message: 'No tenant context' },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const screen = await this.prisma.client.screen.findFirst({
+      where: { id, tenantId: { in: await this.readableTenantIds(callerTenantId) } },
+      select: {
+        id: true, name: true, tenantId: true, status: true, authState: true,
+        credentialEpochRotatedAt: true, trustRestoreCodeHash: true,
+      } as any,
+    });
+    if (!screen) throw new HttpException({ code: 'SCREEN_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
+    if ((screen as any).status === 'REVOKED') {
+      throw new HttpException(
+        {
+          code: 'SCREEN_CREDENTIAL_REVOKED',
+          message: 'This screen’s credential was revoked. Re-pair it with a fresh pairing code — restoring trust cannot undo a revoke.',
+        },
+        HttpStatus.CONFLICT,
+      );
+    }
+    const restoreWaiting = restoreIsWaiting(
+      (screen as any).trustRestoreCodeHash,
+      (screen as any).credentialEpochRotatedAt,
+      Date.now(),
+      CREDENTIAL_EPOCH_GRACE_MS,
+    );
+    if (((screen as any).authState ?? null) === 'PROVEN' && !restoreWaiting) {
+      return {
+        success: true,
+        alreadyProven: true,
+        screenId: id,
+        message: 'This screen’s credential is already fully trusted — nothing to restore.',
+      };
+    }
+    const shownAt = new Date();
+    // The audit row is written first and its failure fails the request: a
+    // code is never put on the glass without a record of who asked.
+    await this.prisma.client.auditLog.create({
+      data: {
+        action: 'SCREEN_RESTORE_CODE_SHOWN',
+        targetType: 'screen',
+        targetId: id,
+        tenantId: (screen as any).tenantId!,
+        userId: req.user.id,
+        details: JSON.stringify({ screenName: (screen as any).name }),
+      },
+    });
+    await this.prisma.client.screen.update({
+      where: { id, tenantId: (screen as any).tenantId },
+      data: { trustRestoreCodeShownAt: shownAt } as any,
+    });
+    if ((screen as any).tenantId) this.notifySync((screen as any).tenantId);
+    return {
+      success: true,
+      screenId: id,
+      shownAt: shownAt.toISOString(),
+      message: 'The screen shows its restore code on its next check-in, for 10 minutes.',
     };
   }
 
@@ -6803,6 +7266,19 @@ export class ScreensController {
         }
       }
     } catch { /* schema mismatch / missing table — fall back to tenant-wide */ }
+    // 2026-12-02 - the row is keyed by the screen alone. One raised by an
+    // organisation this screen no longer belongs to (and is not under) is not
+    // this screen's alert: nobody who can see the screen can end it. Ignore it
+    // and resolve from the screen's own organisation below, which still shows
+    // that organisation's alert when it has one. Zero extra reads when the
+    // row is the screen's own; when the check cannot run the row stays.
+    if (
+      activeScreenOverride &&
+      !(await emergencyContentReadableBy(screen.tenantId, activeScreenOverride.tenantId, this.alertAncestorIds))
+    ) {
+      console.warn(`[manifest] screen ${screen.id}: per-screen alert row of another organisation ignored`);
+      activeScreenOverride = null;
+    }
 
     if (screen.tenantId) {
       // Hot-path cache: the emergency-state lookup for this tenant is
@@ -7077,8 +7553,8 @@ export class ScreensController {
           // the lockdown/evacuate delivery path, and a predicate that ever
           // failed to match would blank an emergency board rather than fall
           // back. Load-bearing emergency path; do not restructure.
-          const emergencyPlaylist = await this.prisma.client.playlist.findUnique({
-            where: { id: chosenPlaylistId },
+          const loadEmergencyPlaylist = (playlistId: string) => this.prisma.client.playlist.findUnique({
+            where: { id: playlistId },
             include: {
               items: {
                 // Sprint 1.5 approval gate. Issue #1: previously the
@@ -7095,6 +7571,25 @@ export class ScreensController {
               }
             }
           });
+          let emergencyPlaylist = await loadEmergencyPlaylist(chosenPlaylistId);
+          // 2026-12-02 - the board about to go on the glass must belong to this
+          // screen's organisation or one above it. A per-screen column or row
+          // that still names another organisation's board is answered with
+          // this organisation's own alert board, and with the media / system
+          // board below when it has none: the screen is in alert either way,
+          // only whose board it shows changes. The check reads nothing when
+          // the board is the organisation's own, and keeps the board when it
+          // cannot run.
+          if (
+            emergencyPlaylist &&
+            !(await emergencyContentReadableBy(screen.tenantId, (emergencyPlaylist as any).tenantId, this.alertAncestorIds))
+          ) {
+            console.warn(`[manifest] screen ${screen.id}: alert board of another organisation not served`);
+            emergencyPlaylist =
+              tenantAlertPlaylistId && tenantAlertPlaylistId !== chosenPlaylistId
+                ? await loadEmergencyPlaylist(tenantAlertPlaylistId)
+                : null;
+          }
 
           if (emergencyPlaylist && emergencyPlaylist.items.length > 0) {
             // THE builder (emergency-boards.ts): the staged boards the player
@@ -7289,6 +7784,12 @@ export class ScreensController {
           // or a lost push leaves board screens permanently behind.
           refreshRequestedAt: screen.pendingRefreshAt
             ? new Date(screen.pendingRefreshAt as Date).getTime()
+            : null,
+          // Restore code request (2026-12-04) — a stable column value, set only by
+          // an operator's "Show code on screen"; acknowledged by value on the
+          // player (restoreCodeRequest.ts). Older players ignore it.
+          restoreCodeShownAt: (screen as any).trustRestoreCodeShownAt
+            ? new Date((screen as any).trustRestoreCodeShownAt).getTime()
             : null,
           // Who asked (never-interrupt, 2026-10-10) — null exactly when the
           // value above is, so the hashed body stays stable between edges.
@@ -7643,6 +8144,12 @@ export class ScreensController {
         refreshRequestedAt: (screen as any).pendingRefreshAt
           ? new Date((screen as any).pendingRefreshAt).getTime()
           : null,
+        // Restore code request (2026-12-04) — a stable column value, set only by
+        // an operator's "Show code on screen"; acknowledged by value on the
+        // player (restoreCodeRequest.ts). Older players ignore it.
+        restoreCodeShownAt: (screen as any).trustRestoreCodeShownAt
+          ? new Date((screen as any).trustRestoreCodeShownAt).getTime()
+          : null,
         // Who asked (never-interrupt, 2026-10-10) — same contract as the
         // scoreboard branch: null exactly when the value above is.
         refreshRequestedBy: refreshRequestedBy(
@@ -7994,6 +8501,12 @@ export class ScreensController {
       // command edges only). Older players ignore unknown manifest keys.
       refreshRequestedAt: (screen as any).pendingRefreshAt
         ? new Date((screen as any).pendingRefreshAt).getTime()
+        : null,
+      // Restore code request (2026-12-04) — a stable column value, set only by
+      // an operator's "Show code on screen"; acknowledged by value on the
+      // player (restoreCodeRequest.ts). Older players ignore it.
+      restoreCodeShownAt: (screen as any).trustRestoreCodeShownAt
+        ? new Date((screen as any).trustRestoreCodeShownAt).getTime()
         : null,
       // Who asked (never-interrupt, 2026-10-10): 'operator' reloads as it
       // always has; a painting, fetching screen declines 'system'. Older

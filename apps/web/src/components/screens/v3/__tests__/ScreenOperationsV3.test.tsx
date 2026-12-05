@@ -584,6 +584,10 @@ describe('Restore trust', () => {
     return dialog;
   };
 
+  /** 2026-12-02 — the operator types the restore code shown on the screen. */
+  const typeCode = (dialog: HTMLElement, code = 'k7qp2m') =>
+    fireEvent.change(within(dialog).getByLabelText('Restore code'), { target: { value: code } });
+
   it('renders on the Settings tab for a REPAIR_REQUIRED screen', () => {
     const dialog = openActions('G43');
     expect(within(dialog).getByText('Credential')).toBeInTheDocument();
@@ -611,15 +615,62 @@ describe('Restore trust', () => {
     expect(within(dialog).getByRole('button', { name: /Restore trust/ })).toBeInTheDocument();
   });
 
-  it('POSTs to the narrow endpoint for THAT screen', async () => {
+  it('POSTs to the narrow endpoint for THAT screen, with the restore code read off its glass', async () => {
     const dialog = openActions('G43');
+    typeCode(dialog, ' k7qp 2m ');
     fireEvent.click(within(dialog).getByRole('button', { name: /Restore trust/ }));
     await waitFor(() => expect(apiFetchMock).toHaveBeenCalledTimes(1));
-    expect(apiFetchMock).toHaveBeenCalledWith('/screens/g43/restore-trust', { method: 'POST' });
+    expect(apiFetchMock).toHaveBeenCalledWith('/screens/g43/restore-trust', {
+      method: 'POST',
+      body: JSON.stringify({ restoreCode: 'K7QP2M' }),
+    });
+  });
+
+  it('asks the screen to show its restore code, with no code and no remote needed (2026-12-04)', async () => {
+    const dialog = openActions('G43');
+    fireEvent.click(within(dialog).getByRole('button', { name: /Show code on screen/ }));
+    await waitFor(() => expect(apiFetchMock).toHaveBeenCalledTimes(1));
+    expect(apiFetchMock).toHaveBeenCalledWith('/screens/g43/restore-trust/show-code', { method: 'POST' });
+    await waitFor(() =>
+      expect(within(dialog).getByTestId('restore-trust-show-code-result')).toHaveTextContent(/next check-in/),
+    );
+    // It is not a restore: the Restore trust button still needs the code.
+    expect(within(dialog).getByRole('button', { name: /Restore trust/ })).toBeDisabled();
+  });
+
+  it('sends nothing until a well-formed restore code is typed', () => {
+    const dialog = openActions('G43');
+    const button = within(dialog).getByRole('button', { name: /Restore trust/ });
+    expect(button).toBeDisabled();
+    for (const partial of ['', 'K7', 'K7QP2', 'K7QP2M-TOO-LONG']) {
+      typeCode(dialog, partial);
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+    }
+    expect(apiFetchMock).not.toHaveBeenCalled();
+    typeCode(dialog);
+    expect(button).not.toBeDisabled();
+  });
+
+  it('a corrected code can be sent after the first one was accepted', async () => {
+    const dialog = openActions('G43');
+    typeCode(dialog, 'WRONG1');
+    fireEvent.click(within(dialog).getByRole('button', { name: /Restore trust/ }));
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: /Restore requested/ })).toBeDisabled());
+    typeCode(dialog, 'K7QP2M');
+    const again = within(dialog).getByRole('button', { name: /Restore trust/ });
+    expect(again).not.toBeDisabled();
+    fireEvent.click(again);
+    await waitFor(() => expect(apiFetchMock).toHaveBeenCalledTimes(2));
+    expect(apiFetchMock).toHaveBeenLastCalledWith('/screens/g43/restore-trust', {
+      method: 'POST',
+      body: JSON.stringify({ restoreCode: 'K7QP2M' }),
+    });
   });
 
   it('never claims the screen is healthy — the copy says the DEVICE still has to check in', async () => {
     const dialog = openActions('G43');
+    typeCode(dialog);
     fireEvent.click(within(dialog).getByRole('button', { name: /Restore trust/ }));
     await waitFor(() =>
       expect(within(dialog).getByText(/once the screen checks in/)).toBeInTheDocument(),
@@ -632,6 +683,7 @@ describe('Restore trust', () => {
   it('re-pulls the fleet payload on success (the chip clears only when the device heals)', async () => {
     const onChanged = jest.fn();
     const dialog = openActions('G43', { onChanged });
+    typeCode(dialog);
     fireEvent.click(within(dialog).getByRole('button', { name: /Restore trust/ }));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
   });
@@ -639,6 +691,7 @@ describe('Restore trust', () => {
   it('surfaces a failure instead of a silent no-op', async () => {
     apiFetchMock.mockRejectedValueOnce(new Error('Not found'));
     const dialog = openActions('G43');
+    typeCode(dialog);
     fireEvent.click(within(dialog).getByRole('button', { name: /Restore trust/ }));
     await waitFor(() =>
       // Twice, deliberately: the visible line in the card AND the drawer's
@@ -652,6 +705,7 @@ describe('Restore trust', () => {
   it('says so plainly when the server was already trusting the screen', async () => {
     apiFetchMock.mockResolvedValueOnce({ success: true, alreadyProven: true });
     const dialog = openActions('G43');
+    typeCode(dialog);
     fireEvent.click(within(dialog).getByRole('button', { name: /Restore trust/ }));
     await waitFor(() =>
       expect(within(dialog).getByText(/This screen is already trusted/)).toBeInTheDocument(),
@@ -660,6 +714,7 @@ describe('Restore trust', () => {
 
   it('is admin-gated, exactly like every other write in this drawer', () => {
     const dialog = openActions('G43', { canControl: false });
+    expect(within(dialog).getByLabelText('Restore code')).toBeDisabled();
     expect(within(dialog).getByRole('button', { name: /Restore trust/ })).toBeDisabled();
   });
 });

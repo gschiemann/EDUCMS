@@ -201,7 +201,17 @@ import {
 // 2026-09-01 — WHERE the "Re-pair required" chip may paint. Truth unchanged
 // (the dashboard chip + every operator surface still say it, forever); only
 // the PERMANENT placement over live public content is retired. Pure module.
-import { shouldShowRepairChip, REPAIR_CHIP_BOOT_WINDOW_MS } from './repairChipPolicy';
+import { shouldShowRepairChip, repairChipPaints, REPAIR_CHIP_BOOT_WINDOW_MS } from './repairChipPolicy';
+import {
+  NO_RESTORE_CODE_REQUEST,
+  RESTORE_CODE_SHOW_MS,
+  acknowledgeRestoreCodeRequest,
+  foldRestoreCodeRequest,
+  restoreCodeRequestOpen,
+  shouldShowRequestedRestoreCode,
+  type RestoreCodeRequestState,
+} from './restoreCodeRequest';
+import { shouldRefreshPairingCode } from './pairingCodeFreshness';
 // 2026-08-25 — ONE definition of "which page bundle am I running", shared by
 // the bundle-drift detector (which compares it) and the render-proof POST
 // (which reports it to the dashboard). Two answers would be a new lie.
@@ -4216,6 +4226,35 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   // hour. Ref mirrors state for non-reactive readers (heartbeatV2, POSTs).
   const [repairRequired, setRepairRequired] = useState(false);
   const repairRequiredRef = useRef(false);
+  // 2026-12-02 — the restore code the server issued WITH the temporary
+  // credential (`restoreCode` on the register response). Shown on the chip so
+  // the operator can type it into "Restore trust"; the server renews only the
+  // credential that carries the code that was typed.
+  const [restoreCode, setRestoreCode] = useState<string | null>(null);
+  // 2026-12-04 — "Show code on screen" from the dashboard
+  // (`restoreCodeShownAt` in the manifest, restoreCodeRequest.ts): shows the
+  // code over content for a bounded time, for a screen with no remote or a
+  // second side. Value identity on the page's monotonic clock.
+  const [restoreCodeRequest, setRestoreCodeRequest] = useState<RestoreCodeRequestState>(NO_RESTORE_CODE_REQUEST);
+  const restoreCodeStorage = useCallback(() => window.localStorage, []);
+  useEffect(() => {
+    if (!restoreCodeRequestOpen(restoreCodeRequest, performance.now())) return;
+    const remaining = Math.max(0, RESTORE_CODE_SHOW_MS - (performance.now() - (restoreCodeRequest.openedAt ?? 0)));
+    const timer = setTimeout(() => {
+      acknowledgeRestoreCodeRequest(restoreCodeRequest, restoreCodeStorage);
+      setRestoreCodeRequest((prev) => (prev === restoreCodeRequest ? { value: prev.value, openedAt: null } : prev));
+    }, remaining + 50);
+    return () => clearTimeout(timer);
+  }, [restoreCodeRequest, restoreCodeStorage]);
+  const applyRepairVerdict = useCallback((data: any) => {
+    const needsRePair = data?.requiresRePair === true;
+    repairRequiredRef.current = needsRePair;
+    setRepairRequired(needsRePair);
+    setRestoreCode(needsRePair && typeof data?.restoreCode === 'string' && data.restoreCode ? data.restoreCode : null);
+    return needsRePair;
+  }, []);
+  // When the pairing splash last re-registered because its code was replaced.
+  const pairingCodeRefreshAtRef = useRef(0);
   // Cooldown + single-flight for attemptCredentialRecovery (401 path, WS
   // AUTH_FAIL path and the proactive renewal timer share one gate — a
   // broken server must surface as a failure state, not a register storm).
@@ -4320,9 +4359,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           // only re-arms on the next page load, but reporting nothing here is
           // the belt to that suspenders).
           reportRegisterSuccess();
-          const needsRePair = data?.requiresRePair === true;
-          repairRequiredRef.current = needsRePair;
-          setRepairRequired(needsRePair);
+          const needsRePair = applyRepairVerdict(data);
           // Recycle the realtime socket so it authenticates with the fresh
           // credential (connect() reads getDeviceToken() at open time).
           try { wsRef.current?.close(); } catch {}
@@ -7221,9 +7258,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
         // gone until an operator actually re-pairs it. Persist the fact and
         // surface it — the old code dropped it on the floor, which is how
         // G43 sat "ONLINE" and content-dead for 37 hours.
-        const needsRePair = data.requiresRePair === true;
-        repairRequiredRef.current = needsRePair;
-        setRepairRequired(needsRePair);
+        applyRepairVerdict(data);
 
         registerFailCountRef.current = 0;
         // FACT 3a — a real, parsed, 2xx registration. Reported HERE rather
@@ -7411,9 +7446,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
               // 2026-08-30 — carry the server's trust verdict out of the
               // exchange too (a re-pair that raced the epoch grace window
               // lands here with requiresRePair=true).
-              const needsRePair = rd?.requiresRePair === true;
-              repairRequiredRef.current = needsRePair;
-              setRepairRequired(needsRePair);
+              applyRepairVerdict(rd);
               // A 2xx even WITHOUT a body/token still counts: an older API
               // may not mint one here, and in that case the credential we
               // already hold is the best available. Never block on a field
@@ -7431,6 +7464,28 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           try { recordManifestPairing(localStorage, data.screenId, true); } catch {}
           setPhase('connecting');
           return 'done';
+        }
+        // 2026-12-02 — the code on this splash was replaced on the server
+        // (another registration arrived for this device identity without our
+        // credential). Register again: that makes this screen the holder of a
+        // fresh code, and the glass shows the code that actually pairs. Asked
+        // on this existing tick; at most one register per 15 s
+        // (pairingCodeFreshness.ts). A failure changes nothing.
+        if (shouldRefreshPairingCode({
+          statusPairingEpoch: data.pairingEpoch,
+          token: getDeviceToken(),
+          nowMs: Date.now(),
+          lastAttemptAtMs: pairingCodeRefreshAtRef.current,
+        })) {
+          pairingCodeRefreshAtRef.current = Date.now();
+          try {
+            const refreshed = await registerDeviceCredential();
+            if (cancelled) return 'done';
+            const rd = refreshed?.json;
+            if (refreshed?.res.ok && rd && rd.paired === false && typeof rd.pairingCode === 'string') {
+              setPairingCode(rd.pairingCode);
+            }
+          } catch { /* keep the code we have; the next eligible tick retries */ }
         }
         // 2026-04-29 — Pull real OTA state from heartbeat (added to
         // server response same date). Drives the splash's update
@@ -8823,6 +8878,8 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
         // value is either already acked or pointless offline). Runs AFTER the
         // apply above, so the alert it waits for (FLT-09) is this manifest's.
         runDurableRefreshNow(manifest);
+        // "Show code on screen" (restoreCodeRequest.ts) — live manifests only.
+        setRestoreCodeRequest((prev) => foldRestoreCodeRequest(prev, manifest, performance.now(), () => window.localStorage));
         // Screen diagnostics (2026-11-08, screenDiagnostics.ts): an open self-test
         // rides the manifest too; fire-and-forget, never touches playback.
         onLiveManifestApplied(manifest, { apiRoot: getApiRoot(), token: getDeviceToken(), screenId });
@@ -13261,6 +13318,18 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           This screen&rsquo;s trusted credential expired. Content continues on a
           temporary key, but re-pair it from the dashboard to restore full trust.
         </div>
+        {restoreCode ? (
+          <div
+            data-testid="player-restore-code"
+            className="mt-1 font-bold"
+            style={{
+              fontSize: 'calc(13px * var(--splash-k, 1))',
+              marginTop: 'calc(4px * var(--splash-k, 1))',
+            }}
+          >
+            {tPlayerMenu('restoreCode', { code: restoreCode })}
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -13284,18 +13353,36 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   // `onOperatorSurface` is decided per render exit, not once, because two of
   // the exits (the template branch and the main return) can be showing EITHER
   // live content or a diagnostic view depending on state.
+  // The operator asked from the dashboard to see the code (restoreCodeRequest.ts):
+  // shown over content and through quiet glass for its bounded window, never
+  // in a preview.
+  const restoreCodeRequested = shouldShowRequestedRestoreCode({
+    repairRequired,
+    restoreCode,
+    requestOpen: restoreCodeRequestOpen(restoreCodeRequest, performance.now()),
+    preview: isPreviewMode(),
+  });
+  // ONE GATE (`repairChipPaints`): the chip is above the alert overlay in the
+  // stacking order, so on every path — the request above or the placement
+  // policy — it does not paint while any alert is up (`emergencyUp`, the same
+  // verdict the network card uses).
   const renderRepairRequiredChip = (onOperatorSurface: boolean) =>
-    !glassQuiet &&
-    !unsignedWsTokenWarning &&
-    shouldShowRepairChip({
-      repairRequired,
-      onOperatorSurface,
-      // `repairChipBootWindowOpen` is the one-shot timeout's verdict; while it
-      // is still open we hand the policy the real elapsed time. Both paths
-      // agree — the state exists only to guarantee a re-render at the edge.
-      msSinceBoot: repairChipBootWindowOpen
-        ? Date.now() - bootAtRef.current
-        : REPAIR_CHIP_BOOT_WINDOW_MS,
+    repairChipPaints({
+      alertUp: emergencyUp,
+      requested: restoreCodeRequested,
+      placementAllows:
+        !glassQuiet &&
+        !unsignedWsTokenWarning &&
+        shouldShowRepairChip({
+          repairRequired,
+          onOperatorSurface,
+          // `repairChipBootWindowOpen` is the one-shot timeout's verdict; while it
+          // is still open we hand the policy the real elapsed time. Both paths
+          // agree — the state exists only to guarantee a re-render at the edge.
+          msSinceBoot: repairChipBootWindowOpen
+            ? Date.now() - bootAtRef.current
+            : REPAIR_CHIP_BOOT_WINDOW_MS,
+        }),
     })
       ? repairRequiredChipNode
       : null;

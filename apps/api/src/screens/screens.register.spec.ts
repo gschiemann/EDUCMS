@@ -23,6 +23,7 @@
  */
 
 import * as jwt from 'jsonwebtoken';
+import { hashRestoreCode } from './trust-restore-code';
 import {
   ScreensController,
   _registerFpCooldown,
@@ -575,13 +576,10 @@ it('P7-4: unpaired existing screen re-register → 15-min token (not a 365-day o
     userAgent: null,
     name: 'Screen-Waiting',
   };
-  mockPrisma.client.screen.findUnique.mockResolvedValue(unpairedScreen);
-  mockPrisma.client.screen.update.mockResolvedValue({
-    id: 'screen-unpaired-004',
-    pairingCode: 'WAIT01',
-    tenantId: null,
-    name: 'Screen-Waiting',
-  });
+  mockPrisma.client.screen.findUnique.mockImplementation(async ({ where }: any) =>
+    where?.pairingCode !== undefined ? null : unpairedScreen);
+  // 2026-12-02 — the unpaired branch writes with a compare on the epoch it read.
+  mockPrisma.client.screen.updateMany = jest.fn().mockResolvedValue({ count: 1 });
 
   const res = await controller.register(
     { deviceFingerprint: 'fp-unpaired-004' },
@@ -589,6 +587,12 @@ it('P7-4: unpaired existing screen re-register → 15-min token (not a 365-day o
   );
 
   expect(res.paired).toBe(false);
+  // No prior credential: this caller becomes the holder of a NEW code.
+  expect(res.pairingCode).not.toBe('WAIT01');
+  expect(mockPrisma.client.screen.updateMany.mock.calls[0][0]).toMatchObject({
+    where: { id: 'screen-unpaired-004', tenantId: null, credentialEpoch: 0 },
+    data: { pairingCode: res.pairingCode, credentialEpoch: { increment: 1 } },
+  });
   const decoded = jwt.decode(res.deviceToken) as { iat: number; exp: number };
   const ttlSeconds = decoded.exp - decoded.iat;
   // Must be a short token (≤ 16 min), not a 365-day one.
@@ -598,9 +602,11 @@ it('P7-4: unpaired existing screen re-register → 15-min token (not a 365-day o
 
 // ── 2026-08-30 deep-audit B-P1-6 / B-P1-7 — fork convergence + operator-repair restore ──
 
+/** 2026-12-02 — the restore code a temporary credential carries (trust-restore-code.ts). */
+const TEST_RESTORE_CODE = 'RST0R3';
 function mintUnprovenTestToken(screenId: string, ep: number, expiresIn: string = '1h'): string {
   return jwt.sign(
-    { sub: screenId, kind: 'device', ep, unproven: true },
+    { sub: screenId, kind: 'device', ep, unproven: true, rc: TEST_RESTORE_CODE },
     TEST_JWT_SECRET,
     { expiresIn: expiresIn as any },
   );
@@ -650,6 +656,9 @@ it('B-P1-7: OPERATOR-REPAIR RESTORE — an unproven current-1 token becomes a pr
       credentialEpoch: 5,
       credentialEpochRotatedAt: new Date(Date.now() - 60_000),
       authState: 'PROVEN',
+      // 2026-12-02 — and the operator typed the restore code this screen's
+      // glass shows; the renewal goes to the credential that carries it.
+      trustRestoreCodeHash: hashRestoreCode(screenId, TEST_RESTORE_CODE),
     }),
   );
   mockPrisma.client.screen.update

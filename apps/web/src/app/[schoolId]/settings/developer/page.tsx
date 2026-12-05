@@ -293,7 +293,8 @@ function ApiKeysSection() {
   // key (the old behaviour); a Set = a narrowed grant. Default is a NARROWED
   // key with nothing ticked, so the least-privilege path is the one you get by
   // not thinking about it. There is no emergency scope to tick — those routes
-  // are refused for every API key, scoped or not.
+  // are refused for every API key, scoped or not, and so are writes to alert
+  // configuration (apps/api/src/auth/api-key-alert-config.ts).
   const [scopes, setScopes] = useState<Set<string> | null>(new Set<string>());
   const [justMinted, setJustMinted] = useState<{ token: string; prefix: string } | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
@@ -383,7 +384,8 @@ function ApiKeysSection() {
           days: catalog?.defaultExpiryDays ?? 90,
           max: catalog?.maxExpiryDays ?? 365,
           b: (chunks) => <strong>{chunks}</strong>,
-        })}
+        })}{' '}
+        {t('settings.cc.developer.apiKeysHumanOnly')}
       </p>
 
       {/* Just-minted reveal banner — shows ONCE on creation. */}

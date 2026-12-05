@@ -2720,9 +2720,12 @@ export class SportsService {
           .filter((id): id is string => !!id && id !== gameId),
       ),
     ];
+    // Only this organisation's games are named: a screen that changed
+    // organisation can still point at a game of the one it came from
+    // (the same rule as the screen list and the manifest).
     const otherGames = otherIds.length
       ? await this.prisma.client.game.findMany({
-          where: { id: { in: otherIds } },
+          where: { id: { in: otherIds }, tenantId },
           select: { id: true, homeTeam: true, awayTeam: true },
         })
       : [];

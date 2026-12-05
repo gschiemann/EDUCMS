@@ -151,6 +151,69 @@ export function isUnprovenDeviceClaim(decoded: unknown): boolean {
 }
 
 /**
+ * 2026-12-02 — THE PRE-PAIR CLASS.
+ *
+ * `POST /screens/register` mints a 15-minute credential for a screen that has
+ * no tenant yet, so the pairing splash can heartbeat and take updates. It is a
+ * third class beside the proven credential (minted to a caller that showed the
+ * screen's previous one) and the bootstrap credential (minted from a
+ * fingerprint for a paired row). It says "this caller was handed this screen's
+ * pairing code" and nothing about any tenant, because there was none.
+ *
+ * THE RULE. A pre-pair credential authenticates an UNPAIRED screen only. Once
+ * the row has a tenant the shared admission refuses it on every transport
+ * (`DEVICE_AUTH_REASON_PREPAIR`), and the guard surface lets it read but never
+ * write (`DeviceIdentityInterceptor`). Its one remaining use after the pair is
+ * the exchange in `register`, which hands the paired credential to the holder
+ * of the code the operator typed. It carries `prepair: true`.
+ *
+ * A credential minted before the marker existed is recognised by its shape —
+ * no tenant claim, not bootstrap, and a lifetime no longer than the pre-pair
+ * lifetime — so the rule holds from the first request after deploy. A paired
+ * credential always carries a far longer lifetime, including the ones minted
+ * before the tenant claim existed, so none of the installed base matches.
+ *
+ * FAILURE DIRECTION. A screen that still holds its pre-pair credential after
+ * the pair gets a 401 on the explicit device routes and a refused HELLO. Both
+ * are the player's cue for its one controlled re-register, which IS the
+ * exchange. The manifest and the emergency reads on the guard surface stay
+ * open to it throughout, so an alert raised in that gap is still shown.
+ */
+export const DEVICE_AUTH_REASON_PREPAIR = 'credential_prepair';
+
+/** Longest lifetime, in seconds, a pre-pair credential has ever been minted with (15 min) plus slack. */
+const PREPAIR_LIFETIME_MAX_SECONDS = 15 * 60 + 60;
+
+export function isPrePairDeviceClaim(decoded: unknown): boolean {
+  if (!decoded || typeof decoded !== 'object') return false;
+  const claims = decoded as { prepair?: unknown; tenantId?: unknown; iat?: unknown; exp?: unknown };
+  if (claims.prepair === true) return true;
+  if (isUnprovenDeviceClaim(decoded)) return false;
+  if (typeof claims.tenantId === 'string' && claims.tenantId) return false;
+  if (typeof claims.iat !== 'number' || typeof claims.exp !== 'number') return false;
+  return claims.exp - claims.iat <= PREPAIR_LIFETIME_MAX_SECONDS;
+}
+
+/**
+ * Was this pre-pair credential minted WITH the `prepair` marker?
+ *
+ * Recognising a credential by its shape is enough to REFUSE it (above). It is
+ * not enough to treat its holder as the holder of the row's pairing code:
+ * only a credential minted with the marker was issued under the one-holder
+ * rule (screens.controller.ts, `register`). So the
+ * two places that let a holder keep its code, or exchange a credential whose
+ * lifetime has lapsed, ask for the marker. A screen still holding an unmarked
+ * one is issued a new code (and a marked credential) at its next register.
+ */
+export function isMarkedPrePairDeviceClaim(decoded: unknown): boolean {
+  if (!decoded || typeof decoded !== 'object') return false;
+  if (isUnprovenDeviceClaim(decoded)) return false;
+  const claims = decoded as { prepair?: unknown; tenantId?: unknown };
+  if (typeof claims.tenantId === 'string' && claims.tenantId) return false;
+  return claims.prepair === true;
+}
+
+/**
  * How long the immediately-previous credential epoch stays acceptable
  * after a rotation (DT-02). This window is what makes rotation SAFE on a
  * live fleet: if the register response carrying the new token is lost, or
@@ -184,6 +247,12 @@ export type DeviceAuthResult =
       tenantId: string | null;
       /** The raw bearer token, when one was presented (HMAC path → null). */
       token: string | null;
+      /**
+       * The epoch the presented token carries (HMAC path → null). A secondary
+       * credential minted from this one is stamped with THIS epoch, not the
+       * live row's, so it can never outlive the credential that obtained it.
+       */
+      presentedEpoch: number | null;
     }
   | { ok: false; reason: string };
 
@@ -841,6 +910,18 @@ export interface DeviceCredentialAdmissionOptions {
   credentialMaxAgeMs?: number;
   /** Express request, when the caller has one (adds the request-scoped tier). */
   req?: unknown;
+  /**
+   * RE-VALIDATION OF AN ALREADY-OPEN CONNECTION ONLY. Skips the token's own
+   * `exp` so every OTHER check still runs on a token that has expired.
+   *
+   * Plain expiry is deliberately not a reason to close a live socket (see
+   * `DEVICE_CREDENTIAL_RETIRED_REASONS`). But `jwt.verify` reports expiry
+   * before anything else can be asked, so an expired token used to hide a
+   * stale epoch, a tenant change and a class refusal from the sweep: the
+   * socket stayed open for as long as the client kept it. Never set this at
+   * admission — an expired token must not open a connection.
+   */
+  revalidatingOpenConnection?: boolean;
 }
 
 export type DeviceCredentialAdmission =
@@ -886,6 +967,7 @@ export const DEVICE_CREDENTIAL_RETIRED_REASONS: ReadonlySet<string> = new Set([
   'screen_revoked',
   'screen_unpaired',
   'credential_epoch_stale',
+  DEVICE_AUTH_REASON_PREPAIR,
   'wrong_token_kind',
   'subject_mismatch',
   DEVICE_AUTH_REASON_NO_SUBJECT,
@@ -918,7 +1000,8 @@ export function isRetiredDeviceCredentialReason(reason: string): boolean {
  *      continuity exception is for safe HTTP READS only and never for a push
  *      channel).
  *   4. Live row — must exist, must not be REVOKED, must be paired unless the
- *      caller opted out, epoch must still be acceptable.
+ *      caller opted out, a pre-pair credential is refused once the row is
+ *      paired, and the epoch must still be acceptable.
  *   5. Identity comes FROM THE ROW (DT-03). Never from a claim.
  */
 export async function admitDeviceCredential(
@@ -936,7 +1019,10 @@ export async function admitDeviceCredential(
     // DT-12: explicit algorithm allowlist, not a library default. The SSE leg
     // was verifying with no `algorithms` option at all until SEC-001-realtime.
     // Ring-aware (primary, then previous) — security/device-jwt.ts.
-    decoded = verifyDeviceJwt<any>(token, { algorithms: DEVICE_JWT_ALGORITHMS });
+    decoded = verifyDeviceJwt<any>(token, {
+      algorithms: DEVICE_JWT_ALGORITHMS,
+      ...(opts.revalidatingOpenConnection === true ? { ignoreExpiration: true } : {}),
+    });
   } catch (e) {
     return { ok: false, reason: `jwt_invalid:${(e as Error).message}` };
   }
@@ -991,6 +1077,14 @@ export async function admitDeviceCredential(
   if (state.status === 'REVOKED') return { ok: false, reason: 'screen_revoked' };
   if (opts.allowUnpaired !== true && !state.tenantId) {
     return { ok: false, reason: 'screen_unpaired' };
+  }
+  // 2026-12-02 — a PRE-PAIR credential does not authenticate a PAIRED screen.
+  // No route opts out: after the pair its only use is the exchange in
+  // `register`, which does not come through here. Checked against the live
+  // row, so the same credential keeps working on the pairing splash until the
+  // moment an operator claims the screen. See `isPrePairDeviceClaim`.
+  if (state.tenantId && isPrePairDeviceClaim(decoded)) {
+    return { ok: false, reason: DEVICE_AUTH_REASON_PREPAIR };
   }
   const presentedEpoch = epochFromClaim(decoded);
   if (!(await isEpochAcceptableFresh({ prisma: deps.prisma }, screenId, presentedEpoch, state))) {
@@ -1087,6 +1181,7 @@ export async function verifyDeviceForScreen(
       screen: admitted.screen,
       tenantId: admitted.tenantId,
       token: admitted.token,
+      presentedEpoch: admitted.presentedEpoch,
     };
   }
 
@@ -1112,5 +1207,5 @@ export async function verifyDeviceForScreen(
   if (state.status === 'REVOKED') return { ok: false, reason: 'screen_revoked' };
   if (!allowUnpaired && !state.tenantId) return { ok: false, reason: 'screen_unpaired' };
 
-  return { ok: true, sub: screenId, screen: state, tenantId: state.tenantId, token: null };
+  return { ok: true, sub: screenId, screen: state, tenantId: state.tenantId, token: null, presentedEpoch: null };
 }

@@ -11,9 +11,31 @@ jest.mock('../security/required-secret', () => ({
   requireSecret: (_n: string, o?: { devFallback?: string }) => o?.devFallback ?? 'test_secret',
 }));
 
+import * as crypto from 'crypto';
 import { mintStreamTicket, verifyStreamTicket, STREAM_TICKET_TTL_MS } from './stream-ticket';
+import { deviceSecretKeyCandidates } from '../security/key-ring';
 
 describe('stream tickets', () => {
+  it('carries the epoch of the credential that asked beside the row epoch, under the signature (2026-12-04)', () => {
+    const { ticket } = mintStreamTicket('screen-1', 7, Date.now(), 6);
+    expect(verifyStreamTicket(ticket)).toMatchObject({ ok: true, credentialEpoch: 7, heldEpoch: 6 });
+    const parts = ticket.split('.');
+    parts[5] = '7';
+    expect(verifyStreamTicket(parts.join('.'))).toMatchObject({ ok: false, reason: 'ticket_signature' });
+    // Omitted, the held epoch is the row epoch.
+    expect(verifyStreamTicket(mintStreamTicket('screen-1', 7).ticket)).toMatchObject({ heldEpoch: 7 });
+  });
+
+  it('still verifies a six-part ticket minted by the previous build (at most 60 s old across a deploy)', () => {
+    const body = `st1.screen-1.4.${Date.now() + 30_000}.nonce123`;
+    const sig = crypto.createHmac('sha256', deviceSecretKeyCandidates('dev_only_device_secret_CHANGE_ME')[0]).update(body).digest('base64url');
+    expect(verifyStreamTicket(`${body}.${sig}`)).toMatchObject({ ok: true, credentialEpoch: 4, heldEpoch: 4 });
+    // A six-part body under the new version label is not accepted.
+    const forged = `st2.screen-1.4.${Date.now() + 30_000}.nonce123`;
+    const sig2 = crypto.createHmac('sha256', deviceSecretKeyCandidates('dev_only_device_secret_CHANGE_ME')[0]).update(forged).digest('base64url');
+    expect(verifyStreamTicket(`${forged}.${sig2}`)).toMatchObject({ ok: false, reason: 'ticket_version' });
+  });
+
   it('round-trips screenId and credential epoch', () => {
     const { ticket } = mintStreamTicket('screen-1', 7);
     const res = verifyStreamTicket(ticket);

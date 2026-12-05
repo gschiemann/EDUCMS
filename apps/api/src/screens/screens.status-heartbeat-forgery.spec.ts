@@ -375,6 +375,40 @@ describe('UNPAIRED screen — pairing still works with no credential', () => {
     expect(poll3.paired).toBe(true);
     expect(poll3.screenId).toBe(row.id);
   });
+
+  // 2026-12-02 — the pairing code belongs to the credential issued with it.
+  it('an unpaired poll carries the epoch the current code was issued at; a paired poll does not', async () => {
+    const row = makeRow('unpaired');
+    const unpaired: any = await harness(row).controller.deviceStatus(
+      row.deviceFingerprint, undefined, undefined, undefined, anonReq(),
+    );
+    expect(unpaired.pairingEpoch).toBe(3);
+
+    const pairedRow = makeRow('paired');
+    const paired: any = await harness(pairedRow).controller.deviceStatus(
+      pairedRow.deviceFingerprint, undefined, undefined, undefined, anonReq(),
+    );
+    expect(paired).not.toHaveProperty('pairingEpoch');
+  });
+
+  it('a credential one epoch behind (still inside the rotation window) does not read the code that replaced its own', async () => {
+    // The row's code was replaced a moment ago: epoch 3 → 4.
+    const row = makeRow('unpaired', { credentialEpoch: 4, credentialEpochRotatedAt: new Date(), pairingCode: 'NEWC0D' });
+    const h = harness(row);
+    const behind: any = await h.controller.deviceStatus(
+      row.deviceFingerprint, undefined, undefined, undefined, deviceReq(h.token({ ep: 3 })),
+    );
+    expect(behind.pairingCode).toBeNull();
+    expect(behind.pairingCodeWithheld).toBe(true);
+    // It is told which epoch the current code belongs to, so it re-registers.
+    expect(behind.pairingEpoch).toBe(4);
+
+    invalidateDeviceCredentialCache();
+    const current: any = await h.controller.deviceStatus(
+      row.deviceFingerprint, undefined, undefined, undefined, deviceReq(h.token({ ep: 4 })),
+    );
+    expect(current.pairingCode).toBe('NEWC0D');
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

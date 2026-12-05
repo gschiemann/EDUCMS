@@ -135,10 +135,15 @@ credential by design (SEC-001). **Until 2026-10-23 that register was a hard
 no audit row, `RequestLogInterceptor` logs only successful mutations, `AllExceptionsFilter` only 5xx)
 — and the screen stayed dark.
 
-What the operator does: the dashboard shows the screen as **re-pair required**. Open it and press
-**Restore trust**; its next re-register (within about a minute — every refused socket triggers one)
-is issued a proven 180-day token on the new key (`unproven-restorable`). No pairing code, no visit
-to the screen. Find them all with:
+What the operator does: the dashboard shows the screen as **re-pair required**. Open it, press
+**Show code on screen** (the screen shows its restore code over its content for 10 minutes from its
+next check-in; no remote needed; or press Back on the screen's remote), type that **restore code** and
+press **Restore trust**; its next re-register is issued a proven 180-day token on the new key
+(`unproven-restorable`). No pairing code and no change to the screen's content or group. Since
+2026-12-02 the server renews only the temporary credential that carries the code that was typed
+(`apps/api/src/screens/trust-restore-code.ts`), so a rotation whose window closes with screens still
+on the old key costs someone reading each of those screens' codes, which is one more reason to run
+`scripts/rotation-renewal-guard.cjs` before closing a window. Find them all with:
 
 ```sql
 SELECT s.id, s.name, s.auth_state, s.last_ping_at

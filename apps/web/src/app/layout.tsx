@@ -124,8 +124,8 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   // Allow user-scale on the dashboard so an admin with vision needs
-  // can pinch-zoom forms. The /player and /panic routes lock zoom in
-  // their own layouts.
+  // can pinch-zoom forms. The /player route locks zoom in its own layout;
+  // /panic allows it (its hold buttons keep `touch-action: none`).
   maximumScale: 5,
   userScalable: true,
 };

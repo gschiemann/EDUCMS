@@ -98,15 +98,15 @@
       "sendingTo": "正在发送：{summary}…"
     },
     "overlay": {
-      "srAlert": "紧急状态已激活。所有屏幕已锁定并显示紧急覆盖广播，常规排程已暂停。若要恢复常规排程，请输入 CLEAR 并授权解除信号。",
+      "srAlert": "紧急状态已激活。紧急警报已发送到所有屏幕，常规排程已暂停。若要恢复常规排程，请输入 CLEAR 并授权解除信号。",
       "title": "紧急状态已激活",
-      "desc": "所有屏幕已锁定并显示紧急覆盖广播，常规排程已暂停。",
+      "desc": "紧急警报已发送到所有屏幕，常规排程已暂停。",
       "authLabel": "解除授权",
       "authHint": "若要恢复常规排程，请输入 <b>CLEAR</b> 并授权解除信号。",
       "placeholder": "输入 CLEAR",
       "submitting": "正在提交…",
       "terminate": "结束紧急状态（解除警报）",
-      "descScoped": "部分屏幕正在显示紧急警报，其他屏幕照常播放。",
+      "descScoped": "紧急警报已发送到部分屏幕，其他屏幕照常播放。",
       "srAlertScoped": "部分屏幕处于紧急状态。要结束警报，请选择该警报，输入 CLEAR 并授权解除信号。",
       "alertsTitle": "当前警报",
       "chooseAlert": "选择要结束的警报",
@@ -142,7 +142,7 @@
       "authorized": "已授权",
       "title": "紧急触发",
       "holdHint": "长按任意按钮 3 秒即可广播。",
-      "buttonAria": "触发{type}紧急警报。长按 3 秒即可广播。",
+      "buttonAria": "触发{type}紧急警报。长按 3 秒即可广播，或激活后在第二步确认。",
       "holding": "继续按住…",
       "errNoToken": "缺少登录凭证，请重新登录。",
       "errNoSchool": "缺少学校标识，请重新登录。",
@@ -339,7 +339,7 @@
       "endBody": "只有此警报中的屏幕会恢复正常，其他警报保持不变。",
       "holdToEnd": "按住以发送解除警报",
       "holdToEndHint": "按住 3 秒。",
-      "holdToEndAria": "为{label}发送解除警报。按住 3 秒。",
+      "holdToEndAria": "为{label}发送解除警报。按住 3 秒，或激活后在第二步确认。",
       "ending": "正在发送解除警报…",
       "endFailed": "解除警报未发送——警报仍显示在屏幕上。{error}",
       "ended": "已发送解除警报：{label}",
@@ -373,7 +373,7 @@
       "badge": "演习",
       "panicTitle": "演习触发",
       "panicHint": "演习模式——按住任意按钮 3 秒即可开始演练。屏幕将显示“演习”。",
-      "buttonAria": "开始{type}演习。按住 3 秒以发送。",
+      "buttonAria": "开始{type}演习。按住 3 秒以发送，或激活后在第二步确认。",
       "broadcasted": "演习已开始",
       "announceSending": "正在开始演习：{summary}。",
       "announceSent": "演习已开始：{summary}。",
@@ -381,14 +381,39 @@
       "announceModeDrill": "演习模式。下一条警报将是演练。",
       "announceModeLive": "真实模式。下一条警报将是真实紧急情况。",
       "overlayTitle": "演习进行中",
-      "overlayDesc": "屏幕正在显示带有“演习”横幅的演习内容。这是演练，不是真实紧急情况。",
-      "overlaySr": "紧急演习进行中。屏幕正在显示演习内容。要结束演习，请输入 CLEAR 并授权解除警报。",
+      "overlayDesc": "演习内容已发送到屏幕，并带有“演习”横幅。这是演练，不是真实紧急情况。",
+      "overlaySr": "紧急演习进行中。演习内容已发送到屏幕。要结束演习，请输入 CLEAR 并授权解除警报。",
       "terminate": "结束演习（解除警报）",
       "playerBanner": "演习 — 这是演习",
       "playerBannerSub": "演练 · 并非真实紧急情况",
       "inProgress": "演习进行中",
       "viewDrill": "查看演习",
-      "dashboardDesc": "屏幕正在显示带有“演习”横幅的演习内容。仅为演练，不是真实紧急情况。"
+      "dashboardDesc": "演习内容已发送到屏幕，并带有“演习”横幅。仅为演练，不是真实紧急情况。",
+      "confirmAria": "输入 {word} 以确认，然后按回车键或点击开始演习按钮。"
+    },
+    "holdAlt": {
+      "titleLive": "发送此警报？",
+      "titleDrill": "开始此演习？",
+      "titleEnd": "结束此警报？",
+      "bodyLive": "{summary}。在您按下“发送警报”之前不会发送任何内容。此步骤代替按住按钮 3 秒。",
+      "bodyDrill": "{summary}。屏幕将显示“演习”。在您按下“开始演习”之前不会发送任何内容。此步骤代替按住按钮 3 秒。",
+      "bodyEnd": "{label}。在您按下“发送解除警报”之前，警报将保持开启。此步骤代替按住按钮 3 秒。",
+      "waiting": "确认按钮将在 3 秒后解锁。",
+      "ready": "已就绪。请确认以继续，或点击取消。",
+      "sendLive": "发送警报",
+      "startDrill": "开始演习",
+      "sendAllClear": "发送解除警报",
+      "cancel": "取消",
+      "cancelled": "已取消。未发送任何内容。",
+      "expired": "未发送。确认窗口在 30 秒无响应后已关闭。",
+      "endCancelled": "已取消。警报仍在进行。",
+      "endExpired": "警报仍在进行。确认窗口在 30 秒无响应后已关闭。"
+    },
+    "delivery": {
+      "sentConfirmed": "已发送到 {total} 块屏幕 · {confirmed} 块已确认正在显示",
+      "sentUnknown": "已发送到 {total} 块屏幕",
+      "sentNone": "没有屏幕设置为接收此警报",
+      "overdue": "{count} 块屏幕尚未确认——请在“屏幕”页面检查"
     }
   },
   "auth": {
@@ -1331,7 +1356,8 @@
           "ready": "您的警报已就绪。",
           "readyHint": "警报通过“紧急警报”按钮发送，绝不会从此页面发送。",
           "stepDone": "已完成",
-          "stepTodo": "待完成"
+          "stepTodo": "待完成",
+          "stepsDone": "两个步骤都已完成。请在下方的就绪摘要中查看仍需处理的事项。"
         },
         "practice": {
           "title": "进行演习",
@@ -1454,6 +1480,7 @@
         "systemDesc": "地址和版本号，以备 VenueOS 支持人员询问。",
         "apiKeysTitle": "API 密钥",
         "apiKeysDesc": "调用 REST API 的 Bearer 令牌。令牌只在创建时显示一次。",
+        "apiKeysHumanOnly": "API 密钥也不能更改警报内容、警报接线或平面图——这些操作同样需要已登录的人员。",
         "webhooksTitle": "Webhook",
         "webhooksDesc": "带签名的出站 POST。签名密钥只在创建时显示一次。",
         "docsTitle": "指南",
@@ -2251,7 +2278,7 @@
     "retry": "重试",
     "activeEmergency": "紧急状态激活中",
     "emergencyAlertActive": "紧急警报已激活",
-    "emergencyOverrideAll": "所有屏幕正在显示紧急覆盖内容。",
+    "emergencyOverrideAll": "紧急警报已发送到所有屏幕。",
     "emergencyConsole": "紧急控制台",
     "itemsNeedAttention": "{count} 项需要处理",
     "allSystemsNormal": "一切正常",
@@ -2875,7 +2902,9 @@
       "thisScreen": "此屏幕",
       "trustHint": "缓存内容可能继续播放。恢复信任后，屏幕才能恢复已验证的状态上报。",
       "trustBody": "需要恢复此屏幕的信任。",
-      "trustButtonSub": "无需重新配对或到现场。",
+      "trustButtonSub": "需要屏幕上显示的恢复码。",
+      "trustCodeLabel": "恢复码",
+      "trustCodeHelp": "显示在屏幕的“Re-pair required”提示中。点击下方的“在屏幕上显示恢复码”（或按屏幕遥控器上的返回键），然后按显示内容原样输入。",
       "trustRequested": "已请求。屏幕连接后此标记会消失，通常在十分钟内。",
       "trustAlready": "此屏幕已受信任。此标记会在下次连接时消失。",
       "offlineResyncNote": "此屏幕没有响应。请检查其电源和网络；重新连接后会自动更新。",
@@ -2919,7 +2948,11 @@
       "alertWatchHintStamp": "原生监视 {age}前打过标记 · {faces, plural, one {# 个清单} other {# 个清单}}",
       "alertWatchHintObserve": "观察模式——伴随程序记录判定，不发送任何操作",
       "liveLinkDown": "实时连接：已断开 {ago}。屏幕每隔几秒自行签到时，更改仍会送达。",
-      "liveLinkDownNoAge": "实时连接：已断开。屏幕每隔几秒自行签到时，更改仍会送达。"
+      "liveLinkDownNoAge": "实时连接：已断开。屏幕每隔几秒自行签到时，更改仍会送达。",
+      "trustShowCode": "在屏幕上显示恢复码",
+      "trustShowCodeSub": "在此屏幕上显示恢复码 10 分钟，无需遥控器。",
+      "trustShowCodeSent": "已请求。屏幕下次连接时会显示恢复码，通常在十分钟内。",
+      "trustShowCodeFailed": "无法让屏幕显示恢复码："
     },
     "ops": {
       "noGroupAddress": "无分组地址",
@@ -8716,6 +8749,7 @@
   },
   "playerMenu": {
     "importFromUsb": "从 U 盘导入",
+    "restoreCode": "恢复码：{code}",
     "unpairPin": {
       "title": "输入屏幕 PIN 码",
       "body": "您的组织使用 PIN 码保护此屏幕。输入后即可在此解除配对，也可以在控制台中解除配对。",

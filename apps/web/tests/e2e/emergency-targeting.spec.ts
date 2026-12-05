@@ -45,7 +45,10 @@ interface World {
  * the page's "Checking sign-in…" line stays on screen until the test lets go
  * (2026-11-23, the landscape layout's "the buttons never move" checks).
  */
-async function setUp(page: Page, opts: { holdSignInCheck?: Promise<unknown> } = {}): Promise<World> {
+async function setUp(
+  page: Page,
+  opts: { holdSignInCheck?: Promise<unknown>; tenantAlertExtra?: Record<string, unknown> } = {},
+): Promise<World> {
   const world: World = { active: [], triggers: [], clears: [] };
   const user = { id: 'u1', email: 'admin@lincoln.test', role: 'SCHOOL_ADMIN', tenantId: TENANT, canTriggerPanic: true };
 
@@ -91,7 +94,7 @@ async function setUp(page: Page, opts: { holdSignInCheck?: Promise<unknown> } = 
         world.active = [
           scoped
             ? { alertId: 'ovr_e2e', scopeType: 'device', scopeId: payload.target.scopeId, targetName: 'Lobby', tenantId: TENANT, tenantName: 'Lincoln High', type: 'LOCKDOWN', severity: 'CRITICAL', screenCount: 1, showingCount: 1, triggeredAt: new Date().toISOString() }
-            : { alertId: null, scopeType: 'tenant', scopeId: TENANT, targetName: 'Lincoln High', tenantId: TENANT, tenantName: 'Lincoln High', type: 'LOCKDOWN', severity: 'CRITICAL', screenCount: 24, showingCount: null, triggeredAt: null },
+            : { alertId: null, scopeType: 'tenant', scopeId: TENANT, targetName: 'Lincoln High', tenantId: TENANT, tenantName: 'Lincoln High', type: 'LOCKDOWN', severity: 'CRITICAL', screenCount: 24, showingCount: null, triggeredAt: null, ...opts.tenantAlertExtra },
         ];
         result = { success: true, overrideId: 'ovr_e2e', ...(scoped ? { affectedScreenCount: 1 } : {}) };
       } else {
@@ -236,6 +239,23 @@ test.describe('/panic — all screens, a group, or one screen', () => {
     expect(world.triggers).toHaveLength(1);
     // No `target` at all: the identical call /panic always made.
     expect(world.triggers[0]).toEqual({ schoolId: TENANT, type: 'lockdown', triggeredBy: 'u1', token: 'e2e-token' });
+  });
+
+  // 2026-12-02 — after the send, the page says how far the alert got, from
+  // the all-clear read it already makes: what the screens proved, never
+  // "all screens are displaying".
+  test('after the send, the page says where the alert went and how many screens confirmed it', async ({ page }, testInfo) => {
+    const world = await setUp(page, { tenantAlertExtra: { confirmedCount: 21, triggeredAt: new Date().toISOString() } });
+    await page.goto('/panic');
+    await expect(page.getByTestId('emergency-target-label')).toHaveText('All screens (24)');
+
+    await hold(page, page.getByRole('button', { name: /Trigger Lockdown emergency/ }));
+
+    await expect(page.getByTestId('panic-sent-summary')).toHaveText('Lockdown on all 24 screens');
+    // The page's own 5 s read lists the alert with its counts.
+    await expect(page.getByTestId('panic-sent-delivery')).toHaveText('Sent to 24 screens · 21 confirmed showing', { timeout: 12_000 });
+    await page.screenshot({ path: testInfo.outputPath('panic-sent-delivery-390.png') });
+    expect(world.triggers).toHaveLength(1);
   });
 
   test('choosing one screen changes the words and the request; its all-clear sends its own scope', async ({ page }, testInfo) => {

@@ -30,7 +30,7 @@ import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } fr
 import { useMutation } from '@tanstack/react-query';
 import {
   AlertTriangle, ArrowRight, ChevronDown, ChevronRight,
-  ExternalLink, Loader2, Moon, RefreshCw, Settings2, ShieldCheck, Trash2, Wifi, WifiOff, X,
+  ExternalLink, Loader2, Monitor, Moon, RefreshCw, Settings2, ShieldCheck, Trash2, Wifi, WifiOff, X,
 } from 'lucide-react';
 import { useOverlayLock } from '@/hooks/use-overlay-lock';
 import { apiFetch } from '@/lib/api-client';
@@ -256,12 +256,35 @@ export function ScreenDetailDrawer({
     // The button renders its own failure line, so don't double-report in the
     // global mutation-error toast (same reason useRefreshWeb opts out).
     meta: { suppressGlobalError: true },
-    mutationFn: (screenId: string) =>
+    // 2026-12-02 — the restore code the operator read off the screen. The
+    // server renews only the credential that carries it.
+    mutationFn: ({ screenId, restoreCode }: { screenId: string; restoreCode: string }) =>
       apiFetch<{ success: boolean; alreadyProven?: boolean; message?: string }>(
         `/screens/${screenId}/restore-trust`,
+        { method: 'POST', body: JSON.stringify({ restoreCode }) },
+      ),
+  });
+  const [restoreCodeDraft, setRestoreCodeDraft] = useState('');
+  /**
+   * POST /screens/:id/restore-trust/show-code (2026-12-04) — asks the screen
+   * to show its restore code over its content for 10 minutes, for a screen
+   * with no remote or a second side. Grants nothing by itself.
+   */
+  const showRestoreCode = useMutation({
+    meta: { suppressGlobalError: true },
+    mutationFn: (screenId: string) =>
+      apiFetch<{ success: boolean; alreadyProven?: boolean }>(
+        `/screens/${screenId}/restore-trust/show-code`,
         { method: 'POST' },
       ),
   });
+  const [showCodeState, setShowCodeState] = useState<{ screenId: string; ok: boolean; message?: string } | null>(null);
+  /** Same shape the server accepts: 6-8 letters and digits, spaces ignored. */
+  const restoreCodeValue = restoreCodeDraft.replace(/[\s-]/g, '').toUpperCase();
+  const restoreCodeReady = /^[A-Z0-9]{6,8}$/.test(restoreCodeValue);
+  const restoreCodeInputId = useId();
+  /** The code the last accepted request carried, for this screen. */
+  const [restoreSent, setRestoreSent] = useState<{ screenId: string; code: string } | null>(null);
   const updateScreen = useUpdateScreen();
   const setOrientation = useSetScreenOrientation();
   const forceApk = useForceApkUpdate();
@@ -440,13 +463,21 @@ export function ScreenDetailDrawer({
    * wrong — an offline or not-painting screen can need this too.
    */
   const needsTrustRestore = screen.authState === 'REPAIR_REQUIRED';
+  const restoreLatched =
+    !!restored && restoreSent?.screenId === screen.id && restoreSent.code === restoreCodeValue;
 
   const fireRestoreTrust = () => {
     // POST /screens/:id/restore-trust — admin-only.
-    if (!canControl || restoreTrust.isPending || restored) return;
+    // Latched once a code was accepted, so a second click cannot repeat the
+    // request — until the operator types a DIFFERENT code: a mistyped one is
+    // corrected by sending the right one, and the server takes it without a
+    // second rotation.
+    if (!canControl || restoreTrust.isPending || !restoreCodeReady || restoreLatched) return;
     setRestoreFailure(null);
-    restoreTrust.mutate(screen.id, {
+    const sentCode = restoreCodeValue;
+    restoreTrust.mutate({ screenId: screen.id, restoreCode: sentCode }, {
       onSuccess: (res) => {
+        setRestoreSent({ screenId: screen.id, code: sentCode });
         const already = !!res?.alreadyProven;
         setRestoreOutcome({ screenId: screen.id, kind: already ? 'already' : 'done' });
         setAnnouncement(
@@ -909,10 +940,74 @@ export function ScreenDetailDrawer({
                     </p>
                     <button
                       type="button"
+                      data-testid="restore-trust-show-code"
+                      onClick={() => {
+                        if (!canControl || showRestoreCode.isPending) return;
+                        const id = screen.id;
+                        showRestoreCode.mutate(id, {
+                          onSuccess: () => {
+                            setShowCodeState({ screenId: id, ok: true });
+                            setAnnouncement(t('screens.drawer.trustShowCodeSent'));
+                          },
+                          onError: (e) => setShowCodeState({ screenId: id, ok: false, message: e?.message || '' }),
+                        });
+                      }}
+                      disabled={!canControl || showRestoreCode.isPending}
+                      className="mt-3 w-full flex items-center px-3.5 py-2.5 rounded-xl text-left text-[12.5px] font-bold text-amber-950 border border-amber-300 bg-white disabled:opacity-70"
+                    >
+                      {showRestoreCode.isPending ? (
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0 mr-3" aria-hidden />
+                      ) : (
+                        <Monitor className="w-4 h-4 shrink-0 mr-3" aria-hidden />
+                      )}
+                      <span className="flex-1 min-w-0">
+                        {t('screens.drawer.trustShowCode')}
+                        <span className="block text-[11px] font-semibold text-amber-900/80 mt-0.5">
+                          {t('screens.drawer.trustShowCodeSub')}
+                        </span>
+                      </span>
+                    </button>
+                    {showCodeState?.screenId === screen.id && (
+                      <p
+                        data-testid="restore-trust-show-code-result"
+                        className={`mt-2 text-[11.5px] font-semibold leading-snug ${showCodeState.ok ? 'text-amber-900' : 'text-rose-700'}`}
+                      >
+                        {showCodeState.ok
+                          ? t('screens.drawer.trustShowCodeSent')
+                          : `${t('screens.drawer.trustShowCodeFailed')} ${showCodeState.message ?? ''}`}
+                      </p>
+                    )}
+                    <label
+                      htmlFor={restoreCodeInputId}
+                      className="mt-3 block text-[11.5px] font-bold text-amber-900"
+                    >
+                      {t('screens.drawer.trustCodeLabel')}
+                    </label>
+                    <input
+                      id={restoreCodeInputId}
+                      data-testid="restore-trust-code"
+                      type="text"
+                      inputMode="text"
+                      autoComplete="off"
+                      autoCapitalize="characters"
+                      spellCheck={false}
+                      maxLength={12}
+                      value={restoreCodeDraft}
+                      onChange={(e) => setRestoreCodeDraft(e.target.value)}
+                      disabled={!canControl}
+                      aria-describedby={`${restoreCodeInputId}-help`}
+                      className="mt-1 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-[14px] font-bold tracking-widest text-slate-900 uppercase"
+                    />
+                    <p id={`${restoreCodeInputId}-help`} className="mt-1 text-[11.5px] font-semibold text-amber-900 leading-snug">
+                      {t('screens.drawer.trustCodeHelp')}
+                    </p>
+                    <button
+                      type="button"
+                      data-testid="restore-trust-submit"
                       onClick={fireRestoreTrust}
-                      disabled={!canControl || restoreTrust.isPending || !!restored}
+                      disabled={!canControl || restoreTrust.isPending || !restoreCodeReady || restoreLatched}
                       className="mt-3 w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-[13px] font-bold text-white disabled:opacity-70"
-                      style={{ background: restored ? '#059669' : 'var(--brand-primary, #4f46e5)' }}
+                      style={{ background: restoreLatched ? '#059669' : 'var(--brand-primary, #4f46e5)' }}
                     >
                       {restoreTrust.isPending ? (
                         <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-label="Restoring" />
@@ -920,7 +1015,7 @@ export function ScreenDetailDrawer({
                         <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden />
                       )}
                       <span className="flex-1 min-w-0">
-                        {restored ? 'Restore requested ✓' : 'Restore trust'}
+                        {restoreLatched ? 'Restore requested ✓' : 'Restore trust'}
                         <span className="block text-[11px] font-semibold text-white/80 mt-0.5">
                           {/* Truth-first: this arms the heal. The DEVICE completes
                               it, and nothing here can prove that it has. */}
