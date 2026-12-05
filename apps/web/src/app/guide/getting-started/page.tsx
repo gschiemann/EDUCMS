@@ -15,9 +15,9 @@
  * Structure:
  *   Cover  →  Welcome  →  TOC  →  5 chapters  →  Support
  *
- * Live template embeds (Rainbow, Arcade, Varsity) appear in the
- * Templates chapter exactly like they appear on the marketing
- * landing page, so the buyer knows the screenshots aren't doctored —
+ * Live template embeds appear in the Templates chapter exactly like
+ * they appear on the marketing landing page — the reader's own
+ * industry first when signed in (guide-examples.ts), so the buyer knows the screenshots aren't doctored —
  * those scenes are literally rendering in real time inside the iframe.
  *
  * To regenerate the PDF: open /guide/getting-started, click Print PDF
@@ -25,7 +25,7 @@
  * scale to "Default."
  */
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   MonitorPlay,
   Upload,
@@ -39,6 +39,9 @@ import {
   Sparkles,
 } from 'lucide-react';
 import localFont from 'next/font/local';
+import { useUIStore } from '@/store/ui-store';
+import { DEFAULT_DIRECT_VIDEO_BYTES, formatUploadCap } from '@/lib/direct-upload';
+import { guideTemplateExamples } from './guide-examples';
 
 // Load fonts via next/font (self-hosted .woff2 baked into the build)
 // instead of an `@import url(fonts.googleapis.com)` inside the inline
@@ -207,7 +210,7 @@ function Welcome() {
           <ul>
             <li>A laptop and a stable internet connection</li>
             <li>One screen: a supported Android display or media player, or a Chromebook or PC with a browser</li>
-            <li>Your admin login from the welcome email</li>
+            <li>Your VenueOS sign-in (or the set-up link we emailed you, if you haven&rsquo;t opened it yet)</li>
             <li>A few images, videos, or PDFs to show on the screen</li>
           </ul>
         </div>
@@ -241,7 +244,7 @@ function TableOfContents() {
     { n: 1, title: 'Connect your first screen', blurb: 'Pair a supported Android display, media player or Chromebook in a few minutes.', icon: Tv },
     { n: 2, title: 'Upload your content', blurb: 'Drop images, videos, PDFs, or web links into your library.', icon: Upload },
     { n: 3, title: 'Build & publish a playlist', blurb: 'Choose what plays, when, and on which screen.', icon: CalendarDays },
-    { n: 4, title: 'Or skip the slideshow — pick a template', blurb: '480+ ready-made layouts, with a gallery for your industry. Same Publish flow, different content.', icon: Layers },
+    { n: 4, title: 'Or skip the slideshow — pick a template', blurb: 'Ready-made layouts, with a gallery for your industry. Same Publish flow, different content.', icon: Layers },
     { n: 5, title: 'Emergency alerts', blurb: 'Lockdown, weather, fire / evacuation — sent to every connected screen.', icon: Shield },
   ];
   return (
@@ -298,8 +301,8 @@ function Chapter1Pair() {
         </Step>
         <Step n={3} title="Enter the code">
           Type the 6-character code from the screen, give the screen a
-          friendly name (&ldquo;Lobby A&rdquo;, &ldquo;Cafeteria&rdquo;,
-          &ldquo;Hallway 2&rdquo;), and click <strong>Pair</strong>.
+          friendly name (&ldquo;Lobby&rdquo;, &ldquo;Front Entrance&rdquo;,
+          &ldquo;Main Hall 2&rdquo;), and click <strong>Pair</strong>.
         </Step>
         <Step n={4} title="That&rsquo;s it">
           The display flips from the pairing code to a Connected splash.
@@ -344,14 +347,17 @@ function Chapter1Pair() {
    Chapter 2 — Upload content.
    ────────────────────────────────────────────────────────────────── */
 function Chapter2Upload() {
+  // The video limit the upload page itself shows (storage's cap today) —
+  // never a hand-typed number that drifts from what the server enforces.
+  const VIDEO_LIMIT = formatUploadCap(DEFAULT_DIRECT_VIDEO_BYTES).replace(' ', '\u00a0');
   return (
     <section className="guide-page">
       <PageHeader chapter="Chapter 2" title="Upload your content" />
       <p className="guide-lede">
         The Assets library is the bucket every screen pulls from. Anything
         you put here can be added to a playlist — images for posters and
-        announcements, videos for morning news, PDFs for menus, even live
-        web URLs.
+        announcements, videos for promotions and welcome loops, PDFs for
+        menus and schedules, even live web URLs.
       </p>
 
       <div className="guide-steps">
@@ -373,7 +379,7 @@ function Chapter2Upload() {
         </Step>
         <Step n={4} title="What gets supported">
           Images (JPG, PNG, WebP, GIF, HEIC) up to 25&nbsp;MB; videos
-          (MP4, WebM, MOV, AVI, MKV and more) up to 2&nbsp;GB, converted
+          (MP4, WebM, MOV, AVI, MKV and more) up to {VIDEO_LIMIT}, converted
           automatically when a screen couldn&rsquo;t play them as they are;
           audio and PDFs up to 25&nbsp;MB; and any HTTPS URL.
         </Step>
@@ -381,7 +387,7 @@ function Chapter2Upload() {
 
       <Tip>
         Need approvals? Turn on <strong>Require approval before content goes
-        live</strong> under <strong>Settings &rarr; People &amp; access</strong>.
+        live</strong> under <strong>Settings &rarr; Team &rarr; People</strong>.
         An Editor&rsquo;s publish then goes to the <strong>Reviews</strong>
         queue for an Admin to approve; anything an Admin publishes goes
         straight through.
@@ -408,7 +414,7 @@ function Chapter3Playlists() {
           Click <strong>Playlists</strong> in the sidebar, then
           <strong> + New Playlist</strong>. Choose <em>Media Playlist</em>
           for a slideshow of assets, or <em>From Template</em> to start with
-          a layout from Chapter 3.
+          a layout from Chapter 4.
         </Step>
         <Step n={2} title="Add content">
           Click <strong>Add Media</strong>. The picker opens your asset
@@ -430,8 +436,8 @@ function Chapter3Playlists() {
 
       <Tip>
         Use the <strong>on/off toggle</strong> on the playlist card to
-        flip a saved schedule live without re-opening it. Pre-build your
-        Friday pep-rally rotation on Monday, leave it as a draft, then
+        flip a saved schedule live without re-opening it. Pre-build next
+        weekend&rsquo;s event rotation on Monday, leave it as a draft, then
         flip it on Friday morning with one click.
       </Tip>
     </section>
@@ -445,6 +451,15 @@ function Chapter3Playlists() {
    a full-screen layout instead of a discrete slideshow.
    ────────────────────────────────────────────────────────────────── */
 function Chapter4Templates() {
+  // The reader's own industry leads when they are signed in (the cached
+  // session names it — no request); anonymous readers see three industries.
+  // Read only after mount: the prerendered HTML is the anonymous set, so the
+  // first client paint must match it (a signed-in swap before hydration is
+  // React error #418).
+  const tenantVertical = useUIStore((st) => (st.user as { tenantVertical?: string } | null)?.tenantVertical);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+  const examples = guideTemplateExamples(mounted ? tenantVertical : undefined);
   return (
     <section className="guide-page">
       <PageHeader chapter="Chapter 4" title="Or skip the slideshow — use a template" />
@@ -458,33 +473,16 @@ function Chapter4Templates() {
       </p>
 
       <p className="guide-body">
-        Below are three working examples from the school gallery as they actually render on a
-        screen. Each covers the whole display; no slideshow, no
-        per-slide durations. Pick the look, change the words, publish.
+        Below are three working examples as they actually render on a
+        screen{examples.ownIndustry ? ' — the first from your industry’s gallery' : ', from three different industries'}.
+        Each covers the whole display; no slideshow, no per-slide
+        durations. Pick the look, change the words, publish.
       </p>
 
       <div className="guide-template-row">
-        <TemplateTile
-          src="/demo/templates/rainbow.html"
-          name="Rainbow"
-          tag="Elementary"
-          tagCls="es"
-          desc="Friendly, playful — perfect for K-5 lobbies."
-        />
-        <TemplateTile
-          src="/demo/templates/middle-school.html"
-          name="Pep Rally"
-          tag="Middle"
-          tagCls="ms"
-          desc="Stadium spotlights + scoreboard clock for middle-school lobbies."
-        />
-        <TemplateTile
-          src="/demo/templates/varsity.html"
-          name="Varsity"
-          tag="High"
-          tagCls="hs"
-          desc="Athletic scoreboard energy for HS lobbies."
-        />
+        {examples.items.map((ex) => (
+          <TemplateTile key={ex.vertical} src={ex.src} name={ex.label} tag={ex.industry} tagCls="ind" desc={ex.tagline} />
+        ))}
       </div>
 
       <div className="guide-steps">
@@ -542,7 +540,7 @@ function Chapter5Emergency() {
         </Step>
         <Step n={2} title="Know who can trigger">
           By default, Admins and Super Admins can trigger and clear alerts
-          (Settings &rarr; People &amp; access shows who has which role).
+          (Settings &rarr; Team &rarr; People shows who has which role).
           Letting a non-admin trigger is a separate, per-person capability
           &mdash; see the Delegating panic access help article.
         </Step>
@@ -1031,6 +1029,7 @@ function GuideStyles() {
       .guide-template-chip-es { background: #fef3c7; color: #92400e; }
       .guide-template-chip-ms { background: #dbeafe; color: #1e40af; }
       .guide-template-chip-hs { background: #fce7f3; color: #9d174d; }
+      .guide-template-chip-ind { background: #e0e7ff; color: #3730a3; }
 
       /* ─── Disclaimer ─── */
       .guide-disclaimer {

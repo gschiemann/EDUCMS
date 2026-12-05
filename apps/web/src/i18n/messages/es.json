@@ -2439,7 +2439,46 @@
       },
       "downCheckFull": "Revisa la corriente y la conexión a internet de cada pantalla."
     },
-    "quickActions": "Acciones rápidas"
+    "quickActions": "Acciones rápidas",
+    "onramp": {
+      "title": "Primeros pasos",
+      "progress": "{done} de {total} completados",
+      "next": "Siguiente: {step}",
+      "doneLabel": "Hecho",
+      "show": "Mostrar primeros pasos",
+      "boardReady": {
+        "title": "Tu primer tablero está listo",
+        "desc": "Creamos un tablero para tus pantallas. Cambia los textos, los colores y las fotos."
+      },
+      "boardMake": {
+        "title": "Crea tu primer tablero",
+        "desc": "Elige una plantilla para tu sector o sube tus propias fotos y videos."
+      },
+      "pair": {
+        "title": "Vincula una pantalla",
+        "desc": "Abre el reproductor de VenueOS en tu pantalla y escribe el código que muestra."
+      },
+      "publish": {
+        "title": "Ponlo en la pantalla",
+        "desc": "Programa una lista de reproducción en tu pantalla y publícala."
+      },
+      "submit": {
+        "title": "Envíalo a revisión",
+        "desc": "Programa tu lista de reproducción en una pantalla. Un administrador la aprueba para publicarla."
+      },
+      "brand": {
+        "title": "Hazlo tuyo",
+        "desc": "Pega tu sitio web. Tomamos tu logotipo y tus colores y te sugerimos apps para tus pantallas."
+      }
+    },
+    "status": {
+      "noScreens": "Aún no hay pantallas vinculadas",
+      "allOnline": "{count, plural, one {La pantalla está en línea} other {Las # pantallas están en línea}}",
+      "noneExpected": "No se espera ninguna pantalla en línea ahora",
+      "someSlow": "Pantallas en línea, algunas tardan en reportarse"
+    },
+    "sitesSub": "{count, plural, =0 {Aún no hay pantallas} one {# pantalla} other {# pantallas}}",
+    "sitesUngrouped": "Sin grupo"
   },
   "screens": {
     "title": "Pantallas",
