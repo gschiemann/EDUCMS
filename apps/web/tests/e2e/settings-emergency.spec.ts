@@ -147,6 +147,10 @@ test.describe('Settings → Emergency', () => {
 
     await expect(page.locator('#emergency-enabled').getByText('Emergency alerts are off')).toBeVisible();
     await expect(page.getByRole('button', { name: /turn on emergency alerts/i })).toBeVisible();
+    // The state and its one action come first while alerts are off.
+    await expect.poll(
+      () => page.locator('section[id^="emergency-"]').evaluateAll((els) => els.map((e) => e.id).slice(0, 2)),
+    ).toEqual(['emergency-enabled', 'emergency-setup']);
     // Nothing downstream is shown as configurable while the capability is off.
     await expect(page.locator('#emergency-delivery')).toHaveCount(0);
     await expect(page.locator('#emergency-content')).toHaveCount(0);

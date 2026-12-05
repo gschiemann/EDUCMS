@@ -1185,11 +1185,11 @@
         "readiness": {
           "title": "¿Funciona todo?",
           "desc": "Si una alerta llegaría hoy a tus pantallas y qué arreglar si no.",
-          "disabled": "Las alertas de emergencia están desactivadas en esta organización, así que no hay nada que evaluar. Actívalas abajo para ver la comprobación."
+          "disabled": "Las alertas de emergencia están desactivadas en esta organización, así que aún no hay nada que comprobar. Actívalas al principio de esta página para ver la comprobación."
         },
         "enablement": {
-          "title": "Función de emergencia",
-          "desc": "Si los operadores pueden activar una alerta que ocupe todas las pantallas.",
+          "title": "Alertas de emergencia activadas o desactivadas",
+          "desc": "Si las personas que autorices pueden enviar una alerta que ocupe todas las pantallas.",
           "loading": "Leyendo la configuración actual del servidor…",
           "loadFailed": "No se pudo leer la configuración actual. Vuelve a cargar la página: no se ha cambiado nada.",
           "onTitle": "Las alertas de emergencia están activadas",
@@ -1277,7 +1277,8 @@
           "emptyBody": "Sube un plano de cada edificio: un plano arquitectónico, un croquis o una imagen exportada. Coloca tus pantallas en él y luego selecciona una para definir el contenido de alerta que muestra.",
           "addPlan": "Añadir un plano",
           "cancelAdd": "Cancelar",
-          "pinHint": "Selecciona cualquier pantalla del plano para definir el contenido de alerta que muestra."
+          "pinHint": "Selecciona cualquier pantalla del plano para definir el contenido de alerta que muestra.",
+          "planSelect": "Plano"
         },
         "history": {
           "title": "Historial",
@@ -1352,7 +1353,7 @@
           "step1Title": "Mensajes de alerta",
           "step1Done": "Cada tipo de alerta tiene un mensaje claro listo. Tu propia imagen o video es opcional.",
           "step1OffTitle": "Activa las alertas de seguridad",
-          "step1OffBody": "Usa el botón que está justo abajo. Después, cada tipo de alerta tendrá un mensaje claro listo.",
+          "step1OffBody": "Usa el botón para activarlas al principio de esta página. Después, cada tipo de alerta tendrá un mensaje claro listo.",
           "step2Title": "Quién puede enviar alertas",
           "step2Ok": "{count, plural, one {# persona puede} other {# personas pueden}} enviar una alerta.",
           "step2One": "Solo una persona puede enviar una alerta. Agrega una segunda, para que una alerta nunca dependa de una sola persona.",

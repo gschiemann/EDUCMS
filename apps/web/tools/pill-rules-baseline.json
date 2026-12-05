@@ -1,7 +1,6 @@
 {
   "src/app/[schoolId]/dashboard/page.tsx": 1,
   "src/app/[schoolId]/screens/page.tsx": 1,
-  "src/app/[schoolId]/settings/emergency/page.tsx": 1,
   "src/app/[schoolId]/sports/[gameId]/page.tsx": 5,
   "src/app/[schoolId]/sports/[gameId]/PhoneRunTrays.tsx": 1,
   "src/app/[schoolId]/sports/[gameId]/RunMoreMenu.tsx": 1,
