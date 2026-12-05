@@ -5,7 +5,11 @@
  * defaultConfig shallowly, so undefined keys CLEAR the old values).
  */
 jest.mock('@/lib/api-client', () => ({ apiFetch: jest.fn() }));
-jest.mock('@/components/ai/AiGenerateButton', () => ({ getAiStatusSource: async () => 'platform' }));
+jest.mock('@/components/ai/AiGenerateButton', () => ({
+  getAiStatusSource: async () => 'platform',
+  aiStatusPlanRequired: () => false,
+  aiStatusAddonCents: () => undefined,
+}));
 import { refinedPosConfig } from '../ChatToEditBox';
 
 describe('refinedPosConfig', () => {

@@ -2443,7 +2443,46 @@
       },
       "downCheckFull": "请检查每块屏幕的电源和网络。"
     },
-    "quickActions": "快捷操作"
+    "quickActions": "快捷操作",
+    "onramp": {
+      "title": "快速开始",
+      "progress": "已完成 {done}/{total}",
+      "next": "下一步：{step}",
+      "doneLabel": "已完成",
+      "show": "显示快速开始",
+      "boardReady": {
+        "title": "你的第一个看板已就绪",
+        "desc": "我们已为你的屏幕制作了一个看板。修改文字、颜色和图片即可。"
+      },
+      "boardMake": {
+        "title": "制作你的第一个看板",
+        "desc": "选择适合你行业的模板，或上传你自己的图片和视频。"
+      },
+      "pair": {
+        "title": "配对一块屏幕",
+        "desc": "在显示屏上启动 VenueOS 播放器，然后输入屏幕上显示的代码。"
+      },
+      "publish": {
+        "title": "放到屏幕上",
+        "desc": "将播放列表排期到你的屏幕并发布。"
+      },
+      "submit": {
+        "title": "提交审核",
+        "desc": "将你的播放列表排期到屏幕，由管理员审核后上线。"
+      },
+      "brand": {
+        "title": "打造你的专属风格",
+        "desc": "粘贴你的网站地址。我们会提取你的标志和配色，并为你的屏幕推荐应用。"
+      }
+    },
+    "status": {
+      "noScreens": "尚未配对屏幕",
+      "allOnline": "{count} 块屏幕全部在线",
+      "noneExpected": "目前没有应在线的屏幕",
+      "someSlow": "屏幕在线，部分屏幕报到较慢"
+    },
+    "sitesSub": "{count, plural, =0 {尚无屏幕} other {# 块屏幕}}",
+    "sitesUngrouped": "未分组"
   },
   "screens": {
     "title": "屏幕",
