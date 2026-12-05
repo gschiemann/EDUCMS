@@ -540,7 +540,6 @@ export default function SettingsBrandingPage() {
                       aria-expanded={logoEditorOpen}
                       aria-controls="brand-logo-editor"
                       className={settingsButtonClass('primary')}
-                      style={{ background: 'var(--brand-primary)' }}
                     >
                       {logoEditorOpen ? t('settings.cc.brand.closeLogoEditor') : t('settings.cc.brand.replaceLogo')}
                     </button>
@@ -723,7 +722,7 @@ export default function SettingsBrandingPage() {
               </>
             )}
             <div className="mt-3">
-              <BrandingSettingsCard applyOnly />
+              <BrandingSettingsCard />
             </div>
           </EditorSection>
         </>

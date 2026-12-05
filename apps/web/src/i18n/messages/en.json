@@ -528,8 +528,8 @@
     "eulaRequired": "You must accept the End User License Agreement to continue.",
     "invalidCredentials": "Invalid email or password. Please try again.",
     "tooManySignInAttempts": "Too many sign-in attempts for this email. Wait a few minutes and try again, or reset your password.",
-    "serverUnreachableAt": "Can't reach the server at {url}. If this keeps happening, contact your administrator.",
-    "serverMissingApiUrl": "Can't reach the server. This deployment is missing NEXT_PUBLIC_API_URL — ask your administrator to set it in Vercel (it should point to the Railway API + /api/v1).",
+    "serverUnreachableAt": "Can't reach VenueOS right now. Check your connection and try again. If this keeps happening, contact your administrator.",
+    "serverMissingApiUrl": "VenueOS can't be reached from this site right now. Please contact VenueOS support.",
     "mfaEnterBackupToFinish": "Enter one of your backup codes.",
     "passkeyMethodApple": "Face ID or Touch ID",
     "passkeyMethodWindows": "Windows Hello",
@@ -1161,6 +1161,10 @@
         "my2Step": {
           "label": "Set up my own two-step sign-in",
           "keywords": "2fa, mfa, two-step, authenticator, authenticator app, code"
+        },
+        "sponsorAds": {
+          "label": "Sponsors and ads",
+          "keywords": "ads, advertising, sponsor, sponsorship, monetization, revenue"
         }
       },
       "jobAreas": {
@@ -1671,6 +1675,7 @@
           "RESTRICTED_VIEWER": "Read-only access to dashboards."
         },
         "rolesRankNote": "You can only give roles below your own.",
+        "roleRankRefused": "You can only give a role below your own. Choose another role.",
         "panicNote": "Triggering an emergency is separate from configuring one. Admins can always trigger alerts; to let an Editor trigger them too, turn on \"Emergency alerts\" on that person's row above.",
         "mfaTitle": "MFA policy",
         "mfaDescription": "Organization policy for two-factor authentication.",
@@ -1704,7 +1709,7 @@
         "ssoProvisioningDescription": "Which email domain may sign in, and what a newly provisioned account gets.",
         "ssoTestTitle": "Test configuration",
         "ssoTestDescription": "Checks your saved settings. It doesn't sign anyone in.",
-        "approvalOnNote": "Contributor publishes are routed through the review queue. Admins publish directly.",
+        "approvalOnNote": "Editor publishes are routed through the review queue. Admins publish directly.",
         "approvalOffNote": "Editors publish directly and use “Send for review” only when they choose to.",
         "railAppliesTo": "Applies to",
         "railAppliesToHelp": "Accounts and access policy for this organization.",
@@ -1821,7 +1826,7 @@
         "accessExplain": "Their role applies in every location they can use. They move between locations with the workspace switcher.",
         "accessLocations": "Locations",
         "accessLocationsHelp": "Their home location is always included.",
-        "accessLocationsReadOnly": "Only an organization admin can change which locations a person can use.",
+        "accessLocationsReadOnly": "Only a Super Admin can change which locations a person can use.",
         "accessHome": "Home",
         "accessLimitTitle": "Screens in {location}",
         "accessLimitHelp": "Leave everything unchecked to give them every screen here. If you check any, they see and manage only those screens, and can't open this location's settings, people or billing. Emergency alerts are never limited.",
@@ -1831,7 +1836,7 @@
         "accessNoGroups": "No screen groups yet.",
         "accessEveryScreen": "Every screen",
         "accessLimitedCount": "{count, plural, one {Limited to # item} other {Limited to # items}}",
-        "accessNotScopable": "Organization admins already reach every location and screen. Change their role to limit them.",
+        "accessNotScopable": "Super Admins already reach every location and screen. Change their role to limit them.",
         "accessNotEditableHere": "You can only limit screens in a location you manage.",
         "accessSave": "Save access",
         "accessSaving": "Saving…",
@@ -1871,7 +1876,7 @@
         "panicPhoneOffFailed": "Couldn’t turn this phone off. Try again.",
         "removeUserMessageNamed": "{email} will lose their {role} access right away. You can invite them again later.",
         "addUserSubmit": "Add user",
-        "mfaEnforceOrgAdminOnly": "Only an organization administrator can change this for the whole organization.",
+        "mfaEnforceOrgAdminOnly": "Only a Super Admin can change this for the whole organization.",
         "ssoDomainPlaceholder": "yourcompany.com",
         "manage": "Manage",
         "manageFor": "Manage {email}",
@@ -2126,7 +2131,8 @@
         },
         "sportsLinkTitle": "Scoreboard and sports data",
         "sportsLinkBody": "Scores, schedules and rosters are set up in Sports, not here.",
-        "sportsLinkAction": "Open Sports"
+        "sportsLinkAction": "Open Sports",
+        "sponsorsNotYet": "Sponsor and ad tools are not available yet."
       },
       "player": {
         "editorTitle": "Player delivery",
@@ -4376,24 +4382,7 @@
     "wipeConfirmBody": "Logo, colors, fonts, display name, and tagline will all reset. This is reversible — you can re-scan any time.",
     "resetting": "Resetting…",
     "yesWipeReset": "Yes, wipe and reset",
-    "cancel": "Cancel",
-    "brandYourCms": "Brand your CMS",
-    "updateColorsLogoFonts": "Update your colors, logo, and fonts.",
-    "brandItAsYourOwn": "Brand it as your own — paste your website and we’ll match your colors, logo, and fonts.",
-    "reSkin": "Re-skin",
-    "configure": "Configure",
-    "unnamed": "Unnamed",
-    "sourceLabel": "Source:",
-    "applyBrandToAll": "Apply brand to all templates",
-    "applyBrandDescIntro": "Repaint every template you own with your brand palette and fonts.",
-    "fillBlanks": "Fill blanks",
-    "applyBrandDescFill": "only touches zones still using stock colors;",
-    "override": "override",
-    "applyBrandDescOverride": "force-repaints everything.",
-    "applying": "Applying…",
-    "applyBrandToTemplates": "Apply brand to templates",
-    "applySummary": "{count, plural, one {Applied to # template} other {Applied to # templates}} · {zones, plural, one {# zone updated} other {# zones updated}}",
-    "applyFailed": "Apply failed — try again."
+    "cancel": "Cancel"
   },
   "locationsCard": {
     "yourOrganization": "Your organization",
@@ -4872,7 +4861,9 @@
     "defaultRoleRankNote": "You can only assign roles below your own.",
     "licensedTvBody": "These play on the provider's own receiver or app. VenueOS doesn't rebroadcast them.",
     "closeConnect": "Close provider connection",
-    "closeChannelPicker": "Close channel picker"
+    "closeChannelPicker": "Close channel picker",
+    "disconnectNamed": "Disconnect {name}",
+    "removeNamed": "Remove {name}"
   },
   "billingCommerce": {
     "settings": "Settings",
@@ -6557,6 +6548,7 @@
     "title": "Finish setting up your account",
     "subtitle": "One time only — then you’re into {brand}.",
     "intro": "This account was created for your location with a temporary email and a starter password. Replace both with your own so password resets reach you and your actions are recorded under your name.",
+    "claimIntro": "Choose the email and password you’ll sign in with. Your sign-in codes and password resets go to this email, and everything you do is recorded under your name.",
     "emailLabel": "Your work email",
     "emailHelp": "We send your sign-in codes and password resets here, so make sure you can open it.",
     "confirmEmailLabel": "Type your email again",
@@ -6583,7 +6575,7 @@
     "checkFields": "Check the email and password and try again.",
     "sendFailed": "We could not send the code. Please try again.",
     "saveFailed": "We could not save that. Please try again.",
-    "unreachable": "Can’t reach the server at {url}. Check your connection and try again.",
+    "unreachable": "Can't reach VenueOS right now. Check your connection and try again.",
     "saving": "Saving…",
     "verifyFinish": "Verify and finish",
     "saveContinue": "Save and continue",
@@ -6611,7 +6603,7 @@
     "replaced": "A newer setup link was sent for this account. Use the newest one.",
     "tooMany": "Too many tries from this network. Wait a minute and try again.",
     "failed": "Something went wrong opening this link. Try again.",
-    "unreachable": "Can’t reach the server at {url}.",
+    "unreachable": "Can't reach VenueOS right now. Check your connection and try again.",
     "goToSignIn": "Go to sign in"
   },
   "billingTrial": {
@@ -8038,7 +8030,7 @@
       "checkFields": "Some details aren’t valid. Check the form and try again.",
       "tooMany": "Too many attempts. Wait a minute, then try again.",
       "generic": "Signup failed. Please try again.",
-      "unreachable": "Can’t reach the server at {url}."
+      "unreachable": "Can't reach VenueOS right now. Check your connection and try again."
     },
     "panel": {
       "eyebrow": "Why teams choose VenueOS",
@@ -8334,8 +8326,8 @@
     },
     "role": {
       "SUPER_ADMIN": "VenueOS admin",
-      "DISTRICT_ADMIN": "Organization admin",
-      "SCHOOL_ADMIN": "Location admin",
+      "DISTRICT_ADMIN": "Super Admin",
+      "SCHOOL_ADMIN": "Admin",
       "CONTRIBUTOR": "Editor",
       "RESTRICTED_VIEWER": "Viewer"
     },
@@ -9211,6 +9203,27 @@
     "iconPlay": "Play",
     "iconImage": "Image",
     "iconSparkles": "Sparkles"
+  },
+  "playerSplash": {
+    "connecting": "Connecting to VenueOS…",
+    "connectingHeading": "Connecting to VenueOS",
+    "waitingForPairing": "Waiting for pairing",
+    "netOnline": "Online",
+    "netUnreachable": "No internet",
+    "netOffline": "Offline",
+    "netChecking": "Checking…",
+    "reconnectTitle": "Reconnecting to VenueOS…",
+    "reconnectAttempt": "Reconnecting to VenueOS… (attempt {n})",
+    "refreshingTitle": "Refreshing the player…",
+    "cannotReach": "Can't reach VenueOS right now. This screen keeps trying by itself.",
+    "retryIn": "Trying again in {seconds}s",
+    "retryingNow": "Trying again now",
+    "heartbeatLabel": "Status reports",
+    "heartbeatOk": "Reporting",
+    "heartbeatWaiting": "Not reported yet",
+    "heartbeatLate": "No report for {minutes} min",
+    "updatesLabel": "App updates",
+    "updatesScheduled": "Checked every 6 hours"
   },
   "aiCopy": {
     "placeholders": {

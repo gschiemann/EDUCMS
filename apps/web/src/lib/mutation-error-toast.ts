@@ -118,9 +118,13 @@ function pickServerMessage(e: ApiErrorish): string | null {
   return typeof e.message === 'string' ? e.message : null;
 }
 
-/** apiFetch's network-failure message (it embeds the API URL — don't show that). */
+/**
+ * apiFetch's network-failure message. It is OFFLINE_ERROR_MESSAGE today; an
+ * older bundle's wording embedded the API URL ("Can't reach the server at
+ * https://…"), which must never be shown either.
+ */
 function isNetworkMessage(message: unknown): boolean {
-  return typeof message === 'string' && /^Can't reach the server at /.test(message);
+  return typeof message === 'string' && /^Can't reach the server\b/.test(message);
 }
 
 /**

@@ -37,6 +37,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Wifi, WifiOff, MonitorPlay } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import type { NetworkStatus } from '@/app/player/networkStatus';
 import { SplashNetworkCard, type SplashNetworkProblem } from './SplashNetworkCard';
 import { sceneCss, SCENE_BOOST } from '@/components/widgets/scene-css';
@@ -61,11 +62,12 @@ export interface SplashNetwork {
   parkFocus?: boolean;
 }
 
-const NETWORK_CHIP_LABEL: Record<NetworkStatus, string> = {
-  online: 'Online',
-  unreachable: 'No internet',
-  offline: 'Offline',
-  checking: 'Checking…',
+/** `playerSplash` catalog keys for the network chip (en + es + zh). */
+const NETWORK_CHIP_KEY: Record<NetworkStatus, 'netOnline' | 'netUnreachable' | 'netOffline' | 'netChecking'> = {
+  online: 'netOnline',
+  unreachable: 'netUnreachable',
+  offline: 'netOffline',
+  checking: 'netChecking',
 };
 
 /** The problem the card names, or null when there is none to show. */
@@ -214,6 +216,7 @@ export function KioskSplash({
   hardwareModel,
   network,
 }: KioskSplashProps) {
+  const t = useTranslations('playerSplash');
   const activeOrientation = orientation || 'LANDSCAPE';
   const displayName = brandName && brandName.trim() ? brandName : 'VenueOS';
   const netStatus: NetworkStatus = network?.status ?? 'checking';
@@ -432,7 +435,7 @@ export function KioskSplash({
 
             <div className="kiosk-status-row">
               <span className="kiosk-status-dot" />
-              <span className="kiosk-status-text">Waiting for pairing</span>
+              <span className="kiosk-status-text">{t('waitingForPairing')}</span>
               <span className="kiosk-status-dots" aria-hidden>
                 <span /><span /><span />
               </span>
@@ -449,7 +452,7 @@ export function KioskSplash({
               <div />
               <div />
             </div>
-            <p className="kiosk-phase-copy">Connecting to your CMS&hellip;</p>
+            <p className="kiosk-phase-copy">{t('connecting')}</p>
           </>
         ))}
 
@@ -466,7 +469,7 @@ export function KioskSplash({
           {/* 2026-10-26 — the real state, never a hard-coded "Online". */}
           <span className={`kiosk-chip kiosk-chip-net kiosk-chip-net-${netStatus}`} data-edu-network-chip={netStatus}>
             {netStatus === 'offline' ? <WifiOff className="kiosk-chip-icon" /> : <Wifi className="kiosk-chip-icon" />}
-            <span className="kiosk-chip-value">{NETWORK_CHIP_LABEL[netStatus]}</span>
+            <span className="kiosk-chip-value">{t(NETWORK_CHIP_KEY[netStatus])}</span>
           </span>
           {screenName && mode !== 'pairing' && (
             <span className="kiosk-chip">
@@ -666,14 +669,18 @@ function KioskDiagnostics({
 
   return (
     <>
-      {/* Always-on tiny dimension strip. position:fixed so it bypasses
+      {/* Tiny canvas dimension strip — an LED-canvas set-up aid, so only on
+          LED-canvas hardware or with ?debug=1; an ordinary screen never shows
+          engineering text. position:fixed so it bypasses
           the .kiosk-splash containing block + sits at the bottom-left
           regardless of the splash's data-led-narrow re-layout.
           2026-09-01: anchored to the CANVAS bottom, not the layout
           viewport's — on a NovaStar TB poster the layout viewport reads
           600×333 while the document is 320×1080, and `bottom: 4` put this
           strip a third of the way down the glass (camera photo). */}
+      {(isLedCanvasHardware || debugOn) && (
       <div
+        data-edu-canvas-strip=""
         style={{
           position: 'fixed',
           left: 4,
@@ -696,6 +703,7 @@ function KioskDiagnostics({
         LED {dims.ledW || '—'}×{dims.ledH || '—'}{' '}
         {dims.narrow ? 'N' : '·'} · cfg{dims.cfg ? '✓' : '✗'} · {mode[0]?.toUpperCase()}
       </div>
+      )}
 
       {/* 2026-05-26 — "configure LED" prompt. When the LED canvas
           isn't configured (cfg=false) the player is rendering against

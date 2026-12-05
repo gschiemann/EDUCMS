@@ -48,11 +48,12 @@ import {
 import { setupLinksCsv, setupLinksCsvFilename } from '@/lib/setup-links-csv';
 import { useUIStore } from '@/store/ui-store';
 import { canAssignRole } from '@/lib/role-assignment';
+import { inviteRoleOptions, isRoleRankRefusal, listedRoles, rowRoleOptions } from './people-roles';
 import { useTenantCopy } from '@/hooks/use-tenant-copy';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { EditorHead, EditorSection, StatusPill, ErrorSummary, HelpText } from '@/components/settings/shell/primitives';
 import { useApplyNow } from '@/components/settings/shell/apply-now';
-import { settingsButtonClass } from '@/components/settings/shell/kit';
+import { settingsButtonClass, IconButton } from '@/components/settings/shell/kit';
 import { PersonAccessPanel } from '@/components/settings/people/PersonAccessPanel';
 // 2026-11-14 — panic phones: list and turn off a person's emergency phones.
 import { PanicPhonesPanel } from '@/components/settings/people/PanicPhonesPanel';
@@ -60,7 +61,6 @@ import { PanicPhonesPanel } from '@/components/settings/people/PanicPhonesPanel'
 /** 2026-10-11 — user scoping applies to the location roles only (server: SCOPABLE_ROLES). */
 const SCOPABLE_ROLES = ['SCHOOL_ADMIN', 'CONTRIBUTOR', 'RESTRICTED_VIEWER'];
 
-const ROLES = ['SUPER_ADMIN', 'DISTRICT_ADMIN', 'SCHOOL_ADMIN', 'CONTRIBUTOR', 'RESTRICTED_VIEWER'] as const;
 
 const ROLE_TONE: Record<string, string> = {
   SUPER_ADMIN: 'bg-indigo-50 text-indigo-700 border-indigo-200',
@@ -94,6 +94,12 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
 
   const callerRole = useUIStore((s) => s.user?.role);
   const callerId = useUIStore((s) => s.user?.id);
+  // The platform operator's role is listed only to a caller who holds it, or
+  // when such a member is actually in this list (people-roles.ts).
+  const shownRoles = listedRoles(
+    callerRole,
+    (Array.isArray(users) ? users : []).map((u: { role?: string }) => u?.role),
+  );
 
   const inviteUser = useInviteUser();
   const createDirect = useCreateUserDirect();
@@ -396,7 +402,12 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
       }
       setNewEmail(''); setNewFirstName(''); setNewLastName('');
     } catch (err) {
-      setInviteStatus({ kind: 'err', message: (err as Error)?.message || t('settings.cc.people.inviteFailed') });
+      setInviteStatus({
+        kind: 'err',
+        message: isRoleRankRefusal(err)
+          ? t('settings.cc.people.roleRankRefused')
+          : (err as Error)?.message || t('settings.cc.people.inviteFailed'),
+      });
     }
   };
 
@@ -518,8 +529,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
             onClick={() => { setShowAddUser((v) => !v); setInviteStatus(null); }}
             aria-expanded={showAddUser}
             aria-controls="people-invite-form"
-            className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[36px] px-3 rounded-[9px] text-[12px] font-medium text-[var(--brand-primary-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
-            style={{ background: 'var(--brand-primary)' }}
+            className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[36px] px-3 rounded-[9px] text-[12px] font-medium bg-[var(--settings-primary,var(--brand-primary))] text-[var(--settings-primary-ink,var(--brand-primary-ink))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
           >
             <UserPlus className="w-3.5 h-3.5 shrink-0" aria-hidden /> <span className="whitespace-nowrap">{t('settings.cc.people.inviteUser')}</span>
           </button>
@@ -615,8 +625,9 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                 <label htmlFor="people-role" className="block text-[12px] font-medium text-slate-700 mb-1">{t('settings.cc.people.role')}</label>
                 <select id="people-role" aria-describedby="people-role-help" value={newRole} onChange={(e) => setNewRole(e.target.value)}
                   className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]">
-                  {/* SUPER_ADMIN is never offered from a tenant-scoped surface. */}
-                  {ROLES.filter((r) => r !== 'SUPER_ADMIN').map((r) => (
+                  {/* Only the roles the API lets this caller grant (strictly below
+                      their own rank); SUPER_ADMIN is never among them. */}
+                  {inviteRoleOptions(callerRole).map((r) => (
                     <option key={r} value={r}>{tenantCopy.roleLabel(r)}</option>
                   ))}
                 </select>
@@ -641,8 +652,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                 type="button"
                 onClick={handleInvite}
                 disabled={inviteUser.isPending || createDirect.isPending || !newEmail.trim() || (inviteMode === 'password' && newPassword.length < 8)}
-                className="min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium text-[var(--brand-primary-ink)] disabled:opacity-50"
-                style={{ background: 'var(--brand-primary)' }}
+                className="min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium bg-[var(--settings-primary,var(--brand-primary))] text-[var(--settings-primary-ink,var(--brand-primary-ink))] disabled:opacity-50"
               >
                 {(inviteUser.isPending || createDirect.isPending)
                   ? (inviteMode === 'password' ? t('settings.team.creating') : t('settings.team.sending'))
@@ -678,7 +688,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
             <select id="people-filter-role" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}
               className="w-full sm:w-auto min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]">
               <option value="ALL">{t('settings.cc.people.allRoles')}</option>
-              {ROLES.map((r) => <option key={r} value={r}>{tenantCopy.roleLabel(r)}</option>)}
+              {shownRoles.map((r) => <option key={r} value={r}>{tenantCopy.roleLabel(r)}</option>)}
             </select>
           </div>
           <div>
@@ -754,17 +764,21 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                           onChange={(e) => {
                             setRowError(null);
                             updateRole.mutate({ id: user.id, role: e.target.value }, {
-                              onError: (err: Error) => setRowError(err?.message || t('settings.cc.people.roleChangeFailed')),
+                              onError: (err: Error) => setRowError(
+                                isRoleRankRefusal(err)
+                                  ? t('settings.cc.people.roleRankRefused')
+                                  : err?.message || t('settings.cc.people.roleChangeFailed'),
+                              ),
                             });
                           }}
                           disabled={!manageable}
                           title={manageable ? undefined : t('settings.team.cannotManageHint')}
                           className={`w-auto max-w-full min-w-[104px] min-h-[44px] md:min-h-[34px] px-2 rounded-[8px] border text-[12px] font-medium ${manageable ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'} ${ROLE_TONE[user.role] || 'bg-slate-50 text-slate-600 border-slate-200'}`}
                         >
-                          {/* SUPER_ADMIN is only ever listed when the row already IS one,
-                              so the select renders its own value without ever offering
-                              a promotion to platform owner from a tenant surface. */}
-                          {ROLES.filter((r) => r !== 'SUPER_ADMIN' || user.role === 'SUPER_ADMIN').map((r) => (
+                          {/* The roles this caller may grant, plus the row's own value so
+                              the select always renders it (a row the caller cannot
+                              change is disabled). Never a promotion to platform owner. */}
+                          {rowRoleOptions(callerRole, user.role).map((r) => (
                             <option key={r} value={r}>{tenantCopy.roleLabel(r)}</option>
                           ))}
                         </select>
@@ -1047,7 +1061,9 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                           </button>
                         )}
                         {manageable && (
-                          <button
+                          <IconButton
+                            icon={Trash2}
+                            tone="danger"
                             type="button"
                             onClick={async () => {
                               const ok = await appConfirm({
@@ -1065,12 +1081,10 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                                 onError: (err: Error) => setRowError(err?.message || t('settings.cc.people.removeFailed')),
                               });
                             }}
-                            aria-label={t('settings.team.removeUserTitle', { email: user.email })}
+                            label={t('settings.team.removeUserTitle', { email: user.email })}
                             data-testid="people-remove-user"
-                            className="inline-flex items-center justify-center w-11 h-11 ml-3 md:w-[34px] md:h-[34px] md:ml-1.5 rounded-[8px] border border-slate-200 bg-white text-slate-400 hover:text-red-600 hover:border-red-200"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" aria-hidden />
-                          </button>
+                            className="ml-3 md:ml-1.5 border border-slate-200 bg-white hover:border-red-200"
+                          />
                         )}
                       </div>
                       </div>
@@ -1231,8 +1245,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                                 sendEmailCode.isPending || changeEmail.isPending || !emailNew.trim() || emailPassword.length === 0 ||
                                 (!!emailCodeSentTo && emailCode.replace(/\D/g, '').length !== 6)
                               }
-                              className="min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium text-[var(--brand-primary-ink)] disabled:opacity-50"
-                              style={{ background: 'var(--brand-primary)' }}
+                              className="min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium bg-[var(--settings-primary,var(--brand-primary))] text-[var(--settings-primary-ink,var(--brand-primary-ink))] disabled:opacity-50"
                             >
                               {sendEmailCode.isPending || changeEmail.isPending
                                 ? t('settings.cc.people.changingEmail')
@@ -1283,8 +1296,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                                     setLinkCopied(true);
                                     setTimeout(() => setLinkCopied(false), 1500);
                                   }}
-                                  className="min-h-[44px] md:min-h-[38px] px-3 rounded-[8px] text-[12px] font-medium text-[var(--brand-primary-ink)]"
-                                  style={{ background: 'var(--brand-primary)' }}
+                                  className="min-h-[44px] md:min-h-[38px] px-3 rounded-[8px] text-[12px] font-medium bg-[var(--settings-primary,var(--brand-primary))] text-[var(--settings-primary-ink,var(--brand-primary-ink))]"
                                 >
                                   {linkCopied ? t('settings.common.copied') : t('settings.cc.people.copyLink')}
                                 </button>
@@ -1313,8 +1325,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                               <button
                                 type="submit"
                                 disabled={createLink.isPending || linkPassword.length === 0}
-                                className="min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium text-[var(--brand-primary-ink)] disabled:opacity-50"
-                                style={{ background: 'var(--brand-primary)' }}
+                                className="min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium bg-[var(--settings-primary,var(--brand-primary))] text-[var(--settings-primary-ink,var(--brand-primary-ink))] disabled:opacity-50"
                               >
                                 {createLink.isPending ? t('settings.cc.people.setupLinkWorking') : t('settings.cc.people.setupLinkCreate')}
                               </button>
@@ -1474,8 +1485,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
               <button
                 type="submit"
                 disabled={bulkLinks.isPending || bulkPassword.length === 0}
-                className="inline-flex items-center justify-center gap-1.5 min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium text-[var(--brand-primary-ink)] disabled:opacity-50"
-                style={{ background: 'var(--brand-primary)' }}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium bg-[var(--settings-primary,var(--brand-primary))] text-[var(--settings-primary-ink,var(--brand-primary-ink))] disabled:opacity-50"
               >
                 <Download className="w-4 h-4" aria-hidden />
                 {bulkLinks.isPending ? t('settings.cc.people.downloadLinksWorking') : t('settings.cc.people.downloadLinks')}
@@ -1494,7 +1504,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
         description={t('settings.cc.people.rolesDescription')}
       >
         <ul className="space-y-2">
-          {ROLES.map((r) => (
+          {shownRoles.map((r) => (
             <li key={r} className="flex flex-wrap items-baseline gap-2">
               <span className={`inline-flex items-center min-h-[24px] px-2 rounded-full border text-[12px] font-medium ${ROLE_TONE[r]}`}>
                 {tenantCopy.roleLabel(r)}

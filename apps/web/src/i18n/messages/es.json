@@ -528,8 +528,8 @@
     "eulaRequired": "Debes aceptar el Acuerdo de licencia de usuario final para continuar.",
     "invalidCredentials": "Correo electrónico o contraseña no válidos. Inténtalo de nuevo.",
     "tooManySignInAttempts": "Demasiados intentos de inicio de sesión con este correo. Espera unos minutos y vuelve a intentarlo, o restablece tu contraseña.",
-    "serverUnreachableAt": "No se puede contactar con el servidor en {url}. Si sigue ocurriendo, contacta con tu administrador.",
-    "serverMissingApiUrl": "No se puede contactar con el servidor. A esta implementación le falta NEXT_PUBLIC_API_URL: pide a tu administrador que la configure en Vercel (debe apuntar a la API de Railway + /api/v1).",
+    "serverUnreachableAt": "No se puede conectar con VenueOS ahora mismo. Revisa tu conexión e inténtalo de nuevo. Si sigue ocurriendo, contacta con tu administrador.",
+    "serverMissingApiUrl": "Ahora mismo no se puede conectar con VenueOS desde este sitio. Contacta con el soporte de VenueOS.",
     "mfaEnterBackupToFinish": "Introduce uno de tus códigos de respaldo.",
     "passkeyMethodApple": "Face ID o Touch ID",
     "passkeyMethodWindows": "Windows Hello",
@@ -1161,6 +1161,10 @@
         "my2Step": {
           "label": "Configurar mi inicio de sesión en dos pasos",
           "keywords": "2fa, mfa, dos pasos, autenticador, app de autenticación, código"
+        },
+        "sponsorAds": {
+          "label": "Patrocinios y anuncios",
+          "keywords": "anuncios, publicidad, patrocinador, patrocinio, monetización, ingresos"
         }
       },
       "jobAreas": {
@@ -1671,6 +1675,7 @@
           "RESTRICTED_VIEWER": "Acceso de solo lectura a los paneles."
         },
         "rolesRankNote": "Solo puedes asignar roles inferiores al tuyo.",
+        "roleRankRefused": "Solo puedes asignar un rol inferior al tuyo. Elige otro rol.",
         "panicNote": "Activar una emergencia es distinto de configurarla. Los administradores siempre pueden activar alertas; para que un Editor también pueda, activa «Alertas de emergencia» en la fila de esa persona, arriba.",
         "mfaTitle": "Política de MFA",
         "mfaDescription": "Política de la organización para la autenticación en dos pasos.",
@@ -1704,7 +1709,7 @@
         "ssoProvisioningDescription": "Qué dominio de correo puede iniciar sesión y qué recibe una cuenta recién creada.",
         "ssoTestTitle": "Probar la configuración",
         "ssoTestDescription": "Revisa tu configuración guardada. No inicia la sesión de nadie.",
-        "approvalOnNote": "Las publicaciones de los colaboradores pasan por la cola de revisión. Los administradores publican directamente.",
+        "approvalOnNote": "Las publicaciones de los editores pasan por la cola de revisión. Los administradores publican directamente.",
         "approvalOffNote": "Los editores publican directamente y usan «Enviar a revisión» solo cuando lo eligen.",
         "railAppliesTo": "Se aplica a",
         "railAppliesToHelp": "Cuentas y política de acceso de esta organización.",
@@ -1821,7 +1826,7 @@
         "accessExplain": "Su función se aplica en todas las ubicaciones que puede usar. Cambia de ubicación con el selector de espacio de trabajo.",
         "accessLocations": "Ubicaciones",
         "accessLocationsHelp": "Su ubicación principal siempre está incluida.",
-        "accessLocationsReadOnly": "Solo un administrador de la organización puede cambiar las ubicaciones que usa una persona.",
+        "accessLocationsReadOnly": "Solo un Superadministrador puede cambiar las ubicaciones que usa una persona.",
         "accessHome": "Principal",
         "accessLimitTitle": "Pantallas en {location}",
         "accessLimitHelp": "Deje todo sin marcar para darle todas las pantallas de aquí. Si marca alguna, solo verá y gestionará esas pantallas y no podrá abrir la configuración, las personas ni la facturación de esta ubicación. Las alertas de emergencia nunca se limitan.",
@@ -1831,7 +1836,7 @@
         "accessNoGroups": "Aún no hay grupos de pantallas.",
         "accessEveryScreen": "Todas las pantallas",
         "accessLimitedCount": "{count, plural, one {Limitado a # elemento} other {Limitado a # elementos}}",
-        "accessNotScopable": "Los administradores de la organización ya acceden a todas las ubicaciones y pantallas. Cambie su función para limitarlos.",
+        "accessNotScopable": "Los Superadministradores ya acceden a todas las ubicaciones y pantallas. Cambie su función para limitarlos.",
         "accessNotEditableHere": "Solo puede limitar pantallas en una ubicación que administre.",
         "accessSave": "Guardar acceso",
         "accessSaving": "Guardando…",
@@ -1871,7 +1876,7 @@
         "panicPhoneOffFailed": "No se pudo desactivar este teléfono. Inténtelo de nuevo.",
         "removeUserMessageNamed": "{email} perderá su acceso de {role} de inmediato. Puedes volver a invitarle más adelante.",
         "addUserSubmit": "Agregar usuario",
-        "mfaEnforceOrgAdminOnly": "Solo un administrador de la organización puede cambiar esto para toda la organización.",
+        "mfaEnforceOrgAdminOnly": "Solo un Superadministrador puede cambiar esto para toda la organización.",
         "ssoDomainPlaceholder": "tuempresa.com",
         "manage": "Gestionar",
         "manageFor": "Gestionar a {email}",
@@ -2126,7 +2131,8 @@
         },
         "sportsLinkTitle": "Marcador y datos deportivos",
         "sportsLinkBody": "Los marcadores, calendarios y plantillas se configuran en Deportes, no aquí.",
-        "sportsLinkAction": "Abrir Deportes"
+        "sportsLinkAction": "Abrir Deportes",
+        "sponsorsNotYet": "Las herramientas de patrocinios y anuncios aún no están disponibles."
       },
       "player": {
         "editorTitle": "Entrega del reproductor",
@@ -4376,24 +4382,7 @@
     "wipeConfirmBody": "El logotipo, los colores, las fuentes, el nombre y el lema se restablecerán. Es reversible: puedes volver a escanear cuando quieras.",
     "resetting": "Restableciendo…",
     "yesWipeReset": "Sí, borrar y restablecer",
-    "cancel": "Cancelar",
-    "brandYourCms": "Personaliza la marca de tu CMS",
-    "updateColorsLogoFonts": "Actualiza tus colores, logotipo y fuentes.",
-    "brandItAsYourOwn": "Hazlo tuyo: pega tu sitio web y replicaremos tus colores, logotipo y fuentes.",
-    "reSkin": "Rediseñar",
-    "configure": "Configurar",
-    "unnamed": "Sin nombre",
-    "sourceLabel": "Fuente:",
-    "applyBrandToAll": "Aplicar la marca a todas las plantillas",
-    "applyBrandDescIntro": "Repinta todas tus plantillas con la paleta y las fuentes de tu marca.",
-    "fillBlanks": "Rellenar vacíos",
-    "applyBrandDescFill": "solo afecta a las zonas que aún usan los colores predeterminados;",
-    "override": "sobrescribir",
-    "applyBrandDescOverride": "repinta todo por completo.",
-    "applying": "Aplicando…",
-    "applyBrandToTemplates": "Aplicar la marca a las plantillas",
-    "applySummary": "{count, plural, one {Aplicado a # plantilla} other {Aplicado a # plantillas}} · {zones, plural, one {# zona actualizada} other {# zonas actualizadas}}.",
-    "applyFailed": "Error al aplicar: inténtalo de nuevo."
+    "cancel": "Cancelar"
   },
   "locationsCard": {
     "yourOrganization": "Tu organización",
@@ -4872,7 +4861,9 @@
     "defaultRoleRankNote": "Solo puedes asignar roles inferiores al tuyo.",
     "licensedTvBody": "Se reproducen en el receptor o la app del propio proveedor. VenueOS no los retransmite.",
     "closeConnect": "Cerrar la conexión del proveedor",
-    "closeChannelPicker": "Cerrar el selector de canales"
+    "closeChannelPicker": "Cerrar el selector de canales",
+    "disconnectNamed": "Desconectar {name}",
+    "removeNamed": "Quitar {name}"
   },
   "billingCommerce": {
     "settings": "Configuración",
@@ -6557,6 +6548,7 @@
     "title": "Termina de configurar tu cuenta",
     "subtitle": "Solo esta vez; después entras en {brand}.",
     "intro": "Esta cuenta se creó para tu sede con un correo temporal y una contraseña inicial. Reemplaza ambos por los tuyos para que los restablecimientos de contraseña te lleguen y tus acciones queden registradas a tu nombre.",
+    "claimIntro": "Elige el correo y la contraseña con los que iniciarás sesión. Tus códigos de inicio de sesión y los restablecimientos de contraseña llegarán a este correo, y todo lo que hagas quedará registrado a tu nombre.",
     "emailLabel": "Tu correo de trabajo",
     "emailHelp": "Aquí enviamos tus códigos de inicio de sesión y restablecimientos de contraseña; asegúrate de poder abrirlo.",
     "confirmEmailLabel": "Escribe tu correo otra vez",
@@ -6583,7 +6575,7 @@
     "checkFields": "Revisa el correo y la contraseña e inténtalo de nuevo.",
     "sendFailed": "No pudimos enviar el código. Inténtalo de nuevo.",
     "saveFailed": "No pudimos guardarlo. Inténtalo de nuevo.",
-    "unreachable": "No se puede conectar con el servidor en {url}. Revisa tu conexión e inténtalo de nuevo.",
+    "unreachable": "No se puede conectar con VenueOS ahora mismo. Revisa tu conexión e inténtalo de nuevo.",
     "saving": "Guardando…",
     "verifyFinish": "Verificar y terminar",
     "saveContinue": "Guardar y continuar",
@@ -6611,7 +6603,7 @@
     "replaced": "Se envió un enlace más reciente para esta cuenta. Usa el más nuevo.",
     "tooMany": "Demasiados intentos desde esta red. Espera un minuto e inténtalo de nuevo.",
     "failed": "Algo salió mal al abrir este enlace. Inténtalo de nuevo.",
-    "unreachable": "No se puede conectar con el servidor en {url}.",
+    "unreachable": "No se puede conectar con VenueOS ahora mismo. Revisa tu conexión e inténtalo de nuevo.",
     "goToSignIn": "Ir a iniciar sesión"
   },
   "billingTrial": {
@@ -8038,7 +8030,7 @@
       "checkFields": "Algunos datos no son válidos. Revisa el formulario e inténtalo de nuevo.",
       "tooMany": "Demasiados intentos. Espera un minuto e inténtalo de nuevo.",
       "generic": "No se pudo crear la cuenta. Inténtalo de nuevo.",
-      "unreachable": "No se puede conectar con el servidor en {url}."
+      "unreachable": "No se puede conectar con VenueOS ahora mismo. Revisa tu conexión e inténtalo de nuevo."
     },
     "panel": {
       "eyebrow": "Por qué los equipos eligen VenueOS",
@@ -8334,8 +8326,8 @@
     },
     "role": {
       "SUPER_ADMIN": "Administrador de VenueOS",
-      "DISTRICT_ADMIN": "Administrador de la organización",
-      "SCHOOL_ADMIN": "Administrador de sede",
+      "DISTRICT_ADMIN": "Superadministrador",
+      "SCHOOL_ADMIN": "Administrador",
       "CONTRIBUTOR": "Editor",
       "RESTRICTED_VIEWER": "Visualizador"
     },
@@ -9211,6 +9203,27 @@
     "iconPlay": "Reproducir",
     "iconImage": "Imagen",
     "iconSparkles": "Destellos"
+  },
+  "playerSplash": {
+    "connecting": "Conectando con VenueOS…",
+    "connectingHeading": "Conectando con VenueOS",
+    "waitingForPairing": "Esperando el emparejamiento",
+    "netOnline": "En línea",
+    "netUnreachable": "Sin internet",
+    "netOffline": "Sin conexión",
+    "netChecking": "Comprobando…",
+    "reconnectTitle": "Reconectando con VenueOS…",
+    "reconnectAttempt": "Reconectando con VenueOS… (intento {n})",
+    "refreshingTitle": "Actualizando el reproductor…",
+    "cannotReach": "No se puede conectar con VenueOS ahora mismo. Esta pantalla lo sigue intentando sola.",
+    "retryIn": "Nuevo intento en {seconds} s",
+    "retryingNow": "Intentando de nuevo ahora",
+    "heartbeatLabel": "Informes de estado",
+    "heartbeatOk": "Informando",
+    "heartbeatWaiting": "Aún sin informar",
+    "heartbeatLate": "Sin informes desde hace {minutes} min",
+    "updatesLabel": "Actualizaciones de la app",
+    "updatesScheduled": "Se comprueban cada 6 horas"
   },
   "aiCopy": {
     "placeholders": {

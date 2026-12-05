@@ -244,6 +244,7 @@ import {
   type TelemetryResponse,
   type TelemetrySyncReport,
 } from './telemetry';
+import { heartbeatState, reconnectKind, REFRESHING_REASON } from './statusCopy';
 import { playLogShown, startPlayLog, type PlayLogHandle } from './playLog';
 import { rememberVideoDigest, videoQualityTracker } from './videoQuality';
 // The WebView's declared decode capability, once per boot (2026-10-11).
@@ -3030,6 +3031,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   const emergencyFaceStage = useEmergencyFaceStage();
   const tEmergency = useTranslations('emergency');
   const tPlayerMenu = useTranslations('playerMenu');
+  const tSplash = useTranslations('playerSplash');
   const emergencyRenderHold = useSyncExternalStore(subscribeDisplayEmergencyHold, displayEmergencyHoldRaised, () => false);
   const emergencyPlaybackHold = useSyncExternalStore(subscribeDisplayEmergencyHold, displayEmergencyPlaybackHeld, () => false);
   // 2026-11-02: the app refused banner posture (its native video could not be
@@ -11090,7 +11092,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                 // refresh was intentional, not a crash.
                 setConnectivity({
                   kind: 'reconnecting',
-                  reason: 'Refreshing player…',
+                  reason: REFRESHING_REASON,
                   nextRetryAt: Date.now() + delay,
                   attempt: 0,
                 });
@@ -13225,12 +13227,27 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       >
         <WifiOff className="w-6 h-6 text-red-400 shrink-0" />
         <div className="flex-1 min-w-0 text-center sm:text-left">
+          {/* A plain sentence first; the technical reason (an HTTP status, an
+              API code) stays only in small print, for whoever services the
+              screen (statusCopy.ts). */}
           <div className="text-base font-semibold">
-            Reconnecting{connectivity.attempt > 1 ? ` (attempt ${connectivity.attempt})` : ''}…
+            {reconnectKind(connectivity.reason) === 'refreshing'
+              ? tSplash('refreshingTitle')
+              : connectivity.attempt > 1
+                ? tSplash('reconnectAttempt', { n: connectivity.attempt })
+                : tSplash('reconnectTitle')}
           </div>
-          <div className="text-xs text-slate-300 mt-0.5">
-            {connectivity.reason}{remainSec > 0 ? ` — retry in ${remainSec}s` : ' — retrying now'}
-          </div>
+          {reconnectKind(connectivity.reason) === 'unreachable' && (
+            <div className="text-xs text-slate-300 mt-0.5">
+              {tSplash('cannotReach')}{' '}
+              {remainSec > 0 ? tSplash('retryIn', { seconds: remainSec }) : tSplash('retryingNow')}
+            </div>
+          )}
+          {reconnectKind(connectivity.reason) === 'unreachable' && connectivity.reason && (
+            <div className="text-[10px] font-mono text-slate-500 mt-0.5 truncate" data-edu-reconnect-detail="">
+              {connectivity.reason}
+            </div>
+          )}
         </div>
         <div className="flex [&>*+*]:ml-2 shrink-0">
           <button
@@ -15640,7 +15657,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                   className="text-4xl font-extrabold text-slate-800 tracking-tight"
                   style={{ fontSize: 'calc(min(36px, max(16px, calc(var(--led-w, 1024px) * 0.028))) * var(--splash-k, 1))', fontWeight: 800, color: '#1e293b', letterSpacing: '-0.025em', margin: 0, textAlign: 'center', lineHeight: 1.15 }}
                 >
-                  Connecting to your CMS
+                  {tSplash('connectingHeading')}
                 </h1>
                 <p
                   className="text-lg font-medium text-slate-500 mt-2 mb-10 text-center"
@@ -16045,13 +16062,27 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                     <span className="text-slate-500">Last sync</span>
                     <span className="font-medium text-slate-700 text-right">{lastSync || 'Never'}</span>
                   </div>
-                  <div className="grid grid-cols-[auto_1fr] gap-x-3 items-center">
-                    <span className="text-slate-500">Heartbeat</span>
-                    <span className="font-medium text-emerald-700 flex items-center gap-1.5 justify-end">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                      Running
-                    </span>
-                  </div>
+                  {/* From the last status report the server answered
+                      (telemetryLastPostAtRef) — never a literal "Running"
+                      (statusCopy.ts heartbeatState). */}
+                  {(() => {
+                    const hb = heartbeatState(telemetryLastPostAtRef.current, Date.now());
+                    const tone = hb.kind === 'ok' ? 'text-emerald-700' : hb.kind === 'late' ? 'text-amber-700' : 'text-slate-500';
+                    const dot = hb.kind === 'ok' ? 'bg-emerald-500' : hb.kind === 'late' ? 'bg-amber-500' : 'bg-slate-300';
+                    return (
+                      <div className="grid grid-cols-[auto_1fr] gap-x-3 items-center" data-edu-heartbeat={hb.kind}>
+                        <span className="text-slate-500">{tSplash('heartbeatLabel')}</span>
+                        <span className={`font-medium ${tone} flex items-center justify-end`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${dot} mr-1.5`} />
+                          {hb.kind === 'ok'
+                            ? tSplash('heartbeatOk')
+                            : hb.kind === 'late'
+                              ? tSplash('heartbeatLate', { minutes: hb.minutes })
+                              : tSplash('heartbeatWaiting')}
+                        </span>
+                      </div>
+                    );
+                  })()}
                   {/* Last OTA state — populated by the APK's OtaUpdateWorker.
                       When idle or unset, render '—'. */}
                   {otaProgress ? (
@@ -16059,12 +16090,13 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                       <span className="text-slate-500">OTA</span>
                       <span className="font-medium text-indigo-700 text-right">In progress…</span>
                     </div>
-                  ) : (
+                  ) : hasNativeBridge() ? (
+                    // Only the APK has the update worker; a browser has none.
                     <div className="grid grid-cols-[auto_1fr] gap-x-3 items-center">
-                      <span className="text-slate-500">OTA worker</span>
-                      <span className="font-medium text-slate-700 text-right">Scheduled (every 6h)</span>
+                      <span className="text-slate-500">{tSplash('updatesLabel')}</span>
+                      <span className="font-medium text-slate-700 text-right">{tSplash('updatesScheduled')}</span>
                     </div>
-                  )}
+                  ) : null}
                   {/* Web bundle build SHA — useful when verifying a fresh
                       Vercel deploy actually loaded on this kiosk. */}
                   <div className="grid grid-cols-[auto_1fr] gap-x-3 items-center">
