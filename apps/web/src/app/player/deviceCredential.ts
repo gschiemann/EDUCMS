@@ -40,6 +40,11 @@ export interface DecodedDeviceToken {
   epoch: number | null;
   /** `sub` — the screenId this token is bound to. */
   screenId: string | null;
+  /**
+   * 2026-12-02 — the `prepair` marker: issued by `register` together with an
+   * unpaired screen's pairing code (pairingCodeFreshness.ts reads it).
+   */
+  prePair: boolean;
 }
 
 /**
@@ -69,6 +74,7 @@ export function decodeDeviceToken(token: string | null | undefined): DecodedDevi
       unproven: payload.unproven === true,
       epoch: typeof payload.ep === 'number' ? payload.ep : null,
       screenId: typeof payload.sub === 'string' ? payload.sub : null,
+      prePair: payload.prepair === true,
     };
   } catch {
     return null;

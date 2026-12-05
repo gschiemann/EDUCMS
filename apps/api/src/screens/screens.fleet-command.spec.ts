@@ -490,7 +490,9 @@ describe('GET /screens/:id/events', () => {
         // The interruption-ledger kinds (2026-10-18) live in the same table
         // and are left out of this timeline: they have their own `?hours=`
         // read, and must never crowd this newest-N window.
-        where: { screenId: 's1', kind: { notIn: LEDGER_KIND_LIST } },
+        // 2026-12-02 - and the events themselves are read by the same scope
+        // set as the screen, not by screen id alone.
+        where: { screenId: 's1', tenantId: { in: ['tenant-a', 'child-live'] }, kind: { notIn: LEDGER_KIND_LIST } },
         orderBy: { createdAt: 'desc' },
         take: 20,
       }),

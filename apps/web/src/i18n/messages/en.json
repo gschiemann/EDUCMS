@@ -98,15 +98,15 @@
       "sendingTo": "Sending {summary}…"
     },
     "overlay": {
-      "srAlert": "Emergency active. All screens are currently locked and displaying the emergency override broadcast. Normal scheduling is suspended. To restore normal screen scheduling, type CLEAR and authorize the all-clear signal.",
+      "srAlert": "Emergency active. The emergency alert was sent to every screen. Normal scheduling is suspended. To restore normal screen scheduling, type CLEAR and authorize the all-clear signal.",
       "title": "EMERGENCY ACTIVE",
-      "desc": "All screens are currently locked and displaying the emergency override broadcast. Normal scheduling is suspended.",
+      "desc": "The emergency alert was sent to every screen. Normal scheduling is suspended.",
       "authLabel": "All-Clear Authorization",
       "authHint": "To restore normal screen scheduling, type <b>CLEAR</b> and authorize the all-clear signal.",
       "placeholder": "Type CLEAR",
       "submitting": "Submitting...",
       "terminate": "Terminate Emergency (All Clear)",
-      "descScoped": "Some screens are showing an emergency alert. The others play their normal schedule.",
+      "descScoped": "An emergency alert was sent to some screens. The others play their normal schedule.",
       "srAlertScoped": "Emergency active on some screens. To end an alert, choose it, type CLEAR and authorize the all-clear signal.",
       "alertsTitle": "Active alerts",
       "chooseAlert": "Choose the alert to end",
@@ -142,7 +142,7 @@
       "authorized": "AUTHORIZED",
       "title": "Emergency Trigger",
       "holdHint": "Press and hold any button for 3 seconds to broadcast.",
-      "buttonAria": "Trigger {type} emergency. Hold for 3 seconds to broadcast.",
+      "buttonAria": "Trigger {type} emergency. Hold for 3 seconds to broadcast, or activate it to confirm in a second step.",
       "holding": "Hold…",
       "errNoToken": "No auth token. Please log in again.",
       "errNoSchool": "No school ID. Please log in again.",
@@ -339,7 +339,7 @@
       "endBody": "Only the screens in this alert go back to normal. Any other alert stays on.",
       "holdToEnd": "Hold to send all-clear",
       "holdToEndHint": "Press and hold for 3 seconds.",
-      "holdToEndAria": "Send the all-clear for {label}. Hold for 3 seconds.",
+      "holdToEndAria": "Send the all-clear for {label}. Hold for 3 seconds, or activate it to confirm in a second step.",
       "ending": "Sending all-clear…",
       "endFailed": "All-clear was NOT sent — the alert is still on screens. {error}",
       "ended": "All-clear sent: {label}",
@@ -373,7 +373,7 @@
       "badge": "Drill",
       "panicTitle": "Drill Trigger",
       "panicHint": "DRILL MODE — press and hold any button for 3 seconds to start a practice drill. Screens will say DRILL.",
-      "buttonAria": "Start {type} drill. Hold for 3 seconds to broadcast.",
+      "buttonAria": "Start {type} drill. Hold for 3 seconds to broadcast, or activate it to confirm in a second step.",
       "broadcasted": "Drill started",
       "announceSending": "Starting drill: {summary}.",
       "announceSent": "Drill started: {summary}.",
@@ -381,14 +381,39 @@
       "announceModeDrill": "Drill mode. The next alert will be a practice drill.",
       "announceModeLive": "Live mode. The next alert will be a real emergency.",
       "overlayTitle": "DRILL ACTIVE",
-      "overlayDesc": "Screens are showing drill content with a DRILL banner. This is a practice drill, not a real emergency.",
-      "overlaySr": "Emergency drill active. Screens are showing drill content. To end the drill, type CLEAR and authorize the all-clear.",
+      "overlayDesc": "Drill content was sent to the screens, with a DRILL banner. This is a practice drill, not a real emergency.",
+      "overlaySr": "Emergency drill active. Drill content was sent to the screens. To end the drill, type CLEAR and authorize the all-clear.",
       "terminate": "End Drill (All Clear)",
       "playerBanner": "DRILL — THIS IS A DRILL",
       "playerBannerSub": "Practice drill · Not a real emergency",
       "inProgress": "Drill in progress",
       "viewDrill": "View drill",
-      "dashboardDesc": "Screens are showing drill content with a DRILL banner. Practice only, not a real emergency."
+      "dashboardDesc": "Drill content was sent to the screens, with a DRILL banner. Practice only, not a real emergency.",
+      "confirmAria": "Type {word} to confirm, then press Enter or Start Drill"
+    },
+    "holdAlt": {
+      "titleLive": "Send this alert?",
+      "titleDrill": "Start this drill?",
+      "titleEnd": "End this alert?",
+      "bodyLive": "{summary}. Nothing is sent until you press Send alert. This takes the place of holding the button for 3 seconds.",
+      "bodyDrill": "{summary}. Screens will say DRILL. Nothing is sent until you press Start drill. This takes the place of holding the button for 3 seconds.",
+      "bodyEnd": "{label}. The alert stays on until you press Send all-clear. This takes the place of holding the button for 3 seconds.",
+      "waiting": "The confirm button unlocks in 3 seconds.",
+      "ready": "Ready. Confirm to go ahead, or Cancel.",
+      "sendLive": "Send alert",
+      "startDrill": "Start drill",
+      "sendAllClear": "Send all-clear",
+      "cancel": "Cancel",
+      "cancelled": "Cancelled. Nothing was sent.",
+      "expired": "Not sent. The confirmation closed after 30 seconds without an answer.",
+      "endCancelled": "Cancelled. The alert is still on.",
+      "endExpired": "The alert is still on. The confirmation closed after 30 seconds without an answer."
+    },
+    "delivery": {
+      "sentConfirmed": "Sent to {total, plural, one {# screen} other {# screens}} · {confirmed} confirmed showing",
+      "sentUnknown": "Sent to {total, plural, one {# screen} other {# screens}}",
+      "sentNone": "No screen is set to receive this alert",
+      "overdue": "{count, plural, one {# screen hasn't confirmed — check it on the Screens page} other {# screens haven't confirmed — check them on the Screens page}}"
     }
   },
   "auth": {
@@ -1331,7 +1356,8 @@
           "ready": "Your alerts are ready.",
           "readyHint": "Alerts are sent from the Emergency button, never from this page.",
           "stepDone": "Done",
-          "stepTodo": "To do"
+          "stepTodo": "To do",
+          "stepsDone": "Both steps are done. See what is left in the readiness summary below."
         },
         "practice": {
           "title": "Practice with a drill",
@@ -1454,6 +1480,7 @@
         "systemDesc": "Addresses and the build number, in case VenueOS support asks for them.",
         "apiKeysTitle": "API keys",
         "apiKeysDesc": "Bearer tokens for the REST API. A token is shown once, at creation.",
+        "apiKeysHumanOnly": "API keys also cannot change alert content, alert wiring or floor plans — those need a signed-in person too.",
         "webhooksTitle": "Webhooks",
         "webhooksDesc": "Signed outbound POSTs. A signing secret is shown once, at creation.",
         "docsTitle": "Guides",
@@ -2251,7 +2278,7 @@
     "retry": "Retry",
     "activeEmergency": "Active Emergency",
     "emergencyAlertActive": "Emergency Alert Active",
-    "emergencyOverrideAll": "All screens are displaying the emergency override.",
+    "emergencyOverrideAll": "An emergency alert was sent to every screen.",
     "emergencyConsole": "Emergency Console",
     "itemsNeedAttention": "{count, plural, one {# item needs attention} other {# items need attention}}",
     "allSystemsNormal": "All systems normal",
@@ -2875,7 +2902,9 @@
       "thisScreen": "this screen",
       "trustHint": "Cached content may keep playing. Restore trust to resume verified reporting.",
       "trustBody": "This screen needs its trust restored.",
-      "trustButtonSub": "No re-pairing or site visit needed.",
+      "trustButtonSub": "Needs the restore code shown on the screen.",
+      "trustCodeLabel": "Restore code",
+      "trustCodeHelp": "Shown on the screen’s “Re-pair required” notice. Press Show code on screen below (or Back on the screen’s remote), then type it exactly as shown.",
       "trustRequested": "Requested. The badge clears once the screen checks in, usually within ten minutes.",
       "trustAlready": "This screen is already trusted. The badge clears at its next check-in.",
       "offlineResyncNote": "This screen isn't answering. Check its power and network; it catches up when it reconnects.",
@@ -2919,7 +2948,11 @@
       "alertWatchHintStamp": "Native watch stamped {age} ago · {faces, plural, one {# manifest} other {# manifests}}",
       "alertWatchHintObserve": "Observe mode — the companion records verdicts and sends nothing",
       "liveLinkDown": "Live connection: down since {ago} ago. Changes still arrive on the screen’s own check-in, every few seconds.",
-      "liveLinkDownNoAge": "Live connection: down. Changes still arrive on the screen’s own check-in, every few seconds."
+      "liveLinkDownNoAge": "Live connection: down. Changes still arrive on the screen’s own check-in, every few seconds.",
+      "trustShowCode": "Show code on screen",
+      "trustShowCodeSub": "Puts the restore code on this screen for 10 minutes. No remote needed.",
+      "trustShowCodeSent": "Requested. The code appears on the screen at its next check-in, usually within ten minutes.",
+      "trustShowCodeFailed": "Couldn’t ask the screen to show its code:"
     },
     "ops": {
       "noGroupAddress": "No group address",
@@ -8716,6 +8749,7 @@
   },
   "playerMenu": {
     "importFromUsb": "Import from USB",
+    "restoreCode": "Restore code: {code}",
     "unpairPin": {
       "title": "Enter the screen PIN",
       "body": "Your organization protects this screen with a PIN. Enter it to unpair here, or unpair from the dashboard.",

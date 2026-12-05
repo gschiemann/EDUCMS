@@ -77,3 +77,27 @@ export function shouldShowRepairChip(opts: RepairChipPolicyInput): boolean {
   if (opts.onOperatorSurface) return true;
   return opts.msSinceBoot < REPAIR_CHIP_BOOT_WINDOW_MS;
 }
+
+/**
+ * THE ONE GATE the chip paints through (2026-12-04).
+ *
+ * The chip sits above the alert overlay in the stacking order, and a banner
+ * alert is drawn over running content on the same render exits the chip
+ * uses. So, whichever reason would put the chip on the glass — the placement
+ * policy above, or an operator's "Show code on screen" request
+ * (`restoreCodeRequest.ts`) — it does not paint while any alert is up, on
+ * any surface. It returns when the alert clears. The dashboard chip is the
+ * durable telling throughout; an alert is the only thing on the glass that
+ * outranks it.
+ */
+export function repairChipPaints(opts: {
+  /** Any alert the page knows about: manifest, pushed, polled, or a hold. */
+  alertUp: boolean;
+  /** "Show code on screen" is open for this screen's restore code. */
+  requested: boolean;
+  /** `shouldShowRepairChip` (and the page's quiet-glass rules) allow it. */
+  placementAllows: boolean;
+}): boolean {
+  if (opts.alertUp) return false;
+  return opts.requested || opts.placementAllows;
+}

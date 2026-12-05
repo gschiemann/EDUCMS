@@ -48,7 +48,7 @@
  * `unproven` marker, and it does not check that the token names the screen in
  * the path. A caller who presents a valid token for a DIFFERENT screen can
  * therefore skip this floor — and is then bounded at 300/min on the credential
- * they presented, which is an identity an operator can revoke. The real
+ * they presented (`DEVICE_ROUTE_LIMIT`). The real
  * admission decision for this route is `verifyDeviceForScreen`, in the handler,
  * and it is unchanged by anything here.
  */

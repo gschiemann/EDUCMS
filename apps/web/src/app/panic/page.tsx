@@ -63,6 +63,8 @@ import { EmergencyTargetBar } from '@/components/emergency/EmergencyTargetBar';
 import { LiveDrillSwitch } from '@/components/emergency/LiveDrillSwitch';
 import { EmergencyTargetPicker } from '@/components/emergency/EmergencyTargetPicker';
 import { PanicActiveAlertsSheet } from '@/components/emergency/PanicActiveAlertsSheet';
+import { HoldAlternativeConfirm, useHoldAlternative } from '@/components/emergency/HoldAlternative';
+import { AlertDeliveryLine } from '@/components/emergency/AlertDeliveryLine';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { usePanicLayout, type PanicLayout } from '@/hooks/use-panic-layout';
 
@@ -338,6 +340,9 @@ export default function MobilePanicPage() {
 
     let cancelled = false;
     const check = async () => {
+      // 2026-12-02 — visible-only: a phone in a pocket runs no timer work
+      // (mobile-perf rule 1); returning to the page checks at once below.
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       try {
         // 2026-10-05 — reads every live alert WITH its target, not just the
         // tenant-wide status: a group / one-screen alert never touches
@@ -378,7 +383,9 @@ export default function MobilePanicPage() {
     // component scope and this local would shadow it inside the effect.
     // Same interval, same cadence, same cleanup.
     const poll = setInterval(check, 5000);
-    return () => { cancelled = true; clearInterval(poll); };
+    const onVisible = () => { if (document.visibilityState === 'visible') void check(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { cancelled = true; clearInterval(poll); document.removeEventListener('visibilitychange', onVisible); };
     // `t` is deliberately NOT a dependency (i18n X7, 2026-08-25). It is only
     // read inside `check()` at announce time, so it always sees the current
     // translator; adding it would tear down and restart the 5s all-clear poll
@@ -560,6 +567,15 @@ export default function MobilePanicPage() {
   // buttons' height: 800 px and taller (as always), and in landscape, where
   // that slot is in the status column.
   const rowAbove = layout === 'tall' || landscape;
+  // A screen reader, switch or voice control activates a button with one
+  // click and no press, so it cannot hold. Such a click ARMS the type
+  // instead, and a confirmation sends it — no sooner than the hold would
+  // have (@/components/emergency/HoldAlternative). Type, screens and mode are
+  // fixed when it is armed, exactly as a hold fixes them when it starts.
+  const holdAlt = useHoldAlternative<{ typeId: string; target: EmergencyTarget; mode: EmergencyMode }>({
+    holdMs: HOLD_DURATION_MS,
+    onExpire: () => announce(t('emergency.holdAlt.expired')),
+  });
   const announcedReadyRef = useRef(false);
   useEffect(() => {
     if (authState.status !== 'ready' || announcedReadyRef.current) return;
@@ -623,6 +639,8 @@ export default function MobilePanicPage() {
       // operator might have to re-position the finger if they drift
       // off the circle. Better than failing the press entirely.
     }
+    // This press's own click (on release) is the end of the hold, never an arming click.
+    holdAlt.notePress(typeId);
     startHold(typeId);
   };
 
@@ -634,12 +652,24 @@ export default function MobilePanicPage() {
     if (e.key !== ' ' && e.key !== 'Enter') return;
     if (e.repeat) return;
     e.preventDefault();
+    holdAlt.notePress(typeId);
     startHold(typeId);
   };
 
-  const handleKeyUp = (e: React.KeyboardEvent) => {
+  // A click that ended no press of its own on this button came from a screen
+  // reader, switch or voice control: arm the type for the confirmation. A
+  // finger, a mouse and Space / Enter all start the hold instead, and the
+  // click their release produces is ignored here.
+  const handleActivate = (typeId: string) => () => {
+    if (holdAlt.pressEnds(typeId)) return;
+    if (phase !== 'idle' || holdingId) return;
+    holdAlt.arm({ typeId, target, mode });
+  };
+
+  const handleKeyUp = (typeId: string) => (e: React.KeyboardEvent) => {
     if (e.key !== ' ' && e.key !== 'Enter') return;
     e.preventDefault();
+    holdAlt.noteRelease(typeId);
     clearHold();
   };
 
@@ -944,6 +974,7 @@ export default function MobilePanicPage() {
   if (phase === 'triggered') {
     const fired = TYPES.find((ty) => ty.id === firedType) || TYPES[2];
     const sent = sentAlert;
+    const sentListed = sent ? activeAlerts?.find((a) => isSameAlert(a, sent)) ?? null : null;
 
     // Admin just fired all-clear from the dashboard. Flash a green
     // "All Clear" confirmation before the polling effect transitions
@@ -999,6 +1030,13 @@ export default function MobilePanicPage() {
         <p className="text-white/80 mb-3 max-w-[300px] mx-auto text-center text-base font-semibold leading-snug" data-testid="panic-sent-summary">
           {targetSummary(t, typeName(fired.id), sent?.target ?? allScreens)}
         </p>
+        {/* 2026-12-02 — how far it got, from the all-clear read this page
+            already makes: "Sent to 24 screens · 21 confirmed showing". */}
+        {sentListed && (
+          <p className="text-white/80 mb-3 max-w-[300px] mx-auto text-center text-sm font-semibold leading-snug">
+            <AlertDeliveryLine alert={sentListed} testId="panic-sent-delivery" />
+          </p>
+        )}
         <p className="text-white/55 mb-8 max-w-[280px] mx-auto text-center text-sm leading-relaxed">
           {t('emergency.target.waitingForClear')}
         </p>
@@ -1244,7 +1282,12 @@ export default function MobilePanicPage() {
             <button
               key={type.id}
               onPointerDown={handlePointerDown(type.id)}
-              onPointerUp={clearHold}
+              // The click this release produces is the end of the hold, however
+              // long the finger stayed down.
+              onPointerUp={() => {
+                holdAlt.noteRelease(type.id);
+                clearHold();
+              }}
               // LIFE-SAFETY (audit P1 #8): onPointerLeave intentionally
               // removed — with setPointerCapture in handlePointerDown,
               // pointerleave doesn't fire while the gesture is captured.
@@ -1254,7 +1297,8 @@ export default function MobilePanicPage() {
               // hold cleanly.
               onPointerCancel={clearHold}
               onKeyDown={handleKeyDown(type.id)}
-              onKeyUp={handleKeyUp}
+              onKeyUp={handleKeyUp(type.id)}
+              onClick={handleActivate(type.id)}
               onBlur={clearHold}
               onContextMenu={(e) => e.preventDefault()}
               aria-label={isDrill ? t('emergency.drill.buttonAria', { type: typeName(type.id) }) : t('emergency.panic.buttonAria', { type: typeName(type.id) })}
@@ -1269,8 +1313,10 @@ export default function MobilePanicPage() {
               // --panic-btn-max (the column's width, at most 156 px), so the
               // button is min(row, column, 156) and stays round; max-w-full
               // stays as the never-overlap safety net.
+              // 2026-12-02 — a visible keyboard focus ring: an OUTLINE, since
+              // the inline box-shadow below would hide a ring utility.
               className={`relative aspect-square h-full ${layout === 'tall' ? 'max-h-[156px]' : 'max-h-[var(--panic-btn-max)]'} max-w-full rounded-full flex flex-col items-center justify-center
-                transition-all duration-150 outline-none
+                transition-all duration-150 focus-visible:outline-solid focus-visible:outline-[3px] focus-visible:outline-offset-4 focus-visible:outline-white
                 ${dim ? 'opacity-30' : ''}
                 ${isHolding ? 'scale-95' : ''}
               `}
@@ -1355,6 +1401,29 @@ export default function MobilePanicPage() {
         onClose={() => setPickerOpen(false)}
         onRetry={() => { if (credential) void loadTargets(credential); }}
       />
+      {holdAlt.armed && (
+        <HoldAlternativeConfirm
+          testId="panic-confirm"
+          tone={holdAlt.armed.mode === 'drill' ? 'drill' : 'live'}
+          title={holdAlt.armed.mode === 'drill' ? t('emergency.holdAlt.titleDrill') : t('emergency.holdAlt.titleLive')}
+          body={t(holdAlt.armed.mode === 'drill' ? 'emergency.holdAlt.bodyDrill' : 'emergency.holdAlt.bodyLive', {
+            summary: targetSummary(t, typeName(holdAlt.armed.typeId), holdAlt.armed.target),
+          })}
+          waiting={t('emergency.holdAlt.waiting')}
+          readyText={t('emergency.holdAlt.ready')}
+          confirmLabel={holdAlt.armed.mode === 'drill' ? t('emergency.holdAlt.startDrill') : t('emergency.holdAlt.sendLive')}
+          cancelLabel={t('emergency.holdAlt.cancel')}
+          ready={holdAlt.ready}
+          onConfirm={() => {
+            const armed = holdAlt.take();
+            if (armed && phase === 'idle') void fireEmergency(armed.typeId, armed.target, armed.mode);
+          }}
+          onCancel={() => {
+            holdAlt.cancel();
+            announce(t('emergency.holdAlt.cancelled'));
+          }}
+        />
+      )}
       {alertsSheetOpen && (
         <PanicActiveAlertsSheet
           alerts={activeAlerts ?? []}

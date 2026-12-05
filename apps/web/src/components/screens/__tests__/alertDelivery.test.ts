@@ -1,4 +1,4 @@
-import { ALERT_CONFIRM_WAIT_MS, screenConfirmedAlert, summarizeAlertDelivery } from '../alertDelivery';
+import { ALERT_CONFIRM_WAIT_MS, alertDeliveryFromCounts, screenConfirmedAlert, summarizeAlertDelivery } from '../alertDelivery';
 
 const sentAt = 1_000_000;
 const screens = [
@@ -34,5 +34,44 @@ describe('alert delivery in plain words (2026-11-02)', () => {
 
   it('never uses the words proof, paint or on-glass in a key', () => {
     for (const key of ['alertShowingOn', 'alertWaitingFor', 'alertNotConfirmed']) expect(key).not.toMatch(/proof|paint|glass/i);
+  });
+});
+
+// 2026-12-02 — the line the dashboard overlay, the dashboard banner and /panic
+// now show, from the counts GET /emergency/active returns: "Sent to N screens ·
+// X confirmed showing". Never a claim the screens did not make.
+describe('alert delivery from the server counts (2026-12-02)', () => {
+  const sent = new Date(sentAt).toISOString();
+
+  it('says how many it was sent to and how many confirmed', () => {
+    expect(alertDeliveryFromCounts({ screenCount: 12, confirmedCount: 9, triggeredAt: sent }, sentAt + 5_000))
+      .toEqual({ key: 'sentConfirmed', values: { total: 12, confirmed: 9 }, overdue: 0 });
+  });
+
+  it('names the screens still unconfirmed as ones to check only after the wait', () => {
+    const early = alertDeliveryFromCounts({ screenCount: 12, confirmedCount: 9, triggeredAt: sent }, sentAt + ALERT_CONFIRM_WAIT_MS - 1);
+    expect(early.overdue).toBe(0);
+    const late = alertDeliveryFromCounts({ screenCount: 12, confirmedCount: 9, triggeredAt: sent }, sentAt + ALERT_CONFIRM_WAIT_MS);
+    expect(late.overdue).toBe(3);
+    // All confirmed: nothing to check, however late.
+    expect(alertDeliveryFromCounts({ screenCount: 4, confirmedCount: 4, triggeredAt: sent }, sentAt + 10 * ALERT_CONFIRM_WAIT_MS).overdue).toBe(0);
+  });
+
+  it('claims nothing about the glass when the server sent no count (an older API)', () => {
+    expect(alertDeliveryFromCounts({ screenCount: 7, triggeredAt: sent }, sentAt)).toEqual({ key: 'sentUnknown', values: { total: 7, confirmed: 0 }, overdue: 0 });
+    expect(alertDeliveryFromCounts({ screenCount: 7, confirmedCount: null, triggeredAt: sent }, sentAt).key).toBe('sentUnknown');
+  });
+
+  it('says so when the alert reached no screen at all', () => {
+    expect(alertDeliveryFromCounts({ screenCount: 0, confirmedCount: 0, triggeredAt: sent }, sentAt).key).toBe('sentNone');
+  });
+
+  it('never reports more confirmed than sent, or a negative count', () => {
+    expect(alertDeliveryFromCounts({ screenCount: 3, confirmedCount: 5, triggeredAt: sent }, sentAt).values).toEqual({ total: 3, confirmed: 3 });
+    expect(alertDeliveryFromCounts({ screenCount: 3, confirmedCount: -2, triggeredAt: sent }, sentAt).values).toEqual({ total: 3, confirmed: 0 });
+  });
+
+  it('with no send time, never calls a screen overdue', () => {
+    expect(alertDeliveryFromCounts({ screenCount: 5, confirmedCount: 1, triggeredAt: null }, sentAt + 10 * ALERT_CONFIRM_WAIT_MS).overdue).toBe(0);
   });
 });

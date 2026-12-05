@@ -8,8 +8,8 @@ import { cn } from '@/lib/utils';
 import { fullName as userFullName, initials as userInitials } from '@/lib/user-display';
 import { ShieldAlert, LayoutDashboard, MonitorPlay, Folders, Settings, Upload, LayoutTemplate, LogOut, X, Crown, ClipboardCheck, Map, Trophy, UtensilsCrossed, Tag, Megaphone, UserRound } from 'lucide-react';
 import { canSeeSettings } from '@/components/settings/shell/registry';
-import { RoleGate } from '../RoleGate';
 import { hasPanicAuthority } from '@/lib/emergency-capability';
+import { showsAlertTrigger } from '@/lib/emergency-content';
 import { EmergencyTriggerModal } from '../emergency/EmergencyTriggerModal';
 import { usePendingAssets, useSubmissions, useTenantBranding } from '@/hooks/use-api';
 import { useTenantCopy } from '@/hooks/use-tenant-copy';
@@ -48,23 +48,18 @@ export function Sidebar() {
   const drillOnly = useEmergencyDrillOnly();
   // 2026-05-25 — operator: "we dont show the emergency button by
   // default unless you enable the emergency content, becuase then
-  // you could trigger something that doesnt exist." Tenant exposes
-  // panicLockdownPlaylistId / panicWeatherPlaylistId /
-  // panicEvacuatePlaylistId on GET /tenants. If any is set, the
-  // tenant has wired up at least one emergency type and the
-  // trigger is safe to show. If none is set (a brand-new tenant
-  // who hasn't configured anything yet), hide the trigger and
-  // show a small "Set up alerts" link in its place — turns the
-  // dead button into a setup nudge.
+  // you could trigger something that doesnt exist." If the school has
+  // content of its own for ANY alert type, the trigger shows; if none
+  // (a brand-new school), a small "Set up alerts" link takes its place —
+  // the dead button becomes a setup nudge.
+  // 2026-12-02 — "any" means all six types and their portrait twins
+  // (`hasAlertContent`); it used to be Lockdown, Weather and Evacuate only,
+  // so a school with only Hold, Secure or Medical saw "Set up alerts". And
+  // the nudge is for someone who can act on it: delegated staff cannot open
+  // Emergency settings, so they always get the trigger (`showsAlertTrigger`).
   const sidebarParams = useParams();
   const sidebarSchoolId = sidebarParams?.schoolId as string | undefined;
   const { data: tenantInfo } = useTenantStatus();
-  const tenantInfoAny = tenantInfo as any;
-  const hasEmergencyContent = !!(
-    tenantInfoAny?.panicLockdownPlaylistId ||
-    tenantInfoAny?.panicWeatherPlaylistId ||
-    tenantInfoAny?.panicEvacuatePlaylistId
-  );
 
   // Tenant branding for sidebar header. Reads from the PER-TENANT LS
   // cache written by <BrandStyleInjector> + re-fires on the
@@ -554,12 +549,19 @@ export function Sidebar() {
               board with a generic "<TYPE> PROTOCOL ACTIVE" message, and
               /panic is not gated at all. This gate is a setup nudge for
               a brand-new tenant, not a safety mechanism.
-              Once ANY of the three is set, the real trigger replaces
+              Once ANY type (of six, landscape or portrait) is set, the real trigger replaces
               the setup link. ALWAYS rendered when an emergency is
               already active (it becomes "Emergency Active" status
               instead of a trigger) regardless of config state. */}
-          <RoleGate allowedRoles={['admin']}>
-            <div className="pt-3 mt-3 border-t border-slate-100 px-4">
+          {/* CAPABILITY, NOT ROLE (2026-12-02). This was
+              `<RoleGate allowedRoles={['admin']}>`, so staff an administrator
+              had deliberately given alert authority saw no trigger on a
+              desktop — the phone header and /panic already followed the
+              capability. `hasPanicAuthority` is the one shared answer (it
+              mirrors the API's @RequireRoles + @AllowPanicBypass);
+              `mounted` keeps SSR and the first paint identical. */}
+          {mounted && hasPanicAuthority(user) && (
+            <div className="pt-3 mt-3 border-t border-slate-100 px-4" data-testid="sidebar-emergency">
               {isEmergencyActive ? (
                 // DRILL (launch QA U16): indigo "Drill in progress", never the
                 // red live pill. Wording only.
@@ -574,9 +576,10 @@ export function Sidebar() {
                   <ShieldAlert className="w-3.5 h-3.5" />
                   {drillOnly ? t('emergency.drill.inProgress') : t('emergency.active')}
                 </div>
-              ) : hasEmergencyContent ? (
+              ) : showsAlertTrigger(tenantInfo, canSeeSettings(user?.role)) ? (
                 <button
                   type="button"
+                  data-testid="sidebar-emergency-trigger"
                   onClick={() => setEmergencyModalOpen(true)}
                   // P1 (mobile-UX audit 2026-05-29): was `py-2` ≈ 32px tall —
                   // below the 44px touch minimum for a LIFE-SAFETY control.
@@ -590,6 +593,7 @@ export function Sidebar() {
               ) : (
                 <Link
                   href={`/${sidebarSchoolId}/settings/emergency`}
+                  data-testid="sidebar-emergency-setup"
                   className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 hover:text-rose-600 transition-colors"
                   title={t('emergency.notConfiguredTitle')}
                 >
@@ -598,7 +602,7 @@ export function Sidebar() {
                 </Link>
               )}
             </div>
-          </RoleGate>
+          )}
         </nav>
 
         <div className="px-4 pb-5 space-y-2">

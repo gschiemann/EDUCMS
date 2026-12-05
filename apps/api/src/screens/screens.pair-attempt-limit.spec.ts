@@ -64,6 +64,9 @@ function harness(publisher: unknown) {
   const unpaired = { id: 'scr-1', tenantId: null, name: 'Lobby', pairingCode: GOOD };
   const tx: any = {
     screen: { update: jest.fn(async () => ({ ...unpaired, tenantId: T, screenGroup: null })) },
+    // 2026-12-02 - a claim that changes the owner also removes the screen's alert row and inventory report.
+    screenEmergencyOverride: { deleteMany: jest.fn(async () => ({ count: 0 })) },
+    screenDeviceInventory: { deleteMany: jest.fn(async () => ({ count: 0 })) },
     auditLog: { create: jest.fn(async () => ({})) },
   };
   const prisma: any = {

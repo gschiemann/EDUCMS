@@ -87,6 +87,12 @@ export interface ActiveAlert {
   isDrill?: boolean;
   screenCount: number;
   showingCount: number | null;
+  /**
+   * 2026-12-02 — of `screenCount`, how many PROVED they show this alert: an
+   * accepted paint proof (PLAYER_EMERGENCY_PAINTED) stamped after the send.
+   * Absent on an older server — then nothing is claimed about the glass.
+   */
+  confirmedCount?: number | null;
   triggeredAt: string | null;
   /**
    * Where the all-clear must be sent, when it differs from the alert's own
