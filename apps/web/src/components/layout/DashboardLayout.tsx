@@ -21,6 +21,7 @@ import { AppDialogHost } from '@/components/ui/app-dialog';
 import { BrandStyleInjector } from '@/components/branding/BrandStyleInjector';
 import { TrialStatusBar } from '@/components/billing/TrialStatusBar';
 import { installSpellcheckDefault } from '@/lib/spellcheck-default';
+import { useDashboardTitle } from '@/hooks/use-dashboard-title';
 
 export function DashboardLayout({ children }: { children: React.ReactNode }) {
   const t = useTranslations();
@@ -28,6 +29,8 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
   const setEmergencyActive = useAppStore((state) => state.setEmergencyActive);
   const { data: tenant } = useTenantStatus();
   const pathname = usePathname() || '';
+  // "<Page> · <Organisation> · VenueOS" in the browser tab (WCAG 2.4.2).
+  useDashboardTitle(pathname);
 
   // Spell check by default on every free-text field of the dashboard (owner,
   // 2026-11-23: "even when I'm typing the screen group names"). One
@@ -85,10 +88,12 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
             </a>
           </div>
         </div>
-        <div className="hidden lg:block">
+        {/* The builder's one main landmark: the root layout renders a plain
+            wrapper on tenant routes (RootContentFrame) so this is not nested. */}
+        <main className="hidden lg:block">
           {children}
           <AppDialogHost />
-        </div>
+        </main>
       </>
     );
   }
