@@ -9094,5 +9094,26 @@
     "iconPlay": "播放",
     "iconImage": "图片",
     "iconSparkles": "闪光"
+  },
+  "playerSplash": {
+    "connecting": "正在连接 VenueOS…",
+    "connectingHeading": "正在连接 VenueOS",
+    "waitingForPairing": "等待配对",
+    "netOnline": "在线",
+    "netUnreachable": "无法上网",
+    "netOffline": "离线",
+    "netChecking": "正在检查…",
+    "reconnectTitle": "正在重新连接 VenueOS…",
+    "reconnectAttempt": "正在重新连接 VenueOS…（第 {n} 次尝试）",
+    "refreshingTitle": "正在刷新播放器…",
+    "cannotReach": "暂时无法连接 VenueOS。此屏幕会自动继续尝试。",
+    "retryIn": "{seconds} 秒后重试",
+    "retryingNow": "正在重试",
+    "heartbeatLabel": "状态报告",
+    "heartbeatOk": "正常报告",
+    "heartbeatWaiting": "尚未报告",
+    "heartbeatLate": "已 {minutes} 分钟无报告",
+    "updatesLabel": "应用更新",
+    "updatesScheduled": "每 6 小时检查一次"
   }
 }

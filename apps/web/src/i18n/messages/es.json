@@ -9094,5 +9094,26 @@
     "iconPlay": "Reproducir",
     "iconImage": "Imagen",
     "iconSparkles": "Destellos"
+  },
+  "playerSplash": {
+    "connecting": "Conectando con VenueOS…",
+    "connectingHeading": "Conectando con VenueOS",
+    "waitingForPairing": "Esperando el emparejamiento",
+    "netOnline": "En línea",
+    "netUnreachable": "Sin internet",
+    "netOffline": "Sin conexión",
+    "netChecking": "Comprobando…",
+    "reconnectTitle": "Reconectando con VenueOS…",
+    "reconnectAttempt": "Reconectando con VenueOS… (intento {n})",
+    "refreshingTitle": "Actualizando el reproductor…",
+    "cannotReach": "No se puede conectar con VenueOS ahora mismo. Esta pantalla lo sigue intentando sola.",
+    "retryIn": "Nuevo intento en {seconds} s",
+    "retryingNow": "Intentando de nuevo ahora",
+    "heartbeatLabel": "Informes de estado",
+    "heartbeatOk": "Informando",
+    "heartbeatWaiting": "Aún sin informar",
+    "heartbeatLate": "Sin informes desde hace {minutes} min",
+    "updatesLabel": "Actualizaciones de la app",
+    "updatesScheduled": "Se comprueban cada 6 horas"
   }
 }

@@ -9094,5 +9094,26 @@
     "iconPlay": "Play",
     "iconImage": "Image",
     "iconSparkles": "Sparkles"
+  },
+  "playerSplash": {
+    "connecting": "Connecting to VenueOS…",
+    "connectingHeading": "Connecting to VenueOS",
+    "waitingForPairing": "Waiting for pairing",
+    "netOnline": "Online",
+    "netUnreachable": "No internet",
+    "netOffline": "Offline",
+    "netChecking": "Checking…",
+    "reconnectTitle": "Reconnecting to VenueOS…",
+    "reconnectAttempt": "Reconnecting to VenueOS… (attempt {n})",
+    "refreshingTitle": "Refreshing the player…",
+    "cannotReach": "Can't reach VenueOS right now. This screen keeps trying by itself.",
+    "retryIn": "Trying again in {seconds}s",
+    "retryingNow": "Trying again now",
+    "heartbeatLabel": "Status reports",
+    "heartbeatOk": "Reporting",
+    "heartbeatWaiting": "Not reported yet",
+    "heartbeatLate": "No report for {minutes} min",
+    "updatesLabel": "App updates",
+    "updatesScheduled": "Checked every 6 hours"
   }
 }
