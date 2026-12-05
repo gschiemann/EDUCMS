@@ -3007,7 +3007,7 @@
       "phoneHide": "Hide phone pairing",
       "phoneQrAlt": "QR code that opens the phone pairing scanner",
       "phoneScanTitle": "Scan this with your phone",
-      "phoneScanBody": "It opens the pairing scanner. Then point your phone at the code the screen is showing — no typing.",
+      "phoneScanBody": "It opens the pairing page on your phone. Type the code the screen is showing there.",
       "copyPhoneLink": "Copy the phone pairing link"
     },
     "apk": {

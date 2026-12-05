@@ -13849,11 +13849,6 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           onInstallUpdate={handleInstallUpdate}
           hardwareModel={manifestHardwareModel}
           network={splashNetwork}
-          pairDeepLinkUrl={
-            typeof window !== 'undefined' && pairingCode
-              ? `${window.location.origin}/pair?code=${encodeURIComponent(pairingCode)}`
-              : null
-          }
           orientation={pendingPairOrientation}
           onOrientationChange={(value) => {
             // 1. Instant local rotation via the native bridge — the

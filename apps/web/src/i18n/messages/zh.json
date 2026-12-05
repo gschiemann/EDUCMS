@@ -3007,7 +3007,7 @@
       "phoneHide": "隐藏手机配对",
       "phoneQrAlt": "打开手机配对扫码器的二维码",
       "phoneScanTitle": "用手机扫描此码",
-      "phoneScanBody": "它会打开配对扫码器。然后用手机对准屏幕上显示的代码 —— 无需输入。",
+      "phoneScanBody": "它会在手机上打开配对页面。请在那里输入屏幕上显示的代码。",
       "copyPhoneLink": "复制手机配对链接"
     },
     "apk": {

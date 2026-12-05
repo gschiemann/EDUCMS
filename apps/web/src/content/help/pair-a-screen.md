@@ -32,8 +32,8 @@ A browser screen plays the same content and receives the same alerts while its p
 
 The code is shown **on the screen**, and you enter it **in the dashboard**:
 
-1. **Start the player on the display.** On an Android display or a VenueOS media player, install and open the player app (the **Screens → Connect a screen** card has a download link and QR code). On a Chromebook or PC, open `https://venue-os.app/player` in the browser. Either way the screen shows a 6-character pairing code and a QR code.
-2. **Pair it in the dashboard.** Go to **Screens** and click **Pair Screen**, then type the code from the screen — or scan the QR code on the screen with your phone and confirm there.
+1. **Start the player on the display.** On an Android display or a VenueOS media player, install and open the player app (the **Screens → Connect a screen** card has a download link and QR code). On a Chromebook or PC, open `https://venue-os.app/player` in the browser. Either way the screen shows a 6-character pairing code.
+2. **Pair it in the dashboard.** Go to **Screens** and click **Pair Screen**, then type the code from the screen.
 3. Give the screen a name (for example "Front Entrance TV") and, optionally, a screen group, then click **Pair**.
 4. The display flips from the pairing code to a Connected splash, and its card in the dashboard goes **Online** within a few seconds.
 

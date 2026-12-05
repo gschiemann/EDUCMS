@@ -3007,7 +3007,7 @@
       "phoneHide": "Ocultar vinculación por teléfono",
       "phoneQrAlt": "Código QR que abre el escáner de vinculación del teléfono",
       "phoneScanTitle": "Escanéalo con tu teléfono",
-      "phoneScanBody": "Abre el escáner de vinculación. Luego apunta tu teléfono al código que muestra la pantalla; sin escribir.",
+      "phoneScanBody": "Abre la página de vinculación en tu teléfono. Escribe ahí el código que muestra la pantalla.",
       "copyPhoneLink": "Copiar el enlace de vinculación por teléfono"
     },
     "apk": {
