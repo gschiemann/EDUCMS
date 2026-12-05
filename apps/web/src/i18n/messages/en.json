@@ -665,7 +665,12 @@
       "freeTrialHint": "Try AI on our free trial. Add your own key when ready.",
       "notSetUp": "Not set up",
       "setupHint": "Pick a provider, paste a key, choose a model.",
-      "adminOnlyTooltip": "Ask your admin to configure AI for this site"
+      "adminOnlyTooltip": "Ask your admin to configure AI for this site",
+      "enables": {
+        "openai": "Turns on everything: copy, board design and AI images.",
+        "google": "Turns on everything: copy, board design and AI images.",
+        "anthropic": "Writes copy and chats only. No AI images on this key, and board design runs on Claude, so we recommend OpenAI or Google."
+      }
     },
     "aiVoice": {
       "title": "Brand voice",

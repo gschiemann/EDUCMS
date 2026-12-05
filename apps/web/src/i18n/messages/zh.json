@@ -665,7 +665,12 @@
       "freeTrialHint": "先用免费试用体验 AI，准备好后再添加自己的密钥。",
       "notSetUp": "尚未设置",
       "setupHint": "选择服务商，粘贴密钥，再选择模型。",
-      "adminOnlyTooltip": "请让管理员为本站点配置 AI"
+      "adminOnlyTooltip": "请让管理员为本站点配置 AI",
+      "enables": {
+        "openai": "开启全部功能：文案、屏幕设计和 AI 图片。",
+        "google": "开启全部功能：文案、屏幕设计和 AI 图片。",
+        "anthropic": "仅用于撰写文案和对话。此密钥不能生成 AI 图片，屏幕设计将由 Claude 完成，因此我们推荐 OpenAI 或 Google。"
+      }
     },
     "aiVoice": {
       "title": "品牌语气",

@@ -665,7 +665,12 @@
       "freeTrialHint": "Prueba la IA con nuestra versión gratuita. Añade tu propia clave cuando quieras.",
       "notSetUp": "Sin configurar",
       "setupHint": "Elige un proveedor, pega una clave y selecciona un modelo.",
-      "adminOnlyTooltip": "Pide a tu administrador que configure la IA para este sitio"
+      "adminOnlyTooltip": "Pide a tu administrador que configure la IA para este sitio",
+      "enables": {
+        "openai": "Activa todo: textos, diseño de pantallas e imágenes con IA.",
+        "google": "Activa todo: textos, diseño de pantallas e imágenes con IA.",
+        "anthropic": "Solo escribe textos y conversa. Esta clave no genera imágenes con IA y el diseño de pantallas se haría con Claude, por eso recomendamos OpenAI o Google."
+      }
     },
     "aiVoice": {
       "title": "Voz de marca",
