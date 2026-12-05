@@ -25,9 +25,12 @@
 import { cn } from '@/lib/utils';
 import { settingsButtonClass, settingsControlClass, settingsLabelClass } from '@/components/settings/shell/kit';
 import { useEffect, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { useLocale, useTranslations } from 'next-intl';
 import { useSettingsSave } from '@/components/settings/shell/SettingsShellContext';
 import { apiFetch } from '@/lib/api-client';
+import { aiAddonPrice, billingPlansHref } from '@/lib/ai-plan';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { Sparkles, Key, Loader2, Check, AlertCircle, Trash2, Eye, EyeOff } from 'lucide-react';
 
@@ -43,6 +46,36 @@ interface AiKeyStatus {
   platformFallbackAvailable: boolean;
   /** No key saved on this location, but its organisation's key covers it (who saved it + vendor/model). */
   inheritedFrom?: { tenantName: string | null; provider: string | null; model: string | null } | null;
+  /** Whose key AI runs on here and, on ours, which plan covers it (GET /ai/key `usage`). */
+  usage?: {
+    source?: 'tenant' | 'platform' | 'none';
+    plan?: 'ai' | 'trial' | 'none';
+    planRequired?: boolean;
+    aiAddonMonthlyCents?: number;
+  } | null;
+}
+
+/**
+ * Which sentence the card shows an organisation that has no key of its own. Each one states only
+ * what the status read proves:
+ *
+ *   planRequired  our key exists, but AI on it is not on this organisation's plan
+ *   included      the VenueOS + AI plan covers it
+ *   trial         a free trial covers it
+ *   platform      AI runs on our key and the API did not say which plan (no plan wording at all)
+ *   addKey        nothing covers it: a key is the way to turn AI on
+ *
+ * Null when the organisation (or the organisation above it) has a key, or before the read lands.
+ */
+export type AiKeyBanner = 'planRequired' | 'included' | 'trial' | 'platform' | 'addKey';
+export function aiKeyBanner(status: AiKeyStatus | null | undefined): AiKeyBanner | null {
+  if (!status || status.configured || status.inheritedFrom) return null;
+  const usage = status.usage;
+  if (usage?.planRequired || usage?.plan === 'none') return 'planRequired';
+  if (!status.platformFallbackAvailable || usage?.source === 'none') return 'addKey';
+  if (usage?.plan === 'ai') return 'included';
+  if (usage?.plan === 'trial') return 'trial';
+  return 'platform';
 }
 
 interface AiModelInfo {
@@ -79,6 +112,9 @@ export function AiKeyCard({
   onKeyChanged?: () => void;
 } = {}) {
   const t = useTranslations();
+  const locale = useLocale();
+  const params = useParams<{ schoolId?: string | string[] }>();
+  const schoolId = Array.isArray(params?.schoolId) ? params.schoolId[0] : params?.schoolId;
   const [status, setStatus] = useState<AiKeyStatus | null>(null);
   const [catalog, setCatalog] = useState<AiProviderInfo[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -327,18 +363,41 @@ export function AiKeyCard({
           </div>
         );
       })()}
-      {/* 2026-05-25 — slimmed both banners to one line each, no jargon. */}
-      {!status?.configured && !status?.inheritedFrom && status?.platformFallbackAvailable && (
-        <div className="rounded-lg border border-violet-200 bg-violet-50/50 px-4 py-3 text-xs text-violet-800">
-          {t('settings.ai.freeTrialBanner')}
-        </div>
-      )}
-      {!status?.configured && !status?.inheritedFrom && !status?.platformFallbackAvailable && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50/50 px-4 py-3 text-xs text-amber-900 flex items-start gap-2">
-          <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-          <div>{t('settings.ai.addKeyBanner')}</div>
-        </div>
-      )}
+      {/* One line for an organisation with no key of its own, worded for its plan (`aiKeyBanner`). */}
+      {(() => {
+        const banner = aiKeyBanner(status);
+        if (!banner) return null;
+        if (banner === 'addKey') {
+          return (
+            <div data-testid="ai-key-banner" data-banner={banner} className="rounded-lg border border-amber-200 bg-amber-50/50 px-4 py-3 text-xs text-amber-900 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+              <div>{t('settings.ai.addKeyBanner')}</div>
+            </div>
+          );
+        }
+        if (banner === 'planRequired') {
+          return (
+            <div data-testid="ai-key-banner" data-banner={banner} className="rounded-lg border border-violet-200 bg-violet-50/50 px-4 py-3 text-xs text-violet-800">
+              {t('settings.ai.planRequiredBanner', { price: aiAddonPrice(status?.usage, locale) })}{' '}
+              <Link
+                href={billingPlansHref(schoolId)}
+                className="font-semibold underline underline-offset-2 hover:text-violet-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 rounded-sm"
+              >
+                {t('settings.ai.planRequiredLink')}
+              </Link>
+            </div>
+          );
+        }
+        return (
+          <div data-testid="ai-key-banner" data-banner={banner} className="rounded-lg border border-violet-200 bg-violet-50/50 px-4 py-3 text-xs text-violet-800">
+            {banner === 'included'
+              ? t('settings.ai.planIncludedBanner')
+              : banner === 'trial'
+              ? t('settings.ai.freeTrialBanner')
+              : t('settings.ai.platformKeyBanner')}
+          </div>
+        );
+      })()}
 
       {/* FORM (always shown when not configured, or when "Replace" is hit) */}
       {(!status?.configured || editing) && (
