@@ -267,12 +267,22 @@ describe('EmergencyReadinessService.computeDistrict', () => {
     expect(s3.screensOnline).toBe(4);
   });
 
-  it('school with zero screens → NEEDS_ATTENTION, not NOT_CONFIGURED (parity with compute())', async () => {
+  // 2026-12-02 — parity with compute(): no screen to receive an alert is
+  // NOT_CONFIGURED (it was NEEDS_ATTENTION, "an alert would be delivered").
+  it('school with zero screens → NOT_CONFIGURED (parity with compute())', async () => {
     const m = makeDistrictMocks({ screens: { 'district': [0, 0] } });
     const r = await svcFor(m).computeDistrict('district');
     const office = r.schools.find((s) => s.isSelf)!;
     expect(office.screensTotal).toBe(0);
-    expect(office.verdict).toBe('NEEDS_ATTENTION');
+    expect(office.verdict).toBe('NOT_CONFIGURED');
+  });
+
+  it('school with screens but none online → NOT_CONFIGURED', async () => {
+    const m = makeDistrictMocks({ screens: { 'school-3': [6, 0] } });
+    const r = await svcFor(m).computeDistrict('district');
+    const s3 = r.schools.find((s) => s.tenantId === 'school-3')!;
+    expect(s3.screensOnline).toBe(0);
+    expect(s3.verdict).toBe('NOT_CONFIGURED');
   });
 
   it('delivery WARN (redis fallback) does NOT downgrade any school', async () => {

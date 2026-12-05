@@ -98,15 +98,15 @@
       "sendingTo": "Enviando {summary}…"
     },
     "overlay": {
-      "srAlert": "Emergencia activa. Todas las pantallas están bloqueadas y muestran la transmisión de emergencia. La programación normal está suspendida. Para restablecer la programación normal, escriba CLEAR y autorice la señal de fin de emergencia.",
+      "srAlert": "Emergencia activa. La alerta de emergencia se envió a todas las pantallas. La programación normal está suspendida. Para restablecer la programación normal, escriba CLEAR y autorice la señal de fin de emergencia.",
       "title": "EMERGENCIA ACTIVA",
-      "desc": "Todas las pantallas están bloqueadas y muestran la transmisión de emergencia. La programación normal está suspendida.",
+      "desc": "La alerta de emergencia se envió a todas las pantallas. La programación normal está suspendida.",
       "authLabel": "Autorización de fin de emergencia",
       "authHint": "Para restablecer la programación normal, escriba <b>CLEAR</b> y autorice la señal de fin de emergencia.",
       "placeholder": "Escriba CLEAR",
       "submitting": "Enviando...",
       "terminate": "Finalizar la emergencia (fin de emergencia)",
-      "descScoped": "Algunas pantallas muestran una alerta de emergencia. Las demás siguen su programación normal.",
+      "descScoped": "Se envió una alerta de emergencia a algunas pantallas. Las demás siguen su programación normal.",
       "srAlertScoped": "Emergencia activa en algunas pantallas. Para terminar una alerta, elígela, escribe CLEAR y autoriza la señal de fin de alerta.",
       "alertsTitle": "Alertas activas",
       "chooseAlert": "Elige la alerta que quieres terminar",
@@ -381,14 +381,14 @@
       "announceModeDrill": "Modo simulacro. La próxima alerta será un simulacro de práctica.",
       "announceModeLive": "Modo real. La próxima alerta será una emergencia real.",
       "overlayTitle": "SIMULACRO ACTIVO",
-      "overlayDesc": "Las pantallas muestran el contenido del simulacro con un aviso de SIMULACRO. Es una práctica, no una emergencia real.",
-      "overlaySr": "Simulacro de emergencia activo. Las pantallas muestran el contenido del simulacro. Para terminarlo, escriba CLEAR y autorice el fin de la alerta.",
+      "overlayDesc": "Se envió el contenido del simulacro a las pantallas, con un aviso de SIMULACRO. Es una práctica, no una emergencia real.",
+      "overlaySr": "Simulacro de emergencia activo. Se envió el contenido del simulacro a las pantallas. Para terminarlo, escriba CLEAR y autorice el fin de la alerta.",
       "terminate": "Terminar simulacro (fin de alerta)",
       "playerBanner": "SIMULACRO — ESTO ES UN SIMULACRO",
       "playerBannerSub": "Simulacro de práctica · No es una emergencia real",
       "inProgress": "Simulacro en curso",
       "viewDrill": "Ver simulacro",
-      "dashboardDesc": "Las pantallas muestran el contenido del simulacro con un aviso de SIMULACRO. Es solo una práctica, no una emergencia real.",
+      "dashboardDesc": "Se envió el contenido del simulacro a las pantallas, con un aviso de SIMULACRO. Es solo una práctica, no una emergencia real.",
       "confirmAria": "Escriba {word} para confirmar y luego pulse Intro o el botón Iniciar simulacro."
     },
     "holdAlt": {
@@ -408,6 +408,12 @@
       "expired": "No se envió. La confirmación se cerró tras 30 segundos sin respuesta.",
       "endCancelled": "Cancelado. La alerta sigue activa.",
       "endExpired": "La alerta sigue activa. La confirmación se cerró tras 30 segundos sin respuesta."
+    },
+    "delivery": {
+      "sentConfirmed": "Enviada a {total, plural, one {# pantalla} other {# pantallas}} · {confirmed, plural, one {# confirmó que la muestra} other {# confirmaron que la muestran}}",
+      "sentUnknown": "Enviada a {total, plural, one {# pantalla} other {# pantallas}}",
+      "sentNone": "Ninguna pantalla está configurada para recibir esta alerta",
+      "overdue": "{count, plural, one {# pantalla no ha confirmado: revísala en la página Pantallas} other {# pantallas no han confirmado: revísalas en la página Pantallas}}"
     }
   },
   "auth": {
@@ -1350,7 +1356,8 @@
           "ready": "Tus alertas están listas.",
           "readyHint": "Las alertas se envían desde el botón Emergencia, nunca desde esta página.",
           "stepDone": "Listo",
-          "stepTodo": "Pendiente"
+          "stepTodo": "Pendiente",
+          "stepsDone": "Los dos pasos están hechos. Revisa lo que falta en el resumen de preparación de abajo."
         },
         "practice": {
           "title": "Practica con un simulacro",
@@ -1473,6 +1480,7 @@
         "systemDesc": "Direcciones y número de compilación, por si el soporte de VenueOS los pide.",
         "apiKeysTitle": "Claves de API",
         "apiKeysDesc": "Tokens Bearer para la API REST. Un token se muestra una sola vez, al crearlo.",
+        "apiKeysHumanOnly": "Las claves de API tampoco pueden cambiar el contenido de las alertas, su cableado ni los planos: eso también requiere una persona con sesión iniciada.",
         "webhooksTitle": "Webhooks",
         "webhooksDesc": "POST salientes firmados. El secreto de firma se muestra una sola vez, al crearlo.",
         "docsTitle": "Guías",
@@ -2270,7 +2278,7 @@
     "retry": "Reintentar",
     "activeEmergency": "Emergencia activa",
     "emergencyAlertActive": "Alerta de emergencia activa",
-    "emergencyOverrideAll": "Todas las pantallas muestran la anulación de emergencia.",
+    "emergencyOverrideAll": "Se envió una alerta de emergencia a todas las pantallas.",
     "emergencyConsole": "Consola de emergencia",
     "itemsNeedAttention": "{count, plural, one {# elemento requiere atención} other {# elementos requieren atención}}",
     "allSystemsNormal": "Todo funciona con normalidad",

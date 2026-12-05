@@ -34,7 +34,8 @@ jest.mock('@/actions/trigger-emergency', () => ({
 const TARGETS = { tenantId: 't1', tenantName: 'Lincoln High', allScreensCount: 24, groups: [], screens: [] };
 // Once an alert has been sent, the server lists it as live (so the page's
 // all-clear watch sees it on, exactly as in production).
-const LIVE_TENANT_ALERT = {
+// Typed as the API's shape so a case can add the newer fields (confirmedCount).
+const LIVE_TENANT_ALERT: ActiveAlert = {
   alertId: null, scopeType: 'tenant', scopeId: 't1', targetName: 'Lincoln High', tenantId: 't1',
   tenantName: 'Lincoln High', type: 'LOCKDOWN', severity: 'CRITICAL', isDrill: false,
   screenCount: 24, showingCount: null, triggeredAt: null,
@@ -53,6 +54,7 @@ import { usePanicLayout, PANIC_WIDE_LANDSCAPE_QUERY, type PanicLayout } from '@/
 import { SHORT_LANDSCAPE_QUERY } from '@/hooks/use-short-landscape';
 import { SHORT_PANIC_SCREEN_QUERY } from '@/hooks/use-short-panic-screen';
 import { useUIStore } from '@/store/ui-store';
+import type { ActiveAlert } from '@/lib/emergency-target';
 import { __resetSessionRefreshState } from '@/lib/session-client';
 
 const TEACHER = {
@@ -1294,5 +1296,80 @@ describe('9 — a click with no press of its own: arm, then confirm', () => {
       if (defaultActive) fetchActiveAlerts.mockImplementation(defaultActive);
       allClearEmergency.mockReset();
     }
+  });
+});
+
+// 2026-12-02 — after the send, /panic says how far the alert got, from the
+// all-clear read it already makes: "Sent to 24 screens · 21 confirmed
+// showing". That read runs only while the page is visible.
+describe('10 — how far the alert got', () => {
+  const setVisibility = (v: 'visible' | 'hidden') => {
+    Object.defineProperty(document, 'visibilityState', { value: v, configurable: true });
+  };
+  afterEach(() => {
+    setVisibility('visible');
+    fetchActiveAlerts.mockImplementation(async () =>
+      broadcastEmergency.mock.results.some((r) => r.type === 'return') ? [LIVE_TENANT_ALERT] : [],
+    );
+  });
+
+  async function sendLockdown() {
+    act(() => {
+      useUIStore.setState({ token: 'tab.jwt', user: TEACHER as never });
+    });
+    broadcastEmergency.mockResolvedValue({ success: true, overrideId: 'ovr_9' });
+    render(<MobilePanicPage />);
+    await flush();
+    await hold(lockdown());
+    await flush();
+    expect(screen.getByText(/Broadcasted/i)).toBeInTheDocument();
+  }
+
+  it('shows "Sent to N screens · X confirmed showing" for the alert it sent', async () => {
+    fetchActiveAlerts.mockImplementation(async () =>
+      broadcastEmergency.mock.results.some((r) => r.type === 'return')
+        ? [{ ...LIVE_TENANT_ALERT, confirmedCount: 21, triggeredAt: new Date().toISOString() }]
+        : [],
+    );
+    await sendLockdown();
+    await act(async () => {
+      jest.advanceTimersByTime(5000);
+    });
+    await flush();
+    expect(screen.getByTestId('panic-sent-delivery')).toHaveTextContent('Sent to 24 screens · 21 confirmed showing');
+  });
+
+  it('an older server with no count: says where it was sent, claims nothing about the glass', async () => {
+    fetchActiveAlerts.mockImplementation(async () =>
+      broadcastEmergency.mock.results.some((r) => r.type === 'return') ? [LIVE_TENANT_ALERT] : [],
+    );
+    await sendLockdown();
+    await act(async () => {
+      jest.advanceTimersByTime(5000);
+    });
+    await flush();
+    const line = screen.getByTestId('panic-sent-delivery');
+    expect(line).toHaveTextContent('Sent to 24 screens');
+    expect(line).not.toHaveTextContent(/confirmed/);
+  });
+
+  it('a hidden page makes no read; coming back reads at once', async () => {
+    fetchActiveAlerts.mockImplementation(async () =>
+      broadcastEmergency.mock.results.some((r) => r.type === 'return') ? [LIVE_TENANT_ALERT] : [],
+    );
+    await sendLockdown();
+    setVisibility('hidden');
+    fetchActiveAlerts.mockClear();
+    await act(async () => {
+      jest.advanceTimersByTime(30_000);
+    });
+    await flush();
+    expect(fetchActiveAlerts).not.toHaveBeenCalled();
+    setVisibility('visible');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await flush();
+    expect(fetchActiveAlerts).toHaveBeenCalledTimes(1);
   });
 });

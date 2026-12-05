@@ -194,6 +194,8 @@ import { withTimeout } from '../health/with-timeout';
 // SDW-01 (2026-11-23): metadata only. The two device emergency reads keep
 // answering a screen with no tenant exactly as before ("nothing active").
 import { AllowUnpairedDevice } from '../security/allow-unpaired-device.decorator';
+// 2026-12-02 — "Sent to N screens · X confirmed showing": X from paint proofs.
+import { confirmedShowingCount, type PaintProofRow } from './alert-delivery';
 
 /** A kept location as read, with its parent (review round 3: one entry per alert). */
 type KeptTenantRow = KeptTenantAlert & { parentId: string | null };
@@ -3438,16 +3440,19 @@ export class EmergencyController {
       }),
       this.prisma.client.screen.findMany({
         where: { tenantId: { in: subtreeIds } },
-        select: { id: true, name: true, tenantId: true },
+        // 2026-12-02 — plus each screen's render proof, for "X confirmed
+        // showing" (alert-delivery.ts). Same query, two more columns.
+        select: { id: true, name: true, tenantId: true, lastRenderedHash: true, lastRenderedAt: true },
       }),
       this.overrideRowsFor({ in: visibleIds }),
     ]);
 
     const tenants = new Map<string, any>((tenantRows as any[]).map((t) => [t.id, t]));
     const screenName = new Map<string, string>((screenRows as any[]).map((s) => [s.id, s.name]));
+    const paintProof = new Map<string, PaintProofRow>((screenRows as any[]).map((s) => [s.id, s]));
     const isActive = (t: any) => !!t?.emergencyStatus && t.emergencyStatus !== 'INACTIVE';
     /** Screens an alert on tenant `tid` reaches: it and everything below it. */
-    const subtreeScreenCount = (tid: string): number => {
+    const subtreeScreenIds = (tid: string): string[] => {
       const inSubtree = (id: string | null | undefined): boolean => {
         for (let hop = 0, cur = id; cur && hop < 8; hop++) {
           if (cur === tid) return true;
@@ -3455,7 +3460,7 @@ export class EmergencyController {
         }
         return false;
       };
-      return (screenRows as any[]).filter((s) => inSubtree(s.tenantId)).length;
+      return (screenRows as any[]).filter((s) => inSubtree(s.tenantId)).map((s) => s.id as string);
     };
 
     const alerts: any[] = [];
@@ -3515,6 +3520,7 @@ export class EmergencyController {
     for (const tid of tenantWideIds) {
       const t = tenants.get(tid);
       const raisedAt = t?.emergencyTriggeredAt;
+      const reached = subtreeScreenIds(tid);
       alerts.push({
         // 2026-11-21 (EMG-01) — the trigger's overrideId, written with the
         // status. The dashboard and /panic send it back on the all-clear, and
@@ -3534,8 +3540,10 @@ export class EmergencyController {
         severity: t?.emergencyStatus ?? null,
         // 2026-10-10 — a drill, so the dashboard and /panic can say so.
         isDrill: t?.emergencyIsDrill === true,
-        screenCount: subtreeScreenCount(tid),
+        screenCount: reached.length,
         showingCount: null,
+        // 2026-12-02 — of those screens, how many PROVED they show it.
+        confirmedCount: confirmedShowingCount(reached, paintProof, raisedAt ?? null),
         triggeredAt:
           raisedAt instanceof Date
             ? raisedAt.toISOString()
@@ -3616,6 +3624,8 @@ export class EmergencyController {
           isDrill: a.isDrill === true,
           screenCount: a.screens.size,
           showingCount: a.showingCount,
+          // 2026-12-02 — of those screens, how many PROVED they show it.
+          confirmedCount: confirmedShowingCount(a.screens, paintProof, a.triggeredAt ?? null),
           triggeredAt: a.triggeredAt,
           clearScopeType: targetGone ? 'device' : a.scopeType,
           clearScopeId: targetGone ? anyScreen : a.scopeId,

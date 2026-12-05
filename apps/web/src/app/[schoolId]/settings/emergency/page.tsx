@@ -85,6 +85,7 @@ import { PanicContentEditor } from '@/components/settings/PanicContentEditor';
 // Drill log pairing (pure; a page file may export nothing but its page).
 import { drillDuration, pairDrillLog, type AuditRow, type DrillLogEntry } from '@/lib/drill-log';
 import { EmergencyReadinessCard, useEmergencyReadiness } from '@/components/emergency/EmergencyReadinessCard';
+import { displayedReadinessVerdict, type ReadinessVerdict } from '@/components/emergency/readinessVerdict';
 import { AlertTypeRail } from '@/components/emergency/AlertTypeRail';
 import { EmbeddedFloorPlanView } from '@/components/floor-plans/EmbeddedFloorPlanView';
 import { selectionAfterPlans } from '@/components/floor-plans/plan-selection';
@@ -208,7 +209,7 @@ function EmergencyEditor({ schoolId }: { schoolId: string }) {
       setSectionStatus('emergency', null);
       return;
     }
-    const verdict = readiness.data.verdict;
+    const verdict = displayedReadinessVerdict(readiness.data);
     setSectionStatus(
       'emergency',
       verdict === 'NOT_CONFIGURED' ? 'error' : verdict === 'NEEDS_ATTENTION' ? 'attention' : null,
@@ -311,7 +312,7 @@ function SetupSteps({
   schoolId: string;
   capabilityOn: boolean;
   loading: boolean;
-  readiness: { items?: Array<{ key: string; status: string; params?: Record<string, number> }> } | undefined;
+  readiness: { verdict?: ReadinessVerdict; items?: Array<{ key: string; status: string; params?: Record<string, number> }> } | undefined;
   readinessLoading: boolean;
 }) {
   const t = useTranslations();
@@ -321,6 +322,11 @@ function SetupSteps({
   const step1Done = capabilityOn;
   const step2Done = capabilityOn && staff?.status === 'ok';
   const allDone = step1Done && step2Done;
+  // 2026-12-02 — "Your alerts are ready." only on the READY verdict, read the
+  // way the readiness card reads it: senders alone never make it ready while
+  // no screen is online to receive an alert.
+  const ready = allDone && !!readiness?.verdict
+    && displayedReadinessVerdict({ verdict: readiness.verdict, items: readiness.items }) === 'READY';
   const step2Body = !capabilityOn
     ? t('settings.cc.emergency.setup.step2None')
     : readinessLoading || !staff
@@ -339,12 +345,17 @@ function SetupSteps({
     >
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <h3 id={`${ANCHORS.setup}-heading`} className="text-[14px] font-semibold text-slate-900">
-          {allDone ? t('settings.cc.emergency.setup.ready') : t('settings.cc.emergency.setup.title')}
+          {ready ? t('settings.cc.emergency.setup.ready') : t('settings.cc.emergency.setup.title')}
         </h3>
-        {allDone && (
+        {ready && (
           <span className="inline-flex items-center gap-1 text-[12px] font-medium text-emerald-700">
             <CheckCircle2 className="w-4 h-4" aria-hidden />
             {t('settings.cc.emergency.setup.readyHint')}
+          </span>
+        )}
+        {allDone && !ready && !readinessLoading && (
+          <span data-testid="emergency-setup-steps-done" className="text-[12px] font-medium text-slate-600">
+            {t('settings.cc.emergency.setup.stepsDone')}
           </span>
         )}
       </div>

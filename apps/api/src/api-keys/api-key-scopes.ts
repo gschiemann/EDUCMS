@@ -55,6 +55,18 @@
  * These are identity, credential and tenant-security surfaces; they belong to
  * a signed-in human. Do not add a scope family that maps onto one of them.
  *
+ * Alert configuration is refused the same way for WRITES (2026-12-02,
+ * `auth/api-key-alert-config.ts`), although its routes sit inside the
+ * `content` and `screens` families: the tenant's alert boards
+ * (/api/v1/panic-content), alert media (/api/v1/assets/emergency-upload), a
+ * screen's emergency and drill content and GPIO relays
+ * (/api/v1/screens/:id/emergency-content, /gpio-set), panic-button wiring
+ * (`config.wiring` / `config.gpioState` / `hardwareModel` on PUT
+ * /api/v1/screens/:id), floor plans (/api/v1/floor-plans), the tenant's alert
+ * settings, and any playlist, board or media file that is alert content —
+ * including a playlist whose fleet copy at a location is that location's alert
+ * content (publish-to-fleet rewrites the copy). Reads are unchanged.
+ *
  * ── EMERGENCY IS NOT A SCOPE, ON PURPOSE ──────────────────────────────────
  * There is no `emergency:*` here and there must not be one. A district-wide
  * lockdown is a life-safety action that requires a human identity with a live

@@ -98,15 +98,15 @@
       "sendingTo": "正在发送：{summary}…"
     },
     "overlay": {
-      "srAlert": "紧急状态已激活。所有屏幕已锁定并显示紧急覆盖广播，常规排程已暂停。若要恢复常规排程，请输入 CLEAR 并授权解除信号。",
+      "srAlert": "紧急状态已激活。紧急警报已发送到所有屏幕，常规排程已暂停。若要恢复常规排程，请输入 CLEAR 并授权解除信号。",
       "title": "紧急状态已激活",
-      "desc": "所有屏幕已锁定并显示紧急覆盖广播，常规排程已暂停。",
+      "desc": "紧急警报已发送到所有屏幕，常规排程已暂停。",
       "authLabel": "解除授权",
       "authHint": "若要恢复常规排程，请输入 <b>CLEAR</b> 并授权解除信号。",
       "placeholder": "输入 CLEAR",
       "submitting": "正在提交…",
       "terminate": "结束紧急状态（解除警报）",
-      "descScoped": "部分屏幕正在显示紧急警报，其他屏幕照常播放。",
+      "descScoped": "紧急警报已发送到部分屏幕，其他屏幕照常播放。",
       "srAlertScoped": "部分屏幕处于紧急状态。要结束警报，请选择该警报，输入 CLEAR 并授权解除信号。",
       "alertsTitle": "当前警报",
       "chooseAlert": "选择要结束的警报",
@@ -381,14 +381,14 @@
       "announceModeDrill": "演习模式。下一条警报将是演练。",
       "announceModeLive": "真实模式。下一条警报将是真实紧急情况。",
       "overlayTitle": "演习进行中",
-      "overlayDesc": "屏幕正在显示带有“演习”横幅的演习内容。这是演练，不是真实紧急情况。",
-      "overlaySr": "紧急演习进行中。屏幕正在显示演习内容。要结束演习，请输入 CLEAR 并授权解除警报。",
+      "overlayDesc": "演习内容已发送到屏幕，并带有“演习”横幅。这是演练，不是真实紧急情况。",
+      "overlaySr": "紧急演习进行中。演习内容已发送到屏幕。要结束演习，请输入 CLEAR 并授权解除警报。",
       "terminate": "结束演习（解除警报）",
       "playerBanner": "演习 — 这是演习",
       "playerBannerSub": "演练 · 并非真实紧急情况",
       "inProgress": "演习进行中",
       "viewDrill": "查看演习",
-      "dashboardDesc": "屏幕正在显示带有“演习”横幅的演习内容。仅为演练，不是真实紧急情况。",
+      "dashboardDesc": "演习内容已发送到屏幕，并带有“演习”横幅。仅为演练，不是真实紧急情况。",
       "confirmAria": "输入 {word} 以确认，然后按回车键或点击开始演习按钮。"
     },
     "holdAlt": {
@@ -408,6 +408,12 @@
       "expired": "未发送。确认窗口在 30 秒无响应后已关闭。",
       "endCancelled": "已取消。警报仍在进行。",
       "endExpired": "警报仍在进行。确认窗口在 30 秒无响应后已关闭。"
+    },
+    "delivery": {
+      "sentConfirmed": "已发送到 {total} 块屏幕 · {confirmed} 块已确认正在显示",
+      "sentUnknown": "已发送到 {total} 块屏幕",
+      "sentNone": "没有屏幕设置为接收此警报",
+      "overdue": "{count} 块屏幕尚未确认——请在“屏幕”页面检查"
     }
   },
   "auth": {
@@ -1350,7 +1356,8 @@
           "ready": "您的警报已就绪。",
           "readyHint": "警报通过“紧急警报”按钮发送，绝不会从此页面发送。",
           "stepDone": "已完成",
-          "stepTodo": "待完成"
+          "stepTodo": "待完成",
+          "stepsDone": "两个步骤都已完成。请在下方的就绪摘要中查看仍需处理的事项。"
         },
         "practice": {
           "title": "进行演习",
@@ -1473,6 +1480,7 @@
         "systemDesc": "地址和版本号，以备 VenueOS 支持人员询问。",
         "apiKeysTitle": "API 密钥",
         "apiKeysDesc": "调用 REST API 的 Bearer 令牌。令牌只在创建时显示一次。",
+        "apiKeysHumanOnly": "API 密钥也不能更改警报内容、警报接线或平面图——这些操作同样需要已登录的人员。",
         "webhooksTitle": "Webhook",
         "webhooksDesc": "带签名的出站 POST。签名密钥只在创建时显示一次。",
         "docsTitle": "指南",
@@ -2270,7 +2278,7 @@
     "retry": "重试",
     "activeEmergency": "紧急状态激活中",
     "emergencyAlertActive": "紧急警报已激活",
-    "emergencyOverrideAll": "所有屏幕正在显示紧急覆盖内容。",
+    "emergencyOverrideAll": "紧急警报已发送到所有屏幕。",
     "emergencyConsole": "紧急控制台",
     "itemsNeedAttention": "{count} 项需要处理",
     "allSystemsNormal": "一切正常",

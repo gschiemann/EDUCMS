@@ -60,7 +60,7 @@ const fleet = {
 const DRILL_ALERT = {
   alertId: 'ovr_confirm_e2e', scopeType: 'tenant', scopeId: HQ, targetName: location.name, tenantId: HQ,
   tenantName: location.name, type: 'LOCKDOWN', severity: 'CRITICAL', screenCount: 1, showingCount: 1,
-  triggeredAt: new Date().toISOString(), isDrill: true,
+  confirmedCount: 1, triggeredAt: new Date().toISOString(), isDrill: true,
 };
 
 interface World {
@@ -308,6 +308,9 @@ async function drillWithTrailingSpace(page: Page, world: World, trigger: Locator
   const overlay = page.getByTestId('emergency-overlay');
   await expect(overlay).toBeVisible();
   await expect(overlay).toHaveAttribute('data-drill', 'true');
+  // 2026-12-02 — the overlay says what the screens proved, from the list it
+  // already reads: where the drill went and how many confirmed showing it.
+  await expect(page.getByTestId('emergency-alert-delivery')).toHaveText('Sent to 1 screen · 1 confirmed showing');
   const clear = page.locator('#all-clear-input');
   const end = page.getByTestId('emergency-overlay-terminate');
   await expect(end).toHaveText(/End Drill/);
