@@ -30,7 +30,7 @@ If you have more than a few screens, create **Screen Groups** (for example "Fron
 
 ## 3. Pick a template (or build one)
 
-VenueOS ships with a large library of ready-made templates, and **each industry gets its own gallery** designed for it — a restaurant sees menu and promo boards, a gym sees class and training boards, a sports venue sees scoreboards, a school sees welcome and schedule boards, and so on. Across all industries the catalogue is 480+ layouts plus 280+ ready-made boards, and your gallery opens on the set for your workspace's industry.
+VenueOS ships with a large library of ready-made templates, and **each industry gets its own gallery** designed for it — a restaurant sees menu and promo boards, a gym sees class and training boards, a sports venue sees scoreboards, a school sees welcome and schedule boards, and so on. Your gallery opens on the set for your workspace's industry.
 
 Open **Templates** in the sidebar, click any template to preview it, then click **Customize**. This creates a copy you can rename, recolor, and rearrange — the ready-made original stays untouched.
 

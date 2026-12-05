@@ -368,6 +368,12 @@ describe('help articles — how a customer starts today', () => {
     }
   });
 
+  it('types no catalogue count (they drift; the gallery itself is the count)', () => {
+    for (const a of articles) {
+      expect({ slug: a.slug, count: /\d{2,}\+ (ready-made )?(layouts|templates|boards)/.test(a.body) }).toEqual({ slug: a.slug, count: false });
+    }
+  });
+
   it('getting-started step 1 starts from the set-up link, with a way in for someone without one', () => {
     const gs = articles.find((a) => a.slug === 'getting-started')!;
     expect(gs.body).toMatch(/set-up link/);
