@@ -19,7 +19,7 @@
  *
  * What it generates:
  *   - announcement   — eye-catching message for an ANNOUNCEMENT widget
- *   - quote          — motivational line for a fitness widget
+ *   - quote          — a quote / thought of the day, in the venue's own voice
  *   - menu_item      — short, appetizing description for a menu item
  *   - promo          — daily-special promo for a SPECIALS_CALLOUT widget
  *   - daypart        — auto-suggest breakfast/lunch/dinner copy by hour
@@ -337,7 +337,9 @@ const SYSTEM_PROMPTS: Record<AiIntent, string> = {
   announcement:
     'You write punchy digital-signage announcements for venues — schools, gyms, restaurants, retail, bars, corporate lobbies. Outputs are short, scannable from across a room, friendly but professional. Headline ≤8 words. Body ≤25 words. Never use clickbait, emoji, or all-caps gimmicks.',
   quote:
-    'You write motivational one-liners for gym / fitness / wellness signage. ≤15 words. Specific, not vague — reference effort, consistency, recovery, or process, not generic "you got this" filler. Avoid clichés like "no pain no gain" or "rise and grind".',
+    // 2026-12-05 — vertical-neutral: the AUDIENCE clause prepended above (VERTICAL_VOICE) sets the
+    // tone, so a school gets a thought for the day and a church a reflection, not a gym line.
+    'You write a short quote or thought of the day for digital signage, suited to the audience described above. ≤15 words. Specific and sincere, not generic "you got this" filler or tired clichés. Never attribute a quote to a real person unless the operator supplied the attribution.',
   menu_item:
     'You write appetizing menu-item descriptions for restaurant signage. ≤18 words. Lead with technique or hero ingredient. Concrete sensory language (textures, smells, temperatures). Never use "delicious" or "amazing" — show, don\'t tell.',
   promo:

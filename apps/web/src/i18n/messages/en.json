@@ -9107,5 +9107,45 @@
     "iconPlay": "Play",
     "iconImage": "Image",
     "iconSparkles": "Sparkles"
+  },
+  "aiCopy": {
+    "placeholders": {
+      "announcement": {
+        "school": "Picture day is Thursday — order forms due Wednesday, retakes in two weeks",
+        "worship": "Fall potluck after the 10:30 service Sunday — bring a dish to share, all welcome",
+        "food": "Patio opens for the season Friday — new spring cocktails, reservations open now",
+        "retail": "Spring sale starts Saturday — 20% off outerwear, open 9am-9pm all weekend",
+        "fitness": "New 6am HIIT class starts Monday — 12 spots, book in the app",
+        "sports": "Gates open at 5:30 for Friday's home opener — clear bag policy in effect",
+        "workplace": "Quarterly all-hands Thursday at 2pm in the main auditorium — remote link in your calendar",
+        "healthcare": "Flu shots this week, no appointment needed, 8am-4pm at the front desk",
+        "general": "Closed Monday for the holiday — regular hours resume Tuesday at 9am"
+      },
+      "quote": {
+        "school": "Audience: middle school students. Theme: kindness and trying again.",
+        "worship": "Audience: our congregation. Theme: gratitude this Thanksgiving week.",
+        "food": "Audience: regulars at our neighborhood cafe. Theme: slowing down for good food.",
+        "retail": "Audience: shoppers in our boutique. Theme: personal style.",
+        "fitness": "Audience: cardio floor regulars. Theme: consistency over intensity.",
+        "sports": "Audience: fans on game day. Theme: team pride and showing up.",
+        "workplace": "Audience: employees in our lobby. Theme: teamwork.",
+        "healthcare": "Audience: patients in our waiting room. Theme: calm and encouragement.",
+        "general": "Audience: our visitors. Theme: a warm welcome."
+      },
+      "ticker": {
+        "school": "Early dismissal Wednesday at 1pm. Basketball tryouts Monday. Library open until 5.",
+        "worship": "Services Sunday 9am and 11am. Youth group Wednesdays 7pm. Food drive all month.",
+        "food": "Open 11am-10pm daily. Happy hour 4-6pm. Ask about our gluten-free menu.",
+        "retail": "Free returns within 30 days. Ask about our loyalty card. Open until 9pm.",
+        "fitness": "Hours: open 6am-10pm weekdays, 7am-11pm weekends. Wifi: VenueGuest. Welcome!",
+        "sports": "Concessions at sections 104 and 212. Clear bags only. Next home game Saturday 7pm.",
+        "workplace": "Visitors sign in at reception. Cafeteria open 11:30-1:30. Wifi: GuestNet.",
+        "healthcare": "Check in at the front desk. Pharmacy open until 6pm. Wifi: PatientGuest.",
+        "general": "Open 9am-6pm daily. Wifi: VenueGuest. Welcome!"
+      },
+      "menu_item": "Dish: smoked brisket sandwich with pickled red onion + horseradish aioli on brioche",
+      "promo": "Today only — happy hour wine glasses are $8 from 4-6pm, charcuterie board half-off",
+      "daypart": "Brunch menu drop — bottomless mimosas back this Sunday, new shakshuka"
+    }
   }
 }

@@ -1056,6 +1056,15 @@ describe('AiService — Slice 1b brand voice + add/delete intent', () => {
     expect(system).toContain('plainspoken and warm');
   });
 
+  it('a quote for a school is written for the school — the base prompt names no gym', async () => {
+    dispatchMock.mockResolvedValue({ raw: JSON.stringify([{ text: 'Hi' }]) });
+    const { service } = buildService(makeFakeRedisClient());
+    await service.generate({ tenantId: 't1', intent: 'quote', context: 'theme: kindness', vertical: 'K12' } as any);
+    const system = String(dispatchMock.mock.calls[0][1].system);
+    expect(system).toContain('K-12 school');
+    expect(system).not.toMatch(/gym|fitness|wellness/i);
+  });
+
   it('omits the brand-voice clause when the tenant has none set', async () => {
     dispatchMock.mockResolvedValue({ raw: JSON.stringify([{ text: 'Hi' }]) });
     const { service } = buildService(makeFakeRedisClient());

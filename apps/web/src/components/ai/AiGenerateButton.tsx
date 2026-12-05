@@ -66,14 +66,37 @@ const INTENT_LABELS: Record<AiIntent, string> = {
   ticker: 'ticker line',
 };
 
-const INTENT_PLACEHOLDERS: Record<AiIntent, string> = {
-  announcement: 'Spring break next week — final school day Friday, lunch served as usual',
-  quote: 'Audience: cardio floor regulars. Theme: consistency over intensity.',
-  menu_item: 'Dish: smoked brisket sandwich with pickled red onion + horseradish aioli on brioche',
-  promo: 'Today only — happy hour wine glasses are $8 from 4-6pm, charcuterie board half-off',
-  daypart: 'Brunch menu drop — bottomless mimosas back this Sunday, new shakshuka',
-  ticker: 'Hours: open 6am-10pm weekdays, 7am-11pm weekends. Wifi: VenueGuest. Welcome!',
+/**
+ * The example in the "What's this about?" box, per intent AND per customer type (2026-12-05) — a
+ * principal asking for a quote saw "Audience: cardio floor regulars". The three intents mounted in
+ * the editor (announcement, quote, ticker) have an example per vertical group; menu_item / promo /
+ * daypart are restaurant copy by nature and keep one each. Text lives in `aiCopy.placeholders`.
+ */
+export type PlaceholderGroup =
+  | 'school' | 'worship' | 'food' | 'retail' | 'fitness' | 'sports' | 'workplace' | 'healthcare' | 'general';
+
+const VERTICAL_PLACEHOLDER_GROUP: Record<string, PlaceholderGroup> = {
+  K12: 'school',
+  WORSHIP: 'worship',
+  RESTAURANT: 'food',
+  QSR: 'food',
+  BAR: 'food',
+  HOSPITALITY: 'food',
+  RETAIL: 'retail',
+  FASHION: 'retail',
+  GYM: 'fitness',
+  FITNESS: 'fitness',
+  SPORTS: 'sports',
+  CORPORATE: 'workplace',
+  HEALTHCARE: 'healthcare',
 };
+
+/** Pure: the translation key of the example for this intent and tenant. Unknown industry → 'general'. */
+export function intentPlaceholderKey(intent: AiIntent, vertical: string | null | undefined, verticalKnown = true): string {
+  if (intent === 'menu_item' || intent === 'promo' || intent === 'daypart') return intent;
+  const group = (verticalKnown && vertical && VERTICAL_PLACEHOLDER_GROUP[vertical.toUpperCase()]) || 'general';
+  return `${intent}.${group}`;
+}
 
 interface AiOption { text: string; tag?: string }
 
@@ -278,6 +301,7 @@ function AiGenerateModal({
 }) {
   const tenantCopy = useTenantCopy();
   const tAi = useTranslations('aiBoards');
+  const tPlaceholder = useTranslations('aiCopy.placeholders');
   const [context, setContext] = useState(defaultContext ?? '');
   const [tone, setTone] = useState<'energetic' | 'elegant' | 'playful' | 'serious' | 'casual'>('casual');
   const [running, setRunning] = useState(false);
@@ -519,7 +543,7 @@ function AiGenerateModal({
               ref={textareaRef}
               value={context}
               onChange={(e) => setContext(e.target.value)}
-              placeholder={INTENT_PLACEHOLDERS[intent]}
+              placeholder={tPlaceholder(intentPlaceholderKey(intent, tenantCopy.vertical, tenantCopy.verticalKnown))}
               rows={3}
               className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400"
             />
