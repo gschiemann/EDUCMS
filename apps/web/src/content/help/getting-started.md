@@ -2,18 +2,20 @@
 title: Getting started with VenueOS
 category: Getting Started
 updated: 2026-10-26
-excerpt: A 10-minute walkthrough from creating your workspace to showing content on your first screen.
+excerpt: A 10-minute walkthrough from opening your workspace to showing content on your first screen.
 ---
 
 # Getting started with VenueOS
 
-Welcome! This guide will get your first screen running in about 10 minutes. You'll create an account, pair a screen, and schedule a playlist.
+Welcome! This guide will get your first screen running in about 10 minutes. You'll open your workspace, pair a screen, and schedule a playlist.
 
-## 1. Create your workspace
+## 1. Open your workspace
 
-Go to **venue-os.app/signup** and sign up with your work email. Pick your **industry** — school, restaurant, gym, sports venue, retail, office, and more — and VenueOS tailors the templates, categories, and defaults to your world (see the *Industries* guide). Your account becomes a *workspace* that holds every screen, template, and user for your location; groups with multiple locations (a district, a chain, a franchise) can add child locations under a parent later.
+We create your workspace for you and email you a one-time **set-up link**. Open it and press **Get started**, then choose your own sign-in email, a password and two-step sign-in (see *Signing in*). After that, sign in any time at **venue-os.app/login**. No link yet? Email **sales@venue-os.app** and we'll set you up.
 
-You'll be the admin of your workspace when you sign up yourself. Teammates you invite later start as **Editors** by default and can be upgraded (see *Inviting staff and assigning roles*).
+Your workspace is set to your **industry** — school, restaurant, gym, sports venue, retail, office, and more — and VenueOS tailors the templates, categories, and defaults to your world (see the *Industries* guide). It holds every screen, template, and user for your location; groups with multiple locations (a district, a chain, a franchise) can add child locations under a parent later.
+
+The person who opens the set-up link is the administrator of the workspace. Teammates you invite later start as **Editors** by default and can be upgraded (see *Inviting staff and assigning roles*).
 
 ## 2. Add your first screen
 
