@@ -3088,6 +3088,16 @@ describe('AiService — our key: failover + the truth when our key is the proble
     expect(JSON.stringify(err.getResponse())).not.toMatch(/credit balance|platform\.openai\.com|ChatGPT/i);
   });
 
+  it('our key out of credit tells the owner (PlatformAiKeyAlert), not only the log', async () => {
+    delete process.env.ANTHROPIC_API_KEY;
+    dispatchMock.mockImplementation(async (_p: any, input: any) => (input.maxTokens === 500 ? { raw: '{}', model: input.model } : creditGone));
+    const { service } = buildService(makeFakeRedisClient());
+    const report = jest.fn(() => true);
+    (service as any).platformKeyAlert = { report };
+    await service.generateDesignerBoardCandidates({ tenantId: 't1', prompt: 'coffee menu' }).catch((e) => e);
+    expect(report).toHaveBeenCalledWith('openai', 'out-of-credit', 'AI generation');
+  });
+
   it('a TENANT key never fails over to another vendor — their vendor, their choice', async () => {
     tenantsById.set('t1', { id: 't1', aiProvider: 'openai', aiKeyEncrypted: 'enc', aiModel: 'premium' });
     jest.spyOn(require('./ai-key-cipher'), 'openAiKey').mockReturnValue('sk-openai-tenant');

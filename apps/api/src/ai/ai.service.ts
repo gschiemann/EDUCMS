@@ -28,6 +28,7 @@
 
 import { Injectable, Logger, BadRequestException, ServiceUnavailableException, HttpException, HttpStatus, Optional } from '@nestjs/common';
 import { randomUUID, createHash } from 'crypto';
+import { PlatformAiKeyAlert } from './platform-ai-key-alert.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../realtime/redis.service';
 import { SupabaseStorageService } from '../storage/supabase-storage.service';
@@ -540,6 +541,9 @@ export class AiService {
     // the two above: specs that build this service by hand get the env-driven default, which is
     // OFF without RENDERER_URL.
     @Optional() private readonly designerRendererClient?: DesignerRendererClient,
+    // 2026-12-05 — owner email when OUR key is out of credit or rejected (throttled, kill switch
+    // AI_PLATFORM_KEY_ALERT_DISABLED). @Optional like the above: hand-built specs send nothing.
+    @Optional() private readonly platformKeyAlert?: PlatformAiKeyAlert,
   ) {}
 
   private defaultDesignerRenderer?: DesignerRendererClient;
@@ -1546,6 +1550,7 @@ export class AiService {
       this.logger.error(
         `PLATFORM AI KEY PROBLEM: our ${resolved.provider} key answered ${out.errorStatus}${quotaErr ? ' (out of credit)' : ' (rejected)'} — every tenant on our key is affected`,
       );
+      this.platformKeyAlert?.report(resolved.provider, quotaErr ? 'out-of-credit' : 'rejected', 'AI generation');
       throw new HttpException(
         {
           message: 'AI is temporarily unavailable. Try again in a few minutes.',
