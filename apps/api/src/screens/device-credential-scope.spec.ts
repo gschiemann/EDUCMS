@@ -132,6 +132,11 @@ function setup(initial: Row = {}) {
       }),
     },
     screenEvent: { create: jest.fn(async () => ({})) },
+    // A claim by a new owner starts the row clean (screen-ownership-reset.ts):
+    // it removes the per-screen alert row raised by another organisation and
+    // the previous owner's device inventory report. Neither exists here.
+    screenEmergencyOverride: { deleteMany: jest.fn(async () => ({ count: 0 })) },
+    screenDeviceInventory: { deleteMany: jest.fn(async () => ({ count: 0 })) },
     $queryRaw: jest.fn(async () => (row.tenantId ? [{ id: row.id }] : [])),
   };
   client.$transaction = jest.fn((work: (tx: any) => Promise<unknown>) => work(client));
@@ -335,8 +340,10 @@ describe('1. the pairing code belongs to one holder', () => {
     expect(exchanged.claims.prepair).toBeUndefined();
     expect(isUnprovenDeviceClaim(exchanged.claims)).toBe(false);
     expect(t.row.authState).toBe('PROVEN');
-    expect(t.audit.map((a) => a.action)).toEqual(['SCREEN_PAIRED', 'SCREEN_TOKEN_RENEWED']);
-    expect(t.audit[1]).toMatchObject({ tenantId: TENANT, priorTokenStatus: 'valid-grace', presentedCredentialEpoch: 5 });
+    // A row with no known owner starts clean on its claim (screen-ownership-reset.ts),
+    // which writes its own audit row before the pair.
+    expect(t.audit.map((a) => a.action)).toEqual(['SCREEN_OWNER_STATE_RESET', 'SCREEN_PAIRED', 'SCREEN_TOKEN_RENEWED']);
+    expect(t.audit[2]).toMatchObject({ tenantId: TENANT, priorTokenStatus: 'valid-grace', presentedCredentialEpoch: 5 });
 
     // …and the credential it now holds is admitted as the paired screen.
     await expect(t.admit(exchanged.deviceToken)).resolves.toMatchObject({ ok: true, tenantId: TENANT });
