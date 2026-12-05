@@ -24,7 +24,33 @@
     "help": "Help and support",
     "ownerConsole": "Owner console",
     "broadcast": "Broadcast",
-    "classicNavigation": "Use classic navigation"
+    "classicNavigation": "Use classic navigation",
+    "primaryNavigation": "Primary navigation"
+  },
+  "pageTitle": {
+    "dashboard": "Dashboard",
+    "screens": "Screens",
+    "syncCalibrate": "Calibrate sync",
+    "assets": "Assets",
+    "assetReview": "Review uploads",
+    "templates": "Templates",
+    "templateEditor": "Template editor",
+    "templateImports": "Template imports",
+    "playlists": "Playlists",
+    "playlist": "Playlist",
+    "sports": "Sports",
+    "game": "Game",
+    "sponsors": "Sponsors",
+    "menu": "Menu",
+    "settings": "Settings",
+    "reviews": "Reviews",
+    "account": "My account",
+    "activity": "Activity",
+    "broadcast": "Broadcast",
+    "notifications": "Notifications",
+    "proofOfPlay": "Proof of play",
+    "announcements": "Announcements",
+    "floorPlans": "Floor plans"
   },
   "toolbar": {
     "backToDashboard": "Back to dashboard",
@@ -665,7 +691,12 @@
       "freeTrialHint": "Try AI on our free trial. Add your own key when ready.",
       "notSetUp": "Not set up",
       "setupHint": "Pick a provider, paste a key, choose a model.",
-      "adminOnlyTooltip": "Ask your admin to configure AI for this site"
+      "adminOnlyTooltip": "Ask your admin to configure AI for this site",
+      "enables": {
+        "openai": "Turns on everything: copy, board design and AI images.",
+        "google": "Turns on everything: copy, board design and AI images.",
+        "anthropic": "Writes copy and chats only. No AI images on this key, and board design runs on Claude, so we recommend OpenAI or Google."
+      }
     },
     "aiVoice": {
       "title": "Brand voice",
@@ -3009,7 +3040,7 @@
       "phoneHide": "Hide phone pairing",
       "phoneQrAlt": "QR code that opens the phone pairing scanner",
       "phoneScanTitle": "Scan this with your phone",
-      "phoneScanBody": "It opens the pairing scanner. Then point your phone at the code the screen is showing — no typing.",
+      "phoneScanBody": "It opens the pairing page on your phone. Type the code the screen is showing there.",
       "copyPhoneLink": "Copy the phone pairing link"
     },
     "apk": {
@@ -4562,6 +4593,8 @@
     "exportCsv": "Export CSV",
     "exportErrorTitle": "Couldn't export the audit log",
     "exportErrorMessage": "The server responded with status {status}. Try again in a moment, or narrow the date range if the export was very large.",
+    "exportTruncatedTitle": "Only the newest {max} entries were exported",
+    "exportTruncatedMessage": "Your filters match more entries than one file holds, so this file has the newest {max}. To get the older ones, narrow the dates and export again.",
     "from": "From",
     "to": "To",
     "actor": "Actor",
@@ -4657,7 +4690,8 @@
     "youtubeBlurb": "Consumer YouTube and Twitch embeds are not licensed gym programming. Vimeo is limited to customer-owned or explicitly licensed media.",
     "connectYoutube": "Connect YouTube",
     "myVideoStreamTitle": "My own video stream",
-    "customStreamBlurb": "Add an HLS URL you own or are explicitly licensed to distribute. A reachable .m3u8 URL alone does not prove venue rights.",
+    "customStreamBlurb": "Save a stream address (.m3u8) from your camera, encoder or streaming service once, then pick it in any board's Live Stream widget. Use only a stream you own or are licensed to show — a link that plays is not proof of rights.",
+    "embedLinkTip": "Showing a YouTube Live, Vimeo or Twitch stream? Nothing to set up here — paste its link into the Live Stream widget in the board builder.",
     "addCustomStream": "Add custom stream",
     "backgroundMusicTitle": "Background music",
     "backgroundMusicBlurb": "Soundtrack, Rockbot, and SoundMachine are valid business-music routes. VenueOS control and metadata adapters are not finished yet.",
@@ -4676,7 +4710,7 @@
     "disconnectConfirmTitle": "Disconnect streaming provider?",
     "disconnectConfirmMessage": "{provider} will be disconnected and channels picked from this provider will stop playing.",
     "disconnect": "Disconnect",
-    "noConnections": "No streaming providers connected yet. Pick one below to get started.",
+    "noConnections": "No saved streams yet. Use Add custom stream above to save one.",
     "availableProviders": "Available providers",
     "channelsPicked": "{count, plural, one {# channel picked} other {# channels picked}}",
     "pickChannels": "Pick channels",
@@ -4876,6 +4910,10 @@
     "infoOnly": "Info only",
     "partnership": "Partnership",
     "selfServe": "Set up yourself",
+    "oauthNotSetUp": "Not available yet",
+    "oauthNotSetUpBody": "Signing in with {name} is not set up on this VenueOS service yet. Contact support and we will turn it on.",
+    "oauthTestMode": "Test mode",
+    "oauthTestModeBody": "{name} is connected to its test environment on this service, so a live {name} account cannot sign in here yet. Contact support to switch it to live.",
     "realtimeBadge": "⚡ realtime",
     "multiLoc": "Multiple locations",
     "connectProvider": "Connect {name}",
@@ -4975,7 +5013,7 @@
       "custom-webhook": "Free"
     },
     "toast": {
-      "intro": "Enter your Toast API details. We find your stores, bring in the published menu, and keep connected screens up to date.",
+      "intro": "Enter your Toast API details — the client ID and secret Toast issues when you request API access (ask your Toast representative). We find your stores, bring in the published menu, and keep connected screens up to date.",
       "clientId": "Client ID",
       "clientSecret": "Client secret",
       "advancedEndpoint": "Advanced: Toast API address",
@@ -5111,6 +5149,15 @@
     },
     "generateHint": "Describe a template, then pick from 2 AI drafts",
     "generateAdminOnly": "Only an admin can generate templates with AI",
+    "guidedSubtitle": "Answer a few quick questions — AI drafts it for you, on-brand for your venue.",
+    "sparkle": {
+      "buttonTitle": "Generate with AI",
+      "modalSubtitle": "AI writes 3 options. Pick one, edit if needed.",
+      "needCopy": "Need copy? Let AI write 3 options.",
+      "needTicker": "Need a ticker line? AI drafts 3.",
+      "needQuotes": "Need fresh quotes? AI writes 3 options.",
+      "hourlyLimit": "You've reached this hour's AI limit. Try again in a few minutes."
+    },
     "includedFooter": "AI included with your plan"
   },
   "sportsTemplates": {
@@ -6695,7 +6742,8 @@
     "openTitle": "Report a problem (⌘⇧B)",
     "title": "Report a problem",
     "subtitle": "We'll include what is on your screen so we can help faster.",
-    "intro": "Tell us what went wrong. We'll include a picture of the page and your recent activity so our team can look into it right away.",
+    "intro": "Tell us what went wrong. We'll include a picture of the page and your recent activity.",
+    "processingNote": "Your report, with your email and organization, is read first by an AI service that sorts it, then by our team.",
     "whatHappened": "What happened?",
     "optionalHelpful": "(optional but helpful)",
     "placeholder": "I clicked Save and nothing happened, or…",
@@ -6760,6 +6808,14 @@
       "imagesTrial": "You've used all the AI images in your free trial. Add your own AI key in Settings → Connections → AI, or choose VenueOS + AI in Settings → Plan & billing.",
       "boardsTrial": "You've used all the AI board designs in your free trial. Add your own AI key in Settings → Connections → AI, or choose VenueOS + AI in Settings → Plan & billing.",
       "month": "This month’s included AI is used up. Add your own AI key in Settings → Connections → AI to keep going, or wait for it to reset next month."
+    },
+    "dialog": {
+      "close": "Close"
+    },
+    "notEnabled": {
+      "title": "AI isn't set up yet",
+      "body": "This account has no AI provider yet. Connect your own AI key in Settings → Connections → AI, then try again.",
+      "ownKey": "Connect an AI key"
     }
   },
   "billingAi": {
@@ -8150,7 +8206,10 @@
         "unspecified": "an unspecified time"
       },
       "storageAlmostFull": "Storage almost full: {screen}",
-      "storageAlmostFullBody": "New content may not download. Remove unused media from its playlists or free space on the device."
+      "storageAlmostFullBody": "New content may not download. Remove unused media from its playlists or free space on the device.",
+      "deviceUnpaired": "A screen was unpaired from its on-screen menu",
+      "deviceUnpairedBody": "{screen} was unpaired from its on-screen menu. It no longer receives emergency alerts or content until it is paired again from Screens.",
+      "deviceUnpairedBodyNoScreen": "A screen was unpaired from its on-screen menu. It no longer receives emergency alerts or content until it is paired again from Screens."
     },
     "health": {
       "offline": "Still offline",
@@ -8767,6 +8826,20 @@
       "unreachable": "Cannot reach the server to check the PIN. The screen stays paired. Unpair it from the dashboard.",
       "required": "This screen needs its PIN to be unpaired here.",
       "checking": "Checking…"
+    },
+    "unpairConfirm": {
+      "title": "Unpair this screen?",
+      "body": "This screen will stop receiving emergency alerts and stop showing your content. It needs a new pairing code from the dashboard to come back.",
+      "keep": "Keep paired",
+      "unpair": "Unpair",
+      "hint": "Arrows to choose · OK to select · Back to cancel"
+    },
+    "unpairBlocked": {
+      "title": "Unpair from the dashboard",
+      "notSet": "This screen is still paired and still receives emergency alerts. Unpairing it here needs a screen PIN, and none is set. An admin can remove it from Screens in the dashboard, or set a screen PIN in Settings → Screens.",
+      "unreachable": "Cannot reach the server to unpair this screen. It is still paired and still receives emergency alerts. Try again, or remove it from Screens in the dashboard.",
+      "ok": "OK",
+      "hint": "OK or Back to close"
     }
   },
   "ui": {
@@ -8947,7 +9020,7 @@
     "title": "Screen PIN",
     "desc": "Asked on a screen before its on-screen menu can unpair it. 4 to 8 digits. Removing a screen from the dashboard never needs it.",
     "statusSet": "A screen PIN is set.",
-    "statusUnset": "No screen PIN. Anyone at a screen can unpair it from its on-screen menu.",
+    "statusUnset": "No screen PIN. A screen can be unpaired from its on-screen menu only in its first 24 hours after pairing; after that, only from the dashboard. Set a PIN so staff can unpair a screen on site.",
     "pinLabel": "New PIN",
     "confirmLabel": "Repeat PIN",
     "save": "Set PIN",
@@ -8959,7 +9032,11 @@
     "invalid": "Use 4 to 8 digits.",
     "saveFailed": "Could not save. Try again.",
     "readOnly": "Only organization admins can change the screen PIN.",
-    "recovery": "Forgot the PIN? Remove the screen from Screens and pair it again, or set a new PIN here."
+    "recovery": "Forgot the PIN? Remove the screen from Screens and pair it again, or set a new PIN here.",
+    "promptTitle": "Set a screen PIN",
+    "promptBody": "Without one, screens can only be unpaired from the dashboard after their first day. With one, staff can unpair a screen on site, and nobody else can take it off the emergency alert channel.",
+    "promptAction": "Set a PIN",
+    "promptDismiss": "Not now"
   },
   "emergencyDrill": {
     "title": "Emergency test on the bench screens",
@@ -9094,5 +9171,50 @@
     "iconPlay": "Play",
     "iconImage": "Image",
     "iconSparkles": "Sparkles"
+  },
+  "aiCopy": {
+    "placeholders": {
+      "announcement": {
+        "school": "Picture day is Thursday — order forms due Wednesday, retakes in two weeks",
+        "worship": "Fall potluck after the 10:30 service Sunday — bring a dish to share, all welcome",
+        "food": "Patio opens for the season Friday — new spring cocktails, reservations open now",
+        "retail": "Spring sale starts Saturday — 20% off outerwear, open 9am-9pm all weekend",
+        "fitness": "New 6am HIIT class starts Monday — 12 spots, book in the app",
+        "sports": "Gates open at 5:30 for Friday's home opener — clear bag policy in effect",
+        "workplace": "Quarterly all-hands Thursday at 2pm in the main auditorium — remote link in your calendar",
+        "healthcare": "Flu shots this week, no appointment needed, 8am-4pm at the front desk",
+        "general": "Closed Monday for the holiday — regular hours resume Tuesday at 9am"
+      },
+      "quote": {
+        "school": "Audience: middle school students. Theme: kindness and trying again.",
+        "worship": "Audience: our congregation. Theme: gratitude this Thanksgiving week.",
+        "food": "Audience: regulars at our neighborhood cafe. Theme: slowing down for good food.",
+        "retail": "Audience: shoppers in our boutique. Theme: personal style.",
+        "fitness": "Audience: cardio floor regulars. Theme: consistency over intensity.",
+        "sports": "Audience: fans on game day. Theme: team pride and showing up.",
+        "workplace": "Audience: employees in our lobby. Theme: teamwork.",
+        "healthcare": "Audience: patients in our waiting room. Theme: calm and encouragement.",
+        "general": "Audience: our visitors. Theme: a warm welcome."
+      },
+      "ticker": {
+        "school": "Early dismissal Wednesday at 1pm. Basketball tryouts Monday. Library open until 5.",
+        "worship": "Services Sunday 9am and 11am. Youth group Wednesdays 7pm. Food drive all month.",
+        "food": "Open 11am-10pm daily. Happy hour 4-6pm. Ask about our gluten-free menu.",
+        "retail": "Free returns within 30 days. Ask about our loyalty card. Open until 9pm.",
+        "fitness": "Hours: open 6am-10pm weekdays, 7am-11pm weekends. Wifi: VenueGuest. Welcome!",
+        "sports": "Concessions at sections 104 and 212. Clear bags only. Next home game Saturday 7pm.",
+        "workplace": "Visitors sign in at reception. Cafeteria open 11:30-1:30. Wifi: GuestNet.",
+        "healthcare": "Check in at the front desk. Pharmacy open until 6pm. Wifi: PatientGuest.",
+        "general": "Open 9am-6pm daily. Wifi: VenueGuest. Welcome!"
+      },
+      "menu_item": "Dish: smoked brisket sandwich with pickled red onion + horseradish aioli on brioche",
+      "promo": "Today only — happy hour wine glasses are $8 from 4-6pm, charcuterie board half-off",
+      "daypart": "Brunch menu drop — bottomless mimosas back this Sunday, new shakshuka"
+    }
+  },
+  "conciergeConnections": {
+    "heading": "Systems we found on your site",
+    "connect": "Connect {name}",
+    "noConnection": "{name}: VenueOS has no direct connection for it yet."
   }
 }

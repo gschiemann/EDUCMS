@@ -44,9 +44,10 @@ import { CheckCircle2, Loader2, Sparkles } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import { useTenantBranding, useDiscoverIntegrations, useDescribeBusiness } from '@/hooks/use-api';
 import {
-  resolveConciergeSuggestions, saveOnboardingConciergeSuggestions,
-  type SuggestedApp,
+  resolveConciergeSuggestions, saveOnboardingConciergeSuggestions, resolveConciergeConnections,
+  type SuggestedApp, type DetectedConnection,
 } from '@/components/apps/concierge-map';
+import { ConciergeConnections } from '@/components/apps/ConciergeConnections';
 import { ConciergeSuggestionRow, ConciergeDescribeIntake } from '@/components/apps/ConciergeAppSuggestions';
 import type { AppDefinition } from '@/components/apps/app-registry';
 import { EmailVerificationGate } from '@/components/auth/EmailVerificationGate';
@@ -77,6 +78,9 @@ export default function OnboardingAppsPage() {
   const [describeSuggestions, setDescribeSuggestions] = useState<SuggestedApp[] | null>(null);
   const [pickedAppIds, setPickedAppIds] = useState<Set<string>>(new Set());
   const [discoverDone, setDiscoverDone] = useState(false);
+  // 2026-12-05 — the business systems discover/describe recognised (POS, reservations, giving,
+  // SIS, sports, class booking): a link to connect each, or an honest "no connection yet".
+  const [connections, setConnections] = useState<DetectedConnection[]>([]);
 
   // Fire discover ONCE, the moment we know the tenant's sourceUrl — this is
   // a first-run onboarding page, no remount-storm risk like the Apps panel
@@ -92,6 +96,7 @@ export default function OnboardingAppsPage() {
         onSuccess: (res) => {
           if (!alive) return;
           setSuggestions(resolveConciergeSuggestions(res.candidates || [], res.ownLinks || {}));
+          setConnections(resolveConciergeConnections(res.candidates || [], activeTenant));
           setDiscoverDone(true);
         },
         onError: () => { if (alive) setDiscoverDone(true); },
@@ -123,6 +128,8 @@ export default function OnboardingAppsPage() {
       {
         onSuccess: (res) => {
           setDescribeSuggestions(resolveConciergeSuggestions(res.candidates || [], res.ownLinks || {}));
+          const found = resolveConciergeConnections(res.candidates || [], activeTenant);
+          if (found.length) setConnections(found);
         },
       },
     );
@@ -196,6 +203,8 @@ export default function OnboardingAppsPage() {
               {t('onboardingPages.lookingAt', { business: sourceUrl || t('onboardingPages.yourBusiness') })}
             </div>
           )}
+
+          {!stillWorking && <ConciergeConnections connections={connections} />}
 
           {!stillWorking && hasAnyDiscoverSuggestions && (
             <ConciergeSuggestionRow

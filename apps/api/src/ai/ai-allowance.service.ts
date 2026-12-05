@@ -10,14 +10,15 @@
  *
  *   * BOARDS — the AI Designer. One credit per board the model draws for the tenant on our key
  *     (each candidate, each Regenerate candidate, each "edit with words" refine), counted from the
- *     `ai_usage_events` ledger by feature; included `max(10, 5 × paired screens)` per UTC month plus
- *     any board packs bought through Stripe (ai-board-credits.ts — the unit, the packs and the
+ *     `ai_usage_events` ledger by feature; included per UTC month as billing/ai-plan.ts says (on the
+ *     AI plan AI_BOARDS_PER_SCREEN, default 10, × paired screens; a trial AI_TRIAL_BOARDS for the
+ *     whole trial) plus any board packs bought through Stripe (ai-board-credits.ts — the unit, the packs and the
  *     settlement math live there). `boards()` / `assertBoardsAvailable()` below.
  *
  *   * DOLLARS — every other AI feature on our key (Sparkle, the Concierge, rewrite, translate,
  *     alt text, the brief read, …). Every platform-key call writes its real cost to
  *     `ai_usage_events` (ai-usage-meter.service.ts) at the catalog price of the model that served
- *     it; the allowance is `AI_INCLUDED_USD_PER_SCREEN` (default $2) × paired screens, never below
+ *     it; the allowance is `AI_INCLUDED_USD_PER_SCREEN` (default $2.50) × paired screens, never below
  *     `AI_INCLUDED_USD_FLOOR` (default $5). The Designer's own pipeline (BOARD_PIPELINE_FEATURES) is
  *     NOT summed here — the board cap governs it — so designing the boards a customer bought can
  *     never run Sparkle dry. `snapshot()` below; exposed as CREDITS (1 credit = 1 US cent) in the
