@@ -57,6 +57,7 @@ import { FilterMenu } from '@/components/ui/filter-menu';
 import { PageToolbar } from '@/components/ui/page-toolbar';
 import { ActionDock, SelectionToolbar, type SelectionBarProps } from '@/components/ui/selection-toolbar';
 import { Power, PowerOff } from 'lucide-react';
+import { registerBugReportSlot } from '@/components/bug-reporter/report-slot';
 
 /**
  * "Full settings" — the SAME popover the classic Screens page has always shown
@@ -81,11 +82,11 @@ export type ScreensViewMode = 'list' | 'map' | 'floor';
 function statusToneClasses(tone: string) {
   switch (tone) {
     case 'bad':
-      return 'text-rose-600';
+      return 'text-rose-700';
     case 'warn':
-      return 'text-amber-600';
+      return 'text-amber-700';
     case 'ok':
-      return 'text-emerald-600';
+      return 'text-emerald-700';
     case 'neutral':
       return 'text-sky-600';
     default:
@@ -776,7 +777,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
               />
             </label>
             <label htmlFor="new-group-address" className="grid gap-1">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{t('screensOps.address')} <span className="normal-case tracking-normal font-semibold text-slate-400">{t('screensOps.addressHint')}</span></span>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{t('screensOps.address')} <span className="normal-case tracking-normal font-semibold text-slate-500">{t('screensOps.addressHint')}</span></span>
               <AddressAutocomplete
                 id="new-group-address"
                 value={newGroupAddress}
@@ -789,7 +790,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
             </label>
           </div>
           <label className="grid gap-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{t('screensOps.floorMap')} <span className="normal-case tracking-normal font-semibold text-slate-400">{t('screensOps.floorMapHint')}</span></span>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{t('screensOps.floorMap')} <span className="normal-case tracking-normal font-semibold text-slate-500">{t('screensOps.floorMapHint')}</span></span>
             <input
               type="file"
               accept="image/png,image/jpeg,image/webp"
@@ -1028,7 +1029,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                               )}
                             </div>
                             <span className={`inline-flex items-center gap-1.5 text-[12.5px] font-semibold shrink-0 ${
-                              g.attention > 0 ? 'text-rose-600' : 'text-emerald-600'
+                              g.attention > 0 ? 'text-rose-700' : 'text-emerald-700'
                             }`}>
                               {g.attention > 0
                                 ? <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden />
@@ -1075,11 +1076,11 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                             <thead>
                               <tr className="border-t border-slate-100">
                                 {selectable && <th scope="col" className="w-10 pl-5 pt-2.5 pb-1.5"><span className="sr-only">{t('screens.bulk.barLabel')}</span></th>}
-                                <th scope="col" className={`text-left text-[10.5px] font-bold uppercase tracking-wider text-slate-400 ${selectable ? 'px-3' : 'px-5'} pt-2.5 pb-1.5 w-[26%]`}>{t('screensOps.colScreen')}</th>
-                                <th scope="col" className="text-left text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 pt-2.5 pb-1.5 w-[24%] hidden xl:table-cell">{t('screensOps.colContent')}</th>
-                                <th scope="col" className="text-left text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 pt-2.5 pb-1.5 w-[22%]">{t('screensOps.colStatus')}</th>
-                                <th scope="col" className="text-left text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 pt-2.5 pb-1.5 w-[15%]">{t('screensOps.colLastContact')}</th>
-                                <th scope="col" className="text-right text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-5 pt-2.5 pb-1.5 w-[13%]">{t('screensOps.colAction')}</th>
+                                <th scope="col" className={`text-left text-[10.5px] font-bold uppercase tracking-wider text-slate-500 ${selectable ? 'px-3' : 'px-5'} pt-2.5 pb-1.5 w-[26%]`}>{t('screensOps.colScreen')}</th>
+                                <th scope="col" className="text-left text-[10.5px] font-bold uppercase tracking-wider text-slate-500 px-3 pt-2.5 pb-1.5 w-[24%] hidden xl:table-cell">{t('screensOps.colContent')}</th>
+                                <th scope="col" className="text-left text-[10.5px] font-bold uppercase tracking-wider text-slate-500 px-3 pt-2.5 pb-1.5 w-[22%]">{t('screensOps.colStatus')}</th>
+                                <th scope="col" className="text-left text-[10.5px] font-bold uppercase tracking-wider text-slate-500 px-3 pt-2.5 pb-1.5 w-[15%]">{t('screensOps.colLastContact')}</th>
+                                <th scope="col" className="text-right text-[10.5px] font-bold uppercase tracking-wider text-slate-500 px-5 pt-2.5 pb-1.5 w-[13%]">{t('screensOps.colAction')}</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -1113,7 +1114,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                                     >
                                       {s.name || 'Unnamed screen'}
                                     </button>
-                                    <span className="block text-[11.5px] font-semibold text-slate-400 truncate">
+                                    <span className="block text-[11.5px] font-semibold text-slate-500 truncate">
                                       {s.hardwareModel || (s.osInfo ? s.osInfo : 'Screen')}
                                     </span>
                                   </span>
@@ -1127,7 +1128,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                                       {row.expected.name ?? 'Nothing scheduled'}
                                     </span>
                                     {row.expected.name && (
-                                      <span className="block text-[11.5px] font-semibold text-slate-400 truncate">
+                                      <span className="block text-[11.5px] font-semibold text-slate-500 truncate">
                                         {row.expected.game
                                           ? t('screens.contentState.liveGameAssigned')
                                           : `Scheduled${row.expected.viaGroup ? ' for the group' : ''}`}
@@ -1144,7 +1145,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                                       {text(row.status.label, row.status.messages?.label)}{row.status.age ? ` · ${row.status.age}` : ''}
                                     </span>
                                     {row.status.evidence && (
-                                      <span className="block text-[11.5px] font-semibold text-slate-400 truncate">
+                                      <span className="block text-[11.5px] font-semibold text-slate-500 truncate">
                                         {text(row.status.evidence, row.status.messages?.evidence)}
                                       </span>
                                     )}
@@ -1153,7 +1154,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                               </td>
                               <td className="px-3 py-3.5" title={lc.title}>
                                 <span className="block text-[12.5px] font-semibold text-slate-600">{lc.primary}</span>
-                                <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-slate-400">
+                                <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-slate-500">
                                   <span className={`w-1.5 h-1.5 rounded-full ${s.status === 'ONLINE' ? 'bg-emerald-500' : 'bg-slate-400'}`} aria-hidden />
                                   {lc.secondary}
                                 </span>
@@ -1233,7 +1234,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                           <h3 id={`screen-group-${g.id}-name`} className="text-[13.5px] font-bold text-slate-800 truncate">{groupLabel(g)}</h3>
                           <GroupAddress address={groups.find(group => group.id === g.id)?.address} />
                         </div>
-                        <span className="text-[12.5px] font-semibold text-slate-400 shrink-0">{t('screensOps.noScreensYet')}</span>
+                        <span className="text-[12.5px] font-semibold text-slate-500 shrink-0">{t('screensOps.noScreensYet')}</span>
                           {/* 2026-09-14 (Greg): "just hide pair and add screen under the dots". */}
                           <div className="inline-flex items-center gap-1">
                             <div className="relative inline-block">
@@ -1276,7 +1277,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                         >
                           {expanded ? <ChevronDown className="w-4 h-4 text-slate-400" aria-hidden /> : <ChevronRight className="w-4 h-4 text-slate-400" aria-hidden />}
                           <span className="flex-1 min-w-0"><span className="block text-[13.5px] font-bold text-slate-800 truncate">{groupLabel(g)}</span><GroupAddress address={groups.find(group => group.id === g.id)?.address} /></span>
-                          <span className={`text-[11.5px] font-bold ${g.attention > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                          <span className={`text-[11.5px] font-bold ${g.attention > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
                             {g.attention > 0 ? `${g.attention} need${g.attention === 1 ? 's' : ''} action` : 'All good'}
                           </span>
                         </button>
@@ -1314,26 +1315,32 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                                   className={`border-t border-slate-100 ${selectable ? 'flex items-start' : ''}`}
                                 >
                                   {selectable && <div className="pl-1.5 pt-1">{rowBox(s, false, '-m')}</div>}
-                                  <div
-                                    role="button"
-                                    tabIndex={0}
-                                    onClick={() => { setSelectedId(s.id); setDrawerTab('overview'); }}
-                                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedId(s.id); setDrawerTab('overview'); } }}
-                                    className={`${selectable ? 'flex-1 min-w-0 pl-1 pr-4' : 'px-4'} py-3 flex items-start gap-3`}
-                                  >
-                                    <Monitor className={`w-4 h-4 mt-0.5 shrink-0 ${s.status === 'ONLINE' ? 'text-emerald-500' : 'text-slate-400'}`} aria-hidden />
-                                    <div className="min-w-0 flex-1">
-                                      <p className="text-[14px] font-bold text-slate-900 truncate">{s.name || 'Unnamed screen'}</p>
-                                      <p className={`mt-0.5 text-[12.5px] font-bold ${statusToneClasses(row.status.tone)}`}>
-                                        {text(row.status.label, row.status.messages?.label)}{row.status.age ? ` · ${row.status.age}` : ''}
-                                      </p>
-                                      <p className="mt-0.5 text-[11.5px] font-semibold text-slate-400 truncate">
-                                        {row.expected.name ?? 'Nothing scheduled'} · {lc.primary}
-                                      </p>
-                                    </div>
+                                  {/* The row is a plain container: the screen's own button opens the
+                                      drawer and the action button sits BESIDE it, never inside it (a
+                                      role="button" row holding a button is two controls in one, and the
+                                      inner one is unreachable to a screen reader). Same split as the
+                                      desktop table, where the screen name is the open action. */}
+                                  <div className={`${selectable ? 'flex-1 min-w-0 pl-1 pr-4' : 'px-4'} py-3 flex items-start gap-3`}>
                                     <button
                                       type="button"
-                                      onClick={(e) => { e.stopPropagation(); runRowAction(row); }}
+                                      data-testid="mobile-screen-open"
+                                      onClick={() => { setSelectedId(s.id); setDrawerTab('overview'); }}
+                                      className="min-w-0 flex-1 flex items-start gap-3 text-left"
+                                    >
+                                      <Monitor className={`w-4 h-4 mt-0.5 shrink-0 ${s.status === 'ONLINE' ? 'text-emerald-500' : 'text-slate-400'}`} aria-hidden />
+                                      <span className="block min-w-0 flex-1">
+                                        <span className="block text-[14px] font-bold text-slate-900 truncate">{s.name || 'Unnamed screen'}</span>
+                                        <span className={`block mt-0.5 text-[12.5px] font-bold ${statusToneClasses(row.status.tone)}`}>
+                                          {text(row.status.label, row.status.messages?.label)}{row.status.age ? ` · ${row.status.age}` : ''}
+                                        </span>
+                                        <span className="block mt-0.5 text-[11.5px] font-semibold text-slate-500 truncate">
+                                          {row.expected.name ?? 'Nothing scheduled'} · {lc.primary}
+                                        </span>
+                                      </span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => runRowAction(row)}
                                       disabled={actionable && (!canControl || refreshWeb.isPending)}
                                       className={`min-h-11 px-3 rounded-lg text-[12px] font-bold border shrink-0 disabled:opacity-50 ${
                                         actionable ? 'border-transparent text-white' : 'border-slate-200 text-slate-600'
@@ -1358,7 +1365,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                     <li key={g.id} style={GROUP_ROW_STYLE} className={`${GROUP_CARD_CLASS} px-4 py-3 flex items-center gap-2`} data-testid="empty-group">
                       <Building2 className="w-4 h-4 text-slate-400 shrink-0" aria-hidden />
                       <span className="flex-1 min-w-0"><span className="block text-[13.5px] font-bold text-slate-800 truncate">{groupLabel(g)}</span><GroupAddress address={groups.find(group => group.id === g.id)?.address} /></span>
-                      <span className="text-[11.5px] font-semibold text-slate-400">{t('screensOps.noScreensYet')}</span>
+                      <span className="text-[11.5px] font-semibold text-slate-500">{t('screensOps.noScreensYet')}</span>
                       <div className="relative inline-block">
                         <button
                           type="button"
@@ -1384,11 +1391,18 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
           )}
 
           {viewMode === 'list' && !isLoading && !isError && ops.rows.length > 0 && (
-            <p className="text-[12px] font-semibold text-slate-400 px-1">
+            <p className="text-[12px] font-semibold text-slate-500 px-1">
               {filtering
                 ? t('screensOps.showingOf', { shown: visibleCount, count: ops.totals.screens })
                 : t('screensOps.totalAcross', { count: ops.totals.screens, groups: ops.groups.length })}
             </p>
+          )}
+          {/* On a phone the floating "Report a problem" button sat on top of
+              the right-aligned row actions. While this slot is mounted the
+              button is drawn here, under the list, and nothing floats. Phone
+              only: the desktop button sits clear of the table. */}
+          {isMobile && (
+            <div ref={registerBugReportSlot} data-testid="screens-report-slot" className="flex justify-center pt-2 empty:hidden" />
           )}
         </>
       )}

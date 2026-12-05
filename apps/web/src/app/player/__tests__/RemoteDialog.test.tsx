@@ -17,11 +17,29 @@ import {
   RemoteDialog,
   useRemoteDialog,
 } from '../RemoteDialog';
-import type { RemoteDialogKind, RemoteDialogOutcome } from '../remoteConfirm';
+import type { RemoteDialogEvent, RemoteDialogKind, RemoteDialogOutcome } from '../remoteConfirm';
 
-function Harness({ onAnswer, kind = 'unpair' }: { onAnswer: (o: RemoteDialogOutcome) => void; kind?: RemoteDialogKind }) {
+function Harness({
+  onAnswer,
+  kind = 'unpair',
+  followUp,
+}: {
+  onAnswer: (o: RemoteDialogOutcome) => void;
+  kind?: RemoteDialogKind;
+  /** Opened right after a "confirm", before the next task — as the page opens the unpair notice when the server answers fast. */
+  followUp?: RemoteDialogKind;
+}) {
   const [menuUp, setMenuUp] = useState(true);
-  const { state, stateRef, dispatch } = useRemoteDialog(onAnswer);
+  const dispatchRef = React.useRef<((e: RemoteDialogEvent) => void) | null>(null);
+  const { state, stateRef, dispatch } = useRemoteDialog((o) => {
+    onAnswer(o);
+    if (followUp && o.result === 'confirm') {
+      queueMicrotask(() => act(() => dispatchRef.current?.({ type: 'open', kind: followUp, surface: 'paused', danger: false })));
+    }
+  });
+  useEffect(() => {
+    dispatchRef.current = dispatch;
+  }, [dispatch]);
   useEffect(() => {
     const onBack = () => {
       if (stateRef.current.open) {
@@ -76,8 +94,8 @@ const key = (k: string, init: KeyboardEventInit = {}) =>
 /** Let deferred work (the unmount check) run. */
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 10)); });
 
-function open(onAnswer = jest.fn(), kind: RemoteDialogKind = 'unpair', strict = false) {
-  const tree = <Harness onAnswer={onAnswer} kind={kind} />;
+function open(onAnswer = jest.fn(), kind: RemoteDialogKind = 'unpair', strict = false, followUp?: RemoteDialogKind) {
+  const tree = <Harness onAnswer={onAnswer} kind={kind} followUp={followUp} />;
   const r = render(strict ? <StrictMode>{tree}</StrictMode> : tree);
   fireEvent.click(screen.getByTestId('opener'));
   return { onAnswer, r };
@@ -211,6 +229,18 @@ describe('it never outlives its menu', () => {
     expect(onAnswer).toHaveBeenCalledWith({ kind: 'unpair', result: 'cancel', reason: 'surface-closed' });
   });
 
+  it('the question going away never closes the NEXT dialog: a notice opened before the deferred check runs stays up (2026-12-05)', async () => {
+    const { onAnswer } = open(jest.fn(), 'unpair', false, 'unpair-blocked');
+    key('ArrowRight');
+    key('Enter');
+    expect(onAnswer).toHaveBeenCalledWith({ kind: 'unpair', result: 'confirm', reason: 'answer' });
+    await flush();
+    const notice = screen.getByRole('alertdialog', { name: 'Unpair from the dashboard' });
+    expect(notice).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'OK' })).toHaveFocus();
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+  });
+
   it("React StrictMode's dev-only unmount/remount does not close it", async () => {
     const { onAnswer } = open(jest.fn(), 'unpair', true);
     await flush();
@@ -267,5 +297,45 @@ describe('Chromium-83 (Taurus) and the alert layers', () => {
     expect(Number(scrim.style.zIndex)).toBe(REMOTE_DIALOG_Z_INDEX);
     // Below the soft blank (9990) and the emergency fallback / overlay (9998 / 9999).
     expect(REMOTE_DIALOG_Z_INDEX).toBeLessThan(9990);
+  });
+});
+
+// 2026-12-05 — the unpair question says plainly that alerts stop, in every
+// language the player draws it in; the "unpair it from the dashboard" notice
+// is a one-answer notice that says the screen is still on the alert channel.
+describe('the unpair copy tells the truth about alerts', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const messages = (l: string) => require(`../../../i18n/messages/${l}.json`).playerMenu;
+
+  it('the English fallback and every language say the screen stops receiving emergency alerts', () => {
+    expect(REMOTE_DIALOG_COPY.unpair.body).toContain('stop receiving emergency alerts');
+    expect(messages('en').unpairConfirm.body).toBe(REMOTE_DIALOG_COPY.unpair.body);
+    expect(messages('es').unpairConfirm.body).toContain('alertas de emergencia');
+    expect(messages('zh').unpairConfirm.body).toContain('紧急警报');
+  });
+
+  it('the refusal notice has one answer and says the screen still receives alerts', () => {
+    const c = REMOTE_DIALOG_COPY['unpair-blocked'];
+    expect(c.dangerLabel).toBeUndefined();
+    expect(c.body).toContain('still receives emergency alerts');
+    expect(messages('en').unpairBlocked.notSet).toBe(c.body);
+    for (const l of ['en', 'es', 'zh']) {
+      const m = messages(l).unpairBlocked;
+      for (const k of ['title', 'notSet', 'unreachable', 'ok', 'hint']) expect(typeof m[k]).toBe('string');
+    }
+  });
+
+  it('the notice draws as a one-answer dialog, parked on OK; Back closes it as a cancel', () => {
+    const onAnswer = jest.fn();
+    render(<Harness onAnswer={onAnswer} kind="unpair-blocked" />);
+    fireEvent.click(screen.getByTestId('opener'));
+    const d = screen.getByRole('alertdialog', { name: 'Unpair from the dashboard' });
+    const answers = screen.getAllByRole('button').filter((b) => d.contains(b));
+    expect(answers).toHaveLength(1);
+    expect(answers[0]).toHaveAttribute('data-remote-parked', 'true');
+    act(() => { window.dispatchEvent(new CustomEvent('edu-show-stop-overlay')); });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByTestId('menu')).toBeInTheDocument();
+    expect(onAnswer).toHaveBeenCalledWith(expect.objectContaining({ kind: 'unpair-blocked', result: 'cancel', reason: 'back' }));
   });
 });

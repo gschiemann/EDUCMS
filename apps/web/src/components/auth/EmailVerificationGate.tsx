@@ -136,7 +136,7 @@ export function EmailVerificationGate() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#fafbfc] px-4 py-10">
+    <main className="min-h-screen flex items-center justify-center bg-[#fafbfc] px-4 py-10">
       <div className="w-full max-w-sm">
         <div className="bg-white border border-slate-200 rounded-2xl p-7">
           <div className="flex justify-center mb-4">
@@ -204,6 +204,6 @@ export function EmailVerificationGate() {
           </button>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

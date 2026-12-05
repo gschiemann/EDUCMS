@@ -13,7 +13,7 @@
  *   - Configured — show provider + masked key + when/by whom.
  *     "Replace" or "Disconnect."
  *
- * Provider options for v1: Anthropic, OpenAI. Adding more is a
+ * Providers come from GET /ai/key/catalog (OpenAI, Google, Anthropic). Adding more is a
  * three-line change in apps/api/src/ai/ai-providers.ts.
  *
  * Test-before-save: the backend POST /ai/key endpoint fires a tiny
@@ -78,6 +78,26 @@ export function aiKeyBanner(status: AiKeyStatus | null | undefined): AiKeyBanner
   return 'platform';
 }
 
+/**
+ * The vendor the key form starts on when nothing is saved (2026-12-05). OpenAI, then Google: either
+ * key keeps every AI feature working — copy, board design and AI images. An Anthropic key writes
+ * copy and chats, but has no image model, and board design is never steered toward Claude, so the
+ * form never pre-selects it; the customer can still choose it, with what it enables said on its card.
+ */
+export function preferredProvider(providers: ReadonlyArray<{ id: ProviderId }> | null | undefined): ProviderId {
+  const ids = (providers ?? []).map((p) => p.id);
+  if (ids.includes('openai')) return 'openai';
+  if (ids.includes('google')) return 'google';
+  return ids.find((id) => id !== 'anthropic') ?? 'openai';
+}
+
+/** What a key from each vendor turns on — the line under its card in the form. */
+const PROVIDER_ENABLES_KEY: Record<ProviderId, string> = {
+  openai: 'settings.ai.enables.openai',
+  google: 'settings.ai.enables.google',
+  anthropic: 'settings.ai.enables.anthropic',
+};
+
 interface AiModelInfo {
   id: string;
   label: string;
@@ -118,7 +138,7 @@ export function AiKeyCard({
   const [status, setStatus] = useState<AiKeyStatus | null>(null);
   const [catalog, setCatalog] = useState<AiProviderInfo[] | null>(null);
   const [loading, setLoading] = useState(true);
-  const [provider, setProvider] = useState<ProviderId>('anthropic');
+  const [provider, setProvider] = useState<ProviderId>('openai');
   const [model, setModel] = useState<string>('');
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
@@ -139,14 +159,14 @@ export function AiKeyCard({
       ]);
       setStatus(s);
       setCatalog(c.providers);
-      if (s.provider) setProvider(s.provider);
+      setProvider(s.provider || preferredProvider(c.providers));
       // Saved model wins; otherwise pick the provider's default
       // (marked in the catalog) so the form lands on a known-good
       // cheap tier instead of an empty select.
       if (s.model) {
         setModel(s.model);
       } else {
-        const initialProvider = s.provider || 'anthropic';
+        const initialProvider = s.provider || preferredProvider(c.providers);
         const p = c.providers.find((x) => x.id === initialProvider);
         const def = p?.models.find((m) => m.default) || p?.models[0];
         if (def) setModel(def.id);
@@ -417,7 +437,19 @@ export function AiKeyCard({
                   checked={provider === p.id}
                   onChange={() => onProviderChange(p.id)}
                   title={p.label}
-                  description={p.description}
+                  description={
+                    <>
+                      {p.description}
+                      {PROVIDER_ENABLES_KEY[p.id] && (
+                        <span
+                          data-testid={`ai-provider-enables-${p.id}`}
+                          className={`mt-1 block text-[12px] leading-snug ${p.id === 'anthropic' ? 'text-amber-700' : 'text-emerald-700'}`}
+                        >
+                          {t(PROVIDER_ENABLES_KEY[p.id])}
+                        </span>
+                      )}
+                    </>
+                  }
                   testId={`ai-provider-${p.id}`}
                   footer={
                     <a

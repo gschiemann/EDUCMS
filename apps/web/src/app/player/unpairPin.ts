@@ -27,12 +27,23 @@
  *     visible highlight, OK presses the key, Back always cancels, and a USB
  *     keyboard types digits / Backspace / Enter directly.
  *
+ *  5. NO PIN SET — CLOSED BY DEFAULT (2026-12-05). The server now refuses a
+ *     no-PIN unpair outside the screen's 24 h install window
+ *     (`SCREEN_UNPAIR_PIN_NOT_SET`). So unless the manifest says the default
+ *     is switched off (`unpairPinDefault: 'off'`, the API's kill switch), the
+ *     player is SERVER-FIRST with no PIN too: nothing is torn down until the
+ *     server says yes, offline is a refusal, and a NOT_SET answer shows a
+ *     one-answer notice ("unpair it from the dashboard") — there is no PIN to
+ *     type. `unpairMode` names the three ways.
+ *
  * "Exit to device home" is deliberately NOT gated: without device owner the
  * hardware Home key leaves the app anyway, so a gate adds no security and
  * could strand a technician who must reach Wi-Fi settings on an offline screen.
  */
 
 export const UNPAIR_PIN_STORAGE_KEY = 'edu_unpair_pin_required';
+/** Persisted `unpairPinDefault: 'off'` (the API's kill switch), so an offline boot knows. */
+export const UNPAIR_DEFAULT_OFF_STORAGE_KEY = 'edu_unpair_pin_default_off';
 export const UNPAIR_PIN_MIN = 4;
 export const UNPAIR_PIN_MAX = 8;
 
@@ -41,6 +52,7 @@ export const UNPAIR_PIN_CODES = {
   required: 'SCREEN_UNPAIR_PIN_REQUIRED',
   wrong: 'SCREEN_UNPAIR_PIN_WRONG',
   locked: 'SCREEN_UNPAIR_PIN_LOCKED',
+  notSet: 'SCREEN_UNPAIR_PIN_NOT_SET',
 } as const;
 
 // ── 1. The manifest flag ──────────────────────────────────────────────────
@@ -71,6 +83,64 @@ export function writeStoredUnpairPin(storage: Pick<Storage, 'setItem' | 'removeI
   }
 }
 
+/** The next known kill-switch value: an emergency manifest keeps the previous one; any other manifest states it. */
+export function readManifestUnpairDefaultOff(previous: boolean, manifest: unknown): boolean {
+  if (!manifest || typeof manifest !== 'object') return previous;
+  const m = manifest as { isEmergency?: unknown; unpairPinDefault?: unknown };
+  if (m.isEmergency === true) return previous;
+  return m.unpairPinDefault === 'off';
+}
+
+export function readStoredUnpairDefaultOff(storage: Pick<Storage, 'getItem'> | null | undefined): boolean {
+  try {
+    return storage?.getItem(UNPAIR_DEFAULT_OFF_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writeStoredUnpairDefaultOff(storage: Pick<Storage, 'setItem' | 'removeItem'> | null | undefined, off: boolean): void {
+  try {
+    if (!storage) return;
+    if (off) storage.setItem(UNPAIR_DEFAULT_OFF_STORAGE_KEY, '1');
+    else storage.removeItem(UNPAIR_DEFAULT_OFF_STORAGE_KEY);
+  } catch {
+    /* the in-memory value still serves this document */
+  }
+}
+
+/**
+ * How the on-screen Unpair runs:
+ *  - `pin`          — a PIN is known: the keypad asks first, then server-first;
+ *  - `server-first` — no PIN known (the default): ask the server first, tear
+ *                     nothing down until it says yes, refuse offline;
+ *  - `legacy`       — the API's kill switch is on and no PIN is known: the old
+ *                     order (teardown regardless of the answer, except a PIN
+ *                     refusal).
+ */
+export type UnpairMode = 'pin' | 'server-first' | 'legacy';
+
+export function unpairMode(pinKnown: boolean, defaultOff: boolean): UnpairMode {
+  if (pinKnown) return 'pin';
+  return defaultOff ? 'legacy' : 'server-first';
+}
+
+/** Why the one-answer notice says the screen stays paired. */
+export type UnpairBlockedReason = 'not-set' | 'unreachable';
+
+/**
+ * After a refusal in `server-first` mode, the notice to show — or null when
+ * the answer is a PIN refusal (the tenant set a PIN the player did not know
+ * yet: the keypad asks for it).
+ */
+export function blockedReasonFor(decision: UnpairDecision, answer: UnpairServerAnswer): UnpairBlockedReason | null {
+  if (decision.kind === 'pin-not-set') return 'not-set';
+  if (decision.kind === 'unreachable') return 'unreachable';
+  // A throttle 429 with none of our codes is not a PIN lock: there is no PIN.
+  if (decision.kind === 'pin-locked' && answer.kind === 'http' && answer.code === null) return 'unreachable';
+  return null;
+}
+
 // ── 2. The server call and the decision after it ──────────────────────────
 
 export type UnpairServerAnswer =
@@ -82,12 +152,15 @@ export type UnpairDecision =
   | { readonly kind: 'pin-required' }
   | { readonly kind: 'pin-wrong'; readonly attemptsLeft: number | null }
   | { readonly kind: 'pin-locked'; readonly retryAfterSeconds: number | null }
+  /** No PIN is set and the on-screen unpair is closed: nothing to type, the dashboard removes it. */
+  | { readonly kind: 'pin-not-set' }
   | { readonly kind: 'unreachable' };
 
 /** The refusals only a PIN-holding tenant's server ever sends. */
 function pinRefusal(answer: UnpairServerAnswer): UnpairDecision | null {
   if (answer.kind !== 'http') return null;
   if (answer.code === UNPAIR_PIN_CODES.required) return { kind: 'pin-required' };
+  if (answer.code === UNPAIR_PIN_CODES.notSet) return { kind: 'pin-not-set' };
   if (answer.code === UNPAIR_PIN_CODES.wrong) {
     return { kind: 'pin-wrong', attemptsLeft: typeof answer.attemptsLeft === 'number' ? answer.attemptsLeft : null };
   }
@@ -97,12 +170,17 @@ function pinRefusal(answer: UnpairServerAnswer): UnpairDecision | null {
   return null;
 }
 
-export function decideUnpairAnswer(answer: UnpairServerAnswer, pinKnown: boolean): UnpairDecision {
+/**
+ * `gated` = the mode is `pin` or `server-first`: only a 2xx (or a 401 — that
+ * credential is already dead) proceeds. Not gated (`legacy`, the kill switch):
+ * anything but a PIN refusal proceeds, as before.
+ */
+export function decideUnpairAnswer(answer: UnpairServerAnswer, gated: boolean): UnpairDecision {
   const refusal = pinRefusal(answer);
   if (refusal) return refusal;
-  // No PIN known: today's behaviour, byte for byte — the teardown never
-  // depended on the server's answer (offline, 5xx, a throttle 429 all proceed).
-  if (!pinKnown) return { kind: 'proceed' };
+  // Legacy: the teardown never depended on the server's answer (offline,
+  // 5xx, a throttle 429 all proceed).
+  if (!gated) return { kind: 'proceed' };
   if (answer.kind === 'network') return { kind: 'unreachable' };
   if (answer.status >= 200 && answer.status < 300) return { kind: 'proceed' };
   if (answer.status === 401) return { kind: 'proceed' };
