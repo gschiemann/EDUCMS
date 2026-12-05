@@ -152,7 +152,6 @@ addEventListener('message',function(e){try{var d=e.data;if(!d||typeof d!=='objec
         <section class="col col-ready" data-widget="queue" data-source="kiosk-api" data-feed="/queue/ready" data-refresh="2s">
           <div class="col-head">
             <div class="head-label">Ready · pick up</div>
-            <div class="live">Live</div>
           </div>
           <div class="tiles">
             <div class="tile fresh">
@@ -195,7 +194,7 @@ addEventListener('message',function(e){try{var d=e.data;if(!d||typeof d!=='objec
         </div>
         <div data-widget="kpi-rating" data-source="reviews">
           <div class="foot-label">Today's rating</div>
-          <div class="foot-value">4.8<sub>/5 · 142 reviews</sub></div>
+          <div class="foot-value"><span data-field="kpi.rating">4.8</span><sub data-field="kpi.ratingNote">/5 · 142 reviews</sub></div>
         </div>
       </footer>
 
