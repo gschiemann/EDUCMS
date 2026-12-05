@@ -5116,6 +5116,14 @@
     },
     "generateHint": "Describe una plantilla y elige entre 2 borradores de IA",
     "generateAdminOnly": "Solo un administrador puede generar plantillas con IA",
+    "guidedSubtitle": "Responde unas preguntas rápidas y la IA lo redacta por ti, con el estilo de tu lugar.",
+    "sparkle": {
+      "buttonTitle": "Generar con IA",
+      "modalSubtitle": "La IA escribe 3 opciones. Elige una y edítala si hace falta.",
+      "needCopy": "¿Necesitas texto? Deja que la IA escriba 3 opciones.",
+      "needTicker": "¿Necesitas una línea para el rótulo? La IA redacta 3.",
+      "needQuotes": "¿Necesitas citas nuevas? La IA escribe 3 opciones."
+    },
     "includedFooter": "IA incluida en tu plan"
   },
   "sportsTemplates": {

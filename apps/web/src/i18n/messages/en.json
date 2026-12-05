@@ -5116,6 +5116,14 @@
     },
     "generateHint": "Describe a template, then pick from 2 AI drafts",
     "generateAdminOnly": "Only an admin can generate templates with AI",
+    "guidedSubtitle": "Answer a few quick questions — AI drafts it for you, on-brand for your venue.",
+    "sparkle": {
+      "buttonTitle": "Generate with AI",
+      "modalSubtitle": "AI writes 3 options. Pick one, edit if needed.",
+      "needCopy": "Need copy? Let AI write 3 options.",
+      "needTicker": "Need a ticker line? AI drafts 3.",
+      "needQuotes": "Need fresh quotes? AI writes 3 options."
+    },
     "includedFooter": "AI included with your plan"
   },
   "sportsTemplates": {

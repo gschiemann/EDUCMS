@@ -5116,6 +5116,14 @@
     },
     "generateHint": "描述一个模板，然后从 2 份 AI 草稿中挑选",
     "generateAdminOnly": "只有管理员可以用 AI 生成模板",
+    "guidedSubtitle": "回答几个简单问题——AI 会按你场所的品牌风格为你起草。",
+    "sparkle": {
+      "buttonTitle": "用 AI 生成",
+      "modalSubtitle": "AI 会写出 3 个选项。选一个，需要时再修改。",
+      "needCopy": "需要文案？让 AI 写 3 个选项。",
+      "needTicker": "需要滚动字幕？AI 起草 3 条。",
+      "needQuotes": "需要新的名言？AI 写 3 个选项。"
+    },
     "includedFooter": "您的套餐已包含 AI"
   },
   "sportsTemplates": {
