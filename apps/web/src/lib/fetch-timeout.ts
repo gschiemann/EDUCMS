@@ -19,8 +19,8 @@
  * generic branch, so the wording stays truthful during a real incident.
  *
  * Isomorphic: global `fetch` + `AbortController` exist in every supported
- * browser AND the Next.js server-action (Node 18+) runtime, so the same
- * helper covers `broadcastEmergency` (server action) and the client polls.
+ * browser AND the Node 18+ runtime, so the same
+ * helper covers `broadcastEmergency` (emergency-send.ts) and the client polls.
  *
  * NOTE: this intentionally owns its own AbortController and does not
  * merge a caller-supplied `init.signal` — none of the emergency call

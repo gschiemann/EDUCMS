@@ -5,7 +5,7 @@
  * an emergency trigger for a teacher".
  *
  * The real page, the real store, the real single-flight refresh client; only
- * the network (`fetch`), the two server actions and the router are doubles.
+ * the network (`fetch`), the two emergency sends and the router are doubles.
  * The four cases the change was made for:
  *
  *   1. restore before login — no token in the tab, a remembered session in
@@ -26,7 +26,7 @@ jest.mock('next/navigation', () => ({ useRouter: () => ({ push, replace }) }));
 
 const broadcastEmergency = jest.fn();
 const allClearEmergency = jest.fn();
-jest.mock('@/actions/trigger-emergency', () => ({
+jest.mock('@/lib/emergency-send', () => ({
   broadcastEmergency: (...a: unknown[]) => broadcastEmergency(...a),
   allClearEmergency: (...a: unknown[]) => allClearEmergency(...a),
 }));

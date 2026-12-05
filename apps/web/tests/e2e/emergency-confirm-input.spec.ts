@@ -24,16 +24,17 @@
  *      in Chromium, where the protocol can drive a composing keyboard — a
  *      word composed in lower case arrives intact and confirms.
  *
- * "Sends nothing" is checked on the request itself: a watch for either server
- * action's POST is opened before the key press, so a send fails the step at
- * once, by name.
+ * "Sends nothing" is checked on the request itself: a watch for either
+ * emergency POST to the API (the trigger, the all-clear — sent straight from
+ * the browser since 2026-12-05) is opened before the key press, so a send
+ * fails the step at once, by name.
  *
  * Only a DRILL is ever sent, and only to this file's own interception: every
- * API call is mocked and the two server actions are answered here (the same
- * technique as emergency-targeting.spec.ts — the action's arguments are what
- * it turns into the API body, pinned by src/actions/__tests__).
+ * API call is mocked, and the trigger and the all-clear are answered here as
+ * the API receives them (the same technique as emergency-targeting.spec.ts;
+ * the bodies are pinned byte-for-byte by src/lib/__tests__/emergency-send.test.ts).
  */
-import { test, expect, devices, type Locator, type Page, type Request, type Route } from '@playwright/test';
+import { test, expect, devices, type Locator, type Page, type Request } from '@playwright/test';
 import {
   emptyDistrictReadiness,
   emptyScreenEvents,
@@ -66,14 +67,24 @@ const DRILL_ALERT = {
 interface World {
   /** A drill this spec started is "live" until this spec ends it. */
   drillLive: boolean;
-  triggers: ActionArgs[];
-  clears: ActionArgs[];
+  triggers: Sent[];
+  clears: Sent[];
+  /** Any request that carried a `Next-Action` header (there must be none). */
+  actionPosts: string[];
 }
-/** The first argument of either server action, as the browser posted it. */
-type ActionArgs = Record<string, unknown>;
+/** One emergency POST as the API received it. */
+interface Sent {
+  auth: string | undefined;
+  body: Record<string, any>;
+  /** All-clears only: the id in `/emergency/<id>/all-clear`. */
+  overrideId?: string;
+}
 
 async function setUp(page: Page, opts: { classicPhoneShell?: boolean } = {}): Promise<World> {
-  const world: World = { drillLive: false, triggers: [], clears: [] };
+  const world: World = { drillLive: false, triggers: [], clears: [], actionPosts: [] };
+  page.on('request', (req) => {
+    if (req.headers()['next-action'] !== undefined) world.actionPosts.push(`${req.method()} ${req.url()}`);
+  });
 
   await page.addInitScript(
     ([user, classic]) => {
@@ -100,6 +111,27 @@ async function setUp(page: Page, opts: { classicPhoneShell?: boolean } = {}): Pr
       'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS' };
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers, body: '' });
     const apiPath = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
+    const send = (status: number, value: unknown) =>
+      route.fulfill({ status, contentType: 'application/json', headers, body: JSON.stringify(value) });
+    // The trigger and the all-clear, as the API receives them.
+    if (route.request().method() === 'POST' && apiPath === '/emergency/trigger') {
+      const sentBody = JSON.parse(route.request().postData() || '{}');
+      world.triggers.push({ auth: route.request().headers()['authorization'], body: sentBody });
+      // This spec only ever starts a drill; anything else is refused here.
+      if (sentBody?.overridePayload?.isDrill !== true) return send(403, { message: 'e2e: only a drill may be sent from this spec' });
+      world.drillLive = true;
+      return send(201, { success: true, overrideId: DRILL_ALERT.alertId });
+    }
+    const clearMatch = /^\/emergency\/([^/]+)\/all-clear$/.exec(apiPath);
+    if (route.request().method() === 'POST' && clearMatch) {
+      world.clears.push({
+        auth: route.request().headers()['authorization'],
+        body: JSON.parse(route.request().postData() || '{}'),
+        overrideId: decodeURIComponent(clearMatch[1]),
+      });
+      world.drillLive = false;
+      return send(201, { success: true });
+    }
     let body: unknown = [];
     if (apiPath === '/auth/me' || apiPath === '/users/me') body = USER;
     if (apiPath === '/tenants') {
@@ -130,37 +162,6 @@ async function setUp(page: Page, opts: { classicPhoneShell?: boolean } = {}): Pr
     return route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify(body) });
   });
 
-  // The two server actions (trigger, all-clear). Their arguments arrive as the
-  // action's encoded reply — plain JSON for plain objects — and each is
-  // answered with a minimal React Flight payload carrying the action's result.
-  await page.route(
-    (url) => url.pathname.startsWith(`/${HQ}/`),
-    async (route: Route) => {
-      const req = route.request();
-      if (req.method() !== 'POST' || !req.headers()['next-action']) return route.continue();
-      const payload = (JSON.parse(req.postData() || '[]') as ActionArgs[])[0] ?? {};
-      let result: unknown;
-      if (typeof payload.type === 'string') {
-        world.triggers.push(payload);
-        // This spec only ever starts a drill; anything else is refused here.
-        if (payload.isDrill === true) {
-          world.drillLive = true;
-          result = { success: true, overrideId: DRILL_ALERT.alertId };
-        } else {
-          result = { success: false, error: 'e2e: only a drill may be sent from this spec' };
-        }
-      } else {
-        world.clears.push(payload);
-        world.drillLive = false;
-        result = { success: true };
-      }
-      return route.fulfill({
-        status: 200,
-        headers: { 'content-type': 'text/x-component' },
-        body: `0:${JSON.stringify({ a: result, f: '' })}\n`,
-      });
-    },
-  );
   return world;
 }
 
@@ -199,14 +200,18 @@ async function typeOver(field: Locator, text: string) {
   await field.pressSequentially(text, { delay: 15, timeout: 10_000 });
 }
 
-const isActionPost = (request: Request) => request.method() === 'POST' && request.headers()['next-action'] !== undefined;
+/** A POST of the trigger or the all-clear to the API — or of any Server Action. */
+const isEmergencySend = (request: Request) =>
+  request.method() === 'POST' &&
+  (/\/api\/v1\/emergency\/(trigger|[^/]+\/all-clear)$/.test(new URL(request.url()).pathname) ||
+    request.headers()['next-action'] !== undefined);
 
 /**
- * Run `act` and prove neither server action was posted. The watch opens
+ * Run `act` and prove neither the trigger nor the all-clear was posted. The watch opens
  * before the action, so a send is seen the moment the browser issues it.
  */
 async function expectNoSend(page: Page, act: () => Promise<unknown>, label: string) {
-  const sent = page.waitForRequest(isActionPost, { timeout: 700 }).then(() => true, () => false);
+  const sent = page.waitForRequest(isEmergencySend, { timeout: 700 }).then(() => true, () => false);
   await act();
   expect(await sent, label).toBe(false);
 }
@@ -301,8 +306,13 @@ async function drillWithTrailingSpace(page: Page, world: World, trigger: Locator
   await fire.click();
 
   await expect.poll(() => world.triggers.length).toBe(1);
-  expect(world.triggers[0]).toMatchObject({ schoolId: HQ, type: 'lockdown', isDrill: true });
-  expect(world.triggers[0].target, 'All screens sends no target').toBeUndefined();
+  // All screens: the tenant scope, no target; the operator's own bearer.
+  expect(world.triggers[0].body).toEqual({
+    scopeType: 'tenant',
+    scopeId: HQ,
+    overridePayload: { severity: 'CRITICAL', type: 'lockdown', isDrill: true },
+  });
+  expect(world.triggers[0].auth).toMatch(/^Bearer \S+$/);
 
   // ── The all-clear, for that drill ──────────────────────────────────────
   const overlay = page.getByTestId('emergency-overlay');
@@ -346,10 +356,12 @@ async function drillWithTrailingSpace(page: Page, world: World, trigger: Locator
   await end.click();
 
   await expect.poll(() => world.clears.length).toBe(1);
-  expect(world.clears[0]).toMatchObject({ schoolId: HQ, overrideId: DRILL_ALERT.alertId, isDrill: true });
+  expect(world.clears[0]).toMatchObject({ overrideId: DRILL_ALERT.alertId, body: { scopeType: 'tenant', scopeId: HQ, isDrill: true } });
+  expect(world.clears[0].auth).toMatch(/^Bearer \S+$/);
   await expect(overlay).toHaveCount(0, { timeout: 15_000 });
   expect(world.triggers).toHaveLength(1);
   expect(world.clears).toHaveLength(1);
+  expect(world.actionPosts, 'no Server Action carried the trigger or the all-clear').toEqual([]);
   expect(errors).toEqual([]);
 }
 

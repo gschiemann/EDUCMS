@@ -11,15 +11,13 @@
  *   4. that alert's all-clear sends ITS id and ITS scope.
  *
  * Every API call is intercepted (this suite's contract — playwright.config).
- * The trigger and all-clear are Next SERVER ACTIONS: the browser POSTs the
- * action's arguments to the page route and Next's server calls the API from
- * there, out of `page.route`'s reach. So the action POST itself is
- * intercepted: its arguments are what the action turns into the API body
- * (that mapping is pinned byte-for-byte by
- * src/actions/__tests__/trigger-emergency.test.ts), and it is answered with a
- * minimal React Flight payload carrying the action's result.
+ * Since 2026-12-05 the trigger and the all-clear go from the browser straight
+ * to the API (`src/lib/emergency-send.ts`), so what is recorded here is the
+ * real wire request: the bearer and the exact JSON body. No request may carry
+ * a `Next-Action` header — a Server Action id belongs to one build, and a
+ * page opened before a web deploy must still send.
  */
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
 const TENANT = 't1';
 
@@ -34,10 +32,34 @@ const TARGETS = {
   ],
 };
 
+/** One emergency POST as the API received it. */
+interface Sent {
+  auth: string | undefined;
+  body: unknown;
+  /** All-clears only: the id in `/emergency/<id>/all-clear`. */
+  overrideId?: string;
+}
+
 interface World {
   active: unknown[];
-  triggers: any[];
-  clears: any[];
+  triggers: Sent[];
+  clears: Sent[];
+  /** Any request that carried a `Next-Action` header (there must be none). */
+  actionPosts: string[];
+}
+
+/** The body /emergency/trigger receives for `type` on All screens — the pre-targeting request. */
+const allScreensBody = (type: string, extra: Record<string, unknown> = {}) => ({
+  scopeType: 'tenant',
+  scopeId: TENANT,
+  overridePayload: { severity: 'CRITICAL', type, ...extra },
+});
+
+/** Record every request that carried a `Next-Action` header. */
+function watchActionPosts(page: Page, world: World) {
+  page.on('request', (req) => {
+    if (req.headers()['next-action'] !== undefined) world.actionPosts.push(`${req.method()} ${req.url()}`);
+  });
 }
 
 /**
@@ -49,7 +71,8 @@ async function setUp(
   page: Page,
   opts: { holdSignInCheck?: Promise<unknown>; tenantAlertExtra?: Record<string, unknown> } = {},
 ): Promise<World> {
-  const world: World = { active: [], triggers: [], clears: [] };
+  const world: World = { active: [], triggers: [], clears: [], actionPosts: [] };
+  watchActionPosts(page, world);
   const user = { id: 'u1', email: 'admin@lincoln.test', role: 'SCHOOL_ADMIN', tenantId: TENANT, canTriggerPanic: true };
 
   await page.addInitScript(
@@ -74,41 +97,27 @@ async function setUp(
     }
     if (path === '/emergency/targets') return json(TARGETS);
     if (path === '/emergency/active') return json({ alerts: world.active });
+    const req = route.request();
+    if (req.method() === 'POST' && path === '/emergency/trigger') {
+      const body = JSON.parse(req.postData() || '{}');
+      world.triggers.push({ auth: req.headers()['authorization'], body });
+      const scoped = body.scopeType === 'device';
+      // The server has now written the alert — the page's poll will see it.
+      world.active = [
+        scoped
+          ? { alertId: 'ovr_e2e', scopeType: 'device', scopeId: body.scopeId, targetName: 'Lobby', tenantId: TENANT, tenantName: 'Lincoln High', type: 'LOCKDOWN', severity: 'CRITICAL', screenCount: 1, showingCount: 1, triggeredAt: new Date().toISOString() }
+          : { alertId: null, scopeType: 'tenant', scopeId: TENANT, targetName: 'Lincoln High', tenantId: TENANT, tenantName: 'Lincoln High', type: 'LOCKDOWN', severity: 'CRITICAL', screenCount: 24, showingCount: null, triggeredAt: null, ...opts.tenantAlertExtra },
+      ];
+      return json({ success: true, overrideId: 'ovr_e2e', ...(scoped ? { affectedScreenCount: 1 } : {}) });
+    }
+    const clear = /^\/emergency\/([^/]+)\/all-clear$/.exec(path);
+    if (req.method() === 'POST' && clear) {
+      world.clears.push({ auth: req.headers()['authorization'], body: JSON.parse(req.postData() || '{}'), overrideId: decodeURIComponent(clear[1]) });
+      world.active = [];
+      return json({ success: true });
+    }
     return json(path.endsWith('s') ? [] : {});
   });
-
-  // The two server actions. Arguments arrive as the action's encoded reply —
-  // plain JSON for plain objects.
-  await page.route(
-    (url) => url.pathname === '/panic',
-    async (route: Route) => {
-      const req = route.request();
-      if (req.method() !== 'POST' || !req.headers()['next-action']) return route.continue();
-      const args = JSON.parse(req.postData() || '[]');
-      const payload = args[0] ?? {};
-      let result: unknown;
-      if (typeof payload.type === 'string') {
-        world.triggers.push(payload);
-        const scoped = payload.target?.scopeType === 'device';
-        // The server has now written the alert — the page's poll will see it.
-        world.active = [
-          scoped
-            ? { alertId: 'ovr_e2e', scopeType: 'device', scopeId: payload.target.scopeId, targetName: 'Lobby', tenantId: TENANT, tenantName: 'Lincoln High', type: 'LOCKDOWN', severity: 'CRITICAL', screenCount: 1, showingCount: 1, triggeredAt: new Date().toISOString() }
-            : { alertId: null, scopeType: 'tenant', scopeId: TENANT, targetName: 'Lincoln High', tenantId: TENANT, tenantName: 'Lincoln High', type: 'LOCKDOWN', severity: 'CRITICAL', screenCount: 24, showingCount: null, triggeredAt: null, ...opts.tenantAlertExtra },
-        ];
-        result = { success: true, overrideId: 'ovr_e2e', ...(scoped ? { affectedScreenCount: 1 } : {}) };
-      } else {
-        world.clears.push(payload);
-        world.active = [];
-        result = { success: true };
-      }
-      return route.fulfill({
-        status: 200,
-        headers: { 'content-type': 'text/x-component' },
-        body: `0:${JSON.stringify({ a: result, f: '' })}\n`,
-      });
-    },
-  );
 
   return world;
 }
@@ -119,7 +128,8 @@ async function setUp(
  * with the phone's own credential. The cold start uses the phone first.
  */
 async function setUpPhone(page: Page, baseURL: string): Promise<World> {
-  const world: World = { active: [], triggers: [], clears: [] };
+  const world: World = { active: [], triggers: [], clears: [], actionPosts: [] };
+  watchActionPosts(page, world);
   const user = { id: 'u1', email: 'admin@lincoln.test', role: 'SCHOOL_ADMIN', tenantId: TENANT, tenantName: 'Lincoln High', canTriggerPanic: true };
   await page.context().addCookies([{ name: 'venueos_pm', value: '1', url: baseURL }]);
 
@@ -237,13 +247,126 @@ test.describe('/panic — all screens, a group, or one screen', () => {
 
     await expect(page.getByTestId('panic-sent-summary')).toHaveText('Lockdown on all 24 screens');
     expect(world.triggers).toHaveLength(1);
-    // No `target` at all: the identical call /panic always made.
-    expect(world.triggers[0]).toEqual({ schoolId: TENANT, type: 'lockdown', triggeredBy: 'u1', token: 'e2e-token' });
+    // No target at all: the identical request /panic always made, with the
+    // operator's own bearer, straight to the API.
+    expect(world.triggers[0]).toEqual({ auth: 'Bearer e2e-token', body: allScreensBody('lockdown') });
+    expect(world.actionPosts).toEqual([]);
   });
 
   // 2026-12-02 — after the send, the page says how far the alert got, from
   // the all-clear read it already makes: what the screens proved, never
   // "all screens are displaying".
+  // 2026-12-05 — a page opened before a web deploy. Every Server Action id
+  // it could hold is unknown to the current deployment: answer any
+  // `Next-Action` POST the way Next does for an unknown id (409,
+  // `x-nextjs-action-not-found`). The trigger and the all-clear never use
+  // one, so both still go through.
+  test('a page whose Server Action ids are stale (opened before a deploy) still sends the alert and its all-clear', async ({ page }) => {
+    const world = await setUp(page);
+    await page.route(
+      '**/*',
+      async (route) => {
+        const req = route.request();
+        if (req.method() === 'POST' && req.headers()['next-action'] !== undefined) {
+          return route.fulfill({ status: 409, headers: { 'x-nextjs-action-not-found': '1', 'content-type': 'text/plain' }, body: 'Server Action unavailable.' });
+        }
+        return route.fallback();
+      },
+    );
+    await page.goto('/panic');
+    await expect(page.getByTestId('emergency-target-label')).toHaveText('All screens (24)');
+
+    await hold(page, page.getByRole('button', { name: /Trigger Lockdown emergency/ }));
+    await expect(page.getByTestId('panic-sent-summary')).toHaveText('Lockdown on all 24 screens');
+    expect(world.triggers).toEqual([{ auth: 'Bearer e2e-token', body: allScreensBody('lockdown') }]);
+
+    await page.getByTestId('panic-back-to-panel').click();
+    const banner = page.getByTestId('panic-active-alerts');
+    await expect(banner).toBeVisible();
+    await banner.click();
+    await expect(page.getByTestId('panic-alerts-sheet')).toBeVisible();
+    await hold(page, page.getByTestId('panic-hold-to-end'));
+    await expect.poll(() => world.clears.length).toBe(1);
+    expect(world.clears[0]).toMatchObject({ auth: 'Bearer e2e-token', body: { scopeType: 'tenant', scopeId: TENANT } });
+    expect(world.actionPosts).toEqual([]);
+  });
+
+  // 2026-12-05 (review) — a network that reaches the web origin but not the
+  // API host (a school web filter that blocks the API's domain). The direct
+  // POSTs to the API are aborted at the network level; the page retries each
+  // ONCE through the same-origin relay, POST /api/emergency/send. Here the
+  // relay is answered as the API would answer it, so what is checked is the
+  // browser's half: the relay request (op, id, the exact body, the bearer,
+  // the CSRF header, no cookie) and that /panic sends and clears.
+  test('the API host is blocked: /panic still sends the alert and its all-clear through the same-origin relay', async ({ page, context, baseURL }) => {
+    const world = await setUp(page);
+    await context.addCookies([{ name: 'venueos_rm', value: '1', url: baseURL! }]);
+    const direct: string[] = [];
+    await page.route(/api\.invalid\/api\/v1\/emergency\/(trigger|[^/]+\/all-clear)$/, (route) => {
+      direct.push(route.request().url());
+      return route.abort('blockedbyclient');
+    });
+    const relayed: Array<{ op: string; alertId?: string; body: unknown; auth?: string; csrf?: string; cookie?: string }> = [];
+    await page.route('**/api/emergency/send', async (route) => {
+      const req = route.request();
+      const sent = JSON.parse(req.postData() || '{}');
+      const headers = await req.allHeaders();
+      relayed.push({ ...sent, auth: headers['authorization'], csrf: headers['x-venueos-session'], cookie: headers['cookie'] });
+      const json = (body: unknown) => route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(body) });
+      if (sent.op === 'trigger') {
+        world.triggers.push({ auth: headers['authorization'], body: sent.body });
+        world.active = [{ alertId: null, scopeType: 'tenant', scopeId: TENANT, targetName: 'Lincoln High', tenantId: TENANT, tenantName: 'Lincoln High', type: 'LOCKDOWN', severity: 'CRITICAL', screenCount: 24, showingCount: null, triggeredAt: null }];
+        return json({ success: true, overrideId: 'ovr_relay' });
+      }
+      world.clears.push({ auth: headers['authorization'], body: sent.body, overrideId: sent.alertId });
+      world.active = [];
+      return json({ success: true });
+    });
+    await page.goto('/panic');
+    await expect(page.getByTestId('emergency-target-label')).toHaveText('All screens (24)');
+
+    await hold(page, page.getByRole('button', { name: /Trigger Lockdown emergency/ }));
+    await expect(page.getByTestId('panic-sent-summary')).toHaveText('Lockdown on all 24 screens');
+    expect(direct).toEqual(['http://api.invalid/api/v1/emergency/trigger']);
+    expect(relayed).toHaveLength(1);
+    expect(relayed[0]).toEqual({ op: 'trigger', body: allScreensBody('lockdown'), auth: 'Bearer e2e-token', csrf: '1', cookie: undefined });
+
+    await page.getByTestId('panic-back-to-panel').click();
+    const banner = page.getByTestId('panic-active-alerts');
+    await expect(banner).toBeVisible();
+    await banner.click();
+    await expect(page.getByTestId('panic-alerts-sheet')).toBeVisible();
+    await hold(page, page.getByTestId('panic-hold-to-end'));
+    await expect.poll(() => world.clears.length).toBe(1);
+    expect(direct).toEqual(['http://api.invalid/api/v1/emergency/trigger', 'http://api.invalid/api/v1/emergency/ovr_relay/all-clear']);
+    // The all-clear names the alert the relay's trigger answered with: a
+    // tenant compare-and-set on the server, so a duplicate can end nothing newer.
+    expect(relayed[1]).toEqual({ op: 'all-clear', alertId: 'ovr_relay', body: { scopeType: 'tenant', scopeId: TENANT }, auth: 'Bearer e2e-token', csrf: '1', cookie: undefined });
+    expect(world.triggers).toHaveLength(1);
+    expect(world.actionPosts).toEqual([]);
+  });
+
+  // The relay is the real route handler of this production build: the
+  // browser's request passes its same-origin gate, it reaches for the API
+  // (an unroutable host in this suite) and says it could not, and the page
+  // then tells the operator the alert was NOT sent — never "sent".
+  test('the API host is blocked and the relay cannot reach the API either: /panic says NOT broadcast', async ({ page }) => {
+    const world = await setUp(page);
+    await page.route(/api\.invalid\/api\/v1\/emergency\/trigger$/, (route) => route.abort('blockedbyclient'));
+    await page.goto('/panic');
+    await expect(page.getByTestId('emergency-target-label')).toHaveText('All screens (24)');
+
+    const relay = page.waitForResponse((r) => r.url().endsWith('/api/emergency/send'), { timeout: 30_000 });
+    await hold(page, page.getByRole('button', { name: /Trigger Lockdown emergency/ }));
+    const res = await relay;
+    expect(res.status()).toBe(502);
+    expect(res.headers()['x-venueos-emergency-upstream']).toBe('unreachable');
+    // The connectivity branch: "NOT broadcast — notify security manually".
+    await expect(page.getByRole('paragraph').filter({ hasText: /Could not reach the server\. NOTIFY SECURITY MANUALLY/ })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('panic-sent-summary')).toHaveCount(0);
+    expect(world.triggers).toEqual([]);
+  });
+
   test('after the send, the page says where the alert went and how many screens confirmed it', async ({ page }, testInfo) => {
     const world = await setUp(page, { tenantAlertExtra: { confirmedCount: 21, triggeredAt: new Date().toISOString() } });
     await page.goto('/panic');
@@ -283,11 +406,8 @@ test.describe('/panic — all screens, a group, or one screen', () => {
     await expect(page.getByTestId('panic-sent-summary')).toHaveText('Lockdown on 1 screen — Lobby');
     expect(world.triggers).toHaveLength(1);
     expect(world.triggers[0]).toEqual({
-      schoolId: TENANT,
-      type: 'lockdown',
-      triggeredBy: 'u1',
-      token: 'e2e-token',
-      target: { scopeType: 'device', scopeId: 's-lobby' },
+      auth: 'Bearer e2e-token',
+      body: { scopeType: 'device', scopeId: 's-lobby', overridePayload: { severity: 'CRITICAL', type: 'lockdown' } },
     });
     await page.screenshot({ path: testInfo.outputPath('panic-sent-390.png') });
 
@@ -305,12 +425,11 @@ test.describe('/panic — all screens, a group, or one screen', () => {
     await hold(page, page.getByTestId('panic-hold-to-end'));
     await expect.poll(() => world.clears.length).toBe(1);
     expect(world.clears[0]).toEqual({
-      schoolId: TENANT,
-      token: 'e2e-token',
+      auth: 'Bearer e2e-token',
       overrideId: 'ovr_e2e',
-      scopeType: 'device',
-      scopeId: 's-lobby',
+      body: { scopeType: 'device', scopeId: 's-lobby' },
     });
+    expect(world.actionPosts).toEqual([]);
     await expect(page.getByTestId('panic-active-alerts')).toBeHidden();
   });
 
@@ -473,7 +592,7 @@ test.describe('/panic — all screens, a group, or one screen', () => {
     await hold(page, lockdown);
     await expect(page.getByTestId('panic-sent-summary')).toHaveText('Lockdown on all 24 screens');
     expect(world.triggers).toHaveLength(1);
-    expect(world.triggers[0]).toEqual({ schoolId: TENANT, type: 'lockdown', triggeredBy: 'u1', token: 'e2e-token' });
+    expect(world.triggers[0]).toEqual({ auth: 'Bearer e2e-token', body: allScreensBody('lockdown') });
   });
 
   test('a short press does nothing — the 3-second hold is unchanged', async ({ page }) => {
@@ -667,7 +786,7 @@ const COMPACT: Array<{ w: number; h: number; size: number }> = [
   { w: 360, h: 640, size: 101.3 },
 ];
 
-const PRE_TARGETING_LOCKDOWN = { schoolId: TENANT, type: 'lockdown', triggeredBy: 'u1', token: 'e2e-token' };
+const PRE_TARGETING_LOCKDOWN: Sent = { auth: 'Bearer e2e-token', body: allScreensBody('lockdown') };
 
 test.describe('/panic — phone landscape and short portrait screens', () => {
   for (const v of LANDSCAPE) {

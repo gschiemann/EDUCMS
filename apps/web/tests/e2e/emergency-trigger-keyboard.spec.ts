@@ -26,10 +26,11 @@
  *   9. the all-clear has the same second way in.
  *
  * Only a DRILL is ever sent, and only to this file's own interception: every
- * API call is mocked and the two server actions are answered here (the
+ * API call is mocked, and the trigger and the all-clear — POSTed from the
+ * browser straight to the API since 2026-12-05 — are answered here (the
  * technique of emergency-confirm-input.spec.ts and emergency-targeting.spec.ts).
  */
-import { test, expect, type Locator, type Page, type Request, type Route } from '@playwright/test';
+import { test, expect, type Locator, type Page, type Request } from '@playwright/test';
 import {
   emptyDistrictReadiness,
   emptyScreenEvents,
@@ -60,39 +61,50 @@ const drillAlert = (type: string, alertId: string) => ({
   triggeredAt: new Date().toISOString(), isDrill: true,
 });
 
-type ActionArgs = Record<string, unknown>;
+/** One emergency POST as the API received it. */
+interface Sent {
+  auth: string | undefined;
+  body: Record<string, any>;
+  /** All-clears only: the id in `/emergency/<id>/all-clear`. */
+  overrideId?: string;
+}
 interface World {
   active: ReturnType<typeof drillAlert>[];
-  triggers: ActionArgs[];
-  clears: ActionArgs[];
+  triggers: Sent[];
+  clears: Sent[];
 }
 
-/** Answer both server actions; only a drill is ever accepted. */
-async function routeActions(page: Page, world: World, isPage: (url: URL) => boolean) {
-  await page.route(isPage, async (route: Route) => {
+/** Answer the trigger and the all-clear as the API would; only a drill is ever accepted. */
+async function routeEmergencySends(page: Page, world: World) {
+  await page.route('**/api/v1/emergency/**', async (route) => {
     const req = route.request();
-    if (req.method() !== 'POST' || !req.headers()['next-action']) return route.continue();
-    const payload = (JSON.parse(req.postData() || '[]') as ActionArgs[])[0] ?? {};
-    let result: unknown;
-    if (typeof payload.type === 'string') {
-      world.triggers.push(payload);
-      if (payload.isDrill === true) {
-        const id = `ovr_kb_${world.triggers.length}`;
-        world.active = [drillAlert(String(payload.type).toUpperCase(), id)];
-        result = { success: true, overrideId: id };
-      } else {
-        result = { success: false, error: 'e2e: only a drill may be sent from this spec' };
-      }
-    } else {
-      world.clears.push(payload);
-      world.active = [];
-      result = { success: true };
+    const apiPath = new URL(req.url()).pathname.replace(/^.*\/api\/v1/, '');
+    const clear = /^\/emergency\/([^/]+)\/all-clear$/.exec(apiPath);
+    if (req.method() !== 'POST' || (apiPath !== '/emergency/trigger' && !clear)) return route.fallback();
+    let origin = '*';
+    try {
+      origin = new URL(page.url()).origin;
+    } catch {
+      /* no page yet */
     }
-    return route.fulfill({
-      status: 200,
-      headers: { 'content-type': 'text/x-component' },
-      body: `0:${JSON.stringify({ a: result, f: '' })}\n`,
-    });
+    const json = (status: number, value: unknown) =>
+      route.fulfill({
+        status,
+        contentType: 'application/json',
+        headers: { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Credentials': 'true' },
+        body: JSON.stringify(value),
+      });
+    const sent: Sent = { auth: req.headers()['authorization'], body: JSON.parse(req.postData() || '{}') };
+    if (clear) {
+      world.clears.push({ ...sent, overrideId: decodeURIComponent(clear[1]) });
+      world.active = [];
+      return json(201, { success: true });
+    }
+    world.triggers.push(sent);
+    if (sent.body?.overridePayload?.isDrill !== true) return json(403, { message: 'e2e: only a drill may be sent from this spec' });
+    const id = `ovr_kb_${world.triggers.length}`;
+    world.active = [drillAlert(String(sent.body.overridePayload.type).toUpperCase(), id)];
+    return json(201, { success: true, overrideId: id });
   });
 }
 
@@ -145,7 +157,7 @@ async function setUpDashboard(page: Page, user: Record<string, unknown>, tenantC
     if (eventsScreen) body = emptyScreenEvents(eventsScreen);
     return route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify(body) });
   });
-  await routeActions(page, world, (url) => url.pathname.startsWith(`/${HQ}/`));
+  await routeEmergencySends(page, world);
   return world;
 }
 
@@ -163,15 +175,19 @@ async function setUpPanic(page: Page, world: World = { active: [], triggers: [],
     if (path === '/emergency/active') return json({ alerts: world.active });
     return json(path.endsWith('s') ? [] : {});
   });
-  await routeActions(page, world, (url) => url.pathname === '/panic');
+  await routeEmergencySends(page, world);
   return world;
 }
 
-const isActionPost = (request: Request) => request.method() === 'POST' && request.headers()['next-action'] !== undefined;
+/** A POST of the trigger or the all-clear to the API — or of any Server Action. */
+const isEmergencySend = (request: Request) =>
+  request.method() === 'POST' &&
+  (/\/api\/v1\/emergency\/(trigger|[^/]+\/all-clear)$/.test(new URL(request.url()).pathname) ||
+    request.headers()['next-action'] !== undefined);
 
-/** Run `act` and prove neither server action was posted. */
+/** Run `act` and prove neither the trigger nor the all-clear was posted. */
 async function expectNoSend(page: Page, act: () => Promise<unknown>, label: string) {
-  const sent = page.waitForRequest(isActionPost, { timeout: 800 }).then(() => true, () => false);
+  const sent = page.waitForRequest(isEmergencySend, { timeout: 800 }).then(() => true, () => false);
   await act();
   expect(await sent, label).toBe(false);
 }
@@ -282,7 +298,7 @@ test.describe('desktop trigger window — keyboard and assistive tech', () => {
     await page.keyboard.type('LOCKDOWN');
     await page.keyboard.press('Enter');
     await expect.poll(() => world.triggers.length).toBe(1);
-    expect(world.triggers[0]).toMatchObject({ schoolId: HQ, type: 'lockdown', isDrill: true });
+    expect(world.triggers[0]).toMatchObject({ body: { scopeType: 'tenant', scopeId: HQ, overridePayload: { type: 'lockdown', isDrill: true } } });
 
     // "Send another alert", by keyboard; its "alert sent" is spoken after the window closes.
     const overlay = page.getByTestId('emergency-overlay');
@@ -300,7 +316,7 @@ test.describe('desktop trigger window — keyboard and assistive tech', () => {
     await page.keyboard.type('HOLD');
     await page.keyboard.press('Enter');
     await expect.poll(() => world.triggers.length).toBe(2);
-    expect(world.triggers[1]).toMatchObject({ schoolId: HQ, type: 'hold', isDrill: true });
+    expect(world.triggers[1]).toMatchObject({ body: { scopeType: 'tenant', scopeId: HQ, overridePayload: { type: 'hold', isDrill: true } } });
     await expect(another).toHaveCount(0);
     await expect(overlay.getByRole('status').filter({ hasText: 'Drill started: Hold' })).toHaveCount(1);
     expect(errors).toEqual([]);
@@ -346,7 +362,7 @@ test.describe('/panic — keyboard and assistive tech', () => {
     await page.waitForTimeout(3400);
     await page.keyboard.up(' ');
     await expect.poll(() => world.triggers.length).toBe(1);
-    expect(world.triggers[0]).toEqual({ schoolId: HQ, type: 'lockdown', triggeredBy: 'kb-staff', token: 'e2e-token', isDrill: true });
+    expect(world.triggers[0]).toEqual({ auth: 'Bearer e2e-token', body: { scopeType: 'tenant', scopeId: HQ, overridePayload: { severity: 'CRITICAL', type: 'lockdown', isDrill: true } } });
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
   });
 
@@ -391,7 +407,7 @@ test.describe('/panic — keyboard and assistive tech', () => {
     await confirm.focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => world.triggers.length).toBe(1);
-    expect(world.triggers[0]).toEqual({ schoolId: HQ, type: 'lockdown', triggeredBy: 'kb-staff', token: 'e2e-token', isDrill: true });
+    expect(world.triggers[0]).toEqual({ auth: 'Bearer e2e-token', body: { scopeType: 'tenant', scopeId: HQ, overridePayload: { severity: 'CRITICAL', type: 'lockdown', isDrill: true } } });
     await expect(dialog).toHaveCount(0);
     await page.waitForTimeout(500);
     expect(world.triggers).toHaveLength(1);
@@ -419,7 +435,7 @@ test.describe('/panic — keyboard and assistive tech', () => {
     await confirm.focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => world.clears.length).toBe(1);
-    expect(world.clears[0]).toMatchObject({ schoolId: HQ, overrideId: 'ovr_kb_open', token: 'e2e-token' });
+    expect(world.clears[0]).toMatchObject({ auth: 'Bearer e2e-token', overrideId: 'ovr_kb_open', body: { scopeType: 'tenant', scopeId: HQ } });
     expect(world.triggers).toEqual([]);
   });
 });
