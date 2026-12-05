@@ -291,14 +291,14 @@ export default function ScreensPage() {
         key={companyMode ? 'company' : 'local'}
         scopeSlot={isCorporate || companyMode ? (
           <div className="flex flex-wrap items-center gap-3">
-            <div className="inline-flex bg-slate-100 rounded-xl p-1 border border-slate-200" role="group" aria-label="Screen scope">
+            <div className="inline-flex bg-slate-100 rounded-xl p-1 border border-slate-200" role="group" aria-label={t('screensOps.scopeAria')}>
               {(['local', 'company'] as const).map((value) => <button key={value} type="button" aria-pressed={scope === value}
                 onClick={() => changeScope(value)}
                 className={`px-3 py-2 text-xs font-bold rounded-lg ${scope === value ? 'bg-white shadow-sm text-slate-800' : 'text-slate-500'}`}>
-                {value === 'local' ? 'Local screens' : 'All company screens'}
+                {value === 'local' ? t('screensOps.scopeLocal') : t('screensOps.scopeCompany')}
               </button>)}
             </div>
-            {companyMode && <p className="text-xs text-slate-500">Company view is read-only</p>}
+            {companyMode && <p className="text-xs text-slate-500">{t('screensOps.companyReadOnly')}</p>}
             {companyMode && <LocationFilter locations={companyFleet?.locations ?? fleetQuery.data?.locations ?? []} value={locationIds} onChange={changeLocation} />}
           </div>
         ) : null}
@@ -312,7 +312,7 @@ export default function ScreensPage() {
         isError={companyMode ? companyQuery.isError : screensQuery.isError || groupsQuery.isError}
         onRetry={refetchAll}
         canControl={canControlDisplay && !companyMode}
-        controlDisabledReason={companyMode ? "Company view is read-only. Manage corporate screens in Local screens." : undefined}
+        controlDisabledReason={companyMode ? t('screensOps.companyReadOnlyReason') : undefined}
         viewMode={viewMode}
         onViewMode={setViewMode}
         deepLinkGroupId={deepLinkGroupId}
@@ -330,7 +330,7 @@ export default function ScreensPage() {
         buildPreviewHref={buildPreviewHref}
         renderMap={(visible, navigation) => companyMode && !companyFleet ? (
           <div role="status" className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500">
-            {companyQuery.isError ? <>Couldn’t load company screens. <button type="button" onClick={refetchAll} className="font-bold underline">Try again</button></> : 'Loading company locations…'}
+            {companyQuery.isError ? <>{t('screensOps.companyLoadError')} <button type="button" onClick={refetchAll} className="font-bold underline">{t('screensOps.tryAgain')}</button></> : t('screensOps.companyLoading')}
           </div>
         ) : companyMode && companyFleet ? (
           <CompanyScreenAtlas fleet={companyFleet} locations={companyLocations} screens={visible} rows={navigation.rows} isFiltered={navigation.isFiltered}
@@ -447,9 +447,9 @@ export default function ScreensPage() {
               {showQrForScan && qrDataUrl && (
                 <div className="flex flex-col items-center gap-2 border border-slate-200 rounded-xl p-4" data-testid="pair-qr-container">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={qrDataUrl} alt="QR code to pair screen with phone" width={220} height={220} />
+                  <img src={qrDataUrl} alt={t('screensOps.pairQrAlt')} width={220} height={220} />
                   <p className="text-xs text-slate-500 text-center">
-                    On your phone, open <code className="font-mono">/pair</code> and scan this code.
+                    {t.rich('screensOps.pairQrHint', { code: (chunks) => <code className="font-mono">{chunks}</code> })}
                   </p>
                 </div>
               )}
