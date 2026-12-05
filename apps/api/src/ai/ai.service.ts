@@ -19,7 +19,7 @@
  *
  * What it generates:
  *   - announcement   — eye-catching message for an ANNOUNCEMENT widget
- *   - quote          — motivational line for a fitness widget
+ *   - quote          — a quote / thought of the day, in the venue's own voice
  *   - menu_item      — short, appetizing description for a menu item
  *   - promo          — daily-special promo for a SPECIALS_CALLOUT widget
  *   - daypart        — auto-suggest breakfast/lunch/dinner copy by hour
@@ -28,6 +28,7 @@
 
 import { Injectable, Logger, BadRequestException, ServiceUnavailableException, HttpException, HttpStatus, Optional } from '@nestjs/common';
 import { randomUUID, createHash } from 'crypto';
+import { PlatformAiKeyAlert } from './platform-ai-key-alert.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../realtime/redis.service';
 import { SupabaseStorageService } from '../storage/supabase-storage.service';
@@ -337,7 +338,9 @@ const SYSTEM_PROMPTS: Record<AiIntent, string> = {
   announcement:
     'You write punchy digital-signage announcements for venues — schools, gyms, restaurants, retail, bars, corporate lobbies. Outputs are short, scannable from across a room, friendly but professional. Headline ≤8 words. Body ≤25 words. Never use clickbait, emoji, or all-caps gimmicks.',
   quote:
-    'You write motivational one-liners for gym / fitness / wellness signage. ≤15 words. Specific, not vague — reference effort, consistency, recovery, or process, not generic "you got this" filler. Avoid clichés like "no pain no gain" or "rise and grind".',
+    // 2026-12-05 — vertical-neutral: the AUDIENCE clause prepended above (VERTICAL_VOICE) sets the
+    // tone, so a school gets a thought for the day and a church a reflection, not a gym line.
+    'You write a short quote or thought of the day for digital signage, suited to the audience described above. ≤15 words. Specific and sincere, not generic "you got this" filler or tired clichés. Never attribute a quote to a real person unless the operator supplied the attribution.',
   menu_item:
     'You write appetizing menu-item descriptions for restaurant signage. ≤18 words. Lead with technique or hero ingredient. Concrete sensory language (textures, smells, temperatures). Never use "delicious" or "amazing" — show, don\'t tell.',
   promo:
@@ -538,6 +541,9 @@ export class AiService {
     // the two above: specs that build this service by hand get the env-driven default, which is
     // OFF without RENDERER_URL.
     @Optional() private readonly designerRendererClient?: DesignerRendererClient,
+    // 2026-12-05 — owner email when OUR key is out of credit or rejected (throttled, kill switch
+    // AI_PLATFORM_KEY_ALERT_DISABLED). @Optional like the above: hand-built specs send nothing.
+    @Optional() private readonly platformKeyAlert?: PlatformAiKeyAlert,
   ) {}
 
   private defaultDesignerRenderer?: DesignerRendererClient;
@@ -1545,6 +1551,7 @@ export class AiService {
       this.logger.error(
         `PLATFORM AI KEY PROBLEM: our ${resolved.provider} key answered ${out.errorStatus}${quotaErr ? ' (out of credit)' : ' (rejected)'} — every tenant on our key is affected`,
       );
+      this.platformKeyAlert?.report(resolved.provider, quotaErr ? 'out-of-credit' : 'rejected', 'AI generation');
       throw new HttpException(
         {
           message: 'AI is temporarily unavailable. Try again in a few minutes.',

@@ -772,10 +772,53 @@ describe('emergency record copy', () => {
     const n = await svc.sendEmergencyRecord({ event: 'TRIGGERED', overrideId: 'o1', alertType: 'LOCKDOWN', isDrill: false, tenantIds: ['lincoln'], screenCount: 12 });
     expect(n).toBe(1);
     expect(sentTo(email)).toEqual(['principal@example.org', 'superintendent@example.org']);
-    const p = email.sendCustomerAlert.mock.calls.find((c: any[]) => c[0].to === 'principal@example.org')[0];
+    const p = (email.sendCustomerAlert.mock.calls as any[]).find((c: any[]) => c[0].to === 'principal@example.org')![0];
     expect(p.subject).toBe('VenueOS: Lockdown alert sent to Lincoln Elementary');
     expect(p.body).toContain('A Lockdown alert was sent to Lincoln Elementary (12 screens).');
     expect(p.kind).toBe('ALERT_EMERGENCY');
+  });
+});
+
+describe('a screen unpaired at the screen (2026-12-05)', () => {
+  const AT = Date.parse('2026-12-05T15:30:00Z');
+  const input = { tenantId: 'lincoln', screenId: 's-lobby', screenName: 'Lobby TV', atMs: AT };
+
+  it('one email per admin of the location and its organisation, saying alerts stop, in each reader’s language', async () => {
+    const { svc, email } = build(w);
+    expect(await svc.sendScreenUnpairedRecord(input)).toBe(1);
+    expect(sentTo(email)).toEqual(['principal@example.org', 'superintendent@example.org']);
+    const p = email.sendCustomerAlert.mock.calls.find((c: any[]) => c[0].to === 'principal@example.org')[0];
+    expect(p.kind).toBe('ALERT_SCREEN_UNPAIRED');
+    expect(p.subject).toBe('VenueOS: A screen at Lincoln Elementary was unpaired at the screen');
+    expect(p.body).toContain('“Lobby TV” at Lincoln Elementary was unpaired from its on-screen menu.');
+    expect(p.body).toContain('It no longer receives emergency alerts or content until it is paired again from Screens.');
+    expect(p.body).toContain('https://app.venueos.test/lincoln/screens');
+    const s = (email.sendCustomerAlert.mock.calls as any[]).find((c: any[]) => c[0].to === 'superintendent@example.org')![0];
+    expect(s.body).toContain('Ya no recibe alertas de emergencia');
+    expect(w.sends).toEqual([expect.objectContaining({ orgId: 'district', kind: 'SCREEN_UNPAIRED', mode: 'on', recipientCount: 2 })]);
+  });
+
+  it('shadow mode (the default): only the platform owner gets the would-be email', async () => {
+    process.env.CUSTOMER_ALERT_EMAILS_MODE = 'shadow';
+    const { svc, email, mailer } = build(w);
+    await svc.sendScreenUnpairedRecord(input);
+    expect(email.sendCustomerAlert).not.toHaveBeenCalled();
+    expect(mailer.sendAlert).toHaveBeenCalledTimes(1);
+    expect((mailer.sendAlert.mock.calls as any[])[0][0]).toContain('was unpaired at the screen');
+  });
+
+  it('off: nothing; recordScreenUnpaired never throws and queues one copy per unpair', async () => {
+    process.env.CUSTOMER_ALERT_EMAILS_MODE = 'off';
+    const { svc, email } = build(w);
+    expect(await svc.sendScreenUnpairedRecord(input)).toBe(0);
+    process.env.CUSTOMER_ALERT_EMAILS_MODE = 'on';
+    const spy = jest.spyOn(svc, 'sendScreenUnpairedRecord');
+    svc.recordScreenUnpaired(input);
+    svc.recordScreenUnpaired(input);
+    await new Promise((r) => setImmediate(r));
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(() => svc.recordScreenUnpaired({ ...input, tenantId: '' })).not.toThrow();
+    expect(email.sendCustomerAlert).toHaveBeenCalled();
   });
 });
 

@@ -63,6 +63,7 @@ import { AiUsageMeterService } from './ai-usage-meter.service';
 import { AiAllowanceService } from './ai-allowance.service';
 import { aiWindowCount, aiRecordEvent, resolveAiHourlyCap } from './ai-hourly-cap';
 import { menuFromPhotoReading, type ExtractedMenu } from './menu-extractor';
+import { PlatformAiKeyAlert } from './platform-ai-key-alert.service';
 
 /** Providers whose vision API alt-text supports. All three of the
  *  catalog providers are now covered (OpenAI + Anthropic via platform
@@ -230,6 +231,8 @@ export class AiAltTextService {
     // AiService. @Optional so the specs that construct this by hand keep compiling.
     @Optional() private readonly meter?: AiUsageMeterService,
     @Optional() private readonly allowance?: AiAllowanceService,
+    // 2026-12-05 — owner email when OUR key is out of credit (see PlatformAiKeyAlert).
+    @Optional() private readonly platformKeyAlert?: PlatformAiKeyAlert,
   ) {}
 
   /**
@@ -557,6 +560,7 @@ export class AiAltTextService {
           // OUR key is out of credit — never show a tenant the vendor's "add credits to your
           // account" steps for an account they do not own. Log it loudly for us instead.
           this.logger.error(`PLATFORM AI KEY PROBLEM: our ${resolved.provider} key is out of credit (alt text)`);
+          this.platformKeyAlert?.report(resolved.provider, 'out-of-credit', 'image alt text');
           throw new AiAltTextQuotaError(
             resolved.provider,
             e.statusCode,

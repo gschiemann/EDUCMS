@@ -246,13 +246,25 @@ Incident: `docs/incidents/2026-08-28-player-1-1-6-fleet-failure.md`
     emergency manifest never moves the player's copy. With a PIN known the player asks on its
     own keypad (`UnpairPinPad.tsx`, rule 15) and tears nothing down until the server says yes;
     OFFLINE it refuses (a local-only teardown would leave a bootstrap credential every device
-    route refuses — off the channel all the same). With no PIN known `handleUnpair` keeps its
-    old order and ignores the answer, except a PIN refusal, after which
-    `deviceTokenSession.restore` puts the retired credential back. Never gated: the dashboard's
+    route refuses — off the channel all the same). Never gated: the dashboard's
     `DELETE /screens/:id` (the forgotten-PIN recovery), TENANT_CHANGED, and "Exit to device
     home" (without device owner the Home key leaves the app anyway). Do not re-attach
     `OperatorPinGate.kt` to the native bridge. Report:
     `docs/handoffs/2026-11-09-player-stability/05-screen-pin.md`.
+    **No PIN set is CLOSED by default (2026-12-05).** The route refuses a no-PIN unpair with
+    403 `SCREEN_UNPAIR_PIN_NOT_SET` except in the screen's first 24 h after pairing (the
+    install window) and for a credential already `REPAIR_REQUIRED`; a dead credential is a 401
+    as before and the player tears down locally. So the player is server-first with no PIN too
+    (`unpairMode` → `server-first`): nothing is torn down before the server's yes, offline is
+    refused, and a NOT_SET or unreachable answer shows the one-answer `unpair-blocked` notice
+    (OK or Back closes it; the remote goes back to "Unpair device"). Only the API's kill switch
+    `SCREEN_UNPAIR_PIN_DEFAULT_DISABLED` (manifest `unpairPinDefault: 'off'`, absent by default)
+    brings back the old order (`legacy`). The unpair question says the screen stops receiving
+    emergency alerts (`playerMenu.unpairConfirm`, en + es + zh). A device unpair that lands
+    writes `SCREEN_UNPAIRED_BY_DEVICE` (screen, tenant, `unpairVia`, IP) in the same
+    transaction and then tells the former tenant's admins: the bell and the customer alert
+    email path (`apps/api/src/screens/device-unpair-notice.ts`). Report:
+    `docs/handoffs/2026-12-05-unpair-pin-and-notice.md`.
 
 20. **A playlist with nothing this screen can show gives the screen to the next scheduled
     playlist — as the LAST RESORT; the admins are told when it starts and when it is over, and it

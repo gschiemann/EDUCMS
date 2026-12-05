@@ -24,7 +24,33 @@
     "help": "Ayuda y soporte",
     "ownerConsole": "Consola del propietario",
     "broadcast": "Transmisión",
-    "classicNavigation": "Usar la navegación clásica"
+    "classicNavigation": "Usar la navegación clásica",
+    "primaryNavigation": "Navegación principal"
+  },
+  "pageTitle": {
+    "dashboard": "Panel",
+    "screens": "Pantallas",
+    "syncCalibrate": "Calibrar sincronización",
+    "assets": "Medios",
+    "assetReview": "Revisar archivos subidos",
+    "templates": "Plantillas",
+    "templateEditor": "Editor de plantillas",
+    "templateImports": "Importaciones de plantillas",
+    "playlists": "Listas",
+    "playlist": "Lista de reproducción",
+    "sports": "Deportes",
+    "game": "Partido",
+    "sponsors": "Patrocinadores",
+    "menu": "Menú",
+    "settings": "Ajustes",
+    "reviews": "Revisiones",
+    "account": "Mi cuenta",
+    "activity": "Actividad",
+    "broadcast": "Transmisión",
+    "notifications": "Notificaciones",
+    "proofOfPlay": "Prueba de reproducción",
+    "announcements": "Anuncios",
+    "floorPlans": "Planos"
   },
   "toolbar": {
     "backToDashboard": "Volver al panel",
@@ -665,7 +691,12 @@
       "freeTrialHint": "Prueba la IA con nuestra versión gratuita. Añade tu propia clave cuando quieras.",
       "notSetUp": "Sin configurar",
       "setupHint": "Elige un proveedor, pega una clave y selecciona un modelo.",
-      "adminOnlyTooltip": "Pide a tu administrador que configure la IA para este sitio"
+      "adminOnlyTooltip": "Pide a tu administrador que configure la IA para este sitio",
+      "enables": {
+        "openai": "Activa todo: textos, diseño de pantallas e imágenes con IA.",
+        "google": "Activa todo: textos, diseño de pantallas e imágenes con IA.",
+        "anthropic": "Solo escribe textos y conversa. Esta clave no genera imágenes con IA y el diseño de pantallas se haría con Claude, por eso recomendamos OpenAI o Google."
+      }
     },
     "aiVoice": {
       "title": "Voz de marca",
@@ -6777,6 +6808,14 @@
       "imagesTrial": "Usaste todas las imágenes con IA de tu prueba gratuita. Agrega tu propia clave de IA en Ajustes → Conexiones → IA, o elige VenueOS + IA en Ajustes → Plan y facturación.",
       "boardsTrial": "Usaste todos los diseños con IA de tu prueba gratuita. Agrega tu propia clave de IA en Ajustes → Conexiones → IA, o elige VenueOS + IA en Ajustes → Plan y facturación.",
       "month": "Ya se usó la IA incluida de este mes. Agrega tu propia clave de IA en Ajustes → Conexiones → IA para seguir, o espera a que se renueve el próximo mes."
+    },
+    "dialog": {
+      "close": "Cerrar"
+    },
+    "notEnabled": {
+      "title": "La IA aún no está configurada",
+      "body": "Esta cuenta aún no tiene un proveedor de IA. Conecta tu propia clave de IA en Ajustes → Conexiones → IA y vuelve a intentarlo.",
+      "ownKey": "Conectar una clave de IA"
     }
   },
   "billingAi": {
@@ -8167,7 +8206,10 @@
         "unspecified": "un tiempo no especificado"
       },
       "storageAlmostFull": "Almacenamiento casi lleno: {screen}",
-      "storageAlmostFullBody": "Es posible que el contenido nuevo no se descargue. Quite los medios que no use de sus listas o libere espacio en el dispositivo."
+      "storageAlmostFullBody": "Es posible que el contenido nuevo no se descargue. Quite los medios que no use de sus listas o libere espacio en el dispositivo.",
+      "deviceUnpaired": "Se desvinculó una pantalla desde su menú en pantalla",
+      "deviceUnpairedBody": "{screen} se desvinculó desde su menú en pantalla. Ya no recibe alertas de emergencia ni contenido hasta que se vuelva a vincular desde Pantallas.",
+      "deviceUnpairedBodyNoScreen": "Una pantalla se desvinculó desde su menú en pantalla. Ya no recibe alertas de emergencia ni contenido hasta que se vuelva a vincular desde Pantallas."
     },
     "health": {
       "offline": "Sigue sin conexión",
@@ -8784,6 +8826,20 @@
       "unreachable": "No se puede contactar con el servidor para comprobar el PIN. La pantalla sigue vinculada. Desvincúlala desde el panel.",
       "required": "Esta pantalla necesita su PIN para desvincularla aquí.",
       "checking": "Comprobando…"
+    },
+    "unpairConfirm": {
+      "title": "¿Desvincular esta pantalla?",
+      "body": "Esta pantalla dejará de recibir alertas de emergencia y de mostrar tu contenido. Necesitará un código de vinculación nuevo desde el panel para volver.",
+      "keep": "Mantener vinculada",
+      "unpair": "Desvincular",
+      "hint": "Flechas para elegir · OK para seleccionar · Atrás para cancelar"
+    },
+    "unpairBlocked": {
+      "title": "Desvincúlala desde el panel",
+      "notSet": "Esta pantalla sigue vinculada y sigue recibiendo alertas de emergencia. Para desvincularla aquí se necesita un PIN de pantalla, y no hay ninguno configurado. Un administrador puede quitarla desde Pantallas en el panel, o configurar un PIN de pantalla en Configuración → Pantallas.",
+      "unreachable": "No se puede contactar con el servidor para desvincular esta pantalla. Sigue vinculada y sigue recibiendo alertas de emergencia. Inténtalo de nuevo, o quítala desde Pantallas en el panel.",
+      "ok": "OK",
+      "hint": "OK o Atrás para cerrar"
     }
   },
   "ui": {
@@ -8964,7 +9020,7 @@
     "title": "PIN de pantalla",
     "desc": "Se pide en una pantalla antes de que su menú en pantalla pueda desvincularla. De 4 a 8 dígitos. Quitar una pantalla desde el panel nunca lo necesita.",
     "statusSet": "Hay un PIN de pantalla configurado.",
-    "statusUnset": "Sin PIN de pantalla. Cualquiera frente a una pantalla puede desvincularla desde su menú.",
+    "statusUnset": "Sin PIN de pantalla. Una pantalla solo se puede desvincular desde su menú durante sus primeras 24 horas después de vincularla; después, solo desde el panel. Configura un PIN para que el personal pueda desvincular una pantalla en el lugar.",
     "pinLabel": "PIN nuevo",
     "confirmLabel": "Repite el PIN",
     "save": "Configurar PIN",
@@ -8976,7 +9032,11 @@
     "invalid": "Usa de 4 a 8 dígitos.",
     "saveFailed": "No se pudo guardar. Inténtalo de nuevo.",
     "readOnly": "Solo los administradores de la organización pueden cambiar el PIN de pantalla.",
-    "recovery": "¿Olvidaste el PIN? Quita la pantalla desde Pantallas y vuelve a vincularla, o configura un PIN nuevo aquí."
+    "recovery": "¿Olvidaste el PIN? Quita la pantalla desde Pantallas y vuelve a vincularla, o configura un PIN nuevo aquí.",
+    "promptTitle": "Configura un PIN de pantalla",
+    "promptBody": "Sin él, las pantallas solo se pueden desvincular desde el panel después de su primer día. Con él, el personal puede desvincular una pantalla en el lugar, y nadie más puede sacarla del canal de alertas de emergencia.",
+    "promptAction": "Configurar PIN",
+    "promptDismiss": "Ahora no"
   },
   "emergencyDrill": {
     "title": "Prueba de emergencia en las pantallas de banco",
@@ -9111,5 +9171,50 @@
     "iconPlay": "Reproducir",
     "iconImage": "Imagen",
     "iconSparkles": "Destellos"
+  },
+  "aiCopy": {
+    "placeholders": {
+      "announcement": {
+        "school": "El día de fotos es el jueves: los formularios se entregan el miércoles y las repeticiones son en dos semanas",
+        "worship": "Comida compartida de otoño después del servicio de las 10:30 el domingo: trae un plato, todos son bienvenidos",
+        "food": "La terraza abre el viernes: nuevos cócteles de primavera, reservaciones abiertas",
+        "retail": "La venta de primavera empieza el sábado: 20% en abrigos, abierto de 9 a 21 h todo el fin de semana",
+        "fitness": "Nueva clase HIIT a las 6 a. m. desde el lunes: 12 lugares, reserva en la app",
+        "sports": "Las puertas abren a las 5:30 para el primer partido en casa del viernes: solo bolsas transparentes",
+        "workplace": "Reunión general trimestral el jueves a las 14 h en el auditorio principal: enlace remoto en tu calendario",
+        "healthcare": "Vacunas contra la gripe esta semana, sin cita, de 8 a 16 h en recepción",
+        "general": "Cerrado el lunes por el feriado: el horario normal vuelve el martes a las 9 a. m."
+      },
+      "quote": {
+        "school": "Público: estudiantes de secundaria. Tema: la amabilidad y volver a intentarlo.",
+        "worship": "Público: nuestra congregación. Tema: la gratitud en esta semana de Acción de Gracias.",
+        "food": "Público: clientes habituales de nuestro café. Tema: tomarse un momento para comer bien.",
+        "retail": "Público: clientes de nuestra boutique. Tema: el estilo personal.",
+        "fitness": "Público: habituales de la zona de cardio. Tema: constancia antes que intensidad.",
+        "sports": "Público: aficionados en día de partido. Tema: orgullo de equipo y estar presente.",
+        "workplace": "Público: empleados en nuestro vestíbulo. Tema: trabajo en equipo.",
+        "healthcare": "Público: pacientes en la sala de espera. Tema: calma y ánimo.",
+        "general": "Público: nuestros visitantes. Tema: una bienvenida cálida."
+      },
+      "ticker": {
+        "school": "Salida temprana el miércoles a la 1 p. m. Pruebas de baloncesto el lunes. Biblioteca abierta hasta las 5.",
+        "worship": "Servicios el domingo a las 9 y 11 a. m. Grupo de jóvenes los miércoles a las 7 p. m. Colecta de alimentos todo el mes.",
+        "food": "Abierto de 11 a 22 h todos los días. Happy hour de 16 a 18 h. Pregunta por el menú sin gluten.",
+        "retail": "Devoluciones gratis en 30 días. Pregunta por la tarjeta de cliente. Abierto hasta las 21 h.",
+        "fitness": "Horario: de 6 a 22 h entre semana, de 7 a 23 h el fin de semana. Wifi: VenueGuest. ¡Bienvenido!",
+        "sports": "Comida en las secciones 104 y 212. Solo bolsas transparentes. Próximo partido en casa el sábado a las 19 h.",
+        "workplace": "Los visitantes se registran en recepción. Cafetería abierta de 11:30 a 13:30. Wifi: GuestNet.",
+        "healthcare": "Regístrate en recepción. Farmacia abierta hasta las 18 h. Wifi: PatientGuest.",
+        "general": "Abierto de 9 a 18 h todos los días. Wifi: VenueGuest. ¡Bienvenido!"
+      },
+      "menu_item": "Plato: sándwich de brisket ahumado con cebolla morada encurtida y alioli de rábano picante en pan brioche",
+      "promo": "Solo hoy: copas de vino a $8 de 16 a 18 h, tabla de embutidos a mitad de precio",
+      "daypart": "Nuevo menú de brunch: vuelven las mimosas ilimitadas este domingo, nueva shakshuka"
+    }
+  },
+  "conciergeConnections": {
+    "heading": "Sistemas que encontramos en tu sitio",
+    "connect": "Conectar {name}",
+    "noConnection": "{name}: VenueOS aún no tiene una conexión directa con este sistema."
   }
 }
