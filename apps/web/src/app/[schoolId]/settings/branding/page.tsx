@@ -540,7 +540,6 @@ export default function SettingsBrandingPage() {
                       aria-expanded={logoEditorOpen}
                       aria-controls="brand-logo-editor"
                       className={settingsButtonClass('primary')}
-                      style={{ background: 'var(--brand-primary)' }}
                     >
                       {logoEditorOpen ? t('settings.cc.brand.closeLogoEditor') : t('settings.cc.brand.replaceLogo')}
                     </button>

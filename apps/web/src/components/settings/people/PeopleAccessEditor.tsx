@@ -518,8 +518,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
             onClick={() => { setShowAddUser((v) => !v); setInviteStatus(null); }}
             aria-expanded={showAddUser}
             aria-controls="people-invite-form"
-            className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[36px] px-3 rounded-[9px] text-[12px] font-medium text-[var(--brand-primary-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
-            style={{ background: 'var(--brand-primary)' }}
+            className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[36px] px-3 rounded-[9px] text-[12px] font-medium bg-[var(--settings-primary,var(--brand-primary))] text-[var(--settings-primary-ink,var(--brand-primary-ink))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
           >
             <UserPlus className="w-3.5 h-3.5 shrink-0" aria-hidden /> <span className="whitespace-nowrap">{t('settings.cc.people.inviteUser')}</span>
           </button>
@@ -641,8 +640,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                 type="button"
                 onClick={handleInvite}
                 disabled={inviteUser.isPending || createDirect.isPending || !newEmail.trim() || (inviteMode === 'password' && newPassword.length < 8)}
-                className="min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium text-[var(--brand-primary-ink)] disabled:opacity-50"
-                style={{ background: 'var(--brand-primary)' }}
+                className="min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium bg-[var(--settings-primary,var(--brand-primary))] text-[var(--settings-primary-ink,var(--brand-primary-ink))] disabled:opacity-50"
               >
                 {(inviteUser.isPending || createDirect.isPending)
                   ? (inviteMode === 'password' ? t('settings.team.creating') : t('settings.team.sending'))
@@ -1231,8 +1229,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                                 sendEmailCode.isPending || changeEmail.isPending || !emailNew.trim() || emailPassword.length === 0 ||
                                 (!!emailCodeSentTo && emailCode.replace(/\D/g, '').length !== 6)
                               }
-                              className="min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium text-[var(--brand-primary-ink)] disabled:opacity-50"
-                              style={{ background: 'var(--brand-primary)' }}
+                              className="min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium bg-[var(--settings-primary,var(--brand-primary))] text-[var(--settings-primary-ink,var(--brand-primary-ink))] disabled:opacity-50"
                             >
                               {sendEmailCode.isPending || changeEmail.isPending
                                 ? t('settings.cc.people.changingEmail')
@@ -1283,8 +1280,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                                     setLinkCopied(true);
                                     setTimeout(() => setLinkCopied(false), 1500);
                                   }}
-                                  className="min-h-[44px] md:min-h-[38px] px-3 rounded-[8px] text-[12px] font-medium text-[var(--brand-primary-ink)]"
-                                  style={{ background: 'var(--brand-primary)' }}
+                                  className="min-h-[44px] md:min-h-[38px] px-3 rounded-[8px] text-[12px] font-medium bg-[var(--settings-primary,var(--brand-primary))] text-[var(--settings-primary-ink,var(--brand-primary-ink))]"
                                 >
                                   {linkCopied ? t('settings.common.copied') : t('settings.cc.people.copyLink')}
                                 </button>
@@ -1313,8 +1309,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                               <button
                                 type="submit"
                                 disabled={createLink.isPending || linkPassword.length === 0}
-                                className="min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium text-[var(--brand-primary-ink)] disabled:opacity-50"
-                                style={{ background: 'var(--brand-primary)' }}
+                                className="min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium bg-[var(--settings-primary,var(--brand-primary))] text-[var(--settings-primary-ink,var(--brand-primary-ink))] disabled:opacity-50"
                               >
                                 {createLink.isPending ? t('settings.cc.people.setupLinkWorking') : t('settings.cc.people.setupLinkCreate')}
                               </button>
@@ -1474,8 +1469,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
               <button
                 type="submit"
                 disabled={bulkLinks.isPending || bulkPassword.length === 0}
-                className="inline-flex items-center justify-center gap-1.5 min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium text-[var(--brand-primary-ink)] disabled:opacity-50"
-                style={{ background: 'var(--brand-primary)' }}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[44px] md:min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium bg-[var(--settings-primary,var(--brand-primary))] text-[var(--settings-primary-ink,var(--brand-primary-ink))] disabled:opacity-50"
               >
                 <Download className="w-4 h-4" aria-hidden />
                 {bulkLinks.isPending ? t('settings.cc.people.downloadLinksWorking') : t('settings.cc.people.downloadLinks')}
