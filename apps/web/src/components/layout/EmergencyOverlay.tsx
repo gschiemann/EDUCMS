@@ -21,6 +21,7 @@ import {
   type ActiveAlert,
 } from '@/lib/emergency-target';
 import { EmergencyTriggerModal } from '@/components/emergency/EmergencyTriggerModal';
+import { useEmergencyAnnouncer } from '@/components/emergency/EmergencyLiveRegion';
 
 /**
  * A stable key for one live alert. EMG-01 review round 2: a tenant-wide entry
@@ -63,6 +64,11 @@ export function EmergencyOverlay() {
   const [isPending, startTransition] = useTransition();
   const [clearError, setClearError] = useState<string | null>(null);
   const [sendAnotherOpen, setSendAnotherOpen] = useState(false);
+  // "Alert sent" for "Send another alert" (2026-12-02). The trigger modal
+  // closes the moment the server confirms, taking its own live region with
+  // it; this region stays mounted in the overlay, so the confirmation is
+  // still spoken.
+  const { announce: announceSendAnother, region: sendAnotherRegion } = useEmergencyAnnouncer();
 
   // ── WHICH alerts are live (alert targeting, 2026-10-05) ──────────────
   // An operator can now aim an alert at all screens, one group or one
@@ -419,6 +425,7 @@ export function EmergencyOverlay() {
             ? t('emergency.overlay.srAlert')
             : t('emergency.overlay.srAlertScoped')}
       </div>
+      {sendAnotherRegion}
       {/* Flashing global indicator — clamped by the
           @media (prefers-reduced-motion: reduce) rule in globals.css
           so users with vestibular / photosensitive sensitivity
@@ -572,6 +579,7 @@ export function EmergencyOverlay() {
           <button
             type="button"
             onClick={() => setSendAnotherOpen(true)}
+            data-testid="emergency-overlay-send-another"
             className={`min-h-[44px] px-5 rounded-lg border text-sm font-bold focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${tone.link}`}
           >
             {t('emergency.overlay.sendAnother')}
@@ -580,6 +588,7 @@ export function EmergencyOverlay() {
       </div>
       {sendAnotherOpen && (
         <EmergencyTriggerModal
+          announceOutcome={announceSendAnother}
           onClose={() => {
             setSendAnotherOpen(false);
             void activeQuery.refetch();

@@ -17,8 +17,12 @@ describe('hasPanicAuthority', () => {
     expect(hasPanicAuthority({ role: 'CONTRIBUTOR', canTriggerPanic: true })).toBe(true);
   });
 
-  it('a RESTRICTED_VIEWER granted canTriggerPanic is authorized (the flag is the grant)', () => {
-    expect(hasPanicAuthority({ role: 'RESTRICTED_VIEWER', canTriggerPanic: true })).toBe(true);
+  it('a RESTRICTED_VIEWER is never authorized, flag or not — the API refuses them on every emergency route', () => {
+    // rbac.guard.ts (`@AllowPanicBypass` requires role !== RESTRICTED_VIEWER)
+    // and panic-device.policy.ts say the same; a trigger shown here could only fail.
+    expect(hasPanicAuthority({ role: 'RESTRICTED_VIEWER', canTriggerPanic: true })).toBe(false);
+    expect(hasPanicAuthority({ role: 'RESTRICTED_VIEWER' })).toBe(false);
+    expect(canSendAllClear({ role: 'RESTRICTED_VIEWER', canTriggerPanic: true })).toBe(false);
   });
 
   it('a CONTRIBUTOR without the flag is not', () => {

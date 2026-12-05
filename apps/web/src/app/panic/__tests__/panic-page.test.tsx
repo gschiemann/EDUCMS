@@ -724,9 +724,11 @@ describe('8 — phone landscape and short portrait: one panel, four shapes', () 
     hint: 'text-[11px] mt-1 text-white/60',
     controls: 'px-5 pb-1 space-y-2',
     grid: 'flex-1 min-h-0 grid grid-cols-2 grid-rows-3 gap-x-5 gap-y-4 px-5 pt-2 pb-[max(1.5rem,env(safe-area-inset-bottom))] place-items-center',
+    // One deliberate change since (2026-12-02): `outline-none` became a
+    // visible keyboard focus ring (an outline, on :focus-visible only).
     button:
       'relative aspect-square h-full max-h-[156px] max-w-full rounded-full flex flex-col items-center justify-center\n' +
-      `${' '.repeat(16)}transition-all duration-150 outline-none\n` +
+      `${' '.repeat(16)}transition-all duration-150 focus-visible:outline-solid focus-visible:outline-[3px] focus-visible:outline-offset-4 focus-visible:outline-white\n` +
       `${' '.repeat(16)}\n` +
       `${' '.repeat(16)}\n` +
       ' '.repeat(14),
@@ -1086,5 +1088,211 @@ describe('8 — phone landscape and short portrait: one panel, four shapes', () 
       unmount();
       expect(removedOld).toBe(3);
     });
+  });
+});
+
+/**
+ * 9 — the press-and-hold's second way in (2026-12-02). A screen reader, switch
+ * control or voice control activates a button with one click and no press of
+ * its own, so it cannot hold. Such a click ARMS the type; a confirmation that
+ * names the alert sends it, and its Confirm does nothing until the same
+ * 3 seconds have passed. A finger, a mouse and Space / Enter still hold.
+ */
+describe('9 — a click with no press of its own: arm, then confirm', () => {
+  const confirmDialog = () => screen.queryByRole('alertdialog');
+  const confirmButton = () => screen.getByTestId('panic-confirm-confirm');
+
+  async function renderSignedIn() {
+    act(() => {
+      useUIStore.setState({ token: 'fresh.jwt', user: TEACHER as never });
+    });
+    render(<MobilePanicPage />);
+    await flush();
+    expect(screen.getByTestId('panic-identity')).toHaveTextContent(TEACHER.email);
+  }
+
+  /** Advance the clock, letting the page's timers and promises run. */
+  async function wait(ms: number) {
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+  }
+
+  beforeEach(() => {
+    broadcastEmergency.mockResolvedValue({ success: true, overrideId: 'ovr_alt' });
+  });
+
+  it('9.1 LIVE: names the alert, sends nothing for 3 s, then sends exactly what a hold sends — once', async () => {
+    await renderSignedIn();
+    fireEvent.click(lockdown());
+
+    const dialog = confirmDialog();
+    expect(dialog).not.toBeNull();
+    expect(dialog).toHaveAccessibleName('Send this alert?');
+    expect(dialog).toHaveTextContent('Lockdown on all 24 screens');
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    await wait(20);
+    // Focus starts on the safe control.
+    expect(document.activeElement).toBe(screen.getByTestId('panic-confirm-cancel'));
+
+    // Before the 3 seconds: Confirm is announced as unavailable and does nothing.
+    expect(confirmButton()).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(confirmButton());
+    await wait(2900);
+    fireEvent.click(confirmButton());
+    await flush();
+    expect(broadcastEmergency).not.toHaveBeenCalled();
+    expect(confirmDialog()).not.toBeNull();
+
+    await wait(100);
+    expect(confirmButton()).toHaveAttribute('aria-disabled', 'false');
+    expect(screen.getByTestId('panic-confirm-status')).toHaveTextContent('Ready. Confirm to go ahead, or Cancel.');
+    // A double activation sends once: the first one disarms.
+    const confirm = confirmButton();
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await flush(10);
+
+    expect(broadcastEmergency).toHaveBeenCalledTimes(1);
+    expect(broadcastEmergency.mock.calls[0][0]).toEqual({ schoolId: 't1', type: 'lockdown', triggeredBy: 'u-teacher', token: 'fresh.jwt' });
+    expect(confirmDialog()).toBeNull();
+  });
+
+  it('9.2 DRILL: the confirmation says drill and the request carries isDrill — the mode is fixed when it is armed', async () => {
+    await renderSignedIn();
+    fireEvent.click(screen.getByTestId('emergency-mode-drill'));
+    fireEvent.click(screen.getByRole('button', { name: /^Start Hold drill/ }));
+    expect(confirmDialog()).toHaveAccessibleName('Start this drill?');
+    expect(confirmDialog()).toHaveTextContent('Screens will say DRILL');
+    await wait(3000);
+    fireEvent.click(confirmButton());
+    await flush(10);
+    expect(broadcastEmergency).toHaveBeenCalledTimes(1);
+    expect(broadcastEmergency.mock.calls[0][0]).toEqual({ schoolId: 't1', type: 'hold', triggeredBy: 'u-teacher', token: 'fresh.jwt', isDrill: true });
+  });
+
+  it.each([
+    ['Cancel', () => fireEvent.click(screen.getByTestId('panic-confirm-cancel'))],
+    ['Escape', () => fireEvent.keyDown(document, { key: 'Escape' })],
+  ])('9.3 %s closes it with nothing sent, even after the wait', async (_label, close) => {
+    await renderSignedIn();
+    fireEvent.click(lockdown());
+    await wait(3000);
+    act(() => {
+      close();
+    });
+    await flush();
+    expect(confirmDialog()).toBeNull();
+    expect(screen.getByText('Cancelled. Nothing was sent.')).toBeInTheDocument();
+    await wait(30_000);
+    expect(broadcastEmergency).not.toHaveBeenCalled();
+  });
+
+  it('9.4 unanswered, it withdraws itself after 30 s and nothing is sent', async () => {
+    await renderSignedIn();
+    fireEvent.click(lockdown());
+    await wait(29_900);
+    expect(confirmDialog()).not.toBeNull();
+    await wait(200);
+    expect(confirmDialog()).toBeNull();
+    expect(screen.getByText('Not sent. The confirmation closed after 30 seconds without an answer.')).toBeInTheDocument();
+    expect(broadcastEmergency).not.toHaveBeenCalled();
+  });
+
+  it('9.5 a finger or mouse press and a key press still HOLD: their own click arms nothing, a short one sends nothing', async () => {
+    await renderSignedIn();
+    // A short pointer press, then the click its release produces.
+    fireEvent.pointerDown(lockdown(), { pointerId: 1 });
+    await wait(500);
+    fireEvent.pointerUp(lockdown(), { pointerId: 1 });
+    fireEvent.click(lockdown());
+    // A short Space press, then (were the browser to send one) its click.
+    fireEvent.keyDown(lockdown(), { key: ' ' });
+    await wait(500);
+    fireEvent.keyUp(lockdown(), { key: ' ' });
+    fireEvent.click(lockdown());
+    await wait(4000);
+    expect(confirmDialog()).toBeNull();
+    expect(broadcastEmergency).not.toHaveBeenCalled();
+
+    // A full keyboard hold sends once, with no confirmation in the way.
+    await hold(lockdown());
+    await flush(10);
+    expect(confirmDialog()).toBeNull();
+    expect(broadcastEmergency).toHaveBeenCalledTimes(1);
+  });
+
+  it('9.6 the all-clear: a click arms it for the chosen alert; it is sent once, only after 3 s', async () => {
+    const defaultActive = fetchActiveAlerts.getMockImplementation();
+    (fetchActiveAlerts as jest.Mock).mockImplementation(async () => [{ ...LIVE_TENANT_ALERT, alertId: 'ovr_hold', type: 'HOLD' }]);
+    allClearEmergency.mockResolvedValue({ success: true });
+    try {
+      await renderSignedIn();
+      fireEvent.click(screen.getByTestId('panic-active-alerts'));
+      fireEvent.click(screen.getByTestId('panic-hold-to-end'));
+      const dialog = screen.getByRole('alertdialog');
+      expect(dialog).toHaveAccessibleName('End this alert?');
+      expect(screen.getByTestId('panic-end-confirm-confirm')).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(screen.getByTestId('panic-end-confirm-confirm'));
+      await wait(2900);
+      fireEvent.click(screen.getByTestId('panic-end-confirm-confirm'));
+      await flush();
+      expect(allClearEmergency).not.toHaveBeenCalled();
+      await wait(100);
+      fireEvent.click(screen.getByTestId('panic-end-confirm-confirm'));
+      await flush(10);
+      expect(allClearEmergency).toHaveBeenCalledTimes(1);
+      expect(allClearEmergency.mock.calls[0][0]).toMatchObject({ overrideId: 'ovr_hold', scopeType: 'tenant', scopeId: 't1', token: 'fresh.jwt' });
+    } finally {
+      if (defaultActive) fetchActiveAlerts.mockImplementation(defaultActive);
+      allClearEmergency.mockReset();
+    }
+  });
+
+  it('9.7 Escape on the all-clear confirmation cancels it and leaves the sheet open', async () => {
+    const defaultActive = fetchActiveAlerts.getMockImplementation();
+    (fetchActiveAlerts as jest.Mock).mockImplementation(async () => [{ ...LIVE_TENANT_ALERT, alertId: 'ovr_hold', type: 'HOLD' }]);
+    try {
+      await renderSignedIn();
+      fireEvent.click(screen.getByTestId('panic-active-alerts'));
+      fireEvent.click(screen.getByTestId('panic-hold-to-end'));
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      await flush();
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(screen.getByTestId('panic-alerts-sheet')).toBeInTheDocument();
+      expect(screen.getByText('Cancelled. The alert is still on.')).toBeInTheDocument();
+      await wait(30_000);
+      expect(allClearEmergency).not.toHaveBeenCalled();
+    } finally {
+      if (defaultActive) fetchActiveAlerts.mockImplementation(defaultActive);
+    }
+  });
+
+  it('9.8 the all-clear: a finger kept down after a failed send arms nothing when it lifts', async () => {
+    const defaultActive = fetchActiveAlerts.getMockImplementation();
+    (fetchActiveAlerts as jest.Mock).mockImplementation(async () => [{ ...LIVE_TENANT_ALERT, alertId: 'ovr_hold', type: 'HOLD' }]);
+    allClearEmergency.mockResolvedValue({ success: false, error: 'Network error' });
+    try {
+      await renderSignedIn();
+      fireEvent.click(screen.getByTestId('panic-active-alerts'));
+      const end = screen.getByTestId('panic-hold-to-end');
+      fireEvent.pointerDown(end, { pointerId: 1 });
+      // The hold completes at 3 s, the send fails, and the finger stays down.
+      await wait(3000);
+      await flush(10);
+      expect(allClearEmergency).toHaveBeenCalledTimes(1);
+      await wait(5000);
+      fireEvent.pointerUp(screen.getByTestId('panic-hold-to-end'), { pointerId: 1 });
+      fireEvent.click(screen.getByTestId('panic-hold-to-end'));
+      await flush();
+      // That click is the end of the hold: no confirmation, and nothing more is sent.
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      await wait(4000);
+      expect(allClearEmergency).toHaveBeenCalledTimes(1);
+    } finally {
+      if (defaultActive) fetchActiveAlerts.mockImplementation(defaultActive);
+      allClearEmergency.mockReset();
+    }
   });
 });
