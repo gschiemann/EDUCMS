@@ -1220,11 +1220,11 @@
         "readiness": {
           "title": "Is everything working?",
           "desc": "Whether an alert would reach your screens today, and what to fix if not.",
-          "disabled": "Emergency alerts are off for this organization, so there is nothing to grade. Turn the capability on below to see a readiness check."
+          "disabled": "Emergency alerts are off for this organization, so there is nothing to check yet. Turn them on at the top of this page to see a readiness check."
         },
         "enablement": {
-          "title": "Emergency capability",
-          "desc": "Whether operators can trigger an alert that takes over every screen.",
+          "title": "Emergency alerts on or off",
+          "desc": "Whether the people you allow can send an alert that takes over every screen.",
           "loading": "Reading the current setting from the server…",
           "loadFailed": "Could not read the current setting. Reload this page — nothing has been changed.",
           "onTitle": "Emergency alerts are on",
@@ -1312,7 +1312,8 @@
           "emptyBody": "Upload a plan for each building — an architectural drawing, a sketch, or an exported image. Place your screens on it, then select a screen to set the alert content it shows.",
           "addPlan": "Add a plan",
           "cancelAdd": "Cancel",
-          "pinHint": "Select any screen on the plan to set the alert content it shows."
+          "pinHint": "Select any screen on the plan to set the alert content it shows.",
+          "planSelect": "Floor plan"
         },
         "history": {
           "title": "History",
@@ -1387,7 +1388,7 @@
           "step1Title": "Alert messages",
           "step1Done": "Every alert type has a clear message ready. Your own picture or video is optional.",
           "step1OffTitle": "Turn on safety alerts",
-          "step1OffBody": "Use the button just below. Every alert type then has a clear message ready.",
+          "step1OffBody": "Use the Turn on button at the top of this page. Every alert type then has a clear message ready.",
           "step2Title": "Who can send alerts",
           "step2Ok": "{count, plural, one {# person} other {# people}} can send an alert.",
           "step2One": "Only one person can send an alert. Add a second, so an alert never waits on one person.",

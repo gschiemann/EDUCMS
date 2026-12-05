@@ -140,13 +140,24 @@ describe('Ready in two steps', () => {
     expect(within(step).getByRole('link', { name: /Choose people/ })).toHaveAttribute('href', '/springfield/settings/people');
   });
 
-  it('alerts off: step 1 is turning them on, with the real switch just below', () => {
+  it('alerts off: the on/off card leads the page, and step 1 points up to it', () => {
     enablement = { enabled: false, stored: null, locked: false, isLoading: false, isError: false };
     renderPage();
     const step = screen.getByTestId('emergency-setup-step-messages');
     expect(step).toHaveAttribute('data-done', 'false');
     expect(within(step).getByText('Turn on safety alerts')).toBeInTheDocument();
+    expect(within(step).getByText(/at the top of this page/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /turn on emergency alerts/i })).toBeInTheDocument();
+    const ids = Array.from(document.querySelectorAll('section[id^="emergency-"]')).map((el) => el.id);
+    expect(ids.slice(0, 3)).toEqual(['emergency-enabled', 'emergency-setup', 'emergency-readiness']);
+    expect(ids.filter((id) => id === 'emergency-enabled')).toHaveLength(1);
+  });
+
+  it('alerts on: the on/off card keeps its place after the readiness check', () => {
+    renderPage();
+    const ids = Array.from(document.querySelectorAll('section[id^="emergency-"]')).map((el) => el.id);
+    expect(ids.indexOf('emergency-enabled')).toBeGreaterThan(ids.indexOf('emergency-readiness'));
+    expect(ids.filter((id) => id === 'emergency-enabled')).toHaveLength(1);
   });
 
   it('a drill is practised from the Emergency page — this page only links there', () => {
