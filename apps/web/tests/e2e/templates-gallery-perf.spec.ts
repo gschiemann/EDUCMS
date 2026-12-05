@@ -371,6 +371,12 @@ async function probeFreezeHonored(page: Page, board: string): Promise<{ honored:
 
 // ─────────────────────────────────────────────────────────────────────────────
 
+// The cliff margins (see the assertions). Sized below the slowest healthy
+// runner measured (92 frames / 294 ms at N=24) with ~40% headroom, and far
+// above N=4 (0 frames / ≤5 ms).
+const FRAME_CLIFF = 50;
+const BLOCK_CLIFF_MS = 150;
+
 test.describe('templates gallery — live-iframe performance cliff', () => {
   // Pin a viewport so the number of cells that paint per frame is stable
   // across machines (the cliff shows on any viewport, but a fixed one keeps
@@ -433,26 +439,41 @@ test.describe('templates gallery — live-iframe performance cliff', () => {
     //
     // PRIMARY signal = droppedFrames. Rendering N live 3840×2160 surfaces with
     // continuous CSS animation saturates the compositor/raster pipeline, so the
-    // frame-production collapse is the most stable, reproducible cliff signal
-    // (observed ~0–5 at N=4 vs ~220–315 at N=24 across runs). It is the literal
-    // "the page can't keep up / feels frozen" symptom.
+    // frame-production collapse is the most stable, reproducible cliff signal.
+    // It is the literal "the page can't keep up / feels frozen" symptom.
+    //
+    // 2026-12-04 — the floors are sized to the SLOWEST runner seen, not the
+    // fastest. Locally N=24 dropped ~220–315 frames; GitHub's ubuntu-24.04
+    // runners measured 92 / 94 / 149 / 190 frames and 294–373 ms blocking
+    // (run 47429201447 and its re-run, N=4 at 0 frames / 2–5 ms every time).
+    // The old absolutes (>100 frames, >350 ms) failed a healthy cliff on the
+    // faster runners. The cliff is still unmistakable: zero to ~90+.
     expect(live[4].droppedFrames, 'N=4 should drop very few frames (responsive)').toBeLessThan(40);
-    expect(live[24].droppedFrames, 'N=24 should drop many frames (visible "unresponsive" jank)').toBeGreaterThan(100);
+    // A machine fast enough to render N=24 with no cliff at all (an Apple
+    // M-series laptop measured 0 dropped frames / 23 ms) has nothing for the
+    // freeze guard to prove. Say so and skip — a skip is not a pass, and the
+    // reason is in the report. Every GitHub runner measured so far is well
+    // past both margins, so CI runs the whole guard.
+    test.skip(
+      live[24].droppedFrames <= FRAME_CLIFF && live[24].blockingMs <= BLOCK_CLIFF_MS,
+      `no cliff on this machine (N=24: ${live[24].droppedFrames} frames, ${live[24].blockingMs} ms) — nothing to guard`,
+    );
+    expect(live[24].droppedFrames, 'N=24 should drop many frames (visible "unresponsive" jank)').toBeGreaterThan(FRAME_CLIFF);
     expect(
       live[24].droppedFrames,
       'dropped frames must climb sharply N=4 → N=24 (the cliff)',
-    ).toBeGreaterThan(live[4].droppedFrames * 3 + 80);
+    ).toBeGreaterThan(live[4].droppedFrames * 3 + FRAME_CLIFF);
 
     // SECONDARY signal = main-thread heartbeat lag (the brief's "total blocking
     // time"). Same direction, but higher run-to-run variance for an
     // animation-bound board (much of the work is compositor/raster, not JS), so
     // we assert it with a conservative floor rather than a tight band.
     expect(live[4].blockingMs, 'N=4 main thread should be near-responsive').toBeLessThan(400);
-    expect(live[24].blockingMs, 'N=24 should accumulate substantial main-thread lag').toBeGreaterThan(350);
+    expect(live[24].blockingMs, 'N=24 should accumulate substantial main-thread lag').toBeGreaterThan(BLOCK_CLIFF_MS);
     expect(
       live[24].blockingMs,
       'main-thread blocking must climb from N=4 → N=24',
-    ).toBeGreaterThan(live[4].blockingMs + 250);
+    ).toBeGreaterThan(live[4].blockingMs + BLOCK_CLIFF_MS);
 
     // NOTE on heartbeatTicks: the tick COUNT is printed for context but is NOT
     // asserted as a cliff signal. A delayed setInterval fires its backlog in a
@@ -469,14 +490,17 @@ test.describe('templates gallery — live-iframe performance cliff', () => {
       // N=24. droppedFrames is the most stable of the two (see PRIMARY note).
       expect(frozen24.blockingMs, 'frozen N=24 must be near-idle (<500ms blocking)').toBeLessThan(500);
       expect(frozen24.droppedFrames, 'frozen N=24 must drop almost no frames (board is idle)').toBeLessThan(40);
+      // Margins, not ratios: a runner measured frozen 139 ms / 14 frames
+      // against live 345 ms / 190 (attempt 1 of run 47429201447), which the
+      // old "3× frozen" ratio would have failed on a working freeze.
       expect(
         live[24].blockingMs,
-        'live N=24 must block at least 3× the frozen N=24 (proves freeze removes the cliff)',
-      ).toBeGreaterThan(frozen24.blockingMs * 3);
+        'live N=24 must block well beyond the frozen N=24 (proves freeze removes the cliff)',
+      ).toBeGreaterThan(frozen24.blockingMs + BLOCK_CLIFF_MS);
       expect(
         live[24].droppedFrames,
         'live N=24 must drop far more frames than frozen N=24 (the fix kills the cliff)',
-      ).toBeGreaterThan(frozen24.droppedFrames * 3 + 80);
+      ).toBeGreaterThan(frozen24.droppedFrames * 2 + FRAME_CLIFF);
     } else {
       // freeze=1 NOT wired yet (boards ignore the param) → the frozen case
       // currently behaves like live, so we DELIBERATELY do not run the strict
