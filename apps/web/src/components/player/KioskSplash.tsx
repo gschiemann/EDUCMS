@@ -39,6 +39,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Wifi, WifiOff, QrCode, MonitorPlay } from 'lucide-react';
 import type { NetworkStatus } from '@/app/player/networkStatus';
 import { SplashNetworkCard, type SplashNetworkProblem } from './SplashNetworkCard';
+import { sceneCss, SCENE_BOOST } from '@/components/widgets/scene-css';
 
 type Mode = 'registering' | 'pairing';
 
@@ -308,7 +309,10 @@ export function KioskSplash({
         left: 0,
       }}
     >
-      <style>{CSS}</style>
+      {/* Through sceneCss, like the network card: the build's flattened
+          Tailwind reset sits at two IDs of specificity, so at plain class
+          specificity every margin, padding and border below lost to it. */}
+      <style>{sceneCss(SPLASH_CSS)}</style>
 
       {/* Aurora background — two slow-drifting radial gradients + a
           base diagonal. The brand-primary colors thread through so
@@ -1906,3 +1910,17 @@ const CSS = `
   font-size: calc(var(--led-w, 320px) * 0.03) !important;
 }
 `;
+
+/**
+ * The sheet as it is emitted. `sceneCss` puts a three-ID descendant prefix in
+ * front of every selector, which lifts the splash above the flattened reset
+ * (two IDs) and leaves it below Tailwind utilities (four).
+ *
+ * The narrow-LED rules are the exception: `data-led-narrow` is set on <html>,
+ * which has no ancestor, so a descendant prefix in front of it would never
+ * match and the rule would silently disappear. They are anchored on `html`
+ * (which `sceneCss` leaves alone) and carry the same three IDs ON that
+ * compound. That keeps them where they were written to be: above the base
+ * rules and above the small-viewport media-query rules, `!important` or not.
+ */
+const SPLASH_CSS = CSS.replace(/^\[data-led-narrow\] /gm, `html[data-led-narrow]${SCENE_BOOST} `);
