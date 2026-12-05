@@ -4560,6 +4560,8 @@
     "exportCsv": "导出 CSV",
     "exportErrorTitle": "无法导出审计日志",
     "exportErrorMessage": "服务器返回状态 {status}。请稍后重试，若导出数据量很大，可缩小日期范围。",
+    "exportTruncatedTitle": "仅导出了最新的 {max} 条记录",
+    "exportTruncatedMessage": "你的筛选条件匹配的记录超过单个文件的上限，因此该文件只包含最新的 {max} 条。要获取更早的记录，请缩小日期范围后再次导出。",
     "from": "从",
     "to": "至",
     "actor": "操作者",

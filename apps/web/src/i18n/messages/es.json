@@ -4560,6 +4560,8 @@
     "exportCsv": "Exportar CSV",
     "exportErrorTitle": "No se pudo exportar el registro de auditoría",
     "exportErrorMessage": "El servidor respondió con el estado {status}. Vuelve a intentarlo en un momento o reduce el rango de fechas si la exportación era muy grande.",
+    "exportTruncatedTitle": "Solo se exportaron las {max} entradas más recientes",
+    "exportTruncatedMessage": "Tus filtros coinciden con más entradas de las que caben en un archivo, así que este archivo tiene las {max} más recientes. Para obtener las anteriores, reduce el rango de fechas y vuelve a exportar.",
     "from": "Desde",
     "to": "Hasta",
     "actor": "Autor",

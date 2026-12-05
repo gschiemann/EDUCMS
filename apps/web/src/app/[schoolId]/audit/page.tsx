@@ -20,6 +20,9 @@ import { useLocaleSwitch } from '@/i18n/I18nProvider';
 import { LOCALE_HTML_LANG } from '@/i18n/config';
 
 const PAGE_SIZE = 50;
+/** The CSV export's row cap — mirrors AUDIT_EXPORT_MAX_ROWS in
+ *  apps/api/src/audit/audit.controller.ts. */
+const AUDIT_EXPORT_MAX_ROWS = 10000;
 
 /**
  * Activity (2026-10-24). Customers read what people did, in sentences — the
@@ -94,6 +97,7 @@ function AuditViewer() {
   const categories = CATEGORIES.includes(category) ? CATEGORIES : [...CATEGORIES, category];
   const [action, setAction] = useState('');
   const [page, setPage] = useState(0);
+  const { locale: uiLocale } = useLocaleSwitch();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersActive = !!(from || to || actorId || (view === 'all' && action));
   // Coarse pointer (phone / tablet) keeps the NATIVE date input — the OS
@@ -144,15 +148,27 @@ function AuditViewer() {
       });
       return;
     }
+    // The export holds at most AUDIT_EXPORT_MAX_ROWS rows, newest first
+    // (apps/api/src/audit/audit.controller.ts). The API says when it cut the
+    // file (`X-Export-Truncated`, readable when the response is same-origin);
+    // the list's own total for the same filters says it either way.
+    const truncated = res.headers.get('X-Export-Truncated') === '1' || total > AUDIT_EXPORT_MAX_ROWS;
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `activity-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `activity-${new Date().toISOString().slice(0, 10)}${truncated ? `-newest-${AUDIT_EXPORT_MAX_ROWS}` : ''}.csv`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+    if (truncated) {
+      const max = AUDIT_EXPORT_MAX_ROWS.toLocaleString(LOCALE_HTML_LANG[uiLocale] ?? 'en');
+      await appAlert({
+        title: t('opsPages.exportTruncatedTitle', { max }),
+        message: t('opsPages.exportTruncatedMessage', { max }),
+      });
+    }
   };
 
   return (

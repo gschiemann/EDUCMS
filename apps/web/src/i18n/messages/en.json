@@ -4560,6 +4560,8 @@
     "exportCsv": "Export CSV",
     "exportErrorTitle": "Couldn't export the audit log",
     "exportErrorMessage": "The server responded with status {status}. Try again in a moment, or narrow the date range if the export was very large.",
+    "exportTruncatedTitle": "Only the newest {max} entries were exported",
+    "exportTruncatedMessage": "Your filters match more entries than one file holds, so this file has the newest {max}. To get the older ones, narrow the dates and export again.",
     "from": "From",
     "to": "To",
     "actor": "Actor",
