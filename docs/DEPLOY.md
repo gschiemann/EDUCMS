@@ -7,7 +7,7 @@
 Every Railway redeploy must come up without hand-holding. Below is how to verify and recover.
 
 **Health endpoints** (the API has no global prefix, so write the paths in full — the bare `/health` is only the root controller's `{ status, uptime, timestamp }` with no `commit`, and `/health/started` or `/health/ready` is a 404):
-- `GET /api/v1/health` — liveness. Always 200 (even if DB/Redis degraded — the truth is in the body). Returns `{ status, db, redis, uptime, version, commit, timestamp }`. Monitoring uses it (`keep-warm.yml`, `node scripts/venueos.cjs status`); Railway's deploy healthcheck does NOT.
+- `GET /api/v1/health` — liveness. Always 200 (even if DB/Redis degraded — the truth is in the body). Returns `{ status, db, redis, uptime, version, commit, timestamp }`. The external monitor (`docs/UPTIME_MONITORING.md`; unconfirmed, owner action), `node scripts/venueos.cjs status`, `node scripts/ops-sweep.mjs` and the best-effort `keep-warm.yml` read it; Railway's deploy healthcheck does NOT.
 - `GET /api/v1/health/started` — the Railway deploy healthcheck (`healthcheckPath` in `railway.json`). A one-way latch: 503 until the DB has served a real query and Redis has settled (or a ceiling of about 45 s passes), 200 forever after — it can never fail a running pod.
 - `GET /api/v1/health/ready` — readiness. 503 when DB unreachable. Use for monitoring, NOT Railway.
 - `GET /api/v1/health/emergency-path` — verifies DB + WS signer chain before a drill. 503 only when the DB or the signer fails. While instant push to screens is down (Redis away, or its push subscription lost) it answers 200 with `status: "degraded"`, `checks.push: "degraded"` and a plain `push_reason`; the API reconnects by itself and delivers to its own screens meanwhile.
@@ -15,7 +15,7 @@ Every Railway redeploy must come up without hand-holding. Below is how to verify
 **Verify a deploy succeeded:**
 1. `curl https://<railway-api>/api/v1/health` returns 200 with `db:"ok"` **and a `commit` equal to the merge commit's SHA.** `/api/v1/health` is 200 even when degraded, and the previous container keeps answering until the new one takes over, so the `commit` field is the proof of a deploy (`node scripts/venueos.cjs status` shows local, origin, DEPLOYED and CI in one view). A `commit` of `dev` or the previous SHA means it is not deployed.
 2. Railway dashboard: deployment shows "Healthy" (green) — it passed `/api/v1/health/started` (`healthcheckPath` in `railway.json`).
-3. There is no Vercel cron: `.github/workflows/keep-warm.yml` (GitHub Actions, every 5 minutes; per its header it replaced the Vercel cron, which the Hobby plan limits to daily) pings `/api/v1/health` (the body must contain `"db":"ok"`), `/api/v1/health/ready` and `/api/v1/health/emergency-path` and fails if any does not answer. `apps/web/vercel.json` schedules no cron.
+3. There is no Vercel cron: `.github/workflows/keep-warm.yml` (per its header it replaced the Vercel cron, which the Hobby plan limits to daily) pings `/api/v1/health` (the body must contain `"db":"ok"`), `/api/v1/health/ready` and `/api/v1/health/emergency-path` and fails if any does not answer. Its cron says every 5 minutes, but GitHub delays and drops scheduled runs: it runs about 1 to 4 times a day. Treat it as best-effort warmth, **not monitoring** and not deploy proof; step 1 is the proof. Outside-in outage detection is the external monitor in `docs/UPTIME_MONITORING.md`, which is still unconfirmed (owner action). `apps/web/vercel.json` schedules no cron.
 
 **If the demo breaks:**
 - API unreachable → Railway → Deployments → Restart latest. Auto-restart covers most blips (restart policy `ON_FAILURE`, up to 10 retries; the 300 s in `railway.json` is `healthcheckTimeout` — how long a new deploy gets to pass `/api/v1/health/started` — not a restart window).
@@ -49,7 +49,7 @@ the agent-side guard refuses it (L2).
 
 ## Backup & Rollback
 
-Refer to `docs/BACKUP_AND_ROLLBACK.md` for full procedures: rolling back is a revert PR or a redeploy of the previous build (never `git reset --hard` or a force-push on `master`), and the database is backed up nightly by `.github/workflows/db-backup.yml` — no restore drill has run yet.
+Refer to `docs/BACKUP_AND_ROLLBACK.md` for full procedures: rolling back is a revert PR or a redeploy of the previous build (never `git reset --hard` or a force-push on `master`), and the database is backed up daily by `.github/workflows/db-backup.yml` (restore-drilled weekly by `.github/workflows/db-restore-drill.yml`) and by Supabase's own Pro-plan daily backups. The production recovery procedure, with its honest RPO and RTO, is the first section of that file.
 Before a risky change, tag and push that one tag; a tarball never contains `.env` files.
 
 ## Deploy Reliability — CI gates
@@ -61,16 +61,29 @@ to master + every PR (one that touches only `docs/**`, root `*.md`, `.claude/**`
 `Web Jest (unit)`, `Web typecheck + build`, `Docker build + boot smoke test` and
 `Renderer image build + render smoke test`. They detect the build failures we hit in production debugging on 2026-04-19. Incident: `docs/incidents/2026-04-19-alpine-native-build-failures.md`.
 
-**What blocks a merge, and what does not (2026-11-01).** The ruleset "Master deploy safety"
-requires only FOUR checks — `pnpm lockfile drift`, `API + workspace packages build`,
-`Web typecheck + build` and `Docker build + boot smoke test` — and an admin can bypass it
-("always"). Every other gate (the other four jobs above, the emergency-path e2e, tenant
-isolation, cross-browser, mobile-perf, taurus-safety, a11y, the API Jest suite)
-runs and reports but does NOT block. Nothing requires a pull request, and **Railway and
-Vercel deploy on push, not on CI success** — a merge to master is a deploy. The change that
-would make the risk-weighted gates required is recorded, not applied:
-`docs/governance/decisions/2026-10-31-required-checks-ruleset.md`. **Never merge on red:
-wait for the PR's checks to finish green before the Lead merges.**
+**What blocks a merge, and what does not.** The ruleset "Master deploy safety" requires a
+pull request and the nine status checks listed in `/CLAUDE.md` §10, under the strict
+up-to-date policy (decision record:
+`docs/governance/decisions/2026-10-31-required-checks-ruleset.md`). Everything else
+(cross-browser, mobile-perf, taurus-safety, a11y, the supply-chain scans, the E2E shards)
+runs and reports but does NOT block. The admin role can still bypass the ruleset.
+**Railway and Vercel deploy on push, not on CI success** — a merge to master is a deploy.
+**Never merge on red: wait for the PR's checks to finish green before the Lead merges.**
+
+### Launch-week merge rule (from 2026-12-05 until the owner lifts it)
+
+A merge is a deploy, and an API deploy restarts the single replica, so every screen's push
+channel reconnects at once (screens keep playing; the manifest poll and the APK's native alert
+watch cover emergency delivery meanwhile). During launch week:
+
+1. **Merges that touch `apps/api`, `scripts/` or any `package.json` land outside customer
+   hours** (school and venue hours in the customers' time zones, and never during a scheduled
+   game or event). The one exception is a fix for a live incident.
+2. **The Lead waits for the PR's full suite**, not only the nine required checks: the advisory
+   jobs (E2E shards, cross-browser, Taurus, a11y, mobile perf) must have finished, and any red
+   one is explained in the PR before merging.
+3. **No admin bypass of the ruleset.** If a required check is stuck, fix or re-run it; do not
+   merge around it.
 
 ### Build failure modes we've seen, and how the CI catches them
 
@@ -180,4 +193,4 @@ respond," the container itself is down (not a downstream service).
 
 5. **Repo is PUBLIC again on GitHub** (`https://github.com/gschiemann/EDUCMS`) as of 2026-09-14 — public 2026-04→08-01, private 08-01→09-14. It went back for cost: the private Free plan's Actions spending limit was refusing every job (nightly backups included) while Railway still deployed each push, and its 2-vCPU runners OOM-killed the e2e gate. Public = unlimited standard-runner minutes, the 4-vCPU class back, branch protection / rulesets back, GitHub secret scanning + push protection on. **Public is NOT open source** — `LICENSE` is a source-available, all-rights-reserved notice. **Every commit, PR and issue is world-readable, so: no hardcoded credentials, API keys, customer names or PII, ever**; the CI gitleaks gate + `.gitleaksignore` (per-fingerprint, never per-path) are the mechanical floor. A full-history `gitleaks` scan on 2026-09-14 (3,442 commits) found only doc examples, React `key=` props, the SEC-006 canary and two pre-August hex values whose secrets were rotated on 2026-09-04.
 
-   If it ever goes private again, remember what that removes (learned 2026-08→09): **no branch protection and no rulesets** on Free + private (`403 Upgrade to GitHub Pro`), so nothing would gate a merge at all (even while public, the ruleset requires only four build checks and an admin can bypass it, and Railway and Vercel deploy on push, not on CI success — see Deploy Reliability); **runners halve** to 2 vCPU / 7 GB (heavy suites need `--maxWorkers=2` + `NODE_OPTIONS=--max-old-space-size=4096`); and a **spending limit** that refuses every job with 0 steps — including the nightly DB backup — while pushes still deploy. Either way: watch CI to green after every push, and never call something shipped before it resolves.
+   If it ever goes private again, remember what that removes (learned 2026-08→09): **no branch protection and no rulesets** on Free + private (`403 Upgrade to GitHub Pro`), so nothing would gate a merge at all (even while public, an admin can bypass the ruleset, and Railway and Vercel deploy on push, not on CI success — see Deploy Reliability); **runners halve** to 2 vCPU / 7 GB (heavy suites need `--maxWorkers=2` + `NODE_OPTIONS=--max-old-space-size=4096`); and a **spending limit** that refuses every job with 0 steps — including the nightly DB backup — while pushes still deploy. Either way: watch CI to green after every push, and never call something shipped before it resolves.

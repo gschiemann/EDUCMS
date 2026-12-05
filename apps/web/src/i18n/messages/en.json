@@ -609,7 +609,9 @@
       "language": "Language for alert emails",
       "languageDefault": "Same as my organization",
       "saved": "Saved",
-      "saveFailed": "Couldn’t save. Try again."
+      "saveFailed": "Couldn’t save. Try again.",
+      "notLiveTitle": "Not active yet",
+      "notLive": "VenueOS isn’t sending alert emails yet, so you won’t get these emails for now. Your choice is saved and applies as soon as they’re turned on. Emergency alerts still reach your screens as usual."
     },
     "subtitle": "Your profile, how you sign in, and your language.",
     "securityTitle": "Sign-in and security",

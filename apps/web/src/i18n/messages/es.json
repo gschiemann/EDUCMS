@@ -609,7 +609,9 @@
       "language": "Idioma de los correos de alerta",
       "languageDefault": "El mismo que mi organización",
       "saved": "Guardado",
-      "saveFailed": "No se pudo guardar. Inténtalo de nuevo."
+      "saveFailed": "No se pudo guardar. Inténtalo de nuevo.",
+      "notLiveTitle": "Aún no están activos",
+      "notLive": "VenueOS todavía no envía correos de alerta, así que por ahora no los recibirás. Tu elección queda guardada y se aplicará en cuanto se activen. Las alertas de emergencia siguen llegando a tus pantallas como siempre."
     },
     "subtitle": "Tu perfil, cómo inicias sesión y tu idioma.",
     "securityTitle": "Inicio de sesión y seguridad",
