@@ -37,8 +37,9 @@
  *   • 6-CHARACTER code (not 6 digits — the old copy was wrong):
  *     `generatePairingCode(length = 6)` draws from PAIRING_CODE_ALPHABET,
  *     apps/api/src/screens/screens.controller.ts:205
- *   • the code screen also renders its own QR to /pair?code=…
- *     apps/web/src/components/player/KioskSplash.tsx
+ *   • the code screen shows the code as text only — it draws NO QR
+ *     (apps/web/src/components/player/KioskSplash.tsx), so the phone QR
+ *     below opens /pair, where the code is typed
  *   • first-boot grants — SetupCeremony's six steps, offered one dialog at
  *     a time: install updates, background updates, brightness, keep
  *     running, screen-off, Home app.
