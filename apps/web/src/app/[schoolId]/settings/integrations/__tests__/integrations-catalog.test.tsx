@@ -149,6 +149,13 @@ describe('Connections rows', () => {
     expect(screen.getByTestId('connections-not-listed')).toHaveTextContent(/Netflix, Hulu, Disney\+/);
     expect(screen.queryByText('Hulu · Netflix · Disney+ · Max')).toBeNull();
   });
+
+  it('says in one line that sponsor and ad tools are not available yet', () => {
+    renderPage();
+    const line = screen.getByTestId('connections-sponsors');
+    expect(line).toHaveTextContent('Sponsor and ad tools are not available yet.');
+    expect(line).toHaveAttribute('id', 'connections-sponsors');
+  });
 });
 
 describe('filters', () => {

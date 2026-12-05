@@ -156,8 +156,7 @@ export function SettingsHome() {
                   </p>
                   <Link
                     href={`/${schoolId}/${line.href}`}
-                    className="shrink-0 inline-flex items-center min-h-[44px] px-3.5 rounded-[10px] text-[13px] font-medium text-[var(--brand-primary-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
-                    style={{ background: 'var(--brand-primary)' }}
+                    className="shrink-0 inline-flex items-center min-h-[44px] px-3.5 rounded-[10px] text-[13px] font-medium bg-[var(--settings-primary,var(--brand-primary))] text-[var(--settings-primary-ink,var(--brand-primary-ink))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
                   >
                     {t(`settings.shell.home.attention.${line.actionKey}`)}
                   </Link>

@@ -1161,6 +1161,10 @@
         "my2Step": {
           "label": "Set up my own two-step sign-in",
           "keywords": "2fa, mfa, two-step, authenticator, authenticator app, code"
+        },
+        "sponsorAds": {
+          "label": "Sponsors and ads",
+          "keywords": "ads, advertising, sponsor, sponsorship, monetization, revenue"
         }
       },
       "jobAreas": {
@@ -2126,7 +2130,8 @@
         },
         "sportsLinkTitle": "Scoreboard and sports data",
         "sportsLinkBody": "Scores, schedules and rosters are set up in Sports, not here.",
-        "sportsLinkAction": "Open Sports"
+        "sportsLinkAction": "Open Sports",
+        "sponsorsNotYet": "Sponsor and ad tools are not available yet."
       },
       "player": {
         "editorTitle": "Player delivery",
@@ -4376,24 +4381,7 @@
     "wipeConfirmBody": "Logo, colors, fonts, display name, and tagline will all reset. This is reversible — you can re-scan any time.",
     "resetting": "Resetting…",
     "yesWipeReset": "Yes, wipe and reset",
-    "cancel": "Cancel",
-    "brandYourCms": "Brand your CMS",
-    "updateColorsLogoFonts": "Update your colors, logo, and fonts.",
-    "brandItAsYourOwn": "Brand it as your own — paste your website and we’ll match your colors, logo, and fonts.",
-    "reSkin": "Re-skin",
-    "configure": "Configure",
-    "unnamed": "Unnamed",
-    "sourceLabel": "Source:",
-    "applyBrandToAll": "Apply brand to all templates",
-    "applyBrandDescIntro": "Repaint every template you own with your brand palette and fonts.",
-    "fillBlanks": "Fill blanks",
-    "applyBrandDescFill": "only touches zones still using stock colors;",
-    "override": "override",
-    "applyBrandDescOverride": "force-repaints everything.",
-    "applying": "Applying…",
-    "applyBrandToTemplates": "Apply brand to templates",
-    "applySummary": "{count, plural, one {Applied to # template} other {Applied to # templates}} · {zones, plural, one {# zone updated} other {# zones updated}}",
-    "applyFailed": "Apply failed — try again."
+    "cancel": "Cancel"
   },
   "locationsCard": {
     "yourOrganization": "Your organization",
@@ -4872,7 +4860,9 @@
     "defaultRoleRankNote": "You can only assign roles below your own.",
     "licensedTvBody": "These play on the provider's own receiver or app. VenueOS doesn't rebroadcast them.",
     "closeConnect": "Close provider connection",
-    "closeChannelPicker": "Close channel picker"
+    "closeChannelPicker": "Close channel picker",
+    "disconnectNamed": "Disconnect {name}",
+    "removeNamed": "Remove {name}"
   },
   "billingCommerce": {
     "settings": "Settings",

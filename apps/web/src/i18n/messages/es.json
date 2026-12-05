@@ -1161,6 +1161,10 @@
         "my2Step": {
           "label": "Configurar mi inicio de sesión en dos pasos",
           "keywords": "2fa, mfa, dos pasos, autenticador, app de autenticación, código"
+        },
+        "sponsorAds": {
+          "label": "Patrocinios y anuncios",
+          "keywords": "anuncios, publicidad, patrocinador, patrocinio, monetización, ingresos"
         }
       },
       "jobAreas": {
@@ -2126,7 +2130,8 @@
         },
         "sportsLinkTitle": "Marcador y datos deportivos",
         "sportsLinkBody": "Los marcadores, calendarios y plantillas se configuran en Deportes, no aquí.",
-        "sportsLinkAction": "Abrir Deportes"
+        "sportsLinkAction": "Abrir Deportes",
+        "sponsorsNotYet": "Las herramientas de patrocinios y anuncios aún no están disponibles."
       },
       "player": {
         "editorTitle": "Entrega del reproductor",
@@ -4376,24 +4381,7 @@
     "wipeConfirmBody": "El logotipo, los colores, las fuentes, el nombre y el lema se restablecerán. Es reversible: puedes volver a escanear cuando quieras.",
     "resetting": "Restableciendo…",
     "yesWipeReset": "Sí, borrar y restablecer",
-    "cancel": "Cancelar",
-    "brandYourCms": "Personaliza la marca de tu CMS",
-    "updateColorsLogoFonts": "Actualiza tus colores, logotipo y fuentes.",
-    "brandItAsYourOwn": "Hazlo tuyo: pega tu sitio web y replicaremos tus colores, logotipo y fuentes.",
-    "reSkin": "Rediseñar",
-    "configure": "Configurar",
-    "unnamed": "Sin nombre",
-    "sourceLabel": "Fuente:",
-    "applyBrandToAll": "Aplicar la marca a todas las plantillas",
-    "applyBrandDescIntro": "Repinta todas tus plantillas con la paleta y las fuentes de tu marca.",
-    "fillBlanks": "Rellenar vacíos",
-    "applyBrandDescFill": "solo afecta a las zonas que aún usan los colores predeterminados;",
-    "override": "sobrescribir",
-    "applyBrandDescOverride": "repinta todo por completo.",
-    "applying": "Aplicando…",
-    "applyBrandToTemplates": "Aplicar la marca a las plantillas",
-    "applySummary": "{count, plural, one {Aplicado a # plantilla} other {Aplicado a # plantillas}} · {zones, plural, one {# zona actualizada} other {# zonas actualizadas}}.",
-    "applyFailed": "Error al aplicar: inténtalo de nuevo."
+    "cancel": "Cancelar"
   },
   "locationsCard": {
     "yourOrganization": "Tu organización",
@@ -4872,7 +4860,9 @@
     "defaultRoleRankNote": "Solo puedes asignar roles inferiores al tuyo.",
     "licensedTvBody": "Se reproducen en el receptor o la app del propio proveedor. VenueOS no los retransmite.",
     "closeConnect": "Cerrar la conexión del proveedor",
-    "closeChannelPicker": "Cerrar el selector de canales"
+    "closeChannelPicker": "Cerrar el selector de canales",
+    "disconnectNamed": "Desconectar {name}",
+    "removeNamed": "Quitar {name}"
   },
   "billingCommerce": {
     "settings": "Configuración",

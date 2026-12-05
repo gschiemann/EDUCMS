@@ -14,8 +14,7 @@
  *     custom URL, "no auth"). On save → POST /streaming/connections.
  *   • Bottom: picked channels list (per-connection drill-down).
  */
-import { cn } from '@/lib/utils';
-import { Button, settingsButtonClass, settingsControlClass } from '@/components/settings/shell/kit';
+import { Button, Dialog, Field, IconButton, TextInput, Tile, settingsCheckRowClass } from '@/components/settings/shell/kit';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { streamProviderConnectable } from '@/components/settings/integrations/connectable';
 import { useTranslations } from 'next-intl';
@@ -24,8 +23,7 @@ import { useParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { appConfirm } from '@/components/ui/app-dialog';
-import { useOverlayLock } from '@/hooks/use-overlay-lock';
-import { Loader2, Tv, ExternalLink, Trash2, Plus, X, AlertCircle, CheckCircle2, ShieldAlert } from 'lucide-react';
+import { Loader2, Tv, ExternalLink, Trash2, Plus, AlertCircle, CheckCircle2, ShieldAlert } from 'lucide-react';
 import { SettingsPageFrame } from '@/components/settings/shell/SettingsPageFrame';
 import { ContextModule, EditorHead, EditorSection, StatusPill, type SettingsStatusKind } from '@/components/settings/shell/primitives';
 
@@ -316,12 +314,15 @@ function ConnectionRow({ connection, channelCount, onPickChannels, onDisconnect 
           {connection.statusReason && <span className="ml-2 text-rose-600">· {connection.statusReason}</span>}
         </div>
       </div>
-      <button onClick={onPickChannels} className={settingsButtonClass('secondary')}>
+      <Button onClick={onPickChannels}>
         {t('streamingSso.pickChannels')}
-      </button>
-      <button onClick={onDisconnect} aria-label={t('streamingSso.disconnect')} className="w-11 h-11 grid place-items-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600">
-        <Trash2 className="w-4 h-4" />
-      </button>
+      </Button>
+      <IconButton
+        icon={Trash2}
+        tone="danger"
+        onClick={onDisconnect}
+        label={t('streamingSso.disconnectNamed', { name: connection.displayName || connection.providerName })}
+      />
     </div>
   );
 }
@@ -338,7 +339,6 @@ function streamTitleFromUrl(url: string): string {
 
 function ConnectModal({ provider, onClose, onConnected }: { provider: Provider; onClose: () => void; onConnected: () => void }) {
   const t = useTranslations();
-  useOverlayLock(); // hide mobile tab bar so the modal footer clears it
   const [credentials, setCredentials] = useState<Record<string, string>>({});
   const [displayName, setDisplayName] = useState('');
   // A direct source that requires a venue license stays blocked until the
@@ -414,101 +414,94 @@ function ConnectModal({ provider, onClose, onConnected }: { provider: Provider; 
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <button type="button" aria-label={t('streamingSso.closeConnect')} className="absolute inset-0 cursor-default" onClick={onClose} />
-      <div role="dialog" aria-modal="true" className="relative z-10 bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[85dvh] overflow-y-auto p-6 space-y-4">
-        <div className="flex items-start justify-between">
-          <div className="flex items-center gap-3">
-            <div className="text-4xl">{provider.iconEmoji || '📺'}</div>
-            <div>
-              <h2 className="text-lg font-bold text-slate-800">{t('streamingSso.connectProvider', { provider: provider.name })}</h2>
-              <p className="text-xs text-slate-500">{provider.blurb}</p>
-            </div>
-          </div>
-          <button onClick={onClose} aria-label={t('streamingSso.closeConnect')} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
-        </div>
-
-        {provider.docsUrl && (
-          <a
-            href={provider.docsUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:underline"
-          >
-            <ExternalLink className="w-3 h-3" /> {t('streamingSso.providerDocumentation')}
-          </a>
-        )}
-
-        {/* Auth fields per provider */}
-        <div className="space-y-3">
-          <Field words label={t('streamingSso.displayNameOptional')} placeholder={provider.name} value={displayName} onChange={setDisplayName} />
-
-          {provider.auth === 'none' && (
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700">
-              {t('streamingSso.noCredsNeeded')}
-            </div>
-          )}
-
-          {provider.auth === 'apiKey' && (
-            <>
-              <Field label={t('streamingSso.apiKeyLabel')} placeholder="..." value={credentials.apiKey || ''} onChange={(v) => setCredentials({ ...credentials, apiKey: v })} />
-              <Field label={t('streamingSso.accountIdOptional')} placeholder="..." value={credentials.accountId || ''} onChange={(v) => setCredentials({ ...credentials, accountId: v })} />
-            </>
-          )}
-
-          {provider.auth === 'license' && (
-            <>
-              <Field label={t('streamingSso.licenseAccountNumber')} placeholder={t('streamingSso.licenseNumberPlaceholder')} value={credentials.licenseNumber || ''} onChange={(v) => setCredentials({ ...credentials, licenseNumber: v })} />
-              <Field label={t('streamingSso.region')} placeholder={t('streamingSso.regionPlaceholder')} value={credentials.region || ''} onChange={(v) => setCredentials({ ...credentials, region: v })} />
-            </>
-          )}
-
-          {provider.auth === 'customHls' && (
-            <>
-              <Field label={t('streamingSso.playbackUrlLabel')} placeholder="https://example.com/live.m3u8" value={credentials.playbackUrl || ''} onChange={(v) => setCredentials({ ...credentials, playbackUrl: v })} />
-              <p className="text-[12px] text-slate-500">
-                {t('streamingSso.customHlsCertify')}
-              </p>
-            </>
-          )}
-
-          {provider.auth === 'iframeOnly' && (
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
-              {t('streamingSso.iframeNoCreds')}
-            </div>
-          )}
-
-          {provider.requiresVenueLicense && (
-            <label className="flex items-start gap-2 text-xs text-slate-700 p-3 bg-amber-50 border border-amber-200 rounded-lg cursor-pointer">
-              <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-0.5" />
-              <span>
-                {t('streamingSso.venueLicenseConfirm', { provider: provider.name })}
-              </span>
-            </label>
-          )}
-        </div>
-
-        {err && (
-          <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" /> {err}
-          </div>
-        )}
-
-        <div className="flex gap-2 justify-end pt-2">
-          <button onClick={onClose} className={settingsButtonClass('secondary')}>
-            {t('streamingSso.cancel')}
-          </button>
-          <button
+    <Dialog
+      title={t('streamingSso.connectProvider', { provider: provider.name })}
+      description={provider.blurb}
+      media={provider.iconEmoji || '📺'}
+      onClose={onClose}
+      closeLabel={t('streamingSso.closeConnect')}
+      testId="stream-connect-dialog"
+      footer={
+        <>
+          <Button onClick={onClose}>{t('streamingSso.cancel')}</Button>
+          <Button
+            variant="primary"
             onClick={submit}
-            disabled={submitting || provider.auth === 'oauth2' || !agreed}
-            className={settingsButtonClass('primary')}
+            loading={submitting}
+            disabled={provider.auth === 'oauth2' || !agreed}
           >
-            {submitting && <Loader2 className="w-3 h-3 animate-spin" />}
             {t('streamingSso.connect')}
-          </button>
-        </div>
+          </Button>
+        </>
+      }
+    >
+      {provider.docsUrl && (
+        <a
+          href={provider.docsUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 min-h-[44px] text-[12px] text-indigo-700 hover:underline"
+        >
+          <ExternalLink className="w-3.5 h-3.5" aria-hidden /> {t('streamingSso.providerDocumentation')}
+        </a>
+      )}
+
+      {/* Auth fields per provider */}
+      <div className="space-y-3">
+        <StreamField words label={t('streamingSso.displayNameOptional')} placeholder={provider.name} value={displayName} onChange={setDisplayName} />
+
+        {provider.auth === 'none' && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-[12px] text-emerald-800">
+            {t('streamingSso.noCredsNeeded')}
+          </div>
+        )}
+
+        {provider.auth === 'apiKey' && (
+          <>
+            <StreamField label={t('streamingSso.apiKeyLabel')} placeholder="..." value={credentials.apiKey || ''} onChange={(v) => setCredentials({ ...credentials, apiKey: v })} />
+            <StreamField label={t('streamingSso.accountIdOptional')} placeholder="..." value={credentials.accountId || ''} onChange={(v) => setCredentials({ ...credentials, accountId: v })} />
+          </>
+        )}
+
+        {provider.auth === 'license' && (
+          <>
+            <StreamField label={t('streamingSso.licenseAccountNumber')} placeholder={t('streamingSso.licenseNumberPlaceholder')} value={credentials.licenseNumber || ''} onChange={(v) => setCredentials({ ...credentials, licenseNumber: v })} />
+            <StreamField label={t('streamingSso.region')} placeholder={t('streamingSso.regionPlaceholder')} value={credentials.region || ''} onChange={(v) => setCredentials({ ...credentials, region: v })} />
+          </>
+        )}
+
+        {provider.auth === 'customHls' && (
+          <StreamField
+            label={t('streamingSso.playbackUrlLabel')}
+            placeholder="https://example.com/live.m3u8"
+            value={credentials.playbackUrl || ''}
+            onChange={(v) => setCredentials({ ...credentials, playbackUrl: v })}
+            help={t('streamingSso.customHlsCertify')}
+          />
+        )}
+
+        {provider.auth === 'iframeOnly' && (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-[12px] text-slate-600">
+            {t('streamingSso.iframeNoCreds')}
+          </div>
+        )}
+
+        {provider.requiresVenueLicense && (
+          <label className={`${settingsCheckRowClass} items-start p-3 bg-amber-50 border border-amber-200 rounded-lg cursor-pointer`}>
+            <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              {t('streamingSso.venueLicenseConfirm', { provider: provider.name })}
+            </span>
+          </label>
+        )}
       </div>
-    </div>
+
+      {err && (
+        <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-[12px] text-rose-800 flex items-start gap-2">
+          <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" aria-hidden /> {err}
+        </div>
+      )}
+    </Dialog>
   );
 }
 
@@ -519,7 +512,6 @@ function ChannelPickerModal({ connection, onClose, onChanged }: {
   onChanged: () => void;
 }) {
   const t = useTranslations();
-  useOverlayLock(); // hide mobile tab bar so the modal footer clears it
   const presets = useQuery<PresetChannel[]>({
     queryKey: ['streaming-presets', connection.providerId],
     queryFn: () => apiFetch<PresetChannel[]>(`/streaming/providers/${connection.providerId}/channels`),
@@ -637,167 +629,163 @@ function ChannelPickerModal({ connection, onClose, onChanged }: {
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <button type="button" aria-label={t('streamingSso.closeChannelPicker')} className="absolute inset-0 cursor-default" onClick={onClose} />
-      <div role="dialog" aria-modal="true" className="relative z-10 bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[85dvh] overflow-y-auto">
-        <div className="p-6 border-b border-slate-100 flex items-start justify-between">
-          <div>
-            <h2 className="text-lg font-bold text-slate-800">{t('streamingSso.channelsForProvider', { provider: connection.providerName })}</h2>
-            <p className="text-xs text-slate-500 mt-1">{t('streamingSso.pickChannelsForWidget', { count: pickedExternalIds.size })}</p>
-          </div>
-          <button onClick={onClose} aria-label={t('streamingSso.closeChannelPicker')} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
+    <Dialog
+      size="lg"
+      title={t('streamingSso.channelsForProvider', { provider: connection.providerName })}
+      description={t('streamingSso.pickChannelsForWidget', { count: pickedExternalIds.size })}
+      onClose={onClose}
+      closeLabel={t('streamingSso.closeChannelPicker')}
+      testId="stream-channel-picker"
+    >
+      {isBlockedConsumerConnection && (
+        <div className="rounded-lg bg-rose-50 border border-rose-200 p-4 text-[13px] text-rose-800 flex items-start gap-2">
+          <ShieldAlert className="w-4 h-4 flex-shrink-0 mt-0.5" aria-hidden />
+          <span>{t('streamingSso.blockedLegacyConnection')}</span>
         </div>
+      )}
 
-        <div className="p-6 space-y-6">
-          {isBlockedConsumerConnection && (
-            <div className="rounded-lg bg-rose-50 border border-rose-200 p-4 text-sm text-rose-800 flex items-start gap-2">
-              <ShieldAlert className="w-4 h-4 flex-shrink-0 mt-0.5" />
-              <span>{t('streamingSso.blockedLegacyConnection')}</span>
-            </div>
-          )}
-
-          {/* Preset channels */}
-          {!isBlockedConsumerConnection && presets.data && presets.data.length > 0 && (
-            <div>
-              <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">{t('streamingSso.suggestedChannels')}</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {presets.data.map((p) => {
-                  const picked = pickedExternalIds.has(p.externalId);
-                  return (
-                    <button
-                      key={p.externalId}
-                      disabled={picked || pick.isPending}
-                      onClick={() => pick.mutate({
-                        connectionId: connection.id,
-                        externalId: p.externalId,
-                        title: p.title,
-                        description: p.description,
-                        category: p.category,
-                        thumbnailUrl: p.thumbnailUrl,
-                        playbackUrl: p.embedUrl || p.playbackUrl,
-                        playbackType: p.playbackType,
-                        allowAdOverlay: p.allowAdOverlay,
-                      })}
-                      className={`flex items-start gap-3 p-3 rounded-lg border text-left transition-all ${
-                        picked ? 'bg-emerald-50 border-emerald-200 cursor-default'
-                               : 'bg-white border-slate-200 hover:border-indigo-300 hover:shadow-sm'
-                      }`}
-                    >
-                      <div className="w-10 h-10 bg-gradient-to-br from-slate-200 to-slate-300 rounded flex items-center justify-center text-lg flex-shrink-0">
-                        📺
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="font-bold text-slate-800 text-sm truncate">{p.title}</div>
-                        {p.description && <div className="text-[12px] text-slate-500 truncate">{p.description}</div>}
-                      </div>
-                      {picked ? <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" /> : <Plus className="w-5 h-5 text-indigo-500 flex-shrink-0" />}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Manual entry */}
-          {!isBlockedConsumerConnection && (
-          <div>
-            <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">{t('streamingSso.addChannelByUrl')}</h3>
-            <div className="space-y-2">
-              <Field words label={t('streamingSso.title')} placeholder={t('streamingSso.channelTitlePlaceholder')} value={manualTitle} onChange={setManualTitle} />
-              <Field label={t('streamingSso.url')} placeholder="https://media.example.com/live/playlist.m3u8" value={manualUrl} onChange={(v) => { setManualUrl(v); setValidationState(null); }} />
-              <p className="text-[12px] text-slate-500">{t('streamingSso.licensedHlsHelp')}</p>
-              {/* 2026-05-25 streaming-overhaul — server-side
-                  embeddability probe result. Blocks save when the
-                  channel is provably not playable (YouTube Error 153,
-                  HLS 404, etc.). Lets the operator fix the URL or
-                  switch to a working source instead of finding out
-                  after the screen goes black. */}
-              {validationState?.kind === 'checking' && (
-                <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 inline-flex items-center gap-2">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  {t('streamingSso.checkingUrl')}
-                </div>
-              )}
-              {validationState?.kind === 'ok' && (
-                <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-800 inline-flex items-center gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  {t('streamingSso.looksGoodDetected', { type: validationState.type.toUpperCase() })}
-                </div>
-              )}
-              {validationState?.kind === 'warn' && (
-                <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800">
-                  <div className="font-bold flex items-center gap-1.5">
-                    <AlertCircle className="w-3.5 h-3.5" /> {t('streamingSso.headsUp')}
-                  </div>
-                  <div className="mt-1">{validationState.reason}</div>
-                  {validationState.suggestion && (
-                    <div className="mt-1.5 text-amber-700">→ {validationState.suggestion}</div>
-                  )}
-                </div>
-              )}
-              {validationState?.kind === 'block' && (
-                <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800">
-                  <div className="font-bold flex items-center gap-1.5">
-                    <AlertCircle className="w-3.5 h-3.5" /> {t('streamingSso.urlWontPlay')}
-                  </div>
-                  <div className="mt-1">{validationState.reason}</div>
-                  {validationState.suggestion && (
-                    <div className="mt-1.5 text-rose-700">→ {validationState.suggestion}</div>
-                  )}
-                </div>
-              )}
-              <button
-                onClick={handleManualAdd}
-                disabled={!manualUrl || pick.isPending || validationState?.kind === 'checking'}
-                className={settingsButtonClass('primary')}
-              >
-                <Plus className="w-4 h-4" /> {t('streamingSso.addChannel')}
-              </button>
-            </div>
+      {/* Preset channels */}
+      {!isBlockedConsumerConnection && presets.data && presets.data.length > 0 && (
+        <section aria-labelledby="stream-presets-heading">
+          <h3 id="stream-presets-heading" className="text-[13px] font-semibold text-slate-900 mb-2">{t('streamingSso.suggestedChannels')}</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {presets.data.map((p) => {
+              const picked = pickedExternalIds.has(p.externalId);
+              return (
+                <Tile
+                  key={p.externalId}
+                  title={p.title}
+                  description={p.description}
+                  media="📺"
+                  state={picked ? 'done' : 'default'}
+                  actionIcon={Plus}
+                  disabled={pick.isPending}
+                  onClick={() => pick.mutate({
+                    connectionId: connection.id,
+                    externalId: p.externalId,
+                    title: p.title,
+                    description: p.description,
+                    category: p.category,
+                    thumbnailUrl: p.thumbnailUrl,
+                    playbackUrl: p.embedUrl || p.playbackUrl,
+                    playbackType: p.playbackType,
+                    allowAdOverlay: p.allowAdOverlay,
+                  })}
+                />
+              );
+            })}
           </div>
-          )}
+        </section>
+      )}
 
-          {/* Already picked */}
-          {myConnectionChannels.length > 0 && (
-            <div>
-              <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">{t('streamingSso.pickedChannels')}</h3>
-              <div className="grid gap-2">
-                {myConnectionChannels.map((c) => (
-                  <div key={c.id} className="flex items-center gap-3 p-3 bg-emerald-50 border border-emerald-200 rounded-lg">
-                    <div className="flex-1 min-w-0">
-                      <div className="font-bold text-slate-800 text-sm">{c.title}</div>
-                      {c.description && <div className="text-[12px] text-slate-500 truncate">{c.description}</div>}
-                    </div>
-                    <button onClick={() => unpick.mutate(c.id)} aria-label={t('streamingSso.remove')} className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-100 hover:text-rose-600">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                ))}
-              </div>
+      {/* Manual entry */}
+      {!isBlockedConsumerConnection && (
+      <section aria-labelledby="stream-manual-heading">
+        <h3 id="stream-manual-heading" className="text-[13px] font-semibold text-slate-900 mb-2">{t('streamingSso.addChannelByUrl')}</h3>
+        <div className="space-y-3">
+          <StreamField words label={t('streamingSso.title')} placeholder={t('streamingSso.channelTitlePlaceholder')} value={manualTitle} onChange={setManualTitle} />
+          <StreamField
+            label={t('streamingSso.url')}
+            placeholder="https://media.example.com/live/playlist.m3u8"
+            value={manualUrl}
+            onChange={(v) => { setManualUrl(v); setValidationState(null); }}
+            help={t('streamingSso.licensedHlsHelp')}
+          />
+          {/* 2026-05-25 streaming-overhaul — server-side
+              embeddability probe result. Blocks save when the
+              channel is provably not playable (YouTube Error 153,
+              HLS 404, etc.). Lets the operator fix the URL or
+              switch to a working source instead of finding out
+              after the screen goes black. */}
+          {validationState?.kind === 'checking' && (
+            <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-[12px] text-slate-600 inline-flex items-center gap-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
+              {t('streamingSso.checkingUrl')}
             </div>
           )}
+          {validationState?.kind === 'ok' && (
+            <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 text-[12px] text-emerald-800 inline-flex items-center gap-2">
+              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden />
+              {t('streamingSso.looksGoodDetected', { type: validationState.type.toUpperCase() })}
+            </div>
+          )}
+          {validationState?.kind === 'warn' && (
+            <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-[12px] text-amber-800">
+              <div className="font-semibold flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5" aria-hidden /> {t('streamingSso.headsUp')}
+              </div>
+              <div className="mt-1">{validationState.reason}</div>
+              {validationState.suggestion && (
+                <div className="mt-1.5 text-amber-700">→ {validationState.suggestion}</div>
+              )}
+            </div>
+          )}
+          {validationState?.kind === 'block' && (
+            <div role="alert" className="rounded-lg bg-rose-50 border border-rose-200 p-3 text-[12px] text-rose-800">
+              <div className="font-semibold flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5" aria-hidden /> {t('streamingSso.urlWontPlay')}
+              </div>
+              <div className="mt-1">{validationState.reason}</div>
+              {validationState.suggestion && (
+                <div className="mt-1.5 text-rose-700">→ {validationState.suggestion}</div>
+              )}
+            </div>
+          )}
+          <Button
+            variant="primary"
+            icon={Plus}
+            onClick={handleManualAdd}
+            disabled={!manualUrl || pick.isPending || validationState?.kind === 'checking'}
+          >
+            {t('streamingSso.addChannel')}
+          </Button>
         </div>
-      </div>
-    </div>
+      </section>
+      )}
+
+      {/* Already picked */}
+      {myConnectionChannels.length > 0 && (
+        <section aria-labelledby="stream-picked-heading">
+          <h3 id="stream-picked-heading" className="text-[13px] font-semibold text-slate-900 mb-2">{t('streamingSso.pickedChannels')}</h3>
+          <ul className="divide-y divide-slate-200 rounded-[12px] border border-slate-200 list-none m-0 p-0">
+            {myConnectionChannels.map((c) => (
+              <li key={c.id} className="flex items-center gap-3 pl-3 pr-1 py-1">
+                <div className="flex-1 min-w-0 py-1.5">
+                  <div className="font-semibold text-slate-900 text-[13px]">{c.title}</div>
+                  {c.description && <div className="text-[12px] text-slate-500 truncate">{c.description}</div>}
+                </div>
+                <IconButton
+                  icon={Trash2}
+                  tone="danger"
+                  label={t('streamingSso.removeNamed', { name: c.title })}
+                  loading={unpick.isPending && unpick.variables === c.id}
+                  onClick={() => unpick.mutate(c.id)}
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </Dialog>
   );
 }
 
-// Every Field here holds a key, account/licence number, region code or URL —
+// Every field here holds a key, account/licence number, region code or URL —
 // except the display name and channel title, which pass `words` so the
 // dashboard's spell-check default applies to them.
-function Field({ label, value, onChange, placeholder, words = false }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; words?: boolean }) {
+function StreamField({ label, value, onChange, placeholder, help, words = false }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; help?: string; words?: boolean }) {
   return (
-    <label className="block">
-      <span className="text-xs font-bold text-slate-600">{label}</span>
-      <input
-        spellCheck={words ? undefined : false}
-        type="text"
-        value={value}
-        placeholder={placeholder}
-        onChange={(e) => onChange(e.target.value)}
-        className={cn(settingsControlClass, 'mt-1')}
-      />
-    </label>
+    <Field label={label} help={help}>
+      {(control) => (
+        <TextInput
+          {...control}
+          spellCheck={words ? undefined : false}
+          value={value}
+          placeholder={placeholder}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
+    </Field>
   );
 }
 

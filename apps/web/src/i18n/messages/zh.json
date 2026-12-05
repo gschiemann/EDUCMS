@@ -1161,6 +1161,10 @@
         "my2Step": {
           "label": "设置我自己的两步登录",
           "keywords": "2FA, MFA, 两步验证, 两步登录, 验证器, 身份验证器, 验证码"
+        },
+        "sponsorAds": {
+          "label": "赞助与广告",
+          "keywords": "广告, 赞助, 赞助商, 变现, 收入"
         }
       },
       "jobAreas": {
@@ -2126,7 +2130,8 @@
         },
         "sportsLinkTitle": "记分牌与体育数据",
         "sportsLinkBody": "比分、赛程和名单在“体育”中设置，不在这里。",
-        "sportsLinkAction": "打开体育"
+        "sportsLinkAction": "打开体育",
+        "sponsorsNotYet": "赞助和广告工具暂未推出。"
       },
       "player": {
         "editorTitle": "播放器分发",
@@ -4376,24 +4381,7 @@
     "wipeConfirmBody": "徽标、颜色、字体、显示名称和标语都将重置。此操作可撤销——你可以随时重新扫描。",
     "resetting": "正在重置…",
     "yesWipeReset": "是，清除并重置",
-    "cancel": "取消",
-    "brandYourCms": "为你的 CMS 定制品牌",
-    "updateColorsLogoFonts": "更新你的颜色、徽标和字体。",
-    "brandItAsYourOwn": "打造你自己的品牌——粘贴你的网站，我们将匹配你的颜色、徽标和字体。",
-    "reSkin": "重新换肤",
-    "configure": "配置",
-    "unnamed": "未命名",
-    "sourceLabel": "来源：",
-    "applyBrandToAll": "将品牌应用到所有模板",
-    "applyBrandDescIntro": "用你的品牌配色和字体重绘你拥有的每个模板。",
-    "fillBlanks": "填充空白",
-    "applyBrandDescFill": "仅影响仍使用默认颜色的区域；",
-    "override": "覆盖",
-    "applyBrandDescOverride": "强制重绘全部内容。",
-    "applying": "正在应用…",
-    "applyBrandToTemplates": "将品牌应用到模板",
-    "applySummary": "已应用到 {count} 个模板 · 更新了 {zones} 个区域。",
-    "applyFailed": "应用失败——请重试。"
+    "cancel": "取消"
   },
   "locationsCard": {
     "yourOrganization": "你的组织",
@@ -4872,7 +4860,9 @@
     "defaultRoleRankNote": "你只能分配低于自己等级的角色。",
     "licensedTvBody": "这些服务在提供商自己的接收器或应用上播放，VenueOS 不会转播。",
     "closeConnect": "关闭提供商连接",
-    "closeChannelPicker": "关闭频道选择器"
+    "closeChannelPicker": "关闭频道选择器",
+    "disconnectNamed": "断开 {name}",
+    "removeNamed": "移除 {name}"
   },
   "billingCommerce": {
     "settings": "设置",

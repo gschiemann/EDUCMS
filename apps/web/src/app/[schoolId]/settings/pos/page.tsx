@@ -19,7 +19,6 @@
  * ones (Aloha/NCR) are no longer drawn as tiles: a tile that opens
  * "connector in development" is a choice that is not a choice.
  */
-import { cn } from '@/lib/utils';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { useTranslations } from 'next-intl';
 import { useLocaleSwitch } from '@/i18n/I18nProvider';
@@ -27,13 +26,12 @@ import { useParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { appConfirm, appAlert } from '@/components/ui/app-dialog';
-import { useOverlayLock } from '@/hooks/use-overlay-lock';
-import { Loader2, ExternalLink, Trash2, X, AlertCircle, CheckCircle2, ShieldAlert, RefreshCw, Utensils } from 'lucide-react';
+import { Loader2, ExternalLink, Trash2, AlertCircle, CheckCircle2, ShieldAlert, RefreshCw, Utensils } from 'lucide-react';
 import { SettingsPageFrame } from '@/components/settings/shell/SettingsPageFrame';
 import { WebhookSecretReveal } from './WebhookSecretReveal';
 import { posProviderConnectable } from '@/components/settings/integrations/connectable';
 import { ContextModule, EditorHead, EditorSection, StatusPill, type SettingsStatusKind } from '@/components/settings/shell/primitives';
-import { Button, settingsButtonClass, settingsControlClass } from '@/components/settings/shell/kit';
+import { Button, Dialog, Field, IconButton, SelectInput, TextArea, TextInput, Tile, settingsCheckRowClass, type TileTag } from '@/components/settings/shell/kit';
 import { useSingleLocation } from '@/components/settings/shell/inside-shell';
 
 interface PosProvider {
@@ -371,9 +369,14 @@ function ConnectionRow({ connection, onSync, onDisconnect }: { connection: PosCo
         <Button onClick={onSync} data-testid="pos-sync-now">
           <RefreshCw className="w-4 h-4" aria-hidden /> {t('billingCommerce.syncNow')}
         </Button>
-        <button type="button" onClick={onDisconnect} data-testid="pos-disconnect" aria-label={t('billingCommerce.disconnectNamed', { name: connection.providerName })} title={t('billingCommerce.disconnect')} className="shrink-0 ml-2 md:ml-0 grid place-items-center w-11 h-11 md:w-8 md:h-8 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600">
-          <Trash2 className="w-4 h-4" />
-        </button>
+        <IconButton
+          icon={Trash2}
+          tone="danger"
+          onClick={onDisconnect}
+          data-testid="pos-disconnect"
+          label={t('billingCommerce.disconnectNamed', { name: connection.providerName })}
+          className="ml-2 md:ml-0"
+        />
       </div>
       {connection.status === 'ACTIVE' && (
         <div className="pt-3">
@@ -433,16 +436,16 @@ function StoreMappingPanel({ connectionId, providerName }: { connectionId: strin
               {s.name}
               {s.address ? <span className="text-slate-400"> · {s.address}</span> : null}
             </span>
-            <select
+            <SelectInput
               aria-label={t('billingCommerce.storeLocationFor', { store: s.name })}
               value={s.locationTenantId || ''}
               onChange={(e) => mapStore.mutate({ locationId: s.id, locationTenantId: e.target.value || null })}
-              className={cn(settingsControlClass, 'max-w-[13rem]')}
+              className="max-w-[13rem]"
             >
               <option value="">{t('billingCommerce.notMapped')}</option>
               {children.data?.districtId && <option value={children.data.districtId}>{t('billingCommerce.toast.mainAccount')}</option>}
               {kids.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
-            </select>
+            </SelectInput>
           </div>
         ))}
       </div>
@@ -458,58 +461,35 @@ function ProviderTile({ provider, connected, onConnect, singleLocation }: { prov
   const isClosed = provider.integrationTier === 'CLOSED';
   // A partner provider that really connects (Toast) looks like every other one.
   const isPartner = provider.integrationTier === 'PARTNER' && !posProviderConnectable(provider);
+  const tags: TileTag[] = [];
+  if (isClosed) tags.push({ label: t('billingCommerce.infoOnly') });
+  if (isPartner && provider.id !== 'toast') tags.push({ label: t('billingCommerce.partnership'), tone: 'warning' });
+  if (provider.integrationTier === 'DIRECT' && !connected) {
+    // A self-serve sign-in this deploy cannot complete says so up front.
+    if (provider.oauthConfigured === false) tags.push({ label: t('billingCommerce.oauthNotSetUp') });
+    else if (provider.oauthSandbox) tags.push({ label: t('billingCommerce.oauthTestMode'), tone: 'warning' });
+    else tags.push({ label: t('billingCommerce.selfServe'), tone: 'success' });
+  }
+  if (t.has(`billingCommerce.posHow.${provider.id}`)) tags.push({ label: t(`billingCommerce.posHow.${provider.id}`) });
+  else if (provider.pricingNote) tags.push({ label: provider.pricingNote });
+  if (caps.realtimeUpdates) tags.push({ label: t('billingCommerce.realtimeBadge'), tone: 'success' });
+  if (caps.locationsSync && !singleLocation) tags.push({ label: t('billingCommerce.multiLoc'), tone: 'info' });
   return (
-    <button
-      onClick={isClosed ? () => provider.docsUrl && window.open(provider.docsUrl, '_blank') : onConnect}
-      disabled={connected}
-      className={`text-left p-4 rounded-xl border-2 transition-all ${
-        connected ? 'bg-emerald-50 border-emerald-200 cursor-default'
-                  : isClosed ? 'bg-slate-50 border-slate-200 opacity-75'
-                  : isPartner ? 'bg-amber-50/30 border-amber-200 hover:border-amber-400 hover:shadow-md'
-                  : 'bg-white border-slate-200 hover:border-amber-300 hover:shadow-md'
-      }`}
-    >
-      <div className="flex items-start justify-between gap-2 mb-2">
-        <div className="text-2xl">{provider.iconEmoji || '🛒'}</div>
-        <div className="flex items-center gap-1">
-          {connected && <CheckCircle2 className="w-5 h-5 text-emerald-600" />}
-          {isClosed && <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 uppercase tracking-wider">{t('billingCommerce.infoOnly')}</span>}
-          {isPartner && provider.id !== 'toast' && <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 uppercase tracking-wider">{t('billingCommerce.partnership')}</span>}
-          {provider.integrationTier === 'DIRECT' && !connected && (
-            provider.oauthConfigured === false ? (
-              <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 uppercase tracking-wider">{t('billingCommerce.oauthNotSetUp')}</span>
-            ) : provider.oauthSandbox ? (
-              <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 uppercase tracking-wider">{t('billingCommerce.oauthTestMode')}</span>
-            ) : (
-              <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 uppercase tracking-wider">{t('billingCommerce.selfServe')}</span>
-            )
-          )}
-        </div>
-      </div>
-      <div className="font-bold text-slate-800 text-sm">{provider.name}</div>
-      <div className="text-[12px] text-slate-500 mt-1 leading-snug line-clamp-2">
-        {t.has(`settings.cc.integrations.blurbs.${provider.id}`) ? t(`settings.cc.integrations.blurbs.${provider.id}`) : provider.blurb}
-      </div>
-      <div className="flex items-center gap-1.5 mt-2 flex-wrap">
-        {t.has(`billingCommerce.posHow.${provider.id}`) ? (
-          <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{t(`billingCommerce.posHow.${provider.id}`)}</span>
-        ) : provider.pricingNote ? (
-          <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{provider.pricingNote}</span>
-        ) : null}
-        {caps.realtimeUpdates && (
-          <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">{t('billingCommerce.realtimeBadge')}</span>
-        )}
-        {caps.locationsSync && !singleLocation && (
-          <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700">{t('billingCommerce.multiLoc')}</span>
-        )}
-      </div>
-    </button>
+    <Tile
+      testId={`pos-provider-${provider.id}`}
+      title={provider.name}
+      description={t.has(`settings.cc.integrations.blurbs.${provider.id}`) ? t(`settings.cc.integrations.blurbs.${provider.id}`) : provider.blurb}
+      media={provider.iconEmoji || '🛒'}
+      tags={tags}
+      state={connected ? 'done' : isClosed ? 'muted' : 'default'}
+      actionIcon={isClosed ? ExternalLink : undefined}
+      onClick={isClosed ? () => { if (provider.docsUrl) window.open(provider.docsUrl, '_blank'); } : onConnect}
+    />
   );
 }
 
 function ConnectModal({ provider, onClose, onConnected }: { provider: PosProvider; onClose: () => void; onConnected: () => void }) {
   const t = useTranslations();
-  useOverlayLock(); // hide mobile tab bar so the modal footer clears it
   const [credentials, setCredentials] = useState<Record<string, string>>({});
   const [displayName, setDisplayName] = useState('');
   const [toastLocations, setToastLocations] = useState('');
@@ -582,33 +562,36 @@ function ConnectModal({ provider, onClose, onConnected }: { provider: PosProvide
     }
   };
 
+  const partnerOnly = provider.integrationTier === 'PARTNER' && provider.id !== 'toast';
   return (
-    // Backdrop — mouse-only convenience; the X icon button and Close/Cancel
-    // button below are the keyboard/AT-accessible dismissal paths.
-    // a11y wave (2026-08-24).
-    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={close}>
-      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
-      <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[85dvh] overflow-y-auto p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-start justify-between">
-          <div className="flex items-center gap-3">
-            <div className="text-4xl">{provider.iconEmoji || '🛒'}</div>
-            <div>
-              <h2 className="text-lg font-bold text-slate-800">{t('billingCommerce.connectProvider', { name: provider.name })}</h2>
-              <p className="text-xs text-slate-500">{t.has(`settings.cc.integrations.blurbs.${provider.id}`) ? t(`settings.cc.integrations.blurbs.${provider.id}`) : provider.blurb}</p>
-            </div>
-          </div>
-          <button onClick={close} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
-        </div>
-
+    <Dialog
+      title={t('billingCommerce.connectProvider', { name: provider.name })}
+      description={t.has(`settings.cc.integrations.blurbs.${provider.id}`) ? t(`settings.cc.integrations.blurbs.${provider.id}`) : provider.blurb}
+      media={provider.iconEmoji || '🛒'}
+      onClose={close}
+      closeLabel={partnerOnly ? t('billingCommerce.close') : t('billingCommerce.cancel')}
+      testId="pos-connect-dialog"
+      footer={issuedSecret ? undefined : (
+        <>
+          <Button onClick={onClose}>{partnerOnly ? t('billingCommerce.close') : t('billingCommerce.cancel')}</Button>
+          {/* No Connect for PARTNER (no handler — would save a dead row)
+              or oauth2 (uses its own redirect button). */}
+          {provider.auth !== 'oauth2' && !partnerOnly && (
+            <Button variant="primary" onClick={submit} loading={submitting}>
+              {provider.id === 'toast' && !manualToastStores && !discoveredStores ? t('billingCommerce.toast.findAndConnect') : t('billingCommerce.connect')}
+            </Button>
+          )}
+        </>
+      )}
+    >
         {issuedSecret ? (
           <WebhookSecretReveal secret={issuedSecret} onDone={onConnected} />
         ) : (
         <>
 
         {provider.docsUrl && (
-          <a href={provider.docsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-amber-600 hover:underline">
-            <ExternalLink className="w-3 h-3" /> {t('billingCommerce.providerDocumentation')}
+          <a href={provider.docsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 min-h-[44px] text-[12px] text-amber-800 hover:underline">
+            <ExternalLink className="w-3.5 h-3.5" aria-hidden /> {t('billingCommerce.providerDocumentation')}
           </a>
         )}
 
@@ -618,8 +601,8 @@ function ConnectModal({ provider, onClose, onConnected }: { provider: PosProvide
               saves a PENDING row which can never sync. Mirrors the
               streaming page's PARTNER treatment. DIRECT providers
               (Square OAuth + Custom Webhook) keep their real forms. */}
-          {provider.integrationTier === 'PARTNER' && provider.id !== 'toast' ? (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800 space-y-2">
+          {partnerOnly ? (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-[12px] text-amber-800 space-y-2">
               <p className="font-bold flex items-center gap-1.5">
                 <ShieldAlert className="w-4 h-4" /> {t('billingCommerce.connectorInDevelopment', { name: provider.name })}
               </p>
@@ -636,48 +619,50 @@ function ConnectModal({ provider, onClose, onConnected }: { provider: PosProvide
             </div>
           ) : (
           <>
-          <Field words label={t('billingCommerce.displayNameOptional')} placeholder={provider.name} value={displayName} onChange={setDisplayName} />
+          <PosField words label={t('billingCommerce.displayNameOptional')} placeholder={provider.name} value={displayName} onChange={setDisplayName} />
 
           {provider.id === 'toast' && (
             <>
-              <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+              <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[12px] text-amber-900">
                 {t('billingCommerce.toast.intro')}
               </p>
-              <Field label={t('billingCommerce.toast.clientId')} value={credentials.clientId || ''} onChange={(v) => { setCredentials({ ...credentials, clientId: v }); setDiscoveredStores(null); }} />
-              <Field label={t('billingCommerce.toast.clientSecret')} type="password" value={credentials.clientSecret || ''} onChange={(v) => { setCredentials({ ...credentials, clientSecret: v }); setDiscoveredStores(null); }} />
-              <details className="text-xs text-slate-600"><summary className="cursor-pointer">{t('billingCommerce.toast.advancedEndpoint')}</summary>
-                <div className="mt-2"><Field label={t('billingCommerce.toast.endpoint')} placeholder="https://ws-api.toasttab.com" value={credentials.apiBaseUrl || ''} onChange={(v) => { setCredentials({ ...credentials, apiBaseUrl: v }); setDiscoveredStores(null); }} /></div>
+              <PosField label={t('billingCommerce.toast.clientId')} value={credentials.clientId || ''} onChange={(v) => { setCredentials({ ...credentials, clientId: v }); setDiscoveredStores(null); }} />
+              <PosField label={t('billingCommerce.toast.clientSecret')} type="password" value={credentials.clientSecret || ''} onChange={(v) => { setCredentials({ ...credentials, clientSecret: v }); setDiscoveredStores(null); }} />
+              <details className="text-[12px] text-slate-600"><summary className="cursor-pointer min-h-[44px] flex items-center">{t('billingCommerce.toast.advancedEndpoint')}</summary>
+                <div className="mt-2"><PosField label={t('billingCommerce.toast.endpoint')} placeholder="https://ws-api.toasttab.com" value={credentials.apiBaseUrl || ''} onChange={(v) => { setCredentials({ ...credentials, apiBaseUrl: v }); setDiscoveredStores(null); }} /></div>
               </details>
               {discoveredStores && !manualToastStores && (
                 <fieldset className="rounded-lg border border-slate-200 p-3 space-y-2">
-                  <legend className="text-xs font-bold text-slate-700">{t('billingCommerce.toast.chooseStores')}</legend>
-                  {discoveredStores.map((store) => <label key={store.guid} className="flex items-center gap-2 text-sm text-slate-700">
-                    <input type="checkbox" checked={selectedStores.includes(store.guid)} onChange={(e) => setSelectedStores((current) => e.target.checked ? [...current, store.guid] : current.filter((guid) => guid !== store.guid))} />
+                  <legend className="text-[13px] font-medium text-slate-800">{t('billingCommerce.toast.chooseStores')}</legend>
+                  {discoveredStores.map((store) => <label key={store.guid} className={settingsCheckRowClass}>
+                    <input type="checkbox" className="h-4 w-4 shrink-0" checked={selectedStores.includes(store.guid)} onChange={(e) => setSelectedStores((current) => e.target.checked ? [...current, store.guid] : current.filter((guid) => guid !== store.guid))} />
                     {store.name}
                   </label>)}
                 </fieldset>
               )}
-              {manualToastStores && <label className="block">
-                <span className="text-xs font-bold text-slate-600">{t('billingCommerce.toast.manualLabel')}</span>
-                <textarea spellCheck={false} className={cn(settingsControlClass, 'mt-1 py-2')} placeholder={t('billingCommerce.toast.manualPlaceholder')} value={toastLocations} onChange={(e) => setToastLocations(e.target.value)} />
-                <span className="text-[12px] text-slate-500">{t('billingCommerce.toast.manualHint')}</span>
-              </label>}
+              {manualToastStores && (
+                <Field label={t('billingCommerce.toast.manualLabel')} help={t('billingCommerce.toast.manualHint')}>
+                  {(control) => (
+                    <TextArea {...control} spellCheck={false} placeholder={t('billingCommerce.toast.manualPlaceholder')} value={toastLocations} onChange={(e) => setToastLocations(e.target.value)} />
+                  )}
+                </Field>
+              )}
             </>
           )}
 
           {provider.auth === 'apiKey' && (
             <>
-              <Field label={t('billingCommerce.apiKey')} placeholder="..." value={credentials.apiKey || ''} onChange={(v) => setCredentials({ ...credentials, apiKey: v })} />
-              <Field label={t('billingCommerce.accountIdOptional')} placeholder="..." value={credentials.accountId || ''} onChange={(v) => setCredentials({ ...credentials, accountId: v })} />
+              <PosField label={t('billingCommerce.apiKey')} placeholder="..." value={credentials.apiKey || ''} onChange={(v) => setCredentials({ ...credentials, apiKey: v })} />
+              <PosField label={t('billingCommerce.accountIdOptional')} placeholder="..." value={credentials.accountId || ''} onChange={(v) => setCredentials({ ...credentials, accountId: v })} />
             </>
           )}
           {provider.auth === 'partnerKey' && (
-            <Field label={t('billingCommerce.partnerKey')} placeholder="..." value={credentials.partnerKey || ''} onChange={(v) => setCredentials({ ...credentials, partnerKey: v })} />
+            <PosField label={t('billingCommerce.partnerKey')} placeholder="..." value={credentials.partnerKey || ''} onChange={(v) => setCredentials({ ...credentials, partnerKey: v })} />
           )}
           {provider.auth === 'webhook' && (
             <>
-              <p className="text-xs text-slate-600">
-                <span className="font-bold text-slate-700">{t('billingCommerce.webhookSecret')}:</span> {t('billingCommerce.webhookSecretGenerated')}
+              <p className="text-[12px] text-slate-600">
+                <span className="font-semibold text-slate-700">{t('billingCommerce.webhookSecret')}:</span> {t('billingCommerce.webhookSecretGenerated')}
               </p>
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-[12px] text-slate-600 space-y-2">
                 <p>
@@ -716,30 +701,13 @@ function ConnectModal({ provider, onClose, onConnected }: { provider: PosProvide
         </div>
 
         {err && (
-          <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" /> {err}
+          <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-[12px] text-rose-800 flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" aria-hidden /> {err}
           </div>
         )}
-
-        <div className="flex gap-2 justify-end pt-2">
-          <button onClick={onClose} className={settingsButtonClass('secondary')}>{provider.integrationTier === 'PARTNER' && provider.id !== 'toast' ? t('billingCommerce.close') : t('billingCommerce.cancel')}</button>
-          {/* No Connect for PARTNER (no handler — would save a dead row)
-              or oauth2 (uses its own redirect button). */}
-          {provider.auth !== 'oauth2' && (provider.integrationTier !== 'PARTNER' || provider.id === 'toast') && (
-            <button
-              onClick={submit}
-              disabled={submitting}
-              className={settingsButtonClass('primary')}
-            >
-              {submitting && <Loader2 className="w-3 h-3 animate-spin" />}
-              {provider.id === 'toast' && !manualToastStores && !discoveredStores ? t('billingCommerce.toast.findAndConnect') : t('billingCommerce.connect')}
-            </button>
-          )}
-        </div>
         </>
         )}
-      </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -783,7 +751,7 @@ function OAuthConnectPanel({ provider, onStart }: { provider: { id: string; name
     );
   }
   return (
-    <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800 space-y-2">
+    <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-[12px] text-emerald-900 space-y-2">
       <p className="font-bold">{t('billingCommerce.connectWithProvider', { name: provider.name })}</p>
       {provider.oauthSandbox && (
         <p className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-amber-800" data-testid="pos-oauth-test-mode">
@@ -792,44 +760,41 @@ function OAuthConnectPanel({ provider, onStart }: { provider: { id: string; name
       )}
       <p>{t('billingCommerce.redirectedToAuthorize', { name: provider.name })}</p>
       {needsShop && (
-        <label className="block">
-          <span className="font-bold">{t('billingCommerce.yourStoreDomain')}</span>
-          <input
-            type="text"
-            value={shop}
-            onChange={(e) => setShop(e.target.value)}
-            placeholder="your-store.myshopify.com"
-            className={cn(settingsControlClass, 'mt-1')}
-          />
-        </label>
+        <Field label={t('billingCommerce.yourStoreDomain')}>
+          {(control) => (
+            <TextInput {...control} spellCheck={false} value={shop} onChange={(e) => setShop(e.target.value)} placeholder="your-store.myshopify.com" />
+          )}
+        </Field>
       )}
-      <button
+      <Button
+        variant="primary"
+        icon={ExternalLink}
+        loading={loading}
         onClick={start}
-        disabled={loading || (needsShop && !shop.trim())}
-        className={settingsButtonClass('primary')}
+        disabled={needsShop && !shop.trim()}
       >
-        {loading ? <Loader2 className="w-3 h-3 animate-spin" /> : <ExternalLink className="w-3 h-3" />}
         {t('billingCommerce.signInWith', { name: provider.name })}
-      </button>
+      </Button>
       {err && <p className="text-rose-700 text-[12px]">{err}</p>}
     </div>
   );
 }
 
-// Every Field here holds a key, ID, secret or URL — except the display name,
+// Every field here holds a key, ID, secret or URL — except the display name,
 // which passes `words` so the dashboard's spell-check default applies to it.
-function Field({ label, value, onChange, placeholder, type = 'text', words = false }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; type?: string; words?: boolean }) {
+function PosField({ label, value, onChange, placeholder, type = 'text', words = false }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; type?: string; words?: boolean }) {
   return (
-    <label className="block">
-      <span className="text-xs font-bold text-slate-600">{label}</span>
-      <input
-        spellCheck={words ? undefined : false}
-        type={type}
-        value={value}
-        placeholder={placeholder}
-        onChange={(e) => onChange(e.target.value)}
-        className={cn(settingsControlClass, 'mt-1')}
-      />
-    </label>
+    <Field label={label}>
+      {(control) => (
+        <TextInput
+          {...control}
+          spellCheck={words ? undefined : false}
+          type={type}
+          value={value}
+          placeholder={placeholder}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
+    </Field>
   );
 }

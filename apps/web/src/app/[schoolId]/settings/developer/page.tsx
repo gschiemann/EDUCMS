@@ -524,7 +524,6 @@ function ApiKeysSection() {
               onClick={handleMint}
               disabled={mint.isPending || !name.trim() || (scopes !== null && scopes.size === 0)}
               className={settingsButtonClass('primary')}
-              style={{ background: 'var(--brand-primary)' }}
             >
               {mint.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               {t('settings.cc.developer.createKey')}
@@ -845,7 +844,6 @@ function WebhooksSection() {
                 events.length === 0
               }
               className={settingsButtonClass('primary')}
-              style={{ background: 'var(--brand-primary)' }}
             >
               {create.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               {t('settings.cc.developer.createWebhook')}
