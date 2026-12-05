@@ -66,6 +66,20 @@ describe('the six answers the remote can give', () => {
     expect(outcomes).toEqual([{ kind: 'unpair', result: 'cancel', reason: 'surface-closed' }]);
   });
 
+  it("a drawn dialog's own unmount report closes only its own kind, never the notice opened after it (2026-12-05)", () => {
+    const answered = run([OPEN_UNPAIR, { type: 'move', direction: 'next' }, { type: 'activate' }]);
+    expect(answered.outcomes).toEqual([{ kind: 'unpair', result: 'confirm', reason: 'answer' }]);
+    const OPEN_BLOCKED: RemoteDialogEvent = { type: 'open', kind: 'unpair-blocked', surface: 'paused', danger: false };
+    const late = run([OPEN_BLOCKED, { type: 'surface-closed', kind: 'unpair' }], answered.state);
+    expect(late.state).toMatchObject({ open: true, kind: 'unpair-blocked', focus: 'safe' });
+    expect(late.outcomes).toEqual([]);
+    // Its own kind — or the page's report, which names none — still closes it.
+    expect(run([{ type: 'surface-closed', kind: 'unpair-blocked' }], late.state).outcomes).toEqual([
+      { kind: 'unpair-blocked', result: 'cancel', reason: 'surface-closed' },
+    ]);
+    expect(run([{ type: 'surface-closed' }], late.state).state.open).toBe(false);
+  });
+
   it('an emergency cancels it — even parked on Unpair, an alert never confirms', () => {
     const { state, outcomes } = run([OPEN_UNPAIR, { type: 'move', direction: 'next' }, { type: 'emergency' }]);
     expect(state.open).toBe(false);

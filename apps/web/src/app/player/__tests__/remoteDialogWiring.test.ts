@@ -125,7 +125,9 @@ describe('an alert always wins', () => {
   it('an alert closes it, it cannot open during one, and it is hidden in the same commit', () => {
     const src = code(PAGE);
     expect(src).toMatch(/if \(remoteDialogBlockedByAlert\) dispatchRemoteDialog\(\{ type: 'emergency' \}\);/);
-    expect(src).toMatch(/const openRemoteDialog = [\s\S]{0,200}if \(remoteDialogBlockedByAlert \|\| remoteDialogRef\.current\.open\) return;/);
+    // 2026-12-05 — and the alert state of the moment it opens (the unpair notice opens after an await).
+    expect(src).toMatch(/const openRemoteDialog = [\s\S]{0,200}if \(remoteDialogBlockedByAlert \|\| remoteDialogBlockedByAlertRef\.current \|\| remoteDialogRef\.current\.open\) return;/);
+    expect(src).toMatch(/useLayoutEffect\(\(\) => \{\s*remoteDialogBlockedByAlertRef\.current = remoteDialogBlockedByAlert;\s*\}\);/);
     expect(src).toContain('{remoteDialog.open && !remoteDialogBlockedByAlert && remoteSurfaceStillUp(remoteDialog, playbackStopped) ? (');
   });
 });
