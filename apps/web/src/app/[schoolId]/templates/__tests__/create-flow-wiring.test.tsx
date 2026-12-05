@@ -105,7 +105,11 @@ jest.mock('@/store/ui-store', () => ({
 
 jest.mock('@/hooks/use-overlay-lock', () => ({ useOverlayLock: () => {} }));
 jest.mock('@/lib/feature-flags', () => ({ isFeatureEnabled: () => true, FLAGS: { TEMPLATE_BUILDER_V2: 'v2' } }));
-jest.mock('@/components/ai/AiGenerateButton', () => ({ getAiStatusSource: async () => 'platform' }));
+jest.mock('@/components/ai/AiGenerateButton', () => ({
+  getAiStatusSource: async () => 'platform',
+  aiStatusPlanRequired: () => false,
+  aiStatusAddonCents: () => undefined,
+}));
 jest.mock('@/components/templates/SignageConcierge', () => ({ SignageConcierge: () => <div data-testid="concierge" /> }));
 jest.mock('@/components/templates/BriefConfirmStrip', () => ({ BriefConfirmStrip: () => null }));
 // The guided 6-question wizard that already existed and was unreachable from
