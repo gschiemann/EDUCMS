@@ -1,6 +1,6 @@
 # SLOs & On-Call — VenueOS (EDU CMS)
 
-**Status:** PROPOSED targets + HONEST current-state. **Last verified:** 2026-05-30.
+**Status:** PROPOSED targets + HONEST current-state. **Last verified:** 2026-05-30; §3 monitoring rows re-checked 2026-12-05.
 **Audience:** the VenueOS team; district IT reviewers asking "what do you promise
 and how do you watch it?"
 
@@ -34,8 +34,8 @@ WAN down.
 | SLO | Proposed target | Measured how (proposed) | Notes |
 |---|---|---|---|
 | **Emergency-delivery latency** (T0) — **contracted 2026-11-09, see §2a** | **≥ 95 % of screen-paints confirmed within 15 s of the trigger**, rolling 30 days, live and drill triggers together; every online proof-capable screen in scope confirmed within 60 s per trigger. Design goal, not yet measurable: < 2 s on the raise path. | Server-confirmed paint: the first `PLAYER_EMERGENCY_PAINTED` audit row per screen after each `TRIGGER_EMERGENCY*` row (the query in §2a); daily per-pane verdicts from the synthetic drill once it is armed (`apps/api/src/emergency/drill/`). | Content-level sync, not hardware genlock. The proof row is the server's receipt of the paint, so this bound includes network and report time; the drill's own pass bar per pane is 5 s. |
-| **API availability** (T1) | **99.5%** monthly (≈ 3.6 h/mo budget). | UptimeRobot keyword monitor on `GET /api/v1/health` (see `docs/UPTIME_MONITORING.md`). | Liveness only — `/health` returns 200 even if DB/Redis degraded, by design. |
-| **API latency** (T1) | p99 **< 800 ms** for read endpoints under normal load. | Sentry performance traces (10% sample) + Railway request metrics. | Cold-start tail is mitigated by the keep-warm cron (§3). |
+| **API availability** (T1) | **99.5%** monthly (≈ 3.6 h/mo budget). | An external keyword monitor on `GET /api/v1/health` (UptimeRobot, see `docs/UPTIME_MONITORING.md`). **Not confirmed to exist** (owner action, §3); until it is, nothing measures this target. | Liveness only — `/health` returns 200 even if DB/Redis degraded, by design. |
+| **API latency** (T1) | p99 **< 800 ms** for read endpoints under normal load. | Sentry performance traces (10% sample) + Railway request metrics. | The keep-warm cron (§3) trims the cold-start tail only on the few occasions it runs. |
 | **Player uptime** (T1/T0) | **99%** of paired screens reporting `lastPingAt` within the offline threshold. | `lastPingAt` on `Screen`; offline-screen-scanner flags stale screens (`notifications/offline-screen-scanner.ts`). | A screen offline to the WAN can still be playing locally — uptime here is *cloud reachability*, not *display blank*. |
 | **Successful deploys** | **> 95%** of merges reach "Healthy" without a rollback. | Railway deployment status + CI green rate. | Backed by the deploy-reliability CI gates. |
 
@@ -92,11 +92,12 @@ them when paid monitoring + a staging env land (see Gaps).
 | Readiness | `GET /api/v1/health/ready` — 503 when DB unreachable | LIVE (use for monitoring, **not** Railway healthcheck) | `health.controller.ts:126` |
 | Emergency-path preflight | `GET /api/v1/health/emergency-path` — verifies DB + WS-signer chain | LIVE (run before a drill) | `health.controller.ts:151` |
 | Integration health | `GET` integrations-health — per-provider configured/connected status | LIVE | `apps/api/src/health/integrations-health.controller.ts:155` |
-| Cold-start warmth + outside-in health sweep | **GitHub Actions cron** every 5 min — reads the liveness BODY (`"db":"ok"`), requires `/ready` + `/emergency-path` 200; failure emails the workflow author. (The old Vercel-cron claim was stale — Hobby plan only allows daily crons; `apps/web/src/app/api/cron/keepwarm/route.ts` survives as a manual passthrough.) | LIVE | `.github/workflows/keep-warm.yml` |
-| Infra self-monitoring (DB / Redis / WS-signer) | **PlatformHealthMonitorService** — in-app probe every 5 min; on transition into degraded/critical emails `PLATFORM_ALERT_EMAILS` (re-alert ≤ 6h, recovery all-clear), Sentry capture on critical | LIVE (2026-08-05) | `apps/api/src/health/platform-health-monitor.service.ts` |
+| Cold-start warmth (best effort) | **GitHub Actions cron**, written as every 5 min, but GitHub delays and drops scheduled runs: it actually runs **about 1 to 4 times a day** (run history, 2026-11-15 to 2026-12-04). Each run reads the liveness BODY (`"db":"ok"`) and requires `/ready` + `/emergency-path` 200; a failed run opens an `ops` issue. **This is warmth, not monitoring:** a full API outage can go unseen by it for most of a day. `node scripts/ops-sweep.mjs` reports red if its newest scheduled run is over 48 h old. (The old Vercel-cron claim was stale — Hobby plan only allows daily crons; `apps/web/src/app/api/cron/keepwarm/route.ts` survives as a manual passthrough.) | LIVE, best effort | `.github/workflows/keep-warm.yml` |
+| Infra self-monitoring (DB / Redis / WS-signer) | **PlatformHealthMonitorService** — in-app probe every 5 min; on transition into degraded/critical emails `PLATFORM_ALERT_EMAILS` (re-alert ≤ 6h, recovery all-clear), Sentry capture on critical. A dead API process cannot send this email. | LIVE (2026-08-05); `PLATFORM_ALERT_EMAILS` confirmed set on the Railway api service (2026-12-05) | `apps/api/src/health/platform-health-monitor.service.ts` |
 | Storage upload transport | **StorageWatchdogService** — real upload probe every 5 min → same alert routing | LIVE | `apps/api/src/storage/storage-watchdog.service.ts` |
 | Public status page | `/status` on the web app (Vercel — independent deploy surface from the API) shows live component health: API, DB, realtime, emergency path, storage | LIVE (2026-08-05) | `apps/web/src/app/status/` |
-| Uptime + outage email/SMS | **UptimeRobot** free tier (4 monitors) | **DOCUMENTED, operator-provisioned** — setup guide exists; confirm it is actually configured for the live hosts | `docs/UPTIME_MONITORING.md` |
+| Capacity early-warning | Hourly capacity watch; emails `PLATFORM_ALERT_EMAILS` at 70% / 85% of each limit. `CAPACITY_LIMITS={"pairedScreens":150}` is set on the api service (2026-12-05; live from the next API deploy), so the paired-screen email fires at about 105 (warn) and 128 (critical). **Onboarding pauses at about 150 paired screens** until a load test measures the real ceiling (the estimate is 160 to 200 screens on the single replica, not measured). | LIVE; limit set 2026-12-05 | `apps/api/src/capacity/`, `docs/ENVIRONMENT.md` (`CAPACITY_LIMITS` row) |
+| Uptime + outage alert to a phone (the only outside-in check that catches "the API is entirely down" within minutes) | **External monitor** — UptimeRobot free tier (4 monitors) is the documented choice | **UNCONFIRMED, owner action** (2026-12-05): whether it exists and reaches a phone has not been checked. Until the owner confirms it, a full outage is detected by a customer, the daily ops sweep or a keep-warm run, whichever comes first. Record the date here once confirmed. | `docs/UPTIME_MONITORING.md` |
 | Background-service health | offline-screen-scanner, cohort outage detection, canary auto-promote, license reconcile, webhook retry | LIVE (log to stdout / Sentry) | `apps/api/src/notifications/`, `apps/api/src/billing/license-reconcile.cron.ts`, `apps/api/src/webhooks/webhook-retry.worker.ts` |
 
 ---
@@ -104,8 +105,11 @@ them when paid monitoring + a staging env land (see Gaps).
 ## 4. Gaps — what we do NOT have (be honest)
 
 - **No paging / on-call rotation.** Detection now emails
-  `PLATFORM_ALERT_EMAILS` in near-real-time (PlatformHealthMonitor, storage
-  watchdog, efficiency alerts, keep-warm sweep failures) — but there is still
+  `PLATFORM_ALERT_EMAILS` in near-real-time while the API process is up
+  (PlatformHealthMonitor, storage watchdog, efficiency and capacity alerts),
+  and a failed keep-warm or other scheduled run opens an `ops` issue. A dead
+  process reports nothing; only the external monitor (unconfirmed, §3) would
+  catch that within minutes. There is still
   **no PagerDuty/OpsGenie, no rotation, no escalation policy, and no
   guaranteed human response time.** Detection ≠ response; email ≠ paging.
   This remains the biggest reliability gap.
@@ -128,7 +132,8 @@ them when paid monitoring + a staging env land (see Gaps).
 
 This is a **proposed** human workflow, not an implemented automation:
 
-1. **Detection.** Sentry alert, UptimeRobot down-notice, or a customer report.
+1. **Detection.** Sentry alert, a `PLATFORM_ALERT_EMAILS` email, the external
+   monitor's down-notice (once confirmed, §3), the daily ops sweep, or a customer report.
 2. **Triage by severity** (mirrors `INCIDENT_RESPONSE.md`):
    - **SEV-1** — life-safety (emergency fired wrongly / failed to fire), auth
      bypass, cross-tenant leak, or full API outage. → **Greg immediately**
