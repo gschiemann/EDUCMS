@@ -61,6 +61,19 @@ afterEach(() => {
 });
 
 describe('signalDisplayEmergencyHold', () => {
+  it('a folded LED poster (edu_ledFold) never takes banner posture: a banner is a full hold', () => {
+    localStorage.setItem('edu_ledFold', '1');
+    try {
+      signalDisplayEmergencyHold(true, true, true);
+      expect(displayEmergencyHoldRaised()).toBe(true);
+      expect(displayEmergencyPlaybackHeld()).toBe(true);
+      expect(fireMock).toHaveBeenCalledWith(DISPLAY_EMERGENCY_HOLD_METHOD, true);
+      expect(fireMock).not.toHaveBeenCalledWith(DISPLAY_EMERGENCY_HOLD_METHOD, true, true);
+    } finally {
+      localStorage.removeItem('edu_ledFold');
+    }
+  });
+
   it('a known banner holds wake/brightness while playback and paint reassertions stay continuous', () => {
     signalDisplayEmergencyHold(true, true, true);
     expect(displayEmergencyHoldRaised()).toBe(true);

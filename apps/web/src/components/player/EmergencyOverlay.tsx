@@ -26,6 +26,7 @@ import { compareEmergencyMessages, emergencyMessageFromPollRow } from '@/app/pla
 import type { BannerOptions } from '@cms/api-types';
 import { BroadcastBannerBar, BANNER_SEVERITY_STYLES } from './BroadcastBannerBar';
 import { updateBroadcastBannerInset } from '@/app/player/emergencyHold';
+import { FoldedHalves, useLedFolded } from '@/app/player/ledFold';
 import type { BroadcastLayout } from '@/app/player/broadcastLayout';
 
 /** The API accepts only https:// emergency media (media-url-guard.ts); refuse
@@ -305,6 +306,8 @@ export function EmergencyOverlay({ message, tenantId, apiUrl, pollMs = 10000, de
   // after this overlay first mounts).
   const canvas = useLedCanvas(message?.id ?? polled?.id ?? null);
   const faceStage = useEmergencyFaceStage();
+  // 2026-12-05 — folded LED poster (ledFold.tsx): the takeover is drawn on both halves.
+  const ledFolded = useLedFolded();
   const bannerRef = useRef<HTMLDivElement>(null);
   const displayed = message || polled;
   const bannerSuppressed = suppressBanner && isBannerEmergencyMessage(displayed);
@@ -546,6 +549,9 @@ export function EmergencyOverlay({ message, tenantId, apiUrl, pollMs = 10000, de
           960×1080 / portrait / ribbon canvas (Greg live-caught the cutoff).
           max-w-6xl keeps long copy wrapping; FitToViewport shrinks the whole
           block to the largest size that fully fits. */}
+      {/* 2026-12-05 — folded LED poster: the message is drawn on both halves
+          (ledFold.tsx); the side-B copy never plays the audio a second time. */}
+      <FoldedHalves folded={ledFolded && !faceStage}>{(side) => (
       <FitToViewport padding={40}>
       <div className="relative max-w-6xl text-center" style={faceStage ? { width: '100%', minWidth: 0 } : undefined}>
         <Icon className="w-32 h-32 mx-auto mb-6" />
@@ -581,7 +587,7 @@ export function EmergencyOverlay({ message, tenantId, apiUrl, pollMs = 10000, de
           </div>
         )}
 
-        {active.audioUrl && (
+        {active.audioUrl && side === 'a' && (
           <div className="mt-6 flex items-center justify-center text-lg">
             <Volume2 className="w-6 h-6" />
             {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
@@ -590,6 +596,7 @@ export function EmergencyOverlay({ message, tenantId, apiUrl, pollMs = 10000, de
         )}
       </div>
       </FitToViewport>
+      )}</FoldedHalves>
       </div>
     </div>
   );
