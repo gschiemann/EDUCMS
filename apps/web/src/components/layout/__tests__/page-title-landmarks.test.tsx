@@ -89,6 +89,14 @@ describe('page titles', () => {
     expect(document.title).toBe('Playlists · Lincoln Elementary · VenueOS');
   });
 
+  it('puts the page title back when the framework later rewrites <title> (streamed metadata)', async () => {
+    mockBranding = { displayName: 'Lincoln Elementary' };
+    render(<Probe path="/lincoln/screens" />);
+    document.title = 'VenueOS';
+    await new Promise((r) => setTimeout(r, 0));
+    expect(document.title).toBe('Screens · Lincoln Elementary · VenueOS');
+  });
+
   it('before branding loads, the title still names the page', () => {
     mockBranding = undefined;
     render(<Probe path="/lincoln/account" />);
