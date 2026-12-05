@@ -2775,6 +2775,9 @@ export function useConciergeChat() {
         method: 'POST',
         body: JSON.stringify(body),
       }),
+    // 2026-12-05 — the Concierge renders the failure inline; a toast too said it twice and, on a
+    // phone, covered the reply box's controls.
+    meta: { suppressGlobalError: true },
   });
 }
 
@@ -2796,6 +2799,7 @@ export function useConciergeUrlReference(canvas?: { w: number; h: number } | nul
           ),
         ),
       }),
+    meta: { suppressGlobalError: true }, // inline error in the Concierge (see useConciergeChat)
   });
 }
 
@@ -2814,6 +2818,7 @@ export function useConciergeImageReference() {
         body: fd,
       });
     },
+    meta: { suppressGlobalError: true }, // inline error in the Concierge (see useConciergeChat)
   });
 }
 

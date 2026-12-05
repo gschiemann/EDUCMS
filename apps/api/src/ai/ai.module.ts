@@ -12,6 +12,8 @@ import { SupabaseStorageService } from '../storage/supabase-storage.service';
 // PosModule does NOT import AiModule, so this is a clean one-way import with
 // no circular dependency.
 import { PosModule } from '../pos/pos.module';
+import { EmailModule } from '../email/email.module';
+import { PlatformAiKeyAlert } from './platform-ai-key-alert.service';
 // 2026-09-22 — the live model catalog (data, not code), its daily vendor-feed sync, and the
 // dollar-metered included allowance (per paired screen, pooled per organisation).
 import { AiCatalogStoreService } from './ai-catalog-store.service';
@@ -53,7 +55,7 @@ import { DesignerRendererClient } from './designer-renderer.client';
  * photo at generate time.
  */
 @Module({
-  imports: [PosModule],
+  imports: [PosModule, EmailModule],
   controllers: [AiController, AiKeyController, AiCatalogController, AiAllowanceController],
   providers: [
     AiService,
@@ -64,6 +66,7 @@ import { DesignerRendererClient } from './designer-renderer.client';
     AiModelSyncCron,
     AiAllowanceService,
     AiUsageMeterService,
+    PlatformAiKeyAlert,
     { provide: DesignerRendererClient, useFactory: () => new DesignerRendererClient() },
   ],
   exports: [AiService, AiAltTextService, StockImageService, AiAllowanceService, AiUsageMeterService],

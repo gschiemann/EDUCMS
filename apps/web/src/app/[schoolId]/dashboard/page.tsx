@@ -596,7 +596,7 @@ export default function DashboardPage() {
               <div className="text-2xl font-bold text-slate-800 tabular-nums">
                 {now ? now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}
               </div>
-              <div className="text-[11px] text-slate-400 font-semibold uppercase tracking-wider">
+              <div className="text-[11px] text-slate-500 font-semibold uppercase tracking-wider">
                 {t('dashboard.localTime')}
               </div>
             </div>
@@ -616,7 +616,7 @@ export default function DashboardPage() {
             <div className="text-2xl font-bold text-slate-800 tabular-nums">
               {now ? now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}
             </div>
-            <div className="text-[11px] text-slate-400 font-semibold uppercase tracking-wider">{t('dashboard.localTime')}</div>
+            <div className="text-[11px] text-slate-500 font-semibold uppercase tracking-wider">{t('dashboard.localTime')}</div>
           </div>
         </header>
       )}
@@ -760,7 +760,7 @@ export default function DashboardPage() {
               <div className="flex items-center gap-2 text-xs text-slate-600">
                 <Activity className="w-3.5 h-3.5 text-slate-400" />
                 <span className="font-semibold">{fleet.online.toLocaleString()}</span>
-                <span className="text-slate-400">{t('dashboard.fleetOnlineOf', { total: activeTotal.toLocaleString() })}</span>
+                <span className="text-slate-500">{t('dashboard.fleetOnlineOf', { total: activeTotal.toLocaleString() })}</span>
               </div>
             </>
           )}
@@ -770,7 +770,7 @@ export default function DashboardPage() {
               <div className="flex items-center gap-2 text-xs text-slate-600">
                 <MonitorPlay className="w-3.5 h-3.5" style={{ color: 'var(--brand-primary, #6366f1)' }} />
                 <span className="font-semibold">{liveNowCount}</span>
-                <span className="text-slate-400">{t('dashboard.schedulesPlayingNow', { count: liveNowCount })}</span>
+                <span className="text-slate-500">{t('dashboard.schedulesPlayingNow', { count: liveNowCount })}</span>
               </div>
             </>
           )}
@@ -881,7 +881,7 @@ export default function DashboardPage() {
             <div className="flex items-center gap-2">
               <Building2 className="w-4 h-4 text-slate-500" />
               <h2 className="text-sm font-bold text-slate-700">Sites</h2>
-              <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">
+              <span className="text-[11px] text-slate-500 uppercase tracking-wider font-semibold">
                 Health by location
               </span>
             </div>
@@ -892,9 +892,9 @@ export default function DashboardPage() {
           <div>
             {/* Header row */}
             <div className="px-5 py-2 border-b border-slate-100 grid grid-cols-12 gap-3 items-center bg-slate-50/50">
-              <div className="col-span-6 sm:col-span-5 text-[10px] font-bold uppercase tracking-widest text-slate-400">Location</div>
-              <div className="col-span-3 sm:col-span-2 text-[10px] font-bold uppercase tracking-widest text-slate-400 text-right">Online</div>
-              <div className="col-span-3 sm:col-span-4 text-[10px] font-bold uppercase tracking-widest text-slate-400">Health</div>
+              <div className="col-span-6 sm:col-span-5 text-[10px] font-bold uppercase tracking-widest text-slate-500">Location</div>
+              <div className="col-span-3 sm:col-span-2 text-[10px] font-bold uppercase tracking-widest text-slate-500 text-right">Online</div>
+              <div className="col-span-3 sm:col-span-4 text-[10px] font-bold uppercase tracking-widest text-slate-500">Health</div>
               <div className="col-span-1" />
             </div>
             <div className="divide-y divide-slate-50">
@@ -920,7 +920,7 @@ export default function DashboardPage() {
                       <span className={healthy ? 'text-emerald-700 font-semibold' : 'text-slate-700 font-semibold'}>
                         {site.online}
                       </span>
-                      <span className="text-slate-400"> / {site.total}</span>
+                      <span className="text-slate-500"> / {site.total}</span>
                     </div>
                     <div className="col-span-6 sm:col-span-4 flex items-center gap-2">
                       <div className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden">
@@ -932,7 +932,7 @@ export default function DashboardPage() {
                         />
                       </div>
                       <span className={`text-[11px] font-bold tabular-nums shrink-0 ${
-                        site.pct >= 99 ? 'text-emerald-600' : site.pct >= 90 ? 'text-amber-600' : 'text-rose-600'
+                        site.pct >= 99 ? 'text-emerald-700' : site.pct >= 90 ? 'text-amber-700' : 'text-rose-700'
                       }`}>
                         {site.pct.toFixed(site.pct === 100 ? 0 : 1)}%
                       </span>
@@ -970,7 +970,7 @@ export default function DashboardPage() {
               <Calendar className="w-4 h-4" style={{ color: 'var(--brand-primary, #6366f1)' }} />
               <h2 className="text-sm font-bold text-slate-700">{t('dashboard.todaysSchedule')}</h2>
               {todaysSchedules.length > 0 && (
-                <span className="text-[11px] text-slate-400 font-semibold">
+                <span className="text-[11px] text-slate-500 font-semibold">
                   {liveNowCount} playing · {todaysSchedules.length} total
                 </span>
               )}
@@ -1003,7 +1003,7 @@ export default function DashboardPage() {
                     <ExpectedThumb expected={{ name: pl?.name || sched.name || null, thumbnailUrl: preview.url, thumbnailKind: preview.kind, thumbnailTint: preview.tint, posterUrl: preview.posterUrl, templatePreview: preview.templatePreview, thumbnailFrames: preview.frames }} className={`${thumbDims} border border-slate-300 shrink-0`} rounded="rounded-none" />
                     <div className="w-16 text-[11px] font-mono font-semibold text-slate-500 shrink-0">
                       {sched.timeStart || t('dashboard.allDay')}
-                      <div className="text-slate-400">{sched.timeEnd || ''}</div>
+                      <div className="text-slate-500">{sched.timeEnd || ''}</div>
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="text-sm font-semibold text-slate-800 truncate">
@@ -1211,7 +1211,7 @@ function KpiCard({
   };
   const isZero = bigValue === '0';
   const isBrandTone = tone === 'indigo';
-  const valueClass = mutedWhenZero && isZero ? 'text-slate-400' : (isBrandTone ? '' : toneValue[tone]);
+  const valueClass = mutedWhenZero && isZero ? 'text-slate-500' : (isBrandTone ? '' : toneValue[tone]);
   const valueStyle = isBrandTone && !(mutedWhenZero && isZero)
     ? { color: 'var(--brand-primary, #4f46e5)' }
     : undefined;

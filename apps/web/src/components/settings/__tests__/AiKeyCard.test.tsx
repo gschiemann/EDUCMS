@@ -18,7 +18,7 @@ jest.mock('@/lib/api-client', () => ({
 }));
 jest.mock('@/components/ui/app-dialog', () => ({ appConfirm: jest.fn(async () => true) }));
 
-import { AiKeyCard, aiKeyBanner } from '../AiKeyCard';
+import { AiKeyCard, aiKeyBanner, preferredProvider } from '../AiKeyCard';
 
 const catalog = {
   providers: [
@@ -171,5 +171,51 @@ describe('AiKeyCard — tells the page a key changed', () => {
     await waitFor(() => expect(screen.getByText('That key was rejected by the provider.')).toBeTruthy());
     await waitFor(() => expect(screen.getByText('settings.ai.testAndSave')).toBeTruthy()); // settled
     expect(onKeyChanged).not.toHaveBeenCalled();
+  });
+});
+
+// The form never starts on Anthropic (2026-12-05): an Anthropic key has no image model and would put
+// board design on Claude. It starts on a vendor that keeps every feature, and says what each enables.
+describe('AiKeyCard — which vendor the form starts on', () => {
+  beforeEach(() => apiFetch.mockReset());
+
+  const model = (id: string) => ({ id, label: id, tagline: '', inputPer1M: 1, outputPer1M: 5, estCostPerCallUsd: 0.01 });
+  const threeVendors = {
+    providers: [
+      { id: 'anthropic', label: 'Anthropic', description: '', getKeyUrl: '', models: [model('claude-x')] },
+      { id: 'openai', label: 'OpenAI', description: '', getKeyUrl: '', models: [model('gpt-6-sol')] },
+      { id: 'google', label: 'Google', description: '', getKeyUrl: '', models: [model('gem-x')] },
+    ],
+  };
+  const radio = (id: string) => screen.getByDisplayValue(id) as HTMLInputElement;
+
+  it('preferredProvider: OpenAI, then Google, never Anthropic first', () => {
+    expect(preferredProvider(threeVendors.providers as any)).toBe('openai');
+    expect(preferredProvider([{ id: 'anthropic' }, { id: 'google' }])).toBe('google');
+    expect(preferredProvider([])).toBe('openai');
+  });
+
+  it('with no key saved, OpenAI is selected and each card says what its key turns on', async () => {
+    apiFetch.mockImplementation(async (path: string) => {
+      if (path === '/ai/key/catalog') return threeVendors;
+      if (path === '/ai/key') return { ...notConfigured, inheritedFrom: null };
+      return {};
+    });
+    render(<AiKeyCard />);
+    await waitFor(() => expect(radio('openai').checked).toBe(true));
+    expect(radio('anthropic').checked).toBe(false);
+    expect(screen.getByTestId('ai-provider-enables-anthropic').textContent).toBe('settings.ai.enables.anthropic');
+    expect(screen.getByTestId('ai-provider-enables-openai').textContent).toBe('settings.ai.enables.openai');
+    expect(screen.getByTestId('ai-provider-enables-google').textContent).toBe('settings.ai.enables.google');
+  });
+
+  it('a saved Anthropic key stays selected when it is replaced', async () => {
+    apiFetch.mockImplementation(async (path: string) => {
+      if (path === '/ai/key/catalog') return threeVendors;
+      if (path === '/ai/key') return { ...notConfigured, provider: 'anthropic', model: 'claude-x', inheritedFrom: null };
+      return {};
+    });
+    render(<AiKeyCard />);
+    await waitFor(() => expect(radio('anthropic').checked).toBe(true));
   });
 });
