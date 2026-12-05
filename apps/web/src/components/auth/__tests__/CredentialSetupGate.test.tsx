@@ -189,6 +189,39 @@ describe('when the role needs two-step sign-in', () => {
 });
 
 // ───────────────────────────────────────────────────────────────────────
+// CLAIM LINK (owner's first sign-in) — the account was opened from a claim
+// link and holds a reserved, undeliverable placeholder address (RFC 2606
+// `.invalid`). The person was never given an email or a password, so the
+// screen neither says they were nor shows that address.
+// ───────────────────────────────────────────────────────────────────────
+describe('first sign-in from a claim link', () => {
+  const placeholder = 'owner-7f3a9c1b2d4e@setup.venueos.invalid';
+  let saved: any;
+  beforeEach(() => {
+    saved = store().user;
+    store().user = { email: placeholder, setupPasswordOnly: false };
+  });
+  afterEach(() => { store().user = saved; });
+
+  it('asks them to choose an email and password, and never shows the placeholder', () => {
+    render(<CredentialSetupGate />);
+    expect(screen.getByText(/Choose the email and password you.ll sign in with/)).toBeInTheDocument();
+    expect(screen.queryByText(/temporary email and a starter password/)).toBeNull();
+    expect(screen.queryByTestId('setup-signin-email')).toBeNull();
+    expect(document.body.textContent).not.toContain(placeholder);
+    expect(screen.getByLabelText(/^Your work email/i)).toBe(document.activeElement);
+  });
+});
+
+describe('a provisioned per-location account keeps its own explanation', () => {
+  it('still names the temporary address it was created with', () => {
+    render(<CredentialSetupGate />);
+    expect(screen.getByText(/temporary email and a starter password/)).toBeInTheDocument();
+    expect(screen.getByTestId('setup-signin-email')).toHaveTextContent('riot-houston@riotcolor.com');
+  });
+});
+
+// ───────────────────────────────────────────────────────────────────────
 // PASSWORD-ONLY (2026-10-24, launch QA S1) — an admin set this person's
 // password ("Set password now"), so it is temporary; the email is their own.
 // ───────────────────────────────────────────────────────────────────────

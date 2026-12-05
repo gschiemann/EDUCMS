@@ -6469,6 +6469,7 @@
     "title": "Termina de configurar tu cuenta",
     "subtitle": "Solo esta vez; después entras en {brand}.",
     "intro": "Esta cuenta se creó para tu sede con un correo temporal y una contraseña inicial. Reemplaza ambos por los tuyos para que los restablecimientos de contraseña te lleguen y tus acciones queden registradas a tu nombre.",
+    "claimIntro": "Elige el correo y la contraseña con los que iniciarás sesión. Tus códigos de inicio de sesión y los restablecimientos de contraseña llegarán a este correo, y todo lo que hagas quedará registrado a tu nombre.",
     "emailLabel": "Tu correo de trabajo",
     "emailHelp": "Aquí enviamos tus códigos de inicio de sesión y restablecimientos de contraseña; asegúrate de poder abrirlo.",
     "confirmEmailLabel": "Escribe tu correo otra vez",

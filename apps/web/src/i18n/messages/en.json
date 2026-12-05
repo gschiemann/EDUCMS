@@ -6469,6 +6469,7 @@
     "title": "Finish setting up your account",
     "subtitle": "One time only — then you’re into {brand}.",
     "intro": "This account was created for your location with a temporary email and a starter password. Replace both with your own so password resets reach you and your actions are recorded under your name.",
+    "claimIntro": "Choose the email and password you’ll sign in with. Your sign-in codes and password resets go to this email, and everything you do is recorded under your name.",
     "emailLabel": "Your work email",
     "emailHelp": "We send your sign-in codes and password resets here, so make sure you can open it.",
     "confirmEmailLabel": "Type your email again",
