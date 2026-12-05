@@ -73,7 +73,8 @@ for (const child of [false, true]) {
       }
       expect((await page.getByTestId('dashboard-health').boundingBox())!.height).toBeLessThan(320);
       await expand.click();
-      await expect(setup.getByRole('link')).toHaveCount(3);
+      // Make it yours (no logo or website on file), board, pair, publish.
+      await expect(setup.getByRole('link')).toHaveCount(4);
       expect((await setup.boundingBox())!.height).toBeLessThan(330);
       await expand.click();
       const main = page.locator('#main-content');

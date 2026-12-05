@@ -18,7 +18,7 @@ VenueOS speaks your language. A school sees hallway and cafeteria boards; a rest
 
 ## Picking your industry
 
-You choose it when creating your workspace. Not sure? Pick the closest — everything is changeable.
+It is set when your workspace is created — by you at sign-up, or by us when we set the workspace up for you. Not the right fit? Everything is changeable.
 
 ## Switching later
 
