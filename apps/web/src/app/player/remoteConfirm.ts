@@ -36,7 +36,8 @@ export type RemoteAnswer = 'safe' | 'danger';
 /** Which surface opened the question — the Back menu, or the idle paired card. */
 export type RemoteSurface = 'paused' | 'idle';
 
-export type RemoteDialogKind = 'unpair' | 'nothing-to-play';
+/** `unpair-blocked` (2026-12-05): the notice after the server refused an on-screen unpair. */
+export type RemoteDialogKind = 'unpair' | 'nothing-to-play' | 'unpair-blocked';
 
 export type RemoteDialogState =
   | { readonly open: false }
@@ -61,8 +62,13 @@ export type RemoteDialogEvent =
   /** A tap or a click on one answer. */
   | { readonly type: 'choose'; readonly answer: RemoteAnswer }
   | { readonly type: 'back' }
-  /** The surface that opened it is gone (Resume, menu closed, page left that state). */
-  | { readonly type: 'surface-closed' }
+  /**
+   * The surface that opened it is gone (Resume, menu closed, page left that
+   * state). With `kind`, it is the drawn dialog reporting its own unmount: it
+   * closes only a dialog of that kind, never a different one the page opened
+   * since (2026-12-05 — the unpair notice after a fast server answer).
+   */
+  | { readonly type: 'surface-closed'; readonly kind?: RemoteDialogKind }
   /** An alert is on the glass. An alert always wins. */
   | { readonly type: 'emergency' };
 
@@ -130,6 +136,7 @@ export function stepRemoteDialog(state: RemoteDialogState, event: RemoteDialogEv
     case 'back':
       return close(state, null, 'back');
     case 'surface-closed':
+      if (event.kind !== undefined && event.kind !== state.kind) return { state, outcome: null };
       return close(state, null, 'surface-closed');
     case 'emergency':
       return close(state, null, 'emergency');

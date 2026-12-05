@@ -83,14 +83,16 @@ export interface RemoteDialogCopy {
 }
 
 /**
- * What each question says. English, like every other control on the Back
- * menu and the paired card (the player's operator chrome is not translated;
- * only the alert text is).
+ * What each question says, in English. The page draws the two unpair
+ * questions in the screen's language (`playerMenu.unpairConfirm` /
+ * `playerMenu.unpairBlocked`, en + es + zh, 2026-12-05); these are the same
+ * words and the fallback. The unpair question says plainly that the screen
+ * stops receiving emergency alerts.
  */
 export const REMOTE_DIALOG_COPY: Readonly<Record<RemoteDialogKind, RemoteDialogCopy>> = {
   unpair: {
     title: 'Unpair this screen?',
-    body: 'This screen stops showing your content and needs a new pairing code from the dashboard to come back.',
+    body: 'This screen will stop receiving emergency alerts and stop showing your content. It needs a new pairing code from the dashboard to come back.',
     safeLabel: 'Keep paired',
     dangerLabel: 'Unpair',
     hint: 'Arrows to choose · OK to select · Back to cancel',
@@ -103,11 +105,18 @@ export const REMOTE_DIALOG_COPY: Readonly<Record<RemoteDialogKind, RemoteDialogC
     hint: 'OK or Back to close',
     tone: 'info',
   },
+  'unpair-blocked': {
+    title: 'Unpair from the dashboard',
+    body: 'This screen is still paired and still receives emergency alerts. Unpairing it here needs a screen PIN, and none is set. An admin can remove it from Screens in the dashboard, or set a screen PIN in Settings → Screens.',
+    safeLabel: 'OK',
+    hint: 'OK or Back to close',
+    tone: 'info',
+  },
 };
 
 export interface RemoteDialogProps extends RemoteDialogCopy {
-  /** Stable name for tests and diagnostics — `data-edu-remote-dialog`. */
-  name: string;
+  /** Which question this is (the machine's `kind`) — also `data-edu-remote-dialog` for tests and diagnostics. */
+  name: RemoteDialogKind;
   /** The answer the remote is parked on (from the state machine). */
   focus: RemoteAnswer;
   onEvent: (event: RemoteDialogEvent) => void;
@@ -216,7 +225,7 @@ export function RemoteDialog({
       onEvent({ type: 'activate' });
     }
   });
-  const onSurfaceGone = useEffectEvent(() => onEvent({ type: 'surface-closed' }));
+  const onSurfaceGone = useEffectEvent((kind: RemoteDialogKind) => onEvent({ type: 'surface-closed', kind }));
   useEffect(() => {
     const down = (e: KeyboardEvent) => onKeyDown(e);
     // Space activates a <button> on keyup; it was answered on keydown.
@@ -250,13 +259,22 @@ export function RemoteDialog({
   // "open" is the surface going away. Deferred one task — StrictMode (dev)
   // unmounts and remounts the same instance synchronously, and the remount
   // flips `alive` back before this check runs.
+  // 2026-12-05 — and it never closes the NEXT dialog: the report names the
+  // kind this instance drew, so when a question is answered and the page opens
+  // a follow-up (the unpair notice, after a fast server answer) before this
+  // deferred check runs, the machine ignores it (`remoteConfirm.ts`).
   const aliveRef = useRef(false);
+  const kindRef = useRef<RemoteDialogKind>(name);
+  useLayoutEffect(() => {
+    kindRef.current = name;
+  }, [name]);
   useEffect(() => {
     aliveRef.current = true;
     return () => {
       aliveRef.current = false;
+      const kind = kindRef.current;
       setTimeout(() => {
-        if (!aliveRef.current) onSurfaceGone();
+        if (!aliveRef.current) onSurfaceGone(kind);
       }, 0);
     };
   }, []);

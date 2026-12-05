@@ -32,6 +32,7 @@ import { CompanyScreenAtlas } from '@/components/screens/CompanyScreenAtlas';
 import { LocationFilter } from '@/components/screens/LocationFilter';
 import { ScreenLocationAtlas } from '@/components/screens/ScreenLocationAtlas';
 import { ReturnToFleetBanner } from '@/components/screens/ReturnToFleetBanner';
+import { ScreenPinPrompt } from '@/components/screens/ScreenPinPrompt';
 import { ScreenLocationModal } from '@/components/screens/ScreenLocationModal';
 import type { DisplayScheduleTargetRef } from '@/components/screens/DisplayScheduleModal';
 import { ScreenOperationsV3, type ScreensViewMode } from '@/components/screens/v3/ScreenOperationsV3';
@@ -286,6 +287,8 @@ export default function ScreensPage() {
     <>
       {/* Child location → one click back up to the parent's fleet view. */}
       <ReturnToFleetBanner />
+      {/* 2026-12-05 — no screen PIN set: ask an org admin to set one. */}
+      <ScreenPinPrompt />
 
       <ScreenOperationsV3
         key={companyMode ? 'company' : 'local'}

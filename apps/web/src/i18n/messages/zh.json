@@ -24,7 +24,33 @@
     "help": "帮助与支持",
     "ownerConsole": "所有者控制台",
     "broadcast": "紧急广播",
-    "classicNavigation": "使用经典导航"
+    "classicNavigation": "使用经典导航",
+    "primaryNavigation": "主导航"
+  },
+  "pageTitle": {
+    "dashboard": "仪表盘",
+    "screens": "屏幕",
+    "syncCalibrate": "校准同步",
+    "assets": "素材",
+    "assetReview": "审核上传",
+    "templates": "模板",
+    "templateEditor": "模板编辑器",
+    "templateImports": "模板导入",
+    "playlists": "播放列表",
+    "playlist": "播放列表",
+    "sports": "体育",
+    "game": "比赛",
+    "sponsors": "赞助商",
+    "menu": "菜单",
+    "settings": "设置",
+    "reviews": "审核",
+    "account": "我的账户",
+    "activity": "活动记录",
+    "broadcast": "紧急广播",
+    "notifications": "通知",
+    "proofOfPlay": "播放证明",
+    "announcements": "公告",
+    "floorPlans": "平面图"
   },
   "toolbar": {
     "backToDashboard": "返回控制面板",
@@ -665,7 +691,12 @@
       "freeTrialHint": "先用免费试用体验 AI，准备好后再添加自己的密钥。",
       "notSetUp": "尚未设置",
       "setupHint": "选择服务商，粘贴密钥，再选择模型。",
-      "adminOnlyTooltip": "请让管理员为本站点配置 AI"
+      "adminOnlyTooltip": "请让管理员为本站点配置 AI",
+      "enables": {
+        "openai": "开启全部功能：文案、屏幕设计和 AI 图片。",
+        "google": "开启全部功能：文案、屏幕设计和 AI 图片。",
+        "anthropic": "仅用于撰写文案和对话。此密钥不能生成 AI 图片，屏幕设计将由 Claude 完成，因此我们推荐 OpenAI 或 Google。"
+      }
     },
     "aiVoice": {
       "title": "品牌语气",
@@ -6778,6 +6809,14 @@
       "imagesTrial": "免费试用中的 AI 图片已用完。请在“设置 → 连接 → AI”中添加您自己的 AI 密钥，或在“设置 → 套餐与账单”中选择 VenueOS + AI。",
       "boardsTrial": "免费试用中的 AI 设计已用完。请在“设置 → 连接 → AI”中添加您自己的 AI 密钥，或在“设置 → 套餐与账单”中选择 VenueOS + AI。",
       "month": "本月包含的 AI 额度已用完。请在“设置 → 连接 → AI”中添加您自己的 AI 密钥以继续使用，或等待下月重置。"
+    },
+    "dialog": {
+      "close": "关闭"
+    },
+    "notEnabled": {
+      "title": "尚未设置 AI",
+      "body": "此账户还没有 AI 服务商。请在“设置 → 连接 → AI”中连接您自己的 AI 密钥，然后重试。",
+      "ownKey": "连接 AI 密钥"
     }
   },
   "billingAi": {
@@ -8168,7 +8207,10 @@
         "unspecified": "未指定的时长"
       },
       "storageAlmostFull": "存储空间即将用尽：{screen}",
-      "storageAlmostFullBody": "新内容可能无法下载。请从其播放列表中移除未使用的媒体，或释放设备空间。"
+      "storageAlmostFullBody": "新内容可能无法下载。请从其播放列表中移除未使用的媒体，或释放设备空间。",
+      "deviceUnpaired": "有一块屏幕通过其屏幕菜单解除了配对",
+      "deviceUnpairedBody": "{screen} 已通过其屏幕菜单解除配对。在通过“屏幕”页面重新配对之前，它将不再接收紧急警报或内容。",
+      "deviceUnpairedBodyNoScreen": "有一块屏幕已通过其屏幕菜单解除配对。在通过“屏幕”页面重新配对之前，它将不再接收紧急警报或内容。"
     },
     "health": {
       "offline": "仍然离线",
@@ -8785,6 +8827,20 @@
       "unreachable": "无法连接服务器验证 PIN 码。屏幕保持配对状态。请在控制台中解除配对。",
       "required": "在此解除配对需要此屏幕的 PIN 码。",
       "checking": "正在验证…"
+    },
+    "unpairConfirm": {
+      "title": "解除此屏幕的配对？",
+      "body": "此屏幕将不再接收紧急警报，也不再显示您的内容。需要从控制台获取新的配对码才能恢复。",
+      "keep": "保持配对",
+      "unpair": "解除配对",
+      "hint": "方向键选择 · OK 确认 · 返回键取消"
+    },
+    "unpairBlocked": {
+      "title": "请在控制台中解除配对",
+      "notSet": "此屏幕仍处于配对状态，仍会接收紧急警报。在此解除配对需要屏幕 PIN 码，但尚未设置。管理员可以在控制台的“屏幕”中移除它，或在“设置 → 屏幕”中设置屏幕 PIN 码。",
+      "unreachable": "无法连接服务器来解除此屏幕的配对。它仍处于配对状态，仍会接收紧急警报。请重试，或在控制台的“屏幕”中移除它。",
+      "ok": "确定",
+      "hint": "按 OK 或返回键关闭"
     }
   },
   "ui": {
@@ -8965,7 +9021,7 @@
     "title": "屏幕 PIN 码",
     "desc": "屏幕菜单解除配对前需要输入此 PIN 码。4 到 8 位数字。在控制台中移除屏幕始终不需要。",
     "statusSet": "已设置屏幕 PIN 码。",
-    "statusUnset": "未设置屏幕 PIN 码。任何人都可以通过屏幕菜单解除配对。",
+    "statusUnset": "未设置屏幕 PIN 码。屏幕只能在配对后的前 24 小时内通过屏幕菜单解除配对；之后只能在控制台中操作。设置 PIN 码后，工作人员即可在现场解除屏幕配对。",
     "pinLabel": "新 PIN 码",
     "confirmLabel": "再次输入 PIN 码",
     "save": "设置 PIN 码",
@@ -8977,7 +9033,11 @@
     "invalid": "请使用 4 到 8 位数字。",
     "saveFailed": "保存失败，请重试。",
     "readOnly": "只有组织管理员可以更改屏幕 PIN 码。",
-    "recovery": "忘记 PIN 码？在“屏幕”中移除该屏幕并重新配对，或在此设置新的 PIN 码。"
+    "recovery": "忘记 PIN 码？在“屏幕”中移除该屏幕并重新配对，或在此设置新的 PIN 码。",
+    "promptTitle": "设置屏幕 PIN 码",
+    "promptBody": "未设置时，屏幕在配对一天后只能通过控制台解除配对。设置后，工作人员可以在现场解除屏幕配对，其他人则无法让屏幕脱离紧急警报通道。",
+    "promptAction": "设置 PIN 码",
+    "promptDismiss": "以后再说"
   },
   "emergencyDrill": {
     "title": "测试屏幕上的紧急测试",
@@ -9112,5 +9172,50 @@
     "iconPlay": "播放",
     "iconImage": "图片",
     "iconSparkles": "闪光"
+  },
+  "aiCopy": {
+    "placeholders": {
+      "announcement": {
+        "school": "周四拍集体照——订购表周三截止，两周后补拍",
+        "worship": "周日 10:30 礼拜后举行秋季聚餐——欢迎带一道菜一起分享",
+        "food": "露台周五开放——春季新品鸡尾酒，现已开放预订",
+        "retail": "春季促销周六开始——外套八折，周末营业时间 9:00-21:00",
+        "fitness": "周一起新增早 6 点 HIIT 课——限 12 人，请在 App 中预约",
+        "sports": "周五主场揭幕战 5:30 开门——仅限透明包入场",
+        "workplace": "季度全员大会周四 14:00 在主礼堂举行——远程链接见日历",
+        "healthcare": "本周可接种流感疫苗，无需预约，8:00-16:00 前台办理",
+        "general": "周一节假日休息——周二 9:00 恢复正常营业"
+      },
+      "quote": {
+        "school": "受众：初中学生。主题：善良与再试一次。",
+        "worship": "受众：我们的会众。主题：感恩节这一周的感恩之心。",
+        "food": "受众：社区咖啡馆的常客。主题：放慢脚步，享受美食。",
+        "retail": "受众：精品店的顾客。主题：个人风格。",
+        "fitness": "受众：有氧区的常客。主题：坚持胜过强度。",
+        "sports": "受众：比赛日的球迷。主题：团队荣誉与到场支持。",
+        "workplace": "受众：大堂里的员工。主题：团队合作。",
+        "healthcare": "受众：候诊室里的患者。主题：平静与鼓励。",
+        "general": "受众：我们的访客。主题：温暖的欢迎。"
+      },
+      "ticker": {
+        "school": "周三下午 1 点提前放学。篮球选拔周一举行。图书馆开放至 5 点。",
+        "worship": "周日礼拜上午 9 点和 11 点。青年团契每周三晚 7 点。本月举办食品募捐。",
+        "food": "每天 11:00-22:00 营业。欢乐时光 16:00-18:00。可咨询无麸质菜单。",
+        "retail": "30 天内免费退货。欢迎咨询会员卡。营业至 21:00。",
+        "fitness": "营业时间：工作日 6:00-22:00，周末 7:00-23:00。Wifi：VenueGuest。欢迎！",
+        "sports": "餐饮位于 104 和 212 区。仅限透明包。下一场主场比赛周六 19:00。",
+        "workplace": "访客请在前台登记。餐厅开放时间 11:30-13:30。Wifi：GuestNet。",
+        "healthcare": "请在前台登记。药房营业至 18:00。Wifi：PatientGuest。",
+        "general": "每天 9:00-18:00 营业。Wifi：VenueGuest。欢迎！"
+      },
+      "menu_item": "菜品：烟熏牛胸肉三明治，配腌红洋葱和辣根蒜泥蛋黄酱，布里欧修面包",
+      "promo": "仅限今天——16:00-18:00 杯装葡萄酒 8 美元，熟食拼盘半价",
+      "daypart": "早午餐新菜单——本周日无限畅饮含羞草鸡尾酒回归，新增北非蛋"
+    }
+  },
+  "conciergeConnections": {
+    "heading": "我们在您的网站上发现的系统",
+    "connect": "连接 {name}",
+    "noConnection": "{name}：VenueOS 目前还没有与它的直接连接。"
   }
 }
