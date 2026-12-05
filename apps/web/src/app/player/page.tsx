@@ -201,7 +201,7 @@ import {
 // 2026-09-01 — WHERE the "Re-pair required" chip may paint. Truth unchanged
 // (the dashboard chip + every operator surface still say it, forever); only
 // the PERMANENT placement over live public content is retired. Pure module.
-import { shouldShowRepairChip, REPAIR_CHIP_BOOT_WINDOW_MS } from './repairChipPolicy';
+import { shouldShowRepairChip, repairChipPaints, REPAIR_CHIP_BOOT_WINDOW_MS } from './repairChipPolicy';
 import {
   NO_RESTORE_CODE_REQUEST,
   RESTORE_CODE_SHOW_MS,
@@ -13354,28 +13354,35 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   // the exits (the template branch and the main return) can be showing EITHER
   // live content or a diagnostic view depending on state.
   // The operator asked from the dashboard to see the code (restoreCodeRequest.ts):
-  // shown over content and through quiet glass for its bounded window — never
-  // while any alert is up, never in a preview.
+  // shown over content and through quiet glass for its bounded window, never
+  // in a preview.
   const restoreCodeRequested = shouldShowRequestedRestoreCode({
     repairRequired,
     restoreCode,
     requestOpen: restoreCodeRequestOpen(restoreCodeRequest, performance.now()),
-    alertUp: emergencyUp,
     preview: isPreviewMode(),
   });
+  // ONE GATE (`repairChipPaints`): the chip is above the alert overlay in the
+  // stacking order, so on every path — the request above or the placement
+  // policy — it does not paint while any alert is up (`emergencyUp`, the same
+  // verdict the network card uses).
   const renderRepairRequiredChip = (onOperatorSurface: boolean) =>
-    restoreCodeRequested ? repairRequiredChipNode :
-    !glassQuiet &&
-    !unsignedWsTokenWarning &&
-    shouldShowRepairChip({
-      repairRequired,
-      onOperatorSurface,
-      // `repairChipBootWindowOpen` is the one-shot timeout's verdict; while it
-      // is still open we hand the policy the real elapsed time. Both paths
-      // agree — the state exists only to guarantee a re-render at the edge.
-      msSinceBoot: repairChipBootWindowOpen
-        ? Date.now() - bootAtRef.current
-        : REPAIR_CHIP_BOOT_WINDOW_MS,
+    repairChipPaints({
+      alertUp: emergencyUp,
+      requested: restoreCodeRequested,
+      placementAllows:
+        !glassQuiet &&
+        !unsignedWsTokenWarning &&
+        shouldShowRepairChip({
+          repairRequired,
+          onOperatorSurface,
+          // `repairChipBootWindowOpen` is the one-shot timeout's verdict; while it
+          // is still open we hand the policy the real elapsed time. Both paths
+          // agree — the state exists only to guarantee a re-render at the edge.
+          msSinceBoot: repairChipBootWindowOpen
+            ? Date.now() - bootAtRef.current
+            : REPAIR_CHIP_BOOT_WINDOW_MS,
+        }),
     })
       ? repairRequiredChipNode
       : null;

@@ -1354,9 +1354,14 @@ export class ScreensController {
               // One-shot: the renewal that used the restore code retires it,
               // in the same transaction as the rotation below.
               // Any proven renewal does the same — a row that is proven has
-              // no restore waiting.
+              // no restore waiting, and no request to show a code. Each
+              // column is written only when it holds a value, so an ordinary
+              // renewal adds no manifest-cache write.
               ...(renewed && (existing as any).trustRestoreCodeHash != null
-                ? { trustRestoreCodeHash: null, trustRestoreCodeShownAt: null }
+                ? { trustRestoreCodeHash: null }
+                : {}),
+              ...(renewed && (existing as any).trustRestoreCodeShownAt != null
+                ? { trustRestoreCodeShownAt: null }
                 : {}),
             },
           });
@@ -6082,10 +6087,8 @@ export class ScreensController {
       };
     }
     const shownAt = new Date();
-    await this.prisma.client.screen.update({
-      where: { id, tenantId: (screen as any).tenantId },
-      data: { trustRestoreCodeShownAt: shownAt } as any,
-    });
+    // The audit row is written first and its failure fails the request: a
+    // code is never put on the glass without a record of who asked.
     await this.prisma.client.auditLog.create({
       data: {
         action: 'SCREEN_RESTORE_CODE_SHOWN',
@@ -6095,7 +6098,11 @@ export class ScreensController {
         userId: req.user.id,
         details: JSON.stringify({ screenName: (screen as any).name }),
       },
-    }).catch(() => { /* audit best-effort — mirrors restoreTrust */ });
+    });
+    await this.prisma.client.screen.update({
+      where: { id, tenantId: (screen as any).tenantId },
+      data: { trustRestoreCodeShownAt: shownAt } as any,
+    });
     if ((screen as any).tenantId) this.notifySync((screen as any).tenantId);
     return {
       success: true,

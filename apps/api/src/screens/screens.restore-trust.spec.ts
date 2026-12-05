@@ -327,6 +327,13 @@ describe('POST /screens/:id/restore-trust/show-code — the code on the glass wi
     expect(audit).toMatchObject({ action: 'SCREEN_RESTORE_CODE_SHOWN', targetId: SCREEN_ID, tenantId: TENANT_ID, userId: 'user-1' });
   });
 
+  it('an AuditLog write that fails fails the request, and the code is not put on the glass', async () => {
+    const { controller, prisma } = harness(screenRow());
+    prisma.client.auditLog.create.mockRejectedValueOnce(new Error('audit unavailable'));
+    await expect(controller.showRestoreCode(admin(), SCREEN_ID)).rejects.toThrow('audit unavailable');
+    expect(prisma.client.screen.update).not.toHaveBeenCalled();
+  });
+
   it('is not a manifest-cache telemetry write — the request must reach the screen’s next poll', () => {
     expect(SCREEN_TELEMETRY_ONLY_FIELDS.has('trustRestoreCodeShownAt')).toBe(false);
   });

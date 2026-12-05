@@ -4,7 +4,7 @@ import { test, expect, type Page, type Route } from '@playwright/test';
  * PLAYER — the code on the glass belongs to this screen's credential (2026-12-02).
  *
  * The unit suites pin the pure modules (`pairingCodeFreshness`, the drawer)
- * and the API specs pin the server rules. These two tests pin the page's
+ * and the API specs pin the server rules. These tests pin the page's
  * wiring:
  *
  *   1. THE PAIRING SPLASH FOLLOWS ITS CODE. The server keeps one pairing code
@@ -19,6 +19,13 @@ import { test, expect, type Page, type Route } from '@playwright/test';
  *      temporary credential shows the restore code the server issued with it
  *      next to "Re-pair required" — on the Back-key surface, never over live
  *      content.
+ *
+ *   3. "SHOW CODE ON SCREEN" puts the code over content for its window.
+ *
+ *   4–6. NEVER WHILE AN ALERT IS UP. With the request open and the code on
+ *      the glass, a pushed banner, a banner known only from the poll, and a
+ *      full-screen message each take the code off the glass for as long as
+ *      they are up; it returns when they clear, inside the same window.
  *
  * Modelled on credential-lifecycle.spec.ts: every API call intercepted, fake
  * identities only, the fake API base (http://api.invalid) answers nothing
@@ -53,6 +60,8 @@ type State = {
   statusCalls: number;
   /** The manifest's `restoreCodeShownAt` ("Show code on screen" from the dashboard). */
   restoreCodeShownAt?: number | null;
+  /** What the device's own alert poll answers (`/emergency/messages`). */
+  polledMessages?: unknown[];
 };
 
 async function installMocks(page: Page, state: State) {
@@ -122,7 +131,8 @@ async function installMocks(page: Page, state: State) {
   await page.route(`**/api/v1/screens/${SCREEN_ID}/render-proof`, (route) =>
     route.fulfill({ status: 201, contentType: 'application/json', body: '{"ok":true}' }));
   await page.route('**/api/v1/emergency/status*', (route) => ok(route, { active: [] }));
-  await page.route('**/api/v1/emergency/messages*', (route) => ok(route, { active: [] }));
+  await page.route('**/api/v1/emergency/messages*', (route) =>
+    ok(route, { tenantId: TENANT_ID, tenantStatus: 'INACTIVE', tenantPlaylistId: null, active: state.polledMessages ?? [] }));
   await page.route('**/api/v1/notifications/**', (route) => route.fulfill({ status: 204, body: '' }));
   await page.route('**/api/v1/player/latest-version-public', (route) => ok(route, {}));
   await page.route('**/api/v1/player/update-check', (route) => ok(route, { available: false }));
@@ -148,6 +158,10 @@ async function installWsStub(page: Page) {
         const prop = inst['on' + type];
         if (typeof prop === 'function') prop.call(inst, ev);
         for (const fn of listeners[type] || []) fn(ev);
+      };
+      // Test hook: deliver a pushed message exactly as the server would.
+      (window as any).__eduTestRealtime = {
+        deliver(message: unknown) { emit('message', { data: JSON.stringify(message) }); },
       };
       setTimeout(() => {
         inst.readyState = RealWS.OPEN;
@@ -176,6 +190,31 @@ function seedIdentity(page: Page, token: string | null) {
     },
     { token, fp: FINGERPRINT },
   );
+}
+
+let pushSeq = 0;
+/** One signed-shaped realtime message into the page's stubbed socket. */
+async function push(page: Page, type: string, payload: unknown) {
+  await page.waitForFunction(() => !!(window as any).__eduTestRealtime, undefined, { timeout: 60_000 });
+  const eventId = `${type}-${Date.now()}-${++pushSeq}`;
+  await page.evaluate(({ type, payload, eventId }) => {
+    (window as any).__eduTestRealtime.deliver({ type, timestamp: Date.now(), signature: 'test-signature', eventId, payload });
+  }, { type, payload, eventId });
+}
+
+const RESTORE_CODE_TEXT = 'Restore code: K7QP2M';
+const alertRoot = (page: Page, kind: 'banner' | 'full') => page.locator(`[data-edu-emergency-root="${kind}"]`);
+
+/** A paired screen on a temporary credential, playing content, with the requested code on the glass. */
+async function bootWithRequestedCode(page: Page): Promise<State> {
+  const state: State = { rowEpoch: 8, paired: true, repair: true, registerBodies: [], statusCalls: 0, restoreCodeShownAt: 1_780_000_000_000 };
+  await installWsStub(page);
+  await seedIdentity(page, tokenAt(8, { tenantId: TENANT_ID }));
+  await installMocks(page, state);
+  await page.goto('/player?fp=' + FINGERPRINT);
+  await expect(page.locator('img[src*="holder.png"]'), 'content keeps playing').toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('player-restore-code').first(), 'the requested code is on the glass').toHaveText(RESTORE_CODE_TEXT, { timeout: 20_000 });
+  return state;
 }
 
 const epochOf = (token: unknown): number | null => {
@@ -262,5 +301,54 @@ test.describe('the code on the glass belongs to this screen’s credential', () 
     await expect(page.getByTestId('player-restore-code').first(), 'the code over live content').toHaveText('Restore code: K7QP2M', { timeout: 20_000 });
     await expect(content, 'content stays on the glass under the chip').toBeVisible();
     await expect(page.getByRole('heading', { name: 'Playback Paused' })).toHaveCount(0);
+  });
+
+  test('4. the requested code leaves the glass while a pushed banner is up, and returns when it clears', async ({ page }) => {
+    test.setTimeout(150_000);
+    await bootWithRequestedCode(page);
+
+    await push(page, 'TEXT_BROADCAST', { messageId: 'holder-banner-1', severity: 'WARN', text: 'Parent pickup moves to the gym doors.' });
+    await expect(alertRoot(page, 'banner'), 'the banner is on the glass').toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('player-restore-code'), 'no operator chip while an alert is up').toHaveCount(0);
+    await expect(page.getByText('Re-pair required')).toHaveCount(0);
+    await expect(alertRoot(page, 'banner')).toBeVisible();
+
+    await push(page, 'ALL_CLEAR_MESSAGE', { messageId: 'holder-banner-1', clearedBy: 'u1' });
+    await expect(alertRoot(page, 'banner')).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.getByTestId('player-restore-code').first(), 'the code returns inside its window').toHaveText(RESTORE_CODE_TEXT, { timeout: 30_000 });
+  });
+
+  test('5. the requested code leaves the glass while a banner known only from the poll is up', async ({ page }) => {
+    test.setTimeout(180_000);
+    const state = await bootWithRequestedCode(page);
+
+    // No push reaches this screen: the overlay's own poll finds the message.
+    state.polledMessages = [{
+      id: 'holder-poll-1', type: 'TEXT_BROADCAST', severity: 'INFO', textBlob: 'Library closes early.', mediaUrls: [], audioUrl: null,
+      scopeType: 'tenant', scopeId: TENANT_ID, expiresAt: null, createdAt: new Date().toISOString(), triggeredByUserId: 'u1',
+    }];
+    await expect(alertRoot(page, 'banner'), 'the polled banner is on the glass').toBeVisible({ timeout: 45_000 });
+    await expect(page.getByTestId('player-restore-code'), 'no operator chip while an alert is up').toHaveCount(0);
+    await expect(page.getByText('Re-pair required')).toHaveCount(0);
+    await expect(alertRoot(page, 'banner')).toBeVisible();
+
+    state.polledMessages = [];
+    await expect(alertRoot(page, 'banner')).toHaveCount(0, { timeout: 60_000 });
+    await expect(page.getByTestId('player-restore-code').first(), 'the code returns inside its window').toHaveText(RESTORE_CODE_TEXT, { timeout: 30_000 });
+  });
+
+  test('6. the requested code is never on the glass with a full-screen alert', async ({ page }) => {
+    test.setTimeout(150_000);
+    await bootWithRequestedCode(page);
+
+    await push(page, 'TEXT_BROADCAST', { messageId: 'holder-full-1', severity: 'CRITICAL', text: 'Shelter in place.' });
+    await expect(alertRoot(page, 'full'), 'the full-screen alert is on the glass').toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('player-restore-code'), 'no operator chip while an alert is up').toHaveCount(0);
+    await expect(page.getByText('Re-pair required')).toHaveCount(0);
+    await expect(alertRoot(page, 'full')).toBeVisible();
+
+    await push(page, 'ALL_CLEAR_MESSAGE', { messageId: 'holder-full-1', clearedBy: 'u1' });
+    await expect(alertRoot(page, 'full')).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.getByTestId('player-restore-code').first(), 'the code returns inside its window').toHaveText(RESTORE_CODE_TEXT, { timeout: 30_000 });
   });
 });

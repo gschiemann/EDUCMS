@@ -836,6 +836,69 @@ describe('3. Restore trust names one credential', () => {
     expect((await t.register(screen.deviceToken)).requiresRePair).toBe(true);
   });
 
+  describe('a request to show the code ends with the restore it was for', () => {
+    /** The `data` of every `screen.update` since `from`. */
+    const writesSince = (t: ReturnType<typeof setup>, from: number): Row[] =>
+      t.prisma.client.screen.update.mock.calls.slice(from).map((c: any[]) => c[0].data as Row);
+
+    it('the renewal that uses the restore code clears the request', async () => {
+      const { t, screen } = await repairRequired();
+      await t.restoreTrust(screen.restoreCode);
+      t.row.trustRestoreCodeShownAt = new Date();
+
+      const renewed = await t.register(screen.deviceToken);
+      expect(renewed.requiresRePair).toBeUndefined();
+      expect(t.row.trustRestoreCodeHash).toBeNull();
+      expect(t.row.trustRestoreCodeShownAt).toBeNull();
+    });
+
+    it('any proven renewal clears a request left on a row with no restore waiting', async () => {
+      const t = setup();
+      const screen = await t.register();
+      await t.operatorPairs(screen.pairingCode);
+      const paired = await t.register(screen.deviceToken);
+      t.row.credentialEpochRotatedAt = new Date(Date.now() - 2 * HOUR);
+      Object.assign(t.row, { trustRestoreCodeHash: null, trustRestoreCodeShownAt: new Date() });
+
+      const renewed = await t.register(paired.deviceToken);
+      expect(renewed.requiresRePair).toBeUndefined();
+      expect(t.row.trustRestoreCodeShownAt).toBeNull();
+    });
+
+    it('a renewal with nothing to clear writes neither column (no manifest-cache write)', async () => {
+      const t = setup();
+      const screen = await t.register();
+      await t.operatorPairs(screen.pairingCode);
+      const paired = await t.register(screen.deviceToken);
+      t.row.credentialEpochRotatedAt = new Date(Date.now() - 2 * HOUR);
+      Object.assign(t.row, { trustRestoreCodeHash: null, trustRestoreCodeShownAt: null });
+
+      const from = t.prisma.client.screen.update.mock.calls.length;
+      await t.register(paired.deviceToken);
+      const writes = writesSince(t, from);
+      expect(writes.length).toBeGreaterThan(0);
+      for (const data of writes) {
+        expect(data).not.toHaveProperty('trustRestoreCodeHash');
+        expect(data).not.toHaveProperty('trustRestoreCodeShownAt');
+      }
+    });
+
+    it('a temporary renewal leaves the request in place: the code is still wanted', async () => {
+      const { t, screen } = await repairRequired();
+      const shownAt = new Date();
+      t.row.trustRestoreCodeShownAt = shownAt;
+      expect((await t.register(screen.deviceToken)).requiresRePair).toBe(true);
+      expect(t.row.trustRestoreCodeShownAt).toBe(shownAt);
+    });
+
+    it('a pair clears the request', async () => {
+      const { t } = await repairRequired();
+      Object.assign(t.row, { tenantId: null, pairingCode: 'AGAIN2', trustRestoreCodeShownAt: new Date() });
+      expect(await t.operatorPairs('AGAIN2')).toBe(true);
+      expect(t.row.trustRestoreCodeShownAt).toBeNull();
+    });
+  });
+
   it('restoreCodeMatches is false whenever either side is missing or malformed', () => {
     const hash = hashRestoreCode(SCREEN, 'ABC123');
     expect(restoreCodeMatches(SCREEN, { rc: 'ABC123' }, hash)).toBe(true);

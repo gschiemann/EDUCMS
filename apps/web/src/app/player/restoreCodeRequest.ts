@@ -18,9 +18,10 @@
  * read or written the worst case is one more window after a reload — an
  * operator chip, never content loss.
  *
- * What it never does: show anything while an alert is up (the page checks
- * that before painting), show anything without a restore code from the
- * screen's own register answer, or grant anything — the code only names this
+ * What it never does: show anything while an alert is up (the chip's one
+ * gate, `repairChipPaints` in `repairChipPolicy.ts`, refuses on every path),
+ * show anything without a restore code from the screen's own register
+ * answer, or grant anything — the code only names this
  * screen's credential when an operator types it into Restore trust.
  *
  * PURE apart from the injected storage.
@@ -92,16 +93,16 @@ export function acknowledgeRestoreCodeRequest(state: RestoreCodeRequestState, st
 }
 
 /**
- * Does the operator's request put the code on the glass right now? Only with
- * a code from this screen's own register answer, only while the request's
- * window is open, never while an alert is up, never in an admin preview.
+ * Is the operator's request asking for the code right now? Only with a code
+ * from this screen's own register answer, only while the request's window is
+ * open, never in an admin preview. Whether it PAINTS is `repairChipPaints`
+ * (`repairChipPolicy.ts`), which refuses while an alert is up.
  */
 export function shouldShowRequestedRestoreCode(opts: {
   repairRequired: boolean;
   restoreCode: string | null;
   requestOpen: boolean;
-  alertUp: boolean;
   preview: boolean;
 }): boolean {
-  return opts.repairRequired && !!opts.restoreCode && opts.requestOpen && !opts.alertUp && !opts.preview;
+  return opts.repairRequired && !!opts.restoreCode && opts.requestOpen && !opts.preview;
 }

@@ -68,12 +68,9 @@ describe('restoreCodeRequest', () => {
   });
 
   describe('shouldShowRequestedRestoreCode', () => {
-    const base = { repairRequired: true, restoreCode: 'ABC123', requestOpen: true, alertUp: false, preview: false };
+    const base = { repairRequired: true, restoreCode: 'ABC123', requestOpen: true, preview: false };
     it('shows the code while the request is open', () => {
       expect(shouldShowRequestedRestoreCode(base)).toBe(true);
-    });
-    it('never while an alert is up', () => {
-      expect(shouldShowRequestedRestoreCode({ ...base, alertUp: true })).toBe(false);
     });
     it('never without a code from the screen’s own register answer, or a repair state', () => {
       expect(shouldShowRequestedRestoreCode({ ...base, restoreCode: null })).toBe(false);

@@ -56,9 +56,10 @@ What each class reaches after the change:
 
 The repair chip that carries the code paints on operator surfaces (the splash, the Back menu) and in the first five minutes after boot; on public content it stays off the glass. A screen with no remote, or the second side of a double-sided unit (whose window receives no key events), had no way to show it.
 
-- **Show code on screen** in the drawer (`POST /screens/:id/restore-trust/show-code`, same roles and tenant scope as Restore trust; 404 out of scope, 409 revoked, no-op when trusted with nothing waiting) stamps `screens.trust_restore_code_shown_at` and writes a `SCREEN_RESTORE_CODE_SHOWN` audit row. It renews and rotates nothing.
+- **Show code on screen** in the drawer (`POST /screens/:id/restore-trust/show-code`, same roles and tenant scope as Restore trust; 404 out of scope, 409 revoked, no-op when trusted with nothing waiting) writes a `SCREEN_RESTORE_CODE_SHOWN` audit row and then stamps `screens.trust_restore_code_shown_at`; an audit write that fails fails the request and nothing is stamped. It renews and rotates nothing. A pair, and any proven renewal, clears the stamp (each column is written only when it holds a value, so an ordinary renewal adds no manifest-cache write).
 - Every manifest body (normal, nothing-scheduled, live board) carries it as `restoreCodeShownAt`, a stable column value inside the ETag-hashed payload, like `refreshRequestedAt`. It is not a telemetry-only column, so the write reaches the next poll.
-- The web player (`apps/web/src/app/player/restoreCodeRequest.ts`) opens a 10-minute window when it first sees a NEW value, timed on `performance.now()`; it never compares the device clock with the server's. When the window runs out the value is stored, so a reload does not show it again (if storage fails: one more window, an operator chip, never content loss). The chip shows over content and through quiet glass only with a restore code from the screen's own register answer, never while any alert is up, never in an admin preview.
+- The web player (`apps/web/src/app/player/restoreCodeRequest.ts`) opens a 10-minute window when it first sees a NEW value, timed on `performance.now()`; it never compares the device clock with the server's. When the window runs out the value is stored, so a reload does not show it again (if storage fails: one more window, an operator chip, never content loss). The chip shows over content and through quiet glass only with a restore code from the screen's own register answer, never in an admin preview.
+- **One gate for the chip.** The chip sits above the alert overlay in the stacking order, and a banner alert is drawn over running content on the render exits the chip uses. `repairChipPaints` (`repairChipPolicy.ts`) is the only way the chip reaches the glass, and it refuses while the page's alert verdict (`emergencyUp`: manifest alert, pushed message, polled message, display hold, emergency phase, emergency playlist) is true, for the operator's request and for the placement policy alike. The takeover and hold surface renders no chip at all. This also changes the existing chip: on an operator surface or inside the five-minute boot window it now steps off the glass while an alert is up and returns when the alert clears (before this, a pushed banner inside the boot window was drawn with the chip above it).
 - Each face of a double-sided unit is its own screen row and its own web player page, so the drawer of that side asks that side to show its own code.
 - The 400 for a missing code and the drawer help text now name Show code on screen.
 
@@ -87,6 +88,25 @@ All API commands from `apps/api`, web commands from `apps/web`. Heavy runs went 
 | Gates | `check-tenant-isolation`, `check-env-declared`, `check-i18n-parity`, `check-inset-serialization`, `check-request-budget`, `check-schema-has-migration`, `check-rulebook` | 0 unscoped; 0 errors; 7,875 keys in en, es and zh; 0 landmines; OK; "a migration ships with it"; PASS |
 
 New tests this round: `device-credential-scope.spec.ts` (a ticket held through the rotation window opens and is swept closed when the window ends, an older credential gets no ticket; a ticket naming a credential two epochs behind is refused); `stream-ticket.spec.ts` (two epochs under the signature; the `st1` form still verifies); `screens.restore-trust.spec.ts` (6 for show-code); `screens.scoreboard-console-manifest.spec.ts` (3, one per manifest body); `restoreCodeRequest.test.ts` (10); `ScreenOperationsV3.test.tsx` (1); `player-credential-holder.spec.ts` test 3 (the code over content with no key event). The existing `sse.controller.spec.ts` case "REJECTS a ticket whose epoch is one behind the live row — NO grace window" is unchanged and still passes: the strict check on the row epoch stays.
+
+### 2026-12-04 round, second pass (the chip and alerts; the request's lifetime)
+
+| Check | Command | Result |
+|---|---|---|
+| Red, on the glass: the page as at the pass's start (gate only on the request path) | `player-credential-holder.spec.ts` tests 4 to 6, prebuilt server, Chromium and WebKit | test 4 failed on both engines (`player-restore-code` count 1 with a pushed banner up, inside the boot window); tests 5 and 6 passed |
+| Green | same spec, both engines | 6 / 6 Chromium, 6 / 6 WebKit |
+| Negative control: `alertUp: false` at the gate (`page.tsx`), rebuilt | same spec, both engines | tests 4 and 5 failed on both engines (count 1 while the banner is up); 1, 2, 3, 6 passed. `restoreCodeAlertWiring` 1 failed of 4 |
+| Negative control: `alertUp: false` and the chip added to the takeover surface, rebuilt (run on the page as at the pass's start) | test 6, both engines | failed on both engines. `restoreCodeAlertWiring` 2 failed of 4 |
+| Negative control: `!!pushedEmergencyMessage` dropped from `emergencyUp` | `npx jest src/app/player/__tests__/restoreCodeAlertWiring` | 1 failed of 4 |
+| Negative control: the alert line removed from `repairChipPaints` | `npx jest src/app/player/__tests__/repairChipPolicy` | 1 failed of 13 |
+| Negative controls, API: the renewal no longer clears the stamp; clears it only when a hash is stored; writes it on every renewal; the pair no longer clears it; the audit failure swallowed | `npx jest src/screens/device-credential-scope src/screens/screens.restore-trust --runInBand` (79 tests) | 2 failed; 1 failed; 1 failed; 1 failed; 1 failed. Restored: 79 passed |
+| Web units | `npx jest src/app/player --runInBand`; `ScreenOperationsV3` | 140 suites, 2,132 passed; 111 passed |
+| API targeted | `device-credential-scope`, `stream-ticket`, `sse.controller`, `realtime-credential-lifetime`, `screens.restore-trust`, `screens.scoreboard-console-manifest`, `screens.register` | 14 suites, 231 passed |
+| API neighbours | as in the first pass | 201 suites, 4,250 passed, 0 failed |
+| E2E, same server settings and browsers | `player-credential-holder`, `credential-lifecycle`, `player-splash-network-status`, `broadcast-banner-style`; then the five required Emergency path specs | 45 passed, 1 failed in the parallel run (`broadcast-banner-style` 3840x2160 scroll-speed measurement on WebKit read NaN; the file alone on WebKit: 8 / 8). Emergency path set: 96 passed, 2 skipped, 0 failed, per-spec counts as in the first pass |
+| Gates | `check-inset-serialization`, `check-taurus-safety`, `check-i18n-parity`, `check-request-budget`, `check-rulebook`, `check-schema-has-migration`, `check-tenant-isolation`, `check-env-declared`; `tsc --noEmit` (web; API build config) | 0 landmines; within baseline; 7,875 keys; OK; PASS; "a migration ships with it"; 0 unscoped; 0 errors; exit 0 |
+
+New tests this pass: `player-credential-holder.spec.ts` tests 4 (pushed banner), 5 (banner known only from the poll) and 6 (full-screen message), each asserting the code is off the glass while the alert is up and back when it clears; `restoreCodeAlertWiring.test.ts` (4: one gate call with the page's alert verdict, the verdict's six sources, the chip and the code reachable only through the gate, no chip on the takeover surface); `repairChipPolicy.test.ts` (2 for `repairChipPaints`); `device-credential-scope.spec.ts` (5 for the stamp's lifetime); `screens.restore-trust.spec.ts` (1 for the audit failure).
 
 ### 2026-12-02 round (unchanged by this round except where named)
 
@@ -129,6 +149,11 @@ Revert the branch's commits and redeploy API and web together. The columns stay 
 - The screens list strips the stored restore hash; no test pins that, and other admin responses that return a full screen row were not enumerated.
 - The customer alert copy (`customer-alert-copy.ts`, `fleet-alarm-copy.ts`) still says "Restore trust" without naming the code; customer-facing copy, left for the owner.
 - The 12 `assets-accept-containers` transcode failures on this machine's ffmpeg (same code as `origin/master`).
+- The chip's alert gate is pinned by unit tests and by the E2E above against mocked alerts (a pushed `TEXT_BROADCAST`, a polled one, a pushed CRITICAL message). A manifest tenant alert, a per-screen override and the APK's display hold are covered by the gate's verdict and by the takeover surface having no chip, read from the code and the wiring test; they were not driven on the glass with the chip up.
+- The overlay's own poll paints a polled banner one render before the page's verdict includes it; the E2E saw the chip gone within its 5 s assertion, the overlap was not measured.
+- The existing chip now also steps off operator surfaces (the splash, the Back menu) while an alert is up. No E2E drives the Back menu during an alert.
+- `broadcast-banner-style` 3840x2160 on WebKit failed once in a two-worker run (speed measurement NaN) and passed alone; this branch does not change the banner.
+- The restore-code wrong-code limit and the screens-list hash test remain unchanged (as in the first pass).
 - Neither round's implementation has been reviewed by a different vendor.
 
 ## Drill steps (bench screens and the test tenant only; never a live alert)
@@ -138,7 +163,7 @@ Before: `/api/v1/health` reports `commit` equal to the merge SHA, and `/api/v1/h
 1. **First pair.** Put a bench web-player screen on the pairing splash and note its code. Clear that screen's stored player data (Back → Reset): the glass shows a new code within about 20 s. In the dashboard, type the old code: "Invalid pairing code". Type the new code: the screen leaves the splash and plays its content within about 10 s and shows as trusted. Note how long the push channel takes to show connected.
 2. **Drill right after the pair.** Trigger a lockdown DRILL on the test tenant targeting that screen. The board paints, the dashboard shows `PLAYER_EMERGENCY_PAINTED`, and the AuditLog has the drill row. All-clear the drill: content returns and the AuditLog has the all-clear row.
 3. **Restore trust with a remote.** On a paired bench screen, clear its stored player data and reload: within one check-in (up to 10 minutes) the dashboard shows "re-pair required" and content keeps playing. Press Back: the operator surface shows "Restore code: XXXXXX". Type a wrong code and press Restore trust; wait one check-in: the badge stays. Type the code from the glass: within one check-in the badge clears. Repeat step 2's drill.
-4. **Restore trust without a remote.** Put a second bench screen into "re-pair required" the same way and do not touch its remote. Press Show code on screen in its drawer: the AuditLog has `SCREEN_RESTORE_CODE_SHOWN`, and within one check-in the amber chip with "Restore code: XXXXXX" appears over its content. Trigger a DRILL while the chip is up: the chip is gone while the board is up. All-clear: content returns and, if the 10 minutes have not run out, the chip returns. Type the code and press Restore trust: within one check-in the badge clears. After 10 minutes the chip is gone; reload the page: it does not come back.
+4. **Restore trust without a remote.** Put a second bench screen into "re-pair required" the same way and do not touch its remote. Press Show code on screen in its drawer: the AuditLog has `SCREEN_RESTORE_CODE_SHOWN`, and within one check-in the amber chip with "Restore code: XXXXXX" appears over its content. Send an INFO text broadcast to that screen while the chip is up: the banner shows and the chip is gone; clear the broadcast: the chip returns. Trigger a DRILL while the chip is up: the chip is gone while the board is up. All-clear: content returns and, if the 10 minutes have not run out, the chip returns. Type the code and press Restore trust: within one check-in the badge clears. After 10 minutes the chip is gone; reload the page: it does not come back.
 5. **Event stream after a renewal.** On a paired web bench screen whose network blocks the WebSocket path (so it falls back to the event stream), let it renew its credential (or restore trust on it as in step 3). In the API log there is no `[SSE] ticket rejected` for that screen after the renewal, and a DRILL triggered then paints as fast as before the renewal (push latency, not the 5 s poll).
 6. **APK, one hardware class, off-hours.** Repeat steps 1 and 4 on one APK bench screen. The device log shows at most one native heartbeat 401 right after the pair, and the native alert watch keeps reading the manifest. Repeat the drill.
 7. **Double-sided bench unit, if one is available.** Add a side. In that side's drawer press Show code on screen: the code appears on that side's glass only. Restore trust with it; the side shows trusted; a drill paints on both sides.
@@ -148,7 +173,7 @@ Before: `/api/v1/health` reports `commit` equal to the merge SHA, and `/api/v1/h
 1. Merge approval: CHANGE class and consequential (device credentials, the claim endpoint, two schema columns). Needs a different-vendor review and the drill above.
 2. Accept the pairing-availability trade in Risk.
 3. Accept that Restore trust needs someone to read the code off the glass (now possible without a remote), and that a screen on an older page bundle needs a reload or a re-pair.
-4. Accept the operator-requested chip over public content for up to 10 minutes.
+4. Accept the operator-requested chip over public content for up to 10 minutes, and that the "Re-pair required" chip (on any surface) is off the glass while an alert is up.
 5. The customer alert copy that names Restore trust (customer-facing; en, es, zh).
 6. The follow-up items from review, held outside this repository.
 
@@ -163,5 +188,15 @@ Round 3 (2026-12-04) review, three must-fix items:
 | Wording in the public repository | Both handoffs rewritten as statements of the rules now enforced; the throttle comment and four code comments reduced to the rule; review detail moved out of the repository |
 
 Should-fix items: `origin/master` merged (clean; i18n parity re-run, 7,875 keys); the guard-surface read row in the table above now says every `GET`; the missing-code message names Show code on screen (still English, like the other operator errors on that controller); the restore-code wrong-code limit and the screens-list hash test are not changed in this round (see Unverified); the customer copy is an owner decision.
+
+Second pass (2026-12-04):
+
+| Item | Disposition |
+|---|---|
+| The chip's alert gate had no test that fails when it is removed | Fixed: one gate (`repairChipPaints`) for every chip path, a page wiring test, and E2E tests 4 to 6 on both engines; red, green and negative controls in Evidence. The E2E also showed the placement-policy path painting the chip with a pushed banner inside the boot window; the one gate closes that path too |
+| The stamp's clears on renewal and on pair were untested; a stamp could outlive its restore on a row proven another way | Fixed: any proven renewal clears it; five tests with negative controls |
+| Show code on screen did not fail on an audit write failure | Fixed: the audit row is written first and its failure fails the request |
+
+Not changed in this pass: the restore-code wrong-code limit; the screens-list hash test; the customer alert copy (owner decision).
 
 Neither round's implementation has been reviewed by a different vendor.
