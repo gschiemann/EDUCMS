@@ -52,6 +52,7 @@ import {
   type ContentDownload,
   type OpsMessage,
 } from '../contentDownload';
+import { ageParts, statusCopy } from './statusCopy';
 import { deriveBundleSkew, type BundleSkewVariant } from '../bundleSkew';
 import { contentBehindCause, PUSH_CONFIRM_GRACE_MS } from '@/components/dashboard/district/fleetCommand';
 import { isWindowOpen } from '@/app/player/scheduleWindow';
@@ -504,6 +505,10 @@ export function deriveScreenStatus({
       needsAttention: true,
       detail:
         'This screen is holding an emergency alert it has not been able to re-confirm with the server. Holding is correct — but an all-clear cannot reach it until it reconnects.',
+      messages: {
+        label: statusCopy('screens.status.alertUnconfirmed').message,
+        detail: statusCopy('screens.status.alertUnconfirmedDetail').message,
+      },
     };
   }
 
@@ -527,6 +532,7 @@ export function deriveScreenStatus({
       needsAttention: true,
       detail:
         'The screen is answering, but it has not confirmed a picture for over five minutes. Send it a resync; if that does not help, someone should look at the panel.',
+      messages: { label: { key: 'screens.status.notPainting' }, detail: { key: 'screens.status.notPaintingDetail' } },
     };
   }
   if (grade === 'media-stalled') {
@@ -539,6 +545,7 @@ export function deriveScreenStatus({
       needsAttention: true,
       detail:
         'The screen is alive, but its current video has not advanced. The player is recovering on its own — reload, then skip the item.',
+      messages: { label: { key: 'screens.status.mediaStalled' }, detail: { key: 'screens.status.mediaStalledDetail' } },
     };
   }
   // 2026-09-27 — the player's "Content unavailable" card (`idle:content-
@@ -569,6 +576,7 @@ export function deriveScreenStatus({
       action: 'View',
       needsAttention: false,
       detail: 'This screen’s access was revoked. Pair it again to bring it back.',
+      messages: { label: { key: 'screens.status.revoked' }, detail: { key: 'screens.status.revokedDetail' } },
     };
   }
   if (status === 'PENDING') {
@@ -579,6 +587,7 @@ export function deriveScreenStatus({
       action: 'Set up',
       needsAttention: false,
       detail: 'This screen is paired but has not checked in yet. Finish setup on the device.',
+      messages: { label: { key: 'screens.status.pending' }, detail: { key: 'screens.status.pendingDetail' } },
     };
   }
   if (status !== 'ONLINE') {
@@ -594,6 +603,12 @@ export function deriveScreenStatus({
       detail: words
         ? `This screen last answered ${words} ago. Check its power and network at the site — it will pick up everything waiting the moment it comes back.`
         : 'This screen is not answering. Check its power and network at the site.',
+      messages: {
+        label: { key: 'screens.status.offline' },
+        detail: words
+          ? { key: 'screens.status.offlineDetail', values: ageParts(pingMs, now) }
+          : { key: 'screens.status.offlineDetailNoAge' },
+      },
     };
   }
 
@@ -609,6 +624,7 @@ export function deriveScreenStatus({
       detail:
         'The screen is using a temporary credential, so the server cannot accept its picture reports or update acknowledgements. ' +
         'Open Actions and tap Restore trust. The screen must prove its credential on its next check-in before recovery is confirmed.',
+      messages: { label: { key: 'screens.status.repairRequired' }, detail: { key: 'screens.status.repairRequiredDetail' } },
     };
   }
 
@@ -679,6 +695,11 @@ export function deriveScreenStatus({
       action: 'Resync',
       needsAttention: true,
       detail: `An update was sent ${wordyAge(pendingMs, now) ?? 'a moment'} ago and this screen has not confirmed it yet.`,
+      messages: {
+        label: { key: 'screens.status.contentBehind' },
+        evidence: { key: 'screens.status.contentBehindEvidence' },
+        detail: { key: 'screens.status.contentBehindDetail', values: ageParts(pendingMs, now) },
+      },
     };
   }
   // 4b ── (2026-11-13) playing, but the BACKUP playlist. The screen could play
@@ -732,6 +753,7 @@ export function deriveScreenStatus({
       needsAttention: false,
       detail:
         'A newer web player is available. It applies when playback is idle or an operator refreshes this screen. Live content keeps playing. This is separate from the installed Android app version.',
+      messages: { label: { key: 'screens.status.appUpdating' }, evidence: { key: 'screens.status.appUpdatingEvidence' }, detail: { key: 'screens.status.appUpdatingDetail' } },
     };
   }
 
@@ -757,6 +779,7 @@ export function deriveScreenStatus({
       needsAttention: false,
       detail:
         'The screen paused its picture check-ins a moment ago — usually a reload or an update in progress. This becomes an alert only if it stays quiet past five minutes.',
+      messages: { label: { key: 'screens.status.confirming' }, detail: { key: 'screens.status.confirmingDetail' } },
     };
   }
   if (grade === 'stale-chronic') {
@@ -769,6 +792,7 @@ export function deriveScreenStatus({
       needsAttention: false,
       detail:
         'This screen has not confirmed a picture in over 48 hours. Long-idle screens and older player versions both land here — worth a look when convenient.',
+      messages: { label: { key: 'screens.status.notPainting' }, detail: { key: 'screens.status.staleChronicDetail' } },
     };
   }
   if (grade === 'paused') {
@@ -785,6 +809,7 @@ export function deriveScreenStatus({
       needsAttention: false,
       detail:
         'Someone paused playback on the screen itself (remote: Back, then Stop). The scheduled content is still assigned and plays again as soon as Resume is pressed on the screen.',
+      messages: { label: { key: 'screens.status.paused' }, detail: { key: 'screens.status.pausedDetail' } },
     };
   }
 
@@ -862,6 +887,7 @@ export function deriveScreenStatus({
       action: 'View',
       needsAttention: false,
       detail: 'The screen is on and working — there is just no content scheduled for it yet.',
+      messages: { label: { key: 'screens.status.idle' }, detail: { key: 'screens.status.idleDetail' } },
     };
   }
   if (grade === 'unknown') {
@@ -873,6 +899,7 @@ export function deriveScreenStatus({
       needsAttention: false,
       detail:
         'This screen’s player app is too old to confirm its picture, or it just paired. Not a failure — update the player app to get picture confirmations.',
+      messages: { label: { key: 'screens.status.unknown' }, detail: { key: 'screens.status.unknownDetail' } },
     };
   }
   // The new content is on glass and another of its files is still
@@ -883,7 +910,12 @@ export function deriveScreenStatus({
     tone: 'ok',
     label: 'Current',
     age: compactAge(msOf(screen.lastRenderedAt), now),
-    ...(background ? { evidence: background.en, messages: { evidence: background.message } } : {}),
+    ...(background ? { evidence: background.en } : {}),
+    messages: {
+      label: { key: 'screens.status.current' },
+      ...(background ? { evidence: background.message } : {}),
+      detail: { key: 'screens.status.currentDetail' },
+    },
     action: 'View',
     needsAttention: false,
     // 2026-09-01 (Codex truth audit): this used to say "confirmed the
@@ -2306,15 +2338,15 @@ export function deriveDeviceFacts(screen: OpsScreen, app: ReportedContent['app']
 
   if (screen.resolution) {
     const portrait = (screen.orientation ?? '').toLowerCase() === 'portrait';
-    out.push({ key: 'panel', label: 'Panel', value: `${prettyResolution(screen.resolution)}${portrait ? ' · portrait' : ''}` });
+    out.push({ key: 'panel', label: 'Panel', labelMsg: { key: 'screens.facts.panel' }, value: `${prettyResolution(screen.resolution)}${portrait ? ' · portrait' : ''}` });
   }
 
   const model = hardwareLabel(screen.hardwareModel);
   if (model || screen.osInfo) {
-    out.push({ key: 'device', label: 'Hardware', value: [model, screen.osInfo].filter(Boolean).join(' · ') });
+    out.push({ key: 'device', label: 'Hardware', labelMsg: { key: 'screens.facts.hardware' }, value: [model, screen.osInfo].filter(Boolean).join(' · ') });
   }
 
-  if (screen.browserInfo) out.push({ key: 'browser', label: 'Browser', value: prettyBrowser(screen.browserInfo) });
+  if (screen.browserInfo) out.push({ key: 'browser', label: 'Browser', labelMsg: { key: 'screens.facts.browser' }, value: prettyBrowser(screen.browserInfo) });
 
   // The APK versions when the box reported them, and the web bundle's state
   // either way — a browser-only player has no APK, but "update pending" is
@@ -2332,6 +2364,7 @@ export function deriveDeviceFacts(screen: OpsScreen, app: ReportedContent['app']
     out.push({
       key: 'player',
       label: 'Player app',
+      labelMsg: { key: 'screens.facts.playerApp' },
       value: versions || (build as string),
       hint: versions && build ? build : undefined,
       tone: app.state === 'updating' ? 'warn' : undefined,
@@ -2348,6 +2381,7 @@ export function deriveDeviceFacts(screen: OpsScreen, app: ReportedContent['app']
     out.push({
       key: 'network',
       label: 'Network',
+      labelMsg: { key: 'screens.facts.network' },
       value: [screen.ipAddress, push].filter(Boolean).join(' · '),
       tone: screen.pushChannel === 'stale' ? 'warn' : undefined,
     });
@@ -2356,12 +2390,12 @@ export function deriveDeviceFacts(screen: OpsScreen, app: ReportedContent['app']
   const pingMs = msOf(screen.lastPingAt);
   if (pingMs != null) {
     const age = wordyAge(pingMs, now);
-    out.push({ key: 'contact', label: 'Last contact', value: age ? `${age} ago` : 'just now' });
+    out.push({ key: 'contact', label: 'Last contact', labelMsg: { key: 'screens.facts.lastContact' }, value: age ? `${age} ago` : 'just now' });
   }
 
   const pairedMs = msOf(screen.pairedAt);
   if (pairedMs != null) {
-    out.push({ key: 'paired', label: 'Paired', value: new Date(pairedMs).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) });
+    out.push({ key: 'paired', label: 'Paired', labelMsg: { key: 'screens.facts.paired' }, value: new Date(pairedMs).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) });
   }
 
   const cache = screen.lastCacheReport;
@@ -2370,14 +2404,14 @@ export function deriveDeviceFacts(screen: OpsScreen, app: ReportedContent['app']
     // An old report is not the device's current cache state. In particular,
     // a service-worker timeout must never leave a permanent "0 files" fact.
     if (cacheAt == null || now - cacheAt > 5 * 60_000) {
-      out.push({ key: 'cache', label: 'Cached on device', value: 'Status unavailable — waiting for the player', tone: 'warn' });
+      out.push({ key: 'cache', label: 'Cached on device', labelMsg: { key: 'screens.facts.cached' }, value: 'Status unavailable — waiting for the player', valueMsg: { key: 'screens.facts.cachedUnavailable' }, tone: 'warn' });
     } else {
       const tier = (t: { count?: number; bytes?: number } | undefined) =>
         t && typeof t.count === 'number' ? `${t.count} ${t.count === 1 ? 'file' : 'files'} (${fmtBytes(t.bytes ?? 0)})` : null;
       const playlist = tier(cache.playlist);
       const emergency = tier(cache.emergency);
       const value = [playlist ? `Content ${playlist}` : null, emergency ? `Alerts ${emergency}` : null].filter(Boolean).join(' · ');
-      if (value) out.push({ key: 'cache', label: 'Cached on device', value });
+      if (value) out.push({ key: 'cache', label: 'Cached on device', labelMsg: { key: 'screens.facts.cached' }, value });
     }
   }
 
@@ -2387,7 +2421,7 @@ export function deriveDeviceFacts(screen: OpsScreen, app: ReportedContent['app']
     const what = [screen.lastCrashVersion ? `v${screen.lastCrashVersion}` : null, screen.lastCrashMessage ? screen.lastCrashMessage.slice(0, 120) : null]
       .filter(Boolean)
       .join(' — ');
-    out.push({ key: 'crash', label: 'Last crash', value: `${age ? `${age} ago` : 'just now'}${what ? ` · ${what}` : ''}`, tone: 'warn' });
+    out.push({ key: 'crash', label: 'Last crash', labelMsg: { key: 'screens.facts.lastCrash' }, value: `${age ? `${age} ago` : 'just now'}${what ? ` · ${what}` : ''}`, tone: 'warn' });
   }
 
   return out;

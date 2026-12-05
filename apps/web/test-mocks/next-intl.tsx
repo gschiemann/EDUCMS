@@ -8,6 +8,19 @@ import en from '../src/i18n/messages/en.json';
 
 type Values = Record<string, unknown> | undefined;
 
+/**
+ * The catalog every translator resolves from. English by default; a suite that
+ * proves a page is translated swaps in es / zh with `__setTestLocale` (and
+ * puts English back in afterAll). Added 2026-12-05 for the "no English under
+ * es" page tests.
+ */
+let activeMessages: Record<string, unknown> = en as Record<string, unknown>;
+let activeLocale = 'en';
+export function __setTestLocale(locale: string, messages?: Record<string, unknown>) {
+  activeLocale = locale;
+  activeMessages = messages ?? (en as Record<string, unknown>);
+}
+
 function resolve(path: string): unknown {
   return path
     .split('.')
@@ -16,7 +29,7 @@ function resolve(path: string): unknown {
         node && typeof node === 'object'
           ? (node as Record<string, unknown>)[part]
           : undefined,
-      en,
+      activeMessages,
     );
 }
 
@@ -139,10 +152,10 @@ export function createTestTranslator(namespace?: string) {
 export const useTranslations = createTestTranslator;
 
 export function useLocale() {
-  return 'en';
+  return activeLocale;
 }
 export function useMessages() {
-  return en as Record<string, unknown>;
+  return activeMessages;
 }
 export function useTimeZone(): string | undefined {
   return undefined;
