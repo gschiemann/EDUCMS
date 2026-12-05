@@ -1130,6 +1130,10 @@
         "my2Step": {
           "label": "Configurar mi inicio de sesión en dos pasos",
           "keywords": "2fa, mfa, dos pasos, autenticador, app de autenticación, código"
+        },
+        "sponsorAds": {
+          "label": "Patrocinios y anuncios",
+          "keywords": "anuncios, publicidad, patrocinador, patrocinio, monetización, ingresos"
         }
       },
       "jobAreas": {
@@ -2094,7 +2098,8 @@
         },
         "sportsLinkTitle": "Marcador y datos deportivos",
         "sportsLinkBody": "Los marcadores, calendarios y plantillas se configuran en Deportes, no aquí.",
-        "sportsLinkAction": "Abrir Deportes"
+        "sportsLinkAction": "Abrir Deportes",
+        "sponsorsNotYet": "Las herramientas de patrocinios y anuncios aún no están disponibles."
       },
       "player": {
         "editorTitle": "Entrega del reproductor",

@@ -1130,6 +1130,10 @@
         "my2Step": {
           "label": "Set up my own two-step sign-in",
           "keywords": "2fa, mfa, two-step, authenticator, authenticator app, code"
+        },
+        "sponsorAds": {
+          "label": "Sponsors and ads",
+          "keywords": "ads, advertising, sponsor, sponsorship, monetization, revenue"
         }
       },
       "jobAreas": {
@@ -2094,7 +2098,8 @@
         },
         "sportsLinkTitle": "Scoreboard and sports data",
         "sportsLinkBody": "Scores, schedules and rosters are set up in Sports, not here.",
-        "sportsLinkAction": "Open Sports"
+        "sportsLinkAction": "Open Sports",
+        "sponsorsNotYet": "Sponsor and ad tools are not available yet."
       },
       "player": {
         "editorTitle": "Player delivery",

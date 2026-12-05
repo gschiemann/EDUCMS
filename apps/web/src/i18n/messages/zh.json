@@ -1130,6 +1130,10 @@
         "my2Step": {
           "label": "设置我自己的两步登录",
           "keywords": "2FA, MFA, 两步验证, 两步登录, 验证器, 身份验证器, 验证码"
+        },
+        "sponsorAds": {
+          "label": "赞助与广告",
+          "keywords": "广告, 赞助, 赞助商, 变现, 收入"
         }
       },
       "jobAreas": {
@@ -2094,7 +2098,8 @@
         },
         "sportsLinkTitle": "记分牌与体育数据",
         "sportsLinkBody": "比分、赛程和名单在“体育”中设置，不在这里。",
-        "sportsLinkAction": "打开体育"
+        "sportsLinkAction": "打开体育",
+        "sponsorsNotYet": "赞助和广告工具暂未推出。"
       },
       "player": {
         "editorTitle": "播放器分发",

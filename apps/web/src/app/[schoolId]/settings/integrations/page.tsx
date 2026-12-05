@@ -229,6 +229,12 @@ export default function SettingsIntegrationsPage() {
         <Info className="w-4 h-4 shrink-0 mt-px text-slate-400" aria-hidden />
         {t('settings.cc.integrations.notListed')}
       </p>
+      {/* Sponsor and ad tools are not built; /settings/monetize lands here,
+          so the page says so in one line rather than nothing at all. */}
+      <p id="connections-sponsors" className="mt-3 flex items-start gap-2 text-[12px] leading-[17px] text-slate-500 scroll-mt-24" data-testid="connections-sponsors">
+        <Info className="w-4 h-4 shrink-0 mt-px text-slate-400" aria-hidden />
+        {t('settings.cc.integrations.sponsorsNotYet')}
+      </p>
     </SettingsPageFrame>
   );
 }
