@@ -97,7 +97,7 @@ export function DashboardOnramp({ steps, onDismiss }: { steps: OnrampStep[]; onD
                     href={step.href}
                     data-testid={`onramp-step-${step.id}`}
                     data-done={step.done ? '1' : '0'}
-                    className={`group flex items-start gap-3 rounded-xl border p-3 sm:p-4 transition-colors ${
+                    className={`group flex items-start gap-3 rounded-xl border p-2.5 sm:p-4 transition-colors ${
                       isNext
                         ? 'bg-white border-indigo-300 shadow-sm hover:border-indigo-400'
                         : 'bg-white/70 border-slate-200 hover:border-slate-300'
@@ -105,18 +105,18 @@ export function DashboardOnramp({ steps, onDismiss }: { steps: OnrampStep[]; onD
                   >
                     <span
                       aria-hidden
-                      className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                      className={`mt-0.5 flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
                         step.done ? 'bg-emerald-500 text-white' : isNext ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-500'
                       }`}
                     >
-                      {step.done ? <Check className="h-4 w-4" /> : i + 1}
+                      {step.done ? <Check className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> : i + 1}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className={`block text-sm font-bold ${step.done ? 'text-slate-500' : 'text-slate-800'}`}>
+                      <span className={`block text-xs sm:text-sm font-bold ${step.done ? 'text-slate-500' : 'text-slate-800'}`}>
                         {t(`${key}.title`)}
                         {step.done && <span className="sr-only"> — {t('doneLabel')}</span>}
                       </span>
-                      <span className="block text-xs text-slate-500 mt-0.5">{t(`${key}.desc`)}</span>
+                      <span className="hidden sm:block text-xs text-slate-500 mt-0.5">{t(`${key}.desc`)}</span>
                     </span>
                     {step.done ? (
                       <span className="shrink-0 self-center text-[11px] font-semibold text-emerald-700">{t('doneLabel')}</span>

@@ -20,6 +20,8 @@ import { DashboardOnramp } from '../DashboardOnramp';
 const base: OnrampInput = {
   role: 'SCHOOL_ADMIN',
   tenantBase: '/acme',
+  autoBrandingEnabled: false,
+  brandingAdopted: false,
   starterTemplateId: 'tpl-1',
   hasOwnContent: false,
   screensCount: 0,

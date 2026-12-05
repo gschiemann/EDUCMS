@@ -7,20 +7,24 @@
  * Screen 2. Upload an asset 3. Create a playlist" card that never marked
  * anything done, and directly under it "Your first board is ready", which says
  * the opposite — and a Viewer was shown the same three admin steps although
- * every one of them answers 403 for that role.
+ * every one of them answers 403 for that role. The first-run branding wizard
+ * (paste your website → colors → suggested apps) was only ever entered from the
+ * self-serve sign-up form, so nobody created by claim link, set-up link or
+ * invite could find it.
  *
  * What each role can do is the API's own gate, not a guess:
  *   - pair a screen: POST /screens/pair — admins only;
  *   - publish live: schedules go live for admins; an Editor's schedule is a
  *     draft until an admin approves the submission (schedules.controller);
  *   - edit a board / upload / create a playlist: admins and Editors;
+ *   - branding scrape + adopt: admins only (branding.controller);
  *   - a Viewer (RESTRICTED_VIEWER) is read-only: no onramp at all.
  *
  * Pure: no hooks, no requests. Everything it reads is already mounted on the
  * dashboard, so the onramp adds no network call and no timer (rulebook §13).
  */
 
-export type OnrampStepId = 'board' | 'pair' | 'publish' | 'submit';
+export type OnrampStepId = 'brand' | 'board' | 'pair' | 'publish' | 'submit';
 
 export interface OnrampStep {
   id: OnrampStepId;
@@ -34,6 +38,10 @@ export interface OnrampInput {
   role: string | null | undefined;
   /** `/<tenant>` prefix for in-app links. */
   tenantBase: string;
+  /** The existing AUTO_BRANDING flag — the wizard's own switch. */
+  autoBrandingEnabled: boolean;
+  /** The tenant has adopted a brand (a scraped source URL or a display name). */
+  brandingAdopted: boolean;
   /** The seeded starter board's template id, when there is one. */
   starterTemplateId: string | null;
   /** The tenant has content of its own (an asset, or playlists beyond the seed). */
@@ -74,6 +82,9 @@ export function onrampSteps(input: OnrampInput): OnrampStep[] {
   }
 
   const steps: OnrampStep[] = [];
+  if (input.autoBrandingEnabled) {
+    steps.push({ id: 'brand', done: input.brandingAdopted, href: '/onboarding/branding' });
+  }
   steps.push(board);
   steps.push({ id: 'pair', done: input.screensCount > 0, href: `${tenantBase}/screens` });
   steps.push({ id: 'publish', done: input.hasLiveSchedule, href: `${tenantBase}/playlists` });

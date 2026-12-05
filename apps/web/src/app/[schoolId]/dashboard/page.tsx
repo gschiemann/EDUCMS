@@ -47,6 +47,7 @@ import { firstName as userFirstName } from '@/lib/user-display';
 import { DashboardOnramp } from '@/components/dashboard/DashboardOnramp';
 import { fleetStatusKind, onrampSteps } from '@/components/dashboard/onramp';
 import { useStarterBoard } from '@/hooks/use-starter-board';
+import { isFeatureEnabled, FLAGS } from '@/lib/feature-flags';
 import { FleetRollup } from '@/components/screens/FleetRollup';
 import { DistrictCommandCenter } from '@/components/dashboard/district/DistrictCommandCenter';
 import { FleetCommandCenter } from '@/components/dashboard/district/FleetCommandCenter';
@@ -133,7 +134,8 @@ export default function DashboardPage() {
   // server, so the SSR crash that triggered the original NUCLEAR
   // REVERT can't re-occur). Falls back to tenant.name when no
   // branding is adopted.
-  const { data: branding } = useTenantBranding();
+  const brandingQuery = useTenantBranding();
+  const { data: branding } = brandingQuery;
   // When the core fleet queries fail, every list below is empty and the
   // dashboard masks the outage as a fresh, content-less tenant. Surface
   // the failure with a retry instead.
@@ -418,19 +420,29 @@ export default function DashboardPage() {
   // sees a beginner card flash in while its data loads.
   const starter = useStarterBoard();
   const onrampReady =
-    screensQuery.isSuccess && playlistsQuery.isSuccess && assetsQuery.isSuccess && schedulesQuery.isSuccess;
+    screensQuery.isSuccess && playlistsQuery.isSuccess && assetsQuery.isSuccess && schedulesQuery.isSuccess
+    && !brandingQuery.isLoading;
+  // The first-run branding wizard (/onboarding/branding → /onboarding/apps)
+  // used to be entered only from the self-serve sign-up form, so an owner
+  // created from a claim link, set-up link or invite never reached it. It is
+  // the onramp's first step for administrators, behind the wizard's own
+  // AUTO_BRANDING flag; done once a brand with a logo or website is on file.
+  const autoBrandingEnabled = isFeatureEnabled(FLAGS.AUTO_BRANDING);
+  const brandingAdopted = !!(branding?.sourceUrl || branding?.logoUrl);
   const onramp = useMemo(
     () =>
       onrampSteps({
         role: userRole,
         tenantBase,
+        autoBrandingEnabled,
+        brandingAdopted,
         starterTemplateId: starter.template?.id ?? null,
         hasOwnContent: (assets?.length ?? 0) > 0 || starter.hasOwnContent,
         screensCount: screens?.length ?? 0,
         hasLiveSchedule: (schedules || []).some((s: any) => s.isActive !== false),
         submissionsCount: (mySubmissions || []).length,
       }),
-    [userRole, tenantBase, starter.template?.id, starter.hasOwnContent, assets, screens, schedules, mySubmissions],
+    [userRole, tenantBase, autoBrandingEnabled, brandingAdopted, starter.template?.id, starter.hasOwnContent, assets, screens, schedules, mySubmissions],
   );
   const onrampOpen = onrampReady && onramp.length > 0 && onramp.some((st) => !st.done);
   const tenantName = (tenant as any)?.name || (user as any)?.tenantName || 'Your Organization';

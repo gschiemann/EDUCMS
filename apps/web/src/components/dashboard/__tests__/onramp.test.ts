@@ -3,6 +3,8 @@ import { fleetStatusKind, onrampProgress, onrampSteps, type OnrampInput } from '
 const base: OnrampInput = {
   role: 'SCHOOL_ADMIN',
   tenantBase: '/acme',
+  autoBrandingEnabled: false,
+  brandingAdopted: false,
   starterTemplateId: null,
   hasOwnContent: false,
   screensCount: 0,
@@ -78,5 +80,23 @@ describe('fleetStatusKind — claims only what was measured', () => {
     expect(fleetStatusKind({ total: 2, activeTotal: 0, incidentCount: 0, stale: 0 })).toBe('noneExpected');
     expect(fleetStatusKind({ total: 2, activeTotal: 2, incidentCount: 0, stale: 1 })).toBe('someSlow');
     expect(fleetStatusKind({ total: 2, activeTotal: 2, incidentCount: 0, stale: 0 })).toBe('allOnline');
+  });
+});
+
+describe('onrampSteps — the first-run branding wizard is reachable from the dashboard', () => {
+  it('leads an administrator\'s steps with "Make it yours", linking the wizard, behind its flag', () => {
+    const steps = onrampSteps({ ...base, autoBrandingEnabled: true });
+    expect(steps.map((s) => s.id)).toEqual(['brand', 'board', 'pair', 'publish']);
+    expect(steps[0]).toMatchObject({ href: '/onboarding/branding', done: false });
+    expect(ids({ autoBrandingEnabled: false })).not.toContain('brand');
+  });
+
+  it('is done once a brand is on file', () => {
+    expect(onrampSteps({ ...base, autoBrandingEnabled: true, brandingAdopted: true })[0].done).toBe(true);
+  });
+
+  it('is never offered to an Editor or a Viewer (the wizard\'s scrape and adopt are admin-only)', () => {
+    expect(ids({ role: 'CONTRIBUTOR', autoBrandingEnabled: true })).not.toContain('brand');
+    expect(ids({ role: 'RESTRICTED_VIEWER', autoBrandingEnabled: true })).toEqual([]);
   });
 });

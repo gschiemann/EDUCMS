@@ -2433,6 +2433,10 @@
       "submit": {
         "title": "Send it for review",
         "desc": "Schedule your playlist to a screen. An administrator approves it to go live."
+      },
+      "brand": {
+        "title": "Make it yours",
+        "desc": "Paste your website. We pick up your logo and colors and suggest apps for your screens."
       }
     },
     "status": {

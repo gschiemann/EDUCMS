@@ -2433,6 +2433,10 @@
       "submit": {
         "title": "Envíalo a revisión",
         "desc": "Programa tu lista de reproducción en una pantalla. Un administrador la aprueba para publicarla."
+      },
+      "brand": {
+        "title": "Hazlo tuyo",
+        "desc": "Pega tu sitio web. Tomamos tu logotipo y tus colores y te sugerimos apps para tus pantallas."
       }
     },
     "status": {
