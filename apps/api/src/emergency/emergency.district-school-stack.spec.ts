@@ -727,6 +727,47 @@ describe('10. the reads behind a push decision: never a later alert, never a wit
     });
   });
 
+  it('the fresh read after the commit fails: the cached district alert is not trusted to withhold the school alert', async () => {
+    const w = makeWorld();
+    budgets(w);
+    await lockdownFromAboveOnly(w);
+    // A screen read its manifest: the district LOCKDOWN is in the cache.
+    expect(await glass(w, 'lobby')).toBe('LOCKDOWN');
+    // The district row goes calm underneath the cached copy, and can no
+    // longer be read.
+    Object.assign(w.tenants.get(DISTRICT)!, {
+      emergencyStatus: 'INACTIVE',
+      emergencyType: null,
+      emergencyAlertId: null,
+      emergencyDisplaced: null,
+    });
+    rowRead(w, DISTRICT, 'throw');
+    const sent = capture(w);
+    const secure = await trigger(w, live(SCHOOL, 'secure'), schoolAdmin);
+    expect(names(sent)).toEqual(['OVERRIDE:secure']);
+    expect(schoolRev()).toBe('SECURE');
+    expect(secure.coveredTenantIds).toEqual([]);
+  });
+
+  it('a top-rank district alert over a school holding an equal alert raised later: the school keeps its own, with no push', async () => {
+    const w = makeWorld();
+    budgets(w);
+    const own = await trigger(w, live(SCHOOL, 'lockdown'), schoolAdmin);
+    // Raised later than the district's will be (a clock ahead of this one).
+    w.tenants.get(SCHOOL)!.emergencyTriggeredAt = new Date(Date.now() + 60_000);
+    coldCache();
+    const sent = capture(w);
+    const lockdown = await trigger(w, live(DISTRICT, 'lockdown'), districtAdmin);
+    expect(names(sent)).toEqual([]);
+    expect(lockdown.coveredTenantIds).toEqual([SCHOOL]);
+    expect(w.tenants.get(SCHOOL)).toMatchObject({ emergencyAlertId: own.overrideId });
+    expect(schoolRev()).toBe('LOCKDOWN');
+    // The sibling and the district got it at once.
+    expect(sent.filter((m) => m.type === 'OVERRIDE').map((m) => m.channel).sort()).toEqual(
+      [`tenant:${DISTRICT}`, `tenant:${SIBLING}`].sort(),
+    );
+  });
+
   describe('a school all-clear while the district row cannot be read', () => {
     for (const how of ['throw', 'hang'] as const) {
       it(`the read ${how}s: the school's all-clear still goes out, within the budget`, async () => {

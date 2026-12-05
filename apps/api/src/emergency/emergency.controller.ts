@@ -1331,8 +1331,8 @@ export class EmergencyController {
       // 2026-12-04 — THE DISPATCH WAITS FOR NOTHING BUT THE WALK, as before
       // alerts stacked (the same number of round trips, no separate read).
       //   - An alert nothing can outrank (`tenantAlertCanBeOutranked` false:
-      //     live, top severity, top type) goes to every tenant, and no
-      //     ancestor is read at all.
+      //     live, top severity, top type) is decided from the walk's rows
+      //     alone, and no ancestor is read at all.
       //   - Any other alert uses the ancestors' answer only if it is ALREADY
       //     IN when the walk ends (`outsideNow`: the read's answer, or the
       //     manifest's cached rows). If it is not, the alert goes out now and
@@ -1489,12 +1489,13 @@ export class EmergencyController {
           glassDecision(firstPlacement, tid, outsideAtDispatch),
         ]),
       );
-      // Every tenant when the root row is not known, and for an alert nothing
-      // can outrank; otherwise where this alert is what the manifest shows.
+      // Every tenant when the root row is not known; otherwise where this
+      // alert is what the manifest shows. For an alert nothing can outrank
+      // that is every tenant too, from the walk's rows alone (no ancestor
+      // counts) — except one that holds an equal alert raised later, which
+      // keeps its own.
       const pushedTenantIds = new Set(
-        affectedTenantIds.filter(
-          (tid) => !rootKnown || !canBeOutranked || firstDecision.get(tid)!.push,
-        ),
+        affectedTenantIds.filter((tid) => !rootKnown || firstDecision.get(tid)!.push),
       );
       /** The descriptor each tenant's revision was moved with at the dispatch. */
       const firstDescriptor = new Map(
@@ -1855,32 +1856,61 @@ export class EmergencyController {
           tenantRowsById = new Map(fresh.map((r) => [r.id as string, r]));
         }
       }
+      // 2026-10-26 — invalidate AGAIN now that the rows are committed. The
+      // invalidation above ran before the commit, and the fan-out it sits
+      // next to makes every screen read its manifest while the transaction
+      // is in flight: a read that reached Postgres pre-commit wrote the OLD
+      // row back into the 2 s cache. With the epoch guard in
+      // manifest-hot-cache.ts this second call makes every such read
+      // uncacheable, so no screen is served the pre-trigger state after the
+      // trigger has landed. First thing after the commit: nothing below
+      // (the ancestors' read least of all) may widen that window.
+      for (const tid of affectedTenantIds) invalidateTenantState(tid);
       // ── After the commit: put every push and revision right. ────────────
-      // The ancestors, now that nothing waits on them: the answer the
+      /** The descriptor each tenant's revision carries now. */
+      const descriptorNow = new Map(firstDescriptor);
+      /** Decide from the committed rows, and move each revision that would say something else. */
+      const decideCommitted = (outsideAncestors: readonly any[] | null) => {
+        const decision = new Map(
+          affectedTenantIds.map((tid) => [
+            tid,
+            glassDecision(committedPlacement, tid, outsideAncestors),
+          ]),
+        );
+        for (const tid of affectedTenantIds) {
+          const now = decision.get(tid)!;
+          if (JSON.stringify(now.descriptor) === JSON.stringify(descriptorNow.get(tid))) continue;
+          descriptorNow.set(tid, now.descriptor);
+          bumpTenantEmergencyEpoch({ redis: this.redisService }, tid, {
+            active: true,
+            alert: now.descriptor,
+          });
+        }
+        return decision;
+      };
+      // At once, with what is known without waiting: the revisions carry
+      // what was written before any read is awaited.
+      let outsideCommitted = outsideNow();
+      let committedDecision = decideCommitted(outsideCommitted);
+      // Then the ancestors, now that nothing waits on them: the answer the
       // dispatch did not have, or — where an ancestor's alert kept this one
       // off a tenant's screens — a fresh read past the cache, so an ancestor
       // alert that ended while this trigger ran does not keep it off them.
-      let outsideCommitted = outsideNow();
+      // A fresh read that fails or runs out of time is "not known": the
+      // cached rows are not trusted to withhold a push, so the push goes out
+      // (in doubt, the alert).
       if (canBeOutranked) {
         const heldBackFromAbove =
           outsideCommitted !== null &&
-          affectedTenantIds.some(
-            (tid) => glassDecision(committedPlacement, tid, outsideCommitted).outrankedBy !== null,
-          );
+          affectedTenantIds.some((tid) => committedDecision.get(tid)!.outrankedBy !== null);
         if (outsideCommitted === null || heldBackFromAbove) {
-          const again = await this.readScopeAncestors(
+          outsideCommitted = await this.readScopeAncestors(
             parentIdOf(tenantRowsById.get(scopeId)),
             { fresh: heldBackFromAbove },
           );
-          if (again !== null) outsideCommitted = again;
+          committedDecision = decideCommitted(outsideCommitted);
         }
       }
-      const committedDecision = new Map(
-        affectedTenantIds.map((tid) => [
-          tid,
-          glassDecision(committedPlacement, tid, outsideCommitted),
-        ]),
-      );
       // A tenant where this alert turned out to be on top only at commit (a
       // higher alert ended meanwhile) gets the signed push now.
       const latePushIds = affectedTenantIds.filter(
@@ -1893,14 +1923,6 @@ export class EmergencyController {
       const corrections: Promise<void>[] = [];
       for (const tid of affectedTenantIds) {
         const now = committedDecision.get(tid)!;
-        // The revision moves again wherever it would say something else, so
-        // it carries what was written.
-        if (JSON.stringify(now.descriptor) !== JSON.stringify(firstDescriptor.get(tid))) {
-          bumpTenantEmergencyEpoch({ redis: this.redisService }, tid, {
-            active: true,
-            alert: now.descriptor,
-          });
-        }
         if (now.push || !pushedTenantIds.has(tid)) continue;
         const onGlass = now.outrankedBy ?? now.shown;
         if (!onGlass || onGlass.alertId === overrideId) continue;
@@ -1930,15 +1952,6 @@ export class EmergencyController {
         fanout = Promise.all([firstFanout, late, ...corrections]).then(() => undefined);
       }
       coveredTenantIds = affectedTenantIds.filter((tid) => !committedDecision.get(tid)!.push);
-      // 2026-10-26 — invalidate AGAIN now that the rows are committed. The
-      // invalidation above ran before the commit, and the fan-out it sits
-      // next to makes every screen read its manifest while the transaction
-      // is in flight: a read that reached Postgres pre-commit wrote the OLD
-      // row back into the 2 s cache. With the epoch guard in
-      // manifest-hot-cache.ts this second call makes every such read
-      // uncacheable, so no screen is served the pre-trigger state after the
-      // trigger has landed.
-      for (const tid of affectedTenantIds) invalidateTenantState(tid);
     } else {
       // Non-tenant scope (group / device). Persist per-screen
       // ScreenEmergencyOverride rows so the HTTP-poll manifest backstop ALSO

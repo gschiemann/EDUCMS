@@ -164,8 +164,15 @@ Round-2 should-fix items: the ancestors are read again past the cache after the 
 
 Left open after round 3:
 
-- A trigger's `TRIGGER_EMERGENCY` row is written in the commit with what was known then. When the correction happens after the commit (the ancestors' answer arrived later), that tenant's row says `shownOnGlass: true` although a higher alert is on its glass; the response's `coveredTenantIds` and the revision are right. A follow-up row for the correction is not written.
+- **Follow-up, not built:** no audit row for the corrective push. A trigger's `TRIGGER_EMERGENCY` row is written in the commit with what was known then. When the correction happens after the commit (the ancestors' answer arrived later), that tenant's row says `shownOnGlass: true` although a higher alert is on its glass; the response's `coveredTenantIds` and the revision are right. A follow-up row for the correction is not written.
 - The corrective push goes out after the commit, not as soon as the ancestors' read answers.
-- Two top-rank live alerts raised in the same millisecond at two levels: the one that loses the id tiebreak is still pushed first (same board type), then corrected.
 - The all-clear's bounded wait on the ancestors before its dispatch is unchanged.
+
+**Round 3 verifier: not refuted, no must-fix.** Three should-fix items applied afterwards:
+
+1. *A failed fresh read after the commit kept the cached ancestor rows, so a stale cached district alert could keep a school's alert unpushed.* The failed read is now "not known" and the push goes out. New case (cached district LOCKDOWN, district row calm, its read throwing, school SECURE): **1 failed** on the code before, green after.
+2. *The post-commit revision moves and the second cache invalidation waited behind the ancestors' read.* The invalidation now runs first after the commit, the revisions move at once from what is known, and move again only if the read changes the answer. No spec pins the order. Latency probe re-run: unchanged (under 1 ms in every case, first run 3 ms).
+3. *The `!canBeOutranked ||` clause in the pushed filter.* Deleted. A case can tell it apart (a school holding an equal top-rank alert raised later), and there the clause sent a push the school's manifest does not show and then corrected it; without it the school keeps its own alert with no push. The new case fails (**1 failed**) with the clause put back. Everywhere else the decision already sends a top-rank alert to every tenant from the walk's rows.
+
+Suites after these: the 8 emergency suites → **225 passed**; `src/emergency src/screens src/tenants src/realtime` → **159 suites, 2736 passed**; `tsc -p tsconfig.build.json` exit 0; `check-tenant-isolation` 0 unscoped; `check-rulebook` PASS.
 
