@@ -263,7 +263,7 @@ export function TopToolbar() {
               // instead of hardcoded indigo. ProfileEditModal +
               // Sidebar use this exact same gradient recipe so the
               // avatar reads consistently across surfaces.
-              className="w-9 h-9 rounded-xl flex items-center justify-center text-white text-xs font-bold shadow-md hover:scale-105 transition-transform"
+              className="w-11 h-11 md:w-9 md:h-9 rounded-xl flex items-center justify-center text-white text-xs font-bold shadow-md hover:scale-105 transition-transform"
               style={{
                 background:
                   'linear-gradient(135deg, var(--brand-primary, #4f46e5), color-mix(in srgb, var(--brand-primary, #4f46e5) 60%, #8b5cf6))',
