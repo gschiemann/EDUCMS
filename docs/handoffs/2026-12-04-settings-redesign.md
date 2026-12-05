@@ -242,15 +242,110 @@ An independent review of phase 2b found two must-fix and six should-fix items. A
 - `tsc --noEmit` clean; i18n parity at 7,914 keys; mobile-perf, pill-rules (55 in 31), inset, taurus, request budget, font ceilings, bundle budget and rulebook clean.
 - Bundle, all JS chunks: 21,042,883 bytes (phase 2b 21,041,632; ceiling 21,218,000). Largest chunk 852,265 bytes.
 
+## Phase 3 (to spec), 2026-12-05
+
+Two branches, both cut from master and merged with master at cf70ec18c (after #394, #397 and #401):
+
+- `claude/settings-to-spec`: everything below except the Emergency page.
+- `claude/settings-emergency-kit`: the Emergency setup page (R7). It is a life-safety surface, so it is its own pull request and waits for the owner's go, a different-vendor review and an on-glass drill. It changes presentation only.
+
+### The kit gains Tile, Dialog and IconButton (`components/settings/shell/kit.tsx`)
+
+- **IconButton**: an icon-only button. Its `label` is required (it becomes the `aria-label` and the tooltip). It is 44 px wherever a finger is the pointer and 36 px only for a mouse at desktop width. Tones are `neutral` and `danger` (an outline, never filled). `loading` shows a spinner.
+- **Tile**: one option among several. With `kind="button"` it is a pressable card; with `kind="radio"` it is a card around an sr-only radio, used inside a `role="radiogroup"`. It takes a title, a description, media, status tags and a `footer` that sits outside the pressable part (so a link in it is not nested in a label or a button). The `done` state disables it and shows a check.
+- **Dialog**: the one modal. It has `role="dialog"` and `aria-modal`. It focuses the first control on open, keeps Tab and Shift+Tab inside, closes on Escape (only while focus is inside, so an `appConfirm` on top of it takes Escape first), returns focus to the opener, and hides the phone tab bar (`useOverlayLock`). The close button is a named IconButton, and `closeLabel` is required. It is a bottom sheet on a phone and centred from `sm` up.
+
+### Pages moved onto them
+
+- **Point of sale**: provider cards are Tiles with status tags (master's "sign-in not set up here" and "test mode" states are tags too). The connect flow is a Dialog, fields are kit inputs, disconnect is a named IconButton, and the webhook secret reveal uses kit buttons.
+- **Live video**: the connect dialog and the channel picker are Dialogs, preset channels are Tiles, and disconnect and remove are named IconButtons ("Disconnect {name}", "Remove {name}").
+- **AI**: provider choice is a radiogroup of radio Tiles, with master's per-vendor feature line in each description and "Get a key" in the footer. Show/hide key is an IconButton with `aria-pressed`.
+- **Icon buttons**: SSO copy, MFA copy (was 16 px with no padding), passkey rename and remove (were 32 px) and People remove-user (34 px on desktop) use IconButton and keep their names and test ids.
+- **Locations remove** is left as it is: it turns into its own confirm button and closes on blur, which IconButton does not model.
+
+### Other changes
+
+- **Primary buttons follow the red-brand rule everywhere in Settings.** Fifteen buttons (home, organization, locations, people, developer, branding, billing) and AI's Test and save painted `var(--brand-primary)` inline. That skipped the kit's swap to ink for a red brand. They now take the kit primary colour.
+  - `shell/__tests__/no-inline-brand-fill.test.ts` walks the Settings and Account sources and fails if the inline fill comes back.
+  - Emergency setup is outside that check; its one inline fill is removed on the emergency branch.
+- **BrandingSettingsCard** is the reset action alone. Its only caller is the reset row under the wizard on /settings/branding (`<BrandingSettingsCard />`). The full card, the slim card, the apply-to-templates row and the logo thumbnail were reachable only through props no caller passed.
+  - Those layouts and their 17 unused `brandingCard.*` keys are gone.
+  - The mount was checked twice: by the module-graph reach check and by grep for `<BrandingSettingsCard`.
+- **Sponsor and ad tools.** Connections ends with "Sponsor and ad tools are not available yet." (`connections-sponsors`). `/settings/monetize` and `/settings/integrations/monetization` land on that line. Searching ads, sponsor, monetization or revenue finds it (job `sponsorAds`, en/es/zh).
+- **A sports venue in the e2e mocks.** The SPORTS persona is "Lakeshore Sports Complex", as an organization and as a single location. `tests/e2e/settings-venue.spec.ts` pins these, each against a school or a restaurant for contrast:
+  - the venue privacy tab name, in the rail and in the phone page select;
+  - the venue wording, with no FERPA link and the note that the statement was written for schools;
+  - Live video right after All in Connections, plus the Sports section;
+  - search for "scoreboard";
+  - the monetize address landing on its line.
+
+### Emergency setup (branch `claude/settings-emergency-kit`, presentation only)
+
+No alert setting, API call, readiness rule or safeguard changes. No trigger, clear or drill control is touched.
+
+- **Alerts off leads with its action.** While alerts are off, the on/off card comes first: the state, one sentence and "Turn on emergency alerts". It is one keyed element in both places, so turning alerts on moves it to its usual place without a remount, and its confirmation line stays. The on-state section order pinned by `settings-emergency.spec.ts` is unchanged, and the off-state order is now pinned too.
+- **The floor-plan chips are a labelled select.** They were the last clickable pill in Settings; the pill baseline is now 54 in 30 files.
+- **Links and controls are 44 px on touch.**
+  - The practice, history, add-plan and choose-people links are kit buttons, and choose-people uses the kit primary instead of an inline brand fill.
+  - The on/off and Live/Drill controls are 44 px wherever a finger is the pointer. The emergency status colours are unchanged.
+- **Plain words** (en, es, zh):
+  - the on/off section title is now "Emergency alerts on or off" (was "Emergency capability");
+  - the description says "the people you allow" instead of "operators";
+  - the off state points to the button "at the top of this page".
+
+Left for the owner (logic, not presentation): one readiness verdict across the page, the home card and the menu; hiding "Apply to all current locations" for a single-location account (hiding it changes which call can be made); and the Landscape/Portrait control in `PanicContentEditor` (its containment test pins the layout).
+
+### Tests (phase 3)
+
+The e2e run used one build of both branches merged together (to-spec plus emergency, on master cf70ec18c), to save a build on a tight disk.
+
+- jest, Settings scope plus `components/emergency`, `components/ai`, `components/sports` and `components/support-access` (62 suites): 689 passed.
+- `tsc --noEmit` clean.
+- e2e on the twelve Settings specs plus `settings-audit` and `settings-venue`:
+  - Chromium: 166 passed.
+  - WebKit: 162 passed and 4 skipped (the same four that skip themselves).
+- e2e on the Emergency-path suite (`emergency-path`, `emergency-drill-paint-proof`, `emergency-instant-board`, `player-native-dual-video`, `player-offline-lazy-renderer`): 48 passed in Chromium and 48 passed in WebKit.
+- Gates clean:
+  - i18n parity at 8,035 keys;
+  - mobile-perf, inset and taurus;
+  - pill-rules: 54 in 30 with both branches, 55 in 31 on `claude/settings-to-spec` alone;
+  - request budget, font ceilings, bundle budget and rulebook.
+
+### Measurements (phase 3)
+
+Bundle, sum of every JS chunk in `.next/static/chunks`:
+
+| Build | Bytes |
+|---|---|
+| master cf70ec18c | 21,119,678 |
+| both branches merged | 21,130,027 |
+| Difference | +10,349 (+0.05%) |
+
+Largest chunk: 0.81 MB, 199 KB gzipped, unchanged.
+
+Phone screenshots (WebKit, iPhone 15 profile, mocked API) are on the lead's machine, not in the repository:
+
+- Point of sale, with the connect dialog open as a bottom sheet;
+- AI (radio Tiles);
+- Live video;
+- Connections;
+- the venue privacy page;
+- Emergency with alerts off (the on/off card first) and with alerts on;
+- My account.
+
 ## Remaining
 
-- **R4 leftovers.** Selectable tiles (POS providers, AI providers, the channel picker) and the dialogs on Live video and Point of sale are still drawn by hand: the kit has no tile or dialog. Icon-only buttons (delete, copy, close) are hand-drawn at 44 px: the kit has no icon button. The non-`applyOnly` branch of `BrandingSettingsCard.tsx` is not mounted anywhere and was not touched.
-- **R5.** No SPORTS persona exists in the e2e mocks, so the venue paths (tab name, venue wording, the sports link, Live video first) are covered by jest only. Single-location hiding covers the places listed above, not every sentence in Settings.
-- **R7 (Emergency page)** — not touched, by instruction. It holds the last clickable pill in Settings.
-- **Compliance review** of the venue privacy wording and the school-worded statement (see R5).
-- **Wire `settings-audit` into CI** if the owner approves.
-- **One-word status wording** ("External", "Planned", "Overdue") is the model's choice; the owner may prefer other words. es and zh were not reviewed by a speaker.
-- The dashboard chrome around Settings (top bar, tab bar) has 36 px buttons; the check scopes to Settings content and does not cover them.
+- **Owner items.**
+  - Decision 2 (per-screen update controls) is held.
+  - Wiring `settings-audit` into CI.
+  - A compliance review of the venue privacy wording and the school-worded statement.
+  - The Emergency items listed under phase 3.
+  - The POS store-mapping panel for a single-location account (commerce logic).
+- **Emergency setup** ships only with the owner's go: a different-vendor review, then an on-glass drill on a bench screen.
+- **`PanicContentEditor`** is not on the kit (it is part of the Emergency surface).
+- **One-word status wording** ("External", "Planned", "Overdue") is the model's choice. es and zh were not reviewed by a speaker.
+- **"Update branding"** keeps its name because it opens the whole branding editor, not only the logo.
+- **The dashboard chrome around Settings** (top bar, tab bar, the closed side menu not being inert) is outside Settings and was not touched.
 
 ## Not verified
 
@@ -260,3 +355,4 @@ An independent review of phase 2b found two must-fix and six should-fix items. A
 - CI has not run on this branch. Only the settings-related e2e specs were run, not the whole e2e suite, and not `test:cross-browser`.
 - One WebKit run in each of two full passes failed with "WebKit encountered an internal error" on a `page.goto`, in a different test each time; the same tests then passed 3 of 3 and 4 of 4 on repeat. Whether master shows the same flake was not measured.
 - `eslint` is not clean in the shell files (refs read during render, set-state in effect) in the same style the files had before; web eslint is not a CI gate.
+- Phase 3: the e2e ran on the two branches merged together, not on each branch alone. Each branch alone passed `tsc` and the Settings jest scope. Nine phone screenshots were looked at; three were read closely (the POS dialog, AI and Emergency off).
