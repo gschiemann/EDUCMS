@@ -93,4 +93,19 @@ describe('the trigger and the all-clear reach the API at a stable URL, never thr
     expect(source).toContain('`${API_URL}/emergency/trigger`');
     expect(source).toContain('`${API_URL}/emergency/${encodeURIComponent(overrideIdForUrl)}/all-clear`');
   });
+
+  // 2026-12-05 (review) — the same-origin fallback is a ROUTE HANDLER at a
+  // fixed path, never a Server Action: its URL is the file's location.
+  it('the same-origin fallback is a route handler at the fixed path the send module names', () => {
+    const relay = fs.readFileSync(path.join(SRC, 'lib/emergency-relay.ts'), 'utf8');
+    expect(relay).toContain("export const EMERGENCY_RELAY_PATH = '/api/emergency/send';");
+    const routeFile = path.join(SRC, 'app/api/emergency/send/route.ts');
+    expect(fs.existsSync(routeFile)).toBe(true);
+    const route = fs.readFileSync(routeFile, 'utf8');
+    expect(isServerActionModule(route)).toBe(false);
+    expect(route).toMatch(/export async function POST\(/);
+    const { serverActions } = walk(routeFile);
+    expect(serverActions).toEqual([]);
+    expect(fs.readFileSync(path.join(SRC, 'lib/emergency-send.ts'), 'utf8')).toContain('EMERGENCY_RELAY_PATH,');
+  });
 });

@@ -20,9 +20,28 @@
  * Every result string, code and field is unchanged, so every surface routes
  * on them exactly as it did (the status first in the error string; a
  * connectivity failure contains "network"/"fetch").
+ *
+ * THE SAME-ORIGIN FALLBACK (2026-12-05, review). A browser that reaches the
+ * web origin but not the API host (a school web filter that blocks the API's
+ * domain) sent the alert through the web server while it was a Server
+ * Action. It still can: when the direct request fails at the NETWORK level
+ * (no HTTP response at all), the same request is sent ONCE more through
+ * `POST /api/emergency/send` on the web origin (`app/api/emergency/send`,
+ * contract in `emergency-relay.ts`), a route handler whose URL is the same
+ * for every build. The retry policy and the double-send analysis are at
+ * `relayAllowed` below.
  */
 import { API_URL } from '@/lib/api-url';
-import { fetchWithTimeout } from '@/lib/fetch-timeout';
+import { clog } from '@/lib/client-logger';
+import {
+  EMERGENCY_RELAY_PATH,
+  EMERGENCY_RELAY_REQUEST_HEADER,
+  EMERGENCY_RELAY_REQUEST_HEADER_VALUE,
+  EMERGENCY_RELAY_UPSTREAM_HEADER,
+  EMERGENCY_RELAY_UPSTREAM_UNREACHABLE,
+  type EmergencyRelayOp,
+} from '@/lib/emergency-relay';
+import { FetchTimeoutError, fetchWithTimeout } from '@/lib/fetch-timeout';
 // 2026-10-05 — alert targeting. The request bodies are built by pure helpers
 // so "All screens" (no `target`) is provably the exact body sent before
 // targeting existed (lib/__tests__/emergency-target.test.ts).
@@ -105,6 +124,177 @@ async function readJsonWithin(
   }
 }
 
+// The relay's own bound: its 12 s wait for the API plus its 3 s body read,
+// plus a margin, so the relay's verdict (the API's answer, or "could not reach
+// the API") arrives before the browser gives up on it.
+const EMERGENCY_RELAY_TIMEOUT_MS = EMERGENCY_FETCH_TIMEOUT_MS + EMERGENCY_BODY_READ_TIMEOUT_MS + 2000;
+
+/**
+ * True when `err` is a failure BEFORE any HTTP response: what `fetch` rejects
+ * with as a `TypeError` ("Failed to fetch" in Chromium, "Load failed" in
+ * WebKit, "NetworkError when attempting to fetch resource." in Gecko): DNS
+ * failure, connection refused or reset, a blocked host, a CORS refusal
+ * (including a refused preflight). NOT our own timeout (`FetchTimeoutError`,
+ * an `Error`): a request that timed out may already have reached the server,
+ * and is never retried.
+ */
+export function isNetworkLevelFailure(err: unknown): boolean {
+  if (err instanceof FetchTimeoutError) return false;
+  if (!err || typeof err !== 'object') return false;
+  const name = (err as { name?: unknown }).name;
+  if (name === 'AbortError' || name === 'FetchTimeoutError') return false;
+  return err instanceof TypeError || name === 'TypeError';
+}
+
+/**
+ * The server's own rule (`namedAlertId` in
+ * apps/api/src/emergency/tenant-alert-identity.ts): an id the client minted
+ * (`clear_<uuid>`) or the legacy `global_clear` names no alert.
+ */
+function isRealAlertId(id: string): boolean {
+  const v = id.trim();
+  return v.length > 0 && !v.startsWith('clear_') && v !== 'global_clear';
+}
+
+/**
+ * RETRY POLICY AND THE DOUBLE-SEND ANALYSIS (2026-12-05).
+ *
+ * WHEN. Only when the direct request failed at the network level
+ * (`isNetworkLevelFailure`). Never on an HTTP response of any status (the API
+ * answered: that answer is the verdict, 4xx and 5xx alike), and never on the
+ * direct request's own 12 s timeout (it may have reached the API and still be
+ * running there). Once: the relay is never retried.
+ *
+ * CAN IT SEND TWICE? On the network this exists for (a filter that blocks the
+ * API host), no: the trigger and the all-clear carry `Authorization` and a
+ * JSON body, so the browser must first get a CORS preflight through, and a
+ * blocked host, a DNS failure or a refused connection fails before the POST
+ * is ever sent. But a network-level failure does not PROVE the POST never
+ * arrived: a connection dropped after the request was written (a phone moving
+ * from Wi-Fi to cellular) also rejects with a TypeError. So each operation
+ * retries only where a duplicate is harmless, as the API handles it
+ * (apps/api/src/emergency/emergency.controller.ts):
+ *
+ *  • TRIGGER: always retried. The body names no alert id, so the API mints a
+ *    new `ovr_<uuid>`, and a second trigger of the same type and scope
+ *    REPLACES the first on its target (the tenant's one alert slot; for a
+ *    group or a screen, alert-stack.ts: "a new alert on the SAME target
+ *    replaces the old one rather than stacking on it"). Result: the same
+ *    alert, raised again; a second signed push, a second
+ *    TRIGGER_EMERGENCY(_DRILL) audit row and record email. The page keeps the
+ *    second id, which is the one the target now holds, so its all-clear ends
+ *    it. A drill retried after a live alert went up is refused (409), as any
+ *    drill is. The residual: if the first POST did land AND another operator
+ *    raised a DIFFERENT alert on the same target in the seconds before the
+ *    retry, the retry replaces it with this operator's type: last trigger
+ *    wins, as when an operator presses again by hand. An alert stays on the
+ *    glass either way; a trigger never releases one.
+ *  • ALL-CLEAR naming a REAL alert at tenant scope: retried. The tenant
+ *    all-clear is a compare-and-set on the alert's identity
+ *    (tenant-alert-identity.ts): if the first landed, the second finds the
+ *    tenant clear and changes nothing (a second CLEAR row and ALL_CLEAR push
+ *    to screens already clear); if a newer alert went up meanwhile, it is
+ *    refused 409 `ALERT_CHANGED` and ends nothing. (With the owner's kill
+ *    switch EMERGENCY_ALERT_IDENTITY_DISABLED set, that compare-and-set is
+ *    off and this case is as exposed as the next one.)
+ *  • ALL-CLEAR of a DRILL (`isDrill: true`): retried. The API lets it end
+ *    drill state only, never a live alert.
+ *  • ALL-CLEAR of a LIVE alert that names no real alert (`clear_<uuid>`), or
+ *    at group or screen scope: NOT retried. A `clear_<uuid>` is matched by
+ *    scope, not identity; and a group or screen all-clear whose alert is
+ *    already gone falls back to matching by scope (`matchedByAlert` false).
+ *    Either way, a duplicate that arrived after a NEWER alert on the same
+ *    target would end that newer alert. The page says the all-clear was NOT
+ *    sent; the alert stays on the glass (the safe direction) and can be ended
+ *    from a network that reaches the API.
+ */
+function relayAllowed(
+  op: EmergencyRelayOp,
+  opts: { namedAlert?: boolean; scopeType?: string; isDrill?: boolean },
+): boolean {
+  if (op === 'trigger') return true;
+  if (opts.isDrill === true) return true;
+  return opts.namedAlert === true && (opts.scopeType ?? 'tenant') === 'tenant';
+}
+
+const networkError = (msg: string) => `Network error reaching the server (fetch): ${msg}`;
+
+type SendOutcome = { ok: true; res: Response } | { ok: false; error: string };
+
+/**
+ * One emergency POST: straight to the API, then, only as `relayAllowed`
+ * says, once through the same-origin relay. Never throws. Logs which path
+ * carried it and why the direct one failed, to the client log (console plus
+ * the in-page ring buffer a bug report attaches; no network call of its own).
+ * Never logs the token or the body.
+ */
+async function sendEmergency(
+  op: EmergencyRelayOp,
+  directUrl: string,
+  token: string | undefined,
+  body: unknown,
+  relay: { allowed: boolean; alertId?: string },
+): Promise<SendOutcome> {
+  let directFailure: unknown;
+  try {
+    const res = await fetchWithTimeout(directUrl, emergencyPostInit(token, body), EMERGENCY_FETCH_TIMEOUT_MS);
+    clog.info('emergency', `${op} answered`, { via: 'direct', status: res.status });
+    return { ok: true, res };
+  } catch (err) {
+    directFailure = err;
+  }
+  const msg = directFailure instanceof Error ? directFailure.message : String(directFailure);
+  const reason = directFailure instanceof Error ? `${directFailure.name}: ${msg}` : msg;
+  if (!isNetworkLevelFailure(directFailure)) {
+    // Hung API (our own timeout) or anything else: no retry, reported as before.
+    clog.warn('emergency', `${op} direct send failed; not retried`, { via: 'direct', reason });
+    return { ok: false, error: networkError(msg) };
+  }
+  if (!relay.allowed) {
+    clog.warn('emergency', `${op} direct send failed at the network level; not retried (a duplicate could end a newer alert)`, {
+      via: 'direct',
+      reason,
+    });
+    return { ok: false, error: networkError(msg) };
+  }
+  clog.warn('emergency', `${op} direct send failed at the network level; retrying once through the web origin`, {
+    via: 'relay',
+    reason,
+  });
+  let res: Response;
+  try {
+    res = await fetchWithTimeout(
+      EMERGENCY_RELAY_PATH,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          [EMERGENCY_RELAY_REQUEST_HEADER]: EMERGENCY_RELAY_REQUEST_HEADER_VALUE,
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ op, ...(relay.alertId !== undefined ? { alertId: relay.alertId } : {}), body }),
+        credentials: 'omit',
+        cache: 'no-store',
+      },
+      EMERGENCY_RELAY_TIMEOUT_MS,
+    );
+  } catch (err) {
+    const m = err instanceof Error ? err.message : String(err);
+    clog.error('emergency', `${op} relay send failed too`, {
+      via: 'relay',
+      reason: err instanceof Error ? `${err.name}: ${m}` : m,
+    });
+    return { ok: false, error: networkError(`${msg}; through the web origin: ${m}`) };
+  }
+  if (res.headers?.get?.(EMERGENCY_RELAY_UPSTREAM_HEADER) === EMERGENCY_RELAY_UPSTREAM_UNREACHABLE) {
+    // The relay answered, but could not reach the API either: still NOT sent.
+    clog.error('emergency', `${op} relay could not reach the API`, { via: 'relay', status: res.status });
+    return { ok: false, error: networkError(`${msg}; the web origin could not reach the API either`) };
+  }
+  clog.info('emergency', `${op} answered`, { via: 'relay', status: res.status });
+  return { ok: true, res };
+}
+
 interface EmergencyPayload {
   schoolId: string;
   type: string;
@@ -135,22 +325,20 @@ export interface BroadcastEmergencyResult {
 }
 
 export async function broadcastEmergency(payload: EmergencyPayload): Promise<BroadcastEmergencyResult> {
-  let res: Response;
-  try {
-    res = await fetchWithTimeout(
-      `${API_URL}/emergency/trigger`,
-      emergencyPostInit(payload.token, emergencyTriggerBody(payload)),
-      EMERGENCY_FETCH_TIMEOUT_MS,
-    );
-  } catch (err) {
-    // Hung or unreachable API. No DB state is mutated until the API returns,
-    // so an abort here cannot leave an orphan trigger. Return a connectivity-
-    // flavored error (contains "network"/"fetch") so the /panic page routes to
-    // the "NOT broadcast — NOTIFY SECURITY MANUALLY" branch and the desktop
-    // modal surfaces its loud red "alert was NOT sent" banner.
-    const msg = err instanceof Error ? err.message : String(err);
-    return { success: false, error: `Network error reaching the server (fetch): ${msg}` };
-  }
+  // Hung or unreachable API (and, after a network-level failure, the relay
+  // too): a connectivity-flavored error (contains "network"/"fetch") so the
+  // /panic page routes to the "NOT broadcast — NOTIFY SECURITY MANUALLY"
+  // branch and the desktop modal surfaces its loud red "alert was NOT sent"
+  // banner.
+  const sent = await sendEmergency(
+    'trigger',
+    `${API_URL}/emergency/trigger`,
+    payload.token,
+    emergencyTriggerBody(payload),
+    { allowed: relayAllowed('trigger', {}) },
+  );
+  if (!sent.ok) return { success: false, error: sent.error };
+  const res = sent.res;
 
   if (!res.ok) {
     // The status stays first in the string (the surfaces route on "401"/"403"
@@ -249,17 +437,21 @@ export async function allClearEmergency(payload: {
       ? payload.overrideId
       : freshClearId();
 
-  let res: Response;
-  try {
-    res = await fetchWithTimeout(
-      `${API_URL}/emergency/${encodeURIComponent(overrideIdForUrl)}/all-clear`,
-      emergencyPostInit(payload.token, emergencyAllClearBody(payload)),
-      EMERGENCY_FETCH_TIMEOUT_MS,
-    );
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    return { success: false, error: `Network error reaching the server (fetch): ${msg}` };
-  }
+  // A real alert id, not one minted here: what makes a duplicate tenant
+  // all-clear a compare-and-set on the server (see `relayAllowed`).
+  const namedAlert = overrideIdForUrl === payload.overrideId && isRealAlertId(overrideIdForUrl);
+  const sent = await sendEmergency(
+    'all-clear',
+    `${API_URL}/emergency/${encodeURIComponent(overrideIdForUrl)}/all-clear`,
+    payload.token,
+    emergencyAllClearBody(payload),
+    {
+      allowed: relayAllowed('all-clear', { namedAlert, scopeType: payload.scopeType, isDrill: payload.isDrill }),
+      alertId: overrideIdForUrl,
+    },
+  );
+  if (!sent.ok) return { success: false, error: sent.error };
+  const res = sent.res;
 
   if (!res.ok) {
     // EMG-01 (2026-11-21) — a 409 `ALERT_CHANGED` means the alert this

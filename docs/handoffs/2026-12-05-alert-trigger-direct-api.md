@@ -13,11 +13,43 @@ Date: 2026-12-05 · Branch: `claude/alert-trigger-direct-api` · Model: Claude O
 - An all-clear that names no alert still mints `clear_<uuid>`. Where `crypto.randomUUID` is missing (a non-secure origin, an older browser), the id comes from `crypto.getRandomValues`.
 - Callers changed only their import: `apps/web/src/app/panic/page.tsx`, `apps/web/src/components/emergency/EmergencyTriggerModal.tsx`, `apps/web/src/components/layout/EmergencyOverlay.tsx`. The `apps/web/src/actions/` directory is gone; nothing imports it.
 - The panic-phone path (`/api/panic/*` route handlers, HttpOnly cookie, `SESSION_BFF_SECRET`) is untouched.
+- Review fix (same day): a same-origin fallback. When the direct request fails before any HTTP response, the same request is sent once more through `POST /api/emergency/send` (`apps/web/src/app/api/emergency/send/route.ts`, contract and validation in `apps/web/src/lib/emergency-relay.ts`). See "The same-origin fallback" below.
 - Comments only, outside the web app: `apps/api/src/emergency/tenant-alert-identity.ts` (the path of the client that mints `clear_<uuid>`), `apps/api/src/emergency/emergency.controller.ts` (what `requestIp` holds) and `docs/CSRF.md`.
 
-## Why direct to the API, not a same-origin route handler
+## Why direct to the API first
 
-The browser already holds the credential the action used. The action received the operator's bearer token as an argument from the page and forwarded it as `Authorization: Bearer`; it sent no cookie. The browser now sends that same header, with `credentials: 'omit'`, so the API receives what it received before. The API's CSRF middleware already passes any request that carries a bearer token, and the production CORS allowlist already admits the dashboard origin for bearer requests (the `GET /emergency/*` reads on the same pages prove it). A route handler under `app/api/` would also have a stable URL, but it would keep Vercel on the alert path and add a hop. No new periodic call: one POST per press, as before.
+The browser already holds the credential the action used. The action received the operator's bearer token as an argument from the page and forwarded it as `Authorization: Bearer`; it sent no cookie. The browser now sends that same header, with `credentials: 'omit'`, so the API receives what it received before. The API's CSRF middleware already passes any request that carries a bearer token, and the production CORS allowlist already admits the dashboard origin for bearer requests (the `GET /emergency/*` reads on the same pages prove it). Going direct keeps Vercel off the alert path in the common case and saves a hop. The route handler below covers the networks that cannot reach the API host. No new periodic call: one POST per press, as before, plus at most one fallback POST when the first never got an answer.
+
+## The same-origin fallback
+
+**Why.** An independent review found the regression in the first version of this branch: a browser that reaches the web origin but not the API host (a K-12 web filter that blocks the API domain, a captive network) used to send the alert through the web server, and with the direct send alone it failed. `/panic` deliberately carries on when `/users/me` cannot be reached (`apps/web/src/lib/panic-auth.ts`, `pass()`: offline or hung, a held token plus the cached user is enough to try), so such a browser does reach the send.
+
+**What.** `POST /api/emergency/send` on the web origin, a Next route handler. Its URL is the file's location, so it is the same for every build (a Server Action id is not; `emergency-send.stable-url.test.ts` pins that it is a route handler, not a `"use server"` module). It does what the action did, from the web server:
+
+- exactly two operations, `{ op: 'trigger', body }` → `POST <API>/emergency/trigger`, and `{ op: 'all-clear', alertId, body }` → `POST <API>/emergency/<alertId>/all-clear`. The upstream path is built by the relay from a fixed base (`INTERNAL_API_URL`, else `NEXT_PUBLIC_API_URL`, the base the action used); the id must match `^[A-Za-z0-9_-]{1,128}$`, so it cannot change the path; any other field, operation or shape is a 400 and nothing is sent; a body over 32 KiB is a 413. It is not a proxy of the API;
+- forwards only `Content-Type` and the caller's own `Authorization: Bearer` header. No cookie is read or forwarded, no other request header, and none of the API's response headers but its content type are copied back (a `Set-Cookie` cannot pass through);
+- the same 12 s bound for the API to answer and 3 s for its body; the API's status and body are passed through unchanged, the 409 `EMERGENCY_DRILL_BLOCKED_BY_LIVE_ALERT` and `ALERT_CHANGED` (with `currentAlert`) included. A body that stalls past 3 s passes the status on without a body, which every caller already reads as "no detail";
+- when the API cannot be reached or does not answer within 12 s, the relay answers 502 with `x-venueos-emergency-upstream: unreachable`, a header the API never sets, and the browser reports it as the connectivity failure it is ("NOT broadcast — notify security manually"), never as "failed: 502";
+- the same CSRF gate as the session and panic routes (`verifySameOriginRequest`: the `x-venueos-session: 1` header a cross-site form cannot send, and `Origin` equal to `Host`). The bearer is what authorizes; the API decides, as it did for the action.
+
+**When the browser uses it** (`apps/web/src/lib/emergency-send.ts`, `isNetworkLevelFailure` and `relayAllowed`). Only after the direct request failed at the network level: `fetch` rejected with a `TypeError` (DNS failure, connection refused or reset, a blocked host, a refused CORS preflight). Never after an HTTP response of any status, 4xx or 5xx: the API answered, and that is the verdict. Never after the direct request's own 12 s timeout: it may have reached the API and still be running. Once: the relay itself is never retried. The browser's bound on the relay is 17 s (its 12 s and 3 s, plus 2 s), so the relay's own verdict arrives first. Worst case for the operator: the direct failure, then 17 s.
+
+**Which path was used, and why.** Every send writes one line to the client log (`apps/web/src/lib/client-logger.ts`: the console and the in-page ring buffer the bug report attaches; no network call of its own): `[emergency] trigger answered { via: 'direct' | 'relay', status }`, and on a direct failure `{ via, reason: '<error name>: <message>' }` with whether it was retried. Never the token or the body. The relay logs one line per use on the web server: `[emergency-relay] op=… outcome=… status=…`.
+
+### Double-send analysis
+
+A network-level failure does not prove the POST never arrived. On the network the fallback exists for, it did not: the trigger and the all-clear carry `Authorization` and a JSON body, so the browser must first get a CORS preflight through, and a blocked host, a failed DNS lookup or a refused connection fails before the POST is sent. But a connection that drops after the request was written (a phone moving from Wi-Fi to cellular) also rejects with a `TypeError`, after the API may have acted. What a duplicate does, read from `apps/api/src/emergency/emergency.controller.ts`:
+
+| Operation | A duplicate on the API | Fallback |
+|---|---|---|
+| Trigger (live or drill, any scope) | The body names no alert id, so the API mints a new `ovr_<uuid>`; the second trigger of the same type and scope **replaces** the first on its target (the tenant's one alert slot; for a group or a screen, `alert-stack.ts`: a new alert on the same target replaces the old one rather than stacking). The same alert is raised again: a second signed push, a second `TRIGGER_EMERGENCY(_DRILL)` audit row, record email and webhook. The page keeps the second id, which is the one the target now holds, so its all-clear ends it. A drill retried after a live alert went up is refused 409, as any drill is. | Yes |
+| All-clear naming a real alert, tenant scope | A compare-and-set on the alert's identity (`tenant-alert-identity.ts`). If the first landed, the second finds the tenant clear and changes nothing but a second `CLEAR_EMERGENCY` row and an `ALL_CLEAR` push to screens already clear. If a newer alert went up in between, it is refused 409 `ALERT_CHANGED` with nothing ended. | Yes |
+| All-clear of a drill (`isDrill: true`), any scope | The API lets it end drill state only, never a live alert. | Yes |
+| All-clear of a live alert naming no real alert (`clear_<uuid>`, `global_clear`) | Matched by scope, not identity: a duplicate arriving after a newer alert on the same tenant would end that newer alert. | **No** |
+| All-clear of a live alert at group or screen scope | Matched by identity while the alert exists; once the first all-clear removed it, `matchedByAlert` is false and the API falls back to matching by scope, so a duplicate would end a newer alert aimed at the same group or screen. | **No** |
+
+So the fallback can never end a live alert it was not sent for. The two all-clears it does not retry fail as they did before this review ("NOT sent"); the alert stays on the glass, the safe direction, and can be ended from a network that reaches the API.
+
 
 ## Authorization: nothing widened
 
@@ -25,6 +57,7 @@ The browser already holds the credential the action used. The action received th
 - The request carries the same bearer and no cookie (`credentials: 'omit'`, pinned in `emergency-send.test.ts`).
 - The audit rows are written by the same API handlers. One visible difference: `requestIp`, where a row records it, is now the operator's address as the API resolves it, not the web server's.
 - One extra request: the browser sends a CORS preflight before the first POST (cached for an hour by the API's `maxAge`).
+- The fallback carries the same bearer and no cookie, through the same CSRF gate the session and panic routes use, to the same two API handlers. Audit rows of a send that went through it record the web server's address in `requestIp`, as every row did while the send was a Server Action. (Forwarding the operator's address with the gateway's shared secret, as the player gateway does, is possible; it was left out to keep this fix from touching a secret.)
 
 ## Evidence
 
@@ -48,8 +81,12 @@ Not run: the new stale-id E2E case against a build of the old code (it would nee
 
 ## Risk
 
-- A browser that cannot reach the API host directly (a network that blocks it but allows the web origin) now fails the send. Before, the send went through the web server. The same pages already read `/emergency/active` and `/users/me` from the API directly, so such a network was already broken for `/panic`.
-- `NEXT_PUBLIC_API_URL` must be set for the web build (it already must be: every dashboard call uses it).
+- **The trade, honestly.** Direct-only, a browser that reaches the web origin but not the API host could not send the alert, where the Server Action could. The first version of this handoff said such a network was "already broken for `/panic`"; that was wrong: `/panic` proceeds when `/users/me` is unreachable (`panic-auth.ts`), so the send was the first thing to fail. The same-origin fallback above now covers it: on such a network the alert, a tenant all-clear that names its alert, and every drill all-clear go through the web origin, as they did through the action.
+- **Not covered by the fallback, on such a network:** the all-clear of a live alert at group or screen scope, and of a live alert whose id the page does not know. Both fail "NOT sent" (the alert stays up); they are not retried because a duplicate could end a newer alert. Before this branch the action carried them. If that matters more than the duplicate risk, the API would need an idempotent all-clear (a client-minted request id) first.
+- **Duplicate trigger, the residual.** If a direct trigger did reach the API and only its answer was lost, AND another operator raised a different alert on the same target in the seconds before the retry, the retry replaces that alert with this operator's type: last trigger wins, as when an operator presses again by hand. An alert stays on the glass either way; nothing is released. With the owner's kill switch `EMERGENCY_ALERT_IDENTITY_DISABLED` set, the tenant all-clear's compare-and-set is off and a duplicate tenant all-clear is as exposed as the cases not retried.
+- **Latency on such a network:** the direct failure (normally immediate) plus up to 17 s for the relay, against 12 s plus 3 s for the action.
+- **Vercel back on the path, for the fallback only:** one function invocation per fallback send. Not a periodic call; `check-request-budget` is unchanged.
+- `NEXT_PUBLIC_API_URL` must be set for the web build (it already must be: every dashboard call uses it). The relay reads `INTERNAL_API_URL` first, as the action did.
 
 ## Validation (drill steps; bench screens, a test tenant, drills only, never a live alert)
 
@@ -58,6 +95,7 @@ Not run: the new stale-id E2E case against a build of the old code (it would nee
 3. End each drill from the overlay (CLEAR) and from `/panic` (hold to end). The screen returns to its content; Activity shows `CLEAR_EMERGENCY_DRILL`.
 4. Leave `/panic` and the dashboard open. Deploy any web change (or redeploy the web app without build cache). Without reloading, send a drill from each page, then end it. Both must work.
 5. On the same pages, sign out in another tab, then send a drill: the page must say sign-in is needed (one restore attempt, then the message), never "sent".
+6. The fallback. In the browser's developer tools, block the API host (Network → Block request domain), keep the web origin. On `/panic`, send a drill and end it. Both work; the network panel shows the blocked POST to the API host, then `POST /api/emergency/send` answered 201; the console shows `[emergency] trigger direct send failed at the network level; retrying once through the web origin` and `trigger answered { via: 'relay', status: 201 }`. Activity shows the two drill rows once each.
 
 ## Rollback
 

@@ -21,7 +21,12 @@ beforeEach(() => {
     json: async () => ({ success: true, overrideId: 'ovr_123' }),
   });
   (global as unknown as { fetch: typeof fetch }).fetch = fetchMock as unknown as typeof fetch;
+  // The sends log which path carried them (client log → console).
+  jest.spyOn(console, 'info').mockImplementation(() => undefined);
+  jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  jest.spyOn(console, 'error').mockImplementation(() => undefined);
 });
+afterEach(() => jest.restoreAllMocks());
 
 const sent = () => {
   const [url, init] = fetchMock.mock.calls[0];
@@ -69,10 +74,11 @@ describe('the transport (2026-12-05): the public API URL, the bearer only, no co
   });
 
   it('a network failure is reported as one ("network"/"fetch"), never thrown', async () => {
-    fetchMock.mockRejectedValueOnce(new TypeError('Load failed'));
+    // The direct send and its one same-origin retry both fail (2026-12-05).
+    fetchMock.mockRejectedValueOnce(new TypeError('Load failed')).mockRejectedValueOnce(new TypeError('Load failed'));
     await expect(broadcastEmergency({ schoolId: 't1', type: 'lockdown', triggeredBy: 'u1', token: 'tok' })).resolves.toEqual({
       success: false,
-      error: 'Network error reaching the server (fetch): Load failed',
+      error: 'Network error reaching the server (fetch): Load failed; through the web origin: Load failed',
     });
   });
 
@@ -342,5 +348,221 @@ describe('a response body that stalls is bounded (review round 3)', () => {
     fetchMock.mockResolvedValueOnce({ ok: true, status: 201, json: async () => ({ success: true, overrideId: 'ovr_7' }) });
     const p = broadcastEmergency({ schoolId: 't1', type: 'lockdown', triggeredBy: 'u1', token: 'tok' });
     expect(await settleWithin(p, 0)).toEqual({ success: true, overrideId: 'ovr_7' });
+  });
+});
+
+// 2026-12-05 (review) — the same-origin fallback. A browser that reaches the
+// web origin but not the API host retries ONCE through POST
+// /api/emergency/send, only after a failure BEFORE any HTTP response, and
+// only where a duplicate cannot end a newer alert (`relayAllowed`).
+describe('the same-origin fallback (2026-12-05)', () => {
+  const ok = (body: unknown, status = 201) => ({ ok: true, status, headers: new Headers(), json: async () => body });
+  const refused = (status: number, body: unknown = {}) => ({ ok: false, status, headers: new Headers(), json: async () => body });
+  const blocked = () => new TypeError('Failed to fetch');
+  const hung = (_u: string, init: RequestInit) =>
+    new Promise((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+    });
+  const relayCall = (n = 1) => {
+    const [url, init] = fetchMock.mock.calls[n];
+    return { url: String(url), init, sent: JSON.parse(String(init.body)) };
+  };
+  beforeEach(() => {
+    jest.spyOn(console, 'info').mockImplementation(() => undefined);
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('direct success: one request, to the API, no fallback', async () => {
+    fetchMock.mockResolvedValueOnce(ok({ success: true, overrideId: 'ovr_1' }));
+    await expect(broadcastEmergency({ schoolId: 't1', type: 'lockdown', triggeredBy: 'u1', token: 'tok' })).resolves.toEqual({
+      success: true,
+      overrideId: 'ovr_1',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toBe(`${API_URL}/emergency/trigger`);
+    expect(console.info).toHaveBeenCalledWith('[emergency]', 'trigger answered', { via: 'direct', status: 201 });
+  });
+
+  it('direct network failure → the trigger is sent once through /api/emergency/send, with the bearer and no cookie', async () => {
+    fetchMock
+      .mockRejectedValueOnce(blocked())
+      .mockResolvedValueOnce(ok({ success: true, overrideId: 'ovr_2', affectedScreenCount: 3 }));
+    await expect(
+      broadcastEmergency({
+        schoolId: 't1', type: 'lockdown', triggeredBy: 'u1', token: 'tok',
+        target: { scopeType: 'group', scopeId: 'g1' },
+      }),
+    ).resolves.toEqual({ success: true, overrideId: 'ovr_2', affectedScreenCount: 3 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const r = relayCall();
+    expect(r.url).toBe('/api/emergency/send');
+    expect(r.init.method).toBe('POST');
+    expect(r.init.credentials).toBe('omit');
+    expect(r.init.cache).toBe('no-store');
+    expect(r.init.headers).toEqual({ 'Content-Type': 'application/json', 'x-venueos-session': '1', Authorization: 'Bearer tok' });
+    // The exact body the direct request carried, wrapped with its operation.
+    expect(r.sent).toEqual({ op: 'trigger', body: JSON.parse(String(fetchMock.mock.calls[0][1].body)) });
+    // Logged: which path, and why the direct one failed.
+    expect(console.warn).toHaveBeenCalledWith(
+      '[emergency]',
+      'trigger direct send failed at the network level; retrying once through the web origin',
+      { via: 'relay', reason: 'TypeError: Failed to fetch' },
+    );
+    expect(console.info).toHaveBeenCalledWith('[emergency]', 'trigger answered', { via: 'relay', status: 201 });
+  });
+
+  it('the relay passes the API’s refusal through: a 409 keeps its status, reason and code', async () => {
+    fetchMock
+      .mockRejectedValueOnce(new TypeError('Load failed'))
+      .mockResolvedValueOnce(refused(409, { code: 'EMERGENCY_DRILL_BLOCKED_BY_LIVE_ALERT', message: 'A live alert is active.' }));
+    await expect(
+      broadcastEmergency({ schoolId: 't1', type: 'lockdown', triggeredBy: 'u1', token: 'tok', isDrill: true }),
+    ).resolves.toEqual({
+      success: false,
+      error: 'Emergency broadcast failed: 409 — A live alert is active.',
+      code: 'EMERGENCY_DRILL_BLOCKED_BY_LIVE_ALERT',
+    });
+  });
+
+  it.each([400, 401, 403, 404, 409, 429, 500, 502, 503])('a direct HTTP %i is the verdict: no fallback', async (status) => {
+    fetchMock.mockResolvedValueOnce(refused(status));
+    const res = await broadcastEmergency({ schoolId: 't1', type: 'lockdown', triggeredBy: 'u1', token: 'tok' });
+    expect(res).toEqual({ success: false, error: `Emergency broadcast failed: ${status}` });
+    fetchMock.mockResolvedValueOnce(refused(status));
+    const clr = await allClearEmergency({ schoolId: 't1', token: 'tok', overrideId: 'ovr_1' });
+    expect(clr).toMatchObject({ success: false, error: `All clear failed: ${status}` });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const [url] of fetchMock.mock.calls) expect(String(url)).not.toContain('/api/emergency/send');
+  });
+
+  it('the direct request’s own 12 s timeout is never retried (it may have reached the server)', async () => {
+    jest.useFakeTimers();
+    try {
+      fetchMock.mockImplementationOnce(hung);
+      let out: unknown = 'pending';
+      void broadcastEmergency({ schoolId: 't1', type: 'lockdown', triggeredBy: 'u1', token: 'tok' }).then((v) => {
+        out = v;
+      });
+      await jest.advanceTimersByTimeAsync(11_900);
+      expect(out).toBe('pending');
+      await jest.advanceTimersByTimeAsync(200);
+      expect(out).toEqual({
+        success: false,
+        error: expect.stringMatching(/^Network error reaching the server \(fetch\): Network timeout after 12000ms/),
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('a hung relay is cut off at its own bound (12 s + 3 s + 2 s) and reads as NOT sent', async () => {
+    jest.useFakeTimers();
+    try {
+      fetchMock.mockRejectedValueOnce(blocked()).mockImplementationOnce(hung);
+      let out: unknown = 'pending';
+      void broadcastEmergency({ schoolId: 't1', type: 'lockdown', triggeredBy: 'u1', token: 'tok' }).then((v) => {
+        out = v;
+      });
+      await jest.advanceTimersByTimeAsync(16_900);
+      expect(out).toBe('pending');
+      await jest.advanceTimersByTimeAsync(200);
+      expect(out).toEqual({
+        success: false,
+        error: expect.stringMatching(
+          /^Network error reaching the server \(fetch\): Failed to fetch; through the web origin: Network timeout after 17000ms/,
+        ),
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('the relay could not reach the API either: NOT sent, a connectivity error (never "failed: 502")', async () => {
+    fetchMock.mockRejectedValueOnce(blocked()).mockResolvedValueOnce({
+      ok: false,
+      status: 502,
+      headers: new Headers({ 'x-venueos-emergency-upstream': 'unreachable' }),
+      json: async () => ({}),
+    });
+    await expect(broadcastEmergency({ schoolId: 't1', type: 'lockdown', triggeredBy: 'u1', token: 'tok' })).resolves.toEqual({
+      success: false,
+      error: 'Network error reaching the server (fetch): Failed to fetch; the web origin could not reach the API either',
+    });
+  });
+
+  it('the relay request itself fails: NOT sent, both reasons in the error, exactly two requests', async () => {
+    fetchMock.mockRejectedValueOnce(blocked()).mockRejectedValueOnce(new TypeError('Load failed'));
+    await expect(broadcastEmergency({ schoolId: 't1', type: 'lockdown', triggeredBy: 'u1', token: 'tok' })).resolves.toEqual({
+      success: false,
+      error: 'Network error reaching the server (fetch): Failed to fetch; through the web origin: Load failed',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('an all-clear naming a real alert at tenant scope falls back, with its id', async () => {
+    fetchMock.mockRejectedValueOnce(blocked()).mockResolvedValueOnce(ok({ success: true }));
+    await expect(
+      allClearEmergency({ schoolId: 't1', token: 'tok', overrideId: 'ovr_9', scopeType: 'tenant', scopeId: 't1' }),
+    ).resolves.toEqual({ success: true });
+    expect(relayCall().sent).toEqual({ op: 'all-clear', alertId: 'ovr_9', body: { scopeType: 'tenant', scopeId: 't1' } });
+  });
+
+  it('the relay passes a 409 ALERT_CHANGED through with the newer alert', async () => {
+    fetchMock.mockRejectedValueOnce(blocked()).mockResolvedValueOnce(
+      refused(409, { code: 'ALERT_CHANGED', currentAlert: { alertId: 'ovr_l', scopeId: 't1', type: 'LOCKDOWN', isDrill: false } }),
+    );
+    await expect(allClearEmergency({ schoolId: 't1', token: 'tok', overrideId: 'ovr_hold' })).resolves.toEqual({
+      success: false,
+      error: 'All clear failed: 409',
+      code: 'ALERT_CHANGED',
+      currentAlertType: 'LOCKDOWN',
+      currentAlert: { alertId: 'ovr_l', scopeId: 't1', type: 'LOCKDOWN', isDrill: false },
+    });
+  });
+
+  it('an all-clear of a DRILL falls back at any scope, even without a real id (the API ends drill state only)', async () => {
+    fetchMock.mockRejectedValueOnce(blocked()).mockResolvedValueOnce(ok({ success: true }));
+    await allClearEmergency({ schoolId: 't1', token: 'tok', scopeType: 'group', scopeId: 'g1', isDrill: true });
+    const r = relayCall();
+    expect(r.sent.op).toBe('all-clear');
+    expect(r.sent.alertId).toMatch(/^clear_/);
+    // The same minted id on both attempts.
+    expect(String(fetchMock.mock.calls[0][0])).toBe(`${API_URL}/emergency/${r.sent.alertId}/all-clear`);
+    expect(r.sent.body).toEqual(JSON.parse(String(fetchMock.mock.calls[0][1].body)));
+  });
+
+  it.each([
+    ['names no alert (clear_<uuid>)', { schoolId: 't1', token: 'tok' }],
+    ['names the legacy global_clear', { schoolId: 't1', token: 'tok', overrideId: 'global_clear' }],
+    ['is aimed at a group', { schoolId: 't1', token: 'tok', overrideId: 'ovr_g', scopeType: 'group' as const, scopeId: 'g1' }],
+    ['is aimed at one screen', { schoolId: 't1', token: 'tok', overrideId: 'ovr_d', scopeType: 'device' as const, scopeId: 's1' }],
+  ])('a LIVE all-clear that %s is NOT retried (a duplicate could end a newer alert)', async (_label, payload) => {
+    fetchMock.mockRejectedValueOnce(blocked());
+    await expect(allClearEmergency(payload)).resolves.toEqual({
+      success: false,
+      error: 'Network error reaching the server (fetch): Failed to fetch',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(console.warn).toHaveBeenCalledWith(
+      '[emergency]',
+      'all-clear direct send failed at the network level; not retried (a duplicate could end a newer alert)',
+      { via: 'direct', reason: 'TypeError: Failed to fetch' },
+    );
+  });
+
+  it('a failure that is not network-level (not a TypeError) is not retried', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('something else'));
+    await broadcastEmergency({ schoolId: 't1', type: 'lockdown', triggeredBy: 'u1', token: 'tok' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('no token: the relay request carries no Authorization either', async () => {
+    fetchMock.mockRejectedValueOnce(blocked()).mockResolvedValueOnce(refused(401));
+    await broadcastEmergency({ schoolId: 't1', type: 'lockdown', triggeredBy: 'u1' });
+    expect(relayCall().init.headers).toEqual({ 'Content-Type': 'application/json', 'x-venueos-session': '1' });
   });
 });

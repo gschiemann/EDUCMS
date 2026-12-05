@@ -35,7 +35,7 @@ const TARGETS = {
 /** One emergency POST as the API received it. */
 interface Sent {
   auth: string | undefined;
-  body: any;
+  body: unknown;
   /** All-clears only: the id in `/emergency/<id>/all-clear`. */
   overrideId?: string;
 }
@@ -289,6 +289,82 @@ test.describe('/panic — all screens, a group, or one screen', () => {
     await expect.poll(() => world.clears.length).toBe(1);
     expect(world.clears[0]).toMatchObject({ auth: 'Bearer e2e-token', body: { scopeType: 'tenant', scopeId: TENANT } });
     expect(world.actionPosts).toEqual([]);
+  });
+
+  // 2026-12-05 (review) — a network that reaches the web origin but not the
+  // API host (a school web filter that blocks the API's domain). The direct
+  // POSTs to the API are aborted at the network level; the page retries each
+  // ONCE through the same-origin relay, POST /api/emergency/send. Here the
+  // relay is answered as the API would answer it, so what is checked is the
+  // browser's half: the relay request (op, id, the exact body, the bearer,
+  // the CSRF header, no cookie) and that /panic sends and clears.
+  test('the API host is blocked: /panic still sends the alert and its all-clear through the same-origin relay', async ({ page, context, baseURL }) => {
+    const world = await setUp(page);
+    await context.addCookies([{ name: 'venueos_rm', value: '1', url: baseURL! }]);
+    const direct: string[] = [];
+    await page.route(/api\.invalid\/api\/v1\/emergency\/(trigger|[^/]+\/all-clear)$/, (route) => {
+      direct.push(route.request().url());
+      return route.abort('blockedbyclient');
+    });
+    const relayed: Array<{ op: string; alertId?: string; body: unknown; auth?: string; csrf?: string; cookie?: string }> = [];
+    await page.route('**/api/emergency/send', async (route) => {
+      const req = route.request();
+      const sent = JSON.parse(req.postData() || '{}');
+      const headers = await req.allHeaders();
+      relayed.push({ ...sent, auth: headers['authorization'], csrf: headers['x-venueos-session'], cookie: headers['cookie'] });
+      const json = (body: unknown) => route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(body) });
+      if (sent.op === 'trigger') {
+        world.triggers.push({ auth: headers['authorization'], body: sent.body });
+        world.active = [{ alertId: null, scopeType: 'tenant', scopeId: TENANT, targetName: 'Lincoln High', tenantId: TENANT, tenantName: 'Lincoln High', type: 'LOCKDOWN', severity: 'CRITICAL', screenCount: 24, showingCount: null, triggeredAt: null }];
+        return json({ success: true, overrideId: 'ovr_relay' });
+      }
+      world.clears.push({ auth: headers['authorization'], body: sent.body, overrideId: sent.alertId });
+      world.active = [];
+      return json({ success: true });
+    });
+    await page.goto('/panic');
+    await expect(page.getByTestId('emergency-target-label')).toHaveText('All screens (24)');
+
+    await hold(page, page.getByRole('button', { name: /Trigger Lockdown emergency/ }));
+    await expect(page.getByTestId('panic-sent-summary')).toHaveText('Lockdown on all 24 screens');
+    expect(direct).toEqual(['http://api.invalid/api/v1/emergency/trigger']);
+    expect(relayed).toHaveLength(1);
+    expect(relayed[0]).toEqual({ op: 'trigger', body: allScreensBody('lockdown'), auth: 'Bearer e2e-token', csrf: '1', cookie: undefined });
+
+    await page.getByTestId('panic-back-to-panel').click();
+    const banner = page.getByTestId('panic-active-alerts');
+    await expect(banner).toBeVisible();
+    await banner.click();
+    await expect(page.getByTestId('panic-alerts-sheet')).toBeVisible();
+    await hold(page, page.getByTestId('panic-hold-to-end'));
+    await expect.poll(() => world.clears.length).toBe(1);
+    expect(direct).toEqual(['http://api.invalid/api/v1/emergency/trigger', 'http://api.invalid/api/v1/emergency/ovr_relay/all-clear']);
+    // The all-clear names the alert the relay's trigger answered with: a
+    // tenant compare-and-set on the server, so a duplicate can end nothing newer.
+    expect(relayed[1]).toEqual({ op: 'all-clear', alertId: 'ovr_relay', body: { scopeType: 'tenant', scopeId: TENANT }, auth: 'Bearer e2e-token', csrf: '1', cookie: undefined });
+    expect(world.triggers).toHaveLength(1);
+    expect(world.actionPosts).toEqual([]);
+  });
+
+  // The relay is the real route handler of this production build: the
+  // browser's request passes its same-origin gate, it reaches for the API
+  // (an unroutable host in this suite) and says it could not, and the page
+  // then tells the operator the alert was NOT sent — never "sent".
+  test('the API host is blocked and the relay cannot reach the API either: /panic says NOT broadcast', async ({ page }) => {
+    const world = await setUp(page);
+    await page.route(/api\.invalid\/api\/v1\/emergency\/trigger$/, (route) => route.abort('blockedbyclient'));
+    await page.goto('/panic');
+    await expect(page.getByTestId('emergency-target-label')).toHaveText('All screens (24)');
+
+    const relay = page.waitForResponse((r) => r.url().endsWith('/api/emergency/send'), { timeout: 30_000 });
+    await hold(page, page.getByRole('button', { name: /Trigger Lockdown emergency/ }));
+    const res = await relay;
+    expect(res.status()).toBe(502);
+    expect(res.headers()['x-venueos-emergency-upstream']).toBe('unreachable');
+    // The connectivity branch: "NOT broadcast — notify security manually".
+    await expect(page.getByRole('paragraph').filter({ hasText: /Could not reach the server\. NOTIFY SECURITY MANUALLY/ })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('panic-sent-summary')).toHaveCount(0);
+    expect(world.triggers).toEqual([]);
   });
 
   test('after the send, the page says where the alert went and how many screens confirmed it', async ({ page }, testInfo) => {
