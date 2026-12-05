@@ -310,9 +310,9 @@ describe('signing-in and emergency-broadcast articles match the product', () => 
     expect(page).toMatch(/\[durationMin, setDurationMin\] = useState\('5'\)/);
     expect(en).toContain('from 1 to 120 minutes. The default is 5');
     // Media uses the selected duration; the API's one-hour fallback still
-    // exists for other callers. Staff SOS retains its thirty-minute default.
+    // exists for other callers. A staff SOS sent before sending one was
+    // turned off (2026-12-05) kept its thirty-minute expiry.
     expect(api).toMatch(/new Date\(Date\.now\(\) \+ 60 \* 60 \* 1000\); \/\/ 1 hr default/);
-    expect(api).toMatch(/new Date\(Date\.now\(\) \+ 30 \* 60 \* 1000\); \/\/ 30 min/);
     // (2026-11-01: the minutes come from durationMinutesFor — a preset or the typed number.)
     expect(page).toMatch(/expiresAt: Math\.floor\(Date\.now\(\) \/ 1000\) \+ minutesToSend\(\) \* 60/);
     expect(page).toMatch(/durationMinutesFor\(durationPreset, Number\(durationMin\)\)/);
@@ -333,15 +333,21 @@ describe('signing-in and emergency-broadcast articles match the product', () => 
     expect(page).not.toMatch(/LiveDrillSwitch/);
     expect(en).toContain('no **LIVE | DRILL** switch');
     // Audit actions named in the article are the ones the controller writes.
-    for (const action of ['BROADCAST_TEXT', 'MEDIA_ALERT', 'SOS_TRIGGER', 'CLEAR_EMERGENCY_MESSAGE']) {
+    for (const action of ['BROADCAST_TEXT', 'MEDIA_ALERT', 'CLEAR_EMERGENCY_MESSAGE']) {
       expect(api).toContain(`action: '${action}'`);
       for (const body of bodies('emergency-broadcast')) expect(body).toContain(`\`${action}\``);
     }
+    // `SOS_TRIGGER` rows exist from before sending an SOS was turned off; the
+    // controller no longer writes them, and the article says so.
+    expect(api).not.toContain(`action: 'SOS_TRIGGER'`);
+    for (const body of bodies('emergency-broadcast')) expect(body).toContain('`SOS_TRIGGER`');
+    expect(en).toContain('(entries from before sending an SOS was turned off)');
   });
 
-  it('says plainly that no screen in the product sends an SOS yet', () => {
-    // If a web surface starts calling the SOS endpoint, this goes red: update
-    // the "Staff SOS and voice notes" section in all three languages.
+  it('says plainly that an SOS cannot be sent, and nothing in the product tries to', () => {
+    // 2026-12-05 — POST /emergency/sos refuses every caller (410). If a web
+    // surface starts calling it, or the route comes back, this goes red:
+    // update the "Staff SOS and voice notes" section in all three languages.
     const callers: string[] = [];
     const walk = (dir: string) => {
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -352,7 +358,9 @@ describe('signing-in and emergency-broadcast articles match the product', () => 
     };
     walk(path.join(process.cwd(), 'src'));
     expect(callers).toEqual([]);
-    expect(article('emergency-broadcast').body).toMatch(/there is no button yet[^.]*to send an SOS or record a voice note/);
+    expect(article('emergency-broadcast').body).toContain('Sending one is turned off: the server refuses every request to send an SOS');
+    const api = repo('api', 'src', 'emergency', 'emergency.controller.ts');
+    expect(api).toMatch(/@Post\('sos'\)[\s\S]{0,400}?throw new GoneException\(/);
   });
 });
 
