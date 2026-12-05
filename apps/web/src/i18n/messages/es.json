@@ -5122,7 +5122,8 @@
       "modalSubtitle": "La IA escribe 3 opciones. Elige una y edítala si hace falta.",
       "needCopy": "¿Necesitas texto? Deja que la IA escriba 3 opciones.",
       "needTicker": "¿Necesitas una línea para el rótulo? La IA redacta 3.",
-      "needQuotes": "¿Necesitas citas nuevas? La IA escribe 3 opciones."
+      "needQuotes": "¿Necesitas citas nuevas? La IA escribe 3 opciones.",
+      "hourlyLimit": "Has alcanzado el límite de IA de esta hora. Vuelve a intentarlo en unos minutos."
     },
     "includedFooter": "IA incluida en tu plan"
   },

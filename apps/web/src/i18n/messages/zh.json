@@ -5122,7 +5122,8 @@
       "modalSubtitle": "AI 会写出 3 个选项。选一个，需要时再修改。",
       "needCopy": "需要文案？让 AI 写 3 个选项。",
       "needTicker": "需要滚动字幕？AI 起草 3 条。",
-      "needQuotes": "需要新的名言？AI 写 3 个选项。"
+      "needQuotes": "需要新的名言？AI 写 3 个选项。",
+      "hourlyLimit": "本小时的 AI 使用次数已达上限。请几分钟后再试。"
     },
     "includedFooter": "您的套餐已包含 AI"
   },

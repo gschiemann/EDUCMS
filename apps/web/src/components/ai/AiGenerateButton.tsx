@@ -450,7 +450,8 @@ function AiGenerateModal({
       } else if (/rejected|re-enter/i.test(msg)) {
         setError(msg); // BYOK key invalid/expired — server message is actionable
       } else if (status === 429 || /hourly AI cap|rate.?limit/i.test(msg)) {
-        setError('Hit the hourly AI cap for this tenant. Try again in a bit, or upgrade for a higher cap.');
+        // No plan raises the hourly cap, so the message offers no upgrade.
+        setError(tAi('sparkle.hourlyLimit'));
       } else if (/empty response/i.test(msg)) {
         setError(msg); // model truncated — server message says how to fix
       } else if (status === 503 && msg) {
