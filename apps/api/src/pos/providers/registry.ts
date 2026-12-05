@@ -65,6 +65,24 @@ export interface PosConnector {
   normalizeStoreId?(raw: string): string | null;
 }
 
+/** True when this deploy holds the provider's OAuth app credentials
+ *  ({PREFIX}_CLIENT_ID and {PREFIX}_CLIENT_SECRET). One answer for the
+ *  authorize route and for the provider list the tiles read, so a tile never
+ *  offers a sign-in the route will refuse. */
+export function posOAuthConfigured(envPrefix: string): boolean {
+  return !!(process.env[`${envPrefix}_CLIENT_ID`] && process.env[`${envPrefix}_CLIENT_SECRET`]);
+}
+
+/** Square and Clover talk to their sandbox unless SQUARE_ENV / CLOVER_ENV is
+ *  exactly 'production' (providers/square.ts, providers/clover.ts). True when
+ *  that provider is on its sandbox, where a real merchant cannot sign in;
+ *  undefined for providers with no such switch. */
+export function posOAuthSandbox(providerId: string): boolean | undefined {
+  if (providerId === 'square') return process.env.SQUARE_ENV !== 'production';
+  if (providerId === 'clover') return process.env.CLOVER_ENV !== 'production';
+  return undefined;
+}
+
 function tryOrNull(fn: () => string): string | null {
   try { const v = fn(); return v || null; } catch { return null; }
 }

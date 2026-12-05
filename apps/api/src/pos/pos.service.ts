@@ -19,7 +19,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { POS_PROVIDERS, getPosProvider, type PosConnectionDto } from '@cms/api-types';
 import { sealCredentials, openCredentials } from '../streaming/creds-cipher';
 import { type CatalogSnapshot } from './providers/square';
-import { getConnector, type PosConnector } from './providers/registry';
+import { getConnector, posOAuthConfigured, posOAuthSandbox, type PosConnector } from './providers/registry';
 import { isPosCredentialRejection, isPosRefreshRejection, posReconnectReason } from './pos-sync-retry';
 import { MenuService } from './menu.service';
 import { discoverToastRestaurants, parseToastCredentials, toastMenusChanged } from './providers/toast';
@@ -57,23 +57,33 @@ export class PosService {
 
   // ─── Catalog ──────────────────────────────────────────────────────
   listProviders() {
-    return POS_PROVIDERS.map((p) => ({
-      id: p.id,
-      name: p.name,
-      scope: p.scope,
-      integrationTier: p.integrationTier,
-      blurb: p.blurb,
-      iconEmoji: p.iconEmoji,
-      iconUrl: p.iconUrl,
-      auth: p.auth,
-      docsUrl: p.docsUrl,
-      websiteUrl: p.websiteUrl,
-      pricingNote: p.pricingNote,
-      bestFor: p.bestFor,
-      capabilities: p.capabilities,
-      salesLedOnly: p.salesLedOnly,
-      tierReason: p.tierReason,
-    }));
+    return POS_PROVIDERS.map((p) => {
+      // Self-serve sign-in is real only when this deploy holds the provider's
+      // OAuth app (and, for Square / Clover, points at the live service). The
+      // tile reads these instead of promising "Set up yourself" regardless.
+      const connector = getConnector(p.id);
+      const selfServeOAuth = p.auth === 'oauth2' && p.integrationTier === 'DIRECT' && !!connector;
+      return {
+        id: p.id,
+        name: p.name,
+        scope: p.scope,
+        integrationTier: p.integrationTier,
+        blurb: p.blurb,
+        iconEmoji: p.iconEmoji,
+        iconUrl: p.iconUrl,
+        auth: p.auth,
+        docsUrl: p.docsUrl,
+        websiteUrl: p.websiteUrl,
+        pricingNote: p.pricingNote,
+        bestFor: p.bestFor,
+        capabilities: p.capabilities,
+        salesLedOnly: p.salesLedOnly,
+        tierReason: p.tierReason,
+        ...(selfServeOAuth && connector
+          ? { oauthConfigured: posOAuthConfigured(connector.envPrefix), oauthSandbox: posOAuthSandbox(p.id) }
+          : {}),
+      };
+    });
   }
 
   /**
