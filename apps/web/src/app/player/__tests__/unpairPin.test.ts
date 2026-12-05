@@ -5,8 +5,14 @@
  */
 import {
   PIN_PAD_CLOSED,
+  UNPAIR_DEFAULT_OFF_STORAGE_KEY,
   UNPAIR_PIN_STORAGE_KEY,
+  blockedReasonFor,
   decideUnpairAnswer,
+  readManifestUnpairDefaultOff,
+  readStoredUnpairDefaultOff,
+  unpairMode,
+  writeStoredUnpairDefaultOff,
   pinPadKeyFor,
   readManifestUnpairPin,
   readStoredUnpairPin,
@@ -46,7 +52,7 @@ describe('the manifest flag', () => {
 });
 
 describe('the decision after the server call', () => {
-  it('NO PIN known = today: every answer proceeds (offline, 5xx, 401, a throttle 429, 2xx)', () => {
+  it('LEGACY (not gated: the kill switch, no PIN) = the old order: every answer proceeds (offline, 5xx, 401, a throttle 429, 2xx)', () => {
     for (const a of [{ kind: 'network' } as const, http(500), http(401), http(429), http(200), http(404)]) {
       expect(decideUnpairAnswer(a, false)).toEqual({ kind: 'proceed' });
     }
@@ -62,6 +68,57 @@ describe('the decision after the server call', () => {
     expect(decideUnpairAnswer({ kind: 'network' }, true)).toEqual({ kind: 'unreachable' });
     expect(decideUnpairAnswer(http(503), true)).toEqual({ kind: 'unreachable' });
     expect(decideUnpairAnswer(http(429), true)).toEqual({ kind: 'pin-locked', retryAfterSeconds: null });
+  });
+});
+
+// 2026-12-05 — no PIN set: the on-screen unpair is closed by default.
+describe('no PIN set — closed by default (rule 5)', () => {
+  it('the mode: a PIN known → pin; otherwise server-first unless the manifest says the default is off', () => {
+    expect(unpairMode(true, false)).toBe('pin');
+    expect(unpairMode(true, true)).toBe('pin');
+    expect(unpairMode(false, false)).toBe('server-first');
+    expect(unpairMode(false, true)).toBe('legacy');
+  });
+
+  it('server-first: offline, a 5xx and a bare throttle are refusals — nothing is torn down — and a 2xx / 401 proceed', () => {
+    expect(decideUnpairAnswer({ kind: 'network' }, true)).toEqual({ kind: 'unreachable' });
+    expect(decideUnpairAnswer(http(502), true)).toEqual({ kind: 'unreachable' });
+    expect(decideUnpairAnswer(http(200), true)).toEqual({ kind: 'proceed' });
+    expect(decideUnpairAnswer(http(401), true)).toEqual({ kind: 'proceed' });
+  });
+
+  it('SCREEN_UNPAIR_PIN_NOT_SET is its own refusal in every mode, never a proceed', () => {
+    for (const gated of [true, false]) {
+      expect(decideUnpairAnswer(http(403, 'SCREEN_UNPAIR_PIN_NOT_SET'), gated)).toEqual({ kind: 'pin-not-set' });
+    }
+  });
+
+  it('which notice: not-set, unreachable (offline, 5xx, a bare throttle); a PIN refusal is the keypad’s', () => {
+    const n = (a: UnpairServerAnswer) => blockedReasonFor(decideUnpairAnswer(a, true), a);
+    expect(n(http(403, 'SCREEN_UNPAIR_PIN_NOT_SET'))).toBe('not-set');
+    expect(n({ kind: 'network' })).toBe('unreachable');
+    expect(n(http(500))).toBe('unreachable');
+    expect(n(http(429))).toBe('unreachable');
+    expect(n(http(403, 'SCREEN_UNPAIR_PIN_REQUIRED'))).toBeNull();
+    expect(n(http(429, 'SCREEN_UNPAIR_PIN_LOCKED', { retryAfterSeconds: 60 }))).toBeNull();
+  });
+
+  it('the kill-switch flag: a normal manifest states it, an emergency manifest never moves it, it persists', () => {
+    expect(readManifestUnpairDefaultOff(false, { unpairPinDefault: 'off' })).toBe(true);
+    expect(readManifestUnpairDefaultOff(true, { playlists: [] })).toBe(false);
+    expect(readManifestUnpairDefaultOff(true, { unpairPinDefault: true })).toBe(false);
+    expect(readManifestUnpairDefaultOff(true, { isEmergency: true })).toBe(true);
+    expect(readManifestUnpairDefaultOff(false, null)).toBe(false);
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+    writeStoredUnpairDefaultOff(storage, true);
+    expect(store.get(UNPAIR_DEFAULT_OFF_STORAGE_KEY)).toBe('1');
+    expect(readStoredUnpairDefaultOff(storage)).toBe(true);
+    writeStoredUnpairDefaultOff(storage, false);
+    expect(readStoredUnpairDefaultOff(storage)).toBe(false);
+    const broken = { getItem: () => { throw new Error('x'); }, setItem: () => { throw new Error('x'); }, removeItem: () => { throw new Error('x'); } };
+    expect(readStoredUnpairDefaultOff(broken)).toBe(false);
+    expect(() => writeStoredUnpairDefaultOff(broken, true)).not.toThrow();
   });
 });
 

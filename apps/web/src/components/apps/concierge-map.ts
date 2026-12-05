@@ -114,6 +114,72 @@ export function resolveConciergeSuggestions(
   return out.slice(0, opts?.limit ?? 4); // keep the row small — a pinned strip, not a second grid
 }
 
+// ─── Detected business systems → their connection (2026-12-05) ────────────
+//
+// Discover also recognises the systems a customer runs their business on —
+// point of sale, reservations, online giving, the school's SIS, sports data,
+// class booking — and grades each one honestly (`status` AVAILABLE with a
+// routable `connectHref`, or COMING_SOON with none). None of them is an App
+// Library tile, so the resolver above drops them. This one turns them into
+// "Connect Toast" links to the settings page that connects them, or into an
+// honest "there's no direct connection for it yet" — never a dead button.
+
+/** The discover/describe fields this resolver needs (a subset of ConciergeProviderCandidate). */
+export interface ConciergeConnectionCandidateLike {
+  id: string;
+  name: string;
+  category: string;
+  status: 'AVAILABLE' | 'COMING_SOON';
+  connectHref: string | null;
+}
+
+/** Candidate categories that are business systems (not App Library content). */
+const CONNECTION_CATEGORIES: ReadonlySet<string> = new Set([
+  'pos', 'reservations', 'giving', 'sis', 'sports-data', 'fitness',
+]);
+/** Streaming candidates that are sports systems rather than a video to show. */
+const CONNECTION_IDS: ReadonlySet<string> = new Set(['nfhs']);
+
+/** Discovery rule id → POS catalog id, so the link opens that provider's connect form (`?connect=`). */
+const POS_CONNECT_ID: Record<string, string> = {
+  square: 'square',
+  toast: 'toast',
+  clover: 'clover',
+  lightspeed: 'lightspeed-retail',
+  shopify: 'shopify-pos',
+};
+
+export interface DetectedConnection {
+  id: string;
+  name: string;
+  /** Tenant-scoped settings link that connects it; null when there is no connection to offer. */
+  href: string | null;
+}
+
+export function resolveConciergeConnections(
+  candidates: ReadonlyArray<ConciergeConnectionCandidateLike>,
+  tenantSlug: string | null | undefined,
+  opts?: { limit?: number },
+): DetectedConnection[] {
+  const out: DetectedConnection[] = [];
+  const seen = new Set<string>();
+  for (const c of candidates) {
+    if (!c || seen.has(c.id)) continue;
+    if (!CONNECTION_CATEGORIES.has(c.category) && !CONNECTION_IDS.has(c.id)) continue;
+    seen.add(c.id);
+    let href: string | null = null;
+    // Only a real settings route, scoped to this organisation, becomes a link.
+    if (c.status === 'AVAILABLE' && c.connectHref && c.connectHref.startsWith('/settings/') && tenantSlug) {
+      const pos = POS_CONNECT_ID[c.id];
+      href = `/${tenantSlug}${c.connectHref}${pos ? `?connect=${encodeURIComponent(pos)}` : ''}`;
+    }
+    out.push({ id: c.id, name: c.name || c.id, href });
+  }
+  // Connectable first: the row leads with what the customer can do now.
+  out.sort((a, b) => Number(!!b.href) - Number(!!a.href));
+  return out.slice(0, opts?.limit ?? 6);
+}
+
 // ─── Onboarding → Apps panel handoff (task #265, 2026-07-01) ──────────────
 //
 // The onboarding "Your apps, ready to go" step (apps/web/src/app/onboarding/

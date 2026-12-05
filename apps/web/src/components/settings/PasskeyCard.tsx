@@ -465,12 +465,12 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
         )}
 
         {atLimit && supported && (
-          <p className="text-[12px] text-slate-400">{t('passkeys.atLimit', { max })}</p>
+          <p className="text-[12px] text-slate-500">{t('passkeys.atLimit', { max })}</p>
         )}
 
         {/* ── The list ─────────────────────────────────────────────── */}
         {isLoading ? (
-          <div className="flex items-center gap-2 text-xs text-slate-400">
+          <div className="flex items-center gap-2 text-xs text-slate-500">
             <Loader2 className="w-4 h-4 animate-spin" /> {t('passkeys.loading')}
           </div>
         ) : hasPasskeys ? (
@@ -592,7 +592,7 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
             })}
           </ul>
         ) : supported === false ? null : (
-          <p className="text-[12px] text-slate-400">{t('passkeys.emptyState')}</p>
+          <p className="text-[12px] text-slate-500">{t('passkeys.emptyState')}</p>
         )}
 
         {/* Once a passkey exists the authenticator app is optional. Say so —
@@ -603,7 +603,7 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
             the operator's own deliberate click (MfaCard, below, still owns
             that control). */}
         {hasPasskeys && totpOn && (
-          <p className="text-[12px] text-slate-400 leading-relaxed">
+          <p className="text-[12px] text-slate-500 leading-relaxed">
             {t('passkeys.mayDisableTotp')}
           </p>
         )}

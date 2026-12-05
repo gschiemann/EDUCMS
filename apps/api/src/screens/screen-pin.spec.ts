@@ -8,6 +8,12 @@
  * forgotten-PIN recovery path); the admin lifecycle (set, change, clear, audit
  * rows, never the PIN or hash in a response or an audit row); and the
  * manifest flag (absent when unset).
+ *
+ * 2026-12-05 — with NO PIN set the on-screen unpair is closed by default
+ * (403 SCREEN_UNPAIR_PIN_NOT_SET) outside the 24 h install window and a
+ * REPAIR_REQUIRED credential; kill switch SCREEN_UNPAIR_PIN_DEFAULT_DISABLED.
+ * A device unpair that lands tells the former tenant's admins (bell + the
+ * customer alert email path), after the commit.
  */
 jest.mock('../security/required-secret', () => ({
   requireSecret: (_n: string, o?: { devFallback?: string }) => o?.devFallback ?? 'test_secret',
@@ -21,7 +27,9 @@ import {
   SCREEN_PIN_AUDIT_WINDOW_MS,
   SCREEN_PIN_FIRST_LOCK_MS,
   SCREEN_PIN_MAX_LOCK_MS,
+  SCREEN_UNPAIR_INSTALL_WINDOW_MS,
   ScreenPinAttemptLimiter,
+  noPinUnpairAllowance,
   hashScreenPin,
   manifestUnpairPin,
   normalizeScreenPin,
@@ -139,17 +147,26 @@ function harness(world: World) {
   client.$transaction = jest.fn(async (fn: any) => fn(client));
   const prisma: any = { client };
   const redis: any = { publish: jest.fn(), sismember: jest.fn().mockResolvedValue(false), mirrorRevokedTokenDurable: jest.fn().mockResolvedValue(undefined) };
-  const controller = new ScreensController(prisma, redis, {} as any, {} as any, { syncSubscriptionQuantity: jest.fn().mockResolvedValue(undefined) } as any, {} as any);
+  const notifications: any = { notify: jest.fn().mockResolvedValue({}) };
+  const customerAlerts: any = { recordScreenUnpaired: jest.fn() };
+  const controller = new ScreensController(
+    prisma, redis, {} as any, {} as any, { syncSubscriptionQuantity: jest.fn().mockResolvedValue(undefined) } as any, {} as any,
+    undefined, undefined, notifications, customerAlerts,
+  );
   // Device auth is its own, separately tested gate (device-auth.spec.ts):
   // here the caller IS the screen's device.
   (controller as any).deviceAuth = jest.fn(async () => ({ ok: true, token: 'tok' }));
   (controller as any).notifySync = jest.fn();
-  return { controller, prisma, audit, updates, deletes };
+  return { controller, prisma, audit, updates, deletes, notifications, customerAlerts };
 }
 
-const screenRow = (id: string, tenantId: string | null) => ({
-  id, tenantId, name: `Hall ${id}`, deviceFingerprint: `fp-${id}`, pairingCode: 'ABC123', credentialEpoch: 1,
+/** Paired long before the install window: the everyday screen on a wall. */
+const LONG_AGO = new Date('2026-01-05T12:00:00Z');
+const screenRow = (id: string, tenantId: string | null, pairedAt: Date | null = LONG_AGO) => ({
+  id, tenantId, name: `Hall ${id}`, deviceFingerprint: `fp-${id}`, pairingCode: 'ABC123', credentialEpoch: 1, pairedAt, authState: 'PROVEN' as string | null,
 });
+/** The notices run on a later turn of the event loop. */
+const settle = () => new Promise((r) => setImmediate(r));
 
 function world(): World {
   return {
@@ -169,19 +186,151 @@ async function refusal(p: Promise<unknown>) {
   throw new Error('expected a refusal');
 }
 
-describe('POST /screens/unpair/:fp — device-initiated, PIN-gated', () => {
-  it('PIN UNSET (tenant B): unchanged — unpairs with no body at all, no extra audit row', async () => {
+/** Tenant B's screen paired `ago` ms before now. */
+function freshB(ago = 60 * 60_000): World {
+  const w = world();
+  w.screens.b1.pairedAt = new Date(Date.now() - ago);
+  return w;
+}
+
+describe('POST /screens/unpair/:fp — no PIN set: closed by default (2026-12-05)', () => {
+  const saved = process.env.SCREEN_UNPAIR_PIN_DEFAULT_DISABLED;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.SCREEN_UNPAIR_PIN_DEFAULT_DISABLED;
+    else process.env.SCREEN_UNPAIR_PIN_DEFAULT_DISABLED = saved;
+    screenPinAttempts.reset();
+  });
+
+  it('PIN UNSET, paired long ago: 403 SCREEN_UNPAIR_PIN_NOT_SET, nothing written, one refusal audit row, no notice', async () => {
     const h = harness(world());
+    const r = await refusal(h.controller.deviceInitiatedUnpair('fp-b1', req()));
+    expect(r.status).toBe(403);
+    expect(r.body).toMatchObject({ code: 'SCREEN_UNPAIR_PIN_NOT_SET' });
+    expect(h.updates).toHaveLength(0);
+    expect(h.prisma.client.schedule.deleteMany).not.toHaveBeenCalled();
+    expect(h.audit).toHaveLength(1);
+    expect(h.audit[0]).toMatchObject({ tenantId: 'tenant-b', action: 'SCREEN_UNPAIR_PIN_REFUSED', targetId: 'b1', userId: null });
+    expect(JSON.parse(h.audit[0].details)).toMatchObject({ reason: 'not-set', ip: '10.0.0.9' });
+    await settle();
+    expect(h.notifications.notify).not.toHaveBeenCalled();
+    expect(h.customerAlerts.recordScreenUnpaired).not.toHaveBeenCalled();
+  });
+
+  it('PIN UNSET: a stray pin in the body opens nothing', async () => {
+    const h = harness(world());
+    const r = await refusal(h.controller.deviceInitiatedUnpair('fp-b1', req(), { pin: '0000' }));
+    expect(r.body).toMatchObject({ code: 'SCREEN_UNPAIR_PIN_NOT_SET' });
+  });
+
+  it('PIN UNSET, never stamped as paired (pairedAt null) or stamped in the future: refused', async () => {
+    const w = world();
+    w.screens.b1.pairedAt = null;
+    expect((await refusal(harness(w).controller.deviceInitiatedUnpair('fp-b1', req()))).body).toMatchObject({ code: 'SCREEN_UNPAIR_PIN_NOT_SET' });
+    const f = world();
+    f.screens.b1.pairedAt = new Date(Date.now() + 3 * 60 * 60_000);
+    expect((await refusal(harness(f).controller.deviceInitiatedUnpair('fp-b1', req()))).body).toMatchObject({ code: 'SCREEN_UNPAIR_PIN_NOT_SET' });
+  });
+
+  it('PIN UNSET, inside the install window: unpairs, the audit row names the screen, the tenant and how', async () => {
+    const h = harness(freshB());
     const res = await h.controller.deviceInitiatedUnpair('fp-b1', req());
     expect(res).toMatchObject({ ok: true, screenId: 'b1' });
     expect(h.updates[0].data).toMatchObject({ tenantId: null, status: 'PENDING' });
     expect(h.audit.map((a) => a.action)).toEqual(['SCREEN_UNPAIRED_BY_DEVICE']);
+    expect(h.audit[0]).toMatchObject({ tenantId: 'tenant-b', targetType: 'Screen', targetId: 'b1' });
+    expect(JSON.parse(h.audit[0].details)).toMatchObject({ unpairVia: 'install-window', previousTenantId: 'tenant-b', ip: '10.0.0.9' });
   });
 
-  it('PIN UNSET: a stray pin in the body changes nothing', async () => {
-    const h = harness(world());
-    await expect(h.controller.deviceInitiatedUnpair('fp-b1', req(), { pin: '0000' })).resolves.toMatchObject({ ok: true });
+  it('the install window ends at 24 h', async () => {
+    const r = await refusal(harness(freshB(SCREEN_UNPAIR_INSTALL_WINDOW_MS + 1000)).controller.deviceInitiatedUnpair('fp-b1', req()));
+    expect(r.body).toMatchObject({ code: 'SCREEN_UNPAIR_PIN_NOT_SET' });
   });
+
+  it('PIN UNSET, credential already marked REPAIR_REQUIRED: never stranded — unpairs', async () => {
+    const w = world();
+    w.screens.b1.authState = 'REPAIR_REQUIRED';
+    const h = harness(w);
+    await expect(h.controller.deviceInitiatedUnpair('fp-b1', req())).resolves.toMatchObject({ ok: true });
+    expect(JSON.parse(h.audit[0].details)).toMatchObject({ unpairVia: 'repair-required' });
+  });
+
+  it('kill switch SCREEN_UNPAIR_PIN_DEFAULT_DISABLED=1: the old ungated unpair, and the manifest says so', async () => {
+    process.env.SCREEN_UNPAIR_PIN_DEFAULT_DISABLED = '1';
+    const h = harness(world());
+    await expect(h.controller.deviceInitiatedUnpair('fp-b1', req())).resolves.toMatchObject({ ok: true });
+    expect(JSON.parse(h.audit[0].details)).toMatchObject({ unpairVia: 'default-off' });
+    expect(manifestUnpairPin({ screenPinSetAt: null })).toEqual({ unpairPinDefault: 'off' });
+    // A PIN tenant is unaffected by the switch.
+    expect(manifestUnpairPin({ screenPinSetAt: new Date() })).toEqual({ unpairPinRequired: true });
+    expect((await refusal(h.controller.deviceInitiatedUnpair('fp-a1', req()))).body).toMatchObject({ code: 'SCREEN_UNPAIR_PIN_REQUIRED' });
+  });
+
+  it('noPinUnpairAllowance reads only its inputs', () => {
+    const now = Date.parse('2026-12-05T12:00:00Z');
+    const env = {} as NodeJS.ProcessEnv;
+    expect(noPinUnpairAllowance({ pairedAt: new Date(now - 1000) }, now, env)).toBe('install-window');
+    expect(noPinUnpairAllowance({ pairedAt: new Date(now - SCREEN_UNPAIR_INSTALL_WINDOW_MS) }, now, env)).toBeNull();
+    expect(noPinUnpairAllowance({ pairedAt: 'garbage' }, now, env)).toBeNull();
+    expect(noPinUnpairAllowance({ pairedAt: null, authState: 'REPAIR_REQUIRED' }, now, env)).toBe('repair-required');
+    expect(noPinUnpairAllowance({ pairedAt: null }, now, { SCREEN_UNPAIR_PIN_DEFAULT_DISABLED: 'yes' } as any)).toBe('default-off');
+    expect(noPinUnpairAllowance({ pairedAt: null }, now, { SCREEN_UNPAIR_PIN_DEFAULT_DISABLED: '0' } as any)).toBeNull();
+  });
+});
+
+describe('POST /screens/unpair/:fp — the admins are told (2026-12-05)', () => {
+  it('a device unpair rings the bell for the former tenant and queues the alert email, after the commit', async () => {
+    const h = harness(freshB());
+    await h.controller.deviceInitiatedUnpair('fp-b1', req());
+    // Never awaited by the route: nothing has gone out on the same turn.
+    expect(h.notifications.notify).not.toHaveBeenCalled();
+    await settle();
+    expect(h.notifications.notify).toHaveBeenCalledTimes(1);
+    expect(h.notifications.notify).toHaveBeenCalledWith(expect.objectContaining({
+      tenantId: 'tenant-b',
+      kind: 'INFO',
+      title: 'A screen was unpaired from its on-screen menu',
+      body: 'Hall b1 was unpaired from its on-screen menu. It no longer receives emergency alerts or content until it is paired again from Screens.',
+      link: '/screens',
+    }));
+    expect(h.customerAlerts.recordScreenUnpaired).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 'tenant-b', screenId: 'b1', screenName: 'Hall b1' }));
+  });
+
+  it('with a PIN: the correct PIN unpairs and the admins are told too', async () => {
+    const h = harness(world());
+    await h.controller.deviceInitiatedUnpair('fp-a1', req(), { pin: PIN_A });
+    await settle();
+    expect(h.notifications.notify).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 'tenant-a' }));
+    expect(JSON.parse(h.audit[0].details)).toMatchObject({ unpairVia: 'pin' });
+  });
+
+  it('a failing bell or email never fails the unpair', async () => {
+    const h = harness(freshB());
+    h.notifications.notify.mockRejectedValue(new Error('db down'));
+    h.customerAlerts.recordScreenUnpaired.mockImplementation(() => { throw new Error('mail down'); });
+    await expect(h.controller.deviceInitiatedUnpair('fp-b1', req())).resolves.toMatchObject({ ok: true });
+    await settle();
+    await settle();
+  });
+
+  it('an already-unpaired screen tells nobody', async () => {
+    const w = world();
+    w.screens.b1.tenantId = null;
+    const h = harness(w);
+    await h.controller.deviceInitiatedUnpair('fp-b1', req());
+    await settle();
+    expect(h.notifications.notify).not.toHaveBeenCalled();
+  });
+
+  it('the audit row is part of the unpair: if it cannot be written, the unpair fails and no one is told', async () => {
+    const h = harness(freshB());
+    h.prisma.client.auditLog.create.mockRejectedValue(new Error('insert failed'));
+    await expect(h.controller.deviceInitiatedUnpair('fp-b1', req())).rejects.toThrow('insert failed');
+    await settle();
+    expect(h.notifications.notify).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /screens/unpair/:fp — device-initiated, PIN-gated', () => {
 
   it('an already-unpaired screen stays idempotent even in a PIN tenant world', async () => {
     const w = world();
@@ -227,6 +376,8 @@ describe('POST /screens/unpair/:fp — device-initiated, PIN-gated', () => {
     for (let i = 0; i < SCREEN_PIN_ATTEMPTS_PER_LOCK; i++) {
       await refusal(h.controller.deviceInitiatedUnpair('fp-a1', req(), { pin: '0000' }));
     }
+    // B has no PIN; inside its install window it unpairs regardless of A's lock.
+    h.prisma.client.screen.findUnique.mockImplementationOnce(async () => screenRow('b1', 'tenant-b', new Date()));
     await expect(h.controller.deviceInitiatedUnpair('fp-b1', req())).resolves.toMatchObject({ ok: true, screenId: 'b1' });
     expect(h.prisma.client.tenantScreenPin.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: 'tenant-b' } }));
   });

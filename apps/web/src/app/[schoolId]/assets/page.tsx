@@ -1330,7 +1330,7 @@ export default function AssetsPage() {
               the tooltip, and the drop overlay appears only while dragging. */}
           {!isViewer && (
             <p
-              className="hidden md:block text-xs text-slate-400 mt-1"
+              className="hidden md:block text-xs text-slate-500 mt-1"
               data-testid="upload-hint"
               title={t('assetsLib.supportedCopy', { video: formatUploadCap(videoUploadLimitBytes()), ...uploadFormatsCopy() })}
             >

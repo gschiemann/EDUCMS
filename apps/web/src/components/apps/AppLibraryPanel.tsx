@@ -44,10 +44,12 @@ import { AppConfigForm } from './AppConfigForm';
 import { addAppZone, appWidgetType } from './app-zone';
 import { useDraggable } from '@dnd-kit/core';
 import {
-  resolveConciergeSuggestions, readOnboardingConciergeSuggestions,
+  resolveConciergeSuggestions, readOnboardingConciergeSuggestions, resolveConciergeConnections,
+  type DetectedConnection,
   type SuggestedApp,
 } from './concierge-map';
 import { ConciergeSuggestionRow, ConciergeDescribeIntake, AppIcon } from './ConciergeAppSuggestions';
+import { ConciergeConnections } from './ConciergeConnections';
 import { BRAND_COLORS } from './brand-icons';
 import { useAppStore } from '@/lib/store';
 import {
@@ -60,7 +62,7 @@ import {
  *  this every remount would re-fire the (rate-limited, 20/hr) discover
  *  call against the same unchanged website. Keyed by sourceUrl so a
  *  branding change (rare) still gets a fresh discover. */
-let __conciergeDiscoverCache: { sourceUrl: string; suggestions: SuggestedApp[] } | null = null;
+let __conciergeDiscoverCache: { sourceUrl: string; suggestions: SuggestedApp[]; connections?: DetectedConnection[] } | null = null;
 
 export function AppLibraryPanel() {
   const tApps = useTranslations('builderApps');
@@ -133,6 +135,12 @@ export function AppLibraryPanel() {
     }
     return [];
   });
+  // 2026-12-05 — business systems discover recognised (POS, reservations, giving, SIS, sports):
+  // a link to connect each, or an honest "no connection yet". Not carried by the onboarding handoff.
+  const activeTenant = useAppStore((s) => s.activeTenant);
+  const [connections, setConnections] = useState<DetectedConnection[]>(() =>
+    sourceUrl && __conciergeDiscoverCache?.sourceUrl === sourceUrl ? __conciergeDiscoverCache.connections ?? [] : [],
+  );
   const [conciergeDismissed, setConciergeDismissed] = useState(false);
   const [describeSuggestions, setDescribeSuggestions] = useState<SuggestedApp[] | null>(null);
 
@@ -145,6 +153,7 @@ export function AppLibraryPanel() {
     if (!sourceUrl) return;
     if (__conciergeDiscoverCache?.sourceUrl === sourceUrl) {
       setSuggestions(__conciergeDiscoverCache.suggestions);
+      setConnections(__conciergeDiscoverCache.connections ?? []);
       return;
     }
     let alive = true;
@@ -153,8 +162,12 @@ export function AppLibraryPanel() {
       {
         onSuccess: (res) => {
           const resolved = resolveConciergeSuggestions(res.candidates || [], res.ownLinks || {});
-          __conciergeDiscoverCache = { sourceUrl, suggestions: resolved };
-          if (alive) setSuggestions(resolved);
+          const found = resolveConciergeConnections(res.candidates || [], activeTenant);
+          __conciergeDiscoverCache = { sourceUrl, suggestions: resolved, connections: found };
+          if (alive) {
+            setSuggestions(resolved);
+            setConnections(found);
+          }
         },
         // Discover failures are non-fatal by design (matches the backend's
         // own "candidates: []" degrade) — the grid below is unaffected;
@@ -178,6 +191,8 @@ export function AppLibraryPanel() {
       {
         onSuccess: (res) => {
           setDescribeSuggestions(resolveConciergeSuggestions(res.candidates || [], res.ownLinks || {}));
+          const found = resolveConciergeConnections(res.candidates || [], activeTenant);
+          if (found.length) setConnections(found);
         },
       },
     );
@@ -291,6 +306,8 @@ export function AppLibraryPanel() {
             onDismiss={() => setConciergeDismissed(true)}
           />
         )}
+
+        {!conciergeDismissed && <ConciergeConnections connections={connections} compact />}
 
         <p className="text-xs text-slate-500" data-testid="apps-how-to">
           {tApps('howTo')}

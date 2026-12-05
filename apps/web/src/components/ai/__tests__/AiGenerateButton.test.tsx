@@ -37,7 +37,7 @@ jest.mock('@/hooks/use-tenant-copy', () => ({
   useTenantCopy: () => ({ vertical: 'K12' }),
 }));
 
-import { AiGenerateButton, __resetAiStatusCacheForTests } from '../AiGenerateButton';
+import { AiGenerateButton, __resetAiStatusCacheForTests, intentPlaceholderKey } from '../AiGenerateButton';
 
 async function renderButton(onPick = jest.fn()) {
   await act(async () => {
@@ -192,5 +192,38 @@ describe('AiGenerateButton — discoverability (§3)', () => {
     const overlay = await screen.findByTestId('ai-plan-overlay');
     expect(overlay).toHaveTextContent("AI isn't on your plan");
     expect(screen.queryByText(/included AI is used up/i)).toBeNull();
+  });
+});
+
+// 2026-12-05 — the example in the box fits the customer: a school asking for a quote is not shown a
+// gym prompt, and a bar asking for an announcement is not shown a school one.
+describe('AiGenerateButton — the example fits the customer type', () => {
+  beforeEach(() => {
+    apiFetch.mockReset();
+    __resetAiStatusCacheForTests();
+  });
+
+  it('intentPlaceholderKey picks the vertical group; unknown industry is general', () => {
+    expect(intentPlaceholderKey('quote', 'K12')).toBe('quote.school');
+    expect(intentPlaceholderKey('quote', 'WORSHIP')).toBe('quote.worship');
+    expect(intentPlaceholderKey('announcement', 'BAR')).toBe('announcement.food');
+    expect(intentPlaceholderKey('ticker', 'FASHION')).toBe('ticker.retail');
+    expect(intentPlaceholderKey('quote', 'GYM')).toBe('quote.fitness');
+    expect(intentPlaceholderKey('quote', 'K12', false)).toBe('quote.general');
+    expect(intentPlaceholderKey('quote', 'SOMETHING_NEW')).toBe('quote.general');
+    expect(intentPlaceholderKey('menu_item', 'K12')).toBe('menu_item');
+  });
+
+  it('a school opening the quote sparkle sees a school example, not a gym one', async () => {
+    apiFetch.mockImplementation((path: string) =>
+      Promise.resolve(path === '/ai/key' ? { usage: { source: 'platform', used: 0, cap: 200, resetAt: null } } : null),
+    );
+    await act(async () => {
+      render(<AiGenerateButton intent="quote" onPick={jest.fn()} />);
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /AI/i }));
+    const box = await screen.findByRole('textbox');
+    expect(box.getAttribute('placeholder')).toMatch(/middle school students/);
+    expect(box.getAttribute('placeholder')).not.toMatch(/cardio/i);
   });
 });
