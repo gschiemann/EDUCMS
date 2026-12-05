@@ -8,6 +8,9 @@
  *   Field       label, control, help, error — wired for screen readers
  *   TextInput / TextArea / SelectInput   the controls a Field holds
  *   ToggleRow   a switch with its label and help; applies at once
+ *   IconButton  an icon-only button: 44 px, and a name it cannot go without
+ *   Tile        one option among several (a provider, a model maker, a channel)
+ *   Dialog      the one modal: focus trap, Escape, focus returned, aria-modal
  *   SettingsKitScope   sets the primary colour for everything inside it
  *
  * RULES THE KIT HOLDS SO A PAGE CANNOT BREAK THEM
@@ -42,13 +45,16 @@ import {
   type ComponentType,
   type CSSProperties,
   type InputHTMLAttributes,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
+  type RefObject,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react';
 import Link from 'next/link';
-import { Loader2 } from 'lucide-react';
+import { CheckCircle2, Loader2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useOverlayLock } from '@/hooks/use-overlay-lock';
 import { useGuardedNavigate } from './inside-shell';
 
 type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
@@ -410,6 +416,366 @@ export function ToggleRow({
           />
         </span>
       </button>
+    </div>
+  );
+}
+
+// ── IconButton ───────────────────────────────────────────────────────
+
+export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'aria-label' | 'children' | 'className'> {
+  /**
+   * The button's name, already translated ("Remove Main feed", "Copy entity
+   * ID"). Required: an icon alone says nothing to a screen reader. It is the
+   * `aria-label`, and the tooltip a mouse sees.
+   */
+  label: string;
+  icon: IconType;
+  /** `danger` for remove / disconnect: red on hover, never filled. */
+  tone?: 'neutral' | 'danger';
+  /** Shows a spinner in place of the icon and blocks a second press. */
+  loading?: boolean;
+  className?: string;
+}
+
+const ICON_BUTTON_BASE =
+  'inline-grid shrink-0 place-items-center rounded-[10px] text-slate-500 transition-colors ' +
+  // 44 × 44 wherever a finger is the pointer; 36 only for a mouse at desktop width.
+  'w-11 h-11 pointer-fine:md:w-9 pointer-fine:md:h-9 ' +
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-slate-400 ' +
+  'disabled:cursor-not-allowed disabled:opacity-50';
+
+const ICON_BUTTON_TONE = {
+  neutral: 'hover:bg-slate-100 hover:text-slate-900',
+  danger: 'hover:bg-red-50 hover:text-red-700',
+} as const;
+
+/** An icon-only button: a 44 px target and a name it cannot be drawn without. */
+export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
+  { label, icon: Icon, tone = 'neutral', loading, disabled, type, className, title, ...rest },
+  ref,
+) {
+  return (
+    <button
+      ref={ref}
+      type={type ?? 'button'}
+      aria-label={label}
+      title={title ?? label}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      className={cn(ICON_BUTTON_BASE, ICON_BUTTON_TONE[tone], className)}
+      {...rest}
+    >
+      {loading ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : <Icon className="w-4 h-4" aria-hidden />}
+    </button>
+  );
+});
+
+// ── Tile ─────────────────────────────────────────────────────────────
+
+export type TileTagTone = 'neutral' | 'success' | 'warning' | 'info';
+
+const TILE_TAG_TONE: Record<TileTagTone, string> = {
+  neutral: 'bg-slate-100 text-slate-700',
+  success: 'bg-emerald-50 text-emerald-800',
+  warning: 'bg-amber-50 text-amber-800',
+  info: 'bg-indigo-50 text-indigo-800',
+};
+
+export interface TileTag {
+  label: string;
+  tone?: TileTagTone;
+}
+
+interface TileContent {
+  title: ReactNode;
+  description?: ReactNode;
+  /** A small picture at the start: an emoji or an icon element. */
+  media?: ReactNode;
+  /** Read-only facts about the option ("Self-serve", "Real-time"). Never pressable. */
+  tags?: readonly TileTag[];
+  /**
+   * Shown after the option, OUTSIDE the pressable part: a link that must not
+   * also select the tile ("Get a key").
+   */
+  footer?: ReactNode;
+  /**
+   * `done` — this option is already in place (connected, picked): a check,
+   * and the tile cannot be pressed again. `muted` — information only.
+   */
+  state?: 'default' | 'done' | 'muted';
+  testId?: string;
+  className?: string;
+}
+
+export interface TileButtonProps extends TileContent {
+  kind?: 'button';
+  onClick: () => void;
+  disabled?: boolean;
+  /** A trailing icon for an action tile (a plus to add, an arrow to open). */
+  actionIcon?: IconType;
+}
+
+export interface TileRadioProps extends TileContent {
+  kind: 'radio';
+  name: string;
+  value: string;
+  checked: boolean;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+}
+
+const TILE_FRAME =
+  'relative flex flex-col rounded-[12px] border bg-white transition-colors ' +
+  'focus-within:ring-2 focus-within:ring-offset-1 focus-within:ring-slate-400';
+
+const TILE_PRESS = 'flex w-full min-h-[44px] items-start gap-3 p-3.5 text-left rounded-[12px] focus-visible:outline-none';
+
+function TileBody({ title, description, media, tags, trailing }: Pick<TileContent, 'title' | 'description' | 'media' | 'tags'> & { trailing?: ReactNode }) {
+  return (
+    <>
+      {media != null && (
+        <span aria-hidden className="shrink-0 grid place-items-center w-9 h-9 rounded-[10px] bg-slate-100 text-[18px] leading-none">
+          {media}
+        </span>
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px] leading-[18px] font-semibold text-slate-900">{title}</span>
+        {description && <span className="mt-0.5 block text-[12px] leading-[17px] text-slate-500 line-clamp-2">{description}</span>}
+        {tags && tags.length > 0 && (
+          <span className="mt-2 flex flex-wrap gap-1.5">
+            {tags.map((tag) => (
+              <span key={tag.label} className={cn('inline-flex items-center rounded-[6px] px-1.5 py-0.5 text-[12px] leading-[16px] font-medium', TILE_TAG_TONE[tag.tone ?? 'neutral'])}>
+                {tag.label}
+              </span>
+            ))}
+          </span>
+        )}
+      </span>
+      {trailing}
+    </>
+  );
+}
+
+/**
+ * One option among several, drawn as a tile: a provider to connect, a model
+ * maker to pick, a channel to add.
+ *
+ *   kind="button" (default)  pressing it does something (opens a dialog,
+ *                             adds the channel). `state="done"` disables it.
+ *   kind="radio"              one choice in a group; a real radio input, so
+ *                             arrow keys move between the tiles of a group.
+ *
+ * The whole tile is the target (at least 44 px). Tags are read-only words,
+ * never pills to press; a link that must not select the tile goes in
+ * `footer`, outside the pressable part.
+ */
+export function Tile(props: TileButtonProps | TileRadioProps) {
+  const { title, description, media, tags, footer, state = 'default', testId, className } = props;
+  const selected = props.kind === 'radio' && props.checked;
+  const frame = cn(
+    TILE_FRAME,
+    state === 'done'
+      ? 'border-emerald-200 bg-emerald-50/60'
+      : state === 'muted'
+        ? 'border-slate-200 bg-slate-50'
+        : selected
+          ? 'border-[var(--settings-primary,var(--brand-primary))] ring-1 ring-[var(--settings-primary,var(--brand-primary))]'
+          : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50/60',
+    className,
+  );
+  const doneMark = state === 'done' ? <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-600" aria-hidden /> : null;
+
+  if (props.kind === 'radio') {
+    return (
+      <div className={frame} data-testid={testId} data-selected={selected ? 'true' : undefined}>
+        <label className={cn(TILE_PRESS, props.disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer')}>
+          <input
+            type="radio"
+            className="sr-only"
+            name={props.name}
+            value={props.value}
+            checked={props.checked}
+            disabled={props.disabled}
+            onChange={() => props.onChange(props.value)}
+          />
+          <TileBody
+            title={title}
+            description={description}
+            media={media}
+            tags={tags}
+            trailing={selected ? <CheckCircle2 className="w-5 h-5 shrink-0 text-[var(--settings-primary,var(--brand-primary))]" aria-hidden /> : doneMark}
+          />
+        </label>
+        {footer && <div className="px-3.5 pb-2 -mt-1">{footer}</div>}
+      </div>
+    );
+  }
+
+  const ActionIcon = props.actionIcon;
+  return (
+    <div className={frame} data-testid={testId}>
+      <button
+        type="button"
+        onClick={props.onClick}
+        disabled={props.disabled || state === 'done'}
+        className={cn(TILE_PRESS, 'disabled:cursor-default')}
+      >
+        <TileBody
+          title={title}
+          description={description}
+          media={media}
+          tags={tags}
+          trailing={doneMark ?? (ActionIcon ? <ActionIcon className="w-5 h-5 shrink-0 text-slate-400" aria-hidden /> : null)}
+        />
+      </button>
+      {footer && <div className="px-3.5 pb-2 -mt-1">{footer}</div>}
+    </div>
+  );
+}
+
+// ── Dialog ───────────────────────────────────────────────────────────
+
+const DIALOG_FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+
+function dialogFocusable(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(DIALOG_FOCUSABLE)).filter(
+    // Not by layout box: hidden parts of a dialog are `hidden` or unmounted
+    // here, and a layout test would find nothing under jsdom.
+    (el) => !el.closest('[hidden], [inert], [aria-hidden="true"]'),
+  );
+}
+
+export interface DialogProps {
+  /** The dialog's heading, already translated. It names the dialog. */
+  title: ReactNode;
+  /** One line under the title; read with the name. */
+  description?: ReactNode;
+  /** A small picture beside the title (an emoji or an icon element). */
+  media?: ReactNode;
+  /** Escape, the close button and a click on the backdrop all call this. */
+  onClose: () => void;
+  /** The close button's name ("Close", "Cancel"), already translated. */
+  closeLabel: string;
+  /** The buttons at the foot (Cancel, the primary action). */
+  footer?: ReactNode;
+  /** `lg` for a dialog that holds a list (the channel picker). */
+  size?: 'md' | 'lg';
+  /** What takes focus when the dialog opens; else its first control. */
+  initialFocusRef?: RefObject<HTMLElement | null>;
+  testId?: string;
+  children?: ReactNode;
+}
+
+/**
+ * The one dialog in Settings. Mount it while it is open:
+ *
+ *   {open && <Dialog title="Connect Square" onClose={close} closeLabel={t('close')} footer={…}>…</Dialog>}
+ *
+ * What it does so a page cannot forget:
+ *   - `role="dialog"`, `aria-modal`, named by its title and described by its
+ *     description;
+ *   - focus moves in when it opens (the first control, or `initialFocusRef`)
+ *     and goes back to whatever opened it when it closes;
+ *   - Tab and Shift+Tab stay inside it;
+ *   - Escape closes it — only while focus is inside, so an `appConfirm`
+ *     opened on top of it takes Escape first;
+ *   - the phone's bottom tab bar steps aside while it is up (`useOverlayLock`).
+ */
+export function Dialog({ title, description, media, onClose, closeLabel, footer, size = 'md', initialFocusRef, testId, children }: DialogProps) {
+  useOverlayLock();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const descId = useId();
+  // The latest onClose, without making the focus effect depend on it.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    const opener = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+    const panel = panelRef.current;
+    if (panel) {
+      const target = initialFocusRef?.current ?? dialogFocusable(panel).find((el) => !el.hasAttribute('data-dialog-close')) ?? panel;
+      target.focus();
+    }
+    return () => {
+      // Back to what opened the dialog, if it is still on the page.
+      if (opener && opener.isConnected && typeof opener.focus === 'function') opener.focus();
+    };
+    // Mount and unmount only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      e.preventDefault();
+      onCloseRef.current();
+      return;
+    }
+    if (e.key !== 'Tab' || !panelRef.current) return;
+    const items = dialogFocusable(panelRef.current);
+    if (items.length === 0) {
+      e.preventDefault();
+      panelRef.current.focus();
+      return;
+    }
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement as HTMLElement | null;
+    const inside = !!active && panelRef.current.contains(active) && active !== panelRef.current;
+    if (e.shiftKey && (!inside || active === first)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (!inside || active === last)) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" data-testid={testId ? `${testId}-layer` : undefined}>
+      {/* The backdrop is a mouse convenience; Escape and the close button
+          are the keyboard and screen-reader ways out. */}
+      <div aria-hidden className="absolute inset-0 bg-slate-900/50" onClick={() => onCloseRef.current()} data-testid={testId ? `${testId}-backdrop` : undefined} />
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={description ? descId : undefined}
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
+        data-testid={testId}
+        className={cn(
+          'relative z-10 flex w-full flex-col bg-white shadow-2xl focus:outline-none',
+          'max-h-[92dvh] rounded-t-[16px] sm:max-h-[85dvh] sm:rounded-[16px] pb-[env(safe-area-inset-bottom)] sm:pb-0',
+          size === 'lg' ? 'sm:max-w-3xl' : 'sm:max-w-lg',
+        )}
+      >
+        <div className="flex items-start gap-3 border-b border-slate-100 px-5 pt-4 pb-3">
+          {media != null && (
+            <span aria-hidden className="shrink-0 grid place-items-center w-10 h-10 rounded-[10px] bg-slate-100 text-[22px] leading-none">
+              {media}
+            </span>
+          )}
+          <div className="min-w-0 flex-1 pt-1">
+            <h2 id={titleId} className="text-[16px] leading-[22px] font-semibold text-slate-900 [overflow-wrap:anywhere]">
+              {title}
+            </h2>
+            {description && (
+              <p id={descId} className="mt-0.5 text-[12px] leading-[17px] text-slate-500">
+                {description}
+              </p>
+            )}
+          </div>
+          <IconButton icon={X} label={closeLabel} onClick={() => onCloseRef.current()} data-dialog-close="" className="-mr-2 -mt-1" />
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 space-y-4">{children}</div>
+        {footer && (
+          <div className="flex flex-col-reverse gap-2 border-t border-slate-100 px-5 py-3 sm:flex-row sm:justify-end">{footer}</div>
+        )}
+      </div>
     </div>
   );
 }
