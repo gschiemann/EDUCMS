@@ -63,6 +63,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { MonitorPlay, Paintbrush, Sparkles, X } from 'lucide-react';
 import { useTemplate } from '@/hooks/use-api';
 import { STARTER_PLAYLIST_NAME, useStarterBoard } from '@/hooks/use-starter-board';
@@ -87,6 +88,7 @@ export function StarterBoardCard({ schoolId }: { schoolId: string }) {
   // keeps the server's HTML and the client's first paint identical (no
   // hydration mismatch) AND means a dismissed card never flashes a full
   // simulated TV before removing itself.
+  const t = useTranslations('dashboard.starterBoard');
   const [dismissed, setDismissed] = useState<boolean | null>(null);
   useEffect(() => {
     try {
@@ -123,17 +125,15 @@ export function StarterBoardCard({ schoolId }: { schoolId: string }) {
     <section className="relative rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
       {/* The safety valve. Same affordance + same wording style as the
           getting-started guide's X, so an operator who has already learned to
-          close that card knows what this one does. Copy stays literal English
-          because every other string in this card is — the card is not wired to
-          next-intl at all, and half-translating one tooltip is worse than
-          none; localizing it is a whole-card job.
+          close that card knows what this one does. Every string in this card
+          comes from `dashboard.starterBoard` (2026-12-05: it was English-only).
           White chip, not a bare glyph: stacked below `lg` this button sits over
           the dark TV bezel, where a slate-400 X would vanish. */}
       <button
         type="button"
         onClick={dismiss}
-        title="Hide this card"
-        aria-label="Hide the starter board card"
+        title={t('hide')}
+        aria-label={t('hideAria')}
         className="absolute top-3 right-3 z-10 rounded-lg bg-white/90 p-1.5 text-slate-500 shadow-sm ring-1 ring-slate-200 transition-colors hover:bg-white hover:text-slate-800"
       >
         <X className="h-4 w-4" aria-hidden />
@@ -154,16 +154,17 @@ export function StarterBoardCard({ schoolId }: { schoolId: string }) {
         <div className="min-w-0 flex-1 lg:pr-9">
           <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-indigo-700">
             <Sparkles className="h-3 w-3" aria-hidden />
-            Your first board is ready
+            {t('badge')}
           </div>
           <h2 className="mt-3 text-xl font-bold text-slate-900">
-            This is what your screens will show
+            {t('title')}
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-slate-600">
-            We built <span className="font-semibold text-slate-800">{template.name}</span> for you
-            and put it in <span className="font-semibold text-slate-800">{starterPlaylist?.name || STARTER_PLAYLIST_NAME}</span>.
-            It&apos;s a real, editable board — change the words, colors, and photos, then pair a
-            screen to send it to the wall.
+            {t.rich('body', {
+              board: template.name,
+              playlist: starterPlaylist?.name || STARTER_PLAYLIST_NAME,
+              b: (chunks) => <span className="font-semibold text-slate-800">{chunks}</span>,
+            })}
           </p>
           <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
             <Link
@@ -171,18 +172,18 @@ export function StarterBoardCard({ schoolId }: { schoolId: string }) {
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-indigo-700"
             >
               <Paintbrush className="h-4 w-4" aria-hidden />
-              Customize this board
+              {t('customize')}
             </Link>
             <Link
               href={screensHref}
               className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50"
             >
               <MonitorPlay className="h-4 w-4" aria-hidden />
-              Pair a screen
+              {t('pair')}
             </Link>
           </div>
           <p className="mt-3 text-xs text-slate-400">
-            Nothing is published yet — this board only goes live once you schedule it on a screen.
+            {t('notPublished')}
           </p>
         </div>
       </div>

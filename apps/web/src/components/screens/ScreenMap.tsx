@@ -14,6 +14,7 @@ import 'leaflet.markercluster/dist/MarkerCluster.css';
 import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 import 'leaflet.markercluster';
 import { MonitorPlay, AlertTriangle, Wifi, WifiOff, Search, X, Crosshair, ChevronRight, Building2 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { atlasFitMaxZoom, clampFitPadding, pinSetKey } from './atlasFit';
 
 /**
@@ -135,6 +136,14 @@ const STATUS_META: Record<StatusKey, { color: string; label: string; icon: typeo
   ONLINE: { color: '#10b981', label: 'Online', icon: Wifi },
   OFFLINE: { color: '#64748b', label: 'Offline', icon: WifiOff },
   PENDING: { color: '#94a3b8', label: 'Unpaired', icon: MonitorPlay },
+};
+
+/** The same four labels as catalogue keys, for everything React renders. */
+const STATUS_LABEL_KEY: Record<StatusKey, string> = {
+  EMERGENCY: 'status.emergency',
+  ONLINE: 'status.online',
+  OFFLINE: 'status.offline',
+  PENDING: 'status.unpaired',
 };
 
 // Basemap (2026-08-31): CARTO began watermarking its keyless raster tiles
@@ -589,6 +598,7 @@ const ATLAS_PAD_BOTTOM_RIGHT: [number, number] = [400, 120];
 /** "Fit all" control — reruns fitBounds when the operator clicks the button.
  *  Lives inside the MapContainer so it can call useMap(). */
 function FitAllControl({ points, maxZoom }: { points: Array<[number, number]>; maxZoom?: number }) {
+  const t = useTranslations('fleetMap');
   const map = useMap();
   const handleFit = useCallback(() => {
     if (points.length === 0) return;
@@ -602,8 +612,8 @@ function FitAllControl({ points, maxZoom }: { points: Array<[number, number]>; m
         <button
           type="button"
           onClick={handleFit}
-          title="Fit all locations"
-          aria-label="Fit all locations"
+          title={t('fitAll')}
+          aria-label={t('fitAll')}
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -641,6 +651,7 @@ function AtlasMapControls({
   padTopLeft: [number, number];
   padBottomRight: [number, number];
 }) {
+  const t = useTranslations('fleetMap');
   const map = useMap();
   const btn: React.CSSProperties = {
     display: 'flex',
@@ -676,11 +687,11 @@ function AtlasMapControls({
           overflow: 'hidden',
         }}
       >
-        <button type="button" style={btn} onClick={() => map.zoomOut()} title="Zoom out" aria-label="Zoom out">−</button>
+        <button type="button" style={btn} onClick={() => map.zoomOut()} title={t('zoomOut')} aria-label={t('zoomOut')}>−</button>
         <span style={{ width: 1, height: 18, background: '#e2e8f0' }} aria-hidden />
-        <button type="button" style={btn} onClick={() => map.zoomIn()} title="Zoom in" aria-label="Zoom in">+</button>
+        <button type="button" style={btn} onClick={() => map.zoomIn()} title={t('zoomIn')} aria-label={t('zoomIn')}>+</button>
         <span style={{ width: 1, height: 18, background: '#e2e8f0' }} aria-hidden />
-        <button type="button" style={btn} onClick={fitAll} title="Fit all locations" aria-label="Fit all locations">
+        <button type="button" style={btn} onClick={fitAll} title={t('fitAll')} aria-label={t('fitAll')}>
           <Crosshair style={{ width: 15, height: 15 }} />
         </button>
       </div>
@@ -1064,6 +1075,7 @@ export function ScreenMap({
   screens, groups = [], emergencyActive = false, onScreenClick, onMapClick, renderSidebar = true,
   locationPins, onLocationClick, heightClass, fitPadBottomRight, fitPadTopLeft, panTo,
 }: Props) {
+  const t = useTranslations('fleetMap');
   const [query, setQuery] = useState('');
   const [flyTarget, setFlyTarget] = useState<[number, number] | null>(null);
   const [flyNonce, setFlyNonce] = useState(0);
@@ -1156,10 +1168,10 @@ export function ScreenMap({
       {renderSidebar && (<>
       {/* ── Command-center stats strip ── */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <StatTile label="Locations" value={stores.length} tone="neutral" sub={`${stats.total} device${stats.total === 1 ? '' : 's'}`} />
-        <StatTile label="Online" value={stats.online} tone={stats.online === stats.total && stats.total > 0 ? 'ok' : 'neutral'} />
-        <StatTile label="Offline" value={stats.offline} tone={stats.offline > 0 ? 'warn' : 'neutral'} />
-        <StatTile label="Emergency" value={stats.emergency} tone={stats.emergency > 0 ? 'alert' : 'neutral'} />
+        <StatTile label={t('locations')} value={stores.length} tone="neutral" sub={t('devices', { count: stats.total })} />
+        <StatTile label={t('status.online')} value={stats.online} tone={stats.online === stats.total && stats.total > 0 ? 'ok' : 'neutral'} />
+        <StatTile label={t('status.offline')} value={stats.offline} tone={stats.offline > 0 ? 'warn' : 'neutral'} />
+        <StatTile label={t('status.emergency')} value={stats.emergency} tone={stats.emergency > 0 ? 'alert' : 'neutral'} />
       </div>
 
       {/* ── Search + basemap toggle bar ── */}
@@ -1171,18 +1183,18 @@ export function ScreenMap({
           />
           <input
             type="search"
-            placeholder="Filter by name or address…"
+            placeholder={t('filterPlaceholder')}
             value={query}
             onChange={e => handleSearch(e.target.value)}
             className="w-full pl-8 pr-8 py-1.5 text-xs rounded-lg border border-slate-200 bg-white shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-300 placeholder:text-slate-400"
-            aria-label="Filter locations"
+            aria-label={t('filterAria')}
           />
           {query && (
             <button
               type="button"
               onClick={() => handleSearch('')}
               className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
-              aria-label="Clear search"
+              aria-label={t('clearSearch')}
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1206,7 +1218,7 @@ export function ScreenMap({
               >
                 <Icon className="w-3 h-3 text-white" strokeWidth={2.4} />
               </span>
-              <span className="font-semibold text-slate-600">{STATUS_META[k].label}</span>
+              <span className="font-semibold text-slate-600">{t(STATUS_LABEL_KEY[k])}</span>
               <span className="font-mono text-slate-400">({counts[k]})</span>
             </div>
           );
@@ -1222,7 +1234,7 @@ export function ScreenMap({
         <div className="rounded-xl border border-slate-200 bg-white shadow-sm flex flex-col overflow-hidden max-h-[300px] lg:max-h-none lg:h-[600px]">
           <div className="px-3 py-2.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              <Building2 className="w-3.5 h-3.5" aria-hidden /> Locations
+              <Building2 className="w-3.5 h-3.5" aria-hidden /> {t('locations')}
             </span>
             <span className="text-[11px] font-mono text-slate-400">{filteredStores.length}</span>
           </div>
@@ -1230,8 +1242,8 @@ export function ScreenMap({
             {filteredStores.length === 0 ? (
               <div className="px-3 py-8 text-center text-xs text-slate-400">
                 {located.length === 0 && stores.length === 0
-                  ? 'No screens or groups have a location yet.'
-                  : 'No locations match your search.'}
+                  ? t('noLocationsYet')
+                  : t('noLocationsMatch')}
               </div>
             ) : (
               filteredStores.map(store => (
@@ -1332,14 +1344,14 @@ export function ScreenMap({
               >
                 <Icon className="w-3 h-3 text-white" strokeWidth={2.4} />
               </span>
-              <span className="font-semibold text-slate-600">{STATUS_META[k].label}</span>
+              <span className="font-semibold text-slate-600">{t(STATUS_LABEL_KEY[k])}</span>
               <span className="font-mono text-slate-400">({counts[k]})</span>
             </div>
           );
         })}
         {unmappedCount > 0 && (
           <div className="text-slate-500 font-medium ml-auto">
-            {unmappedCount} screen{unmappedCount === 1 ? '' : 's'} have no location set
+            {t('unmapped', { count: unmappedCount })}
           </div>
         )}
       </div>
@@ -1484,6 +1496,7 @@ function StoreRow({
   onToggle: () => void;
   onDeviceClick?: (id: string) => void;
 }) {
+  const t = useTranslations('fleetMap');
   const meta = STATUS_META[store.status];
   return (
     <div>
@@ -1496,7 +1509,7 @@ function StoreRow({
         <span
           className="inline-flex shrink-0 w-2.5 h-2.5 rounded-full ring-2 ring-white shadow"
           style={{ background: meta.color }}
-          aria-label={meta.label}
+          aria-label={t(STATUS_LABEL_KEY[store.status])}
         />
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
@@ -1504,16 +1517,16 @@ function StoreRow({
             {store.fromTenant && (
               <span
                 className="shrink-0 text-[8px] font-bold uppercase tracking-wide text-indigo-500 bg-indigo-50 rounded px-1 py-0.5"
-                title="No per-device pin yet — showing the building location."
+                title={t('buildingPinTitle')}
               >
-                building
+                {t('buildingPin')}
               </span>
             )}
           </span>
           {store.city && <span className="block text-[10px] text-slate-400 truncate">{store.city}</span>}
         </span>
         <span className="shrink-0 text-[10px] font-mono text-slate-400">
-          {store.devices.length === 0 ? 'No screens yet' : `${store.devices.length} ${store.devices.length === 1 ? 'device' : 'devices'}`}
+          {store.devices.length === 0 ? t('noScreensYet') : t('devices', { count: store.devices.length })}
         </span>
         <ChevronRight
           className={`shrink-0 w-3.5 h-3.5 text-slate-300 transition-transform ${open ? 'rotate-90' : ''}`}
@@ -1536,7 +1549,7 @@ function StoreRow({
                   />
                   <span className="min-w-0 flex-1 text-[11px] font-bold text-slate-700 truncate">{g.name}</span>
                   <span className="shrink-0 text-[10px] font-mono text-slate-400">
-                    {g.devices.length === 0 ? 'No screens yet' : g.devices.length}
+                    {g.devices.length === 0 ? t('noScreensYet') : g.devices.length}
                   </span>
                 </div>
                 {g.devices.map(d => {

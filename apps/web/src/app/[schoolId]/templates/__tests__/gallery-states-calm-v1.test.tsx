@@ -110,6 +110,8 @@ class FakeResizeObserver { observe() {} unobserve() {} disconnect() {} }
   (global as unknown as { ResizeObserver?: unknown }).ResizeObserver ?? FakeResizeObserver;
 
 import TemplatesPage, { sortTemplates } from '../page';
+import { __setTestLocale } from '../../../../../test-mocks/next-intl';
+import esMessages from '@/i18n/messages/es.json';
 
 function tpl(over: Record<string, unknown> = {}) {
   return {
@@ -524,5 +526,25 @@ describe('multi-select — tiles and list rows share one selection', () => {
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
     toList();
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+  });
+});
+
+// 2026-12-05 — a Spanish operator must not meet the gallery's own words in
+// English (template names are customer content and stay as they are).
+describe('under the es catalogue', () => {
+  beforeAll(() => __setTestLocale('es', esMessages as Record<string, unknown>));
+  afterAll(() => __setTestLocale('en'));
+
+  it('the empty row, search and no-match state are Spanish', () => {
+    stage([tpl({ id: 'p1', isSystem: true, name: 'Front Desk Welcome' })]);
+    render(<TemplatesPage />);
+    const text = () => document.body.textContent ?? '';
+    expect(text()).not.toContain('No templates of your own yet');
+    expect(text()).toContain('Aún no tienes plantillas propias');
+    expect(text()).toContain('Front Desk Welcome');
+    fireEvent.change(screen.getByLabelText('Buscar plantillas'), { target: { value: 'zzz' } });
+    expect(text()).not.toContain('No templates match');
+    expect(text()).not.toContain('Clear search & filters');
+    expect(text()).toContain('Ninguna plantilla coincide con “zzz”');
   });
 });

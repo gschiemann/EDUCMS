@@ -58,6 +58,8 @@ jest.mock('@/store/ui-store', () => ({
 }));
 
 import { StarterBoardCard } from '../StarterBoardCard';
+import { __setTestLocale } from '../../../../test-mocks/next-intl';
+import esMessages from '@/i18n/messages/es.json';
 
 const TEMPLATE = {
   id: 'tpl-1',
@@ -132,8 +134,10 @@ describe('<StarterBoardCard />', () => {
   it('names the board + playlist so the operator can find them again', () => {
     setup({});
     render(<StarterBoardCard schoolId="rosewood" />);
-    expect(screen.getByText('Welcome — Rosewood Elementary')).toBeInTheDocument();
-    expect(screen.getByText('My first playlist')).toBeInTheDocument();
+    // One catalogue sentence carries both names (the test stand-in for
+    // next-intl renders rich text flat, so match inside it).
+    expect(screen.getByText(/We built Welcome — Rosewood Elementary for you/)).toBeInTheDocument();
+    expect(screen.getByText(/put it in My first playlist\./)).toBeInTheDocument();
   });
 
   it('RETIRES the moment a real screen is paired — and never fetches the template', () => {
@@ -174,7 +178,7 @@ describe('<StarterBoardCard />', () => {
     });
     render(<StarterBoardCard schoolId="rosewood" />);
     expect(useTemplate).toHaveBeenCalledWith('tpl-1');
-    expect(screen.getByText('Our lobby board')).toBeInTheDocument();
+    expect(screen.getByText(/put it in Our lobby board\./)).toBeInTheDocument();
   });
 
   // ─── Graduation: the operator built something of their own ───────────────
@@ -253,5 +257,24 @@ describe('<StarterBoardCard />', () => {
     } finally {
       setItem.mockRestore();
     }
+  });
+});
+
+// 2026-12-05 — the first-run card is the centrepiece of a new tenant's first
+// screen; under es it must not be English.
+describe('<StarterBoardCard /> under the es catalogue', () => {
+  beforeAll(() => __setTestLocale('es', esMessages as Record<string, unknown>));
+  afterAll(() => __setTestLocale('en'));
+
+  it('renders no English copy (customer names stay as they are)', () => {
+    setup({});
+    render(<StarterBoardCard schoolId="rosewood" />);
+    const text = document.body.textContent ?? '';
+    for (const english of ['Your first board is ready', 'This is what your screens will show', 'We built', 'Customize this board', 'Pair a screen', 'Nothing is published yet']) {
+      expect(text).not.toContain(english);
+    }
+    expect(text).toContain('Tu primer tablero está listo');
+    expect(text).toContain('Welcome — Rosewood Elementary');
+    expect(screen.getByRole('button', { name: 'Ocultar la tarjeta del tablero inicial' })).toBeInTheDocument();
   });
 });

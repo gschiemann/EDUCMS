@@ -13,6 +13,8 @@ import { render, screen as rtl, fireEvent, within, act, cleanup, waitFor } from 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ScreenOperationsV3 } from '../ScreenOperationsV3';
 import type { OpsScreen } from '../screenOps';
+import { __setTestLocale } from '../../../../../test-mocks/next-intl';
+import esMessages from '@/i18n/messages/es.json';
 
 const refreshMutate = jest.fn();
 const createGroupMutate = jest.fn();
@@ -1209,6 +1211,27 @@ describe('location details agree with the fleet map', () => {
     fireEvent.click(within(dialog).getByRole('tab', { name: 'Settings' }));
     expect(within(dialog).getByText(address)).toBeInTheDocument();
     expect(within(dialog).getByText('From account location')).toBeInTheDocument();
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════
+// 2026-12-05 — the status words are the words that say whether a screen
+// works; a Spanish operator must not read them in English.
+describe('under the es catalogue', () => {
+  beforeAll(() => __setTestLocale('es', esMessages as Record<string, unknown>));
+  afterAll(() => __setTestLocale('en'));
+
+  const ENGLISH = [
+    'Needs attention', 'Offline', 'Content behind', 'Push delayed', 'Nothing scheduled', 'Troubleshoot',
+    'Resync', 'Current', 'Never', 'All good', 'Scheduled', 'Online', 'Unnamed screen', 'Can’t confirm picture yet',
+  ];
+
+  it('renders no known English status word', () => {
+    renderPage();
+    const text = document.body.textContent ?? '';
+    for (const word of ENGLISH) expect(text).not.toContain(word);
+    expect(text).toContain('Sin conexión');
+    expect(text).toContain('Requiere atención');
   });
 });
 

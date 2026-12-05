@@ -54,7 +54,8 @@ import { FleetCommandCenter } from '@/components/dashboard/district/FleetCommand
 import Link from 'next/link';
 import { usePathname, useParams } from 'next/navigation';
 import { useEffect, useState, useMemo } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { LOCALE_HTML_LANG, isAppLocale } from '@/i18n/config';
 import { canSeeSettings } from '@/components/settings/shell/registry';
 import { transformedImageUrl } from '@/lib/asset-image';
 import { imageUrlOfPreview, previewOf } from '@/components/screens/v3/screenOps';
@@ -62,6 +63,10 @@ import { ExpectedThumb } from '@/components/screens/v3/ExpectedThumb';
 
 export default function DashboardPage() {
   const t = useTranslations();
+  // Dates follow the operator's UI language, not the browser's (an es
+  // operator on an English laptop read "Saturday, December 5").
+  const uiLocale = useLocale();
+  const dateLocale = isAppLocale(uiLocale) ? LOCALE_HTML_LANG[uiLocale] : undefined;
   const isMobile = useIsMobile();
   const params = useParams<{ schoolId?: string }>();
   // Corporate Overview applies only to accounts with their own child locations.
@@ -223,7 +228,7 @@ export default function DashboardPage() {
   type SiteRow = { id: string; name: string; total: number; online: number; offline: number; pct: number };
   const sites = useMemo<SiteRow[]>(() => {
     const byGroupId: Record<string, SiteRow> = {};
-    const unassigned: SiteRow = { id: '_unassigned', name: 'Unassigned', total: 0, online: 0, offline: 0, pct: 0 };
+    const unassigned: SiteRow = { id: '_unassigned', name: t('dashboard.unassigned'), total: 0, online: 0, offline: 0, pct: 0 };
     for (const g of allGroups) {
       byGroupId[g.id] = { id: g.id, name: g.name, total: 0, online: 0, offline: 0, pct: 0 };
     }
@@ -254,7 +259,7 @@ export default function DashboardPage() {
       return b.total - a.total;
     });
     return rows;
-  }, [allGroups, allScreens, attention]);
+  }, [allGroups, allScreens, attention, t]);
 
   // Today's schedule — filter by DOW, sort by start time. Aggregate
   // count is what scales; we only surface the first few rows as a
@@ -558,7 +563,7 @@ export default function DashboardPage() {
                 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight mt-0.5"
                 style={{ color: 'color-mix(in srgb, var(--brand-primary, #4f46e5) 85%, black)' }}
               >
-                Welcome to {branding.displayName}
+                {t('dashboard.welcomeTo', { name: branding.displayName })}
               </h1>
               {branding.tagline && (
                 <p
@@ -571,7 +576,7 @@ export default function DashboardPage() {
               <div className="flex items-center gap-x-3 gap-y-1 mt-3 flex-wrap text-[12px] font-semibold text-slate-700">
                 {now && (
                   <span>
-                    {now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
+                    {now.toLocaleDateString(dateLocale, { weekday: 'long', month: 'long', day: 'numeric' })}
                   </span>
                 )}
                 {Array.isArray(screens) && (
@@ -594,7 +599,7 @@ export default function DashboardPage() {
             </div>
             <div className="text-left sm:text-right shrink-0">
               <div className="text-2xl font-bold text-slate-800 tabular-nums">
-                {now ? now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}
+                {now ? now.toLocaleTimeString(dateLocale, { hour: 'numeric', minute: '2-digit' }) : ''}
               </div>
               <div className="text-[11px] text-slate-500 font-semibold uppercase tracking-wider">
                 {t('dashboard.localTime')}
@@ -609,12 +614,12 @@ export default function DashboardPage() {
               {greeting}, {firstName}
             </h1>
             <p className="text-sm font-medium text-slate-500 mt-1">
-              {tenantName}{now && ` · ${now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}`}
+              {tenantName}{now && ` · ${now.toLocaleDateString(dateLocale, { weekday: 'long', month: 'long', day: 'numeric' })}`}
             </p>
           </div>
           <div className="text-right">
             <div className="text-2xl font-bold text-slate-800 tabular-nums">
-              {now ? now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}
+              {now ? now.toLocaleTimeString(dateLocale, { hour: 'numeric', minute: '2-digit' }) : ''}
             </div>
             <div className="text-[11px] text-slate-500 font-semibold uppercase tracking-wider">{t('dashboard.localTime')}</div>
           </div>
@@ -856,8 +861,8 @@ export default function DashboardPage() {
           label={pendingAssets.length > 0 ? t('dashboard.awaitingApproval') : t('dashboard.library')}
           bigValue={pendingAssets.length > 0 ? pendingAssets.length.toLocaleString() : (assets?.length || 0).toLocaleString()}
           sub={pendingAssets.length > 0
-            ? 'queued for review'
-            : recentAssetCount > 0 ? `+${recentAssetCount} this week` : 'total items'}
+            ? t('dashboard.queuedForReview')
+            : recentAssetCount > 0 ? t('dashboard.addedThisWeek', { count: recentAssetCount }) : t('dashboard.totalItems')}
           tone={pendingAssets.length > 0 ? 'amber' : 'sky'}
           Icon={pendingAssets.length > 0 ? AlertTriangle : ImageIcon}
         />
@@ -880,9 +885,9 @@ export default function DashboardPage() {
           <div className="px-4 sm:px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-2">
               <Building2 className="w-4 h-4 text-slate-500" />
-              <h2 className="text-sm font-bold text-slate-700">Sites</h2>
+              <h2 className="text-sm font-bold text-slate-700">{t('dashboard.sites')}</h2>
               <span className="text-[11px] text-slate-500 uppercase tracking-wider font-semibold">
-                Health by location
+                {t('dashboard.healthByLocation')}
               </span>
             </div>
             <Link href={`${tenantBase}/screens`} className="dash-link text-xs font-semibold">
@@ -892,9 +897,9 @@ export default function DashboardPage() {
           <div>
             {/* Header row */}
             <div className="px-5 py-2 border-b border-slate-100 grid grid-cols-12 gap-3 items-center bg-slate-50/50">
-              <div className="col-span-6 sm:col-span-5 text-[10px] font-bold uppercase tracking-widest text-slate-500">Location</div>
-              <div className="col-span-3 sm:col-span-2 text-[10px] font-bold uppercase tracking-widest text-slate-500 text-right">Online</div>
-              <div className="col-span-3 sm:col-span-4 text-[10px] font-bold uppercase tracking-widest text-slate-500">Health</div>
+              <div className="col-span-6 sm:col-span-5 text-[10px] font-bold uppercase tracking-widest text-slate-500">{t('dashboard.colLocation')}</div>
+              <div className="col-span-3 sm:col-span-2 text-[10px] font-bold uppercase tracking-widest text-slate-500 text-right">{t('dashboard.colOnline')}</div>
+              <div className="col-span-3 sm:col-span-4 text-[10px] font-bold uppercase tracking-widest text-slate-500">{t('dashboard.colHealth')}</div>
               <div className="col-span-1" />
             </div>
             <div className="divide-y divide-slate-50">
@@ -947,7 +952,7 @@ export default function DashboardPage() {
             {sites.length > 10 && (
               <div className="px-5 py-3 text-center border-t border-slate-100 bg-slate-50/30">
                 <Link href={`${tenantBase}/screens`} className="dash-link text-xs font-semibold">
-                  View remaining {sites.length - 10} site{sites.length - 10 === 1 ? '' : 's'} →
+                  {t('dashboard.viewRemainingSites', { count: sites.length - 10 })}
                 </Link>
               </div>
             )}
@@ -971,12 +976,12 @@ export default function DashboardPage() {
               <h2 className="text-sm font-bold text-slate-700">{t('dashboard.todaysSchedule')}</h2>
               {todaysSchedules.length > 0 && (
                 <span className="text-[11px] text-slate-500 font-semibold">
-                  {liveNowCount} playing · {todaysSchedules.length} total
+                  {t('dashboard.playingOfTotal', { playing: liveNowCount, total: todaysSchedules.length })}
                 </span>
               )}
             </div>
             <Link href={`${tenantBase}/playlists`} className="dash-link text-[11px] font-semibold">
-              Manage →
+              {t('dashboard.manageArrow')}
             </Link>
           </div>
           <div className="divide-y divide-slate-50">
@@ -985,7 +990,7 @@ export default function DashboardPage() {
                 <Calendar className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                 <p className="text-sm text-slate-500">{t('dashboard.nothingScheduled')}</p>
                 <Link href={`${tenantBase}/playlists`} className="dash-link text-xs font-semibold mt-2 inline-flex items-center gap-1">
-                  Create schedule <ArrowRight className="w-3 h-3" />
+                  {t('dashboard.createSchedule')} <ArrowRight className="w-3 h-3" />
                 </Link>
               </div>
             ) : (
@@ -996,7 +1001,7 @@ export default function DashboardPage() {
                 const preview = previewOf(pl);
                 const thumbDims = g.portrait ? 'w-9 h-14' : 'w-[72px] h-11';
                 const deviceLine = g.devices.slice(0, 3).join(' · ')
-                  + (g.devices.length > 3 ? ` · +${g.devices.length - 3} more` : '');
+                  + (g.devices.length > 3 ? ` · ${t('dashboard.moreCount', { count: g.devices.length - 3 })}` : '');
                 return (
                   <div key={g.key} className="px-5 py-3 flex items-center gap-3">
                     <div className={`w-1 h-10 rounded-full shrink-0 ${isActive ? 'bg-emerald-500' : 'bg-slate-200'}`} />
@@ -1007,15 +1012,15 @@ export default function DashboardPage() {
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="text-sm font-semibold text-slate-800 truncate">
-                        {pl?.name || sched.name || 'Untitled schedule'}
+                        {pl?.name || sched.name || t('dashboard.untitledSchedule')}
                       </div>
                       <div className="text-[11px] text-slate-500 truncate" title={g.devices.join(', ')}>
-                        {g.devices.length > 1 ? `${g.devices.length} screens · ` : ''}{deviceLine}
+                        {g.devices.length > 1 ? `${t('dashboard.screensCount', { count: g.devices.length })} · ` : ''}{deviceLine}
                       </div>
                     </div>
                     {isActive && (
                       <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-100 shrink-0">
-                        Live
+                        {t('dashboard.live')}
                       </span>
                     )}
                   </div>
@@ -1025,7 +1030,7 @@ export default function DashboardPage() {
             {groupedSchedules.length > 6 && (
               <div className="px-5 py-3 text-center bg-slate-50/30">
                 <Link href={`${tenantBase}/playlists`} className="dash-link text-xs font-semibold">
-                  View remaining {groupedSchedules.length - 6} →
+                  {t('dashboard.viewRemaining', { count: groupedSchedules.length - 6 })}
                 </Link>
               </div>
             )}
@@ -1065,7 +1070,7 @@ export default function DashboardPage() {
                   </span>
                 </div>
                 <Link href={`${tenantBase}/assets`} className="text-[11px] font-semibold text-amber-700 hover:text-amber-800">
-                  Review all →
+                  {t('dashboard.reviewAll')}
                 </Link>
               </div>
               <div className="divide-y divide-slate-50">
@@ -1083,7 +1088,7 @@ export default function DashboardPage() {
                     <div className="flex-1 min-w-0">
                       <div className="text-sm font-semibold text-slate-800 truncate">{a.originalName || a.fileUrl?.split('/').pop() || t('dashboard.untitled')}</div>
                       <div className="text-[11px] text-slate-500">
-                        {a.uploadedByUser?.email || 'Unknown uploader'} · {new Date(a.createdAt).toLocaleDateString()}
+                        {a.uploadedByUser?.email || t('dashboard.unknownUploader')} · {new Date(a.createdAt).toLocaleDateString(dateLocale)}
                       </div>
                     </div>
                     <button
@@ -1125,7 +1130,7 @@ export default function DashboardPage() {
                           {t('dashboard.submissionItems', { count: sub.assetIds.length + sub.playlistIds.length + sub.scheduleIds.length })}
                         </div>
                         <div className="text-[11px] text-slate-500 mt-0.5">
-                          {new Date(sub.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                          {new Date(sub.createdAt).toLocaleDateString(dateLocale, { month: 'short', day: 'numeric' })}
                         </div>
                         {sub.reviewerNote && sub.status === 'REJECTED' && (
                           <div className="text-[10px] text-rose-600 italic mt-1">{sub.reviewerNote}</div>
