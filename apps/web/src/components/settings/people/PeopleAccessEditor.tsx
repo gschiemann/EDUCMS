@@ -64,7 +64,7 @@ const ROLES = ['SUPER_ADMIN', 'DISTRICT_ADMIN', 'SCHOOL_ADMIN', 'CONTRIBUTOR', '
 
 const ROLE_TONE: Record<string, string> = {
   SUPER_ADMIN: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-  DISTRICT_ADMIN: 'bg-violet-50 text-violet-700 border-violet-200',
+  DISTRICT_ADMIN: 'bg-violet-50 text-violet-800 border-violet-200',
   SCHOOL_ADMIN: 'bg-sky-50 text-sky-700 border-sky-200',
   CONTRIBUTOR: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   RESTRICTED_VIEWER: 'bg-slate-50 text-slate-600 border-slate-200',

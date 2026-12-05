@@ -1212,3 +1212,20 @@ describe('location details agree with the fleet map', () => {
   });
 });
 
+describe('small text reads at WCAG AA contrast (4.5:1)', () => {
+  // These shades measure under 4.5:1 on the white and slate-50 surfaces the
+  // list sits on (slate-400 2.6:1, emerald-600 3.7:1, amber-600 3.2:1). They
+  // stay fine for icons and dots; text carries the 500/700 shades instead.
+  const LOW_CONTRAST_TEXT = /(?:^|\s)text-(?:slate-400|emerald-600|amber-600|rose-600)(?:\s|$)/;
+  const ownText = (el: Element) =>
+    Array.from(el.childNodes).some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim() !== '');
+
+  it('no element that carries its own text uses a sub-AA shade, on desktop or phone', () => {
+    const { container } = renderPage();
+    const offenders = Array.from(container.querySelectorAll('[class]'))
+      .filter((el) => !(el instanceof SVGElement) && LOW_CONTRAST_TEXT.test(el.getAttribute('class') ?? '') && ownText(el))
+      .map((el) => `${el.tagName.toLowerCase()}: ${(el.textContent ?? '').trim().slice(0, 40)}`);
+    expect(offenders).toEqual([]);
+  });
+});
+
