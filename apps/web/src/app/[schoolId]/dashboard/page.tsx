@@ -25,7 +25,7 @@ import {
   MonitorCheck, CloudOff, ListVideo, Upload, Plus, ArrowRight,
   Image as ImageIcon, MonitorPlay, Siren, CheckCircle2, Clock,
   AlertTriangle, Calendar, Zap, Users as UsersIcon, Building2,
-  TrendingUp, TrendingDown, Activity, X, RefreshCw, ChevronDown,
+  TrendingUp, TrendingDown, Activity, RefreshCw,
 } from 'lucide-react';
 import { useRecentActivity, useScreenAttention } from '@/hooks/use-dashboard-data';
 import { activityLines, type ActivityTranslate } from '@/lib/activity/activityFeed';
@@ -44,7 +44,9 @@ import { useUIStore } from '@/store/ui-store';
 import { useEmergencyDrillOnly } from '@/hooks/use-emergency-drill';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { firstName as userFirstName } from '@/lib/user-display';
-import { StarterBoardCard } from '@/components/dashboard/StarterBoardCard';
+import { DashboardOnramp } from '@/components/dashboard/DashboardOnramp';
+import { fleetStatusKind, onrampSteps } from '@/components/dashboard/onramp';
+import { useStarterBoard } from '@/hooks/use-starter-board';
 import { FleetRollup } from '@/components/screens/FleetRollup';
 import { DistrictCommandCenter } from '@/components/dashboard/district/DistrictCommandCenter';
 import { FleetCommandCenter } from '@/components/dashboard/district/FleetCommandCenter';
@@ -122,7 +124,8 @@ export default function DashboardPage() {
   const { data: playlists } = playlistsQuery;
   const assetsQuery = useAssets();
   const { data: assets } = assetsQuery;
-  const { data: schedules } = useSchedules();
+  const schedulesQuery = useSchedules();
+  const { data: schedules } = schedulesQuery;
   const { data: tenant } = useTenantStatus();
   // 2026-05-25 — restored takeover sprint #1: pull TenantBranding so
   // the dashboard hero shows displayName + tagline + brand-tinted
@@ -386,15 +389,10 @@ export default function DashboardPage() {
   // `isEmpty` for "nothing to do here" empty states. Kept as an alias.
   const isEmpty = (assets?.length || 0) === 0 && fleet.total === 0;
 
-  // "Getting started" 3-step card visibility. We used to auto-hide the
-  // card when {assets, screens, schedules} were all populated, but the
-  // React Query fetch timing made it flicker — it would flash in while
-  // data was loading and then vanish once the last query resolved. The
-  // Integration Lead asked for a steady, always-visible guide that only
-  // goes away when they explicitly close it. Now the only gate is the
-  // per-user "I dismissed this" flag in localStorage.
+  // "Getting started" onramp: the X hides it (a per-browser flag in
+  // localStorage, with a "Show getting started" pill to bring it back);
+  // otherwise it retires by itself once every step is done (see `onramp`).
   const [hintDismissed, setHintDismissed] = useState(false);
-  const [mobileSetupOpen, setMobileSetupOpen] = useState(false);
   useEffect(() => {
     try { setHintDismissed(localStorage.getItem('edu_dashboard_hint_dismissed') === '1'); } catch {}
   }, []);
@@ -412,6 +410,29 @@ export default function DashboardPage() {
     try { localStorage.removeItem('edu_dashboard_hint_dismissed'); } catch {}
   };
   const showOnboarding = !hintDismissed;
+
+  // ── The one onramp (2026-12-05) ─────────────────────────────────────
+  // Ticked from lists this page already loaded (no request, no timer) and
+  // filtered to what this role can do — see components/dashboard/onramp.ts.
+  // Held back until those lists have settled, so an established venue never
+  // sees a beginner card flash in while its data loads.
+  const starter = useStarterBoard();
+  const onrampReady =
+    screensQuery.isSuccess && playlistsQuery.isSuccess && assetsQuery.isSuccess && schedulesQuery.isSuccess;
+  const onramp = useMemo(
+    () =>
+      onrampSteps({
+        role: userRole,
+        tenantBase,
+        starterTemplateId: starter.template?.id ?? null,
+        hasOwnContent: (assets?.length ?? 0) > 0 || starter.hasOwnContent,
+        screensCount: screens?.length ?? 0,
+        hasLiveSchedule: (schedules || []).some((s: any) => s.isActive !== false),
+        submissionsCount: (mySubmissions || []).length,
+      }),
+    [userRole, tenantBase, starter.template?.id, starter.hasOwnContent, assets, screens, schedules, mySubmissions],
+  );
+  const onrampOpen = onrampReady && onramp.length > 0 && onramp.some((st) => !st.done);
   const tenantName = (tenant as any)?.name || (user as any)?.tenantName || 'Your Organization';
   // 2026-05-11 — operator: "say Hi Greg not gschiemann." Helper
   // prefers User.firstName when set; falls back to email-prefix for
@@ -436,6 +457,18 @@ export default function DashboardPage() {
   // admin knows at a glance whether today needs attention. A screen off on
   // purpose or silent for a month is not an incident (2026-10-24).
   const incidentCount = downScreens.length + pendingAssets.length;
+
+  // The status line claims only what it measured: screen status and pending
+  // approvals. With nothing paired there is nothing to call "normal".
+  const statusKind = fleetStatusKind({ total: fleet.total, activeTotal, incidentCount, stale: fleet.stale });
+  const statusTone: 'amber' | 'emerald' | 'slate' =
+    statusKind === 'attention' || statusKind === 'someSlow' ? 'amber' : statusKind === 'allOnline' ? 'emerald' : 'slate';
+  const statusText =
+    statusKind === 'attention'
+      ? t('dashboard.itemsNeedAttention', { count: incidentCount })
+      : statusKind === 'allOnline'
+        ? t('dashboard.status.allOnline', { count: fleet.online })
+        : t(`dashboard.status.${statusKind}`);
 
   return (
     <div className="min-w-0 max-w-full space-y-4 sm:space-y-6 pb-12" data-testid="dashboard-content">
@@ -533,7 +566,9 @@ export default function DashboardPage() {
                   <>
                     <span className="text-slate-300">·</span>
                     <span>
-                      {t('dashboard.screensOnlineOf', { online: countOnlineScreens(screens), total: screens.length })}
+                      {screens.length === 0
+                        ? t('dashboard.noScreensPaired')
+                        : t('dashboard.screensOnlineOf', { online: countOnlineScreens(screens), total: screens.length })}
                     </span>
                   </>
                 )}
@@ -698,21 +733,25 @@ export default function DashboardPage() {
 
       {showClassic && !emergencyActive && (
         <div className="rounded-xl bg-white border border-slate-200 px-5 py-3 flex items-center gap-3 sm:gap-6 flex-wrap">
-          <div className="flex items-center gap-2">
-            <span className={`relative flex h-2.5 w-2.5 ${incidentCount > 0 ? '' : ''}`}>
-              <span className={`absolute inset-0 rounded-full ${incidentCount > 0 ? 'bg-amber-400' : 'bg-emerald-400'} animate-ping opacity-75`} />
-              <span className={`relative rounded-full h-2.5 w-2.5 ${incidentCount > 0 ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+          <div className="flex items-center gap-2" data-testid="dashboard-status" data-status={statusKind}>
+            <span className="relative flex h-2.5 w-2.5">
+              {statusTone !== 'slate' && (
+                <span className={`absolute inset-0 rounded-full ${statusTone === 'amber' ? 'bg-amber-400' : 'bg-emerald-400'} animate-ping opacity-75`} />
+              )}
+              <span className={`relative rounded-full h-2.5 w-2.5 ${statusTone === 'amber' ? 'bg-amber-500' : statusTone === 'emerald' ? 'bg-emerald-500' : 'bg-slate-400'}`} />
             </span>
-            <span className="text-sm font-bold text-slate-800">
-              {incidentCount > 0 ? t('dashboard.itemsNeedAttention', { count: incidentCount }) : t('dashboard.allSystemsNormal')}
-            </span>
+            <span className="text-sm font-bold text-slate-800">{statusText}</span>
           </div>
-          <div className="hidden sm:block h-5 w-px bg-slate-200" />
-          <div className="flex items-center gap-2 text-xs text-slate-600">
-            <Activity className="w-3.5 h-3.5 text-slate-400" />
-            <span className="font-semibold">{fleet.online.toLocaleString()}</span>
-            <span className="text-slate-400">{t('dashboard.fleetOnlineOf', { total: activeTotal.toLocaleString() })}</span>
-          </div>
+          {fleet.total > 0 && (
+            <>
+              <div className="hidden sm:block h-5 w-px bg-slate-200" />
+              <div className="flex items-center gap-2 text-xs text-slate-600">
+                <Activity className="w-3.5 h-3.5 text-slate-400" />
+                <span className="font-semibold">{fleet.online.toLocaleString()}</span>
+                <span className="text-slate-400">{t('dashboard.fleetOnlineOf', { total: activeTotal.toLocaleString() })}</span>
+              </div>
+            </>
+          )}
           {liveNowCount > 0 && (
             <>
               <div className="hidden sm:block h-5 w-px bg-slate-200" />
@@ -742,47 +781,18 @@ export default function DashboardPage() {
           the guide back up. Without this, dismissing was a one-way
           door — operators who closed it early lost the 3-step
           onramp for good. */}
-      {showClassic && !showOnboarding && (
+      {showClassic && onrampOpen && !showOnboarding && (
         <button
           type="button"
           onClick={restoreHint}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-800 text-xs font-semibold transition-colors"
         >
-          <span aria-hidden>↺</span> Show getting started
+          <span aria-hidden>↺</span> {t('dashboard.onramp.show')}
         </button>
       )}
-      {showClassic && showOnboarding && (
-        <div data-testid="dashboard-setup" className="relative min-w-0 bg-gradient-to-br from-indigo-50 via-white to-violet-50 rounded-2xl border border-indigo-100 p-3 sm:p-8 shadow-sm">
-          <button
-            type="button"
-            onClick={dismissHint}
-            title={t('dashboard.hideGuide')}
-            aria-label={t('dashboard.hideGuideAria')}
-            className="absolute top-2 right-2 sm:top-3 sm:right-3 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-white/70 transition-colors"
-          >
-            <X className="w-4 h-4" aria-hidden />
-          </button>
-          <h2 className="text-sm sm:text-lg font-bold text-slate-800 pr-12 sm:mb-2">
-            <button type="button" className="flex min-h-[44px] w-full items-center justify-between text-left gap-2 sm:hidden"
-              aria-expanded={mobileSetupOpen} aria-controls="dashboard-setup-steps" onClick={() => setMobileSetupOpen(open => !open)}>
-              {t('dashboard.gettingStarted')}
-              <ChevronDown aria-hidden className={`w-4 h-4 shrink-0 transition-transform ${mobileSetupOpen ? 'rotate-180' : ''}`} />
-            </button>
-            <span className="hidden sm:inline">{t('dashboard.gettingStarted')}</span>
-          </h2>
-          <div id="dashboard-setup-steps" className={`${mobileSetupOpen ? 'block' : 'hidden'} sm:block`}>
-          <p className="hidden sm:block text-sm text-slate-600 mb-6">{t('dashboard.gettingStartedDesc')}</p>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-2 sm:gap-4 mt-2 sm:mt-0">
-            <OnboardStep href={`${tenantBase}/screens`} step={1} color="emerald" Icon={MonitorPlay} title={t('dashboard.step1Title')} desc={t('dashboard.step1Desc')} cta={t('dashboard.step1Cta')} />
-            <OnboardStep href={`${tenantBase}/assets`} step={2} color="sky" Icon={Upload} title={t('dashboard.step2Title')} desc={t('dashboard.step2Desc')} cta={t('dashboard.step2Cta')} />
-            <OnboardStep href={`${tenantBase}/playlists`} step={3} color="violet" Icon={ListVideo} title={t('dashboard.step3Title')} desc={t('dashboard.step3Desc')} cta={t('dashboard.step3Cta')} />
-          </div>
-          </div>
-        </div>
+      {showClassic && onrampOpen && showOnboarding && (
+        <DashboardOnramp steps={onramp} onDismiss={dismissHint} />
       )}
-
-      {/* Optional starter template follows the basic screen / asset / playlist setup. */}
-      <StarterBoardCard schoolId={schoolId} />
 
       {/* ─── Fleet KPIs + Sites — CLASSIC/single-location only: Fleet
           Command's assurance rail + location table replace both. ─── */}
@@ -843,7 +853,7 @@ export default function DashboardPage() {
           href={`${tenantBase}/screens`}
           label={t('dashboard.sites')}
           bigValue={sites.length.toLocaleString()}
-          sub={`${(playlists?.length || 0).toLocaleString()} playlists`}
+          sub={t('dashboard.sitesSub', { count: sites.reduce((n, site) => n + site.total, 0) })}
           tone="violet"
           Icon={Building2}
         />
@@ -888,7 +898,11 @@ export default function DashboardPage() {
                       <span className={`w-2 h-2 rounded-full shrink-0 ${
                         healthy ? 'bg-emerald-500' : site.offline >= site.total / 2 ? 'bg-rose-500' : 'bg-amber-500'
                       }`} />
-                      <span className="text-sm font-semibold text-slate-800 truncate">{site.name}</span>
+                      <span className="text-sm font-semibold text-slate-800 truncate">
+                        {site.id === '_unassigned'
+                          ? (sites.length === 1 ? tenantName : t('dashboard.sitesUngrouped'))
+                          : site.name}
+                      </span>
                     </div>
                     <div className="col-span-6 sm:col-span-2 sm:row-start-auto row-start-2 text-sm tabular-nums sm:text-right">
                       <span className={healthy ? 'text-emerald-700 font-semibold' : 'text-slate-700 font-semibold'}>
@@ -1228,29 +1242,6 @@ function QuickLink({ href, Icon, label, tone }: { href: string; Icon: any; label
       <Icon className="w-4 h-4 shrink-0" />
       <span className="text-sm font-semibold text-slate-700 flex-1">{label}</span>
       <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:translate-x-0.5 transition-all" />
-    </Link>
-  );
-}
-
-function OnboardStep({
-  href, step, color, Icon, title, desc, cta,
-}: { href: string; step: number; color: 'sky'|'violet'|'emerald'; Icon: any; title: string; desc: string; cta: string }) {
-  const c: Record<string, { ring: string; icon: string; text: string }> = {
-    sky:     { ring: 'hover:border-sky-300',     icon: 'bg-sky-50 text-sky-600 group-hover:bg-sky-100',         text: 'text-sky-600 group-hover:text-sky-700' },
-    violet:  { ring: 'hover:border-violet-300',  icon: 'bg-violet-50 text-violet-600 group-hover:bg-violet-100', text: 'text-violet-600 group-hover:text-violet-700' },
-    emerald: { ring: 'hover:border-emerald-300', icon: 'bg-emerald-50 text-emerald-600 group-hover:bg-emerald-100', text: 'text-emerald-600 group-hover:text-emerald-700' },
-  };
-  return (
-    <Link href={href} className={`group min-w-0 grid grid-cols-[32px_minmax(0,1fr)_12px] gap-x-3 items-center sm:block p-3 sm:p-5 bg-white/70 backdrop-blur-md rounded-xl border border-slate-200 ${c[color].ring} hover:shadow-lg hover:-translate-y-1 transition-all duration-300`}>
-      <div className={`row-span-2 w-8 h-8 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center sm:mb-3 group-hover:scale-110 transition-all ${c[color].icon}`}>
-        <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
-      </div>
-      <h3 className="col-start-2 min-w-0 text-xs sm:text-sm font-bold text-slate-800">{step}. {title}</h3>
-      <p className="hidden sm:block text-xs text-slate-500 mt-1">{desc}</p>
-      <span className={`col-start-2 min-w-0 text-[11px] sm:text-xs font-semibold sm:mt-3 flex items-center gap-1 ${c[color].text}`}>
-        {cta} <ArrowRight className="hidden sm:block w-3 h-3 group-hover:translate-x-1 transition-transform" />
-      </span>
-      <ArrowRight aria-hidden className="col-start-3 row-start-1 row-span-2 sm:hidden w-3 h-3 text-slate-400" />
     </Link>
   );
 }
