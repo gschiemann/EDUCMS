@@ -178,6 +178,21 @@ describe('AiAltTextService (P1-2)', () => {
     expect(result!.altText.endsWith('…')).toBe(true);
   });
 
+  it('our key out of credit on alt text tells the owner (PlatformAiKeyAlert)', async () => {
+    process.env.OPENAI_API_KEY = 'sk-test';
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 429,
+      text: async () => JSON.stringify({ error: { type: 'insufficient_quota', message: 'You exceeded your current quota' } }),
+    });
+    const report = jest.fn(() => true);
+    (service as any).platformKeyAlert = { report };
+    await service
+      .generateImageAltText({ tenantId: 'tenant-1', imageBuffer: Buffer.from([0]), mimeType: 'image/jpeg' })
+      .catch(() => undefined);
+    expect(report).toHaveBeenCalledWith('openai', 'out-of-credit', 'image alt text');
+  });
+
   it('throws AiAltTextQuotaError on OpenAI 429 insufficient_quota', async () => {
     process.env.OPENAI_API_KEY = 'sk-test';
     fetchMock.mockResolvedValue({
