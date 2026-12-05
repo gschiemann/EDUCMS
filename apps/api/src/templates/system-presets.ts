@@ -2105,8 +2105,8 @@ const RAW_SYSTEM_PRESETS: SystemPreset[] = [
   },
   {
     id: 'preset-sig-worship-04',
-    name: 'Worship · Service Times — Now / Next / Later',
-    description: 'Service Times — Now / Next / Later. 1920×1080 worship signage board.',
+    name: 'Worship · Service Times — Sunday Sequence',
+    description: 'Service Times — Sunday Sequence. 1920×1080 worship signage board.',
     category: 'SERVICE', orientation: 'LANDSCAPE',
     screenWidth: 1920, screenHeight: 1080, bgColor: '#090a09',
     zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/worship/service-v1-now-next.html' } }],
@@ -2397,8 +2397,8 @@ const RAW_SYSTEM_PRESETS: SystemPreset[] = [
   },
   {
     id: 'preset-sig-worship-04-portrait',
-    name: 'Worship · Service Times — Now / Next / Later — Portrait',
-    description: 'Service Times — Now / Next / Later. 1920×1080 worship signage board. Portrait composition.',
+    name: 'Worship · Service Times — Sunday Sequence — Portrait',
+    description: 'Service Times — Sunday Sequence. 1920×1080 worship signage board. Portrait composition.',
     category: 'SERVICE', orientation: 'PORTRAIT',
     screenWidth: 1080, screenHeight: 1920, bgColor: '#090a09',
     zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/signage/worship/service-v1-now-next.html?orientation=portrait' } }],
