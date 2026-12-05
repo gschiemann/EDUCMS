@@ -104,10 +104,10 @@ export const SUPERSEDED_PRESET_IDS: ReadonlySet<string> = new Set<string>([
   'worship-giving-board', // -> Worship · Giving
   'worship-verse-of-the-day', // -> Worship · Verse of the Day
   'worship-lobby-hub', // -> Worship · Lobby Hub
-  'qsr-drive-thru-menu', // -> QSR · Drive-Thru (Lane One / Market Board / Order Logic)
-  'qsr-counter-order', // -> QSR · Counter Order (Pass / Mosaic / Folio)
-  'qsr-coffee-shop-menu', // -> QSR · Coffee Shop (Ledger / Window / Ceramic)
-  'qsr-pizza-shop-menu', // -> QSR · Pizza Shop (Slice / Oven No. 7 / House Press)
+  'qsr-drive-thru-menu', // -> Drive-Thru Menu (Lane One / Market Board / Order Logic)
+  'qsr-counter-order', // -> Counter Menu (Pass / Mosaic / Folio)
+  'qsr-coffee-shop-menu', // -> Coffee Menu (Ledger / Window / Ceramic)
+  'qsr-pizza-shop-menu', // -> Pizza Menu (Slice / Oven No. 7 / House Press)
   // 2026-12-05 — the widget-built restaurant and retail presets on a 3840×2160
   // canvas. Their RESTAURANT_* / RETAIL_* widgets cap type at small pixel
   // sizes (a menu item name tops out at 26px, about 1% of the canvas height)
