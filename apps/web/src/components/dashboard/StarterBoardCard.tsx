@@ -144,27 +144,7 @@ export function StarterBoardCard({ schoolId }: { schoolId: string }) {
             a short neck + foot underneath. Deliberately cheap — no blur,
             no filters — so it costs nothing on a phone GPU. */}
         <div className="w-full lg:w-[58%] lg:shrink-0">
-          <div className="rounded-xl bg-slate-900 p-2.5 shadow-lg shadow-slate-900/20 ring-1 ring-slate-800 sm:p-3">
-            <div className="overflow-hidden rounded-md bg-black">
-              <ScaledTemplateThumbnail
-                zones={template.zones}
-                screenWidth={template.screenWidth}
-                screenHeight={template.screenHeight}
-                bgColor={template.bgColor}
-                bgGradient={template.bgGradient}
-                bgImage={template.bgImage}
-                // Big enough that the card's own width is always the
-                // constraint — the board fills the bezel edge to edge.
-                maxHeight={900}
-                // FALSE on purpose: render the real, live board, not the
-                // catalog's static poster PNG.
-                freeze={false}
-              />
-            </div>
-          </div>
-          {/* Neck + foot — sells "this is a TV" in ~30 bytes of markup. */}
-          <div className="mx-auto h-3 w-14 rounded-b-md bg-slate-800" />
-          <div className="mx-auto h-1.5 w-36 rounded-full bg-slate-300" />
+          <StarterBoardTv template={template} />
         </div>
 
         {/* ─── The two moves that follow ────────────────────────
@@ -208,5 +188,55 @@ export function StarterBoardCard({ schoolId }: { schoolId: string }) {
         </div>
       </div>
     </section>
+  );
+}
+
+/** The simulated TV: a plain CSS bezel around the live board. */
+function StarterBoardTv({ template }: { template: any }) {
+  return (
+    <>
+    <div className="rounded-xl bg-slate-900 p-2.5 shadow-lg shadow-slate-900/20 ring-1 ring-slate-800 sm:p-3">
+      <div className="overflow-hidden rounded-md bg-black">
+        <ScaledTemplateThumbnail
+          zones={template.zones}
+          screenWidth={template.screenWidth}
+          screenHeight={template.screenHeight}
+          bgColor={template.bgColor}
+          bgGradient={template.bgGradient}
+          bgImage={template.bgImage}
+          // Big enough that the card's own width is always the
+          // constraint — the board fills the bezel edge to edge.
+          maxHeight={900}
+          // FALSE on purpose: render the real, live board, not the
+          // catalog's static poster PNG.
+          freeze={false}
+        />
+      </div>
+    </div>
+    {/* Neck + foot — sells "this is a TV" in ~30 bytes of markup. */}
+    <div className="mx-auto h-3 w-14 rounded-b-md bg-slate-800" />
+    <div className="mx-auto h-1.5 w-36 rounded-full bg-slate-300" />
+    </>
+  );
+}
+
+/**
+ * The same live board on its simulated TV, without the card's own copy or
+ * dismiss — the dashboard's single onramp (DashboardOnramp) shows it beside
+ * its steps. Same gates as the card (empty fleet, no content of their own, a
+ * starter board exists, not a Viewer), the same ONE `GET /templates/:id`, no
+ * poller.
+ */
+export function StarterBoardPreview() {
+  const { fleetIsEmpty, template: starterSummary, hasOwnContent } = useStarterBoard();
+  const role = useUIStore((s) => s.user?.role);
+  const retired = !fleetIsEmpty || hasOwnContent || role === 'RESTRICTED_VIEWER';
+  const { data: template } = useTemplate(retired ? '' : (starterSummary?.id ?? ''));
+  if (retired || !template?.zones?.length) return null;
+  return (
+    <div data-testid="starter-board-preview" className="w-full">
+      <StarterBoardTv template={template} />
+      <p className="mt-2 text-center text-xs text-slate-500">{template.name}</p>
+    </div>
   );
 }
