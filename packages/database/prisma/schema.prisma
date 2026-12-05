@@ -77,6 +77,22 @@ model Tenant {
   emergencyAlertId                String?            @map("emergency_alert_id")
   /// When the active tenant-wide alert was raised (same write as above).
   emergencyTriggeredAt            DateTime?          @map("emergency_triggered_at")
+  /// 2026-12-02 — the tenant whose trigger raised the alert in the columns
+  /// above (the district for a district alert on a school). A new alert from
+  /// the same origin replaces it; one from another origin stacks with it
+  /// (`apps/api/src/emergency/tenant-alert-stack.ts`). NULL = raised before
+  /// this column existed, or no alert.
+  emergencyOriginTenantId         String?            @map("emergency_origin_tenant_id")
+  /// 2026-12-02 — the tenant-wide alerts this tenant holds UNDERNEATH the one
+  /// in the columns above, highest-ranked first (a school's own LOCKDOWN under
+  /// a district alert that ranks higher, or the other way round). An all-clear
+  /// of the shown alert puts the next one back on the screens. NULL = covering
+  /// nothing. Shape and precedence: `tenant-alert-stack.ts`.
+  emergencyDisplaced              Json?              @map("emergency_displaced")
+  /// 2026-12-02 — moves on every write of the tenant-wide alert columns; each
+  /// planned write is a compare-and-set on it, so two operators writing one
+  /// tenant at once cannot lose either alert.
+  emergencyStackRev               Int                @default(0) @map("emergency_stack_rev")
   drillLockdownPlaylistId         String?            @map("drill_lockdown_playlist_id")
   drillEvacuatePlaylistId         String?            @map("drill_evacuate_playlist_id")
   drillWeatherPlaylistId          String?            @map("drill_weather_playlist_id")

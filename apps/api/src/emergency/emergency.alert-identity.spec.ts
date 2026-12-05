@@ -47,6 +47,7 @@ import {
   clear,
   emergencyMap,
   only,
+  makeWritesLazyAndTransactional,
 } from './emergency.targeting.world';
 import {
   ALERT_CHANGED_CODE,
@@ -558,8 +559,11 @@ describe('5. a trigger that lands after the all-clear read it still wins', () =>
       schoolAdmin,
     );
     const realUpdate = w.client.tenant.update;
+    // 2026-12-02 — the all-clear's guarded write is now the compare-and-set
+    // on the row as read (`emergencyStackRev`); it is retried on fresh reads
+    // and, while the root still holds the named alert, ends as this error.
     w.client.tenant.update = jest.fn((args: any) => {
-      if (args?.where?.OR)
+      if (args?.where?.emergencyStackRev !== undefined)
         return Promise.reject(
           Object.assign(new Error('Record to update not found.'), {
             code: 'P2025',
@@ -683,9 +687,22 @@ describe('7. a district all-clear never ends a school’s own newer alert', () =
       emergencyType: 'LOCKDOWN',
       emergencyAlertId: lockdown.overrideId,
     });
-    expect(
-      [...w.overrides.values()].filter((r) => r.tenantId === SCHOOL),
-    ).toEqual(schoolRowsBefore);
+    // 2026-12-02 — the school held the district's WEATHER under its own
+    // LOCKDOWN (tenant-alert-stack.ts); the rows keep the LOCKDOWN on top and
+    // no longer carry the WEATHER that ended (it must not come back when the
+    // school ends its LOCKDOWN).
+    const schoolRowsAfter = [...w.overrides.values()].filter(
+      (r) => r.tenantId === SCHOOL,
+    );
+    expect(schoolRowsAfter.map((r) => r.screenId).sort()).toEqual(
+      schoolRowsBefore.map((r) => r.screenId).sort(),
+    );
+    for (const r of schoolRowsAfter) {
+      expect(r.alertId).toBe(lockdown.overrideId);
+      expect(
+        (r.displaced as any[]).some((e) => e.alertId === weather.overrideId),
+      ).toBe(false);
+    }
     for (const id of SCHOOL_IDS)
       expect((await w.manifest(id)).emergencyType).toBe('LOCKDOWN');
     expect(localTenantEmergencyEpoch(SCHOOL)?.active).toBe(true);
@@ -696,7 +713,9 @@ describe('7. a district all-clear never ends a school’s own newer alert', () =
         emergencyAlertId: null,
       });
     expect(await emergencyMap(w)).toEqual(only(SCHOOL_IDS));
-    // No ALL_CLEAR went to the school; no CLEAR row on its trail.
+    // No ALL_CLEAR went to the school. 2026-12-02 — its trail records the
+    // end of the district WEATHER it held under its LOCKDOWN, and that the
+    // LOCKDOWN is still showing.
     expect(w.published.slice(publishedBefore)).not.toContain(
       `tenant:${SCHOOL}`,
     );
@@ -706,7 +725,13 @@ describe('7. a district all-clear never ends a school’s own newer alert', () =
         .filter((a) => a.action === 'CLEAR_EMERGENCY')
         .map((a) => a.tenantId)
         .sort(),
-    ).toEqual([DISTRICT, SIBLING].sort());
+    ).toEqual([DISTRICT, SCHOOL, SIBLING].sort());
+    expect(
+      JSON.parse(added.find((a) => a.tenantId === SCHOOL)!.details),
+    ).toMatchObject({
+      change: 'unchanged',
+      stillShowing: { alertId: lockdown.overrideId, type: 'LOCKDOWN' },
+    });
     expect(
       JSON.parse(added.find((a) => a.tenantId === DISTRICT)!.details),
     ).toMatchObject({
@@ -769,13 +794,17 @@ describe('7. a district all-clear never ends a school’s own newer alert', () =
       schoolAdmin,
     );
     // The all-clear's read of the schools sees the school as it was before
-    // its LOCKDOWN committed.
+    // its LOCKDOWN committed. (2026-12-02: that one read — a read after the
+    // commit sees the commit, as in Postgres; the all-clear's compare-and-set
+    // fails on the stale row and the retry reads again.)
+    makeWritesLazyAndTransactional(w);
     const realFindMany = w.client.tenant.findMany;
+    let staleReads = 0;
     w.client.tenant.findMany = jest.fn(async (args: any) => {
       const rows = await realFindMany(args);
       const identityRead =
         args?.select?.emergencyAlertId && !args?.select?.name;
-      return identityRead
+      return identityRead && staleReads++ === 0
         ? rows.map((r: any) =>
             r.id === SCHOOL ? { ...r, ...schoolAsRead } : r,
           )
@@ -1074,12 +1103,16 @@ describe('9. review round 2', () => {
     w.tenants.get(SCHOOL)!.locationBasedEmergencyEnabled = true;
     const { weather, lockdown } = await districtWeatherThenSchoolLockdown(w);
     (w.emergency as any).districtPreReadBudgetMs = 25;
-    // The schools' identity read stalls (a pooler stall); nothing else does.
+    // The schools' identity read before the dispatch stalls (a pooler stall)
+    // and never answers; nothing else does. (2026-12-02: the all-clear now
+    // reads the rows again after its dispatch, to plan each school; that
+    // read is answered — the stall has passed.)
     const realFindMany = w.client.tenant.findMany;
+    let stalled = 0;
     w.client.tenant.findMany = jest.fn((args: any) => {
       const identityRead =
         args?.select?.emergencyAlertId && !args?.select?.name;
-      return identityRead
+      return identityRead && stalled++ === 0
         ? new Promise<never>(() => undefined)
         : realFindMany(args);
     });
@@ -1096,10 +1129,15 @@ describe('9. review round 2', () => {
       // It did not wait for the stalled read.
       expect(Date.now() - started).toBeLessThan(2_000);
       expect(res.success).toBe(true);
-      // Nobody could be confirmed as kept, so the subtree is planned as before…
-      expect(res.keptTenantIds).toEqual([]);
-      // …but the school's row holds a different alert, so the guarded write
-      // leaves it, and every one of its screens stays in LOCKDOWN.
+      // Nobody could be confirmed as kept before the dispatch, so every
+      // school got the ALL_CLEAR, as before (it only makes a screen re-read
+      // its manifest)…
+      expect(w.published).toContain(`tenant:${SCHOOL}`);
+      // …and the rows read after it show the school still holds its own
+      // LOCKDOWN: it is kept, its row keeps the alert, every one of its
+      // screens stays in LOCKDOWN, and its revision says an alert is up.
+      expect(res.keptTenantIds).toEqual([SCHOOL]);
+      expect(localTenantEmergencyEpoch(SCHOOL)?.active).toBe(true);
       expect(w.tenants.get(SCHOOL)).toMatchObject({
         emergencyStatus: 'CRITICAL',
         emergencyType: 'LOCKDOWN',
@@ -1375,7 +1413,7 @@ describe('10. review round 3', () => {
       expect((await w.manifest(id)).emergencyType).toBe('LOCKDOWN');
   });
 
-  it('the drill guard is one statement that writes nothing, added only when the End Drill names an id', async () => {
+  it('the drill guard is the compare-and-set on the row as read, added only when the End Drill names an id', async () => {
     const w = makeWorld();
     const d1: any = await w.emergency.triggerEmergency(
       drill('tenant', SCHOOL, 'hold'),
@@ -1387,16 +1425,21 @@ describe('10. review round 3', () => {
       { ...clear('tenant', SCHOOL), isDrill: true },
       schoolAdmin,
     );
+    // 2026-12-02 — one statement on the root: the write itself, matching
+    // only the row as read (its revision and the drill on its screens), so a
+    // newer alert since the read makes it match no row (the 409 path).
     const guards = w.client.tenant.update.mock.calls.filter(
       (c: any[]) => c[0]?.where?.id === SCHOOL,
     );
     expect(guards).toHaveLength(1);
-    expect(guards[0][0].data).toEqual({});
-    expect(guards[0][0].where.OR).toEqual([
-      { emergencyAlertId: d1.overrideId },
-      { emergencyAlertId: null },
-      { emergencyStatus: 'INACTIVE' },
-    ]);
+    expect(guards[0][0].where).toMatchObject({
+      emergencyAlertId: d1.overrideId,
+      emergencyStackRev: expect.any(Number),
+    });
+    expect(guards[0][0].data).toMatchObject({
+      emergencyStatus: 'INACTIVE',
+      emergencyAlertId: null,
+    });
     expect(w.tenants.get(SCHOOL)).toMatchObject({
       emergencyStatus: 'INACTIVE',
     });
@@ -1425,57 +1468,6 @@ describe('10. review round 3', () => {
 });
 
 // ── helpers ─────────────────────────────────────────────────────────────────
-
-/**
- * Prisma statements are lazy (they run when awaited or when `$transaction`
- * runs them) and an array `$transaction` is all-or-nothing. The shared world
- * runs a write the moment it is built; this makes the writes the all-clear
- * batches lazy and the batch roll back on failure, so the race in section 5
- * is judged by the semantics production has (proved against Postgres in the
- * EMG-01 report).
- */
-function makeWritesLazyAndTransactional(w: ReturnType<typeof makeWorld>) {
-  const models: Array<[any, string[]]> = [
-    [w.client.tenant, ['update', 'updateMany']],
-    [w.client.auditLog, ['create']],
-    [
-      w.client.screenEmergencyOverride,
-      ['upsert', 'update', 'updateMany', 'delete', 'deleteMany'],
-    ],
-  ];
-  for (const [model, methods] of models) {
-    for (const m of methods) {
-      const eager = model[m];
-      model[m] = (...args: any[]) => {
-        let p: Promise<any> | null = null;
-        const run = () => (p ??= eager(...args));
-        return {
-          then: (a: any, b: any) => run().then(a, b),
-          catch: (b: any) => run().catch(b),
-          finally: (f: any) => run().finally(f),
-        };
-      };
-    }
-  }
-  w.client.$transaction = async (ops: any) => {
-    if (typeof ops === 'function') return ops(w.client);
-    const tenants = new Map([...w.tenants].map(([k, v]) => [k, { ...v }]));
-    const overrides = new Map([...w.overrides].map(([k, v]) => [k, { ...v }]));
-    const auditLen = w.auditLogs.length;
-    try {
-      const out: any[] = [];
-      for (const op of ops) out.push(await op);
-      return out;
-    } catch (e) {
-      w.tenants.clear();
-      for (const [k, v] of tenants) w.tenants.set(k, v);
-      w.overrides.clear();
-      for (const [k, v] of overrides) w.overrides.set(k, v);
-      w.auditLogs.length = auditLen;
-      throw e;
-    }
-  };
-}
 
 /**
  * Every `tenant.update / updateMany / upsert` in the controller whose data

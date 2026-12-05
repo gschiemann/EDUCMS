@@ -14,14 +14,16 @@ import { EmergencyTargetBar } from '@/components/emergency/EmergencyTargetBar';
 // 2026-10-10 — LIVE | DRILL. Local state, defaults to LIVE on every open,
 // never persisted (see LiveDrillSwitch.tsx for the rule).
 import { LiveDrillSwitch } from '@/components/emergency/LiveDrillSwitch';
-import { fetchEmergencyTargets } from '@/lib/emergency-api';
+import { fetchActiveAlertsForConfirm, fetchEmergencyTargets } from '@/lib/emergency-api';
 import { CONFIRM_INPUT_PROPS, isConfirmEnter, typedConfirms } from '@/lib/emergency-confirm';
 import {
   DEFAULT_EMERGENCY_MODE,
   allScreensTarget,
   isAllScreens,
+  otherLocationAlerts,
   targetChipLabel,
   targetSummary,
+  typeIdOf,
   type EmergencyMode,
   type EmergencyTarget,
 } from '@/lib/emergency-target';
@@ -95,6 +97,29 @@ export function EmergencyTriggerModal({ onClose }: Props) {
   const [chosenTarget, setChosenTarget] = useState<EmergencyTarget | null>(null);
   const target = chosenTarget ?? allScreens;
   const [pickerOpen, setPickerOpen] = useState(false);
+  // ── Locations below with their own alert (2026-12-02) ─────────────────
+  // An alert for All screens reaches every location below the operator's
+  // own; a location may already hold its own alert. The confirm step names
+  // those locations before the operator sends. Read once per open (never
+  // polled, no refetch on focus) and never on the critical path: a failed
+  // or slow read shows no note and the trigger sends exactly as before.
+  const confirmActiveQuery = useQuery({
+    queryKey: ['emergency-active-confirm', schoolId],
+    queryFn: () => fetchActiveAlertsForConfirm(token),
+    enabled: !!token,
+    staleTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const otherAlerts = useMemo(
+    () => otherLocationAlerts(confirmActiveQuery.data?.alerts, user?.tenantId ?? null),
+    [confirmActiveQuery.data?.alerts, user?.tenantId],
+  );
+  const alertTypeName = (apiType: string | null) => {
+    const id = typeIdOf(apiType);
+    return id ? t(`emergency.types.${id}.name`) : (apiType || t('emergency.active'));
+  };
+  const OTHER_ALERTS_LISTED = 6;
   // ── LIVE or DRILL (2026-10-10) ─────────────────────────────────────────
   // `useState(DEFAULT_EMERGENCY_MODE)` is the whole persistence story: the
   // modal mounts in LIVE every time it opens. A drill changes the WORDS and
@@ -392,6 +417,52 @@ export function EmergencyTriggerModal({ onClose }: Props) {
                         b: (chunks) => <strong className="font-bold text-white">{chunks}</strong>,
                       })}
                 </p>
+                {/* 2026-12-02 — locations below that hold their own alert.
+                    Words only: what is sent does not change. */}
+                {isAllScreens(target) && otherAlerts.length > 0 && (
+                  <div
+                    role="note"
+                    data-testid="emergency-confirm-other-alerts"
+                    className="rounded-lg border p-3 text-xs space-y-1.5"
+                    style={{ background: 'rgba(245,158,11,0.10)', borderColor: 'rgba(245,158,11,0.45)', color: '#fde68a' }}
+                  >
+                    <p className="font-semibold">
+                      {t('emergency.modal.otherAlertsHeading', { count: otherAlerts.length })}
+                    </p>
+                    <ul className="space-y-0.5 text-white/85">
+                      {otherAlerts.slice(0, OTHER_ALERTS_LISTED).map((o) => (
+                        <li key={o.tenantId} data-testid="emergency-confirm-other-alert">
+                          {o.isDrill
+                            ? t('emergency.modal.otherAlertLineDrill', {
+                                location: o.tenantName ?? t('emergency.modal.otherAlertUnnamed'),
+                                type: alertTypeName(o.type),
+                              })
+                            : t('emergency.modal.otherAlertLine', {
+                                location: o.tenantName ?? t('emergency.modal.otherAlertUnnamed'),
+                                type: alertTypeName(o.type),
+                              })}
+                        </li>
+                      ))}
+                    </ul>
+                    {otherAlerts.length > OTHER_ALERTS_LISTED && (
+                      <p>{t('emergency.modal.otherAlertsMore', { count: otherAlerts.length - OTHER_ALERTS_LISTED })}</p>
+                    )}
+                    <p>
+                      {/* A drill is refused while a live alert is up anywhere
+                          in the organisation (refuseDrillOverLiveAlert). */}
+                      {isDrill && otherAlerts.some((o) => !o.isDrill)
+                        ? t('emergency.modal.otherAlertsDrillRefused')
+                        : confirmActiveQuery.data?.stacks !== true
+                          ? t('emergency.modal.otherAlertsReplaced')
+                          : isDrill
+                            ? t('emergency.modal.otherAlertsKeptDrill')
+                            : t('emergency.modal.otherAlertsKept')}
+                    </p>
+                    {confirmActiveQuery.data?.stacks === true && !isDrill && otherAlerts.some((o) => o.isDrill) && (
+                      <p>{t('emergency.modal.otherAlertsDrillsEnd')}</p>
+                    )}
+                  </div>
+                )}
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-white/65 mb-1.5">
                     {t.rich('emergency.modal.typeToConfirm', {

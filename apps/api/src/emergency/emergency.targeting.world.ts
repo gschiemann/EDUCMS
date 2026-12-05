@@ -26,7 +26,12 @@
  * where-clause (the tenant all-clear's compare-and-set), and `tenant.update`
  * on an existing row that the filter does not match throws P2025, as Prisma
  * does.
+ *
+ * 2026-12-02, inert for every suite that names only an id: the tenant writes
+ * honour `emergencyStackRev` in their where-clause and `{ increment }` in
+ * their data, and store Prisma's JSON null sentinels as NULL.
  */
+import { Prisma } from '@cms/database';
 import { EmergencyController } from './emergency.controller';
 import { ScreensController } from '../screens/screens.controller';
 import { resolveEmergencyRev, type EmergencyRevRefusal } from '../screens/emergency-rev';
@@ -145,8 +150,23 @@ export function makeWorld() {
     if (where.emergencyIsDrill !== undefined && (t.emergencyIsDrill === true) !== where.emergencyIsDrill) return false;
     if (where.emergencyAlertId !== undefined && !idMatches(t.emergencyAlertId ?? null, where.emergencyAlertId)) return false;
     if (where.emergencyStatus !== undefined && !idMatches(t.emergencyStatus, where.emergencyStatus)) return false;
+    // 2026-12-02 — the alert stack's revision (a column default of 0).
+    if (where.emergencyStackRev !== undefined && (t.emergencyStackRev ?? 0) !== where.emergencyStackRev) return false;
     if (Array.isArray(where.OR) && !where.OR.some((c: any) => tenantMatches(t, c))) return false;
     return true;
+  };
+  // A write as Postgres stores it: `{ increment }` adds, Prisma's DbNull /
+  // JsonNull sentinels are NULL.
+  const applyTenantData = (t: Row, data: any) => {
+    for (const [k, v] of Object.entries(data ?? {})) {
+      if (v && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Date) && 'increment' in (v as any)) {
+        t[k] = (t[k] ?? 0) + (v as any).increment;
+      } else if (v === Prisma.DbNull || v === Prisma.JsonNull) {
+        t[k] = null;
+      } else {
+        t[k] = v;
+      }
+    }
   };
 
   const overrideMatches = (row: Row, where: any): boolean => {
@@ -164,6 +184,18 @@ export function makeWorld() {
     return true;
   };
 
+  // `tenant.findMany`'s where-clause. 2026-12-04: `OR` too (the trigger's
+  // walk reads the root's row with its first level).
+  const tenantListed = (t: Row, where: any): boolean => {
+    if (where?.parentId !== undefined && !idMatches(t.parentId, where.parentId)) return false;
+    if (where?.id !== undefined && !idMatches(t.id, where.id)) return false;
+    if (where?.archivedAt === null && t.archivedAt !== null) return false;
+    // "Live alerts always win" (2026-10-10): the tenants in a drill.
+    if (where?.emergencyIsDrill !== undefined && (t.emergencyIsDrill === true) !== where.emergencyIsDrill) return false;
+    if (Array.isArray(where?.OR) && !where.OR.some((c: any) => tenantListed(t, c))) return false;
+    return true;
+  };
+
   const client: any = {
     tenant: {
       findUnique: jest.fn(async ({ where }: any) => {
@@ -172,11 +204,7 @@ export function makeWorld() {
       }),
       findMany: jest.fn(async ({ where }: any) =>
         [...tenants.values()]
-          .filter((t) => (where?.parentId === undefined ? true : idMatches(t.parentId, where.parentId)))
-          .filter((t) => (where?.id === undefined ? true : idMatches(t.id, where.id)))
-          .filter((t) => (where?.archivedAt === null ? t.archivedAt === null : true))
-          // "Live alerts always win" (2026-10-10): the tenants in a drill.
-          .filter((t) => (where?.emergencyIsDrill === undefined ? true : (t.emergencyIsDrill === true) === where.emergencyIsDrill))
+          .filter((t) => tenantListed(t, where))
           .map((t) => ({ ...t })),
       ),
       update: jest.fn(async ({ where, data }: any) => {
@@ -185,7 +213,7 @@ export function makeWorld() {
         if (t && !tenantMatches(t, where)) {
           throw Object.assign(new Error('Record to update not found.'), { code: 'P2025' });
         }
-        if (t) Object.assign(t, data);
+        if (t) applyTenantData(t, data);
         return t;
       }),
       updateMany: jest.fn(async ({ where, data }: any) => {
@@ -194,7 +222,7 @@ export function makeWorld() {
           // The drill all-clear's compare-and-set (2026-10-10) and the tenant
           // all-clear's alert-identity guard (EMG-01).
           if (!tenantMatches(t, where)) continue;
-          Object.assign(t, data);
+          applyTenantData(t, data);
           count++;
         }
         return { count };
@@ -454,3 +482,55 @@ export async function emergencyMap(w: ReturnType<typeof makeWorld>, ids: string[
 
 export const only = (lit: string[], ids: string[] = EVERY_SCREEN) =>
   Object.fromEntries(ids.map((id) => [id, lit.includes(id)]));
+
+/**
+ * Prisma statements are lazy (they run when awaited or when `$transaction`
+ * runs them) and an array `$transaction` is all-or-nothing. The world runs a
+ * write the moment it is built; this makes the emergency writes lazy and a
+ * batch roll back on failure, so a race is judged by the semantics production
+ * has (proved against Postgres for EMG-01). Opt-in per test. Moved
+ * here from emergency.alert-identity.spec.ts on 2026-12-02 so the
+ * district/school stacking spec can use it too.
+ */
+export function makeWritesLazyAndTransactional(w: ReturnType<typeof makeWorld>) {
+  const models: Array<[any, string[]]> = [
+    [w.client.tenant, ['update', 'updateMany']],
+    [w.client.auditLog, ['create']],
+    [
+      w.client.screenEmergencyOverride,
+      ['upsert', 'update', 'updateMany', 'delete', 'deleteMany'],
+    ],
+  ];
+  for (const [model, methods] of models) {
+    for (const m of methods) {
+      const eager = model[m];
+      model[m] = (...args: any[]) => {
+        let p: Promise<any> | null = null;
+        const run = () => (p ??= eager(...args));
+        return {
+          then: (a: any, b: any) => run().then(a, b),
+          catch: (b: any) => run().catch(b),
+          finally: (f: any) => run().finally(f),
+        };
+      };
+    }
+  }
+  w.client.$transaction = async (ops: any) => {
+    if (typeof ops === 'function') return ops(w.client);
+    const tenants = new Map([...w.tenants].map(([k, v]) => [k, { ...v }]));
+    const overrides = new Map([...w.overrides].map(([k, v]) => [k, { ...v }]));
+    const auditLen = w.auditLogs.length;
+    try {
+      const out: any[] = [];
+      for (const op of ops) out.push(await op);
+      return out;
+    } catch (e) {
+      w.tenants.clear();
+      for (const [k, v] of tenants) w.tenants.set(k, v);
+      w.overrides.clear();
+      for (const [k, v] of overrides) w.overrides.set(k, v);
+      w.auditLogs.length = auditLen;
+      throw e;
+    }
+  };
+}

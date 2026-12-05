@@ -23,6 +23,7 @@ const fetchEmergencyTargets = jest.fn();
 jest.mock('@/lib/emergency-api', () => ({
   fetchEmergencyTargets: (...args: unknown[]) => fetchEmergencyTargets(...args),
   fetchActiveAlerts: jest.fn(async () => []),
+  fetchActiveAlertsForConfirm: jest.fn(async () => ({ stacks: true, alerts: [] })),
 }));
 jest.mock('@sentry/nextjs', () => ({ captureException: jest.fn() }));
 

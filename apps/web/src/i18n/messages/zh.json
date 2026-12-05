@@ -95,7 +95,17 @@
       "errUnknown": "未知的服务器错误",
       "annSelected": "已选择{type}。输入 {word} 以确认，然后触发。",
       "willSend": "这将立即发送<b>{summary}</b>。",
-      "sendingTo": "正在发送：{summary}…"
+      "sendingTo": "正在发送：{summary}…",
+      "otherAlertsHeading": "{count, plural, other {您下属的 # 个地点已有各自的警报：}}",
+      "otherAlertLine": "{location}：{type}",
+      "otherAlertLineDrill": "{location}：{type}（演习）",
+      "otherAlertUnnamed": "某个地点",
+      "otherAlertsMore": "另有 {count} 个",
+      "otherAlertsKept": "每个地点保留自己的警报。其屏幕显示两者中优先级较高的一个，结束您的警报不会结束它们自己的警报。",
+      "otherAlertsKeptDrill": "每个地点保留自己的演习。其屏幕显示两者中优先级较高的一个，结束您的演习不会结束它们自己的演习。",
+      "otherAlertsReplaced": "发送后，将替换这些地点屏幕上的警报。",
+      "otherAlertsDrillsEnd": "发送此真实警报后，这些地点中正在进行的演习将结束。",
+      "otherAlertsDrillRefused": "只要您的组织中任何地方有真实警报，就不会发送演习。请先结束真实警报。"
     },
     "overlay": {
       "srAlert": "紧急状态已激活。所有屏幕已锁定并显示紧急覆盖广播，常规排程已暂停。若要恢复常规排程，请输入 CLEAR 并授权解除信号。",
@@ -353,7 +363,8 @@
       "announceTargetSet": "警报将发送至{target}。",
       "activeCount": "{count, plural, other {# 条警报正在显示}}",
       "viewAlerts": "查看",
-      "deletedGroup": "已删除的分组"
+      "deletedGroup": "已删除的分组",
+      "heldUnder": "{label} · 被更高级别的警报覆盖，未在屏幕上显示"
     },
     "drill": {
       "switchLabel": "警报模式",

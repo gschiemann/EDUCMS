@@ -492,10 +492,12 @@ describe('every writer of the two Tenant columns the poll reads', () => {
 
   it('is seen in the controller itself (the checker is not blind to the real writers)', () => {
     const text = fs.readFileSync(path.join(API_SRC, CONTROLLER), 'utf8');
-    // A live alert ending a drill, the trigger, and the all-clear's three
-    // statements (a drill's, a live one's, the descendants'). A sixth needs
-    // the same care: invalidateTenantState and the epoch bump after its commit.
-    expect(tenantAlertColumnWrites(CONTROLLER, text)).toHaveLength(5);
+    // A live alert ending a drill, the trigger, the all-clear's three
+    // statements for a request that names no alert (a drill's, a live one's,
+    // the descendants'), and (2026-12-02) its one per-tenant statement for a
+    // request that names its alert — which invalidates and moves the epoch of
+    // every tenant it wrote after its commit. A seventh needs the same care.
+    expect(tenantAlertColumnWrites(CONTROLLER, text)).toHaveLength(6);
   });
 
   it('never goes around the ORM', () => {

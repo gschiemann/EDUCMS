@@ -464,21 +464,23 @@ describe('the confirmation and the manifest can never disagree (real trigger, re
   it('WRITER ORDER: the trigger bumps the epoch before its commit — refused inside that window, confirmed on the first poll after', async () => {
     const w = makeWorld();
     // Hold the trigger right after its epoch bump + fan-out, before any of its
-    // writes: its first select-less tenant read (the root tenant info) is the
-    // step after the bump. The confirmation's own reads carry a `select` and
-    // pass straight through, so the database is readable and says INACTIVE.
+    // writes: at its tenant-row write. (Until 2026-12-02 the hold was its
+    // first select-less tenant read, the root row; that read now runs BEFORE
+    // the bump, because the root's alert stack decides where the push goes.)
+    // The confirmation's own reads pass straight through, so the database is
+    // readable and says INACTIVE.
     let release!: () => void;
     const gate = new Promise<void>((r) => {
       release = r;
     });
-    const plainFindUnique = w.client.tenant.findUnique.getMockImplementation()!;
+    const plainUpdate = w.client.tenant.update.getMockImplementation()!;
     let held = false;
-    w.client.tenant.findUnique.mockImplementation(async (args: any) => {
-      if (!args?.select && !held) {
+    w.client.tenant.update.mockImplementation(async (args: any) => {
+      if (!held) {
         held = true;
         await gate;
       }
-      return plainFindUnique(args);
+      return plainUpdate(args);
     });
 
     const pending = w.emergency.triggerEmergency(live(SCHOOL), schoolAdmin);

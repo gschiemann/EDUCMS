@@ -215,6 +215,45 @@ export function placeAlert(
   };
 }
 
+/**
+ * 2026-12-02 — put `incoming` on a screen UNDER the alert `aboveAlertId`
+ * (the tenant-wide alert that outranks it on this screen's tenant, see
+ * `tenant-alert-stack.ts`), so the row shows what the tenant shows and the
+ * all-clear of `aboveAlertId` hands the screen to `incoming`. Same replacing
+ * rules as `placeAlert`. If the row does not hold `aboveAlertId` at all, the
+ * screen shows `incoming` (`placeAlert`): in doubt, an alert on the glass.
+ */
+export function placeAlertUnder(
+  existing: any | null | undefined,
+  incoming: OverrideEntry,
+  sameTarget: (e: OverrideEntry) => boolean,
+  aboveAlertId: string | null,
+  now: number = Date.now(),
+): { columns: OverrideColumns; replacedAlertIds: string[] } {
+  const prior: OverrideEntry[] = existing
+    ? [entryFromRow(existing), ...parseDisplaced(existing.displaced)]
+    : [];
+  const replacedAlertIds: string[] = [];
+  const kept: OverrideEntry[] = [];
+  for (const e of prior) {
+    if (incoming.alertId && e.alertId === incoming.alertId) continue;
+    if (sameTarget(e)) {
+      if (e.alertId && !replacedAlertIds.includes(e.alertId)) replacedAlertIds.push(e.alertId);
+      continue;
+    }
+    if (isEntryExpired(e, now)) continue;
+    kept.push(e);
+  }
+  const at = aboveAlertId ? kept.findIndex((e) => e.alertId === aboveAlertId) : -1;
+  if (at < 0) return placeAlert(existing, incoming, sameTarget, now);
+  const ordered = [...kept.slice(0, at + 1), incoming, ...kept.slice(at + 1)];
+  const [top, ...rest] = ordered;
+  return {
+    columns: columnsOf(top, rest.slice(0, MAX_DISPLACED_ALERTS)),
+    replacedAlertIds,
+  };
+}
+
 export type ClearPlan =
   /** The cleared alert is not on this row at all. */
   | { kind: 'keep' }

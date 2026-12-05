@@ -95,7 +95,17 @@
       "errUnknown": "Error desconocido del servidor",
       "annSelected": "{type} seleccionado. Escriba {word} para confirmar y luego active.",
       "willSend": "Esto enviará de inmediato <b>{summary}</b>.",
-      "sendingTo": "Enviando {summary}…"
+      "sendingTo": "Enviando {summary}…",
+      "otherAlertsHeading": "{count, plural, one {# ubicación bajo la suya tiene su propia alerta activa:} other {# ubicaciones bajo la suya tienen sus propias alertas activas:}}",
+      "otherAlertLine": "{location}: {type}",
+      "otherAlertLineDrill": "{location}: {type} (simulacro)",
+      "otherAlertUnnamed": "Una ubicación",
+      "otherAlertsMore": "y {count} más",
+      "otherAlertsKept": "Cada una conserva su propia alerta. Sus pantallas muestran la de mayor prioridad de las dos, y terminar la suya no termina la de ellas.",
+      "otherAlertsKeptDrill": "Cada una conserva su propio simulacro. Sus pantallas muestran el de mayor prioridad de los dos, y terminar el suyo no termina el de ellas.",
+      "otherAlertsReplaced": "Al enviar, se reemplazan sus alertas en sus pantallas.",
+      "otherAlertsDrillsEnd": "Un simulacro en curso en una de estas ubicaciones termina cuando envíe esta alerta real.",
+      "otherAlertsDrillRefused": "No se envía un simulacro mientras haya una alerta real activa en cualquier parte de su organización. Termine primero la alerta real."
     },
     "overlay": {
       "srAlert": "Emergencia activa. Todas las pantallas están bloqueadas y muestran la transmisión de emergencia. La programación normal está suspendida. Para restablecer la programación normal, escriba CLEAR y autorice la señal de fin de emergencia.",
@@ -353,7 +363,8 @@
       "announceTargetSet": "La alerta irá a {target}.",
       "activeCount": "{count, plural, one {# alerta activa} other {# alertas activas}}",
       "viewAlerts": "Ver",
-      "deletedGroup": "un grupo eliminado"
+      "deletedGroup": "un grupo eliminado",
+      "heldUnder": "{label} · en espera bajo una alerta de mayor prioridad, no está en pantalla"
     },
     "drill": {
       "switchLabel": "Modo de alerta",

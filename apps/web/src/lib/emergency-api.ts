@@ -39,3 +39,16 @@ export async function fetchActiveAlerts(
   const data = await readJson<{ alerts?: ActiveAlert[] }>('/emergency/active', token, timeoutMs);
   return Array.isArray(data?.alerts) ? data.alerts : [];
 }
+
+/**
+ * 2026-12-02 — GET /emergency/active for the trigger modal's confirm step:
+ * the alerts, and whether the server stacks a tenant-wide alert over a
+ * location's own (`stacks`) or replaces it (its kill switch, or a server from
+ * before the stack, which does not say). Read once per modal open.
+ */
+export async function fetchActiveAlertsForConfirm(
+  token: string | null | undefined,
+): Promise<{ alerts: ActiveAlert[]; stacks: boolean }> {
+  const data = await readJson<{ alerts?: ActiveAlert[]; alertStack?: string }>('/emergency/active', token);
+  return { alerts: Array.isArray(data?.alerts) ? data.alerts : [], stacks: data?.alertStack === 'on' };
+}
