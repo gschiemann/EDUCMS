@@ -167,7 +167,7 @@ it('location admin: locations are read-only and explained; screen limits still e
   mockApi([LOBBY], { ...ACCESS, canEditLocations: false, locations: [ACCESS.locations[0]] });
   renderEditor();
   fireEvent.click(await screen.findByRole('button', { name: /Locations & screens/ }));
-  expect(await screen.findByText(/Only an organization admin can change which locations/)).toBeInTheDocument();
+  expect(await screen.findByText(/Only a Super Admin can change which locations/)).toBeInTheDocument();
   expect(screen.queryByRole('checkbox', { name: /Akron/ })).toBeNull();
   expect(screen.getByRole('checkbox', { name: 'Gym wall' })).toBeEnabled();
 });
@@ -176,7 +176,7 @@ it('an unscopable person (the server says so) gets the explanation and no save b
   mockApi([LOBBY], { ...ACCESS, scopable: false });
   renderEditor();
   fireEvent.click(await screen.findByRole('button', { name: /Locations & screens/ }));
-  expect(await screen.findByText(/Organization admins already reach every location/)).toBeInTheDocument();
+  expect(await screen.findByText(/Super Admins already reach every location/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Save access' })).toBeNull();
 });
 

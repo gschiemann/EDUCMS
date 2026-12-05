@@ -170,6 +170,50 @@ describe('role pickers offer only what the caller can grant', () => {
   });
 });
 
+// The platform operator's role is not a customer's: it is never listed to a
+// customer, and the page names each role one way.
+describe('role names on the People page', () => {
+  it('a customer never sees the platform role in the filter or the roles list', async () => {
+    mockApi([ME, JUNIOR]);
+    renderEditor();
+    await screen.findByText('jr@x.edu');
+    const filter = screen.getByLabelText('Filter by role');
+    const values = Array.from(filter.querySelectorAll('option')).map((o) => (o as HTMLOptionElement).value);
+    expect(values).not.toContain('SUPER_ADMIN');
+    expect(screen.queryByText('Platform Admin')).toBeNull();
+    expect(screen.queryByText(/Platform owner/)).toBeNull();
+  });
+
+  it('the platform role is listed to a caller who holds it', async () => {
+    caller = { id: 'me', role: 'SUPER_ADMIN', tenantVertical: 'K12' };
+    mockApi([JUNIOR]);
+    renderEditor();
+    await screen.findByText('jr@x.edu');
+    const filter = screen.getByLabelText('Filter by role');
+    expect(Array.from(filter.querySelectorAll('option')).map((o) => (o as HTMLOptionElement).value)).toContain('SUPER_ADMIN');
+  });
+
+  it('the page names each role the way its role menus do, in every language', () => {
+    // The role labels are Super Admin / Admin / Editor / Viewer
+    // (i18n/vertical-copy.ts); the page's own sentences used to call the
+    // top role "organization admin(istrator)" and the Editor "Contributor".
+    const catalogs = {
+      en: [/organization admin/i, /contributor/i],
+      es: [/administrador(es)? de la organización/i, /colaborador/i],
+      zh: [/组织管理员/, /贡献者/],
+    } as const;
+    for (const [locale, banned] of Object.entries(catalogs)) {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const people = require(`../../../../i18n/messages/${locale}.json`).settings.cc.people;
+      // The sentences only — role ids such as CONTRIBUTOR are keys, not copy.
+      const values = (o: unknown): string[] =>
+        typeof o === 'string' ? [o] : o && typeof o === 'object' ? Object.values(o).flatMap(values) : [];
+      const text = values(people).join('\n');
+      for (const re of banned) expect({ locale, match: text.match(re)?.[0] ?? null }).toEqual({ locale, match: null });
+    }
+  });
+});
+
 it('shows the copyable accept link when the API reports email was not delivered', async () => {
   mockApi([JUNIOR]);
   apiFetch.mockImplementation(async (path: string) => {
@@ -452,7 +496,7 @@ it('a SCHOOL_ADMIN can READ the setting but cannot flip it', async () => {
   await waitFor(() => expect(screen.getByTestId('mfa-enforce-state')).toHaveTextContent('Required'));
   expect(screen.getByRole('button', { name: 'Make two-factor optional' })).toBeDisabled();
   expect(
-    screen.getAllByText('Only an organization administrator can change this for the whole organization.').length,
+    screen.getAllByText('Only a Super Admin can change this for the whole organization.').length,
   ).toBeGreaterThan(0);
 });
 

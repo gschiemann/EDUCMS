@@ -48,7 +48,7 @@ import {
 import { setupLinksCsv, setupLinksCsvFilename } from '@/lib/setup-links-csv';
 import { useUIStore } from '@/store/ui-store';
 import { canAssignRole } from '@/lib/role-assignment';
-import { inviteRoleOptions, isRoleRankRefusal, rowRoleOptions } from './people-roles';
+import { inviteRoleOptions, isRoleRankRefusal, listedRoles, rowRoleOptions } from './people-roles';
 import { useTenantCopy } from '@/hooks/use-tenant-copy';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { EditorHead, EditorSection, StatusPill, ErrorSummary, HelpText } from '@/components/settings/shell/primitives';
@@ -61,7 +61,6 @@ import { PanicPhonesPanel } from '@/components/settings/people/PanicPhonesPanel'
 /** 2026-10-11 — user scoping applies to the location roles only (server: SCOPABLE_ROLES). */
 const SCOPABLE_ROLES = ['SCHOOL_ADMIN', 'CONTRIBUTOR', 'RESTRICTED_VIEWER'];
 
-const ROLES = ['SUPER_ADMIN', 'DISTRICT_ADMIN', 'SCHOOL_ADMIN', 'CONTRIBUTOR', 'RESTRICTED_VIEWER'] as const;
 
 const ROLE_TONE: Record<string, string> = {
   SUPER_ADMIN: 'bg-indigo-50 text-indigo-700 border-indigo-200',
@@ -95,6 +94,12 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
 
   const callerRole = useUIStore((s) => s.user?.role);
   const callerId = useUIStore((s) => s.user?.id);
+  // The platform operator's role is listed only to a caller who holds it, or
+  // when such a member is actually in this list (people-roles.ts).
+  const shownRoles = listedRoles(
+    callerRole,
+    (Array.isArray(users) ? users : []).map((u: { role?: string }) => u?.role),
+  );
 
   const inviteUser = useInviteUser();
   const createDirect = useCreateUserDirect();
@@ -685,7 +690,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
             <select id="people-filter-role" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}
               className="w-full sm:w-auto min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]">
               <option value="ALL">{t('settings.cc.people.allRoles')}</option>
-              {ROLES.map((r) => <option key={r} value={r}>{tenantCopy.roleLabel(r)}</option>)}
+              {shownRoles.map((r) => <option key={r} value={r}>{tenantCopy.roleLabel(r)}</option>)}
             </select>
           </div>
           <div>
@@ -1505,7 +1510,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
         description={t('settings.cc.people.rolesDescription')}
       >
         <ul className="space-y-2">
-          {ROLES.map((r) => (
+          {shownRoles.map((r) => (
             <li key={r} className="flex flex-wrap items-baseline gap-2">
               <span className={`inline-flex items-center min-h-[24px] px-2 rounded-full border text-[12px] font-medium ${ROLE_TONE[r]}`}>
                 {tenantCopy.roleLabel(r)}
