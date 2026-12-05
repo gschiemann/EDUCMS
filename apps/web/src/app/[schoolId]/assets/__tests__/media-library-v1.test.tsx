@@ -150,6 +150,8 @@ jest.mock('@/hooks/use-video-optimization', () => {
 
 import { toast } from 'sonner';
 import AssetsPage from '../page';
+import { __setTestLocale } from '../../../../../test-mocks/next-intl';
+import esMessages from '@/i18n/messages/es.json';
 import { clearUploadJobs, useUploadJobStore } from '@/lib/upload-job-store';
 
 function mount() {
@@ -1009,5 +1011,26 @@ describe('Media Library — the organisation storage allowance line (2026-09-24)
       expect(storageUsageEnabled.length).toBeGreaterThan(0);
       expect(storageUsageEnabled.every((v) => v === false)).toBe(true);
     });
+  });
+});
+
+// 2026-12-05 — a Spanish operator must not meet the library's own words in
+// English (file and folder names are customer content and stay as they are).
+describe('Media Library v1 — under the es catalogue', () => {
+  beforeAll(() => __setTestLocale('es', esMessages as Record<string, unknown>));
+  afterAll(() => __setTestLocale('en'));
+
+  it('folder cards, the footer and the search box speak Spanish', () => {
+    mount();
+    const card = rtl.getByRole('button', { name: 'Abrir la carpeta Campaigns' });
+    expect(card).toHaveTextContent('42 archivos');
+    expect(card).toHaveTextContent('Actualizada hace 2 días');
+    expect(card).not.toHaveTextContent('Updated');
+    expect(rtl.getByTestId('library-footer')).not.toHaveTextContent('assets loaded');
+    expect(rtl.getByLabelText('Buscar en la biblioteca de medios')).toBeInTheDocument();
+    const text = document.body.textContent ?? '';
+    for (const english of ['Folders', 'View all folders', 'Load more', 'Couldn’t load the Media Library']) {
+      expect(text).not.toContain(english);
+    }
   });
 });
