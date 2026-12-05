@@ -583,7 +583,9 @@
       "language": "提醒邮件的语言",
       "languageDefault": "与我的组织相同",
       "saved": "已保存",
-      "saveFailed": "无法保存，请重试。"
+      "saveFailed": "无法保存，请重试。",
+      "notLiveTitle": "尚未启用",
+      "notLive": "VenueOS 目前尚未发送提醒邮件，因此你暂时不会收到这些邮件。你的选择已保存，启用后将立即生效。紧急警报仍会照常显示在你的屏幕上。"
     },
     "subtitle": "您的个人资料、登录方式和语言。",
     "securityTitle": "登录与安全",
