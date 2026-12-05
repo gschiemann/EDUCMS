@@ -90,7 +90,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
         </div>
         {/* The builder's one main landmark: the root layout renders a plain
             wrapper on tenant routes (RootContentFrame) so this is not nested. */}
-        <main className="hidden lg:block">
+        <main data-dashboard-chrome="" className="hidden lg:block">
           {children}
           <AppDialogHost />
         </main>
@@ -99,7 +99,9 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="flex h-dvh w-full bg-slate-50 overflow-hidden text-slate-900 font-sans relative">
+    // data-dashboard-chrome scopes the forced-colors (high-contrast) rules in
+    // globals.css to the dashboard; /panic and the player never carry it.
+    <div data-dashboard-chrome="" className="flex h-dvh w-full bg-slate-50 overflow-hidden text-slate-900 font-sans relative">
       {/* AuthExpirationGuard redirects to /login when the session 401s
           or the user is explicitly logged out. Mounted high in the tree
           so every dashboard page is protected. */}

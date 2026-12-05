@@ -485,6 +485,10 @@ export function Sidebar() {
               <Link
                 key={item.name}
                 href={item.href}
+                // The current page is announced, and the forced-colors
+                // (Windows high-contrast) rule in globals.css keys on it: the
+                // tint pill and the brand bar both vanish in that mode.
+                aria-current={isActive ? 'page' : undefined}
                 onClick={() => setMobileSidebarOpen(false)}
                 className={cn(
                   // P0-9 (mobile-UX audit 2026-05-29): the active item was
