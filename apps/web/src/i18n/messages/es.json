@@ -9349,5 +9349,54 @@
     "iconPlay": "Reproducir",
     "iconImage": "Imagen",
     "iconSparkles": "Destellos"
+  },
+  "pairPhone": {
+    "title": "Vincular una pantalla",
+    "intro": "Apunta la cámara del teléfono al código QR que aparece en la pantalla, o escribe el código de 6 caracteres.",
+    "cameraPreview": "Vista previa de la cámara",
+    "startCamera": "Activar cámara",
+    "pairing": "Vinculando…",
+    "paired": "¡Vinculada!",
+    "connected": "{name} ya está conectada.",
+    "orTypeCode": "O escribe el código",
+    "pair": "Vincular",
+    "invalidCode": "Código de vinculación no válido",
+    "cameraDenied": "Se denegó el permiso de la cámara. Puedes escribir el código.",
+    "cameraUnavailable": "La cámara no está disponible en este dispositivo. Escribe el código abajo."
+  },
+  "notFound": {
+    "title": "Esta página no existe",
+    "body": "Es posible que la página que buscas se haya movido o que el enlace esté mal escrito.",
+    "back": "Volver a VenueOS"
+  },
+  "sportsHub": {
+    "noPermission": "No tienes permiso para ver el día de partido.",
+    "deleteTitle": "¿Eliminar el partido?",
+    "deleteMessage": "“{label}” y su registro de eventos se eliminarán de forma permanente.",
+    "delete": "Eliminar",
+    "title": "Día de partido",
+    "subtitle": "Marcadores en vivo, relojes y celebraciones para cada recinto.",
+    "sponsors": "Patrocinadores",
+    "newGame": "Nuevo partido",
+    "loading": "Cargando partidos…",
+    "emptyTitle": "Aún no hay partidos",
+    "emptyBody": "Crea tu primer partido para empezar a usar un marcador.",
+    "pastGames": "Partidos anteriores ({count})",
+    "autoTitle": "Modo partido programado: el tablero aparece automáticamente 10 minutos antes del inicio",
+    "auto": "AUTO",
+    "status": {
+      "SCHEDULED": "PROGRAMADO",
+      "PRE_GAME": "PREVIA",
+      "LIVE": "EN VIVO",
+      "HALFTIME": "DESCANSO",
+      "FINAL": "FINAL"
+    },
+    "home": "Local",
+    "away": "Visitante",
+    "control": "Controlar",
+    "scoreboard": "Marcador",
+    "duplicateAria": "Duplicar partido (copia su contenido en un partido nuevo)",
+    "duplicateTitle": "Duplicar: copia el contenido de este partido en uno nuevo",
+    "deleteAria": "Eliminar partido"
   }
 }

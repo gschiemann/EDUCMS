@@ -9349,5 +9349,54 @@
     "iconPlay": "Play",
     "iconImage": "Image",
     "iconSparkles": "Sparkles"
+  },
+  "pairPhone": {
+    "title": "Pair a Screen",
+    "intro": "Point your phone camera at the QR code shown on the screen device, or type the 6-character code.",
+    "cameraPreview": "Camera preview",
+    "startCamera": "Start Camera",
+    "pairing": "Pairing…",
+    "paired": "Paired!",
+    "connected": "{name} is now connected.",
+    "orTypeCode": "Or type the code",
+    "pair": "Pair",
+    "invalidCode": "Invalid pairing code",
+    "cameraDenied": "Camera permission denied. You can type the code instead.",
+    "cameraUnavailable": "Camera unavailable on this device. Type the code below."
+  },
+  "notFound": {
+    "title": "This page doesn’t exist",
+    "body": "The page you’re looking for may have moved, or the link was mistyped.",
+    "back": "Back to VenueOS"
+  },
+  "sportsHub": {
+    "noPermission": "You don’t have permission to view game day.",
+    "deleteTitle": "Delete game?",
+    "deleteMessage": "“{label}” and its event log will be permanently removed.",
+    "delete": "Delete",
+    "title": "Game Day",
+    "subtitle": "Live scoreboards, clocks, and celebration cues for every venue.",
+    "sponsors": "Sponsors",
+    "newGame": "New game",
+    "loading": "Loading games…",
+    "emptyTitle": "No games yet",
+    "emptyBody": "Create your first game to start running a scoreboard.",
+    "pastGames": "Past games ({count})",
+    "autoTitle": "Schedule game mode — the board goes up automatically 10 minutes before start",
+    "auto": "AUTO",
+    "status": {
+      "SCHEDULED": "SCHEDULED",
+      "PRE_GAME": "PRE-GAME",
+      "LIVE": "LIVE",
+      "HALFTIME": "HALFTIME",
+      "FINAL": "FINAL"
+    },
+    "home": "Home",
+    "away": "Away",
+    "control": "Control",
+    "scoreboard": "Scoreboard",
+    "duplicateAria": "Duplicate game (clone its content into a new game)",
+    "duplicateTitle": "Duplicate — clone this game’s content into a fresh game",
+    "deleteAria": "Delete game"
   }
 }

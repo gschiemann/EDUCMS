@@ -9349,5 +9349,54 @@
     "iconPlay": "播放",
     "iconImage": "图片",
     "iconSparkles": "闪光"
+  },
+  "pairPhone": {
+    "title": "配对屏幕",
+    "intro": "将手机摄像头对准屏幕设备上显示的二维码，或输入 6 位代码。",
+    "cameraPreview": "摄像头预览",
+    "startCamera": "启动摄像头",
+    "pairing": "正在配对…",
+    "paired": "配对成功！",
+    "connected": "{name} 已连接。",
+    "orTypeCode": "或输入代码",
+    "pair": "配对",
+    "invalidCode": "配对码无效",
+    "cameraDenied": "摄像头权限被拒绝。你可以改为输入代码。",
+    "cameraUnavailable": "此设备的摄像头不可用。请在下方输入代码。"
+  },
+  "notFound": {
+    "title": "此页面不存在",
+    "body": "你要找的页面可能已移动，或链接输入有误。",
+    "back": "返回 VenueOS"
+  },
+  "sportsHub": {
+    "noPermission": "你没有查看比赛日的权限。",
+    "deleteTitle": "删除比赛？",
+    "deleteMessage": "“{label}”及其事件记录将被永久删除。",
+    "delete": "删除",
+    "title": "比赛日",
+    "subtitle": "为每个场馆提供实时记分牌、计时器和庆祝提示。",
+    "sponsors": "赞助商",
+    "newGame": "新建比赛",
+    "loading": "正在加载比赛…",
+    "emptyTitle": "暂无比赛",
+    "emptyBody": "创建第一场比赛，开始运行记分牌。",
+    "pastGames": "以往比赛（{count}）",
+    "autoTitle": "比赛模式排期 — 展板会在开赛前 10 分钟自动上屏",
+    "auto": "自动",
+    "status": {
+      "SCHEDULED": "已排期",
+      "PRE_GAME": "赛前",
+      "LIVE": "直播中",
+      "HALFTIME": "中场休息",
+      "FINAL": "已结束"
+    },
+    "home": "主队",
+    "away": "客队",
+    "control": "控制",
+    "scoreboard": "记分牌",
+    "duplicateAria": "复制比赛（将其内容复制到新比赛中）",
+    "duplicateTitle": "复制 — 将此比赛的内容复制到一场新比赛中",
+    "deleteAria": "删除比赛"
   }
 }

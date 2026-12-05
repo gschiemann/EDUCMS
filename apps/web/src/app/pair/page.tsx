@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import jsQR from 'jsqr';
 import { apiFetch } from '@/lib/api-client';
 import { clog } from '@/lib/client-logger';
@@ -15,6 +16,7 @@ import { SeatLimitNotice, isPairBillingError, type PairBillingError } from '@/co
 type Phase = 'idle' | 'scanning' | 'pairing' | 'success' | 'error';
 
 export default function PairPage() {
+  const tp = useTranslations('pairPhone');
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -58,7 +60,7 @@ export default function PairPage() {
     } catch (e: any) {
       clog.error('pair', 'Pair failed', { message: e?.message });
       if (isPairBillingError(e)) setBillingError({ err: { code: e.code, body: e.body }, code });
-      else setError(e?.message || 'Invalid pairing code');
+      else setError(e?.message || tp('invalidCode'));
       setPhase('error');
     }
   };
@@ -130,8 +132,8 @@ export default function PairPage() {
     } catch (e: any) {
       setError(
         e?.name === 'NotAllowedError'
-          ? 'Camera permission denied. You can type the code instead.'
-          : 'Camera unavailable on this device. Type the code below.',
+          ? tp('cameraDenied')
+          : tp('cameraUnavailable'),
       );
       setPhase('error');
     }
@@ -152,10 +154,9 @@ export default function PairPage() {
 
   return (
     <main className="min-h-screen bg-slate-950 text-white flex flex-col items-center p-6">
-      <h1 className="text-2xl font-bold mt-6 mb-2">Pair a Screen</h1>
+      <h1 className="text-2xl font-bold mt-6 mb-2">{tp('title')}</h1>
       <p className="text-sm text-slate-400 mb-6 text-center max-w-sm">
-        Point your phone camera at the QR code shown on the screen device, or
-        type the 6-character code.
+        {tp('intro')}
       </p>
 
       <div className="w-full max-w-sm bg-slate-900 rounded-2xl overflow-hidden border border-slate-800">
@@ -165,7 +166,7 @@ export default function PairPage() {
             className="w-full h-full object-cover"
             muted
             playsInline
-            aria-label="Camera preview"
+            aria-label={tp('cameraPreview')}
           />
           <canvas ref={canvasRef} className="hidden" aria-hidden="true" />
           {phase === 'idle' && (
@@ -174,19 +175,19 @@ export default function PairPage() {
                 onClick={startCamera}
                 className="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 rounded-xl font-bold min-h-[44px]"
               >
-                Start Camera
+                {tp('startCamera')}
               </button>
             </div>
           )}
           {phase === 'pairing' && (
             <div className="absolute top-0 right-0 bottom-0 left-0 bg-black/70 flex items-center justify-center">
-              <p className="text-lg font-semibold">Pairing…</p>
+              <p className="text-lg font-semibold">{tp('pairing')}</p>
             </div>
           )}
           {phase === 'success' && (
             <div className="absolute top-0 right-0 bottom-0 left-0 bg-emerald-600/90 flex flex-col items-center justify-center p-4 text-center">
-              <p className="text-xl font-bold mb-2">Paired!</p>
-              <p className="text-sm">{pairedName} is now connected.</p>
+              <p className="text-xl font-bold mb-2">{tp('paired')}</p>
+              <p className="text-sm">{tp('connected', { name: pairedName })}</p>
             </div>
           )}
         </div>
@@ -205,7 +206,7 @@ export default function PairPage() {
           )}
 
           <label htmlFor="manual-pair-code" className="block text-xs font-semibold text-slate-400">
-            Or type the code
+            {tp('orTypeCode')}
           </label>
           <div className="flex gap-2">
             <input
@@ -234,7 +235,7 @@ export default function PairPage() {
               disabled={!manualCode || phase === 'pairing'}
               className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg font-bold min-h-[44px]"
             >
-              Pair
+              {tp('pair')}
             </button>
           </div>
         </div>
