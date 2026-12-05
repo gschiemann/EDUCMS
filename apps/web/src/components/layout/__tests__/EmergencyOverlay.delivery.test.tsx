@@ -6,7 +6,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-jest.mock('@/actions/trigger-emergency', () => ({ broadcastEmergency: jest.fn(), allClearEmergency: jest.fn() }));
+jest.mock('@/lib/emergency-send', () => ({ broadcastEmergency: jest.fn(), allClearEmergency: jest.fn() }));
 const fetchActiveAlerts = jest.fn();
 jest.mock('@/lib/emergency-api', () => ({
   fetchActiveAlerts: (...args: unknown[]) => fetchActiveAlerts(...args),

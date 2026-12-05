@@ -4,7 +4,7 @@ import { useTranslations } from 'next-intl';
 import { useId, useMemo, useRef, useState, useTransition } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBottomSheet } from '@/hooks/use-bottom-sheet';
-import { broadcastEmergency } from '@/actions/trigger-emergency';
+import { broadcastEmergency } from '@/lib/emergency-send';
 import { clog } from '@/lib/client-logger';
 import * as Sentry from '@sentry/nextjs';
 import { useEmergencyAnnouncer } from '@/components/emergency/EmergencyLiveRegion';
@@ -189,7 +189,7 @@ export function EmergencyTriggerModal({ onClose, announceOutcome }: Props) {
     const typeName = types.find((tt) => tt.id === payload.type)?.name || payload.type;
     const summary = targetSummary(t, typeName, payload.summaryTarget);
     const drill = payload.isDrill === true;
-    // `summaryTarget` is for the words only; the server action gets exactly
+    // `summaryTarget` is for the words only; the send gets exactly
     // what it always got, plus `target` when a group / screen was chosen,
     // plus `isDrill` only for a drill.
     const actionPayload = {
@@ -212,7 +212,7 @@ export function EmergencyTriggerModal({ onClose, announceOutcome }: Props) {
       });
       try {
         const result = await broadcastEmergency(actionPayload);
-        // Guard: the server action returns { success: false, error: "..." } on
+        // Guard: the send returns { success: false, error: "..." } on
         // rejection (HTTP 200 body) rather than throwing. Treat that as a
         // failure — do NOT flip local emergency state until the server confirms.
         if (result && result.success === false) {

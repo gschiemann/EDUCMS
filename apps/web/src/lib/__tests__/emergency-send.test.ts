@@ -1,13 +1,15 @@
 /**
- * The emergency server actions put EXACTLY the right bytes on the wire
- * (alert targeting, 2026-10-05).
+ * The emergency sends put EXACTLY the right bytes on the wire
+ * (alert targeting, 2026-10-05), straight from the browser to the API
+ * (2026-12-05).
  *
  * `emergency-target.test.ts` pins the body builders; this pins that the
- * actions actually send them — the default call (no target) produces the
+ * sends actually send them — the default call (no target) produces the
  * request every trigger has always produced, and a chosen group / screen and
  * an alert's own all-clear carry their scope.
  */
-import { allClearEmergency, broadcastEmergency } from '@/actions/trigger-emergency';
+import { allClearEmergency, broadcastEmergency } from '@/lib/emergency-send';
+import { API_URL } from '@/lib/api-url';
 
 const fetchMock = jest.fn();
 
@@ -25,6 +27,73 @@ const sent = () => {
   const [url, init] = fetchMock.mock.calls[0];
   return { url: String(url), body: String(init.body), auth: init.headers?.Authorization };
 };
+
+describe('the transport (2026-12-05): the public API URL, the bearer only, no cookies', () => {
+  it('the trigger goes to `${API_URL}/emergency/trigger` with the bearer and credentials omitted', async () => {
+    await broadcastEmergency({ schoolId: 't1', type: 'lockdown', triggeredBy: 'u1', token: 'tok' });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe(`${API_URL}/emergency/trigger`);
+    expect(init.method).toBe('POST');
+    expect(init.credentials).toBe('omit');
+    expect(init.cache).toBe('no-store');
+    expect(init.headers).toEqual({ 'Content-Type': 'application/json', Authorization: 'Bearer tok' });
+  });
+
+  it('the all-clear goes to `${API_URL}/emergency/<id>/all-clear` the same way', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ success: true }) });
+    await allClearEmergency({ schoolId: 't1', token: 'tok', overrideId: 'ovr_1' });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe(`${API_URL}/emergency/ovr_1/all-clear`);
+    expect(init.credentials).toBe('omit');
+    expect(init.headers).toEqual({ 'Content-Type': 'application/json', Authorization: 'Bearer tok' });
+  });
+
+  it('no token: no Authorization header (the API refuses, as before)', async () => {
+    await broadcastEmergency({ schoolId: 't1', type: 'lockdown', triggeredBy: 'u1' });
+    expect(fetchMock.mock.calls[0][1].headers).toEqual({ 'Content-Type': 'application/json' });
+  });
+
+  it('an all-clear that names no alert mints a fresh clear_<uuid> id, also without randomUUID', async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ success: true }) });
+    await allClearEmergency({ schoolId: 't1', token: 'tok' });
+    const original = (crypto as { randomUUID?: unknown }).randomUUID;
+    try {
+      Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true });
+      await allClearEmergency({ schoolId: 't1', token: 'tok' });
+    } finally {
+      Object.defineProperty(crypto, 'randomUUID', { value: original, configurable: true });
+    }
+    const ids = fetchMock.mock.calls.map(([u]) => /\/emergency\/([^/]+)\/all-clear$/.exec(String(u))?.[1]);
+    for (const id of ids) expect(id).toMatch(/^clear_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(ids[0]).not.toBe(ids[1]);
+  });
+
+  it('a network failure is reported as one ("network"/"fetch"), never thrown', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('Load failed'));
+    await expect(broadcastEmergency({ schoolId: 't1', type: 'lockdown', triggeredBy: 'u1', token: 'tok' })).resolves.toEqual({
+      success: false,
+      error: 'Network error reaching the server (fetch): Load failed',
+    });
+  });
+
+  it('a drill refused over a live alert (409) keeps its status, reason and code', async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      json: async () => ({ code: 'EMERGENCY_DRILL_BLOCKED_BY_LIVE_ALERT', message: 'A live alert is active.' }),
+    });
+    await expect(
+      broadcastEmergency({ schoolId: 't1', type: 'lockdown', triggeredBy: 'u1', token: 'tok', isDrill: true }),
+    ).resolves.toEqual({
+      success: false,
+      error: 'Emergency broadcast failed: 409 — A live alert is active.',
+      code: 'EMERGENCY_DRILL_BLOCKED_BY_LIVE_ALERT',
+    });
+    expect(String(fetchMock.mock.calls[0][1].body)).toBe(
+      '{"scopeType":"tenant","scopeId":"t1","overridePayload":{"severity":"CRITICAL","type":"lockdown","isDrill":true}}',
+    );
+  });
+});
 
 describe('broadcastEmergency', () => {
   it('All screens (no target) sends the exact pre-targeting request', async () => {

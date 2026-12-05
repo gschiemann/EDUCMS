@@ -1762,8 +1762,9 @@ export class EmergencyController {
             scopeType: 'tenant',
             scopeId: args.scopeId,
             triggeredByTenant: user?.tenantId,
-            // The immediate caller's address (for a dashboard request, the web
-            // server that relayed it).
+            // The immediate caller's address as Express resolves it (`req.ip`).
+            // Dashboard and /panic sends come from the operator's browser
+            // since 2026-12-05; a panic phone's arrive through the web server.
             requestIp: typeof args.req?.ip === 'string' ? args.req.ip : null,
             ...panicDeviceAuditFields(user),
           }),
