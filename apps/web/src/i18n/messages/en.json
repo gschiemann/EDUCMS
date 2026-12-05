@@ -4801,7 +4801,9 @@
     "defaultRoleRankNote": "You can only assign roles below your own.",
     "licensedTvBody": "These play on the provider's own receiver or app. VenueOS doesn't rebroadcast them.",
     "closeConnect": "Close provider connection",
-    "closeChannelPicker": "Close channel picker"
+    "closeChannelPicker": "Close channel picker",
+    "disconnectNamed": "Disconnect {name}",
+    "removeNamed": "Remove {name}"
   },
   "billingCommerce": {
     "settings": "Settings",

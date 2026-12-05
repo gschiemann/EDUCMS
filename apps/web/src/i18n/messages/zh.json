@@ -4801,7 +4801,9 @@
     "defaultRoleRankNote": "你只能分配低于自己等级的角色。",
     "licensedTvBody": "这些服务在提供商自己的接收器或应用上播放，VenueOS 不会转播。",
     "closeConnect": "关闭提供商连接",
-    "closeChannelPicker": "关闭频道选择器"
+    "closeChannelPicker": "关闭频道选择器",
+    "disconnectNamed": "断开 {name}",
+    "removeNamed": "移除 {name}"
   },
   "billingCommerce": {
     "settings": "设置",

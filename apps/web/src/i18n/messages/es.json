@@ -4801,7 +4801,9 @@
     "defaultRoleRankNote": "Solo puedes asignar roles inferiores al tuyo.",
     "licensedTvBody": "Se reproducen en el receptor o la app del propio proveedor. VenueOS no los retransmite.",
     "closeConnect": "Cerrar la conexión del proveedor",
-    "closeChannelPicker": "Cerrar el selector de canales"
+    "closeChannelPicker": "Cerrar el selector de canales",
+    "disconnectNamed": "Desconectar {name}",
+    "removeNamed": "Quitar {name}"
   },
   "billingCommerce": {
     "settings": "Configuración",
