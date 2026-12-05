@@ -1637,6 +1637,7 @@
           "RESTRICTED_VIEWER": "Read-only access to dashboards."
         },
         "rolesRankNote": "You can only give roles below your own.",
+        "roleRankRefused": "You can only give a role below your own. Choose another role.",
         "panicNote": "Triggering an emergency is separate from configuring one. Admins can always trigger alerts; to let an Editor trigger them too, turn on \"Emergency alerts\" on that person's row above.",
         "mfaTitle": "MFA policy",
         "mfaDescription": "Organization policy for two-factor authentication.",

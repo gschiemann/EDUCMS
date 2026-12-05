@@ -118,6 +118,58 @@ it('never offers SUPER_ADMIN in the invite role picker', async () => {
   expect(values).toContain('CONTRIBUTOR');
 });
 
+// The API lets a caller assign only roles strictly below their own rank
+// (apps/api/src/auth/role-assignment.ts). The pickers offer exactly that.
+describe('role pickers offer only what the caller can grant', () => {
+  const optionValues = (select: HTMLElement) =>
+    Array.from(select.querySelectorAll('option')).map((o) => (o as HTMLOptionElement).value);
+
+  it('an organization owner is not offered their own rank when inviting', async () => {
+    mockApi([JUNIOR]);
+    renderEditor();
+    fireEvent.click(screen.getByRole('button', { name: /invite user/i }));
+    expect(optionValues(await screen.findByLabelText('Role'))).toEqual(['SCHOOL_ADMIN', 'CONTRIBUTOR', 'RESTRICTED_VIEWER']);
+  });
+
+  it('a location admin is offered Editor and Viewer only', async () => {
+    caller = { id: 'me', role: 'SCHOOL_ADMIN', tenantVertical: 'K12' };
+    mockApi([JUNIOR]);
+    renderEditor();
+    fireEvent.click(screen.getByRole('button', { name: /invite user/i }));
+    expect(optionValues(await screen.findByLabelText('Role'))).toEqual(['CONTRIBUTOR', 'RESTRICTED_VIEWER']);
+  });
+
+  it('a member row offers only grantable roles and still shows its own value', async () => {
+    mockApi([ME, PEER, JUNIOR]);
+    renderEditor();
+    await screen.findByText('jr@x.edu');
+    expect(optionValues(within(rowFor('jr@x.edu')).getByRole('combobox'))).toEqual(['SCHOOL_ADMIN', 'CONTRIBUTOR', 'RESTRICTED_VIEWER']);
+    const peer = within(rowFor('peer@x.edu')).getByRole('combobox');
+    expect(peer).toHaveValue('DISTRICT_ADMIN');
+    expect(peer).toBeDisabled();
+  });
+
+  it('a rank refusal from the API reads as a sentence, never the server text', async () => {
+    apiFetch.mockImplementation(async (path: string) => {
+      if (path === '/users') return [JUNIOR];
+      if (path === '/tenants/me/content-approval') return { enabled: false };
+      if (path === '/invites') {
+        const err: Error & { status?: number } = new Error("Your role (DISTRICT_ADMIN) cannot assign role 'DISTRICT_ADMIN'. Allowed: SCHOOL_ADMIN");
+        err.status = 403;
+        throw err;
+      }
+      return {};
+    });
+    renderEditor();
+    fireEvent.click(screen.getByRole('button', { name: /invite user/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /email invite link/i }));
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'new@x.edu' } });
+    fireEvent.click(screen.getByRole('button', { name: /^add user$/i }));
+    expect(await screen.findByText('You can only give a role below your own. Choose another role.')).toBeInTheDocument();
+    expect(screen.queryByText(/DISTRICT_ADMIN/)).toBeNull();
+  });
+});
+
 it('shows the copyable accept link when the API reports email was not delivered', async () => {
   mockApi([JUNIOR]);
   apiFetch.mockImplementation(async (path: string) => {

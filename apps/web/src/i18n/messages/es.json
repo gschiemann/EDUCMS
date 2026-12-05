@@ -1637,6 +1637,7 @@
           "RESTRICTED_VIEWER": "Acceso de solo lectura a los paneles."
         },
         "rolesRankNote": "Solo puedes asignar roles inferiores al tuyo.",
+        "roleRankRefused": "Solo puedes asignar un rol inferior al tuyo. Elige otro rol.",
         "panicNote": "Activar una emergencia es distinto de configurarla. Los administradores siempre pueden activar alertas; para que un Editor también pueda, activa «Alertas de emergencia» en la fila de esa persona, arriba.",
         "mfaTitle": "Política de MFA",
         "mfaDescription": "Política de la organización para la autenticación en dos pasos.",
