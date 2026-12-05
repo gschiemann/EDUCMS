@@ -57,6 +57,7 @@ import { FilterMenu } from '@/components/ui/filter-menu';
 import { PageToolbar } from '@/components/ui/page-toolbar';
 import { ActionDock, SelectionToolbar, type SelectionBarProps } from '@/components/ui/selection-toolbar';
 import { Power, PowerOff } from 'lucide-react';
+import { registerBugReportSlot } from '@/components/bug-reporter/report-slot';
 
 /**
  * "Full settings" — the SAME popover the classic Screens page has always shown
@@ -1395,6 +1396,13 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                 ? t('screensOps.showingOf', { shown: visibleCount, count: ops.totals.screens })
                 : t('screensOps.totalAcross', { count: ops.totals.screens, groups: ops.groups.length })}
             </p>
+          )}
+          {/* On a phone the floating "Report a problem" button sat on top of
+              the right-aligned row actions. While this slot is mounted the
+              button is drawn here, under the list, and nothing floats. Phone
+              only: the desktop button sits clear of the table. */}
+          {isMobile && (
+            <div ref={registerBugReportSlot} data-testid="screens-report-slot" className="flex justify-center pt-2 empty:hidden" />
           )}
         </>
       )}

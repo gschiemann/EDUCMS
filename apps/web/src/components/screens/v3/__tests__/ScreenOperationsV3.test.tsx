@@ -1229,6 +1229,26 @@ describe('small text reads at WCAG AA contrast (4.5:1)', () => {
   });
 });
 
+describe('"Report a problem" on a phone sits under the list, not over the row actions', () => {
+  const setWidth = (w: number) => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: w });
+    window.dispatchEvent(new Event('resize'));
+  };
+  afterEach(() => act(() => setWidth(1024)));
+
+  it('a phone-width Screens page offers the in-flow slot', () => {
+    setWidth(390);
+    renderPage();
+    expect(rtl.getByTestId('screens-report-slot')).toBeInTheDocument();
+  });
+
+  it('a desktop-width page does not (the floating button sits clear of the table there)', () => {
+    setWidth(1280);
+    renderPage();
+    expect(rtl.queryByTestId('screens-report-slot')).not.toBeInTheDocument();
+  });
+});
+
 describe('no control inside another control (phone cards and desktop rows)', () => {
   const INTERACTIVE = 'button, a[href], input, select, textarea, [role="button"], [role="link"], [tabindex]:not([tabindex="-1"])';
 
