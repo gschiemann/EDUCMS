@@ -219,6 +219,10 @@ export { measureZoneFontSize };
 import { configPageLinks, isInteractiveTemplate, isTapTargetZone, rowPageTarget, sortPages } from './pages';
 import { StreamingSourceField, StreamingVolumeField } from './StreamingSourceField';
 
+/** Controls in a board field row that take typed text. Colour swatches,
+ *  checkboxes and sliders are inputs too, but typing into them does nothing. */
+const BOARD_ROW_TEXT_ENTRY =
+  'input:not([type=color]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),textarea,[contenteditable]:not([contenteditable="false"])';
 
 /* ── Date / time entry in this panel ──────────────────────────────────
  *
@@ -8325,7 +8329,13 @@ function ExternalHtmlTextEditor({
         }
         if (!row) return;
         row.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        const input = row.querySelector('input,textarea,select,button') as HTMLElement | null;
+        // Prefer the control you type into. A text row renders its Hide
+        // toggle before the input, so "first focusable in the row" put the
+        // focus on Hide and the first Space or Enter removed the text from
+        // the board. Rows with no text box (photo, video, action, media)
+        // keep the old order.
+        const input = (row.querySelector(BOARD_ROW_TEXT_ENTRY)
+          ?? row.querySelector('input,textarea,select,button')) as HTMLElement | null;
         if (input) { try { input.focus({ preventScroll: true }); } catch { input.focus(); } }
         const el = row;
         const prev = el.style.outline;
