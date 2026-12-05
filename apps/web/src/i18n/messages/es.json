@@ -3035,7 +3035,7 @@
       "phoneHide": "Ocultar vinculación por teléfono",
       "phoneQrAlt": "Código QR que abre el escáner de vinculación del teléfono",
       "phoneScanTitle": "Escanéalo con tu teléfono",
-      "phoneScanBody": "Abre el escáner de vinculación. Luego apunta tu teléfono al código que muestra la pantalla; sin escribir.",
+      "phoneScanBody": "Abre la página de vinculación en tu teléfono. Escribe ahí el código que muestra la pantalla.",
       "copyPhoneLink": "Copiar el enlace de vinculación por teléfono"
     },
     "apk": {
@@ -4588,6 +4588,8 @@
     "exportCsv": "Exportar CSV",
     "exportErrorTitle": "No se pudo exportar el registro de auditoría",
     "exportErrorMessage": "El servidor respondió con el estado {status}. Vuelve a intentarlo en un momento o reduce el rango de fechas si la exportación era muy grande.",
+    "exportTruncatedTitle": "Solo se exportaron las {max} entradas más recientes",
+    "exportTruncatedMessage": "Tus filtros coinciden con más entradas de las que caben en un archivo, así que este archivo tiene las {max} más recientes. Para obtener las anteriores, reduce el rango de fechas y vuelve a exportar.",
     "from": "Desde",
     "to": "Hasta",
     "actor": "Autor",
@@ -4683,7 +4685,8 @@
     "youtubeBlurb": "Los embeds de YouTube y Twitch para consumidores no son programación con licencia para gimnasios. Vimeo se limita a medios propios o con licencia explícita.",
     "connectYoutube": "Conectar YouTube",
     "myVideoStreamTitle": "Mi propia transmisión de video",
-    "customStreamBlurb": "Añade una URL HLS que poseas o tengas licencia explícita para distribuir. Una URL .m3u8 accesible no demuestra derechos para el recinto.",
+    "customStreamBlurb": "Guarda una vez la dirección de una transmisión (.m3u8) de tu cámara, codificador o servicio de streaming y elígela en el widget de transmisión en vivo de cualquier tablero. Usa solo transmisiones que te pertenezcan o que tengas licencia para mostrar: que un enlace se reproduzca no demuestra que tengas los derechos.",
+    "embedLinkTip": "¿Vas a mostrar una transmisión de YouTube Live, Vimeo o Twitch? No hay nada que configurar aquí: pega su enlace en el widget de transmisión en vivo del editor de tableros.",
     "addCustomStream": "Agregar transmisión personalizada",
     "backgroundMusicTitle": "Música de fondo",
     "backgroundMusicBlurb": "Soundtrack, Rockbot y SoundMachine son rutas válidas de música empresarial. Los adaptadores de control y metadatos de VenueOS aún no están terminados.",
@@ -4702,7 +4705,7 @@
     "disconnectConfirmTitle": "¿Desconectar el proveedor de transmisión?",
     "disconnectConfirmMessage": "Se desconectará {provider} y los canales elegidos de este proveedor dejarán de reproducirse.",
     "disconnect": "Desconectar",
-    "noConnections": "Aún no hay proveedores de transmisión conectados. Elige uno abajo para comenzar.",
+    "noConnections": "Aún no hay transmisiones guardadas. Usa Agregar transmisión personalizada, arriba, para guardar una.",
     "availableProviders": "Proveedores disponibles",
     "channelsPicked": "{count, plural, one {# canal elegido} other {# canales elegidos}}",
     "pickChannels": "Elegir canales",
@@ -4902,6 +4905,10 @@
     "infoOnly": "Solo información",
     "partnership": "Alianza",
     "selfServe": "Lo configuras tú",
+    "oauthNotSetUp": "Aún no disponible",
+    "oauthNotSetUpBody": "El inicio de sesión con {name} todavía no está configurado en este servicio de VenueOS. Contacta con soporte y lo activaremos.",
+    "oauthTestMode": "Modo de prueba",
+    "oauthTestModeBody": "{name} está conectado a su entorno de prueba en este servicio, así que una cuenta real de {name} todavía no puede iniciar sesión aquí. Contacta con soporte para pasarlo a producción.",
     "realtimeBadge": "⚡ en tiempo real",
     "multiLoc": "Varias ubicaciones",
     "connectProvider": "Conectar {name}",
@@ -5001,7 +5008,7 @@
       "custom-webhook": "Gratis"
     },
     "toast": {
-      "intro": "Ingresa los datos de tu API de Toast. Buscamos tus tiendas, traemos el menú publicado y mantenemos actualizadas las pantallas conectadas.",
+      "intro": "Ingresa los datos de tu API de Toast: el ID de cliente y el secreto que Toast emite cuando solicitas acceso a la API (pídelos a tu representante de Toast). Buscamos tus tiendas, traemos el menú publicado y mantenemos actualizadas las pantallas conectadas.",
       "clientId": "ID de cliente",
       "clientSecret": "Secreto de cliente",
       "advancedEndpoint": "Avanzado: dirección de la API de Toast",
@@ -5137,6 +5144,15 @@
     },
     "generateHint": "Describe una plantilla y elige entre 2 borradores de IA",
     "generateAdminOnly": "Solo un administrador puede generar plantillas con IA",
+    "guidedSubtitle": "Responde unas preguntas rápidas y la IA lo redacta por ti, con el estilo de tu lugar.",
+    "sparkle": {
+      "buttonTitle": "Generar con IA",
+      "modalSubtitle": "La IA escribe 3 opciones. Elige una y edítala si hace falta.",
+      "needCopy": "¿Necesitas texto? Deja que la IA escriba 3 opciones.",
+      "needTicker": "¿Necesitas una línea para el rótulo? La IA redacta 3.",
+      "needQuotes": "¿Necesitas citas nuevas? La IA escribe 3 opciones.",
+      "hourlyLimit": "Has alcanzado el límite de IA de esta hora. Vuelve a intentarlo en unos minutos."
+    },
     "includedFooter": "IA incluida en tu plan"
   },
   "sportsTemplates": {
@@ -6721,7 +6737,8 @@
     "openTitle": "Informar de un problema (⌘⇧B)",
     "title": "Informar de un problema",
     "subtitle": "Incluiremos lo que ves en pantalla para ayudarte más rápido.",
-    "intro": "Cuéntanos qué salió mal. Incluiremos una imagen de la página y tu actividad reciente para que nuestro equipo lo revise de inmediato.",
+    "intro": "Cuéntanos qué salió mal. Incluiremos una imagen de la página y tu actividad reciente.",
+    "processingNote": "Tu informe, con tu correo y tu organización, lo lee primero un servicio de IA que lo clasifica y después nuestro equipo.",
     "whatHappened": "¿Qué pasó?",
     "optionalHelpful": "(opcional, pero ayuda)",
     "placeholder": "Hice clic en Guardar y no pasó nada, o…",

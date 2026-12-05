@@ -2762,6 +2762,9 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
   const pagesForButtons = useBuilderStore((s) => s.scenes);
   const tMusic = useTranslations('musicPlayer');
   const tStream = useTranslations('streamingWidget.editor');
+  // Vendor-neutral: the vendor that writes the copy depends on routing and on
+  // the tenant's own key, so the UI says "AI", never a vendor name.
+  const tSparkle = useTranslations('aiBoards.sparkle');
   const activeForecastTextArea = useBuilderStore(s => s.activeFieldName);
   const cfg = zone.defaultConfig || {};
   const setField = (patch: Record<string, any>) => {
@@ -3236,7 +3239,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // widgets need anyway.
       fields.push(
         <div key="ai-text" className="rounded-lg bg-gradient-to-br from-violet-50 to-fuchsia-50 border border-violet-200 px-3 py-2 flex items-center justify-between gap-2">
-          <span className="text-[11px] text-slate-700 font-medium">Need copy? Let Claude write 3 options.</span>
+          <span className="text-[11px] text-slate-700 font-medium">{tSparkle('needCopy')}</span>
           <AiGenerateButton
             intent="announcement"
             defaultContext={cfg.content || cfg.title || ''}
@@ -3336,7 +3339,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // ("spring break next week") → Claude returns 3 polished options.
       fields.push(
         <div key="ai-announcement" className="rounded-lg bg-gradient-to-br from-violet-50 to-fuchsia-50 border border-violet-200 px-3 py-2 flex items-center justify-between gap-2">
-          <span className="text-[11px] text-slate-700 font-medium">Need copy? Let Claude write 3 options.</span>
+          <span className="text-[11px] text-slate-700 font-medium">{tSparkle('needCopy')}</span>
           <AiGenerateButton
             intent="announcement"
             defaultContext={cfg.title || cfg.message || ''}
@@ -3610,7 +3613,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // Wifi / Promo line stack builds up naturally.
       fields.push(
         <div key="ai-ticker" className="rounded-lg bg-gradient-to-br from-violet-50 to-fuchsia-50 border border-violet-200 px-3 py-2 flex items-center justify-between gap-2">
-          <span className="text-[11px] text-slate-700 font-medium">Need a ticker line? Claude drafts 3.</span>
+          <span className="text-[11px] text-slate-700 font-medium">{tSparkle('needTicker')}</span>
           <AiGenerateButton
             intent="ticker"
             onPick={(text) => {
@@ -6472,7 +6475,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // — operator picks one, modal closes, JSON updates. Tone-aware.
       fields.push(
         <div key="ai-quote" className="rounded-lg bg-gradient-to-br from-violet-50 to-fuchsia-50 border border-violet-200 px-3 py-2 flex items-center justify-between gap-2">
-          <span className="text-[11px] text-slate-700 font-medium">Need fresh quotes? Claude writes 3 options.</span>
+          <span className="text-[11px] text-slate-700 font-medium">{tSparkle('needQuotes')}</span>
           <AiGenerateButton
             intent="quote"
             onPick={(text) => {

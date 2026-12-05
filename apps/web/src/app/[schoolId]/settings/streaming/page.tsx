@@ -214,6 +214,12 @@ export default function StreamingSettingsPage() {
         >
           {t('streamingSso.addCustomStream')}
         </Button>
+        {/* The Live Stream widget plays YouTube, Vimeo and Twitch links itself
+            (components/widgets/streaming/stream-source.ts); this page saves
+            only .m3u8 addresses, so say where the other links go. */}
+        <p className="text-[13px] text-slate-600 mt-3 leading-relaxed" data-testid="streaming-embed-link-tip">
+          {t('streamingSso.embedLinkTip')}
+        </p>
         {/* Netflix & co. and a provider's own licensed box are not choices
             here (owner, 2026-10-24: show only what really connects). */}
         <p className="text-[12px] text-slate-500 mt-3 leading-relaxed" data-testid="streaming-not-listed">
