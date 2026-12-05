@@ -344,13 +344,67 @@ describe('EmailService — one-time link tokens are redacted in email_logs', () 
     ).resolves.toBe('SENT');
     expect(sent().subject).toBe('Set up your Acme Schools account');
     expect(sent().text).toContain(`https://app.example.test/claim-account/${token}`);
-    expect(sent().text).toContain('2026-12-07T00:00:00.000Z');
     expect(rows).toHaveLength(1);
     expect(rows[0].kind).toBe('CUSTOMER_OWNER_INVITE');
     expect(JSON.stringify(rows[0])).not.toContain(token);
     expect(rows[0].body).toContain('https://app.example.test/claim-account/[redacted]');
     // Apart from the token, the stored copy is the message as sent.
     expect(String(rows[0].body).replace('[redacted]', token)).toBe(sent().text);
+  });
+
+  // The first email a new customer's owner receives: readable, signed, with an
+  // HTML part like the team invitation, and a date a person can read.
+  describe('starter owner claim link: the message a person reads', () => {
+    const token = 'claim-tok-abcDEF_123-xyz';
+    const url = `https://app.example.test/claim-account/${token}`;
+    const send = (expiresAt: string, orgName = 'Harbor Grill') =>
+      service().sendStarterOwnerLink({ to: 'owner@harbor.test', orgName, claimUrl: url, expiresAt });
+    const payload = () => JSON.parse((fetchMock.mock.calls[0] as any[])[1].body) as { subject: string; text: string; html?: string };
+
+    beforeEach(() => {
+      // Only the clock is fixed; timers stay real so the send path runs as usual.
+      jest.useFakeTimers({
+        now: new Date('2026-12-05T06:12:08.170Z'),
+        doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'nextTick', 'queueMicrotask'],
+      });
+    });
+    afterEach(() => jest.useRealTimers());
+
+    it('names the organization, says what happens next, gives the expiry in words and signs off', async () => {
+      await send('2026-12-12T06:12:08.170Z');
+      const { text } = payload();
+      expect(text).toContain('Harbor Grill');
+      expect(text).toContain('expires in 7 days');
+      expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/);
+      expect(text).toMatch(/two-step sign-in/);
+      expect(text).toContain('— The VenueOS team');
+    });
+
+    it('has an HTML part with the link, escaped organization name, and no remote content', async () => {
+      await send('2026-12-12T06:12:08.170Z', 'Tom & Jerry <Grill>');
+      const { html, subject } = payload();
+      expect(html).toBeDefined();
+      expect(html).toContain(`href="${url}"`);
+      expect(html).toContain('Tom &amp; Jerry &lt;Grill&gt;');
+      expect(html).not.toContain('<Grill>');
+      expect(html).not.toMatch(/<img|<script/i);
+      expect(subject).toBe('Set up your Tom & Jerry <Grill> account');
+    });
+
+    it('stores neither the token nor the HTML part', async () => {
+      await send('2026-12-12T06:12:08.170Z');
+      expect(JSON.stringify(rows[0])).not.toContain(token);
+      expect(rows[0].html).toBeUndefined();
+    });
+
+    it('a short remaining life reads in hours, an unreadable one claims no duration', async () => {
+      await send('2026-12-05T18:12:08.170Z');
+      expect(payload().text).toContain('expires in 12 hours');
+      fetchMock.mockClear();
+      await send('not-a-date');
+      expect(payload().text).not.toMatch(/expires in/);
+      expect(payload().text).toContain('The link works once.');
+    });
   });
 
   it('redactLinkToken keeps the address and drops the token, a query string and a fragment', () => {

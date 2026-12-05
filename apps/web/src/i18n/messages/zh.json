@@ -503,8 +503,8 @@
     "eulaRequired": "你必须接受最终用户许可协议才能继续。",
     "invalidCredentials": "邮箱或密码无效，请重试。",
     "tooManySignInAttempts": "此邮箱的登录尝试次数过多。请稍等几分钟后重试，或重置密码。",
-    "serverUnreachableAt": "无法连接到位于 {url} 的服务器。如果问题持续存在，请联系你的管理员。",
-    "serverMissingApiUrl": "无法连接到服务器。此部署缺少 NEXT_PUBLIC_API_URL——请让管理员在 Vercel 中设置（它应指向 Railway API + /api/v1）。",
+    "serverUnreachableAt": "暂时无法连接 VenueOS。请检查网络后重试。如果问题持续存在，请联系你的管理员。",
+    "serverMissingApiUrl": "目前无法从此网站连接 VenueOS。请联系 VenueOS 支持团队。",
     "mfaEnterBackupToFinish": "请输入你的一个备用码。",
     "passkeyMethodApple": "面容 ID 或触控 ID",
     "passkeyMethodWindows": "Windows Hello",
@@ -1136,6 +1136,10 @@
         "my2Step": {
           "label": "设置我自己的两步登录",
           "keywords": "2FA, MFA, 两步验证, 两步登录, 验证器, 身份验证器, 验证码"
+        },
+        "sponsorAds": {
+          "label": "赞助与广告",
+          "keywords": "广告, 赞助, 赞助商, 变现, 收入"
         }
       },
       "jobAreas": {
@@ -1678,7 +1682,7 @@
         "ssoProvisioningDescription": "哪个邮箱域名可以登录，以及新开通的账户获得什么。",
         "ssoTestTitle": "测试配置",
         "ssoTestDescription": "检查你已保存的设置，不会让任何人登录。",
-        "approvalOnNote": "贡献者的发布会进入审核队列。管理员直接发布。",
+        "approvalOnNote": "编辑的发布会进入审核队列。管理员直接发布。",
         "approvalOffNote": "编辑直接发布，仅在自己选择时使用“提交审核”。",
         "railAppliesTo": "适用范围",
         "railAppliesToHelp": "本组织的账户与访问策略。",
@@ -1795,7 +1799,7 @@
         "accessExplain": "其角色适用于其可使用的每个地点。可通过工作区切换器在地点之间切换。",
         "accessLocations": "地点",
         "accessLocationsHelp": "其主地点始终包含在内。",
-        "accessLocationsReadOnly": "只有组织管理员才能更改此人可使用的地点。",
+        "accessLocationsReadOnly": "只有超级管理员才能更改此人可使用的地点。",
         "accessHome": "主地点",
         "accessLimitTitle": "{location} 的屏幕",
         "accessLimitHelp": "全部不勾选即可使用此处的所有屏幕。只要勾选任意一项，此人就只能查看和管理这些屏幕，且无法打开此地点的设置、人员或账单。紧急警报从不受限制。",
@@ -1805,7 +1809,7 @@
         "accessNoGroups": "还没有屏幕组。",
         "accessEveryScreen": "所有屏幕",
         "accessLimitedCount": "{count, plural, other {限于 # 项}}",
-        "accessNotScopable": "组织管理员已可访问所有地点和屏幕。如需限制，请先更改其角色。",
+        "accessNotScopable": "超级管理员已可访问所有地点和屏幕。如需限制，请先更改其角色。",
         "accessNotEditableHere": "您只能限制您所管理地点中的屏幕。",
         "accessSave": "保存访问权限",
         "accessSaving": "正在保存…",
@@ -1845,7 +1849,7 @@
         "panicPhoneOffFailed": "无法关闭此手机，请重试。",
         "removeUserMessageNamed": "{email} 将立即失去 {role} 权限。你之后可以再次邀请。",
         "addUserSubmit": "添加用户",
-        "mfaEnforceOrgAdminOnly": "只有组织管理员才能为整个组织更改此设置。",
+        "mfaEnforceOrgAdminOnly": "只有超级管理员才能为整个组织更改此设置。",
         "ssoDomainPlaceholder": "yourcompany.com",
         "manage": "管理",
         "manageFor": "管理 {email}",
@@ -1864,7 +1868,8 @@
           "unprotected": "未保护"
         },
         "ssoPillStored": "已保存",
-        "rowTwoStepMissingHint": "此人必须使用两步登录，但尚未设置。"
+        "rowTwoStepMissingHint": "此人必须使用两步登录，但尚未设置。",
+        "roleRankRefused": "你只能分配低于自己的角色。请选择其他角色。"
       },
       "overview": {
         "readinessTitle": "配置就绪情况",
@@ -2100,7 +2105,8 @@
         },
         "sportsLinkTitle": "记分牌与体育数据",
         "sportsLinkBody": "比分、赛程和名单在“体育”中设置，不在这里。",
-        "sportsLinkAction": "打开体育"
+        "sportsLinkAction": "打开体育",
+        "sponsorsNotYet": "赞助和广告工具暂未推出。"
       },
       "player": {
         "editorTitle": "播放器分发",
@@ -4494,24 +4500,7 @@
     "wipeConfirmBody": "徽标、颜色、字体、显示名称和标语都将重置。此操作可撤销——你可以随时重新扫描。",
     "resetting": "正在重置…",
     "yesWipeReset": "是，清除并重置",
-    "cancel": "取消",
-    "brandYourCms": "为你的 CMS 定制品牌",
-    "updateColorsLogoFonts": "更新你的颜色、徽标和字体。",
-    "brandItAsYourOwn": "打造你自己的品牌——粘贴你的网站，我们将匹配你的颜色、徽标和字体。",
-    "reSkin": "重新换肤",
-    "configure": "配置",
-    "unnamed": "未命名",
-    "sourceLabel": "来源：",
-    "applyBrandToAll": "将品牌应用到所有模板",
-    "applyBrandDescIntro": "用你的品牌配色和字体重绘你拥有的每个模板。",
-    "fillBlanks": "填充空白",
-    "applyBrandDescFill": "仅影响仍使用默认颜色的区域；",
-    "override": "覆盖",
-    "applyBrandDescOverride": "强制重绘全部内容。",
-    "applying": "正在应用…",
-    "applyBrandToTemplates": "将品牌应用到模板",
-    "applySummary": "已应用到 {count} 个模板 · 更新了 {zones} 个区域。",
-    "applyFailed": "应用失败——请重试。"
+    "cancel": "取消"
   },
   "locationsCard": {
     "yourOrganization": "你的组织",
@@ -4990,7 +4979,9 @@
     "defaultRoleRankNote": "你只能分配低于自己等级的角色。",
     "licensedTvBody": "这些服务在提供商自己的接收器或应用上播放，VenueOS 不会转播。",
     "closeConnect": "关闭提供商连接",
-    "closeChannelPicker": "关闭频道选择器"
+    "closeChannelPicker": "关闭频道选择器",
+    "disconnectNamed": "断开 {name}",
+    "removeNamed": "移除 {name}"
   },
   "billingCommerce": {
     "settings": "设置",
@@ -6711,7 +6702,7 @@
     "checkFields": "请检查邮箱和密码后重试。",
     "sendFailed": "无法发送验证码，请重试。",
     "saveFailed": "无法保存，请重试。",
-    "unreachable": "无法连接服务器 {url}。请检查网络后重试。",
+    "unreachable": "暂时无法连接 VenueOS。请检查网络后重试。",
     "saving": "正在保存…",
     "verifyFinish": "验证并完成",
     "saveContinue": "保存并继续",
@@ -6723,7 +6714,8 @@
     "passwordOnlyTitle": "设置你自己的密码",
     "passwordOnlyIntro": "管理员为你设置了临时密码。现在请设置你自己的密码——只有你知道它，你的所有操作都会记录在你的名下。",
     "signingInAsLabel": "你的登录邮箱：",
-    "passwordOnlyUnchanged": "请设置新密码——这是你收到的临时密码。"
+    "passwordOnlyUnchanged": "请设置新密码——这是你收到的临时密码。",
+    "claimIntro": "请选择你登录时使用的邮箱和密码。登录验证码和密码重置邮件都会发到这个邮箱，你的所有操作也会记录在你的名下。"
   },
   "accountSetupLink": {
     "title": "设置你的账户",
@@ -6739,7 +6731,7 @@
     "replaced": "已为此账户发送了更新的设置链接，请使用最新的链接。",
     "tooMany": "此网络尝试次数过多。请稍等一分钟后重试。",
     "failed": "打开此链接时出错，请重试。",
-    "unreachable": "无法连接服务器 {url}。",
+    "unreachable": "暂时无法连接 VenueOS。请检查网络后重试。",
     "goToSignIn": "前往登录"
   },
   "billingTrial": {
@@ -8267,7 +8259,7 @@
       "checkFields": "部分信息无效，请检查表单后重试。",
       "tooMany": "尝试次数过多，请稍等一分钟再试。",
       "generic": "注册失败，请重试。",
-      "unreachable": "无法连接到服务器 {url}。"
+      "unreachable": "暂时无法连接 VenueOS。请检查网络后重试。"
     },
     "panel": {
       "eyebrow": "团队为何选择 VenueOS",
@@ -8563,9 +8555,9 @@
     },
     "role": {
       "SUPER_ADMIN": "VenueOS 管理员",
-      "DISTRICT_ADMIN": "组织管理员",
-      "SCHOOL_ADMIN": "地点管理员",
-      "CONTRIBUTOR": "内容编辑",
+      "DISTRICT_ADMIN": "超级管理员",
+      "SCHOOL_ADMIN": "管理员",
+      "CONTRIBUTOR": "编辑",
       "RESTRICTED_VIEWER": "查看者"
     },
     "device": {
@@ -9559,5 +9551,26 @@
     "heading": "我们在您的网站上发现的系统",
     "connect": "连接 {name}",
     "noConnection": "{name}：VenueOS 目前还没有与它的直接连接。"
+  },
+  "playerSplash": {
+    "connecting": "正在连接 VenueOS…",
+    "connectingHeading": "正在连接 VenueOS",
+    "waitingForPairing": "等待配对",
+    "netOnline": "在线",
+    "netUnreachable": "无法上网",
+    "netOffline": "离线",
+    "netChecking": "正在检查…",
+    "reconnectTitle": "正在重新连接 VenueOS…",
+    "reconnectAttempt": "正在重新连接 VenueOS…（第 {n} 次尝试）",
+    "refreshingTitle": "正在刷新播放器…",
+    "cannotReach": "暂时无法连接 VenueOS。此屏幕会自动继续尝试。",
+    "retryIn": "{seconds} 秒后重试",
+    "retryingNow": "正在重试",
+    "heartbeatLabel": "状态报告",
+    "heartbeatOk": "正常报告",
+    "heartbeatWaiting": "尚未报告",
+    "heartbeatLate": "已 {minutes} 分钟无报告",
+    "updatesLabel": "应用更新",
+    "updatesScheduled": "每 6 小时检查一次"
   }
 }
