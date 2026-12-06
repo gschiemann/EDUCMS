@@ -1,5 +1,5 @@
 'use client';
-import { otaTargetVersion } from './otaTargetVersion';
+import { otaTargetVersion, isStaleOtaMessage } from './otaTargetVersion';
 import { NativeDualVideo, reportNativeFallback } from './NativeDualVideo';
 import { NativeSoloSlot } from './NativeSoloSlot';
 import { decideFaceEngine, type FaceEngineDecision, type FaceYield } from './decideFaceEngine';
@@ -13915,7 +13915,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           apkVersion={apkVersion}
           managerVersion={managerVersion}
           otaProgress={otaProgress}
-          latestApkVersion={otaTargetVersion(serverOtaState?.message, latestApkVersion)}
+          latestApkVersion={otaTargetVersion(serverOtaState?.message, latestApkVersion, apkVersion)}
           onInstallUpdate={handleInstallUpdate}
           hardwareModel={manifestHardwareModel}
           network={splashNetwork}
@@ -13947,7 +13947,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           apkVersion={apkVersion}
           managerVersion={managerVersion}
           otaProgress={otaProgress}
-          latestApkVersion={otaTargetVersion(serverOtaState?.message, latestApkVersion)}
+          latestApkVersion={otaTargetVersion(serverOtaState?.message, latestApkVersion, apkVersion)}
           onInstallUpdate={handleInstallUpdate}
           hardwareModel={manifestHardwareModel}
           network={splashNetwork}
@@ -15290,7 +15290,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           apkVersion={apkVersion}
           managerVersion={managerVersion}
           otaProgress={otaProgress}
-          latestApkVersion={otaTargetVersion(serverOtaState?.message, latestApkVersion)}
+          latestApkVersion={otaTargetVersion(serverOtaState?.message, latestApkVersion, apkVersion)}
           onInstallUpdate={handleInstallUpdate}
           hardwareModel={manifestHardwareModel}
           network={splashNetwork}
@@ -16161,7 +16161,13 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
               // that native attempt, regardless of public stable's version.
               // Successful historical checks are sticky; do not reopen them.
               const reportedState = serverOtaState?.state;
-              const hasReportedUpdate = !!reportedState && (
+              // 2026-12-04 — a stored report that names a build this screen
+              // already runs or has passed (a held/failed push of an older
+              // field build outliving a clean install) is a leftover, not an
+              // update: it must not raise the card. A live push the operator
+              // started from here (otaProgress) is never second-guessed.
+              const staleReport = !otaProgress && isStaleOtaMessage(serverOtaState?.message, apkV);
+              const hasReportedUpdate = !staleReport && !!reportedState && (
                 ['CHECKING', 'DOWNLOADING', 'VERIFYING', 'INSTALLING', 'NEEDS_TAP', 'ERROR'].includes(reportedState) ||
                 /^FAILED_[A-Z0-9_]+$/.test(reportedState)
               );
@@ -16209,7 +16215,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                 let stage: { emoji: string; label: string; pct?: number };
                 if (realState) {
                   // 1.1.46 — the build actually being installed, not the stable release.
-                  const targetV = otaTargetVersion(realMsg, latestApkVersion);
+                  const targetV = otaTargetVersion(realMsg, latestApkVersion, apkV);
                   const verLabel = targetV ? ` v${targetV}` : '';
                   switch (realState) {
                     case 'CHECKING':
@@ -16354,7 +16360,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                           }}
                           className="shrink-0 ml-3 px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold rounded-xl transition-all shadow-sm z-20 relative"
                         >
-                          {(() => { const v = otaTargetVersion(realMsg, latestApkVersion); return v ? `Install v${v}` : 'Install now'; })()}
+                          {(() => { const v = otaTargetVersion(realMsg, latestApkVersion, apkV); return v ? `Install v${v}` : 'Install now'; })()}
                         </button>
                       )}
                       {isPermissionError && (
@@ -16419,7 +16425,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-bold text-amber-900">Update available</div>
                     <div className="text-xs text-amber-700 mt-0.5">
-                      Player <span className="font-mono font-bold">v{otaTargetVersion(serverOtaState?.message, latestApkVersion)}</span> is ready to install (you&rsquo;re on <span className="font-mono">v{apkV}</span>).
+                      Player <span className="font-mono font-bold">v{otaTargetVersion(serverOtaState?.message, latestApkVersion, apkV)}</span> is ready to install (you&rsquo;re on <span className="font-mono">v{apkV}</span>).
                       {/* 2026-10-17 — this screen already said Android needs a
                           person to confirm; the update will not install on its own. */}
                       {serverOtaState?.state === 'NEEDS_TAP' && " Android on this screen needs someone to confirm the install: choose Install now, then select Install in Android's dialog (OK on the remote, or tap it)."}
