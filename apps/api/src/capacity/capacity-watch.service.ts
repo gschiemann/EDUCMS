@@ -183,7 +183,12 @@ export class CapacityWatchService implements OnModuleInit, OnModuleDestroy {
     }
 
     const screens = await this.probe('paired_screens', async () => {
-      return await db.screen.count({ where: { pairedAt: { not: null } } });
+      // Screens that are paired NOW and can poll: unpairing clears tenantId but
+      // keeps pairedAt (the first-pair date), and a revoked credential cannot
+      // poll. Counting pairedAt alone counted every device ever paired.
+      return await db.screen.count({
+        where: { pairedAt: { not: null }, tenantId: { not: null }, status: { not: 'REVOKED' } },
+      });
     });
     add('paired_screens', screens, limits.pairedScreens);
 
