@@ -772,13 +772,19 @@ jobs:
         #   shards — measured, one WebKit worker (run 39159514446, 0 flaky):
         #     test minutes 5.4 / 12.2 / 11.7 / 13.6, jobs 7-15 min; Chromium at
         #     two workers 3.6 / 13.7 (jobs 5 and 15).
+        #   2026-12-04 — WebKit went to FIVE shards. The suite had grown until
+        #     shard 2/4 hit the 30-minute cap mid-run on master (runs
+        #     47269013286, 47429201447: cancelled while passing, emergency-path
+        #     specs inside it) and 4/4 ran 24-30 min. Four shards measured
+        #     ~8 / 30+ / 20 / 28 min; five cut every slice by a fifth.
         include:
           - { browser: chromium, shard: 1, of: 2, workers: 2 }
           - { browser: chromium, shard: 2, of: 2, workers: 2 }
-          - { browser: webkit, shard: 1, of: 4, workers: 1 }
-          - { browser: webkit, shard: 2, of: 4, workers: 1 }
-          - { browser: webkit, shard: 3, of: 4, workers: 1 }
-          - { browser: webkit, shard: 4, of: 4, workers: 1 }
+          - { browser: webkit, shard: 1, of: 5, workers: 1 }
+          - { browser: webkit, shard: 2, of: 5, workers: 1 }
+          - { browser: webkit, shard: 3, of: 5, workers: 1 }
+          - { browser: webkit, shard: 4, of: 5, workers: 1 }
+          - { browser: webkit, shard: 5, of: 5, workers: 1 }
     # No Postgres service and no DATABASE_URL (removed 2026-10-18): nothing
     # under apps/web reads a database — every API call in this suite is
     # intercepted with page.route() — and emergency-path.yml has always run
