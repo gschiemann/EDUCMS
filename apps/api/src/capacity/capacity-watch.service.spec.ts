@@ -91,6 +91,16 @@ describe('CapacityWatchService.tick', () => {
     expect(mailer.sendAlert.mock.calls[0][2]).toBe('CAPACITY_WATCH_ALERT');
   });
 
+  it('paired screens counts only screens paired now: an unpaired or revoked device is not load', async () => {
+    const lease = { tryAcquire: jest.fn().mockResolvedValue({ name: 'x', leader: true, degraded: false, fence: 5 }) };
+    const { svc, prisma } = makeService({ lease });
+    prisma.client.$queryRaw.mockResolvedValue([]);
+    await svc.tick();
+    expect(prisma.client.screen.count).toHaveBeenCalledWith({
+      where: { pairedAt: { not: null }, tenantId: { not: null }, status: { not: 'REVOKED' } },
+    });
+  });
+
   it('a failing probe is omitted, never fatal', async () => {
     const lease = { tryAcquire: jest.fn().mockResolvedValue({ name: 'x', leader: true, degraded: true, fence: 0 }) };
     const { svc, prisma } = makeService({ lease });
