@@ -66,13 +66,13 @@ beforeEach(() => {
 });
 
 describe('§6.1 — five equal-width destinations', () => {
-  it('draws Home · Media · Playlists · Screens · More, and nothing else', () => {
+  it('draws Home · Assets · Playlists · Screens · More, and nothing else', () => {
     render(<MobileTabBar />);
     const nav = screen.getByRole('navigation', { name: 'Primary' });
     const labels = Array.from(nav.querySelectorAll('a, button')).map((el) =>
       (el.textContent || '').replace(/\d+/g, '').trim(),
     );
-    expect(labels).toEqual(['Home', 'Media', 'Playlists', 'Screens', 'More']);
+    expect(labels).toEqual(['Home', 'Assets', 'Playlists', 'Screens', 'More']);
   });
 
   it('the active destination carries a text label AND aria-current — colour is never the only cue', () => {
@@ -250,7 +250,7 @@ describe('§6.2 / §15 — the sheet behaves like a sheet', () => {
     const nav = screen.getByRole('navigation', { name: 'Primary' });
     expect(nav).toBeInTheDocument();
     expect(useUIStore.getState().overlayOpenCount).toBe(0);
-    fireEvent.click(within(nav).getByRole('link', { name: /Media/ }));
+    fireEvent.click(within(nav).getByRole('link', { name: /Assets/ }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
