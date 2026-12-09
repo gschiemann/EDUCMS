@@ -42,7 +42,6 @@ on:
       - DB Restore Drill
       - Deploy Reliability
       - E2E (full Playwright)
-      - E2E DPR experiment (temporary)
       - Emergency Path
       - Field Scripts
       - Integration Truth
