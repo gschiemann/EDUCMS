@@ -7841,7 +7841,7 @@
       "realtimeOk": "实时推送已启用",
       "realtimeDegraded": "轮询备用 —— 屏幕约每 10 秒检查一次变更",
       "emergencyOk": "触发链路已验证",
-      "emergencyDegraded": "即时推送延迟 —— 屏幕在定期检查时仍会收到警报",
+      "emergencyDegraded": "实时推送延迟 —— 屏幕在定期检查时仍会收到警报",
       "emergencyDown": "触发链路检查失败",
       "storageOk": "上传正常",
       "storageBackup": "通过备用通道运行",
