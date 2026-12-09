@@ -994,6 +994,20 @@ describe('remember me survives leaving the browser', () => {
     await renderPage();
     await waitFor(() => { expect(replace).toHaveBeenCalledWith('/lincoln/dashboard'); });
   });
+
+  it('…and returns to the phone pairing page with its code (2026-12-09)', async () => {
+    search = 'redirect=%2Fpair%3Fcode%3DABC123';
+    useUIStore.setState({ token: 'restored-token', user: { id: 'u1', tenantSlug: 'lincoln', tenantId: 't1' } as never });
+    await renderPage();
+    await waitFor(() => { expect(replace).toHaveBeenCalledWith('/pair?code=ABC123'); });
+  });
+
+  it('…but not to a /pair link with anything extra on it', async () => {
+    search = 'redirect=%2Fpair%3Fcode%3DABC123%26next%3D%2F%2Fevil.com';
+    useUIStore.setState({ token: 'restored-token', user: { id: 'u1', tenantSlug: 'lincoln', tenantId: 't1' } as never });
+    await renderPage();
+    await waitFor(() => { expect(replace).toHaveBeenCalledWith('/lincoln/dashboard'); });
+  });
 });
 
 // ─── Sent here by the emergency button (2026-11-14) ────────────────────────
