@@ -356,7 +356,7 @@ export function AiImageModal({
               )}
 
               <p className="text-[10px] text-slate-400 text-center pt-1">
-                Powered by OpenAI / Google · saved to your media library
+                Powered by OpenAI / Google · saved to Assets
               </p>
             </>
           )}
