@@ -12,7 +12,11 @@ import { validatePublicUrl, SsrfError } from '../branding/safe-fetch';
  *
  * Event types the platform currently emits (more added over time):
  *   - emergency.triggered
- *   - emergency.cleared
+ *
+ * `emergency.cleared` was offered at launch of this area but nothing
+ * dispatches it. New subscriptions to it are refused (NOT_DELIVERED_EVENTS);
+ * webhooks saved earlier with it keep it in their stored list and still
+ * read back unchanged.
  *
  * Future:
  *   - screen.online / screen.offline (off-line scanner already detects)
@@ -29,6 +33,12 @@ export class WebhooksService {
    *  subscribes to an event that never fires. */
   static ALLOWED_EVENTS: readonly string[] = [
     'emergency.triggered',
+  ];
+
+  /** Event names that exist in the contract but are not dispatched yet.
+   *  A new subscription to one is refused with a message that says why,
+   *  instead of the generic "Unknown event". */
+  static NOT_DELIVERED_EVENTS: readonly string[] = [
     'emergency.cleared',
   ];
 
@@ -106,6 +116,11 @@ export class WebhooksService {
     }
     const events = opts.events.map((e) => String(e).trim());
     for (const e of events) {
+      if (WebhooksService.NOT_DELIVERED_EVENTS.includes(e)) {
+        throw new BadRequestException(
+          `${e} is not delivered yet, so a webhook cannot subscribe to it. Allowed: ${WebhooksService.ALLOWED_EVENTS.join(', ')}`,
+        );
+      }
       if (!WebhooksService.ALLOWED_EVENTS.includes(e)) {
         throw new BadRequestException(
           `Unknown event: ${e}. Allowed: ${WebhooksService.ALLOWED_EVENTS.join(', ')}`,
