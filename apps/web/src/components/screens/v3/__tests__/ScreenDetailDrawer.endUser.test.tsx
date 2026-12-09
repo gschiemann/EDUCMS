@@ -149,7 +149,7 @@ describe('ScreenDetailDrawer for an end user (2026-10-22)', () => {
     expect(rtl.getByTestId('screen-video-plain')).toHaveTextContent('Stuttered on this screen');
     expect(sample).not.toHaveTextContent('frames dropped (');
     expect(rtl.getByTestId('screen-support-video')).toHaveTextContent('5 of 1,032 frames dropped (0.5%)');
-    expect(within(sample).queryByText(/Open this file in the Media Library/)).not.toBeInTheDocument();
+    expect(within(sample).queryByText(/Open this file in Assets/)).not.toBeInTheDocument();
   });
 
   it('a recent, visible stutter is news: it stays on the Overview, in colour', () => {

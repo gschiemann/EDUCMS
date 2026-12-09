@@ -417,8 +417,8 @@ function Chapter3Playlists() {
           a layout from Chapter 4.
         </Step>
         <Step n={2} title="Add content">
-          Click <strong>Add Media</strong>. The picker opens your asset
-          library — multi-select what you want and click <strong>Add to
+          Click <strong>Add assets</strong>. The picker opens
+          Assets — multi-select what you want and click <strong>Add to
           Playlist</strong>. Each slide&rsquo;s duration is editable inline.
         </Step>
         <Step n={3} title="Drag to reorder">

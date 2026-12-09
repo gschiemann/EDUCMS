@@ -30,7 +30,7 @@ export function assetDownloadUrl(
   const localUpload = url.origin === api.origin
     && /^\/api\/v1\/assets\/file\/[^/]+$/.test(url.pathname);
   if (!storageObject && !localUpload) {
-    throw new AssetDownloadError('EXTERNAL_HOST', 'This file is hosted outside the media library. Use Copy asset link instead.');
+    throw new AssetDownloadError('EXTERNAL_HOST', 'This file is hosted outside Assets. Use Copy asset link instead.');
   }
   const filename = nameForStoredType(
     (asset.originalName || decodeURIComponent(url.pathname.split('/').pop() || 'asset'))
