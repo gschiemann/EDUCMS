@@ -32,6 +32,7 @@ describe('the one screen-online rule', () => {
       '../floor-plans/floor-plans.controller.ts',
       '../playlists/playlists.controller.ts',
       '../license/super-license.controller.ts',
+      '../screen-groups/screen-groups.controller.ts',
     ];
     for (const f of files) {
       const src = fs.readFileSync(path.join(__dirname, f), 'utf8');
