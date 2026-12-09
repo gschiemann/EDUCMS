@@ -21,6 +21,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Languages, Loader2, Check, ChevronDown } from 'lucide-react';
 import { apiFetch } from '@/lib/api-client';
+import { translationDirectionPatch } from '@/lib/board-text-direction';
 import { useAiBillingMessages, type AiBillingMessages } from './useAiBillingMessages';
 import { getAiStatusSource } from '@/components/ai/AiGenerateButton';
 import type { ChatEditZone, ChatDiffEntry } from '@/components/ai/ChatToEditBox';
@@ -129,7 +130,13 @@ export function TranslateBoardButton({
       });
       const diff = res?.diff || [];
       if (!diff.length) { setError('Nothing to translate on this board.'); return; }
-      onApply(diff);
+      // Stamp each translated element with its language and writing direction so an
+      // Arabic board renders right to left (WidgetPreview reads textDir / textLang).
+      const stamp = translationDirectionPatch(code);
+      onApply(diff.map((d) => ({
+        ...d,
+        patch: { ...(d.patch || {}), defaultConfig: { ...((d.patch as any)?.defaultConfig || {}), ...stamp } },
+      })));
       setDone(`Translated ${diff.length} element${diff.length === 1 ? '' : 's'} to ${res?.targetLangLabel || label} · undo to revert`);
     } catch (e: any) {
       if (e?.name === 'AbortError') return;
