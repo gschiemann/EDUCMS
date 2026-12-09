@@ -20,6 +20,9 @@ import {
 } from './capacity-math';
 import { MANUAL_CHECKLIST, METRICS, METRIC_BY_KEY, MetricDef, TABLE_METRIC_COUNT, TABLE_PREFIX, tableMetricDef } from './capacity-metrics';
 
+/** A screen counts toward compute load when it pinged within this window. */
+export const ACTIVE_SCREEN_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
 /**
  * CapacityWatchService (2026-10-12) — the early warning that lets us run on the cheapest plans and
  * upgrade BEFORE anything degrades.
@@ -183,11 +186,18 @@ export class CapacityWatchService implements OnModuleInit, OnModuleDestroy {
     }
 
     const screens = await this.probe('paired_screens', async () => {
-      // Screens that are paired NOW and can poll: unpairing clears tenantId but
-      // keeps pairedAt (the first-pair date), and a revoked credential cannot
-      // poll. Counting pairedAt alone counted every device ever paired.
+      // Screens that put load on the database: paired NOW (unpairing clears
+      // tenantId but keeps pairedAt; a revoked credential cannot poll) AND
+      // seen in the last ACTIVE_SCREEN_WINDOW_MS. A paired row whose device
+      // never connected, or went away months ago (seed and demo tenants,
+      // retired hardware), costs nothing and must not drive a compute upgrade.
       return await db.screen.count({
-        where: { pairedAt: { not: null }, tenantId: { not: null }, status: { not: 'REVOKED' } },
+        where: {
+          pairedAt: { not: null },
+          tenantId: { not: null },
+          status: { not: 'REVOKED' },
+          lastPingAt: { gte: new Date(Date.now() - ACTIVE_SCREEN_WINDOW_MS) },
+        },
       });
     });
     add('paired_screens', screens, limits.pairedScreens);
