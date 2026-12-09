@@ -191,11 +191,13 @@ export class CapacityWatchService implements OnModuleInit, OnModuleDestroy {
       // seen in the last ACTIVE_SCREEN_WINDOW_MS. A paired row whose device
       // never connected, or went away months ago (seed and demo tenants,
       // retired hardware), costs nothing and must not drive a compute upgrade.
+      // A screen of an archived (soft-deleted) account is not counted either.
       return await db.screen.count({
         where: {
           pairedAt: { not: null },
           tenantId: { not: null },
           status: { not: 'REVOKED' },
+          tenant: { archivedAt: null },
           lastPingAt: { gte: new Date(Date.now() - ACTIVE_SCREEN_WINDOW_MS) },
         },
       });
