@@ -43,6 +43,14 @@ internal data class SharedVideoDescriptor(
 
 internal object SharedVideoSourcePolicy {
     const val MAX_BYTES = 512L * 1024 * 1024
+    /**
+     * The only hosts a native decoder may fetch media from. Matched exactly, never by suffix.
+     * The first is the storage project in use today; the second is our own name for the storage
+     * service, so storage can move to another provider without stranding this APK on web video.
+     * The web player keeps the same list (apps/web/src/app/player/nativeMediaHosts.ts) and its
+     * test reads this line and fails on drift.
+     */
+    val MEDIA_HOSTS: Set<String> = setOf("bhdaxzfalaycfopvcopm.supabase.co", "storage.venue-os.app")
     /** Bootstrap accepts an origin or /api/v1; never append the API prefix twice. */
     fun apiBase(value: String): String {
         val u = URI(value.trim().trimEnd('/').removeSuffix("/api/v1"))
@@ -52,7 +60,7 @@ internal object SharedVideoSourcePolicy {
     }
     fun allowed(value: String): Boolean = runCatching {
         val u = URI(value)
-        u.scheme == "https" && u.host == "bhdaxzfalaycfopvcopm.supabase.co" &&
+        u.scheme == "https" && u.host != null && u.host in MEDIA_HOSTS &&
             u.userInfo == null && (u.port == -1 || u.port == 443) && u.fragment == null &&
             (u.rawPath.startsWith("/storage/v1/object/public/assets/") ||
                 u.rawPath.startsWith("/storage/v1/object/sign/assets/")) &&

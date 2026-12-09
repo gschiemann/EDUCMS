@@ -107,7 +107,7 @@ These descriptions used to sit inside rows of the environment table. The variabl
 
 One independent session per face, so a double-sided unit runs any combination (same file, different files, video + template).
 
-Never for emergency, sync-locked, template, mixed, audio or canvas-override content; web `<video>` takes over on any native end (transient ends retry in 30 s, a native fault blocks that file on that face for 24 h). Native plays only a file whose size + SHA-256 it verified on disk, from its own authenticated manifest. Measure with `lastVideoReport.native` (`uniqueFrames` delta vs elapsed, `loops`, `codecName`).
+Never for emergency, sync-locked, template, mixed, audio or canvas-override content; web `<video>` takes over on any native end (transient ends retry in 30 s, a native fault blocks that file on that face for 24 h). Native plays only a file whose size + SHA-256 it verified on disk, from its own authenticated manifest. The file's URL must be on one of the exact hosts in `SharedVideoSourcePolicy.MEDIA_HOSTS` (the storage project in use today and `storage.venue-os.app`, our own name for the storage service); the web player holds the same list in `apps/web/src/app/player/nativeMediaHosts.ts`, and its test reads the Kotlin and fails on drift. An APK that does not know a host refuses it and the web engine plays the file. Measure with `lastVideoReport.native` (`uniqueFrames` delta vs elapsed, `loops`, `codecName`).
 
 ### Native video experiments and the automatic pacing behaviours (`PLAYER_NATIVE_VIDEO_EXPERIMENTS`)
 
