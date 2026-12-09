@@ -56,6 +56,7 @@ import { getClientBrand } from '@/lib/brand';
 import { ensureCsrfToken } from '@/lib/csrf';
 import { isTwoStepEnvelope, stashSetupTwoStep } from '@/lib/setup-two-step-handoff';
 import { hardNavigate } from '@/lib/hard-navigate';
+import { LanguageSwitcherInline } from '@/components/layout/LanguageMenu';
 
 /** Matches the login screen's input styling exactly — same surface family. */
 const INPUT_CLS =
@@ -666,6 +667,10 @@ export function CredentialSetupGate() {
             {t('notYou')}
           </button>
         </div>
+        {/* The first screen a claimed or invited account sees: the person picks
+            their language here (this device's cookie — no request, so nothing
+            the setup-state allowlist refuses), as on /login. */}
+        <LanguageSwitcherInline className="mt-4" />
       </div>
     </main>
   );

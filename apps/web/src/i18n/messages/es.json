@@ -2482,6 +2482,10 @@
       "brand": {
         "title": "Hazlo tuyo",
         "desc": "Pega tu sitio web. Tomamos tu logotipo y tus colores y te sugerimos apps para tus pantallas."
+      },
+      "profile": {
+        "title": "Agrega tu nombre e idioma",
+        "desc": "Dile a tu equipo quién eres y elige English, Español o 中文."
       }
     },
     "status": {
@@ -8101,7 +8105,10 @@
     "unreachable": "No se puede conectar con VenueOS ahora mismo. Revisa tu conexión e inténtalo de nuevo.",
     "tooShort": "La contraseña debe tener al menos 8 caracteres.",
     "mismatch": "Las contraseñas no coinciden.",
-    "acceptFailed": "No se pudo aceptar la invitación."
+    "acceptFailed": "No se pudo aceptar la invitación.",
+    "firstName": "Nombre",
+    "lastName": "Apellido",
+    "nameHint": "Opcional. Tu equipo verá este nombre."
   },
   "panicContent": {
     "standardMessage": "Mensaje estándar",

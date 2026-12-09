@@ -2482,6 +2482,10 @@
       "brand": {
         "title": "Make it yours",
         "desc": "Paste your website. We pick up your logo and colors and suggest apps for your screens."
+      },
+      "profile": {
+        "title": "Add your name and language",
+        "desc": "Tell your team who you are, and choose English, Español or 中文."
       }
     },
     "status": {
@@ -8101,7 +8105,10 @@
     "unreachable": "Can't reach VenueOS right now. Check your connection and try again.",
     "tooShort": "Password must be at least 8 characters.",
     "mismatch": "Passwords do not match.",
-    "acceptFailed": "Could not accept the invitation."
+    "acceptFailed": "Could not accept the invitation.",
+    "firstName": "First name",
+    "lastName": "Last name",
+    "nameHint": "Optional. Your team sees this name."
   },
   "panicContent": {
     "standardMessage": "Standard message",

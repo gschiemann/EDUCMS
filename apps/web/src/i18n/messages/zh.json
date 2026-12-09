@@ -2482,6 +2482,10 @@
       "brand": {
         "title": "打造你的专属风格",
         "desc": "粘贴你的网站地址。我们会提取你的标志和配色，并为你的屏幕推荐应用。"
+      },
+      "profile": {
+        "title": "添加你的姓名和语言",
+        "desc": "告诉团队你是谁，并选择 English、Español 或 中文。"
       }
     },
     "status": {
@@ -8101,7 +8105,10 @@
     "unreachable": "暂时无法连接 VenueOS。请检查网络后重试。",
     "tooShort": "密码至少需要 8 个字符。",
     "mismatch": "两次输入的密码不一致。",
-    "acceptFailed": "无法接受邀请。"
+    "acceptFailed": "无法接受邀请。",
+    "firstName": "名字",
+    "lastName": "姓氏",
+    "nameHint": "可选。你的团队会看到这个名字。"
   },
   "panicContent": {
     "standardMessage": "标准消息",
