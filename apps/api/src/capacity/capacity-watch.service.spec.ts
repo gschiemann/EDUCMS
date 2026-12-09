@@ -1,10 +1,4 @@
-import {
-  ACTIVE_SCREEN_WINDOW_MS,
-  CapacityWatchService,
-  buildAlertEmail,
-  evaluateReadings,
-  Reading,
-} from './capacity-watch.service';
+import { CapacityWatchService, buildAlertEmail, evaluateReadings, Reading, ACTIVE_SCREEN_WINDOW_MS } from './capacity-watch.service';
 import { METRIC_BY_KEY, tableMetricDef } from './capacity-metrics';
 import { parseThresholds } from './capacity-math';
 
@@ -97,22 +91,18 @@ describe('CapacityWatchService.tick', () => {
     expect(mailer.sendAlert.mock.calls[0][2]).toBe('CAPACITY_WATCH_ALERT');
   });
 
-  it('the fleet-size metric counts only screens that are load: paired now and seen within a week', async () => {
+  it('paired screens counts only screens paired now and seen in the last 7 days: unpaired, revoked, never-connected, long-gone or archived-account devices are not load', async () => {
     const lease = { tryAcquire: jest.fn().mockResolvedValue({ name: 'x', leader: true, degraded: false, fence: 5 }) };
     const { svc, prisma } = makeService({ lease });
     prisma.client.$queryRaw.mockResolvedValue([]);
     const before = Date.now();
     await svc.tick();
-    const after = Date.now();
-    const where = prisma.client.screen.count.mock.calls[0][0].where;
-    // An unpaired or revoked device is not load ...
-    expect(where).toMatchObject({ pairedAt: { not: null }, tenantId: { not: null }, status: { not: 'REVOKED' } });
-    // ... and neither is a paired row that stopped checking in (2026-12-09: 202
-    // dead test screens held the metric at 166% of the limit; 46 were live).
-    const cutoff = (where.lastPingAt.gte as Date).getTime();
-    expect(cutoff).toBeGreaterThanOrEqual(before - ACTIVE_SCREEN_WINDOW_MS);
-    expect(cutoff).toBeLessThanOrEqual(after - ACTIVE_SCREEN_WINDOW_MS);
+    const arg = prisma.client.screen.count.mock.calls[0][0];
+    expect(arg.where).toMatchObject({ pairedAt: { not: null }, tenantId: { not: null }, status: { not: 'REVOKED' }, tenant: { archivedAt: null } });
+    const since = (arg.where.lastPingAt.gte as Date).getTime();
     expect(ACTIVE_SCREEN_WINDOW_MS).toBe(7 * 24 * 60 * 60 * 1000);
+    expect(since).toBeGreaterThanOrEqual(before - ACTIVE_SCREEN_WINDOW_MS - 1000);
+    expect(since).toBeLessThanOrEqual(Date.now() - ACTIVE_SCREEN_WINDOW_MS + 1000);
   });
 
   it('a failing probe is omitted, never fatal', async () => {

@@ -11,7 +11,7 @@ ordinary pieces, one tool that checks the move, and three rules. The full runboo
 | **API** | Two Docker images: the API (Node 22, NestJS; HTTPS + WebSockets, one replica) and a small renderer it calls | Railway | Anywhere that runs containers |
 | **Web app** | Next.js 16: the admin dashboard, plus the web page each screen displays | Vercel | Keep Vercel, or any Node 22 host (`next start`) |
 | **Database** | PostgreSQL, 112 tables, a few hundred MB | Supabase (Postgres 17) | PostgreSQL 17+, one empty database, **one role that owns it** |
-| **Files** | Uploaded media, a few GB | Supabase Storage | Your disk or S3 bucket, with one open-source storage container in front |
+| **Files** | Uploaded media, a few GB | Supabase Storage | An S3-compatible bucket (versioning on), with one open-source storage container in front |
 | **Redis** | Pushes live updates and alerts to screens. Holds nothing that must survive. | Railway | Any Redis; it starts empty |
 | **Screens** | Android app + browser player | In the field | Nothing. They follow DNS names we point at you |
 | **GitHub** | Code, CI, and the releases screens update from | `gschiemann/EDUCMS` | Accept a repository **transfer** (keeps releases and history) |
@@ -62,8 +62,9 @@ again: start the old API and point the name back. The old database is never modi
 
 - **Compute:** what runs your containers (Kubernetes, a VM with Docker, a platform)?
 - **Database:** host, an empty database, the owner role, and your TLS CA certificate.
-- **Files:** disk or S3 — and may we run the storage container in front of it? (It keeps
-  its index in a small PostgreSQL schema of its own.)
+- **Files:** an S3-compatible bucket with versioning and a backup, plus room for two small
+  containers in front of it (the storage server and its image resizer). The storage server
+  keeps its index in a small PostgreSQL schema of its own.
 - **Web:** stay on Vercel, or your own Node host?
 - **GitHub:** the organisation that receives the repository, and its admins.
 - **DNS:** the addresses for `api.venue-os.app` and `storage.venue-os.app`.

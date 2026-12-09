@@ -20,6 +20,9 @@ import {
 } from './capacity-math';
 import { MANUAL_CHECKLIST, METRICS, METRIC_BY_KEY, MetricDef, TABLE_METRIC_COUNT, TABLE_PREFIX, tableMetricDef } from './capacity-metrics';
 
+/** A screen counts toward compute load when it pinged within this window. */
+export const ACTIVE_SCREEN_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
 /**
  * CapacityWatchService (2026-10-12) — the early warning that lets us run on the cheapest plans and
  * upgrade BEFORE anything degrades.
@@ -43,8 +46,6 @@ const TICK_MS = 60 * 60_000;
 const FIRST_TICK_DELAY_MS = 3 * 60_000; // let boot (migrate, pool warm, lease) settle
 const PROBE_TIMEOUT_MS = 8_000;
 const RETENTION_DAYS = 35;
-/** A paired screen counts towards the fleet-size limit only if it checked in this recently. */
-export const ACTIVE_SCREEN_WINDOW_MS = 7 * DAY_MS;
 
 export interface Reading {
   def: MetricDef;
@@ -185,18 +186,18 @@ export class CapacityWatchService implements OnModuleInit, OnModuleDestroy {
     }
 
     const screens = await this.probe('paired_screens', async () => {
-      // Screens that are LOAD: paired now (unpairing clears tenantId but keeps
-      // pairedAt; a revoked credential cannot poll) AND seen recently. The limit
-      // this is judged against is a load limit - the fleet size at which the
-      // database stops being comfortable - and a screen that has not checked in
-      // for a week sends no telemetry and holds no connection. Counting every
-      // paired row let long-dead test screens outnumber the live fleet four to
-      // one and paged "CRITICAL" hourly (2026-12-09) over load that did not exist.
+      // Screens that put load on the database: paired NOW (unpairing clears
+      // tenantId but keeps pairedAt; a revoked credential cannot poll) AND
+      // seen in the last ACTIVE_SCREEN_WINDOW_MS. A paired row whose device
+      // never connected, or went away months ago (seed and demo tenants,
+      // retired hardware), costs nothing and must not drive a compute upgrade.
+      // A screen of an archived (soft-deleted) account is not counted either.
       return await db.screen.count({
         where: {
           pairedAt: { not: null },
           tenantId: { not: null },
           status: { not: 'REVOKED' },
+          tenant: { archivedAt: null },
           lastPingAt: { gte: new Date(Date.now() - ACTIVE_SCREEN_WINDOW_MS) },
         },
       });

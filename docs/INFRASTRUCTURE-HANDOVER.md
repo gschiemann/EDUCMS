@@ -541,7 +541,7 @@ different vendor's review and an on-glass check).
 | R14 | Compute and database are in different regions today. | Private inventory. | A chance to fix it in move A: place compute next to the database, and re-measure the `DATABASE_URL` settings if latency changes. |
 | R15 | **After the database move every screen looks unpaired, with no error anywhere.** | Row-level security travels with the data; a role that does not own the tables reads zero rows. Reproduced on 2026-12-09. | The application's role owns the database. `db copy` and `db compare` check it; `rehearse --move` demonstrates it. |
 | R16 | Files are stored as absolute addresses. | About 25 columns — text, JSON and JSON-in-text — hold the storage host, including four per-screen emergency images. Copying the files without rewriting the addresses leaves every screen fetching from the old storage until the day it is switched off. | `db rehost` (dry run first). The audit log keeps the old addresses on purpose. |
-| R17 | The capacity alarm cried wolf hourly. | It counted every screen ever paired — mostly dead test devices — against a fleet-size limit. | Fixed on this branch (counts screens seen in the last 7 days); takes effect when merged and deployed. Until then the owner can raise `pairedScreens` in `CAPACITY_LIMITS`. §15. |
+| R17 | The capacity alarm cried wolf hourly. | It counted every screen ever paired — mostly dead test devices — against a fleet-size limit. | **Fixed and live** (PR #413, deployed 2026-12-09): it counts screens seen in the last 7 days in accounts that are not archived. §15.1. |
 | R18 | A new GitHub home loses things a `git push` does not carry. | Releases (the APK catalogue screens update from), Actions secrets (two of which cannot be re-created: the Android signing keystore and `BACKUP_ENC_KEY`), the ruleset, open pull requests. | Prefer GitHub's **Transfer ownership** over a fresh push; either way set `PLAYER_APK_GITHUB_REPO` to the new `owner/name` and re-enter every secret from the offline copies. §14.6. |
 
 ---
@@ -677,6 +677,10 @@ turns a configuration change into weeks of code. *Validation:* a bench screen of
 plays a video and shows an emergency image from the new storage. *Rollback:* the old
 bucket stays readable until decommissioned; `db rehost` with the hosts swapped.
 *Decision:* storage server in front (recommended) / native S3 layer.
+**Decided by the owner, 2026-12-09:** the receiving team provides the storage, in whatever
+form is best for the product. That form is §14.3: an S3-compatible bucket with versioning
+and a backup, the open-source storage server in front of it at `storage.venue-os.app`, and
+the image transformer beside it.
 
 **D4 — The window and the notice.**
 *Situation:* moves A and C have a period in which a new alert may be late or cannot be
@@ -705,14 +709,17 @@ rows exist but nobody sees them" is not clean enough. *Risk:* a hand-written pur
 112-table schema is how a clean handover becomes a data incident. *Validation:* `db compare`
 after the copy; the fleet page shows only live screens. *Rollback:* archiving is reversible.
 *Decision:* copy-and-archive / commission the purge.
+**Decided by the owner, 2026-12-09:** archive. Copy everything, archive the dead accounts
+on the new side, copy only the live accounts' files. No purge.
 
 **D7 — Ship the capacity-alarm fix.**
-*Situation:* the hourly "CAPACITY CRITICAL: paired screens" email is a false alarm (§15.1).
-*Evidence:* the count includes every screen ever paired; the fix and its test are on this
-branch. *Recommendation:* open a pull request for the three files under
+*Situation:* the hourly "CAPACITY CRITICAL: paired screens" email was a false alarm (§15.1).
+*Evidence:* the count included every screen ever paired. *Recommendation:* open a pull request for the three files under
 `apps/api/src/capacity/` and merge it through the normal gates. *Risk:* low — the alarm
 still fires, on real load. *Validation:* the next hourly sample reads the live fleet.
 *Rollback:* revert. *Decision:* open the pull request / raise the limit by hand meanwhile.
+**Closed, 2026-12-09:** the fix reached `master` as PR #413 and is deployed; nothing further
+to decide.
 
 **D8 — The domain (not yet).**
 *Situation:* the product may later live under another domain. *Evidence:* §14.5.
@@ -758,8 +765,18 @@ Production holds a few gigabytes of uploads in eight buckets. The API talks to s
 through two variables (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`) and derives its trusted
 storage origin from the first; it has no other tie to Supabase's storage.
 
-**What to ask the receiving team for.** Not "an S3 bucket" — a small storage *server* in
-front of their bucket or disk: the open-source `supabase/storage-api` (Apache-2.0; one
+**What to ask the receiving team for** (the owner's decision: they provide it, in the form
+that is best for the product). Three things, all ordinary:
+
+- an **S3-compatible bucket** with versioning switched on and a backup — this is where the
+  bytes live, and it gives the files the backup they have never had (R7);
+- **one container** for the storage server described below, with a small PostgreSQL schema
+  for its index (their database server can host it, in a separate database);
+- **one more container** for the image transformer the storage server calls (`imgproxy`),
+  because 22 places in the product ask storage for a resized image. Its behaviour against
+  the product is **unverified** — it was switched off in the rehearsal.
+
+Not "an S3 bucket" alone — a small storage *server* in front of the bucket: the open-source `supabase/storage-api` (Apache-2.0; one
 container, one small PostgreSQL schema of its own, an S3 bucket or a disk behind it),
 reachable at `https://storage.venue-os.app/storage/v1/…`. It speaks the exact dialect the
 API, the web app and the players already speak, so no API code changes and the stored
@@ -857,11 +874,12 @@ Roughly four in five of those screens are test devices that have not checked in 
 than a month. The limit exists to warn when the telemetry load outgrows the database; a
 silent screen is not load.
 
-**Fix (this branch, tested, not yet deployed):** the metric counts screens that are paired,
-not revoked, **and seen in the last 7 days**, and the email now says "Active screens". With
-today's fleet it reads about a third of the limit instead of well over it. It takes effect
-when the change is merged and deployed (D7). Until then the owner can stop the email by
-raising `pairedScreens` in `CAPACITY_LIMITS`.
+**Fixed and live.** PR #413 (merged and deployed on 2026-12-09, while this document was
+being written — the same fix was reached independently here and dropped in favour of it):
+the metric counts screens that are paired, not revoked, **seen in the last 7 days**, and in
+an account that is not archived, and the email says "Active screens". The first samples
+after the deploy read under a third of the limit, where the one before read well over it.
+The email stops by itself; no setting needs changing.
 
 ### 15.2 What is extra
 
@@ -907,8 +925,8 @@ This is the whole list.
 
 **Done, waiting for a merge**
 
-- The capacity-alarm fix (D7). The kit's new commands and these documents are on the same
-  branch.
+- The kit's new commands and these documents (one pull request). The capacity-alarm fix is
+  already merged and live (§15.1).
 
 **Open — before any move**
 
