@@ -94,7 +94,11 @@ jest.mock('@/store/ui-store', () => ({
 
 jest.mock('@/hooks/use-overlay-lock', () => ({ useOverlayLock: () => {} }));
 jest.mock('@/lib/feature-flags', () => ({ isFeatureEnabled: () => true, FLAGS: { TEMPLATE_BUILDER_V2: 'v2' } }));
-jest.mock('@/components/ai/AiGenerateButton', () => ({ getAiStatusSource: async () => 'platform' }));
+jest.mock('@/components/ai/AiGenerateButton', () => ({
+  getAiStatusSource: async () => 'platform',
+  aiStatusPlanRequired: () => false,
+  aiStatusAddonCents: () => undefined,
+}));
 jest.mock('@/components/templates/AiIntakeWizard', () => ({ AiIntakeWizard: () => null }));
 // A stateful stand-in: what the operator typed lives in the component's OWN
 // state, exactly like the real Concierge's transcript / intake / references.

@@ -15,10 +15,11 @@
  * A bottom sheet, so the trigger grid behind it keeps its size and position.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { CheckCircle2, Loader2, ShieldAlert, X } from 'lucide-react';
 import type { ActiveAlert } from '@/lib/emergency-target';
+import { HoldAlternativeConfirm, useHoldAlternative } from '@/components/emergency/HoldAlternative';
 
 const HOLD_TO_END_MS = 3000;
 
@@ -97,6 +98,20 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
 
   // Focus the sheet on open; Escape closes it unless an all-clear is in
   // flight; timers never outlive the sheet.
+  // The hold's second way in (2026-12-02): a click with no press of its own —
+  // a screen reader, switch or voice control — arms the all-clear for the
+  // selected alert, and a confirmation ends it no sooner than the hold would
+  // have (@/components/emergency/HoldAlternative).
+  const holdAlt = useHoldAlternative<ActiveAlert>({
+    holdMs: HOLD_TO_END_MS,
+    onExpire: () => announce(t('emergency.holdAlt.endExpired')),
+  });
+  const armedRef = useRef(false);
+  const isArmed = holdAlt.armed !== null;
+  useLayoutEffect(() => {
+    armedRef.current = isArmed;
+  }, [isArmed]);
+
   const sendingRef = useRef(sending);
   useEffect(() => {
     sendingRef.current = sending;
@@ -104,6 +119,8 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
   useEffect(() => {
     sheetRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
+      // While the confirmation is open, Escape is its Cancel, not this sheet's.
+      if (armedRef.current) return;
       if (e.key === 'Escape' && !sendingRef.current) onClose();
     };
     document.addEventListener('keydown', onKey);
@@ -205,20 +222,34 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
               onPointerDown={(e) => {
                 e.preventDefault();
                 try { (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); } catch { /* old WebView */ }
+                holdAlt.notePress('end');
                 startHold();
               }}
-              onPointerUp={stopHold}
+              // The click this release produces is the end of the hold, however
+              // long the finger stayed down.
+              onPointerUp={() => {
+                holdAlt.noteRelease('end');
+                stopHold();
+              }}
               onPointerCancel={stopHold}
               onBlur={stopHold}
               onKeyDown={(e) => {
                 if (e.key !== ' ' && e.key !== 'Enter') return;
                 if (e.repeat) return;
                 e.preventDefault();
+                holdAlt.notePress('end');
                 startHold();
+              }}
+              // A click that ended no press of its own: arm the confirmation.
+              onClick={() => {
+                if (holdAlt.pressEnds('end')) return;
+                if (!selected || sending || holding) return;
+                holdAlt.arm(selected);
               }}
               onKeyUp={(e) => {
                 if (e.key !== ' ' && e.key !== 'Enter') return;
                 e.preventDefault();
+                holdAlt.noteRelease('end');
                 stopHold();
               }}
               onContextMenu={(e) => e.preventDefault()}
@@ -247,6 +278,27 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
           </div>
         )}
       </div>
+      {holdAlt.armed && (
+        <HoldAlternativeConfirm
+          testId="panic-end-confirm"
+          tone="end"
+          title={t('emergency.holdAlt.titleEnd')}
+          body={t('emergency.holdAlt.bodyEnd', { label: labelOf(holdAlt.armed) })}
+          waiting={t('emergency.holdAlt.waiting')}
+          readyText={t('emergency.holdAlt.ready')}
+          confirmLabel={t('emergency.holdAlt.sendAllClear')}
+          cancelLabel={t('emergency.holdAlt.cancel')}
+          ready={holdAlt.ready}
+          onConfirm={() => {
+            const alert = holdAlt.take();
+            if (alert && !sendingRef.current) void send(alert);
+          }}
+          onCancel={() => {
+            holdAlt.cancel();
+            announce(t('emergency.holdAlt.endCancelled'));
+          }}
+        />
+      )}
     </div>
   );
 }

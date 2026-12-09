@@ -147,7 +147,7 @@ export function PersonAccessPanel({ user, onClose }: { user: Pick<TeamUser, 'id'
                       />
                       <span className="truncate">{l.name}</span>
                       {l.isHome && (
-                        <span className="ml-auto text-[11px] font-medium text-slate-500">{t('settings.cc.people.accessHome')}</span>
+                        <span className="ml-auto text-[12px] font-medium text-slate-500">{t('settings.cc.people.accessHome')}</span>
                       )}
                     </label>
                   </li>

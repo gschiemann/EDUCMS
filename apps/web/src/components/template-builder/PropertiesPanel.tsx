@@ -219,6 +219,10 @@ export { measureZoneFontSize };
 import { configPageLinks, isInteractiveTemplate, isTapTargetZone, rowPageTarget, sortPages } from './pages';
 import { StreamingSourceField, StreamingVolumeField } from './StreamingSourceField';
 
+/** Controls in a board field row that take typed text. Colour swatches,
+ *  checkboxes and sliders are inputs too, but typing into them does nothing. */
+const BOARD_ROW_TEXT_ENTRY =
+  'input:not([type=color]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),textarea,[contenteditable]:not([contenteditable="false"])';
 
 /* ── Date / time entry in this panel ──────────────────────────────────
  *
@@ -2758,6 +2762,9 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
   const pagesForButtons = useBuilderStore((s) => s.scenes);
   const tMusic = useTranslations('musicPlayer');
   const tStream = useTranslations('streamingWidget.editor');
+  // Vendor-neutral: the vendor that writes the copy depends on routing and on
+  // the tenant's own key, so the UI says "AI", never a vendor name.
+  const tSparkle = useTranslations('aiBoards.sparkle');
   const activeForecastTextArea = useBuilderStore(s => s.activeFieldName);
   const cfg = zone.defaultConfig || {};
   const setField = (patch: Record<string, any>) => {
@@ -3232,7 +3239,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // widgets need anyway.
       fields.push(
         <div key="ai-text" className="rounded-lg bg-gradient-to-br from-violet-50 to-fuchsia-50 border border-violet-200 px-3 py-2 flex items-center justify-between gap-2">
-          <span className="text-[11px] text-slate-700 font-medium">Need copy? Let Claude write 3 options.</span>
+          <span className="text-[11px] text-slate-700 font-medium">{tSparkle('needCopy')}</span>
           <AiGenerateButton
             intent="announcement"
             defaultContext={cfg.content || cfg.title || ''}
@@ -3332,7 +3339,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // ("spring break next week") → Claude returns 3 polished options.
       fields.push(
         <div key="ai-announcement" className="rounded-lg bg-gradient-to-br from-violet-50 to-fuchsia-50 border border-violet-200 px-3 py-2 flex items-center justify-between gap-2">
-          <span className="text-[11px] text-slate-700 font-medium">Need copy? Let Claude write 3 options.</span>
+          <span className="text-[11px] text-slate-700 font-medium">{tSparkle('needCopy')}</span>
           <AiGenerateButton
             intent="announcement"
             defaultContext={cfg.title || cfg.message || ''}
@@ -3606,7 +3613,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // Wifi / Promo line stack builds up naturally.
       fields.push(
         <div key="ai-ticker" className="rounded-lg bg-gradient-to-br from-violet-50 to-fuchsia-50 border border-violet-200 px-3 py-2 flex items-center justify-between gap-2">
-          <span className="text-[11px] text-slate-700 font-medium">Need a ticker line? Claude drafts 3.</span>
+          <span className="text-[11px] text-slate-700 font-medium">{tSparkle('needTicker')}</span>
           <AiGenerateButton
             intent="ticker"
             onPick={(text) => {
@@ -6468,7 +6475,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // — operator picks one, modal closes, JSON updates. Tone-aware.
       fields.push(
         <div key="ai-quote" className="rounded-lg bg-gradient-to-br from-violet-50 to-fuchsia-50 border border-violet-200 px-3 py-2 flex items-center justify-between gap-2">
-          <span className="text-[11px] text-slate-700 font-medium">Need fresh quotes? Claude writes 3 options.</span>
+          <span className="text-[11px] text-slate-700 font-medium">{tSparkle('needQuotes')}</span>
           <AiGenerateButton
             intent="quote"
             onPick={(text) => {
@@ -8325,7 +8332,13 @@ function ExternalHtmlTextEditor({
         }
         if (!row) return;
         row.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        const input = row.querySelector('input,textarea,select,button') as HTMLElement | null;
+        // Prefer the control you type into. A text row renders its Hide
+        // toggle before the input, so "first focusable in the row" put the
+        // focus on Hide and the first Space or Enter removed the text from
+        // the board. Rows with no text box (photo, video, action, media)
+        // keep the old order.
+        const input = (row.querySelector(BOARD_ROW_TEXT_ENTRY)
+          ?? row.querySelector('input,textarea,select,button')) as HTMLElement | null;
         if (input) { try { input.focus({ preventScroll: true }); } catch { input.focus(); } }
         const el = row;
         const prev = el.style.outline;
@@ -11803,9 +11816,9 @@ export function AssetLibraryModal({
         </div>
 
         <div className="flex-1 overflow-y-auto p-3">
-          <input type="search" aria-label="Search media library" placeholder="Search your files…" value={mediaSearch} onChange={e => setMediaSearch(e.target.value)} className="mb-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus-visible:outline-indigo-500" />
+          <input type="search" aria-label="Search assets" placeholder="Search your files…" value={mediaSearch} onChange={e => setMediaSearch(e.target.value)} className="mb-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus-visible:outline-indigo-500" />
           {isLoading ? (
-            <div className="text-center text-xs text-slate-400 py-12">Loading library…</div>
+            <div className="text-center text-xs text-slate-400 py-12">Loading assets…</div>
           ) : filtered.length === 0 ? (
             <div className="text-center text-xs text-slate-400 py-12">
               {mediaSearch.trim() ? 'No files match your search.' : `Library is empty — upload a ${kind === 'image' ? 'photo' : 'video'} above to get started.`}

@@ -20,8 +20,25 @@
 
 import {
   shouldShowRepairChip,
+  repairChipPaints,
   REPAIR_CHIP_BOOT_WINDOW_MS,
 } from '../repairChipPolicy';
+
+describe('repairChipPaints — the one gate', () => {
+  it('never paints while an alert is up, whatever asked for it', () => {
+    for (const requested of [true, false]) {
+      for (const placementAllows of [true, false]) {
+        expect(repairChipPaints({ alertUp: true, requested, placementAllows })).toBe(false);
+      }
+    }
+  });
+  it('with no alert, paints for an open request or an allowed placement', () => {
+    expect(repairChipPaints({ alertUp: false, requested: true, placementAllows: false })).toBe(true);
+    expect(repairChipPaints({ alertUp: false, requested: false, placementAllows: true })).toBe(true);
+    expect(repairChipPaints({ alertUp: false, requested: true, placementAllows: true })).toBe(true);
+    expect(repairChipPaints({ alertUp: false, requested: false, placementAllows: false })).toBe(false);
+  });
+});
 
 describe('shouldShowRepairChip', () => {
   describe('truth gate — nothing renders when the server did not say so', () => {

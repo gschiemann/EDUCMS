@@ -13,6 +13,8 @@ import { render, screen as rtl, fireEvent, within, act, cleanup, waitFor } from 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ScreenOperationsV3 } from '../ScreenOperationsV3';
 import type { OpsScreen } from '../screenOps';
+import { __setTestLocale } from '../../../../../test-mocks/next-intl';
+import esMessages from '@/i18n/messages/es.json';
 
 const refreshMutate = jest.fn();
 const createGroupMutate = jest.fn();
@@ -584,6 +586,10 @@ describe('Restore trust', () => {
     return dialog;
   };
 
+  /** 2026-12-02 — the operator types the restore code shown on the screen. */
+  const typeCode = (dialog: HTMLElement, code = 'k7qp2m') =>
+    fireEvent.change(within(dialog).getByLabelText('Restore code'), { target: { value: code } });
+
   it('renders on the Settings tab for a REPAIR_REQUIRED screen', () => {
     const dialog = openActions('G43');
     expect(within(dialog).getByText('Credential')).toBeInTheDocument();
@@ -611,15 +617,62 @@ describe('Restore trust', () => {
     expect(within(dialog).getByRole('button', { name: /Restore trust/ })).toBeInTheDocument();
   });
 
-  it('POSTs to the narrow endpoint for THAT screen', async () => {
+  it('POSTs to the narrow endpoint for THAT screen, with the restore code read off its glass', async () => {
     const dialog = openActions('G43');
+    typeCode(dialog, ' k7qp 2m ');
     fireEvent.click(within(dialog).getByRole('button', { name: /Restore trust/ }));
     await waitFor(() => expect(apiFetchMock).toHaveBeenCalledTimes(1));
-    expect(apiFetchMock).toHaveBeenCalledWith('/screens/g43/restore-trust', { method: 'POST' });
+    expect(apiFetchMock).toHaveBeenCalledWith('/screens/g43/restore-trust', {
+      method: 'POST',
+      body: JSON.stringify({ restoreCode: 'K7QP2M' }),
+    });
+  });
+
+  it('asks the screen to show its restore code, with no code and no remote needed (2026-12-04)', async () => {
+    const dialog = openActions('G43');
+    fireEvent.click(within(dialog).getByRole('button', { name: /Show code on screen/ }));
+    await waitFor(() => expect(apiFetchMock).toHaveBeenCalledTimes(1));
+    expect(apiFetchMock).toHaveBeenCalledWith('/screens/g43/restore-trust/show-code', { method: 'POST' });
+    await waitFor(() =>
+      expect(within(dialog).getByTestId('restore-trust-show-code-result')).toHaveTextContent(/next check-in/),
+    );
+    // It is not a restore: the Restore trust button still needs the code.
+    expect(within(dialog).getByRole('button', { name: /Restore trust/ })).toBeDisabled();
+  });
+
+  it('sends nothing until a well-formed restore code is typed', () => {
+    const dialog = openActions('G43');
+    const button = within(dialog).getByRole('button', { name: /Restore trust/ });
+    expect(button).toBeDisabled();
+    for (const partial of ['', 'K7', 'K7QP2', 'K7QP2M-TOO-LONG']) {
+      typeCode(dialog, partial);
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+    }
+    expect(apiFetchMock).not.toHaveBeenCalled();
+    typeCode(dialog);
+    expect(button).not.toBeDisabled();
+  });
+
+  it('a corrected code can be sent after the first one was accepted', async () => {
+    const dialog = openActions('G43');
+    typeCode(dialog, 'WRONG1');
+    fireEvent.click(within(dialog).getByRole('button', { name: /Restore trust/ }));
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: /Restore requested/ })).toBeDisabled());
+    typeCode(dialog, 'K7QP2M');
+    const again = within(dialog).getByRole('button', { name: /Restore trust/ });
+    expect(again).not.toBeDisabled();
+    fireEvent.click(again);
+    await waitFor(() => expect(apiFetchMock).toHaveBeenCalledTimes(2));
+    expect(apiFetchMock).toHaveBeenLastCalledWith('/screens/g43/restore-trust', {
+      method: 'POST',
+      body: JSON.stringify({ restoreCode: 'K7QP2M' }),
+    });
   });
 
   it('never claims the screen is healthy — the copy says the DEVICE still has to check in', async () => {
     const dialog = openActions('G43');
+    typeCode(dialog);
     fireEvent.click(within(dialog).getByRole('button', { name: /Restore trust/ }));
     await waitFor(() =>
       expect(within(dialog).getByText(/once the screen checks in/)).toBeInTheDocument(),
@@ -632,6 +685,7 @@ describe('Restore trust', () => {
   it('re-pulls the fleet payload on success (the chip clears only when the device heals)', async () => {
     const onChanged = jest.fn();
     const dialog = openActions('G43', { onChanged });
+    typeCode(dialog);
     fireEvent.click(within(dialog).getByRole('button', { name: /Restore trust/ }));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
   });
@@ -639,6 +693,7 @@ describe('Restore trust', () => {
   it('surfaces a failure instead of a silent no-op', async () => {
     apiFetchMock.mockRejectedValueOnce(new Error('Not found'));
     const dialog = openActions('G43');
+    typeCode(dialog);
     fireEvent.click(within(dialog).getByRole('button', { name: /Restore trust/ }));
     await waitFor(() =>
       // Twice, deliberately: the visible line in the card AND the drawer's
@@ -652,6 +707,7 @@ describe('Restore trust', () => {
   it('says so plainly when the server was already trusting the screen', async () => {
     apiFetchMock.mockResolvedValueOnce({ success: true, alreadyProven: true });
     const dialog = openActions('G43');
+    typeCode(dialog);
     fireEvent.click(within(dialog).getByRole('button', { name: /Restore trust/ }));
     await waitFor(() =>
       expect(within(dialog).getByText(/This screen is already trusted/)).toBeInTheDocument(),
@@ -660,6 +716,7 @@ describe('Restore trust', () => {
 
   it('is admin-gated, exactly like every other write in this drawer', () => {
     const dialog = openActions('G43', { canControl: false });
+    expect(within(dialog).getByLabelText('Restore code')).toBeDisabled();
     expect(within(dialog).getByRole('button', { name: /Restore trust/ })).toBeDisabled();
   });
 });
@@ -1154,6 +1211,88 @@ describe('location details agree with the fleet map', () => {
     fireEvent.click(within(dialog).getByRole('tab', { name: 'Settings' }));
     expect(within(dialog).getByText(address)).toBeInTheDocument();
     expect(within(dialog).getByText('From account location')).toBeInTheDocument();
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════
+// 2026-12-05 — the status words are the words that say whether a screen
+// works; a Spanish operator must not read them in English.
+describe('under the es catalogue', () => {
+  beforeAll(() => __setTestLocale('es', esMessages as Record<string, unknown>));
+  afterAll(() => __setTestLocale('en'));
+
+  const ENGLISH = [
+    'Needs attention', 'Offline', 'Content behind', 'Push delayed', 'Nothing scheduled', 'Troubleshoot',
+    'Resync', 'Current', 'Never', 'All good', 'Scheduled', 'Online', 'Unnamed screen', 'Can’t confirm picture yet',
+  ];
+
+  it('renders no known English status word', () => {
+    renderPage();
+    const text = document.body.textContent ?? '';
+    for (const word of ENGLISH) expect(text).not.toContain(word);
+    expect(text).toContain('Sin conexión');
+    expect(text).toContain('Requiere atención');
+  });
+});
+
+describe('small text reads at WCAG AA contrast (4.5:1)', () => {
+  // These shades measure under 4.5:1 on the white and slate-50 surfaces the
+  // list sits on (slate-400 2.6:1, emerald-600 3.7:1, amber-600 3.2:1). They
+  // stay fine for icons and dots; text carries the 500/700 shades instead.
+  const LOW_CONTRAST_TEXT = /(?:^|\s)text-(?:slate-400|emerald-600|amber-600|rose-600)(?:\s|$)/;
+  const ownText = (el: Element) =>
+    Array.from(el.childNodes).some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim() !== '');
+
+  it('no element that carries its own text uses a sub-AA shade, on desktop or phone', () => {
+    const { container } = renderPage();
+    const offenders = Array.from(container.querySelectorAll('[class]'))
+      .filter((el) => !(el instanceof SVGElement) && LOW_CONTRAST_TEXT.test(el.getAttribute('class') ?? '') && ownText(el))
+      .map((el) => `${el.tagName.toLowerCase()}: ${(el.textContent ?? '').trim().slice(0, 40)}`);
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe('"Report a problem" on a phone sits under the list, not over the row actions', () => {
+  const setWidth = (w: number) => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: w });
+    window.dispatchEvent(new Event('resize'));
+  };
+  afterEach(() => act(() => setWidth(1024)));
+
+  it('a phone-width Screens page offers the in-flow slot', () => {
+    setWidth(390);
+    renderPage();
+    expect(rtl.getByTestId('screens-report-slot')).toBeInTheDocument();
+  });
+
+  it('a desktop-width page does not (the floating button sits clear of the table there)', () => {
+    setWidth(1280);
+    renderPage();
+    expect(rtl.queryByTestId('screens-report-slot')).not.toBeInTheDocument();
+  });
+});
+
+describe('no control inside another control (phone cards and desktop rows)', () => {
+  const INTERACTIVE = 'button, a[href], input, select, textarea, [role="button"], [role="link"], [tabindex]:not([tabindex="-1"])';
+
+  it('no interactive element contains another one', () => {
+    const { container } = renderPage();
+    const nested = Array.from(container.querySelectorAll(INTERACTIVE))
+      .filter((el) => el.querySelector(INTERACTIVE))
+      .map((el) => `${el.tagName.toLowerCase()}[${el.getAttribute('role') ?? ''}]: ${(el.textContent ?? '').trim().slice(0, 40)}`);
+    expect(nested).toEqual([]);
+  });
+
+  it('on a phone the screen’s own button opens the drawer, and the action beside it runs only the action', () => {
+    renderPage();
+    const open = rtl.getAllByTestId('mobile-screen-open').find((b) => b.textContent?.includes('G43'))!;
+    expect(open.tagName).toBe('BUTTON');
+    const card = open.parentElement!;
+    fireEvent.click(within(card).getByRole('button', { name: 'Resync' }));
+    expect(refreshMutate).toHaveBeenCalledTimes(1);
+    expect(rtl.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(open);
+    expect(rtl.getByRole('dialog')).toBeInTheDocument();
   });
 });
 

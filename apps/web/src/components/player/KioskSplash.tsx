@@ -36,9 +36,11 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Wifi, WifiOff, QrCode, MonitorPlay } from 'lucide-react';
+import { Wifi, WifiOff, MonitorPlay } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import type { NetworkStatus } from '@/app/player/networkStatus';
 import { SplashNetworkCard, type SplashNetworkProblem } from './SplashNetworkCard';
+import { sceneCss, SCENE_BOOST } from '@/components/widgets/scene-css';
 
 type Mode = 'registering' | 'pairing';
 
@@ -60,11 +62,12 @@ export interface SplashNetwork {
   parkFocus?: boolean;
 }
 
-const NETWORK_CHIP_LABEL: Record<NetworkStatus, string> = {
-  online: 'Online',
-  unreachable: 'No internet',
-  offline: 'Offline',
-  checking: 'Checking…',
+/** `playerSplash` catalog keys for the network chip (en + es + zh). */
+const NETWORK_CHIP_KEY: Record<NetworkStatus, 'netOnline' | 'netUnreachable' | 'netOffline' | 'netChecking'> = {
+  online: 'netOnline',
+  unreachable: 'netUnreachable',
+  offline: 'netOffline',
+  checking: 'netChecking',
 };
 
 /** The problem the card names, or null when there is none to show. */
@@ -137,10 +140,6 @@ export interface KioskSplashProps {
    *  string / null = "Manager not installed". Pass the value the
    *  APK reports as ?mv= (v1.0.13+ Player). */
   managerVersion?: string | null;
-  /** Optional: when the kiosk knows its dashboard URL, we show a QR
-   *  pointing to /pair?code=... so an admin can scan from their phone
-   *  instead of typing. Pass the fully qualified URL. */
-  pairDeepLinkUrl?: string | null;
   // ─── OTA upgrade banners ──────────────────────────────────────
   // Operator (2026-04-28): "screen paired screen should be our
   // main screen with all the info" + "show progress of the
@@ -209,7 +208,6 @@ export function KioskSplash({
   resolution,
   apkVersion,
   managerVersion,
-  pairDeepLinkUrl,
   otaProgress,
   latestApkVersion,
   onInstallUpdate,
@@ -218,6 +216,7 @@ export function KioskSplash({
   hardwareModel,
   network,
 }: KioskSplashProps) {
+  const t = useTranslations('playerSplash');
   const activeOrientation = orientation || 'LANDSCAPE';
   const displayName = brandName && brandName.trim() ? brandName : 'VenueOS';
   const netStatus: NetworkStatus = network?.status ?? 'checking';
@@ -257,12 +256,12 @@ export function KioskSplash({
   const otaStage = useMemo(() => {
     if (!otaProgress) return null;
     const elapsed = Date.now() - otaProgress.startedAt;
-    if (elapsed < 15_000)  return { emoji: '📡', label: 'Sending update signal…' };
-    if (elapsed < 60_000)  return { emoji: '⬇️', label: 'Downloading new player…' };
-    if (elapsed < 150_000) return { emoji: '⚙️', label: 'Installing… (Android prompt may show)' };
-    if (elapsed < 300_000) return { emoji: '🔄', label: 'Restarting + reporting back…' };
-    return { emoji: '⏱', label: 'No response after 5 minutes — retry on next reboot' };
-  }, [otaProgress]);
+    if (elapsed < 15_000)  return { emoji: '📡', label: t('otaSending') };
+    if (elapsed < 60_000)  return { emoji: '⬇️', label: t('otaDownloading') };
+    if (elapsed < 150_000) return { emoji: '⚙️', label: t('otaInstalling') };
+    if (elapsed < 300_000) return { emoji: '🔄', label: t('otaRestarting') };
+    return { emoji: '⏱', label: t('otaNoResponse') };
+  }, [otaProgress, t]);
 
   // Each pairing-code character gets its own tile. Map ahead of time
   // so React can key them stably and the stagger animation has a
@@ -308,7 +307,10 @@ export function KioskSplash({
         left: 0,
       }}
     >
-      <style>{CSS}</style>
+      {/* Through sceneCss, like the network card: the build's flattened
+          Tailwind reset sits at two IDs of specificity, so at plain class
+          specificity every margin, padding and border below lost to it. */}
+      <style>{sceneCss(SPLASH_CSS)}</style>
 
       {/* Aurora background — two slow-drifting radial gradients + a
           base diagonal. The brand-primary colors thread through so
@@ -347,7 +349,7 @@ export function KioskSplash({
             </div>
           </div>
           <h1 className="kiosk-brand-name">{displayName}</h1>
-          <p className="kiosk-brand-sub">Digital Signage Player</p>
+          <p className="kiosk-brand-sub">{t('brandSub')}</p>
         </div>
 
         {/* ── OTA in-progress banner (shared across all splash modes) ──
@@ -366,7 +368,7 @@ export function KioskSplash({
           <div className="kiosk-ota-banner kiosk-ota-banner--progress">
             <span className="kiosk-ota-emoji">{otaStage.emoji}</span>
             <div className="kiosk-ota-text">
-              <div className="kiosk-ota-title">Update in progress</div>
+              <div className="kiosk-ota-title">{t('otaInProgress')}</div>
               <div className="kiosk-ota-sub">{otaStage.label}</div>
             </div>
           </div>
@@ -382,13 +384,13 @@ export function KioskSplash({
         {mode === 'pairing' && !networkCard && (
           <>
             <div className="kiosk-instructions">
-              <span className="kiosk-instruction-label">To activate this screen</span>
+              <span className="kiosk-instruction-label">{t('pairLabel')}</span>
               <span className="kiosk-instruction-line">
-                Open your dashboard &rarr; <strong>Screens</strong> &rarr; <strong>Pair Screen</strong>, enter the code below
+                {t.rich('pairLine', { b: (chunks) => <strong>{chunks}</strong> })}
               </span>
             </div>
 
-            <div className="kiosk-code-row" aria-label={`Pairing code ${pairingCode || ''}`}>
+            <div className="kiosk-code-row" aria-label={t('pairingCodeAria', { code: pairingCode || '' })}>
               {codeChars.map((ch, i) => (
                 <div
                   key={i}
@@ -401,15 +403,9 @@ export function KioskSplash({
               ))}
             </div>
 
-            {/* Optional: QR helper next to the code — scan from phone
-                to pair without typing. Only renders when the URL is
-                actually known; keeps the layout balanced either way. */}
-            {pairDeepLinkUrl && (
-              <div className="kiosk-qr-hint">
-                <QrCode className="kiosk-qr-icon" />
-                <span>Or scan to pair from your phone</span>
-              </div>
-            )}
+            {/* No QR here: the splash draws no QR code and the phone
+                pairing page does not read a code from a link, so the
+                splash promises only the typed code (2026-12-05). */}
 
             {/* Orientation picker — operator (2026-05-25): set portrait
                 vs landscape RIGHT HERE on the kiosk during pairing.
@@ -419,8 +415,8 @@ export function KioskSplash({
                 PUT /screens/:id/orientation. Dashboard control still
                 works for changes-after-install. */}
             {onOrientationChange && (
-              <div className="kiosk-orient-row" role="group" aria-label="Screen orientation">
-                <span className="kiosk-orient-label">Orientation</span>
+              <div className="kiosk-orient-row" role="group" aria-label={t('orientationAria')}>
+                <span className="kiosk-orient-label">{t('orientationLabel')}</span>
                 <div className="kiosk-orient-buttons">
                   {(['LANDSCAPE', 'PORTRAIT', 'AUTO'] as const).map((v) => (
                     <button
@@ -430,7 +426,7 @@ export function KioskSplash({
                       className={`kiosk-orient-btn ${activeOrientation === v ? 'kiosk-orient-btn-active' : ''}`}
                       aria-pressed={activeOrientation === v}
                     >
-                      {v === 'LANDSCAPE' ? 'Landscape' : v === 'PORTRAIT' ? 'Portrait' : 'Auto'}
+                      {v === 'LANDSCAPE' ? t('orientLandscape') : v === 'PORTRAIT' ? t('orientPortrait') : t('orientAuto')}
                     </button>
                   ))}
                 </div>
@@ -439,7 +435,7 @@ export function KioskSplash({
 
             <div className="kiosk-status-row">
               <span className="kiosk-status-dot" />
-              <span className="kiosk-status-text">Waiting for pairing</span>
+              <span className="kiosk-status-text">{t('waitingForPairing')}</span>
               <span className="kiosk-status-dots" aria-hidden>
                 <span /><span /><span />
               </span>
@@ -456,7 +452,7 @@ export function KioskSplash({
               <div />
               <div />
             </div>
-            <p className="kiosk-phase-copy">Connecting to your CMS&hellip;</p>
+            <p className="kiosk-phase-copy">{t('connecting')}</p>
           </>
         ))}
 
@@ -466,24 +462,24 @@ export function KioskSplash({
         <div className="kiosk-tech-chips" aria-hidden={mode !== 'pairing'}>
           {resolution && (
             <span className="kiosk-chip">
-              <span className="kiosk-chip-label">Display</span>
+              <span className="kiosk-chip-label">{t('chipDisplay')}</span>
               <span className="kiosk-chip-value">{resolution}</span>
             </span>
           )}
           {/* 2026-10-26 — the real state, never a hard-coded "Online". */}
           <span className={`kiosk-chip kiosk-chip-net kiosk-chip-net-${netStatus}`} data-edu-network-chip={netStatus}>
             {netStatus === 'offline' ? <WifiOff className="kiosk-chip-icon" /> : <Wifi className="kiosk-chip-icon" />}
-            <span className="kiosk-chip-value">{NETWORK_CHIP_LABEL[netStatus]}</span>
+            <span className="kiosk-chip-value">{t(NETWORK_CHIP_KEY[netStatus])}</span>
           </span>
           {screenName && mode !== 'pairing' && (
             <span className="kiosk-chip">
-              <span className="kiosk-chip-label">Screen</span>
+              <span className="kiosk-chip-label">{t('chipScreen')}</span>
               <span className="kiosk-chip-value">{screenName}</span>
             </span>
           )}
           {apkVersion && (
-            <span className="kiosk-chip" title="Player APK version reported by the device">
-              <span className="kiosk-chip-label">Player</span>
+            <span className="kiosk-chip" title={t('chipPlayerTitle')}>
+              <span className="kiosk-chip-label">{t('chipPlayer')}</span>
               <span className="kiosk-chip-value">v{apkVersion}</span>
             </span>
           )}
@@ -494,17 +490,17 @@ export function KioskSplash({
               this kiosk yet (and OTA updates will need a sideload or
               prompt to recover). */}
           {managerVersion ? (
-            <span className="kiosk-chip" title="Manager APK version reported by the device">
-              <span className="kiosk-chip-label">Manager</span>
+            <span className="kiosk-chip" title={t('chipManagerTitle')}>
+              <span className="kiosk-chip-label">{t('chipManager')}</span>
               <span className="kiosk-chip-value">v{managerVersion}</span>
             </span>
           ) : managerVersion === '' ? (
             // Empty string is the explicit "Manager not installed"
             // signal Player v1.0.19+ sends. Show a warning chip so
             // operator knows OTA isn't fully wired up.
-            <span className="kiosk-chip kiosk-chip-warn" title="Manager APK not installed — OTA install requires manual confirmation per update">
-              <span className="kiosk-chip-label">Manager</span>
-              <span className="kiosk-chip-value">missing</span>
+            <span className="kiosk-chip kiosk-chip-warn" title={t('chipManagerMissingTitle')}>
+              <span className="kiosk-chip-label">{t('chipManager')}</span>
+              <span className="kiosk-chip-value">{t('chipMissing')}</span>
             </span>
           ) : null}
         </div>
@@ -564,6 +560,7 @@ function KioskDiagnostics({
    *  null / 'unknown' the banner shows (legacy / safe default). */
   hardwareModel?: string | null;
 }) {
+  const t = useTranslations('playerSplash');
   const [debugOn, setDebugOn] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
   const [setupW, setSetupW] = useState<string>('');
@@ -673,14 +670,18 @@ function KioskDiagnostics({
 
   return (
     <>
-      {/* Always-on tiny dimension strip. position:fixed so it bypasses
+      {/* Tiny canvas dimension strip — an LED-canvas set-up aid, so only on
+          LED-canvas hardware or with ?debug=1; an ordinary screen never shows
+          engineering text. position:fixed so it bypasses
           the .kiosk-splash containing block + sits at the bottom-left
           regardless of the splash's data-led-narrow re-layout.
           2026-09-01: anchored to the CANVAS bottom, not the layout
           viewport's — on a NovaStar TB poster the layout viewport reads
           600×333 while the document is 320×1080, and `bottom: 4` put this
           strip a third of the way down the glass (camera photo). */}
+      {(isLedCanvasHardware || debugOn) && (
       <div
+        data-edu-canvas-strip=""
         style={{
           position: 'fixed',
           left: 4,
@@ -703,6 +704,7 @@ function KioskDiagnostics({
         LED {dims.ledW || '—'}×{dims.ledH || '—'}{' '}
         {dims.narrow ? 'N' : '·'} · cfg{dims.cfg ? '✓' : '✗'} · {mode[0]?.toUpperCase()}
       </div>
+      )}
 
       {/* 2026-05-26 — "configure LED" prompt. When the LED canvas
           isn't configured (cfg=false) the player is rendering against
@@ -756,9 +758,9 @@ function KioskDiagnostics({
               flex: 1,
             }}
           >
-            ⚠️ LED CANVAS NOT SET<br />
+            ⚠️ {t('ledNotSet')}<br />
             <span style={{ fontWeight: 600, fontSize: 11 }}>
-              Tap to set how many panels you have
+              {t('ledTapToSet')}
             </span>
           </button>
           {/* 2026-05-27 — Dismiss button. Operator's screen is an LCD-direct
@@ -768,7 +770,7 @@ function KioskDiagnostics({
               set the hardware model in dashboard → Screens → this screen. */}
           <button
             type="button"
-            aria-label="Dismiss LED canvas banner"
+            aria-label={t('ledDismissAria')}
             onClick={() => {
               try { localStorage.setItem('edu_dismiss_led_banner', '1'); } catch {}
               setBannerDismissed(true);
@@ -786,7 +788,7 @@ function KioskDiagnostics({
               alignSelf: 'stretch',
               minWidth: 32,
             }}
-            title="Dismiss — set the hardware model in dashboard to permanently hide"
+            title={t('ledDismissTitle')}
           >
             ×
           </button>
@@ -827,7 +829,7 @@ function KioskDiagnostics({
               fontSize: 13,
             }}
           >
-            How many LED panels are daisy-chained?
+            {t('ledSetupTitle')}
           </div>
           <div
             style={{
@@ -837,9 +839,7 @@ function KioskDiagnostics({
               lineHeight: 1.4,
             }}
           >
-            Each panel is 320×1080. Tap how many you have to set the
-            total canvas — the splash + your content will scale to fit
-            the entire chain.
+            {t('ledSetupBody')}
           </div>
           {/* N-PANEL PRIMARY PICKER — 1..6 grid. One tap fills both
               W (= 320 × N) and H (= 1080). */}
@@ -874,7 +874,7 @@ function KioskDiagnostics({
                     cursor: 'pointer',
                     lineHeight: 1,
                   }}
-                  title={`${n} panel${n === 1 ? '' : 's'} = ${w}×${h}`}
+                  title={t('ledPanelsTitle', { n, w, h })}
                 >
                   {n}
                   <span style={{ display: 'block', fontSize: 9, fontWeight: 700, marginTop: 4, opacity: 0.85 }}>
@@ -887,7 +887,7 @@ function KioskDiagnostics({
           {/* Custom dimensions fold-out (for non-standard LEDs). */}
           <details style={{ marginBottom: 10 }}>
             <summary style={{ cursor: 'pointer', fontSize: 11, color: '#64748b', fontWeight: 700, userSelect: 'none' }}>
-              Non-standard panel? Set custom width × height
+              {t('ledCustomSize')}
             </summary>
             <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
               <label style={{ flex: 1 }}>
@@ -902,7 +902,7 @@ function KioskDiagnostics({
                     marginBottom: 4,
                   }}
                 >
-                  Width (px)
+                  {t('ledWidth')}
                 </span>
                 <input
                   type="number"
@@ -934,7 +934,7 @@ function KioskDiagnostics({
                     marginBottom: 4,
                   }}
                 >
-                  Height (px)
+                  {t('ledHeight')}
                 </span>
                 <input
                   type="number"
@@ -957,7 +957,7 @@ function KioskDiagnostics({
             </div>
           </details>
           <div style={{ fontSize: 11, color: '#64748b', marginBottom: 10 }}>
-            Selected: <strong style={{ color: '#0f172a' }}>{setupW || '—'} × {setupH || '—'} px</strong>
+            {t('ledSelected')} <strong style={{ color: '#0f172a' }}>{setupW || '—'} × {setupH || '—'} px</strong>
           </div>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
             <button
@@ -974,7 +974,7 @@ function KioskDiagnostics({
                 cursor: 'pointer',
               }}
             >
-              Cancel
+              {t('ledCancel')}
             </button>
             <button
               type="button"
@@ -990,7 +990,7 @@ function KioskDiagnostics({
                 cursor: 'pointer',
               }}
             >
-              Apply &amp; reload
+              {t('ledApply')}
             </button>
           </div>
         </div>
@@ -1362,20 +1362,6 @@ const CSS = `
   50%      { opacity: 0.55; }
 }
 
-/* ─── QR hint ───────────────────────────────────────────────── */
-.kiosk-qr-hint {
-  display: inline-flex; align-items: center; gap: 10px;
-  padding: 10px 18px;
-  border-radius: 999px;
-  background: rgba(255,255,255,0.05);
-  border: 1px solid rgba(255,255,255,0.08);
-  backdrop-filter: blur(8px);
-  color: #94a3b8;
-  font-size: 14px; font-weight: 500;
-  margin-bottom: clamp(16px, 2vh, 28px);
-}
-.kiosk-qr-icon { width: 18px; height: 18px; color: var(--splash-accent); }
-
 /* Orientation picker (pairing splash, 2026-05-25). Per apps/web/CLAUDE.md rule 10 + the Taurus Safety CI gate, no flex spacing-shorthand
    on player-shipped CSS — Chromium 83 (NovaStar Taurus / some
    Goodview ROMs) silently drops it. Spacing comes from per-child
@@ -1631,8 +1617,8 @@ const CSS = `
 
    THE CAUSE, and it is not the orientation bug next to it: at a 4K
    panel's devicePixelRatio the CSS viewport is only ~405px TALL, and
-   the pairing column (brand lockup + instructions + 6 code tiles + QR
-   hint + orientation picker + status row) is far taller than that.
+   the pairing column (brand lockup + instructions + 6 code tiles
+   + orientation picker + status row) is far taller than that.
    .kiosk-stage is justify-content:center with no overflow handling,
    so the excess spills EQUALLY off the top and the bottom — straight
    over .kiosk-tech-chips, which is position:absolute + bottom and
@@ -1677,7 +1663,6 @@ const CSS = `
   .kiosk-instructions { margin-bottom: 1vh !important; }
   .kiosk-orient-row { margin-bottom: 1.5vh !important; }
   .kiosk-orient-btn { padding: 5px 12px !important; }
-  .kiosk-qr-hint { margin-bottom: 1vh !important; }
   /* ⚠️ THE OVERLAP FIX. Absolute + bottom-anchored is what let the
      overflowing column land on top of these. In flow they are simply
      the last row of the column and can never be covered. */
@@ -1757,7 +1742,6 @@ const CSS = `
     max-height: 90px !important;
   }
   .kiosk-code-char { font-size: 5.5vh !important; }
-  .kiosk-qr-hint { font-size: 3vw !important; }
   /* Status footer compresses + wraps so it always reaches the
      bottom of the visible viewport on 320×1080. */
   .kiosk-status-row { font-size: 2.8vw !important; gap: 1vw !important; flex-wrap: wrap; }
@@ -1856,9 +1840,6 @@ const CSS = `
 [data-led-narrow] .kiosk-code-char {
   font-size: calc(var(--led-h, 1080px) * 0.055) !important;
 }
-[data-led-narrow] .kiosk-qr-hint {
-  font-size: calc(var(--led-w, 320px) * 0.035) !important;
-}
 [data-led-narrow] .kiosk-status-row {
   font-size: calc(var(--led-w, 320px) * 0.035) !important;
   gap: 1% !important;
@@ -1906,3 +1887,17 @@ const CSS = `
   font-size: calc(var(--led-w, 320px) * 0.03) !important;
 }
 `;
+
+/**
+ * The sheet as it is emitted. `sceneCss` puts a three-ID descendant prefix in
+ * front of every selector, which lifts the splash above the flattened reset
+ * (two IDs) and leaves it below Tailwind utilities (four).
+ *
+ * The narrow-LED rules are the exception: `data-led-narrow` is set on <html>,
+ * which has no ancestor, so a descendant prefix in front of it would never
+ * match and the rule would silently disappear. They are anchored on `html`
+ * (which `sceneCss` leaves alone) and carry the same three IDs ON that
+ * compound. That keeps them where they were written to be: above the base
+ * rules and above the small-viewport media-query rules, `!important` or not.
+ */
+const SPLASH_CSS = CSS.replace(/^\[data-led-narrow\] /gm, `html[data-led-narrow]${SCENE_BOOST} `);

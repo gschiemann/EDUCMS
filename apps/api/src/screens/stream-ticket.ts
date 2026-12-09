@@ -50,7 +50,9 @@ import { deviceSecretKeyCandidates } from '../security/key-ring';
 /** Ticket validity. Long enough to survive a slow kiosk, short enough to be worthless in a log. */
 export const STREAM_TICKET_TTL_MS = 60_000;
 
-const TICKET_VERSION = 'st1';
+const TICKET_VERSION = 'st2';
+/** The six-part form minted before 2026-12-04; still verified (a ticket lives 60 s). */
+const LEGACY_TICKET_VERSION = 'st1';
 
 /** `[primary, previous?]` of the DEVICE_SECRET_KEY ring (security/key-ring.ts). */
 function ticketSecrets(): string[] {
@@ -70,36 +72,64 @@ function sign(payload: string): string {
  * Mint a stream ticket. Caller MUST have already device-authenticated the
  * request (see `verifyDeviceForScreen`) — this function performs no
  * authorization of its own.
+ *
+ * Two epochs (2026-12-04):
+ *   • `credentialEpoch` — the screen row's epoch when the ticket was minted.
+ *     The stream leg requires it to EQUAL the live row's (strict, as before).
+ *   • `heldEpoch` — the epoch of the credential that asked for the ticket.
+ *     Inside the rotation window that is the previous epoch. The stream is
+ *     registered under it, so the sweep closes it when that window does,
+ *     exactly as it closes a stream opened with the credential itself.
+ * Omitted, `heldEpoch` is `credentialEpoch`.
  */
-export function mintStreamTicket(screenId: string, credentialEpoch: number, now = Date.now()): {
+export function mintStreamTicket(
+  screenId: string,
+  credentialEpoch: number,
+  now = Date.now(),
+  heldEpoch: number = credentialEpoch,
+): {
   ticket: string;
   expiresAt: number;
 } {
   const expiresAt = now + STREAM_TICKET_TTL_MS;
   const nonce = crypto.randomBytes(9).toString('base64url');
-  const body = `${TICKET_VERSION}.${screenId}.${credentialEpoch}.${expiresAt}.${nonce}`;
+  const body = `${TICKET_VERSION}.${screenId}.${credentialEpoch}.${expiresAt}.${nonce}.${heldEpoch}`;
   return { ticket: `${body}.${sign(body)}`, expiresAt };
 }
 
 export type StreamTicketResult =
-  | { ok: true; screenId: string; credentialEpoch: number; expiresAt: number }
+  | { ok: true; screenId: string; credentialEpoch: number; heldEpoch: number; expiresAt: number }
   | { ok: false; reason: string };
 
 /**
- * Verify a stream ticket. Returns the screenId + the epoch it was minted
- * against; the caller compares that epoch to the live `Screen` row so a
- * revoked credential also kills tickets already in flight.
+ * Verify a stream ticket. Returns the screenId, the epoch it was minted
+ * against (the caller compares that to the live `Screen` row so a revoked
+ * credential also kills tickets already in flight) and the epoch of the
+ * credential that asked for it. A ticket in the earlier six-part form
+ * (minted by the previous build, at most 60 s old across a deploy) reads
+ * with `heldEpoch` equal to `credentialEpoch`.
  */
 export function verifyStreamTicket(ticket: unknown, now = Date.now()): StreamTicketResult {
   if (typeof ticket !== 'string' || ticket.length === 0 || ticket.length > 512) {
     return { ok: false, reason: 'ticket_malformed' };
   }
   const parts = ticket.split('.');
-  if (parts.length !== 6) return { ok: false, reason: 'ticket_malformed' };
-  const [version, screenId, epochStr, expStr, nonce, sig] = parts;
-  if (version !== TICKET_VERSION) return { ok: false, reason: 'ticket_version' };
+  let version: string, screenId: string, epochStr: string, expStr: string, nonce: string, sig: string;
+  let heldStr: string | null = null;
+  if (parts.length === 6) {
+    [version, screenId, epochStr, expStr, nonce, sig] = parts;
+    if (version !== LEGACY_TICKET_VERSION) return { ok: false, reason: 'ticket_version' };
+  } else if (parts.length === 7) {
+    [version, screenId, epochStr, expStr, nonce, heldStr, sig] = parts;
+    if (version !== TICKET_VERSION) return { ok: false, reason: 'ticket_version' };
+  } else {
+    return { ok: false, reason: 'ticket_malformed' };
+  }
 
-  const body = `${version}.${screenId}.${epochStr}.${expStr}.${nonce}`;
+  const body =
+    heldStr === null
+      ? `${version}.${screenId}.${epochStr}.${expStr}.${nonce}`
+      : `${version}.${screenId}.${epochStr}.${expStr}.${nonce}.${heldStr}`;
   // Verify-side: primary, then previous during a rotation window; each in
   // constant time.
   const b = Buffer.from(sig);
@@ -117,6 +147,8 @@ export function verifyStreamTicket(ticket: unknown, now = Date.now()): StreamTic
 
   const credentialEpoch = Number(epochStr);
   if (!Number.isFinite(credentialEpoch)) return { ok: false, reason: 'ticket_malformed' };
+  const heldEpoch = heldStr === null ? credentialEpoch : Number(heldStr);
+  if (!Number.isFinite(heldEpoch)) return { ok: false, reason: 'ticket_malformed' };
 
-  return { ok: true, screenId, credentialEpoch, expiresAt };
+  return { ok: true, screenId, credentialEpoch, heldEpoch, expiresAt };
 }

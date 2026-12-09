@@ -157,6 +157,9 @@ describe('POST /screens/register — deviceTimeZone telemetry', () => {
           ...(existing ?? {}),
           ...args.data,
         })),
+        // 2026-12-02 — the unpaired re-register writes with a compare on the
+        // epoch it read.
+        updateMany: jest.fn(async () => ({ count: 1 })),
       },
       auditLog: { create: jest.fn(async () => ({})) },
       screenEvent: { create: jest.fn(async () => ({})) },
@@ -222,7 +225,7 @@ describe('POST /screens/register — deviceTimeZone telemetry', () => {
       req() as any,
     );
     expect(
-      unpaired.client.screen.update.mock.calls[0][0].data.deviceTimeZone,
+      unpaired.client.screen.updateMany.mock.calls[0][0].data.deviceTimeZone,
     ).toBe('America/Chicago');
 
     const fresh = makePrisma(null);

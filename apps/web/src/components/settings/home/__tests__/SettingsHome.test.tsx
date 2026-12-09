@@ -73,7 +73,7 @@ it('an admin sees search, the six areas and one link to Activity', () => {
     ['team', 'Team'],
     ['connections', 'Connections'],
     ['billing', 'Plan & billing'],
-    ['advanced', 'Advanced'],
+    ['advanced', 'Support & API'],
   ]) {
     expect(screen.getByTestId(`settings-home-area-${id}`)).toHaveTextContent(name);
   }

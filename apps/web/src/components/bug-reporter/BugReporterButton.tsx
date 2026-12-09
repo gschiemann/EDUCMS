@@ -155,7 +155,7 @@ export function BugReporterButton() {
           // on top of the playlist page numbers; a 36px icon takes a third of
           // the room. The accessible name + tooltip carry the words.
           data-testid="bug-reporter-fab"
-          className="fixed bottom-24 md:bottom-6 right-4 md:right-6 z-[70] inline-flex items-center justify-center w-9 h-9 rounded-full bg-slate-900 text-white shadow-lg hover:bg-slate-700 transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:ring-offset-2"
+          className="fixed bottom-24 md:bottom-6 right-4 md:right-6 z-[70] inline-flex items-center justify-center w-11 h-11 md:w-9 md:h-9 rounded-full bg-slate-900 text-white shadow-lg hover:bg-slate-700 transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:ring-offset-2"
         >
           <Bug className="w-4 h-4" aria-hidden />
         </button>
@@ -293,6 +293,13 @@ function BugReporterModal({ onClose, reporterRole }: ModalProps) {
             <>
               <p className="text-xs text-slate-600 leading-relaxed">
                 {t('intro')}
+              </p>
+              {/* Who reads the report. A data-processing notice, kept apart
+                  from the intro: the report is analysed by an AI service
+                  (apps/api/src/bugs/bug-analyzer.service.ts) with the
+                  reporter's email and organization, not only by our team. */}
+              <p className="text-[11px] text-slate-500 leading-relaxed" data-testid="bug-report-processing-note">
+                {t('processingNote')}
               </p>
 
               <label className="block">

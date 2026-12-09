@@ -150,6 +150,8 @@ jest.mock('@/hooks/use-video-optimization', () => {
 
 import { toast } from 'sonner';
 import AssetsPage from '../page';
+import { __setTestLocale } from '../../../../../test-mocks/next-intl';
+import esMessages from '@/i18n/messages/es.json';
 import { clearUploadJobs, useUploadJobStore } from '@/lib/upload-job-store';
 
 function mount() {
@@ -186,7 +188,7 @@ describe('Media Library v1 — the calm default view', () => {
     // …and once a search narrows it, the count is the matches.
     assetsResponse = { assets: ASSETS, total: 4 };
     mount();
-    fireEvent.change(rtl.getByLabelText('Search the media library'), { target: { value: 'trainer' } });
+    fireEvent.change(rtl.getByLabelText('Search assets'), { target: { value: 'trainer' } });
     expect(rtl.getByRole('heading', { name: /Search results/ })).toHaveTextContent('Search results 1');
   });
 
@@ -491,7 +493,7 @@ describe('Media Library v1 — states (§20)', () => {
   it('a search with no hits offers a way out', () => {
     assetsResponse = { assets: ASSETS, total: 4 };
     mount();
-    fireEvent.change(rtl.getByLabelText('Search the media library'), { target: { value: 'zzzz-nothing' } });
+    fireEvent.change(rtl.getByLabelText('Search assets'), { target: { value: 'zzzz-nothing' } });
     const empty = rtl.getByTestId('empty-search');
     expect(empty).toHaveTextContent('No assets match');
     expect(empty).toHaveTextContent('Try another search or clear the active filter.');
@@ -504,10 +506,10 @@ describe('Media Library v1 — states (§20)', () => {
     // library is empty of matches, and the copy must say exactly that.
     assetsResponse = { assets: Array.from({ length: 50 }, (_, i) => ASSET({ id: `y${i}`, originalName: `Other-${i}.jpg` })), total: 148 };
     mount();
-    fireEvent.change(rtl.getByLabelText('Search the media library'), { target: { value: 'zzzz-nothing' } });
+    fireEvent.change(rtl.getByLabelText('Search assets'), { target: { value: 'zzzz-nothing' } });
     const partial = rtl.getByTestId('empty-partial');
     expect(partial).toHaveTextContent('Nothing here in the 50 assets loaded so far');
-    expect(partial).toHaveTextContent('Load the rest of the library to be sure.');
+    expect(partial).toHaveTextContent('Load the rest of your assets to be sure.');
     expect(rtl.queryByTestId('empty-library')).not.toBeInTheDocument();
   });
 
@@ -517,7 +519,7 @@ describe('Media Library v1 — states (§20)', () => {
       total: 2,
     };
     mount();
-    const box = rtl.getByLabelText('Search the media library');
+    const box = rtl.getByLabelText('Search assets');
     fireEvent.change(box, { target: { value: 'kettlebell' } });
     expect(rtl.getByText('Mystery.png')).toBeInTheDocument();
     expect(rtl.queryByText('Recovery-Lounge-August.jpg')).not.toBeInTheDocument();
@@ -530,14 +532,14 @@ describe('Media Library v1 — states (§20)', () => {
     // Legacy list endpoint: a bare array, so nothing is ever echoed.
     assetsResponse = ASSETS;
     mount();
-    fireEvent.change(rtl.getByLabelText('Search the media library'), { target: { value: 'recovery' } });
+    fireEvent.change(rtl.getByLabelText('Search assets'), { target: { value: 'recovery' } });
     // The debounce fires, the query goes out once…
     await act(async () => { jest.advanceTimersByTime?.(400); await Promise.resolve(); });
     await new Promise((r) => setTimeout(r, 400));
     await act(async () => { await Promise.resolve(); });
     // …and after that unanswered attempt the page stops asking the server,
     // so a second term re-uses the window already in hand.
-    fireEvent.change(rtl.getByLabelText('Search the media library'), { target: { value: 'trainer' } });
+    fireEvent.change(rtl.getByLabelText('Search assets'), { target: { value: 'trainer' } });
     await new Promise((r) => setTimeout(r, 400));
     await act(async () => { await Promise.resolve(); });
     const queriesSent = assetRequests.filter((p) => p && p.q !== undefined).map((p) => p!.q);
@@ -551,11 +553,11 @@ describe('Media Library v1 — states (§20)', () => {
   it('keeps sending q to an API that DOES search server-side', async () => {
     assetsResponse = { assets: ASSETS, total: 4, q: 'recovery' };
     mount();
-    fireEvent.change(rtl.getByLabelText('Search the media library'), { target: { value: 'recovery' } });
+    fireEvent.change(rtl.getByLabelText('Search assets'), { target: { value: 'recovery' } });
     await new Promise((r) => setTimeout(r, 400));
     await act(async () => { await Promise.resolve(); });
     assetsResponse = { assets: ASSETS, total: 4, q: 'trainer' };
-    fireEvent.change(rtl.getByLabelText('Search the media library'), { target: { value: 'trainer' } });
+    fireEvent.change(rtl.getByLabelText('Search assets'), { target: { value: 'trainer' } });
     await new Promise((r) => setTimeout(r, 400));
     await act(async () => { await Promise.resolve(); });
     const queriesSent = assetRequests.filter((p) => p && p.q !== undefined).map((p) => p!.q);
@@ -565,7 +567,7 @@ describe('Media Library v1 — states (§20)', () => {
   it('Escape clears the search box', () => {
     assetsResponse = { assets: ASSETS, total: 4 };
     mount();
-    const box = rtl.getByLabelText('Search the media library') as HTMLInputElement;
+    const box = rtl.getByLabelText('Search assets') as HTMLInputElement;
     fireEvent.change(box, { target: { value: 'recovery' } });
     expect(box.value).toBe('recovery');
     fireEvent.keyDown(box, { key: 'Escape' });
@@ -1009,5 +1011,26 @@ describe('Media Library — the organisation storage allowance line (2026-09-24)
       expect(storageUsageEnabled.length).toBeGreaterThan(0);
       expect(storageUsageEnabled.every((v) => v === false)).toBe(true);
     });
+  });
+});
+
+// 2026-12-05 — a Spanish operator must not meet the library's own words in
+// English (file and folder names are customer content and stay as they are).
+describe('Media Library v1 — under the es catalogue', () => {
+  beforeAll(() => __setTestLocale('es', esMessages as Record<string, unknown>));
+  afterAll(() => __setTestLocale('en'));
+
+  it('folder cards, the footer and the search box speak Spanish', () => {
+    mount();
+    const card = rtl.getByRole('button', { name: 'Abrir la carpeta Campaigns' });
+    expect(card).toHaveTextContent('42 archivos');
+    expect(card).toHaveTextContent('Actualizada hace 2 días');
+    expect(card).not.toHaveTextContent('Updated');
+    expect(rtl.getByTestId('library-footer')).not.toHaveTextContent('assets loaded');
+    expect(rtl.getByLabelText('Buscar en Medios')).toBeInTheDocument();
+    const text = document.body.textContent ?? '';
+    for (const english of ['Folders', 'View all folders', 'Load more', 'Couldn’t load Assets']) {
+      expect(text).not.toContain(english);
+    }
   });
 });

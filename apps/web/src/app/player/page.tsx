@@ -201,7 +201,17 @@ import {
 // 2026-09-01 — WHERE the "Re-pair required" chip may paint. Truth unchanged
 // (the dashboard chip + every operator surface still say it, forever); only
 // the PERMANENT placement over live public content is retired. Pure module.
-import { shouldShowRepairChip, REPAIR_CHIP_BOOT_WINDOW_MS } from './repairChipPolicy';
+import { shouldShowRepairChip, repairChipPaints, REPAIR_CHIP_BOOT_WINDOW_MS } from './repairChipPolicy';
+import {
+  NO_RESTORE_CODE_REQUEST,
+  RESTORE_CODE_SHOW_MS,
+  acknowledgeRestoreCodeRequest,
+  foldRestoreCodeRequest,
+  restoreCodeRequestOpen,
+  shouldShowRequestedRestoreCode,
+  type RestoreCodeRequestState,
+} from './restoreCodeRequest';
+import { shouldRefreshPairingCode } from './pairingCodeFreshness';
 // 2026-08-25 — ONE definition of "which page bundle am I running", shared by
 // the bundle-drift detector (which compares it) and the render-proof POST
 // (which reports it to the dashboard). Two answers would be a new lie.
@@ -234,6 +244,7 @@ import {
   type TelemetryResponse,
   type TelemetrySyncReport,
 } from './telemetry';
+import { heartbeatState, reconnectKind, REFRESHING_REASON } from './statusCopy';
 import { playLogShown, startPlayLog, type PlayLogHandle } from './playLog';
 import { rememberVideoDigest, videoQualityTracker } from './videoQuality';
 // The WebView's declared decode capability, once per boot (2026-10-11).
@@ -371,7 +382,19 @@ import { bootCheck as loopGuardBootCheck, isBlocked as loopIsBlocked } from './l
 import { remoteSurfaceStillUp, type RemoteDialogKind, type RemoteDialogOutcome } from './remoteConfirm';
 import { RemoteDialog, REMOTE_DIALOG_COPY, useRemoteDialog } from './RemoteDialog';
 // 2026-11-09 — screen PIN for the on-screen Unpair (unpairPin.ts).
-import { decideUnpairAnswer, readManifestUnpairPin, readStoredUnpairPin, requestServerUnpair, writeStoredUnpairPin } from './unpairPin';
+import {
+  blockedReasonFor,
+  decideUnpairAnswer,
+  readManifestUnpairDefaultOff,
+  readManifestUnpairPin,
+  readStoredUnpairDefaultOff,
+  readStoredUnpairPin,
+  requestServerUnpair,
+  unpairMode,
+  writeStoredUnpairDefaultOff,
+  writeStoredUnpairPin,
+  type UnpairBlockedReason,
+} from './unpairPin';
 import { UnpairPinPad, usePinPad } from './UnpairPinPad';
 import { RemoteOptions } from './RemoteOptions';
 import { nativeStoreDiscoveryAllowed } from './nativeStoreDiscovery';
@@ -3008,6 +3031,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   const emergencyFaceStage = useEmergencyFaceStage();
   const tEmergency = useTranslations('emergency');
   const tPlayerMenu = useTranslations('playerMenu');
+  const tSplash = useTranslations('playerSplash');
   const emergencyRenderHold = useSyncExternalStore(subscribeDisplayEmergencyHold, displayEmergencyHoldRaised, () => false);
   const emergencyPlaybackHold = useSyncExternalStore(subscribeDisplayEmergencyHold, displayEmergencyPlaybackHeld, () => false);
   // 2026-11-02: the app refused banner posture (its native video could not be
@@ -3736,11 +3760,36 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   const unpairPinRequiredRef = useRef<boolean>(
     typeof window === 'undefined' ? false : readStoredUnpairPin(window.localStorage),
   );
+  // 2026-12-05 — with no PIN the on-screen Unpair is closed by default on the
+  // server (unpairPin.ts, rule 5): the player asks the server first and tears
+  // nothing down until it says yes. True only when the manifest says the API's
+  // kill switch is on (`unpairPinDefault: 'off'`): then the old order.
+  const unpairDefaultOffRef = useRef<boolean>(
+    typeof window === 'undefined' ? false : readStoredUnpairDefaultOff(window.localStorage),
+  );
+  /** The control that asked "Unpair this screen?" — the notice hands the remote back to it. */
+  const unpairOpenerRef = useRef<HTMLElement | null>(null);
+  /** What the one-answer "unpair it from the dashboard" notice says. */
+  const [unpairBlockedReason, setUnpairBlockedReason] = useState<UnpairBlockedReason>('not-set');
   const {
     state: pinPad,
     stateRef: pinPadRef,
     dispatch: dispatchPinPad,
-  } = usePinPad({ onSubmit: (pin) => { void handleUnpair(pin); }, onCancel: () => {} });
+  } = usePinPad({
+    onSubmit: (pin) => { void handleUnpair(pin); },
+    // 2026-12-05 — Back on the keypad hands the remote back to "Unpair
+    // device" (rule 15: focus parked, the highlight visible), after the pad
+    // has left the DOM.
+    onCancel: () => {
+      const opener = unpairOpenerRef.current;
+      unpairOpenerRef.current = null;
+      requestAnimationFrame(() => {
+        try {
+          if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+        } catch { /* focus is best-effort */ }
+      });
+    },
+  });
   // The surface that opened it went away (Resume, the menu toggled closed, or
   // the idle card turned into the menu): the question goes with it.
   useEffect(() => {
@@ -4216,6 +4265,35 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   // hour. Ref mirrors state for non-reactive readers (heartbeatV2, POSTs).
   const [repairRequired, setRepairRequired] = useState(false);
   const repairRequiredRef = useRef(false);
+  // 2026-12-02 — the restore code the server issued WITH the temporary
+  // credential (`restoreCode` on the register response). Shown on the chip so
+  // the operator can type it into "Restore trust"; the server renews only the
+  // credential that carries the code that was typed.
+  const [restoreCode, setRestoreCode] = useState<string | null>(null);
+  // 2026-12-04 — "Show code on screen" from the dashboard
+  // (`restoreCodeShownAt` in the manifest, restoreCodeRequest.ts): shows the
+  // code over content for a bounded time, for a screen with no remote or a
+  // second side. Value identity on the page's monotonic clock.
+  const [restoreCodeRequest, setRestoreCodeRequest] = useState<RestoreCodeRequestState>(NO_RESTORE_CODE_REQUEST);
+  const restoreCodeStorage = useCallback(() => window.localStorage, []);
+  useEffect(() => {
+    if (!restoreCodeRequestOpen(restoreCodeRequest, performance.now())) return;
+    const remaining = Math.max(0, RESTORE_CODE_SHOW_MS - (performance.now() - (restoreCodeRequest.openedAt ?? 0)));
+    const timer = setTimeout(() => {
+      acknowledgeRestoreCodeRequest(restoreCodeRequest, restoreCodeStorage);
+      setRestoreCodeRequest((prev) => (prev === restoreCodeRequest ? { value: prev.value, openedAt: null } : prev));
+    }, remaining + 50);
+    return () => clearTimeout(timer);
+  }, [restoreCodeRequest, restoreCodeStorage]);
+  const applyRepairVerdict = useCallback((data: any) => {
+    const needsRePair = data?.requiresRePair === true;
+    repairRequiredRef.current = needsRePair;
+    setRepairRequired(needsRePair);
+    setRestoreCode(needsRePair && typeof data?.restoreCode === 'string' && data.restoreCode ? data.restoreCode : null);
+    return needsRePair;
+  }, []);
+  // When the pairing splash last re-registered because its code was replaced.
+  const pairingCodeRefreshAtRef = useRef(0);
   // Cooldown + single-flight for attemptCredentialRecovery (401 path, WS
   // AUTH_FAIL path and the proactive renewal timer share one gate — a
   // broken server must surface as a failure state, not a register storm).
@@ -4320,9 +4398,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           // only re-arms on the next page load, but reporting nothing here is
           // the belt to that suspenders).
           reportRegisterSuccess();
-          const needsRePair = data?.requiresRePair === true;
-          repairRequiredRef.current = needsRePair;
-          setRepairRequired(needsRePair);
+          const needsRePair = applyRepairVerdict(data);
           // Recycle the realtime socket so it authenticates with the fresh
           // credential (connect() reads getDeviceToken() at open time).
           try { wsRef.current?.close(); } catch {}
@@ -5130,16 +5206,35 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     // The screen-PIN keypad too: an alert always wins (it is a cancel).
     if (remoteDialogBlockedByAlert) dispatchPinPad({ type: 'close' });
   }, [remoteDialogBlockedByAlert, dispatchRemoteDialog, dispatchPinPad]);
+  // Read by the unpair notice, which opens after an await (a 4 s server
+  // answer): the alert state of THAT moment, not of the render that asked.
+  const remoteDialogBlockedByAlertRef = useRef(remoteDialogBlockedByAlert);
+  useLayoutEffect(() => {
+    remoteDialogBlockedByAlertRef.current = remoteDialogBlockedByAlert;
+  });
   /** Ask a question from the paired card. `opener` gets the remote back after a cancel. */
   const openRemoteDialog = (kind: RemoteDialogKind, opener: HTMLElement | null) => {
-    if (remoteDialogBlockedByAlert || remoteDialogRef.current.open) return;
+    if (remoteDialogBlockedByAlert || remoteDialogBlockedByAlertRef.current || remoteDialogRef.current.open) return;
     remoteDialogOpenerRef.current = opener;
     dispatchRemoteDialog({
       type: 'open',
       kind,
-      surface: playbackStopped ? 'paused' : 'idle',
+      // The ref, not this render's value: the unpair notice opens after an await.
+      surface: playbackStoppedRef.current ? 'paused' : 'idle',
       danger: kind === 'unpair',
     });
+  };
+  /**
+   * 2026-12-05 — the server refused an on-screen unpair and there is nothing
+   * to type (no PIN is set), or it could not be asked: the screen stays
+   * paired, and a one-answer notice says where to unpair it instead. OK or
+   * Back closes it and the remote goes back to "Unpair device" (rule 15).
+   */
+  const showUnpairBlocked = (reason: UnpairBlockedReason) => {
+    setUnpairBlockedReason(reason);
+    const opener = unpairOpenerRef.current;
+    unpairOpenerRef.current = null;
+    openRemoteDialog('unpair-blocked', opener && opener.isConnected ? opener : null);
   };
 
   // ── SOFT BLANK — the universal, unbrickable blank (2026-08-25) ─────────
@@ -7221,9 +7316,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
         // gone until an operator actually re-pairs it. Persist the fact and
         // surface it — the old code dropped it on the floor, which is how
         // G43 sat "ONLINE" and content-dead for 37 hours.
-        const needsRePair = data.requiresRePair === true;
-        repairRequiredRef.current = needsRePair;
-        setRepairRequired(needsRePair);
+        applyRepairVerdict(data);
 
         registerFailCountRef.current = 0;
         // FACT 3a — a real, parsed, 2xx registration. Reported HERE rather
@@ -7411,9 +7504,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
               // 2026-08-30 — carry the server's trust verdict out of the
               // exchange too (a re-pair that raced the epoch grace window
               // lands here with requiresRePair=true).
-              const needsRePair = rd?.requiresRePair === true;
-              repairRequiredRef.current = needsRePair;
-              setRepairRequired(needsRePair);
+              applyRepairVerdict(rd);
               // A 2xx even WITHOUT a body/token still counts: an older API
               // may not mint one here, and in that case the credential we
               // already hold is the best available. Never block on a field
@@ -7431,6 +7522,28 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           try { recordManifestPairing(localStorage, data.screenId, true); } catch {}
           setPhase('connecting');
           return 'done';
+        }
+        // 2026-12-02 — the code on this splash was replaced on the server
+        // (another registration arrived for this device identity without our
+        // credential). Register again: that makes this screen the holder of a
+        // fresh code, and the glass shows the code that actually pairs. Asked
+        // on this existing tick; at most one register per 15 s
+        // (pairingCodeFreshness.ts). A failure changes nothing.
+        if (shouldRefreshPairingCode({
+          statusPairingEpoch: data.pairingEpoch,
+          token: getDeviceToken(),
+          nowMs: Date.now(),
+          lastAttemptAtMs: pairingCodeRefreshAtRef.current,
+        })) {
+          pairingCodeRefreshAtRef.current = Date.now();
+          try {
+            const refreshed = await registerDeviceCredential();
+            if (cancelled) return 'done';
+            const rd = refreshed?.json;
+            if (refreshed?.res.ok && rd && rd.paired === false && typeof rd.pairingCode === 'string') {
+              setPairingCode(rd.pairingCode);
+            }
+          } catch { /* keep the code we have; the next eligible tick retries */ }
         }
         // 2026-04-29 — Pull real OTA state from heartbeat (added to
         // server response same date). Drives the splash's update
@@ -7796,6 +7909,13 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
         if (nextPin !== unpairPinRequiredRef.current) {
           unpairPinRequiredRef.current = nextPin;
           writeStoredUnpairPin(typeof window === 'undefined' ? null : window.localStorage, nextPin);
+        }
+        // 2026-12-05 — and is the no-PIN default switched off (the API's
+        // kill switch)? Absent = the default (server-first).
+        const nextOff = readManifestUnpairDefaultOff(unpairDefaultOffRef.current, manifest);
+        if (nextOff !== unpairDefaultOffRef.current) {
+          unpairDefaultOffRef.current = nextOff;
+          writeStoredUnpairDefaultOff(typeof window === 'undefined' ? null : window.localStorage, nextOff);
         }
       } catch { /* the server enforces the PIN regardless */ }
 
@@ -8823,6 +8943,8 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
         // value is either already acked or pointless offline). Runs AFTER the
         // apply above, so the alert it waits for (FLT-09) is this manifest's.
         runDurableRefreshNow(manifest);
+        // "Show code on screen" (restoreCodeRequest.ts) — live manifests only.
+        setRestoreCodeRequest((prev) => foldRestoreCodeRequest(prev, manifest, performance.now(), () => window.localStorage));
         // Screen diagnostics (2026-11-08, screenDiagnostics.ts): an open self-test
         // rides the manifest too; fire-and-forget, never touches playback.
         onLiveManifestApplied(manifest, { apiRoot: getApiRoot(), token: getDeviceToken(), screenId });
@@ -10970,7 +11092,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                 // refresh was intentional, not a crash.
                 setConnectivity({
                   kind: 'reconnecting',
-                  reason: 'Refreshing player…',
+                  reason: REFRESHING_REASON,
                   nextRetryAt: Date.now() + delay,
                   attempt: 0,
                 });
@@ -12748,32 +12870,52 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     // 2026-11-09 — SCREEN PIN (unpairPin.ts). With a PIN known the keypad asks
     // FIRST and nothing is torn down until the server accepts it; offline is
     // a refusal (a local-only teardown would drop the screen off the alert
-    // channel). With NO PIN known everything below runs in today's order.
+    // channel).
+    // 2026-12-05 — with NO PIN known the same holds by default (`server-first`,
+    // unpairPin.ts rule 5): the server refuses a no-PIN unpair outside the
+    // install window, so nothing is torn down before its yes, and offline is a
+    // refusal. Only the API's kill switch (`legacy`) keeps the old order.
     const pinKnown = unpairPinRequiredRef.current;
-    if (pinKnown && pin === undefined) {
+    const mode = unpairMode(pinKnown, unpairDefaultOffRef.current);
+    const gated = mode !== 'legacy';
+    if (mode === 'pin' && pin === undefined) {
       dispatchPinPad({ type: 'open' });
       return;
     }
     // R-P0-02: gate ALL token writers FIRST — before any await gives an
-    // in-flight register response the chance to land mid-teardown. (With a
-    // PIN this waits for the server's yes: nothing is torn down before it.)
-    if (!pinKnown) deviceTokenSession.invalidate();
+    // in-flight register response the chance to land mid-teardown. (Gated,
+    // this waits for the server's yes: nothing is torn down before it.)
+    if (!gated) deviceTokenSession.invalidate();
 
-    // 1. Server: clear tenantId + regenerate pairingCode. 4s budget; with no
-    //    PIN known the answer never blocks the local teardown (as before).
+    // 1. Server: clear tenantId + regenerate pairingCode. 4s budget; in
+    //    `legacy` mode the answer never blocks the local teardown (as before).
     const answer = await requestServerUnpair({ apiRoot: getApiRoot(), fingerprint: fp, token, pin });
-    const decision = decideUnpairAnswer(answer, pinKnown);
+    const decision = decideUnpairAnswer(answer, gated);
     if (decision.kind !== 'proceed') {
-      // Refused: the screen is still paired. Keep its credential (no PIN was
-      // known, so it was retired above), learn that a PIN is set, and ask.
-      if (!pinKnown) deviceTokenSession.restore(token);
+      // Refused: the screen is still paired. Keep its credential (in legacy
+      // mode it was retired above).
+      if (!gated) deviceTokenSession.restore(token);
+      // No PIN to type — or no answer to a no-PIN request: say so, and where
+      // to unpair it instead. A PIN refusal falls through to the keypad.
+      const blocked = mode === 'pin' && decision.kind !== 'pin-not-set' ? null : blockedReasonFor(decision, answer);
+      if (blocked) {
+        if (decision.kind === 'pin-not-set' && unpairPinRequiredRef.current) {
+          // The PIN was removed since the last manifest: forget it.
+          unpairPinRequiredRef.current = false;
+          writeStoredUnpairPin(typeof window === 'undefined' ? null : window.localStorage, false);
+        }
+        dispatchPinPad({ type: 'close' });
+        showUnpairBlocked(blocked);
+        return;
+      }
+      // A PIN refusal: learn that a PIN is set, and ask for it.
       unpairPinRequiredRef.current = true;
       writeStoredUnpairPin(typeof window === 'undefined' ? null : window.localStorage, true);
       if (pinPadRef.current.open) dispatchPinPad({ type: 'refused', decision });
       else dispatchPinPad({ type: 'open', message: decision.kind === 'pin-required' ? 'required' : decision.kind === 'pin-locked' ? 'locked' : decision.kind === 'pin-wrong' ? 'wrong' : 'unreachable' });
       return;
     }
-    if (pinKnown) deviceTokenSession.invalidate();
+    if (gated) deviceTokenSession.invalidate();
     dispatchPinPad({ type: 'close' });
 
     // 2. Local state + caches.
@@ -12813,6 +12955,8 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       const opener = remoteDialogOpenerRef.current;
       remoteDialogOpenerRef.current = null;
       if (outcome.kind === 'unpair' && outcome.result === 'confirm') {
+        // Kept for the "unpair it from the dashboard" notice, if the server says no.
+        unpairOpenerRef.current = opener;
         void handleUnpair();
         return;
       }
@@ -13083,12 +13227,27 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       >
         <WifiOff className="w-6 h-6 text-red-400 shrink-0" />
         <div className="flex-1 min-w-0 text-center sm:text-left">
+          {/* A plain sentence first; the technical reason (an HTTP status, an
+              API code) stays only in small print, for whoever services the
+              screen (statusCopy.ts). */}
           <div className="text-base font-semibold">
-            Reconnecting{connectivity.attempt > 1 ? ` (attempt ${connectivity.attempt})` : ''}…
+            {reconnectKind(connectivity.reason) === 'refreshing'
+              ? tSplash('refreshingTitle')
+              : connectivity.attempt > 1
+                ? tSplash('reconnectAttempt', { n: connectivity.attempt })
+                : tSplash('reconnectTitle')}
           </div>
-          <div className="text-xs text-slate-300 mt-0.5">
-            {connectivity.reason}{remainSec > 0 ? ` — retry in ${remainSec}s` : ' — retrying now'}
-          </div>
+          {reconnectKind(connectivity.reason) === 'unreachable' && (
+            <div className="text-xs text-slate-300 mt-0.5">
+              {tSplash('cannotReach')}{' '}
+              {remainSec > 0 ? tSplash('retryIn', { seconds: remainSec }) : tSplash('retryingNow')}
+            </div>
+          )}
+          {reconnectKind(connectivity.reason) === 'unreachable' && connectivity.reason && (
+            <div className="text-[10px] font-mono text-slate-500 mt-0.5 truncate" data-edu-reconnect-detail="">
+              {connectivity.reason}
+            </div>
+          )}
         </div>
         <div className="flex [&>*+*]:ml-2 shrink-0">
           <button
@@ -13112,13 +13271,13 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
             }}
             className="text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white"
           >
-            Retry now
+            {tSplash('retryNow')}
           </button>
           <button
             onClick={handleExitApp}
             className="text-xs font-bold px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white"
           >
-            Exit
+            {tSplash('exit')}
           </button>
           <button
             onClick={() => {
@@ -13261,6 +13420,18 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           This screen&rsquo;s trusted credential expired. Content continues on a
           temporary key, but re-pair it from the dashboard to restore full trust.
         </div>
+        {restoreCode ? (
+          <div
+            data-testid="player-restore-code"
+            className="mt-1 font-bold"
+            style={{
+              fontSize: 'calc(13px * var(--splash-k, 1))',
+              marginTop: 'calc(4px * var(--splash-k, 1))',
+            }}
+          >
+            {tPlayerMenu('restoreCode', { code: restoreCode })}
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -13284,18 +13455,36 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   // `onOperatorSurface` is decided per render exit, not once, because two of
   // the exits (the template branch and the main return) can be showing EITHER
   // live content or a diagnostic view depending on state.
+  // The operator asked from the dashboard to see the code (restoreCodeRequest.ts):
+  // shown over content and through quiet glass for its bounded window, never
+  // in a preview.
+  const restoreCodeRequested = shouldShowRequestedRestoreCode({
+    repairRequired,
+    restoreCode,
+    requestOpen: restoreCodeRequestOpen(restoreCodeRequest, performance.now()),
+    preview: isPreviewMode(),
+  });
+  // ONE GATE (`repairChipPaints`): the chip is above the alert overlay in the
+  // stacking order, so on every path — the request above or the placement
+  // policy — it does not paint while any alert is up (`emergencyUp`, the same
+  // verdict the network card uses).
   const renderRepairRequiredChip = (onOperatorSurface: boolean) =>
-    !glassQuiet &&
-    !unsignedWsTokenWarning &&
-    shouldShowRepairChip({
-      repairRequired,
-      onOperatorSurface,
-      // `repairChipBootWindowOpen` is the one-shot timeout's verdict; while it
-      // is still open we hand the policy the real elapsed time. Both paths
-      // agree — the state exists only to guarantee a re-render at the edge.
-      msSinceBoot: repairChipBootWindowOpen
-        ? Date.now() - bootAtRef.current
-        : REPAIR_CHIP_BOOT_WINDOW_MS,
+    repairChipPaints({
+      alertUp: emergencyUp,
+      requested: restoreCodeRequested,
+      placementAllows:
+        !glassQuiet &&
+        !unsignedWsTokenWarning &&
+        shouldShowRepairChip({
+          repairRequired,
+          onOperatorSurface,
+          // `repairChipBootWindowOpen` is the one-shot timeout's verdict; while it
+          // is still open we hand the policy the real elapsed time. Both paths
+          // agree — the state exists only to guarantee a re-render at the edge.
+          msSinceBoot: repairChipBootWindowOpen
+            ? Date.now() - bootAtRef.current
+            : REPAIR_CHIP_BOOT_WINDOW_MS,
+        }),
     })
       ? repairRequiredChipNode
       : null;
@@ -13504,11 +13693,15 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       }}
     >
       <div className="bg-white rounded-3xl shadow-2xl px-8 py-7 max-w-md w-[92%] text-center">
-        <h2 className="text-xl font-extrabold text-slate-800 mb-1">Screen options</h2>
+        <h2 className="text-xl font-extrabold text-slate-800 mb-1">{tSplash('optionsTitle')}</h2>
         <p className="text-xs text-slate-500 mb-5">
           {connectivity.kind === 'reconnecting'
-            ? `Not connected — ${connectivity.reason || 'cannot reach the server'} (attempt ${connectivity.attempt}). Check this screen's network can reach ${(() => { try { return new URL(getApiRoot()).host; } catch { return 'the CMS server'; } })()}.`
-            : 'Use the remote: arrows to move, OK to choose, Back to close.'}
+            ? tSplash('optionsNotConnected', {
+                reason: connectivity.reason || tSplash('optionsNoServer'),
+                n: connectivity.attempt,
+                host: (() => { try { return new URL(getApiRoot()).host; } catch { return tSplash('optionsTheServer'); } })(),
+              })
+            : tSplash('optionsHint')}
         </p>
         <div className="flex flex-wrap items-center justify-center [&>*]:m-1.5">
           <button
@@ -13516,13 +13709,13 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
             onClick={() => { setPlaybackStopped(false); setExitUnavailable(false); }}
             className={`${escapeButtonCls} bg-indigo-600 hover:bg-indigo-700 text-white`}
           >
-            Keep waiting
+            {tSplash('keepWaiting')}
           </button>
           <button
             onClick={() => { setPlaybackStopped(false); setExitUnavailable(false); retryConnectionNow(); }}
             className={`${escapeButtonCls} bg-white border border-slate-200 hover:bg-slate-50 text-slate-700`}
           >
-            Retry now
+            {tSplash('retryNow')}
           </button>
           {bootMounted && isAndroidWebView() && (
             <button
@@ -13536,7 +13729,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
               }}
               className={`${escapeButtonCls} bg-white border border-slate-200 hover:bg-slate-50 text-slate-700`}
             >
-              Finish screen setup
+              {tSplash('finishSetup')}
             </button>
           )}
           {bootMounted && isAndroidWebView() && nativeHas('openNetworkScreen') && (
@@ -13550,7 +13743,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
               }}
               className={`${escapeButtonCls} bg-white border border-slate-200 hover:bg-slate-50 text-slate-700`}
             >
-              Network
+              {tSplash('network')}
             </button>
           )}
           {bootMounted && isAndroidWebView() && nativeHas('importFromUsb') && (
@@ -13573,7 +13766,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
             disabled={exitUnavailable}
             className={`${escapeButtonCls} bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 disabled:opacity-50`}
           >
-            {exitUnavailable ? 'Exit unavailable' : 'Exit to launcher'}
+            {exitUnavailable ? tSplash('exitUnavailable') : tSplash('exitToLauncher')}
           </button>
         </div>
       </div>
@@ -13600,7 +13793,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
         pointerEvents: 'none',
       }}
     >
-      Remote: press Back for screen options
+      {tSplash('backHint')}
     </div>
   ) : null;
 
@@ -13762,11 +13955,6 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           onInstallUpdate={handleInstallUpdate}
           hardwareModel={manifestHardwareModel}
           network={splashNetwork}
-          pairDeepLinkUrl={
-            typeof window !== 'undefined' && pairingCode
-              ? `${window.location.origin}/pair?code=${encodeURIComponent(pairingCode)}`
-              : null
-          }
           orientation={pendingPairOrientation}
           onOrientationChange={(value) => {
             // 1. Instant local rotation via the native bridge — the
@@ -15473,18 +15661,18 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                   className="text-4xl font-extrabold text-slate-800 tracking-tight"
                   style={{ fontSize: 'calc(min(36px, max(16px, calc(var(--led-w, 1024px) * 0.028))) * var(--splash-k, 1))', fontWeight: 800, color: '#1e293b', letterSpacing: '-0.025em', margin: 0, textAlign: 'center', lineHeight: 1.15 }}
                 >
-                  Connecting to your CMS
+                  {tSplash('connectingHeading')}
                 </h1>
                 <p
                   className="text-lg font-medium text-slate-500 mt-2 mb-10 text-center"
                   style={{ fontSize: 'calc(min(18px, max(10px, calc(var(--led-w, 1024px) * 0.014))) * var(--splash-k, 1))', fontWeight: 500, color: '#64748b', marginTop: 'calc(8px * var(--splash-k, 1))', marginBottom: 'calc(min(40px, max(8px, calc(var(--led-w, 1024px) * 0.03))) * var(--splash-k, 1))', textAlign: 'center', lineHeight: 1.3 }}
                 >
-                  {loadProgress?.phase === 'manifest' ? 'Fetching your playlist…' :
-                   loadProgress?.phase === 'assets' ? 'Downloading content…' :
-                   loadProgress?.phase === 'emergency' ? 'Caching emergency content…' :
-                   loadProgress?.phase === 'connecting-ws' ? 'Connecting to live updates…' :
-                   loadProgress?.phase === 'ready' ? 'Almost ready…' :
-                   'Loading your content…'}
+                  {loadProgress?.phase === 'manifest' ? tSplash('loadManifest') :
+                   loadProgress?.phase === 'assets' ? tSplash('loadAssets') :
+                   loadProgress?.phase === 'emergency' ? tSplash('loadEmergency') :
+                   loadProgress?.phase === 'connecting-ws' ? tSplash('loadLive') :
+                   loadProgress?.phase === 'ready' ? tSplash('loadReady') :
+                   tSplash('loadDefault')}
                 </p>
               </>
             ) : playbackStopped ? (
@@ -15522,15 +15710,15 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                   className="text-4xl font-extrabold text-slate-800 tracking-tight"
                   style={{ fontSize: 'calc(min(36px, max(16px, calc(var(--led-w, 1024px) * 0.028))) * var(--splash-k, 1))', fontWeight: 800, color: '#1e293b', letterSpacing: '-0.025em', margin: 0, textAlign: 'center', lineHeight: 1.15 }}
                 >
-                  Playback Paused
+                  {tSplash('pausedTitle')}
                 </h1>
                 <p
                   className="text-lg font-medium text-slate-500 mt-2 mb-10 text-center"
                   style={{ fontSize: 'calc(min(18px, max(10px, calc(var(--led-w, 1024px) * 0.014))) * var(--splash-k, 1))', fontWeight: 500, color: '#64748b', marginTop: 'calc(8px * var(--splash-k, 1))', marginBottom: 'calc(min(40px, max(8px, calc(var(--led-w, 1024px) * 0.03))) * var(--splash-k, 1))', textAlign: 'center', lineHeight: 1.3 }}
                 >
                   {exitUnavailable
-                    ? 'Use your remote’s Home button to return to the launcher.'
-                    : 'Content is held. Resume to go back to playback.'}
+                    ? tSplash('pausedHome')
+                    : tSplash('pausedHeld')}
                 </p>
               </>
             ) : activeSlot.waitingForDownload ? (
@@ -15561,7 +15749,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                   className="text-4xl font-extrabold text-slate-800 tracking-tight"
                   style={{ fontSize: 'calc(min(36px, max(16px, calc(var(--led-w, 1024px) * 0.028))) * var(--splash-k, 1))', fontWeight: 800, color: '#1e293b', letterSpacing: '-0.025em', margin: 0, textAlign: 'center', lineHeight: 1.15 }}
                 >
-                  Downloading content
+                  {tSplash('downloadTitle')}
                 </h1>
                 <p
                   data-download-hold=""
@@ -15570,7 +15758,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                 >
                   {largeDownload
                     ? downloadProgressLabel(largeDownload, formatBytes)
-                    : 'Playback starts the moment the file is complete on this screen.'}
+                    : tSplash('downloadWaiting')}
                 </p>
                 {largeDownload && largeDownload.bytesTotal ? (
                   <div
@@ -15647,16 +15835,16 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                       always-on rule at a negative priority. This copy is what
                       shows when there isn't one.) */}
                   {manifestPlaylists && manifestPlaylists.length > 0
-                    ? 'Nothing scheduled right now'
-                    : 'Screen Paired Successfully'}
+                    ? tSplash('idleNothingTitle')
+                    : tSplash('idlePairedTitle')}
                 </h1>
                 <p
                   className="text-lg font-medium text-slate-500 mt-2 mb-10 text-center"
                   style={{ fontSize: 'calc(min(18px, max(10px, calc(var(--led-w, 1024px) * 0.014))) * var(--splash-k, 1))', fontWeight: 500, color: '#64748b', marginTop: 'calc(8px * var(--splash-k, 1))', marginBottom: 'calc(min(40px, max(8px, calc(var(--led-w, 1024px) * 0.03))) * var(--splash-k, 1))', textAlign: 'center', lineHeight: 1.3 }}
                 >
                   {manifestPlaylists && manifestPlaylists.length > 0
-                    ? 'This screen has content assigned. None of its schedules is open at the moment.'
-                    : 'Waiting for a schedule to be assigned from the dashboard...'}
+                    ? tSplash('idleNothingBody')
+                    : tSplash('idleWaitingBody')}
                 </p>
               </>
             )}
@@ -15709,22 +15897,22 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-baseline gap-3 flex-wrap">
-                          <h3 className="text-base font-bold text-slate-800 truncate">{screenName || 'Display Screen'}</h3>
+                          <h3 className="text-base font-bold text-slate-800 truncate">{screenName || tSplash('displayScreen')}</h3>
                           <span className="text-[11px] font-semibold text-slate-400">
                             {w && h ? `${w}×${h}` : ''} {platform ? `• ${platform}` : ''}
                           </span>
                         </div>
                         <div className="text-[11px] font-semibold text-slate-500 mt-0.5 flex items-center gap-x-3 gap-y-1 flex-wrap">
                           {apkV && (
-                            <span>Player <span className="text-slate-700 font-bold">v{apkV}</span></span>
+                            <span>{tSplash('chipPlayer')} <span className="text-slate-700 font-bold">v{apkV}</span></span>
                           )}
                           {managerInstalled && (
-                            <span>Manager <span className="text-emerald-700 font-bold">v{mvRaw}</span></span>
+                            <span>{tSplash('chipManager')} <span className="text-emerald-700 font-bold">v{mvRaw}</span></span>
                           )}
                           {managerKnownAbsent && (
                             <span className="text-amber-700 font-bold flex items-center gap-1">
                               <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                              Manager missing
+                              {tSplash('managerMissing')}
                             </span>
                           )}
                         </div>
@@ -15739,7 +15927,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                             {host}
                           </span>
                           <span className="text-slate-400">·</span>
-                          <span>Last sync: {lastSync || 'Never'}</span>
+                          <span>{tSplash('lastSyncInline', { when: lastSync || tSplash('never') })}</span>
                         </div>
                       </div>
                     </div>
@@ -15772,7 +15960,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                   panel rendering. */}
               <div className="bg-white rounded-2xl p-5 shadow-md border border-slate-200">
                 <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-3 flex items-center gap-2">
-                  <HardDrive className="w-3.5 h-3.5" /> Storage &amp; Cache
+                  <HardDrive className="w-3.5 h-3.5" /> {tSplash('storageTitle')}
                 </div>
                 <div className="space-y-2 text-xs">
                   {/* 2026-05-04 — operator: "local storage could
@@ -15781,7 +15969,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                       operator sees disk pressure + cache contents in
                       one card. */}
                   <div className="grid grid-cols-[auto_1fr] gap-x-3 items-center">
-                    <span className="text-slate-500">Local storage</span>
+                    <span className="text-slate-500">{tSplash('localStorage')}</span>
                     <span className="font-mono font-semibold text-slate-700 text-right">
                       {storageInfo ? `${storageInfo.used} of ${storageInfo.total}` : '—'}
                     </span>
@@ -15800,19 +15988,19 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                   {manifestPlaylists && manifestPlaylists.length > 0 && (
                     <div className="pt-1.5 border-t border-slate-100 space-y-1.5">
                       {manifestPlaylists.map((pl) => {
-                        const days = pl.daysOfWeek ? pl.daysOfWeek.replace(/,/g, ' · ') : 'Every day';
-                        const times = pl.timeStart && pl.timeEnd ? `${pl.timeStart}–${pl.timeEnd}` : 'all day';
+                        const days = pl.daysOfWeek ? pl.daysOfWeek.replace(/,/g, ' · ') : tSplash('everyDay');
+                        const times = pl.timeStart && pl.timeEnd ? `${pl.timeStart}–${pl.timeEnd}` : tSplash('allDay');
                         const breakdown: string[] = [];
-                        if (pl.videoCount) breakdown.push(`${pl.videoCount} video${pl.videoCount === 1 ? '' : 's'}`);
-                        if (pl.imageCount) breakdown.push(`${pl.imageCount} image${pl.imageCount === 1 ? '' : 's'}`);
-                        if (pl.otherCount) breakdown.push(`${pl.otherCount} other`);
-                        if (breakdown.length === 0 && !pl.isTemplate) breakdown.push(`${pl.itemCount} item${pl.itemCount === 1 ? '' : 's'}`);
+                        if (pl.videoCount) breakdown.push(tSplash('countVideos', { count: pl.videoCount }));
+                        if (pl.imageCount) breakdown.push(tSplash('countImages', { count: pl.imageCount }));
+                        if (pl.otherCount) breakdown.push(tSplash('countOther', { count: pl.otherCount }));
+                        if (breakdown.length === 0 && !pl.isTemplate) breakdown.push(tSplash('countItems', { count: pl.itemCount }));
                         const sizeChip = pl.totalBytes > 0 ? ` · ${formatBytes(pl.totalBytes)}` : '';
                         return (
                           <div key={pl.id} className="text-[11px]">
                             <div className="font-semibold text-slate-700 truncate">{pl.name}</div>
                             <div className="text-[10px] font-mono text-slate-500 truncate">
-                              {pl.isTemplate ? 'Template' : breakdown.join(' · ')}{sizeChip}
+                              {pl.isTemplate ? tSplash('template') : breakdown.join(' · ')}{sizeChip}
                               {' · '}{days} · {times}
                             </div>
                           </div>
@@ -15822,25 +16010,25 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                   )}
 
                   {!cacheStatus ? (
-                    <p className="text-xs text-slate-400 pt-1.5 border-t border-slate-100">Checking cache…</p>
+                    <p className="text-xs text-slate-400 pt-1.5 border-t border-slate-100">{tSplash('checkingCache')}</p>
                   ) : !cacheStatus.supported ? (
-                    <p className="text-xs text-slate-400 pt-1.5 border-t border-slate-100">Service worker unsupported on this WebView.</p>
+                    <p className="text-xs text-slate-400 pt-1.5 border-t border-slate-100">{tSplash('swUnsupported')}</p>
                   ) : (
                     <div className="pt-1.5 border-t border-slate-100 space-y-1.5">
                       <div className="grid grid-cols-[auto_1fr] gap-x-3 items-center">
-                        <span className="text-slate-500">Playlist assets cached</span>
+                        <span className="text-slate-500">{tSplash('playlistCached')}</span>
                         <span className="font-mono font-semibold text-slate-700 text-right">
                           {cacheStatus.playlist.count} · {formatBytes(cacheStatus.playlist.bytes)}
                         </span>
                       </div>
                       <div className="grid grid-cols-[auto_1fr] gap-x-3 items-center">
                         <span className="text-slate-500 flex items-center gap-1.5">
-                          <span aria-hidden>🛡️</span> Emergency assets
+                          <span aria-hidden>🛡️</span> {tSplash('emergencyAssets')}
                         </span>
                         <span className={`font-mono font-semibold text-right ${cacheStatus.emergency.count > 0 ? 'text-emerald-700' : 'text-amber-700'}`}>
                           {cacheStatus.emergency.count > 0
                             ? `${cacheStatus.emergency.count} · ${formatBytes(cacheStatus.emergency.bytes)} ✓`
-                            : 'NONE — will fetch from network'}
+                            : tSplash('emergencyAssetsNone')}
                         </span>
                       </div>
                     </div>
@@ -15852,7 +16040,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                   hardening as Cache above. */}
               <div className="bg-white rounded-2xl p-5 shadow-md border border-slate-200">
                 <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-3 flex items-center gap-2">
-                  <Cpu className="w-3.5 h-3.5" /> Activity
+                  <Cpu className="w-3.5 h-3.5" /> {tSplash('activityTitle')}
                 </div>
                 <div className="space-y-2 text-xs">
                   {/* 2026-04-29 — operator: "you showed the playlist
@@ -15861,47 +16049,62 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                       overlay had Playlist + Slide rows; folding them
                       onto the Activity card here. */}
                   <div className="grid grid-cols-[auto_1fr] gap-x-3 items-center">
-                    <span className="text-slate-500">Playlist</span>
+                    <span className="text-slate-500">{tSplash('playlistLabel')}</span>
                     <span className="font-medium text-slate-700 truncate text-right">
-                      {playlist?.name || 'None'}
+                      {playlist?.name || tSplash('none')}
                     </span>
                   </div>
                   {sorted.length > 0 && !playbackStopped && (
                     <div className="grid grid-cols-[auto_1fr] gap-x-3 items-center">
-                      <span className="text-slate-500">Slide</span>
+                      <span className="text-slate-500">{tSplash('slideLabel')}</span>
                       <span className="font-mono font-semibold text-slate-700 text-right">
                         {(currentIndex % sorted.length) + 1} / {sorted.length}
                       </span>
                     </div>
                   )}
                   <div className="grid grid-cols-[auto_1fr] gap-x-3 items-center">
-                    <span className="text-slate-500">Last sync</span>
-                    <span className="font-medium text-slate-700 text-right">{lastSync || 'Never'}</span>
+                    <span className="text-slate-500">{tSplash('lastSyncLabel')}</span>
+                    <span className="font-medium text-slate-700 text-right">{lastSync || tSplash('never')}</span>
                   </div>
-                  <div className="grid grid-cols-[auto_1fr] gap-x-3 items-center">
-                    <span className="text-slate-500">Heartbeat</span>
-                    <span className="font-medium text-emerald-700 flex items-center gap-1.5 justify-end">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                      Running
-                    </span>
-                  </div>
+                  {/* From the last status report the server answered
+                      (telemetryLastPostAtRef) — never a literal "Running"
+                      (statusCopy.ts heartbeatState). */}
+                  {(() => {
+                    const hb = heartbeatState(telemetryLastPostAtRef.current, Date.now());
+                    const tone = hb.kind === 'ok' ? 'text-emerald-700' : hb.kind === 'late' ? 'text-amber-700' : 'text-slate-500';
+                    const dot = hb.kind === 'ok' ? 'bg-emerald-500' : hb.kind === 'late' ? 'bg-amber-500' : 'bg-slate-300';
+                    return (
+                      <div className="grid grid-cols-[auto_1fr] gap-x-3 items-center" data-edu-heartbeat={hb.kind}>
+                        <span className="text-slate-500">{tSplash('heartbeatLabel')}</span>
+                        <span className={`font-medium ${tone} flex items-center justify-end`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${dot} mr-1.5`} />
+                          {hb.kind === 'ok'
+                            ? tSplash('heartbeatOk')
+                            : hb.kind === 'late'
+                              ? tSplash('heartbeatLate', { minutes: hb.minutes })
+                              : tSplash('heartbeatWaiting')}
+                        </span>
+                      </div>
+                    );
+                  })()}
                   {/* Last OTA state — populated by the APK's OtaUpdateWorker.
                       When idle or unset, render '—'. */}
                   {otaProgress ? (
                     <div className="grid grid-cols-[auto_1fr] gap-x-3 items-center">
                       <span className="text-slate-500">OTA</span>
-                      <span className="font-medium text-indigo-700 text-right">In progress…</span>
+                      <span className="font-medium text-indigo-700 text-right">{tSplash('otaRunning')}</span>
                     </div>
-                  ) : (
+                  ) : hasNativeBridge() ? (
+                    // Only the APK has the update worker; a browser has none.
                     <div className="grid grid-cols-[auto_1fr] gap-x-3 items-center">
-                      <span className="text-slate-500">OTA worker</span>
-                      <span className="font-medium text-slate-700 text-right">Scheduled (every 6h)</span>
+                      <span className="text-slate-500">{tSplash('updatesLabel')}</span>
+                      <span className="font-medium text-slate-700 text-right">{tSplash('updatesScheduled')}</span>
                     </div>
-                  )}
+                  ) : null}
                   {/* Web bundle build SHA — useful when verifying a fresh
                       Vercel deploy actually loaded on this kiosk. */}
                   <div className="grid grid-cols-[auto_1fr] gap-x-3 items-center">
-                    <span className="text-slate-500">Web build</span>
+                    <span className="text-slate-500">{tSplash('webBuild')}</span>
                     <span className="font-mono text-[10px] text-slate-600 text-right">
                       {(process.env.NEXT_PUBLIC_BUILD_SHA || '').slice(0, 7) || 'dev'}
                     </span>
@@ -15928,12 +16131,12 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                         <div className="grid grid-cols-[auto_1fr] gap-x-3 items-center">
                           <span className="text-slate-500">Chromium</span>
                           <span className={`font-mono text-[10px] text-right ${chrome && parseInt(chrome.split('.')[0], 10) < 90 ? 'text-rose-700 font-bold' : 'text-slate-600'}`}>
-                            {chrome || 'unknown'}
+                            {chrome || tSplash('unknown')}
                           </span>
                         </div>
                         <div className="grid grid-cols-[auto_1fr] gap-x-3 items-center">
                           <span className="text-slate-500">Android</span>
-                          <span className="font-mono text-[10px] text-slate-600 text-right">{android || 'unknown'}</span>
+                          <span className="font-mono text-[10px] text-slate-600 text-right">{android || tSplash('unknown')}</span>
                         </div>
                       </>
                     );
@@ -16020,33 +16223,35 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                   const verLabel = targetV ? ` v${targetV}` : '';
                   switch (realState) {
                     case 'CHECKING':
-                      stage = { emoji: '📡', label: `Checking for update${verLabel}…` };
+                      stage = { emoji: '📡', label: tSplash('otaChecking', { ver: verLabel }) };
                       break;
                     case 'DOWNLOADING':
                       stage = {
                         emoji: '⬇️',
-                        label: `Downloading new player${verLabel}${typeof realProgress === 'number' ? ` · ${realProgress}%` : '…'}`,
+                        label: typeof realProgress === 'number'
+                          ? tSplash('otaDownloadingPct', { ver: verLabel, pct: realProgress })
+                          : tSplash('otaDownloadingVer', { ver: verLabel }),
                         pct: typeof realProgress === 'number' ? realProgress : undefined,
                       };
                       break;
                     case 'VERIFYING':
-                      stage = { emoji: '🔍', label: 'Verifying download integrity…' };
+                      stage = { emoji: '🔍', label: tSplash('otaVerifying') };
                       break;
                     case 'INSTALLING':
-                      stage = { emoji: '⚙️', label: 'Installing… (if Android shows an Install dialog, select Install — OK on the remote, or tap it)' };
+                      stage = { emoji: '⚙️', label: tSplash('otaInstallingTap') };
                       break;
                     case 'INSTALLED':
-                      stage = { emoji: '✅', label: `Update complete${verLabel}. Player will restart.` };
+                      stage = { emoji: '✅', label: tSplash('otaInstalled', { ver: verLabel }) };
                       break;
                     // 2026-08-14 — terminal state of a healthy check. The APK
                     // used to return silently here, so a pushed-but-already-
                     // current kiosk sat on "Checking for update…" until the
                     // 8-min auto-clear. Say what actually happened instead.
                     case 'UP_TO_DATE':
-                      stage = { emoji: '✅', label: realMsg || 'Already up to date — nothing to install.' };
+                      stage = { emoji: '✅', label: realMsg || tSplash('otaUpToDate') };
                       break;
                     case 'ERROR':
-                      stage = { emoji: '⚠️', label: realMsg || 'Update failed — will retry on next OTA tick.' };
+                      stage = { emoji: '⚠️', label: realMsg || tSplash('otaFailedRetry') };
                       break;
                     // 2026-10-17 — Android on this screen is waiting for a
                     // person to tap Install (Android 11 and below). The player
@@ -16057,13 +16262,13 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                       // The Back menu's button reads "Install v1.1.54" ("Install now"
                       // when no build is named — see the button below). Remote first:
                       // most panels are wall-mounted with no touch screen.
-                      stage = { emoji: '👆', label: `Android needs someone to confirm the update${verLabel}. Choose ${targetV ? `Install v${targetV}` : 'Install now'}, then select Install in Android's dialog (OK on the remote, or tap it).` };
+                      stage = { emoji: '👆', label: tSplash('otaNeedsTap', { ver: verLabel, button: targetV ? tSplash('installV', { v: targetV }) : tSplash('installNow') }) };
                       break;
                     default:
                       stage = /^FAILED_[A-Z0-9_]+$/.test(realState)
                         // A terminal install failure (FAILED_<CODE>), named.
-                        ? { emoji: '⚠️', label: realMsg || `Install failed (${realState.slice(7)}).` }
-                        : { emoji: '📡', label: `Update in progress (${realState})…` };
+                        ? { emoji: '⚠️', label: realMsg || tSplash('otaInstallFailed', { code: realState.slice(7) }) }
+                        : { emoji: '📡', label: tSplash('otaInProgressState', { state: realState }) };
                   }
                 } else if (otaProgress) {
                   // 2026-05-04 — operator: "says downloading on the
@@ -16081,11 +16286,11 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                   const elapsed = Date.now() - otaProgress.startedAt;
                   const elapsedSecs = Math.floor(elapsed / 1000);
                   const elapsedHuman = elapsedSecs < 60
-                    ? `${elapsedSecs}s ago`
-                    : `${Math.floor(elapsedSecs / 60)}m ${elapsedSecs % 60}s ago`;
+                    ? tSplash('agoSeconds', { s: elapsedSecs })
+                    : tSplash('agoMinutes', { m: Math.floor(elapsedSecs / 60), s: elapsedSecs % 60 });
                   stage = elapsed < 300_000
-                    ? { emoji: '⏳', label: `Update signal sent ${elapsedHuman} — waiting for kiosk to report progress…` }
-                    : { emoji: '⏱', label: 'No response after 5 minutes — retry on next reboot or sideload manually' };
+                    ? { emoji: '⏳', label: tSplash('otaSignalSent', { ago: elapsedHuman }) }
+                    : { emoji: '⏱', label: tSplash('otaNoResponseSideload') };
                 } else {
                   return null;
                 }
@@ -16141,7 +16346,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                       <span className="text-4xl shrink-0">{stage.emoji}</span>
                       <div className="flex-1 min-w-0">
                         <div className={`text-base font-bold ${titleColor}`}>
-                          {isDone ? 'Update complete' : isCurrent ? 'Already up to date' : isNeedsTap ? 'Update waiting for someone at this screen' : isError ? 'Update issue' : 'Update in progress'}
+                          {isDone ? tSplash('otaHeadDone') : isCurrent ? tSplash('otaHeadCurrent') : isNeedsTap ? tSplash('otaHeadNeedsTap') : isError ? tSplash('otaHeadIssue') : tSplash('otaInProgress')}
                         </div>
                         <div className={`text-sm mt-0.5 ${subColor}`}>{stage.label}</div>
                       </div>
@@ -16161,7 +16366,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                           }}
                           className="shrink-0 ml-3 px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold rounded-xl transition-all shadow-sm z-20 relative"
                         >
-                          {(() => { const v = otaTargetVersion(realMsg, latestApkVersion, apkV); return v ? `Install v${v}` : 'Install now'; })()}
+                          {(() => { const v = otaTargetVersion(realMsg, latestApkVersion, apkV); return v ? tSplash('installV', { v }) : tSplash('installNow'); })()}
                         </button>
                       )}
                       {isPermissionError && (
@@ -16198,7 +16403,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                           }}
                           className="shrink-0 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl transition-all shadow-sm"
                         >
-                          Grant Manager permission
+                          {tSplash('grantManager')}
                         </button>
                       )}
                     </div>
@@ -16224,12 +16429,17 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                 <div className="edu-paired-ota w-full max-w-3xl mb-8 rounded-2xl bg-amber-50 border border-amber-200 p-5 flex items-center gap-4" style={{ maxWidth: 'calc(768px * var(--splash-k, 1))' }}>
                   <span className="text-4xl shrink-0">⬆️</span>
                   <div className="flex-1 min-w-0">
-                    <div className="text-sm font-bold text-amber-900">Update available</div>
+                    <div className="text-sm font-bold text-amber-900">{tSplash('updateAvailable')}</div>
                     <div className="text-xs text-amber-700 mt-0.5">
-                      Player <span className="font-mono font-bold">v{otaTargetVersion(serverOtaState?.message, latestApkVersion, apkV)}</span> is ready to install (you&rsquo;re on <span className="font-mono">v{apkV}</span>).
+                      {tSplash.rich('updateReady', {
+                        target: otaTargetVersion(serverOtaState?.message, latestApkVersion, apkV) ?? '',
+                        current: apkV ?? '',
+                        v: (chunks) => <span className="font-mono font-bold">{chunks}</span>,
+                        cur: (chunks) => <span className="font-mono">{chunks}</span>,
+                      })}
                       {/* 2026-10-17 — this screen already said Android needs a
                           person to confirm; the update will not install on its own. */}
-                      {serverOtaState?.state === 'NEEDS_TAP' && " Android on this screen needs someone to confirm the install: choose Install now, then select Install in Android's dialog (OK on the remote, or tap it)."}
+                      {serverOtaState?.state === 'NEEDS_TAP' && ` ${tSplash('updateNeedsTap')}`}
                     </div>
                   </div>
                   <button
@@ -16251,7 +16461,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                     }}
                     className="shrink-0 px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold rounded-xl transition-all shadow-sm flex items-center gap-2 focus:scale-95 z-20 relative"
                   >
-                    <Download className="w-4 h-4" /> Install now
+                    <Download className="w-4 h-4" /> {tSplash('installNow')}
                   </button>
                 </div>
               );
@@ -16370,21 +16580,21 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                     }}
                     className="px-7 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold rounded-2xl transition-all shadow-[0_8px_20px_rgb(16,185,129,0.3)] hover:shadow-[0_8px_25px_rgb(16,185,129,0.4)] hover:-translate-y-0.5 flex items-center gap-2 focus:scale-95 z-20 relative focus:ring-4 focus:ring-emerald-300 focus:outline-none"
                   >
-                    <Play className="w-4 h-4 fill-current" /> Resume
+                    <Play className="w-4 h-4 fill-current" /> {tSplash('resume')}
                   </button>
                   <button
                     onClick={(e) => { e.stopPropagation(); handleSyncWithFeedback(); }}
                     disabled={syncFeedback === 'syncing'}
                     className="px-5 py-2.5 bg-white border border-slate-200 hover:border-slate-300 hover:bg-slate-50 disabled:opacity-60 text-slate-700 text-sm font-bold rounded-2xl transition-all shadow-sm flex items-center gap-2 focus:scale-95 z-20 relative"
-                    title="Re-fetch the playlist + force the kiosk to pick up the latest web bundle"
+                    title={tSplash('syncTitle')}
                   >
                     {syncFeedback === 'syncing'
-                      ? <><Loader2 className="w-4 h-4 text-indigo-500 animate-spin" /> Syncing…</>
+                      ? <><Loader2 className="w-4 h-4 text-indigo-500 animate-spin" /> {tSplash('syncing')}</>
                       : syncFeedback === 'done'
-                        ? <><CheckCircle2 className="w-4 h-4 text-emerald-500" /> Synced</>
+                        ? <><CheckCircle2 className="w-4 h-4 text-emerald-500" /> {tSplash('synced')}</>
                         : syncFeedback === 'err'
-                          ? <><AlertTriangle className="w-4 h-4 text-amber-500" /> Sync failed</>
-                          : <><RefreshCw className="w-4 h-4 text-slate-400" /> Sync now</>}
+                          ? <><AlertTriangle className="w-4 h-4 text-amber-500" /> {tSplash('syncFailed')}</>
+                          : <><RefreshCw className="w-4 h-4 text-slate-400" /> {tSplash('syncNow')}</>}
                   </button>
                   {/* 2026-10-26 (owner: "remove the resize LED button unless its an LED
                       screen"): LED controllers only, plus any screen that already has an
@@ -16407,9 +16617,9 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                       data-edu-resize-led
                       onClick={(e) => { e.stopPropagation(); setShowCanvasEditor(true); }}
                       className="px-5 py-2.5 bg-white border border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-bold rounded-2xl transition-all shadow-sm flex items-center gap-2 focus:scale-95 z-20 relative"
-                      title="Set the LED's visible pixel size (overrides the controller's frame buffer)"
+                      title={tSplash('resizeLedTitle')}
                     >
-                      <Monitor className="w-4 h-4 text-slate-400" /> Resize LED area
+                      <Monitor className="w-4 h-4 text-slate-400" /> {tSplash('resizeLed')}
                     </button>
                   )}
                   {bootMounted && isAndroidWebView() && nativeHas('openSetupChecklist') && (
@@ -16425,7 +16635,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                       onClick={(e) => { e.stopPropagation(); nativeFire('openSetupChecklist'); }}
                       className="px-5 py-2.5 bg-white border border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-bold rounded-2xl transition-all shadow-sm flex items-center gap-2 focus:scale-95 z-20 relative"
                     >
-                      <Settings className="w-4 h-4 text-slate-400" /> Finish screen setup
+                      <Settings className="w-4 h-4 text-slate-400" /> {tSplash('finishSetup')}
                     </button>
                   )}
                   {bootMounted && isAndroidWebView() && nativeHas('openNetworkScreen') && (
@@ -16437,7 +16647,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                       onClick={(e) => { e.stopPropagation(); nativeFire('openNetworkScreen'); }}
                       className="px-5 py-2.5 bg-white border border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-bold rounded-2xl transition-all shadow-sm flex items-center gap-2 focus:scale-95 z-20 relative"
                     >
-                      <Network className="w-4 h-4 text-slate-400" /> Network
+                      <Network className="w-4 h-4 text-slate-400" /> {tSplash('network')}
                     </button>
                   )}
                   {bootMounted && isAndroidWebView() && nativeHas('importFromUsb') && (
@@ -16460,7 +16670,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                     className="px-5 py-2.5 bg-white border border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-700 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-bold rounded-2xl transition-all shadow-sm flex items-center gap-2 focus:scale-95 z-20 relative"
                   >
                     <LogOut className="w-4 h-4 text-slate-400" />
-                    {exitUnavailable ? 'Exit unavailable' : 'Exit to launcher'}
+                    {exitUnavailable ? tSplash('exitUnavailable') : tSplash('exitToLauncher')}
                   </button>
                 </>
               ) : (
@@ -16474,24 +16684,24 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                     onClick={(e) => { e.stopPropagation(); openRemoteDialog('unpair', e.currentTarget); }}
                     className="px-5 py-2.5 bg-white border border-slate-200 hover:border-red-100 hover:bg-red-50 text-slate-700 hover:text-red-600 text-sm font-bold rounded-2xl transition-all shadow-sm flex items-center gap-2 z-20 relative group"
                   >
-                    <Power className="w-4 h-4 text-slate-400 group-hover:text-red-500" /> Unpair
+                    <Power className="w-4 h-4 text-slate-400 group-hover:text-red-500" /> {tSplash('unpair')}
                   </button>
                   <button
                     onClick={(e) => { e.stopPropagation(); handleSyncWithFeedback(); }}
                     disabled={syncFeedback === 'syncing'}
                     className="px-5 py-2.5 bg-white border border-slate-200 hover:border-slate-300 hover:bg-slate-50 disabled:opacity-60 text-slate-700 text-sm font-bold rounded-2xl transition-all shadow-sm flex items-center gap-2 focus:scale-95 z-20 relative"
-                    title="Re-fetch the playlist + force the kiosk to pick up the latest web bundle"
+                    title={tSplash('syncTitle')}
                   >
                     {syncFeedback === 'syncing'
-                      ? <><Loader2 className="w-4 h-4 text-indigo-500 animate-spin" /> Syncing…</>
+                      ? <><Loader2 className="w-4 h-4 text-indigo-500 animate-spin" /> {tSplash('syncing')}</>
                       : syncFeedback === 'done'
-                        ? <><CheckCircle2 className="w-4 h-4 text-emerald-500" /> Synced</>
+                        ? <><CheckCircle2 className="w-4 h-4 text-emerald-500" /> {tSplash('synced')}</>
                         : syncFeedback === 'err'
-                          ? <><AlertTriangle className="w-4 h-4 text-amber-500" /> Sync failed</>
-                          : <><RefreshCw className="w-4 h-4 text-slate-400" /> Sync now</>}
+                          ? <><AlertTriangle className="w-4 h-4 text-amber-500" /> {tSplash('syncFailed')}</>
+                          : <><RefreshCw className="w-4 h-4 text-slate-400" /> {tSplash('syncNow')}</>}
                   </button>
                   <button onClick={(e) => { e.stopPropagation(); handleExitApp(); }} className="px-5 py-2.5 bg-white border border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-bold rounded-2xl transition-all shadow-sm flex items-center gap-2 focus:scale-95 z-20 relative">
-                    <LogOut className="w-4 h-4 text-slate-400" /> Exit
+                    <LogOut className="w-4 h-4 text-slate-400" /> {tSplash('exit')}
                   </button>
                   <button
                     // 2026-08-24 — autoFocus on the IDLE-state primary action,
@@ -16531,7 +16741,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                     data-edu-autoplay=""
                     onClick={(e) => { e.stopPropagation(); openRemoteDialog('nothing-to-play', e.currentTarget); }}
                     className="px-7 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-2xl transition-all shadow-[0_8px_20px_rgb(99,102,241,0.3)] hover:shadow-[0_8px_25px_rgb(99,102,241,0.4)] hover:-translate-y-0.5 flex items-center gap-2 z-20 relative">
-                    <Play className="w-4 h-4 fill-current" /> Auto-Play
+                    <Play className="w-4 h-4 fill-current" /> {tSplash('autoPlay')}
                   </button>
                 </>
               )}
@@ -16560,7 +16770,34 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           {remoteDialog.open && !remoteDialogBlockedByAlert && remoteSurfaceStillUp(remoteDialog, playbackStopped) ? (
             <RemoteDialog
               name={remoteDialog.kind}
-              {...REMOTE_DIALOG_COPY[remoteDialog.kind]}
+              {...(remoteDialog.kind === 'unpair'
+                // 2026-12-05 — the unpair question in the screen's language,
+                // and it says plainly that alerts stop.
+                ? {
+                    ...REMOTE_DIALOG_COPY.unpair,
+                    title: tPlayerMenu('unpairConfirm.title'),
+                    body: tPlayerMenu('unpairConfirm.body'),
+                    safeLabel: tPlayerMenu('unpairConfirm.keep'),
+                    dangerLabel: tPlayerMenu('unpairConfirm.unpair'),
+                    hint: tPlayerMenu('unpairConfirm.hint'),
+                  }
+                : remoteDialog.kind === 'unpair-blocked'
+                  ? {
+                      ...REMOTE_DIALOG_COPY['unpair-blocked'],
+                      title: tPlayerMenu('unpairBlocked.title'),
+                      body: tPlayerMenu(unpairBlockedReason === 'unreachable' ? 'unpairBlocked.unreachable' : 'unpairBlocked.notSet'),
+                      safeLabel: tPlayerMenu('unpairBlocked.ok'),
+                      hint: tPlayerMenu('unpairBlocked.hint'),
+                    }
+                  : remoteDialog.kind === 'nothing-to-play'
+                    ? {
+                        ...REMOTE_DIALOG_COPY['nothing-to-play'],
+                        title: tPlayerMenu('nothingToPlay.title'),
+                        body: tPlayerMenu('nothingToPlay.body'),
+                        safeLabel: tPlayerMenu('nothingToPlay.ok'),
+                        hint: tPlayerMenu('nothingToPlay.hint'),
+                      }
+                    : REMOTE_DIALOG_COPY[remoteDialog.kind])}
               focus={remoteDialog.focus}
               onEvent={dispatchRemoteDialog}
             />

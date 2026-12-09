@@ -53,6 +53,8 @@ jest.mock('@/hooks/use-api', () => ({
 jest.mock('@/components/screens/CompanyScreenAtlas', () => ({ CompanyScreenAtlas: () => <div data-testid="company-map" /> }));
 jest.mock('@/components/screens/ScreenLocationAtlas', () => ({ ScreenLocationAtlas: (props: any) => <div data-testid="screen-map" data-logo={props.logoUrl ?? ''} /> }));
 jest.mock('@/components/screens/ReturnToFleetBanner', () => ({ ReturnToFleetBanner: () => null }));
+// Its own suite: components/screens/__tests__/ScreenPinPrompt.test.tsx.
+jest.mock('@/components/screens/ScreenPinPrompt', () => ({ ScreenPinPrompt: () => <div data-testid="screen-pin-prompt-mount" /> }));
 jest.mock('@/components/screens/ScreenLocationModal', () => ({ ScreenLocationModal: () => null }));
 jest.mock('@/components/screens/FloorPlansView', () => ({ FloorPlansView: () => <div /> }));
 jest.mock('@/components/screens/DisplayScheduleModal', () => ({ DisplayScheduleModal: () => null }));
@@ -104,6 +106,8 @@ describe('Screens page', () => {
     render(<ScreensPage />);
     expect(rtl.getByTestId('v3-screens')).toBeInTheDocument();
     expect(rtl.getByTestId('screen-map')).toHaveAttribute('data-logo', 'https://cdn.example/brookfield.png');
+    // 2026-12-05 — the screen-PIN prompt is mounted on this route.
+    expect(rtl.getByTestId('screen-pin-prompt-mount')).toBeInTheDocument();
   });
 
   it('consumes ?screen= and ?filter= for v3, leaving a clean URL', () => {

@@ -23,6 +23,20 @@ import {
 import { ApiKeysService } from '../api-keys/api-keys.service';
 import { evaluateApiKeyScopes, parseApiKeyScopes } from '../api-keys/api-key-scopes';
 import { USER_JWT_ALGORITHMS } from './jwt-algorithms';
+import {
+  alertContentTargetOf,
+  alertContentUse,
+  apiKeyAlertConfigDenial,
+  type AlertContentDb,
+} from './api-key-alert-config';
+
+/** The answer an integration gets when it reaches for alert configuration. */
+const API_KEY_ALERT_CONFIG_REFUSAL = {
+  code: 'API_KEY_ALERT_CONFIG_REFUSED',
+  message:
+    'API keys cannot change emergency alert content, alert wiring or floor plans. ' +
+    'These require a signed-in user.',
+} as const;
 
 /**
  * Routes an API key may NEVER reach, no matter what role the key carries and
@@ -312,6 +326,19 @@ export class JwtAuthGuard implements CanActivate {
         );
       }
 
+      // Alert configuration (2026-12-02): what an alert shows and which
+      // screens it reaches — alert boards, a screen's emergency and drill
+      // content, GPIO wiring and relays, floor plans. Writes only; refused
+      // for every api-key identity, before scopes. See api-key-alert-config.ts.
+      const alertConfig = apiKeyAlertConfigDenial(
+        String((request as any)?.method || 'GET'),
+        path,
+        (request as any)?.body,
+      );
+      if (alertConfig) {
+        this.refuseAlertConfig(request, verified, path, keyScopes, alertConfig);
+      }
+
       // Per-key least privilege (2026-08-03). An unrestricted key passes
       // straight through; a scoped key must hold the family + access the
       // route maps to, and an unmapped route is refused (see
@@ -340,6 +367,24 @@ export class JwtAuthGuard implements CanActivate {
             ? `This API key does not have the '${scopeDecision.requiredScope}' scope.`
             : 'This API key is not scoped for this endpoint.',
         );
+      }
+
+      // A playlist, board or media file that IS alert content (protected, a
+      // tenant or screen alert playlist, a live override's, a screen's alert
+      // media) — the same `content:write` route as a menu board, so it is
+      // looked up. Runs after the scope check so a request refused there
+      // costs no query. Fails closed.
+      const contentTarget = alertContentTargetOf(
+        String((request as any)?.method || 'GET'),
+        String((request as any)?.originalUrl ?? (request as any)?.url ?? (request as any)?.path ?? ''),
+      );
+      if (contentTarget) {
+        const inUse = this.prisma
+          ? await alertContentUse(this.prisma.client as unknown as AlertContentDb, verified.tenantId, contentTarget)
+          : 'the alert-content check is unavailable';
+        if (inUse) {
+          this.refuseAlertConfig(request, verified, path, keyScopes, `${contentTarget.kind}: ${inUse}`);
+        }
       }
 
       request['user'] = {
@@ -637,6 +682,32 @@ export class JwtAuthGuard implements CanActivate {
   private isMutating(request: Request): boolean {
     const method = String((request as any)?.method || 'GET').toUpperCase();
     return method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS';
+  }
+
+  /**
+   * Refuse an api-key write to alert configuration (2026-12-02): one log line,
+   * one DENIED row naming the key and what it reached for, a 403 with a code.
+   */
+  private refuseAlertConfig(
+    request: Request,
+    verified: { id: string; tenantId: string; role: string },
+    path: string,
+    keyScopes: string[] | null,
+    what: string,
+  ): never {
+    this.guardLogger.warn(
+      `API key ${verified.id} (tenant ${verified.tenantId}) was refused on ${path} — ` +
+        `alert configuration (${what}) requires a signed-in user.`,
+    );
+    this.recordApiKeyUse(request, verified, path, 'DENIED', {
+      scopes: keyScopes,
+      reason: 'alert-config',
+      requiredScope: null,
+      // A looping integration must not flood audit_logs; one row per key and
+      // route per window still says which key reached for what, and when.
+      suppressionKey: `${verified.id}:alert-config:${path}`,
+    });
+    throw new ForbiddenException({ ...API_KEY_ALERT_CONFIG_REFUSAL });
   }
 
   /**

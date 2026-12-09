@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getAllArticles } from '../index';
 import { searchArticles, stem } from '../search';
+import { SIGNUP_OPEN } from '@/lib/signup-gate';
 
 const articles = getAllArticles();
 const slugs = (q: string) => searchArticles(articles, q).map((a) => a.slug);
@@ -115,6 +116,11 @@ describe('help articles — copy that must stay true', () => {
     // emergency.cleared is subscribable but never dispatched: the docs must say so.
     expect(api.body).toMatch(/`emergency\.cleared`[^\n]*not delivered yet/);
     expect(api.body).toMatch(/cannot be sent with an API key/i);
+    // 2026-12-02 — alert setup is refused to every key too (api-key-alert-config.ts):
+    // the docs name what is refused and the code an integration receives.
+    expect(api.body).toContain('`API_KEY_ALERT_CONFIG_REFUSED`');
+    for (const what of [/alert content/i, /panic-button wiring/i, /hardware model/i, /floor plans/i, /copy at one of your locations/i]) expect(api.body).toMatch(what);
+    expect(api.body).toMatch(/403 \| [^\n]*alert setup/);
   });
 
   it('does not promise a "17 system templates" gallery', () => {
@@ -304,9 +310,9 @@ describe('signing-in and emergency-broadcast articles match the product', () => 
     expect(page).toMatch(/\[durationMin, setDurationMin\] = useState\('5'\)/);
     expect(en).toContain('from 1 to 120 minutes. The default is 5');
     // Media uses the selected duration; the API's one-hour fallback still
-    // exists for other callers. Staff SOS retains its thirty-minute default.
+    // exists for other callers. A staff SOS sent before sending one was
+    // turned off (2026-12-05) kept its thirty-minute expiry.
     expect(api).toMatch(/new Date\(Date\.now\(\) \+ 60 \* 60 \* 1000\); \/\/ 1 hr default/);
-    expect(api).toMatch(/new Date\(Date\.now\(\) \+ 30 \* 60 \* 1000\); \/\/ 30 min/);
     // (2026-11-01: the minutes come from durationMinutesFor — a preset or the typed number.)
     expect(page).toMatch(/expiresAt: Math\.floor\(Date\.now\(\) \/ 1000\) \+ minutesToSend\(\) \* 60/);
     expect(page).toMatch(/durationMinutesFor\(durationPreset, Number\(durationMin\)\)/);
@@ -327,15 +333,21 @@ describe('signing-in and emergency-broadcast articles match the product', () => 
     expect(page).not.toMatch(/LiveDrillSwitch/);
     expect(en).toContain('no **LIVE | DRILL** switch');
     // Audit actions named in the article are the ones the controller writes.
-    for (const action of ['BROADCAST_TEXT', 'MEDIA_ALERT', 'SOS_TRIGGER', 'CLEAR_EMERGENCY_MESSAGE']) {
+    for (const action of ['BROADCAST_TEXT', 'MEDIA_ALERT', 'CLEAR_EMERGENCY_MESSAGE']) {
       expect(api).toContain(`action: '${action}'`);
       for (const body of bodies('emergency-broadcast')) expect(body).toContain(`\`${action}\``);
     }
+    // `SOS_TRIGGER` rows exist from before sending an SOS was turned off; the
+    // controller no longer writes them, and the article says so.
+    expect(api).not.toContain(`action: 'SOS_TRIGGER'`);
+    for (const body of bodies('emergency-broadcast')) expect(body).toContain('`SOS_TRIGGER`');
+    expect(en).toContain('(entries from before sending an SOS was turned off)');
   });
 
-  it('says plainly that no screen in the product sends an SOS yet', () => {
-    // If a web surface starts calling the SOS endpoint, this goes red: update
-    // the "Staff SOS and voice notes" section in all three languages.
+  it('says plainly that an SOS cannot be sent, and nothing in the product tries to', () => {
+    // 2026-12-05 — POST /emergency/sos refuses every caller (410). If a web
+    // surface starts calling it, or the route comes back, this goes red:
+    // update the "Staff SOS and voice notes" section in all three languages.
     const callers: string[] = [];
     const walk = (dir: string) => {
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -346,6 +358,35 @@ describe('signing-in and emergency-broadcast articles match the product', () => 
     };
     walk(path.join(process.cwd(), 'src'));
     expect(callers).toEqual([]);
-    expect(article('emergency-broadcast').body).toMatch(/there is no button yet[^.]*to send an SOS or record a voice note/);
+    expect(article('emergency-broadcast').body).toContain('Sending one is turned off: the server refuses every request to send an SOS');
+    const api = repo('api', 'src', 'emergency', 'emergency.controller.ts');
+    expect(api).toMatch(/@Post\('sos'\)[\s\S]{0,400}?throw new GoneException\(/);
+  });
+});
+
+describe('help articles — how a customer starts today', () => {
+  // Self-serve sign-up is switched by NEXT_PUBLIC_SIGNUP_OPEN (lib/signup-gate.ts).
+  // While it is closed, /signup shows a "request info" panel, so no article may
+  // send a reader there. Reopening sign-up turns this red on purpose: revisit
+  // the getting-started article before the copy promises a form again.
+  it('sends nobody to the sign-up form while sign-up is closed', () => {
+    if (SIGNUP_OPEN) return;
+    for (const a of articles) {
+      expect({ slug: a.slug, signup: /venue-os\.app\/signup|\]\(\/signup\)/.test(a.body) }).toEqual({ slug: a.slug, signup: false });
+    }
+  });
+
+  it('types no catalogue count (they drift; the gallery itself is the count)', () => {
+    for (const a of articles) {
+      expect({ slug: a.slug, count: /\d{2,}\+ (ready-made )?(layouts|templates|boards)/.test(a.body) }).toEqual({ slug: a.slug, count: false });
+    }
+  });
+
+  it('getting-started step 1 starts from the set-up link, with a way in for someone without one', () => {
+    const gs = articles.find((a) => a.slug === 'getting-started')!;
+    expect(gs.body).toMatch(/set-up link/);
+    expect(gs.body).toMatch(/venue-os\.app\/login/);
+    expect(gs.body).toMatch(/sales@venue-os\.app/);
+    expect(gs.body).not.toMatch(/when you sign up yourself/);
   });
 });

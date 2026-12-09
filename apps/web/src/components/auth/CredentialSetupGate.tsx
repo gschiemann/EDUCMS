@@ -56,6 +56,7 @@ import { getClientBrand } from '@/lib/brand';
 import { ensureCsrfToken } from '@/lib/csrf';
 import { isTwoStepEnvelope, stashSetupTwoStep } from '@/lib/setup-two-step-handoff';
 import { hardNavigate } from '@/lib/hard-navigate';
+import { LanguageSwitcherInline } from '@/components/layout/LanguageMenu';
 
 /** Matches the login screen's input styling exactly — same surface family. */
 const INPUT_CLS =
@@ -75,6 +76,16 @@ const MIN_PASSWORD_LENGTH = 8;
  */
 function looksLikeEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+/**
+ * An address on a reserved `.invalid` domain (RFC 2606) can never receive
+ * mail, so it is a placeholder the person was never given — the owner account
+ * a claim link opens has one (customer console). That screen must not say
+ * "replace your temporary email and starter password" or show the address.
+ */
+export function isUndeliverablePlaceholder(email: string | null | undefined): boolean {
+  return /@[^\s@]+\.invalid$/i.test((email ?? '').trim());
 }
 
 type FieldErrors = { email?: string; confirmEmail?: string; password?: string; confirm?: string };
@@ -161,6 +172,8 @@ export function CredentialSetupGate() {
   }, [mode]);
 
   const placeholderEmail = user?.email ?? '';
+  // Opened from a claim link: nothing was handed over, there is nothing to replace.
+  const fromClaimLink = !passwordOnly && isUndeliverablePlaceholder(placeholderEmail);
 
   const validate = useMemo(
     () =>
@@ -409,7 +422,7 @@ export function CredentialSetupGate() {
     fieldErrors[field] ? `setup-${field}-error` : undefined;
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#fafbfc] px-4 py-10">
+    <main className="min-h-screen flex items-center justify-center bg-[#fafbfc] px-4 py-10">
       <div className="w-full max-w-sm">
         {/* brand — same lockup as the login screen */}
         <div className="text-center mb-7">
@@ -440,9 +453,9 @@ export function CredentialSetupGate() {
           ) : (
           <>
           <p className="text-xs text-slate-600 leading-relaxed mb-5">
-            {passwordOnly ? t('passwordOnlyIntro') : t('intro')}
+            {passwordOnly ? t('passwordOnlyIntro') : fromClaimLink ? t('claimIntro') : t('intro')}
           </p>
-          {placeholderEmail && (
+          {placeholderEmail && !fromClaimLink && (
             <p className="-mt-3 mb-5 text-xs text-slate-500" data-testid="setup-signin-email">
               {passwordOnly ? t('signingInAsLabel') : t('temporaryEmailLabel')}{' '}
               <span className={`break-all ${passwordOnly ? 'font-semibold text-slate-800' : 'font-mono text-slate-500'}`}>{placeholderEmail}</span>
@@ -654,7 +667,11 @@ export function CredentialSetupGate() {
             {t('notYou')}
           </button>
         </div>
+        {/* The first screen a claimed or invited account sees: the person picks
+            their language here (this device's cookie — no request, so nothing
+            the setup-state allowlist refuses), as on /login. */}
+        <LanguageSwitcherInline className="mt-4" />
       </div>
-    </div>
+    </main>
   );
 }

@@ -198,7 +198,7 @@ test.describe('splash network status — the owner’s on-site case', () => {
 
     await expect(page.getByRole('heading', { name: 'No network connection' })).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText("This screen isn't connected to Wi-Fi or Ethernet.")).toBeVisible();
-    await expect(page.getByText('Connecting to your CMS…')).toHaveCount(0);
+    await expect(page.getByText('Connecting to VenueOS…')).toHaveCount(0);
     await expect(chip(page)).toHaveText('Offline');
     await expect(openButton(page)).toBeFocused();
     await shot(page, info, '1-offline');
@@ -219,7 +219,7 @@ test.describe('splash network status — the owner’s on-site case', () => {
 
     // No tap, no reload: the card is gone and the splash keeps connecting.
     await expect(card(page)).toHaveCount(0, { timeout: 15_000 });
-    await expect(page.getByText('Connecting to your CMS…')).toBeVisible();
+    await expect(page.getByText('Connecting to VenueOS…', { exact: true })).toBeVisible();
     await expect(chip(page)).toHaveText('Online', { timeout: 15_000 });
     expect(await mounts(page)).toBe(mountedOnce);
     await shot(page, info, '3-online');
@@ -258,7 +258,7 @@ test.describe('splash network status — the owner’s on-site case', () => {
     // VenueOS answers again: the backoff probe or the next register clears it.
     state.api = 'up';
     await expect(card(page)).toHaveCount(0, { timeout: 45_000 });
-    await expect(page.getByText('Connecting to your CMS…')).toBeVisible();
+    await expect(page.getByText('Connecting to VenueOS…', { exact: true })).toBeVisible();
     await expect(chip(page)).toHaveText('Online');
   });
 
@@ -279,7 +279,7 @@ test.describe('splash network status — the owner’s on-site case', () => {
     state.api = 'up';
     await context.setOffline(false);
     await expect(card(page)).toHaveCount(0, { timeout: 15_000 });
-    await expect(page.getByText('Connecting to your CMS…')).toBeVisible();
+    await expect(page.getByText('Connecting to VenueOS…', { exact: true })).toBeVisible();
   });
 
   test('the post-pair "Connecting to your CMS" hero gets the same card, and gives the screen back', async ({ page }, info) => {

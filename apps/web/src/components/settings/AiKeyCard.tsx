@@ -13,7 +13,7 @@
  *   - Configured — show provider + masked key + when/by whom.
  *     "Replace" or "Disconnect."
  *
- * Provider options for v1: Anthropic, OpenAI. Adding more is a
+ * Providers come from GET /ai/key/catalog (OpenAI, Google, Anthropic). Adding more is a
  * three-line change in apps/api/src/ai/ai-providers.ts.
  *
  * Test-before-save: the backend POST /ai/key endpoint fires a tiny
@@ -22,9 +22,15 @@
  */
 'use client';
 
+import { cn } from '@/lib/utils';
+import { settingsButtonClass, settingsControlClass, settingsLabelClass, IconButton, Tile } from '@/components/settings/shell/kit';
 import { useEffect, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { useLocale, useTranslations } from 'next-intl';
+import { useSettingsSave } from '@/components/settings/shell/SettingsShellContext';
 import { apiFetch } from '@/lib/api-client';
+import { aiAddonPrice, billingPlansHref } from '@/lib/ai-plan';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { Sparkles, Key, Loader2, Check, AlertCircle, Trash2, Eye, EyeOff } from 'lucide-react';
 
@@ -40,7 +46,57 @@ interface AiKeyStatus {
   platformFallbackAvailable: boolean;
   /** No key saved on this location, but its organisation's key covers it (who saved it + vendor/model). */
   inheritedFrom?: { tenantName: string | null; provider: string | null; model: string | null } | null;
+  /** Whose key AI runs on here and, on ours, which plan covers it (GET /ai/key `usage`). */
+  usage?: {
+    source?: 'tenant' | 'platform' | 'none';
+    plan?: 'ai' | 'trial' | 'none';
+    planRequired?: boolean;
+    aiAddonMonthlyCents?: number;
+  } | null;
 }
+
+/**
+ * Which sentence the card shows an organisation that has no key of its own. Each one states only
+ * what the status read proves:
+ *
+ *   planRequired  our key exists, but AI on it is not on this organisation's plan
+ *   included      the VenueOS + AI plan covers it
+ *   trial         a free trial covers it
+ *   platform      AI runs on our key and the API did not say which plan (no plan wording at all)
+ *   addKey        nothing covers it: a key is the way to turn AI on
+ *
+ * Null when the organisation (or the organisation above it) has a key, or before the read lands.
+ */
+export type AiKeyBanner = 'planRequired' | 'included' | 'trial' | 'platform' | 'addKey';
+export function aiKeyBanner(status: AiKeyStatus | null | undefined): AiKeyBanner | null {
+  if (!status || status.configured || status.inheritedFrom) return null;
+  const usage = status.usage;
+  if (usage?.planRequired || usage?.plan === 'none') return 'planRequired';
+  if (!status.platformFallbackAvailable || usage?.source === 'none') return 'addKey';
+  if (usage?.plan === 'ai') return 'included';
+  if (usage?.plan === 'trial') return 'trial';
+  return 'platform';
+}
+
+/**
+ * The vendor the key form starts on when nothing is saved (2026-12-05). OpenAI, then Google: either
+ * key keeps every AI feature working — copy, board design and AI images. An Anthropic key writes
+ * copy and chats, but has no image model, and board design is never steered toward Claude, so the
+ * form never pre-selects it; the customer can still choose it, with what it enables said on its card.
+ */
+export function preferredProvider(providers: ReadonlyArray<{ id: ProviderId }> | null | undefined): ProviderId {
+  const ids = (providers ?? []).map((p) => p.id);
+  if (ids.includes('openai')) return 'openai';
+  if (ids.includes('google')) return 'google';
+  return ids.find((id) => id !== 'anthropic') ?? 'openai';
+}
+
+/** What a key from each vendor turns on — the line under its card in the form. */
+const PROVIDER_ENABLES_KEY: Record<ProviderId, string> = {
+  openai: 'settings.ai.enables.openai',
+  google: 'settings.ai.enables.google',
+  anthropic: 'settings.ai.enables.anthropic',
+};
 
 interface AiModelInfo {
   id: string;
@@ -76,10 +132,13 @@ export function AiKeyCard({
   onKeyChanged?: () => void;
 } = {}) {
   const t = useTranslations();
+  const locale = useLocale();
+  const params = useParams<{ schoolId?: string | string[] }>();
+  const schoolId = Array.isArray(params?.schoolId) ? params.schoolId[0] : params?.schoolId;
   const [status, setStatus] = useState<AiKeyStatus | null>(null);
   const [catalog, setCatalog] = useState<AiProviderInfo[] | null>(null);
   const [loading, setLoading] = useState(true);
-  const [provider, setProvider] = useState<ProviderId>('anthropic');
+  const [provider, setProvider] = useState<ProviderId>('openai');
   const [model, setModel] = useState<string>('');
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
@@ -100,14 +159,14 @@ export function AiKeyCard({
       ]);
       setStatus(s);
       setCatalog(c.providers);
-      if (s.provider) setProvider(s.provider);
+      setProvider(s.provider || preferredProvider(c.providers));
       // Saved model wins; otherwise pick the provider's default
       // (marked in the catalog) so the form lands on a known-good
       // cheap tier instead of an empty select.
       if (s.model) {
         setModel(s.model);
       } else {
-        const initialProvider = s.provider || 'anthropic';
+        const initialProvider = s.provider || preferredProvider(c.providers);
         const p = c.providers.find((x) => x.id === initialProvider);
         const def = p?.models.find((m) => m.default) || p?.models[0];
         if (def) setModel(def.id);
@@ -172,10 +231,24 @@ export function AiKeyCard({
       await load();
     } catch (e: any) {
       setMsg({ kind: 'err', text: e?.message || t('settings.ai.saveKeyFailed') });
+      // Rejects so the page's Save bar can say the key was not saved. The
+      // card's own button (outside Settings) swallows it below.
+      throw e;
     } finally {
       setSaving(false);
     }
   };
+
+  // One save rule (2026-12-04): on a Settings page a typed key is saved by
+  // the page's Save bar and covered by the leave-page prompt — the key is
+  // still TESTED before it is stored, exactly as before. The card draws its
+  // own "Test and save" only when it is rendered outside the Settings shell.
+  const { managed } = useSettingsSave('ai-key', {
+    dirty: apiKey.trim().length > 0,
+    saving,
+    onSave: handleSave,
+    onDiscard: () => { setApiKey(''); setEditing(false); setMsg(null); },
+  });
 
   const handleDisconnect = async () => {
     if (!(await appConfirm({
@@ -202,14 +275,14 @@ export function AiKeyCard({
 
   if (loading) {
     return (
-      <div className="rounded-2xl bg-white border border-slate-200 p-6 flex items-center gap-3 text-slate-500">
+      <div className="flex items-center gap-3 text-[13px] text-slate-500">
         <Loader2 className="w-4 h-4 animate-spin" /> {t('settings.ai.loadingIntegration')}
       </div>
     );
   }
 
   return (
-    <div className="rounded-2xl bg-white border border-slate-200 p-6 space-y-4">
+    <div className="space-y-4" data-testid="ai-key-section">
       {/* 2026-05-25 — dropped the inner card header; the page header
           above already says "AI provider" with a one-liner. Keeping
           both was just noise. */}
@@ -231,12 +304,12 @@ export function AiKeyCard({
               </div>
               <div className="text-xs text-emerald-700 mt-0.5 font-mono truncate">{status.keyMask}</div>
               {cfgModel && (
-                <div className="text-[11px] text-emerald-700/80 mt-0.5">
+                <div className="text-[12px] text-emerald-700/80 mt-0.5">
                   {t('settings.ai.paidTo', { cost: formatPerCallCost(t, cfgModel.estCostPerCallUsd), provider: cfgProvider?.label || '' })}
                 </div>
               )}
               {status.setAt && (
-                <div className="text-[11px] text-emerald-700/80 mt-0.5">
+                <div className="text-[12px] text-emerald-700/80 mt-0.5">
                   {t('settings.ai.setAt', { date: `${new Date(status.setAt).toLocaleDateString()} ${new Date(status.setAt).toLocaleTimeString()}` })}
                 </div>
               )}
@@ -247,20 +320,20 @@ export function AiKeyCard({
               picker; the only way to switch was Replace-key + retype. */}
           {cfgProvider && cfgProvider.models.length > 0 && (
             <div>
-              <label htmlFor="ai-model-current" className="block text-[11px] font-bold text-emerald-900 mb-1">{t('settings.ai.modelLabel')}</label>
+              <label htmlFor="ai-model-current" className={settingsLabelClass}>{t('settings.ai.modelLabel')}</label>
               <select
                 id="ai-model-current"
                 value={status.model || ''}
                 disabled={switchingModel || saving}
                 onChange={(e) => handleModelChange(e.target.value)}
-                className="w-full rounded-lg border border-emerald-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 disabled:opacity-60"
+                className={settingsControlClass}
               >
                 {!status.model && <option value="">{t('settings.ai.chooseModel')}</option>}
                 {cfgProvider.models.map((m) => (
                   <option key={m.id} value={m.id}>{m.label}</option>
                 ))}
               </select>
-              <div className="text-[11px] text-emerald-700/80 mt-1 inline-flex items-center gap-1">
+              <div className="text-[12px] text-emerald-700/80 mt-1 inline-flex items-center gap-1">
                 {switchingModel ? (
                   <><Loader2 className="w-3 h-3 animate-spin" /> {t('settings.ai.switchingModel')}</>
                 ) : (
@@ -273,7 +346,7 @@ export function AiKeyCard({
             <button
               type="button"
               onClick={() => { setEditing(true); setMsg(null); setApiKey(''); }}
-              className="flex-1 px-3 py-2 rounded-lg text-xs font-bold bg-white border border-emerald-200 text-emerald-800 hover:bg-emerald-50"
+              className={settingsButtonClass('secondary', 'flex-1')}
             >
               {t('settings.ai.replaceKey')}
             </button>
@@ -281,7 +354,7 @@ export function AiKeyCard({
               type="button"
               onClick={handleDisconnect}
               disabled={saving}
-              className="px-3 py-2 rounded-lg text-xs font-bold bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 disabled:opacity-60 inline-flex items-center gap-1"
+              className={settingsButtonClass('danger')}
             >
               <Trash2 className="w-3 h-3" /> {t('settings.common.disconnect')}
             </button>
@@ -310,18 +383,41 @@ export function AiKeyCard({
           </div>
         );
       })()}
-      {/* 2026-05-25 — slimmed both banners to one line each, no jargon. */}
-      {!status?.configured && !status?.inheritedFrom && status?.platformFallbackAvailable && (
-        <div className="rounded-lg border border-violet-200 bg-violet-50/50 px-4 py-3 text-xs text-violet-800">
-          {t('settings.ai.freeTrialBanner')}
-        </div>
-      )}
-      {!status?.configured && !status?.inheritedFrom && !status?.platformFallbackAvailable && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50/50 px-4 py-3 text-xs text-amber-900 flex items-start gap-2">
-          <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-          <div>{t('settings.ai.addKeyBanner')}</div>
-        </div>
-      )}
+      {/* One line for an organisation with no key of its own, worded for its plan (`aiKeyBanner`). */}
+      {(() => {
+        const banner = aiKeyBanner(status);
+        if (!banner) return null;
+        if (banner === 'addKey') {
+          return (
+            <div data-testid="ai-key-banner" data-banner={banner} className="rounded-lg border border-amber-200 bg-amber-50/50 px-4 py-3 text-xs text-amber-900 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+              <div>{t('settings.ai.addKeyBanner')}</div>
+            </div>
+          );
+        }
+        if (banner === 'planRequired') {
+          return (
+            <div data-testid="ai-key-banner" data-banner={banner} className="rounded-lg border border-violet-200 bg-violet-50/50 px-4 py-3 text-xs text-violet-800">
+              {t('settings.ai.planRequiredBanner', { price: aiAddonPrice(status?.usage, locale) })}{' '}
+              <Link
+                href={billingPlansHref(schoolId)}
+                className="font-semibold underline underline-offset-2 hover:text-violet-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 rounded-sm"
+              >
+                {t('settings.ai.planRequiredLink')}
+              </Link>
+            </div>
+          );
+        }
+        return (
+          <div data-testid="ai-key-banner" data-banner={banner} className="rounded-lg border border-violet-200 bg-violet-50/50 px-4 py-3 text-xs text-violet-800">
+            {banner === 'included'
+              ? t('settings.ai.planIncludedBanner')
+              : banner === 'trial'
+              ? t('settings.ai.freeTrialBanner')
+              : t('settings.ai.platformKeyBanner')}
+          </div>
+        );
+      })()}
 
       {/* FORM (always shown when not configured, or when "Replace" is hit) */}
       {(!status?.configured || editing) && (
@@ -330,35 +426,42 @@ export function AiKeyCard({
               FE picks up new providers (e.g. Google added 2026-05-25)
               without a redeploy of this card. */}
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-2">{t('settings.ai.providerLabel')}</label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <span id="ai-provider-label" className={settingsLabelClass}>{t('settings.ai.providerLabel')}</span>
+            <div role="radiogroup" aria-labelledby="ai-provider-label" className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {(catalog || []).map((p) => (
-                <label
+                <Tile
                   key={p.id}
-                  className={`flex flex-col gap-1 rounded-lg border p-3 cursor-pointer transition-colors ${
-                    provider === p.id ? 'border-violet-400 bg-violet-50/40 ring-2 ring-violet-200' : 'border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="ai-provider"
-                    value={p.id}
-                    checked={provider === p.id}
-                    onChange={() => onProviderChange(p.id)}
-                    className="sr-only"
-                  />
-                  <div className="text-sm font-semibold text-slate-900">{p.label}</div>
-                  <div className="text-[11px] text-slate-500 leading-snug">{p.description}</div>
-                  <a
-                    href={p.getKeyUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-[11px] text-violet-600 hover:text-violet-700 font-medium mt-auto"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {t('settings.ai.getKey')}
-                  </a>
-                </label>
+                  kind="radio"
+                  name="ai-provider"
+                  value={p.id}
+                  checked={provider === p.id}
+                  onChange={() => onProviderChange(p.id)}
+                  title={p.label}
+                  description={
+                    <>
+                      {p.description}
+                      {PROVIDER_ENABLES_KEY[p.id] && (
+                        <span
+                          data-testid={`ai-provider-enables-${p.id}`}
+                          className={`mt-1 block text-[12px] leading-snug ${p.id === 'anthropic' ? 'text-amber-700' : 'text-emerald-700'}`}
+                        >
+                          {t(PROVIDER_ENABLES_KEY[p.id])}
+                        </span>
+                      )}
+                    </>
+                  }
+                  testId={`ai-provider-${p.id}`}
+                  footer={
+                    <a
+                      href={p.getKeyUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center min-h-[44px] md:min-h-[32px] text-[12px] text-indigo-700 hover:underline font-medium"
+                    >
+                      {t('settings.ai.getKey')}
+                    </a>
+                  }
+                />
               ))}
             </div>
           </div>
@@ -372,12 +475,12 @@ export function AiKeyCard({
               admins. */}
           {currentProviderInfo && (
             <div>
-              <label htmlFor="ai-model-new" className="block text-xs font-bold text-slate-700 mb-1.5">{t('settings.ai.modelLabel')}</label>
+              <label htmlFor="ai-model-new" className={settingsLabelClass}>{t('settings.ai.modelLabel')}</label>
               <select
                 id="ai-model-new"
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400 bg-white"
+                className={settingsControlClass}
               >
                 {currentProviderInfo.models.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -386,14 +489,14 @@ export function AiKeyCard({
                 ))}
               </select>
               {currentModelInfo && (
-                <p className="mt-1.5 text-[11px] text-slate-500">{currentModelInfo.tagline}</p>
+                <p className="mt-1.5 text-[12px] text-slate-500">{currentModelInfo.tagline}</p>
               )}
             </div>
           )}
 
           {/* Key input */}
           <div>
-            <label htmlFor="ai-api-key" className="block text-xs font-bold text-slate-700 mb-1.5">{t('settings.ai.apiKeyLabel')}</label>
+            <label htmlFor="ai-api-key" className={settingsLabelClass}>{t('settings.ai.apiKeyLabel')}</label>
             <div className="relative">
               <input
                 id="ai-api-key"
@@ -405,43 +508,41 @@ export function AiKeyCard({
                   : provider === 'openai' ? 'sk-…'
                   : 'AIza…'
                 }
-                className="w-full min-h-[44px] pl-10 pr-12 py-2.5 rounded-lg border border-slate-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-violet-400"
+                className={cn(settingsControlClass, 'font-mono')}
                 autoComplete="off"
                 spellCheck={false}
               />
               <Key className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <button
-                type="button"
+              <IconButton
+                icon={showKey ? EyeOff : Eye}
                 onClick={() => setShowKey((s) => !s)}
                 data-testid="ai-show-key"
-                className="absolute right-0 top-1/2 -translate-y-1/2 grid place-items-center w-11 h-11 text-slate-400 hover:text-slate-600"
-                aria-label={showKey ? t('settings.ai.hideKey') : t('settings.ai.showKey')}
-              >
-                {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
+                aria-pressed={showKey}
+                className="absolute right-0 top-1/2 -translate-y-1/2"
+                label={showKey ? t('settings.ai.hideKey') : t('settings.ai.showKey')}
+              />
             </div>
-            <p className="text-[11px] text-slate-500 mt-1.5">
+            <p className="text-[12px] text-slate-500 mt-1.5">
               {t('settings.ai.testBeforeSave')}
             </p>
           </div>
 
           {/* Action buttons */}
           <div className="flex gap-2">
-            <button
+            {!managed && <button
               type="button"
-              onClick={handleSave}
+              onClick={() => { void handleSave().catch(() => {}); }}
               disabled={saving || !apiKey.trim()}
-              className="flex-1 min-h-[44px] px-4 py-2.5 rounded-[10px] text-[var(--brand-primary-ink)] text-sm font-medium inline-flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
-              style={{ background: 'var(--brand-primary)' }}
+              className={settingsButtonClass('primary', 'flex-1')}
             >
               {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
               {saving ? t('settings.ai.testingKey') : t('settings.ai.testAndSave')}
-            </button>
+            </button>}
             {editing && (
               <button
                 type="button"
                 onClick={() => { setEditing(false); setMsg(null); setApiKey(''); }}
-                className="px-4 py-2.5 rounded-lg bg-slate-100 text-slate-700 text-sm font-bold hover:bg-slate-200"
+                className={settingsButtonClass('secondary')}
               >
                 {t('settings.common.cancel')}
               </button>

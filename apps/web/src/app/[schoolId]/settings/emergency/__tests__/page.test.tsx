@@ -84,16 +84,21 @@ beforeEach(() => {
 // 2026-10-26 — owner decision 2: every alert type is ready on day 1 with its
 // standard message, so setup is two steps, each graded by the server.
 describe('Ready in two steps', () => {
-  const report = (staff: { status: string; count: number }) => ({
-    verdict: 'NEEDS_ATTENTION',
+  const report = (
+    staff: { status: string; count: number },
+    verdict = 'NEEDS_ATTENTION',
+    screens: { status: string; code: string } = { status: 'ok', code: 'screens.ok' },
+  ) => ({
+    verdict,
     items: [
       { key: 'content', status: 'ok', code: 'content.allStandard', params: { own: 0, total: 6, standard: 6 } },
+      { key: 'screens', status: screens.status, code: screens.code, params: { total: 4, online: 0, fresh: 0 } },
       { key: 'staff', status: staff.status, params: { count: staff.count } },
     ],
   });
 
-  it('messages are done the moment alerts are on; two senders makes it ready', () => {
-    mockReadiness = report({ status: 'ok', count: 3 });
+  it('messages are done the moment alerts are on; two senders and a READY check make it ready', () => {
+    mockReadiness = report({ status: 'ok', count: 3 }, 'READY');
     renderPage();
     const setup = screen.getByTestId('emergency-setup');
     expect(within(setup).getByText('Your alerts are ready.')).toBeInTheDocument();
@@ -101,6 +106,29 @@ describe('Ready in two steps', () => {
     expect(screen.getByTestId('emergency-setup-step-senders')).toHaveAttribute('data-done', 'true');
     expect(within(setup).getByText('3 people can send an alert.')).toBeInTheDocument();
     expect(within(setup).queryByRole('link', { name: /Choose people/ })).toBeNull();
+  });
+
+  // 2026-12-02 — "Your alerts are ready." was printed on senders alone, with
+  // no screen online. It now waits for the READY verdict.
+  it('both steps done but no screen online: never "Your alerts are ready."', () => {
+    mockReadiness = report({ status: 'ok', count: 3 }, 'NOT_CONFIGURED', { status: 'missing', code: 'screens.allOffline' });
+    renderPage();
+    const setup = screen.getByTestId('emergency-setup');
+    expect(within(setup).queryByText('Your alerts are ready.')).toBeNull();
+    expect(screen.getByTestId('emergency-setup-step-senders')).toHaveAttribute('data-done', 'true');
+    expect(within(setup).getByText(/Both steps are done/)).toBeInTheDocument();
+  });
+
+  it('both steps done with gaps left (NEEDS_ATTENTION): not "ready" either', () => {
+    mockReadiness = report({ status: 'ok', count: 3 }, 'NEEDS_ATTENTION');
+    renderPage();
+    expect(within(screen.getByTestId('emergency-setup')).queryByText('Your alerts are ready.')).toBeNull();
+  });
+
+  it('a verdict its own items contradict (READY, no screen paired) is read as not ready', () => {
+    mockReadiness = report({ status: 'ok', count: 3 }, 'READY', { status: 'missing', code: 'screens.none' });
+    renderPage();
+    expect(within(screen.getByTestId('emergency-setup')).queryByText('Your alerts are ready.')).toBeNull();
   });
 
   it('one sender is the step left, with the fix as the button', () => {
@@ -112,13 +140,24 @@ describe('Ready in two steps', () => {
     expect(within(step).getByRole('link', { name: /Choose people/ })).toHaveAttribute('href', '/springfield/settings/people');
   });
 
-  it('alerts off: step 1 is turning them on, with the real switch just below', () => {
+  it('alerts off: the on/off card leads the page, and step 1 points up to it', () => {
     enablement = { enabled: false, stored: null, locked: false, isLoading: false, isError: false };
     renderPage();
     const step = screen.getByTestId('emergency-setup-step-messages');
     expect(step).toHaveAttribute('data-done', 'false');
     expect(within(step).getByText('Turn on safety alerts')).toBeInTheDocument();
+    expect(within(step).getByText(/at the top of this page/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /turn on emergency alerts/i })).toBeInTheDocument();
+    const ids = Array.from(document.querySelectorAll('section[id^="emergency-"]')).map((el) => el.id);
+    expect(ids.slice(0, 3)).toEqual(['emergency-enabled', 'emergency-setup', 'emergency-readiness']);
+    expect(ids.filter((id) => id === 'emergency-enabled')).toHaveLength(1);
+  });
+
+  it('alerts on: the on/off card keeps its place after the readiness check', () => {
+    renderPage();
+    const ids = Array.from(document.querySelectorAll('section[id^="emergency-"]')).map((el) => el.id);
+    expect(ids.indexOf('emergency-enabled')).toBeGreaterThan(ids.indexOf('emergency-readiness'));
+    expect(ids.filter((id) => id === 'emergency-enabled')).toHaveLength(1);
   });
 
   it('a drill is practised from the Emergency page — this page only links there', () => {

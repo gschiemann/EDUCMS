@@ -92,8 +92,17 @@ test.describe('Settings → Emergency', () => {
     // §7.5 content order, by anchor id — plus the Settings Phase 1 sections
     // (2026-10-26): "Ready in two steps" first, and the practice-drill link
     // (a link to the Emergency page, never a send control) before History.
-    const ids = await page.locator('section[id^="emergency-"]').evaluateAll((els) => els.map((e) => e.id));
-    expect(ids).toEqual([
+    //
+    // "Ready in two steps" renders nothing until the tenant's enablement has
+    // loaded (SetupSteps returns null while it is loading), so it joins the
+    // page one commit after the sections that are there from the first paint.
+    // Wait for it, then read the list until it is the full list: a single read
+    // taken straight after the heading raced that commit (WebKit, about 2 runs
+    // in 21) and saw seven sections with no `emergency-setup`.
+    await expect(page.locator('#emergency-setup')).toBeVisible();
+    await expect.poll(
+      () => page.locator('section[id^="emergency-"]').evaluateAll((els) => els.map((e) => e.id)),
+    ).toEqual([
       'emergency-setup',
       'emergency-readiness',
       'emergency-enabled',
@@ -108,11 +117,11 @@ test.describe('Settings → Emergency', () => {
     await expect(page.locator('#emergency-enabled').getByText('Emergency alerts are on')).toBeVisible();
     await expect(page.getByRole('button', { name: /turn off emergency alerts/i })).toBeVisible();
 
-    // The context modules (per-type readiness, effective scope) open from
-    // "Details" since Settings Phase 1 (2026-10-26) — the old right-hand rail
-    // took 260 px of the editor on a 1325 px screen.
-    await page.getByRole('button', { name: 'Details', exact: true }).click();
-    const details = page.getByRole('dialog', { name: 'More about this page' });
+    // The context modules (per-type readiness, effective scope) sit at the end
+    // of the page under "More about this page" since the redesign (2026-12-04);
+    // before that a "Details" button opened them in a drawer.
+    const details = page.getByTestId('settings-about-page');
+    await details.locator('summary').click();
     await expect(details.getByText('Alert content', { exact: true })).toBeVisible();
     await expect(details.getByText('Effective scope', { exact: true })).toBeVisible();
 
@@ -138,6 +147,10 @@ test.describe('Settings → Emergency', () => {
 
     await expect(page.locator('#emergency-enabled').getByText('Emergency alerts are off')).toBeVisible();
     await expect(page.getByRole('button', { name: /turn on emergency alerts/i })).toBeVisible();
+    // The state and its one action come first while alerts are off.
+    await expect.poll(
+      () => page.locator('section[id^="emergency-"]').evaluateAll((els) => els.map((e) => e.id).slice(0, 2)),
+    ).toEqual(['emergency-enabled', 'emergency-setup']);
     // Nothing downstream is shown as configurable while the capability is off.
     await expect(page.locator('#emergency-delivery')).toHaveCount(0);
     await expect(page.locator('#emergency-content')).toHaveCount(0);

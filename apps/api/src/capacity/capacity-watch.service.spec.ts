@@ -1,4 +1,4 @@
-import { CapacityWatchService, buildAlertEmail, evaluateReadings, Reading } from './capacity-watch.service';
+import { CapacityWatchService, buildAlertEmail, evaluateReadings, Reading, ACTIVE_SCREEN_WINDOW_MS } from './capacity-watch.service';
 import { METRIC_BY_KEY, tableMetricDef } from './capacity-metrics';
 import { parseThresholds } from './capacity-math';
 
@@ -89,6 +89,20 @@ describe('CapacityWatchService.tick', () => {
     expect(prisma.client.capacityAlertState.upsert).toHaveBeenCalled();
     expect(mailer.sendAlert).toHaveBeenCalledTimes(1);
     expect(mailer.sendAlert.mock.calls[0][2]).toBe('CAPACITY_WATCH_ALERT');
+  });
+
+  it('paired screens counts only screens paired now and seen in the last 7 days: unpaired, revoked, never-connected, long-gone or archived-account devices are not load', async () => {
+    const lease = { tryAcquire: jest.fn().mockResolvedValue({ name: 'x', leader: true, degraded: false, fence: 5 }) };
+    const { svc, prisma } = makeService({ lease });
+    prisma.client.$queryRaw.mockResolvedValue([]);
+    const before = Date.now();
+    await svc.tick();
+    const arg = prisma.client.screen.count.mock.calls[0][0];
+    expect(arg.where).toMatchObject({ pairedAt: { not: null }, tenantId: { not: null }, status: { not: 'REVOKED' }, tenant: { archivedAt: null } });
+    const since = (arg.where.lastPingAt.gte as Date).getTime();
+    expect(ACTIVE_SCREEN_WINDOW_MS).toBe(7 * 24 * 60 * 60 * 1000);
+    expect(since).toBeGreaterThanOrEqual(before - ACTIVE_SCREEN_WINDOW_MS - 1000);
+    expect(since).toBeLessThanOrEqual(Date.now() - ACTIVE_SCREEN_WINDOW_MS + 1000);
   });
 
   it('a failing probe is omitted, never fatal', async () => {

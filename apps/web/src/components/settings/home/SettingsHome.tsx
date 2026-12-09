@@ -127,7 +127,7 @@ export function SettingsHome() {
       >
         <Search className="w-[18px] h-[18px] shrink-0 text-slate-400" aria-hidden />
         <span className="flex-1 truncate">{t('settings.shell.palettePlaceholder')}</span>
-        <kbd className="hidden md:inline text-[11px] px-1.5 py-0.5 rounded border border-slate-200 text-slate-500">⌘K</kbd>
+        <kbd className="hidden md:inline text-[12px] px-1.5 py-0.5 rounded border border-slate-200 text-slate-500">⌘K</kbd>
       </button>
 
       {attention.length > 0 && (
@@ -156,8 +156,7 @@ export function SettingsHome() {
                   </p>
                   <Link
                     href={`/${schoolId}/${line.href}`}
-                    className="shrink-0 inline-flex items-center min-h-[40px] px-3.5 rounded-[10px] text-[13px] font-medium text-[var(--brand-primary-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
-                    style={{ background: 'var(--brand-primary)' }}
+                    className="shrink-0 inline-flex items-center min-h-[44px] px-3.5 rounded-[10px] text-[13px] font-medium bg-[var(--settings-primary,var(--brand-primary))] text-[var(--settings-primary-ink,var(--brand-primary-ink))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
                   >
                     {t(`settings.shell.home.attention.${line.actionKey}`)}
                   </Link>
@@ -193,7 +192,7 @@ export function SettingsHome() {
                       </strong>
                       {status && (
                         <span
-                          className={cn('inline-flex items-center gap-1.5 min-h-[22px] px-2 rounded-full border text-[11px] font-medium', TONE[status.tone].chip)}
+                          className={cn('inline-flex items-center gap-1.5 min-h-[22px] px-2 rounded-full border text-[12px] font-medium', TONE[status.tone].chip)}
                           data-testid={`settings-home-status-${area.id}`}
                         >
                           <span className={cn('w-1.5 h-1.5 rounded-full', TONE[status.tone].dot)} aria-hidden />

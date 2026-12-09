@@ -62,13 +62,33 @@ function mockApi(users: unknown[], access: unknown = ACCESS) {
   });
 }
 
+/**
+ * 2026-12-04 (redesign, F-30) — a person's actions sit under the row's one
+ * "Manage" button. These tests are about the actions, so every row is opened
+ * first; the closed row is pinned in PeopleAccessEditor.test.tsx.
+ */
+let rowOpener: MutationObserver | null = null;
+afterEach(() => { rowOpener?.disconnect(); rowOpener = null; });
+
+function openAllRows() {
+  for (const b of screen.queryAllByTestId(/^people-row-menu-/)) {
+    if (b.getAttribute('aria-expanded') !== 'true') fireEvent.click(b);
+  }
+}
+
 function renderEditor() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={qc}>
       <PeopleAccessEditor ssoManageable={false} ssoHref="/t1/settings/people/sso" securityHref="/t1/account" />
     </QueryClientProvider>,
   );
+  // Rows arrive after the first render; open each as it appears.
+  openAllRows();
+  rowOpener?.disconnect();
+  rowOpener = new MutationObserver(() => openAllRows());
+  rowOpener.observe(document.body, { childList: true, subtree: true });
+  return view;
 }
 
 function rowFor(email: string): HTMLElement {
@@ -91,7 +111,7 @@ it('shows "+N locations" / "Limited to screens" pills from the list counts, noth
   renderEditor();
   await screen.findAllByText('regional@riot.test');
   expect(within(rowFor('regional@riot.test')).getByText('+2 locations')).toBeInTheDocument();
-  expect(within(rowFor('lobby@riot.test')).getByText('Limited to screens')).toBeInTheDocument();
+  expect(within(rowFor('lobby@riot.test')).getByText('Limited')).toBeInTheDocument();
   expect(within(rowFor('old@riot.test')).queryByText(/locations|Limited to screens/)).toBeNull();
 });
 
@@ -147,7 +167,7 @@ it('location admin: locations are read-only and explained; screen limits still e
   mockApi([LOBBY], { ...ACCESS, canEditLocations: false, locations: [ACCESS.locations[0]] });
   renderEditor();
   fireEvent.click(await screen.findByRole('button', { name: /Locations & screens/ }));
-  expect(await screen.findByText(/Only an organization admin can change which locations/)).toBeInTheDocument();
+  expect(await screen.findByText(/Only a Super Admin can change which locations/)).toBeInTheDocument();
   expect(screen.queryByRole('checkbox', { name: /Akron/ })).toBeNull();
   expect(screen.getByRole('checkbox', { name: 'Gym wall' })).toBeEnabled();
 });
@@ -156,7 +176,7 @@ it('an unscopable person (the server says so) gets the explanation and no save b
   mockApi([LOBBY], { ...ACCESS, scopable: false });
   renderEditor();
   fireEvent.click(await screen.findByRole('button', { name: /Locations & screens/ }));
-  expect(await screen.findByText(/Organization admins already reach every location/)).toBeInTheDocument();
+  expect(await screen.findByText(/Super Admins already reach every location/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Save access' })).toBeNull();
 });
 

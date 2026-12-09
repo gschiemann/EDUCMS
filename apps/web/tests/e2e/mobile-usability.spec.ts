@@ -230,7 +230,7 @@ test('the map supports one-finger dragging without covering primary tabs or More
   await expect(page.getByRole('link', { name: 'Owner console', exact: true })).toBeVisible();
   await expect(nav).toBeVisible();
   await page.screenshot({ animations: 'disabled', path: info.outputPath('more-above-map-with-tabs.png') });
-  await nav.getByRole('link', { name: 'Media', exact: true }).click();
+  await nav.getByRole('link', { name: 'Assets', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/${ALPHA}/assets`));
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(state.errors).toEqual([]);
@@ -275,7 +275,7 @@ test('accepted videos finish after navigating away and the app retains progress'
   expect(state.storage.active).toBe(3);
   state.releaseStorage();
   await expect.poll(() => state.requests.filter(r => r.path === '/assets/complete-upload').length).toBe(5);
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Media', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Assets', exact: true }).click();
   await expect(page.getByTestId('upload-queue').getByText('Ready', { exact: true })).toHaveCount(5);
   expect(state.storage.max).toBe(3);
   expect(state.errors).toEqual([]);

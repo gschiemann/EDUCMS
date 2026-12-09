@@ -11,6 +11,7 @@ import { NotificationsService } from './notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { buildCustomerInbox } from './customer-inbox';
 import { ScreenAttentionService } from './screen-attention/screen-attention.service';
+import { resolveAlertMode } from './customer-alerts/customer-alert-policy';
 
 const ALERT_EMAIL_ROLES: ReadonlySet<string> = new Set(['DISTRICT_ADMIN', 'SCHOOL_ADMIN']);
 const ALERT_EMAIL_LOCALES: ReadonlySet<string> = new Set(['en', 'es', 'zh']);
@@ -95,11 +96,19 @@ export class NotificationsController {
       select: { role: true, alertEmailsEnabled: true, alertEmailLocale: true },
     });
     if (!user) throw new HttpException({ code: 'ALERT_EMAILS_USER_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
+    // The sender's resolved mode (CUSTOMER_ALERT_EMAILS_MODE, with the
+    // CUSTOMER_ALERT_EMAILS_DISABLED kill switch over it). Only `on` reaches
+    // customers; in `shadow` (the default) and `off` nothing is sent to this
+    // person, so the dashboard must not promise an email. Read-only: this
+    // route never changes what is sent.
+    const mode = resolveAlertMode();
     return {
       enabled: user.alertEmailsEnabled,
       locale: user.alertEmailLocale ?? null,
       // Only admins receive alert emails; the dashboard shows the switch to them.
       eligible: ALERT_EMAIL_ROLES.has(user.role),
+      mode,
+      live: mode === 'on',
     };
   }
 

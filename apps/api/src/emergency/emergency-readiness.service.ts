@@ -519,8 +519,15 @@ export class EmergencyReadinessService {
           : 'Run a drill so the first real alert is never the first time.',
     });
 
-    // Verdict: content + delivery are the life-safety-critical pair.
-    const critical = items.filter((i) => i.key === 'content' || i.key === 'delivery');
+    // Verdict: content + delivery are the life-safety-critical pair — and
+    // (2026-12-02) so are a screen to receive the alert and a person to send
+    // it. With no screen online, or nobody able to send, no alert is
+    // delivered, so the card must not say "Ready, with gaps — an alert would
+    // be delivered today". `screens` is missing with none paired or none
+    // online; `staff` is missing with nobody able to send.
+    const critical = items.filter(
+      (i) => i.key === 'content' || i.key === 'delivery' || i.key === 'screens' || i.key === 'staff',
+    );
     const verdict: EmergencyReadinessReport['verdict'] =
       critical.some((i) => i.status === 'missing')
         ? 'NOT_CONFIGURED'
@@ -705,9 +712,11 @@ export class EmergencyReadinessService {
       //     applies to it, and it must not surface as a gap anywhere. Wiring
       //     facts still ride along (they are true), but the fix list is empty
       //     because there is nothing to fix until someone turns alerts on.
+      //   - (2026-12-02) no screen paired, or none online, is NOT_CONFIGURED,
+      //     as on the school's own card: nothing would receive an alert.
       const verdict: EmergencyReadinessVerdict = !enablement.enabled
         ? 'DISABLED'
-        : delivery.status === 'missing'
+        : delivery.status === 'missing' || screensStatus === 'missing'
           ? 'NOT_CONFIGURED'
           : screensStatus !== 'ok'
             ? 'NEEDS_ATTENTION'

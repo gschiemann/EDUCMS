@@ -270,8 +270,12 @@ describe('customers see a plain note at /settings/player', () => {
   it('says VenueOS manages updates, offers Screens, and shows no rollout controls', () => {
     role = 'SCHOOL_ADMIN';
     renderPage(ScreenUpdatesNotePage);
-    expect(screen.getByText('VenueOS keeps your screens up to date')).toBeInTheDocument();
+    // 2026-12-04: this address renders Organization → Screens; the note is one
+    // of its sections and still says who manages updates.
+    expect(screen.getByTestId('screen-updates-note')).toHaveTextContent('Updates are managed by VenueOS');
     expect(screen.getByRole('link', { name: /Open Screens/ })).toHaveAttribute('href', '/t1/screens');
+    expect(screen.getByTestId('player-app-download')).toHaveAttribute('href', '/download/player');
+    expect(screen.queryByText(/auto-update|update window/i)).toBeNull();
     expect(screen.queryByText(/cohort|soak|canary/i)).toBeNull();
     expect(screen.queryByTestId('screen-updates-owner-link')).toBeNull();
   });
@@ -280,5 +284,21 @@ describe('customers see a plain note at /settings/player', () => {
     role = 'SUPER_ADMIN';
     renderPage(ScreenUpdatesNotePage);
     expect(screen.getByTestId('screen-updates-owner-link')).toHaveAttribute('href', '/super/player-updates');
+  });
+});
+
+// 2026-12-04 — LED poster defaults show only where there is an LED wall.
+describe('hasLedWall', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { hasLedWall } = require('@/components/settings/cc/ScreensSettingsPage');
+  it('is false for an account with ordinary screens, or before the list has loaded', () => {
+    expect(hasLedWall(undefined, false)).toBe(false);
+    expect(hasLedWall([], false)).toBe(false);
+    expect(hasLedWall([{ hardwareModel: 'generic-android', canvasW: null, canvasH: null }], false)).toBe(false);
+  });
+  it('is true for an LED controller, a screen with its own canvas size, or a stored poster size', () => {
+    expect(hasLedWall([{ hardwareModel: 'novastar-taurus' }], false)).toBe(true);
+    expect(hasLedWall([{ hardwareModel: 'generic-android', canvasW: 3840 }], false)).toBe(true);
+    expect(hasLedWall([], true)).toBe(true);
   });
 });

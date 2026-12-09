@@ -71,6 +71,7 @@ import {
   epochFromClaim,
   decodeDeviceTokenUnsafe,
   isUnprovenDeviceClaim,
+  isPrePairDeviceClaim,
   DEVICE_IDENTITY_CREDENTIAL_MAX_AGE_MS,
 } from '../screens/device-auth';
 import { stampRepairRequired } from './repair-required-stamp';
@@ -180,6 +181,28 @@ export class DeviceIdentityInterceptor implements NestInterceptor {
         tenantId: state.tenantId ?? null,
       });
       throw new UnauthorizedException('Device credential unproven');
+    }
+
+    // ── 2026-12-02 — the pre-pair credential may not write to a paired screen ─
+    // A credential minted while the screen had no tenant (see
+    // `isPrePairDeviceClaim`) is refused outright by the shared admission that
+    // every `verifyDeviceForScreen` route, the socket and the event stream use.
+    // On THIS surface it gets the same split a bootstrap credential gets, and
+    // for the same reason: the reads here are the polling backstop that puts
+    // an alert on a screen (`/screens/:id/manifest`, `/emergency/status`,
+    // `/emergency/messages`), and the holder is the screen an operator has
+    // just paired, in the seconds before it exchanges the credential. It may
+    // read what that screen is about to show; it may never write. The epoch
+    // check above already limits it to the holder the pairing code was issued
+    // to (`register` moves the epoch for any other caller), inside the
+    // rotation window.
+    const prePair = hasTenantId(state.tenantId) && isPrePairDeviceClaim(decoded);
+    user.prePair = prePair;
+    if (prePair && UNPROVEN_FORBIDDEN_METHODS.has(String(req.method || '').toUpperCase())) {
+      throw new UnauthorizedException({
+        code: 'DEVICE_CREDENTIAL_PREPAIR',
+        message: 'This credential was issued before the screen was paired',
+      });
     }
 
     // ── SDW-01 — a device principal belongs to a tenant ────────────────────

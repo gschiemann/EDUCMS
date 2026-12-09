@@ -13,6 +13,7 @@ import {
   BadRequestException,
   NotFoundException,
   ConflictException,
+  GoneException,
   Optional,
 } from '@nestjs/common';
 import type { Response } from 'express';
@@ -146,7 +147,6 @@ import {
 import {
   TriggerEmergencyInputSchema,
   ClearEmergencyInputSchema,
-  SosInputSchema,
   BroadcastInputSchema,
   MediaAlertInputSchema,
   sanitizeBannerOptions,
@@ -154,7 +154,6 @@ import {
 import type {
   TriggerEmergencyInput,
   ClearEmergencyInput,
-  SosInput,
   BroadcastInput,
   MediaAlertInput,
 } from '@cms/api-types';
@@ -194,6 +193,8 @@ import { withTimeout } from '../health/with-timeout';
 // SDW-01 (2026-11-23): metadata only. The two device emergency reads keep
 // answering a screen with no tenant exactly as before ("nothing active").
 import { AllowUnpairedDevice } from '../security/allow-unpaired-device.decorator';
+// 2026-12-02 — "Sent to N screens · X confirmed showing": X from paint proofs.
+import { confirmedShowingCount, type PaintProofRow } from './alert-delivery';
 
 /** A kept location as read, with its parent (review round 3: one entry per alert). */
 type KeptTenantRow = KeptTenantAlert & { parentId: string | null };
@@ -1760,8 +1761,9 @@ export class EmergencyController {
             scopeType: 'tenant',
             scopeId: args.scopeId,
             triggeredByTenant: user?.tenantId,
-            // The immediate caller's address (for a dashboard request, the web
-            // server that relayed it).
+            // The immediate caller's address as Express resolves it (`req.ip`).
+            // Dashboard and /panic sends come from the operator's browser
+            // since 2026-12-05; a panic phone's arrive through the web server.
             requestIp: typeof args.req?.ip === 'string' ? args.req.ip : null,
             ...panicDeviceAuditFields(user),
           }),
@@ -2507,121 +2509,31 @@ export class EmergencyController {
   // ───────────────────────────────────────────────────────────
 
   /**
-   * Staff SOS trigger. Intentionally permissive on role — any authenticated
-   * user EXCEPT RESTRICTED_VIEWER can fire (covers teachers + non-admin
-   * staff who aren't provisioned for /trigger). RESTRICTED_VIEWER is
-   * read-only by definition and shouldn't have any panic capability.
+   * Staff SOS — sending one is turned off (2026-12-05). The route refuses every
+   * caller with 410 Gone before reading the body, and writes nothing: no
+   * EmergencyMessage, no push, no audit row (nothing happened to record).
+   * Nothing in the product calls it — no dashboard page, no /panic, no player,
+   * no APK (the search is recorded in
+   * docs/handoffs/2026-12-05-sos-route-scope.md).
    *
-   * Audit fix (#4): explicitly block RESTRICTED_VIEWER instead of relying
-   * on it never being deployed. Hold-to-trigger UX on the client + audit
-   * log per attempt remain the abuse mitigations.
+   * The guards are unchanged, so an unauthenticated caller still gets 401 and
+   * a role outside this list 403; everyone else gets 410.
+   *
+   * Rendering is unchanged: an SOS message already stored or pushed is still
+   * served by GET /emergency/messages and /status, drawn by the player, and
+   * ended by POST messages/:messageId/all-clear.
+   *
+   * To bring a staff SOS back, design it as its own change on the emergency
+   * path: the same authority as /trigger (admin roles or canTriggerPanic via
+   * @AllowPanicBypass), the same audit row, and a surface that calls it.
    */
   @Post('sos')
   @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN, AppRole.CONTRIBUTOR)
-  async triggerSos(
-    @Body(new ZodValidationPipe(SosInputSchema)) body: SosInput,
-    @Req() req: any,
-  ) {
-    const user = req.user || {};
-    const tenantId = user.schoolId || user.tenantId || user.districtId;
-    if (!tenantId) {
-      return { success: false, message: 'SOS rejected — user has no tenant context' };
-    }
-
-    // SECURITY: SSRF allowlist on the SOS voice clip — same reason as
-    // overridePayload.mediaUrl on /trigger.
-    assertAllowedEmergencyMediaUrl(body.voiceClipUrl, 'voiceClipUrl');
-
-    const messageId = `sos_${crypto.randomUUID()}`;
-    const severity = 'CRITICAL';
-    const expiresAt = new Date(Date.now() + 30 * 60 * 1000); // 30 min
-
-    // emergency-007 fix: even though SosInputSchema caps location at 500
-    // chars, it doesn't strip control characters. The string flows into
-    // (a) textBlob rendered onscreen, (b) AuditLog.details, (c) console
-    // and Sentry log lines. A `\r\n` injection could forge a fake log
-    // entry, splice arbitrary content into the screen overlay, or
-    // confuse downstream log-processing pipelines. Strip CR/LF/TAB and
-    // re-cap length defensively.
-    const safeLocation = body.location
-      ? String(body.location).replace(/[\r\n\t]/g, ' ').trim().slice(0, 500)
-      : null;
-
-    const textBlob = safeLocation
-      ? `SOS from ${user.email || 'staff'} — ${safeLocation}`
-      : `SOS from ${user.email || 'staff'}`;
-
-    // Wrap message + audit in one transaction so a failure in either
-    // one rolls both back — no orphan EmergencyMessage without audit,
-    // no audit row referencing a message that never persisted.
-    await this.prisma.client.$transaction([
-      this.prisma.client.emergencyMessage.create({
-        data: {
-          id: messageId,
-          tenantId,
-          triggeredByUserId: user.id || null,
-          type: 'SOS',
-          severity,
-          textBlob,
-          mediaUrls: null,
-          audioUrl: body.voiceClipUrl || null,
-          scopeType: 'tenant',
-          scopeId: tenantId,
-          expiresAt,
-        },
-      }),
-      this.prisma.client.auditLog.create({
-        data: {
-          action: 'SOS_TRIGGER',
-          targetType: 'tenant',
-          targetId: tenantId,
-          tenantId,
-          userId: user.id,
-          details: JSON.stringify({
-            messageId,
-            severity,
-            // emergency-007: sanitized location goes into the audit log so
-            // a malicious \r\n can't split log entries during forensic review.
-            location: safeLocation,
-            hasVoiceClip: !!body.voiceClipUrl,
-            triggerAt: new Date().toISOString(),
-          }),
-        },
-      }),
-    ]);
-
-    const signedMessage = this.signer.signMessage('SOS', {
-      messageId,
-      severity,
-      textBlob,
-      audioUrl: body.voiceClipUrl,
-      // emergency-007: signed payload also carries the sanitized version.
-      location: safeLocation,
-      triggeredBy: user.email || user.id,
-      expiresAt: Math.floor(expiresAt.getTime() / 1000),
+  triggerSos(): never {
+    throw new GoneException({
+      code: 'SOS_DISABLED',
+      message: 'Staff SOS cannot be sent. To raise an alert, use the emergency trigger.',
     });
-
-    const channel = `tenant:${tenantId}`;
-    // Move the revision so a screen on the cheap poll notices SOMETHING
-    // emergency-shaped happened. `active` is untouched: an SOS is a pushed
-    // message, not a tenant-wide manifest alert (the overlay's own
-    // `/emergency/messages` reconcile is what actually delivers it).
-    bumpTenantEmergencyEpoch({ redis: this.redisService }, tenantId);
-    try {
-      await this.redisService.publish(channel, signedMessage);
-    } catch (error) {
-      Sentry.withScope((s) => {
-        s.setTag('emergency.action', 'sos');
-        s.setTag('emergency.scopeType', 'tenant');
-        s.setUser({ id: user.id });
-        s.setExtra('messageId', messageId);
-        s.setExtra('channel', channel);
-        Sentry.captureException(error);
-      });
-      console.warn(`[Emergency] SOS redis publish failed for ${channel}. Falling back to HTTP polling. Error: ${error}`);
-    }
-
-    return { success: true, messageId, message: `SOS dispatched to ${channel}` };
   }
 
   /**
@@ -3438,16 +3350,19 @@ export class EmergencyController {
       }),
       this.prisma.client.screen.findMany({
         where: { tenantId: { in: subtreeIds } },
-        select: { id: true, name: true, tenantId: true },
+        // 2026-12-02 — plus each screen's render proof, for "X confirmed
+        // showing" (alert-delivery.ts). Same query, two more columns.
+        select: { id: true, name: true, tenantId: true, lastRenderedHash: true, lastRenderedAt: true },
       }),
       this.overrideRowsFor({ in: visibleIds }),
     ]);
 
     const tenants = new Map<string, any>((tenantRows as any[]).map((t) => [t.id, t]));
     const screenName = new Map<string, string>((screenRows as any[]).map((s) => [s.id, s.name]));
+    const paintProof = new Map<string, PaintProofRow>((screenRows as any[]).map((s) => [s.id, s]));
     const isActive = (t: any) => !!t?.emergencyStatus && t.emergencyStatus !== 'INACTIVE';
     /** Screens an alert on tenant `tid` reaches: it and everything below it. */
-    const subtreeScreenCount = (tid: string): number => {
+    const subtreeScreenIds = (tid: string): string[] => {
       const inSubtree = (id: string | null | undefined): boolean => {
         for (let hop = 0, cur = id; cur && hop < 8; hop++) {
           if (cur === tid) return true;
@@ -3455,7 +3370,7 @@ export class EmergencyController {
         }
         return false;
       };
-      return (screenRows as any[]).filter((s) => inSubtree(s.tenantId)).length;
+      return (screenRows as any[]).filter((s) => inSubtree(s.tenantId)).map((s) => s.id as string);
     };
 
     const alerts: any[] = [];
@@ -3515,6 +3430,7 @@ export class EmergencyController {
     for (const tid of tenantWideIds) {
       const t = tenants.get(tid);
       const raisedAt = t?.emergencyTriggeredAt;
+      const reached = subtreeScreenIds(tid);
       alerts.push({
         // 2026-11-21 (EMG-01) — the trigger's overrideId, written with the
         // status. The dashboard and /panic send it back on the all-clear, and
@@ -3534,8 +3450,10 @@ export class EmergencyController {
         severity: t?.emergencyStatus ?? null,
         // 2026-10-10 — a drill, so the dashboard and /panic can say so.
         isDrill: t?.emergencyIsDrill === true,
-        screenCount: subtreeScreenCount(tid),
+        screenCount: reached.length,
         showingCount: null,
+        // 2026-12-02 — of those screens, how many PROVED they show it.
+        confirmedCount: confirmedShowingCount(reached, paintProof, raisedAt ?? null),
         triggeredAt:
           raisedAt instanceof Date
             ? raisedAt.toISOString()
@@ -3616,6 +3534,8 @@ export class EmergencyController {
           isDrill: a.isDrill === true,
           screenCount: a.screens.size,
           showingCount: a.showingCount,
+          // 2026-12-02 — of those screens, how many PROVED they show it.
+          confirmedCount: confirmedShowingCount(a.screens, paintProof, a.triggeredAt ?? null),
           triggeredAt: a.triggeredAt,
           clearScopeType: targetGone ? 'device' : a.scopeType,
           clearScopeId: targetGone ? anyScreen : a.scopeId,

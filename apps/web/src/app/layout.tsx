@@ -6,6 +6,7 @@ import Providers from '@/components/providers';
 import { LogViewer } from '@/components/debug/LogViewer';
 import { BugCaptureProviders } from '@/components/bug-reporter/BugCaptureProviders';
 import { BugReporterButton } from '@/components/bug-reporter/BugReporterButton';
+import { RootContentFrame } from '@/components/layout/RootContentFrame';
 
 // Development-only axe accessibility overlay — never shipped in production builds.
 if (process.env.NODE_ENV === 'development' && typeof window !== 'undefined') {
@@ -124,8 +125,8 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   // Allow user-scale on the dashboard so an admin with vision needs
-  // can pinch-zoom forms. The /player and /panic routes lock zoom in
-  // their own layouts.
+  // can pinch-zoom forms. The /player route locks zoom in its own layout;
+  // /panic allows it (its hold buttons keep `touch-action: none`).
   maximumScale: 5,
   userScalable: true,
 };
@@ -146,7 +147,9 @@ export default function RootLayout({
                 vendor, not the customer, and must always render the
                 default palette + wordmark. Only authed routes
                 ([schoolId]/*, /onboarding/*, /settings/*) re-skin. */}
-            <main className="w-full min-h-screen relative flex flex-col">
+            {/* The page's main landmark — except on tenant dashboard routes,
+                whose DashboardLayout owns <main> (RootContentFrame). */}
+            <RootContentFrame className="w-full min-h-screen relative flex flex-col">
               {/* Decorative top wash. `max-h-full` caps it at <main>'s own
                   height: at a fixed 384 px it ran past the bottom of a
                   360 px-tall window (a phone held sideways), so the whole
@@ -155,7 +158,7 @@ export default function RootLayout({
                   is in every route's DOM, the Chromium-83 player included. */}
               <div className="absolute top-0 left-0 right-0 h-96 max-h-full bg-gradient-to-b from-indigo-50 to-transparent pointer-events-none -z-10" />
               {children}
-            </main>
+            </RootContentFrame>
             {/* Toggle with Ctrl+Shift+L (Cmd+Shift+L on macOS). Zero
                 footprint when closed — just a keydown listener. */}
             <LogViewer />

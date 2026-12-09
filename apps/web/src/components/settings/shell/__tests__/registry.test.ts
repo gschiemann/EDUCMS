@@ -17,6 +17,7 @@ import {
   visibleJobs,
   visibleSections,
   visibleTabs,
+  tabLabelKey,
 } from '../registry';
 
 const ids = (role: string, vertical?: string) => visibleAreas(role, vertical).map((a) => a.id);
@@ -34,7 +35,7 @@ describe('the six areas', () => {
   it('a location admin sees all six, without the org-admin pages inside them', () => {
     expect(ids('SCHOOL_ADMIN', 'K12')).toHaveLength(6);
     const org = SETTINGS_AREAS.find((a) => a.id === 'organization')!;
-    expect(visibleTabs(org, 'SCHOOL_ADMIN', 'K12').map((t) => t.id)).toEqual(['brand', 'privacy']);
+    expect(visibleTabs(org, 'SCHOOL_ADMIN', 'K12').map((t) => t.id)).toEqual(['brand', 'screens', 'privacy']);
     const team = SETTINGS_AREAS.find((a) => a.id === 'team')!;
     expect(visibleTabs(team, 'SCHOOL_ADMIN', 'K12').map((t) => t.id)).toEqual(['people']);
     const advanced = SETTINGS_AREAS.find((a) => a.id === 'advanced')!;
@@ -60,10 +61,41 @@ describe('the six areas', () => {
     expect(visibleTabs(conn, 'SCHOOL_ADMIN', 'K12').map((t) => t.id)).not.toContain('rosters');
   });
 
-  it('screen updates are no longer a customer setting (owner decision 3)', () => {
+  // 2026-12-04 (owner decision 1c): the page is back in the menu as
+  // Organization → Screens — the installer, pairing help, the PIN — and still
+  // carries no update control (decision 3 stands; the page's own test pins it).
+  it('Screens is a tab under Organization for every admin', () => {
+    const org = SETTINGS_AREAS.find((a) => a.id === 'organization')!;
     for (const role of ['SUPER_ADMIN', 'DISTRICT_ADMIN', 'SCHOOL_ADMIN']) {
-      expect(visibleSections(role, 'K12').map((s) => s.id)).not.toContain('player');
+      expect(visibleTabs(org, role, 'K12').map((t) => t.id)).toContain('screens');
     }
+    expect(visibleTabs(org, 'CONTRIBUTOR', 'K12')).toEqual([]);
+  });
+
+  // Owner decision 4b: order by customer type, right after "All"; nothing hidden.
+  it('Connections lists the customer type\'s own integration first, and Point of sale for everyone', () => {
+    const conn = SETTINGS_AREAS.find((a) => a.id === 'connections')!;
+    const order = (vertical: string) => visibleTabs(conn, 'DISTRICT_ADMIN', vertical).map((t) => t.id);
+    expect(order('K12')).toEqual(['connections', 'rosters', 'ai', 'pos', 'video']);
+    expect(order('RESTAURANT')).toEqual(['connections', 'pos', 'ai', 'video']);
+    expect(order('SPORTS')).toEqual(['connections', 'video', 'ai', 'pos']);
+    expect(order('CORPORATE')).toEqual(['connections', 'ai', 'pos', 'video']);
+    for (const v of ['K12', 'WORSHIP', 'CORPORATE', 'SPORTS']) expect(order(v)).toContain('pos');
+  });
+
+  // Owner decision 6c: support first — every admin can use it.
+  it('Support & API opens on VenueOS support', () => {
+    const adv = SETTINGS_AREAS.find((a) => a.id === 'advanced')!;
+    expect(visibleTabs(adv, 'DISTRICT_ADMIN', 'K12').map((t) => t.id)).toEqual(['support', 'developer']);
+    expect(visibleTabs(adv, 'SCHOOL_ADMIN', 'K12').map((t) => t.id)).toEqual(['support']);
+  });
+
+  // Owner decisions 9b and 12a.
+  it('the privacy tab is named for who reads it', () => {
+    expect(tabLabelKey({ id: 'privacy' }, 'K12')).toBe('settings.shell.tabs.privacy');
+    expect(tabLabelKey({ id: 'privacy' }, 'SPORTS')).toBe('settings.shell.tabs.privacyVenue');
+    expect(tabLabelKey({ id: 'privacy' }, 'RESTAURANT')).toBe('settings.shell.tabs.privacyNeutral');
+    expect(tabLabelKey({ id: 'people' }, 'SPORTS')).toBe('settings.shell.tabs.people');
   });
 });
 
@@ -109,7 +141,9 @@ describe('every old URL still opens its page', () => {
   it('the home and the hidden routes are not area pages', () => {
     expect(routeForPathname('/s/settings')).toBeNull();
     expect(routeForPathname('/s/settings/')).toBeNull();
-    expect(routeForPathname('/s/settings/player')).toBeNull();
+    // `/settings/player` is the Screens tab's old address since 2026-12-04.
+    expect(routeForPathname('/s/settings/player')?.tab.id).toBe('screens');
+    expect(routeForPathname('/s/settings/screens')?.tab.id).toBe('screens');
     expect(sectionForPathname('/s/settings/player')).toBe('player');
     expect(sectionForPathname('/s/settings/usb')).toBe('player');
     expect(sectionForPathname('/s/settings/security')).toBe('security');

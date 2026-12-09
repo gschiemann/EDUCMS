@@ -92,9 +92,9 @@ describe('finding the player app', () => {
     });
   }
 
-  it('opens the download card on the Screen updates page', () => {
+  it('opens the download section of Organization → Screens', () => {
     const job = SETTINGS_JOBS.find((j) => j.id === 'getPlayerApp')!;
-    expect(job.href).toBe('settings/player#player-app');
+    expect(job.href).toBe('settings/screens#player-app');
     expect(job.area).toBe('screens');
   });
 });
@@ -129,8 +129,12 @@ describe('search respects who is asking', () => {
     expect(findJobs('2-step', 'en', 'CONTRIBUTOR', 'K12')).toContain('my2Step');
   });
 
-  it('the screen PIN job is for organization admins only', () => {
-    expect(findJobs('screen pin', 'en', 'SCHOOL_ADMIN', 'K12')).not.toContain('screenPin');
+  // Owner decision 3b (2026-12-04): a location admin sees the PIN section
+  // (read-only — the API still lets only organization admins change it).
+  it('the screen PIN job is for every admin, and for nobody else', () => {
+    expect(findJobs('screen pin', 'en', 'SCHOOL_ADMIN', 'K12')).toContain('screenPin');
+    expect(findJobs('screen pin', 'en', 'DISTRICT_ADMIN', 'K12')).toContain('screenPin');
+    expect(findJobs('screen pin', 'en', 'CONTRIBUTOR', 'K12')).not.toContain('screenPin');
   });
 
   it('school-only words answer only for customer types that have the page', () => {
@@ -139,6 +143,17 @@ describe('search respects who is asking', () => {
     expect(findAreas('ferpa', 'en', 'DISTRICT_ADMIN', 'K12')).toContain('organization');
     expect(findAreas('ferpa', 'en', 'DISTRICT_ADMIN', 'RESTAURANT')).toEqual([]);
     expect(findJobs('sports data', 'en', 'DISTRICT_ADMIN', 'RESTAURANT')).not.toContain('sportsData');
+  });
+
+  it('ads, sponsor and monetization find the line that says they are not built yet', () => {
+    for (const q of ['ads', 'sponsor', 'monetization', 'revenue']) {
+      expect(findJobs(q, 'en', 'SCHOOL_ADMIN', 'K12')).toContain('sponsorAds');
+    }
+    expect(findJobs('patrocinio', 'es', 'SCHOOL_ADMIN', 'RESTAURANT')).toContain('sponsorAds');
+    expect(findJobs('广告', 'zh', 'SCHOOL_ADMIN', 'SPORTS')).toContain('sponsorAds');
+    expect(findJobs('ads', 'en', 'CONTRIBUTOR', 'K12')).not.toContain('sponsorAds');
+    const job = SETTINGS_JOBS.find((j) => j.id === 'sponsorAds');
+    expect(job?.href).toBe('settings/integrations#connections-sponsors');
   });
 
   it('every scoped synonym group is translated in all three languages', () => {

@@ -111,7 +111,10 @@ describe('EmergencyReadinessService', () => {
   // 2026-10-26 — standard wording (owner decision 2): a type with no content of
   // its own shows its standard message, so a brand-new tenant's content is
   // READY. What still needs work is screens, people and practice.
-  it('nothing configured → content ready (standard message), the rest needs attention with hints', async () => {
+  // 2026-12-02 — with no screen and nobody to send, the verdict is
+  // NOT_CONFIGURED (it was NEEDS_ATTENTION, which printed "an alert would be
+  // delivered today"); content is still ready by its standard message.
+  it('nothing configured → content ready (standard message), but NOT_CONFIGURED: no screen, nobody to send', async () => {
     const { prisma, redis, wsSigner } = makeMocks({
       tenant: {},
       screenCounts: [0, 0, 0],
@@ -121,7 +124,7 @@ describe('EmergencyReadinessService', () => {
     });
     const svc = new EmergencyReadinessService(prisma, redis, wsSigner);
     const r = await svc.compute('t1');
-    expect(r.verdict).toBe('NEEDS_ATTENTION');
+    expect(r.verdict).toBe('NOT_CONFIGURED');
     const content = r.items.find((i) => i.key === 'content')!;
     expect(content.status).toBe('ok');
     expect(content.code).toBe('content.allStandard');
@@ -422,5 +425,38 @@ describe('EmergencyReadinessService', () => {
     const parentWhere = (prisma.client.user.count as jest.Mock).mock.calls[1][0].where;
     expect(parentWhere.tenantId).toEqual({ in: ['district'] });
     expect(parentWhere.role.in).toEqual(['SUPER_ADMIN', 'DISTRICT_ADMIN']);
+  });
+});
+
+// 2026-12-02 — the card said "Ready, with gaps — an alert would be delivered
+// today" with no screen online, or with nobody able to send one. An alert
+// needs at least one screen that can receive it and one person who can send
+// it; without either nothing is delivered, so the verdict is NOT_CONFIGURED.
+describe('EmergencyReadinessService — nothing to receive it, or nobody to send it', () => {
+  it('no screen paired → NOT_CONFIGURED', async () => {
+    const { prisma, redis, wsSigner } = makeMocks({ screenCounts: [0, 0, 0] });
+    const r = await new EmergencyReadinessService(prisma, redis, wsSigner).compute('t1');
+    expect(r.items.find((i) => i.key === 'screens')!.status).toBe('missing');
+    expect(r.verdict).toBe('NOT_CONFIGURED');
+  });
+
+  it('screens paired but none online → NOT_CONFIGURED', async () => {
+    const { prisma, redis, wsSigner } = makeMocks({ screenCounts: [5, 0, 0] });
+    const r = await new EmergencyReadinessService(prisma, redis, wsSigner).compute('t1');
+    expect(r.items.find((i) => i.key === 'screens')!.code).toBe('screens.allOffline');
+    expect(r.verdict).toBe('NOT_CONFIGURED');
+  });
+
+  it('nobody can send an alert → NOT_CONFIGURED', async () => {
+    const { prisma, redis, wsSigner } = makeMocks({ staff: 0 });
+    const r = await new EmergencyReadinessService(prisma, redis, wsSigner).compute('t1');
+    expect(r.items.find((i) => i.key === 'staff')!.code).toBe('staff.none');
+    expect(r.verdict).toBe('NOT_CONFIGURED');
+  });
+
+  it('control: one online screen and one sender → NEEDS_ATTENTION, not NOT_CONFIGURED', async () => {
+    const { prisma, redis, wsSigner } = makeMocks({ screenCounts: [3, 1, 1], staff: 1 });
+    const r = await new EmergencyReadinessService(prisma, redis, wsSigner).compute('t1');
+    expect(r.verdict).toBe('NEEDS_ATTENTION');
   });
 });

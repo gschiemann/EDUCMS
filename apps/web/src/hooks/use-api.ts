@@ -54,7 +54,11 @@ import type {
 } from '@cms/api-types';
 
 // ─── Tenant Status ──────────────────────────────────────────────
-export function useTenantStatus() {
+/** The slower fleet-status cadence: the shell's tenant poll, pending assets,
+ *  and (2026-12-09) the Playlists list's screens/groups reads. */
+export const SLOW_POLL_MS = 30_000;
+
+export function useTenantStatus(opts?: { poll?: boolean }) {
   return useQuery({
     queryKey: ['tenant-status'],
     queryFn: () => apiFetch('/tenants'),
@@ -62,7 +66,13 @@ export function useTenantStatus() {
     // messages (the load-bearing path). This poll is a FALLBACK for the
     // rare case a client loses WS. 5s was overkill and was hammering the
     // API on every page because this hook mounts in the global shell.
-    refetchInterval: 30_000,
+    //
+    // 2026-12-09 — TanStack Query runs ONE interval timer PER OBSERVER, so
+    // every component calling this hook with an interval added its own 30s
+    // poll of the same URL. A component mounted next to a poller (the
+    // DashboardLayout shell) passes `poll: false`: it still reads the shared
+    // cache, which the shell's poll keeps fresh, and still refetches on focus.
+    refetchInterval: opts?.poll === false ? false : SLOW_POLL_MS,
     // 2026-06-16 mobile-perf: do NOT poll while the tab/app is backgrounded —
     // it's pure main-thread + battery drain on a phone the operator isn't even
     // looking at, and a poll landing as they tap back in queues the tap. WS is
@@ -75,7 +85,7 @@ export function useTenantStatus() {
 
 // ─── Screen Groups ──────────────────────────────────────────────
 
-export function useScreenGroups(opts?: { enabled?: boolean }) {
+export function useScreenGroups(opts?: { enabled?: boolean; refetchInterval?: number }) {
   return useQuery({
     queryKey: ['screen-groups'],
     enabled: opts?.enabled ?? true,
@@ -87,7 +97,9 @@ export function useScreenGroups(opts?: { enabled?: boolean }) {
     // over to the actual screen to turn it off) still flips the pill
     // without requiring a hard refresh or window-focus event. staleTime
     // 0 so every interval hits the network — fleet state changes fast.
-    refetchInterval: 10_000,
+    // A page that only summarises the fleet passes a slower interval
+    // (Playlists: SLOW_POLL_MS); the default stays 10s.
+    refetchInterval: opts?.refetchInterval ?? 10_000,
     // 2026-06-16 mobile-perf: stop polling a backgrounded tab (drain + tap-
     // queue jank on mobile). The documented "pill flips while the tab isn't
     // focused" intent is preserved by refetchOnWindowFocus — on return we
@@ -188,7 +200,7 @@ export function useUpdateScreenGroup() {
 
 // ─── Screens (individual devices) ───────────────────────────────
 
-export function useScreens(opts?: { enabled?: boolean }) {
+export function useScreens(opts?: { enabled?: boolean; refetchInterval?: number }) {
   return useQuery({
     queryKey: ['screens'],
     enabled: opts?.enabled ?? true,
@@ -204,7 +216,11 @@ export function useScreens(opts?: { enabled?: boolean }) {
     // wire (API-side staleness threshold is 45s). Combined worst case:
     // device dies → server marks OFFLINE on next list call → dashboard
     // picks it up within 10s = ~55s total lag.
-    refetchInterval: 10_000,
+    // A page that only summarises the fleet passes a slower interval
+    // (Playlists: SLOW_POLL_MS); the default stays 10s. Interval timers are
+    // per observer, so a page that mounts with the default elsewhere keeps
+    // its own 10s cadence.
+    refetchInterval: opts?.refetchInterval ?? 10_000,
     // 2026-06-16 mobile-perf: no background-tab polling (see useScreenGroups).
     // Visible = 10s live fleet status; backgrounded = paused; on return =
     // immediate refetch via refetchOnWindowFocus.
@@ -2775,6 +2791,9 @@ export function useConciergeChat() {
         method: 'POST',
         body: JSON.stringify(body),
       }),
+    // 2026-12-05 — the Concierge renders the failure inline; a toast too said it twice and, on a
+    // phone, covered the reply box's controls.
+    meta: { suppressGlobalError: true },
   });
 }
 
@@ -2796,6 +2815,7 @@ export function useConciergeUrlReference(canvas?: { w: number; h: number } | nul
           ),
         ),
       }),
+    meta: { suppressGlobalError: true }, // inline error in the Concierge (see useConciergeChat)
   });
 }
 
@@ -2814,6 +2834,7 @@ export function useConciergeImageReference() {
         body: fd,
       });
     },
+    meta: { suppressGlobalError: true }, // inline error in the Concierge (see useConciergeChat)
   });
 }
 
@@ -3965,6 +3986,14 @@ export interface AlertEmailPrefs {
   locale: 'en' | 'es' | 'zh' | null;
   /** Only administrators receive alert emails. */
   eligible: boolean;
+  /**
+   * The sender's resolved mode (2026-12-05). Only `on` emails customers; in
+   * `shadow` (the default) and `off` nobody on the customer side gets one.
+   * Optional so an API that predates the field still parses — the card reads
+   * a missing `live` as not live.
+   */
+  mode?: 'off' | 'shadow' | 'on';
+  live?: boolean;
 }
 
 export function useAlertEmailPrefs() {

@@ -42,13 +42,33 @@ function mockApi(users: unknown[], overrides: Record<string, unknown> = {}) {
   });
 }
 
+/**
+ * 2026-12-04 (redesign, F-30) — a person's actions sit under the row's one
+ * "Manage" button. These tests are about the actions, so every row is opened
+ * first; the closed row is pinned in PeopleAccessEditor.test.tsx.
+ */
+let rowOpener: MutationObserver | null = null;
+afterEach(() => { rowOpener?.disconnect(); rowOpener = null; });
+
+function openAllRows() {
+  for (const b of screen.queryAllByTestId(/^people-row-menu-/)) {
+    if (b.getAttribute('aria-expanded') !== 'true') fireEvent.click(b);
+  }
+}
+
 function renderEditor() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={qc}>
       <PeopleAccessEditor ssoManageable ssoHref="/t1/settings/people/sso" securityHref="/t1/account" />
     </QueryClientProvider>,
   );
+  // Rows arrive after the first render; open each as it appears.
+  openAllRows();
+  rowOpener?.disconnect();
+  rowOpener = new MutationObserver(() => openAllRows());
+  rowOpener.observe(document.body, { childList: true, subtree: true });
+  return view;
 }
 
 /** The <li> that holds a given member's row. */
@@ -83,8 +103,9 @@ it('hides every lifecycle control on a PEER row and on the caller’s own row', 
   // A junior row keeps all three actions and an editable role.
   const junior = rowFor('jr@x.edu');
   expect(within(junior).getByRole('combobox')).toBeEnabled();
-  // 2FA policy, locations & screens (2026-10-11), change email (2026-10-10), disable, remove.
-  expect(within(junior).getAllByRole('button').length).toBe(5);
+  // "Manage" (2026-12-04), then under it: 2FA policy, locations & screens
+  // (2026-10-11), change email (2026-10-10), disable, remove.
+  expect(within(junior).getAllByRole('button').length).toBe(6);
 });
 
 it('never offers SUPER_ADMIN in the invite role picker', async () => {
@@ -95,6 +116,102 @@ it('never offers SUPER_ADMIN in the invite role picker', async () => {
   const values = Array.from(select.querySelectorAll('option')).map((o) => (o as HTMLOptionElement).value);
   expect(values).not.toContain('SUPER_ADMIN');
   expect(values).toContain('CONTRIBUTOR');
+});
+
+// The API lets a caller assign only roles strictly below their own rank
+// (apps/api/src/auth/role-assignment.ts). The pickers offer exactly that.
+describe('role pickers offer only what the caller can grant', () => {
+  const optionValues = (select: HTMLElement) =>
+    Array.from(select.querySelectorAll('option')).map((o) => (o as HTMLOptionElement).value);
+
+  it('an organization owner is not offered their own rank when inviting', async () => {
+    mockApi([JUNIOR]);
+    renderEditor();
+    fireEvent.click(screen.getByRole('button', { name: /invite user/i }));
+    expect(optionValues(await screen.findByLabelText('Role'))).toEqual(['SCHOOL_ADMIN', 'CONTRIBUTOR', 'RESTRICTED_VIEWER']);
+  });
+
+  it('a location admin is offered Editor and Viewer only', async () => {
+    caller = { id: 'me', role: 'SCHOOL_ADMIN', tenantVertical: 'K12' };
+    mockApi([JUNIOR]);
+    renderEditor();
+    fireEvent.click(screen.getByRole('button', { name: /invite user/i }));
+    expect(optionValues(await screen.findByLabelText('Role'))).toEqual(['CONTRIBUTOR', 'RESTRICTED_VIEWER']);
+  });
+
+  it('a member row offers only grantable roles and still shows its own value', async () => {
+    mockApi([ME, PEER, JUNIOR]);
+    renderEditor();
+    await screen.findByText('jr@x.edu');
+    expect(optionValues(within(rowFor('jr@x.edu')).getByRole('combobox'))).toEqual(['SCHOOL_ADMIN', 'CONTRIBUTOR', 'RESTRICTED_VIEWER']);
+    const peer = within(rowFor('peer@x.edu')).getByRole('combobox');
+    expect(peer).toHaveValue('DISTRICT_ADMIN');
+    expect(peer).toBeDisabled();
+  });
+
+  it('a rank refusal from the API reads as a sentence, never the server text', async () => {
+    apiFetch.mockImplementation(async (path: string) => {
+      if (path === '/users') return [JUNIOR];
+      if (path === '/tenants/me/content-approval') return { enabled: false };
+      if (path === '/invites') {
+        const err: Error & { status?: number } = new Error("Your role (DISTRICT_ADMIN) cannot assign role 'DISTRICT_ADMIN'. Allowed: SCHOOL_ADMIN");
+        err.status = 403;
+        throw err;
+      }
+      return {};
+    });
+    renderEditor();
+    fireEvent.click(screen.getByRole('button', { name: /invite user/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /email invite link/i }));
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'new@x.edu' } });
+    fireEvent.click(screen.getByRole('button', { name: /^invite$/i }));
+    expect(await screen.findByText('You can only give a role below your own. Choose another role.')).toBeInTheDocument();
+    expect(screen.queryByText(/DISTRICT_ADMIN/)).toBeNull();
+  });
+});
+
+// The platform operator's role is not a customer's: it is never listed to a
+// customer, and the page names each role one way.
+describe('role names on the People page', () => {
+  it('a customer never sees the platform role in the filter or the roles list', async () => {
+    mockApi([ME, JUNIOR]);
+    renderEditor();
+    await screen.findByText('jr@x.edu');
+    const filter = screen.getByLabelText('Filter by role');
+    const values = Array.from(filter.querySelectorAll('option')).map((o) => (o as HTMLOptionElement).value);
+    expect(values).not.toContain('SUPER_ADMIN');
+    expect(screen.queryByText('Platform Admin')).toBeNull();
+    expect(screen.queryByText(/Platform owner/)).toBeNull();
+  });
+
+  it('the platform role is listed to a caller who holds it', async () => {
+    caller = { id: 'me', role: 'SUPER_ADMIN', tenantVertical: 'K12' };
+    mockApi([JUNIOR]);
+    renderEditor();
+    await screen.findByText('jr@x.edu');
+    const filter = screen.getByLabelText('Filter by role');
+    expect(Array.from(filter.querySelectorAll('option')).map((o) => (o as HTMLOptionElement).value)).toContain('SUPER_ADMIN');
+  });
+
+  it('the page names each role the way its role menus do, in every language', () => {
+    // The role labels are Super Admin / Admin / Editor / Viewer
+    // (i18n/vertical-copy.ts); the page's own sentences used to call the
+    // top role "organization admin(istrator)" and the Editor "Contributor".
+    const catalogs = {
+      en: [/organization admin/i, /contributor/i],
+      es: [/administrador(es)? de la organización/i, /colaborador/i],
+      zh: [/组织管理员/, /贡献者/],
+    } as const;
+    for (const [locale, banned] of Object.entries(catalogs)) {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const people = require(`../../../../i18n/messages/${locale}.json`).settings.cc.people;
+      // The sentences only — role ids such as CONTRIBUTOR are keys, not copy.
+      const values = (o: unknown): string[] =>
+        typeof o === 'string' ? [o] : o && typeof o === 'object' ? Object.values(o).flatMap(values) : [];
+      const text = values(people).join('\n');
+      for (const re of banned) expect({ locale, match: text.match(re)?.[0] ?? null }).toEqual({ locale, match: null });
+    }
+  });
 });
 
 it('shows the copyable accept link when the API reports email was not delivered', async () => {
@@ -110,7 +227,7 @@ it('shows the copyable accept link when the API reports email was not delivered'
   fireEvent.click(screen.getByRole('button', { name: /invite user/i }));
   fireEvent.click(await screen.findByRole('button', { name: /email invite link/i }));
   fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'new@x.edu' } });
-  fireEvent.click(screen.getByRole('button', { name: /^add user$/i }));
+  fireEvent.click(screen.getByRole('button', { name: /^invite$/i }));
 
   const field = await screen.findByLabelText('Invitation accept link');
   expect(field).toHaveValue('https://app.example/accept/tok123');
@@ -133,7 +250,7 @@ it('reports a real invite as sent AND keeps the one-time link on screen', async 
   fireEvent.click(screen.getByRole('button', { name: /invite user/i }));
   fireEvent.click(await screen.findByRole('button', { name: /email invite link/i }));
   fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'new@x.edu' } });
-  fireEvent.click(screen.getByRole('button', { name: /^add user$/i }));
+  fireEvent.click(screen.getByRole('button', { name: /^invite$/i }));
 
   await screen.findByText('Invitation sent to new@x.edu.');
   expect(screen.getByLabelText('Invitation accept link')).toHaveValue('https://app.example/accept/tok123');
@@ -233,14 +350,39 @@ it('stacks a row — who, then role + badges, then a wrapping actions row — so
   expect(document.querySelector('table')).toBeNull();
   expect(row.className).not.toMatch(/grid-cols/);
   const blocks = Array.from(row.children) as HTMLElement[];
-  // Line 1: the person. Line 2: role select + badges. Line 3: actions.
+  // Line 1: the person. Line 2: role select, status, "Manage". Under it (the
+  // row is opened by renderEditor): sign-in methods, then the actions.
   expect(within(blocks[0]).getAllByText('jr@x.edu').length).toBeGreaterThan(0);
   expect(within(blocks[1]).getByRole('combobox')).toBeInTheDocument();
   expect(within(blocks[1]).getByText('Active')).toBeInTheDocument();
+  expect(within(blocks[1]).getByRole('button', { name: 'Manage jr@x.edu' })).toHaveAttribute('aria-expanded', 'true');
   const actions = within(row).getByRole('group', { name: 'Actions for jr@x.edu' });
-  expect(actions).toBe(blocks[2]);
+  expect(blocks[2]).toContainElement(actions);
   expect(actions.className).toContain('flex-wrap');
   expect(within(actions).queryByText('Active')).toBeNull();
+});
+
+// 2026-12-04 (redesign, F-30) — a closed row is who, role, status and one button.
+it('a row shows one button until it is opened; the actions and the sign-in methods are under it', async () => {
+  mockApi([JUNIOR]);
+  renderEditor();
+  await screen.findByText('jr@x.edu');
+  const row = rowFor('jr@x.edu');
+  const manage = within(row).getByRole('button', { name: 'Manage jr@x.edu' });
+  // renderEditor opened it; close it to see the row as an admin first meets it.
+  fireEvent.click(manage);
+  rowOpener?.disconnect();
+  expect(manage).toHaveAttribute('aria-expanded', 'false');
+  expect(within(row).getAllByRole('button')).toEqual([manage]);
+  expect(within(row).queryByRole('group', { name: 'Actions for jr@x.edu' })).toBeNull();
+  expect(within(row).queryByTestId('people-remove-user')).toBeNull();
+  expect(within(row).getByText('Active')).toBeInTheDocument();
+  expect(within(row).queryByText('Not set up')).toBeNull();
+
+  fireEvent.click(manage);
+  expect(manage).toHaveAttribute('aria-expanded', 'true');
+  expect(within(row).getByTestId('people-remove-user')).toBeInTheDocument();
+  expect(within(row).getByText('Not set up')).toBeInTheDocument();
 });
 
 it('filters by search text and by account status', async () => {
@@ -283,7 +425,8 @@ it('states the MFA policy count and points personal enrollment at My account', a
 it('shows the organization as ENFORCING when the tenant says so, and offers to make it optional', async () => {
   mockApi([JUNIOR], { '/tenants': { id: 't1', mfaEnforced: true, mfaEnforcedEffective: true } });
   renderEditor();
-  expect(await screen.findByText('Two-factor required')).toBeInTheDocument();
+  // The pill is one word (2026-12-04); the section heading says what it is about.
+  await waitFor(() => expect(screen.getByTestId('mfa-enforce-state')).toHaveTextContent('Required'));
   expect(screen.getByRole('button', { name: 'Make two-factor optional' })).toBeEnabled();
 });
 
@@ -292,7 +435,7 @@ it('shows OPTIONAL for a tenant that never stated a preference (the new-customer
   // "optional", which is the whole operator decision.
   mockApi([JUNIOR], { '/tenants': { id: 't1', mfaEnforced: null, mfaEnforcedEffective: false } });
   renderEditor();
-  expect(await screen.findByText('Two-factor optional')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByTestId('mfa-enforce-state')).toHaveTextContent('Optional'));
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Require two-factor' })).toBeEnabled(),
   );
@@ -308,14 +451,16 @@ it('never claims "optional" before the answer has arrived', async () => {
   );
   renderEditor();
   await screen.findByText('jr@x.edu');
-  expect(screen.queryByText('Two-factor optional')).toBeNull();
+  expect(screen.getByTestId('mfa-enforce-state')).not.toHaveTextContent('Optional');
+  expect(screen.getByTestId('mfa-enforce-state')).not.toHaveTextContent('Required');
   expect(screen.getByRole('button', { name: 'Require two-factor' })).toBeDisabled();
 });
 
 it('resolves LOCALLY when an older API build omits the derived field', async () => {
   mockApi([JUNIOR], { '/tenants': { id: 't1', mfaEnforced: true } });
   renderEditor();
-  expect(await screen.findByText('Two-factor required')).toBeInTheDocument();
+  // The pill is one word (2026-12-04); the section heading says what it is about.
+  await waitFor(() => expect(screen.getByTestId('mfa-enforce-state')).toHaveTextContent('Required'));
 });
 
 it('PUTs the new posture and never shows success optimistically', async () => {
@@ -347,10 +492,11 @@ it('a SCHOOL_ADMIN can READ the setting but cannot flip it', async () => {
   caller = { id: 'me', role: 'SCHOOL_ADMIN', tenantVertical: 'K12' };
   mockApi([JUNIOR], { '/tenants': { id: 't1', mfaEnforced: true, mfaEnforcedEffective: true } });
   renderEditor();
-  expect(await screen.findByText('Two-factor required')).toBeInTheDocument();
+  // The pill is one word (2026-12-04); the section heading says what it is about.
+  await waitFor(() => expect(screen.getByTestId('mfa-enforce-state')).toHaveTextContent('Required'));
   expect(screen.getByRole('button', { name: 'Make two-factor optional' })).toBeDisabled();
   expect(
-    screen.getAllByText('Only an organization administrator can change this for the whole organization.').length,
+    screen.getAllByText('Only a Super Admin can change this for the whole organization.').length,
   ).toBeGreaterThan(0);
 });
 
@@ -406,11 +552,11 @@ it('offers the reset only on a row with a factor to remove, and never on a peer 
 
   // Nothing to reset → no action (the server would do nothing).
   expect(within(rowFor('jr@x.edu')).queryByRole('button', { name: 'Reset 2FA' })).toBeNull();
-  // 2FA policy, locations & screens (2026-10-11), change email, disable, remove.
-  expect(within(rowFor('jr@x.edu')).getAllByRole('button').length).toBe(5);
+  // "Manage", then 2FA policy, locations & screens (2026-10-11), change email, disable, remove.
+  expect(within(rowFor('jr@x.edu')).getAllByRole('button').length).toBe(6);
 
-  // Enrolled AND manageable → the fourth action appears.
-  expect(within(rowFor('totp@x.edu')).getAllByRole('button').length).toBe(6);
+  // Enrolled AND manageable → one more action appears.
+  expect(within(rowFor('totp@x.edu')).getAllByRole('button').length).toBe(7);
 
   // A PEER is enrolled but not manageable; so is the caller's own row (ME is
   // mfaEnrolled). Neither may be reset from here — the server would refuse.
@@ -553,4 +699,20 @@ it('the two-factor count says Loading — never "0 of 0" — until the roster ar
   expect(count).not.toHaveTextContent('0 of 0');
   release([ME, PEER]);
   await waitFor(() => expect(screen.getByTestId('people-mfa-count')).toHaveTextContent('1 of 2 accounts'));
+});
+
+// 2026-12-04 (review) — required but not set up is said on the closed row.
+it('a closed row marks a person who must use two-step and has not set it up', async () => {
+  mockApi([{ ...JUNIOR, mfaRequired: true }, { ...JUNIOR, id: 'ok', email: 'ok@x.edu' }]);
+  renderEditor();
+  await screen.findByText('jr@x.edu');
+  rowOpener?.disconnect();
+  for (const b of screen.queryAllByTestId(/^people-row-menu-/)) {
+    if (b.getAttribute('aria-expanded') === 'true') fireEvent.click(b);
+  }
+  const mark = screen.getByTestId('people-row-two-step-missing-jr');
+  expect(mark).toHaveTextContent('Unprotected');
+  expect(mark).toHaveTextContent('Two-step sign-in is required for this person and is not set up yet.');
+  // Not required of them: no mark.
+  expect(screen.queryByTestId('people-row-two-step-missing-ok')).toBeNull();
 });

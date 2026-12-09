@@ -117,7 +117,7 @@ describe('Connections rows', () => {
     renderPage();
     expect(within(rowFor('Your AI key')).getByText('Connected')).toBeInTheDocument();
     expect(within(rowFor('Custom HLS Stream')).getByText('Not set up')).toBeInTheDocument();
-    expect(within(rowFor('Square')).getByText('Needs attention')).toBeInTheDocument();
+    expect(within(rowFor('Square')).getByText('Attention')).toBeInTheDocument();
     expect(within(rowFor('Toast')).getByText('Not set up')).toBeInTheDocument();
   });
 
@@ -149,12 +149,20 @@ describe('Connections rows', () => {
     expect(screen.getByTestId('connections-not-listed')).toHaveTextContent(/Netflix, Hulu, Disney\+/);
     expect(screen.queryByText('Hulu · Netflix · Disney+ · Max')).toBeNull();
   });
+
+  it('says in one line that sponsor and ad tools are not available yet', () => {
+    renderPage();
+    const line = screen.getByTestId('connections-sponsors');
+    expect(line).toHaveTextContent('Sponsor and ad tools are not available yet.');
+    expect(line).toHaveAttribute('id', 'connections-sponsors');
+  });
 });
 
 describe('filters', () => {
   it('filters by state', () => {
     renderPage();
-    fireEvent.click(screen.getByRole('button', { name: 'Needs attention' }));
+    // The status filter is one select (2026-12-04), not a strip of pills.
+    fireEvent.change(screen.getByTestId('connections-state-filter'), { target: { value: 'attention' } });
     expect(screen.getByText('Square')).toBeInTheDocument();
     expect(screen.queryByText('Custom HLS Stream')).toBeNull();
     expect(screen.queryByText('Your AI key')).toBeNull();

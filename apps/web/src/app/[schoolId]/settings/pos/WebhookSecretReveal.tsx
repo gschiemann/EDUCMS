@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Copy, KeyRound } from 'lucide-react';
+import { Button, TextInput } from '@/components/settings/shell/kit';
 
 /**
  * Shows a newly issued custom-webhook secret exactly once, right after the
@@ -26,36 +27,27 @@ export function WebhookSecretReveal({ secret, onDone }: { secret: string; onDone
 
   return (
     <div className="space-y-3" data-testid="webhook-secret-reveal">
-      <p className="font-bold text-slate-800 flex items-center gap-1.5">
-        <KeyRound className="w-4 h-4" /> {t('billingCommerce.webhookSecretIssuedTitle')}
+      <p className="text-[13px] font-semibold text-slate-900 flex items-center gap-1.5">
+        <KeyRound className="w-4 h-4" aria-hidden /> {t('billingCommerce.webhookSecretIssuedTitle')}
       </p>
-      <p className="text-xs text-slate-600">{t('billingCommerce.webhookSecretIssuedBody')}</p>
+      <p className="text-[12px] text-slate-600">{t('billingCommerce.webhookSecretIssuedBody')}</p>
       <div className="flex items-center gap-2">
-        <input
+        <TextInput
           spellCheck={false}
           readOnly
           value={secret}
           aria-label={t('billingCommerce.webhookSecretIssuedTitle')}
           onFocus={(e) => e.currentTarget.select()}
-          className="flex-1 min-w-0 px-3 py-2 text-xs font-mono rounded-lg border border-slate-200 bg-slate-50"
+          className="flex-1 min-w-0 font-mono bg-slate-50"
         />
-        <button
-          type="button"
-          onClick={copy}
-          className="px-3 py-2 text-xs font-bold rounded-lg border border-slate-200 hover:bg-slate-50 inline-flex items-center gap-1"
-        >
-          <Copy className="w-3 h-3" />
+        <Button icon={Copy} onClick={copy}>
           {copied ? t('billingCommerce.webhookSecretCopied') : t('billingCommerce.webhookSecretCopy')}
-        </button>
+        </Button>
       </div>
       <div className="flex justify-end">
-        <button
-          type="button"
-          onClick={onDone}
-          className="px-4 py-2 text-sm font-bold rounded-lg bg-amber-600 text-white hover:bg-amber-700"
-        >
+        <Button variant="primary" onClick={onDone}>
           {t('billingCommerce.webhookSecretSavedDone')}
-        </button>
+        </Button>
       </div>
     </div>
   );

@@ -61,3 +61,41 @@ it('the summary card lists drill content on a separate, ungraded line', async ()
   expect(line).toHaveTextContent('Drill content (not graded):');
   expect(screen.getByText('Screens online:')).toBeInTheDocument();
 });
+
+// 2026-12-02 — "Ready, with gaps — an alert would be delivered today" was
+// printed with no screen online, or nobody able to send. The card reads those
+// as Not ready whatever verdict word arrives, and never prints "would be
+// delivered" without at least one online screen and one sender.
+describe('the verdict never claims delivery without a screen and a sender', () => {
+  const renderCard = (r: ReadinessReport) => {
+    apiFetch.mockResolvedValue(r);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <EmergencyReadinessCard />
+      </QueryClientProvider>,
+    );
+  };
+  const withItems = (items: ReadinessReport['items']): ReadinessReport => ({ ...report, verdict: 'NEEDS_ATTENTION', items });
+  const screensItem = (status: 'ok' | 'warn' | 'missing', code: string) =>
+    ({ key: 'screens', status, code, label: 'Screens online', detail: '', fixHint: '', params: { total: 4, online: status === 'missing' ? 0 : 2, fresh: 0 } });
+  const staffItem = (status: 'ok' | 'warn' | 'missing', code: string, count: number) =>
+    ({ key: 'staff', status, code, label: 'People', detail: '', fixHint: '', params: { count } });
+
+  it('no screen online → Not ready, no "would be delivered"', async () => {
+    renderCard(withItems([screensItem('missing', 'screens.allOffline'), staffItem('ok', 'staff.ok', 3)]));
+    expect(await screen.findByText('Not ready')).toBeInTheDocument();
+    expect(screen.queryByText(/would be delivered/)).toBeNull();
+  });
+
+  it('nobody can send → Not ready, no "would be delivered"', async () => {
+    renderCard(withItems([screensItem('ok', 'screens.ok'), staffItem('missing', 'staff.none', 0)]));
+    expect(await screen.findByText('Not ready')).toBeInTheDocument();
+    expect(screen.queryByText(/would be delivered/)).toBeNull();
+  });
+
+  it('control: an online screen and a sender, with gaps → Ready, with gaps', async () => {
+    renderCard(withItems([screensItem('warn', 'screens.someOffline'), staffItem('warn', 'staff.one', 1)]));
+    expect(await screen.findByText('Ready, with gaps')).toBeInTheDocument();
+    expect(screen.getByText(/would be delivered/)).toBeInTheDocument();
+  });
+});

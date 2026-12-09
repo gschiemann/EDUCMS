@@ -19,6 +19,7 @@
  * RE-READS `/tenants` before the form goes pristine, so "saved" always means
  * the server said so.
  */
+import { useSingleLocation } from '@/components/settings/shell/inside-shell';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
@@ -35,8 +36,6 @@ import {
 } from '@cms/api-types';
 import { AddressAutocomplete } from '@/components/ui/AddressAutocomplete';
 import { describeTimeZone, localTimeIn, timeZoneOptions } from '@/lib/time-zone-label';
-import { LedPosterStandardCard } from '../LedPosterStandardCard';
-import { ScreenPinCard } from '../ScreenPinCard';
 import { isCcOrgAdmin, useLastChange, useTenantChildren } from '@/hooks/use-settings-cc';
 import { SettingsPageFrame } from '../shell/SettingsPageFrame';
 import {
@@ -59,6 +58,7 @@ interface TenantRow {
 
 export function SettingsOrganizationPage() {
   const t = useTranslations();
+  const singleLocation = useSingleLocation();
   const { locale } = useLocaleSwitch();
   const qc = useQueryClient();
   const role = useUIStore((s) => s.user?.role as string | undefined);
@@ -204,6 +204,8 @@ export function SettingsOrganizationPage() {
   // the hook order never changes (rules-of-hooks).
   const context = useMemo(() => (
     <>
+      {/* One location, nothing above or under it: "applies to N locations" says nothing. */}
+      {!singleLocation && (
       <ContextModule
         label={t('settings.cc.organization.appliesTo')}
         title={serverName || '—'}
@@ -212,6 +214,7 @@ export function SettingsOrganizationPage() {
           ? t('settings.cc.organization.appliesToBody', { count: locationCount })
           : t('settings.cc.organization.appliesToUnknown')}
       </ContextModule>
+      )}
       <ContextModule label={t('settings.cc.organization.vocabTitle')} title={localizedVerticalIndustry(locale, vertical)}>
         <span className="block">{t('settings.cc.organization.vocabAccount', { value: copy.orgSingular })}</span>
         <span className="block">{t('settings.cc.organization.vocabTop', { value: copy.groupSingular })}</span>
@@ -233,7 +236,7 @@ export function SettingsOrganizationPage() {
     // `t` is deliberately out of the deps — see OverviewPage; `locale` is
     // the dependency that actually changes when the language does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  ), [locale, serverName, children.isSuccess, locationCount, vertical, copy.orgSingular, copy.groupSingular, lastChangeRow]);
+  ), [locale, serverName, children.isSuccess, locationCount, singleLocation, vertical, copy.orgSingular, copy.groupSingular, lastChangeRow]);
 
   const saveState = useMemo(
     () => ({ dirty: dirtyFields, saving, onSave: save, onDiscard: discard }),
@@ -245,7 +248,6 @@ export function SettingsOrganizationPage() {
       { label: t('settings.cc.organization.nameLabel'), anchor: 'cc-org-identity' },
       { label: t('settings.cc.organization.addressLabel'), anchor: 'cc-org-identity' },
       { label: t('settings.cc.organization.industryTitle'), anchor: 'cc-org-industry', keywords: ['vertical'] },
-      { label: t('settings.cc.organization.defaultsTitle'), anchor: 'cc-org-defaults', keywords: ['led', 'poster'] },
     ],
     // `t` omitted deliberately (see the context memo above).
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -284,6 +286,9 @@ export function SettingsOrganizationPage() {
           </div>
 
           <EditorHead
+            // The organization's own name: the one page lead that says
+            // something the tab name ("Profile") does not.
+            showTitle
             icon={Building2}
             title={serverName || t('settings.shell.sections.organization.label')}
             description={localizedVerticalIndustry(locale, vertical)}
@@ -306,7 +311,7 @@ export function SettingsOrganizationPage() {
                   value={nameValue}
                   onChange={(e) => setName(e.target.value)}
                   maxLength={ORGANIZATION_NAME_MAX_LENGTH}
-                  className="w-full min-h-[42px] px-3 rounded-[9px] border border-slate-200 bg-white text-[13px] text-slate-900 focus:outline-none focus:ring-2 focus:ring-offset-1"
+                  className="w-full min-h-[44px] px-3 rounded-[9px] border border-slate-200 bg-white text-[13px] text-slate-900 focus:outline-none focus:ring-2 focus:ring-offset-1"
                 />
                 {urlKept === 'sso' ? (
                   <p role="status" className="mt-1 text-[12px] text-slate-500">
@@ -349,7 +354,7 @@ export function SettingsOrganizationPage() {
                   id="cc-org-timezone"
                   value={timezoneValue}
                   onChange={(e) => setTimezone(e.target.value)}
-                  className="w-full min-h-[42px] px-3 rounded-[9px] border border-slate-200 bg-white text-[13px] text-slate-900 focus:outline-none focus:ring-2 focus:ring-offset-1"
+                  className="w-full min-h-[44px] px-3 rounded-[9px] border border-slate-200 bg-white text-[13px] text-slate-900 focus:outline-none focus:ring-2 focus:ring-offset-1"
                 >
                   <option value="">
                     {tenant?.timeZoneAuto
@@ -394,7 +399,7 @@ export function SettingsOrganizationPage() {
                     const next = e.target.value;
                     if (isVertical(next) && next !== vertical) setPendingVertical(next);
                   }}
-                  className="w-full min-h-[42px] px-3 rounded-[9px] border border-slate-200 bg-white text-[13px] text-slate-900 focus:outline-none focus:ring-2 focus:ring-offset-1"
+                  className="w-full min-h-[44px] px-3 rounded-[9px] border border-slate-200 bg-white text-[13px] text-slate-900 focus:outline-none focus:ring-2 focus:ring-offset-1"
                 >
                   {/* QSR and RESTAURANT read identically in the picker; the
                       full-service entry stays hidden unless already selected. */}
@@ -409,16 +414,8 @@ export function SettingsOrganizationPage() {
             )}
           </EditorSection>
 
-          {/* 3 — Organization defaults --------------------------------- */}
-          <EditorSection
-            id="cc-org-defaults"
-            title={t('settings.cc.organization.defaultsTitle')}
-            description={t('settings.cc.organization.defaultsDesc')}
-          >
-            <LedPosterStandardCard />
-            {/* 2026-11-09 — the optional screen PIN for the on-screen Unpair. */}
-            <ScreenPinCard />
-          </EditorSection>
+          {/* The Screen PIN and LED poster defaults moved to Organization →
+              Screens (redesign R6, 2026-12-04). */}
 
           {/* High-impact confirmation (§13.3): names the scope and lists the
               changes we can actually prove, then reloads. */}
@@ -461,7 +458,7 @@ export function SettingsOrganizationPage() {
                     type="button"
                     onClick={() => setPendingVertical(null)}
                     disabled={verticalBusy}
-                    className="min-h-[42px] px-3.5 rounded-[10px] border border-slate-200 text-[13px] font-medium text-slate-700 hover:bg-slate-50"
+                    className="min-h-[44px] px-3.5 rounded-[10px] border border-slate-200 text-[13px] font-medium text-slate-700 hover:bg-slate-50"
                   >
                     {t('settings.common.cancel')}
                   </button>
@@ -470,8 +467,7 @@ export function SettingsOrganizationPage() {
                     autoFocus
                     onClick={() => commitVertical(pendingVertical)}
                     disabled={verticalBusy}
-                    className="min-h-[42px] px-3.5 rounded-[10px] text-[13px] font-medium text-[var(--brand-primary-ink)] disabled:opacity-60"
-                    style={{ background: 'var(--brand-primary)' }}
+                    className="min-h-[44px] px-3.5 rounded-[10px] text-[13px] font-medium bg-[var(--settings-primary,var(--brand-primary))] text-[var(--settings-primary-ink,var(--brand-primary-ink))] disabled:opacity-60"
                   >
                     {verticalBusy ? t('settings.common.saving') : t('settings.cc.organization.industryConfirmCta')}
                   </button>

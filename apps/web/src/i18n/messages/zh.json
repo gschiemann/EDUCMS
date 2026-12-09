@@ -19,12 +19,13 @@
     "account": "我的账户",
     "more": "更多",
     "mainMenu": "主菜单",
-    "media": "媒体",
+    "media": "素材",
     "mySubmissions": "我的提交",
     "help": "帮助与支持",
     "ownerConsole": "所有者控制台",
     "broadcast": "紧急广播",
-    "classicNavigation": "使用经典导航"
+    "classicNavigation": "使用经典导航",
+    "primaryNavigation": "主导航"
   },
   "toolbar": {
     "backToDashboard": "返回控制面板",
@@ -98,15 +99,15 @@
       "sendingTo": "正在发送：{summary}…"
     },
     "overlay": {
-      "srAlert": "紧急状态已激活。所有屏幕已锁定并显示紧急覆盖广播，常规排程已暂停。若要恢复常规排程，请输入 CLEAR 并授权解除信号。",
+      "srAlert": "紧急状态已激活。紧急警报已发送到所有屏幕，常规排程已暂停。若要恢复常规排程，请输入 CLEAR 并授权解除信号。",
       "title": "紧急状态已激活",
-      "desc": "所有屏幕已锁定并显示紧急覆盖广播，常规排程已暂停。",
+      "desc": "紧急警报已发送到所有屏幕，常规排程已暂停。",
       "authLabel": "解除授权",
       "authHint": "若要恢复常规排程，请输入 <b>CLEAR</b> 并授权解除信号。",
       "placeholder": "输入 CLEAR",
       "submitting": "正在提交…",
       "terminate": "结束紧急状态（解除警报）",
-      "descScoped": "部分屏幕正在显示紧急警报，其他屏幕照常播放。",
+      "descScoped": "紧急警报已发送到部分屏幕，其他屏幕照常播放。",
       "srAlertScoped": "部分屏幕处于紧急状态。要结束警报，请选择该警报，输入 CLEAR 并授权解除信号。",
       "alertsTitle": "当前警报",
       "chooseAlert": "选择要结束的警报",
@@ -142,7 +143,7 @@
       "authorized": "已授权",
       "title": "紧急触发",
       "holdHint": "长按任意按钮 3 秒即可广播。",
-      "buttonAria": "触发{type}紧急警报。长按 3 秒即可广播。",
+      "buttonAria": "触发{type}紧急警报。长按 3 秒即可广播，或激活后在第二步确认。",
       "holding": "继续按住…",
       "errNoToken": "缺少登录凭证，请重新登录。",
       "errNoSchool": "缺少学校标识，请重新登录。",
@@ -339,7 +340,7 @@
       "endBody": "只有此警报中的屏幕会恢复正常，其他警报保持不变。",
       "holdToEnd": "按住以发送解除警报",
       "holdToEndHint": "按住 3 秒。",
-      "holdToEndAria": "为{label}发送解除警报。按住 3 秒。",
+      "holdToEndAria": "为{label}发送解除警报。按住 3 秒，或激活后在第二步确认。",
       "ending": "正在发送解除警报…",
       "endFailed": "解除警报未发送——警报仍显示在屏幕上。{error}",
       "ended": "已发送解除警报：{label}",
@@ -373,7 +374,7 @@
       "badge": "演习",
       "panicTitle": "演习触发",
       "panicHint": "演习模式——按住任意按钮 3 秒即可开始演练。屏幕将显示“演习”。",
-      "buttonAria": "开始{type}演习。按住 3 秒以发送。",
+      "buttonAria": "开始{type}演习。按住 3 秒以发送，或激活后在第二步确认。",
       "broadcasted": "演习已开始",
       "announceSending": "正在开始演习：{summary}。",
       "announceSent": "演习已开始：{summary}。",
@@ -381,14 +382,39 @@
       "announceModeDrill": "演习模式。下一条警报将是演练。",
       "announceModeLive": "真实模式。下一条警报将是真实紧急情况。",
       "overlayTitle": "演习进行中",
-      "overlayDesc": "屏幕正在显示带有“演习”横幅的演习内容。这是演练，不是真实紧急情况。",
-      "overlaySr": "紧急演习进行中。屏幕正在显示演习内容。要结束演习，请输入 CLEAR 并授权解除警报。",
+      "overlayDesc": "演习内容已发送到屏幕，并带有“演习”横幅。这是演练，不是真实紧急情况。",
+      "overlaySr": "紧急演习进行中。演习内容已发送到屏幕。要结束演习，请输入 CLEAR 并授权解除警报。",
       "terminate": "结束演习（解除警报）",
       "playerBanner": "演习 — 这是演习",
       "playerBannerSub": "演练 · 并非真实紧急情况",
       "inProgress": "演习进行中",
       "viewDrill": "查看演习",
-      "dashboardDesc": "屏幕正在显示带有“演习”横幅的演习内容。仅为演练，不是真实紧急情况。"
+      "dashboardDesc": "演习内容已发送到屏幕，并带有“演习”横幅。仅为演练，不是真实紧急情况。",
+      "confirmAria": "输入 {word} 以确认，然后按回车键或点击开始演习按钮。"
+    },
+    "holdAlt": {
+      "titleLive": "发送此警报？",
+      "titleDrill": "开始此演习？",
+      "titleEnd": "结束此警报？",
+      "bodyLive": "{summary}。在您按下“发送警报”之前不会发送任何内容。此步骤代替按住按钮 3 秒。",
+      "bodyDrill": "{summary}。屏幕将显示“演习”。在您按下“开始演习”之前不会发送任何内容。此步骤代替按住按钮 3 秒。",
+      "bodyEnd": "{label}。在您按下“发送解除警报”之前，警报将保持开启。此步骤代替按住按钮 3 秒。",
+      "waiting": "确认按钮将在 3 秒后解锁。",
+      "ready": "已就绪。请确认以继续，或点击取消。",
+      "sendLive": "发送警报",
+      "startDrill": "开始演习",
+      "sendAllClear": "发送解除警报",
+      "cancel": "取消",
+      "cancelled": "已取消。未发送任何内容。",
+      "expired": "未发送。确认窗口在 30 秒无响应后已关闭。",
+      "endCancelled": "已取消。警报仍在进行。",
+      "endExpired": "警报仍在进行。确认窗口在 30 秒无响应后已关闭。"
+    },
+    "delivery": {
+      "sentConfirmed": "已发送到 {total} 块屏幕 · {confirmed} 块已确认正在显示",
+      "sentUnknown": "已发送到 {total} 块屏幕",
+      "sentNone": "没有屏幕设置为接收此警报",
+      "overdue": "{count} 块屏幕尚未确认——请在“屏幕”页面检查"
     }
   },
   "auth": {
@@ -477,8 +503,8 @@
     "eulaRequired": "你必须接受最终用户许可协议才能继续。",
     "invalidCredentials": "邮箱或密码无效，请重试。",
     "tooManySignInAttempts": "此邮箱的登录尝试次数过多。请稍等几分钟后重试，或重置密码。",
-    "serverUnreachableAt": "无法连接到位于 {url} 的服务器。如果问题持续存在，请联系你的管理员。",
-    "serverMissingApiUrl": "无法连接到服务器。此部署缺少 NEXT_PUBLIC_API_URL——请让管理员在 Vercel 中设置（它应指向 Railway API + /api/v1）。",
+    "serverUnreachableAt": "暂时无法连接 VenueOS。请检查网络后重试。如果问题持续存在，请联系你的管理员。",
+    "serverMissingApiUrl": "目前无法从此网站连接 VenueOS。请联系 VenueOS 支持团队。",
     "mfaEnterBackupToFinish": "请输入你的一个备用码。",
     "passkeyMethodApple": "面容 ID 或触控 ID",
     "passkeyMethodWindows": "Windows Hello",
@@ -558,7 +584,9 @@
       "language": "提醒邮件的语言",
       "languageDefault": "与我的组织相同",
       "saved": "已保存",
-      "saveFailed": "无法保存，请重试。"
+      "saveFailed": "无法保存，请重试。",
+      "notLiveTitle": "尚未启用",
+      "notLive": "VenueOS 目前尚未发送提醒邮件，因此你暂时不会收到这些邮件。你的选择已保存，启用后将立即生效。紧急警报仍会照常显示在你的屏幕上。"
     },
     "subtitle": "您的个人资料、登录方式和语言。",
     "securityTitle": "登录与安全",
@@ -617,6 +645,10 @@
       "disconnected": "已断开连接。你可以随时添加新密钥。",
       "disconnectFailed": "无法断开连接。",
       "freeTrialBanner": "你正在使用免费试用。添加密钥即可解除额度限制。",
+      "planIncludedBanner": "你的套餐已包含 AI。在下方添加自己的密钥，即可在 VenueOS 中不限量使用 AI。",
+      "planRequiredBanner": "你的套餐不含 AI。以每屏每月 {price} 添加 VenueOS AI，或在下方添加自己的密钥。自己的密钥适用于所有套餐。",
+      "planRequiredLink": "查看套餐",
+      "platformKeyBanner": "此处无需密钥即可使用 AI。在下方添加自己的密钥，即可改用你自己的服务商账户。",
       "addKeyBanner": "在下方添加服务商密钥即可启用 AI。",
       "inheritedBanner": "此地点使用保存在 {org} 的 AI 密钥（{details}）。只有当此地点需要使用自己的密钥时，才在下方添加。",
       "inheritedOrgFallback": "你的组织",
@@ -634,22 +666,30 @@
       "freeTrialHint": "先用免费试用体验 AI，准备好后再添加自己的密钥。",
       "notSetUp": "尚未设置",
       "setupHint": "选择服务商，粘贴密钥，再选择模型。",
-      "adminOnlyTooltip": "请让管理员为本站点配置 AI"
+      "adminOnlyTooltip": "请让管理员为本地点配置 AI",
+      "enables": {
+        "openai": "开启全部功能：文案、屏幕设计和 AI 图片。",
+        "google": "开启全部功能：文案、屏幕设计和 AI 图片。",
+        "anthropic": "仅用于撰写文案和对话。此密钥不能生成 AI 图片，屏幕设计将由 Claude 完成，因此我们推荐 OpenAI 或 Google。"
+      }
     },
     "aiVoice": {
       "title": "品牌语气",
-      "description": "用一两句话描述你的文案风格。所有 AI 功能 —",
+      "description": "用一两句话说明文案应有的语气。所有 AI 功能都会按这种语气撰写。",
       "placeholder": "例如：亲切直白，略带俏皮，为我们的社区自豪。绝不刻板或官腔。",
       "saveButton": "保存语气",
-      "saveFailed": "保存失败，请重试。"
+      "saveFailed": "保存失败，请重试。",
+      "fieldLabel": "文案应有的语气"
     },
     "approval": {
+      "appliedOn": "已开启审批。内容上线前由管理员审核。",
+      "appliedOff": "已关闭审批。内容发布后立即上线。",
       "title": "内容上线前需要审批",
       "description": "开启后，编辑的发布会进入审核队列，交由",
       "turnOffTitle": "关闭审批门槛",
       "turnOnTitle": "内容上线前需要管理员审批",
-      "stateOn": "审批已开启",
-      "stateOff": "审批已关闭"
+      "pillOn": "已开启",
+      "pillOff": "已关闭"
     },
     "branding": {
       "title": "品牌",
@@ -681,7 +721,8 @@
       "syncResult": "新增 {added}，更新 {updated}，标记 {flagged}。",
       "inProgress": "进行中…",
       "errorPrefix": "错误：{message}",
-      "noSyncs": "尚无同步记录。"
+      "noSyncs": "尚无同步记录。",
+      "subtitleNeutral": "Clever 是学校使用的名册服务。连接 Clever 账户即可将员工账户同步到 VenueOS。"
     },
     "imports": {
       "redirecting": "设计导入已移至“模板” — 正在跳转…"
@@ -840,7 +881,6 @@
       "statusError": "错误",
       "save": "保存更改",
       "saveCount": "保存 {count, plural, one {# 项更改} other {# 项更改}}",
-      "noChanges": "无更改",
       "discard": "放弃",
       "allSettings": "全部设置",
       "palettePlaceholder": "搜索设置——试试“标志”或“邀请”",
@@ -857,7 +897,7 @@
       "areas": {
         "organization": {
           "label": "组织",
-          "description": "名称、地址、标志、颜色和地点。",
+          "description": "名称、地址、徽标、颜色、位置和屏幕。",
           "keywords": "名称, 地址, 时区, 标志, 颜色, 品牌, 地点",
           "scoped": {
             "school": "学校, 校区",
@@ -888,8 +928,8 @@
           "keywords": "套餐, 账单, 发票, 付款, 信用卡, 订阅, 试用, 席位"
         },
         "advanced": {
-          "label": "高级",
-          "description": "API 密钥、Webhook 和 VenueOS 支持访问。",
+          "label": "支持与 API",
+          "description": "VenueOS 支持访问、API 密钥和 Webhook。",
           "keywords": "API, 密钥, Webhook, 开发者, 支持"
         }
       },
@@ -898,7 +938,7 @@
         "brand": "标志与颜色",
         "locations": "地点",
         "privacy": "学生隐私",
-        "emergency": "警报",
+        "emergency": "紧急情况",
         "people": "人员",
         "sso": "单点登录",
         "connections": "全部",
@@ -908,10 +948,13 @@
         "rosters": "教职员工同步（Clever）",
         "billing": "套餐与账单",
         "developer": "API 密钥与 Webhook",
-        "support": "VenueOS 支持"
+        "support": "VenueOS 支持",
+        "screens": "屏幕",
+        "privacyVenue": "运动员与未成年人隐私",
+        "privacyNeutral": "未成年人隐私"
       },
       "tabsLabel": "{area}页面",
-      "details": "详情",
+      "tabSelectLabel": "页面",
       "detailsLabel": "关于此页面的更多信息",
       "searchButton": "搜索设置",
       "noAccessBodyAccount": "此项由管理员管理。您的个人资料、密码和登录设置都在“我的账户”中。",
@@ -1093,6 +1136,10 @@
         "my2Step": {
           "label": "设置我自己的两步登录",
           "keywords": "2FA, MFA, 两步验证, 两步登录, 验证器, 身份验证器, 验证码"
+        },
+        "sponsorAds": {
+          "label": "赞助与广告",
+          "keywords": "广告, 赞助, 赞助商, 变现, 收入"
         }
       },
       "jobAreas": {
@@ -1105,13 +1152,13 @@
       "status": {
         "ready": "已就绪",
         "connected": "已连接",
-        "attention": "需要处理",
-        "degraded": "需要处理",
-        "blocked": "无法使用",
+        "attention": "注意",
+        "degraded": "注意",
+        "blocked": "受阻",
         "notConfigured": "未设置",
-        "external": "使用自带设备",
-        "planned": "暂不可用",
-        "unsupported": "不可用",
+        "external": "外部",
+        "planned": "计划中",
+        "unsupported": "不支持",
         "unknown": "未知"
       },
       "inheritance": {
@@ -1128,8 +1175,16 @@
       },
       "errorSummaryTitle": "无法保存",
       "paletteEmptyHelp": "改为搜索帮助",
-      "tabsScrollMore": "显示更多页面",
-      "tabsScrollBack": "显示前面的页面"
+      "skipToContent": "跳到本页的设置",
+      "activityFor": "查看“{category}”的活动记录",
+      "unsaved": "有未保存的更改。",
+      "saveBarLabel": "未保存的更改",
+      "saveFailedBar": "未保存。请查看本页的提示，然后重试。",
+      "saveRetry": "重试",
+      "undo": "撤销",
+      "undone": "已撤销更改。",
+      "undoFailed": "无法撤销该更改。",
+      "applyFailed": "无法保存该更改。"
     },
     "cc": {
       "emergency": {
@@ -1140,11 +1195,11 @@
         "readiness": {
           "title": "一切正常吗？",
           "desc": "警报今天能否送达您的屏幕，以及如果不能需要修复什么。",
-          "disabled": "本组织已关闭紧急警报，因此没有可评估的内容。请在下方开启该功能以查看就绪检查。"
+          "disabled": "本组织已关闭紧急警报，因此暂时没有可检查的内容。请在本页顶部开启警报以查看就绪检查。"
         },
         "enablement": {
-          "title": "紧急警报功能",
-          "desc": "操作员能否触发接管所有屏幕的警报。",
+          "title": "紧急警报开关",
+          "desc": "您授权的人员能否发送接管所有屏幕的警报。",
           "loading": "正在从服务器读取当前设置…",
           "loadFailed": "无法读取当前设置。请重新加载页面——尚未做出任何更改。",
           "onTitle": "紧急警报已开启",
@@ -1232,7 +1287,8 @@
           "emptyBody": "为每栋建筑上传一份平面图——建筑图纸、手绘草图或导出的图片均可。把屏幕摆放到图上，然后选中某块屏幕来设置它显示的警报内容。",
           "addPlan": "添加平面图",
           "cancelAdd": "取消",
-          "pinHint": "在平面图上选中任意屏幕，即可设置它显示的警报内容。"
+          "pinHint": "在平面图上选中任意屏幕，即可设置它显示的警报内容。",
+          "planSelect": "平面图"
         },
         "history": {
           "title": "历史记录",
@@ -1307,7 +1363,7 @@
           "step1Title": "警报消息",
           "step1Done": "每种警报类型都已准备好清晰的消息。您自己的图片或视频为可选项。",
           "step1OffTitle": "开启安全警报",
-          "step1OffBody": "使用下方的按钮。之后每种警报类型都会准备好清晰的消息。",
+          "step1OffBody": "使用本页顶部的开启按钮。之后每种警报类型都会准备好清晰的消息。",
           "step2Title": "谁可以发送警报",
           "step2Ok": "{count} 人可以发送警报。",
           "step2One": "只有一个人可以发送警报。再添加一人，确保警报不会只依赖一个人。",
@@ -1317,7 +1373,8 @@
           "ready": "您的警报已就绪。",
           "readyHint": "警报通过“紧急警报”按钮发送，绝不会从此页面发送。",
           "stepDone": "已完成",
-          "stepTodo": "待完成"
+          "stepTodo": "待完成",
+          "stepsDone": "两个步骤都已完成。请在下方的就绪摘要中查看仍需处理的事项。"
         },
         "practice": {
           "title": "进行演习",
@@ -1424,8 +1481,6 @@
         "railNextInvoiceLabel": "下一张发票",
         "railNextInvoiceNone": "本套餐没有账单日期",
         "railServiceLabel": "支付服务",
-        "railServiceOn": "已配置 Stripe",
-        "railServiceOff": "未配置",
         "railServiceOnBody": "本部署的结账、客户门户和发票记录均已启用。",
         "railServiceOffBody": "这里没有配置在线支付服务，因此不提供任何结账操作。",
         "railServiceUnknown": "正在检查…",
@@ -1442,6 +1497,7 @@
         "systemDesc": "地址和版本号，以备 VenueOS 支持人员询问。",
         "apiKeysTitle": "API 密钥",
         "apiKeysDesc": "调用 REST API 的 Bearer 令牌。令牌只在创建时显示一次。",
+        "apiKeysHumanOnly": "API 密钥也不能更改警报内容、警报接线或平面图——这些操作同样需要已登录的人员。",
         "webhooksTitle": "Webhook",
         "webhooksDesc": "带签名的出站 POST。签名密钥只在创建时显示一次。",
         "docsTitle": "指南",
@@ -1599,8 +1655,6 @@
         "mfaDescription": "本组织的双重身份验证策略。",
         "mfaCount": "{total} 个账户中有 {required} 个被要求使用双重验证。",
         "mfaPolicyNote": "在上方按人设置。开启后对方会被登出，并在下次登录时被要求完成设置。",
-        "mfaEnforceOn": "必须使用双重验证",
-        "mfaEnforceOff": "双重验证为可选",
         "mfaEnforceOnNote": "管理员以及任何可以触发紧急警报的人，必须先设置身份验证器应用才能登录。",
         "mfaEnforceOffNote": "没有人被强制设置身份验证器应用。你仍可以在上方的成员行中单独要求某个人使用。",
         "mfaEnforceTurnOn": "要求双重验证",
@@ -1629,7 +1683,7 @@
         "ssoProvisioningDescription": "哪个邮箱域名可以登录，以及新开通的账户获得什么。",
         "ssoTestTitle": "测试配置",
         "ssoTestDescription": "检查你已保存的设置，不会让任何人登录。",
-        "approvalOnNote": "贡献者的发布会进入审核队列。管理员直接发布。",
+        "approvalOnNote": "编辑的发布会进入审核队列。管理员直接发布。",
         "approvalOffNote": "编辑直接发布，仅在自己选择时使用“提交审核”。",
         "railAppliesTo": "适用范围",
         "railAppliesToHelp": "本组织的账户与访问策略。",
@@ -1746,7 +1800,7 @@
         "accessExplain": "其角色适用于其可使用的每个地点。可通过工作区切换器在地点之间切换。",
         "accessLocations": "地点",
         "accessLocationsHelp": "其主地点始终包含在内。",
-        "accessLocationsReadOnly": "只有组织管理员才能更改此人可使用的地点。",
+        "accessLocationsReadOnly": "只有超级管理员才能更改此人可使用的地点。",
         "accessHome": "主地点",
         "accessLimitTitle": "{location} 的屏幕",
         "accessLimitHelp": "全部不勾选即可使用此处的所有屏幕。只要勾选任意一项，此人就只能查看和管理这些屏幕，且无法打开此地点的设置、人员或账单。紧急警报从不受限制。",
@@ -1756,7 +1810,7 @@
         "accessNoGroups": "还没有屏幕组。",
         "accessEveryScreen": "所有屏幕",
         "accessLimitedCount": "{count, plural, other {限于 # 项}}",
-        "accessNotScopable": "组织管理员已可访问所有地点和屏幕。如需限制，请先更改其角色。",
+        "accessNotScopable": "超级管理员已可访问所有地点和屏幕。如需限制，请先更改其角色。",
         "accessNotEditableHere": "您只能限制您所管理地点中的屏幕。",
         "accessSave": "保存访问权限",
         "accessSaving": "正在保存…",
@@ -1765,7 +1819,7 @@
         "accessFailed": "无法保存访问权限，请重试。",
         "accessLoadFailed": "无法加载此人的访问权限。",
         "accessPillLocations": "{count, plural, other {另有 # 个地点}}",
-        "accessPillLimited": "限于部分屏幕",
+        "accessPillLimited": "受限",
         "ssoDomainVerifyTitle": "邮箱域名：{domain}",
         "ssoDomainVerified": "已验证",
         "ssoDomainNotVerified": "未验证",
@@ -1795,9 +1849,28 @@
         "panicPhoneOffConfirm": "关闭",
         "panicPhoneOffFailed": "无法关闭此手机，请重试。",
         "removeUserMessageNamed": "{email} 将立即失去 {role} 权限。你之后可以再次邀请。",
-        "addUserSubmit": "添加用户",
-        "mfaEnforceOrgAdminOnly": "只有组织管理员才能为整个组织更改此设置。",
-        "ssoDomainPlaceholder": "yourcompany.com"
+        "addUserSubmit": "邀请",
+        "mfaEnforceOrgAdminOnly": "只有超级管理员才能为整个组织更改此设置。",
+        "ssoDomainPlaceholder": "yourcompany.com",
+        "manage": "管理",
+        "manageFor": "管理 {email}",
+        "linkPill": {
+          "twoStep": "已保护",
+          "active": "有效",
+          "used": "已使用",
+          "expired": "已过期",
+          "none": "无"
+        },
+        "mfaPillOn": "必需",
+        "mfaPillOff": "可选",
+        "signInPill": {
+          "protected": "已保护",
+          "required": "必需",
+          "unprotected": "未保护"
+        },
+        "ssoPillStored": "已保存",
+        "rowTwoStepMissingHint": "此人必须使用两步登录，但尚未设置。",
+        "roleRankRefused": "你只能分配低于自己的角色。请选择其他角色。"
       },
       "overview": {
         "readinessTitle": "配置就绪情况",
@@ -2030,7 +2103,11 @@
           "shopify-pos": "来自 Shopify 的商品、规格、库存和地点。",
           "custom-webhook": "从任何系统发送您自己的菜单或价目表。",
           "custom-hls": "粘贴您拥有或获授权播放的直播链接（.m3u8）。"
-        }
+        },
+        "sportsLinkTitle": "记分牌与体育数据",
+        "sportsLinkBody": "比分、赛程和名单在“体育”中设置，不在这里。",
+        "sportsLinkAction": "打开体育",
+        "sponsorsNotYet": "赞助和广告工具暂未推出。"
       },
       "player": {
         "editorTitle": "播放器分发",
@@ -2148,12 +2225,6 @@
       "supportAccess": {
         "searchGive": "授予 VenueOS 支持访问",
         "railStateLabel": "当前状态",
-        "railState": {
-          "active": "VenueOS 已获访问",
-          "pending": "请求待处理",
-          "none": "无访问",
-          "unknown": "未知"
-        },
         "railStateBody": {
           "active": "VenueOS 支持可以在显示的时间之前查看和更改这个组织。你可以随时结束。",
           "pending": "VenueOS 正在请求访问。在管理员批准之前不会发生任何事情。",
@@ -2165,8 +2236,23 @@
         "railRuleBody": "VenueOS 对你的数据没有长期访问权。每次授权都有时限，范围为整个组织或你选择的场所，VenueOS 在此期间的所有操作都会写入你的审计日志。",
         "editorTitle": "VenueOS 支持访问",
         "editorDesc": "批准或拒绝 VenueOS 的请求，需要帮助时主动授予访问，并可随时结束。",
-        "sectionTitle": "支持访问",
-        "sectionDesc": "只有你组织的管理员可以批准、授予或结束访问。"
+        "sectionDesc": "只有你组织的管理员可以批准、授予或结束访问。",
+        "railPill": {
+          "active": "生效中",
+          "pending": "待处理",
+          "none": "无",
+          "unknown": "未知"
+        }
+      },
+      "screensTab": {
+        "lead": "设置新屏幕、用 PIN 保护屏幕，并了解屏幕软件如何保持最新。",
+        "qrAlt": "打开播放器应用下载的二维码",
+        "qrCaption": "也可以用显示屏或手机扫描此二维码，打开的是同一个下载。",
+        "pairTitle": "配对屏幕",
+        "pairStep1": "在显示屏上安装并打开播放器应用。",
+        "pairStep2": "显示屏会显示配对码。",
+        "pairStep3": "在“屏幕”中点按“配对屏幕”，然后输入配对码。",
+        "updatesBody": "更新由 VenueOS 管理，无需任何设置。"
       }
     }
   },
@@ -2211,7 +2297,7 @@
     "retry": "重试",
     "activeEmergency": "紧急状态激活中",
     "emergencyAlertActive": "紧急警报已激活",
-    "emergencyOverrideAll": "所有屏幕正在显示紧急覆盖内容。",
+    "emergencyOverrideAll": "紧急警报已发送到所有屏幕。",
     "emergencyConsole": "紧急控制台",
     "itemsNeedAttention": "{count} 项需要处理",
     "allSystemsNormal": "一切正常",
@@ -2226,7 +2312,7 @@
     "step1Desc": "配对将展示内容的设备 — 或在任意位置打开网页播放器。",
     "step1Cta": "前往屏幕",
     "step2Title": "上传素材",
-    "step2Desc": "将图片、视频、PDF 或网址添加到媒体库。",
+    "step2Desc": "将图片、视频、PDF 或网址添加到素材。",
     "step2Cta": "前往素材",
     "step3Title": "创建播放列表",
     "step3Desc": "用素材组建播放列表，然后发布到已连接的屏幕。",
@@ -2238,14 +2324,14 @@
     "allReportingIn": "全部正常上报",
     "playingNow": "正在播放",
     "scheduledToday": "今日 {count} 个排期",
-    "awaitingApproval": "待审批",
-    "library": "素材库",
-    "sites": "场所",
+    "awaitingApproval": "待审核",
+    "library": "素材",
+    "sites": "地点",
     "todaysSchedule": "今日排期",
     "nothingScheduled": "今日暂无排期。",
     "recentActivity": "最近活动",
     "activityAppearHere": "活动记录将显示在此处。",
-    "pendingApprovals": "待审批内容",
+    "pendingApprovals": "待审核内容",
     "approve": "批准",
     "readOnlyViewer": "只读 — 查看者角色",
     "untitled": "未命名",
@@ -2256,7 +2342,7 @@
     "buildAndSubmit": "创建播放列表并点击“提交审核”，即可发送给管理员。",
     "submissionItems": "{count} 项",
     "nothingNeedsAttention": "暂无需处理事项。",
-    "noPendingNoOffline": "没有待审批内容，也没有离线屏幕。",
+    "noPendingNoOffline": "没有待审核内容，也没有离线屏幕。",
     "statusPending": "待审核",
     "statusApproved": "已批准",
     "statusRejected": "已拒绝",
@@ -2264,7 +2350,7 @@
     "newPlaylist": "新建播放列表",
     "pickTemplate": "选择模板",
     "pairScreen": "配对屏幕",
-    "inviteTeammate": "邀请成员",
+    "inviteTeammate": "邀请用户",
     "rightNow": "此刻",
     "gameDay": "比赛日",
     "gameDaySub": "记分牌与提示",
@@ -2334,7 +2420,82 @@
       },
       "downCheckFull": "请检查每块屏幕的电源和网络。"
     },
-    "quickActions": "快捷操作"
+    "quickActions": "快捷操作",
+    "unassigned": "未分配",
+    "welcomeTo": "欢迎使用 {name}",
+    "showGettingStarted": "显示快速开始",
+    "queuedForReview": "等待审核",
+    "addedThisWeek": "本周 +{count}",
+    "totalItems": "项总计",
+    "playlistsCount": "{count, plural, other {# 个播放列表}}",
+    "healthByLocation": "按地点查看健康度",
+    "colLocation": "地点",
+    "colOnline": "在线",
+    "colHealth": "健康度",
+    "viewRemainingSites": "{count, plural, other {查看其余 # 个地点 →}}",
+    "playingOfTotal": "{playing} 个正在播放 · 共 {total} 个",
+    "manageArrow": "管理 →",
+    "createSchedule": "创建排期",
+    "moreCount": "另外 {count} 个",
+    "untitledSchedule": "未命名排期",
+    "screensCount": "{count, plural, other {# 块屏幕}}",
+    "live": "播放中",
+    "viewRemaining": "查看其余 {count} 项 →",
+    "reviewAll": "全部审核 →",
+    "unknownUploader": "未知上传者",
+    "starterBoard": {
+      "hide": "隐藏此卡片",
+      "hideAria": "隐藏入门展板卡片",
+      "badge": "你的第一个展板已就绪",
+      "title": "这就是你的屏幕将要显示的内容",
+      "body": "我们为你创建了 <b>{board}</b>，并把它放进了 <b>{playlist}</b>。这是一个真实、可编辑的展板 — 修改文字、颜色和照片，然后配对一块屏幕，就能把它显示到墙上。",
+      "customize": "自定义此展板",
+      "pair": "配对屏幕",
+      "notPublished": "目前尚未发布任何内容 — 只有将此展板排期到屏幕上后，它才会上线。"
+    },
+    "onramp": {
+      "title": "快速开始",
+      "progress": "已完成 {done}/{total}",
+      "next": "下一步：{step}",
+      "doneLabel": "已完成",
+      "show": "显示快速开始",
+      "boardReady": {
+        "title": "你的第一个看板已就绪",
+        "desc": "我们已为你的屏幕制作了一个看板。修改文字、颜色和图片即可。"
+      },
+      "boardMake": {
+        "title": "制作你的第一个看板",
+        "desc": "选择适合你行业的模板，或上传你自己的图片和视频。"
+      },
+      "pair": {
+        "title": "配对一块屏幕",
+        "desc": "在显示屏上启动 VenueOS 播放器，然后输入屏幕上显示的代码。"
+      },
+      "publish": {
+        "title": "放到屏幕上",
+        "desc": "将播放列表排期到你的屏幕并发布。"
+      },
+      "submit": {
+        "title": "提交审核",
+        "desc": "将你的播放列表排期到屏幕，由管理员审核后上线。"
+      },
+      "brand": {
+        "title": "打造你的专属风格",
+        "desc": "粘贴你的网站地址。我们会提取你的标志和配色，并为你的屏幕推荐应用。"
+      },
+      "profile": {
+        "title": "添加你的姓名和语言",
+        "desc": "告诉团队你是谁，并选择 English、Español 或 中文。"
+      }
+    },
+    "status": {
+      "noScreens": "尚未配对屏幕",
+      "allOnline": "{count} 块屏幕全部在线",
+      "noneExpected": "目前没有应在线的屏幕",
+      "someSlow": "屏幕在线，部分屏幕报到较慢"
+    },
+    "sitesSub": "{count, plural, =0 {尚无屏幕} other {# 块屏幕}}",
+    "sitesUngrouped": "未分组"
   },
   "screens": {
     "title": "屏幕",
@@ -2835,7 +2996,9 @@
       "thisScreen": "此屏幕",
       "trustHint": "缓存内容可能继续播放。恢复信任后，屏幕才能恢复已验证的状态上报。",
       "trustBody": "需要恢复此屏幕的信任。",
-      "trustButtonSub": "无需重新配对或到现场。",
+      "trustButtonSub": "需要屏幕上显示的恢复码。",
+      "trustCodeLabel": "恢复码",
+      "trustCodeHelp": "显示在屏幕的“Re-pair required”提示中。点击下方的“在屏幕上显示恢复码”（或按屏幕遥控器上的返回键），然后按显示内容原样输入。",
       "trustRequested": "已请求。屏幕连接后此标记会消失，通常在十分钟内。",
       "trustAlready": "此屏幕已受信任。此标记会在下次连接时消失。",
       "offlineResyncNote": "此屏幕没有响应。请检查其电源和网络；重新连接后会自动更新。",
@@ -2858,7 +3021,7 @@
       "videoPlainStalls": "正在播放——缓冲暂停 {count} 次",
       "lastVideoSample": "最近一次网页视频采样",
       "nativePlayback": "原生播放",
-      "videoSampleOpenMedia": "在媒体库中打开此文件——其“屏幕播放”卡片会说明问题是否出在文件本身。",
+      "videoSampleOpenMedia": "在素材中打开此文件——其“屏幕播放”卡片会说明问题是否出在文件本身。",
       "alertWatchLabel": "警报监视",
       "alertWatchVerdict": {
         "panelOn": "面板已开启——由页面处理警报",
@@ -2879,7 +3042,11 @@
       "alertWatchHintStamp": "原生监视 {age}前打过标记 · {faces, plural, one {# 个清单} other {# 个清单}}",
       "alertWatchHintObserve": "观察模式——伴随程序记录判定，不发送任何操作",
       "liveLinkDown": "实时连接：已断开 {ago}。屏幕每隔几秒自行签到时，更改仍会送达。",
-      "liveLinkDownNoAge": "实时连接：已断开。屏幕每隔几秒自行签到时，更改仍会送达。"
+      "liveLinkDownNoAge": "实时连接：已断开。屏幕每隔几秒自行签到时，更改仍会送达。",
+      "trustShowCode": "在屏幕上显示恢复码",
+      "trustShowCodeSub": "在此屏幕上显示恢复码 10 分钟，无需遥控器。",
+      "trustShowCodeSent": "已请求。屏幕下次连接时会显示恢复码，通常在十分钟内。",
+      "trustShowCodeFailed": "无法让屏幕显示恢复码："
     },
     "ops": {
       "noGroupAddress": "无分组地址",
@@ -2930,7 +3097,7 @@
       "phoneHide": "隐藏手机配对",
       "phoneQrAlt": "打开手机配对扫码器的二维码",
       "phoneScanTitle": "用手机扫描此码",
-      "phoneScanBody": "它会打开配对扫码器。然后用手机对准屏幕上显示的代码 —— 无需输入。",
+      "phoneScanBody": "它会在手机上打开配对页面。请在那里输入屏幕上显示的代码。",
       "copyPhoneLink": "复制手机配对链接"
     },
     "apk": {
@@ -3568,7 +3735,68 @@
       "srcGetSerial": "Android 电话状态权限",
       "srcProp": "系统属性 {key}"
     },
-    "pairModalGetApp": "显示屏上还没有代码？下载播放器应用（APK）"
+    "pairModalGetApp": "显示屏上还没有代码？下载播放器应用（APK）",
+    "status": {
+      "alertUnconfirmed": "正在显示警报 · 与服务器失去联系",
+      "alertUnconfirmedDetail": "此屏幕正在保持一条无法与服务器再次确认的紧急警报。保持显示是正确的 — 但在重新连接之前，解除警报的指令无法送达。",
+      "notPainting": "未确认画面",
+      "notPaintingDetail": "屏幕有响应，但已超过五分钟未确认画面。请发送重新同步；如果仍无效，请派人查看面板。",
+      "mediaStalled": "视频卡住 · 正在自动修复",
+      "mediaStalledDetail": "屏幕运行正常，但当前视频没有前进。播放器正在自行恢复 — 先重新加载，再跳过该项目。",
+      "revoked": "访问权限已移除",
+      "revokedDetail": "此屏幕的访问权限已被撤销。重新配对即可恢复。",
+      "pending": "等待首次签到",
+      "pendingDetail": "此屏幕已配对，但尚未签到。请在设备上完成设置。",
+      "offline": "离线",
+      "offlineDetail": "此屏幕上次响应是在{unit, select, second {{count, plural, other {# 秒}}} minute {{count, plural, other {# 分钟}}} hour {{count, plural, other {# 小时}}} day {{count, plural, other {# 天}}} other {片刻}}前。请到现场检查电源和网络 — 恢复连接后，它会立即接收所有待处理的内容。",
+      "offlineDetailNoAge": "此屏幕无响应。请到现场检查电源和网络。",
+      "repairRequired": "设备信任需要修复",
+      "repairRequiredDetail": "屏幕正在使用临时凭据，因此服务器无法接受其画面报告或更新确认。请打开“操作”并点按“恢复信任”。屏幕必须在下次签到时证明其凭据，恢复才会被确认。",
+      "contentBehind": "内容未更新",
+      "contentBehindEvidence": "报告：更新未确认",
+      "contentBehindDetail": "更新已于{unit, select, second {{count, plural, other {# 秒}}} minute {{count, plural, other {# 分钟}}} hour {{count, plural, other {# 小时}}} day {{count, plural, other {# 天}}} other {片刻}}前发送，此屏幕尚未确认。",
+      "appUpdating": "网页播放器有可用更新",
+      "appUpdatingEvidence": "内容正在以上一版播放器播放",
+      "appUpdatingDetail": "有更新版本的网页播放器。它会在播放空闲时或操作员刷新此屏幕时生效。直播内容会继续播放。这与已安装的 Android 应用版本无关。",
+      "confirming": "正在确认画面…",
+      "confirmingDetail": "屏幕刚刚暂停了画面签到 — 通常是正在重新加载或更新。只有静默超过五分钟才会变成警报。",
+      "staleChronicDetail": "此屏幕已超过 48 小时未确认画面。长时间闲置的屏幕和旧版播放器都会出现在这里 — 方便时值得查看一下。",
+      "paused": "已在屏幕上暂停",
+      "pausedDetail": "有人在屏幕本身上暂停了播放（遥控器：返回，然后停止）。排期内容仍已分配，在屏幕上按下“继续”后会立即恢复播放。",
+      "idle": "屏幕已开启 · 暂无排期",
+      "idleDetail": "屏幕已开启并正常工作 — 只是还没有为它排期内容。",
+      "unknown": "暂时无法确认画面",
+      "unknownDetail": "此屏幕的播放器应用版本太旧，无法确认画面，或者它刚刚完成配对。这不是故障 — 更新播放器应用即可获得画面确认。",
+      "current": "已是最新",
+      "currentDetail": "此屏幕正在运行最新版本的应用，并已确认最新画面。"
+    },
+    "action": {
+      "resync": "重新同步",
+      "retry": "重试",
+      "troubleshoot": "排查问题",
+      "repair": "重新配对",
+      "setUp": "设置",
+      "view": "查看"
+    },
+    "filter": {
+      "all": "全部",
+      "attention": "需要关注",
+      "contentBehind": "内容未更新",
+      "pushDelayed": "推送延迟",
+      "offline": "离线"
+    },
+    "facts": {
+      "panel": "面板",
+      "hardware": "硬件",
+      "browser": "浏览器",
+      "playerApp": "播放器应用",
+      "network": "网络",
+      "lastContact": "最近联系",
+      "paired": "配对时间",
+      "cached": "设备缓存",
+      "cachedUnavailable": "状态不可用 — 正在等待播放器",
+      "lastCrash": "最近一次崩溃"
+    }
   },
   "selection": {
     "selectItem": "选择 {name}",
@@ -3597,7 +3825,7 @@
     "uploadActivity": "上传：已完成 {done} 个，共 {total} 个",
     "retryUpload": "重试上传",
     "uploadSelected": "上传 {count} 个文件",
-    "title": "媒体库",
+    "title": "素材",
     "subtitle": "{count} 个素材 — 拖入文件或点击上传",
     "subtitleScope": "{assets} 个素材，分布在 {folders} 个文件夹",
     "storageUsed": "已用 {total}",
@@ -3630,7 +3858,7 @@
     "addUrl": "添加",
     "adding": "正在添加…",
     "noMatch": "没有符合搜索条件的素材",
-    "emptyLibrary": "素材库为空 — 上传文件即可开始",
+    "emptyLibrary": "尚无素材 — 上传文件即可开始",
     "previewNotAvailable": "无法预览",
     "websitePreview": "网站预览",
     "websitePreviewOf": "{name} 的网站预览",
@@ -3782,10 +4010,10 @@
     "assetsKeptMsg": "已删除 {deleted}/{total} 个。",
     "assetsKeptProtected": "{count, plural, other {# 个用于紧急警报，已保留。}}",
     "deleteUnconfirmedTitle": "无法确认删除结果",
-    "deleteUnconfirmedMsg": "请刷新媒体库，查看还剩哪些文件。",
+    "deleteUnconfirmedMsg": "请刷新素材，查看还剩哪些文件。",
     "selectAllFailed": "无法选择全部文件，请重试。",
     "downloadFailed": "无法下载该素材。",
-    "downloadReselect": "请刷新媒体库后重新选择该文件。",
+    "downloadReselect": "请刷新素材后重新选择该文件。",
     "zipFailed": "无法准备 ZIP 下载。",
     "selecting": "正在选择…",
     "selectAllShown": "选择显示的所有文件",
@@ -3813,7 +4041,7 @@
       "WEB_LINK": "网页链接没有可下载的文件。请改用“Copy asset link”。",
       "NO_FILE": "此素材没有可下载的文件。",
       "UNSUPPORTED_URL": "此素材的下载地址不受支持。",
-      "EXTERNAL_HOST": "此文件托管在媒体库之外。请改用“Copy asset link”。"
+      "EXTERNAL_HOST": "此文件托管在素材之外。请改用“Copy asset link”。"
     },
     "pdfPages": {
       "preparing": "正在准备页面… {done}/{count}",
@@ -3854,7 +4082,7 @@
     "dropNow": "松开即可上传——我们会询问存放位置",
     "dropAnywhere": "将文件拖放到任意位置即可上传",
     "emptyPartialTitle": "目前已加载的 {count} 个素材中没有内容",
-    "emptyPartialBody": "加载其余素材库以确认。",
+    "emptyPartialBody": "加载其余素材以确认。",
     "loadMore": "加载更多",
     "noMatchTitle": "没有匹配的素材",
     "noMatchBody": "换个搜索词，或清除当前筛选。",
@@ -3862,7 +4090,58 @@
     "folderEmptyTitle": "此文件夹为空",
     "folderEmptyBody": "将文件拖放到这里，或把已有素材移入此文件夹。",
     "emptyTitle": "添加你的第一个素材",
-    "emptyBody": "上传图片、视频、音频或 PDF，开始制作内容。"
+    "emptyBody": "上传图片、视频、音频或 PDF，开始制作内容。",
+    "justNow": "刚刚",
+    "searchAria": "搜索素材",
+    "clearSearch": "清除搜索",
+    "aiImageTitle": "用 AI 生成自定义图片",
+    "aiImage": "用 AI 生成图片",
+    "webAddressAria": "网页地址",
+    "folderPath": "文件夹路径",
+    "skippedFolders": "已省略的文件夹",
+    "newFolderAria": "新文件夹名称",
+    "creating": "正在创建...",
+    "create": "创建",
+    "cancelNewFolder": "取消新建文件夹",
+    "folders": "文件夹",
+    "showFewerFolders": "显示较少文件夹",
+    "viewAllFolders": "查看全部文件夹",
+    "openFolder": "打开文件夹 {name}",
+    "renameFolder": "重命名文件夹 {name}",
+    "filesCount": "{count} 个文件",
+    "foldersCount": "{count} 个文件夹",
+    "updatedAgo": "更新于{ago}",
+    "folderActions": "文件夹 {name} 的操作",
+    "rename": "重命名",
+    "loadingAria": "正在加载素材",
+    "loadErrorTitle": "无法加载素材",
+    "loadErrorBody": "请检查网络连接后重试。",
+    "retry": "重试",
+    "viewDetails": "查看 {name} 的详情",
+    "tableCaption": "素材中的文件",
+    "colFile": "文件",
+    "colType": "类型",
+    "colFolder": "文件夹",
+    "colSize": "大小",
+    "colUploaded": "上传时间",
+    "colUploader": "上传者",
+    "colActions": "操作",
+    "detailsAria": "素材详情：{name}",
+    "previewOf": "{name} 的预览",
+    "move": "移动",
+    "system": "系统",
+    "save": "保存",
+    "altTextHint": "供屏幕阅读器使用的描述。请控制在 125 个字符以内，不要写“图片：”之类的开头 — 直接描述内容。",
+    "openUrl": "打开网址",
+    "copyLink": "复制链接",
+    "createPlaylist": "创建播放列表",
+    "deleteAsset": "删除素材",
+    "cancel": "取消",
+    "footerAllLoaded": "{count, plural, other {已加载全部 # 个素材}}",
+    "footerShowing": "显示 {total} 个素材中的 {loaded} 个",
+    "footerSoFar": "目前已加载 {count} 个素材",
+    "footerMatch": "{count} 个符合当前筛选",
+    "loadingMore": "正在加载…"
   },
   "playlistsPage": {
     "title": "播放列表",
@@ -3959,8 +4238,8 @@
     "publishError": "发布时出错",
     "setAll": "全部设置",
     "emptyPlaylist": "空播放列表",
-    "emptyPlaylistHint": "点击“添加媒体”从素材库添加内容",
-    "addMedia": "添加媒体",
+    "emptyPlaylistHint": "点击“添加素材”从素材中添加内容",
+    "addMedia": "添加素材",
     "noSchedulesYet": "尚无排期",
     "noSchedulesHint": "将此播放列表发布到屏幕，可选设置时段排期",
     "everyDay": "每天",
@@ -3970,7 +4249,7 @@
     "audioPerItem": "音频按每个视频单独设定（默认静音）",
     "deleteScheduleTitle": "删除该排期？",
     "delete": "删除",
-    "chooseMedia": "选择媒体",
+    "chooseMedia": "选择素材",
     "closeDialog": "关闭对话框",
     "uploadedAdded": "已上传 — 已加入所选",
     "noAssetsInFolder": "此文件夹中没有素材。",
@@ -4226,24 +4505,7 @@
     "wipeConfirmBody": "徽标、颜色、字体、显示名称和标语都将重置。此操作可撤销——你可以随时重新扫描。",
     "resetting": "正在重置…",
     "yesWipeReset": "是，清除并重置",
-    "cancel": "取消",
-    "brandYourCms": "为你的 CMS 定制品牌",
-    "updateColorsLogoFonts": "更新你的颜色、徽标和字体。",
-    "brandItAsYourOwn": "打造你自己的品牌——粘贴你的网站，我们将匹配你的颜色、徽标和字体。",
-    "reSkin": "重新换肤",
-    "configure": "配置",
-    "unnamed": "未命名",
-    "sourceLabel": "来源：",
-    "applyBrandToAll": "将品牌应用到所有模板",
-    "applyBrandDescIntro": "用你的品牌配色和字体重绘你拥有的每个模板。",
-    "fillBlanks": "填充空白",
-    "applyBrandDescFill": "仅影响仍使用默认颜色的区域；",
-    "override": "覆盖",
-    "applyBrandDescOverride": "强制重绘全部内容。",
-    "applying": "正在应用…",
-    "applyBrandToTemplates": "将品牌应用到模板",
-    "applySummary": "已应用到 {count} 个模板 · 更新了 {zones} 个区域。",
-    "applyFailed": "应用失败——请重试。"
+    "cancel": "取消"
   },
   "locationsCard": {
     "yourOrganization": "你的组织",
@@ -4483,6 +4745,8 @@
     "exportCsv": "导出 CSV",
     "exportErrorTitle": "无法导出审计日志",
     "exportErrorMessage": "服务器返回状态 {status}。请稍后重试，若导出数据量很大，可缩小日期范围。",
+    "exportTruncatedTitle": "仅导出了最新的 {max} 条记录",
+    "exportTruncatedMessage": "你的筛选条件匹配的记录超过单个文件的上限，因此该文件只包含最新的 {max} 条。要获取更早的记录，请缩小日期范围后再次导出。",
     "from": "从",
     "to": "至",
     "actor": "操作者",
@@ -4568,7 +4832,6 @@
     "settings": "设置",
     "streamingHeading": "直播视频",
     "heroSubtitle": "选择你想播放的内容，其余设置交给我们。你的内容会在几秒内出现在任意模板的直播流小组件中。",
-    "quickStartTitle": "快速开始 — 你想播放什么？",
     "connectedDropWidget": "已连接。将直播流小组件拖到任意模板上即可播放。",
     "badge1ClickFree": "一键 · 免费",
     "freeTvTitle": "免费场所电视",
@@ -4578,9 +4841,9 @@
     "youtubeChannelTitle": "YouTube 频道",
     "youtubeBlurb": "面向消费者的 YouTube 和 Twitch 嵌入并不是健身房授权节目。Vimeo 仅限客户自有或明确授权的媒体。",
     "connectYoutube": "连接 YouTube",
-    "badgeOwnUrl": "自有网址",
     "myVideoStreamTitle": "我自己的视频流",
-    "customStreamBlurb": "添加你拥有或明确获准分发的 HLS 网址。可访问的 .m3u8 网址本身不能证明场所播放权。",
+    "customStreamBlurb": "将摄像机、编码器或流媒体服务提供的流地址（.m3u8）保存一次，即可在任意看板的直播流小组件中选用。仅使用你拥有或获准播放的流——链接能播放并不代表拥有播放权。",
+    "embedLinkTip": "要显示 YouTube Live、Vimeo 或 Twitch 直播？无需在此设置——在看板编辑器的直播流小组件中粘贴其链接即可。",
     "addCustomStream": "添加自定义流",
     "backgroundMusicTitle": "背景音乐",
     "backgroundMusicBlurb": "Soundtrack、Rockbot 和 SoundMachine 是有效的商业音乐路径。VenueOS 的控制和元数据适配器尚未完成。",
@@ -4599,7 +4862,7 @@
     "disconnectConfirmTitle": "断开流媒体提供商的连接？",
     "disconnectConfirmMessage": "{provider} 将被断开连接，从该提供商选择的频道将停止播放。",
     "disconnect": "断开连接",
-    "noConnections": "尚未连接任何流媒体提供商。请在下方选择一个开始。",
+    "noConnections": "尚未保存任何流。使用上方的“添加自定义流”保存一个。",
     "availableProviders": "可用的提供商",
     "channelsPicked": "{count, plural, other {已选择 # 个频道}}",
     "pickChannels": "选择频道",
@@ -4719,7 +4982,11 @@
     "testing": "正在测试...",
     "testConnection": "测试连接",
     "defaultRoleRankNote": "你只能分配低于自己等级的角色。",
-    "licensedTvBody": "这些服务在提供商自己的接收器或应用上播放，VenueOS 不会转播。"
+    "licensedTvBody": "这些服务在提供商自己的接收器或应用上播放，VenueOS 不会转播。",
+    "closeConnect": "关闭提供商连接",
+    "closeChannelPicker": "关闭频道选择器",
+    "disconnectNamed": "断开 {name}",
+    "removeNamed": "移除 {name}"
   },
   "billingCommerce": {
     "settings": "设置",
@@ -4797,6 +5064,10 @@
     "infoOnly": "仅供参考",
     "partnership": "合作",
     "selfServe": "可自行设置",
+    "oauthNotSetUp": "暂不可用",
+    "oauthNotSetUpBody": "此 VenueOS 服务尚未设置使用 {name} 登录。请联系支持团队，我们会为你开启。",
+    "oauthTestMode": "测试模式",
+    "oauthTestModeBody": "{name} 在此服务上连接的是其测试环境，因此真实的 {name} 账户暂时无法在这里登录。请联系支持团队切换到正式环境。",
     "realtimeBadge": "⚡ 实时",
     "multiLoc": "多门店",
     "connectProvider": "连接 {name}",
@@ -4896,7 +5167,7 @@
       "custom-webhook": "免费"
     },
     "toast": {
-      "intro": "输入您的 Toast API 信息。我们会查找您的门店，导入已发布的菜单，并让已连接的屏幕保持最新。",
+      "intro": "输入您的 Toast API 信息——即您申请 API 访问权限后 Toast 发放的客户端 ID 和密钥（可向您的 Toast 代表索取）。我们会查找您的门店，导入已发布的菜单，并让已连接的屏幕保持最新。",
       "clientId": "客户端 ID",
       "clientSecret": "客户端密钥",
       "advancedEndpoint": "高级：Toast API 地址",
@@ -4917,7 +5188,7 @@
     "storeLocationFor": "{store} 对应的地点",
     "disconnectNamed": "断开 {name}",
     "posStatusLabel": "{status, select, ACTIVE {已启用} PENDING {待处理} ERROR {错误} EXPIRED {已过期} REVOKED {已断开} DISABLED {已关闭} other {{status}}}",
-    "licenseStatusLabel": "{status, select, ACTIVE {有效} TRIALING {试用} PAST_DUE {逾期未付} CANCELED {已取消} CANCELLED {已取消} EXPIRED {已过期} SUSPENDED {已暂停} other {{status}}}",
+    "licenseStatusLabel": "{status, select, ACTIVE {有效} TRIALING {试用} PAST_DUE {逾期} CANCELED {已取消} CANCELLED {已取消} EXPIRED {已过期} SUSPENDED {已暂停} other {{status}}}",
     "invoiceStatusLabel": "{status, select, paid {已支付} open {待支付} draft {草稿} void {已作废} uncollectible {无法收款} other {{status}}}",
     "downloadPdf": "下载 PDF"
   },
@@ -5032,7 +5303,26 @@
     },
     "generateHint": "描述一个模板，然后从 2 份 AI 草稿中挑选",
     "generateAdminOnly": "只有管理员可以用 AI 生成模板",
-    "includedFooter": "您的套餐已包含 AI"
+    "includedFooter": "您的套餐已包含 AI",
+    "dialog": {
+      "setReadyTitle": "你的标牌组合已就绪",
+      "pickTitle": "选出你最喜欢的",
+      "generateTitle": "用 AI 生成模板",
+      "setReadySub": "一组风格统一、自动循环播放的多块展板 — 打开即可微调任意展板。",
+      "pickSub": "根据你的想法生成的三个版本 — 点按任意一个可全屏预览，然后保存你喜欢的。",
+      "confirmSub": "快速确认一下 — 在我设计展板之前，请确认我理解的内容。",
+      "chatSub": "与 Concierge 聊天 — 分享一个网站或你喜欢的风格照片，它会与你一起设计。",
+      "formSub": "回答几个简单问题——AI 会按你场所的品牌风格为你起草。"
+    },
+    "guidedSubtitle": "回答几个简单问题——AI 会按你场所的品牌风格为你起草。",
+    "sparkle": {
+      "buttonTitle": "用 AI 生成",
+      "modalSubtitle": "AI 会写出 3 个选项。选一个，需要时再修改。",
+      "needCopy": "需要文案？让 AI 写 3 个选项。",
+      "needTicker": "需要滚动字幕？AI 起草 3 条。",
+      "needQuotes": "需要新的名言？AI 写 3 个选项。",
+      "hourlyLimit": "本小时的 AI 使用次数已达上限。请几分钟后再试。"
+    }
   },
   "sportsTemplates": {
     "tier": {
@@ -5491,6 +5781,28 @@
     "typedNames": {
       "warning": "请勿在此输入学生姓名——贵校尚未确认其名录信息政策。",
       "detail": "在您的屏幕上，与名单中学生相符的姓名会显示为空白。"
+    },
+    "venue": {
+      "title": "公共屏幕上的运动员与未成年人信息",
+      "subtitle": "记分牌、滚动条、比分角标和共享的运动员页面都是公开的。请决定它们可以显示运动员的哪些信息。",
+      "howItWorks": "当运动员中有未成年人时，公共屏幕会显示球队、球衣号码、比分和数据，但不显示姓名和照片，直到管理员确认下面的声明。家庭提出的不公开要求始终会隐藏该运动员。",
+      "notLegalAdvice": "这不是法律意见。确认之前，请对照你自己的隐私政策和肖像授权政策核对每条声明。",
+      "statementNote": "这条声明是为学校撰写的，其中提到 FERPA 通知。只有在它对你的组织属实时才确认。",
+      "names": {
+        "heading": "运动员姓名"
+      },
+      "photos": {
+        "heading": "运动员照片",
+        "shown": "仅显示标记为“已存档照片授权”的运动员"
+      },
+      "perStudent": {
+        "heading": "单个运动员",
+        "help": "在每场比赛的名单中，如果家庭已申请退出，请将运动员标记为“名录退出——永不显示”；在您持有签署的授权书后，将其标记为“已存档照片授权”。名单 CSV 可以包含 opt_out 列。"
+      }
+    },
+    "pill": {
+      "shown": "显示",
+      "hidden": "隐藏"
     }
   },
   "sportsControls": {
@@ -6058,7 +6370,7 @@
     "converting": "正在转换为 MP4 以便在屏幕上播放…",
     "convertingPct": "正在转换为 MP4 以便在屏幕上播放… {pct}%",
     "conversionFailed": "{name} 无法转换为可在屏幕上播放的 MP4。请将其导出为 MP4（H.264）后上传。",
-    "conversionSlow": "{name} 仍在转换中。它已在您的媒体库中——准备就绪后请在那里选择。"
+    "conversionSlow": "{name} 仍在转换中。它已在素材中——准备就绪后请在那里选择。"
   },
   "locationFilter": {
     "label": "按地点筛选",
@@ -6341,7 +6653,7 @@
       "active": "访问已授予，截止 {until}。",
       "activeBreakGlass": "紧急访问已开启，截止 {until}。",
       "pending": "请求已于 {on} 发送，等待客户管理员处理。",
-      "none": "当前无访问权。向客户请求，或由客户在“设置 → 高级 → VenueOS 支持”中授予。",
+      "none": "当前无访问权。向客户请求，或由客户在“设置 → 支持与 API → VenueOS 支持”中授予。",
       "reason": "原因（客户可见）",
       "reasonPlaceholder": "例如：大厅屏幕视频循环异常，需要检查播放列表",
       "reasonRequired": "必须填写原因。",
@@ -6395,7 +6707,7 @@
     "checkFields": "请检查邮箱和密码后重试。",
     "sendFailed": "无法发送验证码，请重试。",
     "saveFailed": "无法保存，请重试。",
-    "unreachable": "无法连接服务器 {url}。请检查网络后重试。",
+    "unreachable": "暂时无法连接 VenueOS。请检查网络后重试。",
     "saving": "正在保存…",
     "verifyFinish": "验证并完成",
     "saveContinue": "保存并继续",
@@ -6407,7 +6719,8 @@
     "passwordOnlyTitle": "设置你自己的密码",
     "passwordOnlyIntro": "管理员为你设置了临时密码。现在请设置你自己的密码——只有你知道它，你的所有操作都会记录在你的名下。",
     "signingInAsLabel": "你的登录邮箱：",
-    "passwordOnlyUnchanged": "请设置新密码——这是你收到的临时密码。"
+    "passwordOnlyUnchanged": "请设置新密码——这是你收到的临时密码。",
+    "claimIntro": "请选择你登录时使用的邮箱和密码。登录验证码和密码重置邮件都会发到这个邮箱，你的所有操作也会记录在你的名下。"
   },
   "accountSetupLink": {
     "title": "设置你的账户",
@@ -6423,7 +6736,7 @@
     "replaced": "已为此账户发送了更新的设置链接，请使用最新的链接。",
     "tooMany": "此网络尝试次数过多。请稍等一分钟后重试。",
     "failed": "打开此链接时出错，请重试。",
-    "unreachable": "无法连接服务器 {url}。",
+    "unreachable": "暂时无法连接 VenueOS。请检查网络后重试。",
     "goToSignIn": "前往登录"
   },
   "billingTrial": {
@@ -6594,7 +6907,8 @@
     "openTitle": "报告问题 (⌘⇧B)",
     "title": "报告问题",
     "subtitle": "我们会附上你屏幕上的内容，以便更快地提供帮助。",
-    "intro": "请告诉我们出了什么问题。我们会附上页面截图和你最近的操作，方便团队立即排查。",
+    "intro": "请告诉我们出了什么问题。我们会附上页面截图和你最近的操作。",
+    "processingNote": "你的报告（包括你的邮箱和所属组织）会先由 AI 服务阅读并分类，然后交给我们的团队。",
     "whatHappened": "发生了什么？",
     "optionalHelpful": "（选填，但很有帮助）",
     "placeholder": "我点击了保存，但没有任何反应，或者…",
@@ -6659,6 +6973,14 @@
       "imagesTrial": "免费试用中的 AI 图片已用完。请在“设置 → 连接 → AI”中添加您自己的 AI 密钥，或在“设置 → 套餐与账单”中选择 VenueOS + AI。",
       "boardsTrial": "免费试用中的 AI 设计已用完。请在“设置 → 连接 → AI”中添加您自己的 AI 密钥，或在“设置 → 套餐与账单”中选择 VenueOS + AI。",
       "month": "本月包含的 AI 额度已用完。请在“设置 → 连接 → AI”中添加您自己的 AI 密钥以继续使用，或等待下月重置。"
+    },
+    "dialog": {
+      "close": "关闭"
+    },
+    "notEnabled": {
+      "title": "尚未设置 AI",
+      "body": "此账户还没有 AI 服务商。请在“设置 → 连接 → AI”中连接您自己的 AI 密钥，然后重试。",
+      "ownKey": "连接 AI 密钥"
     }
   },
   "billingAi": {
@@ -6950,7 +7272,27 @@
       "sentHint": "已发送。每块屏幕会在约一分钟内重新加载并确认。",
       "sendFailed": "{count, plural, other {无法发送到 # 块屏幕：{names}。}}请重试。",
       "syncing": "{count, plural, other {# 块屏幕正在确认刚发送的更新。}}"
-    }
+    },
+    "status": {
+      "emergency": "紧急",
+      "online": "在线",
+      "offline": "离线",
+      "unpaired": "未配对"
+    },
+    "fitAll": "显示所有地点",
+    "zoomIn": "放大",
+    "zoomOut": "缩小",
+    "locations": "地点",
+    "devices": "{count, plural, other {# 台设备}}",
+    "filterPlaceholder": "按名称或地址筛选…",
+    "filterAria": "筛选地点",
+    "clearSearch": "清除搜索",
+    "noLocationsYet": "还没有屏幕或分组设置了位置。",
+    "noLocationsMatch": "没有与搜索匹配的地点。",
+    "unmapped": "{count, plural, other {# 块屏幕未设置位置}}",
+    "buildingPin": "建筑",
+    "buildingPinTitle": "尚无单台设备的定位 — 显示的是建筑位置。",
+    "noScreensYet": "暂无屏幕"
   },
   "businessProfit": {
     "title": "利润与容量",
@@ -7629,7 +7971,54 @@
     "youreIn": "当前位置：",
     "returnToFleet": "返回 {name} 的设备总览",
     "groupNameTaken": "已存在名为“{name}”的分组。请换个名称，或将屏幕添加到该分组。",
-    "filterStatus": "状态"
+    "filterStatus": "状态",
+    "lastContactNever": "从未",
+    "lastContactNeverTitle": "此屏幕从未签到。",
+    "contactOnline": "在线",
+    "contactChecking": "检查中",
+    "contactOffline": "离线",
+    "agoSeconds": "{count} 秒前",
+    "agoMinutes": "{count} 分钟前",
+    "agoHours": "{count} 小时前",
+    "agoDays": "{count} 天前",
+    "renameGroup": "重命名分组",
+    "pairHere": "在此配对屏幕…",
+    "addScreens": "添加屏幕…",
+    "onOffSchedule": "开关机计划",
+    "calibrateSync": "校准同步…",
+    "clearFilters": "清除筛选",
+    "moreActionsFor": "{name} 的更多操作",
+    "actionsFor": "{name} 的操作",
+    "thisScreen": "此屏幕",
+    "unnamedScreen": "未命名屏幕",
+    "screenFallback": "屏幕",
+    "nothingScheduled": "暂无排期",
+    "scheduled": "已排期",
+    "scheduledForGroup": "已为分组排期",
+    "openDetails": "打开详情",
+    "settings": "设置",
+    "openLivePreview": "打开实时预览",
+    "groupNeedAction": "{count, plural, other {# 块需要处理}}",
+    "allGood": "一切正常",
+    "closeDialog": "关闭对话框",
+    "toastUpdateSent": "已向“{name}”发送更新，正在等待确认。",
+    "toastUpdateFailed": "无法发送更新：{error}",
+    "toastMoved": "已将 {count, plural, other {# 块屏幕}}移至“{name}”。",
+    "toastApkSent": "已向“{name}”发送更新请求。设备将在下次签到时安装。",
+    "toastPushFailed": "推送失败：{error}",
+    "toastRefreshSent": "已向“{name}”发送刷新。其播放器页面将在几秒钟内重新加载。",
+    "toastRefreshFailed": "无法发送刷新：{error}",
+    "unknownError": "未知错误",
+    "scopeAria": "屏幕范围",
+    "scopeLocal": "本地屏幕",
+    "scopeCompany": "公司所有屏幕",
+    "companyReadOnly": "公司视图为只读",
+    "companyReadOnlyReason": "公司视图为只读。请在“本地屏幕”中管理公司屏幕。",
+    "companyLoadError": "无法加载公司屏幕。",
+    "tryAgain": "重试",
+    "companyLoading": "正在加载公司地点…",
+    "pairQrAlt": "用手机配对屏幕的二维码",
+    "pairQrHint": "在手机上打开 <code>/pair</code> 并扫描此二维码。"
   },
   "templatesPage": {
     "summaryYours": "{count} 个模板 · {owned} 个属于你",
@@ -7665,7 +8054,41 @@
     "selectAllYours": "选择你的全部 {count} 个模板",
     "duplicate": "复制",
     "export": "导出",
-    "delete": "删除"
+    "delete": "删除",
+    "searchPlaceholder": "搜索模板...",
+    "searchAria": "搜索模板",
+    "loading": "正在加载模板…",
+    "loadErrorTitle": "无法加载模板",
+    "loadErrorBody": "你的模板仍然安全。请检查网络连接后重试。",
+    "tryAgain": "重试",
+    "noMatchSearch": "没有与“{query}”匹配的模板",
+    "noMatchFilters": "{filters} 暂无模板",
+    "noMatchAny": "暂无匹配的模板",
+    "filteredToHint": "已按 {filters} 筛选。请清除筛选、换个搜索词，或生成新设计。",
+    "noMatchHint": "请清除筛选、换个搜索词，或生成新设计。",
+    "clearSearchFilters": "清除搜索和筛选",
+    "viewAll": "查看全部",
+    "ownEmptyTitle": "你还没有自己的模板",
+    "ownEmptyBody": "可以在下方选择现成设计、用 AI 生成，或新建模板。",
+    "preview": "预览",
+    "edit": "编辑",
+    "leftCount": "（还剩 {count} 个）",
+    "previewOf": "{name} 模板预览",
+    "zonesCount": "{count, plural, other {# 个区域}}",
+    "escToClose": "按 Esc 关闭",
+    "orientation": "方向",
+    "landscape": "横屏",
+    "portrait": "竖屏",
+    "closePreview": "关闭预览",
+    "close": "关闭",
+    "whereUsed": "使用位置",
+    "untitled": "未命名",
+    "editTemplate": "编辑模板",
+    "useTemplate": "使用此模板",
+    "putOnScreen": "放到屏幕上",
+    "adaptToScreen": "适配到屏幕",
+    "useForGame": "用于比赛",
+    "moreActionsFor": "{name} 的更多操作"
   },
   "acceptInvite": {
     "title": "接受邀请",
@@ -7682,7 +8105,10 @@
     "unreachable": "暂时无法连接 VenueOS。请检查网络后重试。",
     "tooShort": "密码至少需要 8 个字符。",
     "mismatch": "两次输入的密码不一致。",
-    "acceptFailed": "无法接受邀请。"
+    "acceptFailed": "无法接受邀请。",
+    "firstName": "名字",
+    "lastName": "姓氏",
+    "nameHint": "可选。你的团队会看到这个名字。"
   },
   "panicContent": {
     "standardMessage": "标准消息",
@@ -7841,7 +8267,7 @@
       "checkFields": "部分信息无效，请检查表单后重试。",
       "tooMany": "尝试次数过多，请稍等一分钟再试。",
       "generic": "注册失败，请重试。",
-      "unreachable": "无法连接到服务器 {url}。"
+      "unreachable": "暂时无法连接 VenueOS。请检查网络后重试。"
     },
     "panel": {
       "eyebrow": "团队为何选择 VenueOS",
@@ -8029,8 +8455,8 @@
       "submissionLiveBody": "内容现已上线。",
       "submissionNoFeedbackBody": "审核人未留下反馈。准备好后请修改并重新提交。",
       "ownerLinkBody": "根据您批准的支持访问，已为新的组织所有者签发一次性登录链接。如果这不在您的预期之内，请在“设置”中撤销支持访问。",
-      "supportRequestedBody": "{who} 申请访问 {org}，时长 {duration}：“{reason}”。请在“设置 → 高级 → VenueOS 支持”中批准或拒绝。",
-      "supportBreakGlassBody": "{who} 已开启对 {org} 的紧急访问，有效期至 {until}：“{reason}”。您现在可以在“设置 → 高级 → VenueOS 支持”中结束它。",
+      "supportRequestedBody": "{who} 申请访问 {org}，时长 {duration}：“{reason}”。请在“设置 → 支持与 API → VenueOS 支持”中批准或拒绝。",
+      "supportBreakGlassBody": "{who} 已开启对 {org} 的紧急访问，有效期至 {until}：“{reason}”。您现在可以在“设置 → 支持与 API → VenueOS 支持”中结束它。",
       "supportEndedBody": "VenueOS 已结束对 {org} 的支持访问。",
       "accessUntil": "访问有效期至 {until}。",
       "venueosSupport": "VenueOS 支持团队",
@@ -8049,7 +8475,10 @@
         "unspecified": "未指定的时长"
       },
       "storageAlmostFull": "存储空间即将用尽：{screen}",
-      "storageAlmostFullBody": "新内容可能无法下载。请从其播放列表中移除未使用的媒体，或释放设备空间。"
+      "storageAlmostFullBody": "新内容可能无法下载。请从其播放列表中移除未使用的媒体，或释放设备空间。",
+      "deviceUnpaired": "有一块屏幕通过其屏幕菜单解除了配对",
+      "deviceUnpairedBody": "{screen} 已通过其屏幕菜单解除配对。在通过“屏幕”页面重新配对之前，它将不再接收紧急警报或内容。",
+      "deviceUnpairedBodyNoScreen": "有一块屏幕已通过其屏幕菜单解除配对。在通过“屏幕”页面重新配对之前，它将不再接收紧急警报或内容。"
     },
     "health": {
       "offline": "仍然离线",
@@ -8134,9 +8563,9 @@
     },
     "role": {
       "SUPER_ADMIN": "VenueOS 管理员",
-      "DISTRICT_ADMIN": "组织管理员",
-      "SCHOOL_ADMIN": "地点管理员",
-      "CONTRIBUTOR": "内容编辑",
+      "DISTRICT_ADMIN": "超级管理员",
+      "SCHOOL_ADMIN": "管理员",
+      "CONTRIBUTOR": "编辑",
       "RESTRICTED_VIEWER": "查看者"
     },
     "device": {
@@ -8649,11 +9078,12 @@
     "allFolders": "所有文件夹",
     "unfiled": "未归档",
     "upload": "上传新文件",
-    "loading": "正在加载媒体库…",
+    "loading": "正在加载素材…",
     "empty": "此处暂无文件。请上传文件或选择其他文件夹。"
   },
   "playerMenu": {
     "importFromUsb": "从 U 盘导入",
+    "restoreCode": "恢复码：{code}",
     "unpairPin": {
       "title": "输入屏幕 PIN 码",
       "body": "您的组织使用 PIN 码保护此屏幕。输入后即可在此解除配对，也可以在控制台中解除配对。",
@@ -8665,6 +9095,26 @@
       "unreachable": "无法连接服务器验证 PIN 码。屏幕保持配对状态。请在控制台中解除配对。",
       "required": "在此解除配对需要此屏幕的 PIN 码。",
       "checking": "正在验证…"
+    },
+    "unpairConfirm": {
+      "title": "解除此屏幕的配对？",
+      "body": "此屏幕将不再接收紧急警报，也不再显示您的内容。需要从控制台获取新的配对码才能恢复。",
+      "keep": "保持配对",
+      "unpair": "解除配对",
+      "hint": "方向键选择 · OK 确认 · 返回键取消"
+    },
+    "unpairBlocked": {
+      "title": "请在控制台中解除配对",
+      "notSet": "此屏幕仍处于配对状态，仍会接收紧急警报。在此解除配对需要屏幕 PIN 码，但尚未设置。管理员可以在控制台的“屏幕”中移除它，或在“设置 → 屏幕”中设置屏幕 PIN 码。",
+      "unreachable": "无法连接服务器来解除此屏幕的配对。它仍处于配对状态，仍会接收紧急警报。请重试，或在控制台的“屏幕”中移除它。",
+      "ok": "确定",
+      "hint": "按 OK 或返回键关闭"
+    },
+    "nothingToPlay": {
+      "title": "暂无可播放内容",
+      "body": "此屏幕尚未安排任何内容。请在控制台安排播放列表，然后选择“立即同步”。",
+      "ok": "确定",
+      "hint": "按 OK 或返回键关闭"
     }
   },
   "ui": {
@@ -8754,7 +9204,7 @@
       },
       "explain": {
         "hls": "可在 Android 播放器、LED 控制器、Safari 和 Chrome 上播放。直播流会自动重新连接。",
-        "progressive": "每次都从其服务器流式传输。若是您自己的文件，请上传到“媒体”并使用视频组件——它会下载到屏幕并可离线播放。",
+        "progressive": "每次都从其服务器流式传输。若是您自己的文件，请上传到“素材”并使用视频组件——它会下载到屏幕并可离线播放。",
         "embed": "使用提供商的官方播放器，可能会显示其标志、控件或广告。",
         "mjpeg": "显示摄像头的 motion-JPEG 画面。其帧无法计入播放证明。",
         "snapshot": "显示摄像头静态画面并定时刷新。",
@@ -8845,7 +9295,7 @@
     "title": "屏幕 PIN 码",
     "desc": "屏幕菜单解除配对前需要输入此 PIN 码。4 到 8 位数字。在控制台中移除屏幕始终不需要。",
     "statusSet": "已设置屏幕 PIN 码。",
-    "statusUnset": "未设置屏幕 PIN 码。任何人都可以通过屏幕菜单解除配对。",
+    "statusUnset": "未设置屏幕 PIN 码。屏幕只能在配对后的前 24 小时内通过屏幕菜单解除配对；之后只能在控制台中操作。设置 PIN 码后，工作人员即可在现场解除屏幕配对。",
     "pinLabel": "新 PIN 码",
     "confirmLabel": "再次输入 PIN 码",
     "save": "设置 PIN 码",
@@ -8857,7 +9307,11 @@
     "invalid": "请使用 4 到 8 位数字。",
     "saveFailed": "保存失败，请重试。",
     "readOnly": "只有组织管理员可以更改屏幕 PIN 码。",
-    "recovery": "忘记 PIN 码？在“屏幕”中移除该屏幕并重新配对，或在此设置新的 PIN 码。"
+    "recovery": "忘记 PIN 码？在“屏幕”中移除该屏幕并重新配对，或在此设置新的 PIN 码。",
+    "promptTitle": "设置屏幕 PIN 码",
+    "promptBody": "未设置时，屏幕在配对一天后只能通过控制台解除配对。设置后，工作人员可以在现场解除屏幕配对，其他人则无法让屏幕脱离紧急警报通道。",
+    "promptAction": "设置 PIN 码",
+    "promptDismiss": "以后再说"
   },
   "emergencyDrill": {
     "title": "测试屏幕上的紧急测试",
@@ -8992,5 +9446,270 @@
     "iconPlay": "播放",
     "iconImage": "图片",
     "iconSparkles": "闪光"
+  },
+  "pairPhone": {
+    "title": "配对屏幕",
+    "intro": "输入屏幕上显示的 6 位代码，或扫描控制台“配对屏幕”对话框中的配对二维码。",
+    "cameraPreview": "摄像头预览",
+    "startCamera": "启动摄像头",
+    "pairing": "正在配对…",
+    "paired": "配对成功！",
+    "connected": "{name} 已连接。",
+    "orTypeCode": "或输入代码",
+    "pair": "配对",
+    "invalidCode": "配对码无效",
+    "cameraDenied": "摄像头权限被拒绝。你可以改为输入代码。",
+    "cameraUnavailable": "此设备的摄像头不可用。请在下方输入代码。"
+  },
+  "notFound": {
+    "title": "此页面不存在",
+    "body": "你要找的页面可能已移动，或链接输入有误。",
+    "back": "返回 VenueOS"
+  },
+  "sportsHub": {
+    "noPermission": "你没有查看比赛日的权限。",
+    "deleteTitle": "删除比赛？",
+    "deleteMessage": "“{label}”及其事件记录将被永久删除。",
+    "delete": "删除",
+    "title": "比赛日",
+    "subtitle": "为每个场馆提供实时记分牌、计时器和庆祝提示。",
+    "sponsors": "赞助商",
+    "newGame": "新建比赛",
+    "loading": "正在加载比赛…",
+    "emptyTitle": "暂无比赛",
+    "emptyBody": "创建第一场比赛，开始运行记分牌。",
+    "pastGames": "以往比赛（{count}）",
+    "autoTitle": "比赛模式排期 — 展板会在开赛前 10 分钟自动上屏",
+    "auto": "自动",
+    "status": {
+      "SCHEDULED": "已排期",
+      "PRE_GAME": "赛前",
+      "LIVE": "直播中",
+      "HALFTIME": "中场休息",
+      "FINAL": "已结束"
+    },
+    "home": "主队",
+    "away": "客队",
+    "control": "控制",
+    "scoreboard": "记分牌",
+    "duplicateAria": "复制比赛（将其内容复制到新比赛中）",
+    "duplicateTitle": "复制 — 将此比赛的内容复制到一场新比赛中",
+    "deleteAria": "删除比赛"
+  },
+  "pageTitle": {
+    "dashboard": "仪表盘",
+    "screens": "屏幕",
+    "syncCalibrate": "校准同步",
+    "assets": "素材",
+    "assetReview": "审核上传",
+    "templates": "模板",
+    "templateEditor": "模板编辑器",
+    "templateImports": "模板导入",
+    "playlists": "播放列表",
+    "playlist": "播放列表",
+    "sports": "体育",
+    "game": "比赛",
+    "sponsors": "赞助商",
+    "menu": "菜单",
+    "settings": "设置",
+    "reviews": "审核",
+    "account": "我的账户",
+    "activity": "活动记录",
+    "broadcast": "紧急广播",
+    "notifications": "通知",
+    "proofOfPlay": "播放证明",
+    "announcements": "公告",
+    "floorPlans": "平面图"
+  },
+  "aiCopy": {
+    "placeholders": {
+      "announcement": {
+        "school": "周四拍集体照——订购表周三截止，两周后补拍",
+        "worship": "周日 10:30 礼拜后举行秋季聚餐——欢迎带一道菜一起分享",
+        "food": "露台周五开放——春季新品鸡尾酒，现已开放预订",
+        "retail": "春季促销周六开始——外套八折，周末营业时间 9:00-21:00",
+        "fitness": "周一起新增早 6 点 HIIT 课——限 12 人，请在 App 中预约",
+        "sports": "周五主场揭幕战 5:30 开门——仅限透明包入场",
+        "workplace": "季度全员大会周四 14:00 在主礼堂举行——远程链接见日历",
+        "healthcare": "本周可接种流感疫苗，无需预约，8:00-16:00 前台办理",
+        "general": "周一节假日休息——周二 9:00 恢复正常营业"
+      },
+      "quote": {
+        "school": "受众：初中学生。主题：善良与再试一次。",
+        "worship": "受众：我们的会众。主题：感恩节这一周的感恩之心。",
+        "food": "受众：社区咖啡馆的常客。主题：放慢脚步，享受美食。",
+        "retail": "受众：精品店的顾客。主题：个人风格。",
+        "fitness": "受众：有氧区的常客。主题：坚持胜过强度。",
+        "sports": "受众：比赛日的球迷。主题：团队荣誉与到场支持。",
+        "workplace": "受众：大堂里的员工。主题：团队合作。",
+        "healthcare": "受众：候诊室里的患者。主题：平静与鼓励。",
+        "general": "受众：我们的访客。主题：温暖的欢迎。"
+      },
+      "ticker": {
+        "school": "周三下午 1 点提前放学。篮球选拔周一举行。图书馆开放至 5 点。",
+        "worship": "周日礼拜上午 9 点和 11 点。青年团契每周三晚 7 点。本月举办食品募捐。",
+        "food": "每天 11:00-22:00 营业。欢乐时光 16:00-18:00。可咨询无麸质菜单。",
+        "retail": "30 天内免费退货。欢迎咨询会员卡。营业至 21:00。",
+        "fitness": "营业时间：工作日 6:00-22:00，周末 7:00-23:00。Wifi：VenueGuest。欢迎！",
+        "sports": "餐饮位于 104 和 212 区。仅限透明包。下一场主场比赛周六 19:00。",
+        "workplace": "访客请在前台登记。餐厅开放时间 11:30-13:30。Wifi：GuestNet。",
+        "healthcare": "请在前台登记。药房营业至 18:00。Wifi：PatientGuest。",
+        "general": "每天 9:00-18:00 营业。Wifi：VenueGuest。欢迎！"
+      },
+      "menu_item": "菜品：烟熏牛胸肉三明治，配腌红洋葱和辣根蒜泥蛋黄酱，布里欧修面包",
+      "promo": "仅限今天——16:00-18:00 杯装葡萄酒 8 美元，熟食拼盘半价",
+      "daypart": "早午餐新菜单——本周日无限畅饮含羞草鸡尾酒回归，新增北非蛋"
+    }
+  },
+  "conciergeConnections": {
+    "heading": "我们在您的网站上发现的系统",
+    "connect": "连接 {name}",
+    "noConnection": "{name}：VenueOS 目前还没有与它的直接连接。"
+  },
+  "playerSplash": {
+    "connecting": "正在连接 VenueOS…",
+    "connectingHeading": "正在连接 VenueOS",
+    "waitingForPairing": "等待配对",
+    "netOnline": "在线",
+    "netUnreachable": "无法上网",
+    "netOffline": "离线",
+    "netChecking": "正在检查…",
+    "reconnectTitle": "正在重新连接 VenueOS…",
+    "reconnectAttempt": "正在重新连接 VenueOS…（第 {n} 次尝试）",
+    "refreshingTitle": "正在刷新播放器…",
+    "cannotReach": "暂时无法连接 VenueOS。此屏幕会自动继续尝试。",
+    "retryIn": "{seconds} 秒后重试",
+    "retryingNow": "正在重试",
+    "heartbeatLabel": "状态报告",
+    "heartbeatOk": "正常报告",
+    "heartbeatWaiting": "尚未报告",
+    "heartbeatLate": "已 {minutes} 分钟无报告",
+    "updatesLabel": "应用更新",
+    "updatesScheduled": "每 6 小时检查一次",
+    "brandSub": "数字标牌播放器",
+    "otaInProgress": "正在更新",
+    "otaSending": "正在发送更新信号…",
+    "otaDownloading": "正在下载新的播放器…",
+    "otaInstalling": "正在安装…（可能会出现 Android 提示）",
+    "otaRestarting": "正在重启并回报…",
+    "otaNoResponse": "5 分钟无响应 — 下次重启时重试",
+    "pairLabel": "激活此屏幕",
+    "pairLine": "打开控制台 → <b>屏幕</b> → <b>配对屏幕</b>，输入下方的代码",
+    "pairingCodeAria": "配对码 {code}",
+    "orientationAria": "屏幕方向",
+    "orientationLabel": "方向",
+    "orientLandscape": "横向",
+    "orientPortrait": "纵向",
+    "orientAuto": "自动",
+    "chipDisplay": "分辨率",
+    "chipScreen": "屏幕",
+    "chipPlayer": "播放器",
+    "chipPlayerTitle": "设备报告的播放器 APK 版本",
+    "chipManager": "Manager",
+    "chipManagerTitle": "设备报告的 Manager APK 版本",
+    "chipManagerMissingTitle": "未安装 Manager APK — 每次远程更新都需要手动确认",
+    "chipMissing": "缺失",
+    "ledNotSet": "未设置 LED 画布",
+    "ledTapToSet": "点按以设置面板数量",
+    "ledDismissAria": "关闭 LED 画布提示",
+    "ledDismissTitle": "关闭 — 在控制台设置硬件型号即可永久隐藏",
+    "ledSetupTitle": "串联了多少块 LED 面板？",
+    "ledSetupBody": "每块面板为 320×1080。点按面板数量以设置整个画布 — 启动画面和你的内容会缩放以适配整条链。",
+    "ledPanelsTitle": "{n} 块面板 = {w}×{h}",
+    "ledCustomSize": "非标准面板？设置自定义宽 × 高",
+    "ledWidth": "宽度（px）",
+    "ledHeight": "高度（px）",
+    "ledSelected": "已选择：",
+    "ledCancel": "取消",
+    "ledApply": "应用并重新加载",
+    "loadManifest": "正在获取播放列表…",
+    "loadAssets": "正在下载内容…",
+    "loadEmergency": "正在缓存紧急内容…",
+    "loadLive": "正在连接实时更新…",
+    "loadReady": "马上就好…",
+    "loadDefault": "正在加载内容…",
+    "pausedTitle": "播放已暂停",
+    "pausedHome": "按遥控器的主页键返回启动器。",
+    "pausedHeld": "内容已暂停。选择继续即可恢复播放。",
+    "downloadTitle": "正在下载内容",
+    "downloadWaiting": "文件在此屏幕上下载完成后立即开始播放。",
+    "idleNothingTitle": "当前没有安排内容",
+    "idlePairedTitle": "屏幕配对成功",
+    "idleNothingBody": "此屏幕已分配内容，但目前没有处于开放时段的日程。",
+    "idleWaitingBody": "等待从控制台分配日程...",
+    "displayScreen": "显示屏",
+    "managerMissing": "缺少 Manager",
+    "never": "从未",
+    "lastSyncInline": "上次同步：{when}",
+    "lastSyncLabel": "上次同步",
+    "storageTitle": "存储与缓存",
+    "localStorage": "本地存储",
+    "everyDay": "每天",
+    "allDay": "全天",
+    "countVideos": "{count} 个视频",
+    "countImages": "{count} 张图片",
+    "countOther": "{count} 个其他",
+    "countItems": "{count} 项",
+    "template": "模板",
+    "checkingCache": "正在检查缓存…",
+    "swUnsupported": "此 WebView 不支持 Service Worker。",
+    "playlistCached": "已缓存的播放列表文件",
+    "emergencyAssets": "紧急文件",
+    "emergencyAssetsNone": "无 — 将从网络获取",
+    "activityTitle": "活动",
+    "playlistLabel": "播放列表",
+    "none": "无",
+    "slideLabel": "幻灯片",
+    "otaRunning": "进行中…",
+    "webBuild": "网页版本",
+    "unknown": "未知",
+    "otaChecking": "正在检查更新{ver}…",
+    "otaDownloadingPct": "正在下载新的播放器{ver} · {pct}%",
+    "otaDownloadingVer": "正在下载新的播放器{ver}…",
+    "otaVerifying": "正在校验下载完整性…",
+    "otaInstallingTap": "正在安装…（如果 Android 弹出安装对话框，请选择“安装” — 按遥控器的 OK 键或直接点按）",
+    "otaInstalled": "更新完成{ver}。播放器将重启。",
+    "otaUpToDate": "已是最新版本 — 无需安装。",
+    "otaFailedRetry": "更新失败 — 将在下次检查时重试。",
+    "otaNeedsTap": "Android 需要有人确认更新{ver}。选择“{button}”，然后在 Android 对话框中选择“安装”（按遥控器的 OK 键或直接点按）。",
+    "otaInstallFailed": "安装失败（{code}）。",
+    "otaInProgressState": "正在更新（{state}）…",
+    "agoSeconds": "{s} 秒前",
+    "agoMinutes": "{m} 分 {s} 秒前",
+    "otaSignalSent": "更新信号已于{ago}发送 — 等待屏幕回报进度…",
+    "otaNoResponseSideload": "5 分钟无响应 — 下次重启时重试，或手动安装",
+    "otaHeadDone": "更新完成",
+    "otaHeadCurrent": "已是最新版本",
+    "otaHeadNeedsTap": "更新正在等待有人在此屏幕前确认",
+    "otaHeadIssue": "更新出现问题",
+    "installV": "安装 v{v}",
+    "installNow": "立即安装",
+    "grantManager": "授予 Manager 权限",
+    "updateAvailable": "有可用更新",
+    "updateReady": "播放器 <v>v{target}</v> 已可安装（当前为 <cur>v{current}</cur>）。",
+    "updateNeedsTap": "此屏幕上的 Android 需要有人确认安装：选择“立即安装”，然后在 Android 对话框中选择“安装”（按遥控器的 OK 键或直接点按）。",
+    "resume": "继续",
+    "syncTitle": "重新获取播放列表，并让屏幕加载最新的网页版本",
+    "syncing": "正在同步…",
+    "synced": "已同步",
+    "syncFailed": "同步失败",
+    "syncNow": "立即同步",
+    "resizeLed": "调整 LED 区域",
+    "resizeLedTitle": "设置 LED 可见像素尺寸（覆盖控制器的帧缓冲区尺寸）",
+    "finishSetup": "完成屏幕设置",
+    "network": "网络",
+    "exitUnavailable": "无法退出",
+    "exitToLauncher": "退出到启动器",
+    "unpair": "取消配对",
+    "exit": "退出",
+    "autoPlay": "自动播放",
+    "optionsTitle": "屏幕选项",
+    "optionsHint": "使用遥控器：方向键移动，OK 键选择，返回键关闭。",
+    "optionsNotConnected": "未连接 — {reason}（第 {n} 次尝试）。请检查此屏幕的网络能否访问 {host}。",
+    "optionsNoServer": "无法连接服务器",
+    "optionsTheServer": "服务器",
+    "keepWaiting": "继续等待",
+    "retryNow": "立即重试",
+    "backHint": "遥控器：按返回键打开屏幕选项"
   }
 }

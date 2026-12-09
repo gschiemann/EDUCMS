@@ -2,6 +2,8 @@
 
 import { useAppStore } from '@/lib/store';
 import { hasPanicAuthority } from '@/lib/emergency-capability';
+import { showsAlertTrigger } from '@/lib/emergency-content';
+import { canSeeSettings } from '@/components/settings/shell/registry';
 import { fullName as userFullName, initials as userInitials } from '@/lib/user-display';
 import { ShieldAlert, LogOut, Menu, UserCog, Fingerprint, UserRound } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -38,15 +40,13 @@ export function TopToolbar() {
   // the manifest's bulletproof fallback locks every screen to a plain red
   // board with a generic message, and /panic is never gated. See Sidebar.)
   const { data: tenantInfo } = useTenantStatus();
-  const tenantInfoAny = tenantInfo as any;
   // A practice drill is worded as one (launch QA U16). Reads what the page
   // already has — no query of its own.
   const drillOnly = useEmergencyDrillOnly();
-  const hasEmergencyContent = !!(
-    tenantInfoAny?.panicLockdownPlaylistId ||
-    tenantInfoAny?.panicWeatherPlaylistId ||
-    tenantInfoAny?.panicEvacuatePlaylistId
-  );
+  // 2026-12-02 — all six types and their portrait twins count, and delegated
+  // staff (who cannot open Emergency settings) always get the trigger. The
+  // one rule, shared with the Sidebar: @/lib/emergency-content.
+  const hasEmergencyContent = showsAlertTrigger(tenantInfo, canSeeSettings(user?.role));
   const logout = useAppStore((state) => state.logout);
   const toggleMobileSidebar = useAppStore((state) => state.toggleMobileSidebar);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -86,7 +86,7 @@ export function TopToolbar() {
    * to the generic label rather than printing a raw enum at an operator.
    */
   const emergencyTypeLabel = (() => {
-    const raw = String((tenantInfoAny as any)?.emergencyStatus || '').trim();
+    const raw = String((tenantInfo as any)?.emergencyStatus || '').trim();
     if (!raw || raw.toUpperCase() === 'INACTIVE' || raw.toUpperCase() === 'ACTIVE') return null;
     return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
   })();
@@ -263,7 +263,7 @@ export function TopToolbar() {
               // instead of hardcoded indigo. ProfileEditModal +
               // Sidebar use this exact same gradient recipe so the
               // avatar reads consistently across surfaces.
-              className="w-9 h-9 rounded-xl flex items-center justify-center text-white text-xs font-bold shadow-md hover:scale-105 transition-transform"
+              className="w-11 h-11 md:w-9 md:h-9 rounded-xl flex items-center justify-center text-white text-xs font-bold shadow-md hover:scale-105 transition-transform"
               style={{
                 background:
                   'linear-gradient(135deg, var(--brand-primary, #4f46e5), color-mix(in srgb, var(--brand-primary, #4f46e5) 60%, #8b5cf6))',
