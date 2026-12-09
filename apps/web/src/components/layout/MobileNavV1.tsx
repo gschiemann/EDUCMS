@@ -131,7 +131,7 @@ export function MobileNavV1({ onSwitchShell }: { onSwitchShell: (v: MobileShell)
 
   const primaryTabs = [
     { key: 'home', label: t('nav.home'), icon: Home, href: homeHref, badge: unreadCount },
-    { key: 'assets', label: t('nav.media'), icon: FolderOpen, href: `${base}/assets` },
+    { key: 'assets', label: t('nav.assets'), icon: FolderOpen, href: `${base}/assets` },
     { key: 'playlists', label: t('nav.playlists'), icon: ListMusic, href: `${base}/playlists` },
     { key: 'screens', label: t('nav.screens'), icon: MonitorPlay, href: `${base}/screens` },
   ];

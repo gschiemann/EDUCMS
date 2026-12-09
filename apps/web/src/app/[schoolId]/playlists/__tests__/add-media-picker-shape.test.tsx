@@ -95,7 +95,7 @@ describe("the editor's Add Media picker never crops, and says each file's shape"
 
   it('tiles are object-contain (never object-cover) and carry a MEASURED shape tag', () => {
     render(<PlaylistsPage embedPlaylistId="p1" embedSection="content" />);
-    fireEvent.click(rtl.getAllByRole('button', { name: /Add Media/i })[0]);
+    fireEvent.click(rtl.getAllByRole('button', { name: /Add assets/i })[0]);
     const imgs = libraryImages();
     expect(imgs).toHaveLength(2);
     for (const img of imgs) {
