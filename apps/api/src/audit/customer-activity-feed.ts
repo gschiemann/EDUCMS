@@ -19,10 +19,12 @@
  * The full trail is untouched: nothing here deletes or rewrites an audit row,
  * and a SUPER_ADMIN can still read the raw log (`GET /audit?view=all`).
  */
+import { createHash } from 'crypto';
 import {
   CUSTOMER_ACTIVITY,
   CUSTOMER_ACTIVITY_ACTIONS,
   CUSTOMER_ACTIVITY_ANY_ACTOR_ACTIONS,
+  CUSTOMER_ACTIVITY_OFF_HOME_CARD_ACTIONS,
   isCustomerActivityAction,
   type ActivityActor,
   type ActivityFacts,
@@ -76,6 +78,7 @@ export function customerActivityWhere(
   base: Record<string, unknown>,
   action?: string | null,
   category?: string | null,
+  opts: { homeCard?: boolean } = {},
 ): Record<string, unknown> | null {
   const wanted = typeof action === 'string' && action.length > 0 ? action : null;
   if (wanted && !isCustomerActivityAction(wanted)) return null;
@@ -86,7 +89,10 @@ export function customerActivityWhere(
       ? CUSTOMER_ACTIVITY_ACTIONS.filter((a) => CUSTOMER_ACTIVITY[a].category === category)
       : [];
   if (wanted && inCategory.length && !inCategory.includes(wanted)) return null;
-  const allowed = inCategory.length ? inCategory : [...CUSTOMER_ACTIVITY_ACTIONS];
+  const shelf = inCategory.length ? inCategory : [...CUSTOMER_ACTIVITY_ACTIONS];
+  // The Home card leaves out the rows a normal day writes dozens of (routine
+  // sign-ins); the Activity page and its export keep them.
+  const allowed = opts.homeCard ? shelf.filter((a) => !CUSTOMER_ACTIVITY_OFF_HOME_CARD_ACTIONS.includes(a)) : shelf;
   const { action: _ignored, ...rest } = base;
   const actorRule = {
     OR: [
@@ -348,6 +354,57 @@ function targetKeyFor(action: string, d: Details, row: ActivityRow): string | nu
   return null;
 }
 
+// ─── Sign-in rows ─────────────────────────────────────────────────────────
+
+/**
+ * Sign-in rows (`AUTH_LOGIN_*`, written by AuthController) carry no user id:
+ * the account is named only by `emailHash`, the first 16 hex characters of
+ * sha256(lower-cased email). The feed names the account by hashing the emails
+ * of the row's OWN organisation and matching — a read scoped to the tenants
+ * already on the page, so a row can only ever be named after one of its own
+ * organisation's people. No match: no name (the dashboard says "a team member").
+ */
+const SIGN_IN_ACTIONS = new Set(['AUTH_LOGIN_SUCCESS', 'AUTH_LOGIN_FAILED', 'AUTH_LOGIN_LOCKED']);
+const SIGN_IN_LOOKUP_MAX_USERS = 5000;
+
+function loginEmailHash(email: string): string {
+  return createHash('sha256').update(email.toLowerCase()).digest('hex').slice(0, 16);
+}
+
+async function signInAccountNames(
+  prisma: any,
+  rows: Array<{ row: ActivityRow; d: Details }>,
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const wanted = rows.filter(
+    ({ row, d }) => SIGN_IN_ACTIONS.has(row.action) && typeof d.emailHash === 'string' && d.unknownAccount !== true,
+  );
+  if (!wanted.length) return out;
+  const tenantIds = [...new Set(wanted.map(({ row }) => row.tenantId).filter(Boolean))];
+  if (!tenantIds.length) return out;
+  try {
+    const users: Array<{ tenantId?: string; email?: string | null }> = await prisma.client.user.findMany({
+      where: { tenantId: { in: tenantIds } },
+      select: { tenantId: true, email: true },
+      take: SIGN_IN_LOOKUP_MAX_USERS,
+    });
+    const byKey = new Map<string, string>();
+    for (const u of users ?? []) {
+      const email = str(u.email);
+      if (!email) continue;
+      // Keyed by organisation too: a hash only ever matches its own tenant.
+      byKey.set(`${u.tenantId ?? ''}:${loginEmailHash(email)}`, email);
+    }
+    for (const { row, d } of wanted) {
+      const hit = byKey.get(`${row.tenantId}:${d.emailHash as string}`) ?? null;
+      if (hit) out.set(row.id, hit);
+    }
+  } catch {
+    // A failed lookup only costs the name, never the row.
+  }
+  return out;
+}
+
 /** Batched lookups: one indexed read per model that is actually needed. */
 async function lookupNames(
   prisma: any,
@@ -414,7 +471,10 @@ export async function toActivityItems(prisma: any, input: ActivityRow[]): Promis
     add(p.wants.target);
   }
   const tenantIds = [...new Set(rows.map((r) => r.tenantId).filter(Boolean))];
-  const names = want.size ? await lookupNames(prisma, tenantIds, want) : new Map<string, string>();
+  const [names, accounts] = await Promise.all([
+    want.size ? lookupNames(prisma, tenantIds, want) : Promise.resolve(new Map<string, string>()),
+    signInAccountNames(prisma, parsed),
+  ]);
   const named = (w: { model: Model; id: string } | null) => (w ? names.get(`${w.model}:${w.id}`) ?? null : null);
 
   return parsed.map(({ row, d, subject, wants }) => ({
@@ -425,7 +485,7 @@ export async function toActivityItems(prisma: any, input: ActivityRow[]): Promis
     targetType: row.targetType,
     targetId: row.targetId ?? null,
     actor: actorOf(row),
-    subject: subject ?? named(wants.subject),
+    subject: subject ?? named(wants.subject) ?? accounts.get(row.id) ?? null,
     target: targetFromDetails(row.action, d) ?? named(wants.target),
     targetKey: targetKeyFor(row.action, d, row),
     facts: factsFor(row.action, row.targetType, d),

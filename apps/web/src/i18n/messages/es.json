@@ -8777,6 +8777,9 @@
       "PASSKEY_REMOVED": "{actor} eliminó una clave de acceso",
       "PASSWORD_CHANGED": "{actor} cambió su contraseña",
       "PASSWORD_RESET_COMPLETED": "{actor} restableció su contraseña",
+      "AUTH_LOGIN_SUCCESS": "Inicio de sesión con contraseña: {subject}",
+      "AUTH_LOGIN_FAILED": "Contraseña incorrecta para {subject}",
+      "AUTH_LOGIN_LOCKED": "Inicio de sesión de {subject} en pausa durante 15 minutos tras demasiadas contraseñas incorrectas",
       "mfa": {
         "enabled": "{actor} activó el inicio de sesión en dos pasos",
         "disabled": "{actor} desactivó el inicio de sesión en dos pasos"
@@ -8819,6 +8822,14 @@
         "changed": "{actor} cambió las actualizaciones desde memorias USB"
       },
       "STUDENT_PRIVACY_SERVES_MINORS_SET": "{actor} cambió la configuración de privacidad de estudiantes",
+      "STUDENT_PRIVACY_NAMES_CONFIRM": "{actor} confirmó el permiso para mostrar los nombres de los estudiantes",
+      "STUDENT_PRIVACY_NAMES_REVOKE": "{actor} retiró el permiso para mostrar los nombres de los estudiantes",
+      "STUDENT_PRIVACY_NAMES_HIDE": "{actor} ocultó los nombres de los estudiantes",
+      "STUDENT_PRIVACY_NAMES_UNHIDE": "{actor} dejó de ocultar los nombres de los estudiantes",
+      "STUDENT_PRIVACY_PHOTOS_CONFIRM": "{actor} confirmó el permiso para mostrar las fotos de los estudiantes",
+      "STUDENT_PRIVACY_PHOTOS_REVOKE": "{actor} retiró el permiso para mostrar las fotos de los estudiantes",
+      "STUDENT_PRIVACY_PHOTOS_HIDE": "{actor} ocultó las fotos de los estudiantes",
+      "STUDENT_PRIVACY_PHOTOS_UNHIDE": "{actor} dejó de ocultar las fotos de los estudiantes",
       "POS_CONNECTION_CREATED": "{actor} conectó un sistema de punto de venta",
       "POS_CONNECTION_DELETED": "{actor} desconectó un sistema de punto de venta",
       "SOCIAL_CONNECTION_CREATED": "{actor} conectó una cuenta social",

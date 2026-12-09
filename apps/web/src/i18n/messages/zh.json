@@ -8777,6 +8777,9 @@
       "PASSKEY_REMOVED": "{actor}删除了一个通行密钥",
       "PASSWORD_CHANGED": "{actor}修改了密码",
       "PASSWORD_RESET_COMPLETED": "{actor}重置了密码",
+      "AUTH_LOGIN_SUCCESS": "密码登录：{subject}",
+      "AUTH_LOGIN_FAILED": "{subject}的密码输入错误",
+      "AUTH_LOGIN_LOCKED": "{subject}因密码错误次数过多，登录已暂停15分钟",
       "mfa": {
         "enabled": "{actor}开启了两步登录",
         "disabled": "{actor}关闭了两步登录"
@@ -8819,6 +8822,14 @@
         "changed": "{actor}更改了 U 盘更新设置"
       },
       "STUDENT_PRIVACY_SERVES_MINORS_SET": "{actor}更改了学生隐私设置",
+      "STUDENT_PRIVACY_NAMES_CONFIRM": "{actor}确认了显示学生姓名的许可",
+      "STUDENT_PRIVACY_NAMES_REVOKE": "{actor}撤回了显示学生姓名的许可",
+      "STUDENT_PRIVACY_NAMES_HIDE": "{actor}隐藏了学生姓名",
+      "STUDENT_PRIVACY_NAMES_UNHIDE": "{actor}取消隐藏学生姓名",
+      "STUDENT_PRIVACY_PHOTOS_CONFIRM": "{actor}确认了显示学生照片的许可",
+      "STUDENT_PRIVACY_PHOTOS_REVOKE": "{actor}撤回了显示学生照片的许可",
+      "STUDENT_PRIVACY_PHOTOS_HIDE": "{actor}隐藏了学生照片",
+      "STUDENT_PRIVACY_PHOTOS_UNHIDE": "{actor}取消隐藏学生照片",
       "POS_CONNECTION_CREATED": "{actor}连接了收银系统",
       "POS_CONNECTION_DELETED": "{actor}断开了收银系统",
       "SOCIAL_CONNECTION_CREATED": "{actor}连接了社交账号",
