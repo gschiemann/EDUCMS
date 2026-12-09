@@ -4,6 +4,16 @@ Evidence: `docs/research/2026-09-10-self-host-migration/00-RECON.md` (seven read
 agents, 54 silent-failure items catalogued). Written 2026-09-10, when there were no
 customers and 16 live screens — the cheapest this migration will ever be.
 
+> **Status, 2026-12-09: superseded for planning by `docs/INFRASTRUCTURE-HANDOVER.md`.**
+> The reasoning below still stands; its numbers do not. Re-verified against `1515eed`:
+> 175 migrations (not 115), 8 storage buckets (not 5), row-level security enabled on every
+> table in production (not "zero RLS"), and the storage service is 1 264 lines with 28
+> importers (not 808 and 18). Two things this study did not have: the fleet already trusts
+> any subdomain of `venue-os.app` as the API, so a custom API domain removes the hardest
+> coupling without a release; and a rehearsal on 2026-12-09 proved the migrations do build
+> an empty database from scratch. Evidence:
+> `docs/handoffs/2026-12-09-infrastructure-handover-evidence.md`.
+
 ---
 
 ## 1. The database decision — settle this first, it sizes everything else
