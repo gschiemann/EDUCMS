@@ -82,7 +82,7 @@ for (const child of [false, true]) {
     }
     await expect(page.getByRole('link', { name: /Fleet health/i })).toContainText('50.0%');
     await expect(page.locator('#main-content').getByRole('link', { name: /^Assets\b/i })).toContainText('3');
-    await expect(page.getByRole('link', { name: /^Sites\b/i })).toContainText('2');
+    await expect(page.locator('#main-content').getByRole('link', { name: /^Locations\b/i })).toContainText('2');
     await expect(page.locator('a[href$="screens?group=lobby"]')).toContainText('Lobby');
     await expect(page.locator('a[href$="screens?group=meeting"]')).toContainText('Meeting rooms');
     await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toHaveCount(0);
