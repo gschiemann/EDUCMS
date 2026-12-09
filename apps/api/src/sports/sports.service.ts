@@ -163,6 +163,7 @@ import {
 } from './student-privacy';
 // Lane B4 — the same gate for student names TYPED into the bundled layouts.
 import { redactTypedStudentNames } from './typed-student-names';
+import { liveScreenStatus } from '../telemetry/online-grace';
 
 /**
  * VenueOS Sports — Sprint 13. The game engine service.
@@ -2706,11 +2707,16 @@ export class SportsService {
         id: true,
         name: true,
         status: true,
+        // The status shown is derived from the last ping at read time
+        // (liveScreenStatus) — the stored column never flips back to OFFLINE.
+        lastPingAt: true,
+        tenantId: true,
         activeBoardGameId: true,
         activeBoardSurface: true,
       },
       orderBy: { name: 'asc' },
     });
+    const nowMs = Date.now();
     // Label any screen claimed by a DIFFERENT game with that game's
     // matchup, so the operator sees who owns it before taking it over.
     const otherIds = [
@@ -2738,7 +2744,7 @@ export class SportsService {
       return {
         id: s.id,
         name: s.name,
-        status: s.status,
+        status: liveScreenStatus(s, nowMs) ?? s.status,
         showing: s.activeBoardGameId === gameId,
         showingOther,
         // Which game owns it, when another game does — for the

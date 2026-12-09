@@ -17,6 +17,7 @@ import { WebsocketSignerService } from '../security/websocket-signer.service';
 import { checkIngestLimit } from '../security/ingest-rate-limit';
 import { verifyDeviceForScreen } from '../screens/device-auth';
 import { SportsService } from './sports.service';
+import { isScreenOnline } from '../telemetry/online-grace';
 import { boundedForAudit } from './game-command';
 import {
   SCOREBOARD_CONSOLE_PROFILE_IDS,
@@ -209,7 +210,9 @@ export class ScoreboardConsoleService {
   private async tenantScreens(tenantId: string) {
     return this.prisma.client.screen.findMany({
       where: { tenantId },
-      select: { id: true, name: true, status: true, config: true },
+      // lastPingAt + tenantId: "online" is derived from the last ping at
+      // read time (isScreenOnline), never the stored status column.
+      select: { id: true, name: true, status: true, config: true, lastPingAt: true, tenantId: true },
       orderBy: { name: 'asc' },
     });
   }
@@ -317,7 +320,7 @@ export class ScoreboardConsoleService {
       binding = {
         screenId: mine.s.id,
         screenName: mine.s.name,
-        screenOnline: mine.s.status === 'ONLINE',
+        screenOnline: isScreenOnline(mine.s, now),
         consoleProfile: profile,
         modelLabel: model?.label ?? null,
         decoderSport: verdict.ok ? verdict.decoderSport : null,
@@ -344,7 +347,7 @@ export class ScoreboardConsoleService {
       screens: bindings.map(({ s, b }) => ({
         id: s.id,
         name: s.name,
-        online: s.status === 'ONLINE',
+        online: isScreenOnline(s, now),
         consoleProfile: readScreenConsoleProfile(s.config),
         otherGame:
           b && b.gameId !== gameId
