@@ -664,10 +664,13 @@ function ApiKeysSection() {
 // ─── Webhooks section ──────────────────────────────────────────
 
 // Event VALUES are the API contract; the visible names are translated.
+// Only events the API delivers are offered. `emergency.cleared` is not
+// dispatched, so it is not offered and the API refuses new subscriptions
+// to it; a webhook saved earlier with it still lists it, marked below.
 const ALLOWED_WEBHOOK_EVENTS = [
   { value: 'emergency.triggered', labelKey: 'settings.cc.developer.eventTriggered' },
-  { value: 'emergency.cleared', labelKey: 'settings.cc.developer.eventCleared' },
 ] as const;
+const NOT_DELIVERED_WEBHOOK_EVENTS: ReadonlySet<string> = new Set(['emergency.cleared']);
 
 function WebhooksSection() {
   const t = useTranslations();
@@ -892,14 +895,25 @@ function WebhooksSection() {
                   {h.url}
                 </div>
                 <div className="flex items-center gap-2 mt-1 flex-wrap">
-                  {h.events.map((e) => (
-                    <span
-                      key={e}
-                      className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700"
-                    >
-                      {e}
-                    </span>
-                  ))}
+                  {h.events.map((e) =>
+                    NOT_DELIVERED_WEBHOOK_EVENTS.has(e) ? (
+                      <span key={e} className="flex items-center gap-1 flex-wrap">
+                        <span className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 line-through">
+                          {e}
+                        </span>
+                        <span className="text-[12px] text-amber-700">
+                          {t('settings.cc.developer.eventNotDelivered')}
+                        </span>
+                      </span>
+                    ) : (
+                      <span
+                        key={e}
+                        className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700"
+                      >
+                        {e}
+                      </span>
+                    ),
+                  )}
                   {h.lastDeliveryAt && (
                     <span className="text-[12px] text-slate-400 flex items-center gap-0.5">
                       <Clock className="w-2.5 h-2.5" />

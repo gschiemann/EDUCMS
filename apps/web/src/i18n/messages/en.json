@@ -1562,6 +1562,7 @@
         "eventsLabel": "Events to be told about",
         "eventTriggered": "Emergency triggered",
         "eventCleared": "Emergency cleared",
+        "eventNotDelivered": "Not sent yet — this event is not delivered, so this webhook gets no all-clear",
         "colName": "Name",
         "colPrefix": "Starts with",
         "colRole": "Role",

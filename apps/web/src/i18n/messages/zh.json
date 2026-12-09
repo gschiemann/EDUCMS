@@ -1562,6 +1562,7 @@
         "eventsLabel": "需要通知的事件",
         "eventTriggered": "紧急警报已触发",
         "eventCleared": "紧急警报已解除",
+        "eventNotDelivered": "尚未发送 —— 此事件目前不会投递，因此该 Webhook 不会收到解除通知",
         "colName": "名称",
         "colPrefix": "开头",
         "colRole": "角色",

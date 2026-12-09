@@ -1562,6 +1562,7 @@
         "eventsLabel": "Eventos de los que quieres recibir aviso",
         "eventTriggered": "Emergencia activada",
         "eventCleared": "Emergencia finalizada",
+        "eventNotDelivered": "Aún no se envía: este evento no se entrega, así que este webhook no recibe el aviso de fin de alerta",
         "colName": "Nombre",
         "colPrefix": "Empieza por",
         "colRole": "Rol",
