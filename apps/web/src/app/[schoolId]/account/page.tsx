@@ -53,7 +53,7 @@ export default function AccountPage() {
   const schoolId = params?.schoolId || '';
   const user = useAppStore((s) => s.user);
   const logout = useAppStore((s) => s.logout);
-  const { data: tenant } = useTenantStatus();
+  const { data: tenant } = useTenantStatus({ poll: false }); // shell-polled
   const { data: alertPrefs } = useAlertEmailPrefs();
   const tenantCopy = useTenantCopy();
   const [editOpen, setEditOpen] = useState(false);

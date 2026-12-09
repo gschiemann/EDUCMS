@@ -20,6 +20,7 @@ import { getClientBrand } from '@/lib/brand';
 import { useTranslations } from 'next-intl';
 import { LanguageSwitcherInline } from '@/components/layout/LanguageMenu';
 import { adoptRememberedSession } from '@/lib/session-client';
+import { isPairReturnPath } from '@/lib/pair-link';
 import {
   cancelPasskeyCeremony,
   conditionalPasskeyAvailable,
@@ -634,11 +635,14 @@ function LoginContent() {
     // cross-tenant-bleed guard still holds. /panic is life-safety: re-login
     // mid-emergency must land back on the trigger page, not the dashboard
     // (2026-06-09 Fable mobile audit — login was dropping ?redirect=/panic).
+    // /pair (2026-12-09): the phone pairing page sends a signed-out installer
+    // here and must get its ?code= back. Exact shapes only (isPairReturnPath).
     const SAFE_GLOBAL_REDIRECTS = ['/panic'];
     const safeRedirect =
       redirectTarget &&
       (redirectTarget === '/' ||
         SAFE_GLOBAL_REDIRECTS.includes(redirectTarget) ||
+        isPairReturnPath(redirectTarget) ||
         redirectTarget.startsWith(`/${userSlug}/`) ||
         redirectTarget.startsWith(`/${userSlug}?`))
         ? redirectTarget
@@ -697,7 +701,7 @@ function LoginContent() {
     const home = `/${slug}/dashboard`;
     const target =
       redirectTarget &&
-      (redirectTarget === '/panic' || redirectTarget.startsWith(`/${slug}/`) || redirectTarget.startsWith(`/${slug}?`))
+      (redirectTarget === '/panic' || isPairReturnPath(redirectTarget) || redirectTarget.startsWith(`/${slug}/`) || redirectTarget.startsWith(`/${slug}?`))
         ? redirectTarget
         : home;
     sessionStartedRef.current = true;
