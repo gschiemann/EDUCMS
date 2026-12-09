@@ -132,7 +132,7 @@ export default function DashboardPage() {
   const { data: assets } = assetsQuery;
   const schedulesQuery = useSchedules();
   const { data: schedules } = schedulesQuery;
-  const { data: tenant } = useTenantStatus();
+  const { data: tenant } = useTenantStatus({ poll: false }); // shell-polled
   // 2026-05-25 — restored takeover sprint #1: pull TenantBranding so
   // the dashboard hero shows displayName + tagline + brand-tinted
   // gradient. SSR-safe via react-query (queryFn doesn't run on the

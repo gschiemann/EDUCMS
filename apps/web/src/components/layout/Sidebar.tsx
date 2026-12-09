@@ -60,7 +60,8 @@ export function Sidebar() {
   // Emergency settings, so they always get the trigger (`showsAlertTrigger`).
   const sidebarParams = useParams();
   const sidebarSchoolId = sidebarParams?.schoolId as string | undefined;
-  const { data: tenantInfo } = useTenantStatus();
+  // Shell-polled (DashboardLayout); this observer only reads the cache.
+  const { data: tenantInfo } = useTenantStatus({ poll: false });
 
   // Tenant branding for sidebar header. Reads from the PER-TENANT LS
   // cache written by <BrandStyleInjector> + re-fires on the
