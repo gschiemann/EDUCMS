@@ -4321,6 +4321,10 @@
     "removeScreenTitle": "停止在 {name} 上播放？",
     "removeScreenMessage": "{name} 将从此播放列表中移除。",
     "removeScreenConfirm": "移除屏幕",
+    "removeScreenOutranked": "{name} 目前显示“{other}”，因为其排程在该屏幕上优先于此播放列表，所以停止此播放列表不会改变该屏幕上的内容。",
+    "removeScreenOutrankedGroup": "{name} 目前显示“{other}”，来自一个在该屏幕上优先于此播放列表的屏幕组排程，所以停止此播放列表不会改变该屏幕上的内容。",
+    "openOutrankingSchedule": "打开“{other}”的排程",
+    "removeScreenFailedTitle": "无法移除该屏幕",
     "refreshTryAgain": "请刷新后重试。",
     "preparingPublishNote": "副本完成后会自动发布。",
     "syncOnHelp": "播放此播放列表的所有屏幕会同时切换幻灯片。",
@@ -4491,7 +4495,9 @@
       "statusIdle": "当前未播放",
       "statusScheduled": "已排期",
       "statusPaused": "已暂停",
-      "statusUnassigned": "未分配屏幕"
+      "statusUnassigned": "未分配屏幕",
+      "stopOnScreen": "停止在 {name} 上播放",
+      "manageGroupScreens": "管理 {name} 中的屏幕"
     }
   },
   "brandingCard": {

@@ -4321,6 +4321,10 @@
     "removeScreenTitle": "Stop playing on {name}?",
     "removeScreenMessage": "{name} will be removed from this playlist.",
     "removeScreenConfirm": "Remove screen",
+    "removeScreenOutranked": "Right now {name} shows “{other}” because its schedule outranks this playlist there, so stopping this won't change what's on that screen.",
+    "removeScreenOutrankedGroup": "Right now {name} shows “{other}” from a group schedule that outranks this playlist there, so stopping this won't change what's on that screen.",
+    "openOutrankingSchedule": "Open “{other}” schedule",
+    "removeScreenFailedTitle": "Couldn't remove that screen",
     "refreshTryAgain": "Refresh and try again.",
     "preparingPublishNote": "It publishes automatically when the copy is done.",
     "syncOnHelp": "Every screen playing this playlist changes slides at the same moment.",
@@ -4491,7 +4495,9 @@
       "statusIdle": "Not playing now",
       "statusScheduled": "Scheduled",
       "statusPaused": "Paused",
-      "statusUnassigned": "Not on a screen"
+      "statusUnassigned": "Not on a screen",
+      "stopOnScreen": "Stop playing on {name}",
+      "manageGroupScreens": "Manage screens in {name}"
     }
   },
   "brandingCard": {
