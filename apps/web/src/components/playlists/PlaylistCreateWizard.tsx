@@ -564,8 +564,10 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
   const assets = useMemo(() => [...new Map([...uploadedAssets, ...(fetchedAssets ?? [])].map(asset => [asset.id, asset])).values()], [fetchedAssets, uploadedAssets]);
   const { data: folders } = useAssetFolders();
   const { data: templates } = useTemplates();
-  const { data: localScreens } = useScreens();
-  const { data: localGroups } = useScreenGroups();
+  // The wizard stays mounted while closed; its screen/group reads poll only
+  // while it is open (closed, they read the host page's cache). 2026-12-09.
+  const { data: localScreens } = useScreens({ enabled: open });
+  const { data: localGroups } = useScreenGroups({ enabled: open });
   const user = useUIStore((s) => s.user);
   const canPublishCompany = user?.role === 'SUPER_ADMIN' || user?.role === 'DISTRICT_ADMIN';
   const tc = useTranslations('companyPublish');
