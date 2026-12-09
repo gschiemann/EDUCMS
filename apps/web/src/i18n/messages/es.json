@@ -7835,6 +7835,7 @@
       "realtimeOk": "Envío en vivo activo",
       "realtimeDegraded": "Respaldo por consultas — las pantallas buscan cambios cada 10 segundos aproximadamente",
       "emergencyOk": "Cadena de activación verificada",
+      "emergencyDegraded": "Envío instantáneo con retraso — las pantallas siguen recibiendo alertas al consultar el servidor",
       "emergencyDown": "Falla la comprobación de la cadena de activación",
       "storageOk": "Subidas en buen estado",
       "storageBackup": "Funcionando por la vía de respaldo",

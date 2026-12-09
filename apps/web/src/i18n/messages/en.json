@@ -7835,6 +7835,7 @@
       "realtimeOk": "Live push active",
       "realtimeDegraded": "Polling fallback — screens check for changes about every 10 seconds",
       "emergencyOk": "Trigger chain verified",
+      "emergencyDegraded": "Instant push delayed — screens still receive alerts when they check in",
       "emergencyDown": "Trigger chain check failing",
       "storageOk": "Uploads healthy",
       "storageBackup": "Working via backup transport",
