@@ -19,6 +19,8 @@
  *                             is CPU-bound and needs more CPU or a second replica.
  *   pairedScreens    1000     Fleet size at which Micro compute stops being comfortable (the
  *                             write-heavy telemetry tables are the first thing to saturate).
+ *                             Judged against ACTIVE screens: paired, not revoked, seen in the
+ *                             last 7 days - a silent screen is not load.
  * Thresholds: `CAPACITY_WARN_PCT` (default 70) and `CAPACITY_CRITICAL_PCT` (default 85).
  */
 

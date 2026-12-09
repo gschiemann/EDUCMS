@@ -43,6 +43,8 @@ const TICK_MS = 60 * 60_000;
 const FIRST_TICK_DELAY_MS = 3 * 60_000; // let boot (migrate, pool warm, lease) settle
 const PROBE_TIMEOUT_MS = 8_000;
 const RETENTION_DAYS = 35;
+/** A paired screen counts towards the fleet-size limit only if it checked in this recently. */
+export const ACTIVE_SCREEN_WINDOW_MS = 7 * DAY_MS;
 
 export interface Reading {
   def: MetricDef;
@@ -183,11 +185,20 @@ export class CapacityWatchService implements OnModuleInit, OnModuleDestroy {
     }
 
     const screens = await this.probe('paired_screens', async () => {
-      // Screens that are paired NOW and can poll: unpairing clears tenantId but
-      // keeps pairedAt (the first-pair date), and a revoked credential cannot
-      // poll. Counting pairedAt alone counted every device ever paired.
+      // Screens that are LOAD: paired now (unpairing clears tenantId but keeps
+      // pairedAt; a revoked credential cannot poll) AND seen recently. The limit
+      // this is judged against is a load limit - the fleet size at which the
+      // database stops being comfortable - and a screen that has not checked in
+      // for a week sends no telemetry and holds no connection. Counting every
+      // paired row let long-dead test screens outnumber the live fleet four to
+      // one and paged "CRITICAL" hourly (2026-12-09) over load that did not exist.
       return await db.screen.count({
-        where: { pairedAt: { not: null }, tenantId: { not: null }, status: { not: 'REVOKED' } },
+        where: {
+          pairedAt: { not: null },
+          tenantId: { not: null },
+          status: { not: 'REVOKED' },
+          lastPingAt: { gte: new Date(Date.now() - ACTIVE_SCREEN_WINDOW_MS) },
+        },
       });
     });
     add('paired_screens', screens, limits.pairedScreens);
