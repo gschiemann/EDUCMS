@@ -800,6 +800,18 @@ export function WidgetPreview(props: {
   if (renderSurface) {
     node = <RenderSurfaceProvider surface={renderSurface}>{node}</RenderSurfaceProvider>;
   }
+  // A translated element carries its language and writing direction
+  // (lib/board-text-direction.ts). `display: contents` adds no box, so layout is
+  // untouched; the widget inherits `dir` (Arabic lays out right to left) and `lang`.
+  // Elements never translated have neither key and render exactly as before.
+  const textDirection = readTextDirection(cfg);
+  if (textDirection) {
+    node = (
+      <div data-text-direction="" dir={textDirection.dir} lang={textDirection.lang} style={{ display: 'contents' }}>
+        {node}
+      </div>
+    );
+  }
   return node;
 }
 
@@ -1521,6 +1533,7 @@ function ClockWidget({ config, compact }: { config: any; compact: boolean }) {
 import { getWMO, fetchWeather, WEATHER_CACHE_MS as CACHE_MS } from './weather-api';
 import { useLiveWeather } from './use-live-weather';
 import { SampleStamp } from './v2/_shared/live-data-truth';
+import { readTextDirection } from '@/lib/board-text-direction';
 import { editorChromeBadgeStyle, editorChromeLayerStyle, editorChromeShare } from './editor-chrome';
 export { getWMO, fetchWeather } from './weather-api';
 
