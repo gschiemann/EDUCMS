@@ -11820,9 +11820,9 @@ export function AssetLibraryModal({
         </div>
 
         <div className="flex-1 overflow-y-auto p-3">
-          <input type="search" aria-label="Search media library" placeholder="Search your files…" value={mediaSearch} onChange={e => setMediaSearch(e.target.value)} className="mb-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus-visible:outline-indigo-500" />
+          <input type="search" aria-label="Search assets" placeholder="Search your files…" value={mediaSearch} onChange={e => setMediaSearch(e.target.value)} className="mb-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus-visible:outline-indigo-500" />
           {isLoading ? (
-            <div className="text-center text-xs text-slate-400 py-12">Loading library…</div>
+            <div className="text-center text-xs text-slate-400 py-12">Loading assets…</div>
           ) : filtered.length === 0 ? (
             <div className="text-center text-xs text-slate-400 py-12">
               {mediaSearch.trim() ? 'No files match your search.' : `Library is empty — upload a ${kind === 'image' ? 'photo' : 'video'} above to get started.`}
