@@ -38,7 +38,7 @@ import { Usb } from 'lucide-react';
 import { normalizeVertical } from '@cms/api-types';
 import {
   useCreatePlaylist, useDeletePlaylist, useDeletePlaylistsBatch, useFleet, usePlaylists, usePlaylistSummary,
-  useReorderPlaylistItems, useSchedules, useScreenGroups, useScreens, useSetPlaylistActive,
+  SLOW_POLL_MS, useReorderPlaylistItems, useSchedules, useScreenGroups, useScreens, useSetPlaylistActive,
   useTemplates,
 } from '@/hooks/use-api';
 import { useUIStore } from '@/store/ui-store';
@@ -151,8 +151,11 @@ export default function PlaylistsPage() {
   // ── data (all existing endpoints; the two new ones degrade to null) ──
   const playlistsQuery = usePlaylists();
   const schedulesQuery = useSchedules();
-  const screensQuery = useScreens();
-  const groupsQuery = useScreenGroups();
+  // Rows only summarise reach and delivery, so the fleet reads poll at the
+  // slower shell cadence (30s, paused while the tab is hidden; refetch on
+  // return) instead of the Screens page's live 10s (2026-12-09).
+  const screensQuery = useScreens({ refetchInterval: SLOW_POLL_MS });
+  const groupsQuery = useScreenGroups({ refetchInterval: SLOW_POLL_MS });
   const templatesQuery = useTemplates();
   const summaryQuery = usePlaylistSummary();
   const fleetQuery = useFleet({ enabled: canFleetPublish });
