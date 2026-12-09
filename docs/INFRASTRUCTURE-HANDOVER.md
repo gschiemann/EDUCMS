@@ -16,6 +16,14 @@ How to read the confidence of a statement: **proven** means it was run and obser
 has watched it happen; **unverified** means exactly that. Nothing was changed on any
 platform to write this.
 
+**Revised the same day, at `d87dbd9`, after the owner's decision: the product leaves
+Supabase entirely — database and storage — for the receiving team's own PostgreSQL, and
+the paired demo screens must not need pairing again.** That decision is answered in three
+sections added at the end, which override the earlier "keep storage where it is" advice
+wherever the two disagree: **§14** the data move, **§15** the clean-up, **§16** what stands
+between today and a product that is ready to hand to a buyer. The one-page version for the
+receiving developers is `docs/HANDOVER-ONE-PAGE.md`.
+
 ---
 
 ## 1. The six things that decide whether a move goes well
@@ -119,7 +127,7 @@ step zero   api.venue-os.app in front of the API, still on Railway      no move;
    ├── move A   compute: API + renderer + Redis → new platform          DNS change; data untouched
    ├── move B   web app → new platform                                  only if leaving Vercel
    ├── move C   database → new Postgres                                 dump, restore, two variables
-   └── move D   storage → new object store                              code first; recommended: don't
+   └── move D   storage → new object store                              a player release first — §14.3
 ```
 
 The moves do not depend on one another. A compute-only move keeps `DATABASE_URL`,
@@ -130,7 +138,7 @@ answer.
 
 | | Step zero | A · compute | B · web | C · database | D · storage |
 |---|---|---|---|---|---|
-| Code change needed first | none | none | a web image (none exists) | a CA decision for database TLS | a storage layer, a URL rewrite, two client releases |
+| Code change needed first | none | none | a web image (none exists) | a CA decision for database TLS | none in the API if the new storage speaks the same dialect (§14.3, proven); a player release that trusts the new name; `db rehost` |
 | Fleet-visible | no (proved on a bench screen first) | no, after step zero | no, if `venue-os.app` stays | no | yes |
 | Alert path affected during the window | no | yes — hard switch | no | yes — API stopped | no, if done by dual-read |
 | Rollback | point the web build back | DNS back, start the old API | DNS back | old `DATABASE_URL` (data written since is lost — see §8.4) | old URLs still resolve while the old buckets exist |
@@ -139,8 +147,9 @@ answer.
 **Recommendation.** Do step zero now, whatever the destination: it costs nothing, it is
 reversible, and it converts the one irreversible coupling (a provider's hostname baked
 into the fleet) into a DNS record we own. Then move compute if there is a reason to. Move
-the database only with a reason beyond tidiness. Keep storage on Supabase until a storage
-layer exists in the code (§9).
+the database and the storage when the receiving team's servers exist — the owner has decided
+both leave Supabase, and with no customers yet this is the cheapest moment there will ever
+be. §14 is that plan.
 
 ---
 
@@ -271,7 +280,11 @@ One self-contained program (Windows, Linux and macOS builds; no installer, no
 dependencies, no network access except the checks you ask for). It carries this document
 set and checks the three things a person gets wrong in a move: the environment file, the
 host, and the result. It never prints, stores or transmits a secret's value; it makes no
-change to any platform; its checks of a live deployment use `GET` and `OPTIONS` only.
+change to any running platform; its checks of a live deployment use `GET` and `OPTIONS`
+only. Two commands write, and only to the **new** database before it goes live: `db copy`
+(into an empty database) and `db rehost --apply`. The three `db` commands and `rehearse` need
+Docker, because they run PostgreSQL's own tools from the official image instead of
+re-implementing them.
 
 Double-click it for a menu, or:
 
@@ -284,6 +297,10 @@ Double-click it for a menu, or:
 | `venueos-handover env compare OLD NEW` | Proves no carried secret was lost or regenerated and no production switch was dropped. Names and same/different only. |
 | `venueos-handover verify --api … --web … --baseline … --expect-commit …` | Black-box check of a running deployment: health, certificate chain and expiry, the commit, the deploy gate, readiness, the alert path's own self-check, clock, a real WebSocket upgrade, CORS for the web origin and against a stranger, that the web build was compiled against this API, the service worker, and that the same-origin gateway reaches the same process. |
 | `venueos-handover rehearse --image …` | Boots an API image exactly as production does against an empty throwaway PostgreSQL and Redis on this machine, proves every migration applies, runs `verify`, and removes everything. |
+| `venueos-handover rehearse --move --image …` | The whole data move on this machine: pairs a screen, copies the database to a second server, boots the API there with the same secrets and an empty Redis, and proves the screen is still paired — then shows the two ways it breaks (a database role that does not own the tables; a regenerated device secret). |
+| `venueos-handover db copy --from OLD.env --to NEW.env` | Copies the application's schema to a new, **empty** PostgreSQL and proves the copy: every table, every row count, a fingerprint of every row, indexes, constraints, the audit log's triggers, the migration history, and that the application's role can see the rows. The source is only read; a non-empty target is refused; the restore is one transaction. `--source-live` is a practice copy while the API still runs. |
+| `venueos-handover db compare --from OLD.env --to NEW.env` | The proof alone. Changes nothing on either server. |
+| `venueos-handover db rehost --to NEW.env --old-host … --new-host …` | After the files are on the new storage: rewrites the storage host in every stored address on the **new** database. A dry run unless `--apply`; then one transaction. Never touches the audit log; refuses the old platform's database. |
 
 Exit code 0 when nothing failed, 1 when something did; `--report FILE` saves a Markdown or
 JSON record for the change log.
@@ -423,32 +440,43 @@ budget. A new web host changes that arithmetic, in either direction.
 
 ### 8.4 Move C — the database
 
-*The only step where a mistake loses data. Rehearse it twice.*
+*The only step where a mistake loses data. The method below was run end to end on
+2026-12-09 (§12); rehearse it against the real target before the window.*
 
-1. Rehearsal one, any day: restore the newest nightly backup into the new database server
-   (the weekly restore drill, `db-restore-drill.yml`, already proves a dump restores into a
-   clean PostgreSQL 17). Record how long dump and restore take; that is the window.
-2. Rehearsal two: boot the API image against that restored copy on the new host with
-   `SKIP_MIGRATE` unset and a **copy** of the production secrets, and run
-   `venueos-handover verify`. Sign in and confirm a stored integration credential still
-   decrypts — that proves the key travelled with the data.
+**What the new server must be:** PostgreSQL 17 or newer, UTF-8, an empty database, and
+**one login role that owns that database** — the application connects as that role for
+both `DATABASE_URL` and `DIRECT_URL`. No superuser is needed and no extension.
+
+1. **Practice, any day, with production still running:**
+   `venueos-handover db copy --from old.env --to new.env --source-live`. It reads production
+   (a dump and some counts) and fills the empty target. Differences in busy tables are
+   expected and reported as warnings. Note how long it took: that is the window. Afterwards
+   the DBA drops and recreates the target database so it is empty again.
+2. **Practice the boot:** start the API image on the new host against a practice copy, with
+   a **copy** of the production secrets, and run `venueos-handover verify`. The log must say
+   "No pending migrations to apply". Sign in.
 3. Decide the TLS parameters for the new host (§9, item 3).
-4. In the window: stop the API — screens keep playing; **no alert can be raised until it
-   is back**, which is why this window is short, announced, and outside school hours.
-   Take a final dump (`pg_dump -Fc --no-owner --no-privileges`, as the backup workflow
-   does), restore it, compare row counts of `tenants`, `users`, `screens`, `audit_logs`,
-   `playlists` and the newest `audit_logs` row on both sides.
-5. Set `DATABASE_URL` and `DIRECT_URL`; start the API; the migration step reports nothing
-   to apply; `venueos-handover verify`; then §8.5.
+4. **In the window:** stop the API — screens keep playing what they have; **no alert can be
+   raised until it is back**, which is why the window is short, announced, and outside
+   school hours. Then `venueos-handover db copy --from old.env --to new.env` (no
+   `--source-live`). Every line must pass, including "Every row is identical".
+5. Set `DATABASE_URL` and `DIRECT_URL` to the new server, **change no other variable**,
+   start the API; `venueos-handover verify`; then §8.5. A paired screen's next check-in
+   succeeds with the credential it already holds — nobody touches a screen.
 6. Repoint the backup: the secret `SUPABASE_DB_URL` in GitHub Actions. Run the backup and
    the restore drill by hand the same day and see both pass against the new server.
 
-Two things a dump carries that the migrations do not build, so a database built from
-migrations alone differs from production: row-level security is enabled on every table in
-`public` (with no policies — the application's role bypasses it; it denies Supabase's API
-roles), and a function `rls_auto_enable` exists that no migration creates. On a non-Supabase
-server neither is needed for the application to run; decide deliberately whether to keep
-them rather than discovering the difference later.
+Three things the rehearsal taught, each of which fails silently if ignored:
+
+- **The application's role must own the tables.** Row-level security is switched on for
+  every table in production (with no policies). It travels with the data. A role that was
+  merely granted access sees **zero rows** with no error — the API boots, every screen
+  looks unpaired. `db copy` checks this and says so.
+- **Only schema `public` moves.** A dump of the whole Supabase database does not restore on
+  a plain PostgreSQL (its platform schemas and event triggers need roles that do not exist
+  there). `db copy` takes `public` only and filters the two entries that would collide.
+- **Redis starts empty and that is fine.** Pairing lives in the database row and the signed
+  credential, not in Redis.
 
 **Rollback:** set the two variables back to the old database. Anything written to the new
 database after the switch is not in the old one — so decide to roll back **before**
@@ -485,7 +513,7 @@ different vendor's review and an on-glass check).
 | 2 | APK and web player: keep the Railway hostname in the allowlists for now; remove it only in a release that has reached the whole fleet, and only then let the name go (R1). | parking ends | player, release |
 | 3 | Database TLS for a non-Supabase host: make the CA configurable (mount or bake a second CA) instead of the single pinned one in the `Dockerfile`. | move C | CI/CD, schema-adjacent |
 | 4 | A web container: `output: 'standalone'` and a Dockerfile, or a platform that runs `next start`; a build per environment. | move B | CI/CD |
-| 5 | Storage: a storage interface (today three clients speak Supabase's REST dialect directly, 28 importers), an S3 implementation, a rewrite of the stored URLs (about 54 columns plus JSON), a replacement for Supabase's image transform (22 call sites), and the storage host in both player allowlists. | move D | schema, player, release |
+| 5 | Storage. **If the new storage speaks the same REST dialect (§14.3 — the open-source storage server does; proven), the API needs no code change**: `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are variables. What does need a release: the storage host is a constant in the APK (`SharedVideoPolicy.kt`) and in the web player (`nativeZones.ts`, `nativeSharedVideo.ts`), and in the customer firewall page in three languages. Only if the receiving team insists on plain S3 with nothing in front: a storage interface (three clients, 28 importers), an S3 implementation and a replacement for the image transform (22 call sites) — weeks. | move D | player, release |
 | 6 | Declare `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGINS`, `SKIP_MIGRATE` and the web app's `NEXT_PUBLIC_SUPABASE_URL` in the environment schema; they are read and undeclared today. | any move (hygiene) | configuration |
 | 7 | The update check answers "up to date" when GitHub cannot be reached. Make it say "unknown". | a platform with restricted egress | fleet |
 | 8 | A first-administrator bootstrap. An empty database has no way to create a `SUPER_ADMIN` except a manual database update. | a fresh installation only — a migrated database already has one | auth |
@@ -508,9 +536,13 @@ different vendor's review and an on-glass check).
 | R9 | `commit: "dev"` on the new platform. | Railway injects the commit; nobody else does. | `GIT_COMMIT_SHA` in the deploy step; `verify` fails without it. |
 | R10 | Real-time silently broken behind a new proxy. | `/realtime` is outside `/api/v1`. | `verify` performs the upgrade. |
 | R11 | The audit log records the wrong client address. | `TRUSTED_PROXY_HOPS` is a property of the proxy chain. | Measure it (§8.2, step 9). |
-| R12 | CI was red on `master` when this was written (the end-to-end shards), and the nightly smoke test targets hardcoded hosts. | `node scripts/ops-sweep.mjs`, 2026-12-09. | Do not start a window on a red `master`; update the smoke test's targets with the move. |
+| R12 | CI on `master` is not fully green, and the nightly smoke test targets hardcoded hosts. | At `d87dbd9` (after PR #411 and #412 fixed two failures): every required check passes; one WebKit end-to-end test still fails — `streaming-widget.spec.ts`, "two streams on one board both play", which plays a public demo stream from a third party's server and saw no frames advance in three tries — and one WebKit shard was cancelled at its time limit. | Make that test independent of someone else's server (open PR #386 is about exactly these fixtures) before calling the product final; do not start a window on a red `master`; update the smoke test's targets with the move. |
 | R13 | A platform change staged months ago and never applied sits on the current platform. | Private inventory. | Apply or discard it knowingly before step zero; do not let a domain change sweep it in. |
 | R14 | Compute and database are in different regions today. | Private inventory. | A chance to fix it in move A: place compute next to the database, and re-measure the `DATABASE_URL` settings if latency changes. |
+| R15 | **After the database move every screen looks unpaired, with no error anywhere.** | Row-level security travels with the data; a role that does not own the tables reads zero rows. Reproduced on 2026-12-09. | The application's role owns the database. `db copy` and `db compare` check it; `rehearse --move` demonstrates it. |
+| R16 | Files are stored as absolute addresses. | About 25 columns — text, JSON and JSON-in-text — hold the storage host, including four per-screen emergency images. Copying the files without rewriting the addresses leaves every screen fetching from the old storage until the day it is switched off. | `db rehost` (dry run first). The audit log keeps the old addresses on purpose. |
+| R17 | The capacity alarm cried wolf hourly. | It counted every screen ever paired — mostly dead test devices — against a fleet-size limit. | Fixed on this branch (counts screens seen in the last 7 days); takes effect when merged and deployed. Until then the owner can raise `pairedScreens` in `CAPACITY_LIMITS`. §15. |
+| R18 | A new GitHub home loses things a `git push` does not carry. | Releases (the APK catalogue screens update from), Actions secrets (two of which cannot be re-created: the Android signing keystore and `BACKUP_ENC_KEY`), the ruleset, open pull requests. | Prefer GitHub's **Transfer ownership** over a fresh push; either way set `PLAYER_APK_GITHUB_REPO` to the new `owner/name` and re-enter every secret from the offline copies. §14.6. |
 
 ---
 
@@ -556,12 +588,49 @@ in the repository, and each is needed:
   certificate chains, the WebSocket upgrade, CORS in both directions, the web build naming
   this API, and the same-origin gateway reaching the same process. Production runs
   `1515eed`, the commit this document was written against.
-- The kit: its 58 test cases pass (environment rules, carry-over comparison, no secret value
+- The kit: its 62 test cases pass (environment rules, carry-over comparison, no secret value
   in any report, verification against stand-in servers including a real WebSocket
   handshake and each failure mode); it builds for Windows, Linux and macOS.
 
+- **A database move keeps a paired screen paired** (`rehearse --move`, 27 checks passed,
+  none failed). A screen was registered, paired and given its 180-day credential on server
+  A; the database was copied to a second PostgreSQL server owned by an ordinary role; the
+  API was started there with the same secrets, an empty Redis and a different origin. The
+  credential issued **before** the move fetched the screen's manifest (200) and renewed
+  itself without a pairing code. 112 of 112 tables, every row identical by fingerprint, 346
+  indexes, 235 constraints, both audit-log triggers, 175 migrations recorded and "No pending
+  migrations to apply" at boot. Controls: a role without ownership saw zero rows; an API
+  with a regenerated `DEVICE_JWT_SECRET` answered 401.
+- **`db copy`, `db compare` and `db rehost` behave as §7 says when run on their own**: a
+  practice copy with the API running (warnings, not failures); a real copy (10 of 10); a
+  second copy into the now non-empty target refused; one changed row caught by `compare`;
+  the same database as source and target refused; `rehost` dry run changed nothing, refused
+  the old platform's database and a URL in place of a hostname, applied 9 values across a
+  text column, a JSON column and a JSON-in-text column in one transaction, left the
+  audit-log row alone, and found nothing to do when run again.
+- **The unmodified API runs against a storage server that is not Supabase.** The
+  open-source storage server (`supabase/storage-api`, Apache-2.0, image `v1.25.7`) on a
+  plain PostgreSQL and a local disk, behind a proxy that maps `/storage/v1/`: the API
+  created its six boot-time buckets there with the right visibility, size caps and MIME
+  lists, and upload, public read, byte-range read, listing, signed upload URL, resumable
+  (TUS) upload creation and delete all answered as the product expects.
+- Production's public schema does not depend on any Supabase schema: no default, foreign
+  key, type or view leaves `public`, and there are no row-level-security policies.
+- The kit's unit tests cover the new commands (connection-string handling, that a password
+  never reaches a message, the refusals, the generated statements).
+
 **Not proven:**
 
+- **The storage move itself.** No file was copied. The method of copying objects between
+  the two storage servers, the image-transform endpoint (it answered 404 with the
+  transformer switched off — 22 call sites use it), the resumable upload's `Location`
+  header behind a prefixing proxy (it came back without the `/storage/v1` prefix), and the
+  current storage server release (the image tested is from July 2025) all need the real
+  target. Its global upload limit must be at least 2 GiB or the `assets` bucket is refused.
+- What a screen does with a video whose address is on a storage host its build does not
+  trust (read from code: the native path refuses it). This is why the player release goes
+  out first (§14.3).
+- **A change of the product's domain.** Nothing here was tested against another domain; §14.5.
 - That a bench screen accepts `api.venue-os.app` on the glass. The allowlist code says it
   will; §8.1 step 3 is the proof.
 - The Windows build was cross-compiled and not executed on Windows. `preflight`'s memory,
@@ -597,13 +666,17 @@ residency — because the reason picks the target. *Risk:* choosing all four at 
 *Validation:* a `preflight` and `rehearse` report from the candidate. *Rollback:* not
 applicable until a move starts. *Decision:* which moves, to where, why.
 
-**D3 — Storage.**
-*Situation:* storage is the one part with no cheap move and no backup. *Evidence:* §4, §9
-item 5, R7. *Recommendation:* stay on Supabase Storage through any other move; fund the
-bucket backup now; build the storage layer only if there is a concrete reason to leave.
-*Risk:* staying keeps one dependency on Supabase after everything else has left.
-*Validation:* a restore of one bucket from the new backup. *Rollback:* none needed.
-*Decision:* stay / plan the layer.
+**D3 — Storage (revised: the owner has decided to leave Supabase).**
+*Situation:* the files must move too, and three places in the players name the storage
+host. *Evidence:* §14.3; the unmodified API ran against a self-hosted storage server on
+2026-12-09. *Recommendation:* ask the receiving team to run the open-source storage server
+in front of their own disk or S3 bucket, at a name under the product's domain
+(`storage.venue-os.app`); ship one player release that trusts that name **before** anything
+moves; then copy, `db rehost`, switch. *Risk:* insisting on raw S3 with nothing in front
+turns a configuration change into weeks of code. *Validation:* a bench screen of each class
+plays a video and shows an emergency image from the new storage. *Rollback:* the old
+bucket stays readable until decommissioned; `db rehost` with the hosts swapped.
+*Decision:* storage server in front (recommended) / native S3 layer.
 
 **D4 — The window and the notice.**
 *Situation:* moves A and C have a period in which a new alert may be late or cannot be
@@ -621,3 +694,241 @@ it will be used more than once. *Risk:* an unsigned executable trains people to 
 through a warning — the checksum is the mitigation. *Validation:* `venueos-handover
 version` prints the commit it was built from. *Rollback:* delete it. *Decision:* direct
 hand-off / publish and sign.
+
+**D6 — What travels: everything, or only what is alive.**
+*Situation:* most of what is in production is test residue (§15), and the product cannot
+hard-delete an account that has audit history — by design. *Evidence:* §15. *Recommendation:*
+copy everything (it is the proven path and it is what keeps the screens paired), archive
+the remaining dead accounts on the new side, and copy only the live accounts' files. A true
+purge of test accounts is a separate, scoped piece of work (§15.3); buy it only if "the
+rows exist but nobody sees them" is not clean enough. *Risk:* a hand-written purge on a
+112-table schema is how a clean handover becomes a data incident. *Validation:* `db compare`
+after the copy; the fleet page shows only live screens. *Rollback:* archiving is reversible.
+*Decision:* copy-and-archive / commission the purge.
+
+**D7 — Ship the capacity-alarm fix.**
+*Situation:* the hourly "CAPACITY CRITICAL: paired screens" email is a false alarm (§15.1).
+*Evidence:* the count includes every screen ever paired; the fix and its test are on this
+branch. *Recommendation:* open a pull request for the three files under
+`apps/api/src/capacity/` and merge it through the normal gates. *Risk:* low — the alarm
+still fires, on real load. *Validation:* the next hourly sample reads the live fleet.
+*Rollback:* revert. *Decision:* open the pull request / raise the limit by hand meanwhile.
+
+**D8 — The domain (not yet).**
+*Situation:* the product may later live under another domain. *Evidence:* §14.5.
+*Recommendation:* move the infrastructure first with `venue-os.app` unchanged; treat a
+domain change as its own later project with its own player release. *Risk:* combining them
+is the one way to make the demo screens need pairing again. *Decision:* later.
+
+---
+
+## 14. Leaving Supabase: the data move
+
+The owner's requirement: a different database, a different storage, **and the demo screens
+keep working without anyone pairing them again.** It can be met. This is how.
+
+### 14.1 What "paired" is made of
+
+A screen is paired when two things agree: a row in the `screens` table (its id, its
+account, when it was paired, a credential counter), and a signed credential on the device
+that names that row. The credential is signed with `DEVICE_JWT_SECRET`. It contains the
+screen id, the account id and an expiry — **no hostname, no database name, no provider**.
+So:
+
+| If this travels unchanged… | …then |
+|---|---|
+| the `screens` rows (with everything else in schema `public`) | the server still knows each screen |
+| `DEVICE_JWT_SECRET` | the server still believes each screen's credential |
+| `DEVICE_SECRET_KEY`, `JWT_SECRET`, `SESSION_SECRET` and the rest of §5.1 | stored integration credentials still decrypt; operators stay signed in |
+| the names the screens call (`venue-os.app`, and after step zero `api.venue-os.app`) | the screens still find the server |
+
+Nothing else matters to pairing. Redis can start empty. The database can be a different
+product on a different continent. This was run, not reasoned: §12.
+
+### 14.2 The database — one command, proven
+
+§8.4 is the runbook. In one line: stop the API, `venueos-handover db copy`, change two
+variables, start the API. On the day it was rehearsed the copy of a fresh installation took
+seconds; production's database is a few hundred megabytes, most of it audit history, so
+expect minutes — the practice run measures it.
+
+### 14.3 The files — three steps, in this order
+
+Production holds a few gigabytes of uploads in eight buckets. The API talks to storage
+through two variables (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`) and derives its trusted
+storage origin from the first; it has no other tie to Supabase's storage.
+
+**What to ask the receiving team for.** Not "an S3 bucket" — a small storage *server* in
+front of their bucket or disk: the open-source `supabase/storage-api` (Apache-2.0; one
+container, one small PostgreSQL schema of its own, an S3 bucket or a disk behind it),
+reachable at `https://storage.venue-os.app/storage/v1/…`. It speaks the exact dialect the
+API, the web app and the players already speak, so no API code changes and the stored
+addresses keep their shape — only the hostname in front changes. The unmodified API ran
+against exactly this on 2026-12-09 (§12). If they will only offer raw S3, that is item 5 of
+§9: weeks, not days.
+
+1. **First, a player release that trusts the new name.** The storage host is a constant in
+   three places: `SharedVideoPolicy.kt` in the APK, `nativeZones.ts` and
+   `nativeSharedVideo.ts` in the web player. Add `storage.venue-os.app` beside the current
+   host (keep the old one), update the firewall help page in three languages, ship it
+   through the normal release ladder, and wait until every demo screen runs it. Nothing has
+   moved yet; this release is harmless on its own. It is a player-class change: the owner's
+   go, a different vendor's review, and a bench screen.
+2. **Copy the files** while the old storage keeps serving. Hosted Supabase and the
+   self-hosted server both also expose an S3-compatible endpoint, so a standard tool
+   (`rclone sync`) is the candidate method — **unverified**; prove it on one bucket and
+   compare object counts and bytes per bucket before trusting it. Copy `assets`,
+   `branding-logos`, `floor-plans` and `apks`; the staging and log buckets hold nothing
+   worth carrying (§15.2).
+3. **Switch.** In the same window as the database move, or a later one: set `SUPABASE_URL`
+   and the service key to the new server, run `venueos-handover db rehost --to new.env
+   --old-host <old> --new-host storage.venue-os.app` (read the dry run, then `--apply`),
+   rebuild the web app with `NEXT_PUBLIC_SUPABASE_URL` set, start the API. Check on a bench
+   screen: a video plays, an image shows, an emergency drill shows its image.
+
+Keep the old buckets readable until the owner declares the move over. They are the
+rollback, and the only backup the files have ever had (R7).
+
+### 14.4 The order of the whole thing
+
+```
+now        step zero: api.venue-os.app                  (§8.1)   screens never see a provider's name again
+now        player release: trusts storage.venue-os.app  (§14.3)  harmless until used
+any day    practice: db copy --source-live, boot, verify         measures the window
+window 1   compute + database                           (§8.2, §8.4)
+window 2   files + db rehost                            (§14.3)  may be the same night if practised
+after      repoint backups; decommission the old side only when the owner says the move is over
+```
+
+### 14.5 If the domain changes later
+
+Not now — the owner said so — but it shapes one decision today, so here is what is known.
+
+- **Read from code:** an APK accepts as its server only the domain it was built for and
+  that domain's subdomains. A screen running today's APK will not talk to another domain.
+  The APK keeps its credential in its own native store, not in the page, so an **updated**
+  APK built for the new domain still holds it.
+- **Read from code:** a screen that is just a browser tab keeps its credential in that
+  site's browser storage. A different domain is a different site; that screen must be
+  paired again. There is no way around this for browser-only screens.
+- **So the safe sequence, when the day comes:** build the APK for the new domain, deliver
+  it through the *old* domain's update channel, wait for the fleet, and only then move the
+  names — keeping the old domain answering for as long as any screen still runs the old
+  build. **Unverified end to end**; it must be rehearsed on a bench screen before it is
+  promised.
+- Passkeys are bound to the domain and must be re-enrolled; every third-party registration
+  in §5.3 changes.
+
+This is why §14.3 puts storage at `storage.venue-os.app` and step zero puts the API at
+`api.venue-os.app`: names under a domain the owner controls can be repointed forever
+without a player release. A provider's hostname cannot.
+
+### 14.6 A new GitHub home
+
+The repository is also infrastructure: it builds the APK, holds the releases screens update
+from, runs the backups, and gates every merge.
+
+| Thing | Does a plain `git push` to a new repository carry it? | What to do |
+|---|---|---|
+| Code and history | yes | — |
+| Releases (`player-v*`, with the APK files) | **no** | Screens ask the API for updates; the API reads the releases of `PLAYER_APK_GITHUB_REPO` (default: the current repository). With no releases there, screens are told they are up to date forever (R6). Use GitHub's **Transfer ownership**, which keeps releases, issues, pull requests and redirects — or re-publish the current release and set the variable. |
+| Actions secrets | **no** (they can never be read back) | Re-enter each from the owner's offline copy. Two cannot be regenerated: the Android signing keystore (a new key means every screen must be re-installed by hand) and `BACKUP_ENC_KEY` (a new key cannot open old backups). Prove the offline copies exist **before** anything else. |
+| The merge ruleset and required checks | no | Recreate from `docs/governance/decisions/2026-10-31-required-checks-ruleset.md`. |
+| Railway / Vercel deploy hooks | no | They follow the repository connection in each platform; reconnect or replace. |
+| The security-report link in the web app, links in docs | no | One constant (`SecurityPolicy.tsx`) and documentation; a search for the old `owner/name` finds them. |
+
+Whether a transfer carries Actions secrets with it is **unverified** — assume it does not.
+
+---
+
+## 15. Cleaning up before the handover
+
+The owner asked for a handover with nothing extra in it. This is what is extra, what was
+fixed, and what cleaning honestly costs. Exact figures are in the private inventory; the
+proportions are what matter here.
+
+### 15.1 The "too many screens" alarm — found and fixed
+
+The hourly email "CAPACITY CRITICAL: Paired screens past 85% of plan limit" was not a
+licence limit and no screen was ever refused. It is the capacity early-warning
+(`apps/api/src/capacity/`), which judged *every screen that was ever paired and still
+belongs to an account* against a fleet-size number set in production's `CAPACITY_LIMITS`.
+Roughly four in five of those screens are test devices that have not checked in for more
+than a month. The limit exists to warn when the telemetry load outgrows the database; a
+silent screen is not load.
+
+**Fix (this branch, tested, not yet deployed):** the metric counts screens that are paired,
+not revoked, **and seen in the last 7 days**, and the email now says "Active screens". With
+today's fleet it reads about a third of the limit instead of well over it. It takes effect
+when the change is merged and deployed (D7). Until then the owner can stop the email by
+raising `pairedScreens` in `CAPACITY_LIMITS`.
+
+### 15.2 What is extra
+
+| Where | What | Clean-up |
+|---|---|---|
+| Accounts | Almost all are tests: a handful have a screen that checked in this month; about three quarters are already archived; over fifty are empty shells. | Archive the rest on the new side (the product's own, reversible feature). |
+| Screens | About one in six is alive. The rest are dead test devices, plus a few dozen registrations that were never paired. | They stop counting with the fix above. Never-paired registrations are inert rows; they hold no credential that can fetch content. |
+| Files | The main bucket holds nearly twice as many objects as there are asset records; roughly a quarter of its bytes are referenced by no record at all (an upper bound — JSON references were not followed), and nearly half of what remains belongs to accounts with no live screen. | **Copy only what the live accounts reference.** The move is the clean-up: what is not copied is gone when the old project is closed. |
+| Buckets | A staging bucket with a few files from one September import; two private buckets that are empty; an old public screenshot bucket that a private one replaced. | Do not carry them. The API recreates the ones it needs at boot (proven). |
+| Database | A few hundred megabytes, about 40% of it the audit log. Over a hundred indexes have never been used and about a third of the tables are empty — features that exist but have no data yet. | Leave it. The whole database is smaller than one video; removing indexes is a schema change with no measurable gain at this size. |
+| Platforms | A change staged on the hosting platform months ago and never applied (R13); unrelated projects in the same provider accounts. | Discard or apply the staged change knowingly; the unrelated projects do not travel. |
+| Repository | More than 300 branches, almost all merged; five open pull requests; `infrastructure/*.tf` (an AWS plan from an earlier idea that nothing uses); `design-incoming/`, `design-lab/`. | Delete merged branches (the owner's click, or on request); decide each open pull request; the directories are the owner's call — none is deployed. |
+
+### 15.3 Why "just delete the test accounts" is not on offer
+
+An account that has audit history cannot be hard-deleted: the audit log is append-only at
+the database level and refuses to let its account go. That is a safety property of the
+product, written into the schema, not an oversight — archiving is the supported way to
+retire an account. A real purge would mean: on a scratch copy only, suspend the audit
+log's protection, delete across 17 tables that block an account's removal and 44 more that
+carry an account id with no link the database enforces, restore the protection, and prove
+nothing belonging to a live account went with it. It can be built and rehearsed — two or
+three days — but it deliberately discards audit history, so it needs the owner's written go
+and should be done once, before the first customer, or never (D6). **Nothing was deleted
+from production to write this, and nothing should be: the old system is the rollback until
+the move is declared over, and it is switched off whole.**
+
+---
+
+## 16. Ready to sell: where it stands
+
+Asked plainly: is this a finished product that can be handed to a buyer today? **The
+product runs and the move is prepared and rehearsed. It is not yet "nothing left to do".**
+This is the whole list.
+
+**Done and proven**
+
+- The API builds from the repository's `Dockerfile`, boots from an empty database, and
+  passes its own checks (15 of 15); production passes the same checks.
+- The database can move to another server with the screens still paired (27 of 27).
+- The API runs against storage that is not Supabase with no code change.
+- One tool checks the host, the settings, the copy and the result, and never shows a secret.
+
+**Done, waiting for a merge**
+
+- The capacity-alarm fix (D7). The kit's new commands and these documents are on the same
+  branch.
+
+**Open — small**
+
+- One WebKit end-to-end test depends on a third party's demo stream and fails (R12).
+- Four variables are read by the code and missing from the configuration reference (§9, item 6).
+- The update check says "up to date" when it cannot reach GitHub (§9, item 7).
+- The storage host and the old API hostname are constants in the players (§9, items 2 and 5).
+- The Windows build of the kit has not been run on Windows.
+
+**Open — needs a decision or real work**
+
+- **Every player release so far shipped on a hardware-qualification override.** The rulebook
+  calls this the Phase 1 gap. A buyer's engineers will ask; the honest answer is the
+  override log, and the fix is a bench pass per hardware class.
+- **The files have no backup** (R7). The move fixes this only if the new storage is backed up.
+- **The web app has no container image.** It runs on Vercel today and anywhere Node 22
+  runs `next start`; a team that deploys only containers needs a Dockerfile written (§9, item 4).
+- **No first-administrator bootstrap** for an empty installation (§9, item 8) — irrelevant
+  to this move, which carries the existing administrator.
+- Alert signing is symmetric; the next design (asymmetric, key held in a KMS) is written
+  down in the rulebook and not built.
+- The storage move and any domain change are planned, not rehearsed on the real target (§12).
+

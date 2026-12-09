@@ -41,6 +41,7 @@ const VERSION = '1.0.0';
 
 // The pack, in reading order. The first entry is the front page.
 const DOCS = [
+  { source: 'docs/HANDOVER-ONE-PAGE.md', title: 'The move on one page', note: 'For the receiving developers: the pieces, the five commands, the three rules, and what we need from you.' },
   { source: 'docs/INFRASTRUCTURE-HANDOVER.md', title: 'Infrastructure handover', note: 'Start here: what runs where, what must not change, the order of the move, the runbook and the decisions.' },
   { source: 'docs/handoffs/2026-12-09-infrastructure-handover-evidence.md', title: 'Evidence', note: 'The file-and-line evidence behind every claim in the handover.' },
   { source: 'docs/ENVIRONMENT.md', title: 'Environment variables', note: 'Every variable the API reads: default, what happens when it is unset, kill switches.' },

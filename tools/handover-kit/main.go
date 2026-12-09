@@ -76,6 +76,33 @@ Usage:  venueos-handover <command> [options]
                --cleanup            remove anything a previous run left behind
                --report FILE
 
+             --move               the whole move, end to end: pair a screen, copy the
+                                  database to a second server, and prove the screen
+                                  is still paired (and show the two ways it breaks)
+
+  db copy    Copy the database to a new, EMPTY PostgreSQL server and prove the
+             copy is complete. The source is only read. Needs Docker.
+               --from OLD.env       file holding the current DIRECT_URL
+               --to NEW.env         file holding the new server's DIRECT_URL
+               --from-ca FILE  --to-ca FILE   verify the servers' certificates
+               --source-live        a practice copy while the API is still running
+                                    (differences are warnings, not failures)
+               --counts-only        compare row counts, skip the row fingerprints
+               --pg-image REF       default postgres:17-alpine
+               --keep-dump  --work DIR  --report FILE
+
+  db compare Prove a target matches a source. Changes nothing on either.
+               --from OLD.env  --to NEW.env   (same options as db copy)
+
+  db rehost  After the files are on the new storage: rewrite the storage host
+             in every stored address on the NEW database. Lists what it would
+             change and changes nothing unless --apply is given; then it is one
+             transaction. The audit log is never rewritten.
+               --to NEW.env         file holding the new server's DIRECT_URL
+               --old-host HOST      the storage host stored today
+               --new-host HOST      the storage host that replaces it
+               --apply  --to-ca FILE  --pg-image REF  --report FILE
+
   version    Print the kit's version and the commit it was built from
 
 Exit code: 0 when no check failed, 1 when one did, 2 for a usage error.
@@ -179,6 +206,8 @@ func run(args []string) int {
 		return cmdVerify(rest)
 	case "rehearse":
 		return cmdRehearse(rest)
+	case "db":
+		return cmdDB(rest)
 	}
 	return usageError(fmt.Errorf("unknown command %q", cmd))
 }
@@ -344,9 +373,9 @@ func cmdVerify(args []string) int {
 }
 
 func cmdRehearse(args []string) int {
-	flags, pos, err := parseArgs(args, "keep", "cleanup")
+	flags, pos, err := parseArgs(args, "keep", "cleanup", "move")
 	if err == nil {
-		err = allowed(flags, "image", "postgres-image", "redis-image", "port", "keep", "cleanup", "report", "boot-timeout")
+		err = allowed(flags, "image", "postgres-image", "redis-image", "port", "keep", "cleanup", "report", "boot-timeout", "move")
 	}
 	if err != nil || len(pos) > 0 {
 		return usageError(orErr(err, "rehearse takes options only"))
@@ -370,9 +399,59 @@ func cmdRehearse(args []string) int {
 	if opt.Port == 0 {
 		opt.Port = freePort(18080)
 	}
+	if flags["move"] != "" {
+		heading("Move rehearsal - pair a screen, move the database to a second server, and see whether the screen is still paired")
+		rep := newReport("rehearse --move", opt.Image)
+		runMoveRehearsal(rep, opt)
+		return finish(rep, flags["report"])
+	}
 	heading("Rehearsal - boot " + opt.Image + " as production, on this machine, against an empty database")
 	rep := newReport("rehearse", opt.Image)
 	runRehearse(rep, opt)
+	return finish(rep, flags["report"])
+}
+
+func cmdDB(args []string) int {
+	if len(args) > 0 && args[0] == "rehost" {
+		flags, pos, err := parseArgs(args[1:], "apply")
+		if err == nil {
+			err = allowed(flags, "to", "to-ca", "old-host", "new-host", "apply", "pg-image", "docker-network", "report")
+		}
+		if err != nil || len(pos) > 0 || flags["to"] == "" || flags["old-host"] == "" || flags["new-host"] == "" {
+			return usageError(orErr(err, "db rehost needs --to NEW.env --old-host HOST --new-host HOST (and --apply to change anything)"))
+		}
+		opt := rehostOptions{dbOptions: dbOptions{ToFile: flags["to"], ToCA: flags["to-ca"], PGImage: orDefault(flags["pg-image"], "postgres:17-alpine"),
+			Network: flags["docker-network"]}, OldHost: flags["old-host"], NewHost: flags["new-host"], Apply: flags["apply"] != ""}
+		mode := "a dry run: nothing will be changed"
+		if opt.Apply {
+			mode = "APPLYING to " + filepath.Base(flags["to"])
+		}
+		heading("Storage addresses - " + opt.OldHost + " -> " + opt.NewHost + " (" + mode + ")")
+		rep := newReport("db rehost", filepath.Base(flags["to"]))
+		runDBRehost(rep, opt)
+		return finish(rep, flags["report"])
+	}
+	if len(args) == 0 || (args[0] != "copy" && args[0] != "compare") {
+		return usageError(fmt.Errorf("db needs a sub-command: copy, compare or rehost"))
+	}
+	flags, pos, err := parseArgs(args[1:], "keep-dump", "source-live", "counts-only")
+	if err == nil {
+		err = allowed(flags, "from", "to", "from-ca", "to-ca", "pg-image", "docker-network", "work", "keep-dump", "source-live", "counts-only", "report")
+	}
+	if err != nil || len(pos) > 0 || flags["from"] == "" || flags["to"] == "" {
+		return usageError(orErr(err, "db "+args[0]+" needs --from OLD.env and --to NEW.env (files that hold each database's connection string as DIRECT_URL)"))
+	}
+	opt := dbOptions{FromFile: flags["from"], ToFile: flags["to"], FromCA: flags["from-ca"], ToCA: flags["to-ca"],
+		PGImage: orDefault(flags["pg-image"], "postgres:17-alpine"), Network: flags["docker-network"], WorkDir: flags["work"],
+		KeepDump: flags["keep-dump"] != "", SourceLive: flags["source-live"] != "", CountsOnly: flags["counts-only"] != ""}
+	rep := newReport("db "+args[0], filepath.Base(flags["to"]))
+	if args[0] == "copy" {
+		heading("Database copy - " + filepath.Base(flags["from"]) + " -> " + filepath.Base(flags["to"]) + " (the source is only read; the target must be empty)")
+		runDBCopy(rep, opt)
+	} else {
+		heading("Database compare - " + filepath.Base(flags["from"]) + " against " + filepath.Base(flags["to"]) + " (both are only read)")
+		runDBCompare(rep, opt)
+	}
 	return finish(rep, flags["report"])
 }
 
@@ -415,6 +494,8 @@ func menu() int {
 		fmt.Println("  5  Check an environment file")
 		fmt.Println("  6  Compare the current platform's variables with the new file")
 		fmt.Println("  7  Rehearse: boot the API on this machine with Docker")
+		fmt.Println("  8  Rehearse the whole move: do paired screens stay paired?")
+		fmt.Println("  9  Copy the database to the new server")
 		fmt.Println("  Q  Quit")
 		fmt.Println()
 		choice := strings.ToLower(ask("Choose", ""))
@@ -474,6 +555,20 @@ func menu() int {
 		case "7":
 			img := ask("API image to rehearse (build one with: docker build -t venueos-api .)", "venueos-api")
 			run([]string{"rehearse", "--image", img})
+		case "8":
+			img := ask("API image to rehearse (build one with: docker build -t venueos-api .)", "venueos-api")
+			run([]string{"rehearse", "--move", "--image", img})
+		case "9":
+			fmt.Println("  The current database is only read. The new database must be empty.")
+			from := ask("File holding the CURRENT database's connection string (DIRECT_URL=...)", "")
+			to := ask("File holding the NEW server's connection string", "venueos-api.env")
+			if from != "" && to != "" {
+				a := []string{"db", "copy", "--from", from, "--to", to}
+				if strings.HasPrefix(strings.ToLower(ask("Is the API still running on the current database (a practice copy)? (y/n)", "n")), "y") {
+					a = append(a, "--source-live")
+				}
+				run(a)
+			}
 		case "q", "quit", "exit":
 			return 0
 		case "":
@@ -482,7 +577,7 @@ func menu() int {
 				return 0
 			}
 		default:
-			fmt.Println("  Choose 1-7, or Q.")
+			fmt.Println("  Choose 1-9, or Q.")
 		}
 		fmt.Println()
 		ask("Press Enter to return to the menu", "")

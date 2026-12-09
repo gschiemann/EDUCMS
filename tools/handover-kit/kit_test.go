@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -653,5 +654,156 @@ func TestParseArgs(t *testing.T) {
 	}
 	if allowed(flags, "api-url") == nil {
 		t.Fatal("unknown options are refused")
+	}
+}
+
+func TestToLibpq(t *testing.T) {
+	pw := "p" + strings.Repeat("w", 9)
+	// The application's string for a managed server: pooler parameters are Prisma's, not libpq's.
+	e, err := toLibpq("source", "postgresql://app:"+pw+"@db.example.org:5432/main?connection_limit=10&pool_timeout=20&pgbouncer=true&schema=public", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, gone := range []string{"connection_limit", "pool_timeout", "pgbouncer", "schema="} {
+		if strings.Contains(e.libpq, gone) {
+			t.Errorf("%s must not reach the PostgreSQL tools: %s", gone, e.libpq)
+		}
+	}
+	if !strings.Contains(e.libpq, "sslmode=require") || !e.unsafe {
+		t.Errorf("a remote server without a CA is encrypted and flagged unverified: %s unsafe=%v", e.libpq, e.unsafe)
+	}
+	if e.display != "app@db.example.org:5432/main" || strings.Contains(e.display, pw) {
+		t.Errorf("display must name the server and never the password: %s", e.display)
+	}
+	// With a CA file the server is verified.
+	e, _ = toLibpq("target", "postgres://app:"+pw+"@db.example.org/main?sslmode=require", "ca.pem")
+	if !strings.Contains(e.libpq, "sslmode=verify-full") || !strings.Contains(e.libpq, "sslrootcert=%2Fca%2Ftarget.crt") || e.unsafe || e.port != "5432" {
+		t.Errorf("CA: %s unsafe=%v port=%s", e.libpq, e.unsafe, e.port)
+	}
+	// An explicit sslmode is the operator's choice; a container name or this machine is left alone.
+	e, _ = toLibpq("target", "postgresql://app:"+pw+"@db.example.org/main?sslmode=verify-ca", "")
+	if !strings.Contains(e.libpq, "sslmode=verify-ca") || e.unsafe {
+		t.Errorf("explicit sslmode kept: %s", e.libpq)
+	}
+	for _, local := range []string{"postgresql://u:" + pw + "@localhost:5433/x", "postgresql://u:" + pw + "@pg-b/x"} {
+		e, err = toLibpq("target", local, "")
+		if err != nil || strings.Contains(e.libpq, "sslmode") || e.unsafe {
+			t.Errorf("local server: %v %+v", err, e)
+		}
+	}
+	for _, bad := range []string{"", "mysql://u@h/x", "postgresql://u@h", "postgresql:///x", "not a url"} {
+		if _, err := toLibpq("source", bad, ""); err == nil {
+			t.Errorf("%q must be refused", bad)
+		}
+	}
+}
+
+func TestDBRedact(t *testing.T) {
+	pw := "s3" + strings.Repeat("x", 10) + "/+"
+	raw := "postgresql://app:" + url.QueryEscape(pw) + "@db.example.org:5432/main"
+	src, err := toLibpq("source", raw, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tgt, _ := toLibpq("target", "postgresql://new:"+strings.Repeat("y", 12)+"@pg.example.net/main", "")
+	m := &dbMove{src: src, tgt: tgt}
+	out := m.redact("pg_dump: error: connection to " + src.libpq + " failed; password " + pw + " / " + url.QueryEscape(pw) + " rejected; then " + tgt.raw)
+	for _, never := range []string{pw, url.QueryEscape(pw), strings.Repeat("y", 12), "db.example.org:5432/main?"} {
+		if strings.Contains(out, never) {
+			t.Errorf("redact left %q in: %s", never, out)
+		}
+	}
+	if !strings.Contains(out, "<source connection>") || !strings.Contains(out, "<target connection>") {
+		t.Errorf("redact: %s", out)
+	}
+}
+
+func TestDBOpenEndsRefusals(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	pw := strings.Repeat("z", 12)
+	old := write("old.env", "DATABASE_URL=postgresql://a:"+pw+"@pool.example.org:5432/main?pgbouncer=true\nDIRECT_URL=postgresql://a:"+pw+"@db.example.org:5432/main\n")
+	same := write("same.env", "DIRECT_URL=postgresql://b:"+pw+"@db.example.org:5432/main\n")
+	neu := write("new.env", "DATABASE_URL=postgresql://app:"+pw+"@pg.example.net:5432/venueos\n")
+	empty := write("empty.env", "REDIS_URL=redis://localhost\n")
+
+	// Source and target naming the same database is refused before anything connects.
+	rep := newReport("db copy", "t")
+	if _, _, _, ok := openEnds(rep, dbOptions{FromFile: old, ToFile: same}); ok {
+		t.Fatal("the same database as source and target must be refused")
+	}
+	if !strings.Contains(fmt.Sprint(rep.Results), "different databases") {
+		t.Errorf("report should say why: %+v", rep.Results)
+	}
+	// A file without a connection string is refused, and so is a missing file.
+	if _, _, _, ok := openEnds(newReport("db copy", "t"), dbOptions{FromFile: old, ToFile: empty}); ok {
+		t.Fatal("a target file with no connection string must be refused")
+	}
+	if _, _, _, ok := openEnds(newReport("db copy", "t"), dbOptions{FromFile: filepath.Join(dir, "missing.env"), ToFile: neu}); ok {
+		t.Fatal("a missing source file must be refused")
+	}
+	// DIRECT_URL wins for the copy; DATABASE_URL is what the application will use afterwards.
+	src, tgt, app, ok := openEnds(newReport("db copy", "t"), dbOptions{FromFile: old, ToFile: neu})
+	if !ok || src.host != "db.example.org" || tgt.host != "pg.example.net" || !strings.Contains(app, "pg.example.net") {
+		t.Fatalf("ends: %v %+v %+v %s", ok, src, tgt, "app url host")
+	}
+}
+
+func TestDBRehostRules(t *testing.T) {
+	pw := strings.Repeat("q", 12)
+	newDB, _ := toLibpq("target", "postgresql://venueos_app:"+pw+"@pg.example.net:5432/venueos", "")
+	oldDirect, _ := toLibpq("target", "postgresql://postgres:"+pw+"@db.abcdefghijklmnop.example.co:5432/postgres", "")
+	oldPooled, _ := toLibpq("target", "postgresql://postgres.abcdefghijklmnop:"+pw+"@pooler.example.com:5432/postgres", "")
+	const oldHost, newHost = "abcdefghijklmnop.example.co", "storage.example.org"
+	if why := rehostRefusal(oldHost, newHost, newDB); why != "" {
+		t.Fatalf("a new database must be accepted: %s", why)
+	}
+	for name, tc := range map[string]struct {
+		o, n string
+		db   *dbEnd
+	}{
+		"old database, direct":    {oldHost, newHost, oldDirect},
+		"old database, pooled":    {oldHost, newHost, oldPooled},
+		"same host":               {oldHost, oldHost, newDB},
+		"a URL instead of a host": {"https://" + oldHost, newHost, newDB},
+		"a path":                  {oldHost, newHost + "/storage", newDB},
+		"a quote":                 {oldHost, "x.org'; drop table screens; --", newDB},
+		"a LIKE wildcard":         {"abc_efgh.example.co", newHost, newDB},
+		"upper case":              {oldHost, "Storage.Example.org", newDB},
+		"not a fully named host":  {"localhost", newHost, newDB},
+		"empty":                   {"", newHost, newDB},
+	} {
+		if rehostRefusal(tc.o, tc.n, tc.db) == "" {
+			t.Errorf("%s must be refused", name)
+		}
+	}
+
+	cols, err := parseRehostScan("assets|file_url|text|text|12\nassets|name|text|text|0\ntemplates|brand_kit|jsonb|jsonb|3\naudit_logs|details|text|text|40\nboards|tags|ARRAY|_text|2\n")
+	if err != nil || len(cols) != 4 {
+		t.Fatalf("scan: %v %+v", err, cols)
+	}
+	if _, err := parseRehostScan("assets|file_url|text|text|many\n"); err == nil {
+		t.Fatal("a count that is not a number is an error")
+	}
+	todo, rows := summariseRehost(cols, false)
+	history, historyRows := summariseRehost(cols, true)
+	if rows != 17 || strings.Contains(todo, "audit_logs") || historyRows != 40 || !strings.Contains(history, "audit_logs.details") {
+		t.Errorf("the audit log is reported and never rewritten: %q %d / %q %d", todo, rows, history, historyRows)
+	}
+	want := map[string]string{
+		"assets.file_url":     `update public."assets" set "file_url" = replace("file_url", 'abcdefghijklmnop.example.co', 'storage.example.org') where "file_url"::text like '%abcdefghijklmnop.example.co%';`,
+		"templates.brand_kit": `update public."templates" set "brand_kit" = replace("brand_kit"::text, 'abcdefghijklmnop.example.co', 'storage.example.org')::jsonb where "brand_kit"::text like '%abcdefghijklmnop.example.co%';`,
+		"boards.tags":         `update public."boards" set "tags" = replace("tags"::text, 'abcdefghijklmnop.example.co', 'storage.example.org')::text[] where "tags"::text like '%abcdefghijklmnop.example.co%';`,
+	}
+	for _, c := range cols {
+		if w, ok := want[c.name()]; ok && c.updateSQL(oldHost, newHost) != w {
+			t.Errorf("%s:\n got %s\nwant %s", c.name(), c.updateSQL(oldHost, newHost), w)
+		}
 	}
 }

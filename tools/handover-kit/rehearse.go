@@ -37,6 +37,8 @@ type rehearsal struct {
 	api string
 	opt rehearseOptions
 	rep *Report
+	// extra holds every other container a rehearsal started (the move rehearsal runs several).
+	extra []string
 }
 
 func docker(args ...string) (string, error) {
@@ -55,7 +57,7 @@ func docker(args ...string) (string, error) {
 }
 
 func (r *rehearsal) cleanup() {
-	for _, c := range []string{r.api, r.rds, r.pg} {
+	for _, c := range append([]string{r.api, r.rds, r.pg}, r.extra...) {
 		if c != "" {
 			_, _ = docker("rm", "-f", "-v", c)
 		}

@@ -486,3 +486,141 @@ its three passwords and alias) and in the owner's offline copies
 must travel with a handover, or installed screens can never accept another update.**
 Releases are a tag `player-vX.Y.Z` → `android-player-apk.yml` → a GitHub Release (the
 catalogue) and a copy in the private `apks` bucket.
+
+---
+
+## Addendum, same day — the data move (database and storage leave Supabase)
+
+Written after the owner decided the product leaves Supabase entirely and the paired demo
+screens must not need pairing again. Everything below was run in throwaway containers on
+the build machine; nothing was changed on any platform. Production was only read (catalogue
+queries and counts through the read-only database tool); the figures from those reads are
+in the owner's private inventory, not here.
+
+### E. What "paired" depends on — read from code, then run
+
+- `apps/api/src/screens/device-auth.ts` and `screens.controller.ts` (`register`, `pair`):
+  the device credential is a JWT signed with `DEVICE_JWT_SECRET`; its claims are the screen
+  id, the account id, a credential counter and an expiry. No issuer, audience or host is
+  bound to the deployment.
+- `apps/web/src/app/player/trustGuards.ts`, `deviceTokenSession.ts`: the web player keeps
+  the credential in the page origin's `localStorage` (`edu_device_token`).
+- `apps/player/.../face/FaceTokenStore.kt`: the APK keeps it natively
+  (`edu_player` / `device_token`); `HeartbeatService`, `OtaUpdateWorker` and
+  `UsbIngestActivity` read the same slot.
+- `apps/player/.../media/SharedVideoPolicy.kt`, `apps/web/src/app/player/nativeZones.ts`,
+  `nativeSharedVideo.ts`: the storage host is an exact-match constant.
+- `apps/api/src/storage/supabase-origin.ts`: the API's trusted storage origin is derived
+  from `SUPABASE_URL` (any bare `https://` origin), not hardcoded.
+- `apps/api/src/config/env-schema.ts`: `PLAYER_APK_GITHUB_REPO` names the repository whose
+  releases are the update catalogue.
+- `packages/database/prisma/schema.prisma` (the `archivedAt` note on `Tenant`): an account
+  with audit history cannot be hard-deleted; archiving is the supported retirement.
+
+### F. `rehearse --move` — 27 passed, 0 failed
+
+```
+# VenueOS handover kit - rehearse --move
+
+- Target: `venueos-api:rehearsal-local`
+- Run: 2026-12-09T16:35:52Z (kit dev (unknown, unknown))
+- Result: 27 passed, 0 warnings, 0 failed
+
+| Result | Check | Observed | Action |
+|---|---|---|---|
+| PASS | Today's platform, in miniature | API on database A after 8s; row-level security enabled on every table with no policy, as in production |  |
+| PASS | Pair a screen through the real endpoints | device registers, an administrator claims its code, the device receives its long-lived credential and fetches its manifest (HTTP 200) |  |
+| PASS | An empty database on the new server | owned by an ordinary role - no superuser is used for the copy or by the application |  |
+| INFO | The old API is stopped before the final copy | as at a real cut-over: nothing can be written between the dump and the switch |  |
+| INFO | Source (read only) | postgres@venueos-rehearsal-8a295978-old-pg:5432/venueos - PostgreSQL 17.12, UTF8, collation en_US.utf8, 112 tables, 15 MB, connected as postgres |  |
+| INFO | Target | venueos_app@venueos-rehearsal-8a295978-new-pg:5432/venueos_new - PostgreSQL 17.12, UTF8, collation en_US.utf8, 0 tables, 7 MB, connected as venueos_app |  |
+| PASS | The target is empty | no tables in schema public - nothing can be overwritten |  |
+| PASS | The target is not older than the source | source 17.12, target 17.12 |  |
+| PASS | Dump the source | schema public, 0.4 MB compressed; the source was only read |  |
+| PASS | Restore into the target | one transaction, first error fatal - it landed whole |  |
+| PASS | Every table exists on the target | 112 of 112 |  |
+| PASS | Every table has the same number of rows | 1544 rows in 112 tables, counted exactly on both servers |  |
+| PASS | Every row is identical | a fingerprint of every row of every table matches (112 tables) |  |
+| PASS | Indexes, constraints, triggers and sequences match | 346 indexes, 235 constraints, 2 triggers, 0 sequences |  |
+| PASS | The audit log is still append-only | 2 protecting triggers travelled with the data |  |
+| INFO | Migration history on the target | 175 applied, newest 20261202120000_screen_trust_restore_code - the API will apply only what is newer than this when it boots |  |
+| PASS | The connecting role can see the rows | row-level security is enabled on 112 tables (it travelled with the data; there are no policies); venueos_app owns the tables or bypasses it |  |
+| PASS | Trap reproduced: the wrong database role sees no screens | a second role with every privilege granted reads 0 of 1 screens, because row-level security travels with the data. The application must connect as the tables' owner; `db copy` checks this. |  |
+| PASS | The API boots on the copied database | deploy gate passed after 6s; the boot-time migration step found nothing to apply |  |
+| PASS | The screen is still paired after the move | the credential issued BEFORE the move fetched its manifest from the NEW API (HTTP 200), and re-registration answered paired with no pairing code - new database server, new database role, empty Redis, different web origin |  |
+| PASS | The operator's account still signs in | same email and password, against the copied database |  |
+| PASS | GET /api/v1/health | HTTP 200, status=ok db=ok redis=ok |  |
+| SKIP | API certificate | plain http on this machine (a rehearsal) |  |
+| PASS | The API runs the expected commit | 0000000reh |  |
+| PASS | Deploy gate /api/v1/health/started | boot=ok |  |
+| PASS | Readiness /api/v1/health/ready | db=ok |  |
+| PASS | Alert path /api/v1/health/emergency-path | db=ok redis=ok push=ok ws_signer=ok |  |
+| PASS | Clock agreement | server and this machine differ by 0s |  |
+| PASS | Real-time channel: WebSocket upgrade at /realtime | HTTP 101 Switching Protocols with a valid handshake; the socket was closed without sending anything |  |
+| PASS | The API accepts the web app's origin | https://new.rehearsal.venueos.invalid, with credentials |  |
+| PASS | The API refuses an unknown origin | no allow header for a stranger's origin |  |
+| INFO | What this cannot see from outside | TRUSTED_PROXY_HOPS (whether the audit log records the real client address), outgoing mail, payment webhooks, third-party redirect addresses and an alert on real glass. The handover document's cut-over checklist covers each. |  |
+| PASS | Trap reproduced: a regenerated DEVICE_JWT_SECRET unpairs the screen | same data, new secret: the same credential is refused (HTTP 401). This is the mistake that would mean adding every screen again - and why `env compare` exists. |  |
+```
+
+### G. `db copy`, `db compare`, `db rehost` run on their own
+
+Six cases for copy/compare (practice copy with the API running: 8 passed, 1 warning naming
+the two tables still being seeded; real copy: 10 of 10; second copy into the non-empty
+target: refused; compare alone: 6 of 6; one row changed on the target: caught as "same
+count, different content in 1: tenants"; same database as source and target: refused).
+Five cases for rehost (dry run changed nothing; a target that looks like the old platform's
+database refused; a URL in place of a hostname refused; apply rewrote 9 values in 3 columns
+— text, JSON, JSON-in-text — in one transaction and left the audit-log row alone; a second
+run found nothing to do).
+
+### H. The unmodified API against a storage server that is not Supabase
+
+`supabase/storage-api` image `v1.25.7` (created 2025-07), plain PostgreSQL 17, local-disk
+backend, an nginx in front mapping `/storage/v1/` to the server's root, a self-signed
+service-role key. The API image under test was the one from section D (built from
+`1515eed`), started with `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` pointing at it.
+
+```
+storage server up after ~3s: status 200
+api started after ~8s
+--- API log lines about storage/buckets
+LOG [SupabaseStorageService] Supabase Storage bucket "assets" ready (cap 2048MB)
+LOG [SupabaseStorageService] Supabase Storage bucket "branding-logos" ready (cap 2MB, SVG allowed)
+LOG [SupabaseStorageService] Supabase Storage bucket "bug-screenshots-private" ready (private)
+LOG [SupabaseStorageService] Supabase Storage bucket "device-logs-private" ready (private)
+LOG [SupabaseStorageService] Supabase Storage bucket "floor-plans" ready (private, cap 25MB)
+LOG [SupabaseStorageService] Supabase Storage bucket "import-staging" ready (private, cap 50MB)
+--- buckets on the self-hosted server (as the API left them)
+assets public=true limit=2147483648 mime=24 types
+floor-plans public=false limit=26214400 mime=3 types
+import-staging public=false limit=52428800 mime=5 types
+bug-screenshots-private public=false limit=2097152 mime=3 types
+device-logs-private public=false limit=4194304 mime=1 types
+branding-logos public=true limit=2097152 mime=7 types
+--- the REST dialect the API and players use
+upload object            200
+public read, no key      200 2008 bytes
+  bytes identical
+public range read        206 100 bytes
+private bucket, no key   400
+[{"name":"test.png","id":"09652bc7-129d-41db-b120-672df443f16a","updated_at":"2026-12-09T16:54:23.977Z","created_at":"2026-12-09T16:54:23.977Z","last_accessed_a
+list                     200
+{"url":"/object/upload/sign/assets/t/tenant-1/signed.png?token=<redacted throwaway token>
+signed upload url        200
+{"statusCode":"404","error":"not_found","message":"Object not found"}
+signed read url (apks)   400
+HTTP/1.1 201 Created
+Location: http://127.0.0.1/upload/resumable/YXNzZXRzL3QvdGVuYW50LTEvYmlnLmJpbi8yZWYyNDUzZC03MjY3LTRjZjktODFmMS1kMDEwZGVjY2NmNGM
+resumable (TUS) create   201
+image transform          404
+delete object            200
+```
+
+Notes: with the server's global upload limit at 500 MB the `assets` bucket was refused
+("The object exceeded the maximum allowed size") because the API asks for a 2048 MB cap;
+raising the limit fixed it. The resumable upload's `Location` header came back without the
+`/storage/v1` prefix. Image transformation was switched off and answered 404. `apks` is not
+created at boot. `SUPABASE_URL` was `http://` here, which the bucket calls accept; the two
+exact-host checks in the API require a bare `https://` origin.
+
