@@ -248,7 +248,7 @@ test('Fit frame repairs a saved image with empty borders; toolbar and panel fit 
   await expect(zone.locator('img')).toHaveCSS('object-fit', 'contain');
   const before = await zone.boundingBox();
   await bar.getByRole('button', { name: 'Replace image', exact: true }).click();
-  await page.getByRole('dialog').getByRole('searchbox', { name: 'Search media library' }).fill('portrait');
+  await page.getByRole('dialog').getByRole('searchbox', { name: 'Search assets' }).fill('portrait');
   await expect(page.getByRole('dialog').getByRole('button', { name: 'landscape.png', exact: true })).toHaveCount(0);
   await page.getByRole('dialog').getByRole('button', { name: 'portrait.png', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
