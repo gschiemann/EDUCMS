@@ -910,6 +910,14 @@ This is the whole list.
 - The capacity-alarm fix (D7). The kit's new commands and these documents are on the same
   branch.
 
+**Open — before any move**
+
+- `api.venue-os.app` does not exist yet. Step zero (§8.1) creates it on today's servers and
+  proves it on a bench screen; every later step assumes it.
+- The API image verifies the database's certificate against one pinned authority — the
+  current provider's (§9, item 3). A different database needs its own CA mounted, or the
+  connection is encrypted but unverified.
+
 **Open — small**
 
 - One WebKit end-to-end test depends on a third party's demo stream and fails (R12).
