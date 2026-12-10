@@ -27,7 +27,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpDown, Check, Copy, ExternalLink, Layers, Monitor, Pause, Play, Plus, Search, Trash2, Upload, Usb } from 'lucide-react';
+import { ArrowUpDown, Check, ChevronRight, Copy, ExternalLink, Layers, Monitor, Pause, Play, Plus, Search, Square, Trash2, Upload, Usb } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { PlaylistPreviewThumb, type TemplateLookupEntry } from '@/components/playlists/PlaylistPreviewThumb';
 import { assetPosterUrl } from '@/components/playlists/VideoPreviewThumb';
@@ -72,6 +72,13 @@ export interface PlaylistGalleryV2Props {
   onRemoveMany?: (rows: PlaylistSummaryRow[]) => Promise<void> | void;
   onPublishToLocations?: (id: string) => void;
   onSetActive?: (row: PlaylistSummaryRow, next: boolean) => void;
+  /**
+   * Stop this playlist on one screen — the Screens tab's remove, offered from
+   * the card's "On <screen>" panel. Omitted for a role the server refuses
+   * (only admins may change a playlist's screens), and then the panel offers
+   * nothing.
+   */
+  onStopOnScreen?: (row: PlaylistSummaryRow, screen: { id: string; name: string }) => void;
   isViewer: boolean;
 }
 
@@ -542,7 +549,7 @@ function statusWord(entry: GalleryEntry, t: ReturnType<typeof useTranslations>):
 }
 
 /** "On Lobby Screens, Library Desk +1 · Gym Entrance offline" — the full list one press away. */
-function WhereLine({ entry, compact }: { entry: GalleryEntry; compact?: boolean }) {
+function WhereLine({ entry, compact, ctx }: { entry: GalleryEntry; compact?: boolean; ctx?: CardCtx }) {
   const t = useTranslations('playlistsPage.v2');
   const { row, where } = entry;
   const [open, setOpen] = useState(false);
@@ -588,13 +595,29 @@ function WhereLine({ entry, compact }: { entry: GalleryEntry; compact?: boolean 
         )}
       </button>
       <AnchoredMenu anchorRef={anchor} open={open} width={300} align="left" ariaLabel={t('whereTitle', { name: row.name })}>
-        <WherePanel where={where} live={where.live} />
+        <WherePanel
+          where={where}
+          live={where.live}
+          onStop={ctx?.onStopOnScreen && !ctx.isViewer
+            ? (screen) => { setOpen(false); ctx.onStopOnScreen?.(row, screen); }
+            : undefined}
+          onManage={ctx?.onStopOnScreen && !ctx.isViewer
+            ? () => { setOpen(false); ctx.onReviewDelivery(row.id); }
+            : undefined}
+        />
       </AnchoredMenu>
     </>
   );
 }
 
-function WherePanel({ where, live }: { where: PlayingWhere; live: boolean }) {
+function WherePanel({ where, live, onStop, onManage }: {
+  where: PlayingWhere;
+  live: boolean;
+  /** A screen's own stop button; absent for roles that cannot change screens. */
+  onStop?: (screen: { id: string; name: string }) => void;
+  /** A group's members are stopped one by one on the Screens tab. */
+  onManage?: () => void;
+}) {
   const t = useTranslations('playlistsPage.v2');
   const offline = new Set(where.offline.map((o) => o.id));
   return (
@@ -612,6 +635,30 @@ function WherePanel({ where, live }: { where: PlayingWhere; live: boolean }) {
             {pl.kind === 'group'
               ? <span className="text-xs tabular-nums text-slate-400">{t('screensCount', { count: pl.screens })}</span>
               : <span className="text-xs text-slate-400">{offline.has(pl.id) || pl.online === false ? t('offline') : t('online')}</span>}
+            {pl.kind === 'screen' && onStop && (
+              <button
+                type="button"
+                data-testid="where-stop"
+                onClick={(e) => { e.stopPropagation(); onStop({ id: pl.id, name: pl.name }); }}
+                aria-label={t('stopOnScreen', { name: pl.name })}
+                title={t('stopOnScreen', { name: pl.name })}
+                className="-mr-1.5 w-9 h-9 shrink-0 flex items-center justify-center rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+              >
+                <Square className="w-3.5 h-3.5" fill="currentColor" aria-hidden />
+              </button>
+            )}
+            {pl.kind === 'group' && onManage && (
+              <button
+                type="button"
+                data-testid="where-manage"
+                onClick={(e) => { e.stopPropagation(); onManage(); }}
+                aria-label={t('manageGroupScreens', { name: pl.name })}
+                title={t('manageGroupScreens', { name: pl.name })}
+                className="-mr-1.5 w-9 h-9 shrink-0 flex items-center justify-center rounded-md text-slate-400 hover:text-slate-900 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+              >
+                <ChevronRight className="w-4 h-4" aria-hidden />
+              </button>
+            )}
           </li>
         ))}
       </ul>
@@ -740,7 +787,7 @@ function PlaylistCard({ entry, ctx }: { entry: GalleryEntry; ctx: CardCtx }) {
           </div>
         </div>
         <div className="mt-0.5 space-y-0.5">
-          <WhereLine entry={entry} />
+          <WhereLine entry={entry} ctx={ctx} />
           {attention ? <AttentionLine entry={entry} ctx={ctx} /> : <p className="text-[12px] text-slate-400 truncate">{meta}</p>}
         </div>
       </div>
