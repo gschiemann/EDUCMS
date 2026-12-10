@@ -4326,6 +4326,10 @@
     "removeScreenTitle": "¿Dejar de reproducir en {name}?",
     "removeScreenMessage": "{name} se quitará de esta lista de reproducción.",
     "removeScreenConfirm": "Quitar pantalla",
+    "removeScreenOutranked": "Ahora mismo {name} muestra “{other}” porque su programación tiene prioridad sobre esta lista allí, así que detenerla no cambiará lo que se ve en esa pantalla.",
+    "removeScreenOutrankedGroup": "Ahora mismo {name} muestra “{other}” por una programación de grupo que tiene prioridad sobre esta lista allí, así que detenerla no cambiará lo que se ve en esa pantalla.",
+    "openOutrankingSchedule": "Abrir la programación de “{other}”",
+    "removeScreenFailedTitle": "No se pudo quitar esa pantalla",
     "refreshTryAgain": "Actualiza e inténtalo de nuevo.",
     "preparingPublishNote": "Se publica automáticamente cuando la copia esté terminada.",
     "syncOnHelp": "Todas las pantallas que reproducen esta lista cambian de diapositiva al mismo tiempo.",
@@ -4496,7 +4500,9 @@
       "statusIdle": "No se reproduce ahora",
       "statusScheduled": "Programada",
       "statusPaused": "En pausa",
-      "statusUnassigned": "Sin pantalla"
+      "statusUnassigned": "Sin pantalla",
+      "stopOnScreen": "Dejar de reproducir en {name}",
+      "manageGroupScreens": "Gestionar pantallas de {name}"
     }
   },
   "brandingCard": {
