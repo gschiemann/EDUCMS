@@ -101,7 +101,8 @@ export class AuditController {
   @RequireRoles(...ADMIN_ROLES)
   async getRecentActivity(@Request() req: any) {
     const tenantId = req.user.tenantId;
-    const where = customerActivityWhere({ tenantId });
+    // Home card: routine sign-ins stay on the Activity page (`onHomeCard: false`).
+    const where = customerActivityWhere({ tenantId }, undefined, undefined, { homeCard: true });
     const rows = (await this.prisma.client.auditLog.findMany({
       where: where as any,
       take: RECENT_ACTIVITY_TAKE,

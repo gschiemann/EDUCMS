@@ -8797,6 +8797,9 @@
       "PASSKEY_REMOVED": "{actor} removed a passkey",
       "PASSWORD_CHANGED": "{actor} changed their password",
       "PASSWORD_RESET_COMPLETED": "{actor} reset their password",
+      "AUTH_LOGIN_SUCCESS": "Sign-in with password: {subject}",
+      "AUTH_LOGIN_FAILED": "Wrong password entered for {subject}",
+      "AUTH_LOGIN_LOCKED": "Sign-in for {subject} paused for 15 minutes after too many wrong passwords",
       "mfa": {
         "enabled": "{actor} turned on two-step sign-in",
         "disabled": "{actor} turned off two-step sign-in"
@@ -8839,6 +8842,14 @@
         "changed": "{actor} changed updates from USB drives"
       },
       "STUDENT_PRIVACY_SERVES_MINORS_SET": "{actor} changed student privacy settings",
+      "STUDENT_PRIVACY_NAMES_CONFIRM": "{actor} confirmed permission to show student names",
+      "STUDENT_PRIVACY_NAMES_REVOKE": "{actor} withdrew permission to show student names",
+      "STUDENT_PRIVACY_NAMES_HIDE": "{actor} hid student names",
+      "STUDENT_PRIVACY_NAMES_UNHIDE": "{actor} stopped hiding student names",
+      "STUDENT_PRIVACY_PHOTOS_CONFIRM": "{actor} confirmed permission to show student photos",
+      "STUDENT_PRIVACY_PHOTOS_REVOKE": "{actor} withdrew permission to show student photos",
+      "STUDENT_PRIVACY_PHOTOS_HIDE": "{actor} hid student photos",
+      "STUDENT_PRIVACY_PHOTOS_UNHIDE": "{actor} stopped hiding student photos",
       "POS_CONNECTION_CREATED": "{actor} connected a point-of-sale system",
       "POS_CONNECTION_DELETED": "{actor} disconnected a point-of-sale system",
       "SOCIAL_CONNECTION_CREATED": "{actor} connected a social account",

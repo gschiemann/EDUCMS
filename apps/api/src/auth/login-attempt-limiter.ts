@@ -22,7 +22,10 @@
  * down by a Redis blip; the per-IP throttle and argon2's cost still apply.
  *
  * Success clears the failure count (not an active lock — the lock is checked
- * before the password is ever verified).
+ * before the password is ever verified). A COMPLETED password reset clears
+ * everything, the lock included (`clearAfterPasswordReset`): the refusal
+ * message offers the reset as the way out, and proving control of the mailbox
+ * through a single-use link is a stronger proof than a correct password.
  */
 import { HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { createHash } from 'crypto';
@@ -123,6 +126,24 @@ export class LoginAttemptLimiter {
     } catch (e) {
       this.warn(e);
       return null;
+    }
+  }
+
+  /**
+   * Called after a password reset has been completed and committed: drops the
+   * lock, the backoff and the failure count for that address, so the account
+   * can sign in with its new password at once. Best-effort like the rest of
+   * this class: a Redis failure never fails the reset (the lock then lapses on
+   * its own, at most `LOGIN_LOCK_MS` later).
+   */
+  async clearAfterPasswordReset(email: string): Promise<void> {
+    const r = this.redis();
+    if (!r) return;
+    const id = keyId(email);
+    try {
+      await r.del(`auth:login:lock:${id}`, `auth:login:next:${id}`, `auth:login:fail:${id}`);
+    } catch (e) {
+      this.warn(e);
     }
   }
 

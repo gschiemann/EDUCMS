@@ -171,6 +171,30 @@ describe('the sentences the owner should have seen', () => {
     expect(say([item({ action: 'MFA_EMAIL_CODE_SUCCESS', facts: { device: 'a toaster' } })], null, translator(es))).toEqual(['Nuevo inicio de sesión: Greg']);
   });
 
+  it('sign-ins, wrong passwords and lockouts name the account, not "VenueOS"', () => {
+    const system = { kind: 'system' as const, userId: null, name: null };
+    const ok = item({ action: 'AUTH_LOGIN_SUCCESS', actor: system, subject: 'maria@school.test' });
+    const bad = item({ action: 'AUTH_LOGIN_FAILED', actor: system, subject: null, createdAt: at(30) });
+    const lock = item({ action: 'AUTH_LOGIN_LOCKED', actor: system, subject: 'sam@school.test', createdAt: at(60) });
+    expect(say([ok, bad, lock])).toEqual([
+      'Sign-in with password: maria@school.test',
+      'Wrong password entered for a team member',
+      'Sign-in for sam@school.test paused for 15 minutes after too many wrong passwords',
+    ]);
+    expect(say([lock], null, translator(es))).toEqual([
+      'Inicio de sesión de sam@school.test en pausa durante 15 minutos tras demasiadas contraseñas incorrectas',
+    ]);
+    expect(say([bad], null, translator(zh))).toEqual(['一位团队成员的密码输入错误']);
+    for (const line of activityLines([ok, bad, lock], { t: tEn })) expect(line.category).toBe('security');
+  });
+
+  it('a student-privacy attestation reads as what was agreed to', () => {
+    expect(say([item({ action: 'STUDENT_PRIVACY_PHOTOS_CONFIRM' })])).toEqual(['Greg confirmed permission to show student photos']);
+    expect(say([item({ action: 'STUDENT_PRIVACY_NAMES_REVOKE' })], null, translator(es))).toEqual([
+      'Greg retiró el permiso para mostrar los nombres de los estudiantes',
+    ]);
+  });
+
   it('Spanish and Chinese read naturally', () => {
     const rows = [item({ action: 'SCHEDULE_CREATED', subject: 'Lobby loop', target: 'Recepción', targetKey: 'r' })];
     expect(say(rows, null, translator(es))).toEqual(['Greg publicó «Lobby loop» en «Recepción»']);

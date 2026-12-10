@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { AuditController } from './audit.controller';
 
 describe('AuditController', () => {
@@ -242,5 +243,84 @@ describe('AuditController — customer activity vs the raw trail', () => {
     auditLog.findMany.mockClear();
     await controller.exportCsv(owner, res);
     expect(auditLog.findMany.mock.calls[0][0].where.action).toBeUndefined();
+  });
+});
+
+/**
+ * 2026-12-09 — the "Sign-in & security" tab lists sign-ins, failed sign-ins
+ * and lockouts. Those rows are written with no actor (the account is named
+ * only by a hash of its email), always inside one organisation.
+ */
+describe('AuditController — sign-in rows in customer activity', () => {
+  let controller: AuditController;
+  let auditLog: any;
+  let user: any;
+
+  beforeEach(() => {
+    auditLog = { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) };
+    user = { findMany: jest.fn().mockResolvedValue([]) };
+    controller = new AuditController({ client: { auditLog, user } } as any);
+  });
+
+  const admin = { user: { tenantId: 't1', id: 'u1', role: 'SCHOOL_ADMIN' } };
+  const hash = (email: string) => createHash('sha256').update(email.toLowerCase()).digest('hex').slice(0, 16);
+  const signInRow = (id: string, action: string, details: Record<string, unknown>) => ({
+    id, tenantId: 't1', userId: null, apiKeyId: null, supportGrantId: null,
+    action, targetType: 'User', targetId: null, details: JSON.stringify(details),
+    createdAt: new Date('2026-12-09T09:00:00Z'), user: null,
+  });
+
+  it('the security tab asks for sign-ins, failures and lockouts, inside the caller\'s organisation only', async () => {
+    await controller.list(admin, undefined, undefined, undefined, undefined, '50', '0', undefined, undefined, 'security');
+    const where = auditLog.findMany.mock.calls[0][0].where;
+    expect(where.tenantId).toBe('t1');
+    expect(where.action.in).toEqual(expect.arrayContaining(['AUTH_LOGIN_SUCCESS', 'AUTH_LOGIN_FAILED', 'AUTH_LOGIN_LOCKED']));
+    // They carry no user id, so they pass the actor rule by name.
+    const byName = where.AND[0].OR.find((c: any) => c.action);
+    expect(byName.action.in).toEqual(expect.arrayContaining(['AUTH_LOGIN_SUCCESS', 'AUTH_LOGIN_FAILED', 'AUTH_LOGIN_LOCKED']));
+  });
+
+  it('the customer export carries them too, still scoped to the caller\'s organisation', async () => {
+    const res: any = { setHeader: () => undefined, send: () => undefined };
+    await controller.exportCsv(admin, res, undefined, undefined, undefined, undefined, undefined, undefined, 'security');
+    const where = auditLog.findMany.mock.calls[0][0].where;
+    expect(where.tenantId).toBe('t1');
+    expect(where.action.in).toEqual(expect.arrayContaining(['AUTH_LOGIN_SUCCESS', 'AUTH_LOGIN_FAILED', 'AUTH_LOGIN_LOCKED']));
+  });
+
+  it('the Home card leaves routine sign-ins and typos out, but shows a lockout', async () => {
+    await controller.getRecentActivity(admin);
+    const where = auditLog.findMany.mock.calls[0][0].where;
+    expect(where.tenantId).toBe('t1');
+    expect(where.action.in).not.toContain('AUTH_LOGIN_SUCCESS');
+    expect(where.action.in).not.toContain('AUTH_LOGIN_FAILED');
+    expect(where.action.in).toContain('AUTH_LOGIN_LOCKED');
+    expect(where.action.in).toContain('PLAYLIST_CREATED');
+  });
+
+  it('names the account a sign-in row is about, looked up inside the row\'s organisation', async () => {
+    auditLog.findMany.mockResolvedValue([
+      signInRow('s1', 'AUTH_LOGIN_SUCCESS', { ip: '203.0.113.9', emailHash: hash('Maria@School.test'), unknownAccount: false }),
+      signInRow('s2', 'AUTH_LOGIN_LOCKED', { emailHash: hash('nobody-here@school.test'), unknownAccount: false, failures: 20 }),
+    ]);
+    user.findMany.mockResolvedValue([
+      { tenantId: 't1', email: 'maria@school.test' },
+      { tenantId: 't1', email: 'sam@school.test' },
+      // Same address in another organisation: never used to name a t1 row.
+      { tenantId: 't2', email: 'nobody-here@school.test' },
+    ]);
+    const res: any = await controller.list(admin, undefined, undefined, undefined, undefined, '50', '0', undefined, undefined, 'security');
+    expect(user.findMany.mock.calls[0][0].where.tenantId).toEqual({ in: ['t1'] });
+    expect(res.items[0]).toMatchObject({ action: 'AUTH_LOGIN_SUCCESS', category: 'security', subject: 'maria@school.test', facts: {} });
+    // No match in this organisation: no name, never a guess.
+    expect(res.items[1]).toMatchObject({ action: 'AUTH_LOGIN_LOCKED', subject: null });
+    // The sentence facts never carry the IP or the hash.
+    expect(JSON.stringify(res.items[0].facts)).not.toContain('203.0.113.9');
+  });
+
+  it('no sign-in rows on the page: no account lookup', async () => {
+    auditLog.findMany.mockResolvedValue([]);
+    await controller.list(admin, undefined, undefined, undefined, undefined, '50', '0', undefined, undefined, 'security');
+    expect(user.findMany).not.toHaveBeenCalled();
   });
 });

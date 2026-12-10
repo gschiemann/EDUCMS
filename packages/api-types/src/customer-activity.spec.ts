@@ -2,6 +2,7 @@ import {
   CUSTOMER_ACTIVITY,
   CUSTOMER_ACTIVITY_ACTIONS,
   CUSTOMER_ACTIVITY_ANY_ACTOR_ACTIONS,
+  CUSTOMER_ACTIVITY_OFF_HOME_CARD_ACTIONS,
   OWNER_ONLY_NOTIFICATION_KINDS,
   customerActivityCategory,
   isCustomerActivityAction,
@@ -41,8 +42,6 @@ const BACKEND_ACTIONS = [
   'AUTO_RECOVERY_PUSH_DEAD',
   'AUTO_RECOVERY_GAVE_UP',
   'SCREEN_DISPLAY_CAPABILITIES_CHANGED',
-  'AUTH_LOGIN_SUCCESS',
-  'AUTH_LOGIN_FAILED',
   'AUTH_TOKEN_REFRESH',
   'AUTH_SESSION_COOKIE_REFRESH',
   'PASSKEY_LOGIN_SUCCESS',
@@ -91,6 +90,30 @@ describe('customer activity allowlist', () => {
       'WEBHOOK_CREATED',
     ]) {
       expect(isCustomerActivityAction(action)).toBe(true);
+    }
+  });
+
+  it('lists sign-ins, failed sign-ins and lockouts under "Sign-in & security"', () => {
+    for (const action of ['AUTH_LOGIN_SUCCESS', 'AUTH_LOGIN_FAILED', 'AUTH_LOGIN_LOCKED']) {
+      expect({ action, category: customerActivityCategory(action) }).toEqual({ action, category: 'security' });
+      // Written with no actor (the account is identified by an email hash).
+      expect(CUSTOMER_ACTIVITY_ANY_ACTOR_ACTIONS).toContain(action);
+    }
+  });
+
+  it('keeps routine sign-ins off the Home card, but not a lockout', () => {
+    expect([...CUSTOMER_ACTIVITY_OFF_HOME_CARD_ACTIONS].sort()).toEqual(['AUTH_LOGIN_FAILED', 'AUTH_LOGIN_SUCCESS']);
+    expect(CUSTOMER_ACTIVITY_OFF_HOME_CARD_ACTIONS).not.toContain('AUTH_LOGIN_LOCKED');
+  });
+
+  it('lists the student-privacy attestation, its revocation and hide / un-hide, per category', () => {
+    for (const category of ['NAMES', 'PHOTOS']) {
+      for (const verb of ['CONFIRM', 'REVOKE', 'HIDE', 'UNHIDE']) {
+        const action = `STUDENT_PRIVACY_${category}_${verb}`;
+        expect({ action, allowed: isCustomerActivityAction(action) }).toEqual({ action, allowed: true });
+        // A person made the choice: a machine-written row with this name stays out.
+        expect(CUSTOMER_ACTIVITY[action].actor ?? 'person').toBe('person');
+      }
     }
   });
 
