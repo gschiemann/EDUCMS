@@ -3,6 +3,7 @@
 import { PUBLIC_DATA_LAYOUTS, PUBLIC_DATA_TEXT_AREAS } from '../widgets/data-widget-meta';
 import { useGtfsAgencies, useGtfsStations, useTransitStations } from '../widgets/use-public-data';
 import { TextField, SelectField } from './field-controls';
+import { specialsCalloutText } from '../widgets/restaurant/specials-callout-text';
 import { isAutomaticPublicData, widgetDataCapability, MANUAL_DATA_EDITOR_DEFAULTS } from '../widgets/widget-data-capabilities';
 import { FORECAST_LAYOUTS, FORECAST_TEXT_AREAS, forecastIsTransparent } from '../widgets/forecast-appearance';
 import { NEWS_SOURCES, newsSourceIds } from '../widgets/news-sources';
@@ -6816,13 +6817,16 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       break;
     }
     case 'RESTAURANT_SPECIALS_CALLOUT': {
-      fields.push(<TextField key="headline" label="Top headline" value={cfg.headline || ''} placeholder="TODAY ONLY" onChange={(v) => setField({ headline: v })} />);
-      fields.push(<TextField key="subhead" label="Subhead" value={cfg.subhead || ''} placeholder="while supplies last" onChange={(v) => setField({ subhead: v })} />);
-      fields.push(<TextField key="itemName" label="Item name" value={cfg.itemName || ''} placeholder="Smash Burger Combo" onChange={(v) => setField({ itemName: v })} />);
-      fields.push(<TextField key="itemDesc" label="Item description" value={cfg.itemDesc || ''} placeholder="1/3 lb smash, fries & 22oz drink" onChange={(v) => setField({ itemDesc: v })} />);
-      fields.push(<TextField key="price" label="Sale price" value={cfg.price || ''} placeholder="$5.99" onChange={(v) => setField({ price: v })} />);
+      // Values come from the same function the widget renders with, so a new
+      // callout's sample item and price show in these fields, not as greyed
+      // placeholders while the canvas shows them.
+      fields.push(<TextField key="headline" label="Top headline" value={specialsCalloutText(cfg, 'headline')} placeholder="TODAY ONLY" onChange={(v) => setField({ headline: v })} />);
+      fields.push(<TextField key="subhead" label="Subhead" value={specialsCalloutText(cfg, 'subhead')} placeholder="while supplies last" onChange={(v) => setField({ subhead: v })} />);
+      fields.push(<TextField key="itemName" label="Item name" value={specialsCalloutText(cfg, 'itemName')} placeholder="Smash Burger Combo" onChange={(v) => setField({ itemName: v })} />);
+      fields.push(<TextField key="itemDesc" label="Item description" value={specialsCalloutText(cfg, 'itemDesc')} placeholder="1/3 lb smash, fries & 22oz drink" onChange={(v) => setField({ itemDesc: v })} />);
+      fields.push(<TextField key="price" label="Sale price" value={specialsCalloutText(cfg, 'price')} placeholder="$5.99" onChange={(v) => setField({ price: v })} />);
       fields.push(<TextField key="originalPrice" label="Strike-through price (optional)" value={cfg.originalPrice || ''} placeholder="$8.99" onChange={(v) => setField({ originalPrice: v })} />);
-      fields.push(<TextField key="emoji" label="Emoji" value={cfg.emoji || ''} placeholder="hamburger" onChange={(v) => setField({ emoji: v })} />);
+      fields.push(<TextField key="emoji" label="Emoji" value={specialsCalloutText(cfg, 'emoji')} placeholder="hamburger" onChange={(v) => setField({ emoji: v })} />);
       fields.push(<SelectField key="theme" label="Background theme" value={cfg.theme || 'red'} options={[['red','Red'],['charcoal','Charcoal'],['mustard','Mustard']]} onChange={(v) => setField({ theme: v })} />);
       // Schema also surfaces tag/accentColor on legacy presets — keep them editable.
       fields.push(<TextField key="tag" label="Tag (legacy alias for headline)" value={cfg.tag || ''} placeholder="TODAY ONLY" onChange={(v) => setField({ tag: v })} />);
