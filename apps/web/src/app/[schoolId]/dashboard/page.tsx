@@ -132,7 +132,7 @@ export default function DashboardPage() {
   const { data: assets } = assetsQuery;
   const schedulesQuery = useSchedules();
   const { data: schedules } = schedulesQuery;
-  const { data: tenant } = useTenantStatus();
+  const { data: tenant } = useTenantStatus({ poll: false }); // shell-polled
   // 2026-05-25 — restored takeover sprint #1: pull TenantBranding so
   // the dashboard hero shows displayName + tagline + brand-tinted
   // gradient. SSR-safe via react-query (queryFn doesn't run on the
@@ -446,8 +446,11 @@ export default function DashboardPage() {
         screensCount: screens?.length ?? 0,
         hasLiveSchedule: (schedules || []).some((s: any) => s.isActive !== false),
         submissionsCount: (mySubmissions || []).length,
+        // The real name fields, not userFirstName (which falls back to the
+        // email prefix): a claimed owner has none until they add one.
+        hasName: !!((user as any)?.firstName?.trim() || (user as any)?.lastName?.trim()),
       }),
-    [userRole, tenantBase, autoBrandingEnabled, brandingAdopted, starter.template?.id, starter.hasOwnContent, assets, screens, schedules, mySubmissions],
+    [userRole, tenantBase, autoBrandingEnabled, brandingAdopted, starter.template?.id, starter.hasOwnContent, assets, screens, schedules, mySubmissions, user],
   );
   const onrampOpen = onrampReady && onramp.length > 0 && onramp.some((st) => !st.done);
   const tenantName = (tenant as any)?.name || (user as any)?.tenantName || 'Your Organization';

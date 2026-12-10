@@ -24,7 +24,7 @@
  * dashboard, so the onramp adds no network call and no timer (rulebook §13).
  */
 
-export type OnrampStepId = 'brand' | 'board' | 'pair' | 'publish' | 'submit';
+export type OnrampStepId = 'brand' | 'board' | 'pair' | 'publish' | 'submit' | 'profile';
 
 export interface OnrampStep {
   id: OnrampStepId;
@@ -51,6 +51,13 @@ export interface OnrampInput {
   hasLiveSchedule: boolean;
   /** Submissions this person has sent for review. */
   submissionsCount: number;
+  /**
+   * The signed-in person has a first or last name on file. When given, a last
+   * step points at My account (name + language) — an owner opened by a claim
+   * or set-up link has no name, and the setup screen cannot save one (that
+   * account may reach only the setup routes). Omitted: no such step.
+   */
+  hasName?: boolean;
 }
 
 const ADMIN_ROLES = new Set(['SUPER_ADMIN', 'DISTRICT_ADMIN', 'SCHOOL_ADMIN']);
@@ -74,10 +81,14 @@ export function onrampSteps(input: OnrampInput): OnrampStep[] {
       }
     : { id: 'board', variant: 'make', done: input.hasOwnContent, href: `${tenantBase}/templates` };
 
+  const profile: OnrampStep[] =
+    input.hasName === undefined ? [] : [{ id: 'profile', done: input.hasName, href: `${tenantBase}/account` }];
+
   if (editor) {
     return [
       board,
       { id: 'submit', done: input.submissionsCount > 0, href: `${tenantBase}/playlists` },
+      ...profile,
     ];
   }
 
@@ -88,6 +99,7 @@ export function onrampSteps(input: OnrampInput): OnrampStep[] {
   steps.push(board);
   steps.push({ id: 'pair', done: input.screensCount > 0, href: `${tenantBase}/screens` });
   steps.push({ id: 'publish', done: input.hasLiveSchedule, href: `${tenantBase}/playlists` });
+  steps.push(...profile);
   return steps;
 }
 

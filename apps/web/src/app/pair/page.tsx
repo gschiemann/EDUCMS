@@ -13,6 +13,8 @@ import jsQR from 'jsqr';
 import { apiFetch } from '@/lib/api-client';
 import { clog } from '@/lib/client-logger';
 import { SeatLimitNotice, isPairBillingError, type PairBillingError } from '@/components/billing/SeatLimitNotice';
+import { useUIStore } from '@/store/ui-store';
+import { normalisePairCode, pairSignInUrl, readPairCodeFromSearch, replaceLocation } from '@/lib/pair-link';
 
 type Phase = 'idle' | 'scanning' | 'pairing' | 'success' | 'error';
 
@@ -29,6 +31,38 @@ export default function PairPage() {
   const [billingError, setBillingError] = useState<{ err: PairBillingError; code: string } | null>(null);
   const [pairedName, setPairedName] = useState<string>('');
   const [manualCode, setManualCode] = useState<string>('');
+  const token = useUIStore((s) => s.token);
+  const user = useUIStore((s) => s.user);
+  const authRestoring = useUIStore((s) => s.authRestoring);
+  const signInLatch = useRef(false);
+
+  // Sign in first, then come back to /pair with the code still in the link.
+  // Hard navigation (as AuthExpirationGuard does), once.
+  const goToSignIn = (code: string | null) => {
+    if (signInLatch.current || typeof window === 'undefined') return;
+    signInLatch.current = true;
+    replaceLocation(pairSignInUrl(code));
+  };
+
+  // The dashboard's pairing QR carries the code (/pair?code=XXXXXX). A phone
+  // camera opens that link directly, so fill the field in: the installer
+  // only has to tap Pair.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const code = readPairCodeFromSearch(window.location.search);
+    if (code) setManualCode((prev) => prev || code);
+  }, []);
+
+  // Pairing needs a signed-in operator. Wait out the cold-start session
+  // restore (a remembered session's token arrives one round trip after
+  // mount), then send a signed-out phone to sign in.
+  useEffect(() => {
+    if (authRestoring || (token && user)) return;
+    if (typeof window === 'undefined') return;
+    goToSignIn(readPairCodeFromSearch(window.location.search));
+    // goToSignIn is latched and reads no state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authRestoring, token, user]);
 
   const stopCamera = () => {
     if (rafRef.current != null) {
@@ -60,6 +94,12 @@ export default function PairPage() {
       setPhase('success');
     } catch (e: any) {
       clog.error('pair', 'Pair failed', { message: e?.message });
+      if (e?.status === 401 || !useUIStore.getState().token) {
+        // Signed out, or the session ended while on this page: sign in and
+        // return here with the code kept, instead of a bare "Unauthorized".
+        goToSignIn(normalisePairCode(code));
+        return;
+      }
       if (isPairBillingError(e)) setBillingError({ err: { code: e.code, body: e.body }, code });
       else setError(e?.message || tp('invalidCode'));
       setPhase('error');

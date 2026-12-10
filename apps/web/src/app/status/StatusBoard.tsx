@@ -5,7 +5,8 @@
  *
  * Reads the public, unauthenticated, @SkipThrottle health endpoints:
  *   GET /health                → API + db + redis (always HTTP 200; truth in body)
- *   GET /health/emergency-path → db + redis + ws_signer (503 when the chain is broken)
+ *   GET /health/emergency-path → db + redis + push + ws_signer (503 when db or signer
+ *                                fails; 200 with status "degraded" when push is down)
  *   GET /health/storage        → upload transport probe (503 when down)
  *
  * Polls every 60s, and ONLY while the tab is visible (mobile perf standard:
@@ -90,13 +91,22 @@ async function takeSnapshot(): Promise<Snapshot> {
         : { name: 'realtime', detail: 'realtimeDegraded', tone: 'degraded' },
   );
 
-  // Emergency alert path — the life-safety chain (DB + signing).
+  // Emergency alert path — the life-safety chain (DB + signing + push).
+  // The endpoint answers 503 only when the database or the signer fails.
+  // A lost instant-push channel stays HTTP 200 with body status 'degraded'
+  // and checks.push 'degraded' (screens still get alerts when they poll),
+  // so read the body too: that state is amber, never green.
+  const emergencyBody = emergency?.body;
+  const emergencyDegraded =
+    emergencyBody?.status === 'degraded' || emergencyBody?.checks?.push === 'degraded';
   components.push(
     !emergency
       ? { name: 'emergencyPath', detail: 'unknownApi', tone: 'unknown' }
-      : emergency.httpOk
-        ? { name: 'emergencyPath', detail: 'emergencyOk', tone: 'ok' }
-        : { name: 'emergencyPath', detail: 'emergencyDown', tone: 'down' },
+      : !emergency.httpOk
+        ? { name: 'emergencyPath', detail: 'emergencyDown', tone: 'down' }
+        : emergencyDegraded
+          ? { name: 'emergencyPath', detail: 'emergencyDegraded', tone: 'degraded' }
+          : { name: 'emergencyPath', detail: 'emergencyOk', tone: 'ok' },
   );
 
   // File storage

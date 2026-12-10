@@ -45,7 +45,7 @@ import { VideoPosterService } from '../storage/video-poster.service';
 import { retainedOriginalPath } from '../storage/video-remux';
 import { EmailService } from '../email/email.service';
 import { Logger } from '@nestjs/common';
-import { AiAltTextService, AiAltTextQuotaError } from '../ai/ai-alt-text.service';
+import { AiAltTextService, AiAltTextQuotaError, isAutoAltTextDisabled } from '../ai/ai-alt-text.service';
 import { isEligibleNow } from '../common/schedule-eligibility';
 import { isMintedUploadPath } from './upload-path';
 import { reactivateFallbackIfDark } from '../schedules/go-dark-fallback';
@@ -392,6 +392,11 @@ export class AssetsController {
     // queried for video / audio / pdf uploads. Saves a Prisma read
     // (provider key lookup) on every non-image upload.
     if (!(args.mimeType || '').toLowerCase().startsWith('image/')) return;
+
+    // Kill switch (AI_AUTO_ALT_TEXT_DISABLED, docs/ENVIRONMENT.md): when set, no
+    // uploaded image is sent to an AI vendor automatically. Unset = today's
+    // behaviour (on). The operator's own "Generate alt text" button still works.
+    if (isAutoAltTextDisabled()) return;
 
     // Animated GIFs are uploaded as-is (the optimizer skips them);
     // alt-text still makes sense for the first frame, so don't gate.

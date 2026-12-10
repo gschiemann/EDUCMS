@@ -535,8 +535,8 @@ export class BugAnalyzerService {
     parts.push('## Reporter');
     const r = captured?.reporter;
     if (r) {
-      parts.push(`- user id: ${r.userId}`);
-      parts.push(`- email: ${r.email}`);
+      // The reporter's email address and user id are personal data the analysis does
+      // not need; they stay in our own Bug row and are never sent to the AI vendor.
       parts.push(`- role: ${r.role}`);
       parts.push(`- tenant id: ${r.tenantId ?? '(none)'}`);
       parts.push(`- tenant slug: ${r.tenantSlug ?? '(none)'}`);
