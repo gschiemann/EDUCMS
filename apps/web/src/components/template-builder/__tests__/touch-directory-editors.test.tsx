@@ -4,7 +4,7 @@
  */
 import * as React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { TouchEngageEditor, TOUCH_ENGAGE_EDITOR_VARIANTS } from '../TouchEngageEditors';
+import { TouchDirectoryEditor, TOUCH_DIRECTORY_EDITOR_VARIANTS } from '../TouchDirectoryEditors';
 
 afterEach(cleanup);
 
@@ -24,12 +24,12 @@ const controls = { List: List as never, Asset: Asset as never };
 const pages: [string, string][] = [['home', 'Home'], ['lib', 'Library']];
 
 it('covers the four widgets', () => {
-  expect(Array.from(TOUCH_ENGAGE_EDITOR_VARIANTS).sort()).toEqual(['accessibility-tray', 'directory-search', 'language-picker', 'wayfinding-floor-map']);
+  expect(Array.from(TOUCH_DIRECTORY_EDITOR_VARIANTS).sort()).toEqual(['accessibility-tray', 'directory-search', 'language-picker', 'wayfinding-floor-map']);
 });
 
 it('Directory search: entries with name, department, room, page and directions; a deleted page is named', () => {
   const setField = jest.fn();
-  render(<TouchEngageEditor variant="directory-search" cfg={{ entries: [{ name: 'A', goToPage: 'gone' }] }} setField={setField} pageOptions={pages} controls={controls} />);
+  render(<TouchDirectoryEditor variant="directory-search" cfg={{ entries: [{ name: 'A', goToPage: 'gone' }] }} setField={setField} pageOptions={pages} controls={controls} />);
   expect(screen.getByTestId('field-name').textContent).toBe('Name');
   expect(screen.getByTestId('field-department').textContent).toBe('Department');
   expect(screen.getByTestId('field-room').textContent).toBe('Room or place');
@@ -41,7 +41,7 @@ it('Directory search: entries with name, department, room, page and directions; 
 
 it('Language picker: ticks the languages to offer', () => {
   const setField = jest.fn();
-  render(<TouchEngageEditor variant="language-picker" cfg={{ offer: ['en', 'zh'] }} setField={setField} pageOptions={pages} controls={controls} />);
+  render(<TouchDirectoryEditor variant="language-picker" cfg={{ offer: ['en', 'zh'] }} setField={setField} pageOptions={pages} controls={controls} />);
   const es = screen.getByRole('checkbox', { name: 'Español' });
   expect(es).not.toBeChecked();
   expect(screen.getByRole('checkbox', { name: '中文' })).toBeChecked();
@@ -51,14 +51,14 @@ it('Language picker: ticks the languages to offer', () => {
 
 it('Accessibility tray: ticks the settings to offer', () => {
   const setField = jest.fn();
-  render(<TouchEngageEditor variant="accessibility-tray" cfg={{}} setField={setField} pageOptions={pages} controls={controls} />);
+  render(<TouchDirectoryEditor variant="accessibility-tray" cfg={{}} setField={setField} pageOptions={pages} controls={controls} />);
   fireEvent.click(screen.getByRole('checkbox', { name: 'Larger text' }));
   expect(setField).toHaveBeenCalledWith({ controls: ['highContrast'] });
 });
 
 it('Floor map: map image from Assets and labelled pins that can open a page', () => {
   const setField = jest.fn();
-  render(<TouchEngageEditor variant="wayfinding-floor-map" cfg={{}} setField={setField} pageOptions={pages} controls={controls} />);
+  render(<TouchDirectoryEditor variant="wayfinding-floor-map" cfg={{}} setField={setField} pageOptions={pages} controls={controls} />);
   fireEvent.click(screen.getByText('Map image'));
   expect(setField).toHaveBeenCalledWith({ mapImageUrl: 'https://x/map.png', mapAsset: undefined });
   expect(screen.getByTestId('field-label').textContent).toBe('Label');

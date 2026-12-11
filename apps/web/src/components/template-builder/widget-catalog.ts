@@ -28,6 +28,7 @@
  */
 
 import type { WidgetVariant } from '@/components/widgets/variants';
+import { isComingSoonVariant } from '@/components/widgets/v2/touchEngageStatus';
 
 // ───────────────────────────────────────────────────────────────────────────
 // 1. Human labels
@@ -311,6 +312,26 @@ for (const c of WIDGET_CATEGORIES) {
 /** Category id for a widget type. Total — unmapped types land in `more`. */
 export function categoryForType(type: string): string {
   return TYPE_TO_CATEGORY.get(type) || OTHER_CATEGORY.id;
+}
+
+/**
+ * 2026-12-11 — widgets that are only pictures for now (Photo Booth, Visitor
+ * Sign-In: they need owner decisions on the camera and personal data). They
+ * share the TOUCH_POINT type with real tap targets, so they are pulled out by
+ * VARIANT into their own row instead of sitting under "Touch & interactive",
+ * which promises something you can press. The picker renders this row's
+ * title and blurb in the operator's language (touchEngage.comingSoonRow*).
+ */
+export const COMING_SOON_CATEGORY: WidgetCategory = {
+  id: 'soon',
+  label: 'Coming soon',
+  blurb: 'Pictures of features that are not built yet. They show on a screen but do nothing when tapped.',
+  types: [],
+};
+
+/** Category id for one palette tile: its type's row, or "Coming soon". */
+export function categoryForVariant(v: Pick<WidgetVariant, 'id' | 'widgetType'>): string {
+  return isComingSoonVariant(v.id) ? COMING_SOON_CATEGORY.id : categoryForType(String(v.widgetType));
 }
 
 // ───────────────────────────────────────────────────────────────────────────

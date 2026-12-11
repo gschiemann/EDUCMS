@@ -53,7 +53,7 @@ unchanged, so saved boards keep rendering through the same path.
   `widgets/OnScreenKeyboard.tsx` so a v2 widget can open it without a static edge from the variant
   catalog back into the renderer (the P1-1 rule). Its Tailwind flex `gap-2` became 8 px margins (same
   look; Chromium 83 has no flex gap). The On-screen Keyboard and Room Finder widgets use it unchanged.
-- **Properties** (`template-builder/TouchEngageEditors.tsx`, one branch at the top of PropertiesPanel's
+- **Properties** (`template-builder/TouchDirectoryEditors.tsx`, one branch at the top of PropertiesPanel's
   `TOUCH_POINT` case). Plain labels in en / es / zh (`touchWidgets.*` in the three catalogs). The
   panel's list and asset controls are passed in (the DirectoryBoardEditor pattern), so no import cycle.
   "Opens page" names a deleted page as "A page that was deleted".
@@ -71,7 +71,7 @@ unchanged, so saved boards keep rendering through the same path.
   `accessibility-tray-touch.test.tsx` (applies on a screen, survives unmount, reset clears, builder
   never touches `<html>`), `language-picker-touch.test.tsx` (real `I18nProvider`: a tap switches to es
   without writing the cookie, the reset brings en back; builder tap changes nothing).
-- `template-builder/__tests__/touch-engage-editors.test.tsx`: each control writes the field the widget
+- `template-builder/__tests__/touch-directory-editors.test.tsx`: each control writes the field the widget
   reads; labels are the plain English ones.
 - Gates: web `tsc --noEmit` clean; `check-i18n-parity` OK (8567 keys); `check-inset-serialization`
   0 landmines; `check-taurus-safety` within baseline; `check-scene-css` clean; `check-request-budget`

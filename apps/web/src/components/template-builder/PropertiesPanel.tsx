@@ -14,8 +14,10 @@ import { useParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { MediaSourcePicker } from './MediaSourcePicker';
 import { DirectoryBoardEditor } from './DirectoryBoardEditor';
-import { TouchEngageEditor, TOUCH_ENGAGE_EDITOR_VARIANTS } from './TouchEngageEditors';
+import { TouchDirectoryEditor, TOUCH_DIRECTORY_EDITOR_VARIANTS } from './TouchDirectoryEditors';
 import { TouchPropertyEditor } from './TouchPropertyEditor';
+import { TouchEngageEditor, ComingSoonNotice } from './TouchEngageEditors';
+import { engageEditorFor, isComingSoonVariant } from '@/components/widgets/v2/touchEngageStatus';
 import { ToastItemBindingsPanel } from './ToastItemBindingsPanel';
 import { inlineBoardSlots, PosBoundBoardPanel, PosSlotFieldChip } from './PosBoundBoardPanel';
 import WALL_CLOCK_FIELDS from '@/lib/wall-clock-fields.json';
@@ -4636,8 +4638,20 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // 2026-12-11 — the touch widgets that work on the glass (Directory
       // search, Language picker, Accessibility tray, Floor map) have their
       // own content editors; the icon / button colours below are not theirs.
-      if (TOUCH_ENGAGE_EDITOR_VARIANTS.has(normalizedVariant)) {
-        fields.push(<TouchEngageEditor key="touch-engage" variant={normalizedVariant} cfg={cfg} setField={setField} pageOptions={sortPages(pagesForButtons || []).map((p) => [p.id, p.name] as [string, string])} controls={{ List: ListItemsEditor, Asset: AssetPickerField }} />);
+      if (TOUCH_DIRECTORY_EDITOR_VARIANTS.has(normalizedVariant)) {
+        fields.push(<TouchDirectoryEditor key="touch-directory" variant={normalizedVariant} cfg={cfg} setField={setField} pageOptions={sortPages(pagesForButtons || []).map((p) => [p.id, p.name] as [string, string])} controls={{ List: ListItemsEditor, Asset: AssetPickerField }} />);
+        break;
+      }
+      // 2026-12-11 — Touch & Engage widgets (v2 pack) share this type. The
+      // working ones get their own editor; Photo Booth / Visitor Sign-In are
+      // pictures only and say so. Neither wants the icon-colour knobs below.
+      const engageEditor = engageEditorFor(cfg.variant);
+      if (engageEditor) {
+        fields.push(<TouchEngageEditor key="engage-editor" variant={engageEditor} cfg={cfg} setField={setField} />);
+        break;
+      }
+      if (isComingSoonVariant(cfg.variant)) {
+        fields.push(<ComingSoonNotice key="coming-soon" />);
         break;
       }
 

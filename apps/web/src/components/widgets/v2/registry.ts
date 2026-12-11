@@ -662,16 +662,16 @@ export const LIVE_DATA_WIDGETS: RegisteredWidget[] = [
 const CAT_TOUCH_ENGAGE = 'Touch & Engage';
 
 export const TOUCH_ENGAGE_WIDGETS: RegisteredWidget[] = [
-  W('PHOTO_BOOTH',          CAT_TOUCH_ENGAGE, 'Photo Booth',         'Kiosk photo booth — frame picker and countdown',       'universal', Camera,        withScaleToFit(PhotoBoothWidget),          { frames: ['Polaroid', 'Strip', 'Grid 4', 'Single'], countdownSec: 3 }),
-  W('SIGN_IN_PAD',          CAT_TOUCH_ENGAGE, 'Visitor Sign-In Pad', 'Visitor sign-in form with a visit-type picker',        'universal', UserPlus,      withScaleToFit(SignInPadWidget),           { visitTypes: ['Meeting', 'Interview', 'Delivery', 'Vendor', 'Tour', 'Other'] }),
+  W('PHOTO_BOOTH',          CAT_TOUCH_ENGAGE, 'Photo Booth',         'Coming soon — a picture of a photo booth; display only', 'universal', Camera,        withScaleToFit(PhotoBoothWidget),          { frames: ['Polaroid', 'Strip', 'Grid 4', 'Single'], countdownSec: 3 }),
+  W('SIGN_IN_PAD',          CAT_TOUCH_ENGAGE, 'Visitor Sign-In Pad', 'Coming soon — a picture of a sign-in form; display only', 'universal', UserPlus,      withScaleToFit(SignInPadWidget),           { visitTypes: ['Meeting', 'Interview', 'Delivery', 'Vendor', 'Tour', 'Other'] }),
   W('LANGUAGE_PICKER',      CAT_TOUCH_ENGAGE, 'Language Picker',     'Visitors tap a language; this screen switches to it until they leave', 'universal', Languages, withScaleToFit(LanguagePickerWidget), {}),
   W('ACCESSIBILITY_TRAY',   CAT_TOUCH_ENGAGE, 'Accessibility Tray',  'Larger text and high contrast for this screen, until the visitor leaves', 'universal', Accessibility, withScaleToFit(AccessibilityTrayWidget), {}),
   W('NPS_SMILEY',           CAT_TOUCH_ENGAGE, 'Feedback Smileys',    'One-tap NPS smiley feedback prompt',                   'universal', SmilePlus,     withScaleToFit(NpsSmileyWidget),           { question: 'How was your visit?' }),
-  W('TRIVIA_GAME',          CAT_TOUCH_ENGAGE, 'Trivia Game',         'Timed multiple-choice trivia question card',           'universal', Lightbulb,     withScaleToFit(TriviaGameWidget),          { question: 'Which planet is closest to the Sun?', options: ['Venus', 'Mercury', 'Mars', 'Jupiter'] }),
+  W('TRIVIA_GAME',          CAT_TOUCH_ENGAGE, 'Trivia Game',         'Tap-to-answer trivia question that shows the right answer', 'universal', Lightbulb, withScaleToFit(TriviaGameWidget),        { question: 'Which planet is closest to the Sun?', options: ['Venus', 'Mercury', 'Mars', 'Jupiter'], correctIndex: 1 }),
   W('SPIN_TO_WIN',          CAT_TOUCH_ENGAGE, 'Spin-to-Win Wheel',   'Spin-to-win prize wheel for promotions',               'universal', Disc3,         withScaleToFit(SpinToWinWidget),           { intro: "TONIGHT'S GIVEAWAY" }),
   W('DIRECTORY_SEARCH',     CAT_TOUCH_ENGAGE, 'Directory Search',    'Your list of people and places: department buttons, keyboard search, tap to open a page or see directions', 'universal', Search, withScaleToFit(DirectorySearchWidget), { searchOf: 'doctor' }),
   W('WAYFINDING_FLOOR_MAP', CAT_TOUCH_ENGAGE, 'Wayfinding Floor Map','Your map image with labelled pins; a pin can open a page', 'universal', MapIcon, withScaleToFit(WayfindingFloorMapWidget), {}),
-  W('DONATION_THERMOMETER', CAT_TOUCH_ENGAGE, 'Donation Thermometer','Fundraiser progress meter with a donate QR code',      'universal', HeartHandshake, withScaleToFit(DonationThermometerWidget), { goal: 50000, raised: 32800, donors: 246, daysLeft: 14, qrLabel: 'donate.school.org' }),
+  W('DONATION_THERMOMETER', CAT_TOUCH_ENGAGE, 'Donation Thermometer','Fundraiser progress meter with a donate QR code',      'universal', HeartHandshake, withScaleToFit(DonationThermometerWidget), { goal: 50000, raised: 32800, currency: 'USD', donors: 246, daysLeft: 14, qrLabel: 'donate.school.org' }),
 ];
 
 /* ─── TRANSIT — airport / transit boards (EDU CMS-7) ─────────────────
