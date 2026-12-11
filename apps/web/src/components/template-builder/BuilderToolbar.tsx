@@ -50,9 +50,13 @@ interface Props {
   /** True while the express-lane playlist is being created (per
    *  usePutOnScreen's puttingOnScreenId). Drives the CTA's spinner. */
   puttingOnScreenBusy?: boolean;
+  /** How many screens this template is proven live on right now (the
+   *  gallery's usage summary, deriveTemplateUsage 'live'), or null when
+   *  that is not proven — then nothing is shown, never "0". */
+  liveScreens?: number | null;
 }
 
-export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscard, onPreview, saveStatus, saveError, lastSavedAt, onOpenHistory, onPutOnScreen, puttingOnScreenBusy }: Props) {
+export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscard, onPreview, saveStatus, saveError, lastSavedAt, onOpenHistory, onPutOnScreen, puttingOnScreenBusy, liveScreens }: Props) {
   // Atomic selectors — one subscription per key lets Zustand skip this
   // toolbar's re-render when only zone geometry (BuilderCanvas concern)
   // or property fields (PropertiesPanel concern) changed.
@@ -226,6 +230,26 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
           puttingOnScreenBusy={puttingOnScreenBusy}
         />
 
+        {/* 2026-12-11 — "Put on a screen" is always there, not only right
+            after a save: the handler saves unsaved changes first. When the
+            chip above already IS the green call to action, this one hides. */}
+        {!isSystem && onPutOnScreen && !showsPutOnScreenCta(saveStatus, isDirty, lastSavedAt ?? null) && (
+          <button
+            type="button"
+            onClick={onPutOnScreen}
+            disabled={puttingOnScreenBusy || saveStatus === 'saving'}
+            data-put-on-screen="true"
+            aria-label={tTouch('putOnScreen')}
+            title={isDirty ? tTouch('putOnScreenSavesFirst') : tTouch('putOnScreen')}
+            className="px-3 py-2 bg-white hover:bg-emerald-50 text-emerald-700 text-xs font-bold rounded-lg shadow-sm flex items-center gap-1.5 transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-400 border border-emerald-200 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {puttingOnScreenBusy
+              ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
+              : <Tv2 className="w-3.5 h-3.5" aria-hidden />}
+            <span className="hidden xl:inline">{tTouch('putOnScreen')}</span>
+          </button>
+        )}
+
         {/* C3 — version history. Hidden for system templates (they
             never go through Save, so they never accumulate versions). */}
         {!isSystem && onOpenHistory && (
@@ -297,6 +321,19 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
             until there are actual changes — previously the bright
             indigo button was always active even on a freshly-opened
             template, which made 'Save' look like a required step. */}
+        {/* "Live on N screens" beside Save — only when the server proves it. */}
+        {!isSystem && typeof liveScreens === 'number' && liveScreens > 0 && (
+          <span
+            data-live-screens="true"
+            role="status"
+            className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded-full flex items-center gap-1 whitespace-nowrap"
+            title={tTouch('liveOnScreensHint')}
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden />
+            {tTouch('liveOnScreens', { count: liveScreens })}
+          </span>
+        )}
+
         {!isSystem && (
           <button
             type="button"
@@ -360,6 +397,13 @@ function ToolbarBtn({
   );
 }
 
+/** Does the save chip show itself as the green "Saved · Put on a screen"
+ *  button? (Saved, and nothing unsaved since.) Shared with the toolbar so
+ *  the permanent button never doubles it. */
+export function showsPutOnScreenCta(status: Props['saveStatus'], isDirty: boolean, lastSavedAt: number | null): boolean {
+  return status === 'saved' || (status === 'idle' && !isDirty && !!lastSavedAt);
+}
+
 function SaveStatusChip({
   status, isDirty, error, lastSavedAt, onPutOnScreen, puttingOnScreenBusy,
 }: {
@@ -381,7 +425,7 @@ function SaveStatusChip({
   // ✓ — Put on a screen →". `onPutOnScreen` is undefined for system
   // templates (BuilderToolbar gates it), so this simply falls through to
   // the plain chip there.
-  if (status === 'saved' || (status === 'idle' && !isDirty && lastSavedAt)) {
+  if (showsPutOnScreenCta(status, isDirty, lastSavedAt)) {
     if (onPutOnScreen) {
       return (
         <button

@@ -19,6 +19,7 @@ jest.mock('next/navigation', () => ({
   useParams: () => ({ schoolId: 'school-1' }),
 }));
 jest.mock('@/hooks/use-api', () => ({
+  useTemplateUsageSummary: () => ({ data: undefined }),
   useUpdateTemplate: () => ({ mutateAsync: updateTemplateMock }),
   useUpdateTemplateZones: () => ({ mutateAsync: updateZonesMock }),
   useCreateTemplate: () => ({ mutateAsync: jest.fn() }),

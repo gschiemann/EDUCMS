@@ -9470,7 +9470,11 @@
     "iconEye": "Eye",
     "iconPlay": "Play",
     "iconImage": "Image",
-    "iconSparkles": "Sparkles"
+    "iconSparkles": "Sparkles",
+    "putOnScreen": "Put on a screen",
+    "putOnScreenSavesFirst": "Put on a screen. Your changes are saved first.",
+    "liveOnScreens": "{count, plural, one {Live on # screen} other {Live on # screens}}",
+    "liveOnScreensHint": "Screens showing this template right now. Saving updates them."
   },
   "pairPhone": {
     "title": "Pair a Screen",

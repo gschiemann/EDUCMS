@@ -9470,7 +9470,11 @@
     "iconEye": "Ojo",
     "iconPlay": "Reproducir",
     "iconImage": "Imagen",
-    "iconSparkles": "Destellos"
+    "iconSparkles": "Destellos",
+    "putOnScreen": "Poner en una pantalla",
+    "putOnScreenSavesFirst": "Poner en una pantalla. Primero se guardan tus cambios.",
+    "liveOnScreens": "{count, plural, one {En vivo en # pantalla} other {En vivo en # pantallas}}",
+    "liveOnScreensHint": "Pantallas que muestran esta plantilla ahora mismo. Al guardar, se actualizan."
   },
   "pairPhone": {
     "title": "Vincular una pantalla",

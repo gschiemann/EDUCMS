@@ -9470,7 +9470,11 @@
     "iconEye": "眼睛",
     "iconPlay": "播放",
     "iconImage": "图片",
-    "iconSparkles": "闪光"
+    "iconSparkles": "闪光",
+    "putOnScreen": "放到屏幕上",
+    "putOnScreenSavesFirst": "放到屏幕上。会先保存您的更改。",
+    "liveOnScreens": "{count, plural, other {正在 # 块屏幕上播放}}",
+    "liveOnScreensHint": "当前正在显示此模板的屏幕。保存后它们会更新。"
   },
   "pairPhone": {
     "title": "配对屏幕",

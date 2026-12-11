@@ -67,7 +67,7 @@ import { BackgroundPanel } from './BackgroundPanel';
 // Preview opens when its chunk has arrived (it is fetched as the builder mounts).
 const BrandKitPanel = dynamic(() => import('./BrandKitPanel').then((m) => ({ default: m.BrandKitPanel })), { ssr: false, loading: () => null });
 const TemplatePreviewModal = dynamic(() => import('./TemplatePreviewModal').then((m) => ({ default: m.TemplatePreviewModal })), { ssr: false, loading: () => null });
-import { useUpdateTemplate, useUpdateTemplateZones, useCreateTemplate, useTemplateVersions, useRestoreTemplateVersion } from '@/hooks/use-api';
+import { useUpdateTemplate, useUpdateTemplateZones, useCreateTemplate, useTemplateVersions, useRestoreTemplateVersion, useTemplateUsageSummary } from '@/hooks/use-api';
 import { apiFetch } from '@/lib/api-client';
 import { appConfirm, appPrompt } from '@/components/ui/app-dialog';
 import { DateField } from '@/components/ui/date-field';
@@ -78,6 +78,7 @@ import { readDraft, clearDraft, isDraftNewer, createAutosaveScheduler, formatDra
 // E3 (CRUSH Wave E, 2026-07-03) — "Put on a screen" express lane, shared
 // with the gallery's GalleryCard action (see lib/put-on-screen.ts).
 import { usePutOnScreen } from '@/lib/put-on-screen';
+import { deriveTemplateUsage } from '@/components/templates/template-usage';
 import {
   isHolidayStyleToggleActive,
   mergeHolidayTextStyleMaps,
@@ -188,6 +189,12 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // — a RESTRICTED_VIEWER never reaches BuilderShell at all (openInBuilder
   // / the V2 route both bounce viewers before mount).
   const { putOnScreen, puttingOnScreenId } = usePutOnScreen(routeParams?.schoolId);
+  // 2026-12-11 — "Live on N screens" beside Save. The gallery's own usage
+  // summary (one request, cached a minute, never polled): only PROVEN reach
+  // counts ('live'); unknown or merely in a playlist shows nothing.
+  const usageSummary = useTemplateUsageSummary();
+  const usage = template.isSystem ? null : deriveTemplateUsage(usageSummary.data, template.id);
+  const liveScreens = usage?.kind === 'live' ? usage.screens : null;
 
   useEffect(() => {
     init({
@@ -1269,6 +1276,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         onOpenHistory={() => setHistoryOpen(true)}
         onPutOnScreen={handlePutOnScreen}
         puttingOnScreenBusy={puttingOnScreenId === template.id}
+        liveScreens={liveScreens}
       />
 
       {/* C1 — draft-recovery bar. One bar, two buttons, no new settings

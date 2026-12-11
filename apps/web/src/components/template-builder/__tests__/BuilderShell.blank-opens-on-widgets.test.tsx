@@ -33,6 +33,7 @@ jest.mock('next/navigation', () => ({
 }));
 
 jest.mock('@/hooks/use-api', () => ({
+  useTemplateUsageSummary: () => ({ data: undefined }),
   useUpdateTemplate: () => ({ mutateAsync: jest.fn() }),
   useUpdateTemplateZones: () => ({ mutateAsync: jest.fn() }),
   useCreateTemplate: () => ({ mutateAsync: jest.fn() }),
