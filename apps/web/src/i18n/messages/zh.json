@@ -4533,7 +4533,18 @@
       "statusUnassigned": "未分配屏幕",
       "stopOnScreen": "停止在 {name} 上播放",
       "manageGroupScreens": "管理 {name} 中的屏幕"
-    }
+    },
+    "templateSlideKind": "模板",
+    "addTemplateSlide": "添加模板",
+    "addTemplateSlideTitle": "将模板添加为一张幻灯片",
+    "addTemplateSlideHelp": "它会像图片一样，在图片和视频之间播放设定的秒数。",
+    "addTemplateSlideHint": "将模板与媒体混合播放：",
+    "templateSlideSearch": "搜索模板",
+    "templateSlideNone": "没有匹配的模板。",
+    "templateSlideClose": "关闭",
+    "templateSlidePreview": "预览",
+    "templateSlideHelp": "此模板显示设定的秒数后，播放列表继续播放下一项。对模板的修改会在屏幕下次检查时生效。",
+    "templateSlideTouchHelp": "触摸模板：有人使用时，播放列表会停留在这张幻灯片上；在模板的空闲时间内无人触摸后才继续。已同步的屏幕从不等待，以保持同步。"
   },
   "brandingCard": {
     "loading": "加载中…",

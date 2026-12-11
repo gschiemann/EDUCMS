@@ -2555,7 +2555,12 @@ model Playlist {
 model PlaylistItem {
   id             String   @id @default(uuid())
   playlistId     String   @map("playlist_id")
-  assetId        String   @map("asset_id")
+  // 2026-12-11 — templates mixed into playlists (owner: "a template mixed in
+  // with images and videos"). An item is EITHER a file (assetId) OR a
+  // template slide (templateId); the database holds "at least one" with a
+  // CHECK constraint (migration 20261211120000_playlist_item_template).
+  assetId        String?  @map("asset_id")
+  templateId     String?  @map("template_id")
   durationMs     Int      @map("duration_ms")
   sequenceOrder  Int      @map("sequence_order")
   daysOfWeek     String?  @map("days_of_week")
@@ -2572,12 +2577,18 @@ model PlaylistItem {
   // mediaPlaybackRequiresUserGesture=false so unmuted autoplay does
   // work on the kiosk.
   muted          Boolean  @default(true)
-  asset          Asset    @relation(fields: [assetId], references: [id])
-  playlist       Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  // onDelete stays Restrict (the old required relation's default) — a
+  // nullable relation would otherwise default to SetNull.
+  asset          Asset?    @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  // Deleting a template removes its slides from every playlist (the rest of
+  // the playlist keeps playing).
+  template       Template? @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  playlist       Playlist  @relation(fields: [playlistId], references: [id], onDelete: Cascade)
 
   // Manifest endpoint fetches playlist items by playlistId in sequence
   // order on every player poll — this is the most-read query in the app.
   @@index([playlistId, sequenceOrder])
+  @@index([templateId])
   @@map("playlist_items")
 }
 
@@ -2759,6 +2770,9 @@ model Template {
   // "Default" scene + all current zones repointed to it).
   scenes         TemplateScene[]
   playlists      Playlist[]
+  // 2026-12-11 — templates mixed into playlists: the slides that show this
+  // template inside a mixed playlist (PlaylistItem.templateId).
+  playlistItems  PlaylistItem[]
   createdBy      User?           @relation("TemplateCreator", fields: [createdById], references: [id])
   tenant         Tenant?         @relation(fields: [tenantId], references: [id])
 

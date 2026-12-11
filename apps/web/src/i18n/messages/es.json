@@ -4533,7 +4533,18 @@
       "statusUnassigned": "Sin pantalla",
       "stopOnScreen": "Dejar de reproducir en {name}",
       "manageGroupScreens": "Gestionar pantallas de {name}"
-    }
+    },
+    "templateSlideKind": "Plantilla",
+    "addTemplateSlide": "Añadir plantilla",
+    "addTemplateSlideTitle": "Añadir una plantilla como diapositiva",
+    "addTemplateSlideHelp": "Se muestra durante sus segundos entre tus imágenes y videos, como una imagen.",
+    "addTemplateSlideHint": "Mezcla una plantilla con tu contenido:",
+    "templateSlideSearch": "Buscar plantillas",
+    "templateSlideNone": "Ninguna plantilla coincide.",
+    "templateSlideClose": "Cerrar",
+    "templateSlidePreview": "Vista previa",
+    "templateSlideHelp": "Esta plantilla se muestra durante sus segundos y luego la lista avanza. Los cambios en la plantilla llegan a las pantallas en su próxima revisión.",
+    "templateSlideTouchHelp": "Una plantilla táctil: mientras alguien la usa, la lista espera en esta diapositiva y avanza cuando nadie la ha tocado durante el tiempo de inactividad de la plantilla. En pantallas sincronizadas nunca espera, para que sigan juntas."
   },
   "brandingCard": {
     "loading": "Cargando…",

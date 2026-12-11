@@ -116,6 +116,9 @@ export async function initializeEmergencyLocations(
   for (const playlist of defaults)
     for (const item of playlist.items) {
       if (
+        // A template slide (2026-12-11) is not media a location copy can
+        // carry — refused like any other unavailable reference.
+        !item.asset ||
         item.asset.tenantId !== sourceTenantId ||
         item.asset.status !== 'PUBLISHED'
       ) {
@@ -218,6 +221,8 @@ export async function initializeEmergencyLocations(
       }
       fields[field] = playlistId;
       for (const item of original.items) {
+        // Every item carries an asset: the check above refused anything else.
+        if (!item.asset) continue;
         const key = `${location.id}:${item.assetId}`;
         let assetId = assetCopies.get(key);
         if (!assetId) {

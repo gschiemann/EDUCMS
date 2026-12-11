@@ -70,6 +70,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslations } from 'next-intl';
+import { AddTemplateSlideButton, SortableTemplateSlideRow, TemplateSlidePicker, type SlideTemplate } from './TemplateSlideParts';
 import { clampItemSeconds, MAX_ITEM_SECONDS, MIN_ITEM_SECONDS } from '@/lib/duration-clamp';
 import {
   X,
@@ -215,7 +216,8 @@ interface WizardScreenGroup {
 // showed blank, its saving it but not refreshing the window."
 export interface PlaylistCreatedItem {
   id: string;
-  assetId: string;
+  /** A file item's asset; null for a template slide (2026-12-11). */
+  assetId: string | null;
   durationMs: number;
   sequenceOrder: number;
   asset: {
@@ -223,7 +225,10 @@ export interface PlaylistCreatedItem {
     fileUrl: string;
     mimeType: string;
     originalName: string;
-  };
+  } | null;
+  /** A template slide (templates mixed into playlists, 2026-12-11). */
+  templateId?: string | null;
+  template?: SlideTemplate | null;
 }
 
 interface Props {
@@ -509,7 +514,12 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
   //
   // 2026-12-11 — `transitionType` is a per-image OVERRIDE of the playlist's
   // "Image transition" default (wizardTransitions.ts); undefined = follow it.
-  type WizardItem = { assetId: string; durationMs: number; transitionType?: WizardTransition };
+  //
+  // 2026-12-11 — templates mixed into playlists: a row may be a TEMPLATE
+  // slide. Its `assetId` is then only the row key (`template:<id>:<n>`, never
+  // sent) and `templateId` names the template — so reorder, seconds and
+  // remove, which all key on `assetId`, work for a slide unchanged.
+  type WizardItem = { assetId: string; durationMs: number; transitionType?: WizardTransition; templateId?: string };
   const [selectedAssetItems, setSelectedAssetItems] = useState<WizardItem[]>([]);
   const [imageTransition, setImageTransition] = useState<WizardTransition>(DEFAULT_IMAGE_TRANSITION);
   const selectedAssetIds = useMemo(
@@ -517,6 +527,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
     [selectedAssetItems],
   );
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
+  const [showTemplateSlidePicker, setShowTemplateSlidePicker] = useState(false);
   const [assetSearch, setAssetSearch] = useState('');
   const [assetFilter, setAssetFilter] = useState<'all' | 'images' | 'videos' | 'audio' | 'urls'>('all');
   // 2026-05-26 — operator: "when i get to step two you need to show
@@ -997,6 +1008,13 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
       return [...prev, { assetId: id, durationMs: isAV ? 30000 : 10000 }];
     });
 
+  // A template as one slide among the media (2026-12-11), 10 s like an image.
+  const addTemplateSlide = (template: SlideTemplate) =>
+    setSelectedAssetItems((prev) => [
+      ...prev,
+      { assetId: `template:${template.id}:${prev.length}-${Math.random().toString(36).slice(2, 7)}`, templateId: template.id, durationMs: 10_000 },
+    ]);
+
   const moveAssetItem = (assetId: string, dir: -1 | 1) =>
     setSelectedAssetItems((prev) => {
       const idx = prev.findIndex((i) => i.assetId === assetId);
@@ -1234,6 +1252,20 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
       let editorItems: PlaylistCreatedItem[] = [];
       if (kind === 'media' && selectedAssetItems.length > 0) {
         const items = selectedAssetItems.map((sel, i) => {
+          // A template slide: its template, the slide's seconds, and the
+          // playlist's image transition (unless the row changed it).
+          if (sel.templateId) {
+            return {
+              templateId: sel.templateId,
+              durationMs: sel.durationMs,
+              sequenceOrder: i,
+              daysOfWeek: null,
+              timeStart: null,
+              timeEnd: null,
+              transitionType: itemTransitionToSave(null, sel.transitionType, imageTransition),
+              muted: true,
+            };
+          }
           const a = (assets || []).find((x: any) => x.id === sel.assetId);
           return {
             assetId: sel.assetId,
@@ -1257,7 +1289,19 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
         // Operator: "it showed blank, its saving it but not refreshing
         // the window."
         editorItems = selectedAssetItems
-          .map((sel, i) => {
+          .map((sel, i): PlaylistCreatedItem | null => {
+            if (sel.templateId) {
+              const tpl = (templates || []).find((x: any) => x.id === sel.templateId) ?? null;
+              return {
+                id: `pending-${i}-${sel.templateId}`,
+                assetId: null,
+                asset: null,
+                templateId: sel.templateId,
+                template: tpl,
+                durationMs: sel.durationMs,
+                sequenceOrder: i,
+              };
+            }
             const a = (assets || []).find((x: any) => x.id === sel.assetId);
             if (!a) return null;
             return {
@@ -1558,6 +1602,21 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
             />
           )}
           {step === 2 && kind === 'media' && (
+            // Templates mixed into playlists (2026-12-11): a template can sit
+            // among the media as one slide.
+            <div className="flex items-center justify-end gap-2 mb-2" data-testid="wizard-add-template-slide">
+              <span className="text-[11px] text-slate-500 hidden sm:inline">{tPl('addTemplateSlideHint')}</span>
+              <AddTemplateSlideButton onClick={() => setShowTemplateSlidePicker(true)} />
+            </div>
+          )}
+          {step === 2 && kind === 'media' && showTemplateSlidePicker && (
+            <TemplateSlidePicker
+              templates={templates as SlideTemplate[] | undefined}
+              onPick={addTemplateSlide}
+              onClose={() => setShowTemplateSlidePicker(false)}
+            />
+          )}
+          {step === 2 && kind === 'media' && (
             <Step2Media
               assets={filteredAssets}
               folders={visibleFolders}
@@ -1827,6 +1886,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
           <SelectedMediaDrawer
             items={selectedAssetItems}
             allAssets={assets || []}
+            allTemplates={(templates as SlideTemplate[] | undefined) || []}
             onReorder={reorderAssets}
             onRemove={removeAssetItem}
             onDuration={setAssetDuration}
@@ -2327,6 +2387,7 @@ function Step2Media({
 export function SelectedMediaDrawer({
   items,
   allAssets,
+  allTemplates = [],
   onReorder,
   onRemove,
   onDuration,
@@ -2335,8 +2396,10 @@ export function SelectedMediaDrawer({
   onImageTransition,
   onItemTransition,
 }: {
-  items: Array<{ assetId: string; durationMs: number; transitionType?: WizardTransition }>;
+  items: Array<{ assetId: string; durationMs: number; transitionType?: WizardTransition; templateId?: string }>;
   allAssets: any[];
+  /** Templates mixed into playlists (2026-12-11): what a slide row draws from. */
+  allTemplates?: SlideTemplate[];
   onReorder: (event: DragEndEvent) => void;
   onRemove: (assetId: string) => void;
   onDuration: (assetId: string, seconds: number) => void;
@@ -2362,6 +2425,7 @@ export function SelectedMediaDrawer({
   // The transition menu is offered only when at least one picked item is a
   // still slide — a videos-only playlist has nothing it would apply to.
   const anyStill = items.some((sel) => {
+    if (sel.templateId) return true; // a template slide takes the image transition
     const a = (allAssets as Array<{ id?: string; mimeType?: string }>).find((x) => x.id === sel.assetId);
     return !!a && takesTransition(a.mimeType);
   });
@@ -2461,6 +2525,18 @@ export function SelectedMediaDrawer({
         <SortableContext items={itemIds} strategy={verticalListSortingStrategy}>
           <ol className="space-y-1.5 max-h-32 sm:max-h-44 overflow-y-auto pr-1">
             {items.map((sel, idx) => {
+              if (sel.templateId) {
+                return (
+                  <SortableTemplateSlideRow
+                    key={sel.assetId}
+                    index={idx}
+                    item={sel}
+                    template={allTemplates.find((x) => x.id === sel.templateId) ?? null}
+                    onDuration={onRowDuration}
+                    onRemove={onRemove}
+                  />
+                );
+              }
               const a = allAssets.find((x: any) => x.id === sel.assetId);
               if (!a) return null;
               return (

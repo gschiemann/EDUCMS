@@ -284,6 +284,7 @@ import { ADMIN_ROLES_FOR_SCREEN_SECRETS } from '../security/screen-secrets';
 // screen when the school's student-privacy policy hides it — B3's rule, the
 // shared list of typed-name fields.
 import { redactTypedStudentNames } from '../sports/typed-student-names';
+import { serializeManifestTemplate, templateManifestItem, templateItemRev } from './manifest-template';
 import { assertSupportReach, hasSupportReach } from '../support-access/support-access.context';
 // SDW-01 (2026-11-23): the manifest is the one screens route on the guard
 // surface that answers a screen with no tenant (see getManifest).
@@ -8019,10 +8020,21 @@ export class ScreensController {
             // includes it. All admin-uploaded assets land directly at
             // PUBLISHED so this is a strict tightening with no impact
             // on the existing admin-content flow.
+            // Templates mixed into playlists (2026-12-11): a template SLIDE
+            // has no asset, so it rides the second arm; its template comes
+            // with the same zones + scenes a playlist-level template does.
             items: {
-              where: { asset: { status: 'PUBLISHED' } },
+              where: { OR: [{ asset: { status: 'PUBLISHED' } }, { templateId: { not: null } }] },
               orderBy: { sequenceOrder: 'asc' },
-              include: { asset: true },
+              include: {
+                asset: true,
+                template: {
+                  include: {
+                    zones: { orderBy: { sortOrder: 'asc' } },
+                    scenes: { orderBy: { sortOrder: 'asc' } },
+                  },
+                },
+              },
             },
             template: {
               include: {
@@ -8299,9 +8311,14 @@ export class ScreensController {
     // its payload and ETag do not move. The pages' write is a Prisma write to
     // Asset, so the hot cache is busted and they reach the screen on its next
     // poll with no publish.
+    // A template slide (2026-12-11) is delivered whenever its template row is
+    // there; file items keep every gate above.
     const deliverableItems = s.playlist.items.filter(
-      (pi) => !withheldFromScreens(pi.asset) && pdfDelivery(pi.asset) !== 'withhold',
+      (pi) => pi.templateId
+        ? !!pi.template
+        : !!pi.asset && !withheldFromScreens(pi.asset) && pdfDelivery(pi.asset) !== 'withhold',
     );
+    const fileAsset = (pi: (typeof deliverableItems)[number]) => pi.asset as NonNullable<typeof pi.asset>;
     const itemMuted = (pi: (typeof deliverableItems)[number]): boolean =>
       typeof scheduleMute === 'boolean' ? scheduleMute : ((pi as any).muted ?? true);
     return ({
@@ -8326,63 +8343,29 @@ export class ScreensController {
       totalBytes: deliverableItems.reduce(
         (sum, pi) =>
           sum +
-          (pdfDelivery(pi.asset) === 'pages'
-            ? pdfPageBytes(pi, pdfShape)
-            : selectVideoFile(pi.asset, screen.resolution, portraitAvcCompatibility, noBFrameCompatibility, demotedSources).size || 0),
+          (pi.templateId
+            ? 0 // a template slide downloads no file
+            : pdfDelivery(fileAsset(pi)) === 'pages'
+            ? pdfPageBytes({ ...pi, assetId: fileAsset(pi).id, asset: fileAsset(pi) }, pdfShape)
+            : selectVideoFile(fileAsset(pi), screen.resolution, portraitAvcCompatibility, noBFrameCompatibility, demotedSources).size || 0),
         0,
       ),
-      // Include template data when playlist is template-based
+      // Include template data when playlist is template-based. The shape
+      // (touch flags, per-zone touchAction / sceneId, scenes — the 2026-05-14
+      // passthrough fixes) lives in manifest-template.ts, shared with a
+      // template SLIDE, and is byte-for-byte what this block used to inline.
       ...(s.playlist.template ? {
-        template: {
-          id: s.playlist.template.id,
-          name: s.playlist.template.name,
-          screenWidth: s.playlist.template.screenWidth,
-          screenHeight: s.playlist.template.screenHeight,
-          bgColor: s.playlist.template.bgColor,
-          bgGradient: s.playlist.template.bgGradient,
-          bgImage: s.playlist.template.bgImage,
-          // 2026-05-14 — operator: "i created a touch template and
-          // everytime i tap the screen this menu pops up, something
-          // is very broken in our touch workflow". Root cause was
-          // here: isTouchEnabled + idleResetMs were stored on the
-          // Template row but NEVER serialized into the manifest
-          // payload, so the player's `playlist.template.isTouchEnabled`
-          // read as undefined → falsy → the canvas onClick fell back
-          // to the operator-info overlay toggle instead of letting
-          // taps reach the touch widgets. Wiring them in here is the
-          // whole fix.
-          isTouchEnabled: !!(s.playlist.template as any).isTouchEnabled,
-          idleResetMs: (s.playlist.template as any).idleResetMs ?? undefined,
-          zones: s.playlist.template.zones.map(z => ({
-            id: z.id,
-            name: z.name,
-            widgetType: z.widgetType,
-            x: z.x,
-            y: z.y,
-            width: z.width,
-            height: z.height,
-            zIndex: z.zIndex,
-            sortOrder: z.sortOrder,
-            // Surface touchAction on each zone too — D1 phase added
-            // per-zone tap dispatchers. Same audit miss as above:
-            // the field existed in the DB + builder but never made
-            // it through the manifest serializer.
-            touchAction: (z as any).touchAction ?? null,
-            // sceneId from D2 touch-scene support. Player groups
-            // zones by sceneId for the active-scene render filter.
-            sceneId: (z as any).sceneId ?? null,
-            defaultConfig: z.defaultConfig ? JSON.parse(z.defaultConfig) : null,
-          })),
-          // Scene metadata for D2 touch-navigation. Empty array for
-          // non-multi-scene templates.
-          scenes: Array.isArray((s.playlist.template as any).scenes)
-            ? (s.playlist.template as any).scenes
-            : [],
-        },
+        template: serializeManifestTemplate(s.playlist.template as any),
       } : {}),
-      items: deliverableItems.flatMap(pi => {
-        if (pdfDelivery(pi.asset) === 'pages') return pdfPageManifestItems(pi, pdfShape, itemMuted(pi));
-        const selected = selectVideoFile(pi.asset, screen.resolution, portraitAvcCompatibility, noBFrameCompatibility, demotedSources);
+      items: deliverableItems.flatMap((pi): any[] => {
+        // A template slide (2026-12-11): one item carrying the template's
+        // renderable payload, played for its duration like an image.
+        if (pi.templateId && pi.template) {
+          return [templateManifestItem(pi, serializeManifestTemplate(pi.template as any))];
+        }
+        const asset = fileAsset(pi);
+        if (pdfDelivery(asset) === 'pages') return pdfPageManifestItems({ ...pi, assetId: asset.id, asset }, pdfShape, itemMuted(pi));
+        const selected = selectVideoFile(asset, screen.resolution, portraitAvcCompatibility, noBFrameCompatibility, demotedSources);
         return [({
         item_id: pi.id,
         asset_id: pi.assetId,
@@ -8410,7 +8393,7 @@ export class ScreensController {
         // The Asset row always has a real mimeType set: 'text/html'
         // for URL assets via /assets/url, 'application/pdf' for PDFs,
         // 'video/*' or 'image/*' for uploads.
-        mime_type: pi.asset.mimeType ?? null,
+        mime_type: asset.mimeType ?? null,
         transition_type: pi.transitionType ?? null,
         // 2026-05-05 — final muted resolution.
         // Precedence: schedule.mutedOverride > item.muted > true.
@@ -8443,6 +8426,23 @@ export class ScreensController {
       (dynamicPlaylists as any[]).forEach((pl, i) => {
         if (pl.template) pl.template = redactedTemplates[i];
       });
+      // Template SLIDES (2026-12-11) pass the same gate — a slide is the same
+      // template payload, so a hidden student's typed name stays hidden.
+      // `redactTypedStudentNames` asks the database only when a zone carries
+      // a typed-name value.
+      const slideItems = (dynamicPlaylists as any[]).flatMap((pl) =>
+        (pl.items as any[]).filter((it) => it?.kind === 'template' && it.template));
+      if (slideItems.length > 0) {
+        const redactedSlides = await redactTypedStudentNames(
+          this.prisma.client as any,
+          screen.tenantId,
+          slideItems.map((it) => it.template),
+        );
+        slideItems.forEach((it, i) => {
+          it.template = redactedSlides[i];
+          it.template_rev = templateItemRev(it.template);
+        });
+      }
     }
 
     // 2026-08-30 (reliability W1-7 / audit P0-4) — content revision. The

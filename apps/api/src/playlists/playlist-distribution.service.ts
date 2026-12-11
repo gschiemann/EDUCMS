@@ -337,7 +337,20 @@ export class PlaylistDistributionService {
 
   /** Copy (or update the existing copy of) the source playlist into a child. */
   private async copyPlaylistIntoChild(source: any, childTenantId: string, actorUserId: string): Promise<string> {
-    const assetIds = Array.from(new Set(source.items.map((i: any) => i.assetId)));
+    const assetIds = Array.from(new Set(source.items.map((i: any) => i.assetId).filter(Boolean)));
+    // Template slides (2026-12-11): a SYSTEM template is global, so its slide
+    // copies as-is (the same rule as the playlist-level `templateId` below).
+    // A slide of the source tenant's own custom template is left out of the
+    // copy — a location's manifest must never render another tenant's layout.
+    const slideTemplateIds = Array.from(new Set(source.items.map((i: any) => i.templateId).filter(Boolean))) as string[];
+    const systemSlideTemplates = new Set(
+      slideTemplateIds.length
+        ? (await this.prisma.client.template.findMany({
+            where: { id: { in: slideTemplateIds }, isSystem: true },
+            select: { id: true },
+          })).map((t) => t.id)
+        : [],
+    );
     const parentAssets = assetIds.length
       ? await this.prisma.client.asset.findMany({ where: { id: { in: assetIds as string[] } } })
       : [];
@@ -347,9 +360,11 @@ export class PlaylistDistributionService {
     }
 
     const itemsData = source.items
-      .filter((i: any) => childAssetBySource.has(i.assetId))
+      .filter((i: any) => (i.templateId ? systemSlideTemplates.has(i.templateId) : childAssetBySource.has(i.assetId)))
       .map((i: any) => ({
-        assetId: childAssetBySource.get(i.assetId) as string,
+        ...(i.templateId
+          ? { templateId: i.templateId as string }
+          : { assetId: childAssetBySource.get(i.assetId) as string }),
         durationMs: i.durationMs,
         sequenceOrder: i.sequenceOrder,
         daysOfWeek: i.daysOfWeek ?? null,

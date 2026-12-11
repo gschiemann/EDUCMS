@@ -17,6 +17,13 @@
  */
 export interface ContentSigItem {
   asset_hash?: string | null;
+  /**
+   * A template slide's content revision (templates mixed into playlists,
+   * 2026-12-11): a slide has no file, so an edit to its template — same item,
+   * same template id — must still move the signature. Absent on every file
+   * item, so their input is unchanged.
+   */
+  template_rev?: string | null;
   muted?: boolean | null;
   transition_type?: string | null;
 }
@@ -26,5 +33,5 @@ export interface ContentSigItem {
  *   manifest carries no asset hash.
  */
 export function itemContentSigInput(item: ContentSigItem, urlKey: string): string {
-  return `${item.asset_hash || urlKey}|${item.muted ?? ''}|${item.transition_type ?? ''}`;
+  return `${item.asset_hash || item.template_rev || urlKey}|${item.muted ?? ''}|${item.transition_type ?? ''}`;
 }
