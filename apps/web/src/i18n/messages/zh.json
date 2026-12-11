@@ -6435,7 +6435,8 @@
     "resetPosition": "重置位置",
     "addImage": "添加图片",
     "viewOptions": "视图和缩放",
-    "arrangeOptions": "旋转、排序和删除"
+    "arrangeOptions": "旋转、排序和删除",
+    "textOptions": "品牌颜色、行高和重置"
   },
   "uploadFormats": {
     "thisFile": "此文件",
