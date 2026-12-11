@@ -1011,7 +1011,8 @@
           "seatsFull": "Every screen seat is in use ({used} of {limit}).",
           "addSeats": "Add seats"
         },
-        "notAdmin": "Settings are managed by your administrators. Opening My account…"
+        "notAdmin": "Settings are managed by your administrators. Opening My account…",
+        "statusTitle": "Status"
       },
       "jobs": {
         "changeLogo": {
@@ -1193,7 +1194,9 @@
       "undo": "Undo",
       "undone": "Change undone.",
       "undoFailed": "Could not undo that change.",
-      "applyFailed": "Could not save that change."
+      "applyFailed": "Could not save that change.",
+      "overview": "Overview",
+      "backToDashboard": "Back to Dashboard"
     },
     "cc": {
       "emergency": {
@@ -2555,6 +2558,11 @@
     "landscape": "Landscape",
     "portrait": "Portrait",
     "autoSensor": "Auto (sensor)",
+    "ledFold": "Fold",
+    "ledFoldFlat": "Flat",
+    "ledFoldMirrored": "Folded — two faces",
+    "ledFoldFlatHint": "One flat LED surface (default).",
+    "ledFoldMirroredHint": "A foldable LED: the canvas is two faces, top and bottom. Both show the same content; the bottom face is drawn upside down so each side reads upright once folded.",
     "playerVersion": "Player version",
     "current": "Current",
     "latest": "Latest",
@@ -4169,7 +4177,25 @@
     "footerShowing": "Showing {loaded} of {total} assets",
     "footerSoFar": "{count} assets loaded so far",
     "footerMatch": "{count} match the current filter",
-    "loadingMore": "Loading…"
+    "loadingMore": "Loading…",
+    "zipImport": {
+      "unpacking": "Unpacking {name}…",
+      "summary": "Added {added, plural, one {# file} other {# files}} · skipped {skipped}",
+      "more": "…and {count} more",
+      "failed": "That zip could not be unpacked. Nothing from it was uploaded.",
+      "reasons": {
+        "unsafe-path": "unsafe path",
+        "nested-zip": "a zip inside a zip",
+        "unsupported": "not a supported file type",
+        "empty": "empty file",
+        "too-large": "too large",
+        "too-many": "more than 200 files in one zip",
+        "total-cap": "the zip unpacks to more than 2 GB",
+        "unreadable": "could not be read",
+        "archive-too-large": "zip is larger than 500 MB",
+        "folder-failed": "its folder could not be created"
+      }
+    }
   },
   "playlistsPage": {
     "title": "Playlists",

@@ -1,31 +1,32 @@
 "use client";
 
 /**
- * Settings — the shared shell (redesign R2 + R3, 2026-12-04).
+ * Settings — the shared shell (redesign R2 + R3, 2026-12-04; one navigation,
+ * 2026-12-11).
  *
  * Renders INSIDE the existing DashboardLayout (product menu + top toolbar are
- * preserved). Two shapes:
+ * preserved). EVERY Settings address — the Overview at `/settings` and each
+ * page under it — is drawn by this one component, in one of two layouts:
  *
- *   /settings            the Settings home — the page renders itself
- *                        (`SettingsHome`): search, what needs attention, the
- *                        six areas, Activity and My account.
- *   /settings/<page>     a page, in ONE of two layouts:
+ *     desktop   [ rail | page ]. The rail is the search, then Overview, then
+ *               every area with its pages under it. It is the same list on
+ *               every address: opening a page only moves the highlight. The
+ *               page column is a title — the page you opened, once — and
+ *               the editor. No breadcrumb, no tab strip.
+ *     phone     one 44 px row — back arrow, the page select, search icon —
+ *               then the editor straight on the page (no card around it).
+ *               The select lists Overview and every page, grouped by area,
+ *               and names the open page; it is the same on every address.
+ *               Back goes to the Overview, and from the Overview to the
+ *               Dashboard. The first control is on the first screen.
  *
- *     desktop   [ rail | page ]. The rail is the six areas with the open
- *               area's pages nested under it and the search on top
- *               (owner decision 5b). The page column is a title — the page
- *               you opened, once — and the editor. No breadcrumb, no tab
- *               strip: with the product menu that is two navigation layers,
- *               where there used to be four.
- *     phone     one 44 px row — back arrow, title, search icon — then the
- *               area's pages as a select when it has more than one (the
- *               row then names the area and the select names the page), then
- *               the editor straight on the page (no card around it). The
- *               first control is on the first screen.
+ * The Overview used to draw itself, with its own header, its own search box
+ * and six tiles, and no rail: opening Settings and then opening an area
+ * changed the whole menu. It is now an ordinary page of this shell.
  *
- * At the end of every page: "More about this page" (the page's context
- * modules, closed until asked for) and one link to the Activity log. The
- * "Details" button and its drawer are gone.
+ * At the end of every page but the Overview: "More about this page" (the
+ * page's context modules, closed until asked for) and one link to the
+ * Activity log.
  *
  * ONE SAVE RULE. The shell draws the only Save / Discard bar, and only while
  * something is unsaved — so a page with nothing to edit shows no "No changes"
@@ -53,6 +54,7 @@ import {
   settingsHomeHref,
   settingsSubpath,
   tabHref,
+  visibleAreas,
   visibleTabs,
   tabLabelKey,
   type SettingsAreaId,
@@ -111,9 +113,6 @@ export function SettingsShell({ children }: { children: ReactNode }) {
   const isHome = isHomePath(pathname);
   const route = routeForPathname(pathname);
   const area = route?.area ?? null;
-  const tabs = area ? visibleTabs(area, role, vertical) : [];
-  // A tab hidden for this vertical but opened by URL still shows as current.
-  const pageTabs = route && area && !tabs.some((tab) => tab.id === route.tab.id) ? [...tabs, route.tab] : tabs;
   const allowed = routeAllowed(pathname, role);
   const router = useRouter();
   // Editors and Viewers do not have Settings (owner decision 1). The home
@@ -126,13 +125,9 @@ export function SettingsShell({ children }: { children: ReactNode }) {
     if (sendToAccount) router.replace(`/${schoolId}/account?from=settings`);
   }, [sendToAccount, router, schoolId]);
 
-  const areaLabel = area ? t(`settings.shell.areas.${area.id}.label`) : null;
-  const pageTitle = route ? t(titleKey(route, vertical)) : page?.title ?? t('nav.settings');
-  // On a phone an area with several pages shows them as a select right under
-  // the header, and the select already names the open page — so the header
-  // names the AREA ("Organization" over "Logo & colors"), not the page twice.
-  const phoneSelect = isMobile && !!area && allowed && pageTabs.length > 1;
-  const title = phoneSelect && areaLabel ? areaLabel : pageTitle;
+  const title = isHome
+    ? t('settings.shell.overview')
+    : route ? t(titleKey(route, vertical)) : page?.title ?? t('nav.settings');
   const dirty = isDirty(save);
   const saving = !!save?.saving;
   const saveLabel = save && typeof save.dirty === 'number' && save.dirty > 0
@@ -155,18 +150,18 @@ export function SettingsShell({ children }: { children: ReactNode }) {
     <SettingsCommandPalette schoolId={schoolId} role={role} returnFocusTo={searchButtonRef} />
   );
 
-  // The Settings home renders its own layout (search, attention, six areas).
   // On a phone, "Report a problem" sits at the foot of the page instead of
   // floating over the row actions and filters (see report-slot.ts).
   const reportSlot = isMobile ? (
     <div ref={registerBugReportSlot} data-testid="settings-report-slot" className="mt-6 flex justify-center empty:hidden" />
   ) : null;
 
-  if (isHome) {
+  // An Editor or Viewer who opens `/settings` is on the way to My account
+  // (the Overview sends them): no menu is drawn around that message.
+  if (isHome && !canSeeSettings(role)) {
     return (
       <>
         {children}
-        {reportSlot && <div className="px-4 pb-2">{reportSlot}</div>}
         {palette}
       </>
     );
@@ -248,7 +243,7 @@ export function SettingsShell({ children }: { children: ReactNode }) {
     </button>
   );
 
-  const body = allowed ? children : (
+  const body = allowed || isHome ? children : (
     <NoAccess
       sectionLabel={area && route ? t(tabLabelKey(route.tab, vertical)) : title}
       isAdmin={canSeeSettings(role)}
@@ -257,7 +252,7 @@ export function SettingsShell({ children }: { children: ReactNode }) {
   );
 
   const category = area ? ACTIVITY_CATEGORY[area.id] : 'settings';
-  const pageEnd = allowed && canSeeSettings(role) ? (
+  const pageEnd = !isHome && allowed && canSeeSettings(role) ? (
     <footer className="mt-8 pt-3 border-t border-slate-200" data-testid="settings-page-end">
       {page?.context && (
         <details className="group" data-testid="settings-about-page">
@@ -286,7 +281,23 @@ export function SettingsShell({ children }: { children: ReactNode }) {
     </footer>
   ) : null;
 
-  const headerAction = page?.headerAction;
+  const headerAction = isHome ? null : page?.headerAction;
+
+  // The phone's page select: Overview, then every page this person can open,
+  // grouped by area. An area with one page is that page. The open page is
+  // always in the list, also when it is hidden for this customer type or is
+  // not a place in the menu (an old address), so the select never names a
+  // page you are not on.
+  const HOME_VALUE = 'overview';
+  const selectTargets = new Map<string, string>([[HOME_VALUE, home]]);
+  const selectGroups = visibleAreas(role, vertical).map((a) => {
+    const seen = visibleTabs(a, role, vertical);
+    // (`allowed`: a page this ROLE may not open is never added to the list.)
+    const tabs = route && allowed && a.id === route.area.id && !seen.some((tab) => tab.id === route.tab.id) ? [...seen, route.tab] : seen;
+    for (const tab of tabs) selectTargets.set(tab.id, tabHref(schoolId, tab));
+    return { area: a, tabs };
+  });
+  const selectValue = isHome ? HOME_VALUE : route && selectTargets.has(route.tab.id) ? route.tab.id : 'here';
 
   return (
     <SettingsKitScope
@@ -307,8 +318,8 @@ export function SettingsShell({ children }: { children: ReactNode }) {
 
       <div className={cn(!isMobile && 'grid grid-cols-[216px_minmax(0,1fr)] gap-x-7 items-start')}>
         {!isMobile && (
-          <aside className="sticky top-4">
-            <SettingsIndex schoolId={schoolId} role={role} activeArea={area?.id ?? null} activeTab={route?.tab ?? null} search={searchButton} />
+          <aside className="sticky top-4 max-h-[calc(100vh-2rem)] overflow-y-auto overscroll-contain -m-1 p-1">
+            <SettingsIndex schoolId={schoolId} role={role} activeArea={area?.id ?? null} activeTab={route?.tab ?? null} home={isHome} search={searchButton} />
           </aside>
         )}
 
@@ -316,41 +327,49 @@ export function SettingsShell({ children }: { children: ReactNode }) {
           {/* Header: the title, once. */}
           {isMobile ? (
             <header className="mb-3" data-testid="settings-phone-header">
+              {/* The select names the page, so the title is for assistive
+                  technology only: the page name is not written twice. */}
+              <h1 className="sr-only" data-testid="settings-title">{title}</h1>
               <div className="flex items-center gap-1 min-h-[44px] -mx-2">
                 <button
                   type="button"
-                  onClick={() => navigate(home)}
-                  aria-label={t('settings.shell.allSettings')}
+                  onClick={() => navigate(isHome ? `/${schoolId}/dashboard` : home)}
+                  aria-label={isHome ? t('settings.shell.backToDashboard') : t('settings.shell.allSettings')}
                   data-testid="settings-back"
                   className="w-11 h-11 shrink-0 grid place-items-center rounded-[10px] text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
                 >
                   <ArrowLeft className="w-5 h-5" aria-hidden />
                 </button>
-                <h1 className="min-w-0 flex-1 text-[18px] leading-[22px] font-semibold tracking-[-.01em] text-slate-900" data-testid="settings-title">
-                  {title}
-                </h1>
-                {searchButton}
-              </div>
-              {phoneSelect && (
                 <SelectInput
                   aria-label={t('settings.shell.tabSelectLabel')}
                   data-testid="settings-tab-select"
-                  className="mt-1.5 font-medium"
-                  value={route?.tab.id ?? ''}
+                  className="min-w-0 flex-1 font-semibold"
+                  value={selectValue}
                   onChange={(e) => {
-                    const next = pageTabs.find((tab) => tab.id === e.target.value);
+                    const next = selectTargets.get(e.target.value);
                     // Routed through the dirty guard. The select is controlled
                     // by the route, so "Stay here" puts it back by itself.
-                    if (next) navigate(tabHref(schoolId, next));
+                    if (next) navigate(next);
                   }}
                 >
-                  {pageTabs.map((tab) => (
-                    <option key={tab.id} value={tab.id}>
-                      {t(tabLabelKey(tab, vertical))}
-                    </option>
-                  ))}
+                  <option value={HOME_VALUE}>{t('settings.shell.overview')}</option>
+                  {selectValue === 'here' && <option value="here">{title}</option>}
+                  {selectGroups.map(({ area: a, tabs }) => {
+                    const label = t(`settings.shell.areas.${a.id}.label`);
+                    if (tabs.length === 1) return <option key={a.id} value={tabs[0].id}>{label}</option>;
+                    return (
+                      <optgroup key={a.id} label={label}>
+                        {tabs.map((tab) => (
+                          <option key={tab.id} value={tab.id}>
+                            {t(tabLabelKey(tab, vertical))}
+                          </option>
+                        ))}
+                      </optgroup>
+                    );
+                  })}
                 </SelectInput>
-              )}
+                {searchButton}
+              </div>
               {headerAction && <div className="mt-2 flex flex-wrap items-center gap-2">{headerAction}</div>}
             </header>
           ) : (
@@ -366,7 +385,7 @@ export function SettingsShell({ children }: { children: ReactNode }) {
             id={CONTENT_ID}
             tabIndex={-1}
             data-testid="settings-content"
-            aria-label={pageTitle}
+            aria-label={title}
             className={cn('min-w-0 focus:outline-none', !isMobile && 'rounded-[14px] border border-slate-200 bg-white px-7 py-6')}
           >
             {body}

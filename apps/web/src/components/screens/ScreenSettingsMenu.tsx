@@ -393,6 +393,7 @@ const LED_CANVAS_HARDWARE = ['novastar-taurus', 'goodview-ecbox3576'];
  * `size.h` through the same `useSetScreenCanvas` — no API change.
  */
 function LedCanvasSection({ screen, readOnly }: { screen: any; readOnly?: boolean }) {
+  const t = useTranslations();
   const setCanvas = useSetScreenCanvas();
   const standard = useTenantPosterStandard();
   const currentCanvasW: number | null = typeof screen?.canvasW === 'number' ? screen.canvasW : null;
@@ -567,6 +568,41 @@ function LedCanvasSection({ screen, readOnly }: { screen: any; readOnly?: boolea
               title={`${n} poster${n === 1 ? '' : 's'} = ${w}×${h}`}
             >
               {n}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 2026-12-11 — the Foldable LED: one output folded into two faces. The
+          player draws the content in the top face and an upside-down copy in
+          the bottom face (apps/web/src/app/player/ledFold.ts). Sends the
+          current canvas unchanged plus the fold. */}
+      <div className="flex items-center gap-1 mt-1.5 flex-wrap" data-testid="led-canvas-fold">
+        <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 mr-0.5">{t('screens.ledFold')}</span>
+        {([
+          { v: null, label: t('screens.ledFoldFlat'), hint: t('screens.ledFoldFlatHint') },
+          { v: 'MIRRORED' as const, label: t('screens.ledFoldMirrored'), hint: t('screens.ledFoldMirroredHint') },
+        ]).map((opt) => {
+          const active = (screen?.canvasFold === 'MIRRORED' ? 'MIRRORED' : null) === opt.v;
+          return (
+            <button
+              key={opt.v ?? 'flat'}
+              type="button"
+              disabled={readOnly}
+              aria-pressed={active}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (active) return;
+                setCanvas.mutate({ id: screen.id, canvasW: currentCanvasW, canvasH: currentCanvasH, repeats: typeof screen?.repeats === 'number' ? screen.repeats : undefined, canvasFold: opt.v });
+              }}
+              className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                active
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-indigo-50 hover:border-indigo-200'
+              }`}
+              title={opt.hint}
+            >
+              {opt.label}
             </button>
           );
         })}

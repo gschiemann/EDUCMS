@@ -1228,3 +1228,11 @@ export * from './emergency-paint-identity';
 // is absent. One list for the API's "Apply to templates" / clone paths and the
 // editor's "Brand this template" (no PARITY copy).
 export * from './brand-identity-keys';
+
+// LED canvas fold (2026-12-11) — the Foldable LED's "Folded — two faces"
+// mode: one value for the API, the dashboard control and the web player.
+export * from './led-canvas-fold';
+
+// "Show code on screen" acknowledged by value (2026-12-11) — the register
+// guard and the fleet-row fields ("Showing on the screen").
+export * from './restore-code-ack';

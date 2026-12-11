@@ -117,6 +117,9 @@ export class ScreenGroupsController {
             // Adding all 3 here so they're propagated to the list.
             orientation: true,
             canvasW: true, canvasH: true, repeats: true,
+            // 2026-12-11 — the Foldable LED (same bug class: the LED canvas
+            // control reads it off group.screens[N]).
+            canvasFold: true,
             // 2026-07-28 — frame-locked sync. Dashboard renders the
             // per-screen "SYNC ±Xms" badge + trim input from
             // group.screens[N] (NOT useScreens()) — same bug class as
