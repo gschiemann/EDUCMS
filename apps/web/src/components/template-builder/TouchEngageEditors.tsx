@@ -183,8 +183,10 @@ function DonationEditor({ cfg, setField }: { cfg: Cfg; setField: SetField }) {
       <Help>{t('editorDonationHelp')}</Help>
       <TextField label={t('editorDonationLabel')} value={cfg.label ?? ''} placeholder={t('donationLabel')} onChange={(v) => setField({ label: v })} />
       <TextField label={t('editorDonationTitle')} value={cfg.title ?? ''} placeholder={t('donationTitle')} onChange={(v) => setField({ title: v })} />
-      <NumberField label={t('editorGoal')} value={numOrEmpty(cfg.goal)} min={0} onChange={(v) => setField({ goal: v })} />
-      <NumberField label={t('editorRaised')} value={numOrEmpty(cfg.raised)} min={0} onChange={(v) => setField({ raised: v })} />
+      {/* A cleared goal / amount saves 0: an `undefined` key is dropped from
+          the saved JSON and the widget would show its sample numbers. */}
+      <NumberField label={t('editorGoal')} value={numOrEmpty(cfg.goal)} min={0} onChange={(v) => setField({ goal: v ?? 0 })} />
+      <NumberField label={t('editorRaised')} value={numOrEmpty(cfg.raised)} min={0} onChange={(v) => setField({ raised: v ?? 0 })} />
       <SelectField label={t('editorCurrency')} value={current} options={currencies} onChange={(v) => setField({ currency: v })} />
       <NumberField label={t('editorDonors')} value={numOrEmpty(cfg.donors)} min={0} hint={t('editorOptionalHint')} onChange={(v) => setField({ donors: v })} />
       <NumberField label={t('editorDaysLeft')} value={numOrEmpty(cfg.daysLeft)} min={0} hint={t('editorOptionalHint')} onChange={(v) => setField({ daysLeft: v })} />

@@ -133,6 +133,22 @@ describe('Properties — Donation thermometer', () => {
     fireEvent.change(screen.getAllByLabelText('Small heading')[0], { target: { value: 'Band trip' } });
     expect(lastCfg(updateZone).label).toBe('Band trip');
   });
+
+  it('a cleared goal or amount reaches the glass as 0, never the sample $32,800', () => {
+    // JSON drops an `undefined` key, and the widget fills a missing amount
+    // with its sample numbers — so a cleared field must save a real 0.
+    const updateZone = jest.fn();
+    render(<ContentFields zone={zone('donation-thermometer', { goal: 50000, raised: 32800, currency: 'USD' })} updateZone={updateZone} />);
+    const { thermometerNumbers } = jest.requireActual('@/components/widgets/v2/DonationThermometerWidget');
+    fireEvent.change(screen.getByLabelText('Raised so far'), { target: { value: '' } });
+    const savedRaised = JSON.parse(JSON.stringify(lastCfg(updateZone)));
+    expect(savedRaised.raised).toBe(0);
+    expect(thermometerNumbers(savedRaised).raised).toBe(0);
+    fireEvent.change(screen.getByLabelText('Goal amount'), { target: { value: '' } });
+    const savedGoal = JSON.parse(JSON.stringify(lastCfg(updateZone)));
+    expect(savedGoal.goal).toBe(0);
+    expect(thermometerNumbers(savedGoal).goal).toBe(0);
+  });
 });
 
 describe('palette — mounted', () => {
