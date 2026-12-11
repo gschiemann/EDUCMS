@@ -61,6 +61,7 @@ import { AnchoredMenu } from '@/components/ui/anchored-menu';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { formatMediaBytes as fmtSize } from '@/lib/media-bytes';
 import { useLibraryUploads } from '@/hooks/use-library-uploads';
+import { useZipAwareUploads } from '@/hooks/use-zip-import';
 import { useFilePicker } from '@/hooks/use-file-picker';
 import type { UploadPhase } from '@/lib/upload-job-store';
 import { PdfHoverThumb } from '@/components/assets/PdfHoverThumb';
@@ -86,7 +87,7 @@ import { useVideoOptimizationStatus, optimizationOf } from '@/hooks/use-video-op
 import { VideoOptimizationNote } from '@/components/assets/VideoOptimizationNote';
 import { PdfPagesNote } from '@/components/assets/PdfPagesNote';
 import { screenReadinessOf } from '@/lib/screen-readiness-copy';
-import { LIBRARY_ACCEPT, uploadFormatsCopy } from '@/lib/upload-accept';
+import { LIBRARY_ZIP_ACCEPT, uploadFormatsCopy } from '@/lib/upload-accept';
 import { formatStorageBytes } from '@/lib/storage-bytes';
 
 // Match the server limit (apps/api/src/assets/assets.controller.ts).
@@ -389,7 +390,7 @@ export default function AssetsPage() {
   // its own overlay lock, so it's not gated here.)
   useOverlayLock(!!selectedAsset || !!inUseBlock);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const picker = useFilePicker(fileInputRef);
+  const picker = useFilePicker(fileInputRef, LIBRARY_ZIP_ACCEPT);
   const urlInputRef = useRef<HTMLInputElement>(null);
   const newFolderInputRef = useRef<HTMLInputElement>(null);
   const addMenuRef = useRef<HTMLDivElement>(null);
@@ -476,6 +477,7 @@ export default function AssetsPage() {
 
   const encodeTarget = useEncodeTarget();
   const { uploads, setUploads, start: startUploads, retry: retryUpload, clear: clearUploads } = useLibraryUploads(encodeTarget);
+  const startUploadsOrZips = useZipAwareUploads(startUploads); // a .zip is unpacked in the browser first
   // 2026-09-23 — videos still being optimized for screens: polled (visible
   // tab only) until they finish, then the list refetches once.
   const liveOptimization = useVideoOptimizationStatus(assets);
@@ -782,7 +784,7 @@ export default function AssetsPage() {
 
   const handleFiles = (files: FileList | File[] | null, targetFolderIdOverride?: string | null) => {
     if (!files) return;
-    startUploads(Array.from(files), targetFolderIdOverride === undefined ? currentFolderId : targetFolderIdOverride);
+    startUploadsOrZips(Array.from(files), targetFolderIdOverride === undefined ? currentFolderId : targetFolderIdOverride);
   };
 
   const handleAddUrl = async () => {
@@ -1403,7 +1405,7 @@ export default function AssetsPage() {
             multiple
             className="hidden"
             ref={fileInputRef}
-            accept={LIBRARY_ACCEPT}
+            accept={LIBRARY_ZIP_ACCEPT}
             onChange={e => {
               // The FolderPicker stashes the chosen destination on a
               // data attribute before popping the file chooser:
