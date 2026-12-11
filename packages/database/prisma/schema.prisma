@@ -2566,7 +2566,7 @@ model PlaylistItem {
   // 2026-12-11 — templates mixed into playlists (owner: "a template mixed in
   // with images and videos"). An item is EITHER a file (assetId) OR a
   // template slide (templateId); the database holds "at least one" with a
-  // CHECK constraint (migration 20261211120000_playlist_item_template).
+  // CHECK constraint (migration 20261211130000_playlist_item_template).
   assetId        String?  @map("asset_id")
   templateId     String?  @map("template_id")
   durationMs     Int      @map("duration_ms")

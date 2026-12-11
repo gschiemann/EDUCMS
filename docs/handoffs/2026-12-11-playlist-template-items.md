@@ -12,7 +12,7 @@ The owner asked: "templates should be able to be mixed in — a template mixed i
 - `PlaylistItem.templateId` was added. It is nullable, references `Template`, has `ON DELETE CASCADE` and an index.
 - `PlaylistItem.assetId` is now nullable. Its FK is unchanged and stays `ON DELETE RESTRICT`.
 - A database CHECK, `playlist_items_asset_or_template_check`, requires an asset or a template on every row.
-- The migration is `packages/database/prisma/migrations/20261211120000_playlist_item_template/migration.sql`. It is additive and idempotent: `lock_timeout`, `IF NOT EXISTS`, `pg_constraint` guards, and a CHECK added `NOT VALID` and then `VALIDATE`d.
+- The migration is `packages/database/prisma/migrations/20261211130000_playlist_item_template/migration.sql`. It is additive and idempotent: `lock_timeout`, `IF NOT EXISTS`, `pg_constraint` guards, and a CHECK added `NOT VALID` and then `VALIDATE`d.
 
 **API (`PUT /playlists/:id/items`)**
 - Each row carries exactly one of `assetId` or `templateId`. Zod in `packages/api-types` enforces this.
@@ -85,7 +85,7 @@ The owner asked: "templates should be able to be mixed in — a template mixed i
   - Web: `app/[schoolId]/playlists`: 17 suites, 135 tests.
 - Gates, all PASS or OK: i18n parity (8709 keys), inset serialization (0 landmines), inset and flex-gap grep on the new player files (no hits), tenant isolation (0 unscoped), request budget (timers unchanged at 44 and 8), rulebook, env-declared, mobile-perf.
   - Lint: no new jsx-a11y or rules-of-hooks errors. The hits in touched files are on pre-existing lines, confirmed by git blame.
-  - schema-has-migration: re-run after the commit; the result is in the commit report.
+  - schema-has-migration: OK after the commit (DDL changed and the migration ships with it).
 - The migration was proven on a throwaway local Postgres 16 (port 55432, deleted afterwards):
   - `prisma migrate deploy` applied the full chain.
   - A second `psql -f` of the new migration succeeded (idempotent).
