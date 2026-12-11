@@ -9475,7 +9475,7 @@
     "putOnScreen": "Poner en una pantalla",
     "putOnScreenSavesFirst": "Poner en una pantalla. Primero se guardan tus cambios.",
     "liveOnScreens": "{count, plural, one {En vivo en # pantalla} other {En vivo en # pantallas}}",
-    "liveOnScreensHint": "Pantallas que muestran esta plantilla ahora mismo. Al guardar, se actualizan.",
+    "liveOnScreensHint": "Pantallas cuya programación reproduce esta plantilla ahora mismo. Al guardar, se actualizan.",
     "revealLabel": "Mostrar un widget al tocar (opcional)",
     "revealNone": "Nada",
     "revealMissing": "Ya no está en esta plantilla ({id})",

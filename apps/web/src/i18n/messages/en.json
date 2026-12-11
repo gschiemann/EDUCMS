@@ -9475,7 +9475,7 @@
     "putOnScreen": "Put on a screen",
     "putOnScreenSavesFirst": "Put on a screen. Your changes are saved first.",
     "liveOnScreens": "{count, plural, one {Live on # screen} other {Live on # screens}}",
-    "liveOnScreensHint": "Screens showing this template right now. Saving updates them.",
+    "liveOnScreensHint": "Screens whose schedule plays this template right now. Saving updates them.",
     "revealLabel": "Show a widget when tapped (optional)",
     "revealNone": "Nothing",
     "revealMissing": "Not on this template any more ({id})",

@@ -9475,7 +9475,7 @@
     "putOnScreen": "放到屏幕上",
     "putOnScreenSavesFirst": "放到屏幕上。会先保存您的更改。",
     "liveOnScreens": "{count, plural, other {正在 # 块屏幕上播放}}",
-    "liveOnScreensHint": "当前正在显示此模板的屏幕。保存后它们会更新。",
+    "liveOnScreensHint": "日程当前正在播放此模板的屏幕。保存后它们会更新。",
     "revealLabel": "点按时显示一个小组件（可选）",
     "revealNone": "无",
     "revealMissing": "已不在此模板中（{id}）",
