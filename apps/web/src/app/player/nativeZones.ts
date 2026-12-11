@@ -50,6 +50,7 @@ import {
   readNativeVideoTiming,
   type NativeSharedVideoState,
 } from "./nativeSharedVideo";
+import { isNativeMediaHost } from "./nativeMediaHosts";
 
 export type NativeZoneFit = "cover" | "contain" | "fill";
 export type NativeZoneDegrees = 0 | 90 | 180 | 270;
@@ -120,7 +121,6 @@ const count = (v: unknown): v is number =>
 const positive = (v: unknown): v is number =>
   typeof v === "number" && Number.isFinite(v) && v > 0;
 
-const STORAGE_HOST = "bhdaxzfalaycfopvcopm.supabase.co";
 export const NATIVE_ZONE_SLOT_RE = /^(item|zone):[A-Za-z0-9_-]{1,64}$/;
 /** Decoder reality on the fleet: two positioned surfaces per face, no more. */
 export const NATIVE_ZONE_MAX_ZONES = 2;
@@ -130,7 +130,7 @@ function safeMediaUrl(url: string): boolean {
     const u = new URL(url);
     return !(
       u.protocol !== "https:" ||
-      u.hostname !== STORAGE_HOST ||
+      !isNativeMediaHost(u.hostname) ||
       u.username ||
       u.password ||
       u.hash ||

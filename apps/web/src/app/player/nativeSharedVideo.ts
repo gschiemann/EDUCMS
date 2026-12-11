@@ -1,4 +1,5 @@
 import { gradeNativeEnd } from "./nativeEndReasons";
+import { isNativeMediaHost } from "./nativeMediaHosts";
 
 /** Optional, explicitly scoped renderer. Identity goes to native; URLs and tokens never do. */
 export interface NativeSharedVideoDescriptor {
@@ -514,7 +515,7 @@ export function readNativeSharedVideoDescriptor(
     const u = new URL(a.url);
     if (
       u.protocol !== "https:" ||
-      u.hostname !== "bhdaxzfalaycfopvcopm.supabase.co" ||
+      !isNativeMediaHost(u.hostname) ||
       u.username ||
       u.password ||
       u.hash ||
@@ -587,14 +588,12 @@ export type AnyNativeVideoDescriptor =
   | NativeSharedVideoDescriptor
   | NativeVideoDescriptor;
 
-const STORAGE_HOST = "bhdaxzfalaycfopvcopm.supabase.co";
-
 function safeMediaUrl(url: string): boolean {
   try {
     const u = new URL(url);
     return !(
       u.protocol !== "https:" ||
-      u.hostname !== STORAGE_HOST ||
+      !isNativeMediaHost(u.hostname) ||
       u.username ||
       u.password ||
       u.hash ||
