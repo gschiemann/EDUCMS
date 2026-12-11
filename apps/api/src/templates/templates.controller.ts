@@ -1,4 +1,5 @@
-import { clearSceneLinksInStoredConfig } from './scene-links';
+import { clearSceneLinksInStoredConfig, remapSceneLinksInConfig } from './scene-links';
+import { randomUUID } from 'node:crypto';
 import {
   Controller, Get, Post, Put, Delete, Body, Param, Query,
   UseGuards, Request, HttpException, HttpStatus, Header, Logger,
@@ -109,6 +110,10 @@ import { DesignerJobHistoryQuerySchema, type DesignerJobHistoryQuery, type Desig
 // Shape-validated here; AiService.sanitizeClientDesignerBrief re-validates +
 // truncates server-side too (defense in depth — never trust client shape
 // alone for something that rides straight into the designer prompt).
+/** No pages: a copy that does not carry the source's pages remaps every
+ *  in-widget page link to nothing (scene-links.ts). */
+const NO_PAGES: ReadonlyMap<string, string> = new Map();
+
 const DesignerBriefSchema = z.object({
   occasion: z.string().max(400).optional().default(''),
   headline: z.string().max(400).optional().default(''),
@@ -1347,10 +1352,12 @@ export class TemplatesController {
       .map((z) => z.id)
       .filter((zoneId) => !(deleteZones && doomedIds.includes(zoneId)));
     // The same link kept INSIDE a widget: a Button list row's "Opens page" (or
-    // an older row's action) and an older Button's own action. The screen
-    // follows those too (scene-links.ts), so they are cleared the same way.
+    // an older row's action), an older Button's own action, and a Directory
+    // search entry's or Floor map pin's "Opens page" (TOUCH_POINT variants).
+    // The screen follows those too (scene-links.ts), so they are cleared the
+    // same way.
     const linkWidgets = await this.prisma.client.templateZone.findMany({
-      where: { templateId: tpl.id, widgetType: { in: ['TOUCH_MENU', 'TOUCH_BUTTON'] } } as any,
+      where: { templateId: tpl.id, widgetType: { in: ['TOUCH_MENU', 'TOUCH_BUTTON', 'TOUCH_POINT'] } } as any,
       select: { id: true, defaultConfig: true } as any,
     });
     // `defaultConfig` is stored as a JSON string; a row that does not parse is
@@ -2919,7 +2926,12 @@ export class TemplatesController {
         createdById: req.user.id,
         zones: {
           create: source.zones.map((z) => {
-            const cfg = this.applyBrandToZoneConfig(z.defaultConfig, brand, z.widgetType, { history: sourceHistory });
+            const branded = this.applyBrandToZoneConfig(z.defaultConfig, brand, z.widgetType, { history: sourceHistory });
+            // The copy gets none of the source's pages (nor a zone's own tap),
+            // so a page link kept inside a widget — a Button list row, a
+            // Directory search entry, a Floor map pin — would point at a page
+            // of the SOURCE board. Cleared; the rest of the row stays.
+            const cfg = remapSceneLinksInConfig(branded, NO_PAGES).config as Record<string, unknown>;
             return {
               name: z.name,
               widgetType: z.widgetType,
@@ -2990,7 +3002,11 @@ export class TemplatesController {
       screenWidth: tpl.screenWidth,
       screenHeight: tpl.screenHeight,
       zones: tpl.zones.map((z) => {
-        const cfg = parseCfg(z.defaultConfig);
+        // A page link kept inside a widget (Button list row, Directory search
+        // entry, Floor map pin) travels by page NAME, like the zone's page
+        // below; import points it at the new board's page. A link to a page
+        // this board does not have is not carried.
+        const cfg = remapSceneLinksInConfig(parseCfg(z.defaultConfig), sceneNameById).config as any;
         return {
           name: z.name,
           widgetType: z.widgetType,
@@ -3065,12 +3081,6 @@ export class TemplatesController {
       const where = first?.path?.length ? ` (${first.path.join('.')})` : '';
       throw new HttpException({ code: 'TEMPLATE_IMPORT_MALFORMED', message: `Template file is malformed${where}: ${first?.message || 'invalid'}` }, HttpStatus.BAD_REQUEST);
     }
-    // Reuse the standard create path verbatim — zone-bounds validation,
-    // orientation derivation, tenant-brand inheritance, mapTemplate.
-    // Pass skipAudit=true so we record TEMPLATE_IMPORTED here instead of
-    // create()'s TEMPLATE_CREATED (this is an import, not a blank build).
-    const created = await this.create(req, parsed.data, true);
-
     // Scenes, and the zones that belong to them (2026-09-15).
     //
     // The shared create path builds a flat board, which is the right shape for
@@ -3079,25 +3089,60 @@ export class TemplatesController {
     // NAME because ids are regenerated on import and a name is the only thing
     // that survives the trip. A name the file does not define is simply left
     // on the default scene — an unknown reference must not lose the zone.
+    //
+    // 2026-12-11 — the new pages' ids are chosen HERE, before anything is
+    // written, so the page links kept inside widgets (they arrive by page name,
+    // see export) are pointed at them in memory and the zones are created with
+    // the final ids: no write ever holds a page name where an id belongs, and
+    // the response carries the ids. A link the file names by id (an older
+    // export) or by a page the file does not define is cleared: it would point
+    // at another board's page.
     const sceneSpecs: Array<{ name?: unknown; sortOrder?: unknown; isDefault?: unknown }> =
       Array.isArray((parsed.data as any).scenes) ? (parsed.data as any).scenes : [];
-    const restored = { scenes: 0, zonesPlaced: 0 };
-    if (created?.id && sceneSpecs.length > 0) {
+    const idByName = new Map<string, string>();
+    const pagesToMake: Array<{ id: string; name: string; sortOrder: number; isDefault: boolean }> = [];
+    for (const [i, spec] of sceneSpecs.entries()) {
+      const full = String(spec?.name ?? '').trim();
+      const name = String(spec?.name ?? '').slice(0, 120).trim();
+      if (!name || idByName.has(name)) continue;
+      const id = randomUUID();
+      idByName.set(name, id);
+      // A link names the page as the file wrote it (compared trimmed).
+      if (full && !idByName.has(full)) idByName.set(full, id);
+      pagesToMake.push({
+        id,
+        name,
+        sortOrder: Number.isFinite(spec?.sortOrder) ? Number(spec.sortOrder) : i,
+        isDefault: spec?.isDefault === true,
+      });
+    }
+    const restored = { scenes: 0, zonesPlaced: 0, pageLinksRestored: 0, pageLinksCleared: 0 };
+    const toCreate = Array.isArray(parsed.data.zones)
+      ? {
+          ...parsed.data,
+          zones: parsed.data.zones.map((z) => {
+            const out = remapSceneLinksInConfig(z.defaultConfig, idByName);
+            if (out.changed === 0) return z;
+            restored.pageLinksRestored += out.changed - out.cleared;
+            restored.pageLinksCleared += out.cleared;
+            return { ...z, defaultConfig: out.config };
+          }),
+        }
+      : parsed.data;
+
+    // Reuse the standard create path verbatim — zone-bounds validation,
+    // orientation derivation, tenant-brand inheritance, mapTemplate.
+    // Pass skipAudit=true so we record TEMPLATE_IMPORTED here instead of
+    // create()'s TEMPLATE_CREATED (this is an import, not a blank build).
+    const created = await this.create(req, toCreate, true);
+
+    if (created?.id && pagesToMake.length > 0) {
       const client = this.prisma.client as any;
-      const idByName = new Map<string, string>();
-      for (const [i, spec] of sceneSpecs.entries()) {
-        const name = String(spec?.name ?? '').slice(0, 120).trim();
-        if (!name || idByName.has(name)) continue;
-        const scene = await client.templateScene.create({
-          data: {
-            templateId: created.id,
-            name,
-            sortOrder: Number.isFinite(spec?.sortOrder) ? Number(spec.sortOrder) : i,
-            isDefault: spec?.isDefault === true,
-          },
+      for (const page of pagesToMake) {
+        await client.templateScene.create({
+          data: { ...page, templateId: created.id },
           select: { id: true },
         });
-        idByName.set(name, scene.id);
         restored.scenes += 1;
       }
       const zoneSpecs: Array<{ name?: unknown; sceneName?: unknown }> =
@@ -3123,6 +3168,8 @@ export class TemplatesController {
       zoneCount: created?.zones?.length ?? 0,
       scenesRestored: restored.scenes,
       zonesPlacedInScenes: restored.zonesPlaced,
+      pageLinksRestored: restored.pageLinksRestored,
+      pageLinksCleared: restored.pageLinksCleared,
     });
     return created;
   }
