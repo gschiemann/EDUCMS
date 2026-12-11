@@ -59,6 +59,7 @@ import { PageToolbar } from '@/components/ui/page-toolbar';
 import { ActionDock, SelectionToolbar, type SelectionBarProps } from '@/components/ui/selection-toolbar';
 import { Power, PowerOff } from 'lucide-react';
 import { registerBugReportSlot } from '@/components/bug-reporter/report-slot';
+import type { BundleHistory } from '../bundleSkew';
 
 /**
  * "Full settings" — the SAME popover the classic Screens page has always shown
@@ -169,6 +170,9 @@ export interface ScreenOperationsV3Props {
    *  actually reloads on. Graded against in preference to the SHA, which
    *  moves on every commit and made a healthy fleet read "behind" forever. */
   deployedBundleId?: string | null;
+  /** When each recent build was replaced (2026-12-11) — tells an update still
+   *  waiting for its window (shown as nothing) from a MISSED one. */
+  deployedHistory?: BundleHistory | null;
   isLoading: boolean;
   isError: boolean;
   onRetry: () => void;
@@ -257,7 +261,7 @@ const GROUP_ROW_STYLE = {
 const GROUP_CARD_CLASS = 'rounded-2xl border border-slate-200 bg-white overflow-hidden';
 export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
   const {
-    screens, groups, schedules, playlists, deployedSha, deployedBundleId,
+    screens, groups, schedules, playlists, deployedSha, deployedBundleId, deployedHistory,
     isLoading, isError, onRetry, canControl, controlDisabledReason, viewMode, onViewMode,
     renderMap, floorSlot, scopeSlot, connectSlot, onPairScreen, onSetScreenLocation, onSetGroupLocation, onOpenDisplaySchedule, onOpenScheduledRestart,
     onChanged, buildPreviewHref,
@@ -371,12 +375,12 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
   const { data: displaySchedules } = useAllDisplaySchedules();
   const ops = useMemo(
     () => buildScreenOps({
-      screens, schedules, playlists, deployedSha, deployedBundleId, displaySchedules,
+      screens, schedules, playlists, deployedSha, deployedBundleId, deployedHistory, displaySchedules,
       selectedScreenId: selectedId, now,
     }),
     // `now` is deliberately in the deps: a new render instant is a new
     // derivation, and every age on one paint must come from one instant.
-    [screens, schedules, playlists, deployedSha, deployedBundleId, displaySchedules, selectedId, now],
+    [screens, schedules, playlists, deployedSha, deployedBundleId, deployedHistory, displaySchedules, selectedId, now],
   );
 
   // ── one-shot deep links ────────────────────────────────────────

@@ -36,6 +36,7 @@ import {
   syncStatusFor,
   isCurrentVideo,
 } from '../screenOps';
+import { parseBundleHistory, UPDATE_MISSED_AFTER_MS } from '../../bundleSkew';
 
 describe('isCurrentVideo (Technical details show only the playing file)', () => {
   const current = [{ assetId: 'a1', hash: 'h1', url: 'https://x.test/m/clip.mp4', name: 'clip.mp4' }];
@@ -182,17 +183,19 @@ describe('deriveScreenStatus — §9 taxonomy', () => {
   // A screen on an older BUNDLE is not behind on CONTENT; it is playing exactly
   // what it was told to play. The old expectation is kept below as the thing
   // that must NOT come back.
-  it('stale web bundle with no pending push → update available, not an exception', () => {
+  // CHANGED AGAIN 2026-12-11: a waiting update is not a status at all (the
+  // owner: "I should never even see the status that the player needs an
+  // update"). Without build history there is no way to call it missed, so
+  // the row is simply its real state.
+  it('stale web bundle with no pending push → its real state, not an exception', () => {
     const s = status({ lastBundleSha: 'oldsha000000' });
-    expect(s.key).toBe('app-updating');
-    expect(s.label).toBe('Web player update available');
-    expect(s.tone).toBe('muted');
+    expect(s.key).toBe('current');
     expect(s.needsAttention).toBe(false);
-    expect(s.age).toBeUndefined();
+    expect(s.label).not.toMatch(/update/i);
     // The regression guard: never again claim a content failure from bundle skew.
     expect(s.key).not.toBe('content-behind');
     expect(s.label).not.toMatch(/behind/i);
-    expect(s.evidence).not.toMatch(/older app version/i);
+    expect(s.evidence ?? '').not.toMatch(/older app version/i);
   });
 
   // 2026-09-21 — the operator, from his phone, the morning of three web deploys:
@@ -202,15 +205,11 @@ describe('deriveScreenStatus — §9 taxonomy', () => {
   // itself. A row action of Resync/Retry renders a button on the Screens page
   // (desktop and mobile); anything else renders none. So this state must never
   // carry one — activation waits for idle playback or an operator refresh.
-  it('a newer web build leaves live content running and states its actual activation policy', () => {
+  it('a newer web build leaves live content running and asks for nothing (2026-12-11: no update copy at all while it waits)', () => {
     const s = status({ lastBundleSha: 'oldsha000000' });
     expect(s.action).toBe('View');
     expect(['Resync', 'Retry']).not.toContain(s.action);
-    expect(s.detail).toMatch(/when playback is idle/i);
-    expect(s.detail).toMatch(/operator refreshes/i);
-    expect(s.detail).toMatch(/separate from.*Android app/i);
-    expect(s.detail).not.toMatch(/half an hour|on its own/i);
-    expect(s.detail).not.toMatch(/resync/i);
+    expect(s.detail).not.toMatch(/update|resync/i);
   });
 
   it('a stale bundle does NOT drag the screen into the attention set', () => {
@@ -429,7 +428,7 @@ describe('screenOps — graded on the identity the player RELOADS on', () => {
       now: NOW,
     });
     expect(s.key).toBe('current');
-    expect(s.key).not.toBe('app-updating');
+    expect(s.key).not.toBe('update-missed');
     expect(s.needsAttention).toBe(false);
   });
 
@@ -444,19 +443,16 @@ describe('screenOps — graded on the identity the player RELOADS on', () => {
     expect(r.app.line).toBe('Web player: current build.');
   });
 
-  it('an older web bundle shows update availability without demanding a refresh', () => {
-    // The calm self-healing state must survive — silent would hide a panel
-    // actually stuck on old code.
+  it('an older web bundle waiting for its window is no status and no ask (2026-12-11)', () => {
     const s = deriveScreenStatus({
       screen: scr({ lastBundleSha: SHA, lastBundleId: OTHER_BUNDLE }),
       deployedSha: SHA, // SHAs agree; only the bundle moved
       deployedBundleId: BUNDLE,
       now: NOW,
     });
-    expect(s.key).toBe('app-updating');
-    expect(s.label).toBe('Web player update available');
+    expect(s.key).toBe('current');
     expect(s.needsAttention).toBe(false);
-    expect(s.action).toBe('View'); // no Resync button merely to advance the build
+    expect(s.action).not.toBe('Resync'); // no Resync button merely to advance the build
   });
 
   it('an unacked push still outranks a matching bundleId', () => {
@@ -481,7 +477,8 @@ describe('screenOps — graded on the identity the player RELOADS on', () => {
       deployedBundleId: null,
       now: NOW,
     });
-    expect(s.key).toBe('app-updating');
+    // SHA lane says stale; with no history that is still quiet.
+    expect(s.key).toBe('current');
   });
 
   it('buildScreenOps threads it through: a whole list stops asking for Resync', () => {
@@ -500,7 +497,7 @@ describe('screenOps — graded on the identity the player RELOADS on', () => {
     const rows = ops.groups.flatMap((g) => g.rows);
     expect(rows).toHaveLength(3);
     expect(rows.every((r) => r.status.key === 'current')).toBe(true);
-    expect(rows.some((r) => r.status.key === 'app-updating')).toBe(false);
+    expect(rows.some((r) => r.status.key === 'update-missed')).toBe(false);
     expect(ops.totals.attention).toBe(0);
   });
 });
@@ -648,7 +645,7 @@ describe('deriveDelivery — one sentence, no Downloaded, no Physical display (2
 
   it('a screen on an older app build that still confirms pictures is ok — the player update is pending, not a fault', () => {
     const over = { lastBundleSha: 'oldsha000000' };
-    expect(status(over).key).toBe('app-updating');
+    expect(status(over).key).toBe('current');
     expect(deriveDelivery(scr(over), status(over), NOW).state).toBe('ok');
   });
 
@@ -1264,7 +1261,7 @@ describe('fmtBytes', () => {
 });
 
 describe('deriveDeviceFacts', () => {
-  const app = (state: 'current' | 'updating' | 'unknown') => ({ state, line: state === 'unknown' ? null : 'x' });
+  const app = (state: 'current' | 'updating' | 'missed' | 'unknown') => ({ state, line: state === 'unknown' ? null : 'x' });
   const keys = (s: Partial<OpsScreen>, a = app('current')) => deriveDeviceFacts(scr(s), a, NOW).map((f) => f.key);
   const fact = (s: Partial<OpsScreen>, key: string, a = app('current')) =>
     deriveDeviceFacts(scr(s), a, NOW).find((f) => f.key === key);
@@ -1303,14 +1300,19 @@ describe('deriveDeviceFacts', () => {
       value: 'Player 1.1.12 · Manager 1.0.4',
       hint: 'Current build',
     });
+    // 2026-12-11: waiting for the window is normal — a fact, never a colour.
     expect(fact({ playerVersion: '1.1.12' }, 'player', app('updating'))).toMatchObject({
       value: 'Player 1.1.12',
-      hint: 'Web update available — applies when idle or refreshed by an operator',
-      tone: 'warn',
+      hint: 'Newer web build installs itself at the next quiet moment',
     });
+    expect(fact({ playerVersion: '1.1.12' }, 'player', app('updating'))!.tone).toBeUndefined();
     // A browser-only player has no APK; a pending update is still a fact about it.
     expect(fact({}, 'player', app('updating'))).toMatchObject({
-      value: 'Web update available — applies when idle or refreshed by an operator',
+      value: 'Newer web build installs itself at the next quiet moment',
+    });
+    // Only a MISSED update warns.
+    expect(fact({}, 'player', app('missed'))).toMatchObject({
+      value: 'Has not taken the last web update — Resync updates it now',
       tone: 'warn',
     });
     expect(fact({ playerVersion: '1.1.12' }, 'player', app('unknown'))).toMatchObject({ value: 'Player 1.1.12' });
@@ -1495,7 +1497,7 @@ describe('downloads + idle proofs on the row, the Overview and the Delivery card
         expect(status({ lastRenderedHash: 'unconfirmed|em:1', playlistFallback: FALLBACK }).key).toBe('alert-unconfirmed');
         expect(status({ lastRenderedHash: 'pl:x', playlistFallback: FALLBACK, authState: 'REPAIR_REQUIRED' }).key).toBe('repair-required');
         expect(status({ lastRenderedHash: 'pl:x', playlistFallback: FALLBACK, pendingRefreshAt: new Date(NOW - 10 * MIN).toISOString() }).key).toBe('content-behind');
-        expect(STATUS_ORDER.indexOf('backup-playlist')).toBeLessThan(STATUS_ORDER.indexOf('app-updating'));
+        expect(STATUS_ORDER.indexOf('backup-playlist')).toBeLessThan(STATUS_ORDER.indexOf('update-missed'));
         expect(STATUS_ORDER.indexOf('backup-playlist')).toBeGreaterThan(STATUS_ORDER.indexOf('content-unavailable'));
       });
 
@@ -1860,5 +1862,99 @@ describe('alertWatchWatchdogFact', () => {
     const facts = deriveDeviceFacts(scr({ nativeRuntimeReport: report({ v: 1, verdict: 'healthy', mode: 'on', ageMs: 1, faces: 1, n24h: 0 }), nativeRuntimeReportAt: reportAt }), { state: 'current', line: 'x' }, NOW);
     expect(facts.map((f) => f.key)).toEqual(['player', 'alertWatch', 'network', 'contact']);
     expect(deriveDeviceFacts(scr({}), { state: 'current', line: 'x' }, NOW).map((f) => f.key)).toEqual(['player', 'network', 'contact']);
+  });
+});
+
+
+// ═══════════════════════════════════════════════════════════════════
+// 2026-12-11 — a waiting web update is invisible; a MISSED one is not
+// ═══════════════════════════════════════════════════════════════════
+describe('screenOps — pending vs missed web player update', () => {
+  const HOUR = 60 * MIN;
+  const DEPLOYED_BUNDLE = 'aaaaaaaaaaaa';
+  const OLD_BUNDLE = 'bbbbbbbbbbbb';
+  const OLD_SHA = 'be4f5a10eba5';
+  const ANCIENT_SHA = '0123456789ab';
+  const sec = (ms: number) => Math.floor(ms / 1000);
+  const history = (replacedAgoMs: number, olderThanAgoMs: number | null = 21 * 24 * HOUR) =>
+    parseBundleHistory(`v1;${olderThanAgoMs === null ? '' : sec(NOW - olderThanAgoMs)};${SHA}:0,${OLD_SHA}:${sec(NOW - replacedAgoMs)}`);
+  const stale = (over: Partial<OpsScreen> = {}) => scr({ lastBundleSha: OLD_SHA, lastBundleId: OLD_BUNDLE, ...over });
+  const grade = (screen: OpsScreen, h: ReturnType<typeof history>) =>
+    deriveScreenStatus({ screen, deployedSha: SHA, deployedBundleId: DEPLOYED_BUNDLE, deployedHistory: h, now: NOW });
+
+  it('replaced 3 hours ago (tonight is its window) → the row is just "Current"', () => {
+    const s = grade(stale(), history(3 * HOUR));
+    expect(s.key).toBe('current');
+    expect(s.needsAttention).toBe(false);
+  });
+
+  it('just under the 30 h allowance → still quiet', () => {
+    expect(grade(stale(), history(UPDATE_MISSED_AFTER_MS - MIN)).key).toBe('current');
+  });
+
+  it('replaced 2 days ago and still running → missed, in plain words, with the remedy', () => {
+    const s = grade(stale(), history(2 * 24 * HOUR));
+    expect(s.key).toBe('update-missed');
+    expect(s.label).toBe('Hasn’t taken the last player update');
+    expect(s.tone).toBe('warn');
+    expect(s.needsAttention).toBe(true);
+    expect(s.action).toBe('Resync');
+    expect(s.age).toBe('2d');
+    expect(s.detail).toMatch(/replaced 2 days ago/);
+    expect(s.messages?.detail?.values).toEqual({ unit: 'day', count: 2 });
+  });
+
+  it('a commit older than the whole history window is dated by the window — weeks-old stragglers stay visible', () => {
+    const s = grade(stale({ lastBundleSha: ANCIENT_SHA }), history(3 * HOUR, 21 * 24 * HOUR));
+    expect(s.key).toBe('update-missed');
+    expect(s.age).toBe('21d');
+  });
+
+  it('no history (a build that stamped none, or a deploy being re-read) → never a verdict', () => {
+    expect(grade(stale(), null).key).toBe('current');
+    expect(grade(stale({ lastBundleSha: ANCIENT_SHA }), history(3 * HOUR, null)).key).toBe('current');
+  });
+
+  it('a commit the window knows as CURRENT is never "older than the window"', () => {
+    // Bundle ids disagree (an input outside the walk), but the commit is the deployed one.
+    expect(grade(stale({ lastBundleSha: SHA }), history(5 * 24 * HOUR, 21 * 24 * HOUR)).key).toBe('current');
+  });
+
+  it('screen already on the deployed bundle → nothing, whatever the history says', () => {
+    expect(grade(scr({ lastBundleSha: OLD_SHA, lastBundleId: DEPLOYED_BUNDLE }), history(9 * 24 * HOUR)).key).toBe('current');
+  });
+
+  it('every real alarm still outranks it, and it outranks nothing it should not', () => {
+    const h = history(3 * 24 * HOUR);
+    expect(grade(stale({ status: 'OFFLINE', lastPingAt: new Date(NOW - 20 * MIN).toISOString() }), h).key).toBe('offline');
+    expect(grade(stale({ authState: 'REPAIR_REQUIRED' }), h).key).toBe('repair-required');
+    expect(grade(stale({ pendingRefreshAt: new Date(NOW - 10 * MIN).toISOString() }), h).key).toBe('content-behind');
+  });
+
+  it('the drawer: a waiting update is one calm line, a missed one warns', () => {
+    const waiting = deriveReportedContent(stale(), SHA, NOW, DEPLOYED_BUNDLE, null, history(3 * HOUR));
+    expect(waiting.app.state).toBe('updating');
+    expect(waiting.app.line).toMatch(/installs itself/);
+    const factsWaiting = deriveDeviceFacts(stale({ playerVersion: '1.1.66' }), waiting.app, NOW).find((f) => f.key === 'player');
+    expect(factsWaiting?.tone).toBeUndefined();
+
+    const missed = deriveReportedContent(stale(), SHA, NOW, DEPLOYED_BUNDLE, null, history(3 * 24 * HOUR));
+    expect(missed.app.state).toBe('missed');
+    const factsMissed = deriveDeviceFacts(stale({ playerVersion: '1.1.66' }), missed.app, NOW).find((f) => f.key === 'player');
+    expect(factsMissed?.tone).toBe('warn');
+  });
+
+  it('a fleet the day after a deploy: no row asks for anything', () => {
+    const ops = buildScreenOps({
+      screens: Array.from({ length: 21 }, (_, i) => stale({ id: `s${i}` })),
+      schedules: [],
+      playlists: [],
+      deployedSha: SHA,
+      deployedBundleId: DEPLOYED_BUNDLE,
+      deployedHistory: history(2 * HOUR),
+      now: NOW,
+    });
+    expect(ops.totals.attention).toBe(0);
+    expect(ops.rows.some((r) => r.status.key === 'update-missed')).toBe(false);
   });
 });

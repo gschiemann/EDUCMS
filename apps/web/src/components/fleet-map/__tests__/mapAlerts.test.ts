@@ -18,6 +18,7 @@ import {
 } from '@/components/dashboard/district/fleetCommand';
 import type { BuildDistrictRollupInput } from '@/components/dashboard/district/districtRollup';
 import type { OpsScreen } from '@/components/screens/v3/screenOps';
+import { parseBundleHistory, type BundleHistory } from '@/components/screens/bundleSkew';
 import {
   countPlace, emergencyGapOf, fromOpsScreen, matchesMapFilter, placeTone, summarizeMapAlerts,
   toMapAlertScreen, type MapPlace,
@@ -64,12 +65,12 @@ const SCREENS: FleetCommandScreen[] = [
   screen(HOU, 'Houston Mobile A-Frame', { lastBundleId: '2b8268744b51' }),
 ];
 
-function build(screens = SCREENS) {
+function build(screens = SCREENS, history: BundleHistory | null = null) {
   const fc = buildFleetCommand({
-    screens, deployedSha: DEPLOYED_SHA, deployedBundleId: DEPLOYED_BUNDLE, now: NOW,
+    screens, deployedSha: DEPLOYED_SHA, deployedBundleId: DEPLOYED_BUNDLE, history, now: NOW,
     rollupInput: { locations: [CLE, HOU], rootId: null, screens: screens as unknown as BuildDistrictRollupInput["screens"], readiness: null, approvals: null },
   });
-  const graded = screens.map((s) => toMapAlertScreen(s, DEPLOYED_SHA, DEPLOYED_BUNDLE, NOW));
+  const graded = screens.map((s) => toMapAlertScreen(s, DEPLOYED_SHA, DEPLOYED_BUNDLE, NOW, history));
   const places: MapPlace[] = fc.locations.map((row) => ({
     id: row.tenantId, name: row.name,
     screens: graded.filter((g) => screens.find((s) => s.id === g.id)?.sourceTenant?.id === row.tenantId),
@@ -95,7 +96,8 @@ describe('the fleet map has ONE grader', () => {
     expect(tiles.filter((t) => t === 'playing')).toHaveLength(2);
     expect(place.screens.find((s) => s.grade.state === 'behind')!.id).toBe('Video Wall');
     // The shared place counts.
-    expect([counts.playing, counts.behind, counts.appUpdating]).toEqual([2, 1, 2]);
+    // 2026-12-11: an older web build waiting for its window is not marked at all.
+    expect([counts.playing, counts.behind, counts.appUpdating]).toEqual([2, 1, 0]);
     // The chip and the ring.
     expect(matchesMapFilter(place, 'drift')).toBe(true);
     expect(placeTone(place)).toBe(locationTone(row));
@@ -107,11 +109,11 @@ describe('the fleet map has ONE grader', () => {
     const { fc, places, summary } = build();
     const row = fc.locations.find((r) => r.tenantId === 'hou')!;
     const place = places.find((p) => p.id === 'hou')!;
-    expect([row.screensPlaying, row.contentBehind, row.screensAppUpdating]).toEqual([8, 0, 7]);
+    expect([row.screensPlaying, row.contentBehind, row.screensAppUpdating]).toEqual([8, 0, 0]);
     expect(matchesMapFilter(place, 'drift')).toBe(false);
     expect(placeTone(place)).toBe('ok');
     expect(summary.playing).toBe(10);
-    expect(summary.appUpdating).toBe(9);
+    expect(summary.appUpdating).toBe(0);
     expect(summary.behind).toBe(1);
   });
 
@@ -183,5 +185,30 @@ describe('the fleet map has ONE grader', () => {
     // A screenless location's missing alert content is setup, not an alarm.
     expect(emergencyGapOf('NOT_CONFIGURED', false)).toBeNull();
     expect(emergencyGapOf('UNKNOWN', true)).toBeNull();
+  });
+});
+
+
+describe('only a MISSED web update marks a tile (2026-12-11)', () => {
+  const sec = (ms: number) => Math.floor(ms / 1000);
+  // Cleveland's two older builds were replaced three days ago; Houston runs the
+  // deployed commit (its bundle id differs, but the commit is current).
+  const history = parseBundleHistory(
+    `v1;${sec(NOW - 20 * 24 * HOUR)};${DEPLOYED_SHA}:0,583ccf14e927:${sec(NOW - 72 * HOUR)},6498d9f8ea4c:${sec(NOW - 72 * HOUR)}`,
+  );
+
+  it('Cleveland\'s two stragglers are counted, Houston stays quiet, and nothing becomes an alert', () => {
+    const { fc, places, summary } = build(SCREENS, history);
+    const cle = places.find((p) => p.id === 'cle')!;
+    expect(countPlace(cle.screens).appUpdating).toBe(2);
+    expect(fc.locations.find((r) => r.tenantId === 'hou')!.screensAppUpdating).toBe(0);
+    expect(summary.appUpdating).toBe(2);
+    expect(summary.behind).toBe(1); // the unconfirmed push, unchanged
+  });
+
+  it('replaced two hours ago → waiting for tonight, not marked', () => {
+    const recent = parseBundleHistory(`v1;${sec(NOW - 20 * 24 * HOUR)};${DEPLOYED_SHA}:0,583ccf14e927:${sec(NOW - 2 * HOUR)}`);
+    const g = gradeMapScreen(SCREENS[0], DEPLOYED_SHA, DEPLOYED_BUNDLE, NOW, recent);
+    expect(g).toMatchObject({ state: 'playing', appUpdating: false });
   });
 });
