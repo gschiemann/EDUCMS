@@ -435,6 +435,7 @@ import {
 } from './bootDiagnostics';
 // 2026-09-01 — LED poster canvas rule (NovaStar TB posters). See posterCanvas.ts.
 import { derivePosterCanvas, isPosterClassUserAgent, offersLedResize } from './posterCanvas';
+import { zoneBackgroundFillsBox } from '@/components/widgets/zone-background';
 import { EMPTY_PAGE_NAV, PREVIOUS_PAGE, navigatePage, resetPageNav, stillThereLeadMs, tapTargetForZone, type PageNav } from './touchPageHistory';
 // Display-capability self-report (2026-08-13). The last mile that makes the
 // fleet self-describing: without it the native probe is reachable only over
@@ -14419,7 +14420,9 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           if (zoneRules.length) {
             _cssChunks.push(`${_zoneSel} *:not(svg):not(svg *) { ${zoneRules.join('; ')} }`);
           }
-          const _zoneBg = _buildPlayerBgRule(cfg);
+          // A tap tile paints its own disc / pill (zone-background.ts), not
+          // the zone rectangle as well.
+          const _zoneBg = zoneBackgroundFillsBox(zone.widgetType, cfg) ? _buildPlayerBgRule(cfg) : null;
           if (_zoneBg) {
             _cssChunks.push(`${_zoneSel}, ${_zoneSel} *:not(svg):not(svg *) { ${_zoneBg} }`);
           }

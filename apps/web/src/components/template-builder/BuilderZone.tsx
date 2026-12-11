@@ -30,6 +30,7 @@ import { designSizeBodyStyle } from './canvas-scale';
 import { editorChromePx } from '@/components/widgets/editor-chrome';
 import { appZoneInfo } from '@/components/apps/app-zone';
 import { AppSetupCard } from '@/components/apps/AppSetupCard';
+import { zoneBackgroundFillsBox } from '@/components/widgets/zone-background';
 
 /**
  * setByPath — build a shallow-merge patch that updates a nested
@@ -662,7 +663,8 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
         // is preserved (themed glows survive). The same rule applied
         // to descendant `*` wins specificity over each themed panel's
         // inline `style={{ background: ... }}` because of !important.
-        const bgRule = buildBgRule(cfg);
+        // A tap tile paints its own disc / pill (zone-background.ts).
+        const bgRule = zoneBackgroundFillsBox(zone.widgetType, cfg) ? buildBgRule(cfg) : null;
         if (bgRule) {
           cssChunks.push(`${contentSel}, ${contentSel} *:not(svg):not(svg *) { ${bgRule}; background-image: none !important }`);
         }
