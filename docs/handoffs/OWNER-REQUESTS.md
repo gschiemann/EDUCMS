@@ -44,9 +44,11 @@ Status words: **open** (nobody on it) · **building** (an agent is on it; branch
 | Asked | Item | Status |
 |---|---|---|
 | 2026-12-11 | A scan rebrands the name and tagline too | live — #429 (deploy unverified at time of writing) |
-| 2026-12-11 | Name and tagline optional; blank means nothing on screens | building — `claude/branding-optional-name-tagline` |
+| 2026-12-11 | Name and tagline optional; blank means nothing on screens | in PR — `claude/branding-optional-name-tagline` |
 | 2026-12-11 | Kodak tenant still shows Herbalife branding | owed — rescan after #429 |
-| 2026-12-11 | Sign-in: email first, next page knows passkey vs password | in PR #432 |
+| 2026-12-11 | The scanned ACCENT colour is used nowhere in the dashboard — apply primary and accent across the whole tenant UI so it feels like the customer's own website | open |
+| 2026-12-11 | Logo-only brand: React widgets (LOGO v2, hallway) still show the name; menu-board scripts keep an empty box; boards change only after "Apply to templates" | open — follow-ups to `claude/branding-optional-name-tagline` |
+| 2026-12-11 | Sign-in: email first, next page knows passkey vs password | merged — #432 (deploy unverified) |
 | 2026-12-11 | Settings: one navigation instead of an overview page plus a different menu | building — `claude/settings-one-navigation` (Fable) |
 
 ## Touch kiosk
@@ -54,7 +56,7 @@ Status words: **open** (nobody on it) · **building** (an agent is on it; branch
 | Asked | Item | Status |
 |---|---|---|
 | 2026-12-11 | Fix all touch issues | live — #426, #428 |
-| 2026-12-11 | Fix everything the design review flagged | in PR #430 |
+| 2026-12-11 | Fix everything the design review flagged | merged — #430 (deploy unverified; bench drill owed) |
 | 2026-12-11 | "Larger text" removed (could not work without per-widget reflow) — a real version | open |
 | 2026-12-11 | Builder bottom bar on one row | building — `claude/builder-bar-one-row` |
 
@@ -66,5 +68,8 @@ Status words: **open** (nobody on it) · **building** (an agent is on it; branch
 - Earlier decisions still open: alert-rule changes, Houston schedule, photo booth and visitor sign-in, `CUSTOMER_ALERT_EMAILS_MODE`, hardware qualification.
 
 ## For the next session
+
+Paused on 2026-12-11 for a demo, with unpushed work in local worktrees (lost if the container is reclaimed — rebuild from this table): web player update status, screen drawer redesign, LED trust code and folded faces, URL refresh, zip upload, templates as slides, Settings one navigation, builder bottom bar.
+
 
 The branches above are open work. Each `building` branch ends in a pull request merged on green under the owner's standing approval ("merge everything as soon as it's green"); each agent writes its full report to `docs/handoffs/2026-12-11-<topic>.md` on its branch. Check `git ls-remote origin 'claude/*'` and the open pull requests against this table before starting anything new.
