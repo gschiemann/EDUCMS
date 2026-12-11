@@ -49,7 +49,7 @@ import { useMemo, useState, useEffect, type ReactNode } from 'react';
 import { Search, X, SlidersHorizontal, ChevronRight, RotateCcw, } from 'lucide-react';
 import { useDraggable } from '@dnd-kit/core';
 import { useTranslations } from 'next-intl';
-import { ComingSoonBadge } from './TouchEngageEditors';
+import { ComingSoonBadge } from './ComingSoon';
 import { isComingSoonVariant } from '@/components/widgets/v2/touchEngageStatus';
 import '@/components/widgets/variants-register'; // boot-time registration
 import {
