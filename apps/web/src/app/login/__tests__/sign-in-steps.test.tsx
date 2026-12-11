@@ -66,6 +66,19 @@ import LoginPage from '../page';
 import { useUIStore } from '@/store/ui-store';
 import { API_URL } from '@/lib/api-url';
 
+// Passwordless passkey sign-in is off by default (lib/passkey-sign-in-mode.ts:
+// the passkey is the step after the password). The describes that cover the
+// passwordless path it still keeps switch it on for their own tests.
+let mockPasswordlessPasskey = false;
+jest.mock('@/lib/passkey-sign-in-mode', () => ({
+  get PASSWORDLESS_PASSKEY_SIGN_IN() { return mockPasswordlessPasskey; },
+}));
+const withPasswordlessPasskey = () => {
+  beforeEach(() => { mockPasswordlessPasskey = true; });
+  afterEach(() => { mockPasswordlessPasskey = false; });
+};
+
+
 type Reply = { ok?: boolean; status?: number; body?: unknown; reject?: boolean; hang?: boolean };
 type Call = { url: string; body: Record<string, unknown> };
 
@@ -148,8 +161,9 @@ describe('STEP 1 — one field', () => {
 
     const email = screen.getByLabelText('Email');
     expect(email).toHaveAttribute('type', 'email');
-    // What makes the browser offer a passkey from this field's own autofill.
-    expect(email).toHaveAttribute('autocomplete', 'username webauthn');
+    // A plain username field: the browser is not asked to list passkeys here,
+    // because a passkey comes after the password (lib/passkey-sign-in-mode.ts).
+    expect(email).toHaveAttribute('autocomplete', 'username');
     expect(document.activeElement).toBe(email);
     expect(screen.getByRole('button', { name: /^Continue$/ })).toHaveAttribute('type', 'submit');
     expect(screen.getByRole('link', { name: 'Request info' })).toBeInTheDocument();
@@ -675,6 +689,7 @@ describe('EULA — as binding as before for a new browser, not repeated for a re
 
 // ───────────────────────────────────────────────────────────────────────
 describe('passkeys — from the email field, never in the way', () => {
+  withPasswordlessPasskey();
   const GET_OPTIONS = { challenge: 'Y2hhbGw', rpId: 'venue-os.app' };
   // A discoverable credential's assertion names its account by user handle.
   const ASSERTION = { id: 'cred-1', rawId: 'cred-1', type: 'public-key', response: { userHandle: userHandle('u1') } };
@@ -1037,7 +1052,27 @@ describe('reason=panic — the sign-in says it is for the emergency button', () 
 });
 
 // ─── "Sign in with a passkey" is a button you can see (2026-11-11) ─────────
+describe('a passkey is the step after the password, never a way round it', () => {
+  it('a returning, passkey-capable browser: no passkey autofill, no passkey button on step 1 or on the password step', async () => {
+    browserSupportsWebAuthnAutofill.mockResolvedValue(true);
+    const calls = mockFetchByPath({ '/auth/sign-in-options': NO_SSO });
+    await renderPage();
+
+    expect(screen.getByLabelText('Email')).toHaveAttribute('autocomplete', 'username');
+    expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).not.toBeInTheDocument();
+
+    await continueWith('ada@lincoln.edu');
+    expect(await screen.findByLabelText('Password')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).not.toBeInTheDocument();
+
+    // No passwordless ceremony was started or prepared.
+    expect(startAuthentication).not.toHaveBeenCalled();
+    expect(calls.some((c) => c.url.endsWith('/auth/passkeys/login/options'))).toBe(false);
+  });
+});
+
 describe('the passkey button — no password needed', () => {
+  withPasswordlessPasskey();
   const GET_OPTIONS = { challenge: 'Y2hhbGw', rpId: 'venue-os.app' };
   const ASSERTION = { id: 'cred-1', rawId: 'cred-1', type: 'public-key', response: { userHandle: userHandle('u1') } };
   const optionCalls = (calls: Call[]) => calls.filter((c) => c.url.endsWith('/auth/passkeys/login/options'));

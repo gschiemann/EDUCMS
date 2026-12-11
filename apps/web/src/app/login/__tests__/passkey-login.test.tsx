@@ -66,6 +66,19 @@ import LoginPage from '../page';
 import { useUIStore } from '@/store/ui-store';
 import { API_URL } from '@/lib/api-url';
 
+// Passwordless passkey sign-in is off by default (lib/passkey-sign-in-mode.ts:
+// the passkey is the step after the password). The describes that cover the
+// passwordless path it still keeps switch it on for their own tests.
+let mockPasswordlessPasskey = false;
+jest.mock('@/lib/passkey-sign-in-mode', () => ({
+  get PASSWORDLESS_PASSKEY_SIGN_IN() { return mockPasswordlessPasskey; },
+}));
+const withPasswordlessPasskey = () => {
+  beforeEach(() => { mockPasswordlessPasskey = true; });
+  afterEach(() => { mockPasswordlessPasskey = false; });
+};
+
+
 type Reply = { ok?: boolean; status?: number; body?: any };
 
 /** Route replies by exact URL suffix. */
@@ -333,6 +346,7 @@ describe('MFA step — passkey as the second factor', () => {
 // PASSWORDLESS
 // ───────────────────────────────────────────────────────────────────────
 describe('Sign-in form — passwordless passkey', () => {
+  withPasswordlessPasskey();
   it('signs in with no email and no password, honouring "Keep me signed in"', async () => {
     const calls = mockFetchByPath({
       '/auth/passkeys/login/options': { body: { options: GET_OPTIONS, challengeId: 'ch-9' } },
@@ -555,6 +569,7 @@ describe('Sign-in form — passwordless passkey', () => {
 // after the click event returns — before any promise could have settled —
 // the ceremony has already been called, and no new request was made.
 describe('passkey buttons start the ceremony inside the tap', () => {
+  withPasswordlessPasskey();
   /** Like mockFetchByPath, but a route may answer a SEQUENCE (last one repeats). */
   function mockFetchSeq(routes: Record<string, Reply | Reply[]>) {
     const calls: Array<{ url: string; body: Record<string, unknown> | undefined }> = [];
