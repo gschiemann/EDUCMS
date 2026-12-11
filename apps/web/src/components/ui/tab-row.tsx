@@ -70,7 +70,7 @@ export function fitTabs(widths: number[], room: number, moreWidth: number, activ
   return kept.length > 0 ? kept : [0];
 }
 
-const TAB_CLASS = 'shrink-0 min-h-11 flex items-center gap-1.5 whitespace-nowrap border-b-2 px-0.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500';
+const TAB_CLASS = 'shrink-0 min-h-11 flex items-center gap-1.5 whitespace-nowrap border-b-2 px-0.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tenant-accent-line';
 
 function TabContent<T extends string>({ tab }: { tab: TabRowTab<T> }) {
   return (
@@ -160,7 +160,7 @@ export function TabRow<T extends string>({ value, onChange, tabs, ariaLabel, tes
               onKeyDown={onKey}
               className={`${TAB_CLASS} ${
                 active
-                  ? 'border-indigo-600 text-slate-900 font-semibold'
+                  ? 'border-tenant-accent-line text-slate-900 font-semibold'
                   : 'border-transparent text-slate-500 hover:text-slate-800 font-medium'
               }`}
             >
@@ -215,7 +215,7 @@ export function TabRow<T extends string>({ value, onChange, tabs, ariaLabel, tes
               >
                 <span className="flex-1 min-w-0 truncate">{tab.icon}{tab.label}</span>
                 {tab.count != null && <span className="text-xs tabular-nums text-slate-400">{tab.count}</span>}
-                {tab.key === value && <Check className="w-3.5 h-3.5 text-indigo-600" aria-hidden />}
+                {tab.key === value && <Check className="w-3.5 h-3.5 text-tenant-accent-text" aria-hidden />}
               </button>
             );
           })}
