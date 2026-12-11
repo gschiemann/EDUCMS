@@ -4,6 +4,7 @@ import { DEFAULT_GRID_SIZE, MIN_ZONE_SIZE, widgetLabel } from './constants';
 import { startPage, zonesAfterPageDelete } from './pages';
 import { resolveDropSize } from './drop-sizes';
 import { naturalMediaSize, type MediaDimensions } from './media-sizing';
+import { nameAfterEdit, nameFollowsLabel, nameForNewZone } from './zone-naming';
 
 const HISTORY_LIMIT = 50;
 
@@ -341,6 +342,17 @@ interface BuilderState {
   cancelTransaction(): void;
 }
 
+/**
+ * A Button's name follows its label until the operator renames it
+ * (zone-naming.ts). Keeps object identity when nothing changes, which the
+ * no-op checks in updateZones rely on.
+ */
+function withFollowedName(before: Zone, after: Zone): Zone {
+  if (after === before) return after;
+  const name = nameAfterEdit(before, after);
+  return name === after.name ? after : { ...after, name };
+}
+
 function snapshot(state: Pick<BuilderState, 'zones' | 'meta' | 'isTouchEnabled' | 'idleResetMs'>): HistoryEntry {
   return {
     zones: state.zones.map(z => ({ ...z })),
@@ -601,6 +613,7 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     const looksAuto =
       zone.widgetType === 'EMPTY' ||
       !zone.name ||
+      nameFollowsLabel(zone) ||
       new RegExp(`^${autoName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\d+$`).test(zone.name);
     const index = prev.zones.findIndex((z) => z.id === id) + 1;
     // 2026-12-02 — a button is not a full-screen thing. Filling the seeded
@@ -622,7 +635,7 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
             ...z,
             ...box,
             widgetType: canonical,
-            name: looksAuto ? `${widgetLabel(canonical)} ${index}` : z.name,
+            name: looksAuto ? nameForNewZone(canonical, { ...seedDefaultConfig(widgetType), ...(variantConfig || {}) }, index) : z.name,
             // The SAME seeds addZone uses, then the variant's own config, then
             // the variant id last so it can never be shadowed.
             defaultConfig: {
@@ -857,7 +870,9 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
 
     const next: Zone = clampZone({
       id,
-      name: `${widgetLabel(widgetType)} ${zones.length + 1}`,
+      // A Button is named after its label ("Lunch menu"), every other widget
+      // "<Type> <n>" as before — see zone-naming.ts.
+      name: nameForNewZone(canonical, seedDefaultConfig(widgetType), zones.length + 1),
       widgetType: canonical,
       x,
       y,
@@ -995,7 +1010,7 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
 
   updateZone: (id, patch, commit = false) => {
     const prev = get();
-    const zones = prev.zones.map(z => z.id === id ? clampZone({ ...z, ...patch }) : z);
+    const zones = prev.zones.map(z => z.id === id ? withFollowedName(z, clampZone({ ...z, ...patch })) : z);
     const base: Partial<BuilderState> = { zones, isDirty: true, future: [] };
     // A2 — a commit=true call inside an already-open transaction (e.g. a
     // continuous typing burst — the field called beginTransaction() once
@@ -1021,7 +1036,7 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
   updateZones: (ids, patcher, commit = false) => {
     const prev = get();
     const idSet = new Set(ids);
-    const zones = prev.zones.map(z => idSet.has(z.id) ? applyBulkPatch(z, patcher(z)) : z);
+    const zones = prev.zones.map(z => idSet.has(z.id) ? withFollowedName(z, applyBulkPatch(z, patcher(z))) : z);
     // M0-7 — a bulk edit that changed NOTHING (every targeted zone was
     // locked and the patch was pure geometry) must not dirty the template,
     // burn a history slot, or clear the redo stack. applyBulkPatch returns

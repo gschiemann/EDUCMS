@@ -180,7 +180,7 @@ describe('the "Touch Button" and "Touch Menu" tiles are real widgets, not hotspo
     const id = useBuilderStore.getState().addZone('TOUCH_BUTTON', undefined, resolveDropSize('TOUCH_BUTTON', 'touch-button-basic'));
     const s = useBuilderStore.getState();
     const z = s.zones.find((x) => x.id === id)!;
-    expect(z).toMatchObject({ widgetType: 'TOUCH_BUTTON', name: 'Button 1', width: 40, height: 10, defaultConfig: { label: 'Button' } });
+    expect(z).toMatchObject({ widgetType: 'TOUCH_BUTTON', name: 'Button', width: 40, height: 10, defaultConfig: { label: 'Button' } });
     expect(s.isTouchEnabled).toBe(true);
     // …and the store can tell that touch was switched on HERE, which is what
     // lets the builder make the Home page (usePages) without ever doing so
