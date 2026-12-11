@@ -4169,7 +4169,25 @@
     "footerShowing": "显示 {total} 个素材中的 {loaded} 个",
     "footerSoFar": "目前已加载 {count} 个素材",
     "footerMatch": "{count} 个符合当前筛选",
-    "loadingMore": "正在加载…"
+    "loadingMore": "正在加载…",
+    "zipImport": {
+      "unpacking": "正在解压 {name}…",
+      "summary": "已添加 {added} 个文件 · 已跳过 {skipped} 个",
+      "more": "…另有 {count} 个",
+      "failed": "无法解压该 zip 文件，其中的内容均未上传。",
+      "reasons": {
+        "unsafe-path": "路径不安全",
+        "nested-zip": "zip 中嵌套的 zip",
+        "unsupported": "不支持的文件类型",
+        "empty": "空文件",
+        "too-large": "文件过大",
+        "too-many": "单个 zip 超过 200 个文件",
+        "total-cap": "zip 解压后超过 2 GB",
+        "unreadable": "无法读取",
+        "archive-too-large": "zip 大于 500 MB",
+        "folder-failed": "无法创建其文件夹"
+      }
+    }
   },
   "playlistsPage": {
     "title": "播放列表",
