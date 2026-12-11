@@ -61,6 +61,19 @@ import {
   PASSKEY_OFFER_SNOOZE_KEY,
 } from '@/lib/passkey-offer';
 
+// Passwordless passkey sign-in is off by default (lib/passkey-sign-in-mode.ts:
+// the passkey is the step after the password). The describes that cover the
+// passwordless path it still keeps switch it on for their own tests.
+let mockPasswordlessPasskey = false;
+jest.mock('@/lib/passkey-sign-in-mode', () => ({
+  get PASSWORDLESS_PASSKEY_SIGN_IN() { return mockPasswordlessPasskey; },
+}));
+const withPasswordlessPasskey = () => {
+  beforeEach(() => { mockPasswordlessPasskey = true; });
+  afterEach(() => { mockPasswordlessPasskey = false; });
+};
+
+
 type Reply = { ok?: boolean; status?: number; body?: unknown; reject?: boolean };
 type Call = { url: string; body: unknown; headers: Record<string, string> };
 
@@ -465,6 +478,7 @@ describe('no offer — straight to the dashboard, exactly as before', () => {
 
 // ───────────────────────────────────────────────────────────────────────
 describe('"Sign in with a passkey" on a device that has none', () => {
+  withPasswordlessPasskey();
   const GET_OPTIONS = { challenge: 'Y2hhbGw', rpId: 'venue-os.app' };
 
   it('no red banner — a calm hint that points at the password and promises the walk-through', async () => {

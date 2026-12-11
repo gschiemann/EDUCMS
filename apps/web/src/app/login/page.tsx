@@ -39,6 +39,7 @@ import {
   type PasskeyPhoneKind,
 } from '@/lib/passkeys';
 import { passkeyRememberedOnDevice, rememberPasskeyOnDevice } from '@/lib/passkey-on-device';
+import { PASSWORDLESS_PASSKEY_SIGN_IN } from '@/lib/passkey-sign-in-mode';
 import {
   PASSKEY_OPTIONS_MAX_AGE_MS,
   createPasskeyOptionsCache,
@@ -1652,14 +1653,16 @@ function LoginContent() {
   // starting on this page load — a diagnostic switch for a Safari passkey
   // set-up that hung on the required 2-step screen (2026-10-05).
   const autofillOff = searchParams.get('autofill') === 'off';
-  const conditionalArmed = onEmailStep && conditionalAvailable === true && eulaOnDevice && !autofillOff;
+  // A passkey is the step after the password, not a way round it
+  // (lib/passkey-sign-in-mode.ts): no autofill request, no passwordless button.
+  const conditionalArmed = PASSWORDLESS_PASSKEY_SIGN_IN && onEmailStep && conditionalAvailable === true && eulaOnDevice && !autofillOff;
   useEffect(() => { conditionalArmedRef.current = conditionalArmed; });
   /** The password form of step 2 is on screen (not the single-sign-on choice). */
   const onPasswordStep = step.name === 'method' && (!step.sso || step.passwordOpen) && !manualSso && signInFormShowing;
   /** Step 1 shows the passkey button: a capable browser that has accepted the agreement. */
-  const passkeyButtonOnEmailStep = onEmailStep && passkeyCapable && eulaOnDevice;
+  const passkeyButtonOnEmailStep = PASSWORDLESS_PASSKEY_SIGN_IN && onEmailStep && passkeyCapable && eulaOnDevice;
   /** The password step shows it too (its own EULA checkbox is the gate there). */
-  const passkeyButtonOnPasswordStep = onPasswordStep && passkeyCapable;
+  const passkeyButtonOnPasswordStep = PASSWORDLESS_PASSKEY_SIGN_IN && onPasswordStep && passkeyCapable;
   // The "Sign in with a passkey" button needs its options IN HAND when it is
   // tapped (the Safari user-gesture rule, as for the second-factor button).
   //  • Where the browser has passkey autofill, the email field's pending
@@ -1672,7 +1675,7 @@ function LoginContent() {
   const emailOrChecking = (step.name === 'email' || step.name === 'checking') && !manualSso && signInFormShowing;
   usePasskeyOptionsPrefetch(
     passwordlessPasskeyOpts,
-    passkeyCapable && conditionalAvailable === false && ((emailOrChecking && eulaOnDevice) || passkeyButtonOnPasswordStep)
+    PASSWORDLESS_PASSKEY_SIGN_IN && passkeyCapable && conditionalAvailable === false && ((emailOrChecking && eulaOnDevice) || passkeyButtonOnPasswordStep)
       ? PASSWORDLESS_KEY
       : null,
   );
@@ -3150,7 +3153,7 @@ function LoginContent() {
                   required
                   autoFocus
                   maxLength={254}
-                  autoComplete="username webauthn"
+                  autoComplete={PASSWORDLESS_PASSKEY_SIGN_IN ? 'username webauthn' : 'username'}
                   autoCapitalize="none"
                   spellCheck={false}
                   placeholder={t('emailPlaceholder')}
@@ -3183,7 +3186,7 @@ function LoginContent() {
                   explainer box — the post-sign-in offer is what teaches
                   people to set a passkey up. Not rendered until this browser
                   has accepted the EULA (step 1 has no checkbox to tick). */}
-              {passkeyCapable && eulaOnDevice && (
+              {PASSWORDLESS_PASSKEY_SIGN_IN && passkeyCapable && eulaOnDevice && (
                 <button
                   type="button"
                   onClick={() => void handlePasswordlessPasskey()}
@@ -3341,8 +3344,9 @@ function LoginContent() {
               {/* No password needed: the same passkey button as step 1, for
                   the person who typed their email and pressed Continue. It
                   follows the "Keep me signed in" box above and the EULA box
-                  (the handler refuses without it). */}
-              {passkeyCapable && (
+                  (the handler refuses without it). Off while a passkey is
+                  only the step after the password (lib/passkey-sign-in-mode.ts). */}
+              {passkeyButtonOnPasswordStep && (
                 <>
                   <button
                     type="button"
