@@ -9481,7 +9481,9 @@
     "revealUnnamed": "Widget sin nombre",
     "roomsHelp": "Cada fila es una sala que se puede buscar. La ubicación es la línea que aparece junto al nombre. Un toque también puede mostrar un widget que ocultaste en esta plantilla, como un plano de la planta.",
     "hotspotsHelp": "Cada marcador se sitúa en una posición x / y (0–100 % del mapa). Un toque también puede mostrar un widget que ocultaste en esta plantilla, como unas indicaciones.",
-    "arrowKeyHint": "Consejo: las teclas de flecha mueven el widget seleccionado. Mantén Mayús para pasos más grandes y Alt para pasos más pequeños."
+    "arrowKeyHint": "Consejo: las teclas de flecha mueven el widget seleccionado. Mantén Mayús para pasos más grandes y Alt para pasos más pequeños.",
+    "pairReturnBody": "Vincula tu pantalla aquí. En cuanto esté vinculada, te llevamos de vuelta para terminar de poner tu plantilla en ella.",
+    "pairReturnBack": "Volver sin vincular"
   },
   "pairPhone": {
     "title": "Vincular una pantalla",

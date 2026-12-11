@@ -32,6 +32,7 @@ import { Step3Screens, Step4Publish } from '@/components/playlists/PlaylistCreat
 import { publicationOptimizationNotice } from '@/components/playlists/publish-media-notice';
 import { useCreateSchedule, useUpdateSchedule, useSetScreenFaceMode } from '@/hooks/use-api';
 import { askScreenConflicts } from './conflictPrompt';
+import { addScreensReturnPath, pairThenReturnHref } from '@/lib/pair-return';
 import {
   describeScreenConflicts,
   findScreenConflicts,
@@ -371,7 +372,14 @@ export function AddScreensDialog({
           <p className="text-sm font-bold text-slate-800">{tTouch('noScreensTitle')}</p>
           <p className="text-sm text-slate-500 max-w-sm mx-auto">{tTouch('noScreensBody')}</p>
           <a
-            href={`/${routeParams?.schoolId || (typeof window !== 'undefined' ? window.location.pathname.split('/')[1] || '' : '')}/screens`}
+            // 2026-12-11 — comes back here (screen picker open) once a screen
+            // is paired, to finish what "Put on a screen" started.
+            href={(() => {
+              const school = routeParams?.schoolId || (typeof window !== 'undefined' ? window.location.pathname.split('/')[1] || '' : '');
+              return typeof window !== 'undefined'
+                ? pairThenReturnHref(school, addScreensReturnPath(window.location.pathname))
+                : `/${school}/screens`;
+            })()}
             className="inline-flex items-center px-4 py-2 text-sm font-bold rounded-lg text-white"
             style={{ background: 'var(--brand-primary, #3515E8)' }}
           >

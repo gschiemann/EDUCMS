@@ -9481,7 +9481,9 @@
     "revealUnnamed": "Unnamed widget",
     "roomsHelp": "Each row is one searchable room. Location is the line shown beside the name. A tap can also show a widget you hid on this template, such as a floor map.",
     "hotspotsHelp": "Each pin sits at an x / y position (0–100% of the map). A tap can also show a widget you hid on this template, such as directions.",
-    "arrowKeyHint": "Tip: the arrow keys move the selected widget. Hold Shift for bigger steps, Alt for smaller ones."
+    "arrowKeyHint": "Tip: the arrow keys move the selected widget. Hold Shift for bigger steps, Alt for smaller ones.",
+    "pairReturnBody": "Pair your screen here. Once it is paired, we take you back to finish putting your template on it.",
+    "pairReturnBack": "Back without pairing"
   },
   "pairPhone": {
     "title": "Pair a Screen",
