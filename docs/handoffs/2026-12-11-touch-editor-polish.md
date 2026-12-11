@@ -71,3 +71,14 @@ Every new string is in en, es and zh.
 ## Rollback
 
 Revert the commits. There is no stored data change. The only thing saved differently is when a blank board's placeholder page assignment is saved: with the first save, not on open.
+
+## Independent review (same day)
+
+- 16fead86c — `?pair=1` opened the pair dialog for any role; a CONTRIBUTOR got a dialog the API answers
+  with 403. It now opens only under the page's own pair gate (admin roles, not company view), and other
+  roles see a banner that says an admin pairs screens, with the way back. Red→green in ScreensPageSwitch.
+- 2d5b3562c — the "Live on N screens" tooltip said the screens are showing the template; the count is
+  schedule eligibility (the gallery's "Active"), so it now says their schedule plays it now.
+- Left as is, noted: a blank board opened and left without saving keeps its Home page on the server but
+  the placeholder's page assignment is not saved, so on reopen the placeholder is shared across pages.
+  The "Start another way" label in the create flow is English-only, like the rest of that file.
