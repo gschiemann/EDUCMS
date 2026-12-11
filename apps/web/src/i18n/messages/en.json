@@ -8996,7 +8996,8 @@
     "identity": {
       "title": "Name & tagline",
       "namePlaceholder": "Display name",
-      "taglinePlaceholder": "Tagline (shown on the sign-in page)"
+      "taglinePlaceholder": "Tagline (shown on the sign-in page)",
+      "blankHint": "Leave blank to show no name or tagline on your screens."
     },
     "apply": {
       "title": "Apply brand to templates",

@@ -254,6 +254,18 @@ export function scannedIdentityValue(
   const next = typeof scanned === 'string' ? scanned.trim() : '';
   return next || current;
 }
+/**
+ * What the adopt payload (and the live preview) carry for the name or
+ * tagline: the field as the operator left it, trimmed. An EMPTY field is a
+ * choice — "no tagline on my screens" (owner, 2026-12-11: "it doesn't allow
+ * me to not have one") — so it is sent as '' and never refilled from the
+ * scan. The scan already proposed its value into the field
+ * (scannedIdentityValue); clearing the box afterwards is the operator's
+ * answer.
+ */
+export function adoptedIdentityValue(field: string | null | undefined): string {
+  return typeof field === 'string' ? field.trim() : '';
+}
 function placeholderForVertical(vertical?: string | null): string {
   const key = (vertical || 'K12').toUpperCase();
   return PLACEHOLDER_BY_VERTICAL[key] || 'https://www.yourwebsite.com';
@@ -546,8 +558,8 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
       const manualUrl = manualLogoUrl.trim();
       const payload: Record<string, unknown> = {
         ...preview,
-        displayName: displayName || preview.displayName,
-        tagline: tagline || preview.tagline,
+        displayName: adoptedIdentityValue(displayName),
+        tagline: adoptedIdentityValue(tagline),
         // The backdrop rides INSIDE the palette Json — a new key on an
         // existing column, so there is no schema migration. The server
         // re-validates it against the enum before persisting.
@@ -631,8 +643,8 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
     const chosen = preview.logos[selectedLogoIdx];
     const manualUrl = manualLogoUrl.trim();
     return {
-      displayName: displayName || preview.displayName,
-      tagline: tagline || preview.tagline,
+      displayName: adoptedIdentityValue(displayName),
+      tagline: adoptedIdentityValue(tagline),
       palette: { ...(derivedPalette || {}), ...(logoBackground ? { logoBackground } : {}) },
       logoBackground: logoBackground ?? undefined,
       // The preview must show the logo the operator will ACTUALLY get —
@@ -982,8 +994,11 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
             <Card className="p-4 space-y-3">
               <div className="text-sm font-medium">{t('identity.title')}</div>
               <div className="space-y-2">
-                <Input value={displayName} onChange={(e) => { nameTypedRef.current = true; setDisplayName(e.target.value); }} placeholder={t('identity.namePlaceholder')} />
-                <Input value={tagline} onChange={(e) => { taglineTypedRef.current = true; setTagline(e.target.value); }} placeholder={t('identity.taglinePlaceholder')} />
+                {/* Clearing a box counts as typing: an empty name or tagline
+                    is saved as "none", never refilled from the scan. */}
+                <Input value={displayName} onChange={(e) => { nameTypedRef.current = true; setDisplayName(e.target.value); }} placeholder={t('identity.namePlaceholder')} aria-describedby="brand-identity-blank-hint" />
+                <Input value={tagline} onChange={(e) => { taglineTypedRef.current = true; setTagline(e.target.value); }} placeholder={t('identity.taglinePlaceholder')} aria-describedby="brand-identity-blank-hint" />
+                <p id="brand-identity-blank-hint" className="text-xs text-slate-500">{t('identity.blankHint')}</p>
               </div>
             </Card>
 

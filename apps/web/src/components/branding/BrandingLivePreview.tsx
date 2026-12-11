@@ -215,8 +215,10 @@ export function BrandingLivePreview({ branding }: BrandingLivePreviewProps) {
                 {/* 2026-05-25 — vertical-neutral default. The old
                     "Your district signage at a glance" was K-12-
                     specific copy bleeding into a Sports tenant
-                    preview. */}
-                {branding?.tagline || t('defaultTagline')}
+                    preview. An EMPTY tagline is the operator's choice of
+                    none (2026-12-11), so only a never-set one (null) shows
+                    the sample line. */}
+                {branding?.tagline ?? t('defaultTagline')}
               </div>
             </div>
             <div className="flex items-center gap-2">
