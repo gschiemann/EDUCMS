@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { Zone, HistoryEntry, TemplateScene, BoardMediaField } from './types';
 import { DEFAULT_GRID_SIZE, MIN_ZONE_SIZE, widgetLabel } from './constants';
 import { startPage, zonesAfterPageDelete } from './pages';
+import { placeInFreeSpace } from './free-space';
 import { resolveDropSize } from './drop-sizes';
 import { naturalMediaSize, type MediaDimensions } from './media-sizing';
 import { nameAfterEdit, nameFollowsLabel, nameForNewZone } from './zone-naming';
@@ -883,6 +884,18 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     if (touchSize && dropAt) {
       x = Math.max(0, Math.min(100 - finalW, dropAt.x - finalW / 2));
       y = Math.max(0, Math.min(100 - finalH, dropAt.y - finalH / 2));
+    }
+    // 2026-12-11 — no drop point (a palette click): the widget goes into the
+    // largest free rectangle on the page being edited that fits it, so it
+    // does not land on top of one already there. The row-by-row placement
+    // above is kept for a page with no room left. The placeholder (EMPTY) is
+    // not an obstacle: it is a slot meant to be covered.
+    if (!dropAt) {
+      const onPage = activeSceneId
+        ? zones.filter((z) => !z.sceneId || z.sceneId === activeSceneId)
+        : zones;
+      const spot = placeInFreeSpace(onPage.filter((z) => z.widgetType !== 'EMPTY'), finalW, finalH);
+      if (spot) { x = spot.x; y = spot.y; }
     }
 
     const next: Zone = clampZone({
