@@ -9474,7 +9474,14 @@
     "putOnScreen": "Poner en una pantalla",
     "putOnScreenSavesFirst": "Poner en una pantalla. Primero se guardan tus cambios.",
     "liveOnScreens": "{count, plural, one {En vivo en # pantalla} other {En vivo en # pantallas}}",
-    "liveOnScreensHint": "Pantallas que muestran esta plantilla ahora mismo. Al guardar, se actualizan."
+    "liveOnScreensHint": "Pantallas que muestran esta plantilla ahora mismo. Al guardar, se actualizan.",
+    "revealLabel": "Mostrar un widget al tocar (opcional)",
+    "revealNone": "Nada",
+    "revealMissing": "Ya no está en esta plantilla ({id})",
+    "revealUnnamed": "Widget sin nombre",
+    "roomsHelp": "Cada fila es una sala que se puede buscar. La ubicación es la línea que aparece junto al nombre. Un toque también puede mostrar un widget que ocultaste en esta plantilla, como un plano de la planta.",
+    "hotspotsHelp": "Cada marcador se sitúa en una posición x / y (0–100 % del mapa). Un toque también puede mostrar un widget que ocultaste en esta plantilla, como unas indicaciones.",
+    "arrowKeyHint": "Consejo: las teclas de flecha mueven el widget seleccionado. Mantén Mayús para pasos más grandes y Alt para pasos más pequeños."
   },
   "pairPhone": {
     "title": "Vincular una pantalla",

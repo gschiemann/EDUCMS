@@ -34,6 +34,8 @@ import { DndContext, PointerSensor, KeyboardSensor, closestCenter, useSensor, us
 import { SortableContext, verticalListSortingStrategy, sortableKeyboardCoordinates, useSortable, arrayMove } from '@dnd-kit/sortable';
 import { CSS as DndCSS } from '@dnd-kit/utilities';
 import { useBuilderStore } from './useBuilderStore';
+import { revealTargetOptions } from './reveal-targets';
+import { ArrowKeyHint } from './ArrowKeyHint';
 import { MakeItLive } from './MakeItLive';
 import { fitHeightGeometry } from './zone-geometry';
 import { mediaSourcePatch } from './media-source';
@@ -1193,6 +1195,8 @@ export function PropertiesPanel() {
           via the action dispatcher. Backward-compatible with legacy
           `navigate / show / url` shapes. */}
       <TapActionEditor zone={zone} updateZone={updateZone} />
+
+      <ArrowKeyHint />
 
       {/* Geometry — collapsed by default. Operator can drag-resize on
           the canvas for 99% of cases; this section is for the rare
@@ -7012,22 +7016,32 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       break;
     }
     case 'ROOM_FINDER': {
+      // 2026-12-11 — "Map zone id (optional)" was a free-text internal id; it
+      // is now a pick-list of this template's widgets by name (reveal-targets.ts).
+      const roomRows: Array<Record<string, unknown>> = Array.isArray(cfg.rooms) ? cfg.rooms : [];
+      const roomReveal = revealTargetOptions(useBuilderStore.getState().zones, zone.id, roomRows.map((r) => r?.mapZoneId), {
+        none: tTouch('revealNone'), missing: (id) => tTouch('revealMissing', { id }), unnamed: tTouch('revealUnnamed'),
+      });
       fields.push(<TextField key="title" label="Title" value={cfg.title || ''} placeholder="Find a room" onChange={(v) => setField({ title: v })} />);
-      fields.push(<ListItemsEditor key="rooms" label="Rooms" itemNoun="room" help="Each row is one searchable room. Location is the line shown beside the name." value={cfg.rooms} onChange={(v) => setField({ rooms: v })} newItem={{ name: '', location: '', mapZoneId: '' }} fields={[
+      fields.push(<ListItemsEditor key="rooms" label="Rooms" itemNoun="room" help={tTouch('roomsHelp')} value={cfg.rooms} onChange={(v) => setField({ rooms: v })} newItem={{ name: '', location: '', mapZoneId: '' }} fields={[
         { key: 'name', label: 'Room / teacher', type: 'text', placeholder: 'Room 204 — Ms. Chen' },
         { key: 'location', label: 'Location', type: 'text', placeholder: '2nd floor, B wing' },
-        { key: 'mapZoneId', label: 'Map zone id (optional)', type: 'text', placeholder: 'zone id to reveal on select' },
+        { key: 'mapZoneId', label: tTouch('revealLabel'), type: 'select', options: roomReveal },
       ]} />);
       break;
     }
     case 'WAYFINDING_MAP': {
+      const pinRows: Array<Record<string, unknown>> = Array.isArray(cfg.hotspots) ? cfg.hotspots : [];
+      const pinReveal = revealTargetOptions(useBuilderStore.getState().zones, zone.id, pinRows.map((r) => r?.roomId), {
+        none: tTouch('revealNone'), missing: (id) => tTouch('revealMissing', { id }), unnamed: tTouch('revealUnnamed'),
+      });
       fields.push(<AssetPickerField key="mapImageUrl" label="Map image" kind="image" value={cfg.mapImageUrl || ''} onChange={(v) => setField({ mapImageUrl: v })} />);
       fields.push(<TextField key="alt" label="Map alt text (for screen readers)" value={cfg.alt || ''} placeholder="Wayfinding map" onChange={(v) => setField({ alt: v })} />);
-      fields.push(<ListItemsEditor key="hotspots" label="Hotspots" itemNoun="hotspot" help="Each pin sits at an x / y position (0–100% of the map). Optional map zone id reveals a zone when tapped." value={cfg.hotspots} onChange={(v) => setField({ hotspots: v })} newItem={{ label: '', x: 50, y: 50, roomId: '' }} fields={[
+      fields.push(<ListItemsEditor key="hotspots" label="Hotspots" itemNoun="hotspot" help={tTouch('hotspotsHelp')} value={cfg.hotspots} onChange={(v) => setField({ hotspots: v })} newItem={{ label: '', x: 50, y: 50, roomId: '' }} fields={[
         { key: 'label', label: 'Label', type: 'text', placeholder: 'Main office' },
         { key: 'x', label: 'X (0–100%)', type: 'number', placeholder: '50' },
         { key: 'y', label: 'Y (0–100%)', type: 'number', placeholder: '50' },
-        { key: 'roomId', label: 'Map zone id (optional)', type: 'text' },
+        { key: 'roomId', label: tTouch('revealLabel'), type: 'select', options: pinReveal },
       ]} />);
       break;
     }
