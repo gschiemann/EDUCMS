@@ -228,9 +228,9 @@ export const DOWNLOAD_COPY_EN = {
   'screens.contentState.syncingEvidence': 'Update sent — waiting for the screen to confirm',
   'screens.contentState.syncingDetail':
     'Waiting for the screen to confirm your update — usually a few seconds.',
-  'screens.contentState.needsRepair': 'Device can’t report (needs re-pair)',
+  'screens.contentState.needsRepair': 'Can’t report until verified',
   'screens.contentState.needsRepairDetail':
-    'The server refused this screen’s credential, so it cannot report what it is showing. Open Actions and tap Restore trust.',
+    'The server can’t accept this screen’s reports until it is verified, so it cannot report what it is showing. Open it and tap Verify this screen.',
   'screens.contentState.game': 'Game: {game}',
   'screens.contentState.gameDetail':
     'A live game is assigned to this screen, so it shows the game instead of its scheduled playlist.',

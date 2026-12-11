@@ -51,6 +51,14 @@ function screenRow(over: Partial<OpsScreen> = {}) {
 }
 
 function renderDrawer(row: ReturnType<typeof screenRow>, canControl = true) {
+  const r = mountDrawer(row, canControl);
+  // Settings → Basics → "Address and time zone": the picker shows only once
+  // the row is tapped (2026-12-11).
+  fireEvent.click(within(rtl.getByTestId('basics-address')).getByRole('button', { expanded: false }));
+  return r;
+}
+
+function mountDrawer(row: ReturnType<typeof screenRow>, canControl: boolean) {
   const qc = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>

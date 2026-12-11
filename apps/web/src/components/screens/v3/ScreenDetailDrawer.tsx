@@ -4,21 +4,28 @@
  * ScreenDetailDrawer — the v3 detail surface (handoff §10).
  *
  * The list finds the problem; THIS explains the evidence and offers the
- * safest next action. Three tabs only — Overview / Actions / History — and
- * every deeper diagnostic lives inside one of them rather than becoming a
- * fourth, fifth and sixth top-level tab.
+ * safest next action. Three tabs only — Overview / Settings (key `actions`) /
+ * History.
+ *
+ * ── 2026-12-11 redesign (the owner's approved mock-up) ──────────────────
+ *   Overview answers "is it OK, what is it playing, what do I do":
+ *     • ONE status sentence in the header (the green "Online" and the amber
+ *       banner used to sit one above the other);
+ *     • a "Needs you" card with ONE button for the most urgent thing
+ *       (`nextAction.ts`: verify > storage full > update waiting for a tap >
+ *       setup); the rest are one quiet line linking to their Settings row;
+ *     • "Playing" — today's content card;
+ *     • four health facts (Connection, Verified, Content, Picture), each the
+ *       screen's own report.
+ *   Settings holds what an operator changes, in four groups: Basics, Screen,
+ *   App and setup, and Support tools (closed by default), then Remove.
  *
  * ── What it will and will not claim (§15) ────────────────────────────
- *   • "Playing now" is what the PLAYER said, matched against the schedule
- *     (`deriveReportedContent`): "Playing <name>" only when the player's own
- *     render proof names the scheduled content, "a playlist" when it cannot
- *     be matched, and a plain "as reported by the player" line under both
- *     cards. It is never dressed up as a capture, and the Scheduled
- *     thumbnail is always labelled as what you scheduled.
- *   • Delivery and resync status live in that same Content card. A command
- *     acknowledgement is distinct from proof of the scheduled content, but
- *     never gets its own indefinite spinner. The reported content detail
- *     continues to explain missing or stale confirmation.
+ *   • "Playing" is what the PLAYER said, matched against the schedule
+ *     (`deriveReportedContent`), never dressed up as a capture; the
+ *     thumbnail is always what you scheduled.
+ *   • Delivery and resync status live in that same card. A command
+ *     acknowledgement is distinct from proof of the scheduled content.
  *
  * Dashboard surface (not player/widget), so CSS gap is fine. No backdrop
  * blur anywhere — a solid scrim reads the same and costs nothing on every
@@ -27,17 +34,12 @@
 
 import dynamic from 'next/dynamic';
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
-import {
-  AlertTriangle, ArrowRight, ChevronDown, ChevronRight,
-  ExternalLink, Loader2, Monitor, Moon, RefreshCw, Settings2, ShieldCheck, Trash2, Wifi, WifiOff, X,
-} from 'lucide-react';
+import { ChevronDown, Loader2, Moon, RefreshCw, Trash2, X } from 'lucide-react';
 import { useOverlayLock } from '@/hooks/use-overlay-lock';
-import { apiFetch } from '@/lib/api-client';
 import {
-  useDeleteScreen, useForceApkUpdate, useRefreshWeb, useScreenEvents,
-  useScreenDeviceInventory, useSetScreenOrientation, useUpdateScreen,
+  useDeleteScreen, useRefreshWeb, useScreenEvents, useScreenDeviceInventory, useUpdateScreen,
 } from '@/hooks/use-api';
+import { useScreenDiagnostics } from '@/hooks/use-screen-diagnostics';
 import { eventCopy } from '@/components/dashboard/district/screenEventCopy';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { useTranslations } from 'next-intl';
@@ -48,8 +50,8 @@ import {
 import type { OpsMessage } from '../contentDownload';
 import { companionHealthLine } from './companionHealth';
 import { ScreenDisplayFactsSection } from '../ScreenDisplayFactsSection';
-// 2026-10-24 — the screen's time zone row: the effective zone, where it came
-// from, the device's own setting when it disagrees, and the override picker.
+// The screen's time zone: the effective zone, where it came from, and the
+// override picker — inside the "Address and time zone" row since 2026-12-11.
 import { describeTimeZone, localTimeIn, timeZoneOptions } from '@/lib/time-zone-label';
 import { ExpectedThumb } from './ExpectedThumb';
 import { ScreenPlaybackCard } from './ScreenPlaybackCard';
@@ -57,15 +59,10 @@ import { ScreenInterruptionsSection } from '../ScreenInterruptionsSection';
 import { ScreenUsbSection } from '../ScreenUsbSection';
 import { ScreenDiagnosticsSection } from '../ScreenDiagnosticsSection';
 import { UpdateQuarantineSection } from './UpdateQuarantineSection';
-
-/**
- * The two heaviest panels in the drawer, and the ONLY two an operator has to
- * ask for: they live on the Actions tab, behind a click, and between them they
- * carry the ~1.8k-line display-capability world. Loading them on demand keeps
- * them out of every operator's first paint of the Screens page — and, because
- * the classic page imports the same modules, keeps ONE copy of them in the
- * build instead of one per route chunk (the bundle ratchet reads total bytes).
- */
+import { SettingsGroup, SettingsRow } from '../SettingsRows';
+import { parseSetupTelemetry, summarizeSetup } from '../screen-setup';
+import { NEED_ROW_ID, healthFacts, nextAction, updateWaitsForTap, type FactTone, type NeedKind, type UpdateTapInput } from './nextAction';
+import { VerifyScreenFlow, useVerifyScreen } from './VerifyScreenFlow';
 
 /** How long "Request sent ✓" stands before the button offers itself again. */
 const SENT_CONFIRM_MS = 3000;
@@ -74,30 +71,14 @@ const SAVED_CONFIRM_MS = 2500;
 
 export type DrawerTab = 'overview' | 'actions' | 'history';
 
-const TABS: Array<{ key: DrawerTab; label: string }> = [
-  { key: 'overview', label: 'Overview' },
-  // 'Settings' since 2026-09-01, when the separate full-settings popover was
-  // folded in here. The KEY stays 'actions' — the row menu, the ?screen= deep
-  // link and every stored tab reference speak it, and renaming a wire format
-  // to match a label is how a deep link quietly stops landing.
-  { key: 'actions', label: 'Settings' },
-  { key: 'history', label: 'History' },
+// 'Settings' since 2026-09-01. The KEY stays 'actions' — the row menu, the
+// ?screen= deep link and every stored tab reference speak it, and renaming a
+// wire format to match a label is how a deep link quietly stops landing.
+const TABS: Array<{ key: DrawerTab; labelKey: string }> = [
+  { key: 'overview', labelKey: 'tabOverview' },
+  { key: 'actions', labelKey: 'tabSettings' },
+  { key: 'history', labelKey: 'tabHistory' },
 ];
-
-function toneClasses(tone: string) {
-  switch (tone) {
-    case 'bad':
-      return 'bg-rose-50 text-rose-700 border-rose-200';
-    case 'warn':
-      return 'bg-amber-50 text-amber-800 border-amber-200';
-    case 'ok':
-      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-    case 'neutral':
-      return 'bg-sky-50 text-sky-700 border-sky-200';
-    default:
-      return 'bg-slate-100 text-slate-600 border-slate-200';
-  }
-}
 
 /** Tint for the "Last video" block — semantic, never brand. */
 const VIDEO_TONE: Record<VideoPlaybackGrade, { wrap: string; ink: string }> = {
@@ -108,7 +89,7 @@ const VIDEO_TONE: Record<VideoPlaybackGrade, { wrap: string; ink: string }> = {
   short: { wrap: 'border-slate-200 bg-slate-50', ink: 'text-slate-600' },
 };
 
-/** Tint for the "Playing now" card — semantic, never brand. */
+/** Tint for the "Playing" card — semantic, never brand. */
 const REPORTED_TONE: Record<ReportedState, { wrap: string; ink: string }> = {
   confirmed: { wrap: 'border-emerald-200 bg-emerald-50/40', ink: 'text-emerald-800' },
   playing: { wrap: 'border-slate-200', ink: 'text-slate-800' },
@@ -126,10 +107,26 @@ const REPORTED_TONE: Record<ReportedState, { wrap: string; ink: string }> = {
   unknown: { wrap: 'border-slate-200', ink: 'text-slate-500' },
 };
 
+const FACT_INK: Record<FactTone, string> = {
+  ok: 'text-emerald-700',
+  warn: 'text-amber-700',
+  bad: 'text-rose-700',
+  neutral: 'text-slate-600',
+};
+
+/** The header sentence's dot and ink, by the status tone. */
+const SENTENCE_TONE: Record<string, { dot: string; ink: string }> = {
+  ok: { dot: 'bg-emerald-500', ink: 'text-emerald-700' },
+  bad: { dot: 'bg-rose-500', ink: 'text-rose-700' },
+  warn: { dot: 'bg-amber-500', ink: 'text-amber-800' },
+  neutral: { dot: 'bg-sky-500', ink: 'text-sky-800' },
+  muted: { dot: 'bg-slate-400', ink: 'text-slate-500' },
+};
+
 /**
  * The player's last web video sample. On the Overview only while it is news
- * (`videoSampleIsNews`), in its grade's colour; under Technical details
- * otherwise, untinted — an old or invisible blip is history, never an alarm.
+ * (`videoSampleIsNews`), in its grade's colour; under Device details and
+ * measurements otherwise, untinted — an old or invisible blip is history.
  */
 function VideoSampleBlock({ video, tinted }: { video: VideoPlayback; tinted: boolean }) {
   const t = useTranslations();
@@ -169,8 +166,18 @@ function SectionLabel({ children, hint }: { children: React.ReactNode; hint?: st
   );
 }
 
+/**
+ * The heaviest panels in the drawer, and only ever on the Settings tab: they
+ * carry the ~1.8k-line display-capability world. Loading them on demand keeps
+ * them out of every operator's first paint of the Screens page (the bundle
+ * ratchet reads total bytes).
+ */
 const ScreenSettingsSections = dynamic(
   () => import('@/components/screens/ScreenSettingsMenu').then((m) => m.ScreenSettingsSections),
+  { ssr: false, loading: () => null },
+);
+const ScreenDeviceDetailsPanel = dynamic(
+  () => import('@/components/screens/ScreenSettingsMenu').then((m) => m.ScreenDeviceDetailsPanel),
   { ssr: false, loading: () => null },
 );
 
@@ -182,31 +189,26 @@ export interface ScreenDetailDrawerProps {
   previewHref: string | null;
   /**
    * SUPER / DISTRICT / SCHOOL admin — mirrors the `@RequireRoles` set on every
-   * write route this drawer can reach (refresh-web, screen PUT for rename and
-   * group move, orientation, force-update, delete).
-   *
-   * This is the ONLY write gate here, deliberately. There used to be a second
-   * `readOnly` prop wired to `userRole === 'RESTRICTED_VIEWER'`, and most
-   * controls gated on THAT — so a CONTRIBUTOR (neither admin nor viewer) saw
-   * every button enabled and collected a 403 on click. No action in this
-   * drawer is open to CONTRIBUTOR, so there is nothing left for a viewer-only
-   * gate to say.
+   * write route this drawer can reach. The ONLY write gate here, deliberately
+   * (a CONTRIBUTOR used to see every button enabled and collect a 403).
    */
   canControl: boolean;
   /** Groups this screen can be moved between. */
   groups: Array<{ id: string; name: string; address?: string | null }>;
   now: number;
   initialTab?: DrawerTab;
+  /**
+   * Open the Overview's "Verify this screen" steps at once — the row's own
+   * Verify action (2026-12-11; it used to land on a Settings "Credential"
+   * section).
+   */
+  openVerify?: boolean;
   onClose: () => void;
   /** Re-pull the fleet payload after a write lands. */
   onChanged?: () => void;
   /** Opens the on/off schedule editor (the page owns the modal). */
   onOpenDisplaySchedule: () => void;
-  /**
-   * Everything the shared settings sections need. The page owns the APK push
-   * record (it is per-screen useState, not a store) and the toasts, so it
-   * hands the same values down here that it used to hand the popover.
-   */
+  /** The page owns the APK push record and the toasts; same values as before. */
   pushState: { at: number; priorVersion: string | null } | undefined;
   onPushApk: () => void;
   /** The operator cancelled this screen's push (2026-10-18, tracked pushes). */
@@ -214,21 +216,17 @@ export interface ScreenDetailDrawerProps {
   apkPending: boolean;
   onRefreshWeb: () => void;
   refreshWebPending: boolean;
-  /**
-   * 2026-09-16 — this screen is frame-locked right now (server-derived from
-   * the playlist's "keep screens in sync"). Was `groupSyncLocked`, read off
-   * the group's retired syncMode.
-   */
+  /** This screen is frame-locked right now (server-derived). */
   syncActive?: boolean;
   /** Frame-lock status for this screen (null when it is not synced). */
   syncStatus?: SyncStatus | null;
-  /** Opens the page-owned address picker for THIS screen (ported from classic, 2026-09-14). */
+  /** Opens the page-owned address picker for THIS screen. */
   onSetLocation?: () => void;
 }
 
 export function ScreenDetailDrawer({
   row, placeName, previewHref, canControl, groups, now,
-  initialTab = 'overview', onClose, onChanged, onOpenDisplaySchedule,
+  initialTab = 'overview', openVerify = false, onClose, onChanged, onOpenDisplaySchedule,
   pushState, onPushApk, onPushCancelled, apkPending, onRefreshWeb, refreshWebPending, syncActive, syncStatus, onSetLocation,
 }: ScreenDetailDrawerProps) {
   useOverlayLock(); // mounts only while open — hides the mobile tab bar
@@ -236,103 +234,57 @@ export function ScreenDetailDrawer({
   const groupAddress = groups.find(group => group.id === screen.screenGroupId)?.address ?? screen.screenGroup?.address;
   const locationAddress = screen.effectiveAddress ?? screen.address ?? groupAddress;
   const inheritedLocation = !screen.address && !!locationAddress;
-  // Catalogue lines for the states added 2026-09-27; the module's English otherwise.
   const t = useTranslations();
+  const td = useTranslations('screens.drawer');
   const text = (en: string | undefined, m?: OpsMessage): string => (m ? t(m.key, m.values) : en ?? '');
   const [tab, setTab] = useState<DrawerTab>(initialTab);
   const panelRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
+  const [announcement, setAnnouncement] = useState('');
 
   const refreshWeb = useRefreshWeb();
-  /**
-   * POST /screens/:id/restore-trust (2026-09-01) — the operator half of the
-   * B-P1-7 credential heal. Composed here from the same two primitives
-   * `@/hooks/use-api` composes (`useMutation` + `apiFetch`) rather than a
-   * shared hook, because this drawer is its only caller.
-   */
-  const restoreTrust = useMutation({
-    // The button renders its own failure line, so don't double-report in the
-    // global mutation-error toast (same reason useRefreshWeb opts out).
-    meta: { suppressGlobalError: true },
-    // 2026-12-02 — the restore code the operator read off the screen. The
-    // server renews only the credential that carries it.
-    mutationFn: ({ screenId, restoreCode }: { screenId: string; restoreCode: string }) =>
-      apiFetch<{ success: boolean; alreadyProven?: boolean; message?: string }>(
-        `/screens/${screenId}/restore-trust`,
-        { method: 'POST', body: JSON.stringify({ restoreCode }) },
-      ),
-  });
-  const [restoreCodeDraft, setRestoreCodeDraft] = useState('');
-  /**
-   * POST /screens/:id/restore-trust/show-code (2026-12-04) — asks the screen
-   * to show its restore code over its content for 10 minutes, for a screen
-   * with no remote or a second side. Grants nothing by itself.
-   */
-  const showRestoreCode = useMutation({
-    meta: { suppressGlobalError: true },
-    mutationFn: (screenId: string) =>
-      apiFetch<{ success: boolean; alreadyProven?: boolean }>(
-        `/screens/${screenId}/restore-trust/show-code`,
-        { method: 'POST' },
-      ),
-  });
-  const [showCodeState, setShowCodeState] = useState<{ screenId: string; ok: boolean; message?: string } | null>(null);
-  /** Same shape the server accepts: 6-8 letters and digits, spaces ignored. */
-  const restoreCodeValue = restoreCodeDraft.replace(/[\s-]/g, '').toUpperCase();
-  const restoreCodeReady = /^[A-Z0-9]{6,8}$/.test(restoreCodeValue);
-  const restoreCodeInputId = useId();
-  /** The code the last accepted request carried, for this screen. */
-  const [restoreSent, setRestoreSent] = useState<{ screenId: string; code: string } | null>(null);
   const updateScreen = useUpdateScreen();
-  const setOrientation = useSetScreenOrientation();
-  const forceApk = useForceApkUpdate();
   const deleteScreen = useDeleteScreen();
   const events = useScreenEvents(screen.id);
-  // Only while the Actions tab is showing — the setup section is the sole
-  // reader, and a dormant query costs nothing (mobile-perf: no new poller).
-  const inventory = useScreenDeviceInventory(screen.id, tab === 'actions');
+  // The panel's setup report: read once per drawer (5-min stale, never
+  // polled) — the Overview counts the steps left, the Settings row lists them.
+  const inventory = useScreenDeviceInventory(screen.id, true);
+  // The screen's storage grade for the Overview's "Needs you". Admin-only
+  // route (the same set as canControl); one read, polled only while a
+  // diagnostics request is running (use-screen-diagnostics.ts).
+  const diagnostics = useScreenDiagnostics(screen.id, canControl);
+
+  const verify = useVerifyScreen(screen.id, { canControl, onChanged, announce: setAnnouncement });
+  const [verifyOpen, setVerifyOpen] = useState(openVerify);
 
   const [sent, setSent] = useState(false);
   const sentTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [nameDraft, setNameDraft] = useState(screen.name ?? '');
   const [nameSaved, setNameSaved] = useState(false);
   const nameTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [orient, setOrient] = useState((screen.orientation ?? 'LANDSCAPE').toUpperCase());
-  const [announcement, setAnnouncement] = useState('');
   /**
-   * Technical details (2026-10-22) start closed and fetch nothing until
-   * opened: the interruption ledger and the per-file video record are support
-   * material, and a closed disclosure must not cost two requests.
+   * Support tools and the measurements inside them start closed and fetch
+   * nothing until opened: the interruption ledger and the per-file video
+   * record are support material, and a closed disclosure must not cost a
+   * request.
    */
+  const [supportOpen, setSupportOpen] = useState(false);
   const [techOpen, setTechOpen] = useState(false);
-  /**
-   * Restore-trust outcome. Deliberately NOT auto-cleared on a timer the way
-   * "Request sent ✓" is: the operator has to keep reading the "still waiting
-   * on the device" line, because the badge outside will not clear for up to
-   * ten minutes.
-   *
-   * It carries the screen id it belongs to and is read back through the
-   * `restored` / `restoreError` derivations below, so re-pointing the drawer
-   * at another row drops it WITHOUT an effect that resets state on every id
-   * change (which is a cascading render, and lints as one).
-   */
-  const [restoreOutcome, setRestoreOutcome] =
-    useState<{ screenId: string; kind: 'done' | 'already' } | null>(null);
-  const [restoreFailure, setRestoreFailure] =
-    useState<{ screenId: string; message: string } | null>(null);
-  const restored = restoreOutcome?.screenId === screen.id ? restoreOutcome.kind : null;
-  const restoreError = restoreFailure?.screenId === screen.id ? restoreFailure.message : null;
+  /** A Settings row the Overview's quiet link asked to show. */
+  const [focusRow, setFocusRow] = useState<string | null>(null);
 
   useEffect(() => {
     setTab(initialTab);
     setTechOpen(false);
-  }, [initialTab, screen.id]);
+    setSupportOpen(false);
+    setVerifyOpen(openVerify);
+  }, [initialTab, openVerify, screen.id]);
   useEffect(() => {
     setNameDraft(screen.name ?? '');
-    setOrient((screen.orientation ?? 'LANDSCAPE').toUpperCase());
-  }, [screen.id, screen.name, screen.orientation]);
+  }, [screen.id, screen.name]);
   useEffect(
     () => () => {
       if (sentTimer.current) clearTimeout(sentTimer.current);
@@ -352,6 +304,27 @@ export function ScreenDetailDrawer({
     };
   }, []);
 
+  // A quiet link took the operator to a Settings row. The settings groups
+  // load on demand, so look for the row for up to ~2 s, then give up — a
+  // bounded wait, not a poller.
+  useEffect(() => {
+    if (tab !== 'actions' || !focusRow) return;
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const seek = () => {
+      const el = bodyRef.current?.querySelector<HTMLElement>(`#${focusRow}`);
+      if (el) {
+        el.scrollIntoView({ block: 'start' });
+        setFocusRow(null);
+        return;
+      }
+      if (++tries < 20) timer = setTimeout(seek, 100);
+      else setFocusRow(null);
+    };
+    seek();
+    return () => { if (timer) clearTimeout(timer); };
+  }, [tab, focusRow]);
+
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -363,7 +336,7 @@ export function ScreenDetailDrawer({
       const root = panelRef.current;
       if (!root) return;
       const focusables = [...root.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])',
       )].filter((el) => el.offsetParent !== null || el === document.activeElement);
       if (!focusables.length) return;
       const first = focusables[0];
@@ -381,15 +354,12 @@ export function ScreenDetailDrawer({
 
   /** ARIA tabs pattern: arrow keys move between tabs (§14). */
   const onTabKeyDown = (e: React.KeyboardEvent) => {
-    const i = TABS.findIndex((t) => t.key === tab);
+    const i = TABS.findIndex((x) => x.key === tab);
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       e.preventDefault();
       const next = e.key === 'ArrowRight' ? (i + 1) % TABS.length : (i - 1 + TABS.length) % TABS.length;
       setTab(TABS[next].key);
-      // Move real focus with the selection — the pattern is manual-activation
-      // free here because selection and focus stay together.
-      const root = panelRef.current;
-      root?.querySelector<HTMLElement>(`#screen-tab-${TABS[next].key}`)?.focus();
+      panelRef.current?.querySelector<HTMLElement>(`#screen-tab-${TABS[next].key}`)?.focus();
     } else if (e.key === 'Home') {
       e.preventDefault();
       setTab(TABS[0].key);
@@ -405,13 +375,11 @@ export function ScreenDetailDrawer({
   const currentVideoFiles = expected.videoFiles;
   const videoCurrent = videoSampleIsCurrent(video, currentVideoFiles);
   const baseDeviceFacts = useMemo(() => deriveDeviceFacts(screen, reported.app, now), [screen, reported.app, now]);
-  // 2026-11-08 — the companion line (companionHealth.ts), right under the
-  // version row. No report (every build before this one) = no row: the
-  // version-only "Player app" row stands alone, exactly as before.
+  // The companion line (companionHealth.ts), right under the version row.
   const companion = useMemo(() => companionHealthLine(screen, now), [screen, now]);
   const deviceFacts = useMemo<DeviceFact[]>(() => {
     if (!companion) return baseDeviceFacts;
-    const row: DeviceFact = {
+    const fact: DeviceFact = {
       key: 'companion',
       label: t('screens.drawer.companion.label'),
       value: t(`screens.drawer.companion.${companion.key}`, companion.values ?? {}),
@@ -420,7 +388,7 @@ export function ScreenDetailDrawer({
     };
     const at = baseDeviceFacts.findIndex((f) => f.key === 'player');
     const out = [...baseDeviceFacts];
-    out.splice(at >= 0 ? at + 1 : out.length, 0, row);
+    out.splice(at >= 0 ? at + 1 : out.length, 0, fact);
     return out;
   }, [baseDeviceFacts, companion, t]);
   const ackedAtMs = useMemo(() => {
@@ -432,10 +400,34 @@ export function ScreenDetailDrawer({
   });
 
   // One short line while a resync is pending: from the click until the screen
-  // confirms. After UPDATE_STUCK_MS the reported state turns 'behind' (a real
-  // warning) and `reported.line` takes over.
+  // confirms. After UPDATE_STUCK_MS the reported state turns 'behind'.
   const updatingNow = reported.state === 'updating'
     || (reported.state !== 'behind' && !!recovery && (recovery.state === 'sending' || recovery.state === 'accepted'));
+
+  // ── What needs a person (nextAction.ts) ─────────────────────────────
+  /**
+   * Read from the RAW authState rather than the derived status: the status
+   * taxonomy only surfaces 'repair-required' when nothing worse is wrong —
+   * an offline or not-painting screen can need verifying too.
+   */
+  const needsVerify = screen.authState === 'REPAIR_REQUIRED';
+  const setup = useMemo(() => parseSetupTelemetry(inventory.data?.report ?? null), [inventory.data]);
+  const setupStepsLeft = setup ? summarizeSetup(setup).needed : null;
+  const needs = nextAction({
+    authState: screen.authState,
+    storageWarning: diagnostics.data?.storage?.warning ?? null,
+    updateWaitingForTap: updateWaitsForTap(screen as UpdateTapInput, now),
+    setupStepsLeft,
+  });
+  const facts = healthFacts(row, now);
+  const quarantined = screen.managerHealth?.quarantined ?? null;
+
+  const goToRow = (kind: NeedKind) => {
+    if (kind === 'verify') { setTab('overview'); setVerifyOpen(true); return; }
+    if (kind === 'storage') setSupportOpen(true);
+    setTab('actions');
+    setFocusRow(NEED_ROW_ID[kind]);
+  };
 
   const fireResync = () => {
     // POST /screens/:id/refresh-web — admin-only.
@@ -444,58 +436,15 @@ export function ScreenDetailDrawer({
       { screenId: screen.id },
       {
         onSuccess: () => {
-          setAnnouncement('Resync request sent. Waiting for this screen to confirm it.');
+          setAnnouncement(td('announceResyncSent'));
           onChanged?.();
         },
-        onError: (e: any) => setAnnouncement(`Couldn’t send the resync: ${e?.message || 'unknown error'}`),
+        onError: (e: any) => setAnnouncement(td('announceResyncFailed', { error: e?.message || td('unknownError') })),
       },
     );
     setSent(true);
     if (sentTimer.current) clearTimeout(sentTimer.current);
     sentTimer.current = setTimeout(() => setSent(false), SENT_CONFIRM_MS);
-  };
-
-  /**
-   * The screen is on downgraded 1-hour keys and the server wants an operator
-   * action before it will renew a proven credential (`Screen.authState`).
-   * Read from the RAW authState rather than the derived status, because the
-   * status taxonomy only surfaces 'repair-required' when nothing worse is
-   * wrong — an offline or not-painting screen can need this too.
-   */
-  const needsTrustRestore = screen.authState === 'REPAIR_REQUIRED';
-  const restoreLatched =
-    !!restored && restoreSent?.screenId === screen.id && restoreSent.code === restoreCodeValue;
-
-  const fireRestoreTrust = () => {
-    // POST /screens/:id/restore-trust — admin-only.
-    // Latched once a code was accepted, so a second click cannot repeat the
-    // request — until the operator types a DIFFERENT code: a mistyped one is
-    // corrected by sending the right one, and the server takes it without a
-    // second rotation.
-    if (!canControl || restoreTrust.isPending || !restoreCodeReady || restoreLatched) return;
-    setRestoreFailure(null);
-    const sentCode = restoreCodeValue;
-    restoreTrust.mutate({ screenId: screen.id, restoreCode: sentCode }, {
-      onSuccess: (res) => {
-        setRestoreSent({ screenId: screen.id, code: sentCode });
-        const already = !!res?.alreadyProven;
-        setRestoreOutcome({ screenId: screen.id, kind: already ? 'already' : 'done' });
-        setAnnouncement(
-          already
-            ? 'This screen’s credential is already trusted. Nothing changed.'
-            : t('screens.drawer.trustRequestedAnnounce'),
-        );
-        // Re-pull the fleet payload. The badge OUTSIDE this drawer does not
-        // clear here: the server has only armed the heal, and `authState`
-        // stays as the device last proved it until the device re-registers.
-        onChanged?.();
-      },
-      onError: (e) => {
-        const msg = e?.message || 'unknown error';
-        setRestoreFailure({ screenId: screen.id, message: msg });
-        setAnnouncement(`Couldn’t restore trust: ${msg}`);
-      },
-    });
   };
 
   const nameDirty = nameDraft.trim() !== (screen.name ?? '') && nameDraft.trim().length > 0;
@@ -507,7 +456,7 @@ export function ScreenDetailDrawer({
       {
         onSuccess: () => {
           setNameSaved(true);
-          setAnnouncement('Screen renamed.');
+          setAnnouncement(td('announceRenamed'));
           if (nameTimer.current) clearTimeout(nameTimer.current);
           nameTimer.current = setTimeout(() => setNameSaved(false), SAVED_CONFIRM_MS);
           onChanged?.();
@@ -516,64 +465,84 @@ export function ScreenDetailDrawer({
     );
   };
 
-  const applyOrientation = (target: 'LANDSCAPE' | 'PORTRAIT' | 'AUTO') => {
-    // PUT /screens/:id/orientation — admin-only.
-    if (target === orient || setOrientation.isPending || !canControl) return;
-    const prev = orient;
-    setOrient(target);
-    setOrientation.mutate(
-      { id: screen.id, orientation: target },
-      { onSuccess: () => { setAnnouncement(`Orientation set to ${target.toLowerCase()}.`); onChanged?.(); },
-        onError: () => setOrient(prev) },
-    );
-  };
-
   const moveToGroup = (groupId: string) => {
     // PUT /screens/:id (screenGroupId) — admin-only.
     if (!canControl) return;
     updateScreen.mutate(
       { id: screen.id, screenGroupId: groupId || null } as any,
-      { onSuccess: () => { setAnnouncement('Group updated.'); onChanged?.(); } },
+      { onSuccess: () => { setAnnouncement(td('announceGroupUpdated')); onChanged?.(); } },
     );
   };
 
-  // 2026-10-24 — the per-screen time-zone override. '' = back to automatic
-  // (the server stores null); PUT /screens/:id, admin-only. The manifest
-  // carries the new zone to the screen on its next poll.
+  // The per-screen time-zone override. '' = back to automatic (the server
+  // stores null); PUT /screens/:id, admin-only. The manifest carries the new
+  // zone to the screen on its next poll.
   const saveTimeZone = (zone: string) => {
     if (!canControl) return;
     const next = zone || null;
     if ((screen.timezone ?? null) === next) return;
     updateScreen.mutate(
       { id: screen.id, timezone: next },
-      { onSuccess: () => { setAnnouncement(t('screens.drawer.timeZoneSaved')); onChanged?.(); } },
+      { onSuccess: () => { setAnnouncement(td('timeZoneSaved')); onChanged?.(); } },
     );
   };
   const effectiveTimeZone = screen.timeZone ?? null;
   const timeZoneSourceLine = (() => {
     switch (screen.timeZoneSource) {
-      case 'screen': return t('screens.drawer.timeZoneSourceScreen');
-      case 'location': return t('screens.drawer.timeZoneSourceLocation');
-      case 'auto': return t('screens.drawer.timeZoneSourceAuto');
-      case 'device': return t('screens.drawer.timeZoneSourceDevice');
+      case 'screen': return td('timeZoneSourceScreen');
+      case 'location': return td('timeZoneSourceLocation');
+      case 'auto': return td('timeZoneSourceAuto');
+      case 'device': return td('timeZoneSourceDevice');
       default: return null;
     }
   })();
-  // Two names for the same rules (America/Los_Angeles vs US/Pacific) never
-  // read as a disagreement; a GUQ left on Asia/Shanghai in Los Angeles does.
+  // The Basics row's one line: the address (or none), and the clock the
+  // screen keeps — "using the screen's own clock" when no zone is known.
+  const addressZoneLine = [
+    locationAddress || td('noAddressShort'),
+    effectiveTimeZone ? describeTimeZone(effectiveTimeZone, now) : td('ownClock'),
+  ].join(' · ');
 
   const removeScreen = async () => {
     const ok = await appConfirm({
-      title: t('screens.drawer.removeTitle', { name: screen.name ?? t('screens.drawer.thisScreen') }),
-      message: t('screens.drawer.removeMessage'),
-      confirmLabel: t('screens.drawer.removeConfirm'),
+      title: td('removeTitle', { name: screen.name ?? td('thisScreen') }),
+      message: td('removeMessage'),
+      confirmLabel: td('removeConfirm'),
       tone: 'danger',
     });
     if (!ok) return;
     deleteScreen.mutate(screen.id, {
-      onSuccess: () => { setAnnouncement('Screen removed.'); onChanged?.(); onClose(); },
+      onSuccess: () => { setAnnouncement(td('announceRemoved')); onChanged?.(); onClose(); },
     });
   };
+
+  // ── The header's one status sentence ───────────────────────────────
+  const issueText = `${text(status.label, status.messages?.label)}${status.age ? ` · ${wordyAge(
+    status.key === 'offline' ? msOf(screen.lastPingAt)
+      : status.key === 'content-behind' ? msOf(screen.pendingRefreshAt)
+        : msOf(screen.lastRenderedAt),
+    now,
+  ) ?? status.age}` : ''}`;
+  const sentence: { tone: keyof typeof SENTENCE_TONE; text: string; sleeping?: boolean } = (() => {
+    if (!online) {
+      if (status.needsAttention && status.key !== 'repair-required') return { tone: status.tone === 'bad' ? 'bad' : 'muted', text: issueText };
+      const ago = screen.lastPingAt ? compactAge(msOf(screen.lastPingAt), now) : undefined;
+      if (screen.status === 'PENDING') return { tone: 'muted', text: td('statusChecking') };
+      return { tone: 'muted', text: ago ? td('statusOfflineSince', { ago }) : td('statusOffline') };
+    }
+    if (status.key === 'sleeping') return { tone: 'muted', text: text(status.label, status.messages?.label), sleeping: true };
+    // The verify warning lives in the card that fixes it, not up here.
+    if (status.needsAttention && status.key !== 'repair-required') {
+      const tone = status.tone === 'bad' || status.tone === 'warn' || status.tone === 'neutral' ? status.tone : 'warn';
+      return { tone, text: td('statusOnlineWith', { issue: issueText }) };
+    }
+    const playing = reported.state === 'confirmed' || reported.state === 'playing';
+    return { tone: 'ok', text: playing ? td('statusOnlinePlaying') : td('statusOnline') };
+  })();
+
+  const needLabel = (k: NeedKind) => td(`needs.${k}Short`);
+  const showNeedsCard = !!needs.primary || verify.active;
+  const needsKind: NeedKind = needs.primary ?? 'verify';
 
   return (
     <div className="fixed top-0 right-0 bottom-0 left-0 z-[9999]" onKeyDown={onKeyDown}>
@@ -597,48 +566,30 @@ export function ScreenDetailDrawer({
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <h2 id={titleId} className="text-[17px] leading-tight font-black text-slate-900 truncate">
-                {screen.name || 'Unnamed screen'}
+                {screen.name || td('unnamed')}
                 <span className="text-slate-400 font-bold"> · {placeName}</span>
               </h2>
-              <p className="mt-1 inline-flex items-center gap-1.5 text-[12px] font-bold">
-                {online ? (
-                  <>
-                    {status.key === 'sleeping' ? (
-                      <>
-                        <Moon className="w-3.5 h-3.5 text-slate-500" aria-hidden />
-                        <span className="text-slate-600">{text(status.label, status.messages?.label)}</span>
-                      </>
-                    ) : (
-                      <>
-                        <span className="w-2 h-2 rounded-full bg-emerald-500" aria-hidden />
-                        <span className="text-emerald-700">Online</span>
-                      </>
-                    )}
-                  </>
+              <p className="mt-1 flex items-start gap-1.5 text-[12.5px] font-bold" data-testid="screen-status-sentence" data-tone={sentence.tone}>
+                {sentence.sleeping ? (
+                  <Moon className="w-3.5 h-3.5 mt-0.5 text-slate-500 shrink-0" aria-hidden />
                 ) : (
-                  <>
-                    <span className="w-2 h-2 rounded-full bg-slate-400" aria-hidden />
-                    <span className="text-slate-500">
-                      {screen.status === 'PENDING' ? 'Checking' : 'Offline'}
-                      {screen.lastPingAt ? ` · last answered ${compactAge(msOf(screen.lastPingAt), now) ?? '—'} ago` : ''}
-                    </span>
-                  </>
+                  <span className={`w-2 h-2 mt-1.5 rounded-full shrink-0 ${SENTENCE_TONE[sentence.tone].dot}`} aria-hidden />
                 )}
+                <span className={`min-w-0 ${SENTENCE_TONE[sentence.tone].ink}`}>{sentence.text}</span>
               </p>
             </div>
             <button
               ref={closeRef}
               type="button"
               onClick={onClose}
-              aria-label="Close details"
+              aria-label={td('close')}
               className="w-11 h-11 -mt-2 -mr-2 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 focus:ring-2 focus:ring-indigo-300 outline-none shrink-0"
             >
               <X className="w-4 h-4" aria-hidden />
             </button>
           </div>
 
-          {/* Frame-lock (synced playback) — the group is locked, so say how well
-              THIS screen is holding the beat. Ported from classic (2026-09-14). */}
+          {/* Frame-lock (synced playback) — how well THIS screen holds the beat. */}
           {syncStatus && (
             <p className="mt-2">
               <span
@@ -648,41 +599,18 @@ export function ScreenDetailDrawer({
                 }`}
                 title={
                   syncStatus.kind === 'locked'
-                    ? (syncStatus.jittery
-                      ? t('screens.drawer.syncJittery')
-                      : t('screens.drawer.syncLocked', { ms: syncStatus.ms }))
-                    : syncStatus.kind === 'diverged'
-                      ? t('screens.drawer.syncDiverged')
-                      : t('screens.drawer.syncLocking')
+                    ? (syncStatus.jittery ? td('syncJittery') : td('syncLocked', { ms: syncStatus.ms }))
+                    : syncStatus.kind === 'diverged' ? td('syncDiverged') : td('syncLocking')
                 }
               >
                 {syncStatus.kind === 'locked' ? `sync ±${syncStatus.ms}ms${syncStatus.jittery ? ' ⚠' : ''}` : syncStatus.kind === 'diverged' ? '≠ content' : 'sync…'}
               </span>
             </p>
           )}
-
-          {/* Dominant issue banner — connectivity stays separate above it so
-              "online but wrong content" is legible at a glance (§10). */}
-          {status.needsAttention && (
-            <div className={`mt-3 rounded-xl border px-3 py-2 flex items-start gap-2 ${toneClasses(status.tone)}`}>
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden />
-              <p className="text-[12.5px] font-bold min-w-0">
-                {text(status.label, status.messages?.label)}
-                {status.age ? ` · ${wordyAge(
-                  status.key === 'offline' ? msOf(screen.lastPingAt)
-                    : status.key === 'content-behind' ? msOf(screen.pendingRefreshAt)
-                      : msOf(screen.lastRenderedAt),
-                  now,
-                ) ?? status.age}` : ''}
-              </p>
-            </div>
-          )}
         </div>
 
         {/* ─── Tabs ────────────────────────────────────────────── */}
-        {/* The ARIA tabs pattern keeps focus on the TABS, so the arrow-key
-            handler lives on each tab rather than on the (unfocusable) list. */}
-        <div role="tablist" aria-label="Screen details"
+        <div role="tablist" aria-label={td('tabsLabel')}
           className="px-5 flex gap-6 border-b border-slate-200 shrink-0">
           {TABS.map((tb) => {
             const active = tab === tb.key;
@@ -702,7 +630,7 @@ export function ScreenDetailDrawer({
                 }`}
                 style={active ? { color: 'var(--brand-primary, #4f46e5)' } : undefined}
               >
-                {tb.label}
+                {td(tb.labelKey)}
                 {active && (
                   <span
                     className="absolute left-0 right-0 -bottom-px h-0.5 rounded-full"
@@ -716,33 +644,85 @@ export function ScreenDetailDrawer({
         </div>
 
         {/* ─── Scrolling body ──────────────────────────────────── */}
-        <div className="flex-1 overflow-y-auto">
+        <div ref={bodyRef} className="flex-1 overflow-y-auto">
           {/* ── OVERVIEW ───────────────────────────────────────── */}
           {tab === 'overview' && (
             <div id="screen-panel-overview" role="tabpanel" aria-labelledby="screen-tab-overview" className="p-5 space-y-5">
-              {/* Content — ONE card (2026-09-24): what is scheduled, its preview,
-                  and in one line what the player reports about it. Greg, on
-                  the two-card version: "scheduled and playing now dont seem
-                  like it makes sense to me". Still never "on screen" (§10):
-                  the dashboard cannot see the panel — the status line is the
-                  player's own report, matched against the schedule. */}
+              {/* Needs you — ONE button for the most urgent thing, the rest
+                  one quiet line each linking to their Settings row. */}
+              {showNeedsCard && (
+                <section
+                  className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5"
+                  data-testid="needs-you-card"
+                  data-need={needsKind}
+                  aria-labelledby={`${titleId}-needs`}
+                >
+                  <p id={`${titleId}-needs`} className="text-[14px] font-black text-amber-950 leading-snug">
+                    {td(`needs.${needsKind}Title`)}
+                  </p>
+                  <p className="mt-0.5 text-[12.5px] font-semibold text-amber-900 leading-snug">
+                    {td(`needs.${needsKind}Body`, { count: setupStepsLeft ?? 0 })}
+                  </p>
+                  {needsKind === 'verify' && verifyOpen ? (
+                    <div className="mt-3">
+                      <VerifyScreenFlow state={verify} needsVerify={needsVerify} now={now} />
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="needs-you-button"
+                      onClick={() => (needsKind === 'verify' ? setVerifyOpen(true) : goToRow(needsKind))}
+                      className="mt-3 w-full flex items-center px-3.5 py-2.5 rounded-xl text-left text-[13px] font-bold text-white"
+                      style={{ background: 'var(--brand-primary, #4f46e5)' }}
+                    >
+                      <span className="flex-1 min-w-0">
+                        {td(`needs.${needsKind}Button`)}
+                        <span className="block text-[11px] font-semibold text-white/80 mt-0.5">
+                          {td(`needs.${needsKind}ButtonSub`)}
+                        </span>
+                      </span>
+                    </button>
+                  )}
+                  {needs.others.length > 0 && (
+                    <p className="mt-2.5 text-[11.5px] font-semibold text-amber-900/90 leading-snug" data-testid="needs-you-others">
+                      {td('needs.othersLead')}{' '}
+                      {needs.others.map((k, i) => (
+                        <Fragment key={k}>
+                          {i > 0 && ' · '}
+                          <button
+                            type="button"
+                            onClick={() => goToRow(k)}
+                            className="underline underline-offset-2 decoration-amber-400 hover:text-amber-950"
+                          >
+                            {needLabel(k)}
+                          </button>
+                        </Fragment>
+                      ))}
+                    </p>
+                  )}
+                </section>
+              )}
+
+              {/* Playing — ONE card (2026-09-24): what is scheduled, its
+                  preview, and in one line what the player reports about it.
+                  Never "on screen": the dashboard cannot see the panel. */}
               <div
                 className={`rounded-xl border p-3.5 ${REPORTED_TONE[reported.state].wrap}`}
                 data-reported-state={reported.state}
                 data-testid="screen-content-card"
               >
-                <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Content</p>
+                <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">{td('playing')}</p>
                 <div className="mt-2 flex items-start gap-3">
                   {expected.thumbnailKind !== 'none' ? (
                     <ExpectedThumb expected={expected} className="w-36 shrink-0 aspect-video" rounded="rounded-lg" />
                   ) : (
                     <div className="w-36 shrink-0 aspect-video rounded-lg bg-slate-100 flex items-center justify-center">
-                      <span className="text-[10px] font-bold text-slate-400">No preview image</span>
+                      <span className="text-[10px] font-bold text-slate-400">{td('noPreview')}</span>
                     </div>
                   )}
                   <div className="min-w-0 flex-1">
                     <p className="text-[13px] font-bold text-slate-800 leading-snug break-words">
-                      {expected.name ?? 'Nothing scheduled'}
+                      {expected.name ?? td('nothingScheduled')}
                     </p>
                     {updatingNow ? (
                       <p
@@ -758,10 +738,7 @@ export function ScreenDetailDrawer({
                         {text(contentStatusLine(reported), reported.messages?.line)}
                       </p>
                     )}
-                    {/* The download itself (2026-09-27): only a FRESH one ever
-                        reaches here (`liveDownload`), so a bar never shows a
-                        number the screen stopped reporting. The file name is
-                        the player's own; no ETA — nothing here measures a rate. */}
+                    {/* The download itself: only a FRESH one ever reaches here. */}
                     {reported.download && (reported.state === 'downloading' || reported.state === 'held' || reported.downloadLine) && (
                       <div className="mt-1.5" data-testid="screen-content-download" data-download-state={reported.download.state}>
                         {reported.downloadLine && (
@@ -799,8 +776,8 @@ export function ScreenDetailDrawer({
                     {(expected.viaGroup || expected.windowClosed) && (
                       <p className="mt-1 text-[10.5px] font-semibold text-slate-400 leading-snug">
                         {[
-                          expected.viaGroup ? 'Scheduled for this group' : null,
-                          expected.windowClosed ? 'Outside its time window right now' : null,
+                          expected.viaGroup ? td('scheduledForGroup') : null,
+                          expected.windowClosed ? td('outsideWindow') : null,
                         ]
                           .filter(Boolean)
                           .join(' · ')}
@@ -808,15 +785,12 @@ export function ScreenDetailDrawer({
                     )}
                     {expected.thumbnailKind === 'board' && (
                       <p className="mt-1 text-[10px] font-semibold text-slate-400 leading-snug">
-                        {expected.templatePreview ? t('screens.drawer.savedTemplatePreview') : t('screens.drawer.boardOwnLook')}
+                        {expected.templatePreview ? td('savedTemplatePreview') : td('boardOwnLook')}
                       </p>
                     )}
                   </div>
                 </div>
-                {/* Last video (2026-09-24): the player's own dropped-frame
-                    count for the clip it last played. On the Overview only
-                    while it is news — recent and visible (2026-10-22) —
-                    otherwise under Technical details. */}
+                {/* Last video: on the Overview only while it is news. */}
                 {videoNews && video && videoCurrent && (
                   <div className="mt-2">
                     <VideoSampleBlock video={video} tinted />
@@ -824,353 +798,175 @@ export function ScreenDetailDrawer({
                 )}
               </div>
 
-              {/* Video playback (2026-10-11, video guarantee step 4): the
-                  verdict and any demotion here; the per-file measurements
-                  under Technical details (2026-10-22). */}
+              {/* Video playback verdict (video guarantee step 4); the per-file
+                  measurements live under Support tools. */}
               <ScreenPlaybackCard screenId={screen.id} enabled={tab === 'overview'} part="summary" resolution={screen.resolution} />
 
-              {/* ── Technical details (2026-10-22) ─────────────────────
-                  Greg, on this tab: "the overview screen has so much shit in
-                  it again, make sure we only show useful items here to an
-                  end user". Everything below is true and useful to support,
-                  and none of it is something an operator acts on — so it is
-                  one tap away, closed by default, instead of gone. */}
-              <details
-                className="group rounded-xl border border-slate-200"
-                data-testid="screen-technical-details"
-                open={techOpen}
-                onToggle={(e) => setTechOpen((e.currentTarget as HTMLDetailsElement).open)}
-              >
-                <summary className="flex items-center gap-2 px-3.5 py-3 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-indigo-300">
-                  <span className="flex-1 min-w-0">
-                    <span className="block text-[12.5px] font-bold text-slate-700">{t('screens.drawer.technicalDetails')}</span>
-                    <span className="block text-[11px] font-semibold text-slate-400 leading-snug">{t('screens.drawer.technicalDetailsHint')}</span>
-                  </span>
-                  <ChevronDown className="w-4 h-4 text-slate-400 shrink-0 transition-transform group-open:rotate-180" aria-hidden />
-                </summary>
-                {techOpen && (
-                  <div className="px-3.5 pb-3.5 space-y-4">
-                    {screen.pushChannel === 'stale' && (
-                      <p className="text-[11.5px] font-semibold text-slate-600 leading-snug" data-testid="screen-live-link">
-                        {(() => {
-                          const ago = compactAge(msOf(screen.lastPushConnectedAt), now);
-                          return ago ? t('screens.drawer.liveLinkDown', { ago }) : t('screens.drawer.liveLinkDownNoAge');
-                        })()}
-                      </p>
-                    )}
-                    {video && videoCurrent && !videoNews && <VideoSampleBlock video={video} tinted={false} />}
-                    <ScreenPlaybackCard screenId={screen.id} enabled={tab === 'overview' && techOpen} part="files" current={currentVideoFiles} resolution={screen.resolution} />
-                    <ScreenInterruptionsSection screenId={screen.id} enabled={tab === 'overview' && techOpen} part="main" />
-                    {/* 2026-10-26 — what this screen last did with a USB drive (its own reports). */}
-                    <ScreenUsbSection screenId={screen.id} enabled={tab === 'overview' && techOpen} />
-                    <ScreenDisplayFactsSection screen={screen} now={now} />
-                    {/* For support (collapsed): raw counters, planned events
-                        and the one "we can't see the panel" note. */}
-                    <details className="rounded-xl border border-slate-200 p-3.5" data-testid="screen-support-details">
-                      <summary className="cursor-pointer select-none text-[12px] font-bold text-slate-600">{t('screens.drawer.forSupport')}</summary>
-                      <div className="mt-3 space-y-3">
-                        {video && videoCurrent && (
-                          <p className="text-[10.5px] font-semibold text-slate-600 leading-snug break-words" data-testid="screen-support-video">
-                            {video.name} — {video.detail}
-                          </p>
-                        )}
-                        <ScreenInterruptionsSection screenId={screen.id} enabled={tab === 'overview' && techOpen} part="support" />
-                        <p className="text-[10.5px] font-semibold text-slate-400 leading-snug" data-testid="screen-support-disclaimer">
-                          {t('screens.drawer.supportDisclaimer')}
-                        </p>
-                      </div>
-                    </details>
-                    {/* Device — the facts the screen reported about itself
-                        (2026-09-24, Greg: "give info about the screen itself right?
-                        resolution, os version, etc"). Only rows with a value: a fact
-                        the player never sent has no row, and nothing is inferred. */}
-                    {deviceFacts.length > 0 && (
-                      <div className="rounded-xl border border-slate-200 p-3.5" data-testid="screen-device-card">
-                        <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Device</p>
-                        <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
-                          {deviceFacts.map((f) => (
-                            <Fragment key={f.key}>
-                              <dt className="text-[11px] font-semibold text-slate-400 whitespace-nowrap pt-px">{text(f.label, f.labelMsg)}</dt>
-                              <dd className="min-w-0" data-device-fact={f.key}>
-                                <p
-                                  className={`text-[12px] font-semibold leading-snug break-words ${
-                                    f.tone === 'warn' ? 'text-amber-800' : 'text-slate-700'
-                                  }`}
-                                >
-                                  {text(f.value, f.valueMsg)}
-                                </p>
-                                {f.hint && (
-                                  <p
-                                    className={`text-[10.5px] font-semibold leading-snug ${
-                                      f.tone === 'warn' ? 'text-amber-700' : 'text-slate-400'
-                                    }`}
-                                  >
-                                    {text(f.hint, f.hintMsg)}
-                                  </p>
-                                )}
-                              </dd>
-                            </Fragment>
-                          ))}
-                        </dl>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </details>
-
+              {/* Health — the same four facts the player is built to prove,
+                  each from the screen's own report. */}
+              <section aria-labelledby={`${titleId}-health`} data-testid="screen-health">
+                <h3 id={`${titleId}-health`} className="text-[10px] font-black uppercase tracking-wider text-slate-400">{td('health.title')}</h3>
+                <dl className="mt-2 grid grid-cols-2 gap-2">
+                  {facts.map((f) => (
+                    <div key={f.key} className="rounded-lg border border-slate-200 px-2.5 py-2 min-w-0" data-health-fact={f.key} data-tone={f.tone}>
+                      <dt className="text-[10.5px] font-bold text-slate-400">{td(`health.${f.key}`)}</dt>
+                      <dd className={`text-[12.5px] font-bold leading-snug break-words ${FACT_INK[f.tone]}`}>
+                        {td(`health.value.${f.value.key}`, f.value.values ?? {})}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="mt-1.5 text-[11px] font-semibold text-slate-400 leading-snug">{td('health.note')}</p>
+              </section>
             </div>
           )}
 
-          {/* ── ACTIONS ────────────────────────────────────────── */}
+          {/* ── SETTINGS (key `actions`) ───────────────────────── */}
           {tab === 'actions' && (
             <div id="screen-panel-actions" role="tabpanel" aria-labelledby="screen-tab-actions" className="p-5 space-y-6">
-              {/* ─── Credential trust ────────────────────────────────
-                  First on the tab because the fleet row's "Re-pair" action
-                  lands here (ScreenOperationsV3 maps that verb to 'actions'),
-                  and this is the one thing it was asking for. Renders only
-                  while the server is actually asking for it. */}
-              {needsTrustRestore && (
-                <section>
-                  <SectionLabel hint={t('screens.drawer.trustHint')}>
-                    Credential
-                  </SectionLabel>
-                  <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5">
-                    <p className="text-[12.5px] font-semibold text-amber-900 leading-snug">
-                      {t('screens.drawer.trustBody')}
-                    </p>
-                    <button
-                      type="button"
-                      data-testid="restore-trust-show-code"
-                      onClick={() => {
-                        if (!canControl || showRestoreCode.isPending) return;
-                        const id = screen.id;
-                        showRestoreCode.mutate(id, {
-                          onSuccess: () => {
-                            setShowCodeState({ screenId: id, ok: true });
-                            setAnnouncement(t('screens.drawer.trustShowCodeSent'));
-                          },
-                          onError: (e) => setShowCodeState({ screenId: id, ok: false, message: e?.message || '' }),
-                        });
-                      }}
-                      disabled={!canControl || showRestoreCode.isPending}
-                      className="mt-3 w-full flex items-center px-3.5 py-2.5 rounded-xl text-left text-[12.5px] font-bold text-amber-950 border border-amber-300 bg-white disabled:opacity-70"
-                    >
-                      {showRestoreCode.isPending ? (
-                        <Loader2 className="w-4 h-4 animate-spin shrink-0 mr-3" aria-hidden />
-                      ) : (
-                        <Monitor className="w-4 h-4 shrink-0 mr-3" aria-hidden />
-                      )}
-                      <span className="flex-1 min-w-0">
-                        {t('screens.drawer.trustShowCode')}
-                        <span className="block text-[11px] font-semibold text-amber-900/80 mt-0.5">
-                          {t('screens.drawer.trustShowCodeSub')}
-                        </span>
-                      </span>
-                    </button>
-                    {showCodeState?.screenId === screen.id && (
-                      <p
-                        data-testid="restore-trust-show-code-result"
-                        className={`mt-2 text-[11.5px] font-semibold leading-snug ${showCodeState.ok ? 'text-amber-900' : 'text-rose-700'}`}
+              {/* ── Basics ───────────────────────────────────────── */}
+              <SettingsGroup title={td('groups.basics')} testId="settings-group-basics">
+                <SettingsRow testId="basics-name" title={td('basics.name')} value={screen.name || td('unnamed')}>
+                  <div className="px-3.5 pt-1">
+                    <label htmlFor="v3-drawer-name" className="block text-[11px] font-bold text-slate-500 mb-1">
+                      {td('screenName')}
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        id="v3-drawer-name"
+                        value={nameDraft}
+                        disabled={!canControl}
+                        onChange={(e) => setNameDraft(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') saveName(); }}
+                        className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-slate-200 text-[13px] font-semibold text-slate-800 bg-white outline-none focus:ring-2 focus:ring-indigo-300 disabled:opacity-60"
+                      />
+                      <button
+                        type="button"
+                        onClick={saveName}
+                        disabled={!nameDirty || updateScreen.isPending || !canControl}
+                        className="px-3.5 py-2 rounded-lg text-[12px] font-bold text-white disabled:opacity-50 min-w-[68px]"
+                        style={{ background: nameSaved ? '#059669' : 'var(--brand-primary, #4f46e5)' }}
                       >
-                        {showCodeState.ok
-                          ? t('screens.drawer.trustShowCodeSent')
-                          : `${t('screens.drawer.trustShowCodeFailed')} ${showCodeState.message ?? ''}`}
-                      </p>
-                    )}
-                    <label
-                      htmlFor={restoreCodeInputId}
-                      className="mt-3 block text-[11.5px] font-bold text-amber-900"
-                    >
-                      {t('screens.drawer.trustCodeLabel')}
-                    </label>
-                    <input
-                      id={restoreCodeInputId}
-                      data-testid="restore-trust-code"
-                      type="text"
-                      inputMode="text"
-                      autoComplete="off"
-                      autoCapitalize="characters"
-                      spellCheck={false}
-                      maxLength={12}
-                      value={restoreCodeDraft}
-                      onChange={(e) => setRestoreCodeDraft(e.target.value)}
-                      disabled={!canControl}
-                      aria-describedby={`${restoreCodeInputId}-help`}
-                      className="mt-1 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-[14px] font-bold tracking-widest text-slate-900 uppercase"
-                    />
-                    <p id={`${restoreCodeInputId}-help`} className="mt-1 text-[11.5px] font-semibold text-amber-900 leading-snug">
-                      {t('screens.drawer.trustCodeHelp')}
-                    </p>
-                    <button
-                      type="button"
-                      data-testid="restore-trust-submit"
-                      onClick={fireRestoreTrust}
-                      disabled={!canControl || restoreTrust.isPending || !restoreCodeReady || restoreLatched}
-                      className="mt-3 w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-[13px] font-bold text-white disabled:opacity-70"
-                      style={{ background: restoreLatched ? '#059669' : 'var(--brand-primary, #4f46e5)' }}
-                    >
-                      {restoreTrust.isPending ? (
-                        <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-label="Restoring" />
-                      ) : (
-                        <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden />
-                      )}
-                      <span className="flex-1 min-w-0">
-                        {restoreLatched ? 'Restore requested ✓' : 'Restore trust'}
-                        <span className="block text-[11px] font-semibold text-white/80 mt-0.5">
-                          {/* Truth-first: this arms the heal. The DEVICE completes
-                              it, and nothing here can prove that it has. */}
-                          {t('screens.drawer.trustButtonSub')}
-                        </span>
-                      </span>
-                    </button>
-                    {restored === 'done' && (
-                      <p className="mt-2 text-[11.5px] font-semibold text-amber-900 leading-snug">
-                        {t('screens.drawer.trustRequested')}
-                      </p>
-                    )}
-                    {restored === 'already' && (
-                      <p className="mt-2 text-[11.5px] font-semibold text-amber-900 leading-snug">
-                        {t('screens.drawer.trustAlready')}
-                      </p>
-                    )}
-                    {restoreError && (
-                      <p className="mt-2 text-[11.5px] font-semibold text-rose-700 leading-snug">
-                        Couldn’t restore trust: {restoreError}
-                      </p>
-                    )}
-                  </div>
-                </section>
-              )}
-
-              <UpdateQuarantineSection
-                screenId={screen.id}
-                managerVersion={screen.managerVersion}
-                canControl={canControl}
-                onSent={onChanged}
-              />
-
-              <section>
-                <SectionLabel hint="Changes what this screen does, reversibly.">Configuration</SectionLabel>
-                <label htmlFor="v3-drawer-name" className="block text-[11px] font-bold text-slate-500 mb-1">
-                  Screen name
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    id="v3-drawer-name"
-                    value={nameDraft}
-                    disabled={!canControl}
-                    onChange={(e) => setNameDraft(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') saveName(); }}
-                    className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-slate-200 text-[13px] font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-300 disabled:opacity-60"
-                  />
-                  <button
-                    type="button"
-                    onClick={saveName}
-                    disabled={!nameDirty || updateScreen.isPending || !canControl}
-                    className="px-3.5 py-2 rounded-lg text-[12px] font-bold text-white disabled:opacity-50 min-w-[68px]"
-                    style={{ background: nameSaved ? '#059669' : 'var(--brand-primary, #4f46e5)' }}
-                  >
-                    {updateScreen.isPending
-                      ? <Loader2 className="w-3.5 h-3.5 animate-spin mx-auto" aria-label="Saving" />
-                      : nameSaved ? 'Saved ✓' : 'Save'}
-                  </button>
-                </div>
-
-                <label htmlFor="v3-drawer-group" className="block mt-3 mb-1 text-[11px] font-bold text-slate-500">
-                  Group
-                </label>
-                <select
-                  id="v3-drawer-group"
-                  value={screen.screenGroupId ?? ''}
-                  disabled={!canControl}
-                  onChange={(e) => moveToGroup(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-[13px] font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-300 disabled:opacity-60 bg-white"
-                >
-                  <option value="">Not in a group</option>
-                  {groups.map((g) => (
-                    <option key={g.id} value={g.id}>{g.name}</option>
-                  ))}
-                </select>
-
-                {/* Per-screen address — feeds the fleet map (screen > group > location).
-                    Ported from classic (2026-09-14). */}
-                {onSetLocation && (
-                  <div className="mt-3 flex items-center gap-2">
-                    <div className="flex-1 min-w-0">
-                      <p className="text-[11px] font-bold text-slate-500">{t('screens.drawer.location')}</p>
-                      <p className="text-[12.5px] font-semibold text-slate-700 truncate">
-                        {locationAddress || t('screens.drawer.noAddress')}
-                      </p>
-                      {inheritedLocation && <p className="text-[11px] text-slate-500">{screen.geoSource === 'tenant' ? t('screens.drawer.fromAccountLocation') : t('screens.drawer.fromGroupAddress')}</p>}
+                        {updateScreen.isPending
+                          ? <Loader2 className="w-3.5 h-3.5 animate-spin mx-auto" aria-label={td('saving')} />
+                          : nameSaved ? td('saved') : td('save')}
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={onSetLocation}
-                      disabled={!canControl}
-                      className="px-3 py-2 rounded-lg border border-slate-200 text-[12px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                    >
-                      {screen.address ? t('screens.drawer.changeLocation') : inheritedLocation ? t('screens.drawer.overrideLocation') : t('screens.drawer.setLocation')}
-                    </button>
                   </div>
-                )}
+                </SettingsRow>
 
-                {/* ── Time zone (2026-10-24) ──────────────────────────
-                    The zone this screen's clocks, dates and overnight updates
-                    follow: automatic from the address by default (nothing to
-                    set), the location's setting when there is one, or an
-                    override picked here. Rendered only when the API answered
-                    the field — an older payload shows nothing rather than a
-                    guess. The device's own clock setting is not shown here: the
-                    screen follows this zone regardless. */}
-                {screen.timeZoneSource !== undefined && (
-                  <div className="mt-3" data-testid="screen-time-zone">
-                    <label htmlFor="v3-drawer-timezone" className="block text-[11px] font-bold text-slate-500">
-                      {t('screens.drawer.timeZone')}
+                <SettingsRow
+                  testId="basics-group"
+                  title={td('basics.group')}
+                  value={groups.find((g) => g.id === screen.screenGroupId)?.name ?? screen.screenGroup?.name ?? td('notInGroup')}
+                >
+                  <div className="px-3.5 pt-1">
+                    <label htmlFor="v3-drawer-group" className="block mb-1 text-[11px] font-bold text-slate-500">
+                      {td('basics.group')}
                     </label>
-                    <p className="text-[12.5px] font-semibold text-slate-700 truncate" data-testid="screen-time-zone-effective">
-                      {(() => {
-                        if (!effectiveTimeZone) return screen.deviceTimeZone ? describeTimeZone(screen.deviceTimeZone, now) : '—';
-                        const local = localTimeIn(effectiveTimeZone, now);
-                        const label = describeTimeZone(effectiveTimeZone, now);
-                        return local ? `${label} · ${t('screens.drawer.timeZoneLocalTime', { time: local })}` : label;
-                      })()}
-                    </p>
-                    {timeZoneSourceLine && (
-                      <p className="text-[11px] text-slate-500">{timeZoneSourceLine}</p>
-                    )}
                     <select
-                      id="v3-drawer-timezone"
-                      value={screen.timezone ?? ''}
-                      disabled={!canControl || updateScreen.isPending}
-                      onChange={(e) => saveTimeZone(e.target.value)}
-                      className="mt-2 w-full px-3 py-2 rounded-lg border border-slate-200 text-[13px] font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-300 disabled:opacity-60 bg-white"
+                      id="v3-drawer-group"
+                      value={screen.screenGroupId ?? ''}
+                      disabled={!canControl}
+                      onChange={(e) => moveToGroup(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 text-[13px] font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-300 disabled:opacity-60 bg-white"
                     >
-                      <option value="">
-                        {screen.timeZoneAuto
-                          ? t('screens.drawer.timeZoneOptionAuto', { zone: screen.timeZoneAuto })
-                          : t('screens.drawer.timeZoneOptionAutoNone')}
-                      </option>
-                      {timeZoneOptions().map((zone) => (
-                        <option key={zone} value={zone}>{zone}</option>
+                      <option value="">{td('notInGroup')}</option>
+                      {groups.map((g) => (
+                        <option key={g.id} value={g.id}>{g.name}</option>
                       ))}
                     </select>
                   </div>
-                )}
+                </SettingsRow>
 
-              </section>
+                {/* Address and time zone, merged (2026-12-11): when the zone is
+                    automatic there is nothing to choose, so no picker shows
+                    until someone taps the row. */}
+                <SettingsRow testId="basics-address" title={td('basics.addressZone')} value={addressZoneLine}>
+                  <div className="px-3.5 pt-1 space-y-3">
+                    {/* Per-screen address — feeds the fleet map (screen > group > location). */}
+                    {onSetLocation && (
+                      <div className="flex items-center gap-2">
+                        <div className="flex-1 min-w-0">
+                          <p className="text-[11px] font-bold text-slate-500">{td('location')}</p>
+                          <p className="text-[12.5px] font-semibold text-slate-700 truncate">
+                            {locationAddress || td('noAddress')}
+                          </p>
+                          {inheritedLocation && <p className="text-[11px] text-slate-500">{screen.geoSource === 'tenant' ? td('fromAccountLocation') : td('fromGroupAddress')}</p>}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={onSetLocation}
+                          disabled={!canControl}
+                          className="px-3 py-2 rounded-lg border border-slate-200 bg-white text-[12px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          {screen.address ? td('changeLocation') : inheritedLocation ? td('overrideLocation') : td('setLocation')}
+                        </button>
+                      </div>
+                    )}
+                    {/* Time zone — rendered only when the API answered the
+                        field; an older payload shows nothing rather than a guess. */}
+                    {screen.timeZoneSource !== undefined && (
+                      <div data-testid="screen-time-zone">
+                        <label htmlFor="v3-drawer-timezone" className="block text-[11px] font-bold text-slate-500">
+                          {td('timeZone')}
+                        </label>
+                        <p className="text-[12.5px] font-semibold text-slate-700 truncate" data-testid="screen-time-zone-effective">
+                          {(() => {
+                            if (!effectiveTimeZone) return screen.deviceTimeZone ? describeTimeZone(screen.deviceTimeZone, now) : '—';
+                            const local = localTimeIn(effectiveTimeZone, now);
+                            const label = describeTimeZone(effectiveTimeZone, now);
+                            return local ? `${label} · ${td('timeZoneLocalTime', { time: local })}` : label;
+                          })()}
+                        </p>
+                        {timeZoneSourceLine && (
+                          <p className="text-[11px] text-slate-500">{timeZoneSourceLine}</p>
+                        )}
+                        <select
+                          id="v3-drawer-timezone"
+                          value={screen.timezone ?? ''}
+                          disabled={!canControl || updateScreen.isPending}
+                          onChange={(e) => saveTimeZone(e.target.value)}
+                          className="mt-2 w-full px-3 py-2 rounded-lg border border-slate-200 text-[13px] font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-300 disabled:opacity-60 bg-white"
+                        >
+                          <option value="">
+                            {screen.timeZoneAuto
+                              ? td('timeZoneOptionAuto', { zone: screen.timeZoneAuto })
+                              : td('timeZoneOptionAutoNone')}
+                          </option>
+                          {timeZoneOptions().map((zone) => (
+                            <option key={zone} value={zone}>{zone}</option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                </SettingsRow>
+              </SettingsGroup>
 
-              {/* ── Every per-screen setting ─────────────────────────
-                  Operator, 2026-09-01: "just integrate the all settings page
-                  into the actions tab and call it settings instead ... just
-                  dont miss any settings." This is the SAME component the
-                  classic page's gear popover renders, so the two surfaces
-                  cannot drift and there is no second list to keep in step:
-                  app update, orientation, LED canvas, console profile, sync
-                  trim, display + power, first-boot setup, device details.
-                  Quick actions are off — the sticky footer already
-                  offers preview and resync. */}
+              {/* ── Screen, then App and setup ─────────────────────
+                  The SAME component every per-screen setting lives in, so
+                  there is one list and no second copy to drift. Quick actions
+                  are off — the sticky footer offers preview and resync. */}
               <ScreenSettingsSections
-                screen={screen as any}
+                part="screen"
+                screen={screen}
+                capabilitySource={null}
+                pushState={pushState}
+                pending={apkPending}
+                onPushApk={onPushApk}
+                onPushCancelled={() => { onPushCancelled?.(); onChanged?.(); }}
+                onRefreshWeb={onRefreshWeb}
+                refreshWebPending={refreshWebPending}
+                previewHref={previewHref}
+                syncActive={syncActive}
+                displayReadOnly={!canControl}
+                onOpenDisplaySchedule={onOpenDisplaySchedule}
+                showQuickActions={false}
+              />
+              <ScreenSettingsSections
+                part="app"
+                screen={screen}
                 capabilitySource={null}
                 pushState={pushState}
                 pending={apkPending}
@@ -1185,44 +981,172 @@ export function ScreenDetailDrawer({
                 showQuickActions={false}
               />
 
-              {/* Diagnostics (2026-11-08): storage health, self-test, recent logs. */}
-              <ScreenDiagnosticsSection screenId={screen.id} enabled={tab === 'actions'} canControl={canControl} />
-
-              <section>
-                <SectionLabel hint="These interrupt the screen or remove it. Each asks first.">
-                  Disruptive
-                </SectionLabel>
-                <button
-                  type="button"
-                  onClick={removeScreen}
-                  disabled={!canControl || deleteScreen.isPending}
-                  className="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl border border-rose-200 text-left text-[13px] font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-60"
-                >
-                  <Trash2 className="w-4 h-4 shrink-0" aria-hidden />
+              {/* ── Support tools — closed by default ───────────────
+                  Everything for support in one group with plain names. Its
+                  rows mount only once it is opened, so a closed group costs
+                  no request. */}
+              <details
+                className="group/support"
+                data-testid="screen-support-tools"
+                open={supportOpen}
+                onToggle={(e) => setSupportOpen((e.currentTarget as HTMLDetailsElement).open)}
+              >
+                <summary className="flex items-center gap-2 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-indigo-300">
                   <span className="flex-1 min-w-0">
-                    Remove screen
-                    <span className="block text-[11px] font-semibold text-rose-400 mt-0.5">
-                      Stops content and unpairs it from this location.
-                    </span>
+                    <span className="block text-[10px] font-black uppercase tracking-wider text-slate-400">{td('groups.support')}</span>
+                    <span className="block text-[11px] font-semibold text-slate-400 leading-snug">{td('supportHint')}</span>
                   </span>
-                </button>
-              </section>
+                  <ChevronDown className="w-4 h-4 text-slate-400 shrink-0 transition-transform group-open/support:rotate-180" aria-hidden />
+                </summary>
+                {supportOpen && (
+                  <div className="mt-2 rounded-xl border border-slate-200 bg-white overflow-hidden divide-y divide-slate-100">
+                    {canControl && (
+                      <SettingsRow
+                        id={NEED_ROW_ID.storage}
+                        testId="support-check"
+                        title={td('support.check')}
+                        value={td('support.checkSub')}
+                        defaultOpen={needs.primary === 'storage' || needs.others.includes('storage')}
+                      >
+                        <ScreenDiagnosticsSection screenId={screen.id} enabled canControl={canControl} part="check" />
+                      </SettingsRow>
+                    )}
+                    {canControl && (
+                      <SettingsRow testId="support-logs" title={td('support.logs')} value={td('support.logsSub')}>
+                        <ScreenDiagnosticsSection screenId={screen.id} enabled canControl={canControl} part="logs" />
+                      </SettingsRow>
+                    )}
+                    <ScreenSettingsSections
+                      part="support"
+                      screen={screen}
+                      capabilitySource={null}
+                      pushState={pushState}
+                      pending={apkPending}
+                      onPushApk={onPushApk}
+                      onPushCancelled={() => { onPushCancelled?.(); onChanged?.(); }}
+                      onRefreshWeb={onRefreshWeb}
+                      refreshWebPending={refreshWebPending}
+                      previewHref={previewHref}
+                      syncActive={syncActive}
+                      displayReadOnly={!canControl}
+                      onOpenDisplaySchedule={onOpenDisplaySchedule}
+                      showQuickActions={false}
+                    />
+                    {/* Device details and measurements — the Overview's old
+                        Technical details and the old Advanced → Device details,
+                        in one place. */}
+                    <details
+                      className="group/tech"
+                      data-testid="screen-technical-details"
+                      open={techOpen}
+                      onToggle={(e) => setTechOpen((e.currentTarget as HTMLDetailsElement).open)}
+                    >
+                      <summary className="flex items-center gap-3 px-3.5 py-3 min-h-[52px] cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden hover:bg-slate-50 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-400">
+                        <span className="flex-1 min-w-0">
+                          <span className="block text-[13px] font-bold text-slate-800">{td('technicalDetails')}</span>
+                          <span className="block mt-0.5 text-[11.5px] font-semibold text-slate-500 leading-snug">{td('technicalDetailsHint')}</span>
+                        </span>
+                        <ChevronDown className="w-4 h-4 text-slate-400 shrink-0 transition-transform group-open/tech:rotate-180" aria-hidden />
+                      </summary>
+                      {techOpen && (
+                        <div className="px-3.5 pb-3.5 space-y-4 bg-slate-50/40">
+                          {screen.pushChannel === 'stale' && (
+                            <p className="text-[11.5px] font-semibold text-slate-600 leading-snug" data-testid="screen-live-link">
+                              {(() => {
+                                const ago = compactAge(msOf(screen.lastPushConnectedAt), now);
+                                return ago ? td('liveLinkDown', { ago }) : td('liveLinkDownNoAge');
+                              })()}
+                            </p>
+                          )}
+                          {video && videoCurrent && !videoNews && <VideoSampleBlock video={video} tinted={false} />}
+                          <ScreenPlaybackCard screenId={screen.id} enabled={techOpen} part="files" current={currentVideoFiles} resolution={screen.resolution} />
+                          <ScreenInterruptionsSection screenId={screen.id} enabled={techOpen} part="main" />
+                          {/* What this screen last did with a USB drive (its own reports). */}
+                          <ScreenUsbSection screenId={screen.id} enabled={techOpen} />
+                          <ScreenDisplayFactsSection screen={screen} now={now} />
+                          {/* For support (collapsed): raw counters, planned events
+                              and the one "we can't see the panel" note. */}
+                          <details className="rounded-xl border border-slate-200 bg-white p-3.5" data-testid="screen-support-details">
+                            <summary className="cursor-pointer select-none text-[12px] font-bold text-slate-600">{td('forSupport')}</summary>
+                            <div className="mt-3 space-y-3">
+                              {video && videoCurrent && (
+                                <p className="text-[10.5px] font-semibold text-slate-600 leading-snug break-words" data-testid="screen-support-video">
+                                  {video.name} — {video.detail}
+                                </p>
+                              )}
+                              <ScreenInterruptionsSection screenId={screen.id} enabled={techOpen} part="support" />
+                              <p className="text-[10.5px] font-semibold text-slate-400 leading-snug" data-testid="screen-support-disclaimer">
+                                {td('supportDisclaimer')}
+                              </p>
+                            </div>
+                          </details>
+                          {/* Device — only the facts the screen reported about itself. */}
+                          {deviceFacts.length > 0 && (
+                            <div className="rounded-xl border border-slate-200 bg-white p-3.5" data-testid="screen-device-card">
+                              <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">{td('device')}</p>
+                              <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
+                                {deviceFacts.map((f) => (
+                                  <Fragment key={f.key}>
+                                    <dt className="text-[11px] font-semibold text-slate-400 whitespace-nowrap pt-px">{text(f.label, f.labelMsg)}</dt>
+                                    <dd className="min-w-0" data-device-fact={f.key}>
+                                      <p className={`text-[12px] font-semibold leading-snug break-words ${f.tone === 'warn' ? 'text-amber-800' : 'text-slate-700'}`}>
+                                        {text(f.value, f.valueMsg)}
+                                      </p>
+                                      {f.hint && (
+                                        <p className={`text-[10.5px] font-semibold leading-snug ${f.tone === 'warn' ? 'text-amber-700' : 'text-slate-400'}`}>
+                                          {text(f.hint, f.hintMsg)}
+                                        </p>
+                                      )}
+                                    </dd>
+                                  </Fragment>
+                                ))}
+                              </dl>
+                            </div>
+                          )}
+                          {/* The rest of what the player reported: versions,
+                              cache, last update, hardware, serial, fingerprint. */}
+                          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                            <ScreenDeviceDetailsPanel screen={screen} />
+                          </div>
+                        </div>
+                      )}
+                    </details>
+                    {/* Only when the screen reports a held-back build. */}
+                    <UpdateQuarantineSection
+                      screenId={screen.id}
+                      managerVersion={screen.managerVersion}
+                      quarantined={quarantined}
+                      canControl={canControl}
+                      onSent={onChanged}
+                    />
+                  </div>
+                )}
+              </details>
+
+              <button
+                type="button"
+                onClick={removeScreen}
+                disabled={!canControl || deleteScreen.isPending}
+                className="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl border border-rose-200 text-left text-[13px] font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-60"
+              >
+                <Trash2 className="w-4 h-4 shrink-0" aria-hidden />
+                <span className="flex-1 min-w-0">
+                  {td('removeButton')}
+                  <span className="block text-[11px] font-semibold text-rose-400 mt-0.5">{td('removeSub')}</span>
+                </span>
+              </button>
             </div>
           )}
 
           {/* ── HISTORY ────────────────────────────────────────── */}
           {tab === 'history' && (
             <div id="screen-panel-history" role="tabpanel" aria-labelledby="screen-tab-history" className="p-5">
-              <SectionLabel hint="Plain-language record of what happened to this screen.">
-                What happened
-              </SectionLabel>
+              <SectionLabel hint={td('historyHint')}>{td('historyTitle')}</SectionLabel>
               {events.isLoading ? (
-                <Loader2 className="w-4 h-4 text-slate-300 animate-spin" aria-label="Loading recent activity" />
+                <Loader2 className="w-4 h-4 text-slate-300 animate-spin" aria-label={td('historyLoading')} />
               ) : events.isError ? (
                 // A read that failed is NOT evidence that nothing happened.
-                <p className="text-[12.5px] font-semibold text-amber-700">
-                  Couldn’t load this screen’s history just now.
-                </p>
+                <p className="text-[12.5px] font-semibold text-amber-700">{td('historyFailed')}</p>
               ) : events.data?.events?.length ? (
                 <ul className="space-y-2.5">
                   {events.data.events.map((ev) => (
@@ -1234,15 +1158,13 @@ export function ScreenDetailDrawer({
                       />
                       <span className="font-semibold text-slate-700 flex-1 min-w-0">{eventCopy(ev.kind)}</span>
                       <span className="text-slate-400 shrink-0 text-[11.5px] font-semibold">
-                        {compactAge(msOf(ev.createdAt), now) ?? ''} ago
+                        {td('agoShort', { ago: compactAge(msOf(ev.createdAt), now) ?? '' })}
                       </span>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="text-[12.5px] font-semibold text-slate-400">
-                  Nothing recorded for this screen yet.
-                </p>
+                <p className="text-[12.5px] font-semibold text-slate-400">{td('historyEmpty')}</p>
               )}
             </div>
           )}
@@ -1251,22 +1173,21 @@ export function ScreenDetailDrawer({
         {/* ─── Sticky bottom actions ───────────────────────────── */}
         {/* §13: an offline screen must NOT be offered Resync as though it can
             land. The command still queues — that is true and useful — so the
-            button says so and steps down to secondary, and the guidance line
-            below carries the power/network check the operator actually needs. */}
+            button says so and steps down to secondary. */}
         <div className="px-5 py-3.5 border-t border-slate-200 shrink-0 flex items-center gap-2">
           <button
             type="button"
             onClick={fireResync}
-            disabled={!canControl || refreshWeb.isPending || sent}
-            className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-[13px] font-bold disabled:opacity-70 ${
+            disabled={!canControl || refreshWeb.isPending}
+            className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-[13px] font-bold disabled:opacity-60 ${
               online ? 'text-white' : 'border border-slate-200 text-slate-600 hover:bg-slate-50'
             }`}
             style={online ? { background: sent ? '#059669' : 'var(--brand-primary, #4f46e5)' } : undefined}
           >
             {refreshWeb.isPending
-              ? <Loader2 className="w-4 h-4 animate-spin" aria-label="Sending" />
+              ? <Loader2 className="w-4 h-4 animate-spin" aria-label={td('sending')} />
               : <RefreshCw className="w-4 h-4" aria-hidden />}
-            {sent ? 'Request sent ✓' : online ? 'Resync content' : 'Queue a resync'}
+            {sent ? td('requestSent') : online ? td('resync') : td('queueResync')}
           </button>
           {previewHref && <a
             href={previewHref}
@@ -1279,13 +1200,13 @@ export function ScreenDetailDrawer({
             }`}
             style={online ? undefined : { background: 'var(--brand-primary, #4f46e5)' }}
           >
-            Open live preview
+            {td('openPreview')}
           </a>}
         </div>
 
         {!online && (
           <p className="px-5 pb-3 -mt-1 text-[11px] font-semibold text-slate-400 leading-snug">
-            {t('screens.drawer.offlineResyncNote')}
+            {td('offlineResyncNote')}
           </p>
         )}
 
@@ -1294,3 +1215,4 @@ export function ScreenDetailDrawer({
     </div>
   );
 }
+

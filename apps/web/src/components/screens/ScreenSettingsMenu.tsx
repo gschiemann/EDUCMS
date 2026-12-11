@@ -46,7 +46,7 @@ import { createPortal } from 'react-dom';
 import { useTranslations } from 'next-intl';
 import { AutoUpdateSection } from './AutoUpdateSection';
 import {
-  AlertCircle, Check, CheckCircle2, ChevronDown, Copy, ExternalLink, Loader2,
+  AlertCircle, Check, CheckCircle2, Copy, ExternalLink, Loader2,
   RefreshCw, Settings, WifiOff, X,
 } from 'lucide-react';
 import {
@@ -60,7 +60,8 @@ import { ScreenDisplayControls } from '@/components/screens/ScreenDisplayControl
 import { ScreenSetupSection } from '@/components/screens/ScreenSetupSection';
 import { ScreenSleepWakeSection } from '@/components/screens/ScreenSleepWakeSection';
 import { ScreenDeviceSettings } from '@/components/screens/ScreenDeviceSettings';
-import { ScreenAdvancedSection } from '@/components/screens/ScreenAdvancedSection';
+import { SettingsGroup, SettingsRow } from '@/components/screens/SettingsRows';
+import { parseSetupTelemetry } from './screen-setup';
 import { clampPopoverAnchor } from '@/lib/clamp-popover-anchor';
 import { deriveTrackedPush, holdIsCurrent } from './trackedPush';
 import { TrackedPushFooter } from './TrackedPushFooter';
@@ -205,6 +206,7 @@ function MenuSectionLabel({ children, hint }: { children: React.ReactNode; hint?
  * to be publishing.
  */
 function SidesSection({ screen, readOnly }: { screen: any; readOnly?: boolean }) {
+  const t = useTranslations('screens.panel.sides');
   const screenId: string = screen?.id ?? '';
   const facesQ = useScreenFaces(screenId, !!screenId);
   const addFace = useCreateScreenFace();
@@ -221,35 +223,31 @@ function SidesSection({ screen, readOnly }: { screen: any; readOnly?: boolean })
   if (facesQ.isLoading || !data) return null;
 
   return (
-    <section className="mb-4">
-      <MenuSectionLabel hint="This display has more than one screen. Choose what each side shows.">
-        Sides
-      </MenuSectionLabel>
-
+    <SettingsRow
+      testId="sides-section"
+      title={t('title')}
+      value={multiSided ? t('value', { count: sides.length }) : t('secondReported')}
+      defaultOpen
+    >
       {!multiSided && canAdd && (
-        <div className="rounded-xl border border-slate-200 bg-white px-3 py-2.5">
-          <p className="text-xs text-slate-600">
-            This device reports a second display. Add it as a side and it will show the same
-            content as the front until you tell it otherwise.
-          </p>
+        <div className="px-3.5 pt-1">
+          <p className="text-xs text-slate-600">{t('addBody')}</p>
           <button
             type="button"
             disabled={readOnly || addFace.isPending}
             onClick={() => addFace.mutate({ id: screenId })}
             className="mt-2 w-full min-h-[44px] rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
           >
-            {addFace.isPending ? 'Adding…' : 'Add the back side'}
+            {addFace.isPending ? t('adding') : t('addBack')}
           </button>
           {addFace.isError && (
-            <p className="mt-1.5 text-[10px] font-semibold text-rose-600">
-              Could not add the side — tap again.
-            </p>
+            <p className="mt-1.5 text-[10px] font-semibold text-rose-600">{t('addFailed')}</p>
           )}
         </div>
       )}
 
       {multiSided && (
-        <div className="rounded-xl border border-slate-200 bg-white">
+        <div className="mx-3.5 rounded-xl border border-slate-200 bg-white">
           {sides.map((side: any, i: number) => (
             <div
               key={side.screenId}
@@ -261,16 +259,14 @@ function SidesSection({ screen, readOnly }: { screen: any; readOnly?: boolean })
               </div>
 
               {side.isPrimary ? (
-                <p className="mt-1 text-[10px] text-slate-400">
-                  The front. Sides set to “Same as front” follow whatever plays here.
-                </p>
+                <p className="mt-1 text-[10px] text-slate-400">{t('front')}</p>
               ) : (
                 <div className="mt-1.5">
-                  <div className="flex" role="group" aria-label={`${side.label} content`}>
+                  <div className="flex" role="group" aria-label={t('contentGroup', { side: String(side.label ?? '') })}>
                     {(
                       [
-                        { v: 'MIRROR', label: 'Same as front' },
-                        { v: 'OWN', label: 'Its own content' },
+                        { v: 'MIRROR', label: t('mirror') },
+                        { v: 'OWN', label: t('own') },
                       ] as const
                     ).map((opt, oi) => {
                       const active = String(side.contentMode) === opt.v;
@@ -300,68 +296,75 @@ function SidesSection({ screen, readOnly }: { screen: any; readOnly?: boolean })
                     })}
                   </div>
                   <p className="mt-1 text-[10px] text-slate-400">
-                    {String(side.contentMode) === 'OWN'
-                      ? 'Publish to this side by name to give it its own playlist.'
-                      : 'Shows whatever the front is showing.'}
+                    {String(side.contentMode) === 'OWN' ? t('ownHint') : t('mirrorHint')}
                   </p>
                 </div>
               )}
             </div>
           ))}
           {setMode.isError && (
-            <p className="px-3 pb-2 text-[10px] font-semibold text-rose-600">
-              Could not save — tap again.
-            </p>
+            <p className="px-3 pb-2 text-[10px] font-semibold text-rose-600">{t('saveFailed')}</p>
           )}
         </div>
       )}
-    </section>
+    </SettingsRow>
   );
 }
 
+/**
+ * "Which way it faces" (2026-12-11; was "Orientation"). A row with the
+ * current answer; the three chips open under it. Auto listed first because it
+ * IS the default (966780af). stopPropagation + no disabled-while-pending: the
+ * defenses the LED canvas buttons earned on 2026-05-26 — a hung first request
+ * must not wedge the control.
+ */
 function OrientationSection({ screen, readOnly }: { screen: any; readOnly?: boolean }) {
-  const t = useTranslations();
+  const t = useTranslations('screens.panel.orientation');
+  const tScreens = useTranslations('screens');
   const setOrientation = useSetScreenOrientation();
-  const current: string = screen?.orientation || 'AUTO';
+  const current: string = String(screen?.orientation || 'AUTO').toUpperCase();
   const options: Array<{ v: 'AUTO' | 'LANDSCAPE' | 'PORTRAIT'; label: string; hint: string }> = [
-    { v: 'AUTO', label: 'Auto', hint: `${t('screens.autoSensor')} — the player works out which way the panel faces. Right for almost every screen.` },
-    { v: 'LANDSCAPE', label: t('screens.landscape'), hint: 'Force landscape.' },
-    { v: 'PORTRAIT', label: t('screens.portrait'), hint: 'Force portrait — for sideways-mounted panels.' },
+    { v: 'AUTO', label: t('auto'), hint: t('autoHint') },
+    { v: 'LANDSCAPE', label: tScreens('landscape'), hint: t('landscapeHint') },
+    { v: 'PORTRAIT', label: tScreens('portrait'), hint: t('portraitHint') },
   ];
+  const currentLabel = options.find((o) => o.v === current)?.label ?? t('auto');
   return (
-    <div className="px-3.5 py-2.5 border-b border-slate-100">
-      <MenuSectionLabel hint="Takes effect on the device within ~10 seconds via signed push.">
-        {t('screens.orientation')}
-      </MenuSectionLabel>
-      <div className="flex items-center gap-1 mt-1.5">
-        {options.map((o) => (
-          <button
-            disabled={readOnly}
-            key={o.v}
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              if (o.v === current) return;
-              setOrientation.mutate({ id: screen.id, orientation: o.v });
-            }}
-            title={o.hint}
-            aria-pressed={o.v === current}
-            className={`flex-1 px-2 py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${
-              o.v === current
-                ? 'bg-indigo-600 text-white border-indigo-600'
-                : 'bg-white text-slate-600 border-slate-200 hover:bg-indigo-50 hover:border-indigo-200'
-            }`}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
-      {(setOrientation.isPending || setOrientation.isError) && (
-        <div className="text-[10px] text-slate-400 mt-1">
-          {setOrientation.isPending ? 'Saving…' : 'Could not save — tap again.'}
+    <SettingsRow testId="orientation-section" title={t('title')} value={currentLabel}>
+      <div className="px-3.5 pt-1">
+        <div className="flex items-center gap-1">
+          {options.map((o) => (
+            <button
+              disabled={readOnly}
+              key={o.v}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (o.v === current) return;
+                setOrientation.mutate({ id: screen.id, orientation: o.v });
+              }}
+              title={o.hint}
+              aria-pressed={o.v === current}
+              className={`flex-1 min-h-[40px] px-2 py-1.5 rounded-lg text-[11.5px] font-bold border transition-colors ${
+                o.v === current
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-indigo-50 hover:border-indigo-200'
+              }`}
+            >
+              {o.label}
+            </button>
+          ))}
         </div>
-      )}
-    </div>
+        <p className="text-[10.5px] text-slate-500 mt-1.5 leading-snug">
+          {options.find((o) => o.v === current)?.hint} {t('delay')}
+        </p>
+        {(setOrientation.isPending || setOrientation.isError) && (
+          <p className="text-[10px] text-slate-400 mt-1">
+            {setOrientation.isPending ? t('saving') : t('saveFailed')}
+          </p>
+        )}
+      </div>
+    </SettingsRow>
   );
 }
 
@@ -375,29 +378,24 @@ function OrientationSection({ screen, readOnly }: { screen: any; readOnly?: bool
 const LED_CANVAS_HARDWARE = ['novastar-taurus', 'goodview-ecbox3576'];
 
 /**
- * LED canvas — poster size × how many are chained.
+ * "LED size" (was "LED canvas") — poster size × how many are chained.
  *
- * ONLY rendered on LED-canvas hardware. Every other model — EP6N / Pi /
- * generic Android / browser — renders at native resolution, so this
- * section was pure noise there (operator, 2026-08-24: "there are LED
- * poster settings in standard LCD screens"). Escape hatch: if an
- * override IS set (canvasW/H non-null) the section renders regardless
- * of the detected model, so a mis-detected screen can always see and
- * clear its override.
+ * ONLY rendered on LED-canvas hardware. Every other model renders at native
+ * resolution, so this was pure noise there (operator, 2026-08-24: "there are
+ * LED poster settings in standard LCD screens"). Escape hatch: if an override
+ * IS set (canvasW/H non-null) the row renders regardless of the detected
+ * model, so a mis-detected screen can always see and clear its override.
  *
- * 2026-09-01 — this used to hard-code "panels of 320×1080", which is only
- * the 1.86 mm poster. A NovaStar TB poster cannot report its own LED module
- * size, and the fleet also runs 1.56 mm (~360×1200), so the size now comes
- * from the tenant standard (Settings → Organization → Profile → LED posters) with a "Custom" escape
- * for a one-off. The saved canvas is still just `size.w × panels` by
- * `size.h` through the same `useSetScreenCanvas` — no API change.
+ * The size comes from the tenant standard (Settings → Organization → Profile →
+ * LED posters) with a "Custom" escape for a one-off. The saved canvas is still
+ * just `size.w × panels` by `size.h` through the same `useSetScreenCanvas`.
  */
 function LedCanvasSection({ screen, readOnly }: { screen: any; readOnly?: boolean }) {
+  const t = useTranslations('screens.panel.led');
   const setCanvas = useSetScreenCanvas();
   const standard = useTenantPosterStandard();
   const currentCanvasW: number | null = typeof screen?.canvasW === 'number' ? screen.canvasW : null;
   const currentCanvasH: number | null = typeof screen?.canvasH === 'number' ? screen.canvasH : null;
-
   const [customOn, setCustomOn] = useState(false);
   const [customW, setCustomW] = useState('');
   const [customH, setCustomH] = useState('');
@@ -406,11 +404,6 @@ function LedCanvasSection({ screen, readOnly }: { screen: any; readOnly?: boolea
   // stored canvas that does not divide by the standard is a one-off poster,
   // so the section opens on Custom showing the real numbers instead of
   // silently mis-describing the screen as N standard posters.
-  //
-  // The seed is deliberately unambiguous rather than clever: it does not try
-  // to factor a stored width back into (size × panels), because many
-  // factorings fit. It shows the exact canvas as one poster; picking a panel
-  // count from there re-derives normally against whatever size is on screen.
   const seeded = useRef(false);
   useEffect(() => {
     if (seeded.current || standard.isLoading) return;
@@ -445,160 +438,150 @@ function LedCanvasSection({ screen, readOnly }: { screen: any; readOnly?: boolea
   if (!isLedHardware && !hasOverride) return null;
 
   const isOff = currentCanvasW === null && currentCanvasH === null;
+  const value = isOff
+    ? t('valueAuto')
+    : currentPanelN !== null
+      ? t('valuePosters', { count: currentPanelN, w: size.w, h: size.h })
+      : t('valueCanvas', { w: currentCanvasW ?? 0, h: currentCanvasH ?? 0 });
+
+  const chip = (active: boolean, dark = false) =>
+    `min-h-[32px] px-2.5 py-1 rounded-md text-[11px] font-bold border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+      active
+        ? dark ? 'bg-slate-700 text-white border-slate-700' : 'bg-indigo-600 text-white border-indigo-600'
+        : 'bg-white text-slate-600 border-slate-200 hover:bg-indigo-50 hover:border-indigo-200'
+    }`;
 
   return (
-    <div className="px-3.5 py-2.5 border-b border-slate-100" data-testid="led-canvas-section">
-      <MenuSectionLabel hint="The poster's module size, times how many are chained on this controller. The player sizes its canvas to match. Off = the controller's own viewport.">
-        LED canvas
-      </MenuSectionLabel>
+    <SettingsRow testId="led-canvas-section" title={t('title')} value={value}>
+      <div className="px-3.5 pt-1">
+        <p className="text-[10.5px] text-slate-500 leading-snug">{t('hint')}</p>
 
-      {/* Poster size — the tenant standard, or a one-off for this screen. */}
-      <div className="flex items-center gap-1 mt-1.5 flex-wrap">
-        <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 mr-0.5">Poster</span>
-        <button
-          type="button"
-          disabled={readOnly}
-          onClick={(e) => { e.stopPropagation(); setCustomOn(false); }}
-          aria-pressed={!customOn}
-          className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-colors ${
-            !customOn
-              ? 'bg-indigo-600 text-white border-indigo-600'
-              : 'bg-white text-slate-600 border-slate-200 hover:bg-indigo-50 hover:border-indigo-200'
-          }`}
-          title={
-            standard.isDefault
-              ? `The built-in standard poster (${standard.w}×${standard.h}). Change it for every screen in Settings → Organization → Profile → LED posters.`
-              : `Your organization's standard poster (${standard.w}×${standard.h}), set in Settings → Organization → Profile → LED posters.`
-          }
-        >
-          Standard {standard.w}×{standard.h}
-        </button>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            setCustomOn(true);
-            if (!customW) setCustomW(String(standard.w));
-            if (!customH) setCustomH(String(standard.h));
-          }}
-          disabled={readOnly}
-          aria-pressed={customOn}
-          className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-colors ${
-            customOn
-              ? 'bg-indigo-600 text-white border-indigo-600'
-              : 'bg-white text-slate-600 border-slate-200 hover:bg-indigo-50 hover:border-indigo-200'
-          }`}
-          title="A one-off poster size for this screen only. Does not change the organization standard."
-        >
-          Custom
-        </button>
-        {customOn && (
-          <span className="flex items-center gap-1">
-            <input
-              type="number" inputMode="numeric" min={32} max={8192}
-              aria-label="Custom poster width"
-              value={customW}
-              disabled={readOnly}
-              onClick={(e) => e.stopPropagation()}
-              onChange={(e) => setCustomW(e.target.value)}
-              className="w-14 px-1 py-0.5 text-[10px] font-mono text-slate-700 bg-white border border-slate-200 rounded"
-            />
-            <span className="text-[10px] text-slate-300">×</span>
-            <input
-              type="number" inputMode="numeric" min={32} max={8192}
-              aria-label="Custom poster height"
-              value={customH}
-              disabled={readOnly}
-              onClick={(e) => e.stopPropagation()}
-              onChange={(e) => setCustomH(e.target.value)}
-              className="w-14 px-1 py-0.5 text-[10px] font-mono text-slate-700 bg-white border border-slate-200 rounded"
-            />
-          </span>
-        )}
-      </div>
-
-      {/* How many of them are chained. */}
-      <div className="flex items-center gap-1 mt-1.5 flex-wrap">
-        <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 mr-0.5">Panels</span>
-        <button
-          disabled={readOnly}
-          type="button"
-          onClick={(e) => {
-            // stopPropagation + no disabled-while-pending — see the
-            // 2026-05-26 "its stuck on 1" incident: the popover's
-            // document-level outside-handler must not see this click,
-            // and a hung first request must not wedge the buttons.
-            e.stopPropagation();
-            if (isOff) return;
-            setCanvas.mutate({ id: screen.id, canvasW: null, canvasH: null });
-          }}
-          aria-pressed={isOff}
-          className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-colors ${
-            isOff
-              ? 'bg-slate-700 text-white border-slate-700'
-              : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'
-          }`}
-          title="Automatic — a single standard poster, or the chain width set in ViPlex."
-        >
-          Off
-        </button>
-        {[1, 2, 3, 4, 5, 6].map((n) => {
-          const w = size.w * n;
-          const h = size.h;
-          const active = currentPanelN === n;
-          return (
-            <button
-              key={n}
-              type="button"
-              // Disabled while read-only, or while the custom size is
-              // incomplete — never while a save is in flight (that is the
-              // wedge the 2026-05-26 incident bought).
-              disabled={readOnly || !sizeReady}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (active || !sizeReady) return;
-                setCanvas.mutate({ id: screen.id, canvasW: w, canvasH: h });
-              }}
-              className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-                active
-                  ? 'bg-indigo-600 text-white border-indigo-600'
-                  : 'bg-white text-slate-600 border-slate-200 hover:bg-indigo-50 hover:border-indigo-200'
-              }`}
-              title={`${n} poster${n === 1 ? '' : 's'} = ${w}×${h}`}
-            >
-              {n}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* The arithmetic, then what the server actually holds. Two separate
-          facts — the selection on screen is not proof of the stored value. */}
-      <div className="text-[10px] text-slate-500 mt-1.5 flex flex-wrap items-center gap-x-2">
-        {!sizeReady ? (
-          <span className="text-amber-600">Enter a poster size between 32 and 8192.</span>
-        ) : currentPanelN !== null ? (
-          <span className="font-mono">
-            {currentPanelN} × {size.w}×{size.h} = {size.w * currentPanelN}×{size.h}
-          </span>
-        ) : (
-          <span>Automatic — a single standard poster, or the chain width set in ViPlex.</span>
-        )}
-        <span className="text-slate-400 font-mono">
-          Screen: {currentCanvasW !== null && currentCanvasH !== null
-            ? `${currentCanvasW}×${currentCanvasH}`
-            : 'automatic'}
-          {setCanvas.isPending && ' · saving…'}
-          {setCanvas.isError && ' · error'}
-        </span>
-      </div>
-
-      {!isLedHardware && hasOverride && (
-        <div className="text-[10px] text-amber-600 mt-1">
-          Canvas override set on non-LED hardware — "Off" clears it.
+        {/* Poster size — the tenant standard, or a one-off for this screen. */}
+        <div className="flex items-center gap-1 mt-2 flex-wrap">
+          <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 mr-0.5">{t('poster')}</span>
+          <button
+            type="button"
+            disabled={readOnly}
+            onClick={(e) => { e.stopPropagation(); setCustomOn(false); }}
+            aria-pressed={!customOn}
+            className={chip(!customOn)}
+            title={standard.isDefault
+              ? t('standardDefaultTitle', { w: standard.w, h: standard.h })
+              : t('standardOrgTitle', { w: standard.w, h: standard.h })}
+          >
+            {t('standard', { w: standard.w, h: standard.h })}
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setCustomOn(true);
+              if (!customW) setCustomW(String(standard.w));
+              if (!customH) setCustomH(String(standard.h));
+            }}
+            disabled={readOnly}
+            aria-pressed={customOn}
+            className={chip(customOn)}
+            title={t('customTitle')}
+          >
+            {t('custom')}
+          </button>
+          {customOn && (
+            <span className="flex items-center gap-1">
+              <input
+                type="number" inputMode="numeric" min={32} max={8192}
+                aria-label={t('customWidth')}
+                value={customW}
+                disabled={readOnly}
+                onClick={(e) => e.stopPropagation()}
+                onChange={(e) => setCustomW(e.target.value)}
+                className="w-16 px-1 py-1 text-[11px] font-mono text-slate-700 bg-white border border-slate-200 rounded"
+              />
+              <span className="text-[10px] text-slate-300">×</span>
+              <input
+                type="number" inputMode="numeric" min={32} max={8192}
+                aria-label={t('customHeight')}
+                value={customH}
+                disabled={readOnly}
+                onClick={(e) => e.stopPropagation()}
+                onChange={(e) => setCustomH(e.target.value)}
+                className="w-16 px-1 py-1 text-[11px] font-mono text-slate-700 bg-white border border-slate-200 rounded"
+              />
+            </span>
+          )}
         </div>
-      )}
-    </div>
+
+        {/* How many of them are chained. */}
+        <div className="flex items-center gap-1 mt-1.5 flex-wrap">
+          <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 mr-0.5">{t('panels')}</span>
+          <button
+            disabled={readOnly}
+            type="button"
+            onClick={(e) => {
+              // stopPropagation + no disabled-while-pending — see the
+              // 2026-05-26 "its stuck on 1" incident: a hung first request
+              // must not wedge the buttons.
+              e.stopPropagation();
+              if (isOff) return;
+              setCanvas.mutate({ id: screen.id, canvasW: null, canvasH: null });
+            }}
+            aria-pressed={isOff}
+            className={chip(isOff, true)}
+            title={t('automatic')}
+          >
+            {t('off')}
+          </button>
+          {[1, 2, 3, 4, 5, 6].map((n) => {
+            const w = size.w * n;
+            const h = size.h;
+            const active = currentPanelN === n;
+            return (
+              <button
+                key={n}
+                type="button"
+                // Disabled while read-only, or while the custom size is
+                // incomplete — never while a save is in flight.
+                disabled={readOnly || !sizeReady}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (active || !sizeReady) return;
+                  setCanvas.mutate({ id: screen.id, canvasW: w, canvasH: h });
+                }}
+                className={chip(active)}
+                title={t('panelTitle', { count: n, w, h })}
+              >
+                {n}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* The arithmetic, then what the server actually holds. Two separate
+            facts — the selection on screen is not proof of the stored value. */}
+        <div className="text-[10px] text-slate-500 mt-1.5 flex flex-wrap items-center gap-x-2">
+          {!sizeReady ? (
+            <span className="text-amber-600">{t('sizeRange')}</span>
+          ) : currentPanelN !== null ? (
+            <span className="font-mono">
+              {currentPanelN} × {size.w}×{size.h} = {size.w * currentPanelN}×{size.h}
+            </span>
+          ) : (
+            <span>{t('automatic')}</span>
+          )}
+          <span className="text-slate-400 font-mono">
+            {currentCanvasW !== null && currentCanvasH !== null
+              ? t('stored', { w: currentCanvasW, h: currentCanvasH })
+              : t('storedAuto')}
+            {setCanvas.isPending && ` · ${t('saving')}`}
+            {setCanvas.isError && ` · ${t('error')}`}
+          </span>
+        </div>
+
+        {!isLedHardware && hasOverride && (
+          <div className="text-[10px] text-amber-600 mt-1">{t('nonLed')}</div>
+        )}
+      </div>
+    </SettingsRow>
   );
 }
 
@@ -606,23 +589,24 @@ function LedCanvasSection({ screen, readOnly }: { screen: any; readOnly?: boolea
  * Scoreboard console — which timing console feeds this screen over
  * serial (water-polo pilot, 2026-06-01). Persists
  * Screen.config.consoleProfile → manifest → CtsBridge. Only meaningful
- * on hardware WITH a serial path (EP6N dual RS232, ECBox RS232) — on
- * everything else (LCD TVs, browser players, Taurus) it was a
- * confusing dropdown about a port that doesn't exist. Gated on the
- * detected model's serial capability; escape hatch: renders whenever a
- * profile is already set so existing config can be seen + cleared.
+ * on hardware WITH a serial path (EP6N dual RS232, ECBox RS232); gated on
+ * the detected model's serial capability; escape hatch: renders whenever a
+ * profile is already set so existing config can be seen + cleared. A support
+ * tool since 2026-12-11 (set once, at install).
  */
 function ConsoleSection({ screen, readOnly }: { screen: any; readOnly?: boolean }) {
+  const t = useTranslations('screens.panel.console');
   const catalogQ = useHardwareCatalog();
   const setConsole = useSetScreenConsoleProfile();
   // Options kept in sync with the package's ConsoleProfileId + the
   // manifest allow-list; inlined so the dashboard route doesn't pull
   // the player-oriented @cms/scoreboard-cts runtime into its bundle.
+  // Product and vendor names are proper nouns and stay as written.
   const CONSOLE_OPTIONS: Array<{ id: string; label: string; group: string; help: string; provisional?: boolean }> = [
-    { id: 'cts-gen6', label: 'CTS Gen 6 / System 6', group: 'Colorado Time Systems', help: 'Wired RS-232 (1/4" jack) → native serial port.' },
-    { id: 'cts-gen7', label: 'CTS Gen 7 (RS-232 output)', group: 'Colorado Time Systems', help: 'Gen 7 via its RS-232 output (legacy CTS protocol — same as Gen 6). Its RS-485 "Gen7/WA-2" output is a different protocol, not decoded yet.' },
-    { id: 'cts-wttc', label: 'CTS Wireless Tabletop (WTTC)', group: 'Colorado Time Systems', help: 'USB-B → FTDI USB-serial adapter (/dev/ttyUSB0). Byte format pending a live capture.', provisional: true },
-    { id: 'daktronics-allsport', label: 'Daktronics All Sport 5000', group: 'Daktronics', help: 'Enhanced RTD over RS-232. Byte offsets pending a real-hardware capture — playClock/possession unconfirmed.', provisional: true },
+    { id: 'cts-gen6', label: 'CTS Gen 6 / System 6', group: 'Colorado Time Systems', help: t('help.ctsGen6') },
+    { id: 'cts-gen7', label: 'CTS Gen 7 (RS-232 output)', group: 'Colorado Time Systems', help: t('help.ctsGen7') },
+    { id: 'cts-wttc', label: 'CTS Wireless Tabletop (WTTC)', group: 'Colorado Time Systems', help: t('help.ctsWttc'), provisional: true },
+    { id: 'daktronics-allsport', label: 'Daktronics All Sport 5000', group: 'Daktronics', help: t('help.daktronics'), provisional: true },
   ];
   const CONSOLE_GROUPS = Array.from(new Set(CONSOLE_OPTIONS.map((o) => o.group)));
   const currentConsole: string =
@@ -633,62 +617,57 @@ function ConsoleSection({ screen, readOnly }: { screen: any; readOnly?: boolean 
   const caps = model?.caps;
   const hasSerial = !!caps && (caps.serialPorts >= 1 || caps.rs485);
   if (!hasSerial && !currentConsole) return null;
+  const sel = CONSOLE_OPTIONS.find((o) => o.id === currentConsole);
   return (
-    <div className="px-3.5 py-2.5 border-b border-slate-100">
-      <MenuSectionLabel hint="Which scoreboard timing console feeds this screen. Drives the serial settings + the port the player opens.">
-        Scoreboard console
-      </MenuSectionLabel>
-      <select
-        value={currentConsole || '__none__'}
-        disabled={readOnly || setConsole.isPending}
-        onChange={(e) => {
-          const next = e.target.value;
-          const payload = next === '__none__' ? null : next;
-          if ((payload ?? '') === currentConsole) return;
-          setConsole.mutate({ id: screen.id, consoleProfile: payload });
-        }}
-        className="mt-1.5 w-full text-[11px] font-medium text-slate-700 bg-white border border-slate-200 rounded px-1.5 py-1 disabled:opacity-50 disabled:cursor-not-allowed"
-      >
-        <option value="__none__">Not set (defaults to CTS Gen 6)</option>
-        {CONSOLE_GROUPS.map((g) => (
-          <optgroup key={g} label={g}>
-            {CONSOLE_OPTIONS.filter((o) => o.group === g).map((o) => (
-              <option key={o.id} value={o.id}>{o.label}</option>
-            ))}
-          </optgroup>
-        ))}
-      </select>
-      {(() => {
-        const sel = CONSOLE_OPTIONS.find((o) => o.id === currentConsole);
-        return sel ? (
+    <SettingsRow testId="console-section" title={t('title')} value={sel ? sel.label : t('valueNone')}>
+      <div className="px-3.5 pt-1">
+        <p className="text-[10.5px] text-slate-500 leading-snug">{t('hint')}</p>
+        <select
+          aria-label={t('title')}
+          value={currentConsole || '__none__'}
+          disabled={readOnly || setConsole.isPending}
+          onChange={(e) => {
+            const next = e.target.value;
+            const payload = next === '__none__' ? null : next;
+            if ((payload ?? '') === currentConsole) return;
+            setConsole.mutate({ id: screen.id, consoleProfile: payload });
+          }}
+          className="mt-1.5 w-full min-h-[40px] text-[12px] font-medium text-slate-700 bg-white border border-slate-200 rounded-lg px-2 py-1 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <option value="__none__">{t('notSet')}</option>
+          {CONSOLE_GROUPS.map((g) => (
+            <optgroup key={g} label={g}>
+              {CONSOLE_OPTIONS.filter((o) => o.group === g).map((o) => (
+                <option key={o.id} value={o.id}>{o.label}</option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+        {sel && (
           <div className="text-[10px] text-slate-500 mt-1">
             {sel.help}
             {sel.provisional && (
               <span className="ml-1 inline-block rounded bg-amber-100 px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-amber-700">
-                capture pending
+                {t('pending')}
               </span>
             )}
           </div>
-        ) : null;
-      })()}
-    </div>
+        )}
+      </div>
+    </SettingsRow>
   );
 }
 
 /**
- * Frame-locked sync latency trim (2026-07-28) — logic unchanged, now
- * its own section. Parent mounts it only when THIS SCREEN is frame-locked
- * (2026-09-16: derived from the playlist's "keep screens in sync", not the
- * group's retired syncMode). Mixed display models add different FIXED pipeline
- * delays (TV motion smoothing alone is 30-80ms) that no clock can see
- * — this is the AVR lip-sync knob: point a phone camera at both
- * screens, nudge until the flips align. Positive = this screen flips
- * EARLIER (compensates a slow display).
+ * Frame-locked sync latency trim (2026-07-28) — logic unchanged. Mounted only
+ * when THIS SCREEN is frame-locked. Mixed display models add different FIXED
+ * pipeline delays that no clock can see — this is the AVR lip-sync knob.
+ * Positive = this screen flips EARLIER (compensates a slow display).
  */
 function SyncTrimSection({ screen, readOnly }: { screen: any; readOnly?: boolean }) {
+  const t = useTranslations('screens.panel.syncTrim');
   const setSyncOffset = useSetScreenSyncOffset();
-  // Tier-2: fleet-learned starting trim for this screen's hardware
-  // model. Mounted-only-when-locked, so the query is always enabled.
+  // Tier-2: fleet-learned starting trim for this screen's hardware model.
   const trimSuggestions = useSyncTrimSuggestions(true);
   const modelSuggestion = (() => {
     if (!screen?.hardwareModel) return null;
@@ -701,77 +680,69 @@ function SyncTrimSection({ screen, readOnly }: { screen: any; readOnly?: boolean
     if ((screen?.syncOffsetMs ?? 0) !== 0) return null;
     return s;
   })();
+  const ms = screen?.syncOffsetMs ?? 0;
+  const signed = (n: number) => `${n > 0 ? '+' : ''}${n}`;
   return (
-    <div className="px-3.5 py-2.5 border-b border-slate-100">
-      <MenuSectionLabel hint="Nudge when this display flips relative to its frame-locked group. Positive = flip earlier (compensates a slow display).">
-        Sync trim
-      </MenuSectionLabel>
-      {/* 2026-08-25 — operator: "it wasnt obvious thats what it was for,
-          just a random button with sync." The hint above is hover-only
-          (invisible on touch); the one-liner below is VISIBLE and says the
-          job in plain words. Shows only because this screen's group has
-          frame-locked sync on. */}
-      <p className="text-[10px] text-slate-400 mt-0.5 leading-snug">
-        Keeps this screen changing slides in perfect step with its group.
-        If it flips a beat ahead or behind the screens next to it, nudge
-        by a few ms until they match.
-      </p>
-      <div className="flex items-center flex-wrap gap-1 mt-1.5">
-        {[-25, -5, +5, +25].map((step) => (
+    <SettingsRow testId="sync-trim-section" title={t('title')} value={t('value', { ms: signed(ms) })}>
+      <div className="px-3.5 pt-1">
+        {/* 2026-08-25 — the job in plain words, visible on touch. */}
+        <p className="text-[10.5px] text-slate-500 leading-snug">{t('hint')}</p>
+        <div className="flex items-center flex-wrap gap-1 mt-1.5">
+          {[-25, -5, +5, +25].map((step) => (
+            <button
+              disabled={readOnly}
+              key={step}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                const cur = typeof screen?.syncOffsetMs === 'number' ? screen.syncOffsetMs : 0;
+                const next = Math.max(-2000, Math.min(2000, cur + step));
+                if (next !== cur) setSyncOffset.mutate({ id: screen.id, syncOffsetMs: next });
+              }}
+              className="min-h-[32px] px-2.5 py-1 rounded-md text-[11px] font-bold border bg-white text-slate-600 border-slate-200 hover:bg-indigo-50 hover:border-indigo-200 transition-colors"
+              title={step > 0 ? t('earlier', { ms: step }) : t('later', { ms: -step })}
+            >
+              {signed(step)}
+            </button>
+          ))}
           <button
             disabled={readOnly}
-            key={step}
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              const cur = typeof screen?.syncOffsetMs === 'number' ? screen.syncOffsetMs : 0;
-              const next = Math.max(-2000, Math.min(2000, cur + step));
-              if (next !== cur) setSyncOffset.mutate({ id: screen.id, syncOffsetMs: next });
+              if ((screen?.syncOffsetMs ?? 0) !== 0) setSyncOffset.mutate({ id: screen.id, syncOffsetMs: null });
             }}
-            className="px-2 py-0.5 rounded text-[10px] font-bold border bg-white text-slate-600 border-slate-200 hover:bg-indigo-50 hover:border-indigo-200 transition-colors"
-            title={`${step > 0 ? 'Flip this screen ' + step + 'ms earlier (display is slow)' : 'Flip this screen ' + -step + 'ms later (display is fast)'}`}
+            className="min-h-[32px] px-2.5 py-1 rounded-md text-[11px] font-bold border bg-white text-slate-500 border-slate-200 hover:bg-slate-50 transition-colors"
+            title={t('resetTitle')}
           >
-            {step > 0 ? `+${step}` : step}
+            {t('reset')}
           </button>
-        ))}
-        <button
-          disabled={readOnly}
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            if ((screen?.syncOffsetMs ?? 0) !== 0) setSyncOffset.mutate({ id: screen.id, syncOffsetMs: null });
-          }}
-          className="px-2 py-0.5 rounded text-[10px] font-bold border bg-white text-slate-500 border-slate-200 hover:bg-slate-50 transition-colors"
-          title="Clear the trim back to 0ms"
-        >
-          Reset
-        </button>
-        <span className="text-[10px] text-slate-400 ml-1 font-mono">
-          {(screen?.syncOffsetMs ?? 0)}ms
-          {setSyncOffset.isPending && ' · saving…'}
-          {setSyncOffset.isError && ' · error'}
-        </span>
+          <span className="text-[10px] text-slate-400 ml-1 font-mono">
+            {ms}ms
+            {setSyncOffset.isPending && ` · ${t('saving')}`}
+            {setSyncOffset.isError && ` · ${t('error')}`}
+          </span>
+        </div>
+        {/* Tier-2 — other venues already trimmed this display model; offer
+            their median as a one-tap start. */}
+        {modelSuggestion && (
+          <button
+            disabled={readOnly}
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setSyncOffset.mutate({ id: screen.id, syncOffsetMs: modelSuggestion.medianTrimMs });
+            }}
+            className="mt-1.5 px-2.5 py-1 rounded-md text-[11px] font-bold border bg-indigo-50 text-indigo-600 border-indigo-200 hover:bg-indigo-100 transition-colors"
+            title={t('presetTitle', { count: modelSuggestion.sampleCount, model: String(screen.hardwareModel), ms: signed(modelSuggestion.medianTrimMs) })}
+          >
+            {t('preset', { ms: signed(modelSuggestion.medianTrimMs) })}
+          </button>
+        )}
       </div>
-      {/* Tier-2 — fleet-learned preset: other venues already trimmed
-          this display model; offer their median as a one-tap start. */}
-      {modelSuggestion && (
-        <button
-          disabled={readOnly}
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            setSyncOffset.mutate({ id: screen.id, syncOffsetMs: modelSuggestion.medianTrimMs });
-          }}
-          className="mt-1 px-2 py-0.5 rounded text-[10px] font-bold border bg-indigo-50 text-indigo-600 border-indigo-200 hover:bg-indigo-100 transition-colors"
-          title={`Learned across the fleet: ${modelSuggestion.sampleCount} screens of this model (${screen.hardwareModel}) run a median trim of ${modelSuggestion.medianTrimMs > 0 ? '+' : ''}${modelSuggestion.medianTrimMs}ms. Apply it as a starting point, then fine-tune by eye or camera.`}
-        >
-          Model preset: {modelSuggestion.medianTrimMs > 0 ? '+' : ''}{modelSuggestion.medianTrimMs}ms · Apply
-        </button>
-      )}
-    </div>
+    </SettingsRow>
   );
 }
-
 /**
  * Hardware identity — READ-ONLY by default. The server auto-detects
  * the model from the player's own check-in (hardware-detect.ts,
@@ -1198,6 +1169,15 @@ export interface ScreenSettingsContentProps {
  * It owns no positioning, no portal and no dismissal: whatever renders it
  * decides how it is presented.
  */
+/**
+ * The player's own report about itself (versions, cache, hardware, serial),
+ * for the drawer's "Device details and measurements" (2026-12-11 — the old
+ * Advanced → Device details and Overview → Technical details, merged).
+ */
+export function ScreenDeviceDetailsPanel({ screen }: { screen: any }) {
+  return <DeviceDetails screen={screen} />;
+}
+
 export function ScreenSettingsSections({
   screen,
   pushState,
@@ -1214,7 +1194,16 @@ export function ScreenSettingsSections({
   showIdentityHeader = false,
   showQuickActions = true,
   onClose,
+  part = 'all',
 }: ScreenSettingsContentProps & {
+  /**
+   * Which of the Settings tab's groups to render (2026-12-11 drawer redesign).
+   * The drawer interleaves its own Basics and Support rows with these:
+   * `screen` (the Screen group), `app` (App and setup) and `support` (the
+   * support rows, bare — the drawer's own Support tools card holds them).
+   * `all` renders every group in order, with Device details.
+   */
+  part?: 'all' | 'screen' | 'app' | 'support';
   /** Preview + Refresh. The drawer offers both in its own Safe section with
    *  fuller copy, so it turns these off rather than showing them twice. */
   showQuickActions?: boolean;
@@ -1227,9 +1216,6 @@ export function ScreenSettingsSections({
   // The panel's own SETUP telemetry. This component only mounts while an
   // operator is actually looking, so the read fires then — never polled.
   const setupInventoryQ = useScreenDeviceInventory(screen?.id ?? '', true);
-  // Device details collapsed by default so the face stays short
-  // (2026-08-24: "so many settings you need to scroll").
-  const [detailsOpen, setDetailsOpen] = useState(false);
 
   const currentVersion: string | null = (screen as any).playerVersion ?? null;
   // Latest published APK — fetched on demand when the menu opens, so a
@@ -1392,97 +1378,8 @@ export function ScreenSettingsSections({
     (catalogQ.data?.models ?? []).find((m) => m.id === (s?.hardwareModel ?? 'unknown')) ?? null;
   const detectedName = detectedModel && detectedModel.id !== 'unknown' ? detectedModel.name : null;
 
-  return (
+  const updateBlock = isAndroidPlayer ? (
     <>
-      {/* Identity header — the operator must always know WHICH
-          screen they're configuring (2026-08-24: "it doesnt even
-          say the name of the screen you are looking at"). Sticky
-          so the name stays put if the menu ever scrolls; also
-          carries the X, which guarantees the popover is
-          dismissable on touch (iOS tap-outside via document
-          events is unreliable). */}
-      {showIdentityHeader && (
-          <div className="sticky top-0 z-10 bg-white border-b border-slate-100 px-3.5 py-2.5">
-            <div className="flex items-center gap-2">
-              <span
-                className={`w-2 h-2 rounded-full shrink-0 ${
-                  s.status === 'ONLINE' ? 'bg-emerald-500' : s.status === 'PENDING' ? 'bg-amber-400' : 'bg-slate-300'
-                }`}
-                title={s.status === 'ONLINE' ? t('screens.statusOnline') : s.status === 'PENDING' ? t('screens.statusPending') : t('screens.statusOffline')}
-              />
-              <span className="flex-1 min-w-0 text-[13px] font-bold text-slate-800 truncate" title={s.name}>
-                {s.name || 'Screen'}
-              </span>
-              <button
-                type="button"
-                onClick={() => onClose?.()}
-                aria-label={t('screens.closeSettings')}
-                className="p-1 -mr-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 active:bg-slate-200 shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            {/* Auto-detected hardware identity — the answer, not a
-                dropdown ("the controller type should auto detect").
-                Correction lives under Device details → Change. */}
-            <div className="text-[10px] text-slate-400 font-medium mt-0.5 truncate">
-              {detectedName ?? (isBrowserPlayer ? 'Browser player' : isAndroidPlayer ? 'Android player' : 'Player')}
-              {s.resolution ? ` · ${s.resolution}` : ''}
-            </div>
-          </div>
-      )}
-          {/* Quick actions — the two things operators actually reach
-              for. Everything else is a setting, below. */}
-          {showQuickActions && (
-            <div className="flex items-center gap-2 px-3.5 py-2.5 border-b border-slate-100">
-              {previewHref && <a
-                href={previewHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => onClose?.()}
-                title="Open this screen's player in a browser tab"
-                className="flex-1 flex items-center justify-center gap-1.5 px-2 py-2 rounded-lg border border-slate-200 bg-white text-[11px] font-bold text-slate-700 hover:bg-slate-50 hover:border-slate-300 transition-colors"
-              >
-                <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
-                Preview
-              </a>}
-              <button
-                type="button"
-                onClick={() => { onClose?.(); onRefreshWeb(); }}
-                disabled={refreshWebPending}
-                title={t('screens.apk.refreshTitle')}
-                className="flex-1 flex items-center justify-center gap-1.5 px-2 py-2 rounded-lg border border-slate-200 bg-white text-[11px] font-bold text-slate-700 hover:bg-slate-50 hover:border-slate-300 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${refreshWebPending ? 'animate-spin text-indigo-500' : 'text-slate-400'}`} />
-                {refreshWebPending ? 'Refreshing…' : 'Refresh'}
-              </button>
-            </div>
-          )}
-
-          {/* ── THE COMMON CONTROLS, FIRST (2026-11-01) ──────────────────
-              Sleep / Awake, volume, brightness, the on/off schedule as one
-              line and Restart — each only where THIS screen can do it (see
-              quick-settings.ts). Browser players collapse to Sleep / Awake.
-              Opening the schedule editor closes the popover first — the
-              popover dismisses on a document-level pointerdown and would
-              otherwise fight the modal. */}
-          <ScreenDisplayControls
-            screen={s}
-            readOnly={displayReadOnly}
-            browserPlayer={isBrowserPlayer}
-            onOpenSchedule={() => { onClose?.(); onOpenDisplaySchedule(); }}
-          />
-
-          {/* First-boot permission state as ONE line ("Setup complete" /
-              "3 things need setup · Fix"); the checklist opens from Fix.
-              Renders NOTHING when the panel has never reported a `setup`
-              block — "we do not know" must never look like "all done". */}
-          <ScreenSetupSection
-            screen={s}
-            inventoryReport={setupInventoryQ.data?.report ?? null}
-            readOnly={displayReadOnly}
-          />
-
           {/* Player app (APK) — Android players ONLY. A browser player
               has no APK, so the old always-on version strip + push
               button were noise there ("every setting needs to make
@@ -1498,12 +1395,15 @@ export function ScreenSettingsSections({
               leaves this branch exactly as it was. */}
           {isAndroidPlayer && upToDate === true && !pushed && !trackedPush && !managerStale && (
             <div
-              className="flex items-center gap-2 px-3.5 py-2.5 border-b border-slate-100"
+              id="screen-row-update"
+              className="flex items-center gap-3 px-3.5 py-3 min-h-[52px]"
               title={t('screens.apk.upToDateTitle', { version: latestVersion ?? '' })}
+              data-testid="apk-up-to-date"
             >
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span className="text-[11px] font-semibold text-emerald-700">
-                Player app v{currentVersion} — up to date
+              <span className="flex-1 min-w-0">
+                <span className="block text-[13px] font-bold text-slate-800">{t('screens.apk.upToDateRow')}</span>
+                <span className="block text-[11.5px] font-semibold text-slate-500">{t('screens.apk.hasVersion', { version: currentVersion ?? '' })}</span>
               </span>
             </div>
           )}
@@ -1543,7 +1443,7 @@ export function ScreenSettingsSections({
             // Android would refuse the install even if it didn't.
             if (needsReinstall && !isInFlight) {
               return (
-                <div className="w-full flex items-start gap-3 px-3.5 py-3 text-left text-xs border-b border-slate-100 bg-rose-50/40">
+                <div id="screen-row-update" className="w-full flex items-start gap-3 px-3.5 py-3 text-left text-xs bg-rose-50/40">
                   <WifiOff className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                   <span className="flex-1 min-w-0">
                     <span className="block text-rose-700 font-bold">
@@ -1641,7 +1541,7 @@ export function ScreenSettingsSections({
               effectiveStage === 'expired'     ? t('screens.apk.push.expired') :
               effectiveStage === 'sent'        ? t('screens.apk.push.sent') :
               effectiveStage === 'waiting'     ? t('screens.apk.push.waiting') :
-              effectiveStage === 'error'       ? `Install error: ${otaMessage || 'unknown error'}` :
+              effectiveStage === 'error'       ? t('screens.apk.installError', { message: otaMessage || t('screens.apk.unknownError') }) :
               effectiveStage === 'installing'  ? `${t('screens.apk.installing')}${otaMessage ? ` ${otaMessage}` : ''}` :
               effectiveStage === 'verifying'   ? t('screens.apk.verifying') :
               effectiveStage === 'downloading' ? (otaProgress !== null ? t('screens.apk.downloadingPct', { percent: otaProgress }) : t('screens.apk.downloading')) :
@@ -1651,10 +1551,10 @@ export function ScreenSettingsSections({
               // Player current, companion Manager behind. Named for the app
               // that actually needs the push, so the operator is not told "on
               // latest" about the thing that isn't.
-              upToDate === true && managerStale ? `Push update — Manager v${latestManagerVersion} available` :
-              upToDate === true && !pushed     ? 'On latest — push anyway' :
-              upToDate === false               ? `Push update to v${latestVersion}` :
-                                                 'Push update to this screen';
+              upToDate === true && managerStale ? t('screens.apk.managerAvailable', { version: latestManagerVersion ?? '' }) :
+              upToDate === true && !pushed     ? t('screens.apk.pushAnyway') :
+              upToDate === false               ? t('screens.apk.updateAvailable') :
+                                                 t('screens.apk.pushToScreen');
             const stageColor =
               effectiveStage === 'installed' ? 'text-emerald-700 font-bold' :
               // Terminal SUCCESS — must be green, never the amber/rose
@@ -1668,7 +1568,7 @@ export function ScreenSettingsSections({
               effectiveStage === 'error'     ? 'text-rose-700 font-bold' :
               effectiveStage === 'timeout'   ? 'text-amber-700 font-bold' :
               isInFlight                     ? 'text-indigo-700 font-bold' :
-                                                 'text-slate-700 font-semibold';
+                                                 'text-slate-800 font-bold';
             // Sub-line — surface real device telemetry when in-flight.
             const subline =
               effectiveStage === 'uptodate'
@@ -1711,17 +1611,20 @@ export function ScreenSettingsSections({
                   // current and which is not — "v1.1.11 installed" alone would
                   // read as an argument against pressing the button.
                   : upToDate === true && managerStale
-                    ? `Player v${currentVersion} is current · Manager v${currentManagerVersion} → v${latestManagerVersion}`
-                    : currentVersion
-                      ? t('screens.apk.sublineInstalled', { version: currentVersion })
-                      : t('screens.apk.sublineNoVersion');
+                    ? t('screens.apk.managerSubline', { player: currentVersion ?? '', has: currentManagerVersion ?? '', newest: latestManagerVersion ?? '' })
+                    : upToDate === false && currentVersion && latestVersion
+                      // "Has 1.1.12 · newest is 1.1.14" — one sentence, one word for the build.
+                      ? t('screens.apk.hasNewest', { has: currentVersion, newest: latestVersion })
+                      : currentVersion
+                        ? t('screens.apk.hasVersion', { version: currentVersion })
+                        : t('screens.apk.sublineNoVersion');
             return (
-              <div className="w-full rounded-xl border border-slate-200 bg-slate-50/60 text-xs mb-3" data-testid="apk-update-status">
-              <div className="flex items-center gap-3 p-3.5">
+              <div id="screen-row-update" className="w-full text-xs scroll-mt-4" data-testid="apk-update-status">
+              <div className="flex items-center gap-3 px-3.5 py-3 min-h-[52px]">
                 {stageIcon}
                 <span className="flex-1 min-w-0">
-                  <span className={`block ${stageColor}`}>{stageLabel}</span>
-                  {subline && <span className="block text-[10px] font-normal text-slate-500 mt-0.5">{subline}</span>}
+                  <span className={`block text-[13px] ${stageColor}`}>{stageLabel}</span>
+                  {subline && <span className="block text-[11.5px] font-semibold text-slate-500 mt-0.5">{subline}</span>}
                 </span>
                 {(upToDate !== true || managerStale) && !answeredCurrent && (
                   <button
@@ -1752,50 +1655,158 @@ export function ScreenSettingsSections({
               </div>
             );
           })()}
+    </>
+  ) : null;
 
-          {/* ── Settings that apply to THIS screen ─────────────────
-              Each section below gates itself off the detected
-              hardware and renders null when it doesn't apply, so a
-              standard LCD never sees LED-canvas or serial-console
-              controls (2026-08-24: "there are LED poster settings in
-              standard LCD screens"). */}
-          {/* 2026-10-11 — automatic APK updates, per screen (opt-in,
-              silent-only, off-hours). An Android app concern, so a plain
-              browser player never shows it. */}
-          {!isBrowserPlayer && s?.id && <AutoUpdateSection screenId={s.id} readOnly={displayReadOnly} />}
-          <SidesSection screen={s} readOnly={displayReadOnly} />
-          <OrientationSection screen={s} readOnly={displayReadOnly} />
-          <LedCanvasSection screen={s} readOnly={displayReadOnly} />
-          <ConsoleSection screen={s} readOnly={displayReadOnly} />
-          {syncActive && <SyncTrimSection screen={s} readOnly={displayReadOnly} />}
+  const setupTelemetry = parseSetupTelemetry(setupInventoryQ.data?.report ?? null);
+  const showScreen = part === 'all' || part === 'screen';
+  const showApp = (part === 'all' || part === 'app') && (isAndroidPlayer || !isBrowserPlayer || !!setupTelemetry);
+  const showSupport = part === 'all' || part === 'support';
 
-          {/* ── ADVANCED — closed by default (2026-11-01) ────────────────
-              Android settings (only the rows this unit supports), network,
-              how sleep works in plain words, and diagnostics. */}
-          <ScreenAdvancedSection>
-            {!isBrowserPlayer && <ScreenDeviceSettings screenId={s.id} readOnly={displayReadOnly} embedded />}
-            {!isBrowserPlayer && <ScreenSleepWakeSection screen={s} view="summary" />}
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); setDetailsOpen((v) => !v); }}
-              aria-expanded={detailsOpen}
-              className="w-full flex items-center justify-between px-3.5 py-3 min-h-[44px] text-left hover:bg-slate-50 border-t border-slate-100 transition-colors"
-            >
-              <span className="text-[13px] font-bold text-slate-700">{t('screens.settingsTab.details')}</span>
-              <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform ${detailsOpen ? 'rotate-180' : ''}`} />
-            </button>
-            {detailsOpen && (
+  // ── SUPPORT TOOLS (2026-12-11) ───────────────────────────────────
+  // Set once at install or reached for when support asks: rows, each
+  // closed until tapped, so a closed row fetches nothing.
+  const supportRows = (
+    <>
+      {!isBrowserPlayer && s?.id && (
+        <SettingsRow testId="support-network" title={t('screens.panel.support.network')} value={t('screens.panel.support.networkSub')}>
+          <ScreenDeviceSettings screenId={s.id} readOnly={displayReadOnly} embedded part="network" />
+        </SettingsRow>
+      )}
+      {!isBrowserPlayer && s?.id && (
+        <SettingsRow testId="support-android" title={t('screens.panel.support.android')} value={t('screens.panel.support.androidSub')}>
+          <ScreenDeviceSettings screenId={s.id} readOnly={displayReadOnly} embedded part="android" />
+        </SettingsRow>
+      )}
+      <ConsoleSection screen={s} readOnly={displayReadOnly} />
+      {syncActive && <SyncTrimSection screen={s} readOnly={displayReadOnly} />}
+      {!isBrowserPlayer && (
+        <SettingsRow testId="support-sleep" title={t('screens.panel.support.sleep')} value={t('screens.panel.support.sleepSub')}>
+          <ScreenSleepWakeSection screen={s} view="summary" />
+          <p className="px-3.5 pt-3 text-[11px] font-bold text-slate-500">{t('screens.settingsTab.sleepHistory')}</p>
+          <ScreenSleepWakeSection screen={s} view="history" />
+        </SettingsRow>
+      )}
+    </>
+  );
+
+  return (
+    <>
+      {part === 'all' && (
+        <>
+      {/* Identity header — the operator must always know WHICH
+          screen they're configuring (2026-08-24: "it doesnt even
+          say the name of the screen you are looking at"). Sticky
+          so the name stays put if the menu ever scrolls; also
+          carries the X, which guarantees the popover is
+          dismissable on touch (iOS tap-outside via document
+          events is unreliable). */}
+      {showIdentityHeader && (
+          <div className="sticky top-0 z-10 bg-white border-b border-slate-100 px-3.5 py-2.5">
+            <div className="flex items-center gap-2">
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  s.status === 'ONLINE' ? 'bg-emerald-500' : s.status === 'PENDING' ? 'bg-amber-400' : 'bg-slate-300'
+                }`}
+                title={s.status === 'ONLINE' ? t('screens.statusOnline') : s.status === 'PENDING' ? t('screens.statusPending') : t('screens.statusOffline')}
+              />
+              <span className="flex-1 min-w-0 text-[13px] font-bold text-slate-800 truncate" title={s.name}>
+                {s.name || 'Screen'}
+              </span>
+              <button
+                type="button"
+                onClick={() => onClose?.()}
+                aria-label={t('screens.closeSettings')}
+                className="p-1 -mr-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 active:bg-slate-200 shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {/* Auto-detected hardware identity — the answer, not a
+                dropdown ("the controller type should auto detect").
+                Correction lives under Device details → Change. */}
+            <div className="text-[10px] text-slate-400 font-medium mt-0.5 truncate">
+              {detectedName ?? (isBrowserPlayer ? 'Browser player' : isAndroidPlayer ? 'Android player' : 'Player')}
+              {s.resolution ? ` · ${s.resolution}` : ''}
+            </div>
+          </div>
+      )}
+          {/* Quick actions — the two things operators actually reach
+              for. Everything else is a setting, below. */}
+          {showQuickActions && (
+            <div className="flex items-center gap-2 px-3.5 py-2.5 border-b border-slate-100">
+              {previewHref && <a
+                href={previewHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => onClose?.()}
+                title="Open this screen's player in a browser tab"
+                className="flex-1 flex items-center justify-center gap-1.5 px-2 py-2 rounded-lg border border-slate-200 bg-white text-[11px] font-bold text-slate-700 hover:bg-slate-50 hover:border-slate-300 transition-colors"
+              >
+                <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
+                Preview
+              </a>}
+              <button
+                type="button"
+                onClick={() => { onClose?.(); onRefreshWeb(); }}
+                disabled={refreshWebPending}
+                title={t('screens.apk.refreshTitle')}
+                className="flex-1 flex items-center justify-center gap-1.5 px-2 py-2 rounded-lg border border-slate-200 bg-white text-[11px] font-bold text-slate-700 hover:bg-slate-50 hover:border-slate-300 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${refreshWebPending ? 'animate-spin text-indigo-500' : 'text-slate-400'}`} />
+                {refreshWebPending ? 'Refreshing…' : 'Refresh'}
+              </button>
+            </div>
+          )}
+
+        </>
+      )}
+
+      {/* ── SCREEN — what a person can see change on the glass ───────
+          Sleep / Awake, brightness, volume, the night schedule, then
+          which way it faces and the LED size (set once, at install),
+          then Restart. Each only where THIS screen can do it. */}
+      {showScreen && (
+        <SettingsGroup title={t('screens.panel.groups.screen')} testId="settings-group-screen">
+          <ScreenDisplayControls
+            screen={s}
+            readOnly={displayReadOnly}
+            browserPlayer={isBrowserPlayer}
+            onOpenSchedule={() => { onClose?.(); onOpenDisplaySchedule(); }}
+            beforeRestart={(
               <>
-                <DeviceDetails screen={s} />
-                {!isBrowserPlayer && (
-                  <div className="border-t border-slate-100">
-                    <p className="px-3.5 pt-3 text-[11px] font-bold text-slate-500">{t('screens.settingsTab.sleepHistory')}</p>
-                    <ScreenSleepWakeSection screen={s} view="history" />
-                  </div>
-                )}
+                <SidesSection screen={s} readOnly={displayReadOnly} />
+                <OrientationSection screen={s} readOnly={displayReadOnly} />
+                <LedCanvasSection screen={s} readOnly={displayReadOnly} />
               </>
             )}
-          </ScreenAdvancedSection>
+          />
+        </SettingsGroup>
+      )}
+
+      {/* ── APP AND SETUP — one update row, automatic updates, and the
+          panel's own setup checklist (someone at the screen does that). */}
+      {showApp && (
+        <SettingsGroup title={t('screens.panel.groups.app')} testId="settings-group-app">
+          {updateBlock}
+          {!isBrowserPlayer && s?.id && <AutoUpdateSection screenId={s.id} readOnly={displayReadOnly} />}
+          <ScreenSetupSection
+            screen={s}
+            inventoryReport={setupInventoryQ.data?.report ?? null}
+            readOnly={displayReadOnly}
+          />
+        </SettingsGroup>
+      )}
+
+      {showSupport && part === 'support' && supportRows}
+      {showSupport && part === 'all' && (
+        <SettingsGroup title={t('screens.panel.groups.support')} testId="settings-group-support">
+          {supportRows}
+          <SettingsRow testId="support-device-details" title={t('screens.panel.support.details')} value={t('screens.panel.support.detailsSub')}>
+            <DeviceDetails screen={s} />
+          </SettingsRow>
+        </SettingsGroup>
+      )}
     </>
   );
 }

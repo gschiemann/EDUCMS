@@ -72,7 +72,11 @@ jest.mock('@/hooks/use-api', () => ({
 }));
 // Both panels have their own suites; here they only have to mount.
 jest.mock('@/components/screens/ScreenDisplayControls', () => ({
-  ScreenDisplayControls: () => <div data-testid="display-controls" />,
+  // Renders the rows the menu slots in before Restart (Sides, Which way it
+  // faces, LED size — 2026-12-11), so their own tests still reach them.
+  ScreenDisplayControls: ({ beforeRestart }: { beforeRestart?: React.ReactNode }) => (
+    <div data-testid="display-controls">{beforeRestart}</div>
+  ),
 }));
 jest.mock('@/components/screens/ScreenSetupSection', () => ({
   ScreenSetupSection: () => <div data-testid="setup-section" />,
@@ -167,14 +171,18 @@ describe('player app row', () => {
   it('player current and manager current → one quiet line, no push button', () => {
     latestVersionPayload = { versionName: '1.1.11', managerVersionName: '1.0.23' };
     renderPopover();
-    expect(rtl.getByText('Player app v1.1.11 — up to date')).toBeInTheDocument();
-    expect(rtl.queryByRole('button', { name: /Push update/ })).not.toBeInTheDocument();
+    expect(rtl.getByTestId('apk-up-to-date')).toHaveTextContent('App up to date');
+    expect(rtl.getByTestId('apk-up-to-date')).toHaveTextContent('has 1.1.11');
+    expect(rtl.queryByTestId('apk-push')).not.toBeInTheDocument();
   });
 
   it('player behind → the push button names the player version', () => {
     latestVersionPayload = { versionName: '1.2.0', managerVersionName: '1.0.23' };
     renderPopover();
-    expect(rtl.getByRole('button', { name: /Push update to v1\.2\.0/ })).toBeEnabled();
+    // 2026-12-11 — "Update available · has X · newest Y · Update now".
+    expect(rtl.getByRole('button', { name: 'Update available' })).toBeEnabled();
+    expect(rtl.getByText('has 1.1.11 · newest 1.2.0')).toBeInTheDocument();
+    expect(rtl.getByTestId('apk-push')).toHaveTextContent('Update now');
   });
 
   it('player current, MANAGER stale → the push button is offered and enabled', () => {
@@ -185,12 +193,12 @@ describe('player app row', () => {
 
     // The quiet green chip must NOT be what the operator sees — it was the
     // thing standing in front of the button.
-    expect(rtl.queryByText('Player app v1.1.11 — up to date')).not.toBeInTheDocument();
+    expect(rtl.queryByTestId('apk-up-to-date')).not.toBeInTheDocument();
 
-    const push = rtl.getByRole('button', { name: /Push update — Manager v1\.0\.24 available/ });
+    const push = rtl.getByRole('button', { name: 'Manager update available (1.0.24)' });
     expect(push).toBeEnabled();
     // The sub-line says which half is current and which is not.
-    expect(rtl.getByText('Player v1.1.11 is current · Manager v1.0.23 → v1.0.24')).toBeInTheDocument();
+    expect(rtl.getByText('Player 1.1.11 · Manager has 1.0.23 · newest 1.0.24')).toBeInTheDocument();
     // …and the tooltip says the player is already current, so nobody reads the
     // button as a pointless re-push of the player.
     expect(push.getAttribute('title')).toMatch(/player is current/i);
@@ -206,15 +214,17 @@ describe('player app row', () => {
     // must not sprout a push button on every up-to-date screen.
     latestVersionPayload = { versionName: '1.1.11' };
     renderPopover();
-    expect(rtl.getByText('Player app v1.1.11 — up to date')).toBeInTheDocument();
-    expect(rtl.queryByRole('button', { name: /Push update/ })).not.toBeInTheDocument();
+    expect(rtl.getByTestId('apk-up-to-date')).toHaveTextContent('App up to date');
+    expect(rtl.getByTestId('apk-up-to-date')).toHaveTextContent('has 1.1.11');
+    expect(rtl.queryByTestId('apk-push')).not.toBeInTheDocument();
   });
 
   it('a device that has never reported a manager version is unknown, not stale', () => {
     latestVersionPayload = { versionName: '1.1.11', managerVersionName: '1.0.24' };
     renderPopover({ managerVersion: null });
-    expect(rtl.getByText('Player app v1.1.11 — up to date')).toBeInTheDocument();
-    expect(rtl.queryByRole('button', { name: /Push update/ })).not.toBeInTheDocument();
+    expect(rtl.getByTestId('apk-up-to-date')).toHaveTextContent('App up to date');
+    expect(rtl.getByTestId('apk-up-to-date')).toHaveTextContent('has 1.1.11');
+    expect(rtl.queryByTestId('apk-push')).not.toBeInTheDocument();
   });
 
   // ── 2026-10-17 — the screen's own terminal answer to a pending push ───
@@ -265,7 +275,7 @@ describe('player app row', () => {
     );
     expect(rtl.getByText('Waiting for someone at the screen')).toBeInTheDocument();
     expect(rtl.getByTestId('apk-push')).toBeEnabled();
-    expect(rtl.getByTestId('apk-push')).toHaveTextContent('Push update');
+    expect(rtl.getByTestId('apk-push')).toHaveTextContent('Update now');
   });
 
   it('Device details → Last OTA words NEEDS_TAP itself, never in the player\'s own English "tap Install" line', () => {
@@ -278,8 +288,8 @@ describe('player app row', () => {
       lastOtaMessage: 'v1.1.45 is downloaded and waiting for a person: on the screen press Back, choose Install v1.1.45, then tap Install.',
       lastOtaAt: new Date(Date.now() - 60_000).toISOString(),
     });
-    fireEvent.click(rtl.getByRole('button', { name: /^Advanced/ }));
-    fireEvent.click(rtl.getByRole('button', { name: /Device details/ }));
+    // Support tools → "Device details and measurements" (was Advanced → Device details).
+    fireEvent.click(within(rtl.getByTestId('support-device-details')).getByRole('button', { name: /Device details and measurements/ }));
     expect(rtl.getByText(/At the screen: press Back, choose Install, then select Install in Android.s dialog \(OK on the remote, or tap it\)/)).toBeInTheDocument();
     expect(rtl.queryByText(/then tap Install/)).not.toBeInTheDocument();
   });
@@ -291,8 +301,8 @@ describe('player app row', () => {
       lastOtaMessage: 'Download failed: HTTP 503',
       lastOtaAt: new Date(Date.now() - 60_000).toISOString(),
     });
-    fireEvent.click(rtl.getByRole('button', { name: /^Advanced/ }));
-    fireEvent.click(rtl.getByRole('button', { name: /Device details/ }));
+    // Support tools → "Device details and measurements" (was Advanced → Device details).
+    fireEvent.click(within(rtl.getByTestId('support-device-details')).getByRole('button', { name: /Device details and measurements/ }));
     expect(rtl.getByText('Download failed: HTTP 503')).toBeInTheDocument();
   });
 
@@ -510,7 +520,7 @@ describe('player app row', () => {
   it('a browser player has no APK row at all', () => {
     renderPopover({ osInfo: 'Chrome 120 on macOS', playerVersion: null, managerVersion: null });
     expect(rtl.queryByText(/Player app v/)).not.toBeInTheDocument();
-    expect(rtl.queryByRole('button', { name: /Push update/ })).not.toBeInTheDocument();
+    expect(rtl.queryByTestId('apk-push')).not.toBeInTheDocument();
   });
 });
 
@@ -530,9 +540,15 @@ describe('LED canvas section', () => {
   const section = () => rtl.getByTestId('led-canvas-section');
   const btn = (name: string | RegExp) =>
     within(section()).getByRole('button', { name });
+  /** "LED size" is one row (2026-12-11); its controls mount when it is opened. */
+  const renderLed = (screen: Record<string, unknown>) => {
+    const r = renderPopover(screen);
+    fireEvent.click(section().querySelector('button[aria-expanded]')!);
+    return r;
+  };
 
   it('3 standard 320×1080 posters save a 960×1080 canvas', () => {
-    renderPopover(TAURUS);
+    renderLed(TAURUS);
     fireEvent.click(btn('3'));
     expect(setCanvasMutate).toHaveBeenCalledWith({ id: 'g43', canvasW: 960, canvasH: 1080 });
   });
@@ -542,14 +558,14 @@ describe('LED canvas section', () => {
       w: 360, h: 1200, isDefault: false, storedW: 360, storedH: 1200,
       isLoading: false, isError: false,
     };
-    renderPopover(TAURUS);
+    renderLed(TAURUS);
     expect(btn(/Standard 360×1200/)).toBeInTheDocument();
     fireEvent.click(btn('2'));
     expect(setCanvasMutate).toHaveBeenCalledWith({ id: 'g43', canvasW: 720, canvasH: 1200 });
   });
 
   it('a one-off Custom 360×1200 × 1 saves 360×1200 without touching the standard', () => {
-    renderPopover(TAURUS);
+    renderLed(TAURUS);
     fireEvent.click(btn('Custom'));
     fireEvent.change(within(section()).getByLabelText('Custom poster width'), { target: { value: '360' } });
     fireEvent.change(within(section()).getByLabelText('Custom poster height'), { target: { value: '1200' } });
@@ -558,7 +574,7 @@ describe('LED canvas section', () => {
   });
 
   it('an incomplete Custom size cannot be multiplied by a panel count', () => {
-    renderPopover(TAURUS);
+    renderLed(TAURUS);
     fireEvent.click(btn('Custom'));
     fireEvent.change(within(section()).getByLabelText('Custom poster width'), { target: { value: '9' } });
     expect(btn('2')).toBeDisabled();
@@ -567,13 +583,13 @@ describe('LED canvas section', () => {
   });
 
   it('Off clears to null/null — automatic, not a canvas of zeros', () => {
-    renderPopover({ ...TAURUS, canvasW: 960, canvasH: 1080 });
+    renderLed({ ...TAURUS, canvasW: 960, canvasH: 1080 });
     fireEvent.click(btn('Off'));
     expect(setCanvasMutate).toHaveBeenCalledWith({ id: 'g43', canvasW: null, canvasH: null });
   });
 
   it('states the arithmetic AND the stored value as two separate facts', () => {
-    renderPopover({ ...TAURUS, canvasW: 960, canvasH: 1080 });
+    renderLed({ ...TAURUS, canvasW: 960, canvasH: 1080 });
     expect(within(section()).getByText('3 × 320×1080 = 960×1080')).toBeInTheDocument();
     expect(within(section()).getByText(/Screen: 960×1080/)).toBeInTheDocument();
   });
@@ -581,7 +597,7 @@ describe('LED canvas section', () => {
   it('a stored canvas that is NOT a chain of standard posters opens on Custom', () => {
     // 360×1200 against a 320×1080 standard: describing it as N standard
     // posters would be a lie, so the section shows the real numbers.
-    renderPopover({ ...TAURUS, canvasW: 360, canvasH: 1200 });
+    renderLed({ ...TAURUS, canvasW: 360, canvasH: 1200 });
     expect(within(section()).getByLabelText('Custom poster width')).toHaveValue(360);
     expect(within(section()).getByLabelText('Custom poster height')).toHaveValue(1200);
     expect(within(section()).getByText('1 × 360×1200 = 360×1200')).toBeInTheDocument();
@@ -593,7 +609,7 @@ describe('LED canvas section', () => {
   });
 
   it('still renders on non-LED hardware when an override exists, so it can be cleared', () => {
-    renderPopover({ hardwareModel: 'generic-android', canvasW: 960, canvasH: 1080 });
+    renderLed({ hardwareModel: 'generic-android', canvasW: 960, canvasH: 1080 });
     expect(rtl.getByTestId('led-canvas-section')).toBeInTheDocument();
     expect(rtl.getByText(/Canvas override set on non-LED hardware/)).toBeInTheDocument();
   });

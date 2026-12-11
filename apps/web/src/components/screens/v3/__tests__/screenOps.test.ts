@@ -267,8 +267,8 @@ describe('deriveScreenStatus — §9 taxonomy', () => {
   ])('credential repair outranks an unavailable update or delivery acknowledgement: %p', (other) => {
     const s = status({ authState: 'REPAIR_REQUIRED', ...other });
     expect(s.key).toBe('repair-required');
-    expect(s.label).toBe('Device trust needs repair');
-    expect(s.detail).toContain('Restore trust');
+    expect(s.label).toBe('Needs verifying');
+    expect(s.detail).toContain('Verify this screen');
     expect(s.detail).not.toMatch(/Content keeps playing/i);
   });
 
@@ -1793,10 +1793,10 @@ describe('current content truth — live game + device that cannot report (DEV-0
     const e = deriveExpectedContent(screen, [schedule], byId, NOW);
     const r = deriveReportedContent(screen, SHA, NOW, undefined, e);
     expect(r.state).toBe('unknown');
-    expect(r.line).toBe('Device can’t report (needs re-pair)');
+    expect(r.line).toBe('Can’t report until verified');
     // Also when the screen is offline.
     expect(deriveReportedContent(scr({ authState: 'REPAIR_REQUIRED', status: 'OFFLINE' }), SHA, NOW).line)
-      .toBe('Device can’t report (needs re-pair)');
+      .toBe('Can’t report until verified');
   });
 });
 

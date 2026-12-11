@@ -618,12 +618,12 @@ export function deriveScreenStatus({
     return {
       key: 'repair-required',
       tone: 'warn',
-      label: 'Device trust needs repair',
+      label: 'Needs verifying',
       action: 'Re-pair',
       needsAttention: true,
       detail:
-        'The screen is using a temporary credential, so the server cannot accept its picture reports or update acknowledgements. ' +
-        'Open Actions and tap Restore trust. The screen must prove its credential on its next check-in before recovery is confirmed.',
+        'The screen keeps playing, but until it is verified the server cannot accept its picture reports or update acknowledgements. ' +
+        'Open it and tap Verify this screen. The screen confirms on its next check-in.',
       messages: { label: { key: 'screens.status.repairRequired' }, detail: { key: 'screens.status.repairRequiredDetail' } },
     };
   }

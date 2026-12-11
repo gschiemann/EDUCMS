@@ -2695,7 +2695,8 @@
       "scheduleUseGroupConfirm": "移除此屏幕自己的计划，改用其分组的计划？",
       "scheduleOverrideFailed": "无法更改计划，请重试。",
       "scheduleEdit": "编辑",
-      "scheduleSetUp": "设置"
+      "scheduleSetUp": "设置",
+      "scheduleHeading": "夜间关闭"
     },
     "deviceSettings": {
       "title": "Android 设置",
@@ -2869,7 +2870,9 @@
         "fixed": "固定地址",
         "cableAlso": "同时连接了以太网网线",
         "noInternet": "Android 尚未确认此网络可以访问互联网。"
-      }
+      },
+      "nothingReported": "屏幕尚未上报此项。",
+      "androidOwn": "Android 自身设置"
     },
     "setLocation": "设置地址",
     "contentState": {
@@ -2901,8 +2904,8 @@
       "syncing": "正在同步",
       "syncingEvidence": "更新已发送 — 等待屏幕确认",
       "syncingDetail": "正在等待屏幕确认你的更新，通常只需几秒。",
-      "needsRepair": "设备无法上报（需要重新配对）",
-      "needsRepairDetail": "服务器拒绝了此屏幕的凭据，因此它无法上报正在显示的内容。请打开“操作”并点按“恢复信任”。",
+      "needsRepair": "验证前无法上报",
+      "needsRepairDetail": "在验证之前，服务器无法接受此屏幕的报告，因此无法得知其显示内容。请打开它并点击“验证此屏幕”。",
       "game": "比赛：{game}",
       "gameDetail": "此屏幕已分配一场直播比赛，因此显示比赛而不是其排程的播放列表。",
       "gameNotConfirmed": "已分配比赛：{game} · 尚未确认",
@@ -2946,20 +2949,21 @@
     "apkUpdateTitle": "在此屏幕上下载并安装最新的播放器应用",
     "apkUpdating": "正在更新…",
     "apkRetryUpdate": "重试更新",
-    "apkPushUpdate": "推送更新",
+    "apkPushUpdate": "立即更新",
     "quarantine": {
-      "title": "配套服务更新",
+      "title": "重新允许被暂缓的更新",
       "hint": "适用于配套服务搁置了某个更新的屏幕。",
       "body": "如果此屏幕在启动失败后搁置了某个更新，此操作可让它再次获得该更新。",
       "noRollback": "此操作不会回退任何内容。没有设备所有者权限时，Android 不会在运行中的版本之上安装更旧的版本，因此屏幕只会向前升级。",
-      "button": "清除更新隔离",
+      "button": "重新允许",
       "sending": "正在发送",
       "sent": "命令已发送",
       "sentNote": "已发送到屏幕。仅当屏幕在线且运行 Player 1.1.66 或更高版本时才会执行；此处无法确认。",
       "failed": "无法发送命令：{error}",
-      "confirmTitle": "清除此屏幕的更新隔离？",
+      "confirmTitle": "是否在此屏幕上重新允许被暂缓的更新？",
       "confirmMessage": "将允许再次向该屏幕提供它搁置的更新。此操作不会回退或安装任何内容。",
-      "confirmButton": "清除隔离"
+      "confirmButton": "重新允许",
+      "value": "{count} 个更新被暂缓"
     },
     "drawer": {
       "companion": {
@@ -3008,7 +3012,7 @@
       "syncDiverged": "此屏幕播放的内容与其分组不同，因此无法保持同步。",
       "syncLocking": "正在与其分组同步，需要几秒钟。",
       "trustRequestedAnnounce": "已请求恢复。",
-      "technicalDetails": "技术详情",
+      "technicalDetails": "设备详情和测量数据",
       "reportedByPlayer": "以播放器的报告为准，我们无法直接看到屏幕本身。",
       "technicalDetailsHint": "供技术支持参考：设备信息、视频测量和连接状态。",
       "forSupport": "供技术支持使用",
@@ -3047,7 +3051,118 @@
       "trustShowCode": "在屏幕上显示恢复码",
       "trustShowCodeSub": "在此屏幕上显示恢复码 10 分钟，无需遥控器。",
       "trustShowCodeSent": "已请求。屏幕下次连接时会显示恢复码，通常在十分钟内。",
-      "trustShowCodeFailed": "无法让屏幕显示恢复码："
+      "trustShowCodeFailed": "无法让屏幕显示恢复码：",
+      "tabOverview": "概览",
+      "tabSettings": "设置",
+      "tabHistory": "历史",
+      "tabsLabel": "屏幕详情",
+      "close": "关闭详情",
+      "unnamed": "未命名屏幕",
+      "statusOnline": "在线",
+      "statusOnlinePlaying": "在线并正在播放",
+      "statusOnlineWith": "在线 · {issue}",
+      "statusOffline": "离线",
+      "statusOfflineSince": "离线 · {ago}",
+      "statusChecking": "正在签到…",
+      "needs": {
+        "verifyTitle": "请验证此屏幕",
+        "verifyBody": "它会继续播放，但在验证之前，我们无法确认画面内容，也无法更新它。",
+        "verifyButton": "验证此屏幕",
+        "verifyButtonSub": "三个简单步骤，您需要能看到屏幕。",
+        "verifyShort": "验证",
+        "storageTitle": "存储空间已满",
+        "storageBody": "在释放空间之前，新内容可能无法下载。",
+        "storageButton": "检查此屏幕",
+        "storageButtonSub": "在设置中打开存储检查。",
+        "storageShort": "存储已满",
+        "updateTitle": "有更新等待确认",
+        "updateBody": "需要有人在屏幕前选择“安装”。",
+        "updateButton": "查看更新",
+        "updateButtonSub": "在设置中打开更新项。",
+        "updateShort": "更新待确认",
+        "setupTitle": "在屏幕前完成设置",
+        "setupBody": "还剩 {count} 个步骤。需要有人拿着遥控器在屏幕前操作。",
+        "setupButton": "查看步骤",
+        "setupButtonSub": "在设置中打开设置步骤。",
+        "setupShort": "完成设置",
+        "othersLead": "另外："
+      },
+      "playing": "正在播放",
+      "noPreview": "无预览图",
+      "nothingScheduled": "无排程内容",
+      "scheduledForGroup": "为此分组排程",
+      "outsideWindow": "当前不在其时间窗口内",
+      "health": {
+        "title": "健康状况",
+        "note": "每一项都是屏幕自身最近一次上报的内容。",
+        "connection": "连接",
+        "verified": "已验证",
+        "content": "内容",
+        "picture": "画面",
+        "value": {
+          "online": "正在签到",
+          "checking": "检查中",
+          "offlineSince": "已 {ago} 无响应",
+          "offline": "未签到",
+          "needsCode": "需要代码",
+          "verified": "是",
+          "notReported": "未上报",
+          "contentUpToDate": "已是最新",
+          "contentPlaying": "正在播放",
+          "contentUpdating": "正在更新",
+          "contentDownloading": "正在下载",
+          "contentBehind": "落后",
+          "contentStalled": "停滞",
+          "contentUnavailable": "不可用",
+          "contentEmergency": "正在显示警报",
+          "contentNothing": "无可播放内容",
+          "contentPaused": "已暂停",
+          "pictureReported": "{ago}前已上报"
+        }
+      },
+      "groups": {
+        "basics": "基本信息",
+        "support": "支持工具"
+      },
+      "supportHint": "用于排查问题或支持人员要求时。",
+      "basics": {
+        "name": "名称",
+        "group": "分组",
+        "addressZone": "地址和时区"
+      },
+      "screenName": "屏幕名称",
+      "notInGroup": "不在任何分组",
+      "noAddressShort": "无地址",
+      "ownClock": "使用屏幕自身的时钟",
+      "save": "保存",
+      "saved": "已保存 ✓",
+      "saving": "正在保存",
+      "support": {
+        "check": "检查此屏幕",
+        "checkSub": "存储和自检",
+        "logs": "为支持人员收集日志",
+        "logsSub": "将屏幕日志发送给我们的支持团队"
+      },
+      "device": "设备",
+      "removeButton": "移除此屏幕",
+      "removeSub": "停止内容并将其与此地点解除配对。",
+      "historyTitle": "发生了什么",
+      "historyHint": "此屏幕经历事件的通俗记录。",
+      "historyLoading": "正在加载最近活动",
+      "historyFailed": "暂时无法加载此屏幕的历史记录。",
+      "historyEmpty": "此屏幕尚无记录。",
+      "agoShort": "{ago}前",
+      "sending": "正在发送",
+      "requestSent": "请求已发送 ✓",
+      "resync": "重新同步内容",
+      "queueResync": "排队重新同步",
+      "openPreview": "打开实时预览",
+      "unknownError": "未知错误",
+      "announceResyncSent": "重新同步请求已发送，正在等待此屏幕确认。",
+      "announceResyncFailed": "无法发送重新同步：{error}",
+      "announceRenamed": "屏幕已重命名。",
+      "announceGroupUpdated": "分组已更新。",
+      "announceRemoved": "屏幕已移除。"
     },
     "ops": {
       "noGroupAddress": "无分组地址",
@@ -3149,7 +3264,17 @@
         "cancelKeep": "保留",
         "cancelled": "已取消更新。",
         "cancelFailed": "无法取消更新，请重试。"
-      }
+      },
+      "upToDateRow": "应用已是最新",
+      "hasVersion": "当前 {version}",
+      "hasNewest": "当前 {has} · 最新 {newest}",
+      "managerSubline": "播放器 {player} · 管理器当前 {has} · 最新 {newest}",
+      "installError": "屏幕上报了安装错误：{message}",
+      "unknownError": "未知错误",
+      "managerAvailable": "管理器有可用更新（{version}）",
+      "pushAnyway": "再次发送更新",
+      "updateAvailable": "有可用更新",
+      "pushToScreen": "将此版本发送到屏幕"
     },
     "trust": {
       "alertNotPainted": "警报已发送 · 等待此屏幕确认",
@@ -3190,7 +3315,12 @@
       "noTimezone": "此屏幕的时区未知，因此暂时无法自动更新。请在“设置 → 组织”中设置时区，或为此屏幕设置开关机计划。",
       "saving": "正在保存…",
       "saveFailed": "无法保存，请重试。",
-      "loading": "正在检查…"
+      "loading": "正在检查…",
+      "rowTitle": "夜间自动更新",
+      "valueOrgOn": "开启 · 遵循组织设置",
+      "valueOrgOff": "关闭 · 遵循组织设置",
+      "valueOn": "此屏幕已开启",
+      "valueOff": "此屏幕已关闭"
     },
     "bulk": {
       "selectAllShown": "选择显示的所有屏幕",
@@ -3587,7 +3717,10 @@
       "advancedHint": "Android 设置、网络、休眠详情和诊断",
       "details": "设备详情",
       "sleepHeading": "休眠方式",
-      "sleepHistory": "近期休眠记录"
+      "sleepHistory": "近期休眠记录",
+      "setupTitle": "在屏幕前完成设置",
+      "setupStepsLeft": "还剩 {count} 个步骤。需要有人拿着遥控器在屏幕前操作。",
+      "setupSeeSteps": "查看步骤"
     },
     "usb": {
       "title": "U 盘",
@@ -3723,7 +3856,8 @@
       "logFailed": "无法收集日志（{reason}）",
       "logPurged": "{days} 天后已删除",
       "download": "下载",
-      "downloadFailed": "无法打开日志，请重试。"
+      "downloadFailed": "无法打开日志，请重试。",
+      "logsNotAllowed": "只有管理员可以从此屏幕收集日志。"
     },
     "hardwareSerial": {
       "label": "序列号",
@@ -3751,8 +3885,8 @@
       "offline": "离线",
       "offlineDetail": "此屏幕上次响应是在{unit, select, second {{count, plural, other {# 秒}}} minute {{count, plural, other {# 分钟}}} hour {{count, plural, other {# 小时}}} day {{count, plural, other {# 天}}} other {片刻}}前。请到现场检查电源和网络 — 恢复连接后，它会立即接收所有待处理的内容。",
       "offlineDetailNoAge": "此屏幕无响应。请到现场检查电源和网络。",
-      "repairRequired": "设备信任需要修复",
-      "repairRequiredDetail": "屏幕正在使用临时凭据，因此服务器无法接受其画面报告或更新确认。请打开“操作”并点按“恢复信任”。屏幕必须在下次签到时证明其凭据，恢复才会被确认。",
+      "repairRequired": "需要验证",
+      "repairRequiredDetail": "屏幕会继续播放，但在验证之前，服务器无法接受其画面报告或更新确认。请打开它并点击“验证此屏幕”。屏幕会在下次签到时确认。",
       "contentBehind": "内容未更新",
       "contentBehindEvidence": "报告：更新未确认",
       "contentBehindDetail": "更新已于{unit, select, second {{count, plural, other {# 秒}}} minute {{count, plural, other {# 分钟}}} hour {{count, plural, other {# 小时}}} day {{count, plural, other {# 天}}} other {片刻}}前发送，此屏幕尚未确认。",
@@ -3775,7 +3909,7 @@
       "resync": "重新同步",
       "retry": "重试",
       "troubleshoot": "排查问题",
-      "repair": "重新配对",
+      "repair": "验证",
       "setUp": "设置",
       "view": "查看"
     },
@@ -3797,6 +3931,125 @@
       "cached": "设备缓存",
       "cachedUnavailable": "状态不可用 — 正在等待播放器",
       "lastCrash": "最近一次崩溃"
+    },
+    "verify": {
+      "title": "验证此屏幕",
+      "alreadyVerified": "此屏幕已验证，无需其他操作。",
+      "announceAsked": "已请求屏幕显示其代码。",
+      "announceSent": "代码已发送，正在等待屏幕确认。",
+      "unknownError": "未知错误",
+      "failed": "无法验证：{error}",
+      "step1Title": "在屏幕上显示代码",
+      "step1Body": "屏幕会在自身画面上显示一个短代码。",
+      "showCode": "显示代码",
+      "showCodeSub": "屏幕会在下次签到时显示。",
+      "showCodeFailed": "无法向屏幕发出请求：{error}",
+      "asked": "{ago}前已请求",
+      "remoteHint": "还没有代码？按屏幕遥控器上的返回键即可显示。",
+      "step2Title": "输入代码",
+      "codeLabel": "屏幕上显示的代码",
+      "codeHelp": "请按屏幕显示的内容准确输入，空格和短横线无关紧要。",
+      "sending": "正在发送…",
+      "verifySent": "已发送",
+      "verify": "验证",
+      "step3Title": "等待屏幕确认",
+      "step3Body": "屏幕会在下次签到时证明其凭据，在此之前此项保持未完成。",
+      "done": "屏幕已确认，验证完成。",
+      "requested": "代码已接受，正在等待屏幕下次签到。"
+    },
+    "panel": {
+      "groups": {
+        "screen": "屏幕",
+        "app": "应用和设置",
+        "support": "支持工具"
+      },
+      "support": {
+        "network": "网络和 Wi-Fi",
+        "networkSub": "屏幕上报的连接情况",
+        "android": "Android 设置",
+        "androidSub": "设备自身上报的设置",
+        "sleep": "休眠记录",
+        "sleepSub": "此处的休眠方式及最近的休眠活动",
+        "details": "设备详情和测量数据",
+        "detailsSub": "版本、缓存、硬件和序列号"
+      },
+      "sides": {
+        "title": "显示面",
+        "value": "{count} 个面",
+        "secondReported": "此设备上报了第二个显示屏。",
+        "addBody": "将其添加为一个面后，在您为它指定内容之前，它会显示与正面相同的内容。",
+        "adding": "正在添加…",
+        "addBack": "添加背面",
+        "addFailed": "无法添加该面，请再点一次。",
+        "front": "正面。设为“与正面相同”的面会跟随此处播放的内容。",
+        "contentGroup": "{side}面显示的内容",
+        "mirror": "与正面相同",
+        "own": "独立内容",
+        "ownHint": "按名称发布到此面，即可为其设置独立播放列表。",
+        "mirrorHint": "显示与正面相同的内容。",
+        "saveFailed": "无法保存，请再点一次。"
+      },
+      "orientation": {
+        "title": "朝向",
+        "auto": "自动",
+        "autoHint": "播放器会自动判断面板朝向，几乎适用于所有屏幕。",
+        "landscapeHint": "强制横屏。",
+        "portraitHint": "强制竖屏，适用于侧装面板。",
+        "delay": "约 10 秒内在屏幕上生效。",
+        "saving": "正在保存…",
+        "saveFailed": "无法保存，请再点一次。"
+      },
+      "led": {
+        "title": "LED 尺寸",
+        "valueAuto": "自动",
+        "valuePosters": "{count} 块海报屏 · {w}×{h}",
+        "valueCanvas": "{w}×{h}",
+        "hint": "海报屏模块尺寸乘以此控制器上级联的数量，播放器据此设置画布。关闭 = 使用控制器自身的视口。",
+        "poster": "海报屏",
+        "standardDefaultTitle": "内置标准海报屏（{w}×{h}）。可在“设置 → 组织 → 资料 → LED 海报屏”中为所有屏幕更改。",
+        "standardOrgTitle": "贵组织的标准海报屏（{w}×{h}），在“设置 → 组织 → 资料 → LED 海报屏”中设置。",
+        "standard": "标准 {w}×{h}",
+        "customTitle": "仅适用于此屏幕的海报屏尺寸，不会更改组织标准。",
+        "custom": "自定义",
+        "customWidth": "自定义海报屏宽度",
+        "customHeight": "自定义海报屏高度",
+        "panels": "面板",
+        "automatic": "自动：单块标准海报屏，或 ViPlex 中设置的级联宽度。",
+        "off": "关闭",
+        "panelTitle": "{count} 块海报屏 = {w}×{h}",
+        "sizeRange": "请输入 32 到 8192 之间的海报屏尺寸。",
+        "stored": "屏幕：{w}×{h}",
+        "storedAuto": "屏幕：自动",
+        "saving": "正在保存…",
+        "error": "错误",
+        "nonLed": "在非 LED 硬件上设置了画布覆盖，选择“关闭”即可清除。"
+      },
+      "console": {
+        "title": "记分牌控制台",
+        "help": {
+          "ctsGen6": "有线 RS-232（1/4\" 插孔）→ 原生串口。",
+          "ctsGen7": "Gen 7 通过其 RS-232 输出（旧版 CTS 协议，与 Gen 6 相同）。其 RS-485 \"Gen7/WA-2\" 输出是另一种协议，尚未解码。",
+          "ctsWttc": "USB-B → FTDI USB 串口适配器（/dev/ttyUSB0）。字节格式有待实机抓包确认。",
+          "daktronics": "通过 RS-232 的增强型 RTD。字节偏移有待真机抓包确认，playClock/球权尚未确认。"
+        },
+        "valueNone": "未设置",
+        "hint": "为此屏幕提供数据的记分计时控制台，决定串口设置和播放器打开的端口。",
+        "notSet": "未设置（默认为 CTS Gen 6）",
+        "pending": "待抓包"
+      },
+      "syncTrim": {
+        "title": "同步微调",
+        "value": "{ms} 毫秒",
+        "hint": "让此屏幕与其分组同步切换幻灯片。如果它比旁边的屏幕早或晚一拍，请微调几毫秒直到一致。",
+        "earlier": "让此屏幕提前 {ms} 毫秒切换（显示较慢）",
+        "later": "让此屏幕延后 {ms} 毫秒切换（显示较快）",
+        "resetTitle": "将微调清零为 0 毫秒",
+        "reset": "重置",
+        "saving": "正在保存…",
+        "error": "错误",
+        "preset": "型号预设：{ms} 毫秒 · 应用",
+        "presetTitle": "从整个设备群学到：此型号（{model}）的 {count} 块屏幕中位微调为 {ms} 毫秒。可将其作为起点，再通过肉眼或相机微调。"
+      }
     }
   },
   "selection": {

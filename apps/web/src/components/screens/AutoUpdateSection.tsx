@@ -24,6 +24,7 @@ import {
   type AutoUpdateMode,
   type ScreenAutoUpdateInfo,
 } from '@/hooks/use-api';
+import { SettingsRow } from './SettingsRows';
 
 const REASON_KEY: Record<ScreenAutoUpdateInfo['readinessReason'], string | null> = {
   armed: null,
@@ -49,10 +50,23 @@ export function AutoUpdateSection({ screenId, readOnly }: { screenId: string; re
   // One short line, only when it matters: someone must be at the screen.
   const needsTap = info?.readiness === 'needs-tap';
 
+  // "Update automatically overnight" (2026-12-11): one row that says what
+  // this screen does now; the Organization / On / Off choice opens under it.
+  const value = !info
+    ? (q.isLoading ? t('loading') : '')
+    : info.enabledSource === 'org'
+      ? t(info.enabled ? 'valueOrgOn' : 'valueOrgOff')
+      : t(info.enabled ? 'valueOn' : 'valueOff');
+
   return (
-    <div className="px-3.5 py-2.5 border-b border-slate-100" data-testid="auto-update-section">
-      <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{t('title')}</p>
-      <div className="flex items-center gap-1 mt-1.5" role="group" aria-label={t('title')}>
+    <SettingsRow
+      testId="auto-update-section"
+      title={t('rowTitle')}
+      value={needsTap ? `${value} · ${t('needsTap')}` : value}
+      tone={needsTap ? 'warn' : undefined}
+    >
+      <div className="px-3.5 pt-1">
+      <div className="flex items-center gap-1" role="group" aria-label={t('title')}>
         {options.map((o) => (
           <button
             key={o.v}
@@ -65,7 +79,7 @@ export function AutoUpdateSection({ screenId, readOnly }: { screenId: string; re
               if (o.v === current) return;
               set.mutate({ screenId, mode: o.v });
             }}
-            className={`flex-1 px-2 py-1.5 rounded-lg text-[11px] font-bold border transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
+            className={`flex-1 min-h-[40px] px-2 py-1.5 rounded-lg text-[11.5px] font-bold border transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
               o.v === current
                 ? 'bg-indigo-600 text-white border-indigo-600'
                 : 'bg-white text-slate-600 border-slate-200 hover:bg-indigo-50 hover:border-indigo-200'
@@ -76,12 +90,12 @@ export function AutoUpdateSection({ screenId, readOnly }: { screenId: string; re
         ))}
       </div>
       <div className="mt-1.5 space-y-0.5 text-[11px] leading-snug" aria-live="polite">
-        {q.isLoading && <p className="text-slate-400">{t('loading')}</p>}
         {needsTap && <p className="text-amber-700">{t('needsTap')}</p>}
         {!needsTap && info && info.enabled && !info.window && <p className="text-amber-700">{t('noTimezone')}</p>}
         {set.isPending && <p className="text-slate-400">{t('saving')}</p>}
         {set.isError && <p className="text-rose-700">{t('saveFailed')}</p>}
       </div>
-    </div>
+      </div>
+    </SettingsRow>
   );
 }

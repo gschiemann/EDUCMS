@@ -120,17 +120,24 @@ export function ScreenSetupSection({
   const summary = summarizeSetup(setup);
 
   return (
-    <div className="border-t border-slate-100" data-testid="setup-section">
-      <div className="flex items-center gap-3 px-3.5 py-3 min-h-[48px]" data-testid="setup-summary">
+    <div id="screen-row-setup" className="scroll-mt-4" data-testid="setup-section">
+      <div className="flex items-center gap-3 px-3.5 py-3 min-h-[52px]" data-testid="setup-summary">
         {summary.complete ? (
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
         ) : (
           <ClipboardCheck className="w-4 h-4 text-amber-600 shrink-0" />
         )}
-        <span
-          className={`flex-1 min-w-0 text-[13px] font-semibold ${summary.complete ? 'text-slate-600' : 'text-slate-800'}`}
-        >
-          {summary.complete ? t('setupComplete') : t('setupNeeds', { count: summary.needed })}
+        {/* 2026-12-11 — says who has to do it and where: nothing in the
+            dashboard can grant these, someone at the panel does. */}
+        <span className="flex-1 min-w-0">
+          <span className={`block text-[13px] font-bold ${summary.complete ? 'text-slate-600' : 'text-slate-800'}`}>
+            {summary.complete ? t('setupComplete') : t('setupTitle')}
+          </span>
+          {!summary.complete && (
+            <span className="block mt-0.5 text-[11.5px] font-semibold text-slate-500 leading-snug">
+              {t('setupStepsLeft', { count: summary.needed })}
+            </span>
+          )}
         </span>
         {!summary.complete && (
           <button
@@ -141,9 +148,9 @@ export function ScreenSetupSection({
               e.stopPropagation();
               setOpen((v) => !v);
             }}
-            className="shrink-0 min-h-[40px] px-2 text-[13px] font-bold text-indigo-600 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-md"
+            className="shrink-0 min-h-[40px] px-3 rounded-lg border border-slate-200 bg-white text-[12.5px] font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
-            {open ? t('setupHide') : t('setupFix')}
+            {open ? t('setupHide') : t('setupSeeSteps')}
           </button>
         )}
       </div>

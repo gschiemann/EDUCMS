@@ -50,7 +50,7 @@ const REPORT_NEEDS = {
   },
 };
 
-/** Render, then open the checklist from the one-line summary's Fix button. */
+/** Render, then open the checklist from the one-line summary's See steps button. */
 function renderOpen(report: unknown, screenOver: Record<string, unknown> = {}, props: { readOnly?: boolean } = {}) {
   const r = renderSection(report, screenOver, props);
   fireEvent.click(rtl.getByTestId('setup-fix'));
@@ -99,7 +99,8 @@ describe('ScreenSetupSection', () => {
 
   it('counts the required steps that need setup and keeps the checklist behind Fix', () => {
     renderSection(REPORT_NEEDS);
-    expect(rtl.getByText('1 thing needs setup')).toBeInTheDocument();
+    expect(rtl.getByText(/^1 step left\. Someone needs to be at the screen/)).toBeInTheDocument();
+    expect(rtl.getByTestId('setup-fix')).toHaveTextContent('See steps');
     expect(rtl.queryByText('Come back after updates')).toBeNull();
     fireEvent.click(rtl.getByTestId('setup-fix'));
     expect(rtl.getByText('Come back after updates')).toBeInTheDocument();

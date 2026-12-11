@@ -28,9 +28,9 @@ export const STATUS_COPY_EN = {
   'screens.status.pendingDetail': 'This screen is paired but has not checked in yet. Finish setup on the device.',
   'screens.status.offline': 'Offline',
   'screens.status.offlineDetailNoAge': 'This screen is not answering. Check its power and network at the site.',
-  'screens.status.repairRequired': 'Device trust needs repair',
+  'screens.status.repairRequired': 'Needs verifying',
   'screens.status.repairRequiredDetail':
-    'The screen is using a temporary credential, so the server cannot accept its picture reports or update acknowledgements. Open Actions and tap Restore trust. The screen must prove its credential on its next check-in before recovery is confirmed.',
+    'The screen keeps playing, but until it is verified the server cannot accept its picture reports or update acknowledgements. Open it and tap Verify this screen. The screen confirms on its next check-in.',
   'screens.status.contentBehind': 'Content behind',
   'screens.status.contentBehindEvidence': 'Reported: update not confirmed',
   'screens.status.appUpdating': 'Web player update available',

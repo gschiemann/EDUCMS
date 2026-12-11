@@ -2695,7 +2695,8 @@
       "scheduleUseGroupConfirm": "Remove this screen’s own schedule and follow its group’s schedule instead?",
       "scheduleOverrideFailed": "Couldn’t change the schedule. Try again.",
       "scheduleEdit": "Edit",
-      "scheduleSetUp": "Set up"
+      "scheduleSetUp": "Set up",
+      "scheduleHeading": "Turns off at night"
     },
     "deviceSettings": {
       "title": "Android settings",
@@ -2869,7 +2870,9 @@
         "fixed": "fixed address",
         "cableAlso": "an Ethernet cable is also connected",
         "noInternet": "Android has not confirmed internet access on this network."
-      }
+      },
+      "nothingReported": "The screen has not reported this yet.",
+      "androidOwn": "Android’s own setting"
     },
     "setLocation": "Set address",
     "contentState": {
@@ -2901,8 +2904,8 @@
       "syncing": "Syncing",
       "syncingEvidence": "Update sent — waiting for the screen to confirm",
       "syncingDetail": "Waiting for the screen to confirm your update — usually a few seconds.",
-      "needsRepair": "Device can’t report (needs re-pair)",
-      "needsRepairDetail": "The server refused this screen’s credential, so it cannot report what it is showing. Open Actions and tap Restore trust.",
+      "needsRepair": "Can’t report until verified",
+      "needsRepairDetail": "The server can’t accept this screen’s reports until it is verified, so it cannot report what it is showing. Open it and tap Verify this screen.",
       "game": "Game: {game}",
       "gameDetail": "A live game is assigned to this screen, so it shows the game instead of its scheduled playlist.",
       "gameNotConfirmed": "Game assigned: {game} · not confirmed yet",
@@ -2946,20 +2949,21 @@
     "apkUpdateTitle": "Download and install the latest player app on this screen",
     "apkUpdating": "Updating…",
     "apkRetryUpdate": "Retry update",
-    "apkPushUpdate": "Push update",
+    "apkPushUpdate": "Update now",
     "quarantine": {
-      "title": "Companion updates",
+      "title": "Allow a held-back update again",
       "hint": "For a screen whose companion service set an update aside.",
       "body": "If this screen set an update aside after a failed start, this lets it be offered that update again.",
       "noRollback": "This does not roll anything back. Without device owner, Android will not install an older version over the one running, so a screen only moves forward.",
-      "button": "Clear update quarantine",
+      "button": "Allow it again",
       "sending": "Sending",
       "sent": "Command sent",
       "sentNote": "Sent to the screen. It is acted on only while the screen is online and running Player 1.1.66 or newer; nothing here confirms it.",
       "failed": "Couldn’t send the command: {error}",
-      "confirmTitle": "Clear the update quarantine on this screen?",
+      "confirmTitle": "Allow the held-back update again on this screen?",
       "confirmMessage": "The screen will be allowed to be offered an update it set aside. Nothing is rolled back or installed by this.",
-      "confirmButton": "Clear quarantine"
+      "confirmButton": "Allow it again",
+      "value": "{count, plural, one {# update held back} other {# updates held back}}"
     },
     "drawer": {
       "companion": {
@@ -3008,7 +3012,7 @@
       "syncDiverged": "This screen is playing different content from its group, so it can't stay in sync.",
       "syncLocking": "Getting in sync with its group — this takes a few seconds.",
       "trustRequestedAnnounce": "Restore requested.",
-      "technicalDetails": "Technical details",
+      "technicalDetails": "Device details and measurements",
       "reportedByPlayer": "As reported by the player — we can’t see the panel itself.",
       "technicalDetailsHint": "For support: device facts, video measurements and connection.",
       "forSupport": "For support",
@@ -3047,7 +3051,118 @@
       "trustShowCode": "Show code on screen",
       "trustShowCodeSub": "Puts the restore code on this screen for 10 minutes. No remote needed.",
       "trustShowCodeSent": "Requested. The code appears on the screen at its next check-in, usually within ten minutes.",
-      "trustShowCodeFailed": "Couldn’t ask the screen to show its code:"
+      "trustShowCodeFailed": "Couldn’t ask the screen to show its code:",
+      "tabOverview": "Overview",
+      "tabSettings": "Settings",
+      "tabHistory": "History",
+      "tabsLabel": "Screen details",
+      "close": "Close details",
+      "unnamed": "Unnamed screen",
+      "statusOnline": "Online",
+      "statusOnlinePlaying": "Online and playing",
+      "statusOnlineWith": "Online · {issue}",
+      "statusOffline": "Offline",
+      "statusOfflineSince": "Offline · {ago}",
+      "statusChecking": "Checking in…",
+      "needs": {
+        "verifyTitle": "Verify this screen",
+        "verifyBody": "It keeps playing, but until it is verified we can’t confirm what is on the glass or update it.",
+        "verifyButton": "Verify this screen",
+        "verifyButtonSub": "Three short steps. You’ll need to see the screen.",
+        "verifyShort": "verify",
+        "storageTitle": "Storage is full",
+        "storageBody": "New content may not download until space is freed.",
+        "storageButton": "Check this screen",
+        "storageButtonSub": "Opens the storage check in Settings.",
+        "storageShort": "storage full",
+        "updateTitle": "An update is waiting for a tap",
+        "updateBody": "Someone at the screen needs to select Install.",
+        "updateButton": "See the update",
+        "updateButtonSub": "Opens the update row in Settings.",
+        "updateShort": "update waiting",
+        "setupTitle": "Finish setup at the screen",
+        "setupBody": "{count, plural, one {# step left} other {# steps left}}. Someone needs to be at the screen with its remote.",
+        "setupButton": "See the steps",
+        "setupButtonSub": "Opens setup in Settings.",
+        "setupShort": "finish setup",
+        "othersLead": "Also:"
+      },
+      "playing": "Playing",
+      "noPreview": "No preview image",
+      "nothingScheduled": "Nothing scheduled",
+      "scheduledForGroup": "Scheduled for this group",
+      "outsideWindow": "Outside its time window right now",
+      "health": {
+        "title": "Health",
+        "note": "Each is what the screen itself last reported.",
+        "connection": "Connection",
+        "verified": "Verified",
+        "content": "Content",
+        "picture": "Picture",
+        "value": {
+          "online": "Checking in",
+          "checking": "Checking",
+          "offlineSince": "Silent for {ago}",
+          "offline": "Not checking in",
+          "needsCode": "Needs its code",
+          "verified": "Yes",
+          "notReported": "Not reported",
+          "contentUpToDate": "Up to date",
+          "contentPlaying": "Playing",
+          "contentUpdating": "Updating",
+          "contentDownloading": "Downloading",
+          "contentBehind": "Behind",
+          "contentStalled": "Stalled",
+          "contentUnavailable": "Unavailable",
+          "contentEmergency": "Showing an alert",
+          "contentNothing": "Nothing to play",
+          "contentPaused": "Paused",
+          "pictureReported": "Reported {ago} ago"
+        }
+      },
+      "groups": {
+        "basics": "Basics",
+        "support": "Support tools"
+      },
+      "supportHint": "For when something is wrong, or support asks.",
+      "basics": {
+        "name": "Name",
+        "group": "Group",
+        "addressZone": "Address and time zone"
+      },
+      "screenName": "Screen name",
+      "notInGroup": "Not in a group",
+      "noAddressShort": "No address",
+      "ownClock": "using the screen’s own clock",
+      "save": "Save",
+      "saved": "Saved ✓",
+      "saving": "Saving",
+      "support": {
+        "check": "Check this screen",
+        "checkSub": "Storage and a self-test",
+        "logs": "Collect logs for support",
+        "logsSub": "Sends the screen’s logs to our support team"
+      },
+      "device": "Device",
+      "removeButton": "Remove this screen",
+      "removeSub": "Stops content and unpairs it from this location.",
+      "historyTitle": "What happened",
+      "historyHint": "Plain-language record of what happened to this screen.",
+      "historyLoading": "Loading recent activity",
+      "historyFailed": "Couldn’t load this screen’s history just now.",
+      "historyEmpty": "Nothing recorded for this screen yet.",
+      "agoShort": "{ago} ago",
+      "sending": "Sending",
+      "requestSent": "Request sent ✓",
+      "resync": "Resync content",
+      "queueResync": "Queue a resync",
+      "openPreview": "Open live preview",
+      "unknownError": "unknown error",
+      "announceResyncSent": "Resync request sent. Waiting for this screen to confirm it.",
+      "announceResyncFailed": "Couldn’t send the resync: {error}",
+      "announceRenamed": "Screen renamed.",
+      "announceGroupUpdated": "Group updated.",
+      "announceRemoved": "Screen removed."
     },
     "ops": {
       "noGroupAddress": "No group address",
@@ -3149,7 +3264,17 @@
         "cancelKeep": "Keep it",
         "cancelled": "Update cancelled.",
         "cancelFailed": "Couldn't cancel the update. Try again."
-      }
+      },
+      "upToDateRow": "App up to date",
+      "hasVersion": "has {version}",
+      "hasNewest": "has {has} · newest {newest}",
+      "managerSubline": "Player {player} · Manager has {has} · newest {newest}",
+      "installError": "The screen reported an install error: {message}",
+      "unknownError": "unknown error",
+      "managerAvailable": "Manager update available ({version})",
+      "pushAnyway": "Send the update again",
+      "updateAvailable": "Update available",
+      "pushToScreen": "Send this version to the screen"
     },
     "trust": {
       "alertNotPainted": "Alert sent · waiting for this screen to confirm",
@@ -3190,7 +3315,12 @@
       "noTimezone": "No time zone is known for this screen, so automatic updates cannot run yet. Set a time zone in Settings → Organization, or give this screen an on/off schedule.",
       "saving": "Saving…",
       "saveFailed": "Could not save — try again.",
-      "loading": "Checking…"
+      "loading": "Checking…",
+      "rowTitle": "Update automatically overnight",
+      "valueOrgOn": "On · following the organization",
+      "valueOrgOff": "Off · following the organization",
+      "valueOn": "On for this screen",
+      "valueOff": "Off for this screen"
     },
     "bulk": {
       "selectAllShown": "Select all screens shown",
@@ -3587,7 +3717,10 @@
       "advancedHint": "Android settings, network, sleep details and diagnostics",
       "details": "Device details",
       "sleepHeading": "How sleep works",
-      "sleepHistory": "Recent sleep activity"
+      "sleepHistory": "Recent sleep activity",
+      "setupTitle": "Finish setup at the screen",
+      "setupStepsLeft": "{count, plural, one {# step left} other {# steps left}}. Someone needs to be at the screen with its remote.",
+      "setupSeeSteps": "See steps"
     },
     "usb": {
       "title": "USB drive",
@@ -3723,7 +3856,8 @@
       "logFailed": "Couldn’t collect logs ({reason})",
       "logPurged": "Deleted after {days} days",
       "download": "Download",
-      "downloadFailed": "Couldn’t open the logs. Try again."
+      "downloadFailed": "Couldn’t open the logs. Try again.",
+      "logsNotAllowed": "Only an administrator can collect logs from this screen."
     },
     "hardwareSerial": {
       "label": "Serial number",
@@ -3751,8 +3885,8 @@
       "offline": "Offline",
       "offlineDetail": "This screen last answered {unit, select, second {{count, plural, one {# second} other {# seconds}}} minute {{count, plural, one {# minute} other {# minutes}}} hour {{count, plural, one {# hour} other {# hours}}} day {{count, plural, one {# day} other {# days}}} other {a moment}} ago. Check its power and network at the site — it will pick up everything waiting the moment it comes back.",
       "offlineDetailNoAge": "This screen is not answering. Check its power and network at the site.",
-      "repairRequired": "Device trust needs repair",
-      "repairRequiredDetail": "The screen is using a temporary credential, so the server cannot accept its picture reports or update acknowledgements. Open Actions and tap Restore trust. The screen must prove its credential on its next check-in before recovery is confirmed.",
+      "repairRequired": "Needs verifying",
+      "repairRequiredDetail": "The screen keeps playing, but until it is verified the server cannot accept its picture reports or update acknowledgements. Open it and tap Verify this screen. The screen confirms on its next check-in.",
       "contentBehind": "Content behind",
       "contentBehindEvidence": "Reported: update not confirmed",
       "contentBehindDetail": "An update was sent {unit, select, second {{count, plural, one {# second} other {# seconds}}} minute {{count, plural, one {# minute} other {# minutes}}} hour {{count, plural, one {# hour} other {# hours}}} day {{count, plural, one {# day} other {# days}}} other {a moment}} ago and this screen has not confirmed it yet.",
@@ -3775,7 +3909,7 @@
       "resync": "Resync",
       "retry": "Retry",
       "troubleshoot": "Troubleshoot",
-      "repair": "Re-pair",
+      "repair": "Verify",
       "setUp": "Set up",
       "view": "View"
     },
@@ -3797,6 +3931,125 @@
       "cached": "Cached on device",
       "cachedUnavailable": "Status unavailable — waiting for the player",
       "lastCrash": "Last crash"
+    },
+    "verify": {
+      "title": "Verify this screen",
+      "alreadyVerified": "This screen is already verified. Nothing more to do.",
+      "announceAsked": "The screen was asked to show its code.",
+      "announceSent": "Code sent. Waiting for the screen to confirm.",
+      "unknownError": "unknown error",
+      "failed": "Couldn’t verify: {error}",
+      "step1Title": "Show the code on the screen",
+      "step1Body": "The screen shows a short code on its own glass.",
+      "showCode": "Show the code",
+      "showCodeSub": "The screen shows it on its next check-in.",
+      "showCodeFailed": "Couldn’t ask the screen: {error}",
+      "asked": "Asked {ago} ago",
+      "remoteHint": "No code yet? Press Back on the screen’s remote to show it.",
+      "step2Title": "Type the code",
+      "codeLabel": "Code shown on the screen",
+      "codeHelp": "Type it exactly as the screen shows it. Spaces and dashes don’t matter.",
+      "sending": "Sending…",
+      "verifySent": "Sent",
+      "verify": "Verify",
+      "step3Title": "Wait for the screen to confirm",
+      "step3Body": "The screen proves its credential on its next check-in. Until then this stays open.",
+      "done": "The screen confirmed. It is verified.",
+      "requested": "Code accepted. Waiting for the screen’s next check-in."
+    },
+    "panel": {
+      "groups": {
+        "screen": "Screen",
+        "app": "App and setup",
+        "support": "Support tools"
+      },
+      "support": {
+        "network": "Network and Wi-Fi",
+        "networkSub": "What the screen reports about its connection",
+        "android": "Android settings",
+        "androidSub": "The device’s own settings, as it reports them",
+        "sleep": "Sleep evidence",
+        "sleepSub": "How sleep works here, and recent sleep activity",
+        "details": "Device details and measurements",
+        "detailsSub": "Versions, cache, hardware and serial"
+      },
+      "sides": {
+        "title": "Sides",
+        "value": "{count, plural, one {# side} other {# sides}}",
+        "secondReported": "This device reports a second display.",
+        "addBody": "Add it as a side and it will show the same content as the front until you give it its own.",
+        "adding": "Adding…",
+        "addBack": "Add the back side",
+        "addFailed": "Could not add the side — tap again.",
+        "front": "The front. Sides set to “Same as front” follow whatever plays here.",
+        "contentGroup": "What the {side} side shows",
+        "mirror": "Same as front",
+        "own": "Its own content",
+        "ownHint": "Publish to this side by name to give it its own playlist.",
+        "mirrorHint": "Shows whatever the front is showing.",
+        "saveFailed": "Could not save — tap again."
+      },
+      "orientation": {
+        "title": "Which way it faces",
+        "auto": "Auto",
+        "autoHint": "The player works out which way the panel faces. Right for almost every screen.",
+        "landscapeHint": "Force landscape.",
+        "portraitHint": "Force portrait — for sideways-mounted panels.",
+        "delay": "Takes effect on the screen within about 10 seconds.",
+        "saving": "Saving…",
+        "saveFailed": "Could not save — tap again."
+      },
+      "led": {
+        "title": "LED size",
+        "valueAuto": "Automatic",
+        "valuePosters": "{count, plural, one {# poster} other {# posters}} · {w}×{h}",
+        "valueCanvas": "{w}×{h}",
+        "hint": "The poster’s module size, times how many are chained on this controller. The player sizes its canvas to match. Off = the controller’s own viewport.",
+        "poster": "Poster",
+        "standardDefaultTitle": "The built-in standard poster ({w}×{h}). Change it for every screen in Settings → Organization → Profile → LED posters.",
+        "standardOrgTitle": "Your organization’s standard poster ({w}×{h}), set in Settings → Organization → Profile → LED posters.",
+        "standard": "Standard {w}×{h}",
+        "customTitle": "A one-off poster size for this screen only. Does not change the organization standard.",
+        "custom": "Custom",
+        "customWidth": "Custom poster width",
+        "customHeight": "Custom poster height",
+        "panels": "Panels",
+        "automatic": "Automatic — a single standard poster, or the chain width set in ViPlex.",
+        "off": "Off",
+        "panelTitle": "{count, plural, one {# poster} other {# posters}} = {w}×{h}",
+        "sizeRange": "Enter a poster size between 32 and 8192.",
+        "stored": "Screen: {w}×{h}",
+        "storedAuto": "Screen: automatic",
+        "saving": "saving…",
+        "error": "error",
+        "nonLed": "Canvas override set on non-LED hardware — “Off” clears it."
+      },
+      "console": {
+        "title": "Scoreboard console",
+        "help": {
+          "ctsGen6": "Wired RS-232 (1/4\" jack) → native serial port.",
+          "ctsGen7": "Gen 7 via its RS-232 output (legacy CTS protocol — same as Gen 6). Its RS-485 \"Gen7/WA-2\" output is a different protocol, not decoded yet.",
+          "ctsWttc": "USB-B → FTDI USB-serial adapter (/dev/ttyUSB0). Byte format pending a live capture.",
+          "daktronics": "Enhanced RTD over RS-232. Byte offsets pending a real-hardware capture — playClock/possession unconfirmed."
+        },
+        "valueNone": "Not set",
+        "hint": "Which scoreboard timing console feeds this screen. Drives the serial settings and the port the player opens.",
+        "notSet": "Not set (defaults to CTS Gen 6)",
+        "pending": "capture pending"
+      },
+      "syncTrim": {
+        "title": "Sync trim",
+        "value": "{ms} ms",
+        "hint": "Keeps this screen changing slides in perfect step with its group. If it flips a beat ahead or behind the screens next to it, nudge by a few ms until they match.",
+        "earlier": "Flip this screen {ms}ms earlier (display is slow)",
+        "later": "Flip this screen {ms}ms later (display is fast)",
+        "resetTitle": "Clear the trim back to 0ms",
+        "reset": "Reset",
+        "saving": "saving…",
+        "error": "error",
+        "preset": "Model preset: {ms}ms · Apply",
+        "presetTitle": "Learned across the fleet: {count} screens of this model ({model}) run a median trim of {ms}ms. Apply it as a starting point, then fine-tune by eye or camera."
+      }
     }
   },
   "selection": {

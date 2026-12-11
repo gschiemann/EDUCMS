@@ -279,6 +279,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
   const [filter, setFilter] = useState<FilterKey>(deepLinkFilter ?? 'all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('overview');
+  const [drawerVerify, setDrawerVerify] = useState(false);
   const [manualExpand, setManualExpand] = useState<Record<string, boolean>>({});
   const [rowMenu, setRowMenu] = useState<string | null>(null);
   const [groupMenu, setGroupMenu] = useState<string | null>(null);
@@ -550,10 +551,12 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
       );
       return;
     }
-    // Troubleshoot / Re-pair / Set up / View all open the drawer — on the tab
-    // that carries the fix.
+    // Troubleshoot / Verify (verb id 'Re-pair') / Set up / View all open the
+    // drawer — where the fix is. Verify opens the Overview's three steps
+    // (2026-12-11); Set up lands on Settings.
     setSelectedId(row.screen.id);
-    setDrawerTab(verb === 'Re-pair' || verb === 'Set up' ? 'actions' : 'overview');
+    setDrawerTab(verb === 'Set up' ? 'actions' : 'overview');
+    setDrawerVerify(verb === 'Re-pair');
   };
 
   const saveGroupName = (id: string) => {
@@ -919,7 +922,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
               {isMobile && selectable && <ActionDock {...bulkBarProps} />}
 
           {/* Map view — the same rows the list would show, as pins (§5). */}
-          {viewMode === 'map' && renderMap?.(visibleGroups.flatMap((g) => g.rows.map((r) => r.screen)), { rows: visibleGroups.flatMap(g => g.rows), isFiltered: filtering, onOpenScreen: id => { setSelectedId(id); setDrawerTab('overview'); }, onList: () => onViewMode('list') })}
+          {viewMode === 'map' && renderMap?.(visibleGroups.flatMap((g) => g.rows.map((r) => r.screen)), { rows: visibleGroups.flatMap(g => g.rows), isFiltered: filtering, onOpenScreen: id => { setSelectedId(id); setDrawerTab('overview'); setDrawerVerify(false); }, onList: () => onViewMode('list') })}
 
           {/* ─── The fleet (§8) ──────────────────────────────── */}
           {viewMode === 'list' && (
@@ -1100,7 +1103,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                             <tr
                               key={s.id}
                               ref={(el) => { rowRefs.current[s.id] = el; }}
-                              onClick={() => { setSelectedId(s.id); setDrawerTab('overview'); }}
+                              onClick={() => { setSelectedId(s.id); setDrawerTab('overview'); setDrawerVerify(false); }}
                               className={`border-t border-slate-100 cursor-pointer hover:bg-slate-50/70 ${selected ? 'bg-slate-50' : ''}`}
                               style={selected ? { boxShadow: 'inset 3px 0 0 0 var(--brand-primary, #4f46e5)' } : undefined}
                             >
@@ -1116,7 +1119,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                                   <span className="min-w-0">
                                     <button
                                       type="button"
-                                      onClick={(e) => { e.stopPropagation(); setSelectedId(s.id); setDrawerTab('overview'); }}
+                                      onClick={(e) => { e.stopPropagation(); setSelectedId(s.id); setDrawerTab('overview'); setDrawerVerify(false); }}
                                       className="block text-[13.5px] leading-5 font-bold text-slate-900 truncate text-left hover:underline"
                                     >
                                       {s.name || t('screensOps.unnamedScreen')}
@@ -1202,12 +1205,12 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                                       ariaLabel={t('screensOps.actionsFor', { name: s.name ?? t('screensOps.thisScreen') })}
                                     >
                                         <button type="button"
-                                          onClick={(e) => { e.stopPropagation(); setRowMenu(null); setSelectedId(s.id); setDrawerTab('overview'); }}
+                                          onClick={(e) => { e.stopPropagation(); setRowMenu(null); setSelectedId(s.id); setDrawerTab('overview'); setDrawerVerify(false); }}
                                           className="w-full px-3.5 py-2.5 text-[12.5px] font-bold text-slate-700 hover:bg-slate-50 text-left">
                                           {t('screensOps.openDetails')}
                                         </button>
                                         <button type="button"
-                                          onClick={(e) => { e.stopPropagation(); setRowMenu(null); setSelectedId(s.id); setDrawerTab('actions'); }}
+                                          onClick={(e) => { e.stopPropagation(); setRowMenu(null); setSelectedId(s.id); setDrawerTab('actions'); setDrawerVerify(false); }}
                                           className="w-full px-3.5 py-2.5 text-[12.5px] font-bold text-slate-700 hover:bg-slate-50 text-left border-t border-slate-100">
                                           {t('screensOps.settings')}
                                         </button>
@@ -1331,7 +1334,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                                     <button
                                       type="button"
                                       data-testid="mobile-screen-open"
-                                      onClick={() => { setSelectedId(s.id); setDrawerTab('overview'); }}
+                                      onClick={() => { setSelectedId(s.id); setDrawerTab('overview'); setDrawerVerify(false); }}
                                       className="min-w-0 flex-1 flex items-start gap-3 text-left"
                                     >
                                       <Monitor className={`w-4 h-4 mt-0.5 shrink-0 ${s.status === 'ONLINE' ? 'text-emerald-500' : 'text-slate-400'}`} aria-hidden />
@@ -1467,7 +1470,8 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
           groups={groups}
           now={now}
           initialTab={drawerTab}
-          onClose={() => setSelectedId(null)}
+          openVerify={drawerVerify}
+          onClose={() => { setSelectedId(null); setDrawerVerify(false); }}
           onChanged={onChanged}
           onOpenDisplaySchedule={() =>
             onOpenDisplaySchedule({ kind: 'screen', id: selectedRow.screen.id, name: selectedRow.screen.name ?? 'Screen' })}
