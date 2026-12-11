@@ -3694,9 +3694,14 @@ export class ScreensController {
                   width: true,
                   height: true,
                   zIndex: true,
+                  // With `scenes` below, the thumbnail draws only the start
+                  // page of a touch template instead of every page stacked
+                  // (2026-12-11). Read-only; nothing new leaves the tenant.
+                  sceneId: true,
                 },
                 orderBy: { sortOrder: 'asc' },
               },
+              scenes: { select: { id: true, isDefault: true, sortOrder: true }, orderBy: { sortOrder: 'asc' } },
             },
           },
         },
