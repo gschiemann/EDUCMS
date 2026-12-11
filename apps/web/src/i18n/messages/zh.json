@@ -3815,7 +3815,18 @@
     "createPlaylist": "创建播放列表",
     "move": "移动",
     "moveToFolder": "移动到文件夹",
-    "clearSelection": "清除选择"
+    "clearSelection": "清除选择",
+    "closeUploads": "关闭上传",
+    "orientation": "形状",
+    "orientationAll": "任意形状",
+    "orientationLandscape": "横向",
+    "orientationPortrait": "纵向",
+    "orientationSquare": "方形",
+    "folderOrder": "文件夹排序",
+    "folderOrderRecent": "最近使用",
+    "folderOrderNameAsc": "名称 A–Z",
+    "folderOrderNameDesc": "名称 Z–A",
+    "folderOrderNewest": "最新创建"
   },
   "assetsLib": {
     "uploadFiles": "上传文件",
