@@ -58,16 +58,29 @@ export interface PageNavResult {
 
 export const EMPTY_PAGE_NAV: PageNav = { current: null, history: [] };
 
-/** The start page: the one marked default, else the first by sort order. */
-export function startPageId(pages: readonly PageRef[] | null | undefined): string | null {
-  if (!pages || pages.length === 0) return null;
-  const marked = pages.find((p) => !!p.isDefault);
-  if (marked) return marked.id;
-  let first: PageRef | null = null;
+/**
+ * The start page: the one marked default, else the first by sort order (the
+ * first in the list among equals). The ONE start-page rule on the player:
+ * the page walk below and the renderer in page.tsx (`defaultScene`) both
+ * call this, so Back and the page drawn on an untouched kiosk cannot
+ * disagree.
+ */
+export function startPage<T extends PageRef>(pages: readonly T[] | null | undefined): T | null {
+  if (!Array.isArray(pages) || pages.length === 0) return null;
+  const marked = pages.find((p) => !!p && !!p.isDefault);
+  if (marked) return marked;
+  let first: T | null = null;
   for (const p of pages) {
+    if (!p) continue;
     if (!first || (p.sortOrder ?? 0) < (first.sortOrder ?? 0)) first = p;
   }
-  return first ? first.id : null;
+  return first;
+}
+
+/** The start page's id (see startPage). */
+export function startPageId(pages: readonly PageRef[] | null | undefined): string | null {
+  const p = startPage(pages);
+  return p ? p.id : null;
 }
 
 /** The idle return, a new template, a new playlist: back to the start, no history. */
@@ -123,6 +136,27 @@ export function navigatePage(
   const history = here ? cleanHistory.concat(here) : cleanHistory.slice();
   while (history.length > PAGE_HISTORY_LIMIT) history.shift();
   return { nav: { current: requested, history }, outcome: 'moved' };
+}
+
+/**
+ * What touch analytics records as a tap's target. A Back tap's target is
+ * PREVIOUS_PAGE; it reports the page Back opens instead (computed from the
+ * walk as it is at the tap, before the scene-change listener moves it), so
+ * the report shows where visitors went back to. With no pages known it
+ * keeps the PREVIOUS_PAGE literal. Every other target is passed through.
+ */
+export function analyticsTargetFor(
+  type: unknown,
+  target: string | undefined,
+  nav: PageNav,
+  pages: readonly PageRef[] | null | undefined,
+): string | undefined {
+  if (type !== 'goto-scene' || target !== PREVIOUS_PAGE) return target;
+  const list = Array.isArray(pages) ? pages : [];
+  const start = startPageId(list);
+  if (!start) return target;
+  const after = navigatePage(nav, PREVIOUS_PAGE, list).nav;
+  return after.current ?? start;
 }
 
 /**

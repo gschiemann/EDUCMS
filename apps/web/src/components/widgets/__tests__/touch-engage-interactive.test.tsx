@@ -20,7 +20,9 @@ import { NpsSmileyWidget, smileyTallyKey, smileyThanksMs } from '../v2/NpsSmiley
 import { TriviaGameWidget, resolveTrivia, triviaTallyKey, TRIVIA_SAMPLE_QUESTION } from '../v2/TriviaGameWidget';
 import {
   SpinToWinWidget, planSpin, segmentAtPointer, spinSegments, spinTallyKey, __setSpinRandom, SPIN_MS, SPIN_RESULT_MS,
+  spinCooldownMs, SPIN_DEFAULT_COOLDOWN_SEC,
 } from '../v2/SpinToWinWidget';
+import { announceTouchBoardReset } from '@/lib/touch-board-reset';
 import { DonationThermometerWidget, thermometerNumbers, formatMoney } from '../v2/DonationThermometerWidget';
 // The registry still imports these names from the old module.
 import * as Engage from '../v2/TouchEngageWidgets';
@@ -80,6 +82,14 @@ describe('Feedback smileys', () => {
     act(() => { jest.advanceTimersByTime(3000); });
     expect(screen.queryByTestId('smiley-thanks')).toBeNull();
     expect(screen.getByText('How was lunch?')).toBeTruthy();
+  });
+
+  it('never tells the visitor their answer was counted — nothing stores or reports it yet', () => {
+    render(<NpsSmileyWidget config={{}} live />);
+    fireEvent.click(screen.getByTestId('smiley-4'));
+    const thanks = screen.getByTestId('smiley-thanks').textContent || '';
+    expect(thanks).not.toMatch(/counted/i);
+    expect(thanks).toMatch(/not stored or reported/i);
   });
 
   it('shows the operator’s own thank-you text', () => {
@@ -214,6 +224,62 @@ describe('Spin-to-Win', () => {
     expect(screen.getByTestId('spin-button').textContent).toBe('Spin again');
     act(() => { jest.advanceTimersByTime(SPIN_RESULT_MS); });
     expect(screen.getByTestId('spin-button').textContent).toBe('Tap to spin');
+  });
+
+  it('waits a short cool-down after a result before it can spin again', () => {
+    __setSpinRandom(() => 0.1);
+    const prizes = [{ label: 'A', color: '#f00' }, { label: 'B', color: '#0f0' }];
+    render(<SpinToWinWidget config={{ prizes, cooldownSec: 3 }} live />);
+    fireEvent.click(screen.getByTestId('spin-button'));
+    act(() => { jest.advanceTimersByTime(SPIN_MS); });
+    expect(screen.getByTestId('spin-result').textContent).toBe('You got: A');
+    const before = screen.getByTestId('spin-wheel').getAttribute('data-rotation');
+    // Straight after the result: a tap on the button or the wheel does nothing.
+    expect(screen.getByTestId('spin-button')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('spin-wheel'));
+    expect(screen.getByTestId('spin-wheel').getAttribute('data-rotation')).toBe(before);
+    act(() => { jest.advanceTimersByTime(2999); });
+    fireEvent.click(screen.getByTestId('spin-wheel'));
+    expect(screen.getByTestId('spin-wheel').getAttribute('data-rotation')).toBe(before);
+    act(() => { jest.advanceTimersByTime(1); });
+    expect(screen.getByTestId('spin-button')).not.toBeDisabled();
+    expect(screen.getByTestId('spin-button').textContent).toBe('Spin again');
+    fireEvent.click(screen.getByTestId('spin-button'));
+    expect(screen.getByTestId('spin-result').textContent).toBe('Spinning…');
+  });
+
+  it('cool-down defaults to a few seconds and is clamped', () => {
+    expect(SPIN_DEFAULT_COOLDOWN_SEC).toBeGreaterThanOrEqual(2);
+    expect(SPIN_DEFAULT_COOLDOWN_SEC).toBeLessThanOrEqual(5);
+    expect(spinCooldownMs({})).toBe(SPIN_DEFAULT_COOLDOWN_SEC * 1000);
+    expect(spinCooldownMs({ cooldownSec: 0 })).toBe(0);
+    expect(spinCooldownMs({ cooldownSec: -4 })).toBe(SPIN_DEFAULT_COOLDOWN_SEC * 1000);
+    expect(spinCooldownMs({ cooldownSec: 999 })).toBe(30000);
+    expect(spinCooldownMs({ cooldownSec: 'x' as unknown as number })).toBe(SPIN_DEFAULT_COOLDOWN_SEC * 1000);
+  });
+
+  it('an idle return mid-spin leaves a wheel that spins for the next visitor', () => {
+    __setSpinRandom(() => 0.1);
+    render(<SpinToWinWidget config={{}} live />);
+    fireEvent.click(screen.getByTestId('spin-button'));
+    expect(screen.getByTestId('spin-result').textContent).toBe('Spinning…');
+    act(() => { announceTouchBoardReset(); });
+    expect(screen.getByTestId('spin-result').textContent).toBe('Tap the wheel or the button to spin.');
+    expect(screen.getByTestId('spin-button')).not.toBeDisabled();
+    // The interrupted spin never lands a result later.
+    act(() => { jest.advanceTimersByTime(SPIN_MS + SPIN_RESULT_MS); });
+    expect(tally).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('spin-button'));
+    expect(screen.getByTestId('spin-result').textContent).toBe('Spinning…');
+  });
+
+  it('unmounting mid-spin (the player remounts zones on the idle return) leaves no timer behind', () => {
+    const { unmount } = render(<SpinToWinWidget config={{}} live />);
+    fireEvent.click(screen.getByTestId('spin-button'));
+    unmount();
+    act(() => { jest.advanceTimersByTime(SPIN_MS + SPIN_RESULT_MS); });
+    expect(tally).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
   });
 
   it('is inert in the builder canvas', () => {
