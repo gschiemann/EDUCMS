@@ -1196,7 +1196,8 @@ export function useReorderPlaylistItems() {
   return useMutation({
     mutationFn: ({ playlistId, items }: {
       playlistId: string;
-      items: Array<{ assetId: string; durationMs: number; sequenceOrder: number; daysOfWeek?: string | null; timeStart?: string | null; timeEnd?: string | null; transitionType?: string | null; muted?: boolean }>;
+      // An item is a file (assetId) OR a template slide (templateId), never both (2026-12-11).
+      items: Array<{ assetId?: string | null; templateId?: string | null; durationMs: number; sequenceOrder: number; daysOfWeek?: string | null; timeStart?: string | null; timeEnd?: string | null; transitionType?: string | null; muted?: boolean }>;
     }) =>
       apiFetch(`/playlists/${playlistId}/items`, {
         method: 'PUT',

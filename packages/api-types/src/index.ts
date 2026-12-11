@@ -469,9 +469,15 @@ export const PlaylistUpdateSchema = z
   .passthrough();
 export type PlaylistUpdateInput = z.infer<typeof PlaylistUpdateSchema>;
 
+/**
+ * One playlist item. Since 2026-12-11 an item is EITHER a file (`assetId`) OR
+ * a template slide (`templateId`) — exactly one of the two (templates mixed
+ * into playlists; the database holds the same rule with a CHECK constraint).
+ */
 export const PlaylistItemInputSchema = z
   .object({
-    assetId: Id,
+    assetId: Id.nullish(),
+    templateId: Id.nullish(),
     durationMs: z.number().int().nonnegative(),
     sequenceOrder: z.number().int().nonnegative(),
     daysOfWeek: DaysOfWeekString.nullish(),
@@ -480,7 +486,11 @@ export const PlaylistItemInputSchema = z
     transitionType: BoundedText(32).nullish(),
     muted: z.boolean().optional(),
   })
-  .passthrough();
+  .passthrough()
+  .refine((i) => !!i.assetId !== !!i.templateId, {
+    message: 'Each playlist item names exactly one of assetId or templateId',
+    path: ['assetId'],
+  });
 export type PlaylistItemInput = z.infer<typeof PlaylistItemInputSchema>;
 
 export const PlaylistReorderItemsSchema = z

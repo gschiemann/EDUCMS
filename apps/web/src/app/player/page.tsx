@@ -288,6 +288,9 @@ import {
 // inside the Suspense boundary around the zone list;
 // `preloadPlayerRenderer()` warms the chunk once we know it will be needed.
 import { LazyPlayerZoneWidget, preloadPlayerRenderer } from './lazyRenderer';
+import { TemplateScaler } from './TemplateScaler';
+import { TemplateSlide } from './TemplateSlide';
+import { isTemplateSlideItem, templateSlideHeldByTouch, templateSlideIsTouch } from './templateSlideRules';
 // 2026-10-24 — the screen's effective time zone (manifest `timeZone`): the
 // default for every clock/date widget without its own zone and for the
 // off-hours update window. Pure module; see its header for the three answers.
@@ -1732,9 +1735,15 @@ function combinedItemsFromSources(mediaSources: any[]): any[] {
         ...(Number.isInteger(item.media_w) && item.media_w > 0 && Number.isInteger(item.media_h) && item.media_h > 0
           ? { media_w: item.media_w, media_h: item.media_h }
           : {}),
+        // Templates mixed into playlists (2026-12-11): a template SLIDE
+        // carries its renderable payload and no file (templateSlideRules.ts).
+        ...(item.kind === 'template' && item.template && typeof item.template === 'object'
+          ? { template: item.template, templateId: typeof item.template_id === 'string' ? item.template_id : null }
+          : {}),
         asset: {
           id: item.asset_id ?? null,
-          fileUrl: item.url,
+          // '' for a template slide (no file) — every URL helper takes a string.
+          fileUrl: typeof item.url === 'string' ? item.url : '',
           // Use the manifest's mime_type when available (always set
           // by the API now). Fall back to URL-extension guessing
           // only for legacy manifests / older payloads, which is
@@ -11757,6 +11766,9 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
 
   // Refs the heartbeat reads — kept fresh by the render-time mirror below.
   const slideStartedAtRef = useRef<number>(Date.now());
+  // The last press on a touch template's slide (templates mixed into
+  // playlists, 2026-12-11) — which slide, and when (Date.now()).
+  const templateSlideTouchRef = useRef<{ id: string; at: number } | null>(null);
   const sortedItemsRef = useRef<any[]>([]);
   const currentIndexRef = useRef<number>(0);
 
@@ -11908,6 +11920,13 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       // the PLAYABLE items (2026-09-26): one ready image beside a video
       // that is still downloading is a solo slide until the video lands.
       if (countDistinctPlayable(sorted, playable) <= 1) return;
+
+      // A visitor is using a touch template's slide: the rotation waits until
+      // it has been idle for the template's idle time, then moves on at once
+      // (templateSlideRules.ts, rule 2). Free-run only — this heartbeat is
+      // stood down while sync drives.
+      const touched = templateSlideTouchRef.current;
+      if (templateSlideHeldByTouch(item, touched && touched.id === String(item.id) ? touched.at : null, Date.now())) return;
 
       const duration = item.durationMs || 10000;
       const elapsed = Date.now() - slideStartedAtRef.current;
@@ -14969,7 +14988,8 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   // surface into interactive mode (cursor visible, clicks pass to
   // iframe, overlay only opens via remote/keyboard).
   const hasHtmlAsset = sorted.some((it: any) => it?.asset?.mimeType === 'text/html');
-  const isPlaylistInteractive = hasHtmlAsset;
+  // A touch template's slide takes taps too (templateSlideRules.ts, rule 2).
+  const isPlaylistInteractive = hasHtmlAsset || sorted.some((it: any) => templateSlideIsTouch(it));
   // 2026-05-26 — repeats > 1 means the operator wants the same content
   // rendered N times across the canvas (LED ribbon use case: 40ft
   // ribbon, repeats=4, content shows every 10ft).
@@ -15216,6 +15236,44 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
             else if (trans === 'SLIDE_UP') classes += isActive ? "translate-y-0 z-10" : "translate-y-full z-0";
             else if (trans === 'SLIDE_DOWN') classes += isActive ? "translate-y-0 z-10" : "-translate-y-full z-0";
             else classes += isActive ? "opacity-100 z-10 duration-0" : "opacity-0 z-0 duration-0";
+
+            // Templates mixed into playlists (2026-12-11): a template SLIDE.
+            // Mounted while active and as the hidden next-up (like an image,
+            // so its widgets are drawn before the transition reaches it),
+            // with the image's transition classes. It loads nothing from the
+            // network itself, so it proves its paint the moment it is active.
+            if (isTemplateSlideItem(item)) {
+              if (!isActive && !isNext) return null;
+              const touchSlide = templateSlideIsTouch(item);
+              const slideId = String(item.id);
+              return (
+                <div
+                  key={slideKey(item)}
+                  data-slide-id={slideId}
+                  data-slide-kind="template"
+                  className={classes}
+                  style={{
+                    position: 'absolute',
+                    top: 0, left: 0,
+                    width: '100%',
+                    height: '100%',
+                    opacity: isActive ? 1 : 0,
+                    zIndex: isActive ? 10 : 0,
+                    pointerEvents: isActive && touchSlide ? undefined : 'none',
+                  }}
+                >
+                  <TemplateSlide
+                    template={(item as { template: any }).template}
+                    screenTimeZone={screenTimeZone}
+                    fitMode={canvasOverride.fitMode}
+                    active={isActive}
+                    onShown={markItemSucceeded}
+                    interactive={isActive && touchSlide}
+                    onInteract={() => { templateSlideTouchRef.current = { id: slideId, at: Date.now() }; }}
+                  />
+                </div>
+              );
+            }
 
             if (isVid) {
               // 2026-05-02 — operator: "videos play once and stop. all
@@ -17514,131 +17572,6 @@ function TouchDiagToast() {
     >
       <span className="font-bold uppercase tracking-wider">{last.label}</span>
       <span className="opacity-90 break-all">{last.detail}</span>
-    </div>
-  );
-}
-
-function TemplateScaler({
-  designW,
-  designH,
-  fitMode = 'auto',
-  onLayout,
-  children,
-}: {
-  designW: number;
-  designH: number;
-  /** Protocol 3 (nativeZones.ts): the scale + anchor the native-zone hole math mirrors. */
-  onLayout?: (scale: number, align: 'center' | 'left') => void;
-  /**
-   * - contain: fit the WHOLE design inside the LED (letterbox bars
-   *   on the axis that doesn't match).
-   * - cover: scale to FILL the LED (crop the design's overflow).
-   * - auto (default 2026-05-13 — partner's "320×1080 to 1920×1080,
-   *   auto-fill all of those" ask): cover when aspect difference is
-   *   small (< 25%), contain when it's large. Sensible default that
-   *   makes the common 2-panel/portrait-template case fill perfectly
-   *   without cropping anything important, while a portrait template
-   *   on a 6-panel 16:9 LED still preserves the whole design.
-   */
-  fitMode?: 'contain' | 'cover' | 'auto';
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(0);
-  // 'left' for LED-poster shapes (narrow content at native size on a
-  // wider frame buffer — full height, so left-aligned not top-left);
-  // 'center' for everything else. See compute().
-  const [align, setAlign] = useState<'center' | 'left'>('center');
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const compute = () => {
-      const w = el.offsetWidth;
-      const h = el.offsetHeight;
-      if (w <= 0 || h <= 0) return;
-      // Effective mode resolution. `auto` looks at aspect mismatch:
-      //   designAspect / canvasAspect within ±25% → cover (fills LED,
-      //   minor crop on one axis the operator likely won't notice).
-      //   beyond 25% → contain (preserves the design, takes black bars
-      //   rather than cropping ~half the template off-LED).
-      // 25% threshold is empirical: 320×1080 (0.30) vs portrait template
-      // (0.56) = 46% diff → contain. 640×1080 (0.59) vs portrait (0.56)
-      // = 5% → cover. 1920×1080 (1.78) vs landscape (1.78) = 0% → cover.
-      // 960×1080 (0.89) vs portrait (0.56) = 37% → contain.
-      let effective: 'contain' | 'cover' = fitMode === 'cover' ? 'cover' : 'contain';
-      if (fitMode === 'auto') {
-        const canvasAspect = w / h;
-        const designAspect = designW / designH;
-        const aspectDiff = Math.abs(canvasAspect - designAspect)
-          / Math.max(canvasAspect, designAspect);
-        effective = aspectDiff < 0.25 ? 'cover' : 'contain';
-      }
-      const fn = effective === 'cover' ? Math.max : Math.min;
-      const s = fn(w / designW, h / designH);
-      setScale(s);
-      // Poster auto-anchor (2026-05-20): when content renders at native
-      // size or LARGER (i.e. NOT downscaled) AND is narrower than the LED,
-      // it's an LED-poster shape — e.g. a 320×1080 layout on a 1920 frame
-      // buffer. Anchor it TOP-LEFT — the region a NovaStar/TB controller
-      // shows by default with NO pixel-mapping — so the poster lights up
-      // out of the box with zero controller config and zero on-poster
-      // menu fiddling. Anything that fills the LED, or is downscaled to
-      // fit, stays centered exactly as before.
-      const a: 'center' | 'left' = s >= 0.999 && designW * s < w - 1 ? 'left' : 'center';
-      setAlign(a);
-      onLayout?.(s, a);
-    };
-    compute();
-    // Two RAFs — first paint may report 0 offsetWidth on the Taurus
-    // WebView; the second tick has real dimensions. Same pattern the
-    // rainbow-animated theme's useScaleToFit uses, copied for
-    // consistency.
-    const r1 = requestAnimationFrame(compute);
-    const r2 = requestAnimationFrame(() => requestAnimationFrame(compute));
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(compute) : null;
-    if (ro) ro.observe(el);
-    window.addEventListener('resize', compute);
-    return () => {
-      cancelAnimationFrame(r1);
-      cancelAnimationFrame(r2);
-      if (ro) ro.disconnect();
-      window.removeEventListener('resize', compute);
-    };
-  }, [designW, designH, fitMode]);
-  return (
-    <div
-      ref={ref}
-      style={{
-        position: 'absolute',
-        top: 0, right: 0, bottom: 0, left: 0,
-        width: '100%',
-        height: '100%',
-        display: 'flex',
-        // Poster shapes anchor LEFT (full height — the LED is full
-        // 1080px tall, so it's left-aligned, not top-left). Everything
-        // else stays centered.
-        alignItems: 'center',
-        justifyContent: align === 'left' ? 'flex-start' : 'center',
-        overflow: 'hidden',
-      }}
-    >
-      <div
-        // Inner scene at the template's authored design resolution.
-        // Zones inside use %-offsets, which now resolve against the
-        // design res — matching what the operator saw in the builder.
-        style={{
-          width: `${designW}px`,
-          height: `${designH}px`,
-          flexShrink: 0,
-          position: 'relative',
-          transform: scale > 0 ? `scale(${scale})` : 'scale(0)',
-          // Scale from the left edge (vertically centered) for posters so
-          // the scaled box stays pinned to x=0; center otherwise.
-          transformOrigin: align === 'left' ? 'left center' : 'center center',
-        }}
-      >
-        {children}
-      </div>
     </div>
   );
 }

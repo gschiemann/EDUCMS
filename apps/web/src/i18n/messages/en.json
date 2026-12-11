@@ -4566,7 +4566,18 @@
       "statusUnassigned": "Not on a screen",
       "stopOnScreen": "Stop playing on {name}",
       "manageGroupScreens": "Manage screens in {name}"
-    }
+    },
+    "templateSlideKind": "Template",
+    "addTemplateSlide": "Add template",
+    "addTemplateSlideTitle": "Add a template as a slide",
+    "addTemplateSlideHelp": "It plays for its seconds between your images and videos, like a picture.",
+    "addTemplateSlideHint": "Mix a template in with your media:",
+    "templateSlideSearch": "Search templates",
+    "templateSlideNone": "No templates match.",
+    "templateSlideClose": "Close",
+    "templateSlidePreview": "Preview",
+    "templateSlideHelp": "This template shows for its seconds, then the playlist moves on. Edits to the template reach the screens on their next check.",
+    "templateSlideTouchHelp": "A touch template: while someone is using it, the playlist waits on this slide, and moves on once nobody has touched it for the template's idle time. On screens kept in sync it never waits, so the screens stay together."
   },
   "brandingCard": {
     "loading": "Loading…",

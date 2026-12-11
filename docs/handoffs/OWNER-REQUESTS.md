@@ -21,7 +21,7 @@ Status words: **open** (nobody on it) · **building** (an agent is on it; branch
 |---|---|---|
 | 2026-12-11 | Set image transitions while creating a playlist (never for video) | in PR — `claude/playlist-create-polish` |
 | 2026-12-11 | Template content shows a real preview and info | in PR — `claude/playlist-create-polish` |
-| 2026-12-11 | **Templates mixed into playlists as slides among images and videos, with reorder, timing, delete — "anything I want to do, I should be able to do there"** | building — `claude/playlist-template-items` |
+| 2026-12-11 | **Templates mixed into playlists as slides among images and videos, with reorder, timing, delete — "anything I want to do, I should be able to do there"** | in PR — committed on `claude/playlist-template-items`, awaiting push and PR; on-glass unverified (`docs/handoffs/2026-12-11-playlist-template-items.md`) |
 | 2026-12-11 | Playlist list sorted newest first | in PR — `claude/playlist-create-polish` |
 | 2026-12-11 | Attaching a schedule (publishing) should count as "newest" in that sort — schedules have no timestamp today | open |
 | 2026-12-11 | "Keep screens in sync" — save failures were silent; now warned | in PR — `claude/playlist-create-polish` |

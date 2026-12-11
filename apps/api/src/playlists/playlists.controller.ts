@@ -42,6 +42,20 @@ import {
   isInUseDeleteConfirmed,
 } from '../common/in-use-delete';
 
+/**
+ * What the editor needs to draw a template SLIDE (templates mixed into
+ * playlists, 2026-12-11): its poster preview (PlaylistPreviewThumb reads the
+ * same fields as a playlist-level template) and its name, size, category and
+ * touch flag for the row. Read-only; the template is the caller's own or a
+ * system preset (the write gate in `reorderItems`).
+ */
+const PLAYLIST_ITEM_TEMPLATE_SELECT = {
+  id: true, name: true, screenWidth: true, screenHeight: true, category: true,
+  bgColor: true, bgGradient: true, bgImage: true, isTouchEnabled: true,
+  zones: { select: { id: true, widgetType: true, defaultConfig: true, x: true, y: true, width: true, height: true, zIndex: true, sceneId: true }, orderBy: { sortOrder: 'asc' as const } },
+  scenes: { select: { id: true, isDefault: true, sortOrder: true }, orderBy: { sortOrder: 'asc' as const } },
+} as const;
+
 @Controller('api/v1/playlists')
 @UseGuards(JwtAuthGuard, RbacGuard)
 export class PlaylistsController {
@@ -583,6 +597,8 @@ export class PlaylistsController {
                 processingMeta: true,
               },
             },
+            // A template slide (2026-12-11) — null for a file item.
+            template: { select: PLAYLIST_ITEM_TEMPLATE_SELECT },
           },
         },
         // zones + bg travel with the template so the dashboard can PREVIEW a
@@ -657,7 +673,7 @@ export class PlaylistsController {
       include: {
         items: {
           orderBy: { sequenceOrder: 'asc' },
-          include: { asset: true },
+          include: { asset: true, template: { select: PLAYLIST_ITEM_TEMPLATE_SELECT } },
         },
         // zones + bg travel with the template so the dashboard can PREVIEW a
         // template-backed playlist. Before this the Screens page could only show
@@ -744,6 +760,8 @@ export class PlaylistsController {
                 processingMeta: true,
               },
             },
+            // A template slide (2026-12-11) — null for a file item.
+            template: { select: PLAYLIST_ITEM_TEMPLATE_SELECT },
           },
         },
         _count: { select: { schedules: true } },
@@ -864,7 +882,7 @@ export class PlaylistsController {
     // belongs to the caller's tenant. Without this, a user could insert
     // another tenant's assetId into their own playlist (existence-leak +
     // potential cross-tenant rendering). Single COUNT query is cheap.
-    const assetIds = Array.from(new Set(body.items.map(i => i.assetId).filter(Boolean)));
+    const assetIds = Array.from(new Set(body.items.map(i => i.assetId).filter((v): v is string => !!v)));
     if (assetIds.length > 0) {
       const ownedCount = await this.prisma.client.asset.count({
         where: { id: { in: assetIds }, tenantId: req.user.tenantId },
@@ -877,6 +895,39 @@ export class PlaylistsController {
       }
     }
 
+    // Templates mixed into playlists (2026-12-11). A template slide names a
+    // template the caller may use: a system preset or one of the caller's
+    // own tenant — the same auth-BUG-004 gate `create` applies to a
+    // playlist-level template. Anything else is refused before any write, so
+    // another tenant's layout can never be shown (or its existence probed)
+    // through a slide.
+    const templateIds = Array.from(new Set(body.items.map(i => i.templateId).filter((v): v is string => !!v)));
+    if (templateIds.length > 0) {
+      // A protected (emergency / panic) playlist is managed from the panic
+      // settings and its boards are built from FILES only (emergency-boards.ts
+      // reads item.asset). It never takes a template slide.
+      if ((playlist as any).isProtected) {
+        throw new HttpException(
+          { code: 'PLAYLIST_TEMPLATE_ITEM_PROTECTED', message: 'Emergency content holds files only — a template cannot be added as a slide here.' },
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      // ten-ok: tenant scope IS applied — `OR: [{ tenantId: caller }, { isSystem: true }]`
+      // below, the same gate as `create`; the checker cannot read a nested OR arm.
+      const usableCount = await this.prisma.client.template.count({
+        where: {
+          id: { in: templateIds },
+          OR: [{ tenantId: req.user.tenantId }, { isSystem: true }],
+        },
+      });
+      if (usableCount !== templateIds.length) {
+        throw new HttpException(
+          { code: 'PLAYLIST_TEMPLATE_NOT_FOUND', message: 'One or more templates were not found.' },
+          HttpStatus.NOT_FOUND,
+        );
+      }
+    }
+
     // Replace all items in a transaction
     await this.prisma.client.$transaction([
       this.prisma.client.playlistItem.deleteMany({ where: { playlistId: id } }),
@@ -884,7 +935,9 @@ export class PlaylistsController {
         this.prisma.client.playlistItem.create({
           data: {
             playlistId: id,
-            assetId: item.assetId,
+            // Exactly one of the two (PlaylistItemInputSchema refines it).
+            assetId: item.assetId || null,
+            templateId: item.templateId || null,
             durationMs: item.durationMs,
             sequenceOrder: item.sequenceOrder,
             daysOfWeek: item.daysOfWeek || null,
@@ -906,7 +959,7 @@ export class PlaylistsController {
     const updated = await this.prisma.client.playlist.findUnique({
       where: { id, tenantId: req.user.tenantId },
       include: {
-        items: { orderBy: { sequenceOrder: 'asc' }, include: { asset: true } },
+        items: { orderBy: { sequenceOrder: 'asc' }, include: { asset: true, template: { select: PLAYLIST_ITEM_TEMPLATE_SELECT } } },
         template: { select: { id: true, name: true, screenWidth: true, screenHeight: true, category: true } },
         createdBy: { select: { id: true, email: true } },
         _count: { select: { schedules: true } },
@@ -923,7 +976,12 @@ export class PlaylistsController {
       assetIds: body.items
         .slice()
         .sort((a, b) => a.sequenceOrder - b.sequenceOrder)
-        .map((i) => i.assetId),
+        .map((i) => i.assetId ?? null),
+      // Template slides (2026-12-11), in the same order; null for a file.
+      templateIds: body.items
+        .slice()
+        .sort((a, b) => a.sequenceOrder - b.sequenceOrder)
+        .map((i) => i.templateId ?? null),
     });
     this.notifySync(req.user.tenantId);
     return updated;
