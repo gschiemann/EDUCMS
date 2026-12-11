@@ -1648,8 +1648,8 @@ function BuilderBottomBar() {
   const [urlOpen,      setUrlOpen]      = useState(false);
   const [dateOpen,     setDateOpen]     = useState(false);
   const [assetOpen,    setAssetOpen]    = useState(false);
-  // 2026-12-11 — with a widget selected, zoom / grid / snap / guides / add
-  // image sit behind one "View" button so the bar stays ONE row at 1440 px
+  // 2026-12-11 — with a widget selected, zoom / grid / snap / guides sit
+  // behind one "View" button so the bar stays ONE row at 1440 px
   // (with a Text widget selected it wrapped to two). Nothing selected: inline.
   const [viewOpen,     setViewOpen]     = useState(false);
   // Which control the COUNTDOWN target-date popover draws. Coarse pointer
@@ -2004,15 +2004,6 @@ function BuilderBottomBar() {
       {groupBtn(showGrid,    'Show grid',             () => setShowGrid(!showGrid),   <Grid3x3 className="w-4 h-4" />)}
       {groupBtn(snapEnabled, 'Snap to elements',      () => setSnap(!snapEnabled),    <Magnet className="w-4 h-4" />)}
       {groupBtn(showGuides,  'Show alignment guides', () => setGuides(!showGuides),   <Ruler className="w-4 h-4" />)}
-      <div className="w-px h-5 bg-slate-200 mx-1" />
-
-      {/* Add an image — owner 2026-10-12: this button used to open a "Canvas
-          backdrop" modal. Rendered INSIDE this bar, whose `-translate-x-1/2`
-          makes it the containing block for `position: fixed`, so the modal
-          sat half off-screen. Backdrop editing lives in the Background tab;
-          this button now adds a picture through the SAME media picker the
-          Image tile uses (library or upload), sized to the picture. */}
-      {groupBtn(false, tB('addImage'), () => openMediaPicker({ kind: 'image' }), <ImageIcon className="w-4 h-4" />)}
     </>
   );
 
@@ -2503,8 +2494,9 @@ function BuilderBottomBar() {
       {groupBtn(false, 'Redo (Ctrl/⌘+Y)', redo, <Redo2 className="w-4 h-4" />, !canRedo)}
       <div className="w-px h-5 bg-slate-200 mx-1" />
 
-      {/* Zoom, view toggles and Add image: inline with nothing selected; behind
-          one "View" button while a widget is selected (one row at 1440 px). */}
+      {/* Zoom and the view toggles: inline with nothing selected; behind one
+          "View" button while a widget is selected (one row at 1440 px). Add
+          an image stays on the bar: it is content, not a view setting. */}
       {selectedZone ? (
         <div className="relative">
           {groupBtn(viewOpen, tB('viewOptions'), () => { setViewOpen((v) => !v); setUrlOpen(false); setDateOpen(false); setAssetOpen(false); }, <Settings2 className="w-4 h-4" />)}
@@ -2520,6 +2512,15 @@ function BuilderBottomBar() {
           )}
         </div>
       ) : viewControls}
+      <div className="w-px h-5 bg-slate-200 mx-1" />
+
+      {/* Add an image — owner 2026-10-12: this button used to open a "Canvas
+          backdrop" modal. Rendered INSIDE this bar, whose `-translate-x-1/2`
+          makes it the containing block for `position: fixed`, so the modal
+          sat half off-screen. Backdrop editing lives in the Background tab;
+          this button now adds a picture through the SAME media picker the
+          Image tile uses (library or upload), sized to the picture. */}
+      {groupBtn(false, tB('addImage'), () => openMediaPicker({ kind: 'image' }), <ImageIcon className="w-4 h-4" />)}
 
       {/* Asset picker modal — outside bar stacking context */}
       {assetOpen && selectedZone && (
