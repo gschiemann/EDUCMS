@@ -1,4 +1,4 @@
-import { applyGallery, EMPTY_GALLERY_FILTERS, pageGallery, previewPictures, playingWhere, playlistOrientation, screenOrientation, type GalleryEntry } from '../galleryModel';
+import { applyGallery, DEFAULT_GALLERY_SORT, EMPTY_GALLERY_FILTERS, pageGallery, previewPictures, playingWhere, playlistOrientation, screenOrientation, type GalleryEntry } from '../galleryModel';
 import type { PlaylistSummaryRow } from '../../v1/playlistOps';
 
 const now = new Date('2026-11-02T15:00:00Z');
@@ -51,6 +51,17 @@ describe('applyGallery', () => {
   it('playing first, most screens first', () => {
     const out = applyGallery({ entries, tab: 'all', search: '', filters: EMPTY_GALLERY_FILTERS, sort: 'playing', screens });
     expect(out.map((e) => e.row.id)).toEqual(['b', 'a', 'c']);
+  });
+  it('opens newest first: the most recently updated playlist leads, whatever is playing', () => {
+    expect(DEFAULT_GALLERY_SORT).toBe('updated');
+    const at = (e: GalleryEntry, iso: string): GalleryEntry => ({ ...e, row: { ...e.row, updatedAt: iso } });
+    const dated = [
+      at(entries[0], '2026-12-11T09:00:00Z'), // c — unassigned, just made
+      at(entries[1], '2026-11-01T09:00:00Z'), // a — playing, old
+      at(entries[2], '2026-12-01T09:00:00Z'), // b — playing, newer
+    ];
+    const out = applyGallery({ entries: dated, tab: 'all', search: '', filters: EMPTY_GALLERY_FILTERS, sort: DEFAULT_GALLERY_SORT, screens });
+    expect(out.map((e) => e.row.id)).toEqual(['c', 'b', 'a']);
   });
   it('filters by group, location and orientation', () => {
     const f = (x: Partial<typeof EMPTY_GALLERY_FILTERS>) =>
