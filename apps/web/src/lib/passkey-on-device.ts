@@ -92,3 +92,22 @@ export async function passkeyRememberedOnDevice(email: string): Promise<boolean>
   const tag = await passkeyOnDeviceTag(email);
   return !!tag && readTags().includes(tag);
 }
+
+/**
+ * Was this ceremony's passkey on THIS device (2026-12-11)?
+ *
+ * WebAuthn reports where the authenticator lives: `'platform'` (built into
+ * this device — Touch ID, Face ID, Windows Hello, a synced passkey this
+ * device holds) or `'cross-platform'` (another device: a phone through the QR
+ * code / nearby, or a security key). Only the second is answered `false`: the
+ * passkey is not here, so remembering it would offer this device a passkey
+ * step it cannot answer without the other device.
+ *
+ * Absent (an older browser that does not report it) is `true` — what the page
+ * did before it looked. A wrong `true` costs one sheet and the password button
+ * beside it, never a dead end.
+ */
+export function passkeyIsOnThisDevice(response: unknown): boolean {
+  const attachment = (response as { authenticatorAttachment?: unknown } | null | undefined)?.authenticatorAttachment;
+  return attachment !== 'cross-platform';
+}

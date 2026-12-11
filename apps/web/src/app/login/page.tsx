@@ -38,8 +38,8 @@ import {
   type PasskeyMissStage,
   type PasskeyPhoneKind,
 } from '@/lib/passkeys';
-import { passkeyRememberedOnDevice, rememberPasskeyOnDevice } from '@/lib/passkey-on-device';
-import { PASSWORDLESS_PASSKEY_SIGN_IN } from '@/lib/passkey-sign-in-mode';
+import { passkeyIsOnThisDevice, passkeyRememberedOnDevice, rememberPasskeyOnDevice } from '@/lib/passkey-on-device';
+import { PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS, PASSKEY_FIRST_ON_KNOWN_DEVICE } from '@/lib/passkey-sign-in-mode';
 import {
   PASSKEY_OPTIONS_MAX_AGE_MS,
   createPasskeyOptionsCache,
@@ -838,8 +838,10 @@ function LoginContent() {
       };
       if (res.ok && data?.passkey) {
         clog.info('auth', 'Passkey added from the sign-in offer', { guided: offer.guided });
-        // The next sign-in on this device offers only "Use your passkey".
-        await rememberPasskeyOnDevice(email);
+        // The next sign-in on this device offers only "Use your passkey" —
+        // unless the passkey was saved on ANOTHER device through the QR code
+        // (lib/passkey-on-device.ts `passkeyIsOnThisDevice`).
+        if (!PASSKEY_FIRST_ON_KNOWN_DEVICE || passkeyIsOnThisDevice(credential)) await rememberPasskeyOnDevice(email);
         const codes = Array.isArray(data.backupCodes)
           ? data.backupCodes.filter((c): c is string => typeof c === 'string')
           : [];
@@ -1283,7 +1285,9 @@ function LoginContent() {
       if (res.ok && data?.access_token) {
         attemptOver = true;
         // The passkey works from THIS device — next time, only "Use your passkey".
-        await rememberPasskeyOnDevice(email);
+        // Not when it answered from another device (the QR code / a phone
+        // nearby): then the passkey is not here.
+        if (!PASSKEY_FIRST_ON_KNOWN_DEVICE || passkeyIsOnThisDevice(assertion)) await rememberPasskeyOnDevice(email);
         await completeLogin(data);
         return;
       }
@@ -1466,6 +1470,18 @@ function LoginContent() {
         clog.warn('auth', 'Passkey sign-in rejected', { status: res.status, code: data?.code });
         setError(passkeyHttpError(res.status, data));
         return false;
+      }
+      // The account this passkey really belongs to — the server's answer,
+      // never the address typed (a discoverable sheet lists every passkey
+      // for the site, and the person may pick another account's). The
+      // existing verify decides who is signed in; this only keeps the page's
+      // memory honest, and the log says it happened (no address in it).
+      const signedInAs = typeof data?.user?.email === 'string' ? normalizeEmail(data.user.email) : '';
+      if (PASSKEY_FIRST_ON_KNOWN_DEVICE && signedInAs) {
+        if (passkeyIsOnThisDevice(assertion)) await rememberPasskeyOnDevice(signedInAs);
+        if (step.name === 'method' && step.email !== signedInAs) {
+          clog.info('auth', 'Passkey signed in a different account than the address typed', {});
+        }
       }
       await applyLoginResponse(res, data, 'passkey', t('passkeyRejected'));
       return true;
@@ -1655,14 +1671,14 @@ function LoginContent() {
   const autofillOff = searchParams.get('autofill') === 'off';
   // A passkey is the step after the password, not a way round it
   // (lib/passkey-sign-in-mode.ts): no autofill request, no passwordless button.
-  const conditionalArmed = PASSWORDLESS_PASSKEY_SIGN_IN && onEmailStep && conditionalAvailable === true && eulaOnDevice && !autofillOff;
+  const conditionalArmed = PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS && onEmailStep && conditionalAvailable === true && eulaOnDevice && !autofillOff;
   useEffect(() => { conditionalArmedRef.current = conditionalArmed; });
   /** The password form of step 2 is on screen (not the single-sign-on choice). */
   const onPasswordStep = step.name === 'method' && (!step.sso || step.passwordOpen) && !manualSso && signInFormShowing;
   /** Step 1 shows the passkey button: a capable browser that has accepted the agreement. */
-  const passkeyButtonOnEmailStep = PASSWORDLESS_PASSKEY_SIGN_IN && onEmailStep && passkeyCapable && eulaOnDevice;
+  const passkeyButtonOnEmailStep = PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS && onEmailStep && passkeyCapable && eulaOnDevice;
   /** The password step shows it too (its own EULA checkbox is the gate there). */
-  const passkeyButtonOnPasswordStep = PASSWORDLESS_PASSKEY_SIGN_IN && onPasswordStep && passkeyCapable;
+  const passkeyButtonOnPasswordStep = PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS && onPasswordStep && passkeyCapable;
   // The "Sign in with a passkey" button needs its options IN HAND when it is
   // tapped (the Safari user-gesture rule, as for the second-factor button).
   //  • Where the browser has passkey autofill, the email field's pending
@@ -1673,9 +1689,20 @@ function LoginContent() {
   //  • Where it has none, the button prefetches its own, and keeps them across
   //    Continue (`checking`) so the password step does not ask again.
   const emailOrChecking = (step.name === 'email' || step.name === 'checking') && !manualSso && signInFormShowing;
+  /**
+   * The PASSKEY step is on screen (lib/passkey-sign-in-mode.ts,
+   * `PASSKEY_FIRST_ON_KNOWN_DEVICE`): this device remembers a passkey for
+   * the address, and the password form is not open yet.
+   */
+  const onPasskeyStep =
+    PASSKEY_FIRST_ON_KNOWN_DEVICE && step.name === 'method' && step.passkey === true && !step.passwordOpen &&
+    !manualSso && signInFormShowing;
   usePasskeyOptionsPrefetch(
     passwordlessPasskeyOpts,
-    PASSWORDLESS_PASSKEY_SIGN_IN && passkeyCapable && conditionalAvailable === false && ((emailOrChecking && eulaOnDevice) || passkeyButtonOnPasswordStep)
+    (PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS && passkeyCapable && conditionalAvailable === false && ((emailOrChecking && eulaOnDevice) || passkeyButtonOnPasswordStep)) ||
+      // Its "Use your passkey" needs the options IN HAND when tapped (the
+      // Safari user-gesture rule). The request sends nothing about the person.
+      (onPasskeyStep && passkeyCapable)
       ? PASSWORDLESS_KEY
       : null,
   );
@@ -1930,6 +1957,10 @@ function LoginContent() {
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.access_token) {
         attemptOver = true;
+        // A passkey was just created here: the next sign-in on this device
+        // starts with it (lib/passkey-sign-in-mode.ts). Not one saved on
+        // another device through the QR code.
+        if (PASSKEY_FIRST_ON_KNOWN_DEVICE && passkeyIsOnThisDevice(credential)) await rememberPasskeyOnDevice(email);
         if (Array.isArray(data.backupCodes) && data.backupCodes.length) {
           // Park the session and show the codes FIRST. Redirecting past them
           // would silently throw away the only recovery path this account has
@@ -2058,8 +2089,20 @@ function LoginContent() {
     // Leaving step 1 disarms the autofill request (its effect cleanup aborts
     // it) — the operator has chosen to continue without a passkey.
     dispatchStep({ type: 'CONTINUE', email: value });
-    const options = await fetchSignInOptions(API_URL, value);
-    dispatchStep({ type: 'OPTIONS', email: value, options });
+    if (!PASSKEY_FIRST_ON_KNOWN_DEVICE) {
+      const options = await fetchSignInOptions(API_URL, value);
+      dispatchStep({ type: 'OPTIONS', email: value, options });
+      return;
+    }
+    // THE PASSKEY STEP is decided HERE, on this device, from this device's own
+    // memory (lib/passkey-on-device.ts) — the lookup above is the same domain
+    // request as always and says nothing about an account. Run side by side:
+    // the memory is a local hash and adds no wait.
+    const [options, passkeyOnDevice] = await Promise.all([
+      fetchSignInOptions(API_URL, value),
+      passkeyCapable ? passkeyRememberedOnDevice(value) : Promise.resolve(false),
+    ]);
+    dispatchStep({ type: 'OPTIONS', email: value, options, passkeyOnDevice });
   };
 
   /** Back to step 1 with the address still in the field. */
@@ -2117,14 +2160,22 @@ function LoginContent() {
   // first paint of step 1 is not announced; the page title already was).
   const announcedStepRef = useRef<string>('email');
   const stepKind =
-    step.name === 'method' ? (step.sso && !step.passwordOpen ? 'sso' : 'password') : 'email';
+    step.name === 'method'
+      ? step.sso && !step.passwordOpen
+        ? 'sso'
+        : step.passkey && !step.passwordOpen
+          ? 'passkey'
+          : 'password'
+      : 'email';
   useEffect(() => {
     if (announcedStepRef.current === stepKind) return;
     announcedStepRef.current = stepKind;
     setStepAnnouncement(
       stepKind === 'sso'
         ? t('stepSsoAnnounce', { email })
-        : stepKind === 'password'
+        : stepKind === 'passkey'
+          ? t('stepPasskeyAnnounce', { email })
+          : stepKind === 'password'
           ? t('stepPasswordAnnounce', { email })
           : t('stepEmailAnnounce'),
     );
@@ -3153,7 +3204,7 @@ function LoginContent() {
                   required
                   autoFocus
                   maxLength={254}
-                  autoComplete={PASSWORDLESS_PASSKEY_SIGN_IN ? 'username webauthn' : 'username'}
+                  autoComplete={PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS ? 'username webauthn' : 'username'}
                   autoCapitalize="none"
                   spellCheck={false}
                   placeholder={t('emailPlaceholder')}
@@ -3186,7 +3237,7 @@ function LoginContent() {
                   explainer box — the post-sign-in offer is what teaches
                   people to set a passkey up. Not rendered until this browser
                   has accepted the EULA (step 1 has no checkbox to tick). */}
-              {PASSWORDLESS_PASSKEY_SIGN_IN && passkeyCapable && eulaOnDevice && (
+              {PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS && passkeyCapable && eulaOnDevice && (
                 <button
                   type="button"
                   onClick={() => void handlePasswordlessPasskey()}
@@ -3267,6 +3318,67 @@ function LoginContent() {
                   </button>
                 </div>
               )}
+
+              {eulaNote}
+            </form>
+          ) : step.passkey && !step.passwordOpen ? (
+            /* ── STEP 2 — this device has a passkey for this address ─────
+               Decided by THIS DEVICE (lib/passkey-on-device.ts), never by
+               the server (lib/passkey-sign-in-mode.ts). One primary action,
+               the passwordless ceremony; the password form one tap below,
+               never behind it. A dismissed sheet or a refused passkey stays
+               here with both choices. A form, so the EULA checkbox (when this
+               browser has not accepted) blocks it exactly like Sign in. */
+            <form
+              key="step-passkey"
+              onSubmit={(e) => { e.preventDefault(); void handlePasswordlessPasskey(); }}
+              className="space-y-4"
+              data-testid="sign-in-step-passkey"
+            >
+              {identityRow}
+              <p className="text-xs text-slate-600 leading-relaxed">{t('passkeyStepExplain', { email })}</p>
+
+              {renderEulaCheckbox(true)}
+              {errorBanner}
+
+              {/* Focus: the EULA checkbox when there is one, otherwise this. */}
+              <button
+                type="submit"
+                autoFocus={eulaOnDevice}
+                disabled={passkeyBusy}
+                aria-busy={passkeyBusy}
+                className={PRIMARY_BTN_CLS}
+              >
+                {passkeyBusy
+                  ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden />
+                  : <Fingerprint className="w-4 h-4" aria-hidden />}
+                {t('usePasskey')}
+              </button>
+
+              {/* Never disabled: a sheet that hangs must not hold the person
+                  here. Pressed while one is open, it abandons it. */}
+              <button
+                type="button"
+                onClick={() => {
+                  if (passkeyBusy) cancelPasskeyCeremony();
+                  setError('');
+                  setPasskeyHint(null);
+                  dispatchStep({ type: 'USE_PASSWORD' });
+                }}
+                className={SECONDARY_BTN_CLS}
+              >
+                {t('usePasswordInsteadOfPasskey')}
+              </button>
+
+              {/* Persistent live region: the calm note after a sheet closed
+                  with no passkey (a cancel is a decision, not an error). */}
+              <div aria-live="polite" className="text-center">
+                {passkeyHint && !error && (
+                  <p data-testid="passkey-step-missed" className="text-xs text-slate-700 leading-relaxed">
+                    {t('passkeyStepMissed')}
+                  </p>
+                )}
+              </div>
 
               {eulaNote}
             </form>

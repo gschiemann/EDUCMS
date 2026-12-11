@@ -8,6 +8,7 @@ import { createHash, webcrypto } from 'crypto';
 import { TextEncoder as NodeTextEncoder } from 'util';
 import {
   PASSKEY_ON_DEVICE_KEY,
+  passkeyIsOnThisDevice,
   passkeyOnDeviceTag,
   passkeyRememberedOnDevice,
   rememberPasskeyOnDevice,
@@ -112,5 +113,19 @@ describe('never fails a sign-in', () => {
     await rememberPasskeyOnDevice('   ');
     expect(localStorage.length).toBe(0);
     expect(await passkeyRememberedOnDevice('')).toBe(false);
+  });
+});
+
+describe('passkeyIsOnThisDevice — only a cross-device authenticator is "not here"', () => {
+  it('platform (Touch ID, Face ID, Windows Hello, a synced passkey this device holds) → here', () => {
+    expect(passkeyIsOnThisDevice({ authenticatorAttachment: 'platform' })).toBe(true);
+  });
+  it('cross-platform (the QR code, a phone nearby, a security key) → not here', () => {
+    expect(passkeyIsOnThisDevice({ authenticatorAttachment: 'cross-platform' })).toBe(false);
+  });
+  it('not reported (an older browser) → here, as the page always assumed', () => {
+    expect(passkeyIsOnThisDevice({})).toBe(true);
+    expect(passkeyIsOnThisDevice(null)).toBe(true);
+    expect(passkeyIsOnThisDevice(undefined)).toBe(true);
   });
 });
