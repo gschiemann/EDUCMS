@@ -73,3 +73,7 @@ Paused on 2026-12-11 for a demo, with unpushed work in local worktrees (lost if 
 
 
 The branches above are open work. Each `building` branch ends in a pull request merged on green under the owner's standing approval ("merge everything as soon as it's green"); each agent writes its full report to `docs/handoffs/2026-12-11-<topic>.md` on its branch. Check `git ls-remote origin 'claude/*'` and the open pull requests against this table before starting anything new.
+
+## Owner decisions recorded
+
+- 2026-12-11: "Branding can be anywhere, even emergency stuff." Tenant brand colours (primary and accent) may appear on emergency settings pages in the dashboard (the weather alert chip, the drill card, focus outlines). Readability safeguards still apply (contrast-adjusted colours).
