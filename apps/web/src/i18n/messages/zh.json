@@ -9440,7 +9440,6 @@
     "editorTriviaHelp": "输入一个问题和最多四个答案，然后选出正确答案。轻点后会显示是否答对。",
     "editorAnswer": "答案 {letter}",
     "editorAnswerChoice": "{letter}：{answer}",
-    "editorAnswerEmpty": "（空）",
     "editorCorrect": "正确答案",
     "editorCountAnswers": "在本屏幕上统计答对和答错的次数",
     "editorRevealSec": "结果在屏幕上停留的秒数",
@@ -9466,7 +9465,9 @@
     "comingSoonBadge": "即将推出 — 仅展示",
     "comingSoonRow": "即将推出",
     "comingSoonRowBlurb": "尚未开发完成的功能图片。它们会显示在屏幕上，但轻点不会有任何反应。",
-    "comingSoonNotice": "这只是一张图片。轻点没有任何反应，也不会拍照或收集任何人的信息。这些功能需要先就摄像头、个人信息存储、同意书和通知接待人作出决定，目前尚未决定。"
+    "comingSoonNotice": "这只是一张图片。轻点没有任何反应，也不会拍照或收集任何人的信息。这些功能需要先就摄像头、个人信息存储、同意书和通知接待人作出决定，目前尚未决定。",
+    "triviaThanks": "感谢您的作答！",
+    "editorAnswerPickRight": "请选择正确答案"
   },
   "touchBuild": {
     "buttonHint": "在上方的“点击时”中选择此按钮打开什么。",

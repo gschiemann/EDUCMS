@@ -104,8 +104,13 @@ function TriviaEditor({ cfg, setField }: { cfg: Cfg; setField: SetField }) {
   const answers = triviaEditorAnswers(cfg, samples);
   const correct = triviaEditorCorrect(cfg);
   const letters = ['A', 'B', 'C', 'D'];
+  // Only answers with text can be marked right; a right answer left blank shows
+  // as a pick-me placeholder and the glass gives no verdict until one is chosen.
   const choices: [string, string][] = answers
-    .map((a, i) => [String(i), t('editorAnswerChoice', { letter: letters[i], answer: a.trim() || t('editorAnswerEmpty') })] as [string, string]);
+    .map((a, i) => [i, a.trim()] as const)
+    .filter(([, a]) => a.length > 0)
+    .map(([i, a]) => [String(i), t('editorAnswerChoice', { letter: letters[i], answer: a })] as [string, string]);
+  if (!answers[correct]?.trim()) choices.unshift([String(correct), t('editorAnswerPickRight')]);
   return (
     <>
       <Help>{t('editorTriviaHelp')}</Help>

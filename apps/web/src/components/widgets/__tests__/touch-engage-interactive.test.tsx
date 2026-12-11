@@ -119,9 +119,22 @@ describe('Trivia', () => {
     expect(g.options[g.correctIndex]).toBe('Mercury');
     // An operator's own question without a chosen answer falls back to the first.
     expect(resolveTrivia({ question: 'Own?', options: ['x', 'y'] }, fb).correctIndex).toBe(0);
-    // An index that points at a blank or past the end falls back to the first.
-    expect(resolveTrivia({ question: 'Q', options: ['x', ''], correctIndex: 1 }, fb).correctIndex).toBe(0);
-    expect(resolveTrivia({ question: 'Q', options: ['x', 'y'], correctIndex: 7 }, fb).correctIndex).toBe(0);
+  });
+
+  it('a right answer marked on a blank (or missing) answer gives no verdict, never calls another answer right', () => {
+    expect(resolveTrivia({ question: 'Q', options: ['x', ''], correctIndex: 1 }, fb).correctIndex).toBe(-1);
+    expect(resolveTrivia({ question: 'Q', options: ['x', 'y'], correctIndex: 7 }, fb).correctIndex).toBe(-1);
+    render(<TriviaGameWidget config={{ question: 'Q?', options: ['x', ''], correctIndex: 1 }} live />);
+    fireEvent.click(screen.getByTestId('trivia-answer-0'));
+    expect(screen.getByTestId('trivia-result').textContent).toBe('Thanks for answering!');
+    expect(tally).not.toHaveBeenCalled();
+  });
+
+  it('keeps each answer’s editor letter when a blank answer is dropped', () => {
+    const g = resolveTrivia({ question: 'Q', options: ['Red', '', 'Blue'], correctIndex: 2 }, fb);
+    expect(g.letters).toEqual(['A', 'C']);
+    render(<TriviaGameWidget config={{ question: 'Q', options: ['Red', '', 'Blue'], correctIndex: 2 }} live />);
+    expect(screen.getByTestId('trivia-answer-1').textContent).toContain('C');
   });
 
   it('a right tap says Correct and counts right', () => {

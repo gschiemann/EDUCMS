@@ -40,7 +40,10 @@ export const TRIVIA_SAMPLE_QUESTION = 'Which planet is closest to the Sun?';
 export interface ResolvedTrivia {
   question: string;
   options: string[];
+  /** -1 when the answer marked right is blank: the glass then gives no verdict. */
   correctIndex: number;
+  /** Each kept answer's letter as the editor shows it (blank answers keep their letter). */
+  letters: string[];
   countAnswers: boolean;
   revealMs: number;
 }
@@ -59,17 +62,22 @@ export function resolveTrivia(cfg: TriviaGameCfg, fallback: { question: string; 
     ? (cfg.correctIndex as number)
     : (question === TRIVIA_SAMPLE_QUESTION || !cfg.question ? 1 : 0);
   const options: string[] = [];
+  const letters: string[] = [];
   let correctIndex = -1;
   raw.slice(0, TRIVIA_MAX_ANSWERS).forEach((o, i) => {
     const label = String(o ?? '').trim();
     if (!label) return;
     if (i === wanted) correctIndex = options.length;
     options.push(label);
+    letters.push(String.fromCharCode(65 + i));
   });
-  if (correctIndex < 0) correctIndex = 0;
+  // A right answer that was chosen on purpose but is blank (or gone) gives no
+  // verdict rather than calling another answer right. Only a board saved before
+  // the right answer could be chosen falls back to the first answer.
+  if (correctIndex < 0 && !Number.isInteger(cfg.correctIndex)) correctIndex = 0;
   const n = Number(cfg.revealSec);
   const sec = Number.isFinite(n) && n > 0 ? Math.min(30, Math.max(2, n)) : 6;
-  return { question, options, correctIndex, countAnswers: cfg.countAnswers !== false, revealMs: Math.round(sec * 1000) };
+  return { question, options, correctIndex, letters, countAnswers: cfg.countAnswers !== false, revealMs: Math.round(sec * 1000) };
 }
 
 export function triviaTallyKey(question: string): string {
@@ -93,12 +101,13 @@ export function TriviaGameWidget({ config, live = true, height = 480 }: WidgetPr
   const answer = (i: number) => {
     if (!interactive || picked !== null) return;
     setPicked(i);
-    if (game.countAnswers) setScore(recordTally(triviaTallyKey(game.question), i === game.correctIndex ? 'right' : 'wrong'));
+    if (game.countAnswers && game.correctIndex >= 0) setScore(recordTally(triviaTallyKey(game.question), i === game.correctIndex ? 'right' : 'wrong'));
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => { timer.current = null; setPicked(null); }, game.revealMs);
   };
 
   const right = picked !== null && picked === game.correctIndex;
+  const noVerdict = game.correctIndex < 0;
   const answered = (score.right ?? 0) + (score.wrong ?? 0);
 
   return (
@@ -114,7 +123,7 @@ export function TriviaGameWidget({ config, live = true, height = 480 }: WidgetPr
         <div style={{ flex: 1, marginTop: px(height, 0.037), display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
           {game.options.map((o, i) => {
             const isRight = picked !== null && i === game.correctIndex;
-            const isWrongPick = picked === i && !isRight;
+            const isWrongPick = picked === i && !isRight && !noVerdict;
             return (
               <button
                 key={i}
@@ -137,18 +146,20 @@ export function TriviaGameWidget({ config, live = true, height = 480 }: WidgetPr
                   background: '#ffd54a', color: '#1a1042', display: 'flex', alignItems: 'center',
                   justifyContent: 'center', fontWeight: 800, fontSize: px(height, 0.046), marginRight: px(height, 0.0278),
                   flexShrink: 0,
-                }}>{String.fromCharCode(65 + i)}</div>
+                }}>{game.letters[i] ?? String.fromCharCode(65 + i)}</div>
                 <div style={{ flex: 1, fontWeight: 700, fontSize: px(height, 0.048) }}>{o}</div>
               </button>
             );
           })}
         </div>
-        <div role="status" data-testid="trivia-result" style={{ minHeight: px(height, 0.05), fontWeight: 800, fontSize: px(height, 0.045), color: picked === null ? '#cfd8e3' : right ? '#4ade80' : '#fca5a5' }}>
+        <div role="status" data-testid="trivia-result" style={{ minHeight: px(height, 0.05), fontWeight: 800, fontSize: px(height, 0.045), color: picked === null || noVerdict ? '#cfd8e3' : right ? '#4ade80' : '#fca5a5' }}>
           {picked === null
             ? (game.countAnswers && answered > 0
               ? t('triviaScore', { right: score.right ?? 0, total: answered })
               : t('triviaTapToAnswer'))
-            : right
+            : noVerdict
+              ? t('triviaThanks')
+              : right
               ? t('triviaCorrect')
               : t('triviaWrong', { answer: game.options[game.correctIndex] ?? '' })}
         </div>

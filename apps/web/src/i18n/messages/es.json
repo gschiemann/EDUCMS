@@ -9440,7 +9440,6 @@
     "editorTriviaHelp": "Escriba una pregunta y hasta cuatro respuestas, y elija la correcta. Al tocar se muestra si fue correcta.",
     "editorAnswer": "Respuesta {letter}",
     "editorAnswerChoice": "{letter}: {answer}",
-    "editorAnswerEmpty": "(vacía)",
     "editorCorrect": "Respuesta correcta",
     "editorCountAnswers": "Contar respuestas correctas e incorrectas en esta pantalla",
     "editorRevealSec": "Segundos que el resultado queda en pantalla",
@@ -9466,7 +9465,9 @@
     "comingSoonBadge": "Próximamente — solo imagen",
     "comingSoonRow": "Próximamente",
     "comingSoonRowBlurb": "Imágenes de funciones que aún no existen. Se ven en la pantalla, pero no hacen nada al tocarlas.",
-    "comingSoonNotice": "Esto es solo una imagen. Tocarla no hace nada, y no toma fotos ni recoge datos de nadie. Para eso faltan decisiones sobre la cámara, el almacenamiento de datos personales, el consentimiento y el aviso a un anfitrión."
+    "comingSoonNotice": "Esto es solo una imagen. Tocarla no hace nada, y no toma fotos ni recoge datos de nadie. Para eso faltan decisiones sobre la cámara, el almacenamiento de datos personales, el consentimiento y el aviso a un anfitrión.",
+    "triviaThanks": "¡Gracias por responder!",
+    "editorAnswerPickRight": "Elige la respuesta correcta"
   },
   "touchBuild": {
     "buttonHint": "Elige qué abre este botón en «Al tocar», arriba.",
