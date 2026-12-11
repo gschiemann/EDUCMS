@@ -118,6 +118,9 @@ export function zonesForPage<Z extends { sceneId?: string | null }>(
 // "what opens this page?" has to count all of them: the delete dialog, the
 // clean-up after a delete, Review. The API's scene delete clears the same
 // links (apps/api/src/templates/scene-links.ts — keep the two in step).
+// 2026-12-11: Directory search entries and Floor map pins keep one too
+// (`entries[i].goToPage`, `pins[i].goToPage`), and "Save as copy" points every
+// one of these at the copy's own pages (configWithPageLinksRemapped).
 
 type ConfigLike = { defaultConfig?: unknown };
 
@@ -144,9 +147,18 @@ export type ConfigPageLink = {
   label: string;
 };
 
+/** The page lists that keep a plain `goToPage` per item (2026-12-11):
+ *  Directory search entries (`entries[i]`, named by `name`) and Floor map pins
+ *  (`pins[i]`, named by `label`). The screen opens that page on a tap
+ *  (DirectorySearchTouchWidget / FloorMapTouchWidget). */
+const GO_TO_PAGE_LISTS: ReadonlyArray<{ key: 'entries' | 'pins'; labelKey: 'name' | 'label' }> = [
+  { key: 'entries', labelKey: 'name' },
+  { key: 'pins', labelKey: 'label' },
+];
+
 /** Every page link kept inside a widget's config (see the note above). */
 export function configPageLinks(defaultConfig: unknown): ConfigPageLink[] {
-  const cfg = defaultConfig as { action?: unknown; buttons?: unknown; label?: unknown } | null | undefined;
+  const cfg = defaultConfig as { action?: unknown; buttons?: unknown; label?: unknown; entries?: unknown; pins?: unknown } | null | undefined;
   if (!cfg || typeof cfg !== 'object') return [];
   const out: ConfigPageLink[] = [];
   const own = gotoSceneTarget(cfg.action);
@@ -156,7 +168,70 @@ export function configPageLinks(defaultConfig: unknown): ConfigPageLink[] {
     const label = (b as { label?: unknown } | null)?.label;
     if (target) out.push({ target, row: i, label: typeof label === 'string' ? label : '' });
   });
+  for (const { key, labelKey } of GO_TO_PAGE_LISTS) {
+    const list = cfg[key];
+    if (!Array.isArray(list)) continue;
+    list.forEach((item, i) => {
+      const it = item as Record<string, unknown> | null;
+      if (!it || typeof it !== 'object') return;
+      const target = typeof it.goToPage === 'string' ? it.goToPage : '';
+      const label = it[labelKey];
+      if (target) out.push({ target, row: i, label: typeof label === 'string' ? label : '' });
+    });
+  }
   return out;
+}
+
+/**
+ * Every page link inside `defaultConfig` passed through `retarget`: the same
+ * id back keeps the link, another id points it there, '' removes it (the row,
+ * entry or pin keeps everything else and goes back to "Nothing"). Returns the
+ * SAME object when nothing changed, so callers can tell by identity.
+ */
+function retargetConfigPageLinks<C>(defaultConfig: C, retarget: (target: string) => string): C {
+  const cfg = defaultConfig as unknown as Record<string, unknown> | null | undefined;
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return defaultConfig;
+  let next: Record<string, unknown> | null = null;
+  const own = gotoSceneTarget(cfg.action);
+  if (own) {
+    const to = retarget(own);
+    if (to !== own) {
+      next = { ...cfg };
+      if (to) next.action = { ...(cfg.action as Record<string, unknown>), target: to };
+      else delete next.action;
+    }
+  }
+  const retargetItem = (item: unknown, withAction: boolean): unknown => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+    const row = item as Record<string, unknown>;
+    let clean: Record<string, unknown> | null = null;
+    const act = withAction ? gotoSceneTarget(row.action) : '';
+    if (act) {
+      const to = retarget(act);
+      if (to !== act) {
+        clean = { ...row };
+        if (to) clean.action = { ...(row.action as Record<string, unknown>), target: to };
+        else delete clean.action;
+      }
+    }
+    const page = typeof row.goToPage === 'string' ? row.goToPage : '';
+    if (page) {
+      const to = retarget(page);
+      if (to !== page) {
+        clean = clean ?? { ...row };
+        if (to) clean.goToPage = to;
+        else delete clean.goToPage;
+      }
+    }
+    return clean ?? item;
+  };
+  for (const [key, withAction] of [['buttons', true], ['entries', false], ['pins', false]] as const) {
+    const list = cfg[key];
+    if (!Array.isArray(list)) continue;
+    const rows = list.map((item) => retargetItem(item, withAction));
+    if (rows.some((r, i) => r !== list[i])) next = { ...(next ?? cfg), [key]: rows };
+  }
+  return (next ?? cfg) as unknown as C;
 }
 
 /**
@@ -165,30 +240,29 @@ export function configPageLinks(defaultConfig: unknown): ConfigPageLink[] {
  * when there was nothing to remove, so callers can tell by identity.
  */
 export function configWithoutPageLinks<C>(defaultConfig: C, sceneId: string): C {
-  const cfg = defaultConfig as unknown as Record<string, unknown> | null | undefined;
-  if (!cfg || typeof cfg !== 'object' || !sceneId) return defaultConfig;
-  let next: Record<string, unknown> | null = null;
-  if (gotoSceneTarget(cfg.action) === sceneId) {
-    next = { ...cfg };
-    delete next.action;
-  }
-  if (Array.isArray(cfg.buttons)) {
-    let touched = false;
-    const rows = cfg.buttons.map((b) => {
-      if (!b || typeof b !== 'object') return b;
-      const row = b as Record<string, unknown>;
-      const dropAction = gotoSceneTarget(row.action) === sceneId;
-      const dropPage = row.goToPage === sceneId;
-      if (!dropAction && !dropPage) return b;
-      touched = true;
-      const clean = { ...row };
-      if (dropAction) delete clean.action;
-      if (dropPage) delete clean.goToPage;
-      return clean;
-    });
-    if (touched) next = { ...(next ?? cfg), buttons: rows };
-  }
-  return (next ?? cfg) as unknown as C;
+  if (!sceneId) return defaultConfig;
+  return retargetConfigPageLinks(defaultConfig, (t) => (t === sceneId ? '' : t));
+}
+
+/**
+ * `defaultConfig` for a copy of the board: every page link points at the
+ * copy's page (`ids`: source page id → copy's page id). A link to a page the
+ * copy does not have is removed — it must never keep pointing at a page of
+ * the board it was copied from. Same object back when nothing changed.
+ */
+export function configWithPageLinksRemapped<C>(defaultConfig: C, ids: ReadonlyMap<string, string>): C {
+  return retargetConfigPageLinks(defaultConfig, (t) => ids.get(t) || '');
+}
+
+/** A zone's own "When tapped" for a copy of the board: a Go to page points
+ *  at the copy's page, or is dropped (null) when the copy has no such page.
+ *  Any other action comes back as it is. */
+export function touchActionRemapped<A>(action: A, ids: ReadonlyMap<string, string>): A | null {
+  if (action == null) return null;
+  const target = gotoSceneTarget(action);
+  if (!target) return action;
+  const to = ids.get(target);
+  return to ? ({ ...(action as unknown as Record<string, unknown>), target: to } as unknown as A) : null;
 }
 
 /** Zones that open `sceneId`: by their own tap, or from inside (a Button list

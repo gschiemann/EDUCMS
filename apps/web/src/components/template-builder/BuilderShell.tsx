@@ -29,7 +29,7 @@ import { OPEN_WIDGET_LIBRARY_EVENT, type OpenWidgetLibraryDetail } from './make-
 // Wave B / editor-crush B6a (2026-07-02) — smart drop sizes for palette
 // drags (shared with VariantPicker.handlePick's click-add path).
 import { resolveDropSize } from './drop-sizes';
-import { defaultTapActionFor } from './pages';
+import { configWithPageLinksRemapped, defaultTapActionFor, touchActionRemapped } from './pages';
 import { BuilderToolbar } from './BuilderToolbar';
 import { BuilderCanvas } from './BuilderCanvas';
 import { ExternalBoardFieldBridge, deleteSelectedBoardField, nudgeSelectedBoardField } from './ExternalBoardFieldBridge';
@@ -805,6 +805,14 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         }
         // Re-issue zones with the resolved sceneId + touchAction
         // payload that POST /templates couldn't accept.
+        // 2026-12-11 — every page link (the zone's own Go to page, a Button
+        // list row, a Directory search entry, a Floor map pin) points at the
+        // COPY's page; one whose page the copy did not get is cleared. They
+        // used to keep the source board's page ids, so a tap on the copy
+        // went nowhere.
+        const pageIds = new Map(
+          Array.from(sceneNameToNewId).filter(([, to]) => !!to && to !== '__will-resolve-after__'),
+        );
         await updateZonesApi.mutateAsync({
           id: newId,
           zones: state.zones.map((z, i) => ({
@@ -816,8 +824,8 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
             height: Math.round(z.height * 100) / 100,
             zIndex: z.zIndex,
             sortOrder: i,
-            defaultConfig: z.defaultConfig,
-            touchAction: z.touchAction ?? null,
+            defaultConfig: configWithPageLinksRemapped(z.defaultConfig, pageIds),
+            touchAction: touchActionRemapped(z.touchAction ?? null, pageIds),
             // M0-7 (2026-09-12) — carry the lock into the copy, for the same
             // reason touchAction is here: POST /templates cannot express it,
             // so this follow-up zones PUT is where it lands.
