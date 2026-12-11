@@ -45,6 +45,10 @@ export function libraryAccept(kinds?: readonly UploadKind[]): string {
 
 /** Every format the Media Library takes. */
 export const LIBRARY_ACCEPT = libraryAccept();
+/** The Media Library's own picker also takes a .zip, which the BROWSER unpacks
+ * (lib/zip-import.ts) before anything uploads. Client only: the server's table
+ * never takes a zip, and pickers that do not unpack keep LIBRARY_ACCEPT. */
+export const LIBRARY_ZIP_ACCEPT = `${LIBRARY_ACCEPT},.zip,application/zip,application/x-zip-compressed`;
 /** iOS maps this generic type to public.data, which opens Files directly
  * instead of preparing every Photos selection before returning a FileList.
  * This is a picker hint ONLY: uploadProblemFor and server validation still

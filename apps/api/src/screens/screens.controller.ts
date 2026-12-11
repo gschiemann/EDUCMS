@@ -54,6 +54,11 @@ import { AppRole } from '@cms/database';
 // 2026-05-27 — player-hardware catalog. Used by PUT /screens/:id to
 // validate hardwareModel against the known SKU list.
 import {
+  decideRestoreCodeAck,
+  restoreCodeFleetFields,
+  parseCanvasFold,
+} from '@cms/api-types';
+import {
   HARDWARE_CATALOG,
   HARDWARE_MODELS,
   resolveHardwareModel,
@@ -429,6 +434,20 @@ export function manifestPosterStandard(
     return { w: Math.round(w), h: Math.round(h) };
   }
   return { w: 320, h: 1080 };
+}
+
+/**
+ * The LED canvas fold for the manifest (2026-12-11, @cms/api-types
+ * led-canvas-fold): `{ canvasFold: 'MIRRORED' }` for a Foldable LED, NOTHING
+ * for a flat canvas — so no existing screen's manifest (or ETag) moves. Spread
+ * into every branch that carries `canvasW`/`canvasH`, the emergency one
+ * included: an alert on a folded poster is drawn on both faces.
+ */
+export function manifestCanvasFold(
+  screen: { canvasFold?: string | null } | null | undefined,
+): { canvasFold?: 'MIRRORED' } {
+  const fold = parseCanvasFold(screen?.canvasFold);
+  return fold ? { canvasFold: fold } : {};
 }
 
 function generatePairingCode(length: number = 6): string {
@@ -816,6 +835,12 @@ export class ScreensController {
      *  STRICT_REPAIR_AUTH escape hatch that used to make omitting it mint a
      *  full-lifetime credential by default). */
     priorDeviceToken?: string;
+    /** 2026-12-11 — "Show code on screen" acknowledged BY VALUE: the
+     *  `restoreCodeShownAt` (ms) whose restore code this page's repair chip
+     *  actually painted. Untrusted; honoured only for the live request and
+     *  only from a temporary credential of this screen that carries a code
+     *  (`decideRestoreCodeAck`, @cms/api-types). Writes one column. */
+    restoreCodeShownAck?: number;
   }, @Req() req: ExpressReq) {
     // `body?` — a POST with no body at all (no Content-Type, or an empty one)
     // arrives here as `undefined`, not `{}`, because this route has no
@@ -1343,6 +1368,18 @@ export class ScreensController {
           // boot-wave re-register stays a telemetry-only write (both columns
           // are in SCREEN_TELEMETRY_ONLY_FIELDS — no manifest-cache churn).
           const newAuthState = renewed ? 'PROVEN' : 'REPAIR_REQUIRED';
+          // 2026-12-11 — "Show code on screen" acknowledged by value. The one
+          // column a temporary credential adds to this write, and only when
+          // the value names the request live on this row right now and the
+          // caller presented a credential of THIS screen carrying a restore
+          // code. Telemetry-only for the manifest cache.
+          const restoreAck = decideRestoreCodeAck({
+            ack: body.restoreCodeShownAck,
+            shownAt: (existing as any).trustRestoreCodeShownAt ?? null,
+            alreadyAcked: (existing as any).trustRestoreCodeShownAck ?? null,
+            priorClaims: priorClaimsIgnoringExpiry(existing.id),
+            renewed,
+          });
           // ten-ok: device re-registration. There is no caller tenant — the
           // principal is the screen itself, and `existing` was resolved from the
           // presented credential / fingerprint above, so the id IS the identity.
@@ -1352,6 +1389,7 @@ export class ScreensController {
           const updated = await tx.screen.update({
             where: { id: existing.id },
             data: {
+              ...(restoreAck.write ? { trustRestoreCodeShownAck: restoreAck.value } : {}),
               // A browser-sized report never shrinks a known panel size
               // (2026-10-17, registered-resolution.ts) — it moved 4K screens
               // onto the 1080p copy.
@@ -1380,8 +1418,29 @@ export class ScreensController {
               ...(renewed && (existing as any).trustRestoreCodeShownAt != null
                 ? { trustRestoreCodeShownAt: null }
                 : {}),
-            },
+              ...(renewed && (existing as any).trustRestoreCodeShownAck != null
+                ? { trustRestoreCodeShownAck: null }
+                : {}),
+            } as any,
           });
+          if (restoreAck.write) {
+            // Same rule as the request itself (SCREEN_RESTORE_CODE_SHOWN): the
+            // record of the code reaching the glass is immutable, and written
+            // in the same transaction as the column.
+            await tx.auditLog.create({
+              data: {
+                tenantId: existing.tenantId,
+                userId: null,
+                action: 'SCREEN_RESTORE_CODE_ON_GLASS',
+                targetType: 'Screen',
+                targetId: existing.id,
+                details: JSON.stringify({
+                  restoreCodeShownAt: restoreAck.value.toISOString(),
+                  ip: clientIpFromRequest(req),
+                }),
+              },
+            });
+          }
 
           // ── Credential timeline (2026-08-31, Fleet Command Phase 2) ────
           // TRANSITIONS ONLY. Every screen re-registers on a 10-minute timer,
@@ -3162,6 +3221,11 @@ export class ScreensController {
         effectiveLongitude,
         effectiveAddress,
         geoSource,
+        // 2026-12-11 — "Show code on screen", acknowledged by value:
+        // `restoreCodeOnGlass` is true only while the screen's acknowledgement
+        // names the live request ("Showing on the screen"). The raw columns
+        // ride through `...rest`; these are the dashboard's ms + boolean.
+        ...restoreCodeFleetFields(s as any),
         // 2026-10-24 — the screen's effective time zone and where it came
         // from, by the SAME resolver the manifest uses (screen-time-zone.ts),
         // plus the automatic answer so the drawer can say "Automatic (X)".
@@ -4111,6 +4175,7 @@ export class ScreensController {
                 // A pair is a new start: no restore is waiting on this row.
                 trustRestoreCodeHash: null,
                 trustRestoreCodeShownAt: null,
+                trustRestoreCodeShownAck: null,
               } as any,
               include: { screenGroup: { select: { id: true, name: true } } },
             });
@@ -4821,7 +4886,7 @@ export class ScreensController {
   async setCanvas(
     @Request() req: any,
     @Param('id') id: string,
-    @Body() body: { canvasW?: number | null; canvasH?: number | null; repeats?: number; reason?: string },
+    @Body() body: { canvasW?: number | null; canvasH?: number | null; repeats?: number; canvasFold?: string | null; reason?: string },
   ) {
     // Accept null to CLEAR; otherwise clamp to a sane range. 32px floor
     // catches typo "0", 8192px ceiling catches typo "32000" — anything
@@ -4846,18 +4911,33 @@ export class ScreensController {
       }
       repeats = r;
     }
+    // 2026-12-11 — the Foldable LED (`canvasFold`, @cms/api-types
+    // led-canvas-fold). Absent = unchanged (every caller before this one sends
+    // no such key); null = flat; 'MIRRORED' = two faces, the bottom one drawn
+    // rotated 180°. Anything else is refused, never silently stored.
+    let canvasFold: string | null | undefined;
+    if (body.canvasFold !== undefined) {
+      if (body.canvasFold === null) {
+        canvasFold = null;
+      } else {
+        canvasFold = parseCanvasFold(body.canvasFold);
+        if (canvasFold === null) {
+          throw new HttpException({ code: 'SCREEN_CANVAS_FOLD_INVALID', message: "canvasFold must be null or 'MIRRORED'" }, HttpStatus.BAD_REQUEST);
+        }
+      }
+    }
 
     const screen = await this.prisma.client.screen.findFirst({
       where: { id, tenantId: req.user.tenantId },
-      select: { id: true, name: true, tenantId: true, canvasW: true, canvasH: true, repeats: true },
-    });
+      select: { id: true, name: true, tenantId: true, canvasW: true, canvasH: true, repeats: true, canvasFold: true } as any,
+    }) as any;
     if (!screen) throw new HttpException({ code: 'SCREEN_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
 
     const updated = await this.prisma.client.$transaction(async (tx) => {
       const u = await tx.screen.update({
         // SEC-009: tenant predicate in the write, matching the read above.
         where: { id, tenantId: req.user.tenantId },
-        data: { canvasW: w, canvasH: h, repeats },
+        data: { canvasW: w, canvasH: h, repeats, ...(canvasFold !== undefined ? { canvasFold } : {}) } as any,
       });
       await tx.auditLog.create({
         data: {
@@ -4867,8 +4947,8 @@ export class ScreensController {
           targetType: 'Screen',
           targetId: id,
           details: JSON.stringify({
-            from: { w: screen.canvasW, h: screen.canvasH, repeats: screen.repeats },
-            to: { w, h, repeats },
+            from: { w: screen.canvasW, h: screen.canvasH, repeats: screen.repeats, fold: screen.canvasFold ?? null },
+            to: { w, h, repeats, fold: canvasFold !== undefined ? canvasFold : (screen.canvasFold ?? null) },
             reason: body.reason ?? null,
           }),
         },
@@ -7763,7 +7843,7 @@ export class ScreensController {
           canvasW: (screen as any).canvasW ?? null,
           canvasH: (screen as any).canvasH ?? null,
           posterStandard: manifestPosterStandard((screen as any).tenant),
-          repeats: (screen as any).repeats ?? 1,
+          repeats: (screen as any).repeats ?? 1, ...manifestCanvasFold(screen as any),
           // 2026-05-27 — EP6N GPIO output state. The player applies
           // these to the Phoenix terminal's relay outputs. Emergency
           // branch must carry the same state as the normal branch so
@@ -7859,7 +7939,7 @@ export class ScreensController {
           timeZone: manifestTimeZone(screen as any, (screen as any).screenGroup, (screen as any).tenant),
           // 2026-11-09 — screen PIN flag (screen-pin.ts); absent when unset.
           ...manifestUnpairPin((screen as any).tenant),
-          repeats: (screen as any).repeats ?? 1,
+          repeats: (screen as any).repeats ?? 1, ...manifestCanvasFold(screen as any),
           // 2026-05-27 — EP6N GPIO output state (status lamp / horn).
           // Same shape across every manifest branch.
           gpio: (() => {
@@ -8177,7 +8257,7 @@ export class ScreensController {
         timeZone: manifestTimeZone(screen as any, (screen as any).screenGroup, (screen as any).tenant),
         // 2026-11-09 — screen PIN flag (screen-pin.ts); absent when unset.
         ...manifestUnpairPin((screen as any).tenant),
-        repeats: (screen as any).repeats ?? 1,
+        repeats: (screen as any).repeats ?? 1, ...manifestCanvasFold(screen as any),
         hardwareModel: (screen as any).hardwareModel ?? null,
         // 2026-08-30 (reliability W1-11) — durable REFRESH_WEB. A stable
         // column value (not a clock): set by the wedge detector, cleared on
@@ -8498,7 +8578,7 @@ export class ScreensController {
       // Operator's 40ft × 1m ribbon with repeats=4: each 10ft segment
       // gets the same score / sponsor / celebration. Viewing angle
       // problem solved (no one's far from a visible repeat).
-      repeats: (screen as any).repeats ?? 1,
+      repeats: (screen as any).repeats ?? 1, ...manifestCanvasFold(screen as any),
       // 2026-05-27 — Goodview EP6N hardware state surfaced to the player.
       //   gpio   — current OUT pin state (Agent C). Player applies
       //            out1 / out2 to the Phoenix terminal's relay outputs.

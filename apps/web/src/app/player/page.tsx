@@ -107,7 +107,7 @@ import { createStaleDropState, planStaleDropRecovery, relearnServerClockOffset }
 //     polling can never silently stop again;
 //   wsAuthPolicy — WS failures reset on AUTH_OK, not TCP open, so repeated
 //     AUTH_FAIL actually reaches the SSE/HTTP fallback ladder.
-import { renewalDecision, mayAttemptRecovery } from './deviceCredential';
+import { renewalDecision, mayAttemptRecovery, RECOVERY_ATTEMPT_COOLDOWN_MS } from './deviceCredential';
 import { createManifestGate } from './manifestGate';
 import { createPairingLoop } from './pairingLoop';
 import { createWsAuthPolicy } from './wsAuthPolicy';
@@ -205,6 +205,16 @@ import {
 // (the dashboard chip + every operator surface still say it, forever); only
 // the PERMANENT placement over live public content is retired. Pure module.
 import { shouldShowRepairChip, repairChipPaints, REPAIR_CHIP_BOOT_WINDOW_MS } from './repairChipPolicy';
+import { ledCornerChipStyle } from './ledCornerChip';
+import { restoreCodeAckDue, elementOnLitGlass } from './restoreCodeAck';
+import {
+  LED_FOLD_ATTR,
+  foldFaceHeight,
+  foldedCanvasHeight,
+  parseCanvasFold,
+  writeStoredCanvasFold,
+} from './ledFold';
+import { startFoldMirror, type FoldMirror } from './foldMirror';
 import {
   NO_RESTORE_CODE_REQUEST,
   RESTORE_CODE_SHOW_MS,
@@ -978,6 +988,18 @@ export function dispatchTouchAction(
   }
 }
 
+// 2026-12-11 — the two corner chips, anchored to the LIT area (ledCornerChip.ts).
+const REPAIR_CHIP_STYLE = ledCornerChipStyle({ edge: 'top', maxWidthPx: 384, gutterPx: 24 });
+const UNSIGNED_WS_BANNER_STYLE = ledCornerChipStyle({ edge: 'bottom', maxWidthPx: 448, gutterPx: 24 });
+
+/**
+ * 2026-12-11 — "Show code on screen" acknowledged by value (restoreCodeAck.ts):
+ * the `restoreCodeShownAt` whose code the chip painted, carried on every
+ * register until one is answered. Module-level because the register request
+ * is built here; written only by the page's acknowledgement effect.
+ */
+let pendingRestoreCodeAck: number | null = null;
+
 const deviceTokenSession = createDeviceTokenSession<BoundedJsonResult>({
   storage: () => typeof window === 'undefined' ? null : window.localStorage,
   search: () => typeof window === 'undefined' ? '' : window.location.search,
@@ -1005,8 +1027,14 @@ function registerDeviceCredential(deviceInfo: Record<string, unknown> = {}, time
       deviceTimeZone: deviceTimeZoneOf(),
       ...deviceInfo,
       ...(prior ? { priorDeviceToken: prior } : {}),
+      ...(pendingRestoreCodeAck !== null ? { restoreCodeShownAck: pendingRestoreCodeAck } : {}),
     }),
-  }, timeoutMs));
+  }, timeoutMs).then((result) => {
+    // Answered: the server has had its one chance to record it (it ignores a
+    // value that no longer names the live request). Never resent.
+    if (result && result.res.ok && pendingRestoreCodeAck !== null) pendingRestoreCodeAck = null;
+    return result;
+  }));
 }
 
 /** Compute exponential backoff with full jitter. Capped at maxMs. */
@@ -1570,11 +1598,15 @@ function ScaledWebFrame({
   useEffect(() => {
     try {
       const p = new URLSearchParams(window.location.search);
+      // A stored/URL height is PHYSICAL; a folded LED draws into one face
+      // (ledFold.ts). `--led-h` is already the face.
+      const face = (v: number, isH: boolean) => (isH ? foldedCanvasHeight(v, localStorage) : v);
       const pick = (urlKey: string, lsKey: string, cssVar: string) => {
+        const isH = lsKey === 'edu_canvasH';
         const fromUrl = parseInt(p.get(urlKey) || '', 10);
-        if (Number.isFinite(fromUrl) && fromUrl > 0) return fromUrl;
+        if (Number.isFinite(fromUrl) && fromUrl > 0) return face(fromUrl, isH);
         const fromLs = parseInt(localStorage.getItem(lsKey) || '', 10);
-        if (Number.isFinite(fromLs) && fromLs > 0) return fromLs;
+        if (Number.isFinite(fromLs) && fromLs > 0) return face(fromLs, isH);
         const fromCss = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(cssVar));
         return Number.isFinite(fromCss) && fromCss > 0 ? fromCss : 0;
       };
@@ -2900,7 +2932,11 @@ class PlayerErrorBoundary extends Component<{ children: ReactNode; drillBanner?:
       // 1920 frame-buffer viewport), anchored top-left, so the cached takeover
       // isn't cropped by half on a 960-wide panel during a crash. Same fix as
       // the live EmergencyOverlay. Falls back to full viewport when no override.
-      const led = readCanvasOverride();
+      const ledRaw = readCanvasOverride();
+      // A folded LED: the crash board fits ONE face (ledFold.ts).
+      let ledFaceH = ledRaw.h;
+      try { if (ledRaw.h) ledFaceH = foldedCanvasHeight(ledRaw.h, window.localStorage); } catch { /* storage denied */ }
+      const led = { ...ledRaw, h: ledFaceH };
       const faceStage = readEmergencyFaceStage();
       // 2026-10-26 — a DRILL is never red, not even from the crash boundary:
       // the same indigo the API's drill board and the dashboard use.
@@ -2992,7 +3028,46 @@ class PlayerErrorBoundary extends Component<{ children: ReactNode; drillBanner?:
   }
 }
 
+/**
+ * 2026-12-11 — the Foldable LED's bottom face (foldMirror.ts). Runs while the
+ * root carries `data-led-fold` (set by the boot pin and the manifest canvas
+ * block); the face size is the pinned canvas. Owns one element of its own on
+ * <body>, outside React. Not in an admin preview.
+ */
+function useFoldMirror(): void {
+  useEffect(() => {
+    if (typeof document === 'undefined' || isPreviewMode()) return;
+    const root = document.documentElement;
+    let mirror: FoldMirror | null = null;
+    const apply = () => {
+      try {
+        if (!root.hasAttribute(LED_FOLD_ATTR)) {
+          mirror?.stop();
+          mirror = null;
+          return;
+        }
+        const css = getComputedStyle(root);
+        const w = parseFloat(css.getPropertyValue('--led-w'));
+        const h = parseFloat(css.getPropertyValue('--led-h'));
+        if (!(w > 0) || !(h > 0)) return;
+        if (mirror) mirror.resize(w, h);
+        else mirror = startFoldMirror(document, w, h);
+      } catch (e) {
+        console.warn('[Player] folded LED mirror:', (e as Error)?.message);
+      }
+    };
+    apply();
+    const observer = new MutationObserver(apply);
+    observer.observe(root, { attributes: true, attributeFilter: [LED_FOLD_ATTR, 'style'] });
+    return () => {
+      observer.disconnect();
+      mirror?.stop();
+    };
+  }, []);
+}
+
 export default function PlayerPageWrapper() {
+  useFoldMirror();
   const emergencyMonitor = useRef<EmergencyPaintMonitorRefs>({
     watcher: { current: null }, expectedIdentity: { current: null },
     screenId: { current: null }, manifestOkAt: { current: 0 },
@@ -8009,6 +8084,14 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       });
       const cw = posterCanvas ? posterCanvas.w : explicitCw;
       const ch = posterCanvas ? posterCanvas.h : explicitCh;
+      // 2026-12-11 — the Foldable LED (ledFold.ts). `ch` stays the PHYSICAL
+      // height (what is persisted, what the operator set); the canvas the page
+      // pins and every surface sizes to is ONE FACE. Carried by every manifest
+      // branch that carries the canvas, the emergency one included, so an
+      // alert never flips it.
+      const canvasFold = parseCanvasFold((manifest as { canvasFold?: unknown }).canvasFold);
+      const faceH = ch ? foldFaceHeight(ch, canvasFold) : ch;
+      const foldAttr = canvasFold && faceH !== ch ? canvasFold.toLowerCase() : null;
       // Persist only what an operator set (dashboard or on-device). A derived
       // poster size is recomputed from the manifest + OS width every poll.
       const persistCanvas = !posterCanvas || posterCanvas.source === 'explicit';
@@ -8161,17 +8244,19 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
             if (explicitCw && explicitCh) localStorage.setItem('edu_canvasOrigin', 'server');
           }
           localStorage.setItem('edu_repeats', String(rp));
+          writeStoredCanvasFold(localStorage, canvasFold);
           const root = document.documentElement;
           const currentW = root.style.getPropertyValue('--led-w').trim();
           const currentH = root.style.getPropertyValue('--led-h').trim();
           const currentRepeats = root.getAttribute('data-led-repeats');
           const targetW = `${cw}px`;
-          const targetH = `${ch}px`;
+          const targetH = `${faceH}px`;
           const targetRepeats = String(rp);
           // The CANVAS changing is what must reload on the APK shell (below);
           // the repeats attribute is not set by the boot pin script, so its
           // first stamp is not a size change and must never trigger one.
-          const canvasChanged = currentW !== targetW || currentH !== targetH;
+          const canvasChanged = currentW !== targetW || currentH !== targetH
+            || (root.getAttribute(LED_FOLD_ATTR) ?? null) !== foldAttr;
           // Only mutate when the value actually changed (cheap setter
           // pattern, same as the bridge.setOrientation gate above).
           if (canvasChanged || currentRepeats !== targetRepeats) {
@@ -8195,10 +8280,12 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
               return;
             }
             root.style.width = `${cw}px`;
-            root.style.height = `${ch}px`;
+            root.style.height = `${faceH}px`;
             root.style.overflow = 'hidden';
             root.style.setProperty('--led-w', `${cw}px`);
-            root.style.setProperty('--led-h', `${ch}px`);
+            root.style.setProperty('--led-h', `${faceH}px`);
+            if (foldAttr) root.setAttribute(LED_FOLD_ATTR, foldAttr);
+            else root.removeAttribute(LED_FOLD_ATTR);
             root.style.setProperty('--led-repeats', String(rp));
             root.setAttribute('data-led-cfg', '1');
             root.setAttribute('data-led-repeats', String(rp));
@@ -8219,10 +8306,12 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
             }
             if (document.body) {
               document.body.style.width = `${cw}px`;
-              document.body.style.height = `${ch}px`;
+              document.body.style.height = `${faceH}px`;
               document.body.style.overflow = 'hidden';
               document.body.style.background = '#000';
             }
+            // The viewport meta keeps the PHYSICAL size (as the pin script
+            // does): the bottom face is drawn there by foldMirror.ts.
             const meta = document.querySelector('meta[name="viewport"]') as HTMLMetaElement | null;
             if (meta) meta.content = `width=${cw}, height=${ch}, initial-scale=1, user-scalable=no`;
           }
@@ -13452,13 +13541,14 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   const unsignedWsBanner = unsignedWsTokenWarning && !glassQuiet && !isPreviewMode() ? (
     <div
       data-edu-player-control-surface
-      className="fixed bottom-6 right-6 z-[10001] max-w-md px-5 py-4 rounded-2xl bg-amber-500 text-amber-950 shadow-2xl border border-amber-300 flex items-start [&>*+*]:ml-3"
+      className="fixed z-[10001] px-5 py-4 rounded-2xl bg-amber-500 text-amber-950 shadow-2xl border border-amber-300 flex items-start [&>*+*]:ml-3"
       role="alert"
       aria-live="assertive"
       style={{
-        bottom: 'calc(24px * var(--splash-k, 1))',
-        right: 'calc(24px * var(--splash-k, 1))',
-        maxWidth: 'calc(448px * var(--splash-k, 1))',
+        // 2026-12-11 — anchored to the LIT area, not the window: on an LED
+        // poster the window is the 1920×1080 frame buffer and `right`/`bottom`
+        // put this banner off the glass (ledCornerChip.ts).
+        ...UNSIGNED_WS_BANNER_STYLE,
         paddingTop: 'calc(16px * var(--splash-k, 1))',
         paddingBottom: 'calc(16px * var(--splash-k, 1))',
         paddingLeft: 'calc(20px * var(--splash-k, 1))',
@@ -13511,13 +13601,16 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   const repairRequiredChipNode = (
     <div
       data-edu-player-control-surface
-      className="fixed top-6 right-6 z-[10001] max-w-sm px-4 py-3 rounded-xl bg-amber-500/95 text-amber-950 shadow-xl border border-amber-300 flex items-start [&>*+*]:ml-2.5"
+      className="fixed z-[10001] px-4 py-3 rounded-xl bg-amber-500/95 text-amber-950 shadow-xl border border-amber-300 flex items-start [&>*+*]:ml-2.5"
       role="alert"
       aria-live="polite"
+      data-edu-repair-chip=""
       style={{
-        top: 'calc(24px * var(--splash-k, 1))',
-        right: 'calc(24px * var(--splash-k, 1))',
-        maxWidth: 'calc(384px * var(--splash-k, 1))',
+        // 2026-12-11 — LEFT-anchored from `--led-w` so the chip (and the
+        // restore code on it) lands on the lit strip of an LED poster, sized
+        // to fit 320 px; it used to sit `right: 24px` of the 1920-wide frame
+        // buffer, off the glass (ledCornerChip.ts).
+        ...REPAIR_CHIP_STYLE,
         paddingTop: 'calc(12px * var(--splash-k, 1))',
         paddingBottom: 'calc(12px * var(--splash-k, 1))',
         paddingLeft: 'calc(16px * var(--splash-k, 1))',
@@ -13557,6 +13650,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
         {restoreCode ? (
           <div
             data-testid="player-restore-code"
+            data-edu-restore-code=""
             className="mt-1 font-bold"
             style={{
               fontSize: 'calc(13px * var(--splash-k, 1))',
@@ -13598,6 +13692,45 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     requestOpen: restoreCodeRequestOpen(restoreCodeRequest, performance.now()),
     preview: isPreviewMode(),
   });
+  // 2026-12-11 — "Show code on screen" acknowledged BY VALUE (restoreCodeAck.ts).
+  // After the commit that should paint the code, look at the glass itself: the
+  // code element laid out inside the lit area. Then carry that value on the
+  // next register and ask for that register now (the shared single-flight,
+  // cooldown-gated recovery — one try now, one more after its cooldown).
+  const restoreCodeAckReportedRef = useRef<number | null>(null);
+  const restoreCodeAckRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    let codeOnGlass = false;
+    try {
+      const el = document.querySelector('[data-edu-repair-chip] [data-edu-restore-code]');
+      const css = getComputedStyle(document.documentElement);
+      const ledW = parseFloat(css.getPropertyValue('--led-w')) || window.innerWidth;
+      const ledH = parseFloat(css.getPropertyValue('--led-h')) || window.innerHeight;
+      codeOnGlass = elementOnLitGlass(el ? el.getBoundingClientRect() : null, ledW, ledH);
+    } catch { codeOnGlass = false; }
+    const due = restoreCodeAckDue({
+      value: restoreCodeRequest.value,
+      requested: restoreCodeRequested,
+      alertUp: emergencyUp,
+      codeOnGlass,
+      lastReported: restoreCodeAckReportedRef.current,
+    });
+    if (due === null) return;
+    restoreCodeAckReportedRef.current = due;
+    pendingRestoreCodeAck = due;
+    if (phaseRef.current !== 'playing') return; // the next register carries it
+    void attemptCredentialRecoveryRef.current('restore-code-ack').then((outcome) => {
+      if (outcome !== 'cooldown' || restoreCodeAckRetryRef.current) return;
+      restoreCodeAckRetryRef.current = setTimeout(() => {
+        restoreCodeAckRetryRef.current = null;
+        if (pendingRestoreCodeAck === due && phaseRef.current === 'playing') {
+          void attemptCredentialRecoveryRef.current('restore-code-ack');
+        }
+      }, RECOVERY_ATTEMPT_COOLDOWN_MS + 1_000);
+    });
+  }, [restoreCodeRequested, restoreCodeRequest.value, emergencyUp, restoreCode, phase]);
+  useEffect(() => () => { if (restoreCodeAckRetryRef.current) clearTimeout(restoreCodeAckRetryRef.current); }, []);
   // ONE GATE (`repairChipPaints`): the chip is above the alert overlay in the
   // stacking order, so on every path — the request above or the placement
   // policy — it does not paint while any alert is up (`emergencyUp`, the same

@@ -392,6 +392,7 @@ const LED_CANVAS_HARDWARE = ['novastar-taurus', 'goodview-ecbox3576'];
  */
 function LedCanvasSection({ screen, readOnly }: { screen: any; readOnly?: boolean }) {
   const t = useTranslations('screens.panel.led');
+  const tScreens = useTranslations('screens');
   const setCanvas = useSetScreenCanvas();
   const standard = useTenantPosterStandard();
   const currentCanvasW: number | null = typeof screen?.canvasW === 'number' ? screen.canvasW : null;
@@ -551,6 +552,37 @@ function LedCanvasSection({ screen, readOnly }: { screen: any; readOnly?: boolea
                 title={t('panelTitle', { count: n, w, h })}
               >
                 {n}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* 2026-12-11 — the Foldable LED: one output folded into two faces. The
+            player draws the content in the top face and an upside-down copy in
+            the bottom face (apps/web/src/app/player/ledFold.ts). Sends the
+            current canvas unchanged plus the fold. */}
+        <div className="flex items-center gap-1 mt-1.5 flex-wrap" data-testid="led-canvas-fold">
+          <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 mr-0.5">{tScreens('ledFold')}</span>
+          {([
+            { v: null, label: tScreens('ledFoldFlat'), hint: tScreens('ledFoldFlatHint') },
+            { v: 'MIRRORED' as const, label: tScreens('ledFoldMirrored'), hint: tScreens('ledFoldMirroredHint') },
+          ]).map((opt) => {
+            const active = (screen?.canvasFold === 'MIRRORED' ? 'MIRRORED' : null) === opt.v;
+            return (
+              <button
+                key={opt.v ?? 'flat'}
+                type="button"
+                disabled={readOnly}
+                aria-pressed={active}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (active) return;
+                  setCanvas.mutate({ id: screen.id, canvasW: currentCanvasW, canvasH: currentCanvasH, repeats: typeof screen?.repeats === 'number' ? screen.repeats : undefined, canvasFold: opt.v });
+                }}
+                className={chip(active)}
+                title={opt.hint}
+              >
+                {opt.label}
               </button>
             );
           })}

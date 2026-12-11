@@ -237,7 +237,14 @@ if(typeof crypto!=='undefined'&&typeof crypto.randomUUID!=='function'&&typeof cr
           // regardless of detected dimensions. Useful when the LED is
           // narrow but you haven't run "Resize LED area" yet.
           var forceNarrow=(p.get('narrow')==='1');
+          // 2026-12-11 — the Foldable LED (ledFold.ts, keep in step): with
+          // edu_canvasFold=MIRRORED the canvas the page pins is ONE FACE (top
+          // half); the viewport meta keeps the physical size, and the bottom
+          // face is the 180-degree mirror drawn by foldMirror.ts.
+          var foldOn=false;try{foldOn=localStorage.getItem('edu_canvasFold')==='MIRRORED';}catch(e){}
+          var faceH=(foldOn&&effH>=64)?Math.floor(effH/2):effH;
           if(effW>0&&effH>0){
+            if(faceH!==effH)document.documentElement.setAttribute('data-led-fold','mirrored');
             var m=document.querySelector('meta[name="viewport"]');
             if(m)m.content='width='+effW+', height='+effH+', initial-scale=1, user-scalable=no';
             // Pin documentElement + body to canvas size at top-left so
@@ -248,7 +255,7 @@ if(typeof crypto!=='undefined'&&typeof crypto.randomUUID!=='function'&&typeof cr
             // extra pixels are off-LED anyway, so we paint them black
             // via the body's bg.
             document.documentElement.style.width=effW+'px';
-            document.documentElement.style.height=effH+'px';
+            document.documentElement.style.height=faceH+'px';
             document.documentElement.style.overflow='hidden';
             // Body styles applied IMMEDIATELY when body already exists
             // (this raw inline script runs after <body> opens but
@@ -257,7 +264,7 @@ if(typeof crypto!=='undefined'&&typeof crypto.randomUUID!=='function'&&typeof cr
             function pinBody(){
               if(!document.body)return false;
               document.body.style.width=effW+'px';
-              document.body.style.height=effH+'px';
+              document.body.style.height=faceH+'px';
               document.body.style.margin='0';
               document.body.style.padding='0';
               document.body.style.background='#000';
@@ -271,7 +278,7 @@ if(typeof crypto!=='undefined'&&typeof crypto.randomUUID!=='function'&&typeof cr
             // to honor the canvas explicitly (instead of vw/vh) can
             // read --led-w / --led-h.
             document.documentElement.style.setProperty('--led-w',effW+'px');
-            document.documentElement.style.setProperty('--led-h',effH+'px');
+            document.documentElement.style.setProperty('--led-h',faceH+'px');
             // 2026-05-26 — narrow-LED hint for the splash CSS. A
             // 320×1080 portrait LED panel pinned via canvasW/canvasH
             // would set effW=320; we flag it so the splash stacks

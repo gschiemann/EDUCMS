@@ -1,31 +1,34 @@
 "use client";
 
 /**
- * Settings rail (desktop) — the six areas, with the open area's pages nested
- * under it (redesign R2, owner decision 5b, 2026-12-04).
+ * The Settings menu — ONE list, the same on the Overview and on every page
+ * (one navigation, 2026-12-11).
  *
- * This is the ONE navigation layer Settings adds to the product menu. The
- * breadcrumb and the separate tab strip above the editor are gone: the rail
- * shows where you are (the open area is expanded, the open page is marked
- * `aria-current="page"`) and where else you can go.
- *
- *   SETTINGS            ← back to the Settings home
  *   [ Search settings ]
- *   Organization        ← open area: its pages are listed under it
- *     Logo & colors     ← current page
+ *   Overview            ← the Settings home; the first row
+ *   Organization
+ *     Logo & colors     ← every area's pages are always listed
  *     Profile
  *     Locations
- *   Emergency
+ *   Emergency           ← an area with one page is that page
  *   Team
+ *     People
+ *     Single sign-on
  *   …
  *
- * One row per area: icon, plain name, at most ONE status dot (the worst of
- * the area's pages). An area with a single page has nothing to nest. Rows are
- * real links routed through the shell's dirty guard.
+ * Nothing in it opens or closes: opening a page moves the highlight and
+ * nothing else, so the menu looks the same wherever you are. The current
+ * page is `aria-current="page"`. Rows are real links routed through the
+ * shell's dirty guard. A row is listed only for a role that can see it.
+ *
+ * Desktop: the rail beside the page. Phone (`inline`): the same list as the
+ * body of the Overview, without the Overview row and the search — both are
+ * already in the phone header.
  */
 import type { MouseEvent, ReactNode } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
+import { LayoutGrid } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   areaHref,
@@ -61,6 +64,8 @@ export function SettingsIndex({
   role,
   activeArea,
   activeTab,
+  home = false,
+  inline = false,
   search,
   onNavigate,
 }: {
@@ -72,7 +77,11 @@ export function SettingsIndex({
    * this customer type but was opened by address still shows as current.
    */
   activeTab?: SettingsTabDefinition | null;
-  /** The search control, drawn under the heading. */
+  /** The Overview (the Settings home) is the open page. */
+  home?: boolean;
+  /** Drawn inside the Overview on a phone: no Overview row, no search. */
+  inline?: boolean;
+  /** The search control, drawn on top. */
   search?: ReactNode;
   onNavigate?: () => void;
 }) {
@@ -88,18 +97,29 @@ export function SettingsIndex({
     navigate(href);
   };
 
-  const home = settingsHomeHref(schoolId);
+  const homeHref = settingsHomeHref(schoolId);
+  const areaRow = 'grid grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-2 min-h-[44px] pointer-fine:min-h-[36px] px-2.5 rounded-[9px] text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-slate-400';
+  const on = 'text-slate-900 bg-slate-200/70';
+  const off = 'text-slate-600 hover:bg-slate-200/50 hover:text-slate-900';
   return (
-    <nav aria-label={t('settings.shell.indexLabel')} data-testid="settings-rail">
-      <Link
-        href={home}
-        onClick={(e) => onClick(e, home)}
-        className="block px-2.5 pt-0.5 pb-2.5 text-[12px] font-medium tracking-[.08em] uppercase text-slate-500 hover:text-slate-900 focus-visible:outline-none focus-visible:underline"
-      >
-        {t('nav.settings')}
-      </Link>
-      {search && <div className="mb-3">{search}</div>}
-      <ul className="grid gap-[3px] list-none m-0 p-0">
+    <nav aria-label={t('settings.shell.indexLabel')} data-testid={inline ? 'settings-all-pages' : 'settings-rail'}>
+      {search && !inline && <div className="mb-3">{search}</div>}
+      <ul className="grid gap-[2px] list-none m-0 p-0">
+        {!inline && (
+          <li>
+            <Link
+              href={homeHref}
+              onClick={(e) => onClick(e, homeHref)}
+              aria-current={home ? 'page' : undefined}
+              data-testid="settings-rail-overview"
+              className={cn(areaRow, home ? on : off)}
+            >
+              <LayoutGrid className="w-[18px] h-[18px]" aria-hidden />
+              <span className="truncate">{t('settings.shell.overview')}</span>
+              <span aria-hidden />
+            </Link>
+          </li>
+        )}
         {areas.map((area) => {
           const href = areaHref(schoolId, area, role, vertical);
           const active = area.id === activeArea;
@@ -107,7 +127,7 @@ export function SettingsIndex({
           const Icon = area.icon;
           const seen = visibleTabs(area, role, vertical);
           const tabs = active && activeTab && !seen.some((tab) => tab.id === activeTab.id) ? [...seen, activeTab] : seen;
-          const nested = active && tabs.length > 1;
+          const nested = tabs.length > 1;
           return (
             <li key={area.id}>
               <Link
@@ -117,13 +137,7 @@ export function SettingsIndex({
                 // heading for the current page, not the current page itself.
                 aria-current={active ? (nested ? 'true' : 'page') : undefined}
                 data-testid={`settings-rail-${area.id}`}
-                className={cn(
-                  'grid grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-2 min-h-[44px] pointer-fine:min-h-[38px] px-2.5 rounded-[9px] text-[13px] font-medium transition-colors',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-slate-400',
-                  active && !nested && 'text-slate-900 bg-slate-200/70',
-                  active && nested && 'text-slate-900',
-                  !active && 'text-slate-600 hover:bg-slate-200/50 hover:text-slate-900',
-                )}
+                className={cn(areaRow, active && !nested ? on : active ? 'text-slate-900' : off)}
               >
                 <Icon className="w-[18px] h-[18px]" aria-hidden />
                 <span className="truncate">{t(`settings.shell.areas.${area.id}.label`)}</span>
@@ -139,13 +153,14 @@ export function SettingsIndex({
               </Link>
               {nested && (
                 <ul
-                  className="list-none m-0 mt-[2px] mb-1.5 ml-[21px] pl-[11px] border-l border-slate-200 grid gap-[2px]"
+                  className="list-none m-0 mt-[1px] mb-1 ml-[21px] pl-[11px] border-l border-slate-200 grid gap-[1px]"
                   aria-label={t('settings.shell.tabsLabel', { area: t(`settings.shell.areas.${area.id}.label`) })}
                   data-testid="settings-rail-pages"
+                  data-area={area.id}
                 >
                   {tabs.map((tab) => {
                     const tabUrl = tabHref(schoolId, tab);
-                    const current = tab.id === activeTab?.id;
+                    const current = active && tab.id === activeTab?.id;
                     return (
                       <li key={tab.id}>
                         <Link
@@ -154,9 +169,9 @@ export function SettingsIndex({
                           aria-current={current ? 'page' : undefined}
                           data-testid={`settings-tab-${tab.id}`}
                           className={cn(
-                            'flex items-center min-h-[44px] pointer-fine:min-h-[34px] px-2.5 rounded-[8px] text-[13px] transition-colors',
+                            'flex items-center min-h-[44px] pointer-fine:min-h-[30px] px-2.5 rounded-[8px] text-[13px] transition-colors',
                             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-slate-400',
-                            current ? 'font-medium text-slate-900 bg-slate-200/70' : 'text-slate-600 hover:bg-slate-200/50 hover:text-slate-900',
+                            current ? cn('font-medium', on) : off,
                           )}
                         >
                           <span className="truncate">{t(tabLabelKey(tab, vertical))}</span>

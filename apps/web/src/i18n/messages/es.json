@@ -1011,7 +1011,8 @@
           "seatsFull": "Todos los puestos de pantalla están en uso ({used} de {limit}).",
           "addSeats": "Agregar puestos"
         },
-        "notAdmin": "Tus administradores gestionan los ajustes. Abriendo Mi cuenta…"
+        "notAdmin": "Tus administradores gestionan los ajustes. Abriendo Mi cuenta…",
+        "statusTitle": "Estado"
       },
       "jobs": {
         "changeLogo": {
@@ -1193,7 +1194,9 @@
       "undo": "Deshacer",
       "undone": "Cambio deshecho.",
       "undoFailed": "No se pudo deshacer ese cambio.",
-      "applyFailed": "No se pudo guardar ese cambio."
+      "applyFailed": "No se pudo guardar ese cambio.",
+      "overview": "Resumen",
+      "backToDashboard": "Volver al Panel"
     },
     "cc": {
       "emergency": {
@@ -2555,6 +2558,11 @@
     "landscape": "Horizontal",
     "portrait": "Vertical",
     "autoSensor": "Automático (sensor)",
+    "ledFold": "Plegado",
+    "ledFoldFlat": "Plano",
+    "ledFoldMirrored": "Plegado — dos caras",
+    "ledFoldFlatHint": "Una sola superficie LED plana (predeterminado).",
+    "ledFoldMirroredHint": "Un LED plegable: el lienzo son dos caras, superior e inferior. Ambas muestran el mismo contenido; la cara inferior se dibuja invertida para que cada lado se lea derecho una vez plegado.",
     "playerVersion": "Versión del reproductor",
     "current": "Actual",
     "latest": "Más reciente",
@@ -4422,7 +4430,25 @@
     "footerShowing": "Mostrando {loaded} de {total} medios",
     "footerSoFar": "{count} medios cargados hasta ahora",
     "footerMatch": "{count} coinciden con el filtro actual",
-    "loadingMore": "Cargando…"
+    "loadingMore": "Cargando…",
+    "zipImport": {
+      "unpacking": "Descomprimiendo {name}…",
+      "summary": "{added, plural, one {Se agregó # archivo} other {Se agregaron # archivos}} · omitidos {skipped}",
+      "more": "…y {count} más",
+      "failed": "No se pudo descomprimir ese zip. No se subió nada de su contenido.",
+      "reasons": {
+        "unsafe-path": "ruta no segura",
+        "nested-zip": "un zip dentro de un zip",
+        "unsupported": "tipo de archivo no compatible",
+        "empty": "archivo vacío",
+        "too-large": "demasiado grande",
+        "too-many": "más de 200 archivos en un zip",
+        "total-cap": "el zip ocupa más de 2 GB al descomprimirlo",
+        "unreadable": "no se pudo leer",
+        "archive-too-large": "el zip pesa más de 500 MB",
+        "folder-failed": "no se pudo crear su carpeta"
+      }
+    }
   },
   "playlistsPage": {
     "title": "Listas de reproducción",
@@ -6662,7 +6688,8 @@
     "resetPosition": "Restablecer posición",
     "addImage": "Agregar una imagen",
     "viewOptions": "Vista y zoom",
-    "arrangeOptions": "Girar, ordenar y eliminar"
+    "arrangeOptions": "Girar, ordenar y eliminar",
+    "textOptions": "Colores de marca, interlineado y restablecer"
   },
   "uploadFormats": {
     "thisFile": "Este archivo",

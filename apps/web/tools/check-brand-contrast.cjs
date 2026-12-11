@@ -90,8 +90,12 @@ const brandingSrc = fs.readFileSync(BRANDING, 'utf8');
 check("branding.ts imports the pure module", /from '\.\/brand-contrast'/.test(brandingSrc));
 check("cssVarsFromPalette derives --brand-primary-strong at 4.5",
   /--brand-primary-strong', hex\(pAny\.primaryStrong\) \?\? ensureReadableOnWhite\(pri, 4\.5\)/.test(brandingSrc));
-check("cssVarsFromPalette derives --brand-accent-strong at 4.5",
-  /--brand-accent-strong', hex\(pAny\.accentStrong\) \?\? ensureReadableOnWhite\(acc, 4\.5\)/.test(brandingSrc));
+// The accent family moved into accentVars() (2026-12-11, accent everywhere);
+// cssVarsFromPalette spreads it, so both halves are checked.
+check("accentVars derives --brand-accent-strong at 4.5",
+  /'--brand-accent-strong': pick\(pal\.accentStrong\) \?\? ensureReadableOnWhite\(accent, 4\.5\)/.test(brandingSrc));
+check("cssVarsFromPalette paints accentVars()",
+  /for \(const \[k, v\] of Object\.entries\(accentVars\(p\)\)\) set\(k, v\)/.test(brandingSrc));
 
 // The globals.css mapping must consume the derived vars for workhorse shades.
 const css = fs.readFileSync(path.join(REPO_ROOT, 'apps', 'web', 'src', 'app', 'globals.css'), 'utf8');

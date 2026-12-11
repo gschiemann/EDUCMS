@@ -9,7 +9,8 @@
  *     "Save" from the leave-page prompt does not leave.
  *
  * And the shell's own promises (R2): the title once, no breadcrumb, no tab
- * strip, the open area's pages nested in the rail.
+ * strip, and one rail that lists every area with its pages — the same rows
+ * on the Overview and on every page (one navigation, 2026-12-11).
  */
 import * as React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -79,6 +80,10 @@ function renderPage(body: React.ReactNode, frame: { save?: React.ComponentProps<
   );
 }
 
+/** One area's pages in the rail. */
+const pagesOf = (area: string) =>
+  screen.getAllByTestId('settings-rail-pages').find((ul) => ul.getAttribute('data-area') === area) as HTMLElement;
+
 const type = (text: string) => fireEvent.change(screen.getByLabelText('Voice'), { target: { value: text } });
 
 beforeEach(() => {
@@ -97,17 +102,45 @@ describe('the shell (R2)', () => {
     expect(screen.getByTestId('settings-page-lead')).toHaveTextContent('Bring your own key.');
   });
 
-  it('has one navigation layer: the rail, with the open area\'s pages nested in it', () => {
+  it('has one navigation layer: the rail, with every area\'s pages listed in it', () => {
     renderPage(<p>body</p>);
     expect(screen.getAllByRole('navigation')).toHaveLength(1);
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
     expect(screen.queryByTestId('settings-tabs')).toBeNull();
     const rail = screen.getByTestId('settings-rail');
-    const pages = within(rail).getByTestId('settings-rail-pages');
+    const pages = pagesOf('connections');
     expect(within(pages).getAllByRole('link').map((a) => a.textContent)).toEqual(['All', 'Staff sync (Clever)', 'AI', 'Point of sale', 'Live video']);
     expect(within(pages).getByRole('link', { name: 'AI' })).toHaveAttribute('aria-current', 'page');
-    // Only the open area is expanded.
-    expect(within(rail).getAllByTestId('settings-rail-pages')).toHaveLength(1);
+    // Every area with more than one page lists them, open or not — so the
+    // rail does not change shape when another page is opened. (Until
+    // 2026-12-11 only the open area was expanded.)
+    expect(within(rail).getAllByTestId('settings-rail-pages').map((ul) => ul.getAttribute('data-area'))).toEqual(['organization', 'team', 'connections', 'advanced']);
+    // One row is current, and it is the open page.
+    expect(within(rail).getAllByRole('link', { current: 'page' }).map((a) => a.textContent)).toEqual(['AI']);
+  });
+
+  it('draws the Overview in the same shell: the same rail rows, Overview current, the title once', () => {
+    const rows = () => within(screen.getByTestId('settings-rail')).getAllByRole('link').map((a) => `${a.textContent}|${a.getAttribute('href')}`);
+    const onPage = renderPage(<p>body</p>);
+    const pageRows = rows();
+    expect(pageRows[0]).toBe('Overview|/t1/settings');
+    onPage.unmount();
+
+    PATH = '/t1/settings';
+    render(
+      <SettingsShellProvider>
+        <SettingsShell><p>overview body</p></SettingsShell>
+      </SettingsShellProvider>,
+    );
+    expect(screen.getByTestId('settings-shell')).toBeInTheDocument();
+    expect(rows()).toEqual(pageRows);
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Overview');
+    expect(within(screen.getByTestId('settings-rail')).getAllByRole('link', { current: 'page' }).map((a) => a.textContent)).toEqual(['Overview']);
+    expect(within(screen.getByTestId('settings-rail')).getByTestId('settings-search-button')).toBeInTheDocument();
+    expect(screen.getByText('overview body')).toBeInTheDocument();
+    // The Overview has its own Activity link; the page-end one is for pages.
+    expect(screen.queryByTestId('settings-activity-link')).toBeNull();
   });
 
   it('names a single-page area and the Connections index after the area', () => {
@@ -124,7 +157,7 @@ describe('the shell (R2)', () => {
     PATH = '/t1/settings/sso';
     renderPage(<p>body</p>);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Single sign-on');
-    expect(within(screen.getByTestId('settings-rail-pages')).getByRole('link', { name: 'Single sign-on' })).toHaveAttribute('aria-current', 'page');
+    expect(within(pagesOf('team')).getByRole('link', { name: 'Single sign-on' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('ends the page with one Activity link, and no Details button', () => {

@@ -43,6 +43,16 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  /* Tenant accent roles (2026-12-11) — mode-aware, contrast-guaranteed.
+     `bg-tenant-accent text-tenant-accent-ink` (solid fill + its ink),
+     `text-tenant-accent-text`, `border-tenant-accent-line`,
+     `ring-tenant-accent-line`, `bg-tenant-accent-wash`. Named "tenant-accent"
+     so it never collides with shadcn's `accent` (a neutral hover wash). */
+  --color-tenant-accent: var(--tenant-accent-fill);
+  --color-tenant-accent-ink: var(--tenant-accent-on-fill);
+  --color-tenant-accent-text: var(--tenant-accent-text);
+  --color-tenant-accent-line: var(--tenant-accent-line);
+  --color-tenant-accent-wash: var(--tenant-accent-wash);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -67,7 +77,15 @@
   --brand-accent: #ec4899;
   --brand-accent-hover: #db2777;
   --brand-accent-soft: #fce7f3;
-  --brand-accent-ink: #ffffff;
+  /* White on #ec4899 is 3.5:1 — the ink the painter derives is slate-900. */
+  --brand-accent-ink: #0f172a;
+  /* Role derivatives of the default accent; <BrandStyleInjector /> repaints
+     all of them per tenant (lib/branding.ts accentVars). */
+  --brand-accent-text: #cf1671;
+  --brand-accent-ui: #ec4899;
+  --brand-accent-on-dark: #f177b3;
+  --brand-accent-ui-on-dark: #ec4899;
+  --brand-accent-wash-dark: #472f4b;
   --brand-ink: #0f172a;
   --brand-ink-muted: #475569;
   --brand-surface: #ffffff;
@@ -90,6 +108,28 @@
 .hover\:bg-brand-hover:hover { background-color: var(--brand-primary-hover); }
 .font-brand-heading { font-family: var(--brand-font-heading); }
 .font-brand-body { font-family: var(--brand-font-body); }
+
+/* ── Tenant accent roles (2026-12-11) ─────────────────────────────
+   Owner: "Branding gets a main color and an accent color. I don't see the
+   accent color anywhere in the whole site." Primary stays on primary actions;
+   the accent marks the "this is our site" moments — the sidebar's active bar,
+   tab underlines, filter chips, secondary buttons, links, focus rings,
+   progress fills, the welcome hero. Each role reads a contrast-guaranteed
+   derivative (lib/branding.ts accentVars), so a gold or pastel accent stays
+   legible. NEVER for status (error / warning / success) or anything emergency
+   — brand-accent-scope.test.ts fails a life-safety file that reads these. */
+:root {
+  --tenant-accent-fill: var(--brand-accent);
+  --tenant-accent-on-fill: var(--brand-accent-ink);
+  --tenant-accent-text: var(--brand-accent-text);
+  --tenant-accent-line: var(--brand-accent-ui);
+  --tenant-accent-wash: var(--brand-accent-soft);
+}
+.dark {
+  --tenant-accent-text: var(--brand-accent-on-dark);
+  --tenant-accent-line: var(--brand-accent-ui-on-dark);
+  --tenant-accent-wash: var(--brand-accent-wash-dark);
+}
 
 /* Auto-branding: hijack the indigo + violet Tailwind palettes so existing
    `bg-indigo-600`, `text-indigo-700`, `border-violet-500`, etc. follow the
@@ -180,9 +220,11 @@
   --destructive: oklch(0.6 0.2 25);
   --border: oklch(0.9 0.02 260);
   --input: oklch(0.9 0.02 260);
-  --ring: oklch(0.55 0.25 260);
-  --chart-1: oklch(0.65 0.2 270);
-  --chart-2: oklch(0.7 0.15 170);
+  /* Focus rings wear the tenant accent (≥3:1 line role); charts lead with
+     primary, then accent. */
+  --ring: var(--tenant-accent-line);
+  --chart-1: var(--brand-primary);
+  --chart-2: var(--brand-accent);
   --chart-3: oklch(0.75 0.15 45);
   --chart-4: oklch(0.65 0.2 300);
   --chart-5: oklch(0.6 0.18 340);
@@ -194,7 +236,7 @@
   --sidebar-accent: oklch(0.95 0.02 260);
   --sidebar-accent-foreground: oklch(0.2 0.02 260);
   --sidebar-border: oklch(0.9 0.02 260);
-  --sidebar-ring: oklch(0.55 0.25 260);
+  --sidebar-ring: var(--tenant-accent-line);
 }
 
 /* Lane-6 P1 — Chromium 90-110 / Safari 14 / Android WebView Chromium 90-110
@@ -222,14 +264,14 @@
     --destructive: #dc2626;
     --border: #dde0e8;
     --input: #dde0e8;
-    --ring: #3b5dc9;
+    --ring: var(--tenant-accent-line);
     /* 2026-05-23 launch audit P2 #11 — extended fallback to chart +
        sidebar tokens. The shadcn AppSidebar consumes --sidebar-*
        directly via bg-sidebar / border-sidebar-border; without hex
        fallbacks Samsung Internet 19 / older Android WebView render
        the entire navigation chrome as fully transparent. */
-    --chart-1: #6366f1;
-    --chart-2: #14b8a6;
+    --chart-1: var(--brand-primary);
+    --chart-2: var(--brand-accent);
     --chart-3: #f59e0b;
     --chart-4: #a855f7;
     --chart-5: #ec4899;
@@ -240,7 +282,7 @@
     --sidebar-accent: #ecf0f6;
     --sidebar-accent-foreground: #1a1f2c;
     --sidebar-border: #dde0e8;
-    --sidebar-ring: #3b5dc9;
+    --sidebar-ring: var(--tenant-accent-line);
   }
   /* Dark-mode fallback. Browsers without oklch usually also lack
      :where() etc but `.dark` is a plain class so this still applies. */
@@ -262,9 +304,9 @@
     --destructive: #ef4444;
     --border: #2c3a55;
     --input: #2c3a55;
-    --ring: #6b8aff;
-    --chart-1: #818cf8;
-    --chart-2: #2dd4bf;
+    --ring: var(--tenant-accent-line);
+    --chart-1: var(--brand-primary);
+    --chart-2: var(--brand-accent);
     --chart-3: #fbbf24;
     --chart-4: #c084fc;
     --chart-5: #f472b6;
@@ -275,7 +317,7 @@
     --sidebar-accent: #2a3548;
     --sidebar-accent-foreground: #f5f7fa;
     --sidebar-border: #2c3a55;
-    --sidebar-ring: #6b8aff;
+    --sidebar-ring: var(--tenant-accent-line);
   }
 }
 
@@ -297,9 +339,9 @@
   --destructive: oklch(0.55 0.18 25);
   --border: oklch(0.25 0.04 260);
   --input: oklch(0.25 0.04 260);
-  --ring: oklch(0.65 0.2 265);
-  --chart-1: oklch(0.65 0.2 270);
-  --chart-2: oklch(0.7 0.15 170);
+  --ring: var(--tenant-accent-line);
+  --chart-1: var(--brand-primary);
+  --chart-2: var(--brand-accent);
   --chart-3: oklch(0.75 0.15 45);
   --chart-4: oklch(0.65 0.2 300);
   --chart-5: oklch(0.6 0.18 340);
@@ -310,7 +352,7 @@
   --sidebar-accent: oklch(0.22 0.04 260);
   --sidebar-accent-foreground: oklch(0.96 0.01 260);
   --sidebar-border: oklch(0.25 0.04 260);
-  --sidebar-ring: oklch(0.65 0.2 265);
+  --sidebar-ring: var(--tenant-accent-line);
 }
 
 @layer base {
