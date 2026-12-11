@@ -48,6 +48,9 @@ import { widgetDataCapability } from '../widgets/widget-data-capabilities';
 import { useMemo, useState, useEffect, type ReactNode } from 'react';
 import { Search, X, SlidersHorizontal, ChevronRight, RotateCcw, } from 'lucide-react';
 import { useDraggable } from '@dnd-kit/core';
+import { useTranslations } from 'next-intl';
+import { ComingSoonBadge } from './ComingSoon';
+import { isComingSoonVariant } from '@/components/widgets/v2/touchEngageStatus';
 import '@/components/widgets/variants-register'; // boot-time registration
 import {
   listVariants,
@@ -62,7 +65,7 @@ import { WidgetErrorBoundary } from '@/components/widgets/WidgetErrorBoundary';
 import { resolveDropSize } from './drop-sizes';
 import { openMediaPicker } from './media-sizing';
 import {
-  WIDGET_CATEGORIES, OTHER_CATEGORY, categoryForType,
+  WIDGET_CATEGORIES, OTHER_CATEGORY, COMING_SOON_CATEGORY, categoryForVariant,
   friendlyTypeLabel, friendlyVariantName,
   deriveStyleOptions, derivePlaceOptions, matchesStyle, matchesPlace,
   curatedFlagships, CURATED_LIMIT,
@@ -263,6 +266,12 @@ export function VariantPicker({ replaceZoneId }: VariantPickerProps = {}) {
     setReplaceMode(!!replaceZoneId && replaceZoneId === selected?.id);
   }, [selected?.id, replaceZoneId]);
 
+  // The "Coming soon" row's title is the one row label written in the
+  // operator's language (touchEngage.comingSoonRow); the rest are catalog text.
+  const tEngage = useTranslations('touchEngage');
+  const catLabel = (c?: { id: string; label: string }) =>
+    !c ? '' : c.id === COMING_SOON_CATEGORY.id ? tEngage('comingSoonRow') : c.label;
+
   // Everything this tenant is allowed to see, before any operator filter.
   const visible = useMemo(
     () => listVariants().filter(v => variantVisibleForVertical(v, tenantCopy.vertical)),
@@ -272,7 +281,7 @@ export function VariantPicker({ replaceZoneId }: VariantPickerProps = {}) {
   // Faceted filters (owner 2026-10-12): each axis only offers values that
   // still have widgets given the OTHER axes, so no option can lead to
   // "Nothing matches". The current value always stays listed.
-  const inCategory = (v: WidgetVariant) => category === 'ALL' || categoryForType(String(v.widgetType)) === category;
+  const inCategory = (v: WidgetVariant) => category === 'ALL' || categoryForVariant(v) === category;
   const inStyle = (v: WidgetVariant) => style === 'ALL' || matchesStyle(v, style);
   const inPlace = (v: WidgetVariant) => place === 'ALL' || matchesPlace(v, place);
   const styleOptions = useMemo(() => {
@@ -287,7 +296,7 @@ export function VariantPicker({ replaceZoneId }: VariantPickerProps = {}) {
   }, [visible, category, style, place]);
   const categoryIdsWithItems = useMemo(() => {
     const ids = new Set<string>();
-    for (const v of visible) if (inStyle(v) && inPlace(v)) ids.add(categoryForType(String(v.widgetType)));
+    for (const v of visible) if (inStyle(v) && inPlace(v)) ids.add(categoryForVariant(v));
     return ids;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, style, place]);
@@ -310,7 +319,7 @@ export function VariantPicker({ replaceZoneId }: VariantPickerProps = {}) {
   const results = useMemo(() => {
     let list = visible;
     if (typeFilter) list = list.filter(v => v.widgetType === typeFilter);
-    if (category !== 'ALL') list = list.filter(v => categoryForType(String(v.widgetType)) === category);
+    if (category !== 'ALL') list = list.filter(v => categoryForVariant(v) === category);
     if (style !== 'ALL') list = list.filter(v => matchesStyle(v, style));
     if (place !== 'ALL') list = list.filter(v => matchesPlace(v, place));
     if (isK12 && level !== 'ALL') {
@@ -344,11 +353,11 @@ export function VariantPicker({ replaceZoneId }: VariantPickerProps = {}) {
   const rows = useMemo(() => {
     const buckets = new Map<string, WidgetVariant[]>();
     for (const v of visible) {
-      const cid = categoryForType(String(v.widgetType));
+      const cid = categoryForVariant(v);
       const arr = buckets.get(cid);
       if (arr) arr.push(v); else buckets.set(cid, [v]);
     }
-    const ordered = [...WIDGET_CATEGORIES, OTHER_CATEGORY]
+    const ordered = [...WIDGET_CATEGORIES, COMING_SOON_CATEGORY, OTHER_CATEGORY]
       .map(c => ({ cat: c, items: orderWidgetVariants(buckets.get(c.id) || []) }))
       .filter(r => r.items.length > 0);
     return ordered;
@@ -437,7 +446,7 @@ export function VariantPicker({ replaceZoneId }: VariantPickerProps = {}) {
               label="Category"
               value={category}
               onChange={(v) => { setCategory(v); setTypeFilter(null); }}
-              options={rows.filter(r => r.cat.id === category || categoryIdsWithItems.has(r.cat.id)).map(r => ({ id: r.cat.id, label: r.cat.label }))}
+              options={rows.filter(r => r.cat.id === category || categoryIdsWithItems.has(r.cat.id)).map(r => ({ id: r.cat.id, label: catLabel(r.cat) }))}
               allLabel="Everything"
             />
             {styleOptions.length > 1 && (
@@ -497,7 +506,7 @@ export function VariantPicker({ replaceZoneId }: VariantPickerProps = {}) {
                 {typeFilter
                   ? `${friendlyTypeLabel(typeFilter)} styles`
                   : (category !== 'ALL'
-                      ? ([...WIDGET_CATEGORIES, OTHER_CATEGORY].find(c => c.id === category)?.label || 'Results')
+                      ? (catLabel([...WIDGET_CATEGORIES, COMING_SOON_CATEGORY, OTHER_CATEGORY].find(c => c.id === category)) || 'Results')
                       : 'Results')}
                 <span className="ml-1.5 font-medium text-slate-400">{results.length}</span>
               </h3>
@@ -562,8 +571,8 @@ export function VariantPicker({ replaceZoneId }: VariantPickerProps = {}) {
             {rows.map(({ cat, items }) => (
               <Section
                 key={cat.id}
-                title={cat.label}
-                blurb={cat.blurb}
+                title={catLabel(cat)}
+                blurb={cat.id === COMING_SOON_CATEGORY.id ? tEngage('comingSoonRowBlurb') : cat.blurb}
                 count={items.length}
                 onSeeAll={items.length > ROW_TILES ? () => { setCategory(cat.id); setFiltersOpen(false); } : undefined}
               >
@@ -781,6 +790,8 @@ function VariantTile({
     action === 'replace' ? `Replace “${zoneName}” with ${name}`
     : action === 'fill' ? `Add ${name} to your empty board`
     : `Add ${name}`;
+  const tEngage = useTranslations('touchEngage');
+  const comingSoon = isComingSoonVariant(variant.id);
 
   return (
     <div
@@ -789,7 +800,7 @@ function VariantTile({
       {...listeners}
       role="button"
       tabIndex={0}
-      aria-label={actionLabel}
+      aria-label={comingSoon ? `${actionLabel} (${tEngage('comingSoonBadge')})` : actionLabel}
       onClick={() => onPick(variant, action)}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(variant, action); } }}
       className={`group relative rounded-xl border-2 transition-all overflow-hidden bg-white shadow-sm hover:shadow-lg cursor-grab active:cursor-grabbing select-none flex flex-col focus:outline-none focus:ring-2 focus:ring-indigo-400 ${
@@ -811,6 +822,7 @@ function VariantTile({
           SCREAMING_SNAKE as decoration (PHOTO_OPS_CONTACT_SHEET renders
           "● CONTACT_SHEET"), so the no-raw-enum sweep excludes this subtree. */}
       <div className="relative w-full bg-slate-100 overflow-hidden" data-tile-preview style={{ aspectRatio: '16 / 10', fontSize: '14px' }}>
+        {comingSoon && <ComingSoonBadge />}
         <div className="absolute top-0 right-0 bottom-0 left-0 pointer-events-none">
           {/* One malformed thumbnail must not blank the whole widgets panel:
               without this boundary a single throwing tile crashes every tile

@@ -598,7 +598,10 @@ export class PlaylistsController {
             id: true, name: true, screenWidth: true, screenHeight: true, category: true,
             bgColor: true, bgGradient: true, bgImage: true,
             zones: { select: { id: true, widgetType: true, defaultConfig: true, x: true, y: true, width: true, height: true, zIndex: true, sceneId: true }, orderBy: { sortOrder: 'asc' } },
-            scenes: { select: { id: true }, orderBy: { sortOrder: 'asc' }, take: 1 },
+            // Every page's id, start flag and order (a few bytes each): the
+            // thumbnail draws the START page — the one marked default, not
+            // merely the first by order (2026-12-11).
+            scenes: { select: { id: true, isDefault: true, sortOrder: true }, orderBy: { sortOrder: 'asc' } },
           },
         },
         createdBy: { select: { id: true, email: true } },
@@ -669,7 +672,10 @@ export class PlaylistsController {
             id: true, name: true, screenWidth: true, screenHeight: true, category: true,
             bgColor: true, bgGradient: true, bgImage: true,
             zones: { select: { id: true, widgetType: true, defaultConfig: true, x: true, y: true, width: true, height: true, zIndex: true, sceneId: true }, orderBy: { sortOrder: 'asc' } },
-            scenes: { select: { id: true }, orderBy: { sortOrder: 'asc' }, take: 1 },
+            // Every page's id, start flag and order (a few bytes each): the
+            // thumbnail draws the START page — the one marked default, not
+            // merely the first by order (2026-12-11).
+            scenes: { select: { id: true, isDefault: true, sortOrder: true }, orderBy: { sortOrder: 'asc' } },
           },
         },
         createdBy: { select: { id: true, email: true } },

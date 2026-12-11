@@ -56,6 +56,7 @@ import {
   DEFAULT_CANVAS,
   orientationOfSize,
   selectCreatePresets,
+  touchAfterCategoryPick,
   type CreateDraft,
   type CreateOrientation,
   type PresetLike,
@@ -351,7 +352,12 @@ export function CreateTemplateFlow(props: CreateTemplateFlowProps) {
               <select
                 id="new-template-category"
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setCategory(next);
+                  // Touch Kiosks means a touch screen: answer the touch question for them.
+                  setTouch((was) => touchAfterCategoryPick(next, was));
+                }}
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400"
               >
                 {categoryOptions.map((c) => (
@@ -432,6 +438,14 @@ export function CreateTemplateFlow(props: CreateTemplateFlowProps) {
             className="w-44 rounded-lg border border-slate-200 bg-white py-2 pl-8 pr-3 text-[13px] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-400"
           />
         </div>
+      </div>
+
+      {/* 2026-12-11 — the other doors sit ABOVE the gallery. Below twelve
+          cards they were a scroll away at 1440 × 900, so "Start from blank"
+          (the way to build from scratch) was easy to miss altogether. */}
+      <div className="space-y-2 border-b border-slate-100 pb-4" data-create-doors="true">
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Start another way</p>
+        {secondaryDoors}
       </div>
 
       {!verticalKnown && (
@@ -531,10 +545,6 @@ export function CreateTemplateFlow(props: CreateTemplateFlowProps) {
         </>
       )}
 
-      <div className="space-y-2 border-t border-slate-100 pt-4">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Or start another way</p>
-        {secondaryDoors}
-      </div>
     </>
   );
 

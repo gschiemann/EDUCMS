@@ -12,8 +12,9 @@
  */
 
 import { NextIntlClientProvider, type AbstractIntlMessages } from 'next-intl';
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import en from './messages/en.json';
+import { onTouchBoardReset } from '@/lib/touch-board-reset';
 import {
   type AppLocale,
   DEFAULT_LOCALE,
@@ -53,7 +54,14 @@ const CATALOGS: Record<AppLocale, () => Promise<{ default: AbstractIntlMessages 
 const LocaleSwitchContext = createContext<{
   locale: AppLocale;
   setLocale: (l: AppLocale) => void;
-}>({ locale: DEFAULT_LOCALE, setLocale: () => {} });
+  /**
+   * A touch-board visitor's choice (the Language picker widget, 2026-12-11):
+   * switches in place WITHOUT writing the cookie, and goes back to the
+   * screen's own language when the player announces the visitor is gone
+   * (lib/touch-board-reset.ts — the idle return, or the board changing).
+   */
+  setVisitorLocale: (l: AppLocale) => void;
+}>({ locale: DEFAULT_LOCALE, setLocale: () => {}, setVisitorLocale: () => {} });
 
 /** Current locale + setter for the language switcher UI. */
 export function useLocaleSwitch() {
@@ -69,7 +77,13 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   // the swap is invisible today — but correct whenever formatting arrives.
   const [timeZone, setTimeZone] = useState('UTC');
 
+  // Only the latest language asked for may land: a slow catalog that arrives
+  // after a later switch (or after a touch-board reset put the screen's own
+  // language back) is dropped, so it can never leave the screen in a language
+  // nobody asked for last.
+  const applySeqRef = useRef(0);
   const apply = useCallback(async (l: AppLocale) => {
+    const seq = ++applySeqRef.current;
     let mod: { default: AbstractIntlMessages };
     try {
       mod = await CATALOGS[l]();
@@ -77,6 +91,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
       console.warn(`[i18n] could not load the ${l} catalog — staying on English:`, (e as Error)?.message);
       return;
     }
+    if (seq !== applySeqRef.current) return;
     setMessages(mod.default);
     setLocaleState(l);
     // Keep the document language honest for screen readers + font stacks
@@ -96,16 +111,37 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
     if (target !== DEFAULT_LOCALE) void apply(target);
   }, [apply]);
 
+  // The language the screen had before a visitor picked one; null = no
+  // visitor choice in effect.
+  const visitorBaseRef = useRef<AppLocale | null>(null);
+  const localeRef = useRef<AppLocale>(locale);
+  useEffect(() => { localeRef.current = locale; }, [locale]);
+
   const setLocale = useCallback(
     (l: AppLocale) => {
+      visitorBaseRef.current = null;
       writeLocaleCookie(l);
       void apply(l);
     },
     [apply],
   );
 
+  const setVisitorLocale = useCallback(
+    (l: AppLocale) => {
+      if (visitorBaseRef.current === null) visitorBaseRef.current = localeRef.current;
+      void apply(l);
+    },
+    [apply],
+  );
+  useEffect(() => onTouchBoardReset(() => {
+    const base = visitorBaseRef.current;
+    if (base === null) return;
+    visitorBaseRef.current = null;
+    void apply(base);
+  }), [apply]);
+
   return (
-    <LocaleSwitchContext.Provider value={{ locale, setLocale }}>
+    <LocaleSwitchContext.Provider value={{ locale, setLocale, setVisitorLocale }}>
       <NextIntlClientProvider locale={locale} messages={messages} timeZone={timeZone}>
         {children}
       </NextIntlClientProvider>

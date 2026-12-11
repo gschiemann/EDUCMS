@@ -68,7 +68,10 @@ export function usePages() {
         if (st.templateId !== templateId) return;
         if (!st.scenes.some((s) => s.id === made.id)) st.setScenes([...st.scenes, { ...made, isDefault: true }]);
         const loose = st.zones.filter((z) => !z.sceneId).map((z) => z.id);
-        if (loose.length) st.assignZonesToScene(loose, made.id, true);
+        // Not an edit (2026-12-11): no undo step, and a blank board stays
+        // "saved" — it used to ask "Leave without saving?" before the user
+        // had done anything, and the first Ctrl+Z took the placeholder off Home.
+        if (loose.length) st.adoptZonesIntoPage(loose, made.id);
         st.setActiveSceneId(made.id);
       } catch {
         homeRequested.delete(templateId); // "Add page" still works; try again next time

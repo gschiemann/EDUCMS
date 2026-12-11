@@ -2,8 +2,10 @@ import { create } from 'zustand';
 import type { Zone, HistoryEntry, TemplateScene, BoardMediaField } from './types';
 import { DEFAULT_GRID_SIZE, MIN_ZONE_SIZE, widgetLabel } from './constants';
 import { startPage, zonesAfterPageDelete } from './pages';
+import { placeInFreeSpace } from './free-space';
 import { resolveDropSize } from './drop-sizes';
 import { naturalMediaSize, type MediaDimensions } from './media-sizing';
+import { nameAfterEdit, nameFollowsLabel, nameForNewZone } from './zone-naming';
 
 const HISTORY_LIMIT = 50;
 
@@ -274,6 +276,13 @@ interface BuilderState {
    *  across every scene). Persists via the same updateZone path so the
    *  next zone-save flush picks it up. */
   assignZonesToScene(zoneIds: string[], sceneId: string | null, commit?: boolean): void;
+  /**
+   * Put zones on a page the builder just made for them (the Home page of a
+   * blank touch board). Not an edit: no history entry, and the dirty flag is
+   * left as it was — opening a blank board must not ask "Leave without
+   * saving?", and the first Ctrl+Z must not take the placeholder off Home.
+   */
+  adoptZonesIntoPage(zoneIds: string[], sceneId: string): void;
   /** Clear the dirty flag — only if `rev` (from editRev at save start) is still current. */
   markClean(rev?: number): void;
   /**
@@ -339,6 +348,17 @@ interface BuilderState {
    *  call (a new edit session) pushes its own fresh snapshot again. */
   endTransaction(): void;
   cancelTransaction(): void;
+}
+
+/**
+ * A Button's name follows its label until the operator renames it
+ * (zone-naming.ts). Keeps object identity when nothing changes, which the
+ * no-op checks in updateZones rely on.
+ */
+function withFollowedName(before: Zone, after: Zone): Zone {
+  if (after === before) return after;
+  const name = nameAfterEdit(before, after);
+  return name === after.name ? after : { ...after, name };
 }
 
 function snapshot(state: Pick<BuilderState, 'zones' | 'meta' | 'isTouchEnabled' | 'idleResetMs'>): HistoryEntry {
@@ -601,6 +621,7 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     const looksAuto =
       zone.widgetType === 'EMPTY' ||
       !zone.name ||
+      nameFollowsLabel(zone) ||
       new RegExp(`^${autoName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\d+$`).test(zone.name);
     const index = prev.zones.findIndex((z) => z.id === id) + 1;
     // 2026-12-02 — a button is not a full-screen thing. Filling the seeded
@@ -622,7 +643,7 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
             ...z,
             ...box,
             widgetType: canonical,
-            name: looksAuto ? `${widgetLabel(canonical)} ${index}` : z.name,
+            name: looksAuto ? nameForNewZone(canonical, { ...seedDefaultConfig(widgetType), ...(variantConfig || {}) }, index) : z.name,
             // The SAME seeds addZone uses, then the variant's own config, then
             // the variant id last so it can never be shadowed.
             defaultConfig: {
@@ -704,6 +725,16 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     const base: Partial<BuilderState> = { zones, isDirty: true, future: [] };
     if (commit) base.past = [...prev.past, snapshot(prev)].slice(-HISTORY_LIMIT);
     set(base as BuilderState);
+  },
+
+  adoptZonesIntoPage: (zoneIds, sceneId) => {
+    if (zoneIds.length === 0) return;
+    const ids = new Set(zoneIds);
+    const zones = get().zones.map((z) => (ids.has(z.id) ? { ...z, sceneId } : z));
+    // Also re-home the same zones in the undo history, so undoing a later
+    // edit never drops them back off the page (pages cannot be undone).
+    const rehome = (e: HistoryEntry): HistoryEntry => ({ ...e, zones: e.zones.map((z) => (ids.has(z.id) ? { ...z, sceneId } : z)) });
+    set({ zones, past: get().past.map(rehome), future: get().future.map(rehome) });
   },
 
   markClean: (rev) => {
@@ -854,10 +885,24 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
       x = Math.max(0, Math.min(100 - finalW, dropAt.x - finalW / 2));
       y = Math.max(0, Math.min(100 - finalH, dropAt.y - finalH / 2));
     }
+    // 2026-12-11 — no drop point (a palette click): the widget goes into the
+    // largest free rectangle on the page being edited that fits it, so it
+    // does not land on top of one already there. The row-by-row placement
+    // above is kept for a page with no room left. The placeholder (EMPTY) is
+    // not an obstacle: it is a slot meant to be covered.
+    if (!dropAt) {
+      const onPage = activeSceneId
+        ? zones.filter((z) => !z.sceneId || z.sceneId === activeSceneId)
+        : zones;
+      const spot = placeInFreeSpace(onPage.filter((z) => z.widgetType !== 'EMPTY'), finalW, finalH);
+      if (spot) { x = spot.x; y = spot.y; }
+    }
 
     const next: Zone = clampZone({
       id,
-      name: `${widgetLabel(widgetType)} ${zones.length + 1}`,
+      // A Button is named after its label ("Lunch menu"), every other widget
+      // "<Type> <n>" as before — see zone-naming.ts.
+      name: nameForNewZone(canonical, seedDefaultConfig(widgetType), zones.length + 1),
       widgetType: canonical,
       x,
       y,
@@ -995,7 +1040,7 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
 
   updateZone: (id, patch, commit = false) => {
     const prev = get();
-    const zones = prev.zones.map(z => z.id === id ? clampZone({ ...z, ...patch }) : z);
+    const zones = prev.zones.map(z => z.id === id ? withFollowedName(z, clampZone({ ...z, ...patch })) : z);
     const base: Partial<BuilderState> = { zones, isDirty: true, future: [] };
     // A2 — a commit=true call inside an already-open transaction (e.g. a
     // continuous typing burst — the field called beginTransaction() once
@@ -1021,7 +1066,7 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
   updateZones: (ids, patcher, commit = false) => {
     const prev = get();
     const idSet = new Set(ids);
-    const zones = prev.zones.map(z => idSet.has(z.id) ? applyBulkPatch(z, patcher(z)) : z);
+    const zones = prev.zones.map(z => idSet.has(z.id) ? withFollowedName(z, applyBulkPatch(z, patcher(z))) : z);
     // M0-7 — a bulk edit that changed NOTHING (every targeted zone was
     // locked and the patch was pure geometry) must not dirty the template,
     // burn a history slot, or clear the redo stack. applyBulkPatch returns

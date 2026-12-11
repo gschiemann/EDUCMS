@@ -32,6 +32,9 @@ import { CompanyScreenAtlas } from '@/components/screens/CompanyScreenAtlas';
 import { LocationFilter } from '@/components/screens/LocationFilter';
 import { ScreenLocationAtlas } from '@/components/screens/ScreenLocationAtlas';
 import { ReturnToFleetBanner } from '@/components/screens/ReturnToFleetBanner';
+import { PairReturnBanner } from '@/components/screens/PairReturnBanner';
+import { PAIR_PARAM, RETURN_PARAM, goBackAfterPair, safeReturnTo } from '@/lib/pair-return';
+import { useParams } from 'next/navigation';
 import { ScreenPinPrompt } from '@/components/screens/ScreenPinPrompt';
 import { ScreenLocationModal } from '@/components/screens/ScreenLocationModal';
 import type { DisplayScheduleTargetRef } from '@/components/screens/DisplayScheduleModal';
@@ -218,6 +221,31 @@ export default function ScreensPage() {
   const [pairError, setPairError] = useState('');
   // 2026-10-11 — a billing limit on pairing (full plan / trial) gets a one-tap fix inline.
   const [pairBillingError, setPairBillingError] = useState<PairBillingError | null>(null);
+  // 2026-12-11 — arrived from "Put on a screen" with no screen paired
+  // (lib/pair-return.ts): open the pair dialog, and go back to finish once a
+  // screen is paired. Read once from the URL on mount; only a same-location
+  // path is honoured.
+  const pageParams = useParams<{ schoolId?: string }>();
+  const [pairReturnTo, setPairReturnTo] = useState<string | null>(null);
+  const [pairRequested, setPairRequested] = useState(false);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const q = new URLSearchParams(window.location.search);
+    const back = safeReturnTo(q.get(RETURN_PARAM), pageParams?.schoolId || '');
+    if (back) setPairReturnTo(back);
+    if (q.get(PAIR_PARAM) === '1') setPairRequested(true);
+    // Once, on arrival — a later param change is not a new arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // The pair dialog opens only for a role that can pair here (the same gate
+  // as the page's own Pair buttons): a CONTRIBUTOR who followed the link
+  // gets the banner's way back, never a dialog the API answers with 403.
+  // Waits for the role to load; opens once.
+  useEffect(() => {
+    if (!pairRequested || !canControlDisplay || companyMode) return;
+    setPairRequested(false);
+    setShowPairModal(true);
+  }, [pairRequested, canControlDisplay, companyMode]);
   const [showQrForScan, setShowQrForScan] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
   useEffect(() => {
@@ -259,6 +287,7 @@ export default function ScreensPage() {
       setPairCode('');
       setPairName('');
       setPairGroupId('');
+      if (pairReturnTo) { goBackAfterPair(pairReturnTo); return; }
       refetchAll();
     } catch (e: any) {
       if (isPairBillingError(e)) setPairBillingError({ code: e.code, body: e.body });
@@ -287,6 +316,7 @@ export default function ScreensPage() {
     <>
       {/* Child location → one click back up to the parent's fleet view. */}
       <ReturnToFleetBanner />
+      {pairReturnTo && <PairReturnBanner returnTo={pairReturnTo} canPair={canControlDisplay && !companyMode} />}
       {/* 2026-12-05 — no screen PIN set: ask an org admin to set one. */}
       <ScreenPinPrompt />
 

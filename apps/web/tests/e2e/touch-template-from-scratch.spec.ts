@@ -1374,4 +1374,47 @@ test.describe('a basic user builds a touch template from scratch', () => {
     await page.waitForTimeout(1_000);
     await expect(page.getByText(/You have unsaved changes/)).toHaveCount(0);
   });
+
+  test('at 1440 × 900 the bottom bar stays ONE row with a Text widget or a Button selected (2026-12-11)', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const s = newServer();
+    seed(s, {
+      touch: true,
+      scenes: [{ id: 'scene-home', name: 'Home' }],
+      zones: [
+        { id: 'z-title', widgetType: 'TEXT', sceneId: 'scene-home', x: 5, y: 5, width: 60, height: 15, defaultConfig: { content: 'Hello', fontSize: 48 } },
+        { id: 'z-btn', name: 'Lunch', widgetType: 'TOUCH_BUTTON', sceneId: 'scene-home', x: 5, y: 50, width: 40, height: 10, defaultConfig: { label: 'Lunch' } },
+      ],
+    });
+    await mockApi(page, s);
+    await openBuilder(page);
+    const bar = page.locator('[data-builder-bottom-bar]');
+    const rows = async () => bar.evaluate((el) => {
+      const tops = new Set<number>();
+      for (const c of Array.from(el.children) as HTMLElement[]) {
+        const r = c.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) tops.add(Math.round((r.top + r.bottom) / 2 / 8));
+      }
+      return tops.size;
+    });
+    // A Text box: its style controls, rotation and the layer actions, on one row.
+    await canvas(page).locator('[data-zone-id="z-title"]').click();
+    await expect(bar.getByRole('button', { name: /^Duplicate/ })).toBeVisible();
+    expect(await rows(), 'bar rows with a Text box selected').toBe(1);
+    // A Button's label: a dozen field controls, so rotation and the layer
+    // actions move behind "More" — still one row, and one click away.
+    await canvas(page).locator('[data-zone-id="z-btn"] [data-field="label"]').click();
+    await expect(bar.locator('[aria-label="Text background color"]')).toBeVisible();
+    expect(await rows(), 'bar rows with a Button label selected').toBe(1);
+    await bar.getByRole('button', { name: 'Rotate, order and delete' }).click();
+    await expect(page.locator('[data-builder-arrange-options]').getByRole('button', { name: /^Duplicate/ })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-builder-arrange-options]')).toHaveCount(0);
+    // The view controls are one click away, and Escape closes them.
+    await canvas(page).locator('[data-zone-id="z-title"]').click();
+    await bar.getByRole('button', { name: 'View and zoom' }).click();
+    await expect(page.locator('[data-builder-view-options]').getByRole('button', { name: 'Show grid' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-builder-view-options]')).toHaveCount(0);
+  });
 });

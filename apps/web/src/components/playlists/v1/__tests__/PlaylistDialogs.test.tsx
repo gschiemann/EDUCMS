@@ -70,6 +70,7 @@ describe('AddScreensDialog', () => {
   });
 
   it('with no screens paired at all it says so and points at pairing, instead of "already plays on every screen"', () => {
+    window.history.replaceState(null, '', '/lincoln/playlists/p1');
     render(
       <AddScreensDialog
         open
@@ -83,7 +84,13 @@ describe('AddScreensDialog', () => {
       />,
     );
     expect(rtl.getByText('You have no screens yet')).toBeInTheDocument();
-    expect(rtl.getByRole('link', { name: 'Pair a screen' })).toHaveAttribute('href', expect.stringMatching(/\/screens$/));
+    // 2026-12-11 — the link opens pairing AND says where to come back to: this
+    // playlist, with the screen picker open (lib/pair-return.ts).
+    const href = rtl.getByRole('link', { name: 'Pair a screen' }).getAttribute('href') || '';
+    const url = new URL(href, 'https://app.example');
+    expect(url.pathname).toBe('/lincoln/screens');
+    expect(url.searchParams.get('pair')).toBe('1');
+    expect(url.searchParams.get('returnTo')).toBe('/lincoln/playlists/p1?addScreens=1');
     expect(rtl.queryByText(/already plays on every screen/)).toBeNull();
   });
 
