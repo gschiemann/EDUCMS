@@ -2285,34 +2285,64 @@ export default function ClassicPlaylistsPage({
         <div className="bg-white rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.04)] overflow-hidden min-h-[400px]">
           <div className="p-3 md:p-6">
             {tab === 'editor' && selectedPlaylist.template ? (
-              <div className="flex flex-col items-center justify-center py-12 text-center">
-                <div className="w-16 h-16 rounded-2xl bg-violet-100 flex items-center justify-center mb-4">
-                  <LayoutTemplate className="w-8 h-8 text-violet-500" />
+              // 2026-12-11 — a template playlist's content reads like a media
+              // item (Greg: it "shows just template"): the template's own
+              // saved artwork — the same PlaylistPreviewThumb the library card
+              // draws, hover runs it live — its name, shape, size and kind,
+              // and Edit. No grip, duration or trash: a template is the WHOLE
+              // playlist, not one slide in it — the player shows it alone and
+              // ignores items (player/page.tsx, `templateWinner`), so those
+              // controls would promise behaviour no screen has.
+              <div className="flex flex-col">
+                <div className="bg-white rounded-2xl border border-slate-100 overflow-hidden" data-testid="template-content-item">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 md:p-3.5">
+                    <div className="w-full sm:w-48 shrink-0" title={t('playlistsPage.templatePreviewTitle')}>
+                      <PlaylistPreviewThumb playlist={selectedPlaylist} templateLookup={templateLookup} size="tile" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <LayoutTemplate className="w-4 h-4 text-violet-500 shrink-0" aria-hidden />
+                        <p className="text-sm font-semibold text-slate-800 truncate" title={selectedPlaylist.template.name}>{selectedPlaylist.template.name}</p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                        <StatusPill tone="brand" className="uppercase tracking-wider">{t('playlistsPage.templateItemKind')}</StatusPill>
+                        <StatusPill tone="neutral">
+                          {(selectedPlaylist.template.screenHeight || 1080) > (selectedPlaylist.template.screenWidth || 1920)
+                            ? t('playlistsPage.v2.portrait')
+                            : t('playlistsPage.v2.landscape')}
+                        </StatusPill>
+                        <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+                          {selectedPlaylist.template.screenWidth || 1920}×{selectedPlaylist.template.screenHeight || 1080}
+                        </span>
+                        {selectedPlaylist.template.category && (
+                          <StatusPill tone="info" className="uppercase tracking-wider">{selectedPlaylist.template.category}</StatusPill>
+                        )}
+                        {selectedPlaylist.template.isTouchEnabled && (
+                          <StatusPill tone="neutral">{t('playlistsPage.templateItemTouch')}</StatusPill>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1.5 leading-snug">{t('playlistsPage.templateItemPlaysAlone')}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        // 2026-05-26 — was navigating to /templates?edit=<id>
+                        // (the templates LIST page, which ignored the query
+                        // param) instead of the actual builder route. Operator:
+                        // "when i click on a playlist and open up the editor
+                        // and hit edit template, it takes me to the main template
+                        // page and not into the template i just clicked edit on."
+                        // The builder route is /[schoolId]/templates/builder/[id].
+                        const schoolSlug = window.location.pathname.split('/')[1] || '';
+                        window.location.href = `/${schoolSlug}/templates/builder/${selectedPlaylist.template.id}`;
+                      }}
+                      className="self-start sm:self-center shrink-0 min-h-11 sm:min-h-9 px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <Pencil className="w-3.5 h-3.5" aria-hidden /> {t('playlistsPage.templateEdit')}
+                    </button>
+                  </div>
                 </div>
-                <h3 className="text-base font-bold text-slate-700">{selectedPlaylist.template.name}</h3>
-                <p className="text-xs text-slate-400 mt-1 mb-1">Template-based layout · {selectedPlaylist.template.screenWidth}x{selectedPlaylist.template.screenHeight}</p>
-                <StatusPill tone="brand" className="uppercase tracking-wider mb-6">
-                  {selectedPlaylist.template.category}
-                </StatusPill>
-                <p className="text-xs text-slate-400 max-w-sm mb-6">
-                  {t('playlistsPage.templateLayoutHelp')}
-                </p>
-                <button
-                  onClick={() => {
-                    // 2026-05-26 — was navigating to /templates?edit=<id>
-                    // (the templates LIST page, which ignored the query
-                    // param) instead of the actual builder route. Operator:
-                    // "when i click on a playlist and open up the editor
-                    // and hit edit template, it takes me to the main template
-                    // page and not into the template i just clicked edit on."
-                    // The builder route is /[schoolId]/templates/builder/[id].
-                    const schoolSlug = window.location.pathname.split('/')[1] || '';
-                    window.location.href = `/${schoolSlug}/templates/builder/${selectedPlaylist.template.id}`;
-                  }}
-                  className="px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors"
-                >
-                  <Pencil className="w-3.5 h-3.5" /> Edit Template
-                </button>
+                <p className="text-xs text-slate-400 mt-3 px-1">{t('playlistsPage.templateLayoutHelp')}</p>
               </div>
             ) : tab === 'editor' ? (
               localItems.length > 0 ? (

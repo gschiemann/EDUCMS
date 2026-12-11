@@ -1,0 +1,75 @@
+# Owner requests — the open ledger
+
+One line per thing the owner asked for, and where it stands. **Every session reads this first**, adds each new owner request the moment it is made, and updates statuses in the same pull request that changes them. An item leaves "open" only with evidence: a merged PR plus a deploy whose `/api/v1/health` `commit` is at or after the merge, or a screenshot. "Built" without that evidence is **unverified**. Never delete a row; mark it.
+
+Status words: **open** (nobody on it) · **building** (an agent is on it; branch named) · **in PR** · **live** (merged and deployed, verified) · **owed** (needs the owner or a bench screen) · **decided-no** (with the owner's words).
+
+## Content and assets
+
+| Asked | Item | Status |
+|---|---|---|
+| 2026-12-11 | Upload a .zip and have it unpacked into assets (browser unzip, caps, folders) | building — `claude/zip-upload` |
+| 2026-12-11 | Some previews don't load after a multi-file upload (≈1 in 10; fine after refresh) | building — `claude/assets-upload-polish` |
+| 2026-12-11 | Uploads window never closes after uploads finish | building — `claude/assets-upload-polish` |
+| 2026-12-11 | Folders: most recently opened/touched first by default | building — `claude/assets-upload-polish` |
+| 2026-12-11 | Assets filters: landscape / portrait, images / video | building — `claude/assets-upload-polish` |
+| 2026-12-11 | URL content refresh: Never / 30 min / 2 h / 24 h (a solo URL never reloads today) | building — `claude/url-refresh-interval` |
+
+## Playlists
+
+| Asked | Item | Status |
+|---|---|---|
+| 2026-12-11 | Set image transitions while creating a playlist (never for video) | in PR — `claude/playlist-create-polish` |
+| 2026-12-11 | Template content shows a real preview and info | in PR — `claude/playlist-create-polish` |
+| 2026-12-11 | **Templates mixed into playlists as slides among images and videos, with reorder, timing, delete — "anything I want to do, I should be able to do there"** | building — `claude/playlist-template-items` |
+| 2026-12-11 | Playlist list sorted newest first | in PR — `claude/playlist-create-polish` |
+| 2026-12-11 | Attaching a schedule (publishing) should count as "newest" in that sort — schedules have no timestamp today | open |
+| 2026-12-11 | "Keep screens in sync" — save failures were silent; now warned | in PR — `claude/playlist-create-polish` |
+
+## Screens, the web player and the foldable LED
+
+| Asked | Item | Status |
+|---|---|---|
+| 2026-12-11 | Never see "Web player update available"; updates must just happen | building — `claude/web-player-update-quiet` |
+| 2026-12-11 | 7 screens stuck on old web builds for days/weeks (no time zone set; never idle) | building — `claude/web-player-update-quiet` |
+| 2026-12-11 | Restore trust: the code paints off the lit strip on LED posters; screen must confirm it shows | building — `claude/led-poster-trust-and-fold` (owner's go given) |
+| 2026-12-11 | Foldable LED: "Folded — two faces" canvas (same content both faces, back face upright, alerts on both) | building — `claude/led-poster-trust-and-fold` |
+| 2026-12-11 | Foldable LED: different content per face | open — large, life-safety CHANGE class |
+| 2026-12-11 | Too many screen settings — redesign per Fable's before/after mock-up | building — `claude/screen-drawer-redesign` |
+| 2026-12-11 | "Clear update quarantine" shown on every screen — hide unless one is held back | building — `claude/screen-drawer-redesign` |
+| 2026-12-11 | The Foldable LED itself: press Refresh, then Show code; after trust, push the APK (expect a tap on the panel) | owed — owner at the screen |
+
+## Branding and sign-in
+
+| Asked | Item | Status |
+|---|---|---|
+| 2026-12-11 | A scan rebrands the name and tagline too | live — #429 (deploy unverified at time of writing) |
+| 2026-12-11 | Name and tagline optional; blank means nothing on screens | in PR — `claude/branding-optional-name-tagline` |
+| 2026-12-11 | Kodak tenant still shows Herbalife branding | owed — rescan after #429 |
+| 2026-12-11 | The scanned ACCENT colour is used nowhere in the dashboard — apply primary and accent across the whole tenant UI so it feels like the customer's own website | open |
+| 2026-12-11 | Logo-only brand: React widgets (LOGO v2, hallway) still show the name; menu-board scripts keep an empty box; boards change only after "Apply to templates" | open — follow-ups to `claude/branding-optional-name-tagline` |
+| 2026-12-11 | Sign-in: email first, next page knows passkey vs password | merged — #432 (deploy unverified) |
+| 2026-12-11 | Settings: one navigation instead of an overview page plus a different menu | building — `claude/settings-one-navigation` (Fable) |
+
+## Touch kiosk
+
+| Asked | Item | Status |
+|---|---|---|
+| 2026-12-11 | Fix all touch issues | live — #426, #428 |
+| 2026-12-11 | Fix everything the design review flagged | merged — #430 (deploy unverified; bench drill owed) |
+| 2026-12-11 | "Larger text" removed (could not work without per-widget reflow) — a real version | open |
+| 2026-12-11 | Builder bottom bar on one row | building — `claude/builder-bar-one-row` |
+
+## Owed by the owner or a bench screen
+
+- Bench drill for #430 (non-default language + high contrast on, raise a drill, check the first frame and the all-clear).
+- Bench drill for the folded-poster canvas once it lands (alert on both faces).
+- Different-vendor review of the sign-in change, the trust-code acknowledgement and the alert-adjacent touch change.
+- Earlier decisions still open: alert-rule changes, Houston schedule, photo booth and visitor sign-in, `CUSTOMER_ALERT_EMAILS_MODE`, hardware qualification.
+
+## For the next session
+
+Paused on 2026-12-11 for a demo, with unpushed work in local worktrees (lost if the container is reclaimed — rebuild from this table): web player update status, screen drawer redesign, LED trust code and folded faces, URL refresh, zip upload, templates as slides, Settings one navigation, builder bottom bar.
+
+
+The branches above are open work. Each `building` branch ends in a pull request merged on green under the owner's standing approval ("merge everything as soon as it's green"); each agent writes its full report to `docs/handoffs/2026-12-11-<topic>.md` on its branch. Check `git ls-remote origin 'claude/*'` and the open pull requests against this table before starting anything new.

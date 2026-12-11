@@ -42,7 +42,11 @@ describe('pointerDownHidesStillThere', () => {
     expect(body).toContain("e.type !== 'pointerdown' || pointerDownHidesStillThere(e.target)");
     expect(src).toContain("window.addEventListener('pointerdown', onTouch, { passive: true });");
     // The notice hides itself on its own click, which swallows that click.
-    const notice = src.slice(src.indexOf('data-touch-still-there="true"') - 600, src.indexOf('data-touch-still-there="true"'));
-    expect(notice).toContain('onClick={(e) => { e.stopPropagation(); setStillThere(false); }}');
+    // (It moved to touchVisitNotices.tsx on 2026-12-11; the behaviour is
+    // rendered and tested in touchStillThereNotice.test.tsx.)
+    const notices = fs.readFileSync(path.join(__dirname, '..', 'touchVisitNotices.tsx'), 'utf8');
+    const notice = notices.slice(notices.indexOf('data-touch-still-there="true"') - 1200, notices.indexOf('data-touch-still-there="true"'));
+    expect(notice).toContain('onClick={(e) => { e.stopPropagation(); dismiss(); }}');
+    expect(src).toContain('onDismiss={() => setStillThere(false)}');
   });
 });

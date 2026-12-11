@@ -2,10 +2,14 @@
 /**
  * Accessibility tray — a touch widget that works on the glass (2026-12-11).
  *
- * Two toggles: larger text and high contrast. On a screen they apply to the
- * whole board (touch-board-prefs.ts) and switch off when the player announces
- * the visitor is gone (idle return, or the board changing). In the builder and
- * its preview a tap shows the setting in the tray only.
+ * One toggle: high contrast. On a screen it applies to the whole board
+ * (touch-board-prefs.ts) and switches off when the player announces the
+ * visitor is gone (idle return, an alert, or the board changing). In the
+ * builder and its preview a tap shows the setting in the tray only.
+ *
+ * "Larger text" was removed (see touch-board-prefs.ts for why it could not
+ * work); a board saved with `controls: ['largeText', …]` simply no longer
+ * shows it.
  *
  * Ships to Chromium-83 LED controllers: margins, not flex `gap`; no `inset`.
  */
@@ -19,11 +23,11 @@ import {
   type TouchBoardPrefs,
 } from './touch-board-prefs';
 
-export type A11yControl = 'largeText' | 'highContrast';
-export const A11Y_CONTROLS: A11yControl[] = ['largeText', 'highContrast'];
+export type A11yControl = 'highContrast';
+export const A11Y_CONTROLS: A11yControl[] = ['highContrast'];
 
 export interface AccessibilityTrayTouchCfg extends BaseCfg {
-  /** Which toggles to offer. Unset = both. */
+  /** Which toggles to offer. Unset = all that work. */
   controls?: string[];
 }
 
