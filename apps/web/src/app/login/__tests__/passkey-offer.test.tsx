@@ -66,7 +66,9 @@ import {
 // passwordless path it still keeps switch it on for their own tests.
 let mockPasswordlessPasskey = false;
 jest.mock('@/lib/passkey-sign-in-mode', () => ({
-  get PASSWORDLESS_PASSKEY_SIGN_IN() { return mockPasswordlessPasskey; },
+  get PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS() { return mockPasswordlessPasskey; },
+  // As shipped. The passkey step it adds is covered by passkey-first-step.test.tsx.
+  PASSKEY_FIRST_ON_KNOWN_DEVICE: true,
 }));
 const withPasswordlessPasskey = () => {
   beforeEach(() => { mockPasswordlessPasskey = true; });

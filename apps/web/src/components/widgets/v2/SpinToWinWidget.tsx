@@ -2,9 +2,10 @@
 /**
  * Spin-to-Win — a prize wheel with the operator's own segments. A tap spins
  * it (a CSS transition, so it runs on Chromium 83), it stops on a segment
- * picked up front, the prize is shown and counted on this screen (the Quick
- * Poll tally path, see touchTally.ts), and the wheel is ready for the next
- * person.
+ * picked up front, the prize is shown, and after a short cool-down the wheel
+ * is ready for the next person. The prize is added to a tally held in this
+ * page's memory (touchTally.ts), but nothing reads it yet: spins are not
+ * stored or reported, and the editor help says so.
  *
  * The stopping segment is chosen BEFORE the animation by `planSpin`, and the
  * rotation is computed to land that segment's middle under the pointer, so
@@ -18,6 +19,7 @@ import { useTranslations } from 'next-intl';
 import { resolveStyle, frameStyle } from './_shared/styleSystem';
 import type { BaseCfg, WidgetProps } from './_shared/types';
 import { recordTally } from './touchTally';
+import { onTouchBoardReset } from '@/lib/touch-board-reset';
 
 function px(z: number, f: number): number { return Math.max(8, Math.round(z * f)); }
 
@@ -26,8 +28,13 @@ export interface SpinToWinCfg extends BaseCfg {
   prizes?: SpinPrize[];
   intro?: string;
   title?: string;
+  /** Seconds after a result before the wheel can spin again (0–30,
+   *  default SPIN_DEFAULT_COOLDOWN_SEC). Stops a crowd re-spinning
+   *  before the winner has read the prize. */
+  cooldownSec?: number;
   _thumb?: boolean;
-  // Older boards carry these; nothing reads them.
+  // Older boards carry these; nothing reads them (cooldownHrs is not
+  // cooldownSec: it was a per-person lockout that never shipped).
   lockoutMethod?: string;
   cooldownHrs?: number;
   qrFollowUp?: boolean;
@@ -39,6 +46,15 @@ export const SPIN_MAX_SEGMENTS = 8;
 export const SPIN_MS = 4000;
 /** How long the prize stays up before the wheel is ready again, in ms. */
 export const SPIN_RESULT_MS = 8000;
+/** Default seconds after a result before the next spin. */
+export const SPIN_DEFAULT_COOLDOWN_SEC = 3;
+
+/** The cool-down in ms: 0–30 s; anything unusable is the default. */
+export function spinCooldownMs(cfg: Pick<SpinToWinCfg, 'cooldownSec'>): number {
+  const n = typeof cfg.cooldownSec === 'number' ? cfg.cooldownSec : Number.NaN;
+  const sec = Number.isFinite(n) && n >= 0 ? Math.min(30, n) : SPIN_DEFAULT_COOLDOWN_SEC;
+  return Math.round(sec * 1000);
+}
 
 export const SPIN_SAMPLE_COLORS = ['#dc2626', '#f59e0b', '#a3a3a3', '#22c55e', '#3955d1', '#7c3aed', '#0ea5e9', '#ca8a04'];
 
@@ -97,23 +113,47 @@ export function SpinToWinWidget({ config, live = true, height = 480 }: WidgetPro
   const [phase, setPhase] = useState<Phase>('idle');
   const [rotation, setRotation] = useState(0);
   const [won, setWon] = useState<number | null>(null);
+  const [coolingDown, setCoolingDown] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  const coolTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearTimers = () => {
+    if (timer.current) clearTimeout(timer.current);
+    if (coolTimer.current) clearTimeout(coolTimer.current);
+    timer.current = null;
+    coolTimer.current = null;
+  };
+  useEffect(() => clearTimers, []);
+  // The visitor is gone (idle return, the board changing): drop any spin in
+  // flight so the next visitor finds a wheel that spins. The player also
+  // remounts every zone on the idle return; this covers any surface that
+  // does not.
+  useEffect(() => onTouchBoardReset(() => {
+    clearTimers();
+    setPhase('idle');
+    setWon(null);
+    setCoolingDown(false);
+  }), []);
+  const cooldown = spinCooldownMs(c);
 
   const spin = () => {
-    if (!interactive || phase === 'spinning') return;
+    if (!interactive || phase === 'spinning' || coolingDown) return;
     const plan = planSpin(prizes.length, spinRandom(), rotation);
     setRotation(plan.rotation);
     setPhase('spinning');
     setWon(null);
-    if (timer.current) clearTimeout(timer.current);
+    clearTimers();
     timer.current = setTimeout(() => {
       recordTally(spinTallyKey(prizes), prizes[plan.index].label);
       setWon(plan.index);
       setPhase('result');
+      if (cooldown > 0) {
+        setCoolingDown(true);
+        coolTimer.current = setTimeout(() => { coolTimer.current = null; setCoolingDown(false); }, cooldown);
+      }
       timer.current = setTimeout(() => { timer.current = null; setPhase('idle'); setWon(null); }, SPIN_RESULT_MS);
     }, SPIN_MS);
   };
+  const locked = phase === 'spinning' || coolingDown;
 
   return (
     <div style={frameStyle(r)}>
@@ -175,12 +215,12 @@ export function SpinToWinWidget({ config, live = true, height = 480 }: WidgetPro
             type="button"
             data-testid="spin-button"
             tabIndex={interactive ? 0 : -1}
-            disabled={phase === 'spinning'}
+            disabled={locked}
             onClick={spin}
             style={{
               marginTop: px(height, 0.0278), background: '#dc2626', color: '#fff', border: 0, borderRadius: px(height, 0.0167),
               padding: `${px(height, 0.0278)}px ${px(height, 0.055)}px`, fontWeight: 800, fontSize: px(height, 0.044),
-              minHeight: 44, cursor: interactive ? 'pointer' : 'default', opacity: phase === 'spinning' ? 0.6 : 1,
+              minHeight: 44, cursor: interactive && !locked ? 'pointer' : 'default', opacity: locked ? 0.6 : 1,
             }}
           >{phase === 'result' ? t('spinAgain') : t('spinButton')}</button>
         </div>
