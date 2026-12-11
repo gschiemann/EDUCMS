@@ -14,6 +14,7 @@ import { useParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { MediaSourcePicker } from './MediaSourcePicker';
 import { DirectoryBoardEditor } from './DirectoryBoardEditor';
+import { TouchEngageEditor, TOUCH_ENGAGE_EDITOR_VARIANTS } from './TouchEngageEditors';
 import { TouchPropertyEditor } from './TouchPropertyEditor';
 import { ToastItemBindingsPanel } from './ToastItemBindingsPanel';
 import { inlineBoardSlots, PosBoundBoardPanel, PosSlotFieldChip } from './PosBoundBoardPanel';
@@ -4627,6 +4628,14 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // qr variants get text inputs.
       let normalizedVariant = String(cfg.variant || 'hotspot').toLowerCase();
       if (normalizedVariant.startsWith('touch-')) normalizedVariant = normalizedVariant.slice('touch-'.length);
+
+      // 2026-12-11 — the touch widgets that work on the glass (Directory
+      // search, Language picker, Accessibility tray, Floor map) have their
+      // own content editors; the icon / button colours below are not theirs.
+      if (TOUCH_ENGAGE_EDITOR_VARIANTS.has(normalizedVariant)) {
+        fields.push(<TouchEngageEditor key="touch-engage" variant={normalizedVariant} cfg={cfg} setField={setField} pageOptions={sortPages(pagesForButtons || []).map((p) => [p.id, p.name] as [string, string])} controls={{ List: ListItemsEditor, Asset: AssetPickerField }} />);
+        break;
+      }
 
       // Hotspot is invisible — no color/label knobs make sense.
       if (normalizedVariant === 'hotspot' || normalizedVariant === '') {

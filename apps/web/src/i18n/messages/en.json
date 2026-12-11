@@ -9735,5 +9735,65 @@
     "keepWaiting": "Keep waiting",
     "retryNow": "Retry now",
     "backHint": "Remote: press Back for screen options"
+  },
+  "touchWidgets": {
+    "directory": {
+      "heading": "Find someone",
+      "findWhat": "Find a {what}",
+      "searchPlaceholder": "Search by name",
+      "all": "All",
+      "matches": "{count, plural, =0 {No matches} one {# match} other {# matches}}",
+      "directions": "Directions",
+      "open": "Open",
+      "close": "Close",
+      "done": "Done",
+      "clear": "Clear",
+      "sample": "Sample entries. Add yours in Properties.",
+      "searchAria": "Search by name. Opens the keyboard."
+    },
+    "language": {
+      "heading": "Choose your language",
+      "sub": "Tap your language"
+    },
+    "a11y": {
+      "eyebrow": "Accessibility",
+      "heading": "Make this easier to read",
+      "sub": "These changes only affect this screen and switch off when you leave.",
+      "largeText": "Larger text",
+      "highContrast": "High contrast",
+      "on": "On",
+      "off": "Off"
+    },
+    "floorMap": {
+      "noImage": "Pick a map image in Properties",
+      "opensPage": "Tap to open"
+    },
+    "editor": {
+      "heading": "Heading",
+      "directoryHeadingPlaceholder": "Find someone",
+      "entries": "People and places",
+      "entryNoun": "entry",
+      "entriesHelp": "Each row is one name on the screen. Departments become the filter buttons. A tap opens the page you choose, or shows the directions.",
+      "name": "Name",
+      "department": "Department",
+      "room": "Room or place",
+      "opensPage": "Opens page",
+      "directions": "Directions (shown when tapped)",
+      "opensNothing": "Nothing (show directions)",
+      "deletedPage": "A page that was deleted",
+      "languagesOffered": "Languages to offer",
+      "languagesHelp": "A visitor's tap switches this screen's widgets and the player's own words to that language. It goes back when the visitor leaves (no touch for the idle time) or the board changes.",
+      "languagesNoneWarning": "Pick at least one language, or the picker shows nothing.",
+      "a11yOffered": "Settings to offer",
+      "a11yHelp": "Larger text and high contrast apply to the whole board on this screen only, and switch off when the visitor leaves.",
+      "mapTitle": "Title",
+      "mapImage": "Map image",
+      "pins": "Pins",
+      "pinNoun": "pin",
+      "pinsHelp": "Each pin sits on the map: across and down are 0 to 100 percent from the top-left corner. A pin can open a page when tapped.",
+      "pinLabel": "Label",
+      "pinX": "Across (0 to 100)",
+      "pinY": "Down (0 to 100)"
+    }
   }
 }
