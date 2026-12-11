@@ -162,3 +162,91 @@ export function deriveBundleSkew(input: BundleSkewInput): BundleSkewVariant {
 
   return mine === deployed ? 'current' : 'stale';
 }
+
+// ═══════════════════════════════════════════════════════════════════
+// PENDING vs MISSED (2026-12-11)
+// ═══════════════════════════════════════════════════════════════════
+//
+// The owner, after a day of web deploys painted every row "Web player update
+// available": "I want to make sure our web player is auto-updating. I should
+// never even see the status that the player needs an update."
+//
+// He is right about the normal case, and production says so: every screen
+// that was running took yesterday's build in its own window (display-off
+// windows within minutes, 03:00 local for the rest — screen_events
+// `update-applied`, all converged). A newer build waiting for that window is
+// the auto-update WORKING. It is not a status.
+//
+// What still has to be visible is the opposite: a screen that has had its
+// chance and did not take it (the 2026-06-27 launch blocker was a panel stuck
+// on old code, which is why "silent" was rejected when this was last
+// discussed). So the question becomes per screen: how long ago was the build
+// it is running REPLACED? The build stamps that (scripts/build-info.cjs →
+// `/api/build-info?history=1`), keyed by the commit the screen reports.
+
+/** How long a replaced build may keep running before the screen has missed
+ *  its window. Every screen gets one nightly window per day (03:00–04:00 local
+ *  plus up to 20 min of jitter and a 10-minute boundary wait), so 24 h covers
+ *  the worst-placed deploy; 6 h more absorbs a convergence hold or a slow
+ *  first clock measurement without calling a healthy screen late. */
+export const UPDATE_MISSED_AFTER_MS = 30 * 60 * 60_000;
+
+export interface BundleHistory {
+  /** A commit older than the whole stamped window was replaced at or before this. */
+  olderThanMs: number | null;
+  /** Commit (12-char) in the stamped window → when its bundle was replaced
+   *  (ms), or null when it was not (it builds the current bundle). */
+  replacedAtMs: Map<string, number | null>;
+}
+
+/**
+ * Parse the build's `v1;<olderThanSec>;<sha>:<sec>,…` line. Anything else —
+ * null, an older format, garbage — is null: no history, no verdict.
+ */
+export function parseBundleHistory(raw: unknown): BundleHistory | null {
+  if (typeof raw !== 'string') return null;
+  const parts = raw.trim().split(';');
+  if (parts.length !== 3 || parts[0] !== 'v1') return null;
+  const older = parts[1] === '' ? null : Number(parts[1]);
+  if (older !== null && !(Number.isFinite(older) && older > 0)) return null;
+  const replacedAtMs = new Map<string, number | null>();
+  for (const entry of parts[2] ? parts[2].split(',') : []) {
+    const [sha, sec] = entry.split(':');
+    const id = normalizeSha(sha);
+    const t = Number(sec);
+    if (!id || !Number.isFinite(t) || t < 0) continue;
+    replacedAtMs.set(id, t === 0 ? null : t * 1000);
+  }
+  return { olderThanMs: older === null ? null : older * 1000, replacedAtMs };
+}
+
+/**
+ * When was the bundle built from `reportedSha` replaced? The stamped time when
+ * the commit is in the window (null if it builds the current bundle); the window's earliest bundle change when it is
+ * older than the whole window (it cannot have been replaced later than that);
+ * null when there is no history or no commit to look up — never a guess.
+ */
+export function bundleReplacedAtMs(history: BundleHistory | null | undefined, reportedSha: string | null | undefined): number | null {
+  if (!history) return null;
+  const sha = normalizeSha(reportedSha);
+  if (!sha) return null;
+  // In the window: its own answer, including "not replaced" (null).
+  if (history.replacedAtMs.has(sha)) return history.replacedAtMs.get(sha) ?? null;
+  return history.olderThanMs;
+}
+
+/**
+ * The instant this screen's build was replaced, when that is longer ago than
+ * `UPDATE_MISSED_AFTER_MS` — i.e. the screen has missed its update window.
+ * Null for every other case: current, unknown, offline, or replaced recently
+ * (still waiting for its window, which is the auto-update working).
+ */
+export function missedBundleUpdateSinceMs(
+  input: BundleSkewInput & { history?: BundleHistory | null },
+  now: number,
+): number | null {
+  if (deriveBundleSkew(input) !== 'stale') return null;
+  const at = bundleReplacedAtMs(input.history, input.reportedSha);
+  if (at == null || !Number.isFinite(now)) return null;
+  return now - at >= UPDATE_MISSED_AFTER_MS ? at : null;
+}

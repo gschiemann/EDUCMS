@@ -2482,6 +2482,14 @@ model Asset {
   //
   // Images do NOT use this column — a browser draws the file itself.
   posterUrl        String?        @map("poster_url")
+  // 2026-12-11 — how often a WEB-URL asset (mimeType 'text/html') reloads
+  // while it stays on screen, in minutes. NULL = never (today's behaviour:
+  // the page reloads only when its slide comes round again). The API accepts
+  // only 30, 120 or 1440 (`apps/api/src/assets/web-refresh.ts`); the manifest
+  // carries it as `web_refresh_minutes` on text/html items only, and the
+  // player floors it at 30 (`apps/web/src/app/player/webRefresh.ts`).
+  // Nullable + additive — every existing row stays NULL.
+  webRefreshMinutes Int?          @map("web_refresh_minutes")
   uploadedBy       User           @relation(fields: [uploadedByUserId], references: [id])
   tenant           Tenant         @relation(fields: [tenantId], references: [id])
   folder           AssetFolder?   @relation(fields: [folderId], references: [id])

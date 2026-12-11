@@ -1,4 +1,5 @@
 import { emergencyLayoutIsPortrait, emergencyLayoutOrientation } from './emergency-layout';
+import { manifestWebRefresh } from '../assets/web-refresh';
 import { emergencyPaintSchema, emergencyRenderEvidence, nativePaintedTransition, newEmergencyEvents, type EmergencyPaint } from './emergency-proof';
 import { nativeSharedVideoTarget, buildNativeSharedVideoDescriptor } from './native-shared-video';
 import { buildNativeVideoDescriptor, nativeVideoCandidate, nativeVideoEnrolled, nativeVideoWinner } from './native-video';
@@ -8403,6 +8404,11 @@ export class ScreensController {
         muted: typeof scheduleMute === 'boolean'
           ? scheduleMute
           : ((pi as any).muted ?? true),
+        // 2026-12-11 — how often a web page reloads while it stays on screen
+        // (Asset.webRefreshMinutes). Present ONLY on a text/html item with an
+        // interval set, so every other manifest serialises exactly as before.
+        // Never on the emergency branch, which builds its items above.
+        ...manifestWebRefresh(pi.asset as { mimeType?: string | null; webRefreshMinutes?: number | null }),
       })];})
     });
     });

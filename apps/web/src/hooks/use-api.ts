@@ -1749,7 +1749,7 @@ export function usePendingAssets(enabled: boolean = true) {
 export function useAddWebUrl() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: { url: string; name?: string; folderId?: string | null }) =>
+    mutationFn: (data: { url: string; name?: string; folderId?: string | null; webRefreshMinutes?: number | null }) =>
       apiFetch('/assets/url', { method: 'POST', body: JSON.stringify(data) }),
     onSuccess: () => invalidateAssetLibrary(qc),
   });
@@ -1947,6 +1947,33 @@ export function useUpdateAltText() {
       await qc.cancelQueries({ queryKey: ['assets'] });
       const prev = patchAssetCaches(qc, (assets) =>
         assets.map((a: any) => (a?.id === id ? { ...a, altText } : a)),
+      );
+      return { prev };
+    },
+    onError: (_e, _vars, ctx) => {
+      restoreAssetCaches(qc, ctx?.prev as any);
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ['assets'] }),
+  });
+}
+
+/**
+ * How often a web-URL asset reloads on screen (2026-12-11): null = never, else
+ * 30 / 120 / 1440 minutes (`PUT /assets/:id/web-refresh`). Optimistic, like
+ * the alt-text edit; the server's answer is the truth on settle.
+ */
+export function useUpdateWebRefresh() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, webRefreshMinutes }: { id: string; webRefreshMinutes: number | null }) =>
+      apiFetch(`/assets/${id}/web-refresh`, {
+        method: 'PUT',
+        body: JSON.stringify({ webRefreshMinutes }),
+      }),
+    onMutate: async ({ id, webRefreshMinutes }) => {
+      await qc.cancelQueries({ queryKey: ['assets'] });
+      const prev = patchAssetCaches(qc, (assets) =>
+        assets.map((a: any) => (a?.id === id ? { ...a, webRefreshMinutes } : a)),
       );
       return { prev };
     },

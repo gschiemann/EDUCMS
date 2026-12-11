@@ -28,7 +28,7 @@
  */
 
 import { deriveRenderTrustGrade } from '@/components/screens/renderTrust';
-import { deriveBundleSkew } from '@/components/screens/bundleSkew';
+import { deriveBundleSkew, missedBundleUpdateSinceMs, type BundleHistory } from '@/components/screens/bundleSkew';
 import {
   buildDistrictRollup,
   compareScorecards,
@@ -381,7 +381,14 @@ export type MapScreenState = 'offline' | 'no-picture' | 'behind' | 'syncing' | '
 
 export interface MapScreenGrade {
   state: MapScreenState;
-  /** Running the previous web player — content plays, it updates itself. */
+  /**
+   * Running a web player build that was REPLACED longer ago than its update
+   * window allows (2026-12-11, `missedBundleUpdateSinceMs`) — it has missed
+   * the automatic update. NOT set for a screen whose newer build is merely
+   * waiting for tonight's window: that is the auto-update working, and the
+   * owner should never see it ("I should never even see the status that the
+   * player needs an update"). False whenever the caller has no build history.
+   */
   appUpdating: boolean;
   /** When the unconfirmed update was sent (behind / syncing only). */
   pushSentAtMs: number | null;
@@ -392,10 +399,17 @@ export function gradeMapScreen(
   deployedSha: string | null,
   deployedBundleId: string | null | undefined,
   now: number,
+  /** When each recent build was replaced (`useDeployedBundle().history`). */
+  history?: BundleHistory | null,
 ): MapScreenGrade {
   if (s.status === 'OFFLINE') return { state: 'offline', appUpdating: false, pushSentAtMs: null };
   const cause = contentBehindCause(s, deployedSha, deployedBundleId);
-  const appUpdating = cause === 'stale-bundle';
+  const appUpdating =
+    cause === 'stale-bundle' &&
+    missedBundleUpdateSinceMs(
+      { status: s.status, reportedSha: s.lastBundleSha, deployedSha, reportedBundleId: s.lastBundleId, deployedBundleId, history },
+      now,
+    ) !== null;
   const render = gradeOf(s, now);
   if (render === 'not-painting') return { state: 'no-picture', appUpdating, pushSentAtMs: null };
   if (cause === 'push-unacked') {
@@ -444,6 +458,8 @@ export function buildFleetCommand(input: {
    * today's SHA comparison rather than breaking.
    */
   deployedBundleId?: string | null;
+  /** When each recent build was replaced — see `gradeMapScreen`. */
+  history?: BundleHistory | null;
   /**
    * The ONE clock read this module makes, injected so it stays testable and
    * so every age on a single render is measured against the same instant.
@@ -452,7 +468,7 @@ export function buildFleetCommand(input: {
    */
   now?: number;
 }): FleetCommand {
-  const { screens, deployedSha, deployedBundleId } = input;
+  const { screens, deployedSha, deployedBundleId, history } = input;
   const now = input.now ?? Date.now();
   const rollup = buildDistrictRollup(input.rollupInput);
 
@@ -507,7 +523,7 @@ export function buildFleetCommand(input: {
       c = { offline: 0, 'no-picture': 0, behind: 0, syncing: 0, playing: 0, unconfirmed: 0, appUpdating: 0 };
       mapCountsByTenant.set(t, c);
     }
-    const g = gradeMapScreen(s, deployedSha, deployedBundleId, now);
+    const g = gradeMapScreen(s, deployedSha, deployedBundleId, now, history);
     c[g.state] += 1;
     if (g.appUpdating && g.state === 'playing') c.appUpdating += 1;
   }
