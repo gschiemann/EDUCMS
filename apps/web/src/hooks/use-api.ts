@@ -291,16 +291,18 @@ export function useSetScreenOrientation() {
 export function useSetScreenCanvas() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, canvasW, canvasH, repeats, reason }: {
+    mutationFn: ({ id, canvasW, canvasH, repeats, canvasFold, reason }: {
       id: string;
       canvasW: number | null;
       canvasH: number | null;
       repeats?: number;
+      /** 2026-12-11 — the Foldable LED. Omitted = unchanged; null = flat. */
+      canvasFold?: 'MIRRORED' | null;
       reason?: string;
     }) =>
       apiFetch(`/screens/${id}/canvas`, {
         method: 'PUT',
-        body: JSON.stringify({ canvasW, canvasH, repeats, reason }),
+        body: JSON.stringify({ canvasW, canvasH, repeats, reason, ...(canvasFold !== undefined ? { canvasFold } : {}) }),
       }),
     // 2026-05-26 — patch BOTH ['screens'] AND ['screen-groups'] caches.
     // The dashboard's /screens page reads from useScreenGroups (the
@@ -308,7 +310,7 @@ export function useSetScreenCanvas() {
     // original screens-only optimistic update never lit up the button.
     // Operator: "i click 1 but it doesnt switch from off". Same fix
     // class as the orientation hook below.
-    onMutate: async ({ id, canvasW, canvasH, repeats }) => {
+    onMutate: async ({ id, canvasW, canvasH, repeats, canvasFold }) => {
       await Promise.all([
         qc.cancelQueries({ queryKey: ['screens'] }),
         qc.cancelQueries({ queryKey: ['screen-groups'] }),
@@ -316,7 +318,7 @@ export function useSetScreenCanvas() {
       const prevScreens = qc.getQueryData<any>(['screens']);
       const prevGroups = qc.getQueryData<any>(['screen-groups']);
       const apply = (s: any) =>
-        s?.id === id ? { ...s, canvasW, canvasH, ...(repeats !== undefined ? { repeats } : {}) } : s;
+        s?.id === id ? { ...s, canvasW, canvasH, ...(repeats !== undefined ? { repeats } : {}), ...(canvasFold !== undefined ? { canvasFold } : {}) } : s;
       qc.setQueryData<any>(['screens'], (old: any) => {
         if (Array.isArray(old)) return old.map(apply);
         if (Array.isArray(old?.screens)) return { ...old, screens: old.screens.map(apply) };
@@ -1748,7 +1750,7 @@ export function usePendingAssets(enabled: boolean = true) {
 export function useAddWebUrl() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: { url: string; name?: string; folderId?: string | null }) =>
+    mutationFn: (data: { url: string; name?: string; folderId?: string | null; webRefreshMinutes?: number | null }) =>
       apiFetch('/assets/url', { method: 'POST', body: JSON.stringify(data) }),
     onSuccess: () => invalidateAssetLibrary(qc),
   });
@@ -1946,6 +1948,33 @@ export function useUpdateAltText() {
       await qc.cancelQueries({ queryKey: ['assets'] });
       const prev = patchAssetCaches(qc, (assets) =>
         assets.map((a: any) => (a?.id === id ? { ...a, altText } : a)),
+      );
+      return { prev };
+    },
+    onError: (_e, _vars, ctx) => {
+      restoreAssetCaches(qc, ctx?.prev as any);
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ['assets'] }),
+  });
+}
+
+/**
+ * How often a web-URL asset reloads on screen (2026-12-11): null = never, else
+ * 30 / 120 / 1440 minutes (`PUT /assets/:id/web-refresh`). Optimistic, like
+ * the alt-text edit; the server's answer is the truth on settle.
+ */
+export function useUpdateWebRefresh() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, webRefreshMinutes }: { id: string; webRefreshMinutes: number | null }) =>
+      apiFetch(`/assets/${id}/web-refresh`, {
+        method: 'PUT',
+        body: JSON.stringify({ webRefreshMinutes }),
+      }),
+    onMutate: async ({ id, webRefreshMinutes }) => {
+      await qc.cancelQueries({ queryKey: ['assets'] });
+      const prev = patchAssetCaches(qc, (assets) =>
+        assets.map((a: any) => (a?.id === id ? { ...a, webRefreshMinutes } : a)),
       );
       return { prev };
     },

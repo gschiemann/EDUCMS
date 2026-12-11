@@ -33,10 +33,8 @@ export const STATUS_COPY_EN = {
     'The screen is using a temporary credential, so the server cannot accept its picture reports or update acknowledgements. Open Actions and tap Restore trust. The screen must prove its credential on its next check-in before recovery is confirmed.',
   'screens.status.contentBehind': 'Content behind',
   'screens.status.contentBehindEvidence': 'Reported: update not confirmed',
-  'screens.status.appUpdating': 'Web player update available',
-  'screens.status.appUpdatingEvidence': 'Content is playing on the previous player build',
-  'screens.status.appUpdatingDetail':
-    'A newer web player is available. It applies when playback is idle or an operator refreshes this screen. Live content keeps playing. This is separate from the installed Android app version.',
+  'screens.status.updateMissed': 'Hasn’t taken the last player update',
+  'screens.status.updateMissedEvidence': 'Still on an older web player build',
   'screens.status.confirming': 'Confirming picture…',
   'screens.status.confirmingDetail':
     'The screen paused its picture check-ins a moment ago — usually a reload or an update in progress. This becomes an alert only if it stays quiet past five minutes.',

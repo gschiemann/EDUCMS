@@ -341,6 +341,7 @@ export default function ScreensPage() {
         playlists={companyMode ? companyFleet?.operations.playlists ?? [] : (playlistsQuery.data as any[]) ?? []}
         deployedSha={deployed.sha}
         deployedBundleId={deployed.bundleId}
+        deployedHistory={deployed.history}
         isLoading={companyMode ? companyQuery.isLoading : screensQuery.isLoading || groupsQuery.isLoading}
         isError={companyMode ? companyQuery.isError : screensQuery.isError || groupsQuery.isError}
         onRetry={refetchAll}
@@ -367,12 +368,12 @@ export default function ScreensPage() {
           </div>
         ) : companyMode && companyFleet ? (
           <CompanyScreenAtlas fleet={companyFleet} locations={companyLocations} screens={visible} rows={navigation.rows} isFiltered={navigation.isFiltered}
-            logoUrl={branding?.logoUrl ?? null} deployedSha={deployed.sha} deployedBundleId={deployed.bundleId}
+            logoUrl={branding?.logoUrl ?? null} deployedSha={deployed.sha} deployedBundleId={deployed.bundleId} deployedHistory={deployed.history}
             onOpenScreen={navigation.onOpenScreen} onLocationList={(id) => { changeLocation([id]); navigation.onList(); }} />
         ) : (
           <ScreenLocationAtlas screens={visible} rows={navigation.rows} groups={groups}
             logoUrl={branding?.logoUrl ?? null} onOpenScreen={navigation.onOpenScreen} onList={navigation.onList}
-            deployedSha={deployed.sha} deployedBundleId={deployed.bundleId}
+            deployedSha={deployed.sha} deployedBundleId={deployed.bundleId} deployedHistory={deployed.history}
             locationName={ownReadiness?.name ?? branding?.displayName ?? ''}
             emergencyGap={emergencyGapOf(ownReadiness?.verdict, screens.length > 0)} />
         )}

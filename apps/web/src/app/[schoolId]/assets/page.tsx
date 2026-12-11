@@ -48,7 +48,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   useAssets, useAddWebUrl, useDeleteAsset, useAssetFolders, useCreateAssetFolder,
   useRenameAssetFolder, useDeleteAssetFolder, useMoveAsset, useGenerateAltText,
-  useUpdateAltText, useAssetUsage, normalizeAssetList, assetUsageQueryKey, fetchAssetUsage, useCheckAssetPlayback, useAssetStorageSummary,
+  useUpdateAltText, useUpdateWebRefresh, useAssetUsage, normalizeAssetList, assetUsageQueryKey, fetchAssetUsage, useCheckAssetPlayback, useAssetStorageSummary,
   useAssetStorageUsage,
   type AssetUsage,
 } from '@/hooks/use-api';
@@ -61,6 +61,7 @@ import { AnchoredMenu } from '@/components/ui/anchored-menu';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { formatMediaBytes as fmtSize } from '@/lib/media-bytes';
 import { useLibraryUploads } from '@/hooks/use-library-uploads';
+import { useZipAwareUploads } from '@/hooks/use-zip-import';
 import { useFilePicker } from '@/hooks/use-file-picker';
 import type { UploadPhase } from '@/lib/upload-job-store';
 import { PdfHoverThumb } from '@/components/assets/PdfHoverThumb';
@@ -93,7 +94,7 @@ import { useVideoOptimizationStatus, optimizationOf } from '@/hooks/use-video-op
 import { VideoOptimizationNote } from '@/components/assets/VideoOptimizationNote';
 import { PdfPagesNote } from '@/components/assets/PdfPagesNote';
 import { screenReadinessOf } from '@/lib/screen-readiness-copy';
-import { LIBRARY_ACCEPT, uploadFormatsCopy } from '@/lib/upload-accept';
+import { LIBRARY_ZIP_ACCEPT, uploadFormatsCopy } from '@/lib/upload-accept';
 import { formatStorageBytes } from '@/lib/storage-bytes';
 
 // Match the server limit (apps/api/src/assets/assets.controller.ts).
@@ -128,6 +129,15 @@ import { formatStorageBytes } from '@/lib/storage-bytes';
 // footer always says how much of the library that is. Opening a folder,
 // searching or filtering widens the window to FULL_SCAN_TAKE first (see
 // the effect below) so those views are never answered from a partial list.
+// 2026-12-11 — how often a web-URL asset reloads on screen. The API accepts
+// exactly these (apps/api/src/assets/web-refresh.ts); null = never.
+const WEB_REFRESH_CHOICES = [
+  { minutes: null, labelKey: 'assetsLib.webRefreshNever' },
+  { minutes: 30, labelKey: 'assetsLib.webRefresh30' },
+  { minutes: 120, labelKey: 'assetsLib.webRefresh120' },
+  { minutes: 1440, labelKey: 'assetsLib.webRefresh1440' },
+] as const;
+
 const PAGE_SIZE = 50;
 const FULL_SCAN_TAKE = 500;
 
@@ -353,6 +363,8 @@ export default function AssetsPage() {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [showUrlForm, setShowUrlForm] = useState(false);
   const [webUrl, setWebUrl] = useState('');
+  // 2026-12-11 — how often the new web page reloads on screen (null = never).
+  const [webUrlRefresh, setWebUrlRefresh] = useState<number | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<any>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectingAll, setSelectingAll] = useState(false);
@@ -399,7 +411,7 @@ export default function AssetsPage() {
   // its own overlay lock, so it's not gated here.)
   useOverlayLock(!!selectedAsset || !!inUseBlock);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const picker = useFilePicker(fileInputRef);
+  const picker = useFilePicker(fileInputRef, LIBRARY_ZIP_ACCEPT);
   const urlInputRef = useRef<HTMLInputElement>(null);
   const newFolderInputRef = useRef<HTMLInputElement>(null);
   const addMenuRef = useRef<HTMLDivElement>(null);
@@ -450,6 +462,7 @@ export default function AssetsPage() {
   // Audit P1-2 (2026-05-28) — AI alt-text generator + manual override.
   const generateAltText = useGenerateAltText();
   const updateAltText = useUpdateAltText();
+  const updateWebRefresh = useUpdateWebRefresh();
   // Local edit buffer for the alt-text field — keeps typing snappy
   // without re-running the parent's mutation on every keystroke.
   const [altTextDraft, setAltTextDraft] = useState<string>('');
@@ -486,6 +499,7 @@ export default function AssetsPage() {
 
   const encodeTarget = useEncodeTarget();
   const { uploads, setUploads, start: startUploads, retry: retryUpload, clear: clearUploads } = useLibraryUploads(encodeTarget);
+  const startUploadsOrZips = useZipAwareUploads(startUploads); // a .zip is unpacked in the browser first
   // 2026-12-11 — a batch that all went through tidies itself away a few
   // seconds later; one failure keeps the window (and its close button) up.
   useUploadAutoDismiss(uploads, clearUploadJobs);
@@ -818,7 +832,7 @@ export default function AssetsPage() {
     if (!files) return;
     const destination = targetFolderIdOverride === undefined ? currentFolderId : targetFolderIdOverride;
     noteFolderActivity(destination);
-    startUploads(Array.from(files), destination);
+    startUploadsOrZips(Array.from(files), destination);
   };
 
   const handleAddUrl = async () => {
@@ -845,8 +859,9 @@ export default function AssetsPage() {
     // Route to the current folder so the newly-added URL appears
     // where the operator is standing, not at root (the old behavior
     // made the asset "vanish" for anyone inside a folder).
-    await addWebUrl.mutateAsync({ url: webUrl.trim(), folderId: currentFolderId });
+    await addWebUrl.mutateAsync({ url: webUrl.trim(), folderId: currentFolderId, webRefreshMinutes: webUrlRefresh });
     setWebUrl('');
+    setWebUrlRefresh(null);
     setShowUrlForm(false);
   };
 
@@ -1457,7 +1472,7 @@ export default function AssetsPage() {
             multiple
             className="hidden"
             ref={fileInputRef}
-            accept={LIBRARY_ACCEPT}
+            accept={LIBRARY_ZIP_ACCEPT}
             onChange={e => {
               // The FolderPicker stashes the chosen destination on a
               // data attribute before popping the file chooser:
@@ -1505,6 +1520,17 @@ export default function AssetsPage() {
             className="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-indigo-500"
             onKeyDown={e => { if (e.key === 'Enter') handleAddUrl(); if (e.key === 'Escape') setShowUrlForm(false); }}
           />
+          <select
+            value={webUrlRefresh ?? ''}
+            onChange={e => setWebUrlRefresh(e.target.value === '' ? null : Number(e.target.value))}
+            aria-label={t('assetsLib.webRefresh')}
+            title={t('assetsLib.webRefreshHint')}
+            className="px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            {WEB_REFRESH_CHOICES.map(c => (
+              <option key={c.labelKey} value={c.minutes ?? ''}>{t('assetsLib.webRefresh')}: {t(c.labelKey)}</option>
+            ))}
+          </select>
           <button
             onClick={handleAddUrl}
             disabled={addWebUrl.isPending || isViewer}
@@ -2592,6 +2618,38 @@ export default function AssetsPage() {
                   <p className="text-[10px] text-slate-500 leading-relaxed">
                     {t('assetsLib.altTextHint')}
                   </p>
+                </div>
+              )}
+
+              {/* 7b. Web page refresh (2026-12-11). Only for web-URL assets:
+                  how often screens reload the page while it stays on screen. */}
+              {selectedAsset.mimeType === 'text/html' && (
+                <div className="bg-slate-50 rounded-lg p-3 space-y-2">
+                  <label htmlFor="asset-web-refresh" className="text-[10px] font-bold text-slate-500 uppercase">{t('assetsLib.webRefresh')}</label>
+                  <select
+                    id="asset-web-refresh"
+                    value={selectedAsset.webRefreshMinutes ?? ''}
+                    disabled={isViewer || updateWebRefresh.isPending}
+                    title={isViewer ? readOnlyReason : undefined}
+                    onChange={async (e) => {
+                      const next = e.target.value === '' ? null : Number(e.target.value);
+                      const prev = selectedAsset.webRefreshMinutes ?? null;
+                      setSelectedAsset({ ...selectedAsset, webRefreshMinutes: next });
+                      try {
+                        await updateWebRefresh.mutateAsync({ id: selectedAsset.id, webRefreshMinutes: next });
+                      } catch (err: any) {
+                        setSelectedAsset((cur: any) => (cur?.id === selectedAsset.id ? { ...cur, webRefreshMinutes: prev } : cur));
+                        clog.error('upload', 'web-refresh save failed', { msg: err?.message });
+                        toast.error(t('assetsLib.webRefreshSaveFailed'));
+                      }
+                    }}
+                    className="w-full px-2 py-2 min-h-11 sm:min-h-0 bg-white border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
+                  >
+                    {WEB_REFRESH_CHOICES.map(c => (
+                      <option key={c.labelKey} value={c.minutes ?? ''}>{t(c.labelKey)}</option>
+                    ))}
+                  </select>
+                  <p className="text-[10px] text-slate-500 leading-relaxed">{t('assetsLib.webRefreshHint')}</p>
                 </div>
               )}
 
