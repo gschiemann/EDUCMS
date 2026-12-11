@@ -275,6 +275,13 @@ interface BuilderState {
    *  across every scene). Persists via the same updateZone path so the
    *  next zone-save flush picks it up. */
   assignZonesToScene(zoneIds: string[], sceneId: string | null, commit?: boolean): void;
+  /**
+   * Put zones on a page the builder just made for them (the Home page of a
+   * blank touch board). Not an edit: no history entry, and the dirty flag is
+   * left as it was — opening a blank board must not ask "Leave without
+   * saving?", and the first Ctrl+Z must not take the placeholder off Home.
+   */
+  adoptZonesIntoPage(zoneIds: string[], sceneId: string): void;
   /** Clear the dirty flag — only if `rev` (from editRev at save start) is still current. */
   markClean(rev?: number): void;
   /**
@@ -717,6 +724,16 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     const base: Partial<BuilderState> = { zones, isDirty: true, future: [] };
     if (commit) base.past = [...prev.past, snapshot(prev)].slice(-HISTORY_LIMIT);
     set(base as BuilderState);
+  },
+
+  adoptZonesIntoPage: (zoneIds, sceneId) => {
+    if (zoneIds.length === 0) return;
+    const ids = new Set(zoneIds);
+    const zones = get().zones.map((z) => (ids.has(z.id) ? { ...z, sceneId } : z));
+    // Also re-home the same zones in the undo history, so undoing a later
+    // edit never drops them back off the page (pages cannot be undone).
+    const rehome = (e: HistoryEntry): HistoryEntry => ({ ...e, zones: e.zones.map((z) => (ids.has(z.id) ? { ...z, sceneId } : z)) });
+    set({ zones, past: get().past.map(rehome), future: get().future.map(rehome) });
   },
 
   markClean: (rev) => {
