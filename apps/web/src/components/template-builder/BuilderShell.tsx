@@ -29,7 +29,7 @@ import { OPEN_WIDGET_LIBRARY_EVENT, type OpenWidgetLibraryDetail } from './make-
 // Wave B / editor-crush B6a (2026-07-02) — smart drop sizes for palette
 // drags (shared with VariantPicker.handlePick's click-add path).
 import { resolveDropSize } from './drop-sizes';
-import { defaultTapActionFor } from './pages';
+import { configWithPageLinksRemapped, defaultTapActionFor, sortPages, startPage, touchActionRemapped } from './pages';
 import { BuilderToolbar } from './BuilderToolbar';
 import { BuilderCanvas } from './BuilderCanvas';
 import { ExternalBoardFieldBridge, deleteSelectedBoardField, nudgeSelectedBoardField } from './ExternalBoardFieldBridge';
@@ -98,6 +98,10 @@ type PanelKey = 'widgets' | 'apps' | 'background' | 'layers' | 'scenes' | 'prope
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
 const AUTO_SAVE_IDLE_MS = 15_000;
+
+
+/** No pages: page links are cleared (see handleSaveAs). */
+const NO_PAGES: ReadonlyMap<string, string> = new Map();
 
 export function BuilderShell({ template, onBack, onSaved }: Props) {
   // Atomic selectors (per-key) — destructuring subscribes the whole
@@ -757,7 +761,10 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           height: Math.round(z.height * 100) / 100,
           zIndex: z.zIndex,
           sortOrder: i,
-          defaultConfig: z.defaultConfig,
+          // The copy has no pages yet, so this first write carries no page
+          // link (they would be the SOURCE board's ids, and stay there if the
+          // zones PUT below fails). The PUT writes them, pointed at the copy.
+          defaultConfig: configWithPageLinksRemapped(z.defaultConfig, NO_PAGES),
         })),
       });
       const newId = (created as { id?: string })?.id;
@@ -776,35 +783,51 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // touchAction + sceneId via the zones PUT (which DOES accept
       // both, unlike POST /templates).
       if (newId) {
-        const sceneNameToNewId = new Map<string, string>();
-        // The POST handler creates a "Main" default scene implicitly;
-        // we map the source's default scene name to that. For any
-        // additional source scenes, POST /scenes to create them.
-        const srcScenes = state.scenes.slice();
-        const srcDefault = srcScenes.find((s) => s.isDefault) || srcScenes[0];
-        if (srcDefault) sceneNameToNewId.set(srcDefault.id, '__will-resolve-after__');
-        // Fetch the new template's auto-created default scene id.
+        // Source page id → the copy's page id. POST /templates writes no page,
+        // so normally the copy has none yet: every source page is created
+        // here, in strip order, and the copy of the source's start page is
+        // marked as the start page. (An earlier version assumed the POST made
+        // a default "Main" page; it does not, so the start page was never
+        // copied and every link to it was lost.)
+        const pageIds = new Map<string, string>();
+        const srcScenes = sortPages(state.scenes || []);
+        const srcStart = startPage(srcScenes);
         try {
-          const newScenes: any[] = await apiFetch<any[]>(`/templates/${newId}/scenes`);
-          const newDefault = (newScenes || []).find((s) => s.isDefault) || newScenes?.[0];
-          if (srcDefault && newDefault) sceneNameToNewId.set(srcDefault.id, newDefault.id);
-          // Create extras + capture their new ids.
+          const newScenes = (await apiFetch<Array<{ id?: string; isDefault?: boolean }>>(`/templates/${newId}/scenes`)) || [];
+          const newDefault = newScenes.find((s) => s.isDefault && s.id);
+          if (srcStart && newDefault?.id) pageIds.set(srcStart.id, newDefault.id);
           for (const s of srcScenes) {
-            if (sceneNameToNewId.has(s.id)) continue;
-            const made = await apiFetch<any>(`/templates/${newId}/scenes`, {
+            if (pageIds.has(s.id)) continue;
+            const made = await apiFetch<{ id?: string }>(`/templates/${newId}/scenes`, {
               method: 'POST',
               body: JSON.stringify({ name: s.name }),
             });
-            if (made?.id) sceneNameToNewId.set(s.id, made.id);
+            if (!made?.id) continue;
+            pageIds.set(s.id, made.id);
+            if (s.id === srcStart?.id) {
+              try {
+                await apiFetch(`/templates/${newId}/scenes/${made.id}`, {
+                  method: 'PUT',
+                  body: JSON.stringify({ isDefault: true }),
+                });
+              } catch {
+                // The page exists; the screen opens on the first page in
+                // order, which is this one (strip order is kept).
+              }
+            }
           }
         } catch {
-          // Scenes are best-effort on save-as; if anything breaks,
-          // the new template still has its auto-created default
-          // and every zone falls back to "shared." Operator sees
-          // the copy and can iterate.
+          // Pages are best-effort on save-as; if anything breaks, the zones
+          // whose page was not made fall back to "shared" and links to it are
+          // cleared. Operator sees the copy and can iterate.
         }
         // Re-issue zones with the resolved sceneId + touchAction
         // payload that POST /templates couldn't accept.
+        // 2026-12-11 — every page link (the zone's own Go to page, a Button
+        // list row, a Directory search entry, a Floor map pin) points at the
+        // COPY's page; one whose page the copy did not get is cleared. They
+        // used to keep the source board's page ids, so a tap on the copy
+        // went nowhere.
         await updateZonesApi.mutateAsync({
           id: newId,
           zones: state.zones.map((z, i) => ({
@@ -816,27 +839,16 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
             height: Math.round(z.height * 100) / 100,
             zIndex: z.zIndex,
             sortOrder: i,
-            defaultConfig: z.defaultConfig,
-            touchAction: z.touchAction ?? null,
+            defaultConfig: configWithPageLinksRemapped(z.defaultConfig, pageIds),
+            touchAction: touchActionRemapped(z.touchAction ?? null, pageIds),
             // M0-7 (2026-09-12) — carry the lock into the copy, for the same
             // reason touchAction is here: POST /templates cannot express it,
             // so this follow-up zones PUT is where it lands.
             locked: !!z.locked,
-            // 2026-06-09 — THE real "editor save failed" bug (RBAC was already
-            // fixed; this is a separate frontend leak). srcDefault is seeded
-            // with the '__will-resolve-after__' sentinel before the new
-            // template's scenes are fetched; if that resolution doesn't
-            // complete (new template had no scene to map, or the scenes
-            // fetch threw — it's in a best-effort try/catch), the sentinel
-            // would leak into this PUT and the zones endpoint 400s with
-            // "Zones reference scene ids that don't belong to this template".
-            // Guard it: an unresolved/sentinel scene falls back to null
-            // ("shared"), never a bogus id.
-            sceneId: (() => {
-              if (!z.sceneId) return null;
-              const mapped = sceneNameToNewId.get(z.sceneId);
-              return mapped && mapped !== '__will-resolve-after__' ? mapped : null;
-            })(),
+            // 2026-06-09 — a zone whose page was not made goes to "shared"
+            // (null), never a bogus id: the zones endpoint 400s on a scene id
+            // that does not belong to the template.
+            sceneId: z.sceneId ? pageIds.get(z.sceneId) ?? null : null,
           })),
         });
       }

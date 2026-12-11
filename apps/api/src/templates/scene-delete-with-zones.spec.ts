@@ -145,6 +145,14 @@ describe('scene delete — widgets and links', () => {
     expect(configWrites()[2].config).toEqual({ buttons: [{ label: 'Again' }] });
   });
 
+  // 2026-12-11 — Directory search entries and Floor map pins (TOUCH_POINT
+  // variants) keep a page link too; their zones are read for the clean-up.
+  it('reads the Directory search and Floor map zones (TOUCH_POINT) for links as well', async () => {
+    await controller.deleteScene(req, 'tpl1', 'lunch', 'delete');
+    const read = client.templateZone.findMany.mock.calls.map((c: any) => c[0].where).find((w: any) => w.widgetType);
+    expect(read).toEqual({ templateId: 'tpl1', widgetType: { in: ['TOUCH_MENU', 'TOUCH_BUTTON', 'TOUCH_POINT'] } });
+  });
+
   it('still refuses to delete the default page, in either mode', async () => {
     await expect(controller.deleteScene(req, 'tpl1', 'home', 'delete')).rejects.toMatchObject({
       response: { code: 'TEMPLATE_SCENE_CANNOT_DELETE_DEFAULT' },
