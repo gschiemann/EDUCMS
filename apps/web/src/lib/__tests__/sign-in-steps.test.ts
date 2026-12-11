@@ -287,3 +287,56 @@ describe('the "Forgot password?" hand-off', () => {
     }
   });
 });
+
+// ───────────────────────────────────────────────────────────────────────
+// The passkey step (2026-12-11): chosen by THIS DEVICE, never by the server.
+describe('the passkey step — this device remembers a passkey for the address', () => {
+  it('no single sign-on + a remembered passkey → the passkey step, password form closed', () => {
+    const step = run([
+      { type: 'CONTINUE', email: 'pat@elsewhere.example' },
+      { type: 'OPTIONS', email: 'pat@elsewhere.example', options: NO_SSO, passkeyOnDevice: true },
+    ]);
+    expect(step).toStrictEqual({
+      name: 'method',
+      email: 'pat@elsewhere.example',
+      sso: null,
+      passwordAllowed: true,
+      passwordOpen: false,
+      passkey: true,
+    });
+    // "Use your password instead" opens the password form.
+    expect(signInStepReducer(step, { type: 'USE_PASSWORD' })).toStrictEqual({ ...step, passwordOpen: true });
+    // Back / Change returns to step 1.
+    expect(signInStepReducer(step, { type: 'CHANGE' })).toEqual({ name: 'email' });
+  });
+
+  it('a failed lookup still allows the passkey step (the lookup can never block; the password is one tap away)', () => {
+    expect(
+      run([
+        { type: 'CONTINUE', email: 'pat@elsewhere.example' },
+        { type: 'OPTIONS', email: 'pat@elsewhere.example', options: null, passkeyOnDevice: true },
+      ]),
+    ).toMatchObject({ passkey: true, passwordOpen: false, passwordAllowed: true });
+  });
+
+  it('single sign-on wins: the domain answer is unchanged whatever this device remembers', () => {
+    expect(
+      run([
+        { type: 'CONTINUE', email: 'pat@northfield.example' },
+        { type: 'OPTIONS', email: 'pat@northfield.example', options: WITH_SSO, passkeyOnDevice: true },
+      ]),
+    ).toStrictEqual({ name: 'method', email: 'pat@northfield.example', sso: SSO, passwordAllowed: true, passwordOpen: false });
+  });
+
+  it('not remembered (or not passed at all) → exactly the step shape there was before', () => {
+    const before = { name: 'method', email: 'pat@elsewhere.example', sso: null, passwordAllowed: true, passwordOpen: true };
+    for (const passkeyOnDevice of [false, undefined]) {
+      expect(
+        run([
+          { type: 'CONTINUE', email: 'pat@elsewhere.example' },
+          { type: 'OPTIONS', email: 'pat@elsewhere.example', options: NO_SSO, passkeyOnDevice },
+        ]),
+      ).toStrictEqual(before);
+    }
+  });
+});
