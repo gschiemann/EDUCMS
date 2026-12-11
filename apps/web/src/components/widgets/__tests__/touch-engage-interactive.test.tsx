@@ -82,6 +82,14 @@ describe('Feedback smileys', () => {
     expect(screen.getByText('How was lunch?')).toBeTruthy();
   });
 
+  it('never tells the visitor their answer was counted — nothing stores or reports it yet', () => {
+    render(<NpsSmileyWidget config={{}} live />);
+    fireEvent.click(screen.getByTestId('smiley-4'));
+    const thanks = screen.getByTestId('smiley-thanks').textContent || '';
+    expect(thanks).not.toMatch(/counted/i);
+    expect(thanks).toMatch(/not stored or reported/i);
+  });
+
   it('shows the operator’s own thank-you text', () => {
     render(<NpsSmileyWidget config={{ thanks: 'Merci!' }} live />);
     fireEvent.click(screen.getByTestId('smiley-1'));

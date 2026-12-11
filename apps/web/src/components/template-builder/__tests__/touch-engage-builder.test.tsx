@@ -192,3 +192,20 @@ describe('palette — mounted', () => {
     expect(screen.getAllByRole('button', { name: /Feedback Smileys/ }).length).toBeGreaterThan(0);
   });
 });
+
+describe('Properties — answers are not stored or reported yet', () => {
+  // Nothing reads the on-screen tally (touchTally.ts has no reader outside
+  // the widgets), so the help must not promise a count anyone can see.
+  it('Feedback smileys help says so plainly and does not say "counted"', () => {
+    render(<ContentFields zone={zone('nps-smiley', {})} updateZone={jest.fn()} />);
+    const editor = screen.getByTestId('engage-editor-nps-smiley');
+    expect(editor.textContent).toMatch(/not stored or reported/i);
+    expect(editor.textContent).not.toMatch(/counted/i);
+  });
+
+  it('Spin-to-Win help says so plainly', () => {
+    render(<ContentFields zone={zone('spin-to-win', {})} updateZone={jest.fn()} />);
+    const editor = screen.getByTestId('engage-editor-spin-to-win');
+    expect(editor.textContent).toMatch(/not stored or reported/i);
+  });
+});
