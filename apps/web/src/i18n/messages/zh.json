@@ -9760,5 +9760,65 @@
     "keepWaiting": "继续等待",
     "retryNow": "立即重试",
     "backHint": "遥控器：按返回键打开屏幕选项"
+  },
+  "touchWidgets": {
+    "directory": {
+      "heading": "查找人员",
+      "findWhat": "查找{what}",
+      "searchPlaceholder": "按姓名搜索",
+      "all": "全部",
+      "matches": "{count, plural, =0 {无结果} other {# 个结果}}",
+      "directions": "路线",
+      "open": "打开",
+      "close": "关闭",
+      "done": "完成",
+      "clear": "清除",
+      "sample": "示例条目。请在“属性”中添加您自己的条目。",
+      "searchAria": "按姓名搜索。打开键盘。"
+    },
+    "language": {
+      "heading": "选择您的语言",
+      "sub": "点击您的语言"
+    },
+    "a11y": {
+      "eyebrow": "无障碍",
+      "heading": "让内容更易阅读",
+      "sub": "这些更改只影响此屏幕，您离开后会自动关闭。",
+      "largeText": "大号文字",
+      "highContrast": "高对比度",
+      "on": "开",
+      "off": "关"
+    },
+    "floorMap": {
+      "noImage": "请在“属性”中选择地图图片",
+      "opensPage": "点击打开"
+    },
+    "editor": {
+      "heading": "标题",
+      "directoryHeadingPlaceholder": "查找人员",
+      "entries": "人员和地点",
+      "entryNoun": "条目",
+      "entriesHelp": "每一行是屏幕上的一个名称。部门会成为筛选按钮。点击会打开您选择的页面，或显示路线。",
+      "name": "姓名",
+      "department": "部门",
+      "room": "房间或地点",
+      "opensPage": "打开页面",
+      "directions": "路线（点击时显示）",
+      "opensNothing": "无（显示路线）",
+      "deletedPage": "已删除的页面",
+      "languagesOffered": "提供的语言",
+      "languagesHelp": "访客点击后，此屏幕上的小组件和播放器自身的文字会切换到该语言。访客离开（在空闲时间内无触摸）或看板更换后会恢复原语言。",
+      "languagesNoneWarning": "请至少选择一种语言，否则选择器不会显示任何内容。",
+      "a11yOffered": "提供的设置",
+      "a11yHelp": "大号文字和高对比度只应用于此屏幕上的整个看板，访客离开后会自动关闭。",
+      "mapTitle": "标题",
+      "mapImage": "地图图片",
+      "pins": "标记",
+      "pinNoun": "标记",
+      "pinsHelp": "每个标记位于地图上：横向和纵向是从左上角起 0 到 100 的百分比。点击标记可以打开一个页面。",
+      "pinLabel": "标签",
+      "pinX": "横向（0 到 100）",
+      "pinY": "纵向（0 到 100）"
+    }
   }
 }

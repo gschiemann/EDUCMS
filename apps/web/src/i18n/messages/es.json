@@ -9760,5 +9760,65 @@
     "keepWaiting": "Seguir esperando",
     "retryNow": "Reintentar ahora",
     "backHint": "Control remoto: pulsa Atrás para ver las opciones"
+  },
+  "touchWidgets": {
+    "directory": {
+      "heading": "Buscar a alguien",
+      "findWhat": "Buscar {what}",
+      "searchPlaceholder": "Buscar por nombre",
+      "all": "Todos",
+      "matches": "{count, plural, =0 {Sin resultados} one {# resultado} other {# resultados}}",
+      "directions": "Cómo llegar",
+      "open": "Abrir",
+      "close": "Cerrar",
+      "done": "Listo",
+      "clear": "Borrar",
+      "sample": "Entradas de ejemplo. Agregue las suyas en Propiedades.",
+      "searchAria": "Buscar por nombre. Abre el teclado."
+    },
+    "language": {
+      "heading": "Elija su idioma",
+      "sub": "Toque su idioma"
+    },
+    "a11y": {
+      "eyebrow": "Accesibilidad",
+      "heading": "Facilite la lectura",
+      "sub": "Estos cambios solo afectan a esta pantalla y se desactivan cuando se va.",
+      "largeText": "Texto más grande",
+      "highContrast": "Alto contraste",
+      "on": "Activado",
+      "off": "Desactivado"
+    },
+    "floorMap": {
+      "noImage": "Elija una imagen del mapa en Propiedades",
+      "opensPage": "Toque para abrir"
+    },
+    "editor": {
+      "heading": "Título",
+      "directoryHeadingPlaceholder": "Buscar a alguien",
+      "entries": "Personas y lugares",
+      "entryNoun": "entrada",
+      "entriesHelp": "Cada fila es un nombre en la pantalla. Los departamentos se convierten en los botones de filtro. Un toque abre la página que elija o muestra cómo llegar.",
+      "name": "Nombre",
+      "department": "Departamento",
+      "room": "Sala o lugar",
+      "opensPage": "Abre la página",
+      "directions": "Cómo llegar (se muestra al tocar)",
+      "opensNothing": "Nada (mostrar cómo llegar)",
+      "deletedPage": "Una página que se eliminó",
+      "languagesOffered": "Idiomas que se ofrecen",
+      "languagesHelp": "El toque de un visitante cambia los widgets de esta pantalla y los textos propios del reproductor a ese idioma. Vuelve al anterior cuando el visitante se va (sin toques durante el tiempo de inactividad) o cuando cambia el tablero.",
+      "languagesNoneWarning": "Elija al menos un idioma, o el selector no mostrará nada.",
+      "a11yOffered": "Ajustes que se ofrecen",
+      "a11yHelp": "El texto más grande y el alto contraste se aplican a todo el tablero solo en esta pantalla y se desactivan cuando el visitante se va.",
+      "mapTitle": "Título",
+      "mapImage": "Imagen del mapa",
+      "pins": "Marcadores",
+      "pinNoun": "marcador",
+      "pinsHelp": "Cada marcador se coloca en el mapa: horizontal y vertical van de 0 a 100 por ciento desde la esquina superior izquierda. Un marcador puede abrir una página al tocarlo.",
+      "pinLabel": "Etiqueta",
+      "pinX": "Horizontal (0 a 100)",
+      "pinY": "Vertical (0 a 100)"
+    }
   }
 }
