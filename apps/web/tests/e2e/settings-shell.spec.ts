@@ -3,10 +3,12 @@
  * outside, on an iPhone 15 and on a desktop, in both engines.
  *
  * What it pins:
- *   R2  one navigation model — desktop: the rail with the open area's pages
- *       nested in it, no breadcrumb, no tab strip; phone: one header row
- *       (back, title, search) and the pages as a select, no card around the
- *       editor. The page title appears once. The first control of every area
+ *   R2  one navigation model — desktop: the rail with every area's pages
+ *       listed in it, no breadcrumb, no tab strip; phone: one header row
+ *       (back, the page select, search), no card around the editor. Both are
+ *       the same on the Overview and on every page (2026-12-11; the specs for
+ *       that are in settings-one-navigation.spec.ts). The page title appears
+ *       once. The first control of every area
  *       is on the first screen of the phone. One Activity link ends the page;
  *       the Details button is gone.
  *   R3  one save rule — a form that used to have its own Save inside a card
@@ -68,6 +70,11 @@ async function settled(page: Page) {
   await expect(page.getByTestId('settings-content').locator('[aria-busy="true"]')).toHaveCount(0);
 }
 
+/** One area's pages in the desktop rail. */
+function railPagesOf(page: Page, area: string) {
+  return page.locator(`[data-testid="settings-rail-pages"][data-area="${area}"]`);
+}
+
 /** How many headings say exactly what the page title says. */
 async function headingsSayingTheTitle(page: Page) {
   return page.evaluate(() => {
@@ -127,32 +134,37 @@ const AREA_HOMES = [
 test.describe('Settings shell on a phone', () => {
   test.use({ ...IPHONE_15 });
 
-  test('the header is one row: back, the title, search — then the pages as a select', async ({ page }) => {
+  // 2026-12-11 (one navigation): the title's place in the row is taken by the
+  // page select, which is now on every Settings address and lists every page.
+  // Before, the row held a title and the select sat under it, only in an area
+  // with several pages.
+  test('the header is one row: back, the page select, search', async ({ page }) => {
     const { schoolId } = await signIn(page, 'k12-org');
     await page.goto(`/${schoolId}/settings/branding`);
     await settled(page);
     await expect(page.getByTestId('settings-shell')).toHaveAttribute('data-layout', 'phone');
 
     const back = page.getByTestId('settings-back');
-    const title = page.getByTestId('settings-title');
+    const select = page.getByTestId('settings-tab-select');
     const search = page.getByTestId('settings-search-button');
     await expectTapTarget(back, 'Back');
     await expectTapTarget(search, 'Search');
-    // With the pages in a select right below, the row names the area — the
-    // page name is not written twice.
-    await expect(title).toHaveText('Organization');
-    const [b, tt, s] = [await box(back), await box(title), await box(search)];
-    // One row: the title sits between the two buttons, inside their height.
-    expect(b.x + b.width).toBeLessThanOrEqual(tt.x + 1);
-    expect(tt.x + tt.width).toBeLessThanOrEqual(s.x + 1);
-    expect(tt.y).toBeGreaterThanOrEqual(b.y - 1);
-    expect(tt.y + tt.height).toBeLessThanOrEqual(b.y + b.height + 1);
-
-    // The area's pages are a select, not a strip that scrolls sideways.
-    const select = page.getByTestId('settings-tab-select');
     await expectTapTarget(select, 'Page select');
+    // The select names the open page; the h1 says the same to a screen reader
+    // and is not drawn, so the page name is not written twice.
     await expect(select).toHaveValue('brand');
-    await expect(select.locator('option')).toHaveText(['Logo & colors', 'Profile', 'Locations', 'Screens', 'Student privacy']);
+    await expect(select.locator('option:checked')).toHaveText('Logo & colors');
+    await expect(page.getByTestId('settings-title')).toHaveText('Logo & colors');
+    const [b, sel, s] = [await box(back), await box(select), await box(search)];
+    // One row: the select sits between the two buttons, inside their height.
+    expect(b.x + b.width).toBeLessThanOrEqual(sel.x + 1);
+    expect(sel.x + sel.width).toBeLessThanOrEqual(s.x + 1);
+    expect(sel.y).toBeGreaterThanOrEqual(b.y - 1);
+    expect(sel.y + sel.height).toBeLessThanOrEqual(b.y + b.height + 1);
+
+    // The area's pages are in the select, under the area's name — not a strip
+    // that scrolls sideways.
+    await expect(select.locator('optgroup[label="Organization"] option')).toHaveText(['Logo & colors', 'Profile', 'Locations', 'Screens', 'Student privacy']);
     await expect(page.getByTestId('settings-tabs')).toHaveCount(0);
     await expect(page.getByTestId('settings-rail')).toHaveCount(0);
     await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toHaveCount(0);
@@ -161,6 +173,8 @@ test.describe('Settings shell on a phone', () => {
     const header = await box(page.getByTestId('settings-phone-header'));
     const topOfPage = await page.evaluate(() => document.querySelector('[data-testid="settings-shell"]')!.getBoundingClientRect().top);
     expect(header.y + header.height - topOfPage).toBeLessThanOrEqual(120);
+    // One row and nothing under it: the header is now a third shorter.
+    expect(header.height).toBeLessThanOrEqual(64);
 
     // No card around the editor.
     const content = page.getByTestId('settings-content');
@@ -177,7 +191,9 @@ test.describe('Settings shell on a phone', () => {
     await settled(page);
     await page.getByTestId('settings-tab-select').selectOption('locations');
     await expect(page).toHaveURL(new RegExp(`/${schoolId}/settings/locations$`));
-    await expect(page.getByTestId('settings-title')).toHaveText('Organization');
+    // 2026-12-11: the (undrawn) title is the page, as on a desktop. It used to
+    // name the area, because the select under it named the page.
+    await expect(page.getByTestId('settings-title')).toHaveText('Locations');
     await expect(page.getByTestId('settings-tab-select')).toHaveValue('locations');
     await expect(page.getByTestId('settings-content')).toHaveAttribute('aria-label', 'Locations');
 
@@ -185,12 +201,18 @@ test.describe('Settings shell on a phone', () => {
     await expect(page).toHaveURL(new RegExp(`/${schoolId}/settings$`));
   });
 
-  test('an area with one page has no select', async ({ page }) => {
+  // 2026-12-11 (one navigation): this test used to assert that an area with
+  // one page has NO select. The header is now the same on every address, so
+  // the select is there, and an area with one page is one entry in it.
+  test('an area with one page has the same select, as one entry', async ({ page }) => {
     const { schoolId } = await signIn(page, 'k12-single');
     await page.goto(`/${schoolId}/settings/billing`);
     await settled(page);
     await expect(page.getByTestId('settings-title')).toHaveText('Plan & billing');
-    await expect(page.getByTestId('settings-tab-select')).toHaveCount(0);
+    const select = page.getByTestId('settings-tab-select');
+    await expect(select).toHaveValue('billing');
+    await expect(select.locator('option:checked')).toHaveText('Plan & billing');
+    await expect(select.locator('optgroup[label="Plan & billing"]')).toHaveCount(0);
   });
 
   for (const home of AREA_HOMES) {
@@ -339,7 +361,7 @@ test.describe('Settings shell on a phone', () => {
 });
 
 test.describe('Settings shell on a desktop', () => {
-  test('two navigation layers: the product menu and the rail, with the open area\'s pages nested in it', async ({ page }) => {
+  test('two navigation layers: the product menu and the rail, with every area\'s pages listed in it', async ({ page }) => {
     const { schoolId } = await signIn(page, 'k12-org');
     await page.goto(`/${schoolId}/settings/branding`);
     await settled(page);
@@ -357,9 +379,11 @@ test.describe('Settings shell on a desktop', () => {
     for (const area of ['organization', 'emergency', 'team', 'connections', 'billing', 'advanced']) {
       await expect(rail.getByTestId(`settings-rail-${area}`)).toBeVisible();
     }
-    // Only the open area lists its pages.
-    const pages = rail.getByTestId('settings-rail-pages');
-    await expect(pages).toHaveCount(1);
+    // 2026-12-11 (one navigation): every area with several pages lists them,
+    // open or not, so the rail keeps its shape from page to page. This used
+    // to assert that only the open area did.
+    await expect(rail.getByTestId('settings-rail-pages')).toHaveCount(4);
+    const pages = railPagesOf(page, 'organization');
     await expect(pages.getByRole('link')).toHaveText(['Logo & colors', 'Profile', 'Locations', 'Screens', 'Student privacy']);
     await expect(pages.getByRole('link', { name: 'Logo & colors' })).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('[data-testid="settings-shell"] [aria-current="page"]')).toHaveCount(1);
@@ -373,12 +397,17 @@ test.describe('Settings shell on a desktop', () => {
     await pages.getByRole('link', { name: 'Profile' }).click();
     await expect(page).toHaveURL(new RegExp(`/${schoolId}/settings/organization$`));
     await expect(page.getByTestId('settings-title')).toHaveText('Profile');
-    await expect(rail.getByTestId('settings-rail-pages').getByRole('link', { name: 'Profile' })).toHaveAttribute('aria-current', 'page');
+    await expect(pages.getByRole('link', { name: 'Profile' })).toHaveAttribute('aria-current', 'page');
 
-    // Another area closes this one's pages and opens its own.
+    // Another area: its pages were already listed, and this area's still are
+    // (it used to close). Only the highlight moves.
+    await expect(railPagesOf(page, 'team').getByRole('link')).toHaveText(['People', 'Single sign-on']);
     await rail.getByTestId('settings-rail-team').click();
     await expect(page).toHaveURL(new RegExp(`/${schoolId}/settings/people$`));
-    await expect(rail.getByTestId('settings-rail-pages').getByRole('link')).toHaveText(['People', 'Single sign-on']);
+    await expect(railPagesOf(page, 'team').getByRole('link')).toHaveText(['People', 'Single sign-on']);
+    await expect(railPagesOf(page, 'team').getByRole('link', { name: 'People' })).toHaveAttribute('aria-current', 'page');
+    await expect(pages.getByRole('link')).toHaveText(['Logo & colors', 'Profile', 'Locations', 'Screens', 'Student privacy']);
+    await expect(page.locator('[data-testid="settings-shell"] [aria-current="page"]')).toHaveCount(1);
   });
 
   for (const home of [...AREA_HOMES, { area: 'organization (Profile)', path: 'settings/organization' }, { area: 'team (Single sign-on)', path: 'settings/people/sso' }, { area: 'connections (AI)', path: 'settings/ai' }]) {
@@ -426,7 +455,8 @@ test.describe('Settings shell on a desktop', () => {
       await settled(page);
       await expect(page, path).toHaveURL(new RegExp(`/${schoolId}/${path}$`));
       await expect(page.getByTestId('settings-title'), path).toHaveText(title);
-      await expect(page.getByTestId('settings-rail-pages').getByRole('link', { name: title, exact: true }), path).toHaveAttribute('aria-current', 'page');
+      // Every area's pages are listed now, so the current row is found in the whole rail.
+      await expect(page.getByTestId('settings-rail').locator('[aria-current="page"]'), path).toHaveText(title);
       await expect(page.getByTestId('settings-no-access'), path).toHaveCount(0);
     }
     // The old "Screen updates" address still opens: it is Organization → Screens.
@@ -443,7 +473,7 @@ test.describe('Settings shell on a desktop', () => {
     await page.goto(`/${schoolId}/settings/screens`);
     await settled(page);
     await expect(page.getByTestId('settings-title')).toHaveText('Screens');
-    await expect(page.getByTestId('settings-rail-pages').getByRole('link', { name: 'Screens', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(railPagesOf(page, 'organization').getByRole('link', { name: 'Screens', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByTestId('player-app-download')).toHaveAttribute('href', '/download/player');
     // The QR code is drawn in the browser from the same address.
     await expect(page.getByTestId('player-app-qr')).toBeVisible();
@@ -480,7 +510,7 @@ test.describe('Settings shell on a desktop', () => {
     const { schoolId } = await signIn(page, 'k12-org');
     await page.goto(`/${schoolId}/settings/support-access`);
     await settled(page);
-    await expect(page.getByTestId('settings-rail-pages').getByRole('link')).toHaveText(['VenueOS support', 'API keys & webhooks']);
+    await expect(railPagesOf(page, 'advanced').getByRole('link')).toHaveText(['VenueOS support', 'API keys & webhooks']);
   });
 
   test('the Screen PIN saves with the page: no "Set PIN" button, one bar, and a mismatch is refused', async ({ page }) => {
