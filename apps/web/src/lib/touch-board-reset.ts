@@ -2,8 +2,8 @@
  * "This visitor is gone" for a touch board (2026-12-11).
  *
  * A touch widget can change something for the whole board on one screen —
- * the Language picker switches the language, the Accessibility tray makes the
- * text larger or the contrast higher. Those changes belong to ONE visitor and
+ * the Language picker switches the language, the Accessibility tray turns the
+ * contrast up. Those changes belong to ONE visitor and
  * must not stay for the next one. The player announces the moment a visitor's
  * session ends with this one window event:
  *

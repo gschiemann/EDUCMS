@@ -5,7 +5,9 @@
  * Entries are a list edited in Properties (name, department, room, an
  * optional page to open, optional directions). The department buttons are the
  * distinct departments; the search box opens the shared on-screen keyboard
- * and filters by name; tapping a row opens its page (the same "Go to page" a
+ * and filters by name, department and room, with accents folded on both
+ * sides (foldForSearch); the keyboard is sized from the widget's height and
+ * always fits inside it (directoryKeyboardMetrics); tapping a row opens its page (the same "Go to page" a
  * Button sends) or shows its directions over the list. The player remounts
  * every zone on the touch idle return, so a search, a department and an open
  * directions panel all clear for the next visitor.
@@ -20,8 +22,9 @@ import { useTranslations } from 'next-intl';
 import { resolveStyle, frameStyle } from './_shared/styleSystem';
 import type { BaseCfg, WidgetProps } from './_shared/types';
 import { useRenderSurface } from '../render-surface';
-import { OnScreenKeyboard } from '../OnScreenKeyboard';
+import { OnScreenKeyboard, TOUCH_MIN_PX } from '../OnScreenKeyboard';
 import { goToTouchPage } from './touch-go-to-page';
+import { TOUCH_WIDGET_MIN_ASPECT } from './_shared/scaleToFit';
 
 export interface DirectoryTouchEntry {
   name: string;
@@ -93,14 +96,79 @@ export function directoryDepartments(entries: NormalEntry[]): string[] {
   return out;
 }
 
-/** Pure: the rows that match the department (null = all) and the name search. */
+/**
+ * Pure: text as the search compares it — lower case, accents removed
+ * ("Núñez" → "nunez"), so a visitor typing on a plain A–Z keyboard finds
+ * accented names. NFD + strip combining marks (U+0300–U+036F) works on
+ * Chromium 83; an engine without String.prototype.normalize just lowercases.
+ */
+export function foldForSearch(text: string): string {
+  const lower = String(text ?? '').toLowerCase();
+  try {
+    return typeof lower.normalize === 'function' ? lower.normalize('NFD').replace(/[\u0300-\u036f]/g, '') : lower;
+  } catch {
+    return lower;
+  }
+}
+
+/** Pure: the rows that match the department (null = all) and the search
+ *  (name, department or room, accents folded on both sides). */
 export function filterDirectory(entries: NormalEntry[], department: string | null, query: string): NormalEntry[] {
-  const q = query.trim().toLowerCase();
+  const q = foldForSearch(query.trim());
   const d = department ? department.toLowerCase() : null;
   return entries.filter((e) =>
     (d === null || e.department.toLowerCase() === d) &&
-    (!q || e.name.toLowerCase().includes(q)),
+    (!q || foldForSearch(e.name).includes(q) || foldForSearch(e.department).includes(q) || foldForSearch(e.room).includes(q)),
   );
+}
+
+export interface KeyboardMetrics {
+  /** Key height, px (never under 44). */
+  key: number;
+  /** Space between keys and rows, px. */
+  space: number;
+  /** Panel padding, px. */
+  pad: number;
+  /** The query row's height, px. */
+  header: number;
+  /** Key label size, px. */
+  fontSize: number;
+  /** The panel's laid-out height: 2·pad + header + space + 4 rows + 3 spaces. */
+  panelHeight: number;
+  /** The narrowest panel width the top row of 44 px keys needs, px. */
+  minWidth: number;
+  /** Scale applied to the panel so it fits the widget (1 = no scaling). */
+  scale: number;
+}
+
+/**
+ * Pure: the keyboard panel's sizes for a widget `height` px tall. Sized from
+ * the height like the rest of the widget, with 44 px keys as the floor. The
+ * panel takes at most three quarters of the widget while 44 px keys fit
+ * there, else the whole height; a zone too short even for that scales the
+ * panel down (transform, from the bottom edge) so the bottom row is never
+ * cut off. The width is checked the same way against the narrowest box
+ * withScaleToFit ever lays this widget out in (TOUCH_WIDGET_MIN_ASPECT ×
+ * height), so ten 44 px keys never run off the side either.
+ */
+export function directoryKeyboardMetrics(height: number): KeyboardMetrics {
+  const h = Number.isFinite(height) && height > 0 ? height : 480;
+  const pad = Math.min(16, Math.max(4, Math.round(h * 0.015)));
+  const space = Math.min(12, Math.max(3, Math.round(h * 0.009)));
+  const fixed = (budget: number) => budget - 2 * pad - space - 3 * space;
+  // Header and keys share the budget: header is 0.8 of a key (min 44).
+  const keyFor = (budget: number) => Math.floor(fixed(budget) / 4.8);
+  let key = Math.min(96, keyFor(h * 0.75));
+  if (key < TOUCH_MIN_PX) key = Math.max(TOUCH_MIN_PX, Math.min(96, keyFor(h)));
+  const header = Math.max(TOUCH_MIN_PX, Math.round(key * 0.8));
+  const panelHeight = 2 * pad + header + space + 4 * key + 3 * space;
+  const minWidth = 2 * pad + 10 * TOUCH_MIN_PX + 9 * space;
+  const boxW = h * TOUCH_WIDGET_MIN_ASPECT;
+  const fitH = panelHeight > h ? h / panelHeight : 1;
+  const fitW = minWidth > boxW ? boxW / minWidth : 1;
+  const scale = Math.min(fitH, fitW) < 1 ? Math.floor(Math.min(fitH, fitW) * 1000) / 1000 : 1;
+  const fontSize = Math.max(16, Math.round(key * 0.4));
+  return { key, space, pad, header, fontSize, panelHeight, minWidth, scale };
 }
 
 export type RowTap = { kind: 'page'; sceneId: string } | { kind: 'directions'; entry: NormalEntry };
@@ -166,6 +234,7 @@ export function DirectorySearchTouchWidget({ config, height = 480 }: WidgetProps
   const departments = useMemo(() => directoryDepartments(entries), [entries]);
   const [s, send] = useReducer(directoryReducer, INITIAL_DIRECTORY_STATE);
   const rows = filterDirectory(entries, s.department, s.query);
+  const kb = directoryKeyboardMetrics(height);
   const heading = str(c.heading) || (str(c.searchOf) ? t('findWhat', { what: str(c.searchOf) }) : t('heading'));
 
   const tapRow = (e: NormalEntry) => {
@@ -302,24 +371,31 @@ export function DirectorySearchTouchWidget({ config, height = 480 }: WidgetProps
         <div
           data-testid="directory-keyboard"
           style={{
-            position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '75%', overflow: 'auto',
-            background: '#f1f5f9', borderTop: '1px solid #e2e8f0', padding: 12, boxSizing: 'border-box',
+            // Three sides + an explicit height: never four, never `inset`.
+            position: 'absolute', left: 0, bottom: 0,
+            width: kb.scale === 1 ? '100%' : `${100 / kb.scale}%`, height: kb.panelHeight,
+            transform: kb.scale === 1 ? undefined : `scale(${kb.scale})`, transformOrigin: '0 100%',
+            overflow: 'hidden',
+            background: '#f1f5f9', borderTop: '1px solid #e2e8f0', padding: kb.pad, boxSizing: 'border-box',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', marginBottom: 8 }}>
-            <div style={{ flex: 1, minWidth: 0, background: '#fff', border: '2px solid #cbd5e1', borderRadius: 10, padding: '8px 12px', fontSize: 18, fontWeight: 600, minHeight: 44, boxSizing: 'border-box', color: '#0b0c0e' }}>
+          <div style={{ display: 'flex', alignItems: 'center', marginBottom: kb.space, height: kb.header }}>
+            <div style={{ flex: 1, minWidth: 0, background: '#fff', border: '2px solid #cbd5e1', borderRadius: 10, padding: '0 12px', fontSize: kb.fontSize, fontWeight: 600, height: kb.header, display: 'flex', alignItems: 'center', boxSizing: 'border-box', color: '#0b0c0e', overflow: 'hidden', whiteSpace: 'nowrap' }}>
               {s.query || <span style={{ color: '#94a3b8' }}>{t('searchPlaceholder')}</span>}
             </div>
             {s.query && (
-              <button type="button" onClick={() => send({ type: 'query', query: '' })} style={{ marginLeft: 8, minHeight: 44, minWidth: 44, padding: '0 14px', borderRadius: 10, border: '1px solid #cbd5e1', background: '#fff', fontWeight: 700, cursor: 'pointer' }}>{t('clear')}</button>
+              <button type="button" onClick={() => send({ type: 'query', query: '' })} style={{ marginLeft: kb.space, height: kb.header, minWidth: 44, padding: '0 14px', borderRadius: 10, border: '1px solid #cbd5e1', background: '#fff', fontWeight: 700, fontSize: kb.fontSize, cursor: 'pointer' }}>{t('clear')}</button>
             )}
-            <button type="button" data-testid="directory-keyboard-done" onClick={() => send({ type: 'keyboard', open: false })} style={{ marginLeft: 8, minHeight: 44, minWidth: 44, padding: '0 16px', borderRadius: 10, border: 0, background: accent, color: '#fff', fontWeight: 800, cursor: 'pointer' }}>{t('done')}</button>
+            <button type="button" data-testid="directory-keyboard-done" onClick={() => send({ type: 'keyboard', open: false })} style={{ marginLeft: kb.space, height: kb.header, minWidth: 44, padding: '0 16px', borderRadius: 10, border: 0, background: accent, color: '#fff', fontWeight: 800, fontSize: kb.fontSize, cursor: 'pointer' }}>{t('done')}</button>
           </div>
           <OnScreenKeyboard
             value={s.query}
             onChange={(v) => send({ type: 'query', query: v })}
             onSubmit={() => send({ type: 'keyboard', open: false })}
             submitLabel={t('done')}
+            keyHeight={kb.key}
+            keySpace={kb.space}
+            fontSize={kb.fontSize}
           />
         </div>
       )}
