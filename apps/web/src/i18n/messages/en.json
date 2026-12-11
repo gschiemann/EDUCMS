@@ -6372,7 +6372,8 @@
     "resetPosition": "Reset position",
     "addImage": "Add an image",
     "viewOptions": "View and zoom",
-    "arrangeOptions": "Rotate, order and delete"
+    "arrangeOptions": "Rotate, order and delete",
+    "textOptions": "Brand colors, line height and reset"
   },
   "uploadFormats": {
     "thisFile": "This file",

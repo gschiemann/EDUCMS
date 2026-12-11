@@ -11,7 +11,7 @@ import {
   Palette, Image as ImageIcon, X, Paintbrush,
   Copy, Lock, Unlock, ChevronUp, ChevronDown, Trash2,
   AlignLeft, AlignCenter, AlignRight, AlignJustify,
-  Bold, Italic, Underline, Strikethrough, Eye, EyeOff,
+  Bold, Italic, Underline, Strikethrough, Eye, EyeOff, Type as TypeIcon,
   RefreshCw, Maximize2, Clock, Thermometer, Gauge, Calendar, Globe, MousePointer,
   Layers3, Sparkles, AppWindow,
   // Wave C (2026-07-02) — draft-recovery bar, save-conflict bar. The
@@ -1664,6 +1664,9 @@ function BuilderBottomBar() {
   // field controls; rotation and the layer / lock / delete actions then sit
   // behind one "More" button so the bar still fits one row at 1440 px.
   const [arrangeOpen,  setArrangeOpen]  = useState(false);
+  // …and the brand colors, line height and reset of that field sit behind
+  // one "Brand colors, line height and reset" button for the same reason.
+  const [textOpen,     setTextOpen]     = useState(false);
   // Which control the COUNTDOWN target-date popover draws. Coarse pointer
   // (phone / tablet) keeps the NATIVE input — the OS wheel is the right
   // control there. Read once, lazily; the builder mounts client-side only.
@@ -1673,16 +1676,16 @@ function BuilderBottomBar() {
 
   // Close all popovers on Escape
   useEffect(() => {
-    if (!urlOpen && !dateOpen && !assetOpen && !viewOpen && !arrangeOpen) return;
+    if (!urlOpen && !dateOpen && !assetOpen && !viewOpen && !arrangeOpen && !textOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setUrlOpen(false); setViewOpen(false); setArrangeOpen(false);
+        setUrlOpen(false); setViewOpen(false); setArrangeOpen(false); setTextOpen(false);
         setDateOpen(false); setAssetOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [urlOpen, dateOpen, assetOpen, viewOpen, arrangeOpen]);
+  }, [urlOpen, dateOpen, assetOpen, viewOpen, arrangeOpen, textOpen]);
 
   // 2026-06-01 — operator: "none of the fields are editable." Every
   // EXTERNAL_HTML signage / menu board is a single full-bleed "Scene" zone,
@@ -2036,7 +2039,7 @@ function BuilderBottomBar() {
               applies the resulting rules. */}
           {isPerFieldText && (
             <>
-              <span className="px-2 text-[10px] font-semibold uppercase tracking-widest text-indigo-500 max-w-[140px] truncate" title={`Editing field: ${activeFieldName}`}>
+              <span className="px-1 text-[10px] font-semibold uppercase tracking-widest text-indigo-500 max-w-[80px] truncate" title={`Editing field: ${activeFieldName}`}>
                 {activeFieldName}
               </span>
 
@@ -2151,33 +2154,6 @@ function BuilderBottomBar() {
                 fieldHiddenOn,
               )}
 
-              {/* Brand-color presets — resolve to the per-template brand kit
-                  (BuilderCanvas scopes --brand-primary / --brand-accent to
-                  [data-template-canvas]). Stored as the literal CSS var string
-                  so a brand recolor live-updates every field that picked it.
-                  Satisfies the Editability Standard's "Brand primary / accent"
-                  requirement on every color field. */}
-              {smallBtn(
-                'Brand primary color',
-                () => setFieldStyleProp('color', 'var(--brand-primary)'),
-                <span
-                  className="w-3.5 h-3.5 rounded-full border border-slate-300"
-                  style={{ background: 'var(--brand-primary, #4f46e5)' }}
-                />,
-                false,
-                curFieldStyle.color === 'var(--brand-primary)',
-              )}
-              {smallBtn(
-                'Brand accent color',
-                () => setFieldStyleProp('color', 'var(--brand-accent)'),
-                <span
-                  className="w-3.5 h-3.5 rounded-full border border-slate-300"
-                  style={{ background: 'var(--brand-accent, #ec4899)' }}
-                />,
-                false,
-                curFieldStyle.color === 'var(--brand-accent)',
-              )}
-
               <div className="w-px h-5 bg-slate-200 mx-0.5" />
 
               {/* Text alignment — cycles left → center → right → justify.
@@ -2200,38 +2176,81 @@ function BuilderBottomBar() {
                 !!curFieldStyle.textAlign,
               )}
 
-              {/* Line-height — steps 1.0 → 2.0 in 0.1 increments. */}
-              <div className="flex items-center ml-0.5" title="Line height">
-                {smallBtn('Tighter line height', () => {
-                  const cur = typeof curFieldStyle.lineHeight === 'number' ? curFieldStyle.lineHeight : 1.4;
-                  const next = Math.round(Math.max(1, cur - 0.1) * 10) / 10;
-                  setFieldStyleProp('lineHeight', next === 1.4 ? undefined : next);
-                }, <span className="text-base leading-none font-semibold">−</span>)}
-                <span className="h-8 w-8 px-1 text-[10px] flex items-center justify-center rounded-md bg-white border border-slate-200 tabular-nums" aria-label="Line height value">
-                  {typeof curFieldStyle.lineHeight === 'number' ? curFieldStyle.lineHeight.toFixed(1) : '1.4'}
-                </span>
-                {smallBtn('Looser line height', () => {
-                  const cur = typeof curFieldStyle.lineHeight === 'number' ? curFieldStyle.lineHeight : 1.4;
-                  const next = Math.round(Math.min(2, cur + 0.1) * 10) / 10;
-                  setFieldStyleProp('lineHeight', next === 1.4 ? undefined : next);
-                }, <span className="text-base leading-none font-semibold">+</span>)}
+              {/* 2026-12-11 — the brand colors, line height and reset sit
+                  behind one "Brand colors, line height and reset" button so the bar stays ONE
+                  row at 1440 px with a styled field selected (with them inline
+                  it wrapped for every widget whose text is styled field by
+                  field — measured in touch-template-from-scratch.spec.ts). */}
+              <div className="relative">
+                {smallBtn(tB('textOptions'), () => { setTextOpen((v) => !v); setArrangeOpen(false); setViewOpen(false); }, <TypeIcon className="w-3.5 h-3.5" />, false, textOpen)}
+                {textOpen && (
+                  <div
+                    role="group"
+                    aria-label={tB('textOptions')}
+                    data-builder-text-options
+                    className="absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-xl shadow-xl px-2 py-1.5 flex items-center gap-1 whitespace-nowrap"
+                  >
+                    {/* Brand-color presets — resolve to the per-template brand kit
+                        (BuilderCanvas scopes --brand-primary / --brand-accent to
+                        [data-template-canvas]). Stored as the literal CSS var string
+                        so a brand recolor live-updates every field that picked it.
+                        Satisfies the Editability Standard's "Brand primary / accent"
+                        requirement on every color field. */}
+                    {smallBtn(
+                      'Brand primary color',
+                      () => setFieldStyleProp('color', 'var(--brand-primary)'),
+                      <span
+                        className="w-3.5 h-3.5 rounded-full border border-slate-300"
+                        style={{ background: 'var(--brand-primary, #4f46e5)' }}
+                      />,
+                      false,
+                      curFieldStyle.color === 'var(--brand-primary)',
+                    )}
+                    {smallBtn(
+                      'Brand accent color',
+                      () => setFieldStyleProp('color', 'var(--brand-accent)'),
+                      <span
+                        className="w-3.5 h-3.5 rounded-full border border-slate-300"
+                        style={{ background: 'var(--brand-accent, #ec4899)' }}
+                      />,
+                      false,
+                      curFieldStyle.color === 'var(--brand-accent)',
+                    )}
+                    {/* Line-height — steps 1.0 → 2.0 in 0.1 increments. */}
+                    <div className="flex items-center ml-0.5" title="Line height">
+                      {smallBtn('Tighter line height', () => {
+                        const cur = typeof curFieldStyle.lineHeight === 'number' ? curFieldStyle.lineHeight : 1.4;
+                        const next = Math.round(Math.max(1, cur - 0.1) * 10) / 10;
+                        setFieldStyleProp('lineHeight', next === 1.4 ? undefined : next);
+                      }, <span className="text-base leading-none font-semibold">−</span>)}
+                      <span className="h-8 w-8 px-1 text-[10px] flex items-center justify-center rounded-md bg-white border border-slate-200 tabular-nums" aria-label="Line height value">
+                        {typeof curFieldStyle.lineHeight === 'number' ? curFieldStyle.lineHeight.toFixed(1) : '1.4'}
+                      </span>
+                      {smallBtn('Looser line height', () => {
+                        const cur = typeof curFieldStyle.lineHeight === 'number' ? curFieldStyle.lineHeight : 1.4;
+                        const next = Math.round(Math.min(2, cur + 0.1) * 10) / 10;
+                        setFieldStyleProp('lineHeight', next === 1.4 ? undefined : next);
+                      }, <span className="text-base leading-none font-semibold">+</span>)}
+                    </div>
+
+                    {Object.keys(curFieldStyle).length > 0 && smallBtn(
+                      'Reset field overrides',
+                      () => {
+                        if (!activeFieldName) return;
+                        const next = { ...fieldStyles };
+                        delete next[activeFieldName];
+                        setCfg(wt === 'HOLIDAY'
+                          ? { _styles: next, __styles: {} }
+                          : { _styles: next });
+                      },
+                      <span className="text-[10px] font-bold">↺</span>,
+                      true,
+                    )}
+                  </div>
+                )}
               </div>
 
-              {Object.keys(curFieldStyle).length > 0 && smallBtn(
-                'Reset field overrides',
-                () => {
-                  if (!activeFieldName) return;
-                  const next = { ...fieldStyles };
-                  delete next[activeFieldName];
-                  setCfg(wt === 'HOLIDAY'
-                    ? { _styles: next, __styles: {} }
-                    : { _styles: next });
-                },
-                <span className="text-[10px] font-bold">↺</span>,
-                true,
-              )}
-
-              <div className="w-px h-5 bg-slate-300 mx-1" />
+              <div className="w-px h-5 bg-slate-300 mx-0.5" />
             </>
           )}
 
@@ -2489,7 +2508,7 @@ function BuilderBottomBar() {
 
           {isPerFieldText ? (
             <div className="relative">
-              {smallBtn(tB('arrangeOptions'), () => { setArrangeOpen((v) => !v); setViewOpen(false); }, <MoreHorizontal className="w-3.5 h-3.5" />, false, arrangeOpen)}
+              {smallBtn(tB('arrangeOptions'), () => { setArrangeOpen((v) => !v); setViewOpen(false); setTextOpen(false); }, <MoreHorizontal className="w-3.5 h-3.5" />, false, arrangeOpen)}
               {arrangeOpen && (
                 <div
                   role="group"
@@ -2511,7 +2530,7 @@ function BuilderBottomBar() {
           )}
 
           {/* Divider between zone-context and canvas-controls sections */}
-          <div className="w-px h-5 bg-slate-300 mx-1.5" />
+          <div className="w-px h-5 bg-slate-300 mx-0.5" />
         </>
       ) : (
         /* No zone selected — static placeholder so the bar width is stable */
@@ -2533,7 +2552,7 @@ function BuilderBottomBar() {
           an image stays on the bar: it is content, not a view setting. */}
       {selectedZone ? (
         <div className="relative">
-          {groupBtn(viewOpen, tB('viewOptions'), () => { setViewOpen((v) => !v); setArrangeOpen(false); setUrlOpen(false); setDateOpen(false); setAssetOpen(false); }, <Settings2 className="w-4 h-4" />)}
+          {groupBtn(viewOpen, tB('viewOptions'), () => { setViewOpen((v) => !v); setArrangeOpen(false); setTextOpen(false); setUrlOpen(false); setDateOpen(false); setAssetOpen(false); }, <Settings2 className="w-4 h-4" />)}
           {viewOpen && (
             <div
               role="group"
