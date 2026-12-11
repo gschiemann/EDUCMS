@@ -9448,6 +9448,7 @@
     "editorSpinHelp": "Cada línea es una porción de la rueda (de {min} a {max}). Al tocar, gira y muestra dónde se detiene. Los giros y premios todavía no se guardan ni se informan: nadie puede verlos después.",
     "editorSpinIntro": "Título pequeño",
     "editorSpinTitle": "Título grande",
+    "editorSpinCooldown": "Segundos antes del siguiente giro",
     "editorSegment": "Porción {n}",
     "editorSegmentColor": "Color de la porción",
     "editorRemoveSegment": "Quitar esta porción",

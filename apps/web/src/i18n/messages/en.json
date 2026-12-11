@@ -9448,6 +9448,7 @@
     "editorSpinHelp": "Each line is one slice of the wheel ({min} to {max}). A tap spins it and shows where it stops. Spins and prizes are not stored or reported yet: nobody can see them later.",
     "editorSpinIntro": "Small heading",
     "editorSpinTitle": "Big heading",
+    "editorSpinCooldown": "Seconds before the next spin",
     "editorSegment": "Slice {n}",
     "editorSegmentColor": "Slice color",
     "editorRemoveSegment": "Remove this slice",

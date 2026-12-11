@@ -109,6 +109,15 @@ describe('Properties — Spin-to-Win', () => {
     expect(screen.queryByText('Remove this slice')).toBeNull();
   });
 
+  it('edits the seconds before the next spin', () => {
+    const updateZone = jest.fn();
+    render(<ContentFields zone={zone('spin-to-win', {})} updateZone={updateZone} />);
+    const field = screen.getByLabelText('Seconds before the next spin');
+    expect(field).toHaveAttribute('placeholder', '3');
+    fireEvent.change(field, { target: { value: '5' } });
+    expect(lastCfg(updateZone).cooldownSec).toBe(5);
+  });
+
   it('starts from the sample wheel when nothing is saved yet', () => {
     const updateZone = jest.fn();
     render(<ContentFields zone={zone('spin-to-win', {})} updateZone={updateZone} />);

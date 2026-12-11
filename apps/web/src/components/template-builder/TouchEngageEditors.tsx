@@ -14,7 +14,7 @@ import { ColorPickerField } from '@/components/ui/color-picker';
 import { useBuilderStore } from './useBuilderStore';
 import type { EngageEditorVariantId } from '@/components/widgets/v2/touchEngageStatus';
 import { TRIVIA_MAX_ANSWERS, TRIVIA_SAMPLE_QUESTION } from '@/components/widgets/v2/TriviaGameWidget';
-import { spinSegments, SPIN_MAX_SEGMENTS, SPIN_MIN_SEGMENTS, SPIN_SAMPLE_COLORS, type SpinPrize } from '@/components/widgets/v2/SpinToWinWidget';
+import { spinSegments, SPIN_DEFAULT_COOLDOWN_SEC, SPIN_MAX_SEGMENTS, SPIN_MIN_SEGMENTS, SPIN_SAMPLE_COLORS, type SpinPrize } from '@/components/widgets/v2/SpinToWinWidget';
 import { DONATION_CURRENCIES } from '@/components/widgets/v2/DonationThermometerWidget';
 
 // Zone config is untyped JSON throughout the Properties panel.
@@ -146,6 +146,7 @@ function SpinEditor({ cfg, setField }: { cfg: Cfg; setField: SetField }) {
       <Help>{t('editorSpinHelp', { min: SPIN_MIN_SEGMENTS, max: SPIN_MAX_SEGMENTS })}</Help>
       <TextField label={t('editorSpinIntro')} value={cfg.intro ?? ''} placeholder={t('spinIntro')} onChange={(v) => setField({ intro: v })} />
       <TextField label={t('editorSpinTitle')} value={cfg.title ?? ''} placeholder={t('spinTitle')} onChange={(v) => setField({ title: v })} />
+      <NumberField label={t('editorSpinCooldown')} value={numOrEmpty(cfg.cooldownSec)} min={0} max={30} placeholder={String(SPIN_DEFAULT_COOLDOWN_SEC)} onChange={(v) => setField({ cooldownSec: v })} />
       {saved.map((p, i) => (
         <div key={`seg-${i}`} className="rounded-lg border border-slate-200 p-2 space-y-2">
           <TextField
