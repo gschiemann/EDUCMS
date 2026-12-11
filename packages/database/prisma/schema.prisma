@@ -1434,6 +1434,13 @@ model Screen {
   // Default 1 = no tiling (normal canvas). Set this on the screen via
   // the dashboard's diagnostics drawer next to the canvas picker.
   repeats                             Int          @default(1)
+  // 2026-12-11 — how the LED canvas is folded. NULL = flat (today). 'MIRRORED'
+  // = a Foldable LED: one canvasW×canvasH output folded into two faces of
+  // canvasW×(canvasH/2), the back face mounted rotated 180°. The player draws
+  // the content in the top face and a 180°-rotated copy in the bottom face, so
+  // both sides read upright (apps/web/src/app/player/ledFold.ts). Rides the
+  // manifest as `canvasFold`, absent when NULL.
+  canvasFold                          String?      @map("canvas_fold")
   osInfo                              String?      @map("os_info")
   browserInfo                         String?      @map("browser_info")
   ipAddress                           String?      @map("ip_address")
@@ -1646,6 +1653,13 @@ model Screen {
   // glass (2026-12-04). Rides the manifest as `restoreCodeShownAt`; the
   // player acknowledges it by value. Cleared with the hash above.
   trustRestoreCodeShownAt             DateTime?    @map("trust_restore_code_shown_at")
+  // The `trustRestoreCodeShownAt` VALUE this screen reported it actually
+  // painted its restore code for (2026-12-11). Acknowledged by value, never by
+  // clock: the dashboard says "Showing on the screen" only while this equals
+  // `trustRestoreCodeShownAt`. Written by `register` (the one route a
+  // repair-required credential reaches); telemetry-only for the manifest
+  // cache. Cleared with the request column above.
+  trustRestoreCodeShownAck            DateTime?    @map("trust_restore_code_shown_ack")
   // Durable REFRESH_WEB (2026-08-30): when set, the manifest carries
   // `refreshRequestedAt`; a player whose page booted BEFORE that instant
   // reloads once on its next poll. Survives a dead push channel — the
