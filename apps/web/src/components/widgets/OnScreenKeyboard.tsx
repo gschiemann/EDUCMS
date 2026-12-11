@@ -58,7 +58,7 @@ export function TouchPressable({
 const KEY_SPACE = 8;
 
 export function OnScreenKeyboard({
-  value, onChange, mode, onSubmit, submitLabel,
+  value, onChange, mode, onSubmit, submitLabel, keyHeight, keySpace, fontSize,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -66,7 +66,16 @@ export function OnScreenKeyboard({
   onSubmit?: () => void;
   /** Accessible name of the ⏎ key (defaults to "Key ⏎"). */
   submitLabel?: string;
+  /** Key height in px, for a widget that sizes from its own height. Never
+   *  below TOUCH_MIN_PX. Omitted: the original 44 px keys. */
+  keyHeight?: number;
+  /** Space between keys and rows in px (default 8). */
+  keySpace?: number;
+  /** Key label size in px (default 1.15rem). */
+  fontSize?: number;
 }) {
+  const keyH = typeof keyHeight === 'number' && keyHeight > TOUCH_MIN_PX ? Math.round(keyHeight) : TOUCH_MIN_PX;
+  const space = typeof keySpace === 'number' && keySpace >= 0 ? Math.round(keySpace) : KEY_SPACE;
   const layout = mode === 'numeric'
     ? [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['.', '0', '⌫']]
     : [
@@ -86,7 +95,7 @@ export function OnScreenKeyboard({
   return (
     <div className="flex flex-col w-full" data-testid="on-screen-keyboard" data-mode={mode ?? 'qwerty'}>
       {layout.map((row, ri) => (
-        <div key={ri} className="flex justify-center" style={ri > 0 ? { marginTop: KEY_SPACE } : undefined}>
+        <div key={ri} className="flex justify-center" style={ri > 0 ? { marginTop: space } : undefined}>
           {row.map((k, ki) => (
             <TouchPressable
               key={k}
@@ -95,10 +104,10 @@ export function OnScreenKeyboard({
               className="flex-1 font-semibold bg-white text-slate-800 shadow-sm border border-slate-200 active:bg-slate-100"
               style={{
                 minWidth: k === '␣' ? 200 : TOUCH_MIN_PX,
-                minHeight: TOUCH_MIN_PX,
+                minHeight: keyH,
                 borderRadius: 10,
-                fontSize: '1.15rem',
-                ...(ki > 0 ? { marginLeft: KEY_SPACE } : {}),
+                fontSize: typeof fontSize === 'number' && fontSize > 0 ? Math.round(fontSize) : '1.15rem',
+                ...(ki > 0 ? { marginLeft: space } : {}),
               }}
             >
               {k}
