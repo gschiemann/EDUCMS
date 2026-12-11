@@ -19,8 +19,21 @@
  *   reads as brand-owned. Text an operator typed by hand (not blank, not the
  *   old brand) survives 'fill-blanks'; 'override' replaces regardless.
  *
- *   Only a value the brand actually has is ever written — an empty name,
- *   tagline or logo never blanks out existing content.
+ *   Only a value the brand actually has is ever written — a name, tagline
+ *   or logo the brand never set (null / absent) never blanks out existing
+ *   content.
+ *
+ *   A name or tagline the operator CLEARED (the empty string, owner
+ *   2026-12-11: "if I don't want a tagline … it forces me to put that in")
+ *   is a choice of none. On a packaged board (EXTERNAL_HTML) the fields the
+ *   brand owns — what a previous brand stamped, a blank, or the board's own
+ *   default copy nobody overrode — are blanked and collapsed: '' in
+ *   textOverrides plus `hidden` in the per-field style map the shim reads,
+ *   marked `brandHidden` so a later brand WITH a value lifts only its own
+ *   hide. Text typed by hand survives in every mode, 'override' included. A
+ *   cleared name also clears the initials and monogram it would derive.
+ *   React widgets are not blanked: their renderers paint a placeholder for
+ *   an empty key (`|| 'every day a new adventure'`, FALLBACK spreads).
  *
  *   A zone identity value is also brand-owned when it still equals one of its
  *   renderer's OWN placeholders for that key (the DEFAULTS / FALLBACK /
@@ -126,6 +139,10 @@ export interface BrandIdentity {
   initials: string | null;
   monogram: string | null;
   logoUrl: string | null;
+  /** The name was cleared on purpose (''), not merely never set (null). */
+  nameCleared: boolean;
+  /** The tagline was cleared on purpose (''), not merely never set (null). */
+  taglineCleared: boolean;
 }
 
 export type IdentityField = 'name' | 'tagline' | 'initials' | 'logo';
@@ -172,7 +189,14 @@ export function identityFromBrand(
     initials,
     monogram: initials ? initials[0] : null,
     logoUrl: str(b?.logoUrl),
+    nameCleared: isClearedText(b?.displayName),
+    taglineCleared: isClearedText(b?.tagline),
   };
+}
+
+/** A string with nothing in it: the operator cleared the field. Null / absent is "never set". */
+function isClearedText(v: unknown): boolean {
+  return typeof v === 'string' && v.trim() === '';
 }
 
 /** Read a `Template.brandKit` JSON value as a brand (null when it is not an object). */
@@ -507,6 +531,63 @@ function put(
   return true;
 }
 
+/** The style-map key that records a hide the BRAND made (not the operator). */
+const BRAND_HIDDEN = 'brandHidden';
+
+/**
+ * Blank and collapse one board text field for a brand that cleared its name
+ * or tagline — only when the brand owns it: absent (the board's own default
+ * copy shows, nobody typed it), blank, or a value a previous brand stamped.
+ * Hand-typed text is never touched. The hide goes into the per-field style
+ * map (`hidden`: the baked EDUCMS-SHIM and the kiosk `_edit-shim.js` set
+ * display:none; the 30 hand-crafted menu-board shims ignore it, where the
+ * '' text still leaves the element empty) marked BRAND_HIDDEN; a hide state
+ * the operator set by hand (`hidden` present without the mark) is left as
+ * it is.
+ */
+function blankBoardField(
+  text: Record<string, unknown>,
+  styles: Record<string, unknown>,
+  key: string,
+  previousValues: Array<string | null | undefined>,
+): { text: boolean; style: boolean } {
+  const current = text[key];
+  const owned =
+    current === undefined ||
+    current === null ||
+    (typeof current === 'string' &&
+      (current.trim() === '' ||
+        previousValues.some((p) => sameText(current, p))));
+  if (!owned) return { text: false, style: false };
+  let textChanged = false;
+  if (current !== '') {
+    text[key] = '';
+    textChanged = true;
+  }
+  const s = asRecord(styles[key]) || {};
+  let styleChanged = false;
+  // Any `hidden` already there is a decision: the brand's own (already
+  // collapsed) or the operator's (a hide, or an un-hide in the editor, which
+  // merges `hidden: false` over the mark).
+  if (!Object.prototype.hasOwnProperty.call(s, 'hidden')) {
+    styles[key] = { ...s, hidden: true, [BRAND_HIDDEN]: true };
+    styleChanged = true;
+  }
+  return { text: textChanged, style: styleChanged };
+}
+
+/** Remove a hide the brand made on `key` (an operator's own hide stays). True when it changed. */
+function liftBrandHide(styles: Record<string, unknown>, key: string): boolean {
+  const s = asRecord(styles[key]);
+  if (!s || s[BRAND_HIDDEN] !== true) return false;
+  const rest: Record<string, unknown> = { ...s };
+  if (rest.hidden === true) delete rest.hidden;
+  delete rest[BRAND_HIDDEN];
+  if (Object.keys(rest).length > 0) styles[key] = rest;
+  else delete styles[key];
+  return true;
+}
+
 /**
  * The nested copy of a dotted key (`cfg.school.name` for 'school.name'), or
  * undefined. BuilderZone's inline edit (setByPath, 2026-05-03 to 2026-10-27)
@@ -651,6 +732,41 @@ export function patchZoneIdentity(
         textChanged = true;
         changed.add('initials');
       }
+
+    // A cleared name / tagline: blank and collapse what the brand owns.
+    const stylesKey = asRecord(cfg.textStyles) ? 'textStyles' : '_styles';
+    const styles: Record<string, unknown> = {
+      ...(asRecord(cfg[stylesKey]) || {}),
+    };
+    let stylesChanged = false;
+    const blank = (
+      keys: readonly string[],
+      prevValues: Array<string | null | undefined>,
+      field: IdentityField,
+    ) => {
+      for (const k of keys) {
+        const r = blankBoardField(text, styles, k, prevValues);
+        if (r.text) textChanged = true;
+        if (r.style) stylesChanged = true;
+        if (r.text || r.style) changed.add(field);
+      }
+    };
+    if (id.nameCleared) {
+      blank(BOARD_NAME_FIELDS, prevName, 'name');
+      blank(BOARD_INITIALS_FIELDS, prevInitials, 'initials');
+      blank(BOARD_MONOGRAM_FIELDS, prevMonogram, 'initials');
+    }
+    if (id.taglineCleared) blank(BOARD_TAGLINE_FIELDS, prevTagline, 'tagline');
+    // A value written where the brand had collapsed the field: lift that hide.
+    for (const k of [
+      ...BOARD_NAME_FIELDS,
+      ...BOARD_TAGLINE_FIELDS,
+      ...BOARD_INITIALS_FIELDS,
+      ...BOARD_MONOGRAM_FIELDS,
+    ])
+      if (str(text[k]) && liftBrandHide(styles, k)) stylesChanged = true;
+    if (stylesChanged) cfg[stylesKey] = styles;
+
     if (textChanged) cfg.textOverrides = text;
 
     const img: Record<string, unknown> = {

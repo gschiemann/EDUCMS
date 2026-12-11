@@ -9005,7 +9005,8 @@
     "identity": {
       "title": "Nombre y lema",
       "namePlaceholder": "Nombre visible",
-      "taglinePlaceholder": "Lema (se muestra en la página de inicio de sesión)"
+      "taglinePlaceholder": "Lema (se muestra en la página de inicio de sesión)",
+      "blankHint": "Déjalo en blanco para no mostrar nombre ni lema en tus pantallas."
     },
     "apply": {
       "title": "Aplicar la marca a las plantillas",

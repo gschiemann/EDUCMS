@@ -9005,7 +9005,8 @@
     "identity": {
       "title": "名称和标语",
       "namePlaceholder": "显示名称",
-      "taglinePlaceholder": "标语（显示在登录页上）"
+      "taglinePlaceholder": "标语（显示在登录页上）",
+      "blankHint": "留空则屏幕上不显示名称或标语。"
     },
     "apply": {
       "title": "将品牌应用到模板",
