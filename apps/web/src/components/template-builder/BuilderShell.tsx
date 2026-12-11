@@ -189,12 +189,13 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // — a RESTRICTED_VIEWER never reaches BuilderShell at all (openInBuilder
   // / the V2 route both bounce viewers before mount).
   const { putOnScreen, puttingOnScreenId } = usePutOnScreen(routeParams?.schoolId);
-  // 2026-12-11 — "Live on N screens" beside Save. The gallery's own usage
-  // summary (one request, cached a minute, never polled): only PROVEN reach
-  // counts ('live'); unknown or merely in a playlist shows nothing.
+  // 2026-12-11 — "Active · N screens" beside Save. The gallery's own usage
+  // summary (one request, cached a minute, never polled): only PROVEN
+  // schedule reach counts ('live'); unknown or merely in a playlist shows
+  // nothing. It counts schedules, not what is on the glass.
   const usageSummary = useTemplateUsageSummary();
   const usage = template.isSystem ? null : deriveTemplateUsage(usageSummary.data, template.id);
-  const liveScreens = usage?.kind === 'live' ? usage.screens : null;
+  const scheduledScreens = usage?.kind === 'live' ? usage.screens : null;
 
   useEffect(() => {
     init({
@@ -1276,7 +1277,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         onOpenHistory={() => setHistoryOpen(true)}
         onPutOnScreen={handlePutOnScreen}
         puttingOnScreenBusy={puttingOnScreenId === template.id}
-        liveScreens={liveScreens}
+        scheduledScreens={scheduledScreens}
       />
 
       {/* C1 — draft-recovery bar. One bar, two buttons, no new settings

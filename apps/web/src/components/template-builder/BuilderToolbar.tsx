@@ -50,13 +50,14 @@ interface Props {
   /** True while the express-lane playlist is being created (per
    *  usePutOnScreen's puttingOnScreenId). Drives the CTA's spinner. */
   puttingOnScreenBusy?: boolean;
-  /** How many screens this template is proven live on right now (the
-   *  gallery's usage summary, deriveTemplateUsage 'live'), or null when
-   *  that is not proven — then nothing is shown, never "0". */
-  liveScreens?: number | null;
+  /** How many screens a schedule eligible right now reaches with this
+   *  template (the gallery's usage summary, deriveTemplateUsage 'live'), or
+   *  null when that is not proven — then nothing is shown, never "0". A
+   *  schedule count, not proof of what any screen shows. */
+  scheduledScreens?: number | null;
 }
 
-export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscard, onPreview, saveStatus, saveError, lastSavedAt, onOpenHistory, onPutOnScreen, puttingOnScreenBusy, liveScreens }: Props) {
+export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscard, onPreview, saveStatus, saveError, lastSavedAt, onOpenHistory, onPutOnScreen, puttingOnScreenBusy, scheduledScreens }: Props) {
   // Atomic selectors — one subscription per key lets Zustand skip this
   // toolbar's re-render when only zone geometry (BuilderCanvas concern)
   // or property fields (PropertiesPanel concern) changed.
@@ -321,16 +322,18 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
             until there are actual changes — previously the bright
             indigo button was always active even on a freshly-opened
             template, which made 'Save' look like a required step. */}
-        {/* "Live on N screens" beside Save — only when the server proves it. */}
-        {!isSystem && typeof liveScreens === 'number' && liveScreens > 0 && (
+        {/* "Active · N screens" beside Save — the gallery's words for the
+            same fact (usagePillLabel): schedule reach, only when the server
+            proves it. Never "live": it is not proof of the glass. */}
+        {!isSystem && typeof scheduledScreens === 'number' && scheduledScreens > 0 && (
           <span
-            data-live-screens="true"
+            data-scheduled-screens="true"
             role="status"
             className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded-full flex items-center gap-1 whitespace-nowrap"
-            title={tTouch('liveOnScreensHint')}
+            title={tTouch('activeOnScreensHint')}
           >
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden />
-            {tTouch('liveOnScreens', { count: liveScreens })}
+            {tTouch('activeOnScreens', { count: scheduledScreens })}
           </span>
         )}
 
