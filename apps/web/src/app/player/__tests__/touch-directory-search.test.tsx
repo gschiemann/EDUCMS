@@ -11,12 +11,16 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import PlayerZoneWidget from '../rendererBundle';
 
 const realOffsetH = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+const realOffsetW = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
 beforeAll(() => {
-  // The v2 widgets size off offsetHeight (withMeasuredHeight); jsdom reports 0.
+  // The touch widgets are fitted to their zone box (withScaleToFit), which
+  // measures the box's width and height; jsdom reports 0 for both. A 16:9 box.
   Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 720 });
+  Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 1280 });
 });
 afterAll(() => {
   if (realOffsetH) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', realOffsetH);
+  if (realOffsetW) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', realOffsetW);
 });
 afterEach(cleanup);
 
