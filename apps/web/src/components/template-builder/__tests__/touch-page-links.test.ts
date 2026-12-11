@@ -106,6 +106,21 @@ describe('Save as copy points every page link at the copy\'s own pages', () => {
     expect(configWithPageLinksRemapped(plain, ids)).toBe(plain);
   });
 
+  it('the Back sentinel is not a page id: delete and copy both leave it alone', () => {
+    const cfg = { pins: [{ label: 'Back', goToPage: '__previous__' }], buttons: [{ label: 'Back', action: { type: 'goto-scene', target: '__previous__' } }] };
+    expect(configWithPageLinksRemapped(cfg, ids)).toBe(cfg);
+    expect(configWithoutPageLinks(cfg, '__previous__')).toBe(cfg);
+    const back = { type: 'goto-scene', target: '__previous__' };
+    expect(touchActionRemapped(back, ids)).toBe(back);
+  });
+
+  it('a padded id is the same page, as the widgets read it (trimmed), on delete and on copy', () => {
+    const cfg = { entries: [{ name: 'A', goToPage: ' peds ' }] };
+    expect(configWithPageLinksRemapped(cfg, ids)).toEqual({ entries: [{ name: 'A', goToPage: 'peds-2' }] });
+    expect(configWithoutPageLinks(cfg, 'peds')).toEqual({ entries: [{ name: 'A' }] });
+    expect(configPageLinks(cfg)).toEqual([{ target: 'peds', row: 0, label: 'A' }]);
+  });
+
   it('the zone\'s own Go to page is remapped the same way', () => {
     expect(touchActionRemapped({ type: 'goto-scene', target: 'peds' }, ids)).toEqual({ type: 'goto-scene', target: 'peds-2' });
     expect(touchActionRemapped({ type: 'goto-scene', target: 'gone' }, ids)).toBeNull();

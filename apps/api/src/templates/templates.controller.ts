@@ -1,4 +1,5 @@
-import { clearSceneLinksInStoredConfig, remapSceneLinksInConfig, remapSceneLinksInStoredConfig } from './scene-links';
+import { clearSceneLinksInStoredConfig, remapSceneLinksInConfig } from './scene-links';
+import { randomUUID } from 'node:crypto';
 import {
   Controller, Get, Post, Put, Delete, Body, Param, Query,
   UseGuards, Request, HttpException, HttpStatus, Header, Logger,
@@ -3080,12 +3081,6 @@ export class TemplatesController {
       const where = first?.path?.length ? ` (${first.path.join('.')})` : '';
       throw new HttpException({ code: 'TEMPLATE_IMPORT_MALFORMED', message: `Template file is malformed${where}: ${first?.message || 'invalid'}` }, HttpStatus.BAD_REQUEST);
     }
-    // Reuse the standard create path verbatim — zone-bounds validation,
-    // orientation derivation, tenant-brand inheritance, mapTemplate.
-    // Pass skipAudit=true so we record TEMPLATE_IMPORTED here instead of
-    // create()'s TEMPLATE_CREATED (this is an import, not a blank build).
-    const created = await this.create(req, parsed.data, true);
-
     // Scenes, and the zones that belong to them (2026-09-15).
     //
     // The shared create path builds a flat board, which is the right shape for
@@ -3094,34 +3089,67 @@ export class TemplatesController {
     // NAME because ids are regenerated on import and a name is the only thing
     // that survives the trip. A name the file does not define is simply left
     // on the default scene — an unknown reference must not lose the zone.
+    //
+    // 2026-12-11 — the new pages' ids are chosen HERE, before anything is
+    // written, so the page links kept inside widgets (they arrive by page name,
+    // see export) are pointed at them in memory and the zones are created with
+    // the final ids: no write ever holds a page name where an id belongs, and
+    // the response carries the ids. A link the file names by id (an older
+    // export) or by a page the file does not define is cleared: it would point
+    // at another board's page.
     const sceneSpecs: Array<{ name?: unknown; sortOrder?: unknown; isDefault?: unknown }> =
       Array.isArray((parsed.data as any).scenes) ? (parsed.data as any).scenes : [];
-    const restored = { scenes: 0, zonesPlaced: 0, pageLinks: 0 };
-    const client = this.prisma.client as any;
     const idByName = new Map<string, string>();
-    if (created?.id && sceneSpecs.length > 0) {
-      for (const [i, spec] of sceneSpecs.entries()) {
-        const name = String(spec?.name ?? '').slice(0, 120).trim();
-        if (!name || idByName.has(name)) continue;
-        const scene = await client.templateScene.create({
-          data: {
-            templateId: created.id,
-            name,
-            sortOrder: Number.isFinite(spec?.sortOrder) ? Number(spec.sortOrder) : i,
-            isDefault: spec?.isDefault === true,
-          },
+    const pagesToMake: Array<{ id: string; name: string; sortOrder: number; isDefault: boolean }> = [];
+    for (const [i, spec] of sceneSpecs.entries()) {
+      const full = String(spec?.name ?? '').trim();
+      const name = String(spec?.name ?? '').slice(0, 120).trim();
+      if (!name || idByName.has(name)) continue;
+      const id = randomUUID();
+      idByName.set(name, id);
+      // A link names the page as the file wrote it (compared trimmed).
+      if (full && !idByName.has(full)) idByName.set(full, id);
+      pagesToMake.push({
+        id,
+        name,
+        sortOrder: Number.isFinite(spec?.sortOrder) ? Number(spec.sortOrder) : i,
+        isDefault: spec?.isDefault === true,
+      });
+    }
+    const restored = { scenes: 0, zonesPlaced: 0, pageLinksRestored: 0, pageLinksCleared: 0 };
+    const toCreate = Array.isArray(parsed.data.zones)
+      ? {
+          ...parsed.data,
+          zones: parsed.data.zones.map((z) => {
+            const out = remapSceneLinksInConfig(z.defaultConfig, idByName);
+            if (out.changed === 0) return z;
+            restored.pageLinksRestored += out.changed - out.cleared;
+            restored.pageLinksCleared += out.cleared;
+            return { ...z, defaultConfig: out.config };
+          }),
+        }
+      : parsed.data;
+
+    // Reuse the standard create path verbatim — zone-bounds validation,
+    // orientation derivation, tenant-brand inheritance, mapTemplate.
+    // Pass skipAudit=true so we record TEMPLATE_IMPORTED here instead of
+    // create()'s TEMPLATE_CREATED (this is an import, not a blank build).
+    const created = await this.create(req, toCreate, true);
+
+    if (created?.id && pagesToMake.length > 0) {
+      const client = this.prisma.client as any;
+      for (const page of pagesToMake) {
+        await client.templateScene.create({
+          data: { ...page, templateId: created.id },
           select: { id: true },
         });
-        idByName.set(name, scene.id);
         restored.scenes += 1;
       }
-    }
-    if (created?.id) {
       const zoneSpecs: Array<{ name?: unknown; sceneName?: unknown }> =
         Array.isArray((parsed.data as any).zones) ? (parsed.data as any).zones : [];
       const dbZones = await client.templateZone.findMany({
         where: { templateId: created.id },
-        select: { id: true, sortOrder: true, defaultConfig: true },
+        select: { id: true, sortOrder: true },
         orderBy: { sortOrder: 'asc' },
       });
       // Match on position, not name: two zones may share a name, and the create
@@ -3133,19 +3161,6 @@ export class TemplatesController {
         await client.templateZone.update({ where: { id: zone.id }, data: { sceneId } });
         restored.zonesPlaced += 1;
       }
-      // Page links kept inside a widget arrive by page name (see export) and
-      // land on this board's page ids. One the file names by id (an older
-      // export) or by a page the file does not define is cleared: it would
-      // point at another board's page.
-      for (const zone of dbZones as Array<{ id: string; defaultConfig?: string | null }>) {
-        const fix = remapSceneLinksInStoredConfig(zone.defaultConfig, idByName);
-        if (fix.changed === 0) continue;
-        await client.templateZone.updateMany({
-          where: { id: zone.id, templateId: created.id },
-          data: { defaultConfig: fix.stored },
-        });
-        restored.pageLinks += fix.changed;
-      }
     }
 
     await this.audit(req, 'TEMPLATE_IMPORTED', created?.id ?? null, {
@@ -3153,7 +3168,8 @@ export class TemplatesController {
       zoneCount: created?.zones?.length ?? 0,
       scenesRestored: restored.scenes,
       zonesPlacedInScenes: restored.zonesPlaced,
-      pageLinksRestored: restored.pageLinks,
+      pageLinksRestored: restored.pageLinksRestored,
+      pageLinksCleared: restored.pageLinksCleared,
     });
     return created;
   }

@@ -13,6 +13,7 @@
  * multi-page data must never become unreachable).
  */
 import type { TemplateScene, Zone } from './types';
+import { PREVIOUS_PAGE } from '@/app/player/touchPageHistory';
 
 export function isInteractiveTemplate(s: {
   isTouchEnabled: boolean;
@@ -126,7 +127,13 @@ type ConfigLike = { defaultConfig?: unknown };
 
 function gotoSceneTarget(action: unknown): string {
   const a = action as { type?: unknown; target?: unknown } | null | undefined;
-  return a && typeof a === 'object' && a.type === 'goto-scene' && typeof a.target === 'string' ? a.target : '';
+  return a && typeof a === 'object' && a.type === 'goto-scene' && typeof a.target === 'string' ? a.target.trim() : '';
+}
+
+/** A link target that names no page: Back (`PREVIOUS_PAGE`). Delete and copy
+ *  leave it exactly as it is. */
+function isPageSentinel(target: string): boolean {
+  return target === PREVIOUS_PAGE;
 }
 
 /** The page one Button list row opens on a screen ('' = none). A row's own
@@ -135,7 +142,7 @@ export function rowPageTarget(row: unknown): string {
   const r = row as { goToPage?: unknown; action?: unknown } | null | undefined;
   if (!r || typeof r !== 'object') return '';
   if (r.action && typeof r.action === 'object') return gotoSceneTarget(r.action);
-  return typeof r.goToPage === 'string' ? r.goToPage : '';
+  return typeof r.goToPage === 'string' ? r.goToPage.trim() : '';
 }
 
 export type ConfigPageLink = {
@@ -174,7 +181,7 @@ export function configPageLinks(defaultConfig: unknown): ConfigPageLink[] {
     list.forEach((item, i) => {
       const it = item as Record<string, unknown> | null;
       if (!it || typeof it !== 'object') return;
-      const target = typeof it.goToPage === 'string' ? it.goToPage : '';
+      const target = typeof it.goToPage === 'string' ? it.goToPage.trim() : '';
       const label = it[labelKey];
       if (target) out.push({ target, row: i, label: typeof label === 'string' ? label : '' });
     });
@@ -188,7 +195,10 @@ export function configPageLinks(defaultConfig: unknown): ConfigPageLink[] {
  * entry or pin keeps everything else and goes back to "Nothing"). Returns the
  * SAME object when nothing changed, so callers can tell by identity.
  */
-function retargetConfigPageLinks<C>(defaultConfig: C, retarget: (target: string) => string): C {
+function retargetConfigPageLinks<C>(defaultConfig: C, retargetPage: (target: string) => string): C {
+  // Ids are compared trimmed (the widgets trim what they open); Back and an
+  // empty link are never touched.
+  const retarget = (t: string): string => (!t || isPageSentinel(t) ? t : retargetPage(t));
   const cfg = defaultConfig as unknown as Record<string, unknown> | null | undefined;
   if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return defaultConfig;
   let next: Record<string, unknown> | null = null;
@@ -214,7 +224,7 @@ function retargetConfigPageLinks<C>(defaultConfig: C, retarget: (target: string)
         else delete clean.action;
       }
     }
-    const page = typeof row.goToPage === 'string' ? row.goToPage : '';
+    const page = typeof row.goToPage === 'string' ? row.goToPage.trim() : '';
     if (page) {
       const to = retarget(page);
       if (to !== page) {
@@ -260,7 +270,7 @@ export function configWithPageLinksRemapped<C>(defaultConfig: C, ids: ReadonlyMa
 export function touchActionRemapped<A>(action: A, ids: ReadonlyMap<string, string>): A | null {
   if (action == null) return null;
   const target = gotoSceneTarget(action);
-  if (!target) return action;
+  if (!target || isPageSentinel(target)) return action;
   const to = ids.get(target);
   return to ? ({ ...(action as unknown as Record<string, unknown>), target: to } as unknown as A) : null;
 }

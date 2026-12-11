@@ -21,8 +21,13 @@
 
 function gotoSceneTarget(action: unknown): string {
   const a = action as { type?: unknown; target?: unknown } | null | undefined;
-  return a && typeof a === 'object' && a.type === 'goto-scene' && typeof a.target === 'string' ? a.target : '';
+  return a && typeof a === 'object' && a.type === 'goto-scene' && typeof a.target === 'string' ? a.target.trim() : '';
 }
+
+/** The `goto-scene` target that means Back, "the page the visitor came from"
+ *  (the player's PREVIOUS_PAGE, apps/web/src/app/player/touchPageHistory.ts).
+ *  It names no page: delete and copy leave it exactly as it is. */
+const PREVIOUS_PAGE = '__previous__';
 
 /** The lists inside a config whose items keep a page link: Button list rows
  *  (`goToPage`, or an older row's own `action`), Directory search entries and
@@ -36,15 +41,28 @@ const LINK_LISTS: ReadonlyArray<readonly [string, boolean]> = [
 /**
  * Every page link inside `config` passed through `retarget`: the same id back
  * keeps the link, another id points it there, '' removes it (the row, entry or
- * pin keeps everything else). `changed` counts the rows / entries / pins (and
- * the widget's own action) that changed; 0 means `config` is the object passed
- * in.
+ * pin keeps everything else). Ids are compared trimmed (the widgets trim what
+ * they open); Back and an empty link are never touched.
+ *
+ * `changed` counts the links that changed (a row with both a `goToPage` and
+ * its own action counts once per link); `cleared` is how many of those were
+ * removed. `changed` 0 means `config` is the object passed in.
  */
-function retargetSceneLinksInConfig(config: unknown, retarget: (target: string) => string): { config: unknown; changed: number } {
-  if (!config || typeof config !== 'object' || Array.isArray(config)) return { config, changed: 0 };
+function retargetSceneLinksInConfig(config: unknown, retargetPage: (target: string) => string): { config: unknown; changed: number; cleared: number } {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return { config, changed: 0, cleared: 0 };
   const cfg = config as Record<string, unknown>;
   let next: Record<string, unknown> | null = null;
   let changed = 0;
+  let cleared = 0;
+  const retarget = (t: string): string => {
+    if (!t || t === PREVIOUS_PAGE) return t;
+    const to = retargetPage(t);
+    if (to !== t) {
+      changed += 1;
+      if (!to) cleared += 1;
+    }
+    return to;
+  };
   const own = gotoSceneTarget(cfg.action);
   if (own) {
     const to = retarget(own);
@@ -52,7 +70,6 @@ function retargetSceneLinksInConfig(config: unknown, retarget: (target: string) 
       next = { ...cfg };
       if (to) next.action = { ...(cfg.action as Record<string, unknown>), target: to };
       else delete next.action;
-      changed += 1;
     }
   }
   const retargetItem = (item: unknown, withAction: boolean): unknown => {
@@ -68,7 +85,7 @@ function retargetSceneLinksInConfig(config: unknown, retarget: (target: string) 
         else delete clean.action;
       }
     }
-    const page = typeof row.goToPage === 'string' ? row.goToPage : '';
+    const page = typeof row.goToPage === 'string' ? row.goToPage.trim() : '';
     if (page) {
       const to = retarget(page);
       if (to !== page) {
@@ -77,9 +94,7 @@ function retargetSceneLinksInConfig(config: unknown, retarget: (target: string) 
         else delete clean.goToPage;
       }
     }
-    if (!clean) return item;
-    changed += 1;
-    return clean;
+    return clean ?? item;
   };
   for (const [key, withAction] of LINK_LISTS) {
     const list = cfg[key];
@@ -87,7 +102,7 @@ function retargetSceneLinksInConfig(config: unknown, retarget: (target: string) 
     const rows = list.map((item: unknown) => retargetItem(item, withAction));
     if (rows.some((r, i) => r !== list[i])) next = { ...(next ?? cfg), [key]: rows };
   }
-  return { config: next ?? config, changed };
+  return { config: next ?? config, changed, cleared };
 }
 
 /**
@@ -97,7 +112,7 @@ function retargetSceneLinksInConfig(config: unknown, retarget: (target: string) 
 export function clearSceneLinksInConfig(config: unknown, sceneId: string): { config: unknown; cleared: number } {
   if (!sceneId) return { config, cleared: 0 };
   const out = retargetSceneLinksInConfig(config, (t) => (t === sceneId ? '' : t));
-  return { config: out.config, cleared: out.changed };
+  return { config: out.config, cleared: out.cleared };
 }
 
 /**
@@ -106,7 +121,7 @@ export function clearSceneLinksInConfig(config: unknown, sceneId: string): { con
  * page of the board it was copied from (or to a page that no longer exists).
  * `ids` may map page ids to names (an export) or names to ids (an import).
  */
-export function remapSceneLinksInConfig(config: unknown, ids: ReadonlyMap<string, string>): { config: unknown; changed: number } {
+export function remapSceneLinksInConfig(config: unknown, ids: ReadonlyMap<string, string>): { config: unknown; changed: number; cleared: number } {
   return retargetSceneLinksInConfig(config, (t) => ids.get(t) || '');
 }
 
@@ -124,17 +139,4 @@ export function clearSceneLinksInStoredConfig(stored: string | null | undefined,
   }
   const { config, cleared } = clearSceneLinksInConfig(parsed, sceneId);
   return cleared > 0 ? { stored: JSON.stringify(config), cleared } : { stored, cleared: 0 };
-}
-
-/** `remapSceneLinksInConfig` for a stored (JSON string) `defaultConfig`. */
-export function remapSceneLinksInStoredConfig(stored: string | null | undefined, ids: ReadonlyMap<string, string>): { stored: string; changed: number } {
-  if (typeof stored !== 'string' || !stored) return { stored: stored ?? '', changed: 0 };
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(stored);
-  } catch {
-    return { stored, changed: 0 };
-  }
-  const { config, changed } = remapSceneLinksInConfig(parsed, ids);
-  return changed > 0 ? { stored: JSON.stringify(config), changed } : { stored, changed: 0 };
 }
