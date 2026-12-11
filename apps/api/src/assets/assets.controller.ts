@@ -1,4 +1,5 @@
 import { AssetDeleteBatch, folderSubtreeIds } from './asset-delete-batch';
+import { parseWebRefreshMinutes } from './web-refresh';
 import {
   Controller, Get, Post, Put, Delete, Body, Param, Query, UseGuards, Request,
   UseInterceptors, UploadedFile, HttpException, HttpStatus, Optional, UseFilters,
@@ -500,6 +501,31 @@ export class AssetsController {
       });
     } catch (e: any) {
       this.logger.warn(`[assets] upload audit row failed for ${asset.id}: ${e?.message ?? e}`);
+    }
+  }
+
+  /**
+   * 2026-12-11 — the Media Library lists folders most recently touched first,
+   * and "touched" includes content arriving: an upload into a folder, or a
+   * file moved in, bumps that folder's `updatedAt` (a rename already does).
+   * No schema change — the column exists. Tenant-scoped, and best-effort: a
+   * failed bump never fails the upload or the move. `AssetFolder` is not a
+   * manifest-fed model, so this does not touch the screens' manifest cache.
+   */
+  private async touchFolder(
+    tenantId: string,
+    folderId: string | null | undefined,
+  ): Promise<void> {
+    if (!folderId) return;
+    try {
+      await this.prisma.client.assetFolder.updateMany({
+        where: { id: folderId, tenantId },
+        data: { updatedAt: new Date() },
+      });
+    } catch (e: unknown) {
+      this.logger.warn(
+        `[assets] folder touch failed for ${folderId}: ${e instanceof Error ? e.message : String(e)}`,
+      );
     }
   }
 
@@ -1662,6 +1688,7 @@ export class AssetsController {
       },
     });
     await this.auditUpload(req, asset);
+    await this.touchFolder(req.user.tenantId, asset.folderId);
     if (pdfPagesRecord) this.kickOffPdfPages(asset.id, req.user.tenantId);
 
     // SUPABASE EGRESS / QUALITY FIX (2026-05-23, tightened 2026-05-27 P0-5).
@@ -2016,6 +2043,7 @@ export class AssetsController {
       },
     });
     await this.auditUpload(req, asset);
+    await this.touchFolder(req.user.tenantId, asset.folderId);
     // 2026-10-05 — a PDF's pages, rendered after this request answers.
     if (multipartPdfPages) this.kickOffPdfPages(asset.id, req.user.tenantId);
 
@@ -2759,11 +2787,14 @@ export class AssetsController {
   @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN, AppRole.CONTRIBUTOR)
   async addUrl(
     @Request() req: any,
-    @Body() body: { url: string; name?: string; folderId?: string | null },
+    @Body() body: { url: string; name?: string; folderId?: string | null; webRefreshMinutes?: number | null },
   ) {
     if (!body.url?.trim()) {
       throw new HttpException({ code: 'ASSET_URL_REQUIRED', message: 'URL is required' }, HttpStatus.BAD_REQUEST);
     }
+    // 2026-12-11 — how often the page reloads on screen. Validated BEFORE
+    // anything is written: only never / 30 / 120 / 1440 minutes.
+    const webRefreshMinutes = parseWebRefreshMinutes(body.webRefreshMinutes) ?? null;
 
     // Auto-prefix https:// if no protocol is provided
     let url = body.url.trim();
@@ -2798,15 +2829,59 @@ export class AssetsController {
         originalName: body.name || hostname,
         status: this.initialAssetStatus(req.user.role),
         folderId,
+        webRefreshMinutes,
       },
     });
     await this.auditUpload(req, asset);
+    await this.touchFolder(req.user.tenantId, asset.folderId);
 
     if (asset.status === 'PENDING_APPROVAL') {
       this.notifyAdminsOfPendingReview(req.user.tenantId, asset);
     }
 
     return { id: asset.id, fileUrl: url, folderId: asset.folderId, status: asset.status };
+  }
+
+  /**
+   * 2026-12-11 — how often a web-URL asset reloads while it stays on screen.
+   * Body `{ webRefreshMinutes: null | 30 | 120 | 1440 }` (null = never). Only
+   * a web page (text/html) takes it. Written through `prisma.client`, so the
+   * manifest hot cache invalidates and the next poll carries the new value.
+   */
+  @Put(':id/web-refresh')
+  @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN, AppRole.CONTRIBUTOR)
+  async updateWebRefresh(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() body: { webRefreshMinutes?: number | null } = {},
+  ) {
+    const parsed = parseWebRefreshMinutes(body?.webRefreshMinutes);
+    if (parsed === undefined) {
+      throw new HttpException({ code: 'ASSET_WEB_REFRESH_REQUIRED', message: 'webRefreshMinutes is required (null for never).' }, HttpStatus.BAD_REQUEST);
+    }
+    const asset = await this.prisma.client.asset.findFirst({
+      where: { id, tenantId: req.user.tenantId },
+      select: { id: true, mimeType: true, webRefreshMinutes: true },
+    });
+    if (!asset) throw new HttpException({ code: 'ASSET_NOT_FOUND', message: 'Asset not found' }, HttpStatus.NOT_FOUND);
+    if (asset.mimeType !== 'text/html') {
+      throw new HttpException({ code: 'ASSET_WEB_REFRESH_NOT_WEB', message: 'Only a web page can refresh on a schedule.' }, HttpStatus.BAD_REQUEST);
+    }
+    const updated = await this.prisma.client.asset.update({
+      where: { id: asset.id, tenantId: req.user.tenantId },
+      data: { webRefreshMinutes: parsed },
+    });
+    await this.prisma.client.auditLog.create({
+      data: {
+        tenantId: req.user.tenantId,
+        userId: req.user.id,
+        action: 'ASSET_WEB_REFRESH_EDITED',
+        targetType: 'asset',
+        targetId: asset.id,
+        details: JSON.stringify({ from: asset.webRefreshMinutes ?? null, to: parsed }),
+      },
+    }).catch(() => {});
+    return updated;
   }
 
   /**
@@ -2980,10 +3055,12 @@ export class AssetsController {
       if (!folder) throw new HttpException({ code: 'ASSET_FOLDER_NOT_FOUND', message: 'Folder not found' }, HttpStatus.NOT_FOUND);
     }
 
-    return this.prisma.client.asset.update({
+    const moved = await this.prisma.client.asset.update({
       where: { id, tenantId: req.user.tenantId },
       data: { folderId: body.folderId },
     });
+    if (body.folderId && body.folderId !== asset.folderId) await this.touchFolder(req.user.tenantId, body.folderId);
+    return moved;
   }
 
   // ─── Folder CRUD ───────────────────────────────────────

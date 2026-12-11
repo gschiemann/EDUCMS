@@ -32,3 +32,16 @@ describe('itemContentSigInput', () => {
     expect(itemContentSigInput(base, 'url-key')).not.toContain('url-key');
   });
 });
+
+describe('itemContentSigInput — web refresh interval (2026-12-11)', () => {
+  const base = { asset_hash: null, muted: true, transition_type: 'FADE' };
+  it('an item with no interval keeps exactly the signature it had', () => {
+    expect(itemContentSigInput({ ...base, web_refresh_minutes: null }, 'k')).toBe('k|true|FADE');
+    expect(itemContentSigInput(base, 'k')).toBe('k|true|FADE');
+  });
+  it('setting or changing the interval changes the signature', () => {
+    expect(itemContentSigInput({ ...base, web_refresh_minutes: 30 }, 'k')).not.toBe(itemContentSigInput(base, 'k'));
+    expect(itemContentSigInput({ ...base, web_refresh_minutes: 120 }, 'k'))
+      .not.toBe(itemContentSigInput({ ...base, web_refresh_minutes: 30 }, 'k'));
+  });
+});

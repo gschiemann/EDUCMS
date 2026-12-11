@@ -65,7 +65,10 @@
  * within the reload-loop floor; before the new shell is prepared (unless
  * there is no service worker to prepare it, or preparation keeps failing).
  * A screen that misses its window (offline, emergency) applies at the next
- * one — never in the daytime by itself. An operator's Refresh is a
+ * one — never in the daytime by itself. OVERDUE (2026-12-11,
+ * `UPDATE_OVERDUE_AFTER_MS`): after two days waiting, an unprepared shell or
+ * an unmeasured server clock can no longer hold the update forever; every
+ * NEVER above still does. An operator's Refresh is a
  * different path and still applies immediately.
  */
 
@@ -108,6 +111,29 @@ export const PREPARE_MAX_ATTEMPTS = 3;
 export const CONVERGENCE_HOLD_MS = 6 * 60 * 60_000;
 /** How often the page re-evaluates a pending update. */
 export const UPDATE_TICK_MS = 30_000;
+/**
+ * OVERDUE (2026-12-11) — after this long with a newer bundle waiting, two
+ * gates that exist for comfort, not safety, stop being able to hold the
+ * update forever:
+ *   - `not-prepared`: preparation is an optimisation (a shorter blank). It
+ *     can wedge for good — `prepareShellForUpdate` awaits the service-worker
+ *     registration BEFORE its own timeout is armed, so a registration that
+ *     never settles leaves the attempt "in flight" at 1/3 forever. Overdue, the
+ *     reload goes network-served, exactly as every reload did before 2026-10-10.
+ *   - `clock-unverified`: the nightly window refuses until the server offset
+ *     is measured. If that measurement keeps failing (the time route
+ *     unreachable, a clock that keeps stepping) the screen never gets a night.
+ *     Overdue, the nightly window is read on the DEVICE clock — the 03:00–04:00
+ *     hour of the box's own idea of local time, still at an item boundary.
+ * Nothing else moves: an emergency or drill, a large download, an operator
+ * pause, a sync-locked group and the reload floor still hold every window.
+ * Two days = two missed nights; the dashboard calls an update missed after
+ * 30 h (`bundleSkew.ts` UPDATE_MISSED_AFTER_MS), so this acts after the
+ * operator could already see it.
+ */
+export const UPDATE_OVERDUE_AFTER_MS = 48 * 60 * 60_000;
+/** localStorage: when THIS bundle first saw a newer one deployed (survives reloads). */
+export const UPDATE_PENDING_SINCE_KEY = 'edu:update-pending-since';
 
 export const UPDATE_COVER_KEY = 'edu:update-cover';
 export const UPDATE_EVIDENCE_KEY = 'edu:update-evidence';
@@ -224,6 +250,11 @@ export interface UpdateDecisionInput {
   evidence: Pick<LiveEvidence, 'rendering' | 'sig' | 'kind' | 'emergency'>;
   /** More than one playable item — there IS an item boundary to wait for. */
   hasItemBoundary: boolean;
+  /**
+   * Device-clock instant this bundle first saw a newer one deployed
+   * (`readPendingSince`), or null/0 when unknown. Drives `UPDATE_OVERDUE_AFTER_MS`.
+   */
+  pendingSinceMs?: number | null;
 }
 
 export type UpdateDecision =
@@ -250,13 +281,22 @@ export function shellReady(input: Pick<UpdateDecisionInput, 'prepared' | 'prepar
   return input.prepareAttempts >= PREPARE_MAX_ATTEMPTS;
 }
 
+/** Has a newer bundle been waiting longer than `UPDATE_OVERDUE_AFTER_MS`? Device clock; a clock that went backwards is never overdue. */
+export function updateOverdue(input: Pick<UpdateDecisionInput, 'pendingSinceMs' | 'nowMs'>): boolean {
+  const since = input.pendingSinceMs;
+  if (typeof since !== 'number' || !Number.isFinite(since) || since <= 0) return false;
+  const waited = input.nowMs - since;
+  return waited >= UPDATE_OVERDUE_AFTER_MS;
+}
+
 export function decideUpdateApply(input: UpdateDecisionInput): UpdateDecision {
   if (!input.pending) return { action: 'wait', reason: 'no-update' };
   if (input.emergency || input.evidence.emergency) return { action: 'wait', reason: 'emergency' };
   if (input.lastReloadAtMs > 0 && input.nowMs - input.lastReloadAtMs < input.minReloadGapMs) {
     return { action: 'wait', reason: 'reload-floor' };
   }
-  if (!shellReady(input)) return { action: 'wait', reason: 'not-prepared' };
+  const overdue = updateOverdue(input);
+  if (!overdue && !shellReady(input)) return { action: 'wait', reason: 'not-prepared' };
   if (input.largeDownload) return { action: 'wait', reason: 'downloading' };
   if (input.paused || input.evidence.kind === 'paused' || input.evidence.sig.startsWith('paused:')) {
     return { action: 'wait', reason: 'paused' };
@@ -268,13 +308,42 @@ export function decideUpdateApply(input: UpdateDecisionInput): UpdateDecision {
   // (b) nothing on the glass (the existing idle rule).
   if (bundleReloadIdle(input.evidence)) return { action: 'apply', window: 'idle', boundary: 'now' };
   // (c) the nightly window, at an item boundary — on the SERVER's clock only.
-  const serverNow = serverNowMs(input.clock, input.nowMs);
+  // Overdue (2026-12-11): an unmeasured offset no longer costs every night —
+  // fall back to the device's own clock rather than wait forever.
+  const serverNow = serverNowMs(input.clock, input.nowMs) ?? (overdue ? input.nowMs : null);
   if (serverNow === null) return { action: 'wait', reason: 'clock-unverified' };
   if (nightlyWindowOpen(input.zone.zone, serverNow, nightlyJitterMs(input.screenId))) {
     if (input.syncActive) return { action: 'wait', reason: 'sync-locked' };
     return { action: 'apply', window: 'nightly', boundary: input.hasItemBoundary ? 'item' : 'now' };
   }
   return { action: 'wait', reason: 'outside-window' };
+}
+
+/**
+ * When did THIS bundle first see a newer one deployed? Persisted per own
+ * identity, so a reload for any other reason (error boundary, Refresh, a
+ * relaunch) does not restart the overdue clock — and a NEWER deploy does not
+ * restart it either: the question is how long this code has been out of
+ * date, not how old the newest build is. Storage that throws or is empty
+ * answers "now" (never overdue on a guess).
+ */
+export function readPendingSince(
+  storage: Pick<Storage, 'getItem' | 'setItem'> | null | undefined,
+  mine: string,
+  nowMs: number,
+): number {
+  if (!storage || !mine) return nowMs;
+  try {
+    const raw = storage.getItem(UPDATE_PENDING_SINCE_KEY);
+    if (raw) {
+      const r = JSON.parse(raw) as { mine?: unknown; at?: unknown };
+      if (r && r.mine === mine && typeof r.at === 'number' && Number.isFinite(r.at) && r.at > 0 && r.at <= nowMs) return r.at;
+    }
+    storage.setItem(UPDATE_PENDING_SINCE_KEY, JSON.stringify({ mine, at: nowMs }));
+  } catch {
+    /* storage unavailable — this document's own first sighting */
+  }
+  return nowMs;
 }
 
 /**

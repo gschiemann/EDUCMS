@@ -477,3 +477,42 @@ describe('EMERGENCY manifest: alert media never reads the pages record', () => {
     expect(res.body.playlists[0].items.map((i: any) => i.item_id)).toEqual(['item-notice#p1', 'item-notice#p2']);
   });
 });
+
+// 2026-12-11 — web-URL refresh interval (Asset.webRefreshMinutes). Pinned on
+// the same REAL handler and fake database as the PDF cases above.
+describe('web page refresh interval in the manifest', () => {
+  const page = (over: Row = {}) =>
+    asset('page', { mimeType: 'text/html', fileUrl: 'https://example.org/menu', fileHash: null, fileSize: null, webRefreshMinutes: 120, ...over });
+
+  it('a web page item carries web_refresh_minutes; other items carry no such key', async () => {
+    const h = await makeHarness({
+      assets: { page: page(), photo: asset('photo', { webRefreshMinutes: 30 }) },
+      playlists: [{ id: 'pl', name: 'Lobby', assetIds: ['page', 'photo'] }],
+    });
+    const res = await poll(h);
+    const [web, photo] = res.body.playlists[0].items;
+    expect(web.mime_type).toBe('text/html');
+    expect(web.web_refresh_minutes).toBe(120);
+    expect('web_refresh_minutes' in photo).toBe(false);
+  });
+
+  it('never (NULL) adds no key, so an existing manifest is byte-identical', async () => {
+    const h = await makeHarness({
+      assets: { page: page({ webRefreshMinutes: null }) },
+      playlists: [{ id: 'pl', name: 'Lobby', assetIds: ['page'] }],
+    });
+    const res = await poll(h);
+    expect('web_refresh_minutes' in res.body.playlists[0].items[0]).toBe(false);
+  });
+
+  it('EMERGENCY: an alert playlist never carries a refresh interval', async () => {
+    const h = await makeHarness({
+      assets: { page: page({ webRefreshMinutes: 30 }) },
+      playlists: [{ id: 'pl-lobby', name: 'Lobby', assetIds: ['page'] }],
+      emergency: { playlistId: 'pl-lockdown', assetIds: ['page'] },
+    });
+    const res = await poll(h);
+    expect(res.body.isEmergency).toBe(true);
+    expect(JSON.stringify(res.body)).not.toContain('web_refresh_minutes');
+  });
+});

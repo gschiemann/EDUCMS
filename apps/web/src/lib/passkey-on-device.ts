@@ -17,6 +17,9 @@
  * same error, and the list of other ways after a miss leads with "Set up a
  * passkey on this phone" either way — a stale entry costs one extra tap,
  * never a dead end.
+ * Cleared (2026-12-11, `forgetPasskeyOnDevice`) only when a credential has
+ * proved the entry wrong: a password sign-in for the address whose reply
+ * shows the account has no passkey, or a 401 on the passkey step's verify.
  *
  * ── WHAT IS STORED ────────────────────────────────────────────────────────
  * Not the address: SHA-256 of a purpose prefix + the normalized email,
@@ -59,36 +62,112 @@ export async function passkeyOnDeviceTag(email: string): Promise<string | null> 
   }
 }
 
-function readTags(): string[] {
+/**
+ * One remembered account. `h` (2026-12-11) is the account's WebAuthn user
+ * handle — base64url(sha256(userId)), exactly what an assertion reports as
+ * `response.userHandle` (`keep-signed-in.ts` `passkeyUserHandleFor`). It is
+ * already an opaque hash; it lets the passkey step refuse, BEFORE verify, a
+ * passkey that belongs to another account than the address typed. Entries
+ * written before it are bare tag strings and read as "no handle".
+ */
+interface Entry {
+  t: string;
+  h: string | null;
+}
+
+const HANDLE_RE = /^[A-Za-z0-9_-]{8,128}$/;
+
+function readEntries(): Entry[] {
   try {
     if (typeof window === 'undefined') return [];
     const raw = window.localStorage.getItem(PASSKEY_ON_DEVICE_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter((t): t is string => typeof t === 'string') : [];
+    if (!Array.isArray(parsed)) return [];
+    const out: Entry[] = [];
+    for (const item of parsed) {
+      if (typeof item === 'string') out.push({ t: item, h: null });
+      else if (item && typeof item === 'object' && typeof (item as { t?: unknown }).t === 'string') {
+        const h = (item as { h?: unknown }).h;
+        out.push({ t: (item as { t: string }).t, h: typeof h === 'string' && HANDLE_RE.test(h) ? h : null });
+      }
+    }
+    return out;
   } catch {
     return [];
   }
 }
 
-function writeTags(tags: string[]): void {
+function writeEntries(entries: Entry[]): void {
   try {
     if (typeof window === 'undefined') return;
-    window.localStorage.setItem(PASSKEY_ON_DEVICE_KEY, JSON.stringify(tags.slice(0, MAX_ENTRIES)));
+    // An entry with no handle is stored as the bare tag, as it always was.
+    const value = entries.slice(0, MAX_ENTRIES).map((e) => (e.h ? { t: e.t, h: e.h } : e.t));
+    window.localStorage.setItem(PASSKEY_ON_DEVICE_KEY, JSON.stringify(value));
   } catch {
     /* no storage — the next sign-in here simply offers both choices again */
   }
 }
 
-/** This device now holds (or just used) a passkey for this account. */
-export async function rememberPasskeyOnDevice(email: string): Promise<void> {
+/**
+ * This device now holds (or just used) a passkey for this account.
+ * `userHandle`: the account's WebAuthn user handle when the caller knows it;
+ * omitted, a handle already stored for the account is kept.
+ */
+export async function rememberPasskeyOnDevice(email: string, userHandle?: string | null): Promise<void> {
   const tag = await passkeyOnDeviceTag(email);
   if (!tag) return;
+  const entries = readEntries();
+  const previous = entries.find((e) => e.t === tag);
+  const h = typeof userHandle === 'string' && HANDLE_RE.test(userHandle) ? userHandle : previous?.h ?? null;
   // Most recent first, so the cap drops the account least recently seen here.
-  writeTags([tag, ...readTags().filter((t) => t !== tag)]);
+  writeEntries([{ t: tag, h }, ...entries.filter((e) => e.t !== tag)]);
+}
+
+/** What this device remembers for the address: whether, and (when known) the account's user handle. */
+export async function passkeyOnDeviceRecord(email: string): Promise<{ remembered: boolean; userHandle: string | null }> {
+  // Nothing remembered on this device (most of them): answer without hashing,
+  // so Continue waits on nothing but the lookup it always waited on.
+  const entries = readEntries();
+  if (!entries.length) return { remembered: false, userHandle: null };
+  const tag = await passkeyOnDeviceTag(email);
+  const entry = tag ? entries.find((e) => e.t === tag) : undefined;
+  return { remembered: !!entry, userHandle: entry?.h ?? null };
 }
 
 /** Has this device held a passkey for this account? `false` when unknown. */
 export async function passkeyRememberedOnDevice(email: string): Promise<boolean> {
+  return (await passkeyOnDeviceRecord(email)).remembered;
+}
+
+/**
+ * Forget the account on this device (2026-12-11). Called only once a
+ * credential has proved the entry wrong — a password sign-in whose reply
+ * shows the account has no passkey, or a passkey the server refused on the
+ * passkey step — so it reveals nothing a sign-in had not already answered.
+ */
+export async function forgetPasskeyOnDevice(email: string): Promise<void> {
   const tag = await passkeyOnDeviceTag(email);
-  return !!tag && readTags().includes(tag);
+  if (!tag) return;
+  const entries = readEntries();
+  if (!entries.some((e) => e.t === tag)) return;
+  writeEntries(entries.filter((e) => e.t !== tag));
+}
+
+/**
+ * Was this ceremony's passkey on THIS device (2026-12-11)?
+ *
+ * WebAuthn reports where the authenticator lives: `'platform'` (built into
+ * this device — Touch ID, Face ID, Windows Hello, a synced passkey this
+ * device holds) or `'cross-platform'` (another device: a phone through the QR
+ * code / nearby, or a security key). Only the second is answered `false`: the
+ * passkey is not here, so remembering it would offer this device a passkey
+ * step it cannot answer without the other device.
+ *
+ * Absent (an older browser that does not report it) is `true` — what the page
+ * did before it looked. A wrong `true` costs one sheet and the password button
+ * beside it, never a dead end.
+ */
+export function passkeyIsOnThisDevice(response: unknown): boolean {
+  const attachment = (response as { authenticatorAttachment?: unknown } | null | undefined)?.authenticatorAttachment;
+  return attachment !== 'cross-platform';
 }

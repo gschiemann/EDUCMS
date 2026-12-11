@@ -1,17 +1,24 @@
 /**
- * The Accessibility tray's board-wide settings on ONE screen (2026-12-11):
- * larger text and high contrast. They belong to the visitor who tapped them:
- * the player's touch-board reset (idle return, or the board changing — see
- * lib/touch-board-reset.ts) puts both back to off.
+ * The Accessibility tray's board-wide setting on ONE screen (2026-12-11):
+ * high contrast. It belongs to the visitor who tapped it: the player's
+ * touch-board reset (idle return, an alert taking the screen, or the board
+ * changing — see lib/touch-board-reset.ts) puts it back to off.
  *
- * Applied as two attributes on <html> and one stylesheet this module owns:
- *   - larger text: `zoom: 1.25` on each board zone's content. Percent-placed
- *     layout keeps its place; pixel sizes (text set in px, padding) grow.
- *     Widgets that fit their text to their own box keep fitting it.
- *   - high contrast: `filter: contrast(1.5)` on each board zone.
- * Both work on Chromium 83 (NovaStar Taurus), Android WebView and WebKit.
- * The zone selector is the player's `[data-zone-id]`; nothing outside a board
- * zone (the alert overlay, the player's own menus) is touched.
+ * Applied as an attribute on <html> and one stylesheet this module owns:
+ * `filter: contrast(1.5)` on each board zone (`[data-zone-id]`). Nothing
+ * outside a board zone (the alert overlay, the player's own menus) is
+ * touched, and a zone inside an emergency surface (`[data-edu-emergency-root]`
+ * — the alert template, the emergency media playlist) is explicitly put
+ * back to no filter, so an alert never paints with it even for one frame
+ * before the reset lands. Works on Chromium 83 (NovaStar Taurus): no :not()
+ * with a complex selector (Chromium 88), an override rule instead.
+ *
+ * "Larger text" was removed after review: `zoom: 1.25` on a zone made every
+ * widget that sizes from its measured height measure the zoomed box smaller
+ * and draw the same size, while text set in px clipped. A layout whose sizes
+ * are all fractions of its height looks the same at any uniform scale that
+ * fits the zone, so no scale applied around the widget can make its text
+ * larger without clipping. A real Larger text needs each widget to reflow.
  *
  * Only the PLAYER applies them (the tray passes `applyToPage` from its render
  * surface): in the builder and its preview a tap shows the setting in the tray
@@ -20,20 +27,19 @@
 import { onTouchBoardReset } from '@/lib/touch-board-reset';
 
 export interface TouchBoardPrefs {
-  largeText: boolean;
   highContrast: boolean;
 }
 
-export const DEFAULT_TOUCH_BOARD_PREFS: TouchBoardPrefs = { largeText: false, highContrast: false };
+export const DEFAULT_TOUCH_BOARD_PREFS: TouchBoardPrefs = { highContrast: false };
 
-export const LARGE_TEXT_ATTR = 'data-touch-large-text';
 export const HIGH_CONTRAST_ATTR = 'data-touch-high-contrast';
-export const LARGE_TEXT_ZOOM = 1.25;
+/** The attribute every emergency surface's root carries (player page.tsx). */
+export const EMERGENCY_ROOT_SELECTOR = '[data-edu-emergency-root]';
 const STYLE_ID = 'venueos-touch-board-prefs';
 
 export const TOUCH_BOARD_PREFS_CSS =
-  `html[${LARGE_TEXT_ATTR}] [data-zone-id] > :not(style) { zoom: ${LARGE_TEXT_ZOOM}; }\n` +
-  `html[${HIGH_CONTRAST_ATTR}] [data-zone-id] { filter: contrast(1.5); }`;
+  `html[${HIGH_CONTRAST_ATTR}] [data-zone-id] { filter: contrast(1.5); }\n` +
+  `html[${HIGH_CONTRAST_ATTR}] ${EMERGENCY_ROOT_SELECTOR} [data-zone-id] { filter: none !important; }`;
 
 /** Pure: the next settings after one tap on a toggle. */
 export function togglePref(prefs: TouchBoardPrefs, key: keyof TouchBoardPrefs): TouchBoardPrefs {
@@ -48,7 +54,9 @@ let resetHooked = false;
 function writeToPage(p: TouchBoardPrefs): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  if (p.largeText || p.highContrast) {
+  // A board left with the attribute from a build that still had Larger text.
+  root.removeAttribute('data-touch-large-text');
+  if (p.highContrast) {
     if (!document.getElementById(STYLE_ID)) {
       const el = document.createElement('style');
       el.id = STYLE_ID;
@@ -56,7 +64,6 @@ function writeToPage(p: TouchBoardPrefs): void {
       document.head.appendChild(el);
     }
   }
-  if (p.largeText) root.setAttribute(LARGE_TEXT_ATTR, ''); else root.removeAttribute(LARGE_TEXT_ATTR);
   if (p.highContrast) root.setAttribute(HIGH_CONTRAST_ATTR, ''); else root.removeAttribute(HIGH_CONTRAST_ATTR);
 }
 

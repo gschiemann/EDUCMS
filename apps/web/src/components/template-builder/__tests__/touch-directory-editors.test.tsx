@@ -49,11 +49,12 @@ it('Language picker: ticks the languages to offer', () => {
   expect(setField).toHaveBeenCalledWith({ offer: ['en', 'es', 'zh'], languages: undefined });
 });
 
-it('Accessibility tray: ticks the settings to offer', () => {
+it('Accessibility tray: ticks the settings to offer (high contrast only; Larger text was removed)', () => {
   const setField = jest.fn();
   render(<TouchDirectoryEditor variant="accessibility-tray" cfg={{}} setField={setField} pageOptions={pages} controls={controls} />);
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Larger text' }));
-  expect(setField).toHaveBeenCalledWith({ controls: ['highContrast'] });
+  expect(screen.queryByRole('checkbox', { name: 'Larger text' })).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'High contrast' }));
+  expect(setField).toHaveBeenCalledWith({ controls: [] });
 });
 
 it('Floor map: map image from Assets and labelled pins that can open a page', () => {

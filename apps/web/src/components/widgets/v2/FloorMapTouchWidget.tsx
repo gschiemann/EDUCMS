@@ -11,9 +11,16 @@
  * Builder vs screen: with no image the builder says where to pick one; a real
  * screen shows no invented floor plan (render-surface.tsx).
  *
- * Ships to Chromium-83 LED controllers: no `inset`, no flex `gap`.
+ * Pins sit on the picture, not on the box: the map is drawn with
+ * object-fit: contain, so the pin layer is sized to the picture's rendered
+ * rectangle (containRect, from the image's natural size and the map area's
+ * layout size) and each pin's x/y % is a share of that. A pin's point is
+ * the centre of its dot; its label hangs below, out of flow.
+ *
+ * Ships to Chromium-83 LED controllers: no `inset`, no flex `gap`, no
+ * aspect-ratio (Chromium 88).
  */
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { resolveStyle, frameStyle } from './_shared/styleSystem';
 import type { BaseCfg, WidgetProps } from './_shared/types';
@@ -71,6 +78,22 @@ export function floorPinTap(pins: NormalPin[], index: number, selected: number |
   return { kind: 'select', index: selected === index ? null : index };
 }
 
+export interface Rect { left: number; top: number; width: number; height: number }
+
+/**
+ * Pure: where an image of natural size natW × natH is drawn inside a
+ * boxW × boxH box with object-fit: contain (centred, whole picture shown).
+ * Unknown or unusable sizes give the whole box.
+ */
+export function containRect(boxW: number, boxH: number, natW: number, natH: number): Rect {
+  const whole = { left: 0, top: 0, width: Math.max(0, boxW || 0), height: Math.max(0, boxH || 0) };
+  if (!(boxW > 0 && boxH > 0 && natW > 0 && natH > 0) || !Number.isFinite(natW) || !Number.isFinite(natH)) return whole;
+  const scale = Math.min(boxW / natW, boxH / natH);
+  const width = Math.round(natW * scale);
+  const height = Math.round(natH * scale);
+  return { left: Math.round((boxW - width) / 2), top: Math.round((boxH - height) / 2), width, height };
+}
+
 function px(z: number, f: number): number { return Math.max(8, Math.round(z * f)); }
 
 export function FloorMapTouchWidget({ config, height = 480 }: WidgetProps<FloorMapTouchCfg>) {
@@ -84,6 +107,38 @@ export function FloorMapTouchWidget({ config, height = 480 }: WidgetProps<FloorM
   const [selected, setSelected] = useState<number | null>(null);
   const title = typeof c.title === 'string' ? c.title.trim() : '';
   const dot = Math.max(28, px(height, 0.05));
+  const hit = Math.max(44, dot);
+
+  // The picture's rendered rectangle inside the map area (see containRect).
+  const areaRef = useRef<HTMLDivElement | null>(null);
+  const [natural, setNatural] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const [box, setBox] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const measure = useCallback(() => {
+    const el = areaRef.current;
+    if (!el) return;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    setBox((b) => (b.w === w && b.h === h ? b : { w, h }));
+  }, []);
+  useEffect(() => {
+    measure();
+    const el = areaRef.current;
+    const RO = typeof window !== 'undefined' ? (window as unknown as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver : undefined;
+    if (el && RO) {
+      const ro = new RO(() => measure());
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [measure]);
+  useEffect(() => { setNatural({ w: 0, h: 0 }); }, [img]);
+  const onImgLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
+    const el = e.currentTarget;
+    setNatural({ w: el.naturalWidth || 0, h: el.naturalHeight || 0 });
+    measure();
+  };
+  const layer = img ? containRect(box.w, box.h, natural.w, natural.h) : null;
 
   const tap = (i: number) => {
     const what = floorPinTap(pins, i, selected);
@@ -100,13 +155,14 @@ export function FloorMapTouchWidget({ config, height = 480 }: WidgetProps<FloorM
         {title && (
           <div style={{ fontWeight: 800, fontSize: px(height, 0.06), letterSpacing: '-0.01em', marginBottom: px(height, 0.02) }}>{title}</div>
         )}
-        <div style={{ flex: 1, position: 'relative', overflow: 'hidden', borderRadius: px(height, 0.0167), background: '#11161e' }}>
+        <div ref={areaRef} data-testid="floor-map-area" style={{ flex: 1, position: 'relative', overflow: 'hidden', borderRadius: px(height, 0.0167), background: '#11161e' }}>
           {img ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={img}
               alt={c.alt || title || ''}
               data-testid="floor-map-image"
+              onLoad={onImgLoad}
               style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', objectFit: 'contain' }}
             />
           ) : surface === 'builder' ? (
@@ -114,6 +170,12 @@ export function FloorMapTouchWidget({ config, height = 480 }: WidgetProps<FloorM
               {t('noImage')}
             </div>
           ) : null}
+          <div
+            data-testid="floor-map-pins"
+            style={layer && layer.width > 0 && layer.height > 0
+              ? { position: 'absolute', left: layer.left, top: layer.top, width: layer.width, height: layer.height }
+              : { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%' }}
+          >
           {pins.map((p, i) => {
             const on = selected === i;
             return (
@@ -125,10 +187,12 @@ export function FloorMapTouchWidget({ config, height = 480 }: WidgetProps<FloorM
                 aria-pressed={on}
                 onClick={() => tap(i)}
                 style={{
+                  // The button is the dot's hit area only, so its centre (the
+                  // translate) is the dot's centre: the point the pin marks.
                   position: 'absolute', left: `${p.x}%`, top: `${p.y}%`,
-                  transform: 'translate(-50%, -50%)', minWidth: 44, minHeight: 44,
+                  transform: 'translate(-50%, -50%)', width: hit, height: hit,
                   background: 'transparent', border: 0, padding: 0, cursor: 'pointer',
-                  display: 'flex', flexDirection: 'column', alignItems: 'center',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
                 }}
               >
                 <span aria-hidden style={{
@@ -137,13 +201,15 @@ export function FloorMapTouchWidget({ config, height = 480 }: WidgetProps<FloorM
                 }} />
                 {(on || p.goToPage) && p.label && (
                   <span data-testid="floor-map-pin-label" style={{
-                    marginTop: 6, background: 'rgba(11,12,14,.85)', color: '#fff', borderRadius: 8,
+                    position: 'absolute', top: '100%', left: '50%', transform: 'translateX(-50%)',
+                    marginTop: 2, background: 'rgba(11,12,14,.85)', color: '#fff', borderRadius: 8,
                     padding: `${px(height, 0.008)}px ${px(height, 0.014)}px`, fontWeight: 700, fontSize: px(height, 0.03), whiteSpace: 'nowrap',
                   }}>{p.label}</span>
                 )}
               </button>
             );
           })}
+          </div>
         </div>
       </div>
     </div>

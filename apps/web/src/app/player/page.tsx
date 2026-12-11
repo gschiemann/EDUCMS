@@ -45,6 +45,7 @@ import { EmergencyOverlay, type EmergencyMessageView } from '@/components/player
 import { useEmergencyFaceStage, readEmergencyFaceStage } from '@/components/player/useEmergencyFaceStage';
 import { EmergencyFaceText } from '@/components/player/EmergencyFaceText';
 import { pushedEmergencyFromPayload } from './pushedEmergencyMessage';
+import { isWebRefreshable, normalizeWebRefreshMinutes, useWebRefreshEpoch, webRefreshKeySuffix } from './webRefresh';
 // EMG-04 (2026-11-21): every pushed message held by its signed id; the glass
 // shows the most severe, then the newest; a clear removes only its own id.
 import {
@@ -145,6 +146,7 @@ import {
   isBundleUpdateRecord,
   parseDisplayWindows,
   parseUpdateAppliedRecord,
+  readPendingSince,
   resolveUpdateZone,
   type UpdateBoundary,
   type UpdateEvidenceReport,
@@ -437,7 +439,8 @@ import {
 // 2026-09-01 — LED poster canvas rule (NovaStar TB posters). See posterCanvas.ts.
 import { derivePosterCanvas, isPosterClassUserAgent, offersLedResize } from './posterCanvas';
 import { zoneBackgroundFillsBox } from '@/components/widgets/zone-background';
-import { EMPTY_PAGE_NAV, PREVIOUS_PAGE, navigatePage, pointerDownHidesStillThere, resetPageNav, stillThereLeadMs, tapTargetForZone, type PageNav } from './touchPageHistory';
+import { StillThereNotice, TOUCH_NOTICE_SIZES, alertTakesScreen, useEndVisitOnAlert } from './touchVisitNotices';
+import { EMPTY_PAGE_NAV, PREVIOUS_PAGE, analyticsTargetFor, navigatePage, startPage, pointerDownHidesStillThere, resetPageNav, stillThereLeadMs, tapTargetForZone, type PageNav } from './touchPageHistory';
 // Display-capability self-report (2026-08-13). The last mile that makes the
 // fleet self-describing: without it the native probe is reachable only over
 // an adb cable. See displayCapabilityReport.ts for the once-per-version rule.
@@ -1685,6 +1688,11 @@ function combinedItemsFromSources(mediaSources: any[]): any[] {
         // undefined, defaulted to muted=true, video played
         // silent. Carry it through.
         muted: item.muted,
+        // How often a web page reloads while it stays on glass (2026-12-11,
+        // webRefresh.ts). Absent = never; carried only when the API sent it.
+        ...(normalizeWebRefreshMinutes(item.web_refresh_minutes) !== null
+          ? { webRefreshMinutes: normalizeWebRefreshMinutes(item.web_refresh_minutes) }
+          : {}),
         // The file's own pixel shape (2026-10-12): playlistItemFit reads
         // these to fill only when the shapes are close and show the whole
         // file otherwise. The mapping used to drop them, so every screen
@@ -3811,6 +3819,8 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   // and by the item-boundary hook in `advanceSlide` / the heartbeat.
   const pendingUpdateRef = useRef<{
     mine: string; theirs: string; by: 'bundleId' | 'sha'; detectedAt: number;
+    /** When THIS bundle first saw a newer one (persisted; offHoursUpdate.readPendingSince). */
+    pendingSince: number;
     prepared: boolean; prepareAttempts: number; preparing: boolean; boundaryArmedAt: number;
   } | null>(null);
   // Set when the window is open and the screen is waiting for the next item
@@ -9876,6 +9886,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
         syncActive: syncActiveRef.current,
         evidence: ev,
         hasItemBoundary: sortedItemsRef.current.length > 1,
+        pendingSinceMs: p.pendingSince,
       });
       return { decision, zone };
     };
@@ -10014,8 +10025,10 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
         );
         const p = pendingUpdateRef.current;
         if (!p || p.theirs !== theirs) {
+          let pendingSince = Date.now();
+          try { pendingSince = readPendingSince(window.localStorage, mine, pendingSince); } catch { /* storage blocked — this sighting */ }
           pendingUpdateRef.current = {
-            mine, theirs, by: useBundleId ? 'bundleId' : 'sha', detectedAt: Date.now(),
+            mine, theirs, by: useBundleId ? 'bundleId' : 'sha', detectedAt: Date.now(), pendingSince,
             prepared: false, prepareAttempts: 0, preparing: false, boundaryArmedAt: 0,
           };
           updateAtBoundaryRef.current = null;
@@ -12056,6 +12069,23 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   const touchedSinceReturnRef = useRef(false);
   const stillThereSeconds = Math.round(stillThereLeadMs(idleResetMs) / 1000);
 
+  // 2026-12-11 (review) — an alert ends the visit BEFORE it paints: the
+  // visitor's language and high contrast (touch-board reset) and the
+  // still-there notice, from a layout effect (touchVisitNotices.ts). This
+  // only READS the emergency signals the page already has; it changes
+  // nothing about raising, holding or releasing an alert.
+  const touchAlertUp = alertTakesScreen({
+    activeEmergency,
+    renderHold: emergencyRenderHold,
+    playbackHold: emergencyPlaybackHold,
+    pushedMessage: pushedEmergencyMessage,
+    polledHeld: polledEmergencyHeld,
+    polledTakeover: polledEmergencyTakeover,
+    playlistIsEmergency: playlist?.isEmergency === true,
+    emergencyTemplateReady,
+  });
+  useEndVisitOnAlert(touchAlertUp, () => setStillThere(false));
+
   useEffect(() => {
     if (!isTouchTemplate) return;
 
@@ -12116,6 +12146,11 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       window.removeEventListener('edu:touch-action', onTouchAction as EventListener);
       if (idleResetTimerRef.current) clearTimeout(idleResetTimerRef.current);
       if (stillThereTimerRef.current) clearTimeout(stillThereTimerRef.current);
+      stillThereTimerRef.current = null;
+      // Touch off or a new idle time: no notice left up from the old timer,
+      // and the next visit starts untouched.
+      setStillThere(false);
+      touchedSinceReturnRef.current = false;
     };
   }, [isTouchTemplate, idleResetMs]);
 
@@ -12310,12 +12345,16 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       // Happens during the kiosk-paired empty state; just skip.
       if (!tplId) return;
       const detail = ce.detail || {};
+      // A Back tap reports the page it opens, not "__previous__"
+      // (touchPageHistory.ts analyticsTargetFor). This listener runs before
+      // the scene-change listener moves the walk.
+      const analyticsScenes = playlistRef.current?.template?.scenes;
       queue.push({
         templateId: tplId,
         zoneId: detail.zoneId || undefined,
         sceneId: currentSceneId || undefined,
         actionType: detail.type,
-        actionTarget: detail.target,
+        actionTarget: analyticsTargetFor(detail.type, detail.target, pageNavRef.current, Array.isArray(analyticsScenes) ? analyticsScenes : []),
         clientTs: Date.now(),
       });
       if (queue.length >= 50) flush();
@@ -12732,6 +12771,25 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     return () => { clearInterval(t); window.removeEventListener('online', onOnline); };
   }, []);
 
+  // Web-page refresh (2026-12-11, webRefresh.ts). The web slide ON GLASS
+  // reloads every `web_refresh_minutes` (floor 30) while it stays there — the
+  // epoch folds into its React key below (iframe remount) and, on the APK's
+  // native overlay, into a hide + show of the same URL. Held under any alert,
+  // a stop or a blank, and off the `playing` phase; a slide that rotates in
+  // and out reloads on each visit anyway and its timer restarts with it.
+  const webRefreshItem = displayIndex !== null ? sorted[displayIndex] : null;
+  const webRefreshMinutes = webRefreshItem && isWebRefreshable(webRefreshItem.asset?.mimeType)
+    ? normalizeWebRefreshMinutes(webRefreshItem.webRefreshMinutes)
+    : null;
+  const webRefreshPaused = phase !== 'playing' || playbackStopped || softBlank || !!activeEmergency ||
+    nativeFirstHoldRaised || !!pushedEmergencyMessage || playlist?.isEmergency === true;
+  const webRefreshEpoch = useWebRefreshEpoch(
+    webRefreshMinutes !== null && webRefreshItem ? String(webRefreshItem.id) : null,
+    webRefreshMinutes,
+    webRefreshPaused,
+  );
+  const nativeUrlShownRef = useRef<{ id: string; epoch: number } | null>(null);
+
   // Native Android URL overlay. For asset playlists containing URL
   // items, a modern APK renders the upstream site in a second top-level
   // WebView while this React player stays mounted underneath. Browser
@@ -12762,9 +12820,20 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       apiRoot: getApiRoot(),
     });
     if (!url) {
+      nativeUrlShownRef.current = null;
       hide();
       return;
     }
+    // Web-page refresh on the native overlay: the APK ignores a repeat show
+    // of the URL it is showing, so a due refresh of the SAME item is a hide
+    // then a show — the bridge's only reload (no APK change). Only when the
+    // epoch moved for the item still on glass; never on a first show.
+    const currentId = current ? String(current.id) : '';
+    const shown = nativeUrlShownRef.current;
+    if (shown && shown.id === currentId && webRefreshEpoch > shown.epoch && !webRefreshPaused) {
+      hide();
+    }
+    nativeUrlShownRef.current = { id: currentId, epoch: webRefreshEpoch };
 
     // A website slide on the APK's native viewer renders only a black
     // placeholder here, so nothing on this page ever fires `load` for it and
@@ -12774,7 +12843,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     // load back yet, so this is "requested", exactly as `pl:` was before the
     // readiness flag existed.
     if (nativeFire('showUrlOverlay', url)) setMediaReady(true);
-  }, [nativeFirstHoldRaised, currentIndex, isItemValid, phase, playbackStopped, softBlank, sorted]);
+  }, [nativeFirstHoldRaised, currentIndex, isItemValid, phase, playbackStopped, softBlank, sorted, webRefreshEpoch, webRefreshPaused]);
 
   // Device play log (2026-11-09): one entry per item on glass; never in preview, never an alert. Rules: playLog.ts.
   const playLogRef = useRef<PlayLogHandle | null>(null);
@@ -14156,7 +14225,9 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     // exactly, since the D2 migration backfilled every zone's
     // sceneId to its default scene.
     const tplScenes: any[] = Array.isArray((tpl as any).scenes) ? (tpl as any).scenes : [];
-    const defaultScene = tplScenes.find((s) => s.isDefault) || tplScenes[0] || null;
+    // The one start-page rule (touchPageHistory.ts startPage), the same the
+    // page walk uses for Back.
+    const defaultScene = startPage(tplScenes);
     const activeSceneId = currentSceneId || defaultScene?.id || null;
     const zones = activeSceneId
       ? allZones.filter((z: any) => !z.sceneId || z.sceneId === activeSceneId)
@@ -14610,17 +14681,17 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           // the visitor came from (the start page when there is none).
           // eslint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events
           <div
-            className="absolute flex items-center justify-center text-center px-8 z-[900]"
-            style={{ top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(15, 23, 42, 0.35)' }}
+            className="absolute flex items-center justify-center text-center z-[900]"
+            style={{ top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(15, 23, 42, 0.35)', padding: '0 4vmin' }}
             onClick={(e) => e.stopPropagation()}
             data-touch-empty-page="true"
           >
             <div
-              className="rounded-2xl px-10 py-8 shadow-2xl"
-              style={{ backgroundColor: 'rgba(15, 23, 42, 0.94)', color: '#ffffff', maxWidth: '36rem', border: '1px solid rgba(255, 255, 255, 0.18)' }}
+              className="shadow-2xl"
+              style={{ ...TOUCH_NOTICE_SIZES.card, backgroundColor: 'rgba(15, 23, 42, 0.94)', color: '#ffffff', border: '1px solid rgba(255, 255, 255, 0.18)' }}
             >
-              <h2 className="text-4xl font-black mb-3" style={{ color: '#ffffff' }}>{tTouch('emptyTitle')}</h2>
-              <p className="text-lg mb-8" style={{ color: 'rgba(255, 255, 255, 0.78)' }}>{tTouch('emptyBody')}</p>
+              <h2 className="font-black" style={{ ...TOUCH_NOTICE_SIZES.title, color: '#ffffff' }}>{tTouch('emptyTitle')}</h2>
+              <p style={{ ...TOUCH_NOTICE_SIZES.body, color: 'rgba(255, 255, 255, 0.78)' }}>{tTouch('emptyBody')}</p>
               <button
                 type="button"
                 onClick={(e) => {
@@ -14633,7 +14704,8 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                     }));
                   } catch {}
                 }}
-                className="px-7 py-4 rounded-xl text-lg font-bold text-white bg-white/15 hover:bg-white/25 border border-white/30 transition-colors focus:outline-none focus:ring-4 focus:ring-white/60"
+                className="font-bold text-white bg-white/15 hover:bg-white/25 border border-white/30 transition-colors focus:outline-none focus:ring-4 focus:ring-white/60"
+                style={TOUCH_NOTICE_SIZES.button}
               >
                 {'\u2190 '}{tTouch('back')}
               </button>
@@ -14643,37 +14715,17 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
 
         {/* 2026-12-11 — "Are you still there?" before the idle return. Shown
             only after a visitor touched the screen (see stillThereLeadMs);
-            never over an alert. Any tap or key (the remote's OK included)
+            never over an alert (any emergency signal, touchAlertUp). Any tap or key (the remote's OK included)
             hides it and keeps the visit — the window listeners re-arm the
             idle timer; this layer only stops the tap reaching a widget
             underneath. Longhand sides, no flex gap (Taurus). */}
-        {isTouchTemplate && stillThere && !activeEmergency && (
-          // eslint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events
-          <div
-            className="absolute flex items-center justify-center text-center px-8 z-[950]"
-            style={{ top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(15, 23, 42, 0.55)' }}
-            onClick={(e) => { e.stopPropagation(); setStillThere(false); }}
-            role="alertdialog"
-            aria-live="assertive"
-            aria-labelledby="touch-still-there-title"
-            data-touch-still-there="true"
-          >
-            <div
-              className="rounded-2xl px-10 py-8 shadow-2xl"
-              style={{ backgroundColor: '#0f172a', color: '#ffffff', maxWidth: '36rem', border: '2px solid rgba(255, 255, 255, 0.35)' }}
-            >
-              <h2 id="touch-still-there-title" className="text-4xl font-black mb-3" style={{ color: '#ffffff' }}>{tTouch('stillThereTitle')}</h2>
-              <p className="text-lg mb-8" style={{ color: 'rgba(255, 255, 255, 0.85)' }}>{tTouch('stillThereBody', { seconds: stillThereSeconds })}</p>
-              <button
-                type="button"
-                autoFocus
-                onClick={(e) => { e.stopPropagation(); setStillThere(false); }}
-                className="px-7 py-4 rounded-xl text-lg font-bold text-slate-900 bg-white border-4 border-white focus:outline-none focus:ring-4 focus:ring-sky-400"
-              >
-                {tTouch('stillThereKeep')}
-              </button>
-            </div>
-          </div>
+        {isTouchTemplate && stillThere && !touchAlertUp && (
+          <StillThereNotice
+            title={tTouch('stillThereTitle')}
+            body={tTouch('stillThereBody', { seconds: stillThereSeconds })}
+            keepLabel={tTouch('stillThereKeep')}
+            onDismiss={() => setStillThere(false)}
+          />
         )}
 
         {/* Preview mode chip — always visible in the top-right corner so
@@ -15284,9 +15336,14 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
               // to fit instead of a squeezed 960px layout. PDFs keep the
               // direct iframe — the native viewer already fits pages.
               if (!isPdf) {
+                // The refresh epoch re-mounts ONLY the web slide on glass
+                // that has an interval; every other slide keeps its key.
+                const webKey = slideKey(item) + (isActive && item === webRefreshItem
+                  ? webRefreshKeySuffix(webRefreshMinutes, webRefreshEpoch)
+                  : '');
                 return (
                   <ScaledWebFrame
-                    key={slideKey(item)}
+                    key={webKey}
                     src={iframeSrc}
                     classes={classes}
                     title={item.id}

@@ -40,6 +40,7 @@ import { MapPlaceFix } from "@/components/fleet-map/MapPlaceFix";
 import { MAP_STATE_STYLE, useMapStateLabel } from "@/components/fleet-map/MapScreenBadge";
 import { FOCUS_ZOOM, useFocusOnNonce } from "@/components/fleet-map/focus";
 import { FleetLiveSummary } from "@/components/dashboard/district/FleetLiveSummary";
+import type { BundleHistory } from "@/components/screens/bundleSkew";
 
 type Filter = MapFilterKey;
 /** The summary's bucket for screens with no address (no pin). */
@@ -64,6 +65,7 @@ export function ScreenLocationAtlas({
   onList,
   deployedSha = null,
   deployedBundleId = null,
+  deployedHistory = null,
   locationName = "",
   emergencyGap = null,
   now: nowProp,
@@ -77,6 +79,8 @@ export function ScreenLocationAtlas({
   /** The deployed web build — what "on the previous web player" is measured against. */
   deployedSha?: string | null;
   deployedBundleId?: string | null;
+  /** When each recent build was replaced — a tile is marked only for a MISSED update. */
+  deployedHistory?: BundleHistory | null;
   /** This location's name, for the emergency alert line. */
   locationName?: string;
   /** This location's emergency readiness gap (`emergencyGapOf`); null = none or unknown. */
@@ -122,9 +126,9 @@ export function ScreenLocationAtlas({
   /** Every screen graded ONCE by `gradeMapScreen` — the organisation map's grader. */
   const mapScreenById = useMemo(() => {
     const m = new Map<string, MapAlertScreen>();
-    for (const s of screens) m.set(s.id, toMapAlertScreen(fromOpsScreen(s), deployedSha, deployedBundleId, gradedAt));
+    for (const s of screens) m.set(s.id, toMapAlertScreen(fromOpsScreen(s), deployedSha, deployedBundleId, gradedAt, deployedHistory));
     return m;
-  }, [screens, deployedSha, deployedBundleId, gradedAt]);
+  }, [screens, deployedSha, deployedBundleId, deployedHistory, gradedAt]);
   const pushStaleById = useMemo(
     () => new Set(screens.filter((s) => s.status === "ONLINE" && s.pushChannel === "stale").map((s) => s.id)),
     [screens],

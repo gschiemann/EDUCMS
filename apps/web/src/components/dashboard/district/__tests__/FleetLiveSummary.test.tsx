@@ -70,7 +70,7 @@ describe('<FleetLiveSummary>', () => {
     expect(onAlert).toHaveBeenCalledWith('drift', 'cle');
   });
 
-  it('a calm, self-healing state is visible but never an alert', () => {
+  it('a missed web update is named, but it is not an alert and the fleet still reads as playing', () => {
     const summary = summarizeMapAlerts([
       place('hou', 'RIOT Houston', [
         s('a', 'playing', { grade: { state: 'playing', appUpdating: true, pushSentAtMs: null } }),
@@ -78,7 +78,7 @@ describe('<FleetLiveSummary>', () => {
       ]),
     ]);
     render(<FleetLiveSummary summary={summary} filter="all" onFilter={jest.fn()} onAlert={jest.fn()} now={NOW} />);
-    expect(screen.getByText('1 screen is playing on the previous web player — it updates itself.')).toBeInTheDocument();
+    expect(screen.getByText('1 screen hasn’t taken the last web player update.')).toBeInTheDocument();
     expect(screen.getByText('1 screen is confirming an update it was just sent.')).toBeInTheDocument();
     expect(screen.getByText('Everything is playing. Nothing needs you right now.')).toBeInTheDocument();
   });

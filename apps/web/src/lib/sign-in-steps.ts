@@ -6,7 +6,14 @@
  * the email — and then shows only what applies to it:
  *
  *   email ──Continue──▶ checking ──▶ method (password form)
- *                                └─▶ method (single sign-on, password behind a link)
+ *                                ├─▶ method (single sign-on, password behind a link)
+ *                                └─▶ method (passkey, password behind a button)
+ *
+ * The passkey step (2026-12-11, `PASSKEY_FIRST_ON_KNOWN_DEVICE`) is chosen by
+ * THIS DEVICE, never by the server: the page passes `passkeyOnDevice` with the
+ * lookup's answer when this browser can do passkeys and this device remembers
+ * one for the address (`lib/passkey-on-device.ts`). Single sign-on wins over
+ * it — the domain's answer is unchanged.
  *
  * What is here is everything about that which is a plain decision rather than
  * UI: the step machine, the bounded lookup, and reading the lookup's answer
@@ -22,7 +29,9 @@
  *
  * 2. STEP 2 IS A FUNCTION OF THE EMAIL'S DOMAIN, NEVER OF AN ACCOUNT. The
  *    server answers from the domain only; nothing here adds a branch that
- *    could tell a known address from an unknown one.
+ *    could tell a known address from an unknown one. The passkey step reads
+ *    only this device's own memory — nothing about an account ever comes
+ *    back from the server before a credential proves out.
  *
  * 3. THE EMAIL LIVES IN MEMORY. Not in the URL, not in localStorage. The only
  *    hand-off is the explicit "Forgot password?" click, which passes it to the
@@ -59,12 +68,29 @@ export type SignInStep =
    * the organization allows a password at all (`passwordAllowed`).
    * `sso` null ⇒ the password form IS the step.
    */
-  | { name: 'method'; email: string; sso: SsoOption | null; passwordAllowed: boolean; passwordOpen: boolean };
+  | {
+      name: 'method';
+      email: string;
+      sso: SsoOption | null;
+      passwordAllowed: boolean;
+      passwordOpen: boolean;
+      /**
+       * Present (and `true`) only when THIS DEVICE remembers a passkey for the
+       * address and there is no single sign-on: "Use your passkey" is the
+       * step and the password form is behind "Use your password instead"
+       * (`passwordOpen`). Absent otherwise, so the step is exactly the shape
+       * it was before the passkey step existed.
+       */
+      passkey?: true;
+    };
 
 export type SignInEvent =
   | { type: 'CONTINUE'; email: string }
-  /** `options: null` = the lookup failed or timed out → password form. */
-  | { type: 'OPTIONS'; email: string; options: SignInOptions | null }
+  /**
+   * `options: null` = the lookup failed or timed out → password form.
+   * `passkeyOnDevice`: decided on THIS device by the page, never by the server.
+   */
+  | { type: 'OPTIONS'; email: string; options: SignInOptions | null; passkeyOnDevice?: boolean }
   | { type: 'USE_PASSWORD' }
   | { type: 'CHANGE' };
 
@@ -95,7 +121,17 @@ export function signInStepReducer(step: SignInStep, event: SignInEvent): SignInS
       // Never a dead end: with no single sign-on to offer, the password form
       // is shown whatever else the answer said.
       const passwordAllowed = sso === null || event.options?.passwordAllowed !== false;
-      return { name: 'method', email: step.email, sso, passwordAllowed, passwordOpen: sso === null };
+      // The passkey step only where there is no single sign-on (whose answer
+      // is unchanged) — and the password stays one tap away (USE_PASSWORD).
+      const passkey = sso === null && event.passkeyOnDevice === true;
+      return {
+        name: 'method',
+        email: step.email,
+        sso,
+        passwordAllowed,
+        passwordOpen: sso === null && !passkey,
+        ...(passkey ? { passkey: true as const } : {}),
+      };
     }
     case 'USE_PASSWORD':
       if (step.name !== 'method' || !step.passwordAllowed) return step;

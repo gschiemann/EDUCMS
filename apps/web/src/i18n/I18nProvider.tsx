@@ -114,12 +114,20 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   // The language the screen had before a visitor picked one; null = no
   // visitor choice in effect.
   const visitorBaseRef = useRef<AppLocale | null>(null);
+  // The catalog that went with it, so the reset can put the screen's own
+  // language back in the same commit (no load, no await): the player fires
+  // the reset from a layout effect the moment an alert takes the screen, and
+  // the alert's strings must not paint in the visitor's language even once.
+  const visitorBaseMessagesRef = useRef<AbstractIntlMessages | null>(null);
   const localeRef = useRef<AppLocale>(locale);
   useEffect(() => { localeRef.current = locale; }, [locale]);
+  const messagesRef = useRef<AbstractIntlMessages>(messages);
+  useEffect(() => { messagesRef.current = messages; }, [messages]);
 
   const setLocale = useCallback(
     (l: AppLocale) => {
       visitorBaseRef.current = null;
+      visitorBaseMessagesRef.current = null;
       writeLocaleCookie(l);
       void apply(l);
     },
@@ -128,7 +136,10 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
 
   const setVisitorLocale = useCallback(
     (l: AppLocale) => {
-      if (visitorBaseRef.current === null) visitorBaseRef.current = localeRef.current;
+      if (visitorBaseRef.current === null) {
+        visitorBaseRef.current = localeRef.current;
+        visitorBaseMessagesRef.current = messagesRef.current;
+      }
       void apply(l);
     },
     [apply],
@@ -136,8 +147,15 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => onTouchBoardReset(() => {
     const base = visitorBaseRef.current;
     if (base === null) return;
+    const baseMessages = visitorBaseMessagesRef.current;
     visitorBaseRef.current = null;
-    void apply(base);
+    visitorBaseMessagesRef.current = null;
+    if (!baseMessages) { void apply(base); return; }
+    // Synchronous: cancel any visitor load still in flight, then restore.
+    applySeqRef.current += 1;
+    setMessages(baseMessages);
+    setLocaleState(base);
+    document.documentElement.lang = LOCALE_HTML_LANG[base];
   }), [apply]);
 
   return (
