@@ -45,7 +45,7 @@ import { formatDuration, needsAttention, type OpsGroupRef, type OpsScheduleRef, 
 import {
   applyGallery, countGallery, EMPTY_GALLERY_FILTERS, GALLERY_PAGE_SIZE, pageGallery, playingWhere, playlistOrientation,
   previewPictures, screenLocation,
-  type ContentOrientation, type GalleryEntry, type GalleryFilters, type GalleryScreenRef, type GallerySort, type GalleryTab,
+  DEFAULT_GALLERY_SORT, type ContentOrientation, type GalleryEntry, type GalleryFilters, type GalleryScreenRef, type GallerySort, type GalleryTab,
   type PlayingWhere, type PreviewPicture,
 } from './galleryModel';
 
@@ -111,7 +111,10 @@ export function PlaylistGalleryV2(props: PlaylistGalleryV2Props) {
   const [tab, setTab] = useState<GalleryTab>('all');
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState<GalleryFilters>(EMPTY_GALLERY_FILTERS);
-  const [sort, setSort] = useState<GallerySort>('playing');
+  // Newest first by default (Greg, 2026-12-11: the playlist he just made or
+  // changed belongs at the top). "Playing first" and the rest stay one pick
+  // away in the Sort menu. DEFAULT_GALLERY_SORT is pinned by galleryModel.test.
+  const [sort, setSort] = useState<GallerySort>(DEFAULT_GALLERY_SORT);
   const [shown, setShown] = useState(GALLERY_PAGE_SIZE);
   useEffect(() => { setShown(GALLERY_PAGE_SIZE); }, [tab, search, filters, sort]);
 
@@ -233,7 +236,7 @@ export function PlaylistGalleryV2(props: PlaylistGalleryV2Props) {
   const playingNow = sectioned ? page.filter((e) => e.row.scheduleState === 'ACTIVE') : [];
   const rest = sectioned ? page.filter((e) => e.row.scheduleState !== 'ACTIVE') : page;
 
-  const SORTS: GallerySort[] = ['playing', 'updated', 'name', 'screens'];
+  const SORTS: GallerySort[] = ['updated', 'playing', 'name', 'screens'];
   const cardCtx: CardCtx = {
     ...props, isPhone, selectable, selecting, selected, toggle,
   };

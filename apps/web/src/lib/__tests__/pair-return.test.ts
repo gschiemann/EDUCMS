@@ -21,3 +21,21 @@ describe('pair, then come back', () => {
     expect(safeReturnTo('/lincoln/x', '')).toBeNull();
   });
 });
+
+describe('safeReturnTo refuses dot segments', () => {
+  it('rejects /../ and /./ in any spelling, so a path cannot climb out of the school', () => {
+    for (const bad of [
+      '/lincoln/../other/playlists', '/lincoln/./playlists', '/lincoln/..', '/lincoln/.',
+      '/lincoln/%2e%2e/other', '/lincoln/%2E%2E/other', '/lincoln/.%2e/other', '/lincoln/%2e./other',
+      '/lincoln/%2e/playlists', '/lincoln/playlists/..?x=1', '/lincoln/playlists/.#h',
+      '/lincoln/%252e%252e/other', '/lincoln/..%2fother', '/lincoln/%2e%2e%2fother',
+    ]) {
+      expect(safeReturnTo(bad, 'lincoln')).toBeNull();
+    }
+  });
+
+  it('still allows dots that are not whole segments', () => {
+    expect(safeReturnTo('/lincoln/playlists/p.1?addScreens=1', 'lincoln')).toBe('/lincoln/playlists/p.1?addScreens=1');
+    expect(safeReturnTo('/lincoln/files/...hidden', 'lincoln')).toBe('/lincoln/files/...hidden');
+  });
+});

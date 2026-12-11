@@ -38,8 +38,14 @@ import {
   type PasskeyMissStage,
   type PasskeyPhoneKind,
 } from '@/lib/passkeys';
-import { passkeyRememberedOnDevice, rememberPasskeyOnDevice } from '@/lib/passkey-on-device';
-import { PASSWORDLESS_PASSKEY_SIGN_IN } from '@/lib/passkey-sign-in-mode';
+import {
+  forgetPasskeyOnDevice,
+  passkeyIsOnThisDevice,
+  passkeyOnDeviceRecord,
+  passkeyRememberedOnDevice,
+  rememberPasskeyOnDevice,
+} from '@/lib/passkey-on-device';
+import { PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS, PASSKEY_FIRST_ON_KNOWN_DEVICE } from '@/lib/passkey-sign-in-mode';
 import {
   PASSKEY_OPTIONS_MAX_AGE_MS,
   createPasskeyOptionsCache,
@@ -79,7 +85,7 @@ import {
   recordEulaAcceptance,
   stashPendingEulaAcceptance,
 } from '@/lib/eula-acceptance';
-import { keepSignedInForPasskey, rememberKeepSignedInChoice } from '@/lib/keep-signed-in';
+import { keepSignedInForPasskey, passkeyUserHandleFor, rememberKeepSignedInChoice } from '@/lib/keep-signed-in';
 import { takeSetupTwoStep } from '@/lib/setup-two-step-handoff';
 import { SIGNUP_OPEN, signupHref } from '@/lib/signup-gate';
 
@@ -177,6 +183,13 @@ const OFFER_HISTORY_STATE = { venueosPasskeyOffer: true };
 const OFFER_PREPARE_TIMEOUT_MS = 8_000;
 /** How long a finished sign-in waits for the remember-me cookie before moving on. Bounded: a slow answer never holds the operator on this page. */
 const ADOPT_WAIT_MS = 4_000;
+
+/**
+ * After the passwordless options request is throttled (429), how long the
+ * passkey step stops asking again by itself (the API's window is a minute).
+ * An error slows a retry down, never speeds it up.
+ */
+const PASSKEY_OPTIONS_BACKOFF_MS = 60_000;
 
 /** How long the required passkey set-up waits for the browser's sheet before handing the choice back. */
 const REQUIRED_PASSKEY_STALL_MS = 15_000;
@@ -351,8 +364,41 @@ function LoginContent() {
   const [requiredPasskeyOpts] = useState(() =>
     createPasskeyOptionsCache((mfaToken) => postPasskeyOptions('/auth/mfa/required/passkey/options', { mfaToken })),
   );
+  // ── The passkey step's bookkeeping (2026-12-11) ─────────────────────
+  // A 429 on the passwordless options request: the step says so calmly,
+  // makes the password the primary choice, and stops asking by itself for
+  // PASSKEY_OPTIONS_BACKOFF_MS — no prefetch, no focus refresh, no re-fetch
+  // after a tap. One timer, set once, cleared on unmount.
+  /** When the options request was last refused with 429 (null = not throttled). */
+  const [passkeyThrottledAt, setPasskeyThrottledAt] = useState<number | null>(null);
+  const passkeyThrottled = passkeyThrottledAt !== null;
+  useEffect(() => {
+    if (passkeyThrottledAt === null) return;
+    const timer = setTimeout(() => setPasskeyThrottledAt(null), PASSKEY_OPTIONS_BACKOFF_MS);
+    return () => clearTimeout(timer);
+  }, [passkeyThrottledAt]);
+  /**
+   * Bumped whenever the passkey step is LEFT ("Use your password instead",
+   * Change, Back, a new Continue). A ceremony or verify started there that
+   * settles afterwards does nothing: no note, no re-fetch, no sign-in.
+   */
+  const passkeyStepEpochRef = useRef(0);
+  /** The account's user handle this device stored with the address (the passkey step), if any. */
+  const knownPasskeyHandleRef = useRef<string | null>(null);
+  /** The account a finished sign-in belongs to — the server's answer, not the address typed. */
+  const signedInAccountRef = useRef<{ email: string; id: string | null } | null>(null);
+  /**
+   * The passkey step's passkey signed in ANOTHER account than the address
+   * typed (an entry with no stored handle to check against). Nothing is
+   * stored until the person says "Continue as …".
+   */
+  const [otherAccount, setOtherAccount] = useState<{ email: string; proceed: () => Promise<void> } | null>(null);
   const [passwordlessPasskeyOpts] = useState(() =>
-    createPasskeyOptionsCache(() => postPasskeyOptions('/auth/passkeys/login/options', {})),
+    createPasskeyOptionsCache(async () => {
+      const reply = await postPasskeyOptions('/auth/passkeys/login/options', {});
+      if (PASSKEY_FIRST_ON_KNOWN_DEVICE && reply.status === 429) setPasskeyThrottledAt(Date.now());
+      return reply;
+    }),
   );
   /** The one key the passwordless cache uses — there is no account yet. */
   const PASSWORDLESS_KEY = 'passwordless';
@@ -583,8 +629,19 @@ function LoginContent() {
   const completeLogin = async (data: any, opts: { guided?: boolean } = {}): Promise<void> => {
     // A session exists from here on — nothing on this page re-arms.
     sessionStartedRef.current = true;
+    // The account that signed in — the server's answer. On a passkey sign-in
+    // it can differ from the address typed; what is recorded below belongs
+    // to the account (lib/passkey-sign-in-mode.ts).
+    const accountEmail =
+      PASSKEY_FIRST_ON_KNOWN_DEVICE && typeof data?.user?.email === 'string' && data.user.email.trim()
+        ? normalizeEmail(data.user.email)
+        : email;
+    signedInAccountRef.current = {
+      email: accountEmail,
+      id: data?.user?.id != null && data.user.id !== '' ? String(data.user.id) : null,
+    };
     // Recorded only now, on a FULLY successful sign-in.
-    recordEulaAcceptance(email);
+    recordEulaAcceptance(accountEmail);
     // Launch QA S2 (2026-10-24): the record that counts is the ACCOUNT's. A
     // box ticked in THIS sign-in is parked for this account and recorded on
     // the server by the dashboard (TermsGate) once it is past first-login
@@ -710,6 +767,20 @@ function LoginContent() {
   }, [storedToken, storedUser, redirectTarget, router, authReason]);
 
   /**
+   * Remember that this device holds a passkey for `address`, with the
+   * account's WebAuthn user handle beside it when the account id is known
+   * (so the passkey step can refuse another account's passkey before
+   * verify). With the switch off: exactly the old write, no handle.
+   */
+  const rememberAccountHere = async (address: string, userId: unknown): Promise<void> => {
+    const id = typeof userId === 'string' || typeof userId === 'number' ? String(userId) : '';
+    const handle = PASSKEY_FIRST_ON_KNOWN_DEVICE && id ? await passkeyUserHandleFor(id) : null;
+    await rememberPasskeyOnDevice(address, handle);
+  };
+  /** The account the post-sign-in offer's passkey is for: the one that signed in. */
+  const offerAccountEmail = () => (PASSKEY_FIRST_ON_KNOWN_DEVICE && signedInAccountRef.current?.email) || email;
+
+  /**
    * Should this finished sign-in be offered a passkey — and if so, get the
    * creation options NOW.
    *
@@ -815,7 +886,16 @@ function LoginContent() {
       logPasskeyMiss('offer-create', err, null);
       // The browser refused a DUPLICATE: this device already holds a passkey
       // for the account (it was offered because this sign-in used a code).
-      if (described.reason === 'already-registered') await rememberPasskeyOnDevice(email);
+      //
+      // Accepted without the cross-device check (2026-12-11), on purpose: the
+      // offer's options are not platform-only, but the browser raises this
+      // only after the person CHOSE an authenticator that holds one of the
+      // account's passkeys, and the offer's sheet — "Add a passkey for this
+      // Mac" / "Turn on Face ID or Touch ID" — leads with this device's own.
+      // The screen already tells the person "This device already has a
+      // passkey". A wrong mark costs one sheet on the passkey step with the
+      // password beside it, and a 401 there forgets it.
+      if (described.reason === 'already-registered') await rememberAccountHere(offerAccountEmail(), signedInAccountRef.current?.id);
       setOfferPhase(
         described.reason === 'already-registered' ? 'exists' : described.quiet ? 'cancelled' : 'failed',
       );
@@ -838,8 +918,12 @@ function LoginContent() {
       };
       if (res.ok && data?.passkey) {
         clog.info('auth', 'Passkey added from the sign-in offer', { guided: offer.guided });
-        // The next sign-in on this device offers only "Use your passkey".
-        await rememberPasskeyOnDevice(email);
+        // The next sign-in on this device offers only "Use your passkey" —
+        // unless the passkey was saved on ANOTHER device through the QR code
+        // (lib/passkey-on-device.ts `passkeyIsOnThisDevice`).
+        if (!PASSKEY_FIRST_ON_KNOWN_DEVICE || passkeyIsOnThisDevice(credential)) {
+          await rememberAccountHere(offerAccountEmail(), signedInAccountRef.current?.id);
+        }
         const codes = Array.isArray(data.backupCodes)
           ? data.backupCodes.filter((c): c is string => typeof c === 'string')
           : [];
@@ -1283,7 +1367,9 @@ function LoginContent() {
       if (res.ok && data?.access_token) {
         attemptOver = true;
         // The passkey works from THIS device — next time, only "Use your passkey".
-        await rememberPasskeyOnDevice(email);
+        // Not when it answered from another device (the QR code / a phone
+        // nearby): then the passkey is not here.
+        if (!PASSKEY_FIRST_ON_KNOWN_DEVICE || passkeyIsOnThisDevice(assertion)) await rememberAccountHere(email, data?.user?.id);
         await completeLogin(data);
         return;
       }
@@ -1446,6 +1532,8 @@ function LoginContent() {
     challengeId: unknown,
     assertion: unknown,
     keepChoice?: boolean,
+    /** Set by the PASSKEY step: the address typed, and whether the person has left the step. */
+    fromStep?: { typedEmail: string; left: () => boolean },
   ): Promise<boolean> => {
     // Step 1 has no "Keep me signed in" checkbox. The assertion carries the
     // account's opaque user handle, so the choice that account last made on
@@ -1462,14 +1550,44 @@ function LoginContent() {
         body: JSON.stringify({ challengeId, response: assertion, rememberMe: keepSignedIn }),
       });
       const data = await res.json().catch(() => ({}));
+      // The person moved on (password, Change, Back) while this was in
+      // flight: no sign-in they are no longer looking at, no message.
+      if (fromStep?.left()) return true;
       if (!res.ok) {
         clog.warn('auth', 'Passkey sign-in rejected', { status: res.status, code: data?.code });
+        // The server refused the passkey this device was remembered for:
+        // the entry is stale (lib/passkey-on-device.ts). Proved by a
+        // credential, so it reveals nothing.
+        if (fromStep && PASSKEY_FIRST_ON_KNOWN_DEVICE && res.status === 401) await forgetPasskeyOnDevice(fromStep.typedEmail);
         setError(passkeyHttpError(res.status, data));
         return false;
+      }
+      // The account this passkey really belongs to — the server's answer,
+      // never the address typed (a discoverable sheet lists every passkey
+      // for the site, and the person may pick another account's). The
+      // existing verify decides who is signed in; this only keeps the page's
+      // memory honest, and the log says it happened (no address in it).
+      const signedInAs = typeof data?.user?.email === 'string' ? normalizeEmail(data.user.email) : '';
+      if (PASSKEY_FIRST_ON_KNOWN_DEVICE && signedInAs) {
+        if (passkeyIsOnThisDevice(assertion)) await rememberAccountHere(signedInAs, data?.user?.id);
+        const typed = fromStep?.typedEmail ?? (step.name === 'method' ? step.email : '');
+        if (typed && typed !== signedInAs) {
+          clog.info('auth', 'Passkey signed in a different account than the address typed', {});
+          if (fromStep) {
+            // Never a silent switch of account: say who it is and let the
+            // person choose. Nothing is stored until "Continue as …".
+            setOtherAccount({
+              email: signedInAs,
+              proceed: () => applyLoginResponse(res, data, 'passkey', t('passkeyRejected')),
+            });
+            return true;
+          }
+        }
       }
       await applyLoginResponse(res, data, 'passkey', t('passkeyRejected'));
       return true;
     } catch {
+      if (fromStep?.left()) return true;
       setError(
         isLikelyMisconfigured() ? t('serverMissingApiUrl') : t('serverUnreachableAt', { url: API_URL }),
       );
@@ -1503,7 +1621,13 @@ function LoginContent() {
    * `keepChoice`: the "Keep me signed in" checkbox when the button is pressed
    * on the password step; undefined on step 1 (the account's remembered choice).
    */
-  const handlePasswordlessPasskey = async (keepChoice?: boolean) => {
+  const handlePasswordlessPasskey = async (keepChoice?: boolean, fromPasskeyStep = false) => {
+    // The passkey step's button is never `disabled` (that drops focus), so a
+    // tap while a ceremony runs is refused here instead.
+    if (fromPasskeyStep && passkeyBusy) return;
+    const stepEpoch = passkeyStepEpochRef.current;
+    /** The person left the passkey step since this tap. */
+    const left = () => fromPasskeyStep && passkeyStepEpochRef.current !== stepEpoch;
     if (!eulaAccepted) {
       setError(t('eulaRequired'));
       return;
@@ -1536,6 +1660,8 @@ function LoginContent() {
     let optData: any = ready?.data ?? null;
     /** The verify answered — a session or a next step; nothing to re-arm. */
     let advanced = false;
+    /** This tap's own options request was throttled (the state above lands a render later). */
+    let throttledNow = false;
     setError('');
     setPasskeyHint(null);
     setPasskeyBusy(true);
@@ -1545,7 +1671,12 @@ function LoginContent() {
       if (!ceremony) {
         const opt = await passwordlessPasskeyOpts.acquire(PASSWORDLESS_KEY);
         optData = opt.data;
+        if (left()) return;
         if (!opt.ok || !optData?.options) {
+          // Throttled on the passkey step: its calm note says so (no red
+          // banner), and nothing asks again by itself for a minute.
+          if (PASSKEY_FIRST_ON_KNOWN_DEVICE && opt.status === 429) throttledNow = true;
+          if (fromPasskeyStep && throttledNow) return;
           setError(passkeyHttpError(opt.status, optData));
           return;
         }
@@ -1558,6 +1689,8 @@ function LoginContent() {
         assertion = await ceremony;
       } catch (ceremonyErr) {
         logCeremonyFailure('passwordless', ceremonyErr, usedPrefetched, Date.now() - ceremonyAt);
+        // Left the step (the sheet was abandoned): nothing to say here.
+        if (left()) return;
         if (isLikelyExpiredActivation(passkeyErrorName(ceremonyErr), usedPrefetched, Date.now() - ceremonyAt)) {
           // Safari refused a ceremony that had to wait for the network; the
           // next tap has options in hand (re-fetched in finally below).
@@ -1580,8 +1713,28 @@ function LoginContent() {
         return;
       }
 
-      advanced = await verifyPasswordlessAssertion(optData.challengeId, assertion, keepChoice);
+      if (left()) return;
+      if (fromPasskeyStep && PASSKEY_FIRST_ON_KNOWN_DEVICE) {
+        // BOUND TO THE ADDRESS TYPED, before anything is sent: a device that
+        // stored the account's user handle refuses another account's passkey
+        // here (a shared PC with passkeys for two people, the sheet
+        // preselecting the wrong one). The server never sees it.
+        const asserted = (assertion as { response?: { userHandle?: unknown } } | null)?.response?.userHandle;
+        const known = knownPasskeyHandleRef.current;
+        if (known && typeof asserted === 'string' && asserted && asserted !== known) {
+          clog.info('auth', 'Passkey for another account refused before verify', {});
+          setError(t('passkeyDifferentAccount', { email }));
+          return;
+        }
+      }
+      advanced = await verifyPasswordlessAssertion(
+        optData.challengeId,
+        assertion,
+        keepChoice,
+        fromPasskeyStep ? { typedEmail: email, left } : undefined,
+      );
     } catch {
+      if (left()) return;
       setError(
         isLikelyMisconfigured() ? t('serverMissingApiUrl') : t('serverUnreachableAt', { url: API_URL }),
       );
@@ -1593,7 +1746,8 @@ function LoginContent() {
       // time — and the fresh request brings a fresh set). Elsewhere the
       // button fetches its own.
       const unlocked = passwordlessPasskeyOpts.end(ticket);
-      if (!advanced && !sessionStartedRef.current) {
+      // Not for a step the person has left, and not while throttled.
+      if (!advanced && !sessionStartedRef.current && !left() && !throttledNow && !passkeyThrottled) {
         if (conditionalArmedRef.current) setConditionalEpoch((n) => n + 1);
         else if (unlocked) passwordlessPasskeyOpts.prefetch(PASSWORDLESS_KEY);
       }
@@ -1655,14 +1809,14 @@ function LoginContent() {
   const autofillOff = searchParams.get('autofill') === 'off';
   // A passkey is the step after the password, not a way round it
   // (lib/passkey-sign-in-mode.ts): no autofill request, no passwordless button.
-  const conditionalArmed = PASSWORDLESS_PASSKEY_SIGN_IN && onEmailStep && conditionalAvailable === true && eulaOnDevice && !autofillOff;
+  const conditionalArmed = PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS && onEmailStep && conditionalAvailable === true && eulaOnDevice && !autofillOff;
   useEffect(() => { conditionalArmedRef.current = conditionalArmed; });
   /** The password form of step 2 is on screen (not the single-sign-on choice). */
   const onPasswordStep = step.name === 'method' && (!step.sso || step.passwordOpen) && !manualSso && signInFormShowing;
   /** Step 1 shows the passkey button: a capable browser that has accepted the agreement. */
-  const passkeyButtonOnEmailStep = PASSWORDLESS_PASSKEY_SIGN_IN && onEmailStep && passkeyCapable && eulaOnDevice;
+  const passkeyButtonOnEmailStep = PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS && onEmailStep && passkeyCapable && eulaOnDevice;
   /** The password step shows it too (its own EULA checkbox is the gate there). */
-  const passkeyButtonOnPasswordStep = PASSWORDLESS_PASSKEY_SIGN_IN && onPasswordStep && passkeyCapable;
+  const passkeyButtonOnPasswordStep = PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS && onPasswordStep && passkeyCapable;
   // The "Sign in with a passkey" button needs its options IN HAND when it is
   // tapped (the Safari user-gesture rule, as for the second-factor button).
   //  • Where the browser has passkey autofill, the email field's pending
@@ -1673,9 +1827,20 @@ function LoginContent() {
   //  • Where it has none, the button prefetches its own, and keeps them across
   //    Continue (`checking`) so the password step does not ask again.
   const emailOrChecking = (step.name === 'email' || step.name === 'checking') && !manualSso && signInFormShowing;
+  /**
+   * The PASSKEY step is on screen (lib/passkey-sign-in-mode.ts,
+   * `PASSKEY_FIRST_ON_KNOWN_DEVICE`): this device remembers a passkey for
+   * the address, and the password form is not open yet.
+   */
+  const onPasskeyStep =
+    PASSKEY_FIRST_ON_KNOWN_DEVICE && step.name === 'method' && step.passkey === true && !step.passwordOpen &&
+    !manualSso && signInFormShowing;
   usePasskeyOptionsPrefetch(
     passwordlessPasskeyOpts,
-    PASSWORDLESS_PASSKEY_SIGN_IN && passkeyCapable && conditionalAvailable === false && ((emailOrChecking && eulaOnDevice) || passkeyButtonOnPasswordStep)
+    (PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS && passkeyCapable && conditionalAvailable === false && ((emailOrChecking && eulaOnDevice) || passkeyButtonOnPasswordStep)) ||
+      // Its "Use your passkey" needs the options IN HAND when tapped (the
+      // Safari user-gesture rule). The request sends nothing about the person.
+      (onPasskeyStep && passkeyCapable && !passkeyThrottled)
       ? PASSWORDLESS_KEY
       : null,
   );
@@ -1930,6 +2095,10 @@ function LoginContent() {
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.access_token) {
         attemptOver = true;
+        // A passkey was just created here: the next sign-in on this device
+        // starts with it (lib/passkey-sign-in-mode.ts). Not one saved on
+        // another device through the QR code.
+        if (PASSKEY_FIRST_ON_KNOWN_DEVICE && passkeyIsOnThisDevice(credential)) await rememberAccountHere(email, data?.user?.id);
         if (Array.isArray(data.backupCodes) && data.backupCodes.length) {
           // Park the session and show the codes FIRST. Redirecting past them
           // would silently throw away the only recovery path this account has
@@ -2058,16 +2227,53 @@ function LoginContent() {
     // Leaving step 1 disarms the autofill request (its effect cleanup aborts
     // it) — the operator has chosen to continue without a passkey.
     dispatchStep({ type: 'CONTINUE', email: value });
-    const options = await fetchSignInOptions(API_URL, value);
-    dispatchStep({ type: 'OPTIONS', email: value, options });
+    if (!PASSKEY_FIRST_ON_KNOWN_DEVICE) {
+      const options = await fetchSignInOptions(API_URL, value);
+      dispatchStep({ type: 'OPTIONS', email: value, options });
+      return;
+    }
+    // THE PASSKEY STEP is decided HERE, on this device, from this device's own
+    // memory (lib/passkey-on-device.ts) — the lookup above is the same domain
+    // request as always and says nothing about an account. Run side by side:
+    // the memory is a local hash and adds no wait.
+    passkeyStepEpochRef.current += 1;
+    const [options, record] = await Promise.all([
+      fetchSignInOptions(API_URL, value),
+      passkeyCapable ? passkeyOnDeviceRecord(value) : Promise.resolve({ remembered: false, userHandle: null }),
+    ]);
+    // The handle that binds this address to its passkey on this device.
+    knownPasskeyHandleRef.current = record.userHandle;
+    // The passkey step shows "Keep me signed in": it starts as this account
+    // last chose on this browser — visible, never silent.
+    if (record.remembered && !options?.sso && record.userHandle) {
+      setRememberMe(keepSignedInForPasskey({ response: { userHandle: record.userHandle } }));
+    }
+    dispatchStep({ type: 'OPTIONS', email: value, options, passkeyOnDevice: record.remembered });
   };
 
   /** Back to step 1 with the address still in the field. */
   const backToEmailStep = () => {
+    leavePasskeyStep();
     dispatchStep({ type: 'CHANGE' });
     setPassword('');
     setError('');
     setSsoRedirecting(false);
+  };
+
+  /**
+   * Leaving the passkey step (Change, Back, "Use your password instead"):
+   * anything it started is abandoned — an open sheet is cancelled, a late
+   * result is ignored (`passkeyStepEpochRef`), its note goes with it, and
+   * step 1's Continue is never left waiting on a sheet that is gone.
+   */
+  const leavePasskeyStep = () => {
+    passkeyStepEpochRef.current += 1;
+    if (passkeyBusy) {
+      cancelPasskeyCeremony();
+      setPasskeyBusy(false);
+    }
+    setPasskeyHint(null);
+    setOtherAccount(null);
   };
 
   // The browser's Back returns from step 2 to step 1 instead of leaving the
@@ -2117,14 +2323,22 @@ function LoginContent() {
   // first paint of step 1 is not announced; the page title already was).
   const announcedStepRef = useRef<string>('email');
   const stepKind =
-    step.name === 'method' ? (step.sso && !step.passwordOpen ? 'sso' : 'password') : 'email';
+    step.name === 'method'
+      ? step.sso && !step.passwordOpen
+        ? 'sso'
+        : step.passkey && !step.passwordOpen
+          ? 'passkey'
+          : 'password'
+      : 'email';
   useEffect(() => {
     if (announcedStepRef.current === stepKind) return;
     announcedStepRef.current = stepKind;
     setStepAnnouncement(
       stepKind === 'sso'
         ? t('stepSsoAnnounce', { email })
-        : stepKind === 'password'
+        : stepKind === 'passkey'
+          ? t('stepPasskeyAnnounce', { email })
+          : stepKind === 'password'
           ? t('stepPasswordAnnounce', { email })
           : t('stepEmailAnnounce'),
     );
@@ -2177,6 +2391,16 @@ function LoginContent() {
         body: JSON.stringify({ email, password, rememberMe })
       });
       const data = await res.json();
+      // The password proved out, and the reply shows this account has no
+      // passkey — a session with no second step, or a second step without
+      // one. Then this device's memory for the address is stale. (An older
+      // API that omits `mfaMethods` proves nothing and changes nothing.)
+      if (PASSKEY_FIRST_ON_KNOWN_DEVICE && res.ok) {
+        const noPasskey = data?.mfaRequired
+          ? Array.isArray(data?.mfaMethods) && !data.mfaMethods.includes('passkey')
+          : !!data?.access_token;
+        if (noPasskey) await forgetPasskeyOnDevice(email);
+      }
       await applyLoginResponse(res, data, 'password', t('invalidCredentials'));
     } catch {
       setError(
@@ -3153,7 +3377,7 @@ function LoginContent() {
                   required
                   autoFocus
                   maxLength={254}
-                  autoComplete={PASSWORDLESS_PASSKEY_SIGN_IN ? 'username webauthn' : 'username'}
+                  autoComplete={PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS ? 'username webauthn' : 'username'}
                   autoCapitalize="none"
                   spellCheck={false}
                   placeholder={t('emailPlaceholder')}
@@ -3186,7 +3410,7 @@ function LoginContent() {
                   explainer box — the post-sign-in offer is what teaches
                   people to set a passkey up. Not rendered until this browser
                   has accepted the EULA (step 1 has no checkbox to tick). */}
-              {PASSWORDLESS_PASSKEY_SIGN_IN && passkeyCapable && eulaOnDevice && (
+              {PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS && passkeyCapable && eulaOnDevice && (
                 <button
                   type="button"
                   onClick={() => void handlePasswordlessPasskey()}
@@ -3266,6 +3490,119 @@ function LoginContent() {
                     {t('usePasswordInstead')}
                   </button>
                 </div>
+              )}
+
+              {eulaNote}
+            </form>
+          ) : step.passkey && !step.passwordOpen ? (
+            /* ── STEP 2 — this device has a passkey for this address ─────
+               Decided by THIS DEVICE (lib/passkey-on-device.ts), never by
+               the server (lib/passkey-sign-in-mode.ts). One primary action,
+               the passwordless ceremony; the password form one tap below,
+               never behind it. A dismissed sheet or a refused passkey stays
+               here with both choices. A form, so the EULA checkbox (when this
+               browser has not accepted) blocks it exactly like Sign in. */
+            <form
+              key="step-passkey"
+              onSubmit={(e) => { e.preventDefault(); void handlePasswordlessPasskey(rememberMe, true); }}
+              className="space-y-4"
+              data-testid="sign-in-step-passkey"
+            >
+              {identityRow}
+
+              {otherAccount ? (
+                /* The passkey signed in ANOTHER account than the address
+                   typed (an entry with no stored handle to check first).
+                   Never a silent switch: nothing is stored until the
+                   person chooses. */
+                <div className="space-y-3" data-testid="passkey-other-account" role="status">
+                  <p className="text-sm text-slate-800 leading-relaxed">
+                    {t('passkeySignedInAsOther', { account: otherAccount.email, email })}
+                  </p>
+                  <button
+                    type="button"
+                    autoFocus
+                    disabled={loading}
+                    onClick={async () => {
+                      setLoading(true);
+                      try { await otherAccount.proceed(); } finally { setLoading(false); }
+                    }}
+                    className={PRIMARY_BTN_CLS}
+                  >
+                    {loading && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}
+                    {t('passkeyContinueAs', { account: otherAccount.email })}
+                  </button>
+                  <button type="button" onClick={handleChangeEmail} className={SECONDARY_BTN_CLS}>
+                    {t('passkeyUseDifferentAccount')}
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <p className="text-xs text-slate-600 leading-relaxed">{t('passkeyStepExplain', { email })}</p>
+
+                  {/* Shown, not silently decided: it starts as this account
+                      last chose on this browser, and the verify sends what
+                      it says. */}
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={rememberMe}
+                      onChange={e => setRememberMe(e.target.checked)}
+                      className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                    />
+                    <span className="text-xs font-medium text-slate-600">{t('keepSignedIn')}</span>
+                  </label>
+
+                  {renderEulaCheckbox(true)}
+                  {errorBanner}
+
+                  {/* Focus: the EULA checkbox when there is one, otherwise
+                      this. Never `disabled` while busy — that would drop
+                      focus to the page; `aria-disabled` and the handler's
+                      guard hold it instead. While throttled the password is
+                      the primary choice, so this one steps down. */}
+                  <button
+                    type="submit"
+                    autoFocus={eulaOnDevice}
+                    aria-disabled={passkeyBusy || undefined}
+                    aria-busy={passkeyBusy}
+                    className={passkeyThrottled ? SECONDARY_BTN_CLS : PRIMARY_BTN_CLS}
+                  >
+                    {passkeyBusy
+                      ? <Loader2 className="w-4 h-4 mr-2 animate-spin" aria-hidden />
+                      : <Fingerprint className="w-4 h-4 mr-2" aria-hidden />}
+                    {t('usePasskey')}
+                  </button>
+
+                  {/* Never disabled: a sheet that hangs must not hold the
+                      person here. Pressed while one is open, it abandons it. */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      leavePasskeyStep();
+                      setError('');
+                      dispatchStep({ type: 'USE_PASSWORD' });
+                    }}
+                    className={passkeyThrottled ? PRIMARY_BTN_CLS : SECONDARY_BTN_CLS}
+                  >
+                    {t('usePasswordInsteadOfPasskey')}
+                  </button>
+
+                  {/* Persistent live region: the calm note after a sheet
+                      closed with no passkey (a cancel is a decision, not an
+                      error), or while the options request is throttled. */}
+                  <div aria-live="polite" className="text-center">
+                    {passkeyThrottled && !error ? (
+                      <p data-testid="passkey-step-busy" className="text-xs text-slate-700 leading-relaxed">
+                        {t('passkeyStepBusy')}
+                      </p>
+                    ) : passkeyHint && !error ? (
+                      <p data-testid="passkey-step-missed" className="text-xs text-slate-700 leading-relaxed">
+                        {t('passkeyStepMissed')}
+                      </p>
+                    ) : null}
+                  </div>
+                </>
               )}
 
               {eulaNote}

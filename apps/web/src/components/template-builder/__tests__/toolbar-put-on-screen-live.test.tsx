@@ -4,8 +4,9 @@
  *    only right after a save (the handler saves unsaved changes first); when
  *    the save chip already is the green "Saved · Put on a screen" button the
  *    second one is not drawn.
- *  · "Live on N screens" sits beside Save when — and only when — reach is
- *    proven; unknown is never shown as zero.
+ *  · "Active · N screens" (the gallery's words) sits beside Save when the
+ *    server proves schedule reach; unknown is never shown as zero. It is a
+ *    schedule count, never a claim about what is on the glass.
  */
 import { render, screen, fireEvent } from '@testing-library/react';
 
@@ -13,10 +14,11 @@ jest.mock('@/components/ai/TranslateBoardButton', () => ({ TranslateBoardButton:
 
 import { BuilderToolbar, showsPutOnScreenCta } from '../BuilderToolbar';
 import { useBuilderStore } from '../useBuilderStore';
+import { usagePillLabel } from '@/components/templates/template-usage';
 
 const META = { name: 'Lobby', description: '', screenWidth: 1920, screenHeight: 1080, bgColor: '', bgGradient: '', bgImage: '' };
 
-function mount(opts: { dirty?: boolean; status?: 'idle' | 'saving' | 'saved' | 'error'; lastSavedAt?: number | null; liveScreens?: number | null; isSystem?: boolean } = {}) {
+function mount(opts: { dirty?: boolean; status?: 'idle' | 'saving' | 'saved' | 'error'; lastSavedAt?: number | null; scheduledScreens?: number | null; isSystem?: boolean } = {}) {
   useBuilderStore.getState().init({ id: 'tpl', isSystem: !!opts.isSystem, zones: [], meta: META as never, scenes: [] });
   if (opts.dirty) useBuilderStore.getState().setMeta({ name: 'Lobby 2' });
   const onPutOnScreen = jest.fn();
@@ -24,7 +26,7 @@ function mount(opts: { dirty?: boolean; status?: 'idle' | 'saving' | 'saved' | '
     <BuilderToolbar
       onBack={() => {}} onSave={() => {}} onPreview={() => {}}
       saveStatus={opts.status ?? 'idle'} lastSavedAt={opts.lastSavedAt ?? null}
-      onPutOnScreen={onPutOnScreen} liveScreens={opts.liveScreens}
+      onPutOnScreen={onPutOnScreen} scheduledScreens={opts.scheduledScreens}
     />,
   );
   return { onPutOnScreen };
@@ -57,21 +59,32 @@ describe('Put on a screen is always reachable', () => {
   });
 });
 
-describe('Live on N screens', () => {
-  it('shows the proven count beside Save', () => {
-    mount({ liveScreens: 3 });
-    expect(screen.getByText('Live on 3 screens')).toBeInTheDocument();
+describe('Active on N screens (schedule reach, not proof of the glass)', () => {
+  it('shows the gallery\'s own words beside Save', () => {
+    mount({ scheduledScreens: 3 });
+    const chip = screen.getByText(usagePillLabel({ kind: 'live', screens: 3, playlists: 1 }) as string);
+    expect(chip.textContent).toBe('Active · 3 screens');
   });
 
-  it('one screen reads in the singular', () => {
-    mount({ liveScreens: 1 });
-    expect(screen.getByText('Live on 1 screen')).toBeInTheDocument();
+  it('one screen reads in the singular, the same as the gallery', () => {
+    mount({ scheduledScreens: 1 });
+    expect(screen.getByText(usagePillLabel({ kind: 'live', screens: 1, playlists: 1 }) as string)).toBeInTheDocument();
+  });
+
+  it('never says Live, and its hint says it counts schedules, not what the screen shows', () => {
+    mount({ scheduledScreens: 2 });
+    expect(screen.queryByText(/live on/i)).toBeNull();
+    const chip = document.querySelector('[data-scheduled-screens]') as HTMLElement;
+    expect(chip).not.toBeNull();
+    const hint = chip.getAttribute('title') || '';
+    expect(hint).not.toMatch(/right now|plays/i);
+    expect(hint).toMatch(/schedul/i);
   });
 
   it('unknown or zero shows nothing', () => {
-    mount({ liveScreens: null });
-    expect(screen.queryByText(/live on/i)).toBeNull();
-    mount({ liveScreens: 0 });
-    expect(screen.queryByText(/live on/i)).toBeNull();
+    mount({ scheduledScreens: null });
+    expect(screen.queryByText(/active ·/i)).toBeNull();
+    mount({ scheduledScreens: 0 });
+    expect(screen.queryByText(/active ·/i)).toBeNull();
   });
 });

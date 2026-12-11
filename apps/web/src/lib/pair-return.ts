@@ -28,7 +28,30 @@ export function safeReturnTo(raw: string | null | undefined, schoolId: string): 
   if (!raw || !schoolId || raw.length > 512) return null;
   if (/[\\\s]/.test(raw) || /^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.startsWith('//')) return null;
   if (!raw.startsWith(`/${schoolId}/`)) return null;
+  if (hasDotSegment(raw)) return null;
   return raw;
+}
+
+/**
+ * Whether the path part of `raw` holds a `.` or `..` segment, in any
+ * spelling a browser or server might resolve: plain, percent-encoded
+ * (`%2e`, any case) and double-encoded (`%252e`), including an encoded
+ * slash that would make one (`..%2f`). A path that cannot be decoded is
+ * treated as unsafe. `/lincoln/../other/` would otherwise resolve to
+ * another school's page even though it starts with `/lincoln/`.
+ */
+function hasDotSegment(raw: string): boolean {
+  let path = raw.split(/[?#]/, 1)[0];
+  for (let i = 0; i < 4; i++) {
+    if (path.split('/').some((seg) => seg === '.' || seg === '..')) return true;
+    if (!/%/.test(path)) return false;
+    let next: string;
+    try { next = decodeURIComponent(path); } catch { return true; }
+    if (next === path) return false;
+    path = next;
+  }
+  // Still encoded after four rounds: nothing legitimate looks like that.
+  return true;
 }
 
 /** Where "Put on a screen" should come back to: this playlist, screen picker open. */
