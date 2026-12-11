@@ -11,3 +11,22 @@ it('previews the first scene and global zones without stacking later scenes on i
   ] });
   expect(preview?.zones.map(z => z.widgetType)).toEqual(['TEXT', 'CLOCK']);
 });
+
+it('previews the START page (the one marked default), not merely the first page by order', () => {
+  // The playlist and screen lists carry every page with its start flag and
+  // order (2026-12-11); a template whose start page was moved is drawn from it.
+  const preview = templatePreviewOf({
+    scenes: [{ id: 'menu', isDefault: false, sortOrder: 0 }, { id: 'home', isDefault: true, sortOrder: 1 }],
+    zones: [
+      { widgetType: 'TEXT', sceneId: null }, { widgetType: 'CLOCK', sceneId: 'home' }, { widgetType: 'IMAGE', sceneId: 'menu' },
+    ],
+  });
+  expect(preview?.zones.map(z => z.widgetType)).toEqual(['TEXT', 'CLOCK']);
+  // The pages travel with the preview, so TemplateContentThumb hands them on.
+  expect(preview?.scenes).toEqual([{ id: 'menu', isDefault: false, sortOrder: 0 }, { id: 'home', isDefault: true, sortOrder: 1 }]);
+});
+
+it('a template with pages but no zone page ids (an older list) still draws every zone', () => {
+  const preview = templatePreviewOf({ scenes: [{ id: 'home', isDefault: true, sortOrder: 0 }], zones: [{ widgetType: 'TEXT' }, { widgetType: 'CLOCK' }] });
+  expect(preview?.zones).toHaveLength(2);
+});

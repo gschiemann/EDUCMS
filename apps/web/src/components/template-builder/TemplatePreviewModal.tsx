@@ -58,6 +58,7 @@ const WidgetPreview = dynamic(
 import { WidgetErrorBoundary } from '@/components/widgets/WidgetErrorBoundary';
 import type { Zone, TemplateScene } from './types';
 import { startPage, zonesForPage } from './pages';
+import { navigatePage, tapTargetForZone } from '@/app/player/touchPageHistory';
 import { buildZoneStyleCss } from '@/components/widgets/zone-style-css';
 
 type Props = {
@@ -102,6 +103,9 @@ export function TemplatePreviewModal({
   const [scale, setScale] = useState(1);
   // The page on the glass. null = the start page — the player's own model.
   const [currentSceneId, setCurrentSceneId] = useState<string | null>(null);
+  // The pages the visitor came from — the player's own walk (touchPageHistory),
+  // so Back in Preview opens the previous page exactly as on a screen.
+  const [pageHistory, setPageHistory] = useState<string[]>([]);
   const [note, setNote] = useState<string | null>(null);
   const pages = scenes ?? [];
   const start = startPage(pages);
@@ -114,8 +118,11 @@ export function TemplatePreviewModal({
   );
   const goTo = (sceneId: string | null) => {
     setNote(null);
-    if (sceneId && !pages.some((p) => p.id === sceneId)) { setNote(t('previewMissingPage')); return; }
-    setCurrentSceneId(sceneId && sceneId !== start?.id ? sceneId : null);
+    if (!sceneId) { setCurrentSceneId(null); setPageHistory([]); return; }
+    const r = navigatePage({ current: currentSceneId, history: pageHistory }, sceneId, pages);
+    if (r.outcome === 'unknown') { setNote(t('previewMissingPage')); return; }
+    setCurrentSceneId(r.nav.current && r.nav.current !== start?.id ? r.nav.current : null);
+    setPageHistory(r.nav.history);
   };
 
   // Every open starts on the start page, like a screen that just woke up.
@@ -124,7 +131,7 @@ export function TemplatePreviewModal({
   const [openSeen, setOpenSeen] = useState(open);
   if (open !== openSeen) {
     setOpenSeen(open);
-    if (open) { setCurrentSceneId(null); setNote(null); }
+    if (open) { setCurrentSceneId(null); setPageHistory([]); setNote(null); }
   }
 
   // A Button list row announces its page the way the player hears it.
@@ -136,8 +143,9 @@ export function TemplatePreviewModal({
     };
     window.addEventListener('edu:touch-scene-change', onScene as EventListener);
     return () => window.removeEventListener('edu:touch-scene-change', onScene as EventListener);
+    // goTo reads the page walk, so the listener re-binds when it moves.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, interactive, scenes]);
+  }, [open, interactive, scenes, currentSceneId, pageHistory]);
 
   // Esc closes. Mounted only when open so the listener doesn't
   // intercept Esc during normal builder use.
@@ -276,7 +284,10 @@ export function TemplatePreviewModal({
                 onClick={action?.type ? () => {
                   // "Go to page" is followed here; anything else (a web
                   // page, a video, a help request) only runs on a screen.
-                  if (action.type === 'goto-scene') goTo(action.target || null);
+                  if (action.type === 'goto-scene') {
+                    const target = tapTargetForZone(action, zone.defaultConfig, pages);
+                    goTo(typeof target === 'string' && target ? target : null);
+                  }
                   else setNote(t('previewOtherAction'));
                 } : undefined}
                 style={{

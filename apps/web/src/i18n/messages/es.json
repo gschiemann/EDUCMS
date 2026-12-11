@@ -9607,6 +9607,14 @@
     "connect": "Conectar {name}",
     "noConnection": "{name}: VenueOS aún no tiene una conexión directa con este sistema."
   },
+  "touchPlayer": {
+    "emptyTitle": "Esta sección está vacía",
+    "emptyBody": "Todavía no hay nada aquí.",
+    "back": "Atrás",
+    "stillThereTitle": "¿Sigue ahí?",
+    "stillThereBody": "Volveremos al inicio en {seconds} segundos. Toque en cualquier lugar para quedarse.",
+    "stillThereKeep": "Sigo aquí"
+  },
   "playerSplash": {
     "connecting": "Conectando con VenueOS…",
     "connectingHeading": "Conectando con VenueOS",

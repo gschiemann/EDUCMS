@@ -305,8 +305,21 @@ describe('Preview draws the operator\'s text styles, as the screen does', () => 
       fontSize: 72, bgColor: '#3b82f6', _styles: { label: { color: 'red' } },
     });
     expect(css).toContain('[data-preview-zone="z1"] *:not(svg):not(svg *) { font-size: 72px !important }');
-    expect(css).toContain('background-color: #3b82f6 !important');
     expect(css).toContain('[data-preview-zone="z1"] [data-field="label"]');
+    // A widget's background fills its zone box, on the screen and in Preview.
+    const text = buildZoneStyleCss('[data-preview-zone="z2"]', 'TEXT', { bgColor: '#3b82f6' });
+    expect(text).toContain('[data-preview-zone="z2"], [data-preview-zone="z2"] *:not(svg):not(svg *) { background-color: #3b82f6 !important');
+  });
+  it('a tap tile paints its background on its own shape only — no zone rectangle behind the disc (2026-12-11)', () => {
+    // The tile draws `bgColor` on its disc / pill itself (WidgetRenderer); the
+    // zone-wide rule on top made a round tile a filled rectangle with a disc.
+    for (const variant of ['home', 'touch-back', 'close', 'square']) {
+      const css = buildZoneStyleCss('[data-preview-zone="z1"]', 'TOUCH_POINT', { variant, bgColor: '#3b82f6', fontSize: 40 });
+      expect(css).not.toContain('background');
+      expect(css).toContain('font-size: 40px !important');
+    }
+    // An invisible hotspot has no shape of its own: its zone keeps the colour.
+    expect(buildZoneStyleCss('[x]', 'TOUCH_POINT', { variant: 'hotspot', bgColor: '#3b82f6' })).toContain('background-color: #3b82f6');
   });
   it('a field key with a backslash or a quote cannot end the attribute selector', () => {
     // `a\"] *{x:y} [b="` un-escaped (or with only the quote escaped) closes the

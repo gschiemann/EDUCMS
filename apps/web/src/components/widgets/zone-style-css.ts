@@ -11,6 +11,7 @@
  */
 import { buildTextStyleRules, buildFieldOnlyStyleRules, textBoxRadius } from './text-style-contract';
 import { cssStringValue } from '@/components/template-builder/css-string-value';
+import { zoneBackgroundFillsBox } from './zone-background';
 
 function bgRule(config: Record<string, unknown>): string | null {
   const bg = typeof config.bgColor === 'string' && config.bgColor.trim();
@@ -27,7 +28,8 @@ export function buildZoneStyleCss(zoneSelector: string, widgetType: string | und
   const chunks: string[] = [];
   const zoneRules = buildTextStyleRules(cfg);
   if (zoneRules.length) chunks.push(`${zoneSelector} *:not(svg):not(svg *) { ${zoneRules.join('; ')} }`);
-  const bg = bgRule(cfg);
+  // A tap tile paints its own disc / pill (zone-background.ts).
+  const bg = zoneBackgroundFillsBox(widgetType, cfg) ? bgRule(cfg) : null;
   if (bg) chunks.push(`${zoneSelector}, ${zoneSelector} *:not(svg):not(svg *) { ${bg} }`);
   const radius = textBoxRadius(widgetType, cfg);
   if (radius) chunks.push(`${zoneSelector} { border-radius: ${radius} !important }`);

@@ -9607,6 +9607,14 @@
     "connect": "Connect {name}",
     "noConnection": "{name}: VenueOS has no direct connection for it yet."
   },
+  "touchPlayer": {
+    "emptyTitle": "This section is empty",
+    "emptyBody": "There’s nothing here yet.",
+    "back": "Back",
+    "stillThereTitle": "Are you still there?",
+    "stillThereBody": "Going back to the start in {seconds} seconds. Tap anywhere to stay.",
+    "stillThereKeep": "I’m still here"
+  },
   "playerSplash": {
     "connecting": "Connecting to VenueOS…",
     "connectingHeading": "Connecting to VenueOS",

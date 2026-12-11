@@ -435,6 +435,8 @@ import {
 } from './bootDiagnostics';
 // 2026-09-01 — LED poster canvas rule (NovaStar TB posters). See posterCanvas.ts.
 import { derivePosterCanvas, isPosterClassUserAgent, offersLedResize } from './posterCanvas';
+import { zoneBackgroundFillsBox } from '@/components/widgets/zone-background';
+import { EMPTY_PAGE_NAV, PREVIOUS_PAGE, navigatePage, pointerDownHidesStillThere, resetPageNav, stillThereLeadMs, tapTargetForZone, type PageNav } from './touchPageHistory';
 // Display-capability self-report (2026-08-13). The last mile that makes the
 // fleet self-describing: without it the native probe is reachable only over
 // an adb cable. See displayCapabilityReport.ts for the once-per-version rule.
@@ -3032,6 +3034,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   const tEmergency = useTranslations('emergency');
   const tPlayerMenu = useTranslations('playerMenu');
   const tSplash = useTranslations('playerSplash');
+  const tTouch = useTranslations('touchPlayer');
   const emergencyRenderHold = useSyncExternalStore(subscribeDisplayEmergencyHold, displayEmergencyHoldRaised, () => false);
   const emergencyPlaybackHold = useSyncExternalStore(subscribeDisplayEmergencyHold, displayEmergencyPlaybackHeld, () => false);
   // 2026-11-02: the app refused banner posture (its native video could not be
@@ -5619,6 +5622,13 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   // keep rendering normally. Once a goto-scene action fires we
   // pin the sceneId and the zone render path filters accordingly.
   const [currentSceneId, setCurrentSceneId] = useState<string | null>(null);
+  // 2026-12-11 — the visitor's page walk (touchPageHistory.ts): the page on
+  // the glass plus the pages they came from, so Back opens the PREVIOUS page.
+  // A ref, not state: only the scene-change listener reads it, and
+  // currentSceneId stays the one value the render path filters by.
+  const pageNavRef = useRef<PageNav>(EMPTY_PAGE_NAV);
+  // A page id this template does not have is ignored; logged once per id.
+  const unknownPageLoggedRef = useRef<Set<string>>(new Set());
   // FIX (player-007): when the kiosk is in production but cannot find a
   // signed device JWT, the WS HELLO falls back to a `dev_<screenId>_*`
   // token that the server rejects unless DEV_WS_ALLOW=true. In prod
@@ -12036,13 +12046,31 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   const idleResetTimerRef = useRef<NodeJS.Timeout | null>(null);
   const isTouchTemplate = !!playlist?.template?.isTouchEnabled;
   const idleResetMs: number = playlist?.template?.idleResetMs ?? 60000;
+  // 2026-12-11 — "Are you still there?" a few seconds before the idle return
+  // (stillThereLeadMs). Only after a visitor has touched the screen since the
+  // last return — an untouched kiosk never shows it. Any tap or key hides it
+  // and keeps the visit (the same listeners that re-arm the idle timer).
+  const [stillThere, setStillThere] = useState(false);
+  const stillThereTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const touchedSinceReturnRef = useRef(false);
+  const stillThereSeconds = Math.round(stillThereLeadMs(idleResetMs) / 1000);
 
   useEffect(() => {
     if (!isTouchTemplate) return;
 
+    const lead = stillThereLeadMs(idleResetMs);
     const reset = () => {
       if (idleResetTimerRef.current) clearTimeout(idleResetTimerRef.current);
+      if (stillThereTimerRef.current) clearTimeout(stillThereTimerRef.current);
+      stillThereTimerRef.current = null;
+      if (lead > 0 && touchedSinceReturnRef.current) {
+        stillThereTimerRef.current = setTimeout(() => setStillThere(true), idleResetMs - lead);
+      }
       idleResetTimerRef.current = setTimeout(() => {
+        setStillThere(false);
+        touchedSinceReturnRef.current = false;
+        // The visit is over: the next visitor's Back starts from the start page.
+        pageNavRef.current = resetPageNav();
         setSceneTick(t => t + 1);
         // Phase D1.5 + D2 — when idle elapses, also dismiss any
         // active touch overlay, return to the home template if we
@@ -12055,12 +12083,21 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       }, idleResetMs);
     };
 
-    const onTouch = () => reset();
+    // A tap on the still-there notice is left to the notice's own onClick
+    // (pointerDownHidesStillThere): hiding it here would let that same tap
+    // land on the tile underneath.
+    const onTouch = (e?: Event) => {
+      touchedSinceReturnRef.current = true;
+      if (!e || e.type !== 'pointerdown' || pointerDownHidesStillThere(e.target)) setStillThere(false);
+      reset();
+    };
     const onTouchAction = (e: Event) => {
       const ce = e as CustomEvent<{ type: string; target: string }>;
       if (ce.detail && (ce.detail.type === 'navigate' || ce.detail.type === 'show')) {
         setSceneTick(t => t + 1);
       }
+      touchedSinceReturnRef.current = true;
+      setStillThere(false);
       reset();
     };
 
@@ -12074,6 +12111,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       window.removeEventListener('keydown', onTouch);
       window.removeEventListener('edu:touch-action', onTouchAction as EventListener);
       if (idleResetTimerRef.current) clearTimeout(idleResetTimerRef.current);
+      if (stillThereTimerRef.current) clearTimeout(stillThereTimerRef.current);
     };
   }, [isTouchTemplate, idleResetMs]);
 
@@ -12176,6 +12214,8 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   // own default scene. (Functional audit #7, 2026-05-12.)
   useEffect(() => {
     setCurrentSceneId(null);
+    pageNavRef.current = resetPageNav();
+    unknownPageLoggedRef.current.clear();
   }, [playlist?.template?.id]);
 
   // Phase D5 — touch analytics shipping.
@@ -12406,9 +12446,22 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     const onSceneChange = (e: Event) => {
       const ce = e as CustomEvent<any>;
       const sid = ce.detail?.sceneId;
-      if (typeof sid === 'string' && sid) {
-        setCurrentSceneId(sid);
+      // 2026-12-11 — through the page walk: Back (PREVIOUS_PAGE) opens the
+      // page the visitor came from (the start page when there is none), and
+      // a page id this template does not have leaves the glass as it is
+      // instead of filtering every zone out. Never throws.
+      const scenes = playlistRef.current?.template?.scenes;
+      const result = navigatePage(pageNavRef.current, sid, Array.isArray(scenes) ? scenes : []);
+      if (result.outcome === 'unknown') {
+        const key = typeof sid === 'string' ? sid : String(sid);
+        if (!unknownPageLoggedRef.current.has(key)) {
+          unknownPageLoggedRef.current.add(key);
+          try { console.warn('[touch] go-to-page ignored: this template has no page', key); } catch {}
+        }
+        return;
       }
+      pageNavRef.current = result.nav;
+      if (result.outcome === 'moved') setCurrentSceneId(result.nav.current);
     };
 
     window.addEventListener('edu:touch-overlay', onOverlay as EventListener);
@@ -14265,7 +14318,13 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           // INSIDE the zone .map() — before the per-widget boundary can
           // catch it. cfg is a plain object past this line.
           if (!cfg || typeof cfg !== 'object') cfg = {};
-          const zoneTouchAction = zone.touchAction || null;
+          // 2026-12-11 — a Back tile saved linked to the start page means
+          // "the previous page" on the glass (tapTargetForZone).
+          const savedTouchAction = zone.touchAction || null;
+          const zoneTouchAction = savedTouchAction && savedTouchAction.type === 'goto-scene'
+            && tapTargetForZone(savedTouchAction, cfg, tplScenes) === PREVIOUS_PAGE
+            ? { ...savedTouchAction, target: PREVIOUS_PAGE }
+            : savedTouchAction;
           // Phase D1 — full action dispatcher.
           // Replaces the v0 inline `if (type === 'url')` with a real
           // handler for all 8 v1 primitives (open-url, play-video,
@@ -14368,7 +14427,9 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           if (zoneRules.length) {
             _cssChunks.push(`${_zoneSel} *:not(svg):not(svg *) { ${zoneRules.join('; ')} }`);
           }
-          const _zoneBg = _buildPlayerBgRule(cfg);
+          // A tap tile paints its own disc / pill (zone-background.ts), not
+          // the zone rectangle as well.
+          const _zoneBg = zoneBackgroundFillsBox(zone.widgetType, cfg) ? _buildPlayerBgRule(cfg) : null;
           if (_zoneBg) {
             _cssChunks.push(`${_zoneSel}, ${_zoneSel} *:not(svg):not(svg *) { ${_zoneBg} }`);
           }
@@ -14531,32 +14592,73 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
             Taurus-safe: longhand top/right/bottom/left (no `inset`), no
             flex `gap` (margins instead), per apps/web/CLAUDE.md rule 10. */}
         {isInteractive && zones.length === 0 && activeSceneId && defaultScene?.id && activeSceneId !== defaultScene.id && (
+          // 2026-12-11 — the message sits on its own dark card, so it reads on
+          // any template background (it was white text straight on the
+          // template's colour: invisible on a white board). Back opens the page
+          // the visitor came from (the start page when there is none).
           // eslint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events
           <div
-            className="absolute flex items-center justify-center text-white text-center px-8 z-[900]"
-            style={{ top: 0, right: 0, bottom: 0, left: 0 }}
+            className="absolute flex items-center justify-center text-center px-8 z-[900]"
+            style={{ top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(15, 23, 42, 0.35)' }}
             onClick={(e) => e.stopPropagation()}
+            data-touch-empty-page="true"
           >
-            <div>
-              <h2 className="text-4xl font-black mb-3">This section is empty</h2>
-              <p className="text-lg text-white/60 mb-8">There&apos;s nothing here yet.</p>
+            <div
+              className="rounded-2xl px-10 py-8 shadow-2xl"
+              style={{ backgroundColor: 'rgba(15, 23, 42, 0.94)', color: '#ffffff', maxWidth: '36rem', border: '1px solid rgba(255, 255, 255, 0.18)' }}
+            >
+              <h2 className="text-4xl font-black mb-3" style={{ color: '#ffffff' }}>{tTouch('emptyTitle')}</h2>
+              <p className="text-lg mb-8" style={{ color: 'rgba(255, 255, 255, 0.78)' }}>{tTouch('emptyBody')}</p>
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  // Return to the home/default scene. Reuse the same
-                  // scene-change path a goto-scene action fires so all the
-                  // idle-reset + analytics listeners stay consistent.
+                  // The same scene-change path a goto-scene action fires, so
+                  // the page walk, idle-reset and analytics listeners agree.
                   try {
                     window.dispatchEvent(new CustomEvent('edu:touch-scene-change', {
-                      detail: { sceneId: defaultScene.id, transition: 'cut' },
+                      detail: { sceneId: PREVIOUS_PAGE, transition: 'cut' },
                     }));
                   } catch {}
-                  setCurrentSceneId(defaultScene.id);
                 }}
-                className="px-7 py-4 rounded-xl text-lg font-bold text-white bg-white/15 hover:bg-white/25 border border-white/30 transition-colors"
+                className="px-7 py-4 rounded-xl text-lg font-bold text-white bg-white/15 hover:bg-white/25 border border-white/30 transition-colors focus:outline-none focus:ring-4 focus:ring-white/60"
               >
-                ← Back
+                {'\u2190 '}{tTouch('back')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 2026-12-11 — "Are you still there?" before the idle return. Shown
+            only after a visitor touched the screen (see stillThereLeadMs);
+            never over an alert. Any tap or key (the remote's OK included)
+            hides it and keeps the visit — the window listeners re-arm the
+            idle timer; this layer only stops the tap reaching a widget
+            underneath. Longhand sides, no flex gap (Taurus). */}
+        {isTouchTemplate && stillThere && !activeEmergency && (
+          // eslint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events
+          <div
+            className="absolute flex items-center justify-center text-center px-8 z-[950]"
+            style={{ top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(15, 23, 42, 0.55)' }}
+            onClick={(e) => { e.stopPropagation(); setStillThere(false); }}
+            role="alertdialog"
+            aria-live="assertive"
+            aria-labelledby="touch-still-there-title"
+            data-touch-still-there="true"
+          >
+            <div
+              className="rounded-2xl px-10 py-8 shadow-2xl"
+              style={{ backgroundColor: '#0f172a', color: '#ffffff', maxWidth: '36rem', border: '2px solid rgba(255, 255, 255, 0.35)' }}
+            >
+              <h2 id="touch-still-there-title" className="text-4xl font-black mb-3" style={{ color: '#ffffff' }}>{tTouch('stillThereTitle')}</h2>
+              <p className="text-lg mb-8" style={{ color: 'rgba(255, 255, 255, 0.85)' }}>{tTouch('stillThereBody', { seconds: stillThereSeconds })}</p>
+              <button
+                type="button"
+                autoFocus
+                onClick={(e) => { e.stopPropagation(); setStillThere(false); }}
+                className="px-7 py-4 rounded-xl text-lg font-bold text-slate-900 bg-white border-4 border-white focus:outline-none focus:ring-4 focus:ring-sky-400"
+              >
+                {tTouch('stillThereKeep')}
               </button>
             </div>
           </div>
