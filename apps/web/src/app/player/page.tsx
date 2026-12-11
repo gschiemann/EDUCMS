@@ -437,7 +437,7 @@ import {
 // 2026-09-01 — LED poster canvas rule (NovaStar TB posters). See posterCanvas.ts.
 import { derivePosterCanvas, isPosterClassUserAgent, offersLedResize } from './posterCanvas';
 import { zoneBackgroundFillsBox } from '@/components/widgets/zone-background';
-import { EMPTY_PAGE_NAV, PREVIOUS_PAGE, navigatePage, startPage, pointerDownHidesStillThere, resetPageNav, stillThereLeadMs, tapTargetForZone, type PageNav } from './touchPageHistory';
+import { EMPTY_PAGE_NAV, PREVIOUS_PAGE, analyticsTargetFor, navigatePage, startPage, pointerDownHidesStillThere, resetPageNav, stillThereLeadMs, tapTargetForZone, type PageNav } from './touchPageHistory';
 // Display-capability self-report (2026-08-13). The last mile that makes the
 // fleet self-describing: without it the native probe is reachable only over
 // an adb cable. See displayCapabilityReport.ts for the once-per-version rule.
@@ -12310,12 +12310,16 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       // Happens during the kiosk-paired empty state; just skip.
       if (!tplId) return;
       const detail = ce.detail || {};
+      // A Back tap reports the page it opens, not "__previous__"
+      // (touchPageHistory.ts analyticsTargetFor). This listener runs before
+      // the scene-change listener moves the walk.
+      const analyticsScenes = playlistRef.current?.template?.scenes;
       queue.push({
         templateId: tplId,
         zoneId: detail.zoneId || undefined,
         sceneId: currentSceneId || undefined,
         actionType: detail.type,
-        actionTarget: detail.target,
+        actionTarget: analyticsTargetFor(detail.type, detail.target, pageNavRef.current, Array.isArray(analyticsScenes) ? analyticsScenes : []),
         clientTs: Date.now(),
       });
       if (queue.length >= 50) flush();

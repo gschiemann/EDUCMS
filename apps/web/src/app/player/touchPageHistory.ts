@@ -139,6 +139,27 @@ export function navigatePage(
 }
 
 /**
+ * What touch analytics records as a tap's target. A Back tap's target is
+ * PREVIOUS_PAGE; it reports the page Back opens instead (computed from the
+ * walk as it is at the tap, before the scene-change listener moves it), so
+ * the report shows where visitors went back to. With no pages known it
+ * keeps the PREVIOUS_PAGE literal. Every other target is passed through.
+ */
+export function analyticsTargetFor(
+  type: unknown,
+  target: string | undefined,
+  nav: PageNav,
+  pages: readonly PageRef[] | null | undefined,
+): string | undefined {
+  if (type !== 'goto-scene' || target !== PREVIOUS_PAGE) return target;
+  const list = Array.isArray(pages) ? pages : [];
+  const start = startPageId(list);
+  if (!start) return target;
+  const after = navigatePage(nav, PREVIOUS_PAGE, list).nav;
+  return after.current ?? start;
+}
+
+/**
  * Back tiles saved before Back meant "the previous page" were linked to the
  * start page when dropped (`defaultTapActionFor`). On the glass a Back tile
  * linked to the start page means "go back", which is what the visitor reads
