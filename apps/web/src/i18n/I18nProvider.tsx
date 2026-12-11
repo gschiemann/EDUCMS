@@ -77,7 +77,13 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   // the swap is invisible today — but correct whenever formatting arrives.
   const [timeZone, setTimeZone] = useState('UTC');
 
+  // Only the latest language asked for may land: a slow catalog that arrives
+  // after a later switch (or after a touch-board reset put the screen's own
+  // language back) is dropped, so it can never leave the screen in a language
+  // nobody asked for last.
+  const applySeqRef = useRef(0);
   const apply = useCallback(async (l: AppLocale) => {
+    const seq = ++applySeqRef.current;
     let mod: { default: AbstractIntlMessages };
     try {
       mod = await CATALOGS[l]();
@@ -85,6 +91,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
       console.warn(`[i18n] could not load the ${l} catalog — staying on English:`, (e as Error)?.message);
       return;
     }
+    if (seq !== applySeqRef.current) return;
     setMessages(mod.default);
     setLocaleState(l);
     // Keep the document language honest for screen readers + font stacks
