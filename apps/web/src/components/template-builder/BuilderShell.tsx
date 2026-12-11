@@ -7,7 +7,7 @@ import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
 import { FAN_CAM_TITLE_NOT_SCHOOL_SAFE } from '@cms/api-types';
 import {
-  Plus, Layers, Settings2, Keyboard, Undo2, Redo2, ZoomIn, ZoomOut, Grid3x3, Magnet, Ruler,
+  Plus, Layers, Settings2, MoreHorizontal, Keyboard, Undo2, Redo2, ZoomIn, ZoomOut, Grid3x3, Magnet, Ruler,
   Palette, Image as ImageIcon, X, Paintbrush,
   Copy, Lock, Unlock, ChevronUp, ChevronDown, Trash2,
   AlignLeft, AlignCenter, AlignRight, AlignJustify,
@@ -1660,6 +1660,10 @@ function BuilderBottomBar() {
   // behind one "View" button so the bar stays ONE row at 1440 px
   // (with a Text widget selected it wrapped to two). Nothing selected: inline.
   const [viewOpen,     setViewOpen]     = useState(false);
+  // Styling one text field (a Button label, a board field) adds a dozen
+  // field controls; rotation and the layer / lock / delete actions then sit
+  // behind one "More" button so the bar still fits one row at 1440 px.
+  const [arrangeOpen,  setArrangeOpen]  = useState(false);
   // Which control the COUNTDOWN target-date popover draws. Coarse pointer
   // (phone / tablet) keeps the NATIVE input — the OS wheel is the right
   // control there. Read once, lazily; the builder mounts client-side only.
@@ -1669,16 +1673,16 @@ function BuilderBottomBar() {
 
   // Close all popovers on Escape
   useEffect(() => {
-    if (!urlOpen && !dateOpen && !assetOpen && !viewOpen) return;
+    if (!urlOpen && !dateOpen && !assetOpen && !viewOpen && !arrangeOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setUrlOpen(false); setViewOpen(false);
+        setUrlOpen(false); setViewOpen(false); setArrangeOpen(false);
         setDateOpen(false); setAssetOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [urlOpen, dateOpen, assetOpen, viewOpen]);
+  }, [urlOpen, dateOpen, assetOpen, viewOpen, arrangeOpen]);
 
   // 2026-06-01 — operator: "none of the fields are editable." Every
   // EXTERNAL_HTML signage / menu board is a single full-bleed "Scene" zone,
@@ -2019,7 +2023,7 @@ function BuilderBottomBar() {
     // data-builder-bottom-bar: BuilderCanvas measures this element to
     // reserve room across selection changes. Keep the attribute if the
     // bar is restyled — without it the canvas falls back to a constant.
-    <div data-builder-bottom-bar className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 w-max max-w-[calc(100%_-_24px)] bg-white border border-slate-200 rounded-2xl shadow-lg flex flex-wrap justify-center items-center gap-1 px-2 py-1.5">
+    <div data-builder-bottom-bar className={`absolute bottom-3 left-1/2 -translate-x-1/2 z-30 w-max max-w-[calc(100%_-_24px)] bg-white border border-slate-200 rounded-2xl shadow-lg flex flex-wrap justify-center items-center ${selectedZone ? 'gap-0.5' : 'gap-1'} px-2 py-1.5`}>
 
       {/* ══ LEFT: zone-context section ══════════════════════════════ */}
       {selectedZone ? (
@@ -2042,7 +2046,7 @@ function BuilderBottomBar() {
                 value={curFieldStyle.fontFamily || ''}
                 onChange={(e) => setFieldStyleProp('fontFamily', e.target.value || undefined)}
                 style={{ fontFamily: curFieldStyle.fontFamily || 'inherit' }}
-                className="h-8 px-2 text-xs rounded-md bg-white border border-slate-200 hover:border-slate-300 focus:outline-none focus:ring-1 focus:ring-indigo-400 cursor-pointer min-w-[110px]"
+                className="h-8 w-[112px] px-2 text-xs rounded-md bg-white border border-slate-200 hover:border-slate-300 focus:outline-none focus:ring-1 focus:ring-indigo-400 cursor-pointer"
               >
                 <option value="">Default</option>
                 {BOTTOM_BAR_FONTS.map((f) => (
@@ -2247,7 +2251,7 @@ function BuilderBottomBar() {
                 value={cfg.fontFamily || ''}
                 onChange={(e) => setCfg({ fontFamily: e.target.value })}
                 style={{ fontFamily: cfg.fontFamily || 'inherit' }}
-                className="h-8 px-2 text-xs rounded-md bg-white border border-slate-200 hover:border-slate-300 focus:outline-none focus:ring-1 focus:ring-indigo-400 cursor-pointer min-w-[110px]"
+                className="h-8 w-[112px] px-2 text-xs rounded-md bg-white border border-slate-200 hover:border-slate-300 focus:outline-none focus:ring-1 focus:ring-indigo-400 cursor-pointer"
               >
                 <option value="">Theme font</option>
                 {BOTTOM_BAR_FONTS.map((f) => (
@@ -2483,9 +2487,28 @@ function BuilderBottomBar() {
             </>
           )}
 
-          {wt !== 'EMPTY' && wt !== 'EXTERNAL_HTML' && !activeMediaField && <RotationControls zone={selectedZone} />}
-          {/* Generic zone actions — always when a zone is selected */}
-          {zoneActions}
+          {isPerFieldText ? (
+            <div className="relative">
+              {smallBtn(tB('arrangeOptions'), () => { setArrangeOpen((v) => !v); setViewOpen(false); }, <MoreHorizontal className="w-3.5 h-3.5" />, false, arrangeOpen)}
+              {arrangeOpen && (
+                <div
+                  role="group"
+                  aria-label={tB('arrangeOptions')}
+                  data-builder-arrange-options
+                  className="absolute z-40 bottom-full mb-2 right-0 bg-white border border-slate-200 rounded-xl shadow-xl px-2 py-1.5 flex items-center gap-1 whitespace-nowrap"
+                >
+                  {wt !== 'EMPTY' && wt !== 'EXTERNAL_HTML' && !activeMediaField && <RotationControls zone={selectedZone} />}
+                  {zoneActions}
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              {wt !== 'EMPTY' && wt !== 'EXTERNAL_HTML' && !activeMediaField && <RotationControls zone={selectedZone} />}
+              {/* Generic zone actions — always when a zone is selected */}
+              {zoneActions}
+            </>
+          )}
 
           {/* Divider between zone-context and canvas-controls sections */}
           <div className="w-px h-5 bg-slate-300 mx-1.5" />
@@ -2500,14 +2523,17 @@ function BuilderBottomBar() {
       {/* Undo / Redo */}
       {groupBtn(false, 'Undo (Ctrl/⌘+Z)', undo, <Undo2 className="w-4 h-4" />, !canUndo)}
       {groupBtn(false, 'Redo (Ctrl/⌘+Y)', redo, <Redo2 className="w-4 h-4" />, !canRedo)}
-      <div className="w-px h-5 bg-slate-200 mx-1" />
+      {/* With a widget selected the bar is tighter (2 px gaps, no dividers
+          around View) so it stays one row at 1440 px — measured in
+          touch-template-from-scratch.spec.ts. */}
+      {!selectedZone && <div className="w-px h-5 bg-slate-200 mx-1" />}
 
       {/* Zoom and the view toggles: inline with nothing selected; behind one
           "View" button while a widget is selected (one row at 1440 px). Add
           an image stays on the bar: it is content, not a view setting. */}
       {selectedZone ? (
         <div className="relative">
-          {groupBtn(viewOpen, tB('viewOptions'), () => { setViewOpen((v) => !v); setUrlOpen(false); setDateOpen(false); setAssetOpen(false); }, <Settings2 className="w-4 h-4" />)}
+          {groupBtn(viewOpen, tB('viewOptions'), () => { setViewOpen((v) => !v); setArrangeOpen(false); setUrlOpen(false); setDateOpen(false); setAssetOpen(false); }, <Settings2 className="w-4 h-4" />)}
           {viewOpen && (
             <div
               role="group"
@@ -2520,7 +2546,7 @@ function BuilderBottomBar() {
           )}
         </div>
       ) : viewControls}
-      <div className="w-px h-5 bg-slate-200 mx-1" />
+      {!selectedZone && <div className="w-px h-5 bg-slate-200 mx-1" />}
 
       {/* Add an image — owner 2026-10-12: this button used to open a "Canvas
           backdrop" modal. Rendered INSIDE this bar, whose `-translate-x-1/2`

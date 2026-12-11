@@ -6371,7 +6371,8 @@
     "resetPositionOf": "Reset {label} position",
     "resetPosition": "Reset position",
     "addImage": "Add an image",
-    "viewOptions": "View and zoom"
+    "viewOptions": "View and zoom",
+    "arrangeOptions": "Rotate, order and delete"
   },
   "uploadFormats": {
     "thisFile": "This file",
