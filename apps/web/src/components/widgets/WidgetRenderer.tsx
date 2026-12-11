@@ -14,6 +14,7 @@ import { buildQrPayload } from './qr-payload';
 import { GoogleReviewsWidget, type GoogleReviewsConfig } from './GoogleReviewsWidget';
 import { withMeasuredHeight } from './v2/_shared/measured';
 import { useState, useEffect, useRef, useMemo, useCallback, type ReactElement } from 'react';
+import { OnScreenKeyboard, TouchPressable, TOUCH_MIN_PX } from './OnScreenKeyboard';
 // P1-1 (2026-09-03) — the widget-chunk loader. `useWidgetChunk` is used
 // directly only by VariantDispatch below; every OTHER lazily-loaded widget
 // comes through the proxies in ./widget-families.
@@ -5823,48 +5824,9 @@ export function fireTouchAction(action: TouchAction | null | undefined) {
   }
 }
 
-// Shared touch-button style — WCAG 44×44, pressed-state, bold focus ring
-const TOUCH_MIN_PX = 44;
-
-function TouchPressable({
-  onActivate, children, className, style, ariaLabel, testId,
-}: {
-  onActivate: () => void;
-  children: React.ReactNode;
-  className?: string;
-  style?: React.CSSProperties;
-  ariaLabel?: string;
-  testId?: string;
-}) {
-  const [pressed, setPressed] = useState(false);
-  return (
-    <button
-      type="button"
-      aria-label={ariaLabel}
-      data-testid={testId}
-      onPointerDown={() => setPressed(true)}
-      onPointerUp={() => setPressed(false)}
-      onPointerCancel={() => setPressed(false)}
-      onPointerLeave={() => setPressed(false)}
-      onClick={onActivate}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onActivate();
-        }
-      }}
-      className={`touch-pressable select-none transition-transform duration-75 focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-400 ${className ?? ''}`}
-      style={{
-        minWidth: TOUCH_MIN_PX,
-        minHeight: TOUCH_MIN_PX,
-        transform: pressed ? 'scale(0.96)' : 'scale(1)',
-        ...style,
-      }}
-    >
-      {children}
-    </button>
-  );
-}
+// TouchPressable, TOUCH_MIN_PX and OnScreenKeyboard live in ./OnScreenKeyboard (2026-12-11)
+// so touch widgets outside this file (the Directory search) can open the same keyboard
+// without a static edge from the variant catalog back into this renderer.
 
 // Resolve a lucide icon by config name (optional). Defaults: null.
 function touchIcon(name?: string) {
@@ -5985,55 +5947,6 @@ export function TouchMenuWidget({ config }: { config: any }) {
 }
 
 // ─── ON_SCREEN_KEYBOARD ──────────────────────────────────────────────────
-function OnScreenKeyboard({
-  value, onChange, mode, onSubmit,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  mode?: 'qwerty' | 'numeric';
-  onSubmit?: () => void;
-}) {
-  const layout = mode === 'numeric'
-    ? [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['.', '0', '⌫']]
-    : [
-        ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
-        ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'],
-        ['Z', 'X', 'C', 'V', 'B', 'N', 'M', '⌫'],
-        ['␣', '⏎'],
-      ];
-
-  const handleKey = (k: string) => {
-    if (k === '⌫') onChange(value.slice(0, -1));
-    else if (k === '␣') onChange(value + ' ');
-    else if (k === '⏎') onSubmit?.();
-    else onChange(value + k);
-  };
-
-  return (
-    <div className="flex flex-col gap-2 w-full" data-testid="on-screen-keyboard" data-mode={mode ?? 'qwerty'}>
-      {layout.map((row, ri) => (
-        <div key={ri} className="flex gap-2 justify-center">
-          {row.map((k) => (
-            <TouchPressable
-              key={k}
-              ariaLabel={`Key ${k}`}
-              onActivate={() => handleKey(k)}
-              className="flex-1 font-semibold bg-white text-slate-800 shadow-sm border border-slate-200 active:bg-slate-100"
-              style={{
-                minWidth: k === '␣' ? 200 : TOUCH_MIN_PX,
-                minHeight: TOUCH_MIN_PX,
-                borderRadius: 10,
-                fontSize: '1.15rem',
-              }}
-            >
-              {k}
-            </TouchPressable>
-          ))}
-        </div>
-      ))}
-    </div>
-  );
-}
 
 export function OnScreenKeyboardWidget({ config }: { config: any }) {
   const [value, setValue] = useState('');
