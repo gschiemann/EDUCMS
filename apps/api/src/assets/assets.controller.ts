@@ -1,4 +1,5 @@
 import { AssetDeleteBatch, folderSubtreeIds } from './asset-delete-batch';
+import { parseWebRefreshMinutes } from './web-refresh';
 import {
   Controller, Get, Post, Put, Delete, Body, Param, Query, UseGuards, Request,
   UseInterceptors, UploadedFile, HttpException, HttpStatus, Optional, UseFilters,
@@ -2786,11 +2787,14 @@ export class AssetsController {
   @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN, AppRole.CONTRIBUTOR)
   async addUrl(
     @Request() req: any,
-    @Body() body: { url: string; name?: string; folderId?: string | null },
+    @Body() body: { url: string; name?: string; folderId?: string | null; webRefreshMinutes?: number | null },
   ) {
     if (!body.url?.trim()) {
       throw new HttpException({ code: 'ASSET_URL_REQUIRED', message: 'URL is required' }, HttpStatus.BAD_REQUEST);
     }
+    // 2026-12-11 — how often the page reloads on screen. Validated BEFORE
+    // anything is written: only never / 30 / 120 / 1440 minutes.
+    const webRefreshMinutes = parseWebRefreshMinutes(body.webRefreshMinutes) ?? null;
 
     // Auto-prefix https:// if no protocol is provided
     let url = body.url.trim();
@@ -2825,6 +2829,7 @@ export class AssetsController {
         originalName: body.name || hostname,
         status: this.initialAssetStatus(req.user.role),
         folderId,
+        webRefreshMinutes,
       },
     });
     await this.auditUpload(req, asset);
@@ -2835,6 +2840,48 @@ export class AssetsController {
     }
 
     return { id: asset.id, fileUrl: url, folderId: asset.folderId, status: asset.status };
+  }
+
+  /**
+   * 2026-12-11 — how often a web-URL asset reloads while it stays on screen.
+   * Body `{ webRefreshMinutes: null | 30 | 120 | 1440 }` (null = never). Only
+   * a web page (text/html) takes it. Written through `prisma.client`, so the
+   * manifest hot cache invalidates and the next poll carries the new value.
+   */
+  @Put(':id/web-refresh')
+  @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN, AppRole.CONTRIBUTOR)
+  async updateWebRefresh(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() body: { webRefreshMinutes?: number | null } = {},
+  ) {
+    const parsed = parseWebRefreshMinutes(body?.webRefreshMinutes);
+    if (parsed === undefined) {
+      throw new HttpException({ code: 'ASSET_WEB_REFRESH_REQUIRED', message: 'webRefreshMinutes is required (null for never).' }, HttpStatus.BAD_REQUEST);
+    }
+    const asset = await this.prisma.client.asset.findFirst({
+      where: { id, tenantId: req.user.tenantId },
+      select: { id: true, mimeType: true, webRefreshMinutes: true },
+    });
+    if (!asset) throw new HttpException({ code: 'ASSET_NOT_FOUND', message: 'Asset not found' }, HttpStatus.NOT_FOUND);
+    if (asset.mimeType !== 'text/html') {
+      throw new HttpException({ code: 'ASSET_WEB_REFRESH_NOT_WEB', message: 'Only a web page can refresh on a schedule.' }, HttpStatus.BAD_REQUEST);
+    }
+    const updated = await this.prisma.client.asset.update({
+      where: { id: asset.id, tenantId: req.user.tenantId },
+      data: { webRefreshMinutes: parsed },
+    });
+    await this.prisma.client.auditLog.create({
+      data: {
+        tenantId: req.user.tenantId,
+        userId: req.user.id,
+        action: 'ASSET_WEB_REFRESH_EDITED',
+        targetType: 'asset',
+        targetId: asset.id,
+        details: JSON.stringify({ from: asset.webRefreshMinutes ?? null, to: parsed }),
+      },
+    }).catch(() => {});
+    return updated;
   }
 
   /**
