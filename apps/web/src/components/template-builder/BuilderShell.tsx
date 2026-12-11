@@ -1648,6 +1648,10 @@ function BuilderBottomBar() {
   const [urlOpen,      setUrlOpen]      = useState(false);
   const [dateOpen,     setDateOpen]     = useState(false);
   const [assetOpen,    setAssetOpen]    = useState(false);
+  // 2026-12-11 — with a widget selected, zoom / grid / snap / guides / add
+  // image sit behind one "View" button so the bar stays ONE row at 1440 px
+  // (with a Text widget selected it wrapped to two). Nothing selected: inline.
+  const [viewOpen,     setViewOpen]     = useState(false);
   // Which control the COUNTDOWN target-date popover draws. Coarse pointer
   // (phone / tablet) keeps the NATIVE input — the OS wheel is the right
   // control there. Read once, lazily; the builder mounts client-side only.
@@ -1657,16 +1661,16 @@ function BuilderBottomBar() {
 
   // Close all popovers on Escape
   useEffect(() => {
-    if (!urlOpen && !dateOpen && !assetOpen) return;
+    if (!urlOpen && !dateOpen && !assetOpen && !viewOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setUrlOpen(false);
+        setUrlOpen(false); setViewOpen(false);
         setDateOpen(false); setAssetOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [urlOpen, dateOpen, assetOpen]);
+  }, [urlOpen, dateOpen, assetOpen, viewOpen]);
 
   // 2026-06-01 — operator: "none of the fields are editable." Every
   // EXTERNAL_HTML signage / menu board is a single full-bleed "Scene" zone,
@@ -1961,6 +1965,56 @@ function BuilderBottomBar() {
       )}
     </>
   ) : null;
+
+  const viewControls = (
+    <>
+      {/* Zoom — preset levels */}
+      {(() => {
+        const PRESETS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+        const currIdx = (() => {
+          let best = 0;
+          let bestDiff = Math.abs(PRESETS[0] - zoom);
+          for (let i = 1; i < PRESETS.length; i++) {
+            const d = Math.abs(PRESETS[i] - zoom);
+            if (d < bestDiff) { best = i; bestDiff = d; }
+          }
+          return best;
+        })();
+        const stepDown = () => setZoom(PRESETS[Math.max(0, currIdx - 1)]);
+        const stepUp   = () => setZoom(PRESETS[Math.min(PRESETS.length - 1, currIdx + 1)]);
+        return (
+          <>
+            {groupBtn(false, 'Zoom out (preset)', stepDown, <ZoomOut className="w-4 h-4" />, currIdx === 0)}
+            <button
+              type="button"
+              aria-label="Reset zoom to 100%"
+              title="Click to reset to 100%"
+              onClick={() => setZoom(1)}
+              className="px-2 h-9 rounded-lg text-xs font-mono font-semibold text-slate-700 hover:bg-slate-100 min-w-[52px]"
+            >
+              {zoomPct}%
+            </button>
+            {groupBtn(false, 'Zoom in (preset)', stepUp, <ZoomIn className="w-4 h-4" />, currIdx === PRESETS.length - 1)}
+          </>
+        );
+      })()}
+      <div className="w-px h-5 bg-slate-200 mx-1" />
+
+      {/* View toggles */}
+      {groupBtn(showGrid,    'Show grid',             () => setShowGrid(!showGrid),   <Grid3x3 className="w-4 h-4" />)}
+      {groupBtn(snapEnabled, 'Snap to elements',      () => setSnap(!snapEnabled),    <Magnet className="w-4 h-4" />)}
+      {groupBtn(showGuides,  'Show alignment guides', () => setGuides(!showGuides),   <Ruler className="w-4 h-4" />)}
+      <div className="w-px h-5 bg-slate-200 mx-1" />
+
+      {/* Add an image — owner 2026-10-12: this button used to open a "Canvas
+          backdrop" modal. Rendered INSIDE this bar, whose `-translate-x-1/2`
+          makes it the containing block for `position: fixed`, so the modal
+          sat half off-screen. Backdrop editing lives in the Background tab;
+          this button now adds a picture through the SAME media picker the
+          Image tile uses (library or upload), sized to the picture. */}
+      {groupBtn(false, tB('addImage'), () => openMediaPicker({ kind: 'image' }), <ImageIcon className="w-4 h-4" />)}
+    </>
+  );
 
   return (
     // data-builder-bottom-bar: BuilderCanvas measures this element to
@@ -2449,51 +2503,23 @@ function BuilderBottomBar() {
       {groupBtn(false, 'Redo (Ctrl/⌘+Y)', redo, <Redo2 className="w-4 h-4" />, !canRedo)}
       <div className="w-px h-5 bg-slate-200 mx-1" />
 
-      {/* Zoom — preset levels */}
-      {(() => {
-        const PRESETS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3];
-        const currIdx = (() => {
-          let best = 0;
-          let bestDiff = Math.abs(PRESETS[0] - zoom);
-          for (let i = 1; i < PRESETS.length; i++) {
-            const d = Math.abs(PRESETS[i] - zoom);
-            if (d < bestDiff) { best = i; bestDiff = d; }
-          }
-          return best;
-        })();
-        const stepDown = () => setZoom(PRESETS[Math.max(0, currIdx - 1)]);
-        const stepUp   = () => setZoom(PRESETS[Math.min(PRESETS.length - 1, currIdx + 1)]);
-        return (
-          <>
-            {groupBtn(false, 'Zoom out (preset)', stepDown, <ZoomOut className="w-4 h-4" />, currIdx === 0)}
-            <button
-              type="button"
-              aria-label="Reset zoom to 100%"
-              title="Click to reset to 100%"
-              onClick={() => setZoom(1)}
-              className="px-2 h-9 rounded-lg text-xs font-mono font-semibold text-slate-700 hover:bg-slate-100 min-w-[52px]"
+      {/* Zoom, view toggles and Add image: inline with nothing selected; behind
+          one "View" button while a widget is selected (one row at 1440 px). */}
+      {selectedZone ? (
+        <div className="relative">
+          {groupBtn(viewOpen, tB('viewOptions'), () => { setViewOpen((v) => !v); setUrlOpen(false); setDateOpen(false); setAssetOpen(false); }, <Settings2 className="w-4 h-4" />)}
+          {viewOpen && (
+            <div
+              role="group"
+              aria-label={tB('viewOptions')}
+              data-builder-view-options
+              className="absolute z-40 bottom-full mb-2 right-0 bg-white border border-slate-200 rounded-xl shadow-xl px-2 py-1.5 flex items-center gap-1 whitespace-nowrap"
             >
-              {zoomPct}%
-            </button>
-            {groupBtn(false, 'Zoom in (preset)', stepUp, <ZoomIn className="w-4 h-4" />, currIdx === PRESETS.length - 1)}
-          </>
-        );
-      })()}
-      <div className="w-px h-5 bg-slate-200 mx-1" />
-
-      {/* View toggles */}
-      {groupBtn(showGrid,    'Show grid',             () => setShowGrid(!showGrid),   <Grid3x3 className="w-4 h-4" />)}
-      {groupBtn(snapEnabled, 'Snap to elements',      () => setSnap(!snapEnabled),    <Magnet className="w-4 h-4" />)}
-      {groupBtn(showGuides,  'Show alignment guides', () => setGuides(!showGuides),   <Ruler className="w-4 h-4" />)}
-      <div className="w-px h-5 bg-slate-200 mx-1" />
-
-      {/* Add an image — owner 2026-10-12: this button used to open a "Canvas
-          backdrop" modal. Rendered INSIDE this bar, whose `-translate-x-1/2`
-          makes it the containing block for `position: fixed`, so the modal
-          sat half off-screen. Backdrop editing lives in the Background tab;
-          this button now adds a picture through the SAME media picker the
-          Image tile uses (library or upload), sized to the picture. */}
-      {groupBtn(false, tB('addImage'), () => openMediaPicker({ kind: 'image' }), <ImageIcon className="w-4 h-4" />)}
+              {viewControls}
+            </div>
+          )}
+        </div>
+      ) : viewControls}
 
       {/* Asset picker modal — outside bar stacking context */}
       {assetOpen && selectedZone && (

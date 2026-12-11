@@ -6370,7 +6370,8 @@
     "delete": "Delete",
     "resetPositionOf": "Reset {label} position",
     "resetPosition": "Reset position",
-    "addImage": "Add an image"
+    "addImage": "Add an image",
+    "viewOptions": "View and zoom"
   },
   "uploadFormats": {
     "thisFile": "This file",

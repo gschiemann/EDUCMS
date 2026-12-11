@@ -26,8 +26,10 @@ export function RotationControls({ zone }: { zone: Zone }) {
 function RotationInputs({ angle, locked, rotate }: { angle: number; locked: boolean; rotate: (value: number) => void }) {
   return <div role="group" aria-label="Rotation" className="flex shrink-0 items-center gap-1 border-l border-slate-200 pl-1">
     <button type="button" aria-label="Rotate left 90°" title="Rotate left 90°" disabled={locked} onClick={() => rotate(angle - 90)} className="h-8 w-8 rounded-md text-slate-600 hover:bg-slate-100 disabled:opacity-40"><RotateCcw className="mx-auto h-4 w-4" aria-hidden /></button>
+    {/* "Rotate" is read out, not drawn: the input carries the degrees and the
+        two arrow buttons beside it say what it is (keeps the bar one row). */}
     <label className="flex items-center gap-1 text-[11px] text-slate-600">
-      Rotate
+      <span className="sr-only">Rotate</span>
       <input type="number" aria-label="Rotation in degrees" value={Math.round(angle)} disabled={locked} onChange={e => { if (e.target.value !== '' && Number.isFinite(e.target.valueAsNumber)) rotate(e.target.valueAsNumber); }} className="h-8 w-14 rounded border border-slate-200 px-1 text-xs text-slate-700 focus-visible:outline-indigo-500" />°
     </label>
     <button type="button" aria-label="Rotate right 90°" title="Rotate right 90°" disabled={locked} onClick={() => rotate(angle + 90)} className="h-8 w-8 rounded-md text-slate-600 hover:bg-slate-100 disabled:opacity-40"><RotateCw className="mx-auto h-4 w-4" aria-hidden /></button>

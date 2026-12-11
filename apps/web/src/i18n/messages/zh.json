@@ -6370,7 +6370,8 @@
     "delete": "删除",
     "resetPositionOf": "重置 {label} 的位置",
     "resetPosition": "重置位置",
-    "addImage": "添加图片"
+    "addImage": "添加图片",
+    "viewOptions": "视图和缩放"
   },
   "uploadFormats": {
     "thisFile": "此文件",
