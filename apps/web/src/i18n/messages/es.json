@@ -1002,7 +1002,8 @@
           "seatsFull": "Todos los puestos de pantalla están en uso ({used} de {limit}).",
           "addSeats": "Agregar puestos"
         },
-        "notAdmin": "Tus administradores gestionan los ajustes. Abriendo Mi cuenta…"
+        "notAdmin": "Tus administradores gestionan los ajustes. Abriendo Mi cuenta…",
+        "statusTitle": "Estado"
       },
       "jobs": {
         "changeLogo": {
@@ -1184,7 +1185,9 @@
       "undo": "Deshacer",
       "undone": "Cambio deshecho.",
       "undoFailed": "No se pudo deshacer ese cambio.",
-      "applyFailed": "No se pudo guardar ese cambio."
+      "applyFailed": "No se pudo guardar ese cambio.",
+      "overview": "Resumen",
+      "backToDashboard": "Volver al Panel"
     },
     "cc": {
       "emergency": {

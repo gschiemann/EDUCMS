@@ -35,9 +35,12 @@ async function settled(page: Page) {
   await expect(page.getByTestId('settings-content').locator('[aria-busy="true"]')).toHaveCount(0);
 }
 
-/** The names of the pages listed under the open area in the rail, in order. */
-async function railPages(page: Page) {
-  const pages = page.getByTestId('settings-rail').getByTestId('settings-rail-pages');
+/**
+ * The names of the pages listed under one area in the rail, in order.
+ * 2026-12-11: the rail lists every area's pages, so the area is named.
+ */
+async function railPages(page: Page, area: string) {
+  const pages = page.getByTestId('settings-rail').locator(`[data-testid="settings-rail-pages"][data-area="${area}"]`);
   await expect(pages).toBeVisible();
   return (await pages.getByRole('link').allInnerTexts()).map((s) => s.trim());
 }
@@ -51,7 +54,7 @@ test.describe('Settings for a sports venue — desktop', () => {
     await settled(page);
 
     await expect(page.getByTestId('settings-title')).toHaveText('Athlete and minor privacy');
-    const pages = await railPages(page);
+    const pages = await railPages(page, 'organization');
     expect(pages).toContain('Athlete and minor privacy');
     expect(pages).not.toContain('Student privacy');
     await expect(page.getByTestId('settings-tab-privacy')).toHaveAttribute('aria-current', 'page');
@@ -83,7 +86,7 @@ test.describe('Settings for a sports venue — desktop', () => {
     await page.goto(`/${schoolId}/settings/integrations`);
     await settled(page);
 
-    expect(await railPages(page)).toEqual(['All', 'Live video', 'AI', 'Point of sale']);
+    expect(await railPages(page, 'connections')).toEqual(['All', 'Live video', 'AI', 'Point of sale']);
 
     const sports = page.getByTestId('connections-sports-link');
     await expect(sports).toBeVisible();
@@ -97,7 +100,7 @@ test.describe('Settings for a sports venue — desktop', () => {
     const { schoolId } = await signIn(page, 'restaurant-org');
     await page.goto(`/${schoolId}/settings/integrations`);
     await settled(page);
-    expect(await railPages(page)).toEqual(['All', 'Point of sale', 'AI', 'Live video']);
+    expect(await railPages(page, 'connections')).toEqual(['All', 'Point of sale', 'AI', 'Live video']);
     await expect(page.getByTestId('connections-sports-link')).toHaveCount(0);
   });
 
@@ -113,13 +116,13 @@ test.describe('Settings for a sports venue — desktop', () => {
     const venue = await signIn(page, 'sports-org');
     await page.goto(`/${venue.schoolId}/settings/branding`);
     await settled(page);
-    expect(await railPages(page)).toContain('Athlete and minor privacy');
+    expect(await railPages(page, 'organization')).toContain('Athlete and minor privacy');
 
     const other = await page.context().newPage();
     const restaurant = await signIn(other, 'restaurant-org');
     await other.goto(`/${restaurant.schoolId}/settings/branding`);
     await settled(other);
-    const pages = await railPages(other);
+    const pages = await railPages(other, 'organization');
     expect(pages.some((p) => /privacy/i.test(p))).toBe(false);
     await other.close();
   });
@@ -141,7 +144,9 @@ test.describe('Settings for a sports venue — phone', () => {
   test('"scoreboard" in Settings search finds sports data', async ({ page }) => {
     const { schoolId } = await signIn(page, 'sports-single');
     await page.goto(`/${schoolId}/settings`);
-    await page.getByTestId('settings-home-search').click();
+    // 2026-12-11: the Overview has no search box of its own; search is the
+    // header's, the same control as on every page.
+    await page.getByTestId('settings-search-button').click();
     const input = page.getByRole('dialog').getByRole('combobox');
     await input.fill('scoreboard');
     const hit = page.getByTestId('settings-palette-result-job:sportsData');

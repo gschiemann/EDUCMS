@@ -1002,7 +1002,8 @@
           "seatsFull": "所有屏幕席位均已使用（{used}/{limit}）。",
           "addSeats": "增加席位"
         },
-        "notAdmin": "设置由管理员管理。正在打开“我的账户”…"
+        "notAdmin": "设置由管理员管理。正在打开“我的账户”…",
+        "statusTitle": "状态"
       },
       "jobs": {
         "changeLogo": {
@@ -1184,7 +1185,9 @@
       "undo": "撤销",
       "undone": "已撤销更改。",
       "undoFailed": "无法撤销该更改。",
-      "applyFailed": "无法保存该更改。"
+      "applyFailed": "无法保存该更改。",
+      "overview": "概览",
+      "backToDashboard": "返回仪表盘"
     },
     "cc": {
       "emergency": {

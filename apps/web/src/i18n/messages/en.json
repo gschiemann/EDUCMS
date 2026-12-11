@@ -1002,7 +1002,8 @@
           "seatsFull": "Every screen seat is in use ({used} of {limit}).",
           "addSeats": "Add seats"
         },
-        "notAdmin": "Settings are managed by your administrators. Opening My account…"
+        "notAdmin": "Settings are managed by your administrators. Opening My account…",
+        "statusTitle": "Status"
       },
       "jobs": {
         "changeLogo": {
@@ -1184,7 +1185,9 @@
       "undo": "Undo",
       "undone": "Change undone.",
       "undoFailed": "Could not undo that change.",
-      "applyFailed": "Could not save that change."
+      "applyFailed": "Could not save that change.",
+      "overview": "Overview",
+      "backToDashboard": "Back to Dashboard"
     },
     "cc": {
       "emergency": {
