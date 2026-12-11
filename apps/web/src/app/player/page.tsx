@@ -437,7 +437,7 @@ import {
 // 2026-09-01 — LED poster canvas rule (NovaStar TB posters). See posterCanvas.ts.
 import { derivePosterCanvas, isPosterClassUserAgent, offersLedResize } from './posterCanvas';
 import { zoneBackgroundFillsBox } from '@/components/widgets/zone-background';
-import { EMPTY_PAGE_NAV, PREVIOUS_PAGE, navigatePage, pointerDownHidesStillThere, resetPageNav, stillThereLeadMs, tapTargetForZone, type PageNav } from './touchPageHistory';
+import { EMPTY_PAGE_NAV, PREVIOUS_PAGE, navigatePage, startPage, pointerDownHidesStillThere, resetPageNav, stillThereLeadMs, tapTargetForZone, type PageNav } from './touchPageHistory';
 // Display-capability self-report (2026-08-13). The last mile that makes the
 // fleet self-describing: without it the native probe is reachable only over
 // an adb cable. See displayCapabilityReport.ts for the once-per-version rule.
@@ -14156,7 +14156,9 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     // exactly, since the D2 migration backfilled every zone's
     // sceneId to its default scene.
     const tplScenes: any[] = Array.isArray((tpl as any).scenes) ? (tpl as any).scenes : [];
-    const defaultScene = tplScenes.find((s) => s.isDefault) || tplScenes[0] || null;
+    // The one start-page rule (touchPageHistory.ts startPage), the same the
+    // page walk uses for Back.
+    const defaultScene = startPage(tplScenes);
     const activeSceneId = currentSceneId || defaultScene?.id || null;
     const zones = activeSceneId
       ? allZones.filter((z: any) => !z.sceneId || z.sceneId === activeSceneId)
