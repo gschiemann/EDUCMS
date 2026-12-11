@@ -15,6 +15,8 @@ import { useTranslations } from 'next-intl';
 import { MediaSourcePicker } from './MediaSourcePicker';
 import { DirectoryBoardEditor } from './DirectoryBoardEditor';
 import { TouchPropertyEditor } from './TouchPropertyEditor';
+import { TouchEngageEditor, ComingSoonNotice } from './TouchEngageEditors';
+import { engageEditorFor, isComingSoonVariant } from '@/components/widgets/v2/touchEngageStatus';
 import { ToastItemBindingsPanel } from './ToastItemBindingsPanel';
 import { inlineBoardSlots, PosBoundBoardPanel, PosSlotFieldChip } from './PosBoundBoardPanel';
 import WALL_CLOCK_FIELDS from '@/lib/wall-clock-fields.json';
@@ -4627,6 +4629,19 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // qr variants get text inputs.
       let normalizedVariant = String(cfg.variant || 'hotspot').toLowerCase();
       if (normalizedVariant.startsWith('touch-')) normalizedVariant = normalizedVariant.slice('touch-'.length);
+
+      // 2026-12-11 — Touch & Engage widgets (v2 pack) share this type. The
+      // working ones get their own editor; Photo Booth / Visitor Sign-In are
+      // pictures only and say so. Neither wants the icon-colour knobs below.
+      const engageEditor = engageEditorFor(cfg.variant);
+      if (engageEditor) {
+        fields.push(<TouchEngageEditor key="engage-editor" variant={engageEditor} cfg={cfg} setField={setField} />);
+        break;
+      }
+      if (isComingSoonVariant(cfg.variant)) {
+        fields.push(<ComingSoonNotice key="coming-soon" />);
+        break;
+      }
 
       // Hotspot is invisible — no color/label knobs make sense.
       if (normalizedVariant === 'hotspot' || normalizedVariant === '') {
