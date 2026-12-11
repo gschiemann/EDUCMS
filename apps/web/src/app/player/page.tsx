@@ -45,6 +45,7 @@ import { EmergencyOverlay, type EmergencyMessageView } from '@/components/player
 import { useEmergencyFaceStage, readEmergencyFaceStage } from '@/components/player/useEmergencyFaceStage';
 import { EmergencyFaceText } from '@/components/player/EmergencyFaceText';
 import { pushedEmergencyFromPayload } from './pushedEmergencyMessage';
+import { isWebRefreshable, normalizeWebRefreshMinutes, useWebRefreshEpoch, webRefreshKeySuffix } from './webRefresh';
 // EMG-04 (2026-11-21): every pushed message held by its signed id; the glass
 // shows the most severe, then the newest; a clear removes only its own id.
 import {
@@ -1685,6 +1686,11 @@ function combinedItemsFromSources(mediaSources: any[]): any[] {
         // undefined, defaulted to muted=true, video played
         // silent. Carry it through.
         muted: item.muted,
+        // How often a web page reloads while it stays on glass (2026-12-11,
+        // webRefresh.ts). Absent = never; carried only when the API sent it.
+        ...(normalizeWebRefreshMinutes(item.web_refresh_minutes) !== null
+          ? { webRefreshMinutes: normalizeWebRefreshMinutes(item.web_refresh_minutes) }
+          : {}),
         // The file's own pixel shape (2026-10-12): playlistItemFit reads
         // these to fill only when the shapes are close and show the whole
         // file otherwise. The mapping used to drop them, so every screen
@@ -12732,6 +12738,25 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     return () => { clearInterval(t); window.removeEventListener('online', onOnline); };
   }, []);
 
+  // Web-page refresh (2026-12-11, webRefresh.ts). The web slide ON GLASS
+  // reloads every `web_refresh_minutes` (floor 30) while it stays there — the
+  // epoch folds into its React key below (iframe remount) and, on the APK's
+  // native overlay, into a hide + show of the same URL. Held under any alert,
+  // a stop or a blank, and off the `playing` phase; a slide that rotates in
+  // and out reloads on each visit anyway and its timer restarts with it.
+  const webRefreshItem = displayIndex !== null ? sorted[displayIndex] : null;
+  const webRefreshMinutes = webRefreshItem && isWebRefreshable(webRefreshItem.asset?.mimeType)
+    ? normalizeWebRefreshMinutes(webRefreshItem.webRefreshMinutes)
+    : null;
+  const webRefreshPaused = phase !== 'playing' || playbackStopped || softBlank || !!activeEmergency ||
+    nativeFirstHoldRaised || !!pushedEmergencyMessage || playlist?.isEmergency === true;
+  const webRefreshEpoch = useWebRefreshEpoch(
+    webRefreshMinutes !== null && webRefreshItem ? String(webRefreshItem.id) : null,
+    webRefreshMinutes,
+    webRefreshPaused,
+  );
+  const nativeUrlShownRef = useRef<{ id: string; epoch: number } | null>(null);
+
   // Native Android URL overlay. For asset playlists containing URL
   // items, a modern APK renders the upstream site in a second top-level
   // WebView while this React player stays mounted underneath. Browser
@@ -12762,9 +12787,20 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       apiRoot: getApiRoot(),
     });
     if (!url) {
+      nativeUrlShownRef.current = null;
       hide();
       return;
     }
+    // Web-page refresh on the native overlay: the APK ignores a repeat show
+    // of the URL it is showing, so a due refresh of the SAME item is a hide
+    // then a show — the bridge's only reload (no APK change). Only when the
+    // epoch moved for the item still on glass; never on a first show.
+    const currentId = current ? String(current.id) : '';
+    const shown = nativeUrlShownRef.current;
+    if (shown && shown.id === currentId && webRefreshEpoch > shown.epoch && !webRefreshPaused) {
+      hide();
+    }
+    nativeUrlShownRef.current = { id: currentId, epoch: webRefreshEpoch };
 
     // A website slide on the APK's native viewer renders only a black
     // placeholder here, so nothing on this page ever fires `load` for it and
@@ -12774,7 +12810,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     // load back yet, so this is "requested", exactly as `pl:` was before the
     // readiness flag existed.
     if (nativeFire('showUrlOverlay', url)) setMediaReady(true);
-  }, [nativeFirstHoldRaised, currentIndex, isItemValid, phase, playbackStopped, softBlank, sorted]);
+  }, [nativeFirstHoldRaised, currentIndex, isItemValid, phase, playbackStopped, softBlank, sorted, webRefreshEpoch, webRefreshPaused]);
 
   // Device play log (2026-11-09): one entry per item on glass; never in preview, never an alert. Rules: playLog.ts.
   const playLogRef = useRef<PlayLogHandle | null>(null);
@@ -15284,9 +15320,14 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
               // to fit instead of a squeezed 960px layout. PDFs keep the
               // direct iframe — the native viewer already fits pages.
               if (!isPdf) {
+                // The refresh epoch re-mounts ONLY the web slide on glass
+                // that has an interval; every other slide keeps its key.
+                const webKey = slideKey(item) + (isActive && item === webRefreshItem
+                  ? webRefreshKeySuffix(webRefreshMinutes, webRefreshEpoch)
+                  : '');
                 return (
                   <ScaledWebFrame
-                    key={slideKey(item)}
+                    key={webKey}
                     src={iframeSrc}
                     classes={classes}
                     title={item.id}
