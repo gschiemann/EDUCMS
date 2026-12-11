@@ -240,6 +240,20 @@ const PLACEHOLDER_BY_VERTICAL: Record<string, string> = {
   SPORTS: 'https://www.yourteam.com',
   WORSHIP: 'https://www.yourchurch.org',
 };
+/**
+ * What a name or tagline field holds after a scan: the scanned value replaces
+ * whatever was there (a rebrand starts over), unless the operator typed in
+ * that field since opening the editor, or the scan found nothing.
+ */
+export function scannedIdentityValue(
+  current: string,
+  scanned: string | null | undefined,
+  typedSinceOpen: boolean,
+): string {
+  if (typedSinceOpen) return current;
+  const next = typeof scanned === 'string' ? scanned.trim() : '';
+  return next || current;
+}
 function placeholderForVertical(vertical?: string | null): string {
   const key = (vertical || 'K12').toUpperCase();
   return PLACEHOLDER_BY_VERTICAL[key] || 'https://www.yourwebsite.com';
@@ -343,6 +357,13 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
   const [manualLogoUrl, setManualLogoUrl] = useState('');
   const [displayName, setDisplayName] = useState(initial?.displayName || '');
   const [tagline, setTagline] = useState(initial?.tagline || '');
+  // Did the operator type in the name / tagline since this editor opened?
+  // The fields start with the CURRENT brand, so "not empty" does not mean
+  // "chosen": a scan of a new site must replace the old brand's name and
+  // tagline (owner, 2026-12-11: "it should rebrand everything, like I'm
+  // setting it up brand new"), and must still not clobber what was just typed.
+  const nameTypedRef = useRef(false);
+  const taglineTypedRef = useRef(false);
   const [primary, setPrimary] = useState<string>((initial as any)?.palette?.primary || '#4f46e5');
   const [accent, setAccent] = useState<string>((initial as any)?.palette?.accent || '#ec4899');
   const [derivedPalette, setDerivedPalette] = useState<any>((initial as any)?.palette || null);
@@ -398,16 +419,13 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
         ? (res as Response).ok ? await (res as Response).json() : await (async () => { throw new Error((await (res as Response).text()) || t('errors.scanFailed')); })()
         : await (res as any).json();
       setPreview(data);
-      // 2026-06-26 — NEVER silently clobber an operator-entered name/tagline
-      // with scraped marketing copy. Beta operators type "Acme Stores" then
-      // scrape starbucks.com and watch their name get replaced by
-      // "Starbucks Coffee Company" + an og:description tagline. Only fill
-      // these fields from the scrape when the operator left them EMPTY;
-      // otherwise keep what they typed. (The scraped value is still in
-      // `data.displayName`/`data.tagline` and surfaces as the placeholder /
-      // adopt fallback, so it's offered as a suggestion, never forced.)
-      setDisplayName((prev) => (prev && prev.trim() ? prev : data.displayName || ''));
-      setTagline((prev) => (prev && prev.trim() ? prev : data.tagline || ''));
+      // A scan replaces the name and tagline with the scanned site's, so a
+      // rebrand rebrands everything. What the operator TYPED since opening
+      // the editor is kept (a beta operator typed "Acme Stores", then scanned
+      // starbucks.com for colours, and lost the name — 2026-06-26). A scan
+      // that found no name or tagline leaves the field as it is.
+      setDisplayName((cur) => scannedIdentityValue(cur, data.displayName, nameTypedRef.current));
+      setTagline((cur) => scannedIdentityValue(cur, data.tagline, taglineTypedRef.current));
       setSelectedLogoIdx(0);
       const p = data.palette?.primary || data.colors?.[0]?.hex || '#4f46e5';
       const a = data.palette?.accent || data.colors?.[1]?.hex;
@@ -964,8 +982,8 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
             <Card className="p-4 space-y-3">
               <div className="text-sm font-medium">{t('identity.title')}</div>
               <div className="space-y-2">
-                <Input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder={t('identity.namePlaceholder')} />
-                <Input value={tagline} onChange={(e) => setTagline(e.target.value)} placeholder={t('identity.taglinePlaceholder')} />
+                <Input value={displayName} onChange={(e) => { nameTypedRef.current = true; setDisplayName(e.target.value); }} placeholder={t('identity.namePlaceholder')} />
+                <Input value={tagline} onChange={(e) => { taglineTypedRef.current = true; setTagline(e.target.value); }} placeholder={t('identity.taglinePlaceholder')} />
               </div>
             </Card>
 

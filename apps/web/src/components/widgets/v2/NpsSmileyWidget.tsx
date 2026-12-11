@@ -1,8 +1,9 @@
 "use client";
 /**
- * Feedback smileys — one tap on a face counts an anonymous vote on this
- * screen (the Quick Poll tally path, see touchTally.ts) and shows a thank-you,
- * then the question comes back for the next person.
+ * Feedback smileys — one tap on a face shows a thank-you, then the question
+ * comes back for the next person. The tap is added to a tally held in this
+ * page's memory (touchTally.ts), but nothing reads that tally yet: answers are
+ * not stored or reported, and the glass and the editor help say so.
  *
  * Ships to screens, including Chromium-83 LED controllers: no `inset`
  * shorthand, no flex `gap` (spacing is per-child margins), no container units.
@@ -86,7 +87,7 @@ export function NpsSmileyWidget({ config, live = true, height = 480 }: WidgetPro
           <div style={{ fontWeight: 800, fontSize: px(height, 0.1), letterSpacing: '-0.02em', lineHeight: 1.05, marginTop: px(height, 0.02) }}>
             {(c.thanks || '').trim() || t('smileyThanks')}
           </div>
-          <div style={{ marginTop: px(height, 0.03), color: '#cfd8e3', fontWeight: 600, fontSize: px(height, 0.03) }}>{t('smileyCounted')}</div>
+          <div style={{ marginTop: px(height, 0.03), color: '#cfd8e3', fontWeight: 600, fontSize: px(height, 0.03) }}>{t('smileyNotStored')}</div>
         </div>
       </div>
     );
