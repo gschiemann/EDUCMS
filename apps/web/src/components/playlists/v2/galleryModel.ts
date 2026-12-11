@@ -215,6 +215,8 @@ export function playingWhere(
 
 export type GalleryTab = 'all' | 'playing' | 'scheduled' | 'unassigned' | 'attention';
 export type GallerySort = 'playing' | 'updated' | 'name' | 'screens';
+/** The library opens newest first: the most recently created or changed playlist on top. */
+export const DEFAULT_GALLERY_SORT: GallerySort = 'updated';
 
 export interface GalleryFilters {
   screen: string;
