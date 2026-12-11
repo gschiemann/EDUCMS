@@ -20,6 +20,7 @@ import { readPlayerStorageEstimate, requestPersistentStorage, storageEstimateTex
 import { DIAGNOSTICS_WS_TYPE, onLiveManifestApplied, onPushedDiagnosticsRequest } from './screenDiagnostics';
 import { fitSplashK } from './splashFit';
 import { healPatternCss } from '@/lib/pattern-css';
+import { announceTouchBoardReset } from '@/lib/touch-board-reset';
 // ⚠️ NOTHING in this file's STATIC import list may pull in the widget /
 // template renderer world (`WidgetRenderer`, `variants-register`, the
 // holiday/kiosk machinery). Registration + pairing are what a fresh device
@@ -12052,6 +12053,9 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
         setTouchOverlay(null);
         setTouchNavigatedTemplate(null);
         setCurrentSceneId(null);
+        // A visitor's board-wide choices (Language picker, Accessibility
+        // tray) go back too — lib/touch-board-reset.ts.
+        announceTouchBoardReset();
       }, idleResetMs);
     };
 
@@ -12076,6 +12080,14 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       if (idleResetTimerRef.current) clearTimeout(idleResetTimerRef.current);
     };
   }, [isTouchTemplate, idleResetMs]);
+
+  // The board this screen shows changed (another item, an alert, touch off):
+  // the last visitor's board-wide choices end with it (lib/touch-board-reset.ts).
+  const touchBoardId: string | null = isTouchTemplate ? (playlist?.template?.id ?? null) : null;
+  useEffect(() => {
+    if (!touchBoardId) return;
+    return () => announceTouchBoardReset();
+  }, [touchBoardId]);
 
   // Wave 2a (2026-06-27) — PASSIVE multi-scene auto-advance. A NON-touch
   // template with >1 scene (an AI-generated "set" / lobby loop) plays itself:

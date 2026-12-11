@@ -12,8 +12,9 @@
  */
 
 import { NextIntlClientProvider, type AbstractIntlMessages } from 'next-intl';
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import en from './messages/en.json';
+import { onTouchBoardReset } from '@/lib/touch-board-reset';
 import {
   type AppLocale,
   DEFAULT_LOCALE,
@@ -53,7 +54,14 @@ const CATALOGS: Record<AppLocale, () => Promise<{ default: AbstractIntlMessages 
 const LocaleSwitchContext = createContext<{
   locale: AppLocale;
   setLocale: (l: AppLocale) => void;
-}>({ locale: DEFAULT_LOCALE, setLocale: () => {} });
+  /**
+   * A touch-board visitor's choice (the Language picker widget, 2026-12-11):
+   * switches in place WITHOUT writing the cookie, and goes back to the
+   * screen's own language when the player announces the visitor is gone
+   * (lib/touch-board-reset.ts — the idle return, or the board changing).
+   */
+  setVisitorLocale: (l: AppLocale) => void;
+}>({ locale: DEFAULT_LOCALE, setLocale: () => {}, setVisitorLocale: () => {} });
 
 /** Current locale + setter for the language switcher UI. */
 export function useLocaleSwitch() {
@@ -96,16 +104,37 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
     if (target !== DEFAULT_LOCALE) void apply(target);
   }, [apply]);
 
+  // The language the screen had before a visitor picked one; null = no
+  // visitor choice in effect.
+  const visitorBaseRef = useRef<AppLocale | null>(null);
+  const localeRef = useRef<AppLocale>(locale);
+  useEffect(() => { localeRef.current = locale; }, [locale]);
+
   const setLocale = useCallback(
     (l: AppLocale) => {
+      visitorBaseRef.current = null;
       writeLocaleCookie(l);
       void apply(l);
     },
     [apply],
   );
 
+  const setVisitorLocale = useCallback(
+    (l: AppLocale) => {
+      if (visitorBaseRef.current === null) visitorBaseRef.current = localeRef.current;
+      void apply(l);
+    },
+    [apply],
+  );
+  useEffect(() => onTouchBoardReset(() => {
+    const base = visitorBaseRef.current;
+    if (base === null) return;
+    visitorBaseRef.current = null;
+    void apply(base);
+  }), [apply]);
+
   return (
-    <LocaleSwitchContext.Provider value={{ locale, setLocale }}>
+    <LocaleSwitchContext.Provider value={{ locale, setLocale, setVisitorLocale }}>
       <NextIntlClientProvider locale={locale} messages={messages} timeZone={timeZone}>
         {children}
       </NextIntlClientProvider>
