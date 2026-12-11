@@ -9864,7 +9864,6 @@
       "eyebrow": "Accessibility",
       "heading": "Make this easier to read",
       "sub": "These changes only affect this screen and switch off when you leave.",
-      "largeText": "Larger text",
       "highContrast": "High contrast",
       "on": "On",
       "off": "Off"
@@ -9890,7 +9889,7 @@
       "languagesHelp": "A visitor's tap switches this screen's widgets and the player's own words to that language. It goes back when the visitor leaves (no touch for the idle time) or the board changes.",
       "languagesNoneWarning": "Pick at least one language, or the picker shows nothing.",
       "a11yOffered": "Settings to offer",
-      "a11yHelp": "Larger text and high contrast apply to the whole board on this screen only, and switch off when the visitor leaves.",
+      "a11yHelp": "High contrast applies to the whole board on this screen only, and switches off when the visitor leaves or an alert takes the screen.",
       "mapTitle": "Title",
       "mapImage": "Map image",
       "pins": "Pins",

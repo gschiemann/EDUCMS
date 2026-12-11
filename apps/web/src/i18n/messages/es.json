@@ -9864,7 +9864,6 @@
       "eyebrow": "Accesibilidad",
       "heading": "Facilite la lectura",
       "sub": "Estos cambios solo afectan a esta pantalla y se desactivan cuando se va.",
-      "largeText": "Texto más grande",
       "highContrast": "Alto contraste",
       "on": "Activado",
       "off": "Desactivado"
@@ -9890,7 +9889,7 @@
       "languagesHelp": "El toque de un visitante cambia los widgets de esta pantalla y los textos propios del reproductor a ese idioma. Vuelve al anterior cuando el visitante se va (sin toques durante el tiempo de inactividad) o cuando cambia el tablero.",
       "languagesNoneWarning": "Elija al menos un idioma, o el selector no mostrará nada.",
       "a11yOffered": "Ajustes que se ofrecen",
-      "a11yHelp": "El texto más grande y el alto contraste se aplican a todo el tablero solo en esta pantalla y se desactivan cuando el visitante se va.",
+      "a11yHelp": "El alto contraste se aplica a todo el tablero solo en esta pantalla y se desactiva cuando el visitante se va o cuando una alerta ocupa la pantalla.",
       "mapTitle": "Título",
       "mapImage": "Imagen del mapa",
       "pins": "Marcadores",
