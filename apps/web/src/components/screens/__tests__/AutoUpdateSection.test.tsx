@@ -39,10 +39,15 @@ function wrap(node: React.ReactNode) {
   return render(<QueryClientProvider client={qc}>{node}</QueryClientProvider>);
 }
 afterEach(() => { cleanup(); calls.length = 0; });
+/** 2026-12-11 — one quiet row ("Update automatically overnight"); the choice mounts on tap. */
+function openRow() {
+  fireEvent.click(screen.getByTestId('auto-update-section').querySelector('button[aria-expanded]')!);
+}
 
 it('defaults to the organization setting with no explanatory paragraphs', async () => {
   info = { ...base };
   wrap(<AutoUpdateSection screenId="scr-1" />);
+  openRow();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Automatic app updates: Organization' })).not.toBeDisabled());
   expect(screen.queryByText(/Following the organization/)).toBeNull();
   expect(screen.queryByText(/only updates when someone/)).toBeNull();
@@ -53,6 +58,7 @@ it('defaults to the organization setting with no explanatory paragraphs', async 
 it('an admin turns it ON for this one screen', async () => {
   info = { ...base };
   wrap(<AutoUpdateSection screenId="scr-1" />);
+  openRow();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Automatic app updates: On' })).not.toBeDisabled());
   fireEvent.click(screen.getByRole('button', { name: 'Automatic app updates: On' }));
   await waitFor(() => expect(calls.some((c) => c.init?.method === 'PUT' && JSON.parse(c.init.body).mode === 'on')).toBe(true));
@@ -75,6 +81,7 @@ it('read-only roles see the state but cannot change it', async () => {
   info = { ...base };
   wrap(<AutoUpdateSection screenId="scr-1" readOnly />);
   await waitFor(() => expect(calls.length).toBeGreaterThan(0));
+  openRow();
   expect(screen.getByRole('button', { name: 'Automatic app updates: On' })).toBeDisabled();
 });
 

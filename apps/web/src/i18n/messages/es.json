@@ -2712,7 +2712,8 @@
       "scheduleUseGroupConfirm": "¿Quitar el horario propio de esta pantalla y seguir el del grupo?",
       "scheduleOverrideFailed": "No se pudo cambiar el horario. Inténtalo de nuevo.",
       "scheduleEdit": "Editar",
-      "scheduleSetUp": "Configurar"
+      "scheduleSetUp": "Configurar",
+      "scheduleHeading": "Se apaga por la noche"
     },
     "deviceSettings": {
       "title": "Ajustes de Android",
@@ -2886,7 +2887,9 @@
         "fixed": "dirección fija",
         "cableAlso": "también hay un cable Ethernet conectado",
         "noInternet": "Android no ha confirmado acceso a internet en esta red."
-      }
+      },
+      "nothingReported": "La pantalla aún no ha informado esto.",
+      "androidOwn": "Ajuste propio de Android"
     },
     "setLocation": "Añadir dirección",
     "contentState": {
@@ -2918,8 +2921,8 @@
       "syncing": "Sincronizando",
       "syncingEvidence": "Actualización enviada — esperando la confirmación de la pantalla",
       "syncingDetail": "Esperando a que la pantalla confirme tu actualización; suele tardar unos segundos.",
-      "needsRepair": "El dispositivo no puede informar (hay que volver a emparejarlo)",
-      "needsRepairDetail": "El servidor rechazó la credencial de esta pantalla, así que no puede informar qué muestra. Abra Acciones y toque Restaurar confianza.",
+      "needsRepair": "No puede informar hasta que se verifique",
+      "needsRepairDetail": "El servidor no puede aceptar los informes de esta pantalla hasta que se verifique, así que no puede informar lo que muestra. Ábrala y toque Verificar esta pantalla.",
       "game": "Partido: {game}",
       "gameDetail": "Hay un partido en vivo asignado a esta pantalla, así que muestra el partido en lugar de su lista programada.",
       "gameNotConfirmed": "Partido asignado: {game} · aún sin confirmar",
@@ -2963,20 +2966,21 @@
     "apkUpdateTitle": "Descarga e instala la aplicación de reproductor más reciente en esta pantalla",
     "apkUpdating": "Actualizando…",
     "apkRetryUpdate": "Reintentar actualización",
-    "apkPushUpdate": "Enviar actualización",
+    "apkPushUpdate": "Actualizar ahora",
     "quarantine": {
-      "title": "Actualizaciones del servicio complementario",
+      "title": "Permitir de nuevo una actualización retenida",
       "hint": "Para una pantalla cuyo servicio complementario dejó de lado una actualización.",
       "body": "Si esta pantalla dejó de lado una actualización tras un arranque fallido, esto permite volver a ofrecérsela.",
       "noRollback": "Esto no revierte nada. Sin propietario del dispositivo, Android no instalará una versión anterior sobre la que está en ejecución, así que una pantalla solo avanza.",
-      "button": "Borrar la cuarentena de actualizaciones",
+      "button": "Permitirla de nuevo",
       "sending": "Enviando",
       "sent": "Comando enviado",
       "sentNote": "Enviado a la pantalla. Solo se aplica mientras la pantalla esté en línea y ejecute Player 1.1.66 o posterior; nada aquí lo confirma.",
       "failed": "No se pudo enviar el comando: {error}",
-      "confirmTitle": "¿Borrar la cuarentena de actualizaciones de esta pantalla?",
+      "confirmTitle": "¿Permitir de nuevo la actualización retenida en esta pantalla?",
       "confirmMessage": "Se permitirá ofrecer a la pantalla una actualización que dejó de lado. Esto no revierte ni instala nada.",
-      "confirmButton": "Borrar cuarentena"
+      "confirmButton": "Permitirla de nuevo",
+      "value": "{count, plural, one {# actualización retenida} other {# actualizaciones retenidas}}"
     },
     "drawer": {
       "companion": {
@@ -3025,7 +3029,7 @@
       "syncDiverged": "Esta pantalla reproduce contenido distinto al de su grupo, así que no puede mantenerse sincronizada.",
       "syncLocking": "Sincronizándose con su grupo; tarda unos segundos.",
       "trustRequestedAnnounce": "Restablecimiento solicitado.",
-      "technicalDetails": "Detalles técnicos",
+      "technicalDetails": "Detalles y mediciones del dispositivo",
       "reportedByPlayer": "Según lo informado por el reproductor; no podemos ver el panel en sí.",
       "technicalDetailsHint": "Para soporte: datos del dispositivo, mediciones de video y conexión.",
       "forSupport": "Para soporte",
@@ -3064,7 +3068,118 @@
       "trustShowCode": "Mostrar código en la pantalla",
       "trustShowCodeSub": "Muestra el código de restablecimiento en esta pantalla durante 10 minutos. No hace falta el mando.",
       "trustShowCodeSent": "Solicitado. El código aparece en la pantalla en su próxima conexión, normalmente en unos diez minutos.",
-      "trustShowCodeFailed": "No se pudo pedir a la pantalla que muestre su código:"
+      "trustShowCodeFailed": "No se pudo pedir a la pantalla que muestre su código:",
+      "tabOverview": "Resumen",
+      "tabSettings": "Configuración",
+      "tabHistory": "Historial",
+      "tabsLabel": "Detalles de la pantalla",
+      "close": "Cerrar detalles",
+      "unnamed": "Pantalla sin nombre",
+      "statusOnline": "En línea",
+      "statusOnlinePlaying": "En línea y reproduciendo",
+      "statusOnlineWith": "En línea · {issue}",
+      "statusOffline": "Sin conexión",
+      "statusOfflineSince": "Sin conexión · {ago}",
+      "statusChecking": "Conectando…",
+      "needs": {
+        "verifyTitle": "Verifique esta pantalla",
+        "verifyBody": "Sigue reproduciendo, pero hasta que se verifique no podemos confirmar lo que muestra ni actualizarla.",
+        "verifyButton": "Verificar esta pantalla",
+        "verifyButtonSub": "Tres pasos cortos. Necesitará ver la pantalla.",
+        "verifyShort": "verificar",
+        "storageTitle": "El almacenamiento está lleno",
+        "storageBody": "Es posible que el contenido nuevo no se descargue hasta liberar espacio.",
+        "storageButton": "Revisar esta pantalla",
+        "storageButtonSub": "Abre la revisión de almacenamiento en Configuración.",
+        "storageShort": "almacenamiento lleno",
+        "updateTitle": "Una actualización espera un toque",
+        "updateBody": "Alguien junto a la pantalla debe seleccionar Instalar.",
+        "updateButton": "Ver la actualización",
+        "updateButtonSub": "Abre la fila de actualización en Configuración.",
+        "updateShort": "actualización pendiente",
+        "setupTitle": "Termine la configuración en la pantalla",
+        "setupBody": "{count, plural, one {Queda # paso} other {Quedan # pasos}}. Alguien debe estar junto a la pantalla con su control remoto.",
+        "setupButton": "Ver los pasos",
+        "setupButtonSub": "Abre la configuración en Configuración.",
+        "setupShort": "terminar configuración",
+        "othersLead": "También:"
+      },
+      "playing": "Reproduciendo",
+      "noPreview": "Sin imagen de vista previa",
+      "nothingScheduled": "Nada programado",
+      "scheduledForGroup": "Programado para este grupo",
+      "outsideWindow": "Fuera de su horario en este momento",
+      "health": {
+        "title": "Estado",
+        "note": "Cada dato es lo último que informó la propia pantalla.",
+        "connection": "Conexión",
+        "verified": "Verificada",
+        "content": "Contenido",
+        "picture": "Imagen",
+        "value": {
+          "online": "Conectándose",
+          "checking": "Comprobando",
+          "offlineSince": "Sin respuesta desde hace {ago}",
+          "offline": "No se conecta",
+          "needsCode": "Necesita su código",
+          "verified": "Sí",
+          "notReported": "Sin informe",
+          "contentUpToDate": "Al día",
+          "contentPlaying": "Reproduciendo",
+          "contentUpdating": "Actualizando",
+          "contentDownloading": "Descargando",
+          "contentBehind": "Atrasado",
+          "contentStalled": "Detenido",
+          "contentUnavailable": "No disponible",
+          "contentEmergency": "Mostrando una alerta",
+          "contentNothing": "Nada que reproducir",
+          "contentPaused": "En pausa",
+          "pictureReported": "Informada hace {ago}"
+        }
+      },
+      "groups": {
+        "basics": "Básico",
+        "support": "Herramientas de soporte"
+      },
+      "supportHint": "Para cuando algo falla o lo pide soporte.",
+      "basics": {
+        "name": "Nombre",
+        "group": "Grupo",
+        "addressZone": "Dirección y zona horaria"
+      },
+      "screenName": "Nombre de la pantalla",
+      "notInGroup": "Sin grupo",
+      "noAddressShort": "Sin dirección",
+      "ownClock": "usando el reloj de la propia pantalla",
+      "save": "Guardar",
+      "saved": "Guardado ✓",
+      "saving": "Guardando",
+      "support": {
+        "check": "Revisar esta pantalla",
+        "checkSub": "Almacenamiento y una autoprueba",
+        "logs": "Recopilar registros para soporte",
+        "logsSub": "Envía los registros de la pantalla a nuestro equipo de soporte"
+      },
+      "device": "Dispositivo",
+      "removeButton": "Quitar esta pantalla",
+      "removeSub": "Detiene el contenido y la desvincula de esta ubicación.",
+      "historyTitle": "Qué pasó",
+      "historyHint": "Registro sencillo de lo que le pasó a esta pantalla.",
+      "historyLoading": "Cargando la actividad reciente",
+      "historyFailed": "No se pudo cargar el historial de esta pantalla en este momento.",
+      "historyEmpty": "Aún no hay nada registrado para esta pantalla.",
+      "agoShort": "hace {ago}",
+      "sending": "Enviando",
+      "requestSent": "Solicitud enviada ✓",
+      "resync": "Resincronizar contenido",
+      "queueResync": "Poner en cola una resincronización",
+      "openPreview": "Abrir vista previa en vivo",
+      "unknownError": "error desconocido",
+      "announceResyncSent": "Solicitud de resincronización enviada. Esperando la confirmación de esta pantalla.",
+      "announceResyncFailed": "No se pudo enviar la resincronización: {error}",
+      "announceRenamed": "Pantalla renombrada.",
+      "announceGroupUpdated": "Grupo actualizado.",
+      "announceRemoved": "Pantalla quitada."
     },
     "ops": {
       "noGroupAddress": "Sin dirección de grupo",
@@ -3166,7 +3281,17 @@
         "cancelKeep": "Mantenerla",
         "cancelled": "Actualización cancelada.",
         "cancelFailed": "No se pudo cancelar la actualización. Inténtalo de nuevo."
-      }
+      },
+      "upToDateRow": "Aplicación al día",
+      "hasVersion": "tiene {version}",
+      "hasNewest": "tiene {has} · la más reciente {newest}",
+      "managerSubline": "Reproductor {player} · el administrador tiene {has} · la más reciente {newest}",
+      "installError": "La pantalla informó un error de instalación: {message}",
+      "unknownError": "error desconocido",
+      "managerAvailable": "Actualización del administrador disponible ({version})",
+      "pushAnyway": "Enviar la actualización de nuevo",
+      "updateAvailable": "Actualización disponible",
+      "pushToScreen": "Enviar esta versión a la pantalla"
     },
     "trust": {
       "alertNotPainted": "Alerta enviada · esperando a que esta pantalla confirme",
@@ -3207,7 +3332,12 @@
       "noTimezone": "No se conoce la zona horaria de esta pantalla, así que las actualizaciones automáticas aún no pueden ejecutarse. Define una zona horaria en Ajustes → Organización o asigna a esta pantalla un horario de encendido/apagado.",
       "saving": "Guardando…",
       "saveFailed": "No se pudo guardar. Inténtalo de nuevo.",
-      "loading": "Comprobando…"
+      "loading": "Comprobando…",
+      "rowTitle": "Actualizar automáticamente por la noche",
+      "valueOrgOn": "Activado · según la organización",
+      "valueOrgOff": "Desactivado · según la organización",
+      "valueOn": "Activado para esta pantalla",
+      "valueOff": "Desactivado para esta pantalla"
     },
     "bulk": {
       "selectAllShown": "Seleccionar todas las pantallas mostradas",
@@ -3604,7 +3734,10 @@
       "advancedHint": "Ajustes de Android, red, detalles del reposo y diagnóstico",
       "details": "Detalles del dispositivo",
       "sleepHeading": "Cómo funciona el reposo",
-      "sleepHistory": "Actividad de reposo reciente"
+      "sleepHistory": "Actividad de reposo reciente",
+      "setupTitle": "Terminar la configuración en la pantalla",
+      "setupStepsLeft": "{count, plural, one {Queda # paso} other {Quedan # pasos}}. Alguien debe estar junto a la pantalla con su control remoto.",
+      "setupSeeSteps": "Ver pasos"
     },
     "usb": {
       "title": "Unidad USB",
@@ -3740,7 +3873,8 @@
       "logFailed": "No se pudieron recopilar los registros ({reason})",
       "logPurged": "Eliminados después de {days} días",
       "download": "Descargar",
-      "downloadFailed": "No se pudieron abrir los registros. Inténtelo de nuevo."
+      "downloadFailed": "No se pudieron abrir los registros. Inténtelo de nuevo.",
+      "logsNotAllowed": "Solo un administrador puede recopilar registros de esta pantalla."
     },
     "hardwareSerial": {
       "label": "Número de serie",
@@ -3768,8 +3902,8 @@
       "offline": "Sin conexión",
       "offlineDetail": "Esta pantalla respondió por última vez hace {unit, select, second {{count, plural, one {# segundo} other {# segundos}}} minute {{count, plural, one {# minuto} other {# minutos}}} hour {{count, plural, one {# hora} other {# horas}}} day {{count, plural, one {# día} other {# días}}} other {un momento}}. Revisa su alimentación y su red en el sitio; recibirá todo lo pendiente en cuanto vuelva.",
       "offlineDetailNoAge": "Esta pantalla no responde. Revisa su alimentación y su red en el sitio.",
-      "repairRequired": "Hay que reparar la confianza del dispositivo",
-      "repairRequiredDetail": "La pantalla usa una credencial temporal, así que el servidor no puede aceptar sus informes de imagen ni sus confirmaciones de actualización. Abre Acciones y toca Restablecer confianza. La pantalla debe demostrar su credencial en su próximo registro antes de que se confirme la recuperación.",
+      "repairRequired": "Necesita verificación",
+      "repairRequiredDetail": "La pantalla sigue reproduciendo, pero hasta que se verifique el servidor no puede aceptar sus informes de imagen ni sus confirmaciones de actualización. Ábrala y toque Verificar esta pantalla. La pantalla lo confirma en su próxima conexión.",
       "contentBehind": "Contenido atrasado",
       "contentBehindEvidence": "Informe: actualización sin confirmar",
       "contentBehindDetail": "Se envió una actualización hace {unit, select, second {{count, plural, one {# segundo} other {# segundos}}} minute {{count, plural, one {# minuto} other {# minutos}}} hour {{count, plural, one {# hora} other {# horas}}} day {{count, plural, one {# día} other {# días}}} other {un momento}} y esta pantalla aún no la ha confirmado.",
@@ -3792,7 +3926,7 @@
       "resync": "Resincronizar",
       "retry": "Reintentar",
       "troubleshoot": "Solucionar",
-      "repair": "Revincular",
+      "repair": "Verificar",
       "setUp": "Configurar",
       "view": "Ver"
     },
@@ -3814,6 +3948,125 @@
       "cached": "En caché en el dispositivo",
       "cachedUnavailable": "Estado no disponible: esperando al reproductor",
       "lastCrash": "Último fallo"
+    },
+    "verify": {
+      "title": "Verificar esta pantalla",
+      "alreadyVerified": "Esta pantalla ya está verificada. No hay nada más que hacer.",
+      "announceAsked": "Se pidió a la pantalla que muestre su código.",
+      "announceSent": "Código enviado. Esperando la confirmación de la pantalla.",
+      "unknownError": "error desconocido",
+      "failed": "No se pudo verificar: {error}",
+      "step1Title": "Mostrar el código en la pantalla",
+      "step1Body": "La pantalla muestra un código corto en su propia imagen.",
+      "showCode": "Mostrar el código",
+      "showCodeSub": "La pantalla lo muestra en su próxima conexión.",
+      "showCodeFailed": "No se pudo pedir a la pantalla: {error}",
+      "asked": "Pedido hace {ago}",
+      "remoteHint": "¿Aún no hay código? Pulse Atrás en el control remoto de la pantalla para mostrarlo.",
+      "step2Title": "Escribir el código",
+      "codeLabel": "Código que muestra la pantalla",
+      "codeHelp": "Escríbalo tal como lo muestra la pantalla. Los espacios y guiones no importan.",
+      "sending": "Enviando…",
+      "verifySent": "Enviado",
+      "verify": "Verificar",
+      "step3Title": "Esperar la confirmación de la pantalla",
+      "step3Body": "La pantalla demuestra su credencial en su próxima conexión. Hasta entonces esto sigue abierto.",
+      "done": "La pantalla confirmó. Está verificada.",
+      "requested": "Código aceptado. Esperando la próxima conexión de la pantalla."
+    },
+    "panel": {
+      "groups": {
+        "screen": "Pantalla",
+        "app": "Aplicación y configuración",
+        "support": "Herramientas de soporte"
+      },
+      "support": {
+        "network": "Red y Wi-Fi",
+        "networkSub": "Lo que la pantalla informa sobre su conexión",
+        "android": "Configuración de Android",
+        "androidSub": "La configuración propia del dispositivo, según la informa",
+        "sleep": "Pruebas del modo de reposo",
+        "sleepSub": "Cómo funciona el reposo aquí y la actividad reciente",
+        "details": "Detalles y mediciones del dispositivo",
+        "detailsSub": "Versiones, caché, hardware y número de serie"
+      },
+      "sides": {
+        "title": "Lados",
+        "value": "{count, plural, one {# lado} other {# lados}}",
+        "secondReported": "Este dispositivo informa una segunda pantalla.",
+        "addBody": "Agréguela como lado y mostrará el mismo contenido que el frente hasta que le asigne el suyo.",
+        "adding": "Agregando…",
+        "addBack": "Agregar el lado trasero",
+        "addFailed": "No se pudo agregar el lado; toque de nuevo.",
+        "front": "El frente. Los lados en “Igual que el frente” siguen lo que se reproduce aquí.",
+        "contentGroup": "Qué muestra el lado {side}",
+        "mirror": "Igual que el frente",
+        "own": "Su propio contenido",
+        "ownHint": "Publique en este lado por su nombre para darle su propia lista.",
+        "mirrorHint": "Muestra lo que muestre el frente.",
+        "saveFailed": "No se pudo guardar; toque de nuevo."
+      },
+      "orientation": {
+        "title": "Hacia dónde está orientada",
+        "auto": "Automático",
+        "autoHint": "El reproductor detecta hacia dónde está orientado el panel. Adecuado para casi todas las pantallas.",
+        "landscapeHint": "Forzar horizontal.",
+        "portraitHint": "Forzar vertical, para paneles montados de lado.",
+        "delay": "Se aplica en la pantalla en unos 10 segundos.",
+        "saving": "Guardando…",
+        "saveFailed": "No se pudo guardar; toque de nuevo."
+      },
+      "led": {
+        "title": "Tamaño LED",
+        "valueAuto": "Automático",
+        "valuePosters": "{count, plural, one {# póster} other {# pósteres}} · {w}×{h}",
+        "valueCanvas": "{w}×{h}",
+        "hint": "El tamaño del módulo del póster por cuántos hay encadenados en este controlador. El reproductor ajusta su lienzo a eso. Apagado = la vista propia del controlador.",
+        "poster": "Póster",
+        "standardDefaultTitle": "El póster estándar integrado ({w}×{h}). Cámbielo para todas las pantallas en Configuración → Organización → Perfil → Pósteres LED.",
+        "standardOrgTitle": "El póster estándar de su organización ({w}×{h}), definido en Configuración → Organización → Perfil → Pósteres LED.",
+        "standard": "Estándar {w}×{h}",
+        "customTitle": "Un tamaño de póster solo para esta pantalla. No cambia el estándar de la organización.",
+        "custom": "Personalizado",
+        "customWidth": "Ancho personalizado del póster",
+        "customHeight": "Alto personalizado del póster",
+        "panels": "Paneles",
+        "automatic": "Automático: un solo póster estándar o el ancho de cadena definido en ViPlex.",
+        "off": "Apagado",
+        "panelTitle": "{count, plural, one {# póster} other {# pósteres}} = {w}×{h}",
+        "sizeRange": "Introduzca un tamaño de póster entre 32 y 8192.",
+        "stored": "Pantalla: {w}×{h}",
+        "storedAuto": "Pantalla: automático",
+        "saving": "guardando…",
+        "error": "error",
+        "nonLed": "Ajuste de lienzo en hardware que no es LED; “Apagado” lo borra."
+      },
+      "console": {
+        "title": "Consola del marcador",
+        "help": {
+          "ctsGen6": "RS-232 por cable (conector de 1/4\") → puerto serie nativo.",
+          "ctsGen7": "Gen 7 por su salida RS-232 (protocolo CTS heredado, igual que Gen 6). Su salida RS-485 \"Gen7/WA-2\" es otro protocolo, aún no decodificado.",
+          "ctsWttc": "USB-B → adaptador USB-serie FTDI (/dev/ttyUSB0). Formato de bytes pendiente de una captura real.",
+          "daktronics": "RTD mejorado por RS-232. Desplazamientos de bytes pendientes de una captura con hardware real; playClock/posesión sin confirmar."
+        },
+        "valueNone": "Sin configurar",
+        "hint": "Qué consola de cronometraje alimenta esta pantalla. Define la configuración serie y el puerto que abre el reproductor.",
+        "notSet": "Sin configurar (CTS Gen 6 por defecto)",
+        "pending": "captura pendiente"
+      },
+      "syncTrim": {
+        "title": "Ajuste de sincronización",
+        "value": "{ms} ms",
+        "hint": "Mantiene esta pantalla cambiando de diapositiva al mismo ritmo que su grupo. Si cambia un poco antes o después que las de al lado, ajuste unos ms hasta que coincidan.",
+        "earlier": "Cambiar esta pantalla {ms} ms antes (la pantalla es lenta)",
+        "later": "Cambiar esta pantalla {ms} ms después (la pantalla es rápida)",
+        "resetTitle": "Restablecer el ajuste a 0 ms",
+        "reset": "Restablecer",
+        "saving": "guardando…",
+        "error": "error",
+        "preset": "Ajuste del modelo: {ms} ms · Aplicar",
+        "presetTitle": "Aprendido en toda la flota: {count} pantallas de este modelo ({model}) usan un ajuste mediano de {ms} ms. Aplíquelo como punto de partida y luego afine a ojo o con cámara."
+      }
     }
   },
   "selection": {

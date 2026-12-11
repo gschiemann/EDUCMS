@@ -81,6 +81,7 @@ export function ScreenDeviceSettings({
   readOnly,
   nowMs,
   embedded,
+  part,
 }: {
   screenId: string;
   /** RESTRICTED_VIEWER — every control inert. */
@@ -93,13 +94,19 @@ export function ScreenDeviceSettings({
    * no Android settings to offer.
    */
   embedded?: boolean;
+  /**
+   * 2026-12-11 — the Settings tab's Support tools show this as two rows:
+   * `network` (the connection now + the Wi-Fi network) and `android` (every
+   * other Android setting + heat and load). Omitted = everything, as before.
+   */
+  part?: 'network' | 'android';
 }) {
   const t = useTranslations('screens.deviceSettings');
   const [open, setOpen] = useState(false);
   if (embedded) {
     return (
       <div data-testid="device-settings-section">
-        <DeviceSettingsBody screenId={screenId} readOnly={!!readOnly} nowMs={nowMs} heading />
+        <DeviceSettingsBody screenId={screenId} readOnly={!!readOnly} nowMs={nowMs} heading={!part} part={part} />
       </div>
     );
   }
@@ -123,7 +130,7 @@ export function ScreenDeviceSettings({
   );
 }
 
-function DeviceSettingsBody({ screenId, readOnly, nowMs, heading }: { screenId: string; readOnly: boolean; nowMs?: number; heading?: boolean }) {
+function DeviceSettingsBody({ screenId, readOnly, nowMs, heading, part }: { screenId: string; readOnly: boolean; nowMs?: number; heading?: boolean; part?: 'network' | 'android' }) {
   const t = useTranslations('screens.deviceSettings');
   const locale = useLocale();
   const q = useDeviceSettings(screenId);
@@ -174,8 +181,19 @@ function DeviceSettingsBody({ screenId, readOnly, nowMs, heading }: { screenId: 
 
   // A unit that has not reported, or is too old for these settings, shows
   // nothing: no "needs Android 13" / "not reported" explainer (2026-11-01).
-  if (model.kind !== 'ready') return null;
-  if (model.rows.length === 0 && !model.net && !hasLoadFacts(model.load)) return null;
+  if (model.kind !== 'ready') {
+    return part ? <p className="px-3.5 py-2 text-[11px] text-slate-500">{t('nothingReported')}</p> : null;
+  }
+  const rows = part === 'network'
+    ? model.rows.filter((r) => r.key === 'wifi')
+    : part === 'android'
+      ? model.rows.filter((r) => r.key !== 'wifi')
+      : model.rows;
+  const showNet = part !== 'android';
+  const showLoad = part !== 'network';
+  if (rows.length === 0 && !(showNet && model.net) && !(showLoad && hasLoadFacts(model.load))) {
+    return part ? <p className="px-3.5 py-2 text-[11px] text-slate-500">{t('nothingReported')}</p> : null;
+  }
 
   return (
     <div className="pb-2">
@@ -185,9 +203,9 @@ function DeviceSettingsBody({ screenId, readOnly, nowMs, heading }: { screenId: 
           {t('title')}
         </h4>
       )}
-      {model.rows.length > 0 && header}
-      <NetworkLine net={model.net} />
-      {model.rows.map((row) => (
+      {rows.length > 0 && header}
+      {showNet && <NetworkLine net={model.net} />}
+      {rows.map((row) => (
         <SettingRow
           key={row.key}
           row={row}
@@ -202,11 +220,13 @@ function DeviceSettingsBody({ screenId, readOnly, nowMs, heading }: { screenId: 
           {error}
         </p>
       )}
-      <LoadFacts
-        load={model.load}
-        asOf={ago(view.reportChangedAt)}
-        agoMs={(ms) => relative(locale, ms, now)}
-      />
+      {showLoad && (
+        <LoadFacts
+          load={model.load}
+          asOf={ago(view.reportChangedAt)}
+          agoMs={(ms) => relative(locale, ms, now)}
+        />
+      )}
     </div>
   );
 }
@@ -268,7 +288,11 @@ function SettingRow({
 }) {
   const t = useTranslations('screens.deviceSettings');
   const id = `device-setting-${row.key}`;
-  const label = t(`row.${row.key}`);
+  // 2026-12-11 — the Screen group has its own Brightness and Volume (the
+  // player's). These two are Android's own system values, so they say so.
+  const label = row.key === 'brightness' || row.key === 'volume'
+    ? `${t(`row.${row.key}`)} · ${t('androidOwn')}`
+    : t(`row.${row.key}`);
   const state = stateLine(t, row);
 
   return (

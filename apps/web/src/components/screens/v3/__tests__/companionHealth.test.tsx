@@ -4,7 +4,7 @@
  * mount", apps/web/CLAUDE.md #9). Every fixture is made up.
  */
 import * as React from 'react';
-import { act, render, screen as rtl } from '@testing-library/react';
+import { act, fireEvent, render, screen as rtl } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ScreenDetailDrawer } from '../ScreenDetailDrawer';
 import { buildScreenOps, type OpsScreen } from '../screenOps';
@@ -26,6 +26,9 @@ jest.mock('@/hooks/use-api', () => ({
 jest.mock('@/lib/store', () => ({
   useAppStore: (sel: (s: unknown) => unknown) => sel({ user: { id: 'u1', role: 'SCHOOL_ADMIN' } }),
 }));
+// The Settings tab mounts the shared settings sections through next/dynamic;
+// these suites are about the drawer itself.
+jest.mock('next/dynamic', () => () => () => null);
 jest.mock('@/hooks/use-overlay-lock', () => ({ useOverlayLock: () => {} }));
 jest.mock('@/lib/api-client', () => ({ apiFetch: jest.fn(async () => ({ success: true })) }));
 jest.mock('@/components/ui/app-dialog', () => ({ appConfirm: jest.fn(async () => true) }));
@@ -131,11 +134,15 @@ function renderDrawer(row: ReturnType<typeof screenRow>) {
       />
     </QueryClientProvider>,
   );
-  const d = rtl.getByTestId('screen-technical-details') as HTMLDetailsElement;
-  act(() => {
-    d.open = true;
-    d.dispatchEvent(new Event('toggle'));
-  });
+  // Settings → Support tools → Device details and measurements (2026-12-11).
+  fireEvent.click(rtl.getByRole('tab', { name: 'Settings' }));
+  for (const id of ['screen-support-tools', 'screen-technical-details']) {
+    const d = rtl.getByTestId(id) as HTMLDetailsElement;
+    act(() => {
+      d.open = true;
+      d.dispatchEvent(new Event('toggle'));
+    });
+  }
 }
 
 const fact = (key: string) => document.querySelector(`[data-device-fact="${key}"]`);

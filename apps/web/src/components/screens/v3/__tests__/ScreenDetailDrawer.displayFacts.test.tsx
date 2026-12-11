@@ -27,6 +27,9 @@ jest.mock('@/hooks/use-api', () => ({
 jest.mock('@/lib/store', () => ({
   useAppStore: (sel: (s: unknown) => unknown) => sel({ user: { id: 'u1', role: 'SCHOOL_ADMIN' } }),
 }));
+// The Settings tab mounts the shared settings sections through next/dynamic;
+// these suites are about the drawer itself.
+jest.mock('next/dynamic', () => () => () => null);
 jest.mock('@/hooks/use-overlay-lock', () => ({ useOverlayLock: () => {} }));
 jest.mock('@/lib/api-client', () => ({ apiFetch: jest.fn(async () => ({ success: true })) }));
 jest.mock('@/components/ui/app-dialog', () => ({ appConfirm: jest.fn(async () => true) }));
@@ -90,13 +93,20 @@ function renderDrawer(row: ReturnType<typeof screenRow>) {
 }
 
 
-/** Technical details start closed and render nothing until opened (2026-10-22). */
+/**
+ * Device details and measurements (was the Overview's Technical details) live
+ * in Settings → Support tools since 2026-12-11. Both disclosures start closed
+ * and render nothing until opened.
+ */
 function openTechnicalDetails() {
-  const d = rtl.getByTestId('screen-technical-details') as HTMLDetailsElement;
-  act(() => {
-    d.open = true;
-    d.dispatchEvent(new Event('toggle'));
-  });
+  fireEvent.click(rtl.getByRole('tab', { name: 'Settings' }));
+  for (const id of ['screen-support-tools', 'screen-technical-details']) {
+    const d = rtl.getByTestId(id) as HTMLDetailsElement;
+    act(() => {
+      d.open = true;
+      d.dispatchEvent(new Event('toggle'));
+    });
+  }
 }
 
 beforeEach(() => {
@@ -121,9 +131,9 @@ describe('ScreenDetailDrawer → Panel and playback pacing', () => {
     renderDrawer(screenRow({ lastVideoReport: { native: NATIVE } }));
     openTechnicalDetails();
     const section = rtl.getByTestId('display-facts-section');
-    const content = rtl.getByTestId('screen-content-card');
+    const files = rtl.getByTestId('screen-technical-details');
     const device = rtl.getByTestId('screen-device-card');
-    expect(content.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(files.contains(section)).toBe(true);
     expect(section.compareDocumentPosition(device) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -136,8 +146,8 @@ describe('ScreenDetailDrawer → Panel and playback pacing', () => {
     openTechnicalDetails();
     expect(rtl.queryByTestId('display-facts-section')).not.toBeInTheDocument();
     expect(rtl.queryByText('Panel and playback pacing')).not.toBeInTheDocument();
-    // The rest of the Overview is untouched.
-    expect(rtl.getByTestId('screen-content-card')).toBeInTheDocument();
+    // The rest of the measurements are untouched.
+    expect(rtl.getByTestId('screen-technical-details')).toBeInTheDocument();
   });
 
   it('is an Overview fact: the Settings and History tabs do not carry it', () => {
