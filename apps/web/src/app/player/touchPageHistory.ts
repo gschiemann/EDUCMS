@@ -150,3 +150,20 @@ export function stillThereLeadMs(idleResetMs: number): number {
   if (!Number.isFinite(idleResetMs) || idleResetMs < 15_000) return 0;
   return Math.min(10_000, Math.floor(idleResetMs / 4));
 }
+
+/** The still-there notice's own layer (`data-touch-still-there` in page.tsx). */
+export const STILL_THERE_SELECTOR = '[data-touch-still-there]';
+
+/**
+ * Whether a pointerdown may hide the "Are you still there?" notice from the
+ * window listener. Not when it lands on the notice itself: hiding it on
+ * pointerdown re-renders before the click, so the click (on a touch screen,
+ * a fresh hit test at tap time) would land on the tile UNDER the notice and
+ * open a page the visitor never meant to tap. The notice hides itself in its
+ * own onClick instead, which swallows that click. A key always hides it.
+ */
+export function pointerDownHidesStillThere(target: EventTarget | null | undefined): boolean {
+  const el = target as { closest?: (sel: string) => unknown } | null | undefined;
+  if (!el || typeof el.closest !== 'function') return true;
+  try { return !el.closest(STILL_THERE_SELECTOR); } catch { return true; }
+}

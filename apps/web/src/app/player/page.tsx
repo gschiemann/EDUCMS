@@ -436,7 +436,7 @@ import {
 // 2026-09-01 — LED poster canvas rule (NovaStar TB posters). See posterCanvas.ts.
 import { derivePosterCanvas, isPosterClassUserAgent, offersLedResize } from './posterCanvas';
 import { zoneBackgroundFillsBox } from '@/components/widgets/zone-background';
-import { EMPTY_PAGE_NAV, PREVIOUS_PAGE, navigatePage, resetPageNav, stillThereLeadMs, tapTargetForZone, type PageNav } from './touchPageHistory';
+import { EMPTY_PAGE_NAV, PREVIOUS_PAGE, navigatePage, pointerDownHidesStillThere, resetPageNav, stillThereLeadMs, tapTargetForZone, type PageNav } from './touchPageHistory';
 // Display-capability self-report (2026-08-13). The last mile that makes the
 // fleet self-describing: without it the native probe is reachable only over
 // an adb cable. See displayCapabilityReport.ts for the once-per-version rule.
@@ -12083,7 +12083,14 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       }, idleResetMs);
     };
 
-    const onTouch = () => { touchedSinceReturnRef.current = true; setStillThere(false); reset(); };
+    // A tap on the still-there notice is left to the notice's own onClick
+    // (pointerDownHidesStillThere): hiding it here would let that same tap
+    // land on the tile underneath.
+    const onTouch = (e?: Event) => {
+      touchedSinceReturnRef.current = true;
+      if (!e || e.type !== 'pointerdown' || pointerDownHidesStillThere(e.target)) setStillThere(false);
+      reset();
+    };
     const onTouchAction = (e: Event) => {
       const ce = e as CustomEvent<{ type: string; target: string }>;
       if (ce.detail && (ce.detail.type === 'navigate' || ce.detail.type === 'show')) {
