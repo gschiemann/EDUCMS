@@ -67,3 +67,74 @@ export function ensureReadableOnWhite(hexIn: string, target: number): string {
   }
   return best;
 }
+
+const HEX_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+
+/** True for a #rgb / #rrggbb colour this module can do maths on. */
+export function isMathHex(v: unknown): v is string {
+  return typeof v === 'string' && HEX_RE.test(v);
+}
+
+/**
+ * Shift `hexIn` along its own hue (lightness only) until it contrasts
+ * ≥ `target` against `bg`. A light `bg` darkens the colour, a dark `bg`
+ * lightens it. Already-passing colours return UNCHANGED. If no lightness on
+ * that hue reaches the target (a mid-grey background, say), returns the
+ * closest end — black or white — whichever contrasts more.
+ */
+export function ensureReadableOn(hexIn: string, bg: string, target: number): string {
+  if (!isMathHex(hexIn) || !isMathHex(bg)) return hexIn;
+  if (contrastRatio(hexIn, bg) >= target) return hexIn;
+  const { h, s, l } = hexToHsl(hexIn);
+  const darken = lum(bg) >= 0.18; // above mid-luminance → go darker
+  const endpoint = hslToHex({ h, s, l: darken ? 0 : 100 });
+  if (contrastRatio(endpoint, bg) < target) {
+    return contrastRatio('#000000', bg) >= contrastRatio('#ffffff', bg) ? '#000000' : '#ffffff';
+  }
+  // Binary search for the passing lightness CLOSEST to the original.
+  let near = l; let far = darken ? 0 : 100; let best = endpoint;
+  for (let i = 0; i < 16; i++) {
+    const mid = (near + far) / 2;
+    const cand = hslToHex({ h, s, l: mid });
+    if (contrastRatio(cand, bg) >= target) { best = cand; far = mid; } else { near = mid; }
+  }
+  return best;
+}
+
+/** The ink the dashboard uses on a light brand fill (slate-900). */
+export const DARK_INK = '#0f172a';
+
+/**
+ * The dark-mode card surface the accent text has to read on (the `.dark`
+ * `--card` hex fallback in globals.css — the LIGHTEST dark surface the
+ * dashboard paints, so the hardest one for light text).
+ */
+export const DARK_SURFACE = '#232a3a';
+
+/**
+ * The foreground to put ON a solid `bg` fill: white or slate-900, whichever
+ * contrasts more. A handful of mid-luminance fills reach only ~4.2:1 with
+ * either; for those, pure black (≥4.58:1 against ANY opaque colour) wins.
+ */
+export function readableInk(bg: string): string {
+  if (!isMathHex(bg)) return '#ffffff';
+  const white = contrastRatio('#ffffff', bg);
+  const dark = contrastRatio(DARK_INK, bg);
+  if (Math.max(white, dark) >= 4.5) return white >= dark ? '#ffffff' : DARK_INK;
+  return '#000000';
+}
+
+/**
+ * A companion accent for a tenant that stored no accent: the primary's
+ * complementary hue (+180°), held to a lively saturation and a mid lightness
+ * so it reads as a deliberate second colour rather than a tint of primary.
+ * A near-grey primary (no hue to complement) gets a warm amber-gold.
+ * Never empty: an unusable input still returns the gold.
+ */
+export function deriveAccentFromPrimary(primary: string | null | undefined): string {
+  const FALLBACK = '#d97706';
+  if (!isMathHex(primary)) return FALLBACK;
+  const { h, s } = hexToHsl(primary);
+  if (s < 12) return FALLBACK;
+  return hslToHex({ h: (h + 180) % 360, s: Math.max(60, Math.min(s, 90)), l: 48 });
+}

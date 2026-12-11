@@ -73,10 +73,10 @@ export function Segmented<T extends string>({
             tabIndex={active ? 0 : -1}
             onClick={() => onChange(o.value)}
             onKeyDown={onKey}
-            className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 sm:min-h-8 short-land:min-h-11 motion-reduce:transition-none ${
+            className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tenant-accent-line sm:min-h-8 short-land:min-h-11 motion-reduce:transition-none ${
               iconOnly ? 'min-w-11 sm:min-w-8 short-land:min-w-11' : 'px-3 min-w-11 sm:min-w-0 short-land:min-w-11'
             } ${fullWidthOnMobile ? 'flex-1 sm:flex-none' : ''} ${
-              active ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-800'
+              active ? 'bg-white text-slate-900 shadow-sm ring-1 ring-tenant-accent-line/60' : 'text-slate-600 hover:text-slate-800'
             }`}
           >
             {Icon && <Icon className="h-3.5 w-3.5" aria-hidden />}
