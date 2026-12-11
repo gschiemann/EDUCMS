@@ -64,6 +64,13 @@ import { useLibraryUploads } from '@/hooks/use-library-uploads';
 import { useFilePicker } from '@/hooks/use-file-picker';
 import type { UploadPhase } from '@/lib/upload-job-store';
 import { PdfHoverThumb } from '@/components/assets/PdfHoverThumb';
+import { AssetThumbImage } from '@/components/assets/AssetThumbImage';
+import { useUploadAutoDismiss, uploadsSettled } from '@/hooks/use-upload-auto-dismiss';
+import { clearUploadJobs } from '@/lib/upload-job-store';
+import {
+  ORIENTATION_FILTERS, FOLDER_ORDERS, matchesOrientation, readFolderActivity, recordFolderActivity, sortFolders,
+  type OrientationFilter, type FolderOrder, type FolderActivity,
+} from '@/lib/asset-library-view';
 import { AssetActionsMenu, buildAssetMenuActions } from '@/components/assets/AssetActionsMenu';
 import { AssetSelectionToolbar, AssetSelectionDock } from '@/components/assets/AssetSelectionActions';
 import { MediaTypeTabs } from '@/components/assets/MediaTypeTabs';
@@ -339,6 +346,9 @@ export default function AssetsPage() {
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [filter, setFilter] = useState<FilterType>('all');
   const [sort, setSort] = useState<SortKey>('newest');
+  // 2026-12-11 — shape filter (server-measured dimensions; an unmeasured file
+  // matches no shape). Combines with the type tabs and the search box.
+  const [orientation, setOrientation] = useState<OrientationFilter>('all');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [showUrlForm, setShowUrlForm] = useState(false);
@@ -476,6 +486,9 @@ export default function AssetsPage() {
 
   const encodeTarget = useEncodeTarget();
   const { uploads, setUploads, start: startUploads, retry: retryUpload, clear: clearUploads } = useLibraryUploads(encodeTarget);
+  // 2026-12-11 — a batch that all went through tidies itself away a few
+  // seconds later; one failure keeps the window (and its close button) up.
+  useUploadAutoDismiss(uploads, clearUploadJobs);
   // 2026-09-23 — videos still being optimized for screens: polled (visible
   // tab only) until they finish, then the list refetches once.
   const liveOptimization = useVideoOptimizationStatus(assets);
@@ -504,7 +517,7 @@ export default function AssetsPage() {
   // from a 50-row window, or an operator opens a folder full of files and is
   // told it is empty. Widen once, to the size this page always used to load.
   const needsFullScan =
-    currentFolderId !== null || filter !== 'all' || (!!debouncedSearch && !serverSearched);
+    currentFolderId !== null || filter !== 'all' || orientation !== 'all' || (!!debouncedSearch && !serverSearched);
   useEffect(() => {
     if (needsFullScan) setWindowSize((w) => (w < FULL_SCAN_TAKE ? FULL_SCAN_TAKE : w));
   }, [needsFullScan]);
@@ -523,7 +536,26 @@ export default function AssetsPage() {
 
   // Folder helpers
   const allFolders: any[] = useMemo(() => folders || [], [folders]);
-  const currentFolderChildren = allFolders.filter((f: any) => f.parentId === currentFolderId);
+  // 2026-12-11 — folders most recently opened or touched come first by
+  // default. "Touched" on the server = renamed, or content uploaded / moved
+  // in (the API bumps `updatedAt`); "opened" is this user's own, kept in
+  // this browser (localStorage, guarded — lib/asset-library-view.ts).
+  const [folderOrder, setFolderOrder] = useState<FolderOrder>('recent');
+  const [folderActivity, setFolderActivity] = useState<FolderActivity>({});
+  const activityUserId = useUIStore((s) => s.user?.id);
+  const activityTenantId = useUIStore((s) => s.user?.tenantId);
+  useEffect(() => {
+    setFolderActivity(readFolderActivity(activityUserId, activityTenantId));
+  }, [activityUserId, activityTenantId]);
+  const noteFolderActivity = useCallback((folderId: string | null) => {
+    if (!folderId) return;
+    setFolderActivity((prev) => recordFolderActivity(activityUserId, activityTenantId, folderId, prev));
+  }, [activityUserId, activityTenantId]);
+  useEffect(() => { noteFolderActivity(currentFolderId); }, [currentFolderId, noteFolderActivity]);
+  const currentFolderChildren = useMemo(
+    () => sortFolders(allFolders.filter((f: any) => f.parentId === currentFolderId), folderOrder, folderActivity),
+    [allFolders, currentFolderId, folderOrder, folderActivity],
+  );
   const currentFolder = currentFolderId ? allFolders.find((f: any) => f.id === currentFolderId) : null;
 
   // Build breadcrumb trail
@@ -609,6 +641,7 @@ export default function AssetsPage() {
   };
 
   const handleMoveAssetToFolder = async (assetId: string, folderId: string | null) => {
+    noteFolderActivity(folderId);
     await moveAsset.mutateAsync({ id: assetId, folderId });
   };
 
@@ -738,6 +771,7 @@ export default function AssetsPage() {
   // the old flat dropdown that stopped being usable past ~20 folders.
   const handleBulkMove = async (targetFolderId: string | null) => {
     if (selectedIds.length === 0) return;
+    noteFolderActivity(targetFolderId);
     await Promise.all(
       selectedIds.map((id) => moveAsset.mutateAsync({ id, folderId: targetFolderId }).catch((e) => clog.error('upload', 'Move failed', { id, msg: e?.message }))),
     );
@@ -782,7 +816,9 @@ export default function AssetsPage() {
 
   const handleFiles = (files: FileList | File[] | null, targetFolderIdOverride?: string | null) => {
     if (!files) return;
-    startUploads(Array.from(files), targetFolderIdOverride === undefined ? currentFolderId : targetFolderIdOverride);
+    const destination = targetFolderIdOverride === undefined ? currentFolderId : targetFolderIdOverride;
+    noteFolderActivity(destination);
+    startUploads(Array.from(files), destination);
   };
 
   const handleAddUrl = async () => {
@@ -852,6 +888,7 @@ export default function AssetsPage() {
   const filtered = useMemo(() => {
     const rows = folderAssets.filter((a: any) => {
       if (filter !== 'all' && getAssetType(a.mimeType) !== filter) return false;
+      if (!matchesOrientation(a, orientation)) return false;
       return matchesSearch(a);
     });
     const byName = (a: any) => (a.originalName || a.fileUrl || '').toLowerCase();
@@ -866,7 +903,7 @@ export default function AssetsPage() {
     else if (sort === 'smallest') sorted.sort((a, b) => bySize(a) - bySize(b));
     return sorted;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assets, currentFolderId, filter, sort, searchLower, folderNameById]);
+  }, [assets, currentFolderId, filter, orientation, sort, searchLower, folderNameById]);
 
   // Leaving the view a "Select all" was made in drops that selection too
   // (2026-10-04): it covers every matching file, including pages never loaded,
@@ -880,7 +917,7 @@ export default function AssetsPage() {
     if (allSelectedRef.current) setSelectedIds([]);
     setAllSelected(false);
     setSelectingAll(false);
-  }, [currentFolderId, filter, searchLower]);
+  }, [currentFolderId, filter, orientation, searchLower]);
 
   // ── Selection (2026-10-04: one pattern across the app — see
   // components/common/SelectionCheckbox.tsx) ────────────────────────────────
@@ -942,7 +979,7 @@ export default function AssetsPage() {
       for (;;) {
         const result = normalizeAssetList(await apiFetch(`/assets?take=1000&skip=${skip}`));
         for (const asset of result.assets) {
-          if ((currentFolderId === null || asset.folderId === currentFolderId) && (filter === 'all' || getAssetType(asset.mimeType) === filter) && matchesSearch(asset)) ids.add(asset.id);
+          if ((currentFolderId === null || asset.folderId === currentFolderId) && (filter === 'all' || getAssetType(asset.mimeType) === filter) && matchesOrientation(asset, orientation) && matchesSearch(asset)) ids.add(asset.id);
         }
         skip += result.assets.length;
         if (!result.assets.length || (result.total !== null ? skip >= result.total : result.assets.length < 1000)) break;
@@ -1224,7 +1261,7 @@ export default function AssetsPage() {
 
   // §10 — "Recent files" for the default Newest view; a neutral heading or
   // the active filter's label once anything is narrowing the list.
-  const narrowed = filter !== 'all' || !!search;
+  const narrowed = filter !== 'all' || orientation !== 'all' || !!search;
   const filesHeading =
     filter !== 'all'
       ? t(`assetsLib.filter${filter.charAt(0).toUpperCase() + filter.slice(1)}` as any)
@@ -1246,6 +1283,23 @@ export default function AssetsPage() {
   const folderCount = allFolders.length;
   const showFolderSection = currentFolderChildren.length > 0;
   const visibleFolders = showAllFolders ? currentFolderChildren : currentFolderChildren.slice(0, FOLDERS_PREVIEW_LIMIT);
+
+  // The shape filter, beside Sort: one native select (phone-friendly, no new chrome).
+  const renderOrientation = (mobile: boolean) => (
+    <select
+      value={orientation}
+      onChange={(e) => setOrientation(e.target.value as OrientationFilter)}
+      aria-label={t('assetsLibV2.orientation')}
+      data-testid="orientation-filter"
+      className={mobile
+        ? 'min-h-11 max-w-[7.5rem] bg-transparent border-0 px-1 text-sm font-semibold text-slate-700 outline-none'
+        : 'bg-transparent border-0 py-1 pr-1 text-xs font-semibold text-slate-800 outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-indigo-500 rounded'}
+    >
+      {ORIENTATION_FILTERS.map((k) => (
+        <option key={k} value={k}>{t(`assetsLibV2.orientation${k.charAt(0).toUpperCase() + k.slice(1)}` as never)}</option>
+      ))}
+    </select>
+  );
 
   // ONE search box, placed by width: its own row on a phone, inside the
   // toolbar row on desktop. Rendering both (CSS-hidden) duplicated the control
@@ -1491,6 +1545,17 @@ export default function AssetsPage() {
             <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">{t('assetsLib.uploads')}</span>
             <button onClick={() => setUploads(p => p.filter(u => u.phase === 'uploading' || u.phase === 'processing' || u.phase === 'idle'))} className="text-[11px] text-indigo-700 hover:text-indigo-900 font-bold">{t('assetsLib.clearDone')}</button>
             <button type="button" onClick={clearUploads} className="min-h-11 text-[11px] font-bold text-slate-600">{t('assetsLib.clearFiles')}</button>
+            {uploadsSettled(uploads) && (
+              <button
+                type="button"
+                onClick={clearUploads}
+                aria-label={t('assetsLibV2.closeUploads')}
+                data-testid="upload-queue-close"
+                className="min-h-11 min-w-11 -mr-2 flex items-center justify-center text-slate-500 hover:text-slate-800"
+              >
+                <X className="w-4 h-4" aria-hidden />
+              </button>
+            )}
           </div>
           <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto" aria-live="polite">
             {uploads.map(u => {
@@ -1611,6 +1676,7 @@ export default function AssetsPage() {
         >
           {isMobile && <div className="flex gap-2 items-center">
             {renderSearch(true)}
+            {renderOrientation(true)}
             <select
               value={sort}
               onChange={(e) => setSort(e.target.value as SortKey)}
@@ -1649,6 +1715,7 @@ export default function AssetsPage() {
                   <MediaTypeTabs value={filter} onChange={setFilter} counts={typeCounts} showCounts={allLoaded} />
                 </div>
                 {!isMobile && renderSearch(false)}
+                {!isMobile && renderOrientation(false)}
                 {!isMobile && <label className="flex items-center gap-1 text-xs text-slate-500 shrink-0">
                   <span>{t('assetsLibV2.sort')}:</span>
                   <select
@@ -1767,6 +1834,17 @@ export default function AssetsPage() {
             <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
               {t('assetsLib.folders')} <span className="text-slate-400 font-semibold">{currentFolderChildren.length}</span>
             </h2>
+            <select
+              value={folderOrder}
+              onChange={(e) => setFolderOrder(e.target.value as FolderOrder)}
+              aria-label={t('assetsLibV2.folderOrder')}
+              data-testid="folder-order"
+              className="ml-auto mr-3 min-h-11 sm:min-h-0 bg-transparent border-0 py-1 pr-1 text-xs font-semibold text-slate-700 outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
+            >
+              {FOLDER_ORDERS.map((k) => (
+                <option key={k} value={k}>{t(`assetsLibV2.folderOrder${k.charAt(0).toUpperCase() + k.slice(1)}` as never)}</option>
+              ))}
+            </select>
             {currentFolderChildren.length > FOLDERS_PREVIEW_LIMIT && (
               <button
                 onClick={() => setShowAllFolders(v => !v)}
@@ -1939,13 +2017,13 @@ export default function AssetsPage() {
       ) : filtered.length === 0 ? (
         <EmptyState
           searching={!!search}
-          filtered={filter !== 'all'}
+          filtered={filter !== 'all' || orientation !== 'all'}
           inFolder={!!currentFolderId}
           allLoaded={allLoaded}
           loadedCount={assets.length}
           onUpload={openUploadPicker}
           onAddUrl={() => setShowUrlForm(true)}
-          onClearFilters={() => { setSearch(''); setFilter('all'); }}
+          onClearFilters={() => { setSearch(''); setFilter('all'); setOrientation('all'); }}
           onLoadMore={() => setWindowSize((w) => w + FULL_SCAN_TAKE)}
           disabled={isViewer}
         />
@@ -2021,18 +2099,16 @@ export default function AssetsPage() {
                     ) : a.mimeType === 'text/html' && a.fileUrl ? (
                       <WebsitePreviewThumb url={a.fileUrl} name={name} className="w-full h-full" />
                     ) : thumb ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
+                      // A failed load retries a few times and then falls back
+                      // to the type icon, and a NEW url is a fresh attempt —
+                      // it used to hide the node for good, so a tile that
+                      // first saw a pre-optimization URL mid-upload stayed
+                      // blank until a remount (2026-12-11, AssetThumbImage).
+                      <AssetThumbImage
                         src={thumb}
-                        alt=""
                         loading="lazy"
-                        decoding="async"
                         className="w-full h-full object-contain"
-                        // mshots sometimes returns an image that fails to
-                        // decode on a brand-new URL (the service hasn't
-                        // generated the shot yet). Fall back to the type icon
-                        // so the tile never renders broken (§11).
-                        onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+                        fallback={typeIcon(a.mimeType, 'w-8 h-8')}
                       />
                     ) : isPdf(a) ? (
                       // PDF tile: a real first-page preview, mounted once the
@@ -2156,8 +2232,7 @@ export default function AssetsPage() {
                           ) : a.mimeType === 'text/html' && a.fileUrl ? (
                             <WebsitePreviewThumb url={a.fileUrl} name={name} className="w-full h-full" />
                           ) : thumb ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={thumb} alt="" className="w-full h-full object-cover" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
+                            <AssetThumbImage src={thumb} className="w-full h-full object-cover" fallback={typeIcon(a.mimeType)} />
                           ) : typeIcon(a.mimeType)}
                         </span>
                         <span className="min-w-0">

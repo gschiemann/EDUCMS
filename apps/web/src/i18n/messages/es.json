@@ -3824,7 +3824,18 @@
     "createPlaylist": "Crear lista",
     "move": "Mover",
     "moveToFolder": "Mover a carpeta",
-    "clearSelection": "Borrar selección"
+    "clearSelection": "Borrar selección",
+    "closeUploads": "Cerrar cargas",
+    "orientation": "Forma",
+    "orientationAll": "Cualquier forma",
+    "orientationLandscape": "Horizontal",
+    "orientationPortrait": "Vertical",
+    "orientationSquare": "Cuadrada",
+    "folderOrder": "Orden de carpetas",
+    "folderOrderRecent": "Usadas recientemente",
+    "folderOrderNameAsc": "Nombre A–Z",
+    "folderOrderNameDesc": "Nombre Z–A",
+    "folderOrderNewest": "Creadas más recientemente"
   },
   "assetsLib": {
     "uploadFiles": "Subir archivos",

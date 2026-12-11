@@ -3824,7 +3824,18 @@
     "createPlaylist": "Create playlist",
     "move": "Move",
     "moveToFolder": "Move to folder",
-    "clearSelection": "Clear selection"
+    "clearSelection": "Clear selection",
+    "closeUploads": "Close uploads",
+    "orientation": "Shape",
+    "orientationAll": "Any shape",
+    "orientationLandscape": "Landscape",
+    "orientationPortrait": "Portrait",
+    "orientationSquare": "Square",
+    "folderOrder": "Folder order",
+    "folderOrderRecent": "Recently used",
+    "folderOrderNameAsc": "Name A–Z",
+    "folderOrderNameDesc": "Name Z–A",
+    "folderOrderNewest": "Newest created"
   },
   "assetsLib": {
     "uploadFiles": "Upload files",
