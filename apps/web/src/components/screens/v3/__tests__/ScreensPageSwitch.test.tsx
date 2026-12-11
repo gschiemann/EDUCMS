@@ -203,6 +203,21 @@ describe('pair, then come back', () => {
     expect(mockGoBack).toHaveBeenCalledWith('/demo/playlists/p1?addScreens=1');
   });
 
+  it('does not open the pair dialog for a role that cannot pair; offers only the way back', () => {
+    installStorage('v3');
+    const was = mockRole;
+    mockRole = 'CONTRIBUTOR';
+    try {
+      window.history.replaceState(null, '', `/demo/screens?pair=1&returnTo=${encodeURIComponent('/demo/playlists/p1?addScreens=1')}`);
+      render(<ScreensPage />);
+      expect(rtl.queryByRole('dialog')).toBeNull();
+      expect(rtl.getByText(/only an admin can pair a screen/i)).toBeInTheDocument();
+      expect(rtl.getByRole('link', { name: /^go back$/i })).toHaveAttribute('href', '/demo/playlists/p1?addScreens=1');
+    } finally {
+      mockRole = was;
+    }
+  });
+
   it('ignores a way back that leaves this location', () => {
     installStorage('v3');
     window.history.replaceState(null, '', `/demo/screens?pair=1&returnTo=${encodeURIComponent('https://evil.example/demo/')}`);

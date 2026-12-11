@@ -9,7 +9,7 @@
 import { ArrowLeft } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
-export function PairReturnBanner({ returnTo }: { returnTo: string }) {
+export function PairReturnBanner({ returnTo, canPair = true }: { returnTo: string; canPair?: boolean }) {
   const t = useTranslations('touchBuild');
   return (
     <div
@@ -21,10 +21,10 @@ export function PairReturnBanner({ returnTo }: { returnTo: string }) {
         background: 'color-mix(in srgb, var(--brand-primary, #4f46e5) 6%, white)',
       }}
     >
-      <span className="min-w-0 flex-1 text-slate-700">{t('pairReturnBody')}</span>
+      <span className="min-w-0 flex-1 text-slate-700">{canPair ? t('pairReturnBody') : t('pairReturnNoRole')}</span>
       <a href={returnTo} className="inline-flex items-center gap-1 font-bold" style={{ color: 'var(--brand-primary, #4f46e5)' }}>
         <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden />
-        {t('pairReturnBack')}
+        {canPair ? t('pairReturnBack') : t('pairReturnBackOnly')}
       </a>
     </div>
   );

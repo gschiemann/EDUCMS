@@ -9484,7 +9484,9 @@
     "hotspotsHelp": "Each pin sits at an x / y position (0–100% of the map). A tap can also show a widget you hid on this template, such as directions.",
     "arrowKeyHint": "Tip: the arrow keys move the selected widget. Hold Shift for bigger steps, Alt for smaller ones.",
     "pairReturnBody": "Pair your screen here. Once it is paired, we take you back to finish putting your template on it.",
-    "pairReturnBack": "Back without pairing"
+    "pairReturnBack": "Back without pairing",
+    "pairReturnNoRole": "Only an admin can pair a screen here. Ask one to pair it, then put your template on it.",
+    "pairReturnBackOnly": "Go back"
   },
   "pairPhone": {
     "title": "Pair a Screen",

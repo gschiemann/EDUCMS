@@ -9484,7 +9484,9 @@
     "hotspotsHelp": "Cada marcador se sitúa en una posición x / y (0–100 % del mapa). Un toque también puede mostrar un widget que ocultaste en esta plantilla, como unas indicaciones.",
     "arrowKeyHint": "Consejo: las teclas de flecha mueven el widget seleccionado. Mantén Mayús para pasos más grandes y Alt para pasos más pequeños.",
     "pairReturnBody": "Vincula tu pantalla aquí. En cuanto esté vinculada, te llevamos de vuelta para terminar de poner tu plantilla en ella.",
-    "pairReturnBack": "Volver sin vincular"
+    "pairReturnBack": "Volver sin vincular",
+    "pairReturnNoRole": "Solo un administrador puede vincular una pantalla aquí. Pídale que la vincule y luego ponga su plantilla en ella.",
+    "pairReturnBackOnly": "Volver"
   },
   "pairPhone": {
     "title": "Vincular una pantalla",

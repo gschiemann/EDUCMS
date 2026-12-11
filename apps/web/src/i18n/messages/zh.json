@@ -9484,7 +9484,9 @@
     "hotspotsHelp": "每个图钉位于一个 x / y 位置（地图的 0–100%）。点按还可以显示您在此模板中隐藏的小组件，例如路线说明。",
     "arrowKeyHint": "提示：方向键可移动选中的小组件。按住 Shift 移动更多，按住 Alt 移动更少。",
     "pairReturnBody": "请在此配对您的屏幕。配对完成后，我们会带您返回，完成将模板放到屏幕上的操作。",
-    "pairReturnBack": "不配对直接返回"
+    "pairReturnBack": "不配对直接返回",
+    "pairReturnNoRole": "只有管理员可以在这里配对屏幕。请管理员配对后，再把模板放到屏幕上。",
+    "pairReturnBackOnly": "返回"
   },
   "pairPhone": {
     "title": "配对屏幕",
