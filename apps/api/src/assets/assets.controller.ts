@@ -504,6 +504,31 @@ export class AssetsController {
   }
 
   /**
+   * 2026-12-11 — the Media Library lists folders most recently touched first,
+   * and "touched" includes content arriving: an upload into a folder, or a
+   * file moved in, bumps that folder's `updatedAt` (a rename already does).
+   * No schema change — the column exists. Tenant-scoped, and best-effort: a
+   * failed bump never fails the upload or the move. `AssetFolder` is not a
+   * manifest-fed model, so this does not touch the screens' manifest cache.
+   */
+  private async touchFolder(
+    tenantId: string,
+    folderId: string | null | undefined,
+  ): Promise<void> {
+    if (!folderId) return;
+    try {
+      await this.prisma.client.assetFolder.updateMany({
+        where: { id: folderId, tenantId },
+        data: { updatedAt: new Date() },
+      });
+    } catch (e: unknown) {
+      this.logger.warn(
+        `[assets] folder touch failed for ${folderId}: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  }
+
+  /**
    * Role-gated initial asset status. CONTRIBUTOR uploads must pass
    * through the review queue before content can be scheduled; admins
    * are trusted and auto-publish.
@@ -1662,6 +1687,7 @@ export class AssetsController {
       },
     });
     await this.auditUpload(req, asset);
+    await this.touchFolder(req.user.tenantId, asset.folderId);
     if (pdfPagesRecord) this.kickOffPdfPages(asset.id, req.user.tenantId);
 
     // SUPABASE EGRESS / QUALITY FIX (2026-05-23, tightened 2026-05-27 P0-5).
@@ -2016,6 +2042,7 @@ export class AssetsController {
       },
     });
     await this.auditUpload(req, asset);
+    await this.touchFolder(req.user.tenantId, asset.folderId);
     // 2026-10-05 — a PDF's pages, rendered after this request answers.
     if (multipartPdfPages) this.kickOffPdfPages(asset.id, req.user.tenantId);
 
@@ -2801,6 +2828,7 @@ export class AssetsController {
       },
     });
     await this.auditUpload(req, asset);
+    await this.touchFolder(req.user.tenantId, asset.folderId);
 
     if (asset.status === 'PENDING_APPROVAL') {
       this.notifyAdminsOfPendingReview(req.user.tenantId, asset);
@@ -2980,10 +3008,12 @@ export class AssetsController {
       if (!folder) throw new HttpException({ code: 'ASSET_FOLDER_NOT_FOUND', message: 'Folder not found' }, HttpStatus.NOT_FOUND);
     }
 
-    return this.prisma.client.asset.update({
+    const moved = await this.prisma.client.asset.update({
       where: { id, tenantId: req.user.tenantId },
       data: { folderId: body.folderId },
     });
+    if (body.folderId && body.folderId !== asset.folderId) await this.touchFolder(req.user.tenantId, body.folderId);
+    return moved;
   }
 
   // ─── Folder CRUD ───────────────────────────────────────

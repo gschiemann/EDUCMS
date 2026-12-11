@@ -426,8 +426,8 @@ export class BrandingController {
       where: { tenantId },
       create: {
         tenantId,
-        displayName: body.displayName ?? null,
-        tagline: body.tagline ?? null,
+        displayName: identityText(body.displayName),
+        tagline: identityText(body.tagline),
         logoUrl,
         logoSvgInline,
         faviconUrl,
@@ -444,8 +444,8 @@ export class BrandingController {
         rawSnapshot: (body.rawSnapshot ?? undefined) as any,
       },
       update: {
-        displayName: body.displayName ?? null,
-        tagline: body.tagline ?? null,
+        displayName: identityText(body.displayName),
+        tagline: identityText(body.tagline),
         logoUrl: logoUrl ?? undefined,
         // A NEW logo replaces the inline SVG too: a raster pick has none (null),
         // and `?? undefined` used to leave the PREVIOUS brand's SVG on the row
@@ -556,10 +556,10 @@ export class BrandingController {
       fontBody: sanitizeFontFamilyName(body.fonts?.body?.googleFont ?? body.fonts?.body?.family ?? null),
       fontHeadingUrl: body.fontsCssUrl ?? null,
       fontBodyUrl: body.fontsCssUrl ?? null,
-      displayName: body.displayName ?? null,
+      displayName: identityText(body.displayName),
       // The detected tagline: the editor stamps it onto the canvas, so the
       // snapshot must carry it or the next rebrand reads it as hand-typed.
-      tagline: body.tagline ?? null,
+      tagline: identityText(body.tagline),
       sourceUrl: body.sourceUrl ?? null,
       scrapedAt: body.scrapedAt ? new Date(body.scrapedAt).toISOString() : new Date().toISOString(),
     };
@@ -863,8 +863,8 @@ export class BrandingController {
       where: { tenantId },
       create: {
         tenantId,
-        displayName: body.displayName || null,
-        tagline: body.tagline || null,
+        displayName: identityText(body.displayName),
+        tagline: identityText(body.tagline),
         logoUrl,
         palette: palette as any,
         appearanceMode: appearanceMode ?? null,
@@ -872,8 +872,8 @@ export class BrandingController {
         scrapedAt: new Date(),
       },
       update: {
-        displayName: body.displayName ?? undefined,
-        tagline: body.tagline ?? undefined,
+        displayName: identityPatch(body.displayName),
+        tagline: identityPatch(body.tagline),
         ...(logoUrl ? { logoUrl } : {}),
         palette: palette as any,
         // `undefined` leaves the stored value untouched — the wizard's
@@ -1663,6 +1663,21 @@ function looksLikeImage(buf: Buffer, contentType?: string | null): boolean {
 
 // Shape of the /adopt body — deliberately loose; the client passes back
 // the same preview it received, possibly with user overrides.
+/**
+ * The organisation name / tagline as stored. An EMPTY string is the
+ * operator's choice of none ("no tagline on my screens", owner 2026-12-11)
+ * and is kept as '' so the rebrand can tell it from null, which means "never
+ * set" (brand-identity.ts identityFromBrand). Trimmed; never required.
+ */
+export function identityText(v: unknown): string | null {
+  return typeof v === 'string' ? v.trim() : null;
+}
+
+/** The same for a partial update: `undefined` (not in the request) leaves the stored value alone. */
+export function identityPatch(v: unknown): string | null | undefined {
+  return v === undefined ? undefined : identityText(v);
+}
+
 type AdoptBody = Partial<BrandingPreview> & {
   logoOverride?: { url?: string; svgInline?: string };
   /** Operator-uploaded logo (data:image/...;base64,...). Wins over any

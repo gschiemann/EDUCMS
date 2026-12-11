@@ -113,6 +113,10 @@ import {
   usePublishToFleet,
 } from '@/hooks/use-api';
 import { WizardMediaUpload } from '@/components/playlists/WizardMediaUpload';
+import {
+  DEFAULT_IMAGE_TRANSITION, TRANSITION_LABEL_KEY, WIZARD_TRANSITIONS, isWizardTransition, itemTransitionToSave, takesTransition,
+  type WizardTransition,
+} from '@/components/playlists/wizardTransitions';
 import type { CompletedAsset } from '@/lib/direct-upload';
 import { LocationFilter } from '@/components/screens/LocationFilter';
 // 2026-09-16 — double-sided displays. The API models one face as one Screen
@@ -502,8 +506,12 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
   // of { assetId, durationMs }. A derived Set drives the picker's
   // selection check; the array drives the new "Selected media" panel
   // below the picker grid (reorder + duration controls + remove).
-  type WizardItem = { assetId: string; durationMs: number };
+  //
+  // 2026-12-11 — `transitionType` is a per-image OVERRIDE of the playlist's
+  // "Image transition" default (wizardTransitions.ts); undefined = follow it.
+  type WizardItem = { assetId: string; durationMs: number; transitionType?: WizardTransition };
   const [selectedAssetItems, setSelectedAssetItems] = useState<WizardItem[]>([]);
+  const [imageTransition, setImageTransition] = useState<WizardTransition>(DEFAULT_IMAGE_TRANSITION);
   const selectedAssetIds = useMemo(
     () => new Set(selectedAssetItems.map((i) => i.assetId)),
     [selectedAssetItems],
@@ -573,6 +581,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
   const tc = useTranslations('companyPublish');
   // The "one screen, two playlists" question, in the operator's language.
   const tConflict = useTranslations('playlistConflict');
+  const tPl = useTranslations('playlistsPage');
   const fleetQuery = useFleetOperations({ enabled: open && canPublishCompany });
   const publishToFleet = usePublishToFleet();
   // Never reuse a previous tenant's cached company payload during a switch.
@@ -635,6 +644,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
     setName('');
     setKind(null);
     setSelectedAssetItems([]);
+    setImageTransition(DEFAULT_IMAGE_TRANSITION);
     setUploadedAssets([]);
     setUploadBusy(false);
     setSelectedTemplateId(null);
@@ -1197,11 +1207,18 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
       //     it because a follow-up setting did not stick would be the worse
       //     outcome. A sync that silently failed is recoverable in one click
       //     from the playlist's Screens tab; a discarded playlist is not.
-      if (syncPlayback && !fleetPublish) {
+      //
+      //     2026-12-11 — but never SILENTLY. This used to end at console.error,
+      //     so an operator who ticked the switch and hit a 403 / 5xx saw a
+      //     playlist with sync off and every reason to think he had forgotten
+      //     to tick it. The failure is now said, once the rest is saved.
+      let syncDidNotSave = false;
+      if (syncPlayback && !fleetPublish && !isContributor) {
         try {
           await setPlaylistSync.mutateAsync({ id: playlistId, sync: true });
         } catch (e) {
           console.error('[wizard] keep-screens-in-sync did not save:', e);
+          syncDidNotSave = true;
         }
       }
 
@@ -1225,7 +1242,10 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
             daysOfWeek: null,
             timeStart: null,
             timeEnd: null,
-            transitionType: null,
+            // Images: the row's own choice, else the playlist's "Image
+            // transition". Video and audio: null, as before — the player
+            // never transitions a normal-playlist video (wizardTransitions.ts).
+            transitionType: itemTransitionToSave(a?.mimeType, sel.transitionType, imageTransition),
             muted: a?.mimeType?.startsWith('video/') ? true : true,
           };
         });
@@ -1398,6 +1418,14 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
         } catch (usbErr) {
           await appAlert({ title: tUsb('destinationTitle'), message: usbFailureLabel(tUsb, usbErr), tone: 'danger' });
         }
+      }
+
+      if (syncDidNotSave) {
+        await appAlert({
+          title: tPl('syncNotSavedTitle'),
+          message: tPl('syncNotSaved', { name: created.name || name.trim() }),
+          tone: 'warn',
+        });
       }
 
       // 5. Hand the operator back to the dashboard with the new playlist
@@ -1681,7 +1709,10 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
               screens dialog's picker, where there is no new playlist to sync.
               Only offered once at least one screen is picked: syncing nothing
               is a setting with no subject. */}
-          {step === 3 && !fleetPublish && selectedScreenIds.size + selectedGroupIds.size > 0 && (
+          {/* Not offered to an Editor (CONTRIBUTOR), 2026-12-11: PUT
+              /playlists/:id/sync is admin-only, so the switch could only ever
+              be refused — the admin who approves the draft turns it on. */}
+          {step === 3 && !fleetPublish && !isContributor && selectedScreenIds.size + selectedGroupIds.size > 0 && (
             <div className="mt-4 rounded-xl border border-slate-200 p-3.5 flex items-start justify-between gap-4">
               <div className="min-w-0">
                 <p className="text-sm font-bold text-slate-800">Keep screens in sync</p>
@@ -1800,6 +1831,16 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
             onRemove={removeAssetItem}
             onDuration={setAssetDuration}
             onSetAll={setAllDurations}
+            imageTransition={imageTransition}
+            onImageTransition={(value) => {
+              // The default applies to EVERY image, like "Set all": a row's
+              // own pick is cleared so the list never disagrees with the menu
+              // the operator just changed. A row can be changed again after.
+              setImageTransition(value);
+              setSelectedAssetItems((prev) => prev.map((i) => ({ assetId: i.assetId, durationMs: i.durationMs })));
+            }}
+            onItemTransition={(assetId, value) =>
+              setSelectedAssetItems((prev) => prev.map((i) => (i.assetId === assetId ? { ...i, transitionType: value } : i)))}
           />
         )}
 
@@ -2290,13 +2331,20 @@ export function SelectedMediaDrawer({
   onRemove,
   onDuration,
   onSetAll,
+  imageTransition = DEFAULT_IMAGE_TRANSITION,
+  onImageTransition,
+  onItemTransition,
 }: {
-  items: Array<{ assetId: string; durationMs: number }>;
+  items: Array<{ assetId: string; durationMs: number; transitionType?: WizardTransition }>;
   allAssets: any[];
   onReorder: (event: DragEndEvent) => void;
   onRemove: (assetId: string) => void;
   onDuration: (assetId: string, seconds: number) => void;
   onSetAll: (seconds: number) => void;
+  /** The playlist's default for images (2026-12-11). Omitted → no transition controls. */
+  imageTransition?: WizardTransition;
+  onImageTransition?: (value: WizardTransition) => void;
+  onItemTransition?: (assetId: string, value: WizardTransition) => void;
 }) {
   // Bulk-set input state. Default 10 (image default); operator can
   // type any value 1-600 then hit Apply.
@@ -2311,6 +2359,13 @@ export function SelectedMediaDrawer({
     return r.seconds;
   };
   const onRowDuration = (assetId: string, raw: number) => onDuration(assetId, noteClamp(raw));
+  // The transition menu is offered only when at least one picked item is a
+  // still slide — a videos-only playlist has nothing it would apply to.
+  const anyStill = items.some((sel) => {
+    const a = (allAssets as Array<{ id?: string; mimeType?: string }>).find((x) => x.id === sel.assetId);
+    return !!a && takesTransition(a.mimeType);
+  });
+  const showTransitions = !!onImageTransition && !!onItemTransition && anyStill;
 
   // Sensors mirror the main editor (page.tsx:1069). 2026-05-29 — this used
   // to be a single PointerSensor, which on iOS loses the race against
@@ -2377,6 +2432,23 @@ export function SelectedMediaDrawer({
         </div>
       </div>
 
+      {showTransitions && (
+        <div className="flex items-center gap-2 mb-2 flex-wrap" data-testid="wizard-image-transition">
+          <label htmlFor="wizard-image-transition" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+            {tDur('imageTransition')}
+          </label>
+          <select
+            id="wizard-image-transition"
+            value={imageTransition}
+            onChange={(e) => { if (isWizardTransition(e.target.value)) onImageTransition!(e.target.value); }}
+            className="min-h-9 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-md px-2 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-300"
+          >
+            {WIZARD_TRANSITIONS.map((k) => <option key={k} value={k}>{tDur(TRANSITION_LABEL_KEY[k])}</option>)}
+          </select>
+          <span className="text-[11px] text-slate-500 leading-snug min-w-0 flex-1">{tDur('imageTransitionHelp')}</span>
+        </div>
+      )}
+
       {clampNote && (
         <p role="status" data-testid="duration-clamp-note" className="mb-1.5 text-[11px] font-semibold text-amber-700">
           {clampNote}
@@ -2400,6 +2472,9 @@ export function SelectedMediaDrawer({
                   onDuration={onRowDuration}
                   onRemove={onRemove}
                   onPreview={() => setPreviewId(a.id)}
+                  slideTransition={showTransitions && takesTransition(a.mimeType)
+                    ? { value: sel.transitionType ?? imageTransition, onChange: (v) => onItemTransition!(sel.assetId, v) }
+                    : undefined}
                 />
               );
             })}
@@ -2432,6 +2507,7 @@ function SortableMediaRow({
   onDuration,
   onRemove,
   onPreview,
+  slideTransition,
 }: {
   index: number;
   item: { assetId: string; durationMs: number };
@@ -2439,7 +2515,10 @@ function SortableMediaRow({
   onDuration: (assetId: string, seconds: number) => void;
   onRemove: (assetId: string) => void;
   onPreview: () => void;
+  /** Still slides only; never passed for a video or audio row. */
+  slideTransition?: { value: WizardTransition; onChange: (value: WizardTransition) => void };
 }) {
+  const tRow = useTranslations('playlistsPage');
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: item.assetId,
   });
@@ -2511,6 +2590,19 @@ function SortableMediaRow({
         </div>
         {/* 2026-10-05 — screens skip a video that is converting / can't play. */}
         <ScreenReadinessPill asset={asset} className="mt-0.5" />
+        {/* 2026-12-11 — this slide's transition: the playlist's "Image
+            transition" unless changed here. Under the name so it fits the
+            row on a phone. Never rendered for video or audio. */}
+        {slideTransition && (
+          <select
+            value={slideTransition.value}
+            onChange={(e) => { if (isWizardTransition(e.target.value)) slideTransition.onChange(e.target.value); }}
+            aria-label={tRow('itemTransitionAria', { name: asset.originalName || asset.title || 'item' })}
+            className="mt-0.5 max-w-full text-[11px] font-medium text-slate-600 bg-white border border-slate-200 rounded px-1 py-0.5 focus:outline-none focus:ring-2 focus:ring-indigo-300"
+          >
+            {WIZARD_TRANSITIONS.map((k) => <option key={k} value={k}>{tRow(TRANSITION_LABEL_KEY[k])}</option>)}
+          </select>
+        )}
       </div>
       <div className="flex items-center mr-1">
         {isAV ? (

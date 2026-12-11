@@ -71,7 +71,9 @@ import { API_URL } from '@/lib/api-url';
 // passwordless path it still keeps switch it on for their own tests.
 let mockPasswordlessPasskey = false;
 jest.mock('@/lib/passkey-sign-in-mode', () => ({
-  get PASSWORDLESS_PASSKEY_SIGN_IN() { return mockPasswordlessPasskey; },
+  get PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS() { return mockPasswordlessPasskey; },
+  // As shipped. The passkey step it adds is covered by passkey-first-step.test.tsx.
+  PASSKEY_FIRST_ON_KNOWN_DEVICE: true,
 }));
 const withPasswordlessPasskey = () => {
   beforeEach(() => { mockPasswordlessPasskey = true; });
@@ -132,6 +134,22 @@ async function continueWith(email: string) {
     fireEvent.click(screen.getByRole('button', { name: /^Continue$/ }));
   });
 }
+
+// A finished sign-in records its "Keep me signed in" choice in the background
+// (`completeLogin` → `rememberKeepSignedInChoice`, a WebCrypto digest, not
+// awaited — the page is leaving). Under a loaded run that write could land in
+// the NEXT test, after it seeded KEEP_KEY, and remove the handle it seeded:
+// "…and keeps the account signed in when it last chose that" then saw
+// rememberMe: false (seen 2026-12-11, about one run in two under memory
+// pressure). Drain it before the next test starts.
+afterEach(async () => {
+  await act(async () => {
+    for (let i = 0; i < 3; i += 1) {
+      await webcrypto.subtle.digest('SHA-256', new Uint8Array(1));
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  });
+});
 
 beforeEach(() => {
   search = '';

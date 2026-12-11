@@ -146,6 +146,22 @@ async function toSecondStep() {
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Sign in$/i })); });
 }
 
+/**
+ * On a device that remembers a passkey for the address, step 2 is the
+ * PASSKEY step (2026-12-11, lib/passkey-sign-in-mode.ts). These tests are
+ * about the second-factor step behind the password, so they take "Use your
+ * password instead" first.
+ */
+async function toSecondStepOnKnownDevice() {
+  await act(async () => { render(<LoginPage />); });
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: EMAIL } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Continue$/i })); });
+  expect(await screen.findByTestId('sign-in-step-passkey')).toBeInTheDocument();
+  await tap('Use your password instead');
+  fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'hunter2hunter2' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Sign in$/i })); });
+}
+
 /** "Set up a passkey on this iPhone" → the code arrives → typed → Continue. */
 async function setUpThroughTheCode() {
   await tap('Set up a passkey on this iPhone');
@@ -447,11 +463,14 @@ describe('per device: once this iPhone holds a passkey, only "Use your passkey"'
     await tap('Turn on Face ID or Touch ID');
     await waitFor(() => { expect(navigatedTo()).toContain(DEST); });
 
-    // Later, on the same phone: a new visit to the sign-in page.
+    // Later, on the same phone: a new visit to the sign-in page. Step 2 is
+    // now the passkey step itself (the owner, 2026-12-11); behind its
+    // "Use your password instead", the second-factor step offers only
+    // "Use your passkey".
     cleanup();
     useUIStore.setState({ token: null, user: null });
     mockFetchByPath(SETUP_ROUTES());
-    await toSecondStep();
+    await toSecondStepOnKnownDevice();
     expect(await screen.findByRole('button', { name: 'Use your passkey' })).toBeInTheDocument();
     expect(screen.getByText('Use your passkey to finish signing in.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Set up a passkey/ })).not.toBeInTheDocument();
@@ -470,7 +489,7 @@ describe('per device: once this iPhone holds a passkey, only "Use your passkey"'
     await rememberPasskeyOnDevice(EMAIL);
     mockFetchByPath(SETUP_ROUTES());
     startAuthentication.mockRejectedValue(domError('NotAllowedError'));
-    await toSecondStep();
+    await toSecondStepOnKnownDevice();
     const use = await screen.findByRole('button', { name: 'Use your passkey' });
     expect(screen.queryByRole('button', { name: /Set up a passkey/ })).not.toBeInTheDocument();
     await act(async () => { fireEvent.click(use); });
