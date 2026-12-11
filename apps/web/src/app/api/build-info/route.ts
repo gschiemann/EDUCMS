@@ -50,12 +50,22 @@ export async function GET(request: Request) {
       current.searchParams.get('playerPolicy') !== 'idle';
   } catch { /* No player referrer: preserve the public diagnostic response. */ }
 
+  // When each recent build was REPLACED (scripts/build-info.cjs, 2026-12-11),
+  // so the Screens page can tell an update that is still waiting for its
+  // off-hours window from a screen that missed it. A few KB, so only for a
+  // caller that asks — the dashboard, once per mount. A screen's 15-minute
+  // check never sends `history=1` and never pays for it.
+  let wantsHistory = false;
+  try { wantsHistory = new URL(request.url).searchParams.get('history') === '1'; } catch { /* no */ }
+
   return NextResponse.json({
     sha: legacyPlayer ? null : shortSha,
     shaFull: sha,
     bundleId: legacyPlayer ? null : bundleId,
     playerActivation: 'idle-or-operator',
     builtAt: process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_DATE || null,
+    ...(wantsHistory ? { bundleHistory: process.env.NEXT_PUBLIC_BUNDLE_HISTORY || null } : {}),
+    ...(wantsHistory ? { bundleHistory: process.env.NEXT_PUBLIC_BUNDLE_HISTORY || null } : {}),
     // Diagnostic timestamp only; no player compares clocks against it.
     ts: new Date().toISOString(),
   }, { headers: { 'Cache-Control': 'private, no-store' } });

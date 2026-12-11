@@ -145,6 +145,7 @@ import {
   isBundleUpdateRecord,
   parseDisplayWindows,
   parseUpdateAppliedRecord,
+  readPendingSince,
   resolveUpdateZone,
   type UpdateBoundary,
   type UpdateEvidenceReport,
@@ -3812,6 +3813,8 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   // and by the item-boundary hook in `advanceSlide` / the heartbeat.
   const pendingUpdateRef = useRef<{
     mine: string; theirs: string; by: 'bundleId' | 'sha'; detectedAt: number;
+    /** When THIS bundle first saw a newer one (persisted; offHoursUpdate.readPendingSince). */
+    pendingSince: number;
     prepared: boolean; prepareAttempts: number; preparing: boolean; boundaryArmedAt: number;
   } | null>(null);
   // Set when the window is open and the screen is waiting for the next item
@@ -9877,6 +9880,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
         syncActive: syncActiveRef.current,
         evidence: ev,
         hasItemBoundary: sortedItemsRef.current.length > 1,
+        pendingSinceMs: p.pendingSince,
       });
       return { decision, zone };
     };
@@ -10015,8 +10019,10 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
         );
         const p = pendingUpdateRef.current;
         if (!p || p.theirs !== theirs) {
+          let pendingSince = Date.now();
+          try { pendingSince = readPendingSince(window.localStorage, mine, pendingSince); } catch { /* storage blocked — this sighting */ }
           pendingUpdateRef.current = {
-            mine, theirs, by: useBundleId ? 'bundleId' : 'sha', detectedAt: Date.now(),
+            mine, theirs, by: useBundleId ? 'bundleId' : 'sha', detectedAt: Date.now(), pendingSince,
             prepared: false, prepareAttempts: 0, preparing: false, boundaryArmedAt: 0,
           };
           updateAtBoundaryRef.current = null;

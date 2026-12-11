@@ -126,7 +126,8 @@ describe('organisation map and standard-account map: the same alerts and the sam
     expect(parent.summary).toContain('2 playing');
     expect(parent.summary).toContain('1 update not confirmed');
     expect(parent.summary).toContain('1 screen hasn’t confirmed the update it was sent.');
-    expect(parent.summary).toContain('2 screens are playing on the previous web player');
+    // 2026-12-11: an older web build still waiting for its window is not named at all.
+    expect(parent.summary).not.toMatch(/web player/);
 
     expect(standard.fix).toBe(parent.fix);
     expect(parent.fix).toContain('1 screen hasn’t confirmed its update');
