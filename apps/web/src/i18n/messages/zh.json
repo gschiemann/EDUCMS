@@ -9590,6 +9590,14 @@
     "connect": "连接 {name}",
     "noConnection": "{name}：VenueOS 目前还没有与它的直接连接。"
   },
+  "touchPlayer": {
+    "emptyTitle": "此部分为空",
+    "emptyBody": "这里还没有内容。",
+    "back": "返回",
+    "stillThereTitle": "您还在吗？",
+    "stillThereBody": "将在 {seconds} 秒后返回首页。轻触任意位置即可继续。",
+    "stillThereKeep": "我还在"
+  },
   "playerSplash": {
     "connecting": "正在连接 VenueOS…",
     "connectingHeading": "正在连接 VenueOS",
