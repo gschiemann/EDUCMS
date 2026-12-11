@@ -63,13 +63,60 @@ Two things keep that from being confusing or polluting the device memory:
 
 ## Tests
 
-- New: `apps/web/src/app/login/__tests__/passkey-first-step.test.tsx`, 19 tests.
+- New: `apps/web/src/app/login/__tests__/passkey-first-step.test.tsx`, 37 tests after the review fixes.
+- New (API): `apps/api/src/auth/passkey.login-throttle.spec.ts`.
 - Added to the lib tests:
   - `sign-in-steps.test.ts`: 4 reducer tests for the passkey step.
-  - `passkey-on-device.test.ts`: 3 tests for the cross-device check.
+  - `passkey-on-device.test.ts`: tests for the cross-device check, the stored handle and forgetting.
 - Existing tests changed:
   - Three page test files mock the switch module. Their mock now names the renamed switch and sets the new one as shipped.
   - Two tests in `passkey-phone-setup.test.tsx` signed in again on a device that remembers a passkey and expected the password form. They now reach the second-factor step through "Use your password instead". What they check about that step is unchanged.
+
+## After the independent review (second commit)
+
+An independent review found no account oracle and no lockout. It flagged the items below, and each is now fixed.
+
+**A passkey for a different account no longer signs in silently.**
+- When the device remembers a passkey for an address, it now also stores the account's WebAuthn user handle beside the tag: `base64url(sha256(userId))`, from `passkeyUserHandleFor`. This is the value an assertion reports as `response.userHandle`.
+- On the passkey step, if the passkey's handle differs from the stored one, nothing is sent to the server. The step shows: "That passkey belongs to a different account. Choose the one for {email}, or change the email."
+- Entries written before handles existed have no handle to compare. For those, the page compares the signed-in account's email with the address typed, after verify. If they differ, it shows "You're signed in as X, not Y." with **Continue as X** (focused) and **Use a different account**. Nothing is stored until the person chooses.
+- `completeLogin` now records the EULA and the post-sign-in offer's device memory under the account that signed in, not the address typed.
+
+**Rate limit.**
+- `POST /auth/passkeys/login/options` is now 30 a minute per IP. Verify stays at 10. The reasoning comment sits on the route, and `passkey.login-throttle.spec.ts` pins both numbers.
+- On a 429, the passkey step shows a calm note: "Passkey sign-in is busy on this network right now…". The password button becomes the primary style.
+- For 60 seconds after a 429 the page sends no further options request by itself: no prefetch, no focus refresh, no re-fetch after a tap. A tap still tries once, because the person asked.
+
+**Stale entries are cleared** (`forgetPasskeyOnDevice`). This happens only after a credential proved the entry wrong:
+- a password sign-in for the address whose reply is a session with no second step, or a second step whose `mfaMethods` lacks `'passkey'` (an older API that omits `mfaMethods` proves nothing and clears nothing);
+- a 401 on the passkey step's verify.
+
+**Leaving the passkey step** ("Use your password instead", Change, Back, a new Continue) now abandons what the step started:
+- an open sheet is cancelled;
+- a ceremony or verify that lands afterwards is ignored: no note, no re-fetch, no sign-in;
+- the step's note is cleared;
+- step 1's Continue is never left disabled.
+
+**Keep me signed in** is shown on the passkey step, and the verify sends what it says. It starts ticked only when this account chose it last time on this browser.
+
+**Focus.** The primary button is no longer `disabled` while busy, because that drops focus. It uses `aria-disabled`, and the handler refuses a second tap.
+
+**The duplicate-refused write** (the post-sign-in offer, "already on this device") is kept as it was, and the reason is written at the call site:
+- the browser raises it only after the person chose an authenticator holding one of the account's passkeys;
+- the offer's sheet leads with this device's own authenticator;
+- the screen already tells the person "This device already has a passkey";
+- a wrong mark costs one sheet with the password beside it, and a 401 clears it.
+
+**Test flakiness** (seen in combined runs). There were two causes, both test timing; the page behaved the same either way.
+- *Continue's dispatch landed outside the test's `act()`.* The device-memory check ran WebCrypto on every Continue. That moved the step change outside `act()` in the tests, so an announcement assertion could run one render early. The check now answers without hashing when nothing is remembered on the device. The new tests wait for the announcement.
+- *A background write from one test leaked into the next.* A "Keep me signed in" write from one test's finished sign-in (`completeLogin`, not awaited) could land in the next test and remove the handle that test had seeded. `sign-in-steps.test.tsx` now drains it in `afterEach`.
+
+## Trade-offs to know
+
+- **A local oracle.** Anyone using this browser can type an address and see whether this device remembers a passkey for it. The memory is a hash list in localStorage, so whoever can read it could do the same. The server learns nothing. That browser's own history usually tells more.
+- **Security-key-only users never get the passkey step.** A security key reports `cross-platform`, so it is never remembered. Those users sign in with the password and then use the key as the second step, as before.
+- **Safari may need a second tap.** Options older than 4 minutes are not handed out. If the step sits open longer than that and nothing refreshed it (the page refreshes on focus or visibility), the tap fetches first. Safari may then refuse the late ceremony, and the page says "tap again". The next tap has fresh options.
+- **The 60-second back-off is fixed.** It matches the API's window and does not read `Retry-After`.
 
 ## Not verified
 
@@ -79,3 +126,5 @@ None of this has been tried in a real browser with a real passkey. Still to chec
 - Hybrid (QR) assertions report `cross-platform` on Safari and Chrome, so they are not remembered.
 - The dismissed-sheet note appears on iOS when the sheet is closed.
 - The client log shows the different-account case.
+- Real authenticators put the user handle in `response.userHandle` for discoverable passkeys on Safari, Chrome and Windows Hello.
+- A 429 from a real throttler reaches the page with status 429 (not a CORS-blocked opaque error).

@@ -45,13 +45,15 @@ jest.mock('@/lib/session-client', () => ({
 
 const browserSupportsWebAuthn = jest.fn();
 const startAuthentication = jest.fn();
+const startRegistration = jest.fn();
+const platformAuthenticatorIsAvailable = jest.fn();
 const cancelCeremony = jest.fn();
 jest.mock('@simplewebauthn/browser', () => ({
   browserSupportsWebAuthn: (...a: unknown[]) => browserSupportsWebAuthn(...a),
   browserSupportsWebAuthnAutofill: () => Promise.resolve(false),
   startAuthentication: (...a: unknown[]) => startAuthentication(...a),
-  startRegistration: jest.fn(),
-  platformAuthenticatorIsAvailable: () => Promise.resolve(false),
+  startRegistration: (...a: unknown[]) => startRegistration(...a),
+  platformAuthenticatorIsAvailable: (...a: unknown[]) => platformAuthenticatorIsAvailable(...a),
   WebAuthnAbortService: { cancelCeremony: (...a: unknown[]) => cancelCeremony(...a) },
 }));
 
@@ -67,7 +69,8 @@ jest.mock('@/lib/passkey-sign-in-mode', () => ({
 import LoginPage from '../page';
 import { useUIStore } from '@/store/ui-store';
 import { API_URL } from '@/lib/api-url';
-import { passkeyRememberedOnDevice, rememberPasskeyOnDevice } from '@/lib/passkey-on-device';
+import { passkeyOnDeviceRecord, passkeyRememberedOnDevice, rememberPasskeyOnDevice } from '@/lib/passkey-on-device';
+import { KEEP_SIGNED_IN_KEY, passkeyUserHandleFor } from '@/lib/keep-signed-in';
 
 type Reply = { ok?: boolean; status?: number; body?: unknown };
 type Call = { url: string; body: Record<string, unknown> | undefined };
@@ -142,6 +145,9 @@ beforeEach(() => {
   browserSupportsWebAuthn.mockReset();
   browserSupportsWebAuthn.mockReturnValue(true);
   startAuthentication.mockReset();
+  startRegistration.mockReset();
+  platformAuthenticatorIsAvailable.mockReset();
+  platformAuthenticatorIsAvailable.mockResolvedValue(false);
   cancelCeremony.mockReset();
   useUIStore.setState({ token: null, user: null });
   localStorage.clear();
@@ -177,7 +183,7 @@ describe('a device that remembers a passkey for that email → the passkey step'
     expect(screen.getByTestId('sign-in-email')).toHaveTextContent(EMAIL);
     // Says which passkey to choose, so a sheet that lists several accounts is not a guess.
     expect(screen.getByText(`This device has a passkey for this account. When your device asks, choose the passkey for ${EMAIL}.`)).toBeInTheDocument();
-    expect(screen.getByTestId('sign-in-step-announcement')).toHaveTextContent(`Use your passkey to sign in as ${EMAIL}.`);
+    await waitFor(() => { expect(screen.getByTestId('sign-in-step-announcement')).toHaveTextContent(`Use your passkey to sign in as ${EMAIL}.`); });
   });
 
   it('the options are in hand BEFORE the tap, and the passkey signs in with no password', async () => {
@@ -214,7 +220,7 @@ describe('a device that remembers a passkey for that email → the passkey step'
     expect(document.activeElement).toBe(password);
     expect(screen.getByTestId('sign-in-step-password')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Use your passkey' })).not.toBeInTheDocument();
-    expect(screen.getByTestId('sign-in-step-announcement')).toHaveTextContent(`Enter the password for ${EMAIL}.`);
+    await waitFor(() => { expect(screen.getByTestId('sign-in-step-announcement')).toHaveTextContent(`Enter the password for ${EMAIL}.`); });
     expect(startAuthentication).not.toHaveBeenCalled();
 
     fireEvent.change(password, { target: { value: 'hunter2hunter2' } });
@@ -291,23 +297,33 @@ describe('a device that remembers a passkey for that email → the passkey step'
     mockFetchByPath(ROUTES());
     await continueWith();
     await screen.findByTestId('sign-in-step-passkey');
-    const box = screen.getByRole('checkbox');
+    const box = screen.getByRole('checkbox', { name: /End User License Agreement/ });
     expect(document.activeElement).toBe(box);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Use your passkey' })); });
     expect(startAuthentication).not.toHaveBeenCalled();
     expect(await screen.findByRole('alert')).toBeInTheDocument();
   });
 
-  it('a passkey for ANOTHER account: the existing passwordless verify decides (that account is signed in), the device remembers the account it really was, and it is logged', async () => {
+  it('a passkey for ANOTHER account on an entry with no stored handle: the existing verify decides who it is, the device remembers that account, it is logged — and the person is TOLD before going on', async () => {
     await rememberPasskeyOnDevice(EMAIL);
     const other = { ...USER, id: 'u2', email: 'casey@lincoln.example' };
     mockFetchByPath({ ...ROUTES(), '/auth/passkeys/login/verify': { body: { access_token: 'tok-other', user: other } } });
     startAuthentication.mockResolvedValue(ASSERTION);
     await continueWith();
     await tap('Use your passkey');
-    await waitFor(() => { expect(useUIStore.getState().token).toBe('tok-other'); });
+    expect(await screen.findByTestId('passkey-other-account')).toHaveTextContent(
+      `You're signed in as casey@lincoln.example, not ${EMAIL}.`,
+    );
+    expect(useUIStore.getState().token).toBeNull();
+    expect(navigatedTo()).toEqual([]);
     expect(await passkeyRememberedOnDevice('casey@lincoln.example')).toBe(true);
     expect(clogInfo).toHaveBeenCalledWith('auth', 'Passkey signed in a different account than the address typed', {});
+    const go = screen.getByRole('button', { name: 'Continue as casey@lincoln.example' });
+    expect(document.activeElement).toBe(go);
+    await act(async () => { fireEvent.click(go); });
+    await waitFor(() => { expect(useUIStore.getState().token).toBe('tok-other'); });
+    // The EULA is recorded for the account that signed in, not the address typed.
+    expect(localStorage.getItem(`${EULA_KEY}_by`)).toBe('casey@lincoln.example');
   });
 });
 
@@ -353,7 +369,19 @@ describe('the switch off gives the old behaviour', () => {
     expect(screen.queryByTestId('sign-in-step-passkey')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /passkey/i })).not.toBeInTheDocument();
     expect(callsTo(calls, '/auth/passkeys/login/options')).toHaveLength(0);
-    expect(screen.getByTestId('sign-in-step-announcement')).toHaveTextContent(`Enter the password for ${EMAIL}.`);
+    await waitFor(() => { expect(screen.getByTestId('sign-in-step-announcement')).toHaveTextContent(`Enter the password for ${EMAIL}.`); });
+  });
+  it('PASSKEY_FIRST_ON_KNOWN_DEVICE = false: a password sign-in clears nothing on this device (the memory is written and kept as before)', async () => {
+    mockPasskeyFirst = false;
+    await rememberPasskeyOnDevice(EMAIL);
+    mockFetchByPath(ROUTES());
+    await continueWith();
+    fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'hunter2hunter2' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Sign in$/ })); });
+    await waitFor(() => { expect(useUIStore.getState().token).toBe('tok-password'); });
+    expect(await passkeyRememberedOnDevice(EMAIL)).toBe(true);
+    // The EULA is recorded for the address typed, as before.
+    expect(localStorage.getItem(`${EULA_KEY}_by`)).toBe(EMAIL);
   });
 });
 
@@ -425,7 +453,274 @@ describe('remembering the device: only where the passkey really is on it', () =>
     startAuthentication.mockResolvedValue({ ...ASSERTION, authenticatorAttachment: 'cross-platform' });
     await continueWith();
     await tap('Use your passkey');
+    await tap('Continue as casey@lincoln.example');
     await waitFor(() => { expect(useUIStore.getState().token).toBe('tok-other'); });
     expect(await passkeyRememberedOnDevice('casey@lincoln.example')).toBe(false);
+  });
+});
+
+// ───────────────────────────────────────────────────────────────────────
+// Review fixes (2026-12-11).
+const handleOf = async (userId: string) => (await passkeyUserHandleFor(userId))!;
+
+describe('the typed email is bound to the passkey on this device', () => {
+  it('a remembered handle that differs from the passkey picked: NO verify, a clear message, both choices', async () => {
+    await rememberPasskeyOnDevice(EMAIL, await handleOf('u1'));
+    const calls = mockFetchByPath(ROUTES());
+    startAuthentication.mockResolvedValue({ ...ASSERTION, response: { userHandle: await handleOf('u2') } });
+    await continueWith();
+    await tap('Use your passkey');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      `That passkey belongs to a different account. Choose the one for ${EMAIL}, or change the email.`,
+    );
+    expect(callsTo(calls, '/auth/passkeys/login/verify')).toHaveLength(0);
+    expect(useUIStore.getState().token).toBeNull();
+    expect(screen.getByRole('button', { name: 'Use your passkey' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Use your password instead' })).toBeEnabled();
+  });
+
+  it('the matching handle signs in straight away, and the handle is kept', async () => {
+    await rememberPasskeyOnDevice(EMAIL, await handleOf('u1'));
+    mockFetchByPath(ROUTES());
+    startAuthentication.mockResolvedValue({ ...ASSERTION, response: { userHandle: await handleOf('u1') } });
+    await continueWith();
+    await tap('Use your passkey');
+    await waitFor(() => { expect(useUIStore.getState().token).toBe('tok-passkey'); });
+    expect(screen.queryByTestId('passkey-other-account')).not.toBeInTheDocument();
+    expect((await passkeyOnDeviceRecord(EMAIL)).userHandle).toBe(await handleOf('u1'));
+  });
+
+  it('a passkey sign-in stores the account\'s handle beside an old entry that had none', async () => {
+    await rememberPasskeyOnDevice(EMAIL);
+    mockFetchByPath(ROUTES());
+    startAuthentication.mockResolvedValue(ASSERTION);
+    await continueWith();
+    await tap('Use your passkey');
+    await waitFor(() => { expect(useUIStore.getState().token).toBe('tok-passkey'); });
+    expect((await passkeyOnDeviceRecord(EMAIL)).userHandle).toBe(await handleOf('u1'));
+  });
+
+  it('the different-account notice can be declined: back to step 1, nobody signed in', async () => {
+    await rememberPasskeyOnDevice(EMAIL);
+    const other = { ...USER, id: 'u2', email: 'casey@lincoln.example' };
+    mockFetchByPath({ ...ROUTES(), '/auth/passkeys/login/verify': { body: { access_token: 'tok-other', user: other } } });
+    startAuthentication.mockResolvedValue(ASSERTION);
+    await continueWith();
+    await tap('Use your passkey');
+    await tap('Use a different account');
+    expect(screen.getByTestId('sign-in-step-email')).toBeInTheDocument();
+    expect(useUIStore.getState().token).toBeNull();
+    expect(navigatedTo()).toEqual([]);
+  });
+
+  it('the post-sign-in offer remembers the account that signed in, not the address typed', async () => {
+    await rememberPasskeyOnDevice(EMAIL);
+    platformAuthenticatorIsAvailable.mockResolvedValue(true);
+    const other = { ...USER, id: 'u2', email: 'casey@lincoln.example' };
+    const GRANT = 'Gr4nt_' + 'x'.repeat(35) + '-9';
+    mockFetchByPath({
+      ...ROUTES(),
+      '/auth/passkeys/login/verify': {
+        body: { access_token: 'tok-other', user: other, passkeyEnrollment: { grant: GRANT, expiresAt: '2026-12-11T12:10:00Z' } },
+      },
+      '/auth/passkeys/register/options': { body: { options: { challenge: 'Y3JlYXRl', rp: { id: 'venue-os.app', name: 'VenueOS' }, user: { id: 'dXNlcg', name: 'a', displayName: 'A' } } } },
+      '/auth/passkeys/register/verify': { body: { passkey: { id: 'pk-2' } } },
+    });
+    // The passkey used to sign in was from another device, so the sign-in itself marks nothing.
+    startAuthentication.mockResolvedValue({ ...ASSERTION, authenticatorAttachment: 'cross-platform' });
+    startRegistration.mockResolvedValue({ id: 'cred-new', rawId: 'cred-new', type: 'public-key', response: {}, authenticatorAttachment: 'platform' });
+    await continueWith();
+    await tap('Use your passkey');
+    await tap('Continue as casey@lincoln.example');
+    await tap(/^Add a passkey/);
+    await waitFor(async () => { expect(await passkeyRememberedOnDevice('casey@lincoln.example')).toBe(true); });
+    expect((await passkeyOnDeviceRecord('casey@lincoln.example')).userHandle).toBe(await handleOf('u2'));
+  });
+});
+
+describe('a throttled options request (429) is calm and never retried faster', () => {
+  it('the prefetch gets 429: a calm note, the password becomes the primary choice, and nothing re-asks on focus', async () => {
+    await rememberPasskeyOnDevice(EMAIL);
+    const calls = mockFetchByPath({ ...ROUTES(), '/auth/passkeys/login/options': { ok: false, status: 429, body: { message: 'ThrottlerException: Too Many Requests' } } });
+    await continueWith();
+    expect(await screen.findByTestId('passkey-step-busy')).toHaveTextContent(
+      'Passkey sign-in is busy on this network right now. Use your password, or try your passkey again in a minute.',
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Use your password instead' }).className).toContain('bg-indigo-600');
+    expect(screen.getByRole('button', { name: 'Use your passkey' }).className).not.toContain('bg-indigo-600');
+    expect(callsTo(calls, '/auth/passkeys/login/options')).toHaveLength(1);
+
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(callsTo(calls, '/auth/passkeys/login/options')).toHaveLength(1);
+
+    // A tap still tries once (the person asked) — and a second 429 adds no request after it.
+    await tap('Use your passkey');
+    expect(callsTo(calls, '/auth/passkeys/login/options')).toHaveLength(2);
+    expect(startAuthentication).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(callsTo(calls, '/auth/passkeys/login/options')).toHaveLength(2);
+
+    await tap('Use your password instead');
+    expect(await screen.findByLabelText('Password')).toBeInTheDocument();
+  });
+});
+
+describe('a stale device entry is cleared once a credential proves it wrong', () => {
+  async function passwordSignIn(loginReply: Reply) {
+    await rememberPasskeyOnDevice(EMAIL);
+    mockFetchByPath({ ...ROUTES(), '/auth/login': loginReply });
+    await continueWith();
+    await tap('Use your password instead');
+    fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'hunter2hunter2' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Sign in$/ })); });
+  }
+
+  it('a password sign-in that completes with no second step → forgotten', async () => {
+    await passwordSignIn({ body: { ...SESSION, access_token: 'tok-password' } });
+    await waitFor(() => { expect(useUIStore.getState().token).toBe('tok-password'); });
+    expect(await passkeyRememberedOnDevice(EMAIL)).toBe(false);
+  });
+
+  it('a second step that does not include a passkey → forgotten', async () => {
+    await passwordSignIn({ body: { mfaRequired: true, mfaToken: 'mfa-1', mfaMethods: ['totp'] } });
+    await waitFor(async () => { expect(await passkeyRememberedOnDevice(EMAIL)).toBe(false); });
+  });
+
+  it('a second step that includes a passkey → kept', async () => {
+    await passwordSignIn({ body: { mfaRequired: true, mfaToken: 'mfa-1', mfaMethods: ['passkey', 'totp'] } });
+    await screen.findByRole('button', { name: 'Use your passkey' });
+    expect(await passkeyRememberedOnDevice(EMAIL)).toBe(true);
+  });
+
+  it('an older API that sends no mfaMethods → kept (absence proves nothing)', async () => {
+    await passwordSignIn({ body: { mfaRequired: true, mfaToken: 'mfa-1' } });
+    await screen.findByLabelText(/code/i);
+    expect(await passkeyRememberedOnDevice(EMAIL)).toBe(true);
+  });
+
+  it('a 401 on the passkey step\'s verify → forgotten', async () => {
+    await rememberPasskeyOnDevice(EMAIL);
+    mockFetchByPath({ ...ROUTES(), '/auth/passkeys/login/verify': { ok: false, status: 401, body: { code: 'PASSKEY_VERIFICATION_FAILED' } } });
+    startAuthentication.mockResolvedValue(ASSERTION);
+    await continueWith();
+    await tap('Use your passkey');
+    await screen.findByRole('alert');
+    expect(await passkeyRememberedOnDevice(EMAIL)).toBe(false);
+  });
+});
+
+describe('leaving the passkey step', () => {
+  it('Change clears the step\'s note (it never leaks onto step 1) and abandons an open sheet', async () => {
+    await rememberPasskeyOnDevice(EMAIL);
+    mockFetchByPath(ROUTES());
+    startAuthentication.mockImplementationOnce(
+      () => new Promise((_, reject) => setTimeout(() => reject(domError('NotAllowedError')), 2_100)),
+    );
+    await continueWith();
+    await screen.findByTestId('sign-in-step-passkey');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Use your passkey' }));
+      await new Promise((r) => setTimeout(r, 2_200));
+    });
+    await screen.findByTestId('passkey-step-missed');
+    await tap('Change email address');
+    expect(screen.getByTestId('sign-in-step-email')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-none-hint')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-step-missed')).not.toBeInTheDocument();
+
+    // And with a sheet still open, Change abandons it.
+    startAuthentication.mockReturnValue(new Promise(() => undefined));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Continue$/ })); });
+    await tap('Use your passkey');
+    cancelCeremony.mockReset();
+    await tap('Change email address');
+    expect(cancelCeremony).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /^Continue$/ })).toBeEnabled();
+  }, 10_000);
+
+  it('a ceremony that settles AFTER "Use your password instead" is not verified, and leaves no note', async () => {
+    await rememberPasskeyOnDevice(EMAIL);
+    const calls = mockFetchByPath(ROUTES());
+    let resolveSheet: (v: unknown) => void = () => undefined;
+    startAuthentication.mockImplementation(() => new Promise((r) => { resolveSheet = r; }));
+    await continueWith();
+    await tap('Use your passkey');
+    await tap('Use your password instead');
+    const optionsBefore = callsTo(calls, '/auth/passkeys/login/options').length;
+    await act(async () => { resolveSheet(ASSERTION); });
+    expect(callsTo(calls, '/auth/passkeys/login/verify')).toHaveLength(0);
+    expect(useUIStore.getState().token).toBeNull();
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+    // No re-prefetch for a step that is gone.
+    expect(callsTo(calls, '/auth/passkeys/login/options')).toHaveLength(optionsBefore);
+  });
+
+  it('a verify that lands after the person pressed Change does not sign them in, and Continue is usable', async () => {
+    await rememberPasskeyOnDevice(EMAIL);
+    let answerVerify: () => void = () => undefined;
+    const calls = mockFetchByPath(ROUTES());
+    const routed = global.fetch as jest.Mock;
+    (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/auth/passkeys/login/verify')) {
+        calls.push({ url: String(url), body: init?.body ? JSON.parse(String(init.body)) : undefined });
+        return new Promise((resolve) => {
+          answerVerify = () => resolve({ ok: true, status: 200, json: () => Promise.resolve(SESSION) });
+        });
+      }
+      return routed(url, init);
+    });
+    startAuthentication.mockResolvedValue(ASSERTION);
+    await continueWith();
+    await tap('Use your passkey');
+    await waitFor(() => { expect(callsTo(calls, '/auth/passkeys/login/verify')).toHaveLength(1); });
+    await tap('Change email address');
+    await act(async () => { answerVerify(); });
+    expect(useUIStore.getState().token).toBeNull();
+    expect(navigatedTo()).toEqual([]);
+    expect(screen.getByTestId('sign-in-step-email')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Continue$/ })).toBeEnabled();
+  });
+});
+
+describe('"Keep me signed in" is on the passkey step', () => {
+  it('shown, and what it says is what the verify sends', async () => {
+    await rememberPasskeyOnDevice(EMAIL);
+    const calls = mockFetchByPath(ROUTES());
+    startAuthentication.mockResolvedValue(ASSERTION);
+    await continueWith();
+    const box = await screen.findByRole('checkbox', { name: 'Keep me signed in' });
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    await tap('Use your passkey');
+    await waitFor(() => { expect(useUIStore.getState().token).toBe('tok-passkey'); });
+    expect(callsTo(calls, '/auth/passkeys/login/verify')[0].body!.rememberMe).toBe(true);
+  });
+
+  it('starts ticked when that account chose it last time on this browser (visible, not silent)', async () => {
+    const handle = await handleOf('u1');
+    await rememberPasskeyOnDevice(EMAIL, handle);
+    localStorage.setItem(KEEP_SIGNED_IN_KEY, JSON.stringify([handle]));
+    mockFetchByPath(ROUTES());
+    await continueWith();
+    expect(await screen.findByRole('checkbox', { name: 'Keep me signed in' })).toBeChecked();
+  });
+});
+
+describe('focus', () => {
+  it('the primary button is never `disabled` while busy (it would drop focus) — aria-disabled instead', async () => {
+    await rememberPasskeyOnDevice(EMAIL);
+    mockFetchByPath(ROUTES());
+    startAuthentication.mockReturnValue(new Promise(() => undefined));
+    await continueWith();
+    const primary = await screen.findByRole('button', { name: 'Use your passkey' });
+    await act(async () => { fireEvent.click(primary); });
+    expect(primary).not.toHaveAttribute('disabled');
+    expect(primary).toHaveAttribute('aria-disabled', 'true');
+    expect(document.activeElement).toBe(primary);
+    // A second tap while busy starts nothing.
+    await act(async () => { fireEvent.click(primary); });
+    expect(startAuthentication).toHaveBeenCalledTimes(1);
   });
 });
