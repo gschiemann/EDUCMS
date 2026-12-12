@@ -34,6 +34,7 @@ import { configWithPageLinksRemapped, copyPagesToTemplate, defaultTapActionFor, 
 import { BuilderToolbar } from './BuilderToolbar';
 import { BuilderCanvas } from './BuilderCanvas';
 import { ExternalBoardFieldBridge, deleteSelectedBoardField, nudgeSelectedBoardField } from './ExternalBoardFieldBridge';
+import { designEditingLocked, isTypingTarget } from './builder-shortcuts';
 import { CanvasContextMenu } from './CanvasContextMenu';
 // WidgetPalette.tsx deleted 2026-05-12 — was imported but never rendered.
 // The widgets-panel tab renders VariantPicker (see line where panel ===
@@ -1021,8 +1022,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement;
-      const inInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(t?.tagName) || t?.isContentEditable;
+      const inInput = isTypingTarget(e.target);
       const mod = e.metaKey || e.ctrlKey;
 
       if (mod && e.key.toLowerCase() === 's') {
@@ -1039,6 +1039,14 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         else handleSave();
         return;
       }
+
+      // Owner-reported bug (2026-12-12): Delete in Preview removed design
+      // elements. While Preview is showing (the fullscreen modal or the
+      // store's previewMode) no shortcut may change the design — delete,
+      // nudge, duplicate, copy/paste, undo/redo — and a selection carried
+      // into Preview is never acted on. Read the store fresh so a stale
+      // closure cannot miss a just-flipped flag. The modal owns Escape.
+      if (designEditingLocked({ previewMode: useBuilderStore.getState().previewMode, previewOpen })) return;
 
       if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
         if (inInput) return;
@@ -1112,7 +1120,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [selectedIds, clipboard, undo, redo, select, removeSelected, duplicateZone, updateZones, handleSave, handleSaveAs, handleCustomize, template.isSystem, showShortcuts, pasteClipboard]);
+  }, [selectedIds, clipboard, undo, redo, select, removeSelected, duplicateZone, updateZones, handleSave, handleSaveAs, handleCustomize, template.isSystem, showShortcuts, pasteClipboard, previewOpen]);
 
   useEffect(() => {
     // beforeunload is the LAST line of defence against losing unsaved

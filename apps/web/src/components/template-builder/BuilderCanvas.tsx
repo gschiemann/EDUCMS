@@ -18,15 +18,21 @@ import { snapMove, snapResize } from './snap-engine';
 import type { ResizeHandle, SnapLine, Zone } from './types';
 import { readMediaDimensions } from './media-sizing';
 import { rotateResizeFrame } from './zone-geometry';
+import { visualBox, zoneRotationDeg, type CanvasSize } from './rotated-bounds';
 
 interface Rect { x: number; y: number; width: number; height: number }
 
-/** A3 — bounding box of a set of zones, in template-percentage space. */
-export function boundingBoxOf(zones: Zone[]): Rect {
-  const left = Math.min(...zones.map((z) => z.x));
-  const top = Math.min(...zones.map((z) => z.y));
-  const right = Math.max(...zones.map((z) => z.x + z.width));
-  const bottom = Math.max(...zones.map((z) => z.y + z.height));
+/**
+ * A3 — bounding box of a set of zones, in template-percentage space. With
+ * `canvas` (2026-12-12) a rotated zone counts with its rotated bounds, so the
+ * group box encloses what is on the glass; without it, the stored boxes.
+ */
+export function boundingBoxOf(zones: Zone[], canvas?: CanvasSize): Rect {
+  const boxes = canvas ? zones.map((z) => visualBox(z, canvas)) : zones;
+  const left = Math.min(...boxes.map((z) => z.x));
+  const top = Math.min(...boxes.map((z) => z.y));
+  const right = Math.max(...boxes.map((z) => z.x + z.width));
+  const bottom = Math.max(...boxes.map((z) => z.y + z.height));
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
@@ -709,12 +715,14 @@ export function BuilderCanvas() {
     e.stopPropagation();
     const selected = zones.filter((z) => selectedIds.includes(z.id) && !z.locked);
     if (selected.length < 2) return;
-    const box = boundingBoxOf(selected);
+    // Rotated members count with their rotated bounds — the same box the
+    // group chrome draws.
+    const box = boundingBoxOf(selected, { width: meta.screenWidth, height: meta.screenHeight });
     const origs: Record<string, Zone> = {};
     for (const z of selected) origs[z.id] = { ...z };
     beginTransaction();
     setDragState({ mode: 'group-resize', handle, startX: e.clientX, startY: e.clientY, box, origs });
-  }, [zones, selectedIds, beginTransaction, captureGesture]);
+  }, [zones, selectedIds, beginTransaction, captureGesture, meta.screenWidth, meta.screenHeight]);
 
   const onZoneSelect = useCallback((e: React.MouseEvent, zoneId: string) => {
     const additive = e.shiftKey || e.metaKey || e.ctrlKey;
@@ -757,12 +765,16 @@ export function BuilderCanvas() {
           y: primary.y + dy,
           width: primary.width,
           height: primary.height,
+          // 2026-12-12 — snap what is on the glass: a rotated zone snaps its
+          // rotated bounds, and neighbours offer theirs (rotated-bounds.ts).
+          rotation: zoneRotationDeg(primary),
         };
         const others = zones.filter(z => !ids.includes(z.id));
         const snapped = snapMove(proposed, others, {
           gridSize,
           snapEnabled,
           snapGrid: showGrid,
+          canvas: rect,
         });
         const actualDx = snapped.x - primary.x;
         const actualDy = snapped.y - primary.y;
@@ -821,6 +833,7 @@ export function BuilderCanvas() {
           gridSize,
           snapEnabled,
           snapGrid: showGrid,
+          canvas: rect,
         });
         setActiveSnapLines(showGuides ? snapped.lines : []);
         updateZone(dragState.zoneId, snapped);
@@ -845,6 +858,7 @@ export function BuilderCanvas() {
           gridSize,
           snapEnabled,
           snapGrid: showGrid,
+          canvas: rect,
         });
         setActiveSnapLines(showGuides ? snapped.lines : []);
         const newBox: Rect = { x: snapped.x, y: snapped.y, width: snapped.width, height: snapped.height };
@@ -1191,7 +1205,7 @@ export function BuilderCanvas() {
           {!previewMode && selectedIds.length > 1 && (() => {
             const selectedZones = zones.filter((z) => selectedIds.includes(z.id));
             if (selectedZones.length < 2) return null;
-            const box = boundingBoxOf(selectedZones);
+            const box = boundingBoxOf(selectedZones, { width: meta.screenWidth, height: meta.screenHeight });
             const GROUP_HANDLES: ResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
             const HANDLE_POS: Record<ResizeHandle, React.CSSProperties> = {
               nw: { top: -6, left: -6, cursor: 'nwse-resize' },
