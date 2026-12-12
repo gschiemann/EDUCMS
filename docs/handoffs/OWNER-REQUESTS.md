@@ -82,11 +82,25 @@ Verdict reported to the owner: hold a broad launch of the editor until the six d
 | 2026-12-12 | Duplicating an interactive (touch) template can lose pages and navigation | building — `claude/template-duplicate-pages` |
 | 2026-12-12 | Delete during Preview removes design elements | building — `claude/editor-preview-rotation` |
 | 2026-12-12 | Rotated images can overlap neighbouring text | building — `claude/editor-preview-rotation` |
+| 2026-12-12 | Layers can delete an object on another page you can't see | building — `claude/builder-pages-layers` |
+| 2026-12-12 | Paste puts the copy on the source page, not the page you are on | building — `claude/builder-pages-layers` |
+| 2026-12-12 | Bring forward / back spends a step on another page's layer | building — `claude/builder-pages-layers` |
+| 2026-12-12 | Ctrl+S while still typing in a text label doesn't save the text | building — `claude/builder-text-fixes` |
+| 2026-12-12 | Cleared text comes back as "Your text here" in Preview | building — `claude/builder-text-fixes` |
+| 2026-12-12 | Alignment set in the bottom bar and in Properties disagree | building — `claude/builder-text-fixes` |
+| 2026-12-12 | Ctrl+B / I / U / Shift+X do nothing on a selected text widget | building — `claude/builder-text-fixes` |
+| 2026-12-12 | A square (1080×1080) design doesn't fit the canvas at 100% | building — `claude/builder-canvas-selection` |
+| 2026-12-12 | Zooming in clips the canvas's left edge | building — `claude/builder-canvas-selection` |
+| 2026-12-12 | Duplicating two objects needs several undos | building — `claude/builder-canvas-selection` |
+| 2026-12-12 | Shift-click on a second image doesn't add it to the selection | building — `claude/builder-canvas-selection` |
+| 2026-12-12 | Nudging a group collapses the spacing between objects | building — `claude/builder-canvas-selection` |
+| 2026-12-12 | Locked + unlocked selection shows resize handles that do nothing | building — `claude/builder-canvas-selection` |
 | 2026-12-12 | Drag-to-reposition image cropping | open — after the six fixes |
 | 2026-12-12 | Collaborative editing and comments | open — after the six fixes |
 | 2026-12-12 | Mobile editing | open — after the six fixes |
 | 2026-12-12 | Export as PNG, PDF and video | open — after the six fixes |
 | 2026-12-12 | Validate the editor's output on physical screens before a broad launch | owed — bench |
+| 2026-12-12 | Follow-ups from the second editor pass: 35 boards whose sampled click target differed, 32 directory entries where the link text overrode the heading, Ctrl+S inside a board's frame, two-tab drafts / offline recovery / version restore | open — leads, not yet confirmed defects |
 
 ## Owed by the owner or a bench screen
 

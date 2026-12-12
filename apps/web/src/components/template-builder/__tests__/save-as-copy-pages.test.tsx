@@ -37,7 +37,7 @@ jest.mock('@/lib/put-on-screen', () => ({ usePutOnScreen: () => ({ putOnScreen: 
 jest.mock('@/lib/api-client', () => ({ apiFetch: (...a: unknown[]) => apiFetch(...a) }));
 jest.mock('@/components/ui/app-dialog', () => ({ appConfirm: jest.fn(), appPrompt: jest.fn().mockResolvedValue('Kiosk copy'), appAlert: jest.fn() }));
 // The toolbar shows the save error; the stand-in shows only that.
-jest.mock('../BuilderToolbar', () => ({ BuilderToolbar: (p: { saveError?: string }) => (p.saveError ? <div role="alert">{p.saveError}</div> : null) }));
+jest.mock('../BuilderToolbar', () => ({ BuilderToolbar: (p: { saveError?: string }) => (p.saveError ? <div role="alert" data-testid="toolbar-save-error">{p.saveError}</div> : null) }));
 jest.mock('../BuilderCanvas', () => ({ BuilderCanvas: () => null }));
 jest.mock('../CanvasContextMenu', () => ({ CanvasContextMenu: () => null }));
 jest.mock('../VariantPicker', () => ({ VariantPicker: () => null }));
@@ -152,8 +152,8 @@ describe('Save as copy of a multi-page board', () => {
     expect(zonesMutate).not.toHaveBeenCalled();
     expect(routerPush).not.toHaveBeenCalled();
     expect(deleteMutate).toHaveBeenCalledWith('copy');
-    expect(screen.getByRole('alert').textContent).toContain('“Menu”');
-    expect(screen.getByRole('alert').textContent).toContain('was not kept');
+    expect(screen.getByTestId('toolbar-save-error').textContent).toContain('“Menu”');
+    expect(screen.getByTestId('toolbar-save-error').textContent).toContain('was not kept');
   });
 
   it('if the half copy cannot be removed either, the message names it', async () => {
@@ -165,7 +165,7 @@ describe('Save as copy of a multi-page board', () => {
     deleteMutate.mockRejectedValue(new Error('nope'));
     await saveAs();
     expect(zonesMutate).not.toHaveBeenCalled();
-    const text = screen.getByRole('alert').textContent || '';
+    const text = screen.getByTestId('toolbar-save-error').textContent || '';
     expect(text).toContain('3 pages');
     expect(text).toContain('“Kiosk copy”');
   });
