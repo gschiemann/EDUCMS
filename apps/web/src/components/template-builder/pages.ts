@@ -397,19 +397,98 @@ export function defaultTapActionFor(
   return start ? { type: 'goto-scene', target: start.id } : null;
 }
 
-/** Pages no button opens. The start page never needs one. */
-export function unreachablePages<S extends PageLike>(
+/** Page ids a wired kiosk-board button opens (`actionOverrides[key]` with a
+ *  Go to page). The player runs those through the same dispatcher as a
+ *  zone's own tap (page.tsx `onKioskAction` → `dispatchTouchAction`). */
+function kioskPageTargets(defaultConfig: unknown): string[] {
+  const cfg = defaultConfig as { actionOverrides?: unknown } | null | undefined;
+  const map = cfg && typeof cfg === 'object' ? cfg.actionOverrides : null;
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return [];
+  return Object.values(map as Record<string, unknown>).map(gotoSceneTarget).filter(Boolean);
+}
+
+/** Every page a tap on this zone can open on a screen: its own "When
+ *  tapped", the links kept inside it (configPageLinks) and a kiosk board's
+ *  wired buttons. Back is left out — it only returns to a page the visitor
+ *  has already seen. */
+function pagesOpenedBy(z: TapLike & ConfigLike): string[] {
+  const out = [goToPageTarget(z).trim(), ...configPageLinks(z.defaultConfig).map((l) => l.target), ...kioskPageTargets(z.defaultConfig)];
+  return out.filter((t) => !!t && !isPageSentinel(t));
+}
+
+/**
+ * The pages a visitor can get to on a touch screen (owner-reported bug,
+ * 2026-12-12): a walk from the start page, following the links on each page
+ * reached. A page's links are its own widgets' links plus the shared layer's
+ * (shown on every page). A link on a page nobody reaches reaches nothing:
+ * two pages that only link to each other stay out. Back opens only pages
+ * already reached, so it adds none.
+ */
+export function reachablePageIds<S extends PageLike>(
   scenes: readonly S[],
-  zones: ReadonlyArray<TapLike & { defaultConfig?: unknown }>,
-): S[] {
-  if (scenes.length < 2) return [];
+  zones: ReadonlyArray<TapLike & ConfigLike & { sceneId?: string | null }>,
+): Set<string> {
+  const known = new Set(scenes.map((s) => s.id));
   const start = startPage(scenes);
   const reached = new Set<string>();
+  if (!start) return reached;
+  const linksFrom = new Map<string, string[]>();
+  const shared: string[] = [];
   for (const z of zones) {
-    const target = goToPageTarget(z);
-    if (target) reached.add(target);
-    // Links kept inside the widget reach a page too (see configPageLinks).
-    for (const link of configPageLinks(z.defaultConfig)) reached.add(link.target);
+    const targets = pagesOpenedBy(z);
+    if (targets.length === 0) continue;
+    const on = z.sceneId ?? null;
+    if (!on) shared.push(...targets);
+    else linksFrom.set(on, (linksFrom.get(on) ?? []).concat(targets));
   }
-  return scenes.filter((s) => s.id !== start?.id && !reached.has(s.id));
+  const queue = [start.id];
+  reached.add(start.id);
+  for (const t of shared) if (known.has(t) && !reached.has(t)) { reached.add(t); queue.push(t); }
+  while (queue.length > 0) {
+    const page = queue.shift() as string;
+    for (const t of linksFrom.get(page) ?? []) {
+      if (known.has(t) && !reached.has(t)) { reached.add(t); queue.push(t); }
+    }
+  }
+  return reached;
+}
+
+/** Pages a visitor cannot get to from the start page (see reachablePageIds). */
+export function unreachablePages<S extends PageLike>(
+  scenes: readonly S[],
+  zones: ReadonlyArray<TapLike & ConfigLike & { sceneId?: string | null }>,
+): S[] {
+  if (scenes.length < 2) return [];
+  const reached = reachablePageIds(scenes, zones);
+  return scenes.filter((s) => !reached.has(s.id));
+}
+
+// ── Touch off: the screen plays the pages in turn (2026-12-12) ─────────────
+// Preview's copy of the player's page rotation for a template with touch off
+// (app/player/page.tsx, the "PASSIVE multi-scene auto-advance" effect): pages
+// in sortOrder (a stable sort, as the player sorts the API's list), only the
+// pages with widgets — a widget whose sceneId is the page, or, for the page
+// marked as the start page, a shared widget — 8 s each, looping. It starts on
+// the start page when that page is in the list, otherwise on the first page
+// in it. Keep the two in step.
+
+/** How long the player shows each page of a touch-off template. */
+export const PLAYBACK_PAGE_MS = 8000;
+
+/** The pages a touch-off screen shows, in the order it shows them. */
+export function playbackPages<S extends PageLike>(
+  scenes: readonly S[] | null | undefined,
+  zones: ReadonlyArray<{ sceneId?: string | null }>,
+): S[] {
+  return (scenes || [])
+    .slice()
+    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+    .filter((s) => zones.some((z) => z.sceneId === s.id || (!!s.isDefault && !z.sceneId)));
+}
+
+/** Where in `playbackPages` the rotation starts: the start page when it is
+ *  there, otherwise the first. */
+export function playbackStartIndex<S extends PageLike>(pages: readonly S[], scenes: readonly PageLike[] | null | undefined): number {
+  const start = startPage(scenes);
+  return Math.max(0, pages.findIndex((p) => p.id === start?.id));
 }

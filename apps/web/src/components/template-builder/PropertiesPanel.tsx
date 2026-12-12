@@ -7037,6 +7037,8 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(<ListItemsEditor key="buttons" label={tTouch('menuButtons')} itemNoun={tTouch('menuButtonNoun')} help={tTouch('menuHelp')} value={menuRows} onChange={saveRows} newItem={{ label: '', icon: '', bgColor: '', color: '' }} fields={[
         { key: 'label', label: tTouch('rowLabel'), type: 'text', placeholder: tTouch('rowLabelPlaceholder') },
         { key: 'goToPage', label: tTouch('opensPage'), type: 'select', options: [['', tTouch('opensNothing')], ...pageOptions, ...deadTargets.map((id) => [id, tTouch('opensDeletedPage')] as [string, string])] },
+        // A row meant to do nothing (2026-12-12): Review flags a row that opens nothing unless it is marked.
+        { key: 'labelOnly', label: tTouch('rowLabelOnly'), type: 'toggle' },
         { key: 'icon', label: tTouch('fieldIcon'), type: 'select', options: touchIconOptions(tTouch) },
         { key: 'bgColor', label: tTouch('fieldButtonColor'), type: 'color' },
         { key: 'color', label: tTouch('fieldLabelColor'), type: 'color' },
