@@ -7519,6 +7519,8 @@
     "onScreenCard": "Now-playing card"
   },
   "builderPages": {
+    "copyMissingPages": "The copy could not get {count, plural, one {the page} other {# pages}} {pages}, so it was not kept. This template is unchanged. Try again.",
+    "copyMissingPagesKept": "The copy could not get {count, plural, one {the page} other {# pages}} {pages}. The incomplete copy “{name}” is in your templates; delete it and try again.",
     "tab": "Pages",
     "title": "Pages",
     "intro": "Pages split one touch screen into several. Add a button, then pick “When tapped → Go to page”. New widgets go on the page you are looking at.",

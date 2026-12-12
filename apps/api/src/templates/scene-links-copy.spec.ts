@@ -8,8 +8,9 @@
  * board's page ids, so a tap on the copy opened no page.
  *
  *   - delete: cleared like a row (`clearSceneLinksInConfig`, deleteScene);
- *   - duplicate: the copy gets none of the source's pages, so every link
- *     inside a widget is cleared (the zone's own tap is not copied either);
+ *   - duplicate: a link to a page the source does not have is cleared (since
+ *     2026-12-12 the copy gets the source's pages and every other link points
+ *     at them: template-duplicate-pages.spec.ts);
  *   - export / import: links travel by page NAME, like a zone's page, and
  *     land on the imported board's page ids.
  */

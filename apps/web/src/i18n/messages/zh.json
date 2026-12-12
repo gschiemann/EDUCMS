@@ -7519,6 +7519,8 @@
     "onScreenCard": "正在播放卡片"
   },
   "builderPages": {
+    "copyMissingPages": "副本未能获得{count, plural, one {页面} other {# 个页面}} {pages}，因此未保留。此模板未更改。请重试。",
+    "copyMissingPagesKept": "副本未能获得{count, plural, one {页面} other {# 个页面}} {pages}。不完整的副本“{name}”在你的模板中；请删除后重试。",
     "tab": "页面",
     "title": "页面",
     "intro": "页面可将一块触摸屏分成多个页面。添加一个按钮，然后选择“点击时 → 转到页面”。新组件会放在你正在查看的页面上。",
