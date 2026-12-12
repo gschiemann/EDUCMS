@@ -766,18 +766,37 @@ export function BuilderCanvas() {
 
   useEffect(() => {
     if (!dragState) return;
-    const finish = () => {
+    let done = false;
+    const finish = (cancel = false) => {
+      // Once per gesture: after a cancel, the release (and any move queued
+      // before React removes these listeners) must do nothing.
+      if (done) return;
+      done = true;
       const pointer = gesturePointer.current;
       gesturePointer.current = null;
       setDragState(null);
       setActiveSnapLines([]);
-      endTransaction();
+      // B20 (owner-requested 2026-12-12) — Escape CANCELS the gesture: the
+      // transaction's opening snapshot (taken at pointerdown, before the
+      // first change) comes back and is popped, so no undo entry is left.
+      // An alt-drag copy made inside the same transaction goes with it.
+      // Only while the gesture's own transaction is still open: otherwise the
+      // top history entry belongs to something else and must not be undone.
+      if (cancel && useBuilderStore.getState().activeTransaction) {
+        useBuilderStore.getState().cancelTransaction();
+        const st = useBuilderStore.getState();
+        const live = st.selectedIds.filter((id) => st.zones.some((z) => z.id === id));
+        if (live.length !== st.selectedIds.length) st.select(live);
+      } else {
+        endTransaction();
+      }
       try { if (pointer != null && canvasRef.current?.hasPointerCapture?.(pointer)) canvasRef.current.releasePointerCapture(pointer); } catch { /* browser already released */ }
     };
+    const end = () => finish(false);
     const onMove = (e: PointerEvent) => {
-      if (e.pointerId !== gesturePointer.current) return;
+      if (done || e.pointerId !== gesturePointer.current) return;
       // A release outside the window (or inside an iframe) may never deliver pointerup.
-      if (e.pointerType !== 'touch' && !(e.buttons & 1)) { finish(); return; }
+      if (e.pointerType !== 'touch' && !(e.buttons & 1)) { end(); return; }
       const canvas = canvasRef.current;
       if (!canvas) return;
       const rect = canvas.getBoundingClientRect();
@@ -903,23 +922,29 @@ export function BuilderCanvas() {
         });
       }
     };
-    const onUp = (e: PointerEvent) => { if (e.pointerId === gesturePointer.current) finish(); };
-    const onHidden = () => { if (document.hidden) finish(); };
-    const onEscape = (e: KeyboardEvent) => { if (e.key === 'Escape') finish(); };
+    const onUp = (e: PointerEvent) => { if (e.pointerId === gesturePointer.current) end(); };
+    const onHidden = () => { if (document.hidden) end(); };
+    // Capture phase, and the key is claimed (default prevented), so the
+    // shell's Escape — deselect — does not also run for this press.
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || done) return;
+      e.preventDefault();
+      finish(true);
+    };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
     window.addEventListener('lostpointercapture', onUp);
-    window.addEventListener('blur', finish);
-    window.addEventListener('keydown', onEscape);
+    window.addEventListener('blur', end);
+    window.addEventListener('keydown', onEscape, true);
     document.addEventListener('visibilitychange', onHidden);
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
       window.removeEventListener('lostpointercapture', onUp);
-      window.removeEventListener('blur', finish);
-      window.removeEventListener('keydown', onEscape);
+      window.removeEventListener('blur', end);
+      window.removeEventListener('keydown', onEscape, true);
       document.removeEventListener('visibilitychange', onHidden);
     };
   }, [dragState, zones, gridSize, snapEnabled, showGrid, showGuides, updateZone, updateZones, endTransaction]);

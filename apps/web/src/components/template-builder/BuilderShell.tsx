@@ -34,7 +34,7 @@ import { configWithPageLinksRemapped, copyPagesToTemplate, defaultTapActionFor, 
 import { BuilderToolbar } from './BuilderToolbar';
 import { BuilderCanvas } from './BuilderCanvas';
 import { ExternalBoardFieldBridge, deleteSelectedBoardField, nudgeSelectedBoardField } from './ExternalBoardFieldBridge';
-import { designEditingLocked, isTypingTarget } from './builder-shortcuts';
+import { designEditingLocked, isTypingTarget, overlayLocksDesignEditing, topmostOverlay } from './builder-shortcuts';
 import { textWidgetAlignment, textWidgetAlignmentPatch } from '@/components/widgets/text-alignment';
 import { nextToggleValue, supportsTextFormatShortcut, textFormatShortcut } from './text-format-shortcuts';
 import { groupNudgeDelta } from './group-nudge';
@@ -1222,6 +1222,22 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     select(newIds);
   }, [clipboard, select]);
 
+  // Owner-reported bug (2026-12-12): editing shortcuts acted behind an open
+  // dialog / menu / popover. Whether an overlay owns the key is read in the
+  // CAPTURE phase, before any overlay's own listener runs: an overlay that
+  // closes itself on Escape (app confirm, right-click menu) is gone from the
+  // DOM by the time this bubble handler runs in a real browser — React flushes
+  // the close between listeners — and the Escape would then ALSO deselect.
+  // Registered once, at mount, so it precedes every overlay's listener.
+  const keyOverlaySnapshot = useRef<{ event: KeyboardEvent | null; locked: boolean; top: Element | null }>({ event: null, locked: false, top: null });
+  useEffect(() => {
+    const snap = (e: KeyboardEvent) => {
+      keyOverlaySnapshot.current = { event: e, locked: overlayLocksDesignEditing(e), top: topmostOverlay() };
+    };
+    window.addEventListener('keydown', snap, true);
+    return () => window.removeEventListener('keydown', snap, true);
+  }, []);
+
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       const inInput = isTypingTarget(e.target);
@@ -1249,6 +1265,27 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // into Preview is never acted on. Read the store fresh so a stale
       // closure cannot miss a just-flipped flag. The modal owns Escape.
       if (designEditingLocked({ previewMode: useBuilderStore.getState().previewMode, previewOpen })) return;
+
+      // While a dialog, menu or popover owns the key — it was pressed inside
+      // one, focus is inside one, or a blocking overlay is open anywhere — no
+      // shortcut may edit the design (delete, nudge, duplicate, copy/paste,
+      // undo/redo, text format). Escape belongs to the TOPMOST overlay: the
+      // shell closes it only when it is one of the shell's own (Keyboard
+      // shortcuts, Version history); it never also deselects behind it.
+      const snapshot = keyOverlaySnapshot.current.event === e
+        ? keyOverlaySnapshot.current
+        : { locked: overlayLocksDesignEditing(e), top: topmostOverlay() };
+      if (snapshot.locked || (e.key === 'Escape' && snapshot.top)) {
+        const own = snapshot.top?.getAttribute('data-builder-overlay-id') ?? null;
+        if (e.key === 'Escape' && !e.defaultPrevented) {
+          if (own === 'shortcuts') { e.preventDefault(); setShowShortcuts(false); }
+          else if (own === 'history') { e.preventDefault(); setHistoryOpen(false); }
+        } else if (own === 'shortcuts' && ((e.key === '?' && !mod) || (mod && e.key === '/'))) {
+          e.preventDefault();
+          setShowShortcuts(false);
+        }
+        return;
+      }
 
       if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
         if (inInput) return;
@@ -1294,6 +1331,9 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       }
 
       if (e.key === 'Escape') {
+        // A canvas gesture cancelled by this Escape (BuilderCanvas) has
+        // claimed it: cancelling a drag must not also drop the selection.
+        if (e.defaultPrevented) return;
         if (showShortcuts) { setShowShortcuts(false); return; }
         select(null);
         return;
@@ -1718,6 +1758,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           <div
             role="dialog"
             aria-label="Version history"
+            data-builder-overlay-id="history"
             className="absolute right-4 top-16 z-[1001] w-80 max-h-[70vh] overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-xl"
           >
             <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
@@ -2558,6 +2599,7 @@ function BuilderBottomBar() {
                   <div
                     role="group"
                     aria-label={tB('textOptions')}
+                    data-builder-overlay="popover"
                     data-builder-text-options
                     className="absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-xl shadow-xl px-2 py-1.5 flex items-center gap-1 whitespace-nowrap"
                   >
@@ -2819,7 +2861,7 @@ function BuilderBottomBar() {
                   // the 176px the bare native input sat in. Its CALENDAR is
                   // portaled to <body> at fixed coordinates, so this popover's
                   // own box and z-index never clip it.
-                  <div className={`absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-lg shadow-xl p-2 ${coarsePointer ? 'w-44' : 'w-60'}`}>
+                  <div data-builder-overlay="popover" className={`absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-lg shadow-xl p-2 ${coarsePointer ? 'w-44' : 'w-60'}`}>
                     {/* a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control */}
                     <label htmlFor="bs-target-date-popover" className="block text-[10px] font-semibold text-slate-500 mb-1">Target date</label>
                     {coarsePointer ? (
@@ -2860,7 +2902,7 @@ function BuilderBottomBar() {
                   <Globe className="w-3.5 h-3.5" />
                 </button>
                 {urlOpen && (
-                  <div className="absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-lg shadow-xl p-2 w-56">
+                  <div data-builder-overlay="popover" className="absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-lg shadow-xl p-2 w-56">
                     {/* a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control */}
                     <label htmlFor="bs-page-url-popover" className="block text-[10px] font-semibold text-slate-500 mb-1">Page URL</label>
                     <input
@@ -2892,6 +2934,7 @@ function BuilderBottomBar() {
                 <div
                   role="group"
                   aria-label={tB('arrangeOptions')}
+                  data-builder-overlay="popover"
                   data-builder-arrange-options
                   className="absolute z-40 bottom-full mb-2 right-0 bg-white border border-slate-200 rounded-xl shadow-xl px-2 py-1.5 flex items-center gap-1 whitespace-nowrap"
                 >
@@ -2936,6 +2979,7 @@ function BuilderBottomBar() {
             <div
               role="group"
               aria-label={tB('viewOptions')}
+              data-builder-overlay="popover"
               data-builder-view-options
               className="absolute z-40 bottom-full mb-2 right-0 bg-white border border-slate-200 rounded-xl shadow-xl px-2 py-1.5 flex items-center gap-1 whitespace-nowrap"
             >
@@ -2983,7 +3027,7 @@ function ShortcutsModal({ onClose }: { onClose: () => void }) {
     ['Arrow keys', 'Nudge 1% (Shift = 10%, Alt = 0.1%)'],
     ['Shift-click / Ctrl-click zone', 'Multi-select'],
     ['Drag empty canvas', 'Marquee select'],
-    ['Escape', 'Deselect'],
+    ['Escape', 'Deselect · cancel a drag, resize or rotate in progress'],
     ['?  or  Ctrl / ⌘ + /', 'Toggle this dialog'],
   ];
 
@@ -2992,6 +3036,7 @@ function ShortcutsModal({ onClose }: { onClose: () => void }) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="shortcuts-title"
+      data-builder-overlay-id="shortcuts"
       className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[1000] flex items-center justify-center p-4"
     >
       <button
