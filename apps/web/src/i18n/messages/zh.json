@@ -7564,7 +7564,13 @@
     "pageFieldHint": "将此组件移到其他页面，或在每个页面共享。",
     "stripLabel": "页面",
     "openPage": "打开页面 {name}",
-    "showShared": "显示共享层"
+    "showShared": "显示共享层",
+    "deleteSaveFirst": "请先保存更改，再删除页面。删除针对的是已保存的模板，未保存的移动可能会删除你从此页面移走的组件。",
+    "deleteCountChanged": "未删除任何内容：已保存的页面有 {count} 个已保存的组件，与此编辑器显示的不同。请保存或放弃更改后重试。",
+    "restoreMissingTitle": "此版本需要已删除的页面",
+    "restoreMissingBody": "此版本保存于版本记录页面之前，它使用的 {pages} 个页面此后已被删除。在此恢复会把 {widgets} 个组件放到错误的页面上，并让 {links} 个按钮链接无处可去，因此未做任何更改。改为恢复为单独的副本？副本会以“恢复的页面”重新获得缺失的页面，此模板保持原样。",
+    "restoreAsCopy": "恢复为副本",
+    "restoreCopyFailed": "无法创建副本。此模板未更改。请重试。"
   },
   "fleetMap": {
     "unplaced": "没有地址的屏幕",
@@ -10242,5 +10248,10 @@
       "pinX": "横向（0 到 100）",
       "pinY": "纵向（0 到 100）"
     }
+  },
+  "templateImport": {
+    "reviewTitle": "已导入——部分链接需要检查",
+    "unresolved": "此文件中有 {count} 个页面链接指向文件中没有的页面，因此已被清除：{widgets}。请打开它们，在“点击时 → 转到页面”中重新选择页面。",
+    "unknownPage": "有 {count} 个组件指向文件中没有的页面，已放到起始页：{widgets}。"
   }
 }

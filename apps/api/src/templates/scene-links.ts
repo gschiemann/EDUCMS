@@ -140,3 +140,17 @@ export function clearSceneLinksInStoredConfig(stored: string | null | undefined,
   const { config, cleared } = clearSceneLinksInConfig(parsed, sceneId);
   return cleared > 0 ? { stored: JSON.stringify(config), cleared } : { stored, cleared: 0 };
 }
+
+/**
+ * Every page id a link inside `config` names (Back and empty links excluded),
+ * in the order they appear; a page named by two links is listed twice.
+ * Used to tell, before a restore, which pages a version's links need.
+ */
+export function sceneLinkTargetsInConfig(config: unknown): string[] {
+  const out: string[] = [];
+  retargetSceneLinksInConfig(config, (t) => {
+    out.push(t);
+    return t;
+  });
+  return out;
+}

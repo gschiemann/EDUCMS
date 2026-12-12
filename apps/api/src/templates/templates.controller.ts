@@ -1,4 +1,4 @@
-import { clearSceneLinksInStoredConfig, remapSceneLinksInConfig } from './scene-links';
+import { clearSceneLinksInStoredConfig, remapSceneLinksInConfig, sceneLinkTargetsInConfig } from './scene-links';
 import { randomUUID } from 'node:crypto';
 import {
   Controller, Get, Post, Put, Delete, Body, Param, Query,
@@ -64,7 +64,7 @@ import { assertFanCamTextSchoolSafe } from './fan-cam-guard';
 // M0-6 — version-restore fidelity: a snapshot zone carries every persisted
 // column (sceneId included, defaultConfig as the stored JSON string). See
 // version-snapshot.ts for why restoring used to lose both.
-import { materializeSnapshotZone, snapshotMatchesLiveState } from './version-snapshot';
+import { planVersionRestore, readSnapshotPages, serializeSnapshotConfig, snapshotMatchesLiveState } from './version-snapshot';
 // INJ-003 — the live-bound content gate (an Editor may not rewrite content
 // that is already on a screen). Shared with playlists.controller.
 import {
@@ -98,7 +98,7 @@ import { HttpCode, NotFoundException, UnprocessableEntityException } from '@nest
 import { playlistEmergencyUse, type EmergencyUseDb } from '../emergency/emergency-content-use';
 import { DesignerJobsService, type DesignerJobStatus, type DesignerJobView } from './designer-jobs/designer-jobs.service';
 import { buildDesignerJobRequest, replayableRequest } from './designer-jobs/designer-job-request';
-import { planTemplateCopy, assertCopyComplete, type TemplateCopyPlan } from './template-copy';
+import { planTemplateCopy, assertCopyComplete, remapTouchAction, type TemplateCopyPlan, type SourceZone } from './template-copy';
 import { brandKitSnapshot, duplicateBrandKit, patchZoneIdentity, previousBrands, type ZoneIdentityOptions } from '../branding/brand-identity';
 // AI board HISTORY (2026-09-23) — the list of finished batches (GET generate-designer/jobs).
 import { DesignerJobHistoryQuerySchema, type DesignerJobHistoryQuery, type DesignerHistoryPage } from './designer-jobs/designer-job-history';
@@ -441,13 +441,22 @@ export class TemplatesController {
       // failure anywhere inside the transaction still only logs (same
       // best-effort discipline as audit()) and never fails the caller's save.
       await (this.prisma.client as any).$transaction(async (tx: any) => {
+        // 2026-12-12 (owner-reported bug) — the version records the template's
+        // pages too (`meta.pages`, JSON — no migration): its zones and links
+        // name pages by id, and restoring after a page was deleted needs the
+        // page itself back (version-snapshot.ts `planVersionRestore`).
+        const pages = await tx.templateScene.findMany({
+          where: { templateId },
+          orderBy: { sortOrder: 'asc' },
+          select: { id: true, name: true, sortOrder: true, isDefault: true },
+        });
         const created = await tx.templateVersion.create({
           data: {
             templateId,
             tenantId,
             byUserId: req?.user?.id ?? null,
             zones: zones as any,
-            meta: meta as any,
+            meta: { ...meta, pages } as any,
           },
           select: { id: true },
         });
@@ -1305,6 +1314,14 @@ export class TemplatesController {
     // an older client keeps working. The builder sends it: "delete this page"
     // piling its five widgets onto Home was never what the operator asked for.
     @Query('zones') zonesMode?: string,
+    // 2026-12-12 (owner-reported bug) — how many widgets the operator was told
+    // this page holds. With `zones=delete` the page's STORED widgets are
+    // deleted, but the builder's dialog counts its own copy, which can hold an
+    // unsaved "move to Shared": the operator confirmed "this page is empty"
+    // and a saved widget was destroyed. The delete now goes ahead only when the
+    // stored count is the confirmed count, and a client that states none
+    // cannot delete a page that still holds widgets.
+    @Query('expectZones') expectZones?: string,
   ) {
     const tpl = await this.assertOwnedTemplate(id, req.user.tenantId);
     const scene = await (this.prisma.client as any).templateScene.findFirst({
@@ -1333,6 +1350,23 @@ export class TemplatesController {
     });
     const deleteZones = zonesMode === 'delete';
     const doomedIds = zonesOnDeletedScene.map((z: { id: string }) => z.id);
+    const expectedZoneCount = /^\d+$/.test(String(expectZones ?? '').trim()) ? Number(String(expectZones).trim()) : null;
+    const countMismatch = (storedZoneCount: number) =>
+      new HttpException(
+        {
+          code: 'TEMPLATE_SCENE_DELETE_COUNT_MISMATCH',
+          message:
+            expectedZoneCount === null
+              ? `This page holds ${storedZoneCount} saved widget${storedZoneCount === 1 ? '' : 's'}. Nothing was deleted.`
+              : `This page holds ${storedZoneCount} saved widget${storedZoneCount === 1 ? '' : 's'}, not ${expectedZoneCount}. Save or discard your changes, then try again. Nothing was deleted.`,
+          storedZoneCount,
+          expectedZoneCount,
+        },
+        HttpStatus.CONFLICT,
+      );
+    if (deleteZones && (expectedZoneCount === null ? doomedIds.length > 0 : expectedZoneCount !== doomedIds.length)) {
+      throw countMismatch(doomedIds.length);
+    }
     // A button that opened this page must not keep pointing at it: on a
     // screen a "Go to page" whose page is gone shows only the shared widgets,
     // i.e. a blank screen. Cleared in both modes — the dangling link was
@@ -1367,7 +1401,10 @@ export class TemplatesController {
       // Zones first when they are going: the scene FK is ON DELETE SET NULL,
       // which would turn them into shared zones for an instant otherwise.
       if (deleteZones && doomedIds.length > 0) {
-        await tx.templateZone.deleteMany({ where: { id: { in: doomedIds }, templateId: tpl.id } });
+        const gone = await tx.templateZone.deleteMany({ where: { id: { in: doomedIds }, templateId: tpl.id, sceneId } });
+        // A save that landed between the read above and this write changed
+        // what is on the page: roll back rather than delete a different set.
+        if (gone?.count !== doomedIds.length) throw countMismatch(gone?.count ?? 0);
       }
       await tx.templateScene.delete({ where: { id: sceneId } });
       if (!deleteZones && def && doomedIds.length > 0) {
@@ -3033,7 +3070,14 @@ export class TemplatesController {
             ? { sceneName: sceneNameById.get(z.sceneId) ?? undefined }
             : {}),
           ...(z.locked ? { locked: true } : {}),
-          ...(z.touchAction ? { touchAction: z.touchAction } : {}),
+          // 2026-12-12 (owner-reported bug) — a zone's own "Go to page" travels
+          // by page NAME too: the page id it held means nothing on the board
+          // the file is imported into. A link to a page this board does not
+          // have is not carried (Back and other actions are kept as they are).
+          ...(() => {
+            const tap = remapTouchAction(z.touchAction, sceneNameById).action;
+            return tap ? { touchAction: tap } : {};
+          })(),
         };
       }),
     };
@@ -3088,97 +3132,139 @@ export class TemplatesController {
       const where = first?.path?.length ? ` (${first.path.join('.')})` : '';
       throw new HttpException({ code: 'TEMPLATE_IMPORT_MALFORMED', message: `Template file is malformed${where}: ${first?.message || 'invalid'}` }, HttpStatus.BAD_REQUEST);
     }
-    // Scenes, and the zones that belong to them (2026-09-15).
+    // Scenes, and the zones that belong to them (2026-09-15). Zones reference
+    // a page by NAME because ids are regenerated on import and a name is the
+    // only thing that survives the trip; page links inside widgets travel by
+    // name too (see export).
     //
-    // The shared create path builds a flat board, which is the right shape for
-    // every other caller, so the scene structure is rebuilt here rather than by
-    // widening a path that dozens of callers share. Zones reference a scene by
-    // NAME because ids are regenerated on import and a name is the only thing
-    // that survives the trip. A name the file does not define is simply left
-    // on the default scene — an unknown reference must not lose the zone.
+    // 2026-12-12 (owner-reported bug) — the import went through the flat
+    // create path and then patched pages on afterwards, and that path dropped
+    // `isTouchEnabled`, `idleResetMs` and every zone's own tap (`touchAction`):
+    // an imported kiosk came back with Touch off, the 60-second default and
+    // buttons that went nowhere. It is now ONE nested create (template, pages,
+    // zones — all of it or none of it), planned in memory by the same planner
+    // the duplicate uses (template-copy.ts): new page ids, every link
+    // (a zone's tap, Button list rows, Directory entries, Floor map pins)
+    // pointed at them, shared zones kept shared, locks kept.
     //
-    // 2026-12-11 — the new pages' ids are chosen HERE, before anything is
-    // written, so the page links kept inside widgets (they arrive by page name,
-    // see export) are pointed at them in memory and the zones are created with
-    // the final ids: no write ever holds a page name where an id belongs, and
-    // the response carries the ids. A link the file names by id (an older
-    // export) or by a page the file does not define is cleared: it would point
-    // at another board's page.
+    // A link the file names by something that is not one of its pages (an
+    // older export carried a zone's tap as the OLD page id) cannot be resolved:
+    // it is cleared AND reported back (`importReport.unresolvedLinks`) so the
+    // operator is told which buttons to re-link, never silently.
+    const data = parsed.data as any;
+    const zonesIn: any[] = Array.isArray(data.zones) ? data.zones : [];
+    for (const zone of zonesIn) validateZoneBounds(zone);
+    assertZoneUrlsSafe(zonesIn);
+    await assertFanCamTextSchoolSafe(this.prisma.client, req.user.tenantId, zonesIn);
+
+    // Pages, keyed by their (trimmed) name. A link names the page as the file
+    // wrote it, which may be the untrimmed, uncut name.
     const sceneSpecs: Array<{ name?: unknown; sortOrder?: unknown; isDefault?: unknown }> =
-      Array.isArray((parsed.data as any).scenes) ? (parsed.data as any).scenes : [];
-    const idByName = new Map<string, string>();
-    const pagesToMake: Array<{ id: string; name: string; sortOrder: number; isDefault: boolean }> = [];
+      Array.isArray(data.scenes) ? data.scenes : [];
+    const pageKey = new Map<string, string>();
+    const sourcePages: Array<{ id: string; name: string; sortOrder: number; isDefault: boolean }> = [];
     for (const [i, spec] of sceneSpecs.entries()) {
       const full = String(spec?.name ?? '').trim();
       const name = String(spec?.name ?? '').slice(0, 120).trim();
-      if (!name || idByName.has(name)) continue;
-      const id = randomUUID();
-      idByName.set(name, id);
-      // A link names the page as the file wrote it (compared trimmed).
-      if (full && !idByName.has(full)) idByName.set(full, id);
-      pagesToMake.push({
-        id,
+      if (!name || pageKey.has(name)) continue;
+      pageKey.set(name, name);
+      if (full && !pageKey.has(full)) pageKey.set(full, name);
+      sourcePages.push({
+        id: name,
         name,
         sortOrder: Number.isFinite(spec?.sortOrder) ? Number(spec.sortOrder) : i,
         isDefault: spec?.isDefault === true,
       });
     }
-    const restored = { scenes: 0, zonesPlaced: 0, pageLinksRestored: 0, pageLinksCleared: 0 };
-    const toCreate = Array.isArray(parsed.data.zones)
-      ? {
-          ...parsed.data,
-          zones: parsed.data.zones.map((z) => {
-            const out = remapSceneLinksInConfig(z.defaultConfig, idByName);
-            if (out.changed === 0) return z;
-            restored.pageLinksRestored += out.changed - out.cleared;
-            restored.pageLinksCleared += out.cleared;
-            return { ...z, defaultConfig: out.config };
-          }),
-        }
-      : parsed.data;
+    const startKey = (sourcePages.find((p) => p.isDefault) ?? [...sourcePages].sort((a, b) => a.sortOrder - b.sortOrder)[0])?.id ?? null;
 
-    // Reuse the standard create path verbatim — zone-bounds validation,
-    // orientation derivation, tenant-brand inheritance, mapTemplate.
-    // Pass skipAudit=true so we record TEMPLATE_IMPORTED here instead of
-    // create()'s TEMPLATE_CREATED (this is an import, not a blank build).
-    const created = await this.create(req, toCreate, true);
-
-    if (created?.id && pagesToMake.length > 0) {
-      const client = this.prisma.client as any;
-      for (const page of pagesToMake) {
-        await client.templateScene.create({
-          data: { ...page, templateId: created.id },
-          select: { id: true },
-        });
-        restored.scenes += 1;
+    const unresolvedLinks: Array<{ widget: string; count: number }> = [];
+    const widgetsOnUnknownPage: string[] = [];
+    const malformed: string[] = [];
+    const sourceZones: SourceZone[] = zonesIn.map((z: any, i: number) => {
+      const name = String(z.name);
+      const cfgIn = z.defaultConfig;
+      let cfg: unknown = cfgIn;
+      if (cfgIn != null && (typeof cfgIn !== 'object' || Array.isArray(cfgIn))) {
+        malformed.push(name);
+        cfg = undefined;
       }
-      const zoneSpecs: Array<{ name?: unknown; sceneName?: unknown }> =
-        Array.isArray((parsed.data as any).zones) ? (parsed.data as any).zones : [];
-      const dbZones = await client.templateZone.findMany({
-        where: { templateId: created.id },
-        select: { id: true, sortOrder: true },
-        orderBy: { sortOrder: 'asc' },
-      });
-      // Match on position, not name: two zones may share a name, and the create
-      // path preserves order.
-      for (const [i, spec] of zoneSpecs.entries()) {
-        const sceneId = idByName.get(String(spec?.sceneName ?? ''));
-        const zone = dbZones[i];
-        if (!sceneId || !zone) continue;
-        await client.templateZone.update({ where: { id: zone.id }, data: { sceneId } });
-        restored.zonesPlaced += 1;
+      const links = remapSceneLinksInConfig(cfg, pageKey);
+      const tap = remapTouchAction(z.touchAction, pageKey);
+      const lost = links.cleared + (tap.cleared ? 1 : 0);
+      if (lost > 0) unresolvedLinks.push({ widget: name, count: lost });
+      const wanted = typeof z.sceneName === 'string' ? z.sceneName.trim() : '';
+      let sceneId: string | null = wanted ? (pageKey.get(wanted) ?? null) : null;
+      if (wanted && !sceneId) {
+        // A page the file does not define: on the start page, not on every
+        // page, and reported.
+        widgetsOnUnknownPage.push(name);
+        sceneId = startKey;
       }
+      return {
+        name,
+        widgetType: z.widgetType,
+        x: z.x, y: z.y, width: z.width, height: z.height,
+        zIndex: z.zIndex ?? 0,
+        sortOrder: z.sortOrder ?? i,
+        defaultConfig: links.config && typeof links.config === 'object' ? JSON.stringify(links.config) : null,
+        sceneId,
+        touchAction: tap.action,
+        locked: z.locked === true,
+      };
+    });
+    if (malformed.length > 0) {
+      throw new HttpException(
+        { code: 'TEMPLATE_IMPORT_MALFORMED', message: `Template file is malformed: the settings of ${malformed.map((n) => `"${n}"`).join(', ')} are not an object.` },
+        HttpStatus.BAD_REQUEST,
+      );
     }
 
-    await this.audit(req, 'TEMPLATE_IMPORTED', created?.id ?? null, {
-      name: created?.name,
-      zoneCount: created?.zones?.length ?? 0,
-      scenesRestored: restored.scenes,
-      zonesPlacedInScenes: restored.zonesPlaced,
-      pageLinksRestored: restored.pageLinksRestored,
-      pageLinksCleared: restored.pageLinksCleared,
+    const brand = await this.getBrandDefaults(req.user.tenantId);
+    // These zones may be the tenant's own (an export of their board): a
+    // generic word in them was typed — same rule as create().
+    const plan = planTemplateCopy({ scenes: sourcePages, zones: sourceZones }, (parsedCfg, z) =>
+      this.applyBrandToZoneConfig(parsedCfg, brand, z.widgetType, { genericPlaceholders: false }));
+    const screenWidth = data.screenWidth || 3840;
+    const screenHeight = data.screenHeight || 2160;
+    const idle = typeof data.idleResetMs === 'number' && Number.isFinite(data.idleResetMs)
+      ? Math.max(5_000, Math.min(600_000, data.idleResetMs)) // same window as update()
+      : undefined;
+    const created = await this.writeTemplateCopy(req, plan, {
+      name: String(data.name).trim(),
+      description: data.description || null,
+      category: data.category || 'CUSTOM',
+      orientation: data.orientation || (screenHeight > screenWidth ? 'PORTRAIT' : 'LANDSCAPE'),
+      screenWidth,
+      screenHeight,
+      bgColor: data.bgColor || brand.surface || backgroundToPersist(data) || null,
+      bgImage: data.bgImage || null,
+      bgGradient: data.bgGradient || null,
+      brandKit: brand.brandKit ?? undefined,
+      isTouchEnabled: data.isTouchEnabled === true,
+      ...(idle !== undefined ? { idleResetMs: idle } : {}),
+      createdById: req.user.id,
     });
-    return created;
+
+    const importReport = {
+      pages: plan.counts.pages,
+      zones: plan.counts.zones,
+      pageLinksRestored: plan.counts.pageLinksRemapped,
+      unresolvedLinks,
+      widgetsOnUnknownPage,
+    };
+    await this.audit(req, 'TEMPLATE_IMPORTED', created.id, {
+      name: created.name,
+      zoneCount: plan.counts.zones,
+      scenesRestored: plan.counts.pages,
+      zonesPlacedInScenes: plan.scenes.reduce((n, sc) => n + sc.zones.create.length, 0),
+      pageLinksRestored: plan.counts.pageLinksRemapped,
+      pageLinksUnresolved: unresolvedLinks.reduce((n, l) => n + l.count, 0),
+      pageLinksCleared: unresolvedLinks.reduce((n, l) => n + l.count, 0),
+      widgetsOnUnknownPage: widgetsOnUnknownPage.length,
+      isTouchEnabled: data.isTouchEnabled === true,
+    });
+    return { ...mapTemplate(created), importReport };
   }
 
   // ───────────────────────────────────────────────────────
@@ -3537,6 +3623,8 @@ export class TemplatesController {
       bgImage: (template as any).bgImage,
       isTouchEnabled: (template as any).isTouchEnabled,
       idleResetMs: (template as any).idleResetMs,
+      // Compared only: snapshotVersion reads the pages itself.
+      pages: (((template as any).scenes ?? []) as any[]).map((sc) => ({ id: sc.id, name: sc.name, sortOrder: sc.sortOrder, isDefault: sc.isDefault })),
     };
     const newestVersion = await (this.prisma.client as any).templateVersion.findFirst({
       where: { templateId: id },
@@ -3548,12 +3636,34 @@ export class TemplatesController {
       template.zones as any,
       currentMeta as any,
     );
+    const snapshotMeta = (version.meta || {}) as Record<string, any>;
+    const snapshotZones = Array.isArray(version.zones) ? version.zones : [];
+    const livePages = (((template as any).scenes ?? []) as Array<{ id: string; name: string; isDefault?: boolean }>);
+
+    // 2026-12-12 (owner-reported bug) — pages, start page, order, memberships
+    // and links come back TOGETHER (version-snapshot.ts `planVersionRestore`).
+    // A version written before pages were recorded, whose widgets or links
+    // need a page this template no longer has, is refused BEFORE anything is
+    // written (no safety snapshot either), with the impact, so the builder can
+    // offer a separate recovery copy instead of piling that page onto Home.
+    const plan = planVersionRestore(snapshotZones as any, snapshotMeta, livePages);
+    if (plan.kind === 'refuse') {
+      throw new HttpException(
+        {
+          code: 'TEMPLATE_VERSION_PAGES_MISSING',
+          message:
+            `This version needs ${plan.impact.missingPages} page${plan.impact.missingPages === 1 ? '' : 's'} that ${plan.impact.missingPages === 1 ? 'was' : 'were'} deleted since, and it was saved before versions kept their pages. ` +
+            `Restoring it here would put ${plan.impact.widgetsOnMissingPages} widget${plan.impact.widgetsOnMissingPages === 1 ? '' : 's'} on the wrong page and leave ${plan.impact.linksToMissingPages} button link${plan.impact.linksToMissingPages === 1 ? '' : 's'} going nowhere. ` +
+            'Nothing was changed. Restore it as a separate copy instead.',
+          impact: plan.impact,
+        },
+        HttpStatus.CONFLICT,
+      );
+    }
+
     if (safetySnapshotNeeded) {
       await this.snapshotVersion(req, id, req.user.tenantId, template.zones, currentMeta);
     }
-
-    const snapshotMeta = (version.meta || {}) as Record<string, any>;
-    const snapshotZones = Array.isArray(version.zones) ? version.zones : [];
 
     // Validate the snapshot's zone bounds exactly like a normal save —
     // a version written before a future bounds-tightening change
@@ -3597,17 +3707,36 @@ export class TemplatesController {
         } as any,
       }),
       this.prisma.client.templateZone.deleteMany({ where: { templateId: id } }),
-      // M0-6 — one shared materialiser (version-snapshot.ts) instead of an
-      // inline object that had drifted from what a snapshot actually holds.
-      // It carries the zone's ORIGINAL sceneId (resolved against the live
-      // scene list) and passes `defaultConfig` through as the JSON string the
-      // snapshot already stores instead of re-stringifying it.
-      ...snapshotZones.map((z: any, i: number) =>
+      // The pages, in an order that never trips the (templateId, name) unique
+      // index: pages the version does not have go first; kept pages take a
+      // temporary name, then their own; deleted pages are made again last.
+      ...(plan.removePageIds.length > 0
+        ? [(this.prisma.client as any).templateScene.deleteMany({ where: { templateId: id, id: { in: plan.removePageIds } } })]
+        : []),
+      ...plan.keepPages.map((pg) =>
+        (this.prisma.client as any).templateScene.updateMany({ where: { id: pg.id, templateId: id }, data: { name: `__restoring__ ${pg.id}` } }),
+      ),
+      ...plan.keepPages.map((pg) =>
+        (this.prisma.client as any).templateScene.updateMany({
+          where: { id: pg.id, templateId: id },
+          data: { name: pg.name, sortOrder: pg.sortOrder, isDefault: pg.isDefault },
+        }),
+      ),
+      ...plan.createPages.map((pg) =>
+        (this.prisma.client as any).templateScene.create({
+          data: { id: pg.id, templateId: id, name: pg.name, sortOrder: pg.sortOrder, isDefault: pg.isDefault },
+        }),
+      ),
+      // M0-6 — one shared materialiser (version-snapshot.ts). Each zone goes
+      // on its own page (the restored id) and every link points at the
+      // restored pages; `defaultConfig` stays the JSON string the snapshot
+      // stores unless a link in it had to be re-pointed.
+      ...plan.zones.map((zone, i: number) =>
         this.prisma.client.templateZone.create({
           data: {
             templateId: id,
-            ...materializeSnapshotZone(z, i, ((template as any).scenes ?? []) as any),
-            locked: z.locked === true,
+            ...zone,
+            locked: (snapshotZones[i] as any)?.locked === true,
           } as any,
         }),
       ),
@@ -3629,9 +3758,124 @@ export class TemplatesController {
       // safety capture. `false` means the newest existing version already
       // held the exact state we were about to overwrite.
       safetySnapshot: safetySnapshotNeeded,
+      pagesRestored: plan.pagesRestored,
+      pagesRecreated: plan.createPages.length,
+      pagesRemoved: plan.removePageIds.length,
     });
 
     return mapTemplate(restored);
+  }
+
+  /**
+   * 2026-12-12 (owner-reported bug) — restore a version as a NEW template,
+   * leaving the original exactly as it is. The builder offers it when a plain
+   * restore is refused (`TEMPLATE_VERSION_PAGES_MISSING`: a version saved
+   * before versions kept their pages, whose widgets or links need a page that
+   * was deleted since).
+   *
+   * The copy's pages: the version's own when it recorded them; otherwise the
+   * template's current pages plus one "Recovered page N" for each page id the
+   * version names that no longer exists, so each widget stays on its own page
+   * and every link opens the page it opened before. Planned and written like
+   * a duplicate (template-copy.ts): one nested create, all of it or none.
+   */
+  @Post(':id/versions/:versionId/restore-copy')
+  @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN, AppRole.CONTRIBUTOR)
+  async restoreVersionAsCopy(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Param('versionId') versionId: string,
+  ) {
+    const template: any = await this.prisma.client.template.findFirst({
+      where: { id, tenantId: req.user.tenantId },
+      include: { scenes: { orderBy: { sortOrder: 'asc' } } } as any,
+    });
+    if (!template) throw new HttpException({ code: 'TEMPLATE_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
+    if (template.isSystem) {
+      throw new HttpException({ code: 'TEMPLATE_SYSTEM_READ_ONLY', message: 'Cannot modify system templates. Duplicate it first.' }, HttpStatus.FORBIDDEN);
+    }
+    const version = await (this.prisma.client as any).templateVersion.findFirst({
+      where: { id: versionId, templateId: id, tenantId: req.user.tenantId },
+    });
+    if (!version) throw new HttpException({ code: 'TEMPLATE_VERSION_NOT_FOUND', message: 'Version not found' }, HttpStatus.NOT_FOUND);
+    const meta = (version.meta || {}) as Record<string, any>;
+    const zones: any[] = Array.isArray(version.zones) ? version.zones : [];
+    // The same gates as a restore: bounds, URL schemes, school-safe text.
+    for (const zone of zones) validateZoneBounds(zone);
+    assertZoneUrlsSafe(zones);
+    await assertFanCamTextSchoolSafe(this.prisma.client, req.user.tenantId, zones as Array<{ defaultConfig?: unknown }>);
+
+    let pages = readSnapshotPages(meta);
+    let recoveredPages = 0;
+    if (pages === null) {
+      const live = (template.scenes ?? []) as Array<{ id: string; name: string; sortOrder: number; isDefault: boolean }>;
+      pages = live.map((p) => ({ id: p.id, name: p.name, sortOrder: p.sortOrder, isDefault: p.isDefault }));
+      const known = new Set(pages.map((p) => p.id));
+      const names = new Set(pages.map((p) => p.name));
+      let order = pages.reduce((n, p) => Math.max(n, p.sortOrder), -1);
+      const missing: string[] = [];
+      const want = (pid: unknown) => {
+        if (typeof pid === 'string' && pid && pid !== '__previous__' && !known.has(pid) && !missing.includes(pid)) missing.push(pid);
+      };
+      for (const z of zones) {
+        want(z?.sceneId);
+        const tap = z?.touchAction;
+        if (tap && typeof tap === 'object' && tap.type === 'goto-scene' && typeof tap.target === 'string') want(tap.target.trim());
+        let cfg: unknown = z?.defaultConfig;
+        if (typeof cfg === 'string') { try { cfg = JSON.parse(cfg); } catch { cfg = null; } }
+        for (const t of sceneLinkTargetsInConfig(cfg)) want(t);
+      }
+      let n = 0;
+      for (const pid of missing) {
+        let name = '';
+        do { n += 1; name = `Recovered page ${n}`; } while (names.has(name));
+        names.add(name);
+        pages.push({ id: pid, name, sortOrder: ++order, isDefault: false });
+        recoveredPages += 1;
+      }
+    }
+    const source: SourceZone[] = zones.map((z: any, i: number) => ({
+      name: z.name,
+      widgetType: z.widgetType,
+      x: z.x, y: z.y, width: z.width, height: z.height,
+      zIndex: z.zIndex ?? 0,
+      sortOrder: z.sortOrder ?? i,
+      defaultConfig: serializeSnapshotConfig(z.defaultConfig),
+      sceneId: typeof z.sceneId === 'string' && z.sceneId ? z.sceneId : null,
+      touchAction: z.touchAction ?? null,
+      locked: z.locked === true,
+    }));
+    const plan = planTemplateCopy({ scenes: pages, zones: source });
+    const screenWidth = typeof meta.screenWidth === 'number' ? meta.screenWidth : template.screenWidth;
+    const screenHeight = typeof meta.screenHeight === 'number' ? meta.screenHeight : template.screenHeight;
+    const baseName = typeof meta.name === 'string' && meta.name.trim() ? meta.name.trim() : template.name;
+    const created = await this.writeTemplateCopy(req, plan, {
+      name: `${baseName} (recovered)`.slice(0, 200),
+      description: meta.description !== undefined ? meta.description : template.description,
+      category: template.category,
+      orientation: screenHeight > screenWidth ? 'PORTRAIT' : 'LANDSCAPE',
+      screenWidth,
+      screenHeight,
+      bgColor: meta.bgColor !== undefined ? meta.bgColor : template.bgColor,
+      bgImage: meta.bgImage !== undefined ? meta.bgImage : template.bgImage,
+      bgGradient: meta.bgGradient !== undefined ? meta.bgGradient : template.bgGradient,
+      brandKit: template.brandKit ?? undefined,
+      isTouchEnabled: typeof meta.isTouchEnabled === 'boolean' ? meta.isTouchEnabled : template.isTouchEnabled === true,
+      ...(typeof meta.idleResetMs === 'number' ? { idleResetMs: meta.idleResetMs } : typeof template.idleResetMs === 'number' ? { idleResetMs: template.idleResetMs } : {}),
+      createdById: req.user.id,
+    });
+    await this.audit(req, 'TEMPLATE_CREATED', created.id, {
+      name: created.name,
+      via: 'version-restore-copy',
+      sourceId: id,
+      restoredVersionId: versionId,
+      pagesCopied: plan.counts.pages,
+      recoveredPages,
+      zonesCopied: plan.counts.zones,
+      pageLinksRemapped: plan.counts.pageLinksRemapped,
+      pageLinksCleared: plan.counts.pageLinksCleared,
+    });
+    return mapTemplate(created);
   }
 
   // ───────────────────────────────────────────────────────
