@@ -31,7 +31,7 @@ import {
   type BoundField,
   type FieldBinding,
 } from '@/lib/menu/resolve-menu-bindings';
-import { AlignLeft, AlignCenter, AlignRight, AlignStartVertical, AlignEndVertical, AlignVerticalJustifyCenter, ChevronDown, ChevronRight, X as XIcon, Tv, ExternalLink, RefreshCw, GripVertical, Hand, Globe, Play, Layers, ShieldAlert, Volume2, Webhook, Bell, Sparkles, Link2, Unlink, Eye, EyeOff, RotateCcw, Loader2, Plus} from 'lucide-react';
+import { AlignLeft, AlignCenter, AlignRight, AlignStartVertical, AlignEndVertical, AlignVerticalJustifyCenter, ChevronDown, ChevronRight, X as XIcon, Tv, ExternalLink, RefreshCw, GripVertical, Hand, Globe, Play, Layers, ShieldAlert, Volume2, Webhook, Bell, Sparkles, Link2, Unlink, Eye, EyeOff, RotateCcw, Loader2, Plus, Lock} from 'lucide-react';
 import type { TouchActionConfig } from './types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DndContext, PointerSensor, KeyboardSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
@@ -947,6 +947,7 @@ export function PropertiesPanel() {
   const scenesForPages = useBuilderStore((s) => s.scenes);
   const builderTouchState = { isTouchEnabled: isTouchEnabledForPages, scenes: scenesForPages, zones };
   const nameId = useId();
+  const tPanel = useTranslations('builderPanel');
 
   // 2026-05-15 — operator: "we dont have a way to resize template
   // content based on pixels, you just have other measurements".
@@ -1097,6 +1098,8 @@ export function PropertiesPanel() {
   const canvasAspect = meta.screenWidth / meta.screenHeight;
   const pixelW = Math.round(zone.width / 100 * meta.screenWidth);
   const pixelH = Math.round(zone.height / 100 * meta.screenHeight);
+  const geometryLocked = !!zone.locked;
+  const lockedReason = tPanel('geometryLocked');
 
   function set(patch: Parameters<typeof updateZone>[1]) {
     updateZone(zone!.id, patch, true);
@@ -1211,6 +1214,16 @@ export function PropertiesPanel() {
           unless they explicitly expand it. */}
       <CollapsibleSection title="Position & size (advanced)" defaultOpen={false}>
         <div className="bg-slate-50/50 rounded-xl p-3 border border-slate-100 shadow-sm space-y-4">
+          {/* 2026-12-12 (owner-reported) — a locked layer does not move,
+              resize or rotate. The store refuses the edit; these controls
+              say so instead of looking live and doing nothing. Opacity is
+              not geometry and stays editable. */}
+          {geometryLocked && (
+            <p role="note" data-testid="geometry-locked-note" className="flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[10px] font-semibold leading-snug text-amber-900">
+              <Lock className="mt-px h-3 w-3 shrink-0" aria-hidden />
+              <span>{lockedReason}</span>
+            </p>
+          )}
           <div className="flex justify-end">
             <div className="inline-flex bg-slate-100 rounded-md p-0.5" role="tablist" aria-label="Position & size unit">
               <button
@@ -1236,16 +1249,18 @@ export function PropertiesPanel() {
 
           {posUnit === '%' ? (
             <div className="grid grid-cols-2 gap-3">
-              <NumField id={xId} label="X (%)" value={zone.x} onChange={(v) => set({ x: v })} min={0} max={100} />
-              <NumField id={yId} label="Y (%)" value={zone.y} onChange={(v) => set({ y: v })} min={0} max={100} />
-              <NumField id={wId} label="Width (%)" value={zone.width} onChange={(v) => set({ width: v })} min={3} max={100} />
-              <NumField id={hId} label="Height (%)" value={zone.height} onChange={(v) => set({ height: v })} min={3} max={100} />
+              <NumField id={xId} disabled={geometryLocked} disabledReason={lockedReason} label="X (%)" value={zone.x} onChange={(v) => set({ x: v })} min={0} max={100} />
+              <NumField id={yId} disabled={geometryLocked} disabledReason={lockedReason} label="Y (%)" value={zone.y} onChange={(v) => set({ y: v })} min={0} max={100} />
+              <NumField id={wId} disabled={geometryLocked} disabledReason={lockedReason} label="Width (%)" value={zone.width} onChange={(v) => set({ width: v })} min={3} max={100} />
+              <NumField id={hId} disabled={geometryLocked} disabledReason={lockedReason} label="Height (%)" value={zone.height} onChange={(v) => set({ height: v })} min={3} max={100} />
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3">
               <NumField
                 id={xId}
                 label="X (px)"
+                disabled={geometryLocked}
+                disabledReason={lockedReason}
                 value={Math.round((zone.x / 100) * meta.screenWidth)}
                 onChange={(v) => set({ x: meta.screenWidth > 0 ? (v / meta.screenWidth) * 100 : zone.x })}
                 min={0}
@@ -1254,6 +1269,8 @@ export function PropertiesPanel() {
               <NumField
                 id={yId}
                 label="Y (px)"
+                disabled={geometryLocked}
+                disabledReason={lockedReason}
                 value={Math.round((zone.y / 100) * meta.screenHeight)}
                 onChange={(v) => set({ y: meta.screenHeight > 0 ? (v / meta.screenHeight) * 100 : zone.y })}
                 min={0}
@@ -1262,6 +1279,8 @@ export function PropertiesPanel() {
               <NumField
                 id={wId}
                 label="Width (px)"
+                disabled={geometryLocked}
+                disabledReason={lockedReason}
                 value={Math.round((zone.width / 100) * meta.screenWidth)}
                 onChange={(v) => set({ width: meta.screenWidth > 0 ? (v / meta.screenWidth) * 100 : zone.width })}
                 min={Math.max(1, Math.round((3 / 100) * meta.screenWidth))}
@@ -1270,6 +1289,8 @@ export function PropertiesPanel() {
               <NumField
                 id={hId}
                 label="Height (px)"
+                disabled={geometryLocked}
+                disabledReason={lockedReason}
                 value={Math.round((zone.height / 100) * meta.screenHeight)}
                 onChange={(v) => set({ height: meta.screenHeight > 0 ? (v / meta.screenHeight) * 100 : zone.height })}
                 min={Math.max(1, Math.round((3 / 100) * meta.screenHeight))}
@@ -1285,25 +1306,29 @@ export function PropertiesPanel() {
           </div>
 
           <div className="pt-2 border-t border-slate-200/50 flex justify-center gap-1">
-            <IconBtn label="Align left" onClick={() => set({ x: 0 })}><AlignLeft className="w-4 h-4" aria-hidden /></IconBtn>
-            <IconBtn label="Center horz" onClick={() => set({ x: (100 - zone.width) / 2 })}><AlignCenter className="w-4 h-4" aria-hidden /></IconBtn>
-            <IconBtn label="Align right" onClick={() => set({ x: 100 - zone.width })}><AlignRight className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align left" onClick={() => set({ x: 0 })}><AlignLeft className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Center horz" onClick={() => set({ x: (100 - zone.width) / 2 })}><AlignCenter className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align right" onClick={() => set({ x: 100 - zone.width })}><AlignRight className="w-4 h-4" aria-hidden /></IconBtn>
             <div className="w-px h-6 bg-slate-200/60 mx-1.5 self-center" />
-            <IconBtn label="Align top" onClick={() => set({ y: 0 })}><AlignStartVertical className="w-4 h-4" aria-hidden /></IconBtn>
-            <IconBtn label="Center vert" onClick={() => set({ y: (100 - zone.height) / 2 })}><AlignVerticalJustifyCenter className="w-4 h-4" aria-hidden /></IconBtn>
-            <IconBtn label="Align bottom" onClick={() => set({ y: 100 - zone.height })}><AlignEndVertical className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align top" onClick={() => set({ y: 0 })}><AlignStartVertical className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Center vert" onClick={() => set({ y: (100 - zone.height) / 2 })}><AlignVerticalJustifyCenter className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align bottom" onClick={() => set({ y: 100 - zone.height })}><AlignEndVertical className="w-4 h-4" aria-hidden /></IconBtn>
           </div>
 
           <div className="flex gap-2">
             <button type="button"
+              disabled={geometryLocked}
+              title={geometryLocked ? lockedReason : undefined}
               onClick={() => set({ x: 0, y: 0, width: 100, height: 100 })}
-              className="flex-1 px-2 py-2 text-[10px] rounded-lg bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 font-semibold text-slate-600 transition-all shadow-sm active:scale-95"
+              className="flex-1 px-2 py-2 text-[10px] rounded-lg bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 font-semibold text-slate-600 transition-all shadow-sm active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
             >
               Fill Canvas
             </button>
             <button type="button"
+              disabled={geometryLocked}
+              title={geometryLocked ? lockedReason : undefined}
               onClick={() => set(fitHeightGeometry(zone))}
-              className="flex-1 px-2 py-2 text-[10px] rounded-lg bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 font-semibold text-slate-600 transition-all shadow-sm active:scale-95"
+              className="flex-1 px-2 py-2 text-[10px] rounded-lg bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 font-semibold text-slate-600 transition-all shadow-sm active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
             >
               Fit Height
             </button>
@@ -1323,6 +1348,8 @@ export function PropertiesPanel() {
             <NumField
               id={`${xId}-rot`}
               label="Rotation (°)"
+              disabled={geometryLocked}
+              disabledReason={lockedReason}
               value={typeof (zone.defaultConfig as Record<string, unknown> | null | undefined)?._zoneRotation === 'number' ? (zone.defaultConfig as Record<string, number>)._zoneRotation : 0}
               onChange={(v) => {
                 const next = ((Number(v) % 360) + 360) % 360; // normalize 0–359
@@ -1951,9 +1978,11 @@ function CollapsibleSection({
   );
 }
 
-function NumField({ id, label, value, onChange, min, max, step = 1 }: {
+function NumField({ id, label, value, onChange, min, max, step = 1, disabled = false, disabledReason }: {
   id: string; label: string; value: number; onChange: (v: number) => void;
   min?: number; max?: number; step?: number;
+  /** The value cannot be changed right now; `disabledReason` says why (tooltip). */
+  disabled?: boolean; disabledReason?: string;
 }) {
   // 2026-05-15 — buffered string state so we don't clamp / propagate
   // mid-typing values. Operator reported "typing custom template
@@ -1973,8 +2002,10 @@ function NumField({ id, label, value, onChange, min, max, step = 1 }: {
   const displayed = draft !== null
     ? draft
     : (Number.isFinite(value) ? String(Math.round(value * 100) / 100) : '0');
+  const why = disabled ? disabledReason : undefined;
   const commit = (raw: string) => {
     setDraft(null);
+    if (disabled) return;
     const parsed = parseFloat(raw);
     if (!Number.isFinite(parsed)) return; // keep existing value
     let clamped = parsed;
@@ -1997,8 +2028,10 @@ function NumField({ id, label, value, onChange, min, max, step = 1 }: {
         <button
           type="button"
           aria-label={`Decrease ${label}`}
+          disabled={disabled}
+          title={why}
           onClick={() => bump(-step)}
-          className="shrink-0 w-10 rounded-lg border border-slate-200/60 bg-white text-slate-600 hover:bg-slate-50 active:bg-slate-200 shadow-sm flex items-center justify-center text-xl font-bold leading-none select-none transition-colors"
+          className="shrink-0 w-10 rounded-lg border border-slate-200/60 bg-white text-slate-600 hover:bg-slate-50 active:bg-slate-200 shadow-sm flex items-center justify-center text-xl font-bold leading-none select-none disabled:opacity-40 disabled:pointer-events-none transition-colors"
         >
           −
         </button>
@@ -2017,13 +2050,17 @@ function NumField({ id, label, value, onChange, min, max, step = 1 }: {
           min={min}
           max={max}
           step={step}
-          className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-white border border-slate-200/60 text-[11px] font-mono text-slate-700 text-center focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 transition-all shadow-sm [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+          disabled={disabled}
+          title={why}
+          className="disabled:opacity-50 disabled:bg-slate-50 flex-1 min-w-0 px-3 py-2 rounded-lg bg-white border border-slate-200/60 text-[11px] font-mono text-slate-700 text-center focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 transition-all shadow-sm [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
         />
         <button
           type="button"
           aria-label={`Increase ${label}`}
+          disabled={disabled}
+          title={why}
           onClick={() => bump(step)}
-          className="shrink-0 w-10 rounded-lg border border-slate-200/60 bg-white text-slate-600 hover:bg-slate-50 active:bg-slate-200 shadow-sm flex items-center justify-center text-xl font-bold leading-none select-none transition-colors"
+          className="shrink-0 w-10 rounded-lg border border-slate-200/60 bg-white text-slate-600 hover:bg-slate-50 active:bg-slate-200 shadow-sm flex items-center justify-center text-xl font-bold leading-none select-none disabled:opacity-40 disabled:pointer-events-none transition-colors"
         >
           +
         </button>
@@ -2032,14 +2069,15 @@ function NumField({ id, label, value, onChange, min, max, step = 1 }: {
   );
 }
 
-function IconBtn({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+function IconBtn({ label, onClick, children, disabled = false, disabledReason }: { label: string; onClick: () => void; children: React.ReactNode; disabled?: boolean; disabledReason?: string }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
       aria-label={label}
-      title={label}
-      className="p-2 rounded-lg hover:bg-white text-slate-500 hover:text-indigo-600 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-400 transition-all duration-200 active:scale-90"
+      title={disabled && disabledReason ? `${label} — ${disabledReason}` : label}
+      className="disabled:opacity-40 disabled:pointer-events-none p-2 rounded-lg hover:bg-white text-slate-500 hover:text-indigo-600 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-400 transition-all duration-200 active:scale-90"
     >
       {children}
     </button>
@@ -2536,8 +2574,16 @@ function MultiAlignButtons() {
   const updateZones = useBuilderStore((s) => s.updateZones);
   const screenWidth = useBuilderStore((s) => s.meta.screenWidth);
   const screenHeight = useBuilderStore((s) => s.meta.screenHeight);
+  const tPanel = useTranslations('builderPanel');
   const selected = zones.filter(z => selectedIds.includes(z.id));
   if (selected.length < 2) return null;
+  // 2026-12-12 (owner-reported) — locked layers never move. A mixed
+  // selection still aligns: the unlocked layers line up against the group and
+  // the locked ones stay put (the store enforces it). With every layer locked
+  // nothing can move, so the buttons say so instead of doing nothing.
+  const lockedCount = selected.filter((z) => z.locked).length;
+  const allLocked = lockedCount === selected.length;
+  const lockNote = allLocked ? tPanel('alignAllLocked') : lockedCount > 0 ? tPanel('alignSomeLocked') : null;
 
   // 2026-12-12 (owner-reported bug: a rotated image could overlap the text
   // beside it) — align and distribute line up what is on the glass: a rotated
@@ -2568,21 +2614,27 @@ function MultiAlignButtons() {
 
   return (
     <div className="bg-slate-50/50 rounded-xl p-3 border border-slate-100 shadow-sm space-y-2">
+      {lockNote && (
+        <p role="note" data-testid="align-locked-note" className="flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[10px] font-semibold leading-snug text-amber-900">
+          <Lock className="mt-px h-3 w-3 shrink-0" aria-hidden />
+          <span>{lockNote}</span>
+        </p>
+      )}
       <div className="flex gap-2">
-        <button type="button" onClick={() => runAlign('left')} className={btnClass}>Left</button>
-        <button type="button" onClick={() => runAlign('centerX')} className={btnClass}>Center X</button>
-        <button type="button" onClick={() => runAlign('right')} className={btnClass}>Right</button>
+        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('left')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>Left</button>
+        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('centerX')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>Center X</button>
+        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('right')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>Right</button>
       </div>
       <div className="flex gap-2">
-        <button type="button" onClick={() => runAlign('top')} className={btnClass}>Top</button>
-        <button type="button" onClick={() => runAlign('centerY')} className={btnClass}>Center Y</button>
-        <button type="button" onClick={() => runAlign('bottom')} className={btnClass}>Bottom</button>
+        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('top')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>Top</button>
+        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('centerY')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>Center Y</button>
+        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('bottom')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>Bottom</button>
       </div>
       <div className="flex gap-2">
         <button
           type="button"
-          disabled={!canDistribute}
-          title={canDistribute ? 'Equalize horizontal gaps between the selected zones' : 'Select 3 or more zones to distribute'}
+          disabled={!canDistribute || allLocked}
+          title={allLocked ? lockNote ?? undefined : canDistribute ? 'Equalize horizontal gaps between the selected zones' : 'Select 3 or more zones to distribute'}
           onClick={() => runDistribute('h')}
           className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}
         >
@@ -2590,8 +2642,8 @@ function MultiAlignButtons() {
         </button>
         <button
           type="button"
-          disabled={!canDistribute}
-          title={canDistribute ? 'Equalize vertical gaps between the selected zones' : 'Select 3 or more zones to distribute'}
+          disabled={!canDistribute || allLocked}
+          title={allLocked ? lockNote ?? undefined : canDistribute ? 'Equalize vertical gaps between the selected zones' : 'Select 3 or more zones to distribute'}
           onClick={() => runDistribute('v')}
           className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}
         >

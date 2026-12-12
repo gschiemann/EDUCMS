@@ -6656,10 +6656,13 @@
     "resultFailed": "{count} 个无法删除：{message}"
   },
   "builderPanel": {
+    "alignAllLocked": "所选图层均已锁定。解锁其中一个后才能对齐或分布。",
+    "alignSomeLocked": "已锁定的图层保持原位，其余图层围绕它们对齐。",
     "blankTextHint": "空白文字 — 点击输入",
     "deleteLocked": "已锁定 — 解锁后才能删除",
     "deleteTextElement": "删除文字元素",
     "deleteZone": "删除 (Del)",
+    "geometryLocked": "此图层已锁定。请在“图层”中解锁后再移动、调整大小或旋转。",
     "photoPlayback": "照片播放",
     "photoSeconds": "每张照片显示时长（秒）",
     "photoTransition": "照片切换效果",

@@ -46,7 +46,10 @@ it('a blank touch board gets its Home page without becoming unsaved, and Ctrl+Z 
 
 it('adopting zones keeps an existing unsaved state unsaved, and re-homes them in history too', () => {
   st().init({ id: 'tpl2', isSystem: false, zones: [placeholder], meta: META as never, isTouchEnabled: true, scenes: [] });
-  st().updateZone('ph', { x: 1 }, true);
+  // A real edit. (This was `{ x: 1 }` on the full-width placeholder, which the
+  // canvas clamps straight back to x=0 — since 2026-12-12 a move that changes
+  // nothing is correctly not an edit, so it no longer stands in for one.)
+  st().updateZone('ph', { x: 1, width: 50 }, true);
   expect(st().isDirty).toBe(true);
   st().adoptZonesIntoPage(['ph'], 'home');
   expect(st().isDirty).toBe(true);
