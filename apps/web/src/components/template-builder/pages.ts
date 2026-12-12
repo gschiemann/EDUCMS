@@ -64,6 +64,22 @@ export function zonesOnPage(zones: Zone[], sceneId: string | null): Zone[] {
   return zones.filter((z) => (z.sceneId ?? null) === sceneId);
 }
 
+/**
+ * Is this zone on the canvas the operator is editing? (2026-12-12)
+ *
+ * The editor's own viewport filter (BuilderCanvas): a page shows its own
+ * widgets plus the shared layer (sceneId null); the "Shared" view
+ * (activeSceneId null) shows only the shared layer. Every page-aware edit —
+ * the Layers list, Delete, paste, layer order — asks this, so nothing acts on
+ * a widget the operator cannot see (owner-reported bugs: Layers deleted a
+ * Home widget from the Events page; "Bring forward" spent its step on a
+ * widget from another page).
+ */
+export function zoneVisibleInEditor(z: { sceneId?: string | null }, activeSceneId: string | null): boolean {
+  if (!z.sceneId) return true;
+  return activeSceneId !== null && z.sceneId === activeSceneId;
+}
+
 /** Widget types an operator reads as "a button" — they get the
  *  "When tapped → Go to page" control at the top of Properties. Any other
  *  zone can still be given a tap action further down. */

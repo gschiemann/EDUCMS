@@ -1,7 +1,9 @@
 "use client";
 
 import { Lock, Unlock, ChevronUp, ChevronDown, Trash2, Copy, Image as ImageIcon, Hand } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { useBuilderStore } from './useBuilderStore';
+import { zoneVisibleInEditor } from './pages';
 import { useTouchAggregate } from '@/hooks/use-api';
 import { getZoneColor, widgetIcon, widgetLabel } from './constants';
 
@@ -43,7 +45,10 @@ function BackgroundLayer({ selected, onSelect }: { selected: boolean; onSelect: 
 
 export function LayersPanel() {
   // Atomic selectors — one subscription per key.
-  const zones = useBuilderStore((s) => s.zones);
+  const allZones = useBuilderStore((s) => s.zones);
+  const activeSceneId = useBuilderStore((s) => s.activeSceneId);
+  const hasPages = useBuilderStore((s) => s.scenes.length > 0);
+  const tPages = useTranslations('builderPages');
   const selectedIds = useBuilderStore((s) => s.selectedIds);
   const select = useBuilderStore((s) => s.select);
   const moveLayer = useBuilderStore((s) => s.moveLayer);
@@ -64,6 +69,11 @@ export function LayersPanel() {
   const tapsByZone = tapAgg?.byZone || {};
   const hasTapData = (tapAgg?.total || 0) > 0;
 
+  // 2026-12-12 (owner-reported) — Layers lists what the canvas shows: the
+  // page being edited plus the shared layer. It used to list EVERY page's
+  // widgets, so on Events the operator could select Home's "Admission" and
+  // Delete it without ever seeing it. Same filter as BuilderCanvas.
+  const zones = allZones.filter((z) => zoneVisibleInEditor(z, activeSceneId));
   const sorted = [...zones].sort((a, b) => b.zIndex - a.zIndex);
 
   // Click the Background pseudo-layer → deselect every zone (so
@@ -140,7 +150,14 @@ export function LayersPanel() {
                 </span>
                 <span className="flex-1 min-w-0">
                   <span className="text-xs font-semibold text-slate-700 truncate block">{zone.name}</span>
-                  <span className="text-[10px] uppercase font-medium text-slate-400 block">{widgetLabel(zone.widgetType)}</span>
+                  <span className="text-[10px] uppercase font-medium text-slate-400 block">
+                    {widgetLabel(zone.widgetType)}
+                    {/* A shared widget is on every page: deleting or moving it
+                        here changes them all, so the row says so. */}
+                    {hasPages && !zone.sceneId && (
+                      <><span aria-hidden> · </span><span className="normal-case text-violet-600">{tPages('sharedHint')}</span></>
+                    )}
+                  </span>
                 </span>
                 {/* Phase D5 — tap count badge per zone. Only shown when
                     the template is touch-enabled AND this zone has at
