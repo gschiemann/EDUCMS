@@ -36,4 +36,23 @@ describe('canvasFrameStyle', () => {
     expect(s.width).toBeUndefined();
     expect(s.maxHeight).toBeUndefined();
   });
+
+  // 2026-12-12 — flooring BOTH axes bent the aspect: 16:9 at an area 988.9 wide
+  // drew 988×555 (true 555.75), and the board letterboxed itself by 3 design
+  // pixels a side. One axis is floored; the other keeps the exact aspect.
+  it('a measured fit keeps the exact aspect (one axis floored, the other derived)', () => {
+    for (const [ar, area] of [
+      [16 / 9, { width: 988.9, height: 700 }],
+      [16 / 9, { width: 1400, height: 555.9 }],
+      [9 / 16, { width: 480.7, height: 900 }],
+      [9 / 16, { width: 800, height: 853.6 }],
+    ] as const) {
+      const s = canvasFrameStyle(ar, 1, area);
+      const w = s.width as number; const h = s.height as number;
+      expect(Math.abs(w / h - ar)).toBeLessThan(1e-9);
+      expect(w).toBeLessThanOrEqual(area.width);
+      expect(h).toBeLessThanOrEqual(area.height);
+      expect(Number.isInteger(ar < 1 ? h : w)).toBe(true);
+    }
+  });
 });
