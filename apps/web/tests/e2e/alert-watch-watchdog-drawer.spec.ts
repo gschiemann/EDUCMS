@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { openDeviceDetails } from './helpers/screen-drawer';
 import { emptyScreenEvents, screenEventsScreenId } from '../fixtures/api-contract';
 
 /**
@@ -106,9 +107,8 @@ test.describe('Alert-watch watchdog verdict on the Device card', () => {
     test(`a re-arm is a fact under Technical details (${vp.name})`, async ({ page }, info) => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       const drawer = await openDrawer(page, REARM);
-      await drawer.getByRole('tab', { name: 'Overview', exact: true }).click();
-      const tech = drawer.getByTestId('screen-technical-details');
-      await tech.getByText('Technical details').click();
+      // Settings → Support tools → Device details and measurements (PR #444).
+      const tech = await openDeviceDetails(drawer);
       const card = tech.getByTestId('screen-device-card');
       await expect(card).toBeVisible();
       const row = card.locator('[data-device-fact="alertWatch"]');
@@ -125,9 +125,7 @@ test.describe('Alert-watch watchdog verdict on the Device card', () => {
   test('a healthy watch is plain, observe mode says so, no block means no row', async ({ page }) => {
     await page.setViewportSize({ width: 1325, height: 758 });
     const drawer = await openDrawer(page, { v: 1, verdict: 'healthy', mode: 'observe', ageMs: 5_000, stampAgeMs: 12_000, stampState: 'watching', faces: 2, n24h: 0 });
-    await drawer.getByRole('tab', { name: 'Overview', exact: true }).click();
-    const tech = drawer.getByTestId('screen-technical-details');
-    await tech.getByText('Technical details').click();
+    const tech = await openDeviceDetails(drawer);
     const row = tech.getByTestId('screen-device-card').locator('[data-device-fact="alertWatch"]');
     await expect(row).toContainText('Native alert watch alive behind the dark panel');
     await expect(row).toContainText('Observe mode');

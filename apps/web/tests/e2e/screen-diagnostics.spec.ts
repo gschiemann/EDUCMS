@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { openSettingsRow, openSupportTools } from './helpers/screen-drawer';
 import path from 'path';
 
 /**
@@ -127,14 +128,17 @@ async function openScreens(page: Page, state: { view: Record<string, unknown>; p
   await expect(page.locator(':text-is("Lobby 1"):visible').first()).toBeVisible();
 }
 
-async function openDiagnostics(page: Page) {
+/**
+ * Since the drawer redesign (PR #444, 2026-12-11) diagnostics are two rows of
+ * Settings → Support tools: "Check this screen" (`check`: storage + self-test)
+ * and "Collect logs" (`logs`).
+ */
+async function openDiagnostics(page: Page, part: 'check' | 'logs') {
   await page.getByRole('button', { name: /^Lobby 1\b/ }).first().click();
   const drawer = page.getByRole('dialog').first();
-  const tabs = drawer.getByRole('tab');
-  const names = await tabs.allTextContents();
-  const actions = names.findIndex((n) => /settings|actions/i.test(n));
-  await tabs.nth(actions >= 0 ? actions : 1).click();
-  const section = drawer.getByTestId('screen-diagnostics');
+  const support = await openSupportTools(drawer);
+  const row = await openSettingsRow(support, `support-${part}`);
+  const section = row.getByTestId(`screen-diagnostics-${part}`);
   await expect(section).toBeVisible();
   return section;
 }
@@ -150,7 +154,7 @@ for (const verdict of ['pass', 'warn', 'fail'] as const) {
     const state = { view: { enabled: true, canRequestLogs: true, retentionDays: 7, logs: [], ...VIEWS[verdict] } as Record<string, unknown>, posts: [] as unknown[] };
     await page.setViewportSize({ width: 1325, height: 758 });
     await openScreens(page, state);
-    const section = await openDiagnostics(page);
+    const section = await openDiagnostics(page, 'check');
     await expect(section.getByTestId('diag-verdict')).toHaveAttribute('data-verdict', verdict);
     if (verdict !== 'pass') await expect(section.getByTestId('diag-storage-warning')).toBeVisible();
     await section.getByTestId('diag-verdict').scrollIntoViewIfNeeded();
@@ -167,7 +171,7 @@ test('logs flow: one POST with the chosen minutes, the bundle offers Download', 
   const state = { view: { enabled: true, canRequestLogs: true, retentionDays: 7, storage: VIEWS.pass.storage, selfTest: null, logs: [] as unknown[] } as Record<string, unknown>, posts: [] as unknown[] };
   await page.setViewportSize({ width: 1325, height: 758 });
   await openScreens(page, state);
-  const section = await openDiagnostics(page);
+  const section = await openDiagnostics(page, 'logs');
   const logs = section.getByTestId('diag-logs');
   await logs.getByLabel('Last').selectOption('30');
   await logs.getByTestId('diag-get-logs').click();

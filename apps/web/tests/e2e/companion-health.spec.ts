@@ -1,8 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
+import { openDeviceDetails } from './helpers/screen-drawer';
 import {
   emptyDistrictReadiness,
+  emptyScreenDiagnostics,
   emptyScreenEvents,
   playbackCapabilityScreenId,
+  screenDiagnosticsScreenId,
   screenEventsScreenId,
   unknownPlaybackCapability,
 } from '../fixtures/api-contract';
@@ -81,6 +84,9 @@ async function openScreens(page: Page, width: number, height: number) {
     if (playbackScreen) body = unknownPlaybackCapability(playbackScreen);
     const eventsScreen = screenEventsScreenId(apiPath);
     if (eventsScreen) body = emptyScreenEvents(eventsScreen);
+    // The redesigned drawer (PR #444) reads the screen's diagnostics view when it
+    // opens; the real route always answers an object, never an array.
+    if (screenDiagnosticsScreenId(apiPath)) body = emptyScreenDiagnostics();
     return route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify(body) });
   });
   await page.route('**/api/build-info', (route) => route.fulfill({ contentType: 'application/json', body: '{}' }));
@@ -104,7 +110,7 @@ for (const [label, width, height] of [['desktop', 1325, 758], ['phone', 390, 844
       const screenName = `Hallway ${name}`;
       await page.getByRole('button', { name: new RegExp(`^${screenName}( |$)`) }).locator('visible=true').first().click({ timeout: 90_000 });
       const drawer = page.getByRole('dialog', { name: new RegExp(screenName) });
-      await drawer.getByTestId('screen-technical-details').getByText('Technical details').click();
+      await openDeviceDetails(drawer);
       const card = drawer.getByTestId('screen-device-card');
       await expect(card).toBeVisible();
       const row = card.locator('[data-device-fact="companion"]');
