@@ -35,6 +35,8 @@ import { BuilderToolbar } from './BuilderToolbar';
 import { BuilderCanvas } from './BuilderCanvas';
 import { ExternalBoardFieldBridge, deleteSelectedBoardField, nudgeSelectedBoardField } from './ExternalBoardFieldBridge';
 import { designEditingLocked, isTypingTarget } from './builder-shortcuts';
+import { textWidgetAlignment, textWidgetAlignmentPatch } from '@/components/widgets/text-alignment';
+import { nextToggleValue, supportsTextFormatShortcut, textFormatShortcut } from './text-format-shortcuts';
 import { CanvasContextMenu } from './CanvasContextMenu';
 // WidgetPalette.tsx deleted 2026-05-12 — was imported but never rendered.
 // The widgets-panel tab renders VariantPicker (see line where panel ===
@@ -1058,6 +1060,24 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       }
 
       if (inInput) return;
+
+      // Owner-reported bug (2026-12-12): Ctrl/Cmd+B / I / U and
+      // Ctrl/Cmd+Shift+X were advertised (Shortcuts dialog, button tooltips)
+      // but did nothing. Each now does what its bottom-bar button does on the
+      // selected text widget(s): one undoable step, template marked dirty.
+      // Typing in a field or on the canvas returned above (inInput), so the
+      // browser keeps its own behaviour there; Preview returned before that.
+      const formatToggle = textFormatShortcut(e);
+      if (formatToggle) {
+        const state = useBuilderStore.getState();
+        const targets = state.zones.filter((z) => state.selectedIds.includes(z.id) && supportsTextFormatShortcut(z.widgetType));
+        if (targets.length === 0) return;
+        e.preventDefault();
+        if (e.repeat) return;
+        const value = nextToggleValue(targets.map((z) => z.defaultConfig as Record<string, unknown> | undefined), formatToggle);
+        updateZones(targets.map((z) => z.id), (z) => ({ defaultConfig: { ...(z.defaultConfig || {}), [formatToggle]: value } }), true);
+        return;
+      }
 
       // `?` (existing) AND Cmd/Ctrl+/ (Canva-standard) both toggle
       // the shortcuts modal. Cmd+/ is the discoverable form because
@@ -2421,20 +2441,28 @@ function BuilderBottomBar() {
                 />
               </label>
 
-              {smallBtn(
-                `Align: ${cfg.textAlign || cfg.align || 'left'} (click to cycle)`,
-                () => {
-                  const cur = cfg.textAlign || cfg.align || 'left';
-                  const next = cur === 'left' ? 'center' : cur === 'center' ? 'right' : 'left';
-                  // Write both keys: text widgets read textAlign, sport elements read align.
-                  setCfg({ textAlign: next, align: next });
-                },
-                (cfg.textAlign || cfg.align) === 'center'
-                  ? <AlignCenter className="w-3.5 h-3.5" />
-                  : (cfg.textAlign || cfg.align) === 'right'
-                    ? <AlignRight className="w-3.5 h-3.5" />
-                    : <AlignLeft className="w-3.5 h-3.5" />,
-              )}
+              {(() => {
+                // Owner-reported bug (2026-12-12): for the plain Text widget this
+                // button and the Properties "Alignment" select wrote different
+                // keys and disagreed. Both now read textWidgetAlignment() and
+                // write every alias (text-alignment.ts). Ticker and sport
+                // elements keep their own textAlign / align pair, unchanged.
+                const curAlign = isText ? textWidgetAlignment(cfg) : (cfg.textAlign || cfg.align || 'left');
+                return smallBtn(
+                  `Align: ${curAlign} (click to cycle)`,
+                  () => {
+                    const next = curAlign === 'left' ? 'center' : curAlign === 'center' ? 'right' : 'left';
+                    if (isText) setCfg(textWidgetAlignmentPatch(next));
+                    // Write both keys: text widgets read textAlign, sport elements read align.
+                    else setCfg({ textAlign: next, align: next });
+                  },
+                  curAlign === 'center'
+                    ? <AlignCenter className="w-3.5 h-3.5" />
+                    : curAlign === 'right'
+                      ? <AlignRight className="w-3.5 h-3.5" />
+                      : <AlignLeft className="w-3.5 h-3.5" />,
+                );
+              })()}
 
               <div className="w-px h-5 bg-slate-200 mx-0.5" />
             </>

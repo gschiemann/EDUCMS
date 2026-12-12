@@ -6656,6 +6656,7 @@
     "resultFailed": "{count, plural, one {# no se pudo eliminar} other {# no se pudieron eliminar}}: {message}"
   },
   "builderPanel": {
+    "blankTextHint": "Texto vacío — haz clic para escribir",
     "deleteLocked": "Bloqueado — desbloquéalo para eliminarlo",
     "deleteTextElement": "Eliminar elemento de texto",
     "deleteZone": "Eliminar (Supr)",

@@ -6656,6 +6656,7 @@
     "resultFailed": "{count} 个无法删除：{message}"
   },
   "builderPanel": {
+    "blankTextHint": "空白文字 — 点击输入",
     "deleteLocked": "已锁定 — 解锁后才能删除",
     "deleteTextElement": "删除文字元素",
     "deleteZone": "删除 (Del)",
