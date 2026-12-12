@@ -9804,6 +9804,9 @@
     "triviaThanks": "感谢您的作答！",
     "editorAnswerPickRight": "请选择正确答案"
   },
+  "builderCanvas": {
+    "groupResizeLocked": "无法调整大小：所选内容中有已锁定的元素。解锁后即可调整整组大小。"
+  },
   "builderSave": {
     "notSaved": "您的更改未保存。",
     "zoneOverflows": "有一个小组件超出了画布边缘。请移动或调整其大小使其适合画布，然后重试。",
