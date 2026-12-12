@@ -7,21 +7,23 @@
  * copy's pages. The first POST must not carry the source board's page ids
  * (if the follow-up zones PUT fails, the copy would keep them).
  */
-import { render, act, fireEvent } from '@testing-library/react';
+import { render, act, fireEvent, screen } from '@testing-library/react';
 import { BuilderShell } from '../BuilderShell';
 import type { Template } from '../types';
 
 const metaMutate = jest.fn();
 const zonesMutate = jest.fn();
 const createMutate = jest.fn();
+const deleteMutate = jest.fn();
+const routerPush = jest.fn();
 const apiFetch = jest.fn();
-jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), replace: jest.fn() }), useParams: () => ({ schoolId: 's1' }), usePathname: () => '/s1/templates/builder/tpl-1', useSearchParams: () => new URLSearchParams() }));
+jest.mock('next/navigation', () => ({ useRouter: () => ({ push: routerPush, replace: jest.fn() }), useParams: () => ({ schoolId: 's1' }), usePathname: () => '/s1/templates/builder/tpl-1', useSearchParams: () => new URLSearchParams() }));
 jest.mock('@/hooks/use-api', () => ({
   useTemplateUsageSummary: () => ({ data: undefined }),
   useUpdateTemplate: () => ({ mutateAsync: (...a: unknown[]) => metaMutate(...a) }),
   useUpdateTemplateZones: () => ({ mutateAsync: (...a: unknown[]) => zonesMutate(...a) }),
   useCreateTemplate: () => ({ mutateAsync: (...a: unknown[]) => createMutate(...a) }),
-  useDeleteTemplate: () => ({ mutateAsync: jest.fn() }),
+  useDeleteTemplate: () => ({ mutateAsync: (...a: unknown[]) => deleteMutate(...a) }),
   useTemplateVersions: () => ({ data: [], isLoading: false }),
   useRestoreTemplateVersion: () => ({ mutateAsync: jest.fn() }),
   useTemplate: () => ({ data: undefined, isLoading: false }),
@@ -34,7 +36,8 @@ jest.mock('@/hooks/use-api', () => ({
 jest.mock('@/lib/put-on-screen', () => ({ usePutOnScreen: () => ({ putOnScreen: jest.fn(), puttingOnScreenId: null }) }));
 jest.mock('@/lib/api-client', () => ({ apiFetch: (...a: unknown[]) => apiFetch(...a) }));
 jest.mock('@/components/ui/app-dialog', () => ({ appConfirm: jest.fn(), appPrompt: jest.fn().mockResolvedValue('Kiosk copy'), appAlert: jest.fn() }));
-jest.mock('../BuilderToolbar', () => ({ BuilderToolbar: () => null }));
+// The toolbar shows the save error; the stand-in shows only that.
+jest.mock('../BuilderToolbar', () => ({ BuilderToolbar: (p: { saveError?: string }) => (p.saveError ? <div role="alert" data-testid="toolbar-save-error">{p.saveError}</div> : null) }));
 jest.mock('../BuilderCanvas', () => ({ BuilderCanvas: () => null }));
 jest.mock('../CanvasContextMenu', () => ({ CanvasContextMenu: () => null }));
 jest.mock('../VariantPicker', () => ({ VariantPicker: () => null }));
@@ -77,6 +80,8 @@ describe('Save as copy of a multi-page board', () => {
 
   beforeEach(() => {
     metaMutate.mockReset().mockResolvedValue({});
+    deleteMutate.mockReset().mockResolvedValue({});
+    routerPush.mockReset();
     zonesMutate.mockReset().mockResolvedValue({});
     createMutate.mockReset().mockResolvedValue({ id: 'copy' });
     made = [];
@@ -124,5 +129,44 @@ describe('Save as copy of a multi-page board', () => {
     for (const id of ['"home"', '"menu"', '"map"']) expect(sent).not.toContain(id);
     // The Back sentinel is not a page id; it stays.
     expect(sent).toContain('__previous__');
+  });
+
+  it('a kiosk with no background still keeps touch mode and its idle reset', async () => {
+    await saveAs();
+    expect(metaMutate).toHaveBeenCalledWith(expect.objectContaining({ id: 'copy', isTouchEnabled: true }));
+  });
+
+  // Owner-reported bug (2026-12-12): a page the copy could not get was skipped
+  // silently — its widgets became shared, every link to it was cleared, and
+  // the copy opened as if it were whole.
+  it('a page the copy cannot get fails the save loudly and removes the half copy', async () => {
+    const base = apiFetch.getMockImplementation()!;
+    apiFetch.mockImplementation(async (url: string, init?: { method?: string; body?: string }) => {
+      if (url === '/templates/copy/scenes' && init?.method === 'POST' && JSON.parse(init.body || '{}').name === 'Menu') {
+        throw Object.assign(new Error('boom'), { status: 500 });
+      }
+      return base(url, init);
+    });
+    await saveAs();
+    // No zones written against a copy with a page missing, and it is not opened.
+    expect(zonesMutate).not.toHaveBeenCalled();
+    expect(routerPush).not.toHaveBeenCalled();
+    expect(deleteMutate).toHaveBeenCalledWith('copy');
+    expect(screen.getByTestId('toolbar-save-error').textContent).toContain('“Menu”');
+    expect(screen.getByTestId('toolbar-save-error').textContent).toContain('was not kept');
+  });
+
+  it('if the half copy cannot be removed either, the message names it', async () => {
+    const base = apiFetch.getMockImplementation()!;
+    apiFetch.mockImplementation(async (url: string, init?: { method?: string; body?: string }) => {
+      if (url === '/templates/copy/scenes' && init?.method === 'POST') return {}; // no id back
+      return base(url, init);
+    });
+    deleteMutate.mockRejectedValue(new Error('nope'));
+    await saveAs();
+    expect(zonesMutate).not.toHaveBeenCalled();
+    const text = screen.getByTestId('toolbar-save-error').textContent || '';
+    expect(text).toContain('3 pages');
+    expect(text).toContain('“Kiosk copy”');
   });
 });
