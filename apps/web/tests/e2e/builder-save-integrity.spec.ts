@@ -57,10 +57,12 @@ function template(id: string, isSystem: boolean) {
   };
 }
 
-type Mock = { zonePuts: ZoneBody[][]; creates: Array<{ zones: ZoneBody[] }>; metaPuts: number };
+// `metaPuts`: the template id of every PUT /templates/:id, in order. The copy's own
+// settings write (background, touch mode) is a PUT on the COPY after the create.
+type Mock = { zonePuts: ZoneBody[][]; creates: Array<{ zones: ZoneBody[] }>; metaPuts: string[] };
 
 async function openBuilder(page: Page, opts: { isSystem: boolean; refuseZones?: boolean }): Promise<Mock> {
-  const mock: Mock = { zonePuts: [], creates: [], metaPuts: 0 };
+  const mock: Mock = { zonePuts: [], creates: [], metaPuts: [] };
   const cors = (route: Route, respond: () => unknown) =>
     route.request().method() === 'OPTIONS'
       ? route.fulfill({ status: 204, headers: CORS_HEADERS, body: '' })
@@ -87,7 +89,7 @@ async function openBuilder(page: Page, opts: { isSystem: boolean; refuseZones?: 
     const isSystem = id === TEMPLATE_ID ? opts.isSystem : false;
     await page.route(`**/templates/${id}`, (route) => {
       if (route.request().method() === 'PUT') {
-        mock.metaPuts += 1;
+        mock.metaPuts.push(id);
         if (isSystem) return okJson(route, { code: 'TEMPLATE_SYSTEM_READ_ONLY', message: 'Cannot modify system templates. Duplicate it first.' }, 403);
         return okJson(route, { ...template(id, isSystem), updatedAt: stamp() });
       }
@@ -157,8 +159,12 @@ test.describe('builder — save integrity', () => {
     await copyPasteBanner(page);
     await page.keyboard.press('Control+s');
     await expect.poll(() => mock.creates.length).toBe(1);
-    expect(mock.metaPuts).toBe(0); // no in-place write to the preset
     for (const z of mock.creates[0].zones) expect(apiAccepts(z)).toBe(true);
     await expect(page).toHaveURL(new RegExp(`/templates/builder/${COPY_ID}$`));
+    // No in-place write to the preset — the one settings PUT is the copy's own (its
+    // background), checked once the whole save has run. (This used to count every template
+    // PUT the moment the create landed, so the copy's PUT, which follows the create, failed
+    // the test whenever it was quick.)
+    expect(mock.metaPuts).toEqual([COPY_ID]);
   });
 });
