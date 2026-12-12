@@ -288,6 +288,22 @@ interface BuilderState {
   /** Clear the dirty flag — only if `rev` (from editRev at save start) is still current. */
   markClean(rev?: number): void;
   /**
+   * 2026-12-12 (owner-reported: a version restore and a draft recovery each
+   * replaced the whole design with no way back) — swap in a whole document as
+   * ONE undoable step. Whatever is on the canvas now becomes the top of the
+   * undo history, so Ctrl+Z after "Restore" returns exactly what was replaced,
+   * unsaved edits included. Nothing else may replace the document wholesale
+   * (init() is for opening a template: it starts a new history).
+   *
+   * `clean: true` — the new document IS the saved copy (a version restore the
+   * server just wrote); `serverUpdatedAt` records that copy's revision.
+   * Otherwise the document is unsaved work and the template is dirty.
+   */
+  replaceDocument(
+    doc: { zones: Zone[]; meta?: Partial<BuilderState['meta']>; isTouchEnabled?: boolean; idleResetMs?: number },
+    opts?: { clean?: boolean; serverUpdatedAt?: string | null },
+  ): void;
+  /**
    * `size` (percent-of-canvas w/h) — App Library smart-placement (world-class
    * build, 2026-07-01). Lets a caller (AppConfigForm) override the generic
    * 40x30 default with a widgetType-appropriate size (video fills 16:9,
@@ -750,6 +766,36 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
   markClean: (rev) => {
     if (rev !== undefined && get().editRev !== rev) return; // edits landed after that save started
     set({ isDirty: false });
+  },
+
+  replaceDocument: (doc, opts = {}) => {
+    const prev = get();
+    // A page the incoming document names may be gone (pages are saved the
+    // moment they change, outside drafts): such a zone becomes shared rather
+    // than carrying a page id the next Save would be refused for.
+    const pages = new Set(prev.scenes.map((s) => s.id));
+    const zones = doc.zones.map((z) => ({
+      ...z,
+      sceneId: z.sceneId && pages.has(z.sceneId) ? z.sceneId : null,
+    }));
+    const clean = opts.clean === true;
+    set({
+      zones,
+      meta: { ...prev.meta, ...(doc.meta ?? {}) },
+      isTouchEnabled: doc.isTouchEnabled ?? prev.isTouchEnabled,
+      idleResetMs: doc.idleResetMs ?? prev.idleResetMs,
+      past: [...prev.past, snapshot(prev)].slice(-HISTORY_LIMIT),
+      future: [],
+      selectedIds: [],
+      activeFieldName: null,
+      activeMediaField: null,
+      activeTransaction: false,
+      isDirty: !clean,
+      // Always a new revision, clean or not: a save that was in flight when
+      // the document was replaced must not mark THIS document saved.
+      ...(clean ? { editRev: (prev.editRev ?? 0) + 1 } : {}),
+      ...(opts.serverUpdatedAt !== undefined ? { serverUpdatedAt: opts.serverUpdatedAt } : {}),
+    } as Partial<BuilderState> as BuilderState);
   },
 
   addMediaZone: (kind, url, dimensions, dropAt) => {

@@ -1,3 +1,4 @@
+import { createCopyKeyRing } from '@/lib/copy-idempotency';
 import { deleteAssetsInBatches, isBulkAssetDelete, type BulkAssetDeleteTarget } from '@/lib/asset-bulk-delete';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -2214,10 +2215,15 @@ export function useTemplateBackdrops() {
   });
 }
 
-export function useCreateTemplate() {
+export function useCreateTemplate(opts: { suppressGlobalError?: boolean } = {}) {
   const qc = useQueryClient();
   return useMutation({
+    // The builder reports a failed "Save as copy" in its own bar (one message).
+    meta: opts.suppressGlobalError ? { suppressGlobalError: true } : undefined,
     mutationFn: (data: {
+      /** One per user action, re-sent on a retry of it: the API then returns
+       *  the copy the first attempt made instead of making another. */
+      idempotencyKey?: string;
       name: string;
       description?: string;
       category?: string;
@@ -2252,9 +2258,17 @@ export function useCreateFromPreset() {
   });
 }
 
+/** Pending "Duplicate" actions → their idempotency key (module-wide: the
+ *  gallery and the adapt dialog share it). */
+const duplicateKeys = createCopyKeyRing();
+
 export function useDuplicateTemplate() {
   const qc = useQueryClient();
   return useMutation({
+    // 2026-12-12 (owner-reported: retrying a failed copy made a second copy).
+    // One key per user action; a retry of the same duplicate — after an error,
+    // or after a response that never arrived — re-sends it and the API returns
+    // the copy it already made (lib/copy-idempotency.ts).
     // 2026-05-13 — gained optional screenWidth / screenHeight /
     // orientation so the "Adapt for LED" flow can pick a new canvas size
     // when duplicating. Zones inherit their %-based positions; widgets
@@ -2268,15 +2282,22 @@ export function useDuplicateTemplate() {
     }) =>
       apiFetch(`/templates/${id}/duplicate`, {
         method: 'POST',
-        body: JSON.stringify({ name, screenWidth, screenHeight, orientation }),
+        body: JSON.stringify({
+          name, screenWidth, screenHeight, orientation,
+          idempotencyKey: duplicateKeys.keyFor(JSON.stringify([id, name ?? null, screenWidth ?? null, screenHeight ?? null, orientation ?? null])),
+        }),
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['templates'] }),
+    onSuccess: (_, v) => {
+      duplicateKeys.settle(JSON.stringify([v.id, v.name ?? null, v.screenWidth ?? null, v.screenHeight ?? null, v.orientation ?? null]));
+      return qc.invalidateQueries({ queryKey: ['templates'] });
+    },
   });
 }
 
-export function useUpdateTemplate() {
+export function useUpdateTemplate(opts: { suppressGlobalError?: boolean } = {}) {
   const qc = useQueryClient();
   return useMutation({
+    meta: opts.suppressGlobalError ? { suppressGlobalError: true } : undefined,
     mutationFn: ({ id, ...data }: {
       id: string;
       name?: string;
@@ -2337,9 +2358,10 @@ export function useRegenerateBoardImage() {
   });
 }
 
-export function useUpdateTemplateZones() {
+export function useUpdateTemplateZones(opts: { suppressGlobalError?: boolean } = {}) {
   const qc = useQueryClient();
   return useMutation({
+    meta: opts.suppressGlobalError ? { suppressGlobalError: true } : undefined,
     mutationFn: ({ id, zones, expectedUpdatedAt }: {
       id: string;
       zones: Array<{
@@ -2408,9 +2430,10 @@ export function useTemplateVersions(id: string | undefined, opts?: { enabled?: b
  * same backward-compat contract: omit it and the server behaves
  * exactly like before this fix.
  */
-export function useRestoreTemplateVersion() {
+export function useRestoreTemplateVersion(opts: { suppressGlobalError?: boolean } = {}) {
   const qc = useQueryClient();
   return useMutation({
+    meta: opts.suppressGlobalError ? { suppressGlobalError: true } : undefined,
     mutationFn: ({ id, versionId, expectedUpdatedAt }: { id: string; versionId: string; expectedUpdatedAt?: string | null }) =>
       apiFetch(`/templates/${id}/versions/${versionId}/restore`, { method: 'POST', body: JSON.stringify({ expectedUpdatedAt }) }),
     onSuccess: (_, vars) => {

@@ -30,6 +30,8 @@ interface Props {
   onPreview?: () => void;
   saveStatus: 'idle' | 'saving' | 'saved' | 'error';
   saveError?: string;
+  /** The editor's save-error bar is showing this failure: the chip stays quiet (one message, not two). */
+  saveErrorInBar?: boolean;
   lastSavedAt?: number | null;
   /** C3 (Wave C, 2026-07-02) — opens BuilderShell's version-history
    *  panel. Owned by BuilderShell (same pattern as onPreview) so the
@@ -57,7 +59,7 @@ interface Props {
   scheduledScreens?: number | null;
 }
 
-export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscard, onPreview, saveStatus, saveError, lastSavedAt, onOpenHistory, onPutOnScreen, puttingOnScreenBusy, scheduledScreens }: Props) {
+export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscard, onPreview, saveStatus, saveError, saveErrorInBar, lastSavedAt, onOpenHistory, onPutOnScreen, puttingOnScreenBusy, scheduledScreens }: Props) {
   // Atomic selectors — one subscription per key lets Zustand skip this
   // toolbar's re-render when only zone geometry (BuilderCanvas concern)
   // or property fields (PropertiesPanel concern) changed.
@@ -226,6 +228,7 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
           status={saveStatus}
           isDirty={isDirty}
           error={saveError}
+          errorShownElsewhere={saveErrorInBar}
           lastSavedAt={lastSavedAt ?? null}
           onPutOnScreen={!isSystem ? onPutOnScreen : undefined}
           puttingOnScreenBusy={puttingOnScreenBusy}
@@ -410,10 +413,10 @@ export function showsPutOnScreenCta(status: Props['saveStatus'], isDirty: boolea
   return status === 'saved' || (status === 'idle' && !!lastSavedAt);
 }
 
-function SaveStatusChip({
-  status, isDirty, error, lastSavedAt, onPutOnScreen, puttingOnScreenBusy,
+export function SaveStatusChip({
+  status, isDirty, error, errorShownElsewhere, lastSavedAt, onPutOnScreen, puttingOnScreenBusy,
 }: {
-  status: Props['saveStatus']; isDirty: boolean; error?: string; lastSavedAt: number | null;
+  status: Props['saveStatus']; isDirty: boolean; error?: string; errorShownElsewhere?: boolean; lastSavedAt: number | null;
   onPutOnScreen?: () => void; puttingOnScreenBusy?: boolean;
 }) {
   if (status === 'saving') {
@@ -468,7 +471,10 @@ function SaveStatusChip({
       );
     }
   }
-  if (status === 'error') {
+  // 2026-12-12 (owner-reported) — a failed save used to be announced twice:
+  // this chip (role="alert") and the save-error bar under the toolbar. When
+  // the bar is up the chip falls through to the plain "Unsaved" state.
+  if (status === 'error' && !errorShownElsewhere) {
     return (
       <span className="text-[10px] font-bold text-rose-600 bg-rose-50 px-2 py-1 rounded flex items-center gap-1" role="alert" title={error || 'Save failed'}>
         <AlertCircle className="w-3 h-3" aria-hidden /> Save failed
