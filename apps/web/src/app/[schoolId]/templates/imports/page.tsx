@@ -18,6 +18,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import {
   Upload, FileText, X, ArrowLeft, Check, AlertTriangle, Loader2,
   LayoutTemplate, Image as ImageIcon, Info,
@@ -49,6 +50,8 @@ export default function DesignImportsPage() {
   const [selection, setSelection] = useState<Map<number, PageMode>>(new Map());
   const [focusedPage, setFocusedPage] = useState<number | null>(null);
   const [result, setResult] = useState<CommitResponse | null>(null);
+  // A template file's links that could not be resolved (owner-reported bug, 2026-12-12).
+  const [importReview, setImportReview] = useState<ImportReview | null>(null);
   // How the commit answer differed from the selection, if it did (R4).
   const [shortfall, setShortfall] = useState<CommitShortfall | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -60,7 +63,7 @@ export default function DesignImportsPage() {
 
   const reset = () => {
     setStep('choose'); setFile(null); setJobId(null); setManifest(null);
-    setSelection(new Map()); setFocusedPage(null); setResult(null); setError(null);
+    setSelection(new Map()); setFocusedPage(null); setResult(null); setError(null); setImportReview(null);
     setRetryFile(null); setShortfall(null);
   };
 
@@ -78,7 +81,8 @@ export default function DesignImportsPage() {
       // review — the file IS the template — so it goes straight to the existing
       // /templates/import route rather than through prepare.
       if (/\.json$/i.test(incoming.name)) {
-        const restored = await restoreTemplateFile(incoming);
+        const { template: restored, review } = await restoreTemplateFile(incoming);
+        setImportReview(review);
         setResult({ ok: true, templates: [restored], skippedPages: [] });
         setShortfall(null); // nothing was selected, so there is nothing to compare
         setStep('done');
@@ -200,6 +204,7 @@ export default function DesignImportsPage() {
       {step === 'done' && result && (
         <DoneStep
           result={result}
+          importReview={importReview}
           shortfall={shortfall}
           schoolId={schoolId}
           onAgain={reset}
@@ -251,11 +256,47 @@ async function restoreTemplateFile(file: File) {
   } catch {
     throw new Error('That file is not readable as a VenueOS template export.');
   }
-  const created = await apiFetch<{ id: string; name: string }>('/templates/import', {
+  const created = await apiFetch<{ id: string; name: string; importReport?: { unresolvedLinks?: unknown; widgetsOnUnknownPage?: unknown } }>('/templates/import', {
     method: 'POST',
     body: JSON.stringify(envelope),
   });
-  return { id: created.id, name: created.name, sourcePage: 1, mode: 'editable' as PageMode };
+  // 2026-12-12 (owner-reported bug) — a page link the file could not resolve
+  // (an older export named a button's page by the OLD board's id) is cleared
+  // on import; the operator is told which widgets to re-link, not left to
+  // find a dead button on the glass.
+  const r = created.importReport;
+  const unresolved = Array.isArray(r?.unresolvedLinks)
+    ? (r!.unresolvedLinks as Array<{ widget?: unknown; count?: unknown }>).map((l) => ({ widget: String(l.widget ?? ''), count: Number(l.count) || 0 }))
+    : [];
+  const unknownPage = Array.isArray(r?.widgetsOnUnknownPage) ? (r!.widgetsOnUnknownPage as unknown[]).map(String) : [];
+  return {
+    template: { id: created.id, name: created.name, sourcePage: 1, mode: 'editable' as PageMode },
+    review: unresolved.length > 0 || unknownPage.length > 0 ? { unresolved, unknownPage } : null,
+  };
+}
+
+type ImportReview = { unresolved: Array<{ widget: string; count: number }>; unknownPage: string[] };
+
+/** What a template file import could not carry over, in the operator's language. */
+function ImportReviewNote({ review }: { review: ImportReview }) {
+  const t = useTranslations('templateImport');
+  const quoted = (names: string[]) => names.map((n) => `“${n}”`).join(', ');
+  return (
+    <div role="status" data-import-review className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-[12.5px] text-amber-900">
+      <p className="font-bold">{t('reviewTitle')}</p>
+      {review.unresolved.length > 0 && (
+        <p className="mt-1">
+          {t('unresolved', {
+            count: review.unresolved.reduce((n, l) => n + l.count, 0),
+            widgets: quoted(review.unresolved.map((l) => l.widget)),
+          })}
+        </p>
+      )}
+      {review.unknownPage.length > 0 && (
+        <p className="mt-1">{t('unknownPage', { count: review.unknownPage.length, widgets: quoted(review.unknownPage) })}</p>
+      )}
+    </div>
+  );
 }
 
 // ── Step 1 ────────────────────────────────────────────────────────────
@@ -573,9 +614,10 @@ function ReviewStep({
 // ── Step 4 ────────────────────────────────────────────────────────────
 
 function DoneStep({
-  result, shortfall, schoolId, onAgain, router,
+  result, importReview, shortfall, schoolId, onAgain, router,
 }: {
   result: CommitResponse;
+  importReview: ImportReview | null;
   shortfall: CommitShortfall | null;
   schoolId: string;
   onAgain: () => void;
@@ -617,6 +659,8 @@ function DoneStep({
           </div>
         </div>
       )}
+
+      {importReview && <ImportReviewNote review={importReview} />}
 
       <ul className="divide-y divide-slate-100 border-y border-slate-100">
         {result.templates.map((t) => (
