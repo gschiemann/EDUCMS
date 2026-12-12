@@ -357,6 +357,10 @@ export function createTabPresence(
     }
   };
   const changed = () => on.change?.([...others]);
+  // One roll-call at a time: a second ping while the first is still collecting
+  // answers would have its listener removed when the first one finishes, and
+  // then forget tabs that are in fact open.
+  let pinging = false;
   if (channel) {
     channel.onmessage = (ev: MessageEvent) => {
       const m = ev.data as PresenceMessage | null;
@@ -378,7 +382,8 @@ export function createTabPresence(
     others: () => [...others],
     announceSaved: () => post('saved'),
     ping: () => {
-      if (!channel) return;
+      if (!channel || pinging) return;
+      pinging = true;
       // Ask again and believe only who answers: a tab that crashed never said
       // `bye`. One short one-shot wait for the answers, so the notice does not
       // blink off and on every time this tab comes forward.
@@ -393,6 +398,7 @@ export function createTabPresence(
       };
       post('hello');
       setTimeout(() => {
+        pinging = false;
         if (channel !== ch) return; // closed meanwhile
         ch.onmessage = prevHandler;
         let dirty = false;

@@ -129,9 +129,7 @@ prebuilt server CI uses.
 
 ## Unverified
 
-- **Against a real database.** The primary-key collision (Prisma `P2002`) and the replay read are proven
-  against an in-memory fake, not Postgres. Worth one run on the sandbox stack: the same key twice, and
-  twice at once.
+- ~~Against a real database~~ — **done in review, see "Review" below.**
 - **Real Safari / an iPad**, and a browser without `BroadcastChannel` (the fallback is unit-tested only).
 - **Deploy order.** Web and API deploy separately. New web + old API: the key is ignored (the create
   schema is `passthrough`), so a *lost create response* can still duplicate until the API is out; the
@@ -155,3 +153,37 @@ prebuilt server CI uses.
 
 `builderRecovery.*` (21 keys) in `en.json`, `es.json`, `zh.json`. The older bars' English-only strings
 ("Someone saved this template…", the history panel) were left as they were.
+
+
+## Review (2026-12-12, the Lead, before merge)
+
+Read every product line of the change; merged `origin/master` (the dialog/Escape change) in cleanly.
+
+- **Real PostgreSQL, the part that was unproven.** New `apps/api/src/templates/template-copy-idempotency.postgres.spec.ts`
+  runs the real controller against a real primary key (PostgreSQL 16, a local scratch cluster, schema by
+  `prisma db push`): the same key twice; **five requests at once** on one key, for `POST /templates` and for
+  `POST /templates/:id/duplicate` of a two-page touch board; the key scoped to user and tenant; a deleted
+  copy made again under the same id; no key = a new template each time. One template, its zones once, both
+  pages, page links pointing at the copy's pages, one `TEMPLATE_CREATED` audit row. 7 of 7, four runs.
+  It follows the repository's existing pattern for real-database specs: it runs only when
+  `TEMPLATE_COPY_TEST_DATABASE_URL` names a local database and is skipped everywhere else, CI included.
+  Both copy writes are a single nested `create`, so the request that loses the race waits for the winner's
+  transaction and reads a whole copy, never a partial one.
+- **One defect found and fixed.** `createTabPresence().ping()` swapped the channel's handler for the length
+  of a roll-call. A second ping inside that window (the tab coming forward twice in a row) had its listener
+  removed when the first finished, and then forgot a tab that was open — the "also open in another tab"
+  notice would drop. Now one roll-call at a time. `draft-sessions.test.ts` gained the case; it failed before
+  the fix (1 of 20) and passes after.
+- **Re-run after the merge:** web `tsc` clean; `template-builder` + hooks + templates page + key ring jest
+  147 suites / 1,383 tests (one unrelated AI-dialog test timed out under load in the combined run and
+  passed 19 of 19 alone); `apps/api` `src/templates` 46 suites / 475 tests; tenant-isolation scan and
+  translation parity OK. Browser flows on a dev server with the API mocked: the six recovery flows pass in
+  Chromium; in WebKit they pass together with `builder-save-integrity` and `builder-overlay-shortcuts`
+  (13 flows) — "a failed restore and a blocked restore change nothing" timed out once on a click in the
+  first WebKit run and then passed 9 times out of 9 (alone seven times, and the whole file twice: 12 of 12). Not explained;
+  the machine was under memory pressure from other work. Watch that spec in CI.
+- **Noted, not changed.** On open, a draft that another OPEN tab is still writing can be offered for the
+  few milliseconds before that tab answers the roll-call, then is withdrawn. When storage is full the
+  oldest draft on the device is evicted, and that can be a kept copy. Both are small; neither loses the
+  work on screen.
+- **Still owed:** a different vendor's review of the API part, real Safari / an iPad.

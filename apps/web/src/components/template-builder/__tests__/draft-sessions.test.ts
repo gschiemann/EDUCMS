@@ -214,6 +214,44 @@ describe('"this template is open in another tab"', () => {
     a.close(); b.close();
   });
 
+  it('a second roll-call while the first is still collecting answers forgets nobody', () => {
+    // Real channels deliver a little later, never in the same call. The tab
+    // comes forward twice in quick succession (a visibility flap): the answer
+    // to the second question arrives after the first roll-call has finished.
+    jest.useFakeTimers();
+    class SlowChannel {
+      static all = new Set<SlowChannel>();
+      onmessage: ((ev: MessageEvent) => void) | null = null;
+      constructor(public name: string) { SlowChannel.all.add(this); }
+      postMessage(data: unknown) {
+        setTimeout(() => {
+          for (const c of SlowChannel.all) if (c !== this && c.name === this.name) c.onmessage?.({ data } as MessageEvent);
+        }, 10);
+      }
+      close() { SlowChannel.all.delete(this); }
+    }
+    (globalThis as any).BroadcastChannel = SlowChannel;
+    try {
+      const a = createTabPresence('tpl-1', 'tab-a');
+      const b = createTabPresence('tpl-1', 'tab-b');
+      jest.advanceTimersByTime(50);
+      expect(a.others()).toEqual(['tab-b']);
+      a.ping();
+      jest.advanceTimersByTime(390);
+      a.ping();
+      jest.advanceTimersByTime(1000);
+      expect(a.others()).toEqual(['tab-b']);
+      // …and a later roll-call still works: a tab that really went is dropped.
+      SlowChannel.all.delete([...SlowChannel.all][1]);
+      a.ping();
+      jest.advanceTimersByTime(500);
+      expect(a.others()).toEqual([]);
+      a.close(); b.close();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('without BroadcastChannel it is inert, never an error', () => {
     delete (globalThis as any).BroadcastChannel;
     const a = createTabPresence('tpl-1', 'tab-a');
