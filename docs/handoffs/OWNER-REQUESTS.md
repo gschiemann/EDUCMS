@@ -70,6 +70,24 @@ Status words: **open** (nobody on it) · **building** (an agent is on it; branch
 | 2026-12-11 | APK watchdog when a reload message is missed | open |
 | 2026-12-11 | Different-vendor reviews owed: email-first sign-in #432, LED trust-code ack #441, touch fixes #430 | owed |
 
+## Template editor — reported 2026-12-12
+
+Verdict reported to the owner: hold a broad launch of the editor until the six defects below are fixed and checked on real screens.
+
+| Asked | Item | Status |
+|---|---|---|
+| 2026-12-12 | Edits can disappear after the editor says "Saved" | building — `claude/editor-save-integrity` |
+| 2026-12-12 | Pasting a full-width element can break saving | building — `claude/editor-save-integrity` |
+| 2026-12-12 | Ctrl+S does nothing on starter templates | building — `claude/editor-save-integrity` |
+| 2026-12-12 | Duplicating an interactive (touch) template can lose pages and navigation | building — `claude/template-duplicate-pages` |
+| 2026-12-12 | Delete during Preview removes design elements | building — `claude/editor-preview-rotation` |
+| 2026-12-12 | Rotated images can overlap neighbouring text | building — `claude/editor-preview-rotation` |
+| 2026-12-12 | Drag-to-reposition image cropping | open — after the six fixes |
+| 2026-12-12 | Collaborative editing and comments | open — after the six fixes |
+| 2026-12-12 | Mobile editing | open — after the six fixes |
+| 2026-12-12 | Export as PNG, PDF and video | open — after the six fixes |
+| 2026-12-12 | Validate the editor's output on physical screens before a broad launch | owed — bench |
+
 ## Owed by the owner or a bench screen
 
 - Bench drill for #430 (non-default language + high contrast on, raise a drill, check the first frame and the all-clear).
