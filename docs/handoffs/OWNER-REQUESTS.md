@@ -107,14 +107,24 @@ Verdict reported to the owner: hold a broad launch of the editor until the six d
 | 2026-12-12 | B25 — Text that overflows its box saves with no warning; offer fit/resize | open — not started |
 | 2026-12-12 | B26 — Keyboard focus on a canvas object is invisible | building — `claude/builder-a11y-touch` |
 | 2026-12-12 | B27 — Dragging on a tablet (touch) does nothing | building — `claude/builder-a11y-touch`; real iPad/Android owed |
-| 2026-12-12 | B28 — Opening a template while someone else's save is half-way can silently undo their change (two editors, different text boxes) | open — reproduce first; the lasting fix is the one-document save, which waits on the owner's go |
-| 2026-12-12 | B29 — Restoring a draft after a save conflict lets the next ordinary Save overwrite the other person's work | open — reproduce against #466 first (it records each draft's base revision) |
-| 2026-12-12 | B30 — A save that half-fails (settings saved, layout refused) hides the still-valid draft on reopen | open — reproduce against #466 first |
-| 2026-12-12 | B31 — Try again after a half-failed save wrongly reports a competing editor | open — reproduce first |
-| 2026-12-12 | B32 — A slow "Reload theirs" replaces edits made after the click, with no Undo | open — reproduce first |
+| 2026-12-12 | B28 — Opening a template while someone else's save is half-way can silently undo their change (two editors, different text boxes) | building — `claude/editor-atomic-save`: Save becomes one atomic request with the conflict check at commit (no database change) |
+| 2026-12-12 | B29 — Restoring a draft after a save conflict lets the next ordinary Save overwrite the other person's work | building — `claude/editor-conflict-flows` |
+| 2026-12-12 | B30 — A save that half-fails (settings saved, layout refused) hides the still-valid draft on reopen | building — `claude/editor-atomic-save` |
+| 2026-12-12 | B31 — Try again after a half-failed save wrongly reports a competing editor | building — `claude/editor-atomic-save` |
+| 2026-12-12 | B32 — A slow "Reload theirs" replaces edits made after the click, with no Undo | building — `claude/editor-conflict-flows` |
 | 2026-12-12 | B33 — Edits made while a copy is being saved (starter or Save as copy) are missing from the copy | open — reproduce first |
 | 2026-12-12 | B34 — Text still being typed on the canvas has no draft and no reload warning | open — reproduce first |
-| 2026-12-12 | B35 — Clearing a template's description does not save | open — reproduce first |
+| 2026-12-12 | B35 — Clearing a template's description does not save | building — `claude/editor-atomic-save` |
+| 2026-12-12 | B36 — Deleting a page the dialog calls empty can destroy a saved widget (an unsaved move off that page) | open — reproduce first |
+| 2026-12-12 | B37 — Export then import drops the touch setting, the idle timeout and a button's direct page link | open — reproduce first |
+| 2026-12-12 | B38 — Restoring a version after a page was deleted puts its content on Home and revives broken links | open — reproduce first |
+| 2026-12-12 | B39 — A screen can show nothing although a page has content (empty start page, touch off) | open — reproduce first; player change, bench check owed |
+| 2026-12-12 | B40 — Removing the page a visitor is on leaves only the shared footer until a reload | open — reproduce first; player change, bench check owed |
+| 2026-12-12 | B41 — Adding a second slide does not start rotation until the player restarts | open — reproduce first; player change, bench check owed |
+| 2026-12-12 | B42 — Preview invites taps and stays on Home while a touch-off screen rotates pages | open — reproduce first |
+| 2026-12-12 | B43 — Review misses pages that link only to each other and cannot be reached from the start | open — reproduce first |
+| 2026-12-12 | B44 — Review does not warn about a button-list row that does nothing | open — reproduce first |
+| 2026-12-12 | The editor's page ships a second copy of 47 scene widgets (found while unblocking the bundle-size check) | building — `claude/builder-widget-defaults-split` |
 | 2026-12-12 | The browser end-to-end suite has been red on every editor pull request since the first fixes (found in review) | building — `claude/e2e-suite-repair`: every failing test classified and repaired, none skipped |
 | 2026-12-12 | Group / ungroup objects (Ctrl+G) like Canva and Adobe Express | open — roadmap |
 | 2026-12-12 | Drag-to-reposition image cropping | open — after the six fixes |
@@ -130,9 +140,9 @@ Verdict reported to the owner: hold a broad launch of the editor until the six d
 - Bench drill for the folded-poster canvas once it lands (alert on both faces).
 - Different-vendor review of the sign-in change, the trust-code acknowledgement and the alert-adjacent touch change.
 - Earlier decisions still open: alert-rule changes, Houston schedule, photo booth and visitor sign-in, `CUSTOMER_ALERT_EMAILS_MODE`, hardware qualification.
-- The owner's go for the one-document save (settings and layout committed as one revision) and for version history — the lasting fix for B28 and B31 depends on the first; it is consequential (API contract) and needs a different-vendor review.
-- The web bundle is at both of its size ceilings (largest download and total). Editor fixes are being split into on-demand pieces to stay under; if a fix cannot fit, raising the ceiling is the owner's decision.
-- Staging-database and physical-player verification of the editor fixes (two real sessions against the target database; output on real screens).
+- The owner's go for version history beyond the last five saves (it needs a migration). The one-document save is being built on the owner's "Go" of 2026-12-12 with no database change; a different-vendor review of it is owed.
+- The web bundle is at both of its size ceilings (largest download and total). The cause of most of the total is being removed (the editor's second copy of the scene widgets); if a fix still cannot fit, raising the ceiling is the owner's decision.
+- Staging-database and physical-player verification of the editor fixes (two real sessions against the target database; output on real screens) — and a bench check of the page-rotation fixes (B39, B40, B41) on a physical player.
 
 ## For the next session
 
