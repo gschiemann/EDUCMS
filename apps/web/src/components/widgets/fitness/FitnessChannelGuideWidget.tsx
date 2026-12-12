@@ -33,6 +33,7 @@
 import { useEffect, useState } from 'react';
 import { HsStage } from '../hs/HsStage';
 import { sceneCss } from '../scene-css';
+import { DEFAULTS } from './FitnessChannelGuideWidget.defaults';
 
 export interface FitnessChannelGuideConfig {
   // Gym logo — optional image for the top bar brand area
@@ -93,87 +94,7 @@ export interface FitnessChannelGuideConfig {
 }
 
 /* eslint-disable @typescript-eslint/quotes */
-export const DEFAULTS: Record<string, string> = {
-  // Gym logo image upload (optional — falls back to text brand in top bar)
-  'gymLogoUrl':     '',
-  'top.t1':         'Channel ',
-  'top.t2':         'Guide',
-  'top.pill':       '▸ 1 STICK · ONLINE',
-  'top.time':       '7:42 PM',
-  'top.date':       'TUE · APR 23 · CARDIO TV — STATION 04',
-  'screen.ch':      'CH 04',
-  'screen.live':    'LIVE',
-  'screen.logo':    'ESPN',
-  'screen.show':    'SPORTSCENTER · 60 MIN LEFT',
-  'screen.t1':      'Top ',
-  'screen.t2':      '10',
-  'screen.t3':      ' plays.',
-  'screen.p':       "Recap of the night's biggest moments — runs through 8 PM, then NBA tipoff.",
-  'next.lab':       '▸ UP NEXT ON THIS SCREEN',
-  'next.h':         'Already queued.',
-  'next.0.ch':      'CH 18',
-  'next.0.nm':      'NBA Tipoff',
-  'next.0.tm':      '8:00P',
-  'next.1.ch':      'CH 02',
-  'next.1.nm':      'CNN Headlines',
-  'next.1.tm':      '9:00P',
-  'next.2.ch':      'CH 11',
-  'next.2.nm':      'Food Network',
-  'next.2.tm':      '10:00P',
-  'cta.lab':        '▸ ASK THE FRONT DESK',
-  'cta.h':          'Want a different show?',
-  'cta.p':          'Staff can switch any cardio TV — just shout the channel.',
-  'ch.0.num':       'CH 01',
-  'ch.0.name':      'NETFLIX',
-  'ch.0.show':      '▸ Stranger Things 5',
-  'ch.1.num':       'CH 02',
-  'ch.1.name':      'YOUTUBE',
-  'ch.1.show':      '▸ Live news',
-  'ch.2.num':       'CH 03',
-  'ch.2.name':      'HULU',
-  'ch.2.show':      '▸ The Bear S4',
-  'ch.3.num':       'CH 04',
-  'ch.3.name':      'PRIME',
-  'ch.3.show':      '▸ Reacher',
-  'ch.4.num':       'CH 05',
-  'ch.4.name':      'DISNEY+',
-  'ch.4.show':      '▸ Andor S2',
-  'ch.5.num':       'CH 06',
-  'ch.5.name':      'PEACOCK',
-  'ch.5.show':      '▸ Premier League',
-  'ch.6.num':       'CH 07',
-  'ch.6.name':      'SPOTIFY',
-  'ch.6.show':      '▸ Cardio Heat',
-  'ch.7.num':       'CH 08',
-  'ch.7.name':      'APPLE TV',
-  'ch.7.show':      '▸ Slow Horses',
-  'ch.8.num':       'CH 09',
-  'ch.8.name':      'MAX',
-  'ch.8.show':      '▸ Hard Knocks',
-  'ch.9.num':       'CH 10',
-  'ch.9.name':      'PARAMOUNT+',
-  'ch.9.show':      '▸ NCIS',
-  'ch.10.num':      'CH 11',
-  'ch.10.name':     'FOOD NET',
-  'ch.10.show':     '▸ Chopped',
-  'ch.11.num':      'CH 12',
-  'ch.11.name':     'HGTV',
-  'ch.11.show':     '▸ House Hunters',
-  'ch.12.num':      'CH 13',
-  'ch.12.name':     'FAST 1',
-  'ch.12.show':     '▸ Pluto · 24/7 Office',
-  'ch.13.num':      'CH 14',
-  'ch.13.name':     'FAST 2',
-  'ch.13.show':     '▸ Roku · Reno',
-  'ch.14.num':      'CH 15',
-  'ch.14.name':     'SLEEP TV',
-  'ch.14.show':     '▸ Ambient · loop',
-  'ch.15.num':      'CH 16',
-  'ch.15.name':     'GYM CAM',
-  'ch.15.show':     '▸ Floor live',
-  'ticker.tag':     '▸ STREAMING',
-  'ticker.message': '▸ PICK ANY SERVICE · WATCH ON ANY TV ▸ 300+ FREE CHANNELS PLUS YOUR SUBSCRIPTIONS ▸ STAFF CAN SWITCH ANY SCREEN — JUST ASK ▸',
-};
+export { DEFAULTS };
 /* eslint-enable @typescript-eslint/quotes */
 
 function pick(cfg: FitnessChannelGuideConfig | undefined, key: keyof typeof DEFAULTS): string {
