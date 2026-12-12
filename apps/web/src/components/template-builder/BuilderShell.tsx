@@ -29,7 +29,7 @@ import { OPEN_WIDGET_LIBRARY_EVENT, type OpenWidgetLibraryDetail } from './make-
 // Wave B / editor-crush B6a (2026-07-02) — smart drop sizes for palette
 // drags (shared with VariantPicker.handlePick's click-add path).
 import { resolveDropSize } from './drop-sizes';
-import { configWithPageLinksRemapped, defaultTapActionFor, sortPages, startPage, touchActionRemapped } from './pages';
+import { configWithPageLinksRemapped, copyPagesToTemplate, defaultTapActionFor, touchActionRemapped } from './pages';
 import { BuilderToolbar } from './BuilderToolbar';
 import { BuilderCanvas } from './BuilderCanvas';
 import { ExternalBoardFieldBridge, deleteSelectedBoardField, nudgeSelectedBoardField } from './ExternalBoardFieldBridge';
@@ -67,7 +67,7 @@ import { BackgroundPanel } from './BackgroundPanel';
 // Preview opens when its chunk has arrived (it is fetched as the builder mounts).
 const BrandKitPanel = dynamic(() => import('./BrandKitPanel').then((m) => ({ default: m.BrandKitPanel })), { ssr: false, loading: () => null });
 const TemplatePreviewModal = dynamic(() => import('./TemplatePreviewModal').then((m) => ({ default: m.TemplatePreviewModal })), { ssr: false, loading: () => null });
-import { useUpdateTemplate, useUpdateTemplateZones, useCreateTemplate, useTemplateVersions, useRestoreTemplateVersion, useTemplateUsageSummary } from '@/hooks/use-api';
+import { useUpdateTemplate, useUpdateTemplateZones, useCreateTemplate, useDeleteTemplate, useTemplateVersions, useRestoreTemplateVersion, useTemplateUsageSummary } from '@/hooks/use-api';
 import { apiFetch } from '@/lib/api-client';
 import { appConfirm, appPrompt } from '@/components/ui/app-dialog';
 import { DateField } from '@/components/ui/date-field';
@@ -154,6 +154,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     [tSports],
   );
   const tTouch = useTranslations('touchBuild');
+  const tPagesCopy = useTranslations('builderPages');
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -182,6 +183,9 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   const updateTemplate = useUpdateTemplate();
   const updateZonesApi = useUpdateTemplateZones();
   const createTemplate = useCreateTemplate();
+  // Removes a half-made "Save as copy" (a page it could not get); the save
+  // reports the failure itself, so no global toast.
+  const deleteTemplateApi = useDeleteTemplate({ suppressGlobalError: true });
   // C3 — version history. isSystem templates never save, so they never
   // have versions; skip the request entirely for them.
   const versionsQuery = useTemplateVersions(template.id, { enabled: historyOpen && !template.isSystem });
@@ -769,7 +773,10 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         })),
       });
       const newId = (created as { id?: string })?.id;
-      if (newId && (state.meta.bgColor || state.meta.bgGradient || state.meta.bgImage)) {
+      // 2026-12-12 — touch mode and the idle reset ride this same write, so it
+      // runs for a touch board too, not only when a background is set (a
+      // kiosk with no background used to come out as passive signage).
+      if (newId && (state.meta.bgColor || state.meta.bgGradient || state.meta.bgImage || state.isTouchEnabled || (state.scenes?.length ?? 0) > 0)) {
         await updateTemplate.mutateAsync({
           id: newId,
           bgColor: state.meta.bgColor || null,
@@ -790,37 +797,33 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         // marked as the start page. (An earlier version assumed the POST made
         // a default "Main" page; it does not, so the start page was never
         // copied and every link to it was lost.)
-        const pageIds = new Map<string, string>();
-        const srcScenes = sortPages(state.scenes || []);
-        const srcStart = startPage(srcScenes);
-        try {
-          const newScenes = (await apiFetch<Array<{ id?: string; isDefault?: boolean }>>(`/templates/${newId}/scenes`)) || [];
-          const newDefault = newScenes.find((s) => s.isDefault && s.id);
-          if (srcStart && newDefault?.id) pageIds.set(srcStart.id, newDefault.id);
-          for (const s of srcScenes) {
-            if (pageIds.has(s.id)) continue;
-            const made = await apiFetch<{ id?: string }>(`/templates/${newId}/scenes`, {
-              method: 'POST',
-              body: JSON.stringify({ name: s.name }),
-            });
-            if (!made?.id) continue;
-            pageIds.set(s.id, made.id);
-            if (s.id === srcStart?.id) {
-              try {
-                await apiFetch(`/templates/${newId}/scenes/${made.id}`, {
-                  method: 'PUT',
-                  body: JSON.stringify({ isDefault: true }),
-                });
-              } catch {
-                // The page exists; the screen opens on the first page in
-                // order, which is this one (strip order is kept).
-              }
-            }
+        //
+        // 2026-12-12 (owner-reported bug) — a page the copy did not get is no
+        // longer skipped silently (its widgets used to become shared and every
+        // link to it was cleared, and the copy opened as if it were whole).
+        // The half-made copy is removed and the save fails, saying which pages.
+        const { pageIds, missing } = await copyPagesToTemplate(state.scenes || [], {
+          listPages: () => apiFetch<Array<{ id?: string; isDefault?: boolean }>>(`/templates/${newId}/scenes`),
+          createPage: (pageName) => apiFetch<{ id?: string }>(`/templates/${newId}/scenes`, {
+            method: 'POST',
+            body: JSON.stringify({ name: pageName }),
+          }),
+          markStart: (pageId) => apiFetch(`/templates/${newId}/scenes/${pageId}`, {
+            method: 'PUT',
+            body: JSON.stringify({ isDefault: true }),
+          }),
+        });
+        if (missing.length > 0) {
+          let removed = true;
+          try {
+            await deleteTemplateApi.mutateAsync(newId);
+          } catch {
+            removed = false;
           }
-        } catch {
-          // Pages are best-effort on save-as; if anything breaks, the zones
-          // whose page was not made fall back to "shared" and links to it are
-          // cleared. Operator sees the copy and can iterate.
+          const pages = missing.map((n) => `“${n}”`).join(', ');
+          throw new Error(removed
+            ? tPagesCopy('copyMissingPages', { count: missing.length, pages })
+            : tPagesCopy('copyMissingPagesKept', { count: missing.length, pages, name: name.trim() }));
         }
         // Re-issue zones with the resolved sceneId + touchAction
         // payload that POST /templates couldn't accept.
@@ -865,7 +868,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       setSaveStatus('error');
       setSaveError(saveErrorText(err));
     }
-  }, [createTemplate, updateTemplate, updateZonesApi, router, routeParams, saveErrorText]);
+  }, [createTemplate, updateTemplate, updateZonesApi, deleteTemplateApi, router, routeParams, saveErrorText, tPagesCopy]);
 
   // Starter/system templates can't be overwritten — editing them forks the
   // operator's OWN editable copy (carrying every in-progress edit from the

@@ -275,6 +275,71 @@ export function touchActionRemapped<A>(action: A, ids: ReadonlyMap<string, strin
   return to ? ({ ...(action as unknown as Record<string, unknown>), target: to } as unknown as A) : null;
 }
 
+/** The calls "Save as copy" makes to give the copy its pages. */
+export type PageCopyApi = {
+  /** The copy's pages as the API has them (normally none yet). */
+  listPages: () => Promise<Array<{ id?: string; isDefault?: boolean }> | null | undefined>;
+  createPage: (name: string) => Promise<{ id?: string } | null | undefined>;
+  markStart: (pageId: string) => Promise<unknown>;
+};
+
+/**
+ * Gives a fresh copy every page of the source (owner-reported bug,
+ * 2026-12-12): in strip order, with the copy of the source's start page
+ * marked as the start page. Returns source page id → copy page id, and the
+ * names of the source pages the copy did NOT get whole (a page that could not
+ * be made, or a start page that could not be marked when it is not first in
+ * order — the screen would open on another page).
+ *
+ * This used to swallow every failure ("pages are best-effort"): a page that
+ * failed was skipped, its widgets became shared and every link to it was
+ * cleared, and the copy was opened as if it were whole. The caller now fails
+ * the save when `missing` is not empty.
+ */
+export async function copyPagesToTemplate(
+  scenes: TemplateScene[],
+  api: PageCopyApi,
+): Promise<{ pageIds: Map<string, string>; missing: string[] }> {
+  const pageIds = new Map<string, string>();
+  const missing: string[] = [];
+  const src = sortPages(scenes || []);
+  if (src.length === 0) return { pageIds, missing };
+  const srcStart = startPage(src);
+  let existing: Array<{ id?: string; isDefault?: boolean }> = [];
+  try {
+    existing = (await api.listPages()) || [];
+  } catch {
+    // A failed read only means every page is created below; a clash with a
+    // page the copy already had fails that page's create, which is reported.
+  }
+  const existingStart = existing.find((s) => s.isDefault && s.id);
+  if (srcStart && existingStart?.id) pageIds.set(srcStart.id, existingStart.id);
+  for (const s of src) {
+    if (pageIds.has(s.id)) continue;
+    let made: { id?: string } | null | undefined;
+    try {
+      made = await api.createPage(s.name);
+    } catch {
+      made = null;
+    }
+    if (!made?.id) {
+      missing.push(s.name);
+      continue;
+    }
+    pageIds.set(s.id, made.id);
+    if (s.id === srcStart?.id) {
+      try {
+        await api.markStart(made.id);
+      } catch {
+        // The screen opens on the first page in order when none is marked, so
+        // this is only a loss when the start page is not first.
+        if (src[0]?.id !== s.id) missing.push(s.name);
+      }
+    }
+  }
+  return { pageIds, missing };
+}
+
 /** Zones that open `sceneId`: by their own tap, or from inside (a Button list
  *  row, an older Button's saved action). */
 export function zonesLinkingTo<Z extends TapLike & ConfigLike>(zones: readonly Z[], sceneId: string): Z[] {

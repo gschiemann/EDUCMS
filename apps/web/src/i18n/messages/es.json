@@ -7519,6 +7519,8 @@
     "onScreenCard": "Tarjeta de reproducción"
   },
   "builderPages": {
+    "copyMissingPages": "La copia no pudo recibir {count, plural, one {la página} other {# páginas}} {pages}, así que no se conservó. Esta plantilla no cambió. Inténtalo de nuevo.",
+    "copyMissingPagesKept": "La copia no pudo recibir {count, plural, one {la página} other {# páginas}} {pages}. La copia incompleta “{name}” está en tus plantillas; elimínala e inténtalo de nuevo.",
     "tab": "Páginas",
     "title": "Páginas",
     "intro": "Las páginas dividen una pantalla táctil en varias. Agrega un botón y elige «Al tocar → Ir a la página». Los widgets nuevos van en la página que estás viendo.",

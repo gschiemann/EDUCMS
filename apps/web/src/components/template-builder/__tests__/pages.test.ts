@@ -1,7 +1,8 @@
 /**
  * Pages (renamed Scenes, 2026-10-12) — the pure rules behind the page strip.
  */
-import { isInteractiveTemplate, isTapTargetZone, nextPageName, reorderPages, sortPages, zonesOnPage } from '../pages';
+import { copyPagesToTemplate, isInteractiveTemplate, isTapTargetZone, nextPageName, reorderPages, sortPages, zonesOnPage } from '../pages';
+import type { PageCopyApi } from '../pages';
 import type { TemplateScene, Zone } from '../types';
 
 const scene = (id: string, name: string, sortOrder: number, isDefault = false): TemplateScene =>
@@ -64,4 +65,48 @@ it('isTapTargetZone: touch points and buttons get "When tapped → Go to page"',
   expect(isTapTargetZone({ widgetType: 'KIOSK_BUTTON' })).toBe(true);
   expect(isTapTargetZone({ widgetType: 'CLOCK' })).toBe(false);
   expect(isTapTargetZone({ widgetType: 'IMAGE', touchAction: { type: 'reset-idle' } as Zone['touchAction'] })).toBe(true);
+});
+
+describe('copyPagesToTemplate — "Save as copy" gives the copy every page, or says which it could not', () => {
+  const src = [scene('b', 'Menu', 1), scene('a', 'Home', 0, true), scene('c', 'Map', 2)];
+  const api = (over: Partial<Record<keyof PageCopyApi, jest.Mock>> = {}) => ({
+    listPages: jest.fn().mockResolvedValue([]),
+    createPage: jest.fn().mockImplementation(async (name: string) => ({ id: `n-${name}` })),
+    markStart: jest.fn().mockResolvedValue({}),
+    ...over,
+  });
+
+  it('makes every page in strip order and marks the copy of the start page', async () => {
+    const a = api();
+    const out = await copyPagesToTemplate(src, a);
+    expect(a.createPage.mock.calls.map((c: unknown[]) => c[0])).toEqual(['Home', 'Menu', 'Map']);
+    expect(a.markStart).toHaveBeenCalledWith('n-Home');
+    expect([...out.pageIds]).toEqual([['a', 'n-Home'], ['b', 'n-Menu'], ['c', 'n-Map']]);
+    expect(out.missing).toEqual([]);
+  });
+
+  it('reports a page that could not be made (thrown, or no id back) instead of skipping it', async () => {
+    const a = api({ createPage: jest.fn().mockImplementation(async (name: string) => {
+      if (name === 'Menu') throw new Error('500');
+      if (name === 'Map') return {};
+      return { id: `n-${name}` };
+    }) });
+    const out = await copyPagesToTemplate(src, a);
+    expect(out.missing).toEqual(['Menu', 'Map']);
+    expect(out.pageIds.has('b')).toBe(false);
+  });
+
+  it('a start page that cannot be marked is a loss only when it is not first in order', async () => {
+    const first = await copyPagesToTemplate(src, api({ markStart: jest.fn().mockRejectedValue(new Error('x')) }));
+    expect(first.missing).toEqual([]);
+    const later = [scene('a', 'Home', 0), scene('b', 'Menu', 1, true)];
+    const out = await copyPagesToTemplate(later, api({ markStart: jest.fn().mockRejectedValue(new Error('x')) }));
+    expect(out.missing).toEqual(['Menu']);
+  });
+
+  it('a board with no pages makes no call', async () => {
+    const a = api();
+    expect(await copyPagesToTemplate([], a)).toEqual({ pageIds: new Map(), missing: [] });
+    expect(a.listPages).not.toHaveBeenCalled();
+  });
 });
