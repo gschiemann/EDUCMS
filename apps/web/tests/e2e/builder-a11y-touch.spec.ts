@@ -39,6 +39,8 @@ const FAKE_USER = { id: 'u1', email: 'e2e@example.com', role: 'SCHOOL_ADMIN', te
 const ALT = 'North entrance with ramp';
 const IMG_INFO = 'https://img.e2e-a11y.test/north-entrance.png';
 const IMG_DECO = 'https://img.e2e-a11y.test/border-flourish.png';
+// Answers 404: a described image whose load fails must paint nothing on the glass.
+const IMG_BROKEN = 'https://img.e2e-a11y.test/missing-poster.png';
 // A 1×1 PNG — the images only need to load.
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
 
@@ -50,6 +52,7 @@ const ZONES = [
   // decorative image whose old description must NOT be announced.
   { id: 'zone-img-info', templateId: TEMPLATE_ID, name: 'Entrance photo', widgetType: 'IMAGE', x: 10, y: 60, width: 20, height: 25, zIndex: 3, sortOrder: 2, defaultConfig: { assetUrl: IMG_INFO, assetName: 'north-entrance.png', alt: ALT, fit: 'cover' }, sceneId: null },
   { id: 'zone-img-deco', templateId: TEMPLATE_ID, name: 'Flourish', widgetType: 'IMAGE', x: 45, y: 60, width: 20, height: 25, zIndex: 4, sortOrder: 3, defaultConfig: { assetUrl: IMG_DECO, alt: 'Gold swirl', altDecorative: true, fit: 'cover' }, sceneId: null },
+  { id: 'zone-img-broken', templateId: TEMPLATE_ID, name: 'Poster', widgetType: 'IMAGE', x: 75, y: 60, width: 15, height: 25, zIndex: 5, sortOrder: 4, defaultConfig: { assetUrl: IMG_BROKEN, alt: 'Missing poster', fit: 'cover' }, sceneId: null },
 ];
 const TEMPLATE = {
   id: TEMPLATE_ID, name: 'E2E a11y touch board', tenantId: SCHOOL_ID, isSystem: false,
@@ -57,7 +60,9 @@ const TEMPLATE = {
 };
 
 async function routeImages(page: Page) {
-  await page.route('https://img.e2e-a11y.test/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG, headers: { 'Access-Control-Allow-Origin': '*' } }));
+  await page.route('https://img.e2e-a11y.test/**', (route) => route.request().url() === IMG_BROKEN
+    ? route.fulfill({ status: 404, contentType: 'text/plain', body: 'gone' })
+    : route.fulfill({ status: 200, contentType: 'image/png', body: PNG, headers: { 'Access-Control-Allow-Origin': '*' } }));
 }
 
 async function installApiMocks(page: Page) {
@@ -207,6 +212,12 @@ test.describe('B23 — player', () => {
     await page.goto('/player?fp=test-fp-a11y&w=1920&h=1080');
     await expect(page.locator('[data-edu-player-root="template"]')).toBeVisible({ timeout: 120_000 });
     await expectInformativeAndDecorative(page, '[data-edu-player-root="template"]', browserName);
+    // A described image whose load fails keeps its alt but paints nothing —
+    // no broken-image icon, no alt text on the glass.
+    const broken = page.locator(`[data-edu-player-root="template"] img[src="${IMG_BROKEN}"]`).first();
+    await expect(broken).toHaveAttribute('alt', 'Missing poster');
+    await expect.poll(() => broken.evaluate((el) => getComputedStyle(el).visibility)).toBe('hidden');
+    await expect(page.locator('[data-edu-player-root="template"] img[src="' + IMG_INFO + '"]').first()).toBeVisible();
   });
 });
 

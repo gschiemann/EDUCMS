@@ -5,11 +5,14 @@ Branch `claude/builder-a11y-touch`. Cut from `origin/master` (1c983297d) with
 91efdf271). The second branch I was asked to merge, `origin/claude/editor-recovery-safety`,
 **does not exist on origin**: `git fetch` answered "couldn't find remote ref", and
 `git ls-remote` lists no branch with that name. Nothing from it is in this branch.
-Not pushed. Author: Claude Opus 5.5 (Claude Code, agent worktree).
+After the work was committed, `origin/master` (d0892f441) was merged in cleanly; master
+touched only 2 files here. Not pushed. Author: Claude Opus 5.5 (Claude Code, agent
+worktree).
 
-All three bugs were reported by the owner.
+All three bugs were reported by the owner, and **all three reproduced**. For each one, the
+browser spec below fails against the pre-fix source and passes with the fix.
 
-## B23 (P1) — image alt text never reached the image
+## B23 (P1) — image alt text never reached the image (reproduced)
 
 **Repro (owner):** add a native IMAGE. In Properties, set "Alt text (for screen readers)"
 to "North entrance with ramp". Save and reload. On the canvas, in fullscreen Preview and
@@ -51,7 +54,7 @@ render through `WidgetPreview` → `ImageWidget`, which is why all three were wr
   zone's button name. The accessibility-tree checks therefore run on Preview and on the
   player, which are the surfaces where the image is real content.
 
-## B26 (P2) — invisible keyboard focus
+## B26 (P2) — invisible keyboard focus (reproduced)
 
 **Repro (owner):** two text boxes. Focus "First" and press Enter to select it. Tab to
 "Second". It matches `:focus-visible` but has no outline or ring (identical pixels).
@@ -77,7 +80,7 @@ focus. The Shortcuts dialog already says "Remove selected". Enter on a focused z
 selects it, and Shift/Ctrl/Cmd+Enter adds it to the selection, so multi-select is
 unchanged. Focus does not change the selection.
 
-## B27 (P2) — tablet drag fails
+## B27 (P2) — tablet drag fails (reproduced, both stages)
 
 **Repro (owner):** a 1180×820 touch viewport (Playwright hasTouch, Chromium). A text zone
 at (10 %, 20 %). Touch-drag 120 px right and 36 px down over 12 events, starting 9 px
@@ -110,7 +113,7 @@ There was also a third issue: `pointercancel` *committed* a half-made move as an
 - Unchanged: the 4 px threshold, measured from pointerdown the same way for every pointer
   type, and pointer capture on the canvas. A release still commits one undo step.
 
-**Unverified:** real iPad and Android tablets. The coverage that exists is Chromium touch
+**Unverified:** real iPad and Android touch hardware. That is a bench check. The coverage that exists is Chromium touch
 emulation through CDP `Input.dispatchTouchEvent` (real touch-action and implicit-capture
 behaviour) and WebKit with `hasTouch`. Playwright has no touch-move API for WebKit, so the
 WebKit run checks computed `touch-action` and replays synthetic `pointerType: "touch"`
@@ -118,40 +121,87 @@ events, including the `lostpointercapture` hand-off.
 
 ## Tests
 
-- **Jest, written failing first** (the B23 render tests and all B27/B26 canvas tests failed
-  before the fix):
-  - `apps/web/src/components/widgets/__tests__/image-alt.test.tsx`: the resolver, plus
-    `WidgetPreview` IMAGE with live on and off, informative, legacy, decorative and
-    file-name cases.
-  - `apps/web/src/components/template-builder/__tests__/image-alt-field.test.tsx`: the
-    Properties field writes `alt`, shows legacy text, the decorative switch, and en/es/zh
-    keys.
-  - `apps/web/src/components/template-builder/__tests__/builder-touch-focus.test.tsx`:
-    touch-action, the touch drag and touch resize across the capture hand-off, canvas
-    capture loss still ending the gesture, pointercancel restoring with no undo, a mouse
-    control, the focus-ring CSS, and Enter / Shift+Enter.
-  - Suites: `src/components/template-builder` 109 suites / 1028 tests green;
-    `src/components/widgets src/i18n src/app/player` 239 suites / 4000 tests green.
-- **Playwright:** `apps/web/tests/e2e/builder-a11y-touch.spec.ts`, run against the dev
-  server with `playwright.sandbox.config.ts`.
-  - Chromium: 9/9 pass.
-  - WebKit: 7 pass, 2 skipped (both CDP-only touch tests).
-  - Against the pre-fix source, 8 of 9 fail in Chromium. The one that passes is the
-    page-scroll control.
-  - What it checks:
-    - B23: the canvas alt attribute and a live edit through Properties. On Preview and the
-      player, the accessibility tree has one informative and one decorative image
-      (Playwright's ARIA engine in both engines; in Chromium also the browser's own AX tree
-      over CDP).
-    - B26: the screenshot pixels differ, the computed `::after` is dashed amber against a
-      solid indigo selection ring, Delete acts on the selection, Enter selects, and the
-      ring's on-screen width matches at 50 % and 200 %.
-    - B27: the owner's exact touch gesture moves the zone the same distance as a mouse, a
-      touch resize works, there is one undo per gesture, a pan outside the zones scrolls,
-      and in both engines the synthetic touch path survives the hand-off and pointercancel
-      restores.
-- `node apps/web/tools/check-inset-serialization.cjs` is clean.
-  `node apps/web/tools/check-i18n-parity.cjs` is OK.
+**Jest, written failing first.** The B23 render tests and all the B26/B27 canvas tests
+failed before the fix.
+- `apps/web/src/components/widgets/__tests__/image-alt.test.tsx` (11 tests): the
+  resolver, plus `WidgetPreview` IMAGE with live on and off, covering the informative,
+  legacy, decorative and file-name cases.
+- `apps/web/src/components/template-builder/__tests__/image-alt-field.test.tsx` (4 tests):
+  the Properties field writes `alt`, shows legacy text, the decorative switch works, and the
+  en/es/zh keys exist.
+- `apps/web/src/components/template-builder/__tests__/builder-touch-focus.test.tsx`
+  (10 tests):
+  - touch-action, plus a touch drag and a touch resize across the capture hand-off;
+  - the canvas losing capture still ends the gesture;
+  - pointercancel restores the geometry and leaves no undo entry;
+  - a mouse control;
+  - the focus-ring CSS, and Enter / Shift+Enter.
+
+Suite runs after the master merge:
+- `src/components/template-builder` plus the image-alt suite: 110 suites / 1039 tests,
+  all green.
+- Before the merge, `src/components/widgets`, `src/i18n` and `src/app/player`: 239 suites /
+  4000 tests, all green.
+
+**Playwright.** `apps/web/tests/e2e/builder-a11y-touch.spec.ts` (9 tests), run with
+`playwright.sandbox.config.ts` against `next dev`, `--workers=1 --retries=0`, after the
+master merge:
+
+| Engine | Passed | Skipped | Failed |
+|---|---|---|---|
+| Chromium | 9 | 0 | 0 |
+| WebKit | 7 | 2 (the two CDP touch tests are Chromium-only) | 0 |
+
+Against the pre-fix source, 8 of the 9 Chromium tests failed. The one that passed is the
+page-scroll control, which is meant to pass on both. With only the `touch-action` fix
+applied, the owner's touch drag recorded `pointerup`, no `pointercancel` and **0 px** of
+movement. That is the owner's second observation, and it confirms the capture-hand-off
+root cause.
+
+What the spec checks:
+- **B23:**
+  - the canvas `alt` attribute, and a live edit through Properties (including the
+    decorative switch);
+  - the accessibility tree of fullscreen Preview and of the player, with one informative
+    and one decorative image. Playwright's ARIA engine runs in both engines; Chromium also
+    reads the browser's own AX tree over CDP.
+- **B26:**
+  - the screenshot pixels differ once the zone has focus;
+  - the computed `::after` is dashed `rgb(245, 158, 11)`, against the solid indigo
+    selection ring;
+  - Delete removes the selected "First", not the focused "Second";
+  - Enter selects the focused zone;
+  - the ring's on-screen width matches at 50 % and 200 % zoom.
+- **B27:**
+  - Chromium, real CDP touch: the owner's exact gesture moves the zone the same distance as
+    a mouse, a touch resize works, each gesture is one undo step, and a pan outside the
+    zones scrolls the zoomed canvas;
+  - both engines, synthetic touch pointers: the drag survives the capture hand-off, and
+    pointercancel restores the geometry with no undo entry.
+
+**Neighbouring builder specs after the merge:**
+- `builder-overlay-shortcuts`, `builder-canvas-selection` and `builder-text-fixes`: 30/30
+  pass across Chromium and WebKit.
+- `builder-media-editing` (Chromium): see the report.
+
+**Guards:**
+- web `tsc --noEmit` (`NODE_OPTIONS=--max-old-space-size=4096`; tsconfig includes
+  `tests/`): clean;
+- `check-i18n-parity.cjs`: OK, 8972 keys;
+- `check-scene-css.cjs`: OK;
+- `check-inset-serialization.cjs`: clean.
+
+**Bundle.** Production `next build`, then `check-bundle-budget.cjs` reported OK. The
+baseline was not touched. Master was built from the same tree with only the touched files
+reverted.
+
+| | This branch | Master | Delta | Ceiling (baseline + tolerance) |
+|---|---|---|---|---|
+| Largest chunk, raw | 879,603 B | 878,559 B | +1,044 B | 1,074,538 B |
+| Largest chunk, gzip | 210,964 B | 210,679 B | +285 B | 211,807 B (843 B left) |
+| Total | 21,296,280 B | 21,290,651 B | +5,629 B | 21,321,000 B (24.7 KB left) |
+
+The largest chunk is the builder chunk.
 
 ## Live screens
 

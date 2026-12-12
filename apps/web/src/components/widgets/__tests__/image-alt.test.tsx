@@ -10,7 +10,7 @@
  * suite renders that exact path. Accessibility tree in real browsers:
  * tests/e2e/builder-a11y-touch.spec.ts (WebKit + Chromium).
  */
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { WidgetPreview } from '../WidgetRenderer';
 import { authoredImageAlt, looksLikeFileName, resolveImageAlt } from '../image-alt';
 
@@ -19,6 +19,7 @@ class FakeRO { observe() {} unobserve() {} disconnect() {} }
   (global as unknown as { ResizeObserver?: unknown }).ResizeObserver ?? FakeRO;
 
 const URL = 'https://cdn.example.com/u/abc/north-entrance.jpg';
+const ALT_TEXT = 'North entrance with ramp';
 
 describe('resolveImageAlt', () => {
   it('uses the authored alt', () => {
@@ -76,5 +77,45 @@ describe('ImageWidget puts the alt on the <img> (canvas, Preview and player shar
   it('an image with only a file name keeps today\'s alt=""', () => {
     const { container } = renderImage({ assetName: 'IMG_2041.JPG' });
     expect(container.querySelector('img')).toHaveAttribute('alt', '');
+  });
+});
+
+describe('a failed load paints nothing, even with authored alt text', () => {
+  // With alt="" a broken image drew nothing on the glass. With a description,
+  // browsers draw a broken-image icon plus the alt text, which a screen must
+  // never show (offline asset, expired URL). The alt stays for assistive tech;
+  // the element is hidden until an image actually loads.
+  it('error hides the image; load shows it again', () => {
+    const { container } = renderImage({ alt: ALT_TEXT });
+    const img = container.querySelector('img')!;
+    expect(img.style.visibility).toBe('');
+    fireEvent.error(img);
+    expect(img).toHaveAttribute('alt', ALT_TEXT);
+    expect(img.style.visibility).toBe('hidden');
+    fireEvent.load(img);
+    expect(img.style.visibility).toBe('');
+  });
+
+  it('a new assetUrl after an error shows again once it loads', () => {
+    const { container, rerender } = renderImage({ alt: ALT_TEXT });
+    const img = container.querySelector('img')!;
+    fireEvent.error(img);
+    expect(img.style.visibility).toBe('hidden');
+    rerender(<WidgetPreview widgetType="IMAGE" config={{ assetUrl: 'https://cdn.example.com/u/abc/replacement.jpg', alt: ALT_TEXT }} width={40} height={40} />);
+    const next = container.querySelector('img')!;
+    expect(next).toHaveAttribute('src', 'https://cdn.example.com/u/abc/replacement.jpg');
+    fireEvent.load(next);
+    expect(next.style.visibility).toBe('');
+  });
+
+  it('the success path keeps its opacity, fit and Ken Burns animation', () => {
+    const { container } = renderImage({ alt: ALT_TEXT, opacity: 0.4, fit: 'cover', entrance: { ambient: 'kenburns' } });
+    const img = container.querySelector('img')!;
+    fireEvent.load(img);
+    expect(img.style.opacity).toBe('0.4');
+    expect(img.style.objectFit).toBe('cover');
+    expect(img.className).toContain('sigd-anim');
+    expect(img.style.animation).toContain('sigd-kenburns');
+    expect(img.style.visibility).toBe('');
   });
 });
