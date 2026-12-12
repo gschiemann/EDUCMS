@@ -1538,6 +1538,7 @@ import { useLiveWeather } from './use-live-weather';
 import { SampleStamp } from './v2/_shared/live-data-truth';
 import { readTextDirection } from '@/lib/board-text-direction';
 import { editorChromeBadgeStyle, editorChromeLayerStyle, editorChromeShare } from './editor-chrome';
+import { resolveImageAlt } from './image-alt';
 export { getWMO, fetchWeather } from './weather-api';
 
 function WeatherWidget({ config, compact }: { config: any; compact: boolean }) {
@@ -3302,7 +3303,9 @@ function ImageWidget({ config }: { config: any }) {
       >
         <img
           src={resolveUrl(config.assetUrl)}
-          alt=""
+          // B23 (owner-reported 2026-12-12): the author's description, or ""
+          // when decorative / nothing authored — never the file name.
+          alt={resolveImageAlt(config)}
           className={imgAnim ? 'w-full h-full sigd-anim' : 'w-full h-full'}
           style={{ objectFit: fit, opacity, animation: imgAnim, willChange: imgAnim ? 'transform' : undefined }}
         />

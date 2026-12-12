@@ -6680,6 +6680,8 @@
     "rotatePhotos": "Rotar fotos",
     "advancedImage": "Ajustes avanzados de imagen",
     "altText": "Texto alternativo (para lectores de pantalla)",
+    "altDecorative": "Imagen decorativa (los lectores de pantalla la omiten)",
+    "altDecorativeHint": "Decorativa: los lectores de pantalla omiten esta imagen. La descripción de arriba se conserva por si desactivas esta opción.",
     "imageFocus": "Punto de enfoque de la imagen",
     "focus": {
       "template": "Enfoque de la plantilla",

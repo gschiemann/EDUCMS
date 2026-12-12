@@ -4,6 +4,7 @@ import { PUBLIC_DATA_LAYOUTS, PUBLIC_DATA_TEXT_AREAS } from '../widgets/data-wid
 import { useGtfsAgencies, useGtfsStations, useTransitStations } from '../widgets/use-public-data';
 import { TextField, SelectField } from './field-controls';
 import { specialsCalloutText } from '../widgets/restaurant/specials-callout-text';
+import { authoredImageAlt } from '../widgets/image-alt';
 import { isAutomaticPublicData, widgetDataCapability, MANUAL_DATA_EDITOR_DEFAULTS } from '../widgets/widget-data-capabilities';
 import { FORECAST_LAYOUTS, FORECAST_TEXT_AREAS, forecastIsTransparent } from '../widgets/forecast-appearance';
 import { NEWS_SOURCES, newsSourceIds } from '../widgets/news-sources';
@@ -2782,6 +2783,7 @@ function CtsLiveCard({
 // the converted list/schedule editors fire through to a config write.
 export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any }) {
   const tTouch = useTranslations('touchBuild');
+  const tPanel = useTranslations('builderPanel');
   // The template's pages, for a Button list row's "Opens page" (2026-12-02).
   const pagesForButtons = useBuilderStore((s) => s.scenes);
   const tMusic = useTranslations('musicPlayer');
@@ -4608,7 +4610,15 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // ImageWidget reads cfg.opacity + cfg.borderRadius).
       fields.push(<NumField key="opacity" id="img-opacity" label="Opacity (0–1)" value={typeof cfg.opacity === 'number' ? cfg.opacity : 1} onChange={(v) => setField({ opacity: v })} min={0} max={1} step={0.05} />);
       fields.push(<NumField key="borderRadius" id="img-radius" label="Corner radius (px)" value={typeof cfg.borderRadius === 'number' ? cfg.borderRadius : 0} onChange={(v) => setField({ borderRadius: v })} min={0} max={120} step={1} />);
-      fields.push(<TextField key="assetName" label="Alt text (for screen readers)" value={cfg.assetName || ''} placeholder="School logo" onChange={(v) => setField({ assetName: v })} />);
+      // Owner-reported bug (2026-12-12, B23): this field used to write
+      // `assetName` — the classic editor's FILE-name key — and the image never
+      // read it. The description is `alt`; "decorative" is its own switch
+      // (`altDecorative` → alt=""), so neither is ever confused with the file
+      // name. Text an older template saved into `assetName` is shown (and
+      // rendered) unless it looks like a file name — widgets/image-alt.ts.
+      fields.push(<TextField key="alt" label={tPanel('altText')} value={authoredImageAlt(cfg)} placeholder="School logo" disabled={cfg.altDecorative === true} onChange={(v) => setField({ alt: v })} />);
+      fields.push(<ToggleField key="altDecorative" label={tPanel('altDecorative')} value={cfg.altDecorative === true} onChange={(v) => setField({ altDecorative: v, alt: authoredImageAlt(cfg) })} />);
+      if (cfg.altDecorative === true) fields.push(<p key="altDecorativeHint" className="text-[10px] text-slate-400 leading-tight -mt-1">{tPanel('altDecorativeHint')}</p>);
       break;
     case 'VIDEO':
       fields.push(<AssetPickerField key="assetUrl" label="Video" value={cfg.assetUrl || cfg.url || ''} kind="video" onChange={(v) => { void setMediaField(v, 'video'); }} />);

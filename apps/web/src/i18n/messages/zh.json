@@ -6680,6 +6680,8 @@
     "rotatePhotos": "轮播照片",
     "advancedImage": "高级图片设置",
     "altText": "替代文本（供屏幕阅读器使用）",
+    "altDecorative": "装饰性图片（屏幕阅读器会跳过）",
+    "altDecorativeHint": "装饰性：屏幕阅读器会跳过此图片。上方的描述会保留，关闭此选项后即可恢复。",
     "imageFocus": "图片焦点",
     "focus": {
       "template": "模板默认焦点",

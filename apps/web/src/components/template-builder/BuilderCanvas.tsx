@@ -543,6 +543,45 @@ function mergeInlineConfigPatch(widgetType: string, current: Record<string, unkn
   return next;
 }
 
+/**
+ * B26 (owner-reported 2026-12-12) — the keyboard-focus ring for zones.
+ *
+ * A Tab-focused zone matched :focus-visible and drew nothing: the zone's
+ * inline `outline` (none, or the selection ring) beats any stylesheet rule.
+ * So the ring is its own layer — an `::after` drawn over the widget inside the
+ * zone — and it is deliberately NOT the selection ring:
+ *   selection = solid indigo, outside the zone (SelectionChrome / zone outline)
+ *   focus     = dashed amber with a dark inner line, inside the zone edge
+ * Both can show at once. Delete / arrows / Ctrl+D act on the SELECTION, never
+ * on focus (Shortcuts dialog: "Remove selected"); Enter on a focused zone
+ * selects it (Shift/Ctrl/Cmd+Enter adds it), so the two marks tell the
+ * operator exactly what a key will act on.
+ *
+ * `!important` throughout: the app's reset styles every `::after` with a
+ * specificity-boosted selector (`:not(#\#):not(#\#)::after { border: 0 solid }`)
+ * that outranks any plain attribute selector — measured in Chromium.
+ *
+ * Sizes are CSS pixels of the canvas frame, which is sized in real pixels at
+ * every zoom (canvas-frame-style.ts), so the ring reads the same at 50 % and
+ * 200 %. Editor-only: the player never renders BuilderCanvas.
+ */
+export const ZONE_FOCUS_RING_CSS = `
+[data-template-canvas] [data-zone-id]:focus-visible::after {
+  content: '' !important;
+  position: absolute !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  box-sizing: border-box !important;
+  border: 3px dashed #f59e0b !important;
+  box-shadow: inset 0 0 0 2px #1e293b !important;
+  border-radius: 2px !important;
+  pointer-events: none !important;
+  z-index: 2147483000 !important;
+}
+`;
+
 export function BuilderCanvas() {
   // dnd-kit drop target. BuilderShell.handleDragEnd checks
   // `over.id === 'builder-canvas'` to know whether to add a zone, but
@@ -923,6 +962,20 @@ export function BuilderCanvas() {
       }
     };
     const onUp = (e: PointerEvent) => { if (e.pointerId === gesturePointer.current) end(); };
+    // B27 (owner-reported 2026-12-12) — a cancelled gesture (the OS or the
+    // browser took the pointer: a palm, a system swipe, a lost touch) must not
+    // COMMIT a half-made move as an undo step: it restores the pre-gesture
+    // geometry, exactly like Escape (B20).
+    const onCancel = (e: PointerEvent) => { if (e.pointerId === gesturePointer.current) finish(true); };
+    // Only the CANVAS losing its capture ends the gesture. A touch or pen
+    // pointer is implicitly captured by the element it went down on (the
+    // zone body, a resize handle); captureGesture moves that capture to the
+    // canvas, and the browser then fires `lostpointercapture` on the zone —
+    // it bubbles here. Ending on it stopped every touch drag before its first
+    // move (mouse has no implicit capture, which is why only tablets broke).
+    const onLostCapture = (e: PointerEvent) => {
+      if (e.pointerId === gesturePointer.current && e.target === canvasRef.current) end();
+    };
     const onHidden = () => { if (document.hidden) end(); };
     // Capture phase, and the key is claimed (default prevented), so the
     // shell's Escape — deselect — does not also run for this press.
@@ -933,16 +986,16 @@ export function BuilderCanvas() {
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-    window.addEventListener('lostpointercapture', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('lostpointercapture', onLostCapture);
     window.addEventListener('blur', end);
     window.addEventListener('keydown', onEscape, true);
     document.addEventListener('visibilitychange', onHidden);
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-      window.removeEventListener('lostpointercapture', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('lostpointercapture', onLostCapture);
       window.removeEventListener('blur', end);
       window.removeEventListener('keydown', onEscape, true);
       document.removeEventListener('visibilitychange', onHidden);
@@ -1151,6 +1204,8 @@ export function BuilderCanvas() {
             brandKit → no <style> rendered → widgets fall back to
             the document-level :root vars from BrandStyleInjector. */}
         {brandVarsCss && <style>{brandVarsCss}</style>}
+        {/* B26 — the keyboard-focus ring (editor chrome; never on a player). */}
+        <style>{ZONE_FOCUS_RING_CSS}</style>
         <div
           // Compose refs: BuilderCanvas needs the DOM node for its own
           // pointer-drag math (canvasRef), and dnd-kit needs it as the
