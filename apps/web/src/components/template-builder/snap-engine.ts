@@ -1,7 +1,21 @@
 import type { Zone, ResizeHandle, SnapLine } from './types';
 import { SNAP_THRESHOLD } from './constants';
+import { rotatedBounds, withVisualBox, type CanvasSize } from './rotated-bounds';
 
 interface Rect { x: number; y: number; width: number; height: number }
+
+/**
+ * 2026-12-12 (owner-reported bug: a rotated image could overlap neighbouring
+ * text). When the caller passes the canvas size, snapping is done on what is
+ * on the glass: every neighbour contributes its ROTATED bounds as targets,
+ * and a rotated candidate (`rotation`, degrees) snaps its rotated bounds.
+ * Without `canvas` the behaviour is exactly the old unrotated one.
+ */
+interface SnapOpts { gridSize: number; snapEnabled: boolean; snapGrid: boolean; canvas?: CanvasSize }
+
+function visualOthers(others: Zone[], canvas: CanvasSize | undefined): Zone[] {
+  return canvas ? others.map((z) => withVisualBox(z, canvas)) : others;
+}
 
 function collectTargets(
   others: Zone[],
@@ -99,14 +113,29 @@ function nearest(value: number, targets: Array<{ pos: number; kind: SnapLine['ki
  * behavior where disabling Magnet also disabled grid snap.
  */
 export function snapMove(
+  candidate: Rect & { rotation?: number },
+  others: Zone[],
+  opts: SnapOpts,
+): { x: number; y: number; lines: SnapLine[] } {
+  if (!opts.snapEnabled) return { x: candidate.x, y: candidate.y, lines: [] };
+  // Rotation is about the centre, so moving the zone moves its rotated
+  // bounds by the same delta: snap the bounds, then shift the stored box.
+  const onGlass = opts.canvas ? rotatedBounds(candidate, candidate.rotation ?? 0, opts.canvas) : candidate;
+  const snappedGlass = snapMoveBox(onGlass, visualOthers(others, opts.canvas), opts);
+  return {
+    x: candidate.x + (snappedGlass.x - onGlass.x),
+    y: candidate.y + (snappedGlass.y - onGlass.y),
+    lines: snappedGlass.lines,
+  };
+}
+
+function snapMoveBox(
   candidate: Rect,
   others: Zone[],
-  opts: { gridSize: number; snapEnabled: boolean; snapGrid: boolean },
+  opts: SnapOpts,
 ): { x: number; y: number; lines: SnapLine[] } {
   let { x, y } = candidate;
   const lines: SnapLine[] = [];
-
-  if (!opts.snapEnabled) return { x, y, lines };
 
   const vTargets = [
     ...collectTargets(others, 'v', opts),
@@ -166,12 +195,13 @@ export function snapResize(
   candidate: Rect,
   others: Zone[],
   handle: ResizeHandle,
-  opts: { gridSize: number; snapEnabled: boolean; snapGrid: boolean },
+  opts: SnapOpts,
 ): { x: number; y: number; width: number; height: number; lines: SnapLine[] } {
   let { x, y, width, height } = candidate;
   const lines: SnapLine[] = [];
-  const vTargets = collectTargets(others, 'v', opts);
-  const hTargets = collectTargets(others, 'h', opts);
+  const targets = visualOthers(others, opts.canvas);
+  const vTargets = collectTargets(targets, 'v', opts);
+  const hTargets = collectTargets(targets, 'h', opts);
 
   const hasE = handle.includes('e');
   const hasW = handle.includes('w');

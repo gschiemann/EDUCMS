@@ -225,6 +225,7 @@ import { measureZoneFontSize } from './measure-font-size';
 export { measureZoneFontSize };
 import { configPageLinks, isInteractiveTemplate, isTapTargetZone, rowPageTarget, sortPages } from './pages';
 import { StreamingSourceField, StreamingVolumeField } from './StreamingSourceField';
+import { alignSelection, visualBox, visualOffset, type AlignMode } from './rotated-bounds';
 
 /** Controls in a board field row that take typed text. Colour swatches,
  *  checkboxes and sliders are inputs too, but typing into them does nothing. */
@@ -2532,13 +2533,20 @@ function MultiAlignButtons() {
   const zones = useBuilderStore((s) => s.zones);
   const selectedIds = useBuilderStore((s) => s.selectedIds);
   const updateZones = useBuilderStore((s) => s.updateZones);
+  const screenWidth = useBuilderStore((s) => s.meta.screenWidth);
+  const screenHeight = useBuilderStore((s) => s.meta.screenHeight);
   const selected = zones.filter(z => selectedIds.includes(z.id));
   if (selected.length < 2) return null;
 
-  const leftMost = Math.min(...selected.map(z => z.x));
-  const rightMost = Math.max(...selected.map(z => z.x + z.width));
-  const topMost = Math.min(...selected.map(z => z.y));
-  const bottomMost = Math.max(...selected.map(z => z.y + z.height));
+  // 2026-12-12 (owner-reported bug: a rotated image could overlap the text
+  // beside it) — align and distribute line up what is on the glass: a rotated
+  // zone counts with its rotated bounds (rotated-bounds.ts). Unrotated zones
+  // get exactly the old positions.
+  const canvas = { width: screenWidth, height: screenHeight };
+  const runAlign = (mode: AlignMode) => {
+    const map = alignSelection(selected, mode, canvas);
+    updateZones(selectedIds, (z) => map[z.id] ?? {}, true);
+  };
 
   const btnClass = "flex-1 px-2 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 hover:text-indigo-600 text-[10px] font-bold text-slate-600 transition-all shadow-sm active:scale-95";
 
@@ -2546,22 +2554,28 @@ function MultiAlignButtons() {
   // zones (with 2 there's nothing to distribute — align handles that).
   const canDistribute = selected.length >= 3;
   const runDistribute = (axis: 'h' | 'v') => {
-    const map = distributeEvenly(selected, axis);
+    const onGlass = selected.map((z) => ({ id: z.id, ...visualBox(z, canvas) }));
+    const map = distributeEvenly(onGlass, axis);
     const key = axis === 'h' ? 'x' : 'y';
-    updateZones(selectedIds, (z) => (map[z.id] !== undefined ? { [key]: map[z.id] } : {}), true);
+    const offsets = new Map(selected.map((z) => [z.id, visualOffset(z, canvas)]));
+    updateZones(selectedIds, (z) => {
+      if (map[z.id] === undefined) return {};
+      const off = offsets.get(z.id) ?? { dx: 0, dy: 0 };
+      return { [key]: map[z.id] - (axis === 'h' ? off.dx : off.dy) };
+    }, true);
   };
 
   return (
     <div className="bg-slate-50/50 rounded-xl p-3 border border-slate-100 shadow-sm space-y-2">
       <div className="flex gap-2">
-        <button type="button" onClick={() => updateZones(selectedIds, () => ({ x: leftMost }), true)} className={btnClass}>Left</button>
-        <button type="button" onClick={() => updateZones(selectedIds, (z) => ({ x: (leftMost + rightMost) / 2 - z.width / 2 }), true)} className={btnClass}>Center X</button>
-        <button type="button" onClick={() => updateZones(selectedIds, (z) => ({ x: rightMost - z.width }), true)} className={btnClass}>Right</button>
+        <button type="button" onClick={() => runAlign('left')} className={btnClass}>Left</button>
+        <button type="button" onClick={() => runAlign('centerX')} className={btnClass}>Center X</button>
+        <button type="button" onClick={() => runAlign('right')} className={btnClass}>Right</button>
       </div>
       <div className="flex gap-2">
-        <button type="button" onClick={() => updateZones(selectedIds, () => ({ y: topMost }), true)} className={btnClass}>Top</button>
-        <button type="button" onClick={() => updateZones(selectedIds, (z) => ({ y: (topMost + bottomMost) / 2 - z.height / 2 }), true)} className={btnClass}>Center Y</button>
-        <button type="button" onClick={() => updateZones(selectedIds, (z) => ({ y: bottomMost - z.height }), true)} className={btnClass}>Bottom</button>
+        <button type="button" onClick={() => runAlign('top')} className={btnClass}>Top</button>
+        <button type="button" onClick={() => runAlign('centerY')} className={btnClass}>Center Y</button>
+        <button type="button" onClick={() => runAlign('bottom')} className={btnClass}>Bottom</button>
       </div>
       <div className="flex gap-2">
         <button
