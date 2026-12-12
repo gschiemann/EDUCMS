@@ -904,7 +904,11 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
       selectedIds: [],
       activeFieldName: null,
       activeMediaField: null,
+      // Replacing the document ends any open edit burst; this write carries
+      // its own undo entry, so the burst's bookkeeping is closed with it.
       activeTransaction: false,
+      txnOpened: false,
+      txnFuture: null,
       isDirty: !clean,
       // Always a new revision, clean or not: a save that was in flight when
       // the document was replaced must not mark THIS document saved.

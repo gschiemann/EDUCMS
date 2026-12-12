@@ -247,6 +247,30 @@ describe('only a real change costs history', () => {
     expect((zone('first').defaultConfig as Record<string, unknown>).content).toBe('First');
   });
 
+  it('replacing the whole document (a restore) inside an open burst is ONE undo step and closes the burst', () => {
+    // A field has focus (a burst is open, nothing typed) when a version
+    // restore or a recovered draft swaps the document in.
+    act(() => st().beginTransaction());
+    const pastBefore = st().past.length;
+    act(() => st().replaceDocument({ zones: [textZone('first', 'Restored', { x: 55 })] }));
+    expect(st().past).toHaveLength(pastBefore + 1);
+    expect(st().activeTransaction).toBe(false);
+    expect(st().txnOpened).toBe(false);
+    expect(st().txnFuture).toBeNull();
+    // A stray end / cancel from the field that lost focus changes nothing…
+    const after = ledger();
+    act(() => { st().endTransaction(); st().cancelTransaction(); });
+    expect(ledger()).toEqual(after);
+    expect(zone('first').x).toBe(55);
+    // …the next edit is its own undo step, and two undos return the original.
+    act(() => st().updateZone('first', { x: 70 }, true));
+    act(() => st().undo());
+    expect(zone('first').x).toBe(55);
+    act(() => st().undo());
+    expect(zone('first').x).toBe(10);
+    expect((zone('first').defaultConfig as Record<string, unknown>).content).toBe('First');
+  });
+
   it('opening and closing a transaction with no change touches nothing', () => {
     act(() => st().updateZone('first', { x: 40 }, true));
     act(() => st().undo());
