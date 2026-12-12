@@ -73,9 +73,12 @@ for (const child of [false, true]) {
       }
       expect((await page.getByTestId('dashboard-health').boundingBox())!.height).toBeLessThan(320);
       await expand.click();
-      // Make it yours (no logo or website on file), board, pair, publish.
-      await expect(setup.getByRole('link')).toHaveCount(4);
-      expect((await setup.boundingBox())!.height).toBeLessThan(330);
+      // Make it yours (no logo or website on file), board, pair, publish, and
+      // "Add your name and language" (this fixture's user has no name).
+      await expect(setup.getByRole('link')).toHaveCount(5);
+      // Five single-line rows measure 370 px at 390 and 320 px wide; a row that
+      // wraps to two lines crosses the cap.
+      expect((await setup.boundingBox())!.height).toBeLessThan(390);
       await expand.click();
       const main = page.locator('#main-content');
       expect(await main.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
