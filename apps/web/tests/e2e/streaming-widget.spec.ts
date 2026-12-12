@@ -8,7 +8,8 @@
  *      zone → the frame counter (`data-stream-frames`, requestVideoFrameCallback)
  *      ADVANCES across a 3 s window, the engine reports `isLive`, and the LIVE
  *      badge is on the glass;
- *   2. two streams on one board (Mux VOD + Apple bipbop multi-bitrate) both
+ *   2. two streams on one board (a VOD + a four-rendition ladder, both served
+ *      from tests/e2e/fixtures/hls through page.route) both
  *      advance — the low-end budget path (`capLevelToPlayerSize`) still plays,
  *      and each half-screen zone stays at or under the rendition its CSS size
  *      needs (never × devicePixelRatio; the proof says which level played);
@@ -16,9 +17,14 @@
  *
  * Builder: paste → auto-detect chip → Test stream → frames counted.
  *
- * The three public test streams are third-party. When the runner cannot reach
- * them the network tests SKIP with that reason (a skip is not a pass) — the
- * offline-card test needs no network and always runs.
+ * The live test streams are third-party. When the runner cannot reach them
+ * the live tests SKIP with that reason (a skip is not a pass). The two-stream
+ * test and the offline card need no network and always run.
+ *
+ * 2026-12-04 — the two-stream test used Mux's and Apple's public VODs. On the
+ * WebKit runner the Mux stream stalled ~3 s in (frames 72 → 72) on master and
+ * on PRs alike, a third-party CDN failing a check about OUR player. It now
+ * plays local fixtures (fixtures/hls/README.md says how they were made).
  *
  * Screenshots: STREAM_SHOTS=1 writes 1325×758 and 390×844 shots of the editor
  * and the player render to STREAM_SHOT_DIR (default
@@ -26,6 +32,7 @@
  */
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { E2E_ORIGIN } from './helpers/e2e-origin';
+import fs from 'fs';
 import path from 'path';
 import { bootMockPlayer, playerIds } from './helpers/mock-player';
 
@@ -37,8 +44,25 @@ const LIVE_CANDIDATES = [
   'https://cph-p2p-msl.akamaized.net/hls/live/2000341/test/master.m3u8',
   'https://demo.unified-streaming.com/k8s/live/stable/live.isml/.m3u8',
 ];
-const MUX_VOD = 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8';
-const BIPBOP = 'https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8';
+// Local HLS, fulfilled by `routeFixtureHls` — never fetched from the network.
+const FIXTURE_ORIGIN = 'https://hls.fixture.invalid';
+const FIXTURE_VOD = `${FIXTURE_ORIGIN}/vod/index.m3u8`;
+const FIXTURE_ABR = `${FIXTURE_ORIGIN}/abr/master.m3u8`;
+const FIXTURE_DIR = path.resolve(__dirname, 'fixtures/hls');
+
+async function routeFixtureHls(page: Page) {
+  await page.route(`${FIXTURE_ORIGIN}/**`, async (route: Route) => {
+    const rel = decodeURIComponent(new URL(route.request().url()).pathname).replace(/^\/+/, '');
+    const file = path.resolve(FIXTURE_DIR, rel);
+    const headers = { 'Access-Control-Allow-Origin': '*' };
+    if (!file.startsWith(FIXTURE_DIR + path.sep) || !fs.existsSync(file)) {
+      await route.fulfill({ status: 404, headers, body: 'not found' });
+      return;
+    }
+    const contentType = file.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp2t';
+    await route.fulfill({ status: 200, headers, contentType, body: fs.readFileSync(file) });
+  });
+}
 
 const SHOTS = process.env.STREAM_SHOTS === '1';
 const SHOT_DIR = process.env.STREAM_SHOT_DIR || path.resolve(__dirname, '../../../../docs/research/2026-11-07-streaming-widget');
@@ -195,14 +219,14 @@ test.describe('STREAMING widget on the player', () => {
   });
 
   test('two streams on one board both play (VOD + multi-bitrate)', async ({ page }) => {
-    test.skip(!(await reachable(MUX_VOD)) || !(await reachable(BIPBOP)), 'Mux / Apple test streams unreachable from this runner');
     const id = playerIds('stream-two');
     await bootMockPlayer(page, {
       tag: 'stream-two', identity: id, kind: 'images',
       manifest: streamingManifest(id.screenId, [
-        { id: 'z-mux', x: 0, y: 0, width: 50, height: 100, config: { playbackUrl: MUX_VOD, muted: true } },
-        { id: 'z-bipbop', x: 50, y: 0, width: 50, height: 100, config: { playbackUrl: BIPBOP, muted: true, fitMode: 'contain' } },
+        { id: 'z-vod', x: 0, y: 0, width: 50, height: 100, config: { playbackUrl: FIXTURE_VOD, muted: true } },
+        { id: 'z-abr', x: 50, y: 0, width: 50, height: 100, config: { playbackUrl: FIXTURE_ABR, muted: true, fitMode: 'contain' } },
       ]),
+      extraRoutes: routeFixtureHls,
     });
     await expectFramesAdvance(page, 2);
     // The low-end budget: each half-screen zone plays, fetches and is capped at
@@ -212,7 +236,7 @@ test.describe('STREAMING widget on the player', () => {
     const streams = await streamsOnPage(page);
     // Kept with the run (the HTML report on CI): which renditions each zone got, and why.
     await test.info().attach('stream-proofs.json', { body: JSON.stringify(streams, null, 2), contentType: 'application/json' });
-    expect(streams.map((s) => s.proof?.url).sort(), 'one proof per stream').toEqual([BIPBOP, MUX_VOD].sort());
+    expect(streams.map((s) => s.proof?.url).sort(), 'one proof per stream').toEqual([FIXTURE_ABR, FIXTURE_VOD].sort());
     for (const [i, { box, proof: p }] of streams.entries()) {
       if (!p || p.engine !== 'hlsjs') {
         // The browser's own HLS (real Safari) picks its renditions; hls.js's cap is not in play.
