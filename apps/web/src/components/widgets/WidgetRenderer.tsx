@@ -1939,7 +1939,7 @@ function BlankTextEditorHint() {
   const t = useTranslations('builderPanel');
   const hint = JSON.stringify(t('blankTextHint'));
   return (
-    <style>{`.vos-blank-text-hint:empty::before{content:${hint};opacity:0.4;font-style:italic;pointer-events:none}`}</style>
+    <style>{sceneCss(`.vos-blank-text-hint:empty::before{content:${hint};opacity:0.4;font-style:italic;pointer-events:none}`)}</style>
   );
 }
 
