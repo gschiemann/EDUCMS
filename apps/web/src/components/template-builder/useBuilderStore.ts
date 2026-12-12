@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { Zone, HistoryEntry, TemplateScene, BoardMediaField } from './types';
 import { DEFAULT_GRID_SIZE, MIN_ZONE_SIZE, widgetLabel } from './constants';
-import { startPage, zonesAfterPageDelete } from './pages';
+import { startPage, zonesAfterPageDelete, zoneVisibleInEditor } from './pages';
 import { placeInFreeSpace } from './free-space';
 import { visualBox } from './rotated-bounds';
 import { resolveDropSize } from './drop-sizes';
@@ -326,6 +326,14 @@ interface BuilderState {
    */
   applyLayout(rects: Array<{ x: number; y: number; width: number; height: number }>, defaultWidgetType?: string): void;
   duplicateZone(id: string): string | null;
+  /**
+   * 2026-12-12 (owner-reported) — duplicate every zone in `ids` as ONE edit:
+   * one history entry (one Ctrl+Z restores the originals, one redo brings
+   * every copy back) and the copies become the selection. Ctrl+D used to call
+   * duplicateZone once per selected zone, which took one undo per copy and
+   * left only the last copy selected. Returns the copies' ids in `ids` order.
+   */
+  duplicateZones(ids: string[]): string[];
   removeSelected(): void;
   updateZone(id: string, patch: Partial<Zone>, commit?: boolean): void;
   updateZones(ids: string[], patcher: (z: Zone) => Partial<Zone>, commit?: boolean): void;
@@ -984,10 +992,16 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
   },
 
   duplicateZone: (id) => {
+    const ids = get().duplicateZones([id]);
+    return ids[0] ?? null;
+  },
+
+  duplicateZones: (ids) => {
     const prev = get();
-    const original = prev.zones.find(z => z.id === id);
-    if (!original) return null;
-    const newId = crypto.randomUUID();
+    const originals = ids
+      .map((id) => prev.zones.find((z) => z.id === id))
+      .filter((z): z is Zone => !!z);
+    if (originals.length === 0) return [];
     // A4 — respect an open transaction: alt-drag-duplicate wraps N
     // duplicateZone calls (one per selected zone) in a single
     // beginTransaction so the whole gesture is ONE undo step. Outside a
@@ -996,23 +1010,24 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     const past = prev.activeTransaction
       ? prev.past
       : [...prev.past, snapshot(prev)].slice(-HISTORY_LIMIT);
-    const dup: Zone = clampZone({
+    const copies: Zone[] = originals.map((original, i) => clampZone({
       ...original,
-      id: newId,
+      id: crypto.randomUUID(),
       name: `${original.name} copy`,
       x: original.x + 2,
       y: original.y + 2,
       zIndex: original.zIndex + 1,
-      sortOrder: get().zones.length,
+      sortOrder: prev.zones.length + i,
       // M0-7 (2026-09-12) — the COPY always lands unlocked, even when its
       // source was locked. `...original` used to carry the flag through, which
       // was harmless while the lock enforced nothing; now it would hand the
       // operator a brand-new zone at +2/+2 that refuses to move. Matches what
       // pasteClipboard already does for ⌘V, so ⌘D and ⌘V agree.
       locked: false,
-    });
-    set({ zones: [...get().zones, dup], past, future: [], selectedIds: [newId], isDirty: true });
-    return newId;
+    }));
+    const newIds = copies.map((c) => c.id);
+    set({ zones: [...prev.zones, ...copies], past, future: [], selectedIds: newIds, isDirty: true });
+    return newIds;
   },
 
   // M0-7 (2026-09-12) — a LOCKED zone is not deletable.
@@ -1024,10 +1039,13 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
   // goes with everything else", and a per-call-site fix leaves the next
   // delete path someone adds unprotected.
   removeSelected: () => {
-    const { selectedIds, zones } = get();
+    const { selectedIds, zones, activeSceneId } = get();
     if (selectedIds.length === 0) return;
     const selected = new Set(selectedIds);
-    const doomed = new Set(zones.filter(z => selected.has(z.id) && !z.locked).map(z => z.id));
+    // 2026-12-12 (owner-reported) — never delete what the operator cannot
+    // see: a selected zone on another page (the Layers panel used to list,
+    // and select, every page's widgets) survives. Same filter as the canvas.
+    const doomed = new Set(zones.filter(z => selected.has(z.id) && !z.locked && zoneVisibleInEditor(z, activeSceneId)).map(z => z.id));
     const filtered = zones.filter(z => !doomed.has(z.id));
     // Nothing actually removed (empty selection of survivors, or every
     // selected zone is locked) — no history entry, no isDirty, no selection
@@ -1151,14 +1169,29 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     // zIndex ascending, array order as the stable tie-breaker.
     const order = prev.zones.map((z, i) => ({ z, i })).sort((a, b) => (a.z.zIndex - b.z.zIndex) || (a.i - b.i));
     const pos = order.findIndex(o => o.z.id === id);
-    let target = pos;
-    if (dir === 'up') target = Math.min(order.length - 1, pos + 1);
-    else if (dir === 'down') target = Math.max(0, pos - 1);
-    else if (dir === 'top') target = order.length - 1;
-    else if (dir === 'bottom') target = 0;
-    if (target === pos) return; // already there: no history entry, nothing dirtied
+    // 2026-12-12 (owner-reported) — the stack is ONE list for every page, so
+    // stepping to the adjacent entry could swap with a widget on another page:
+    // the step was spent and nothing on the glass changed. A step now moves
+    // past the next layer the operator can SEE (this page + the shared layer,
+    // the canvas's filter); other pages' widgets keep their relative order.
+    // A zone that is not on the canvas (an API call, never the UI) is ordered
+    // among its own page's peers.
+    const active = prev.activeSceneId;
+    const self = prev.zones[idx];
+    const viewOf = zoneVisibleInEditor(self, active) ? active : (self.sceneId ?? null);
+    const peers = order.map((o, r) => (zoneVisibleInEditor(o.z, viewOf) ? r : -1)).filter(r => r >= 0);
+    const k = peers.indexOf(pos);
+    let anchor = -1;          // stack position of the visible layer to step past
+    let after = true;         // land just above (true) or just below (false) it
+    if (dir === 'up' && k < peers.length - 1) anchor = peers[k + 1];
+    else if (dir === 'down' && k > 0) { anchor = peers[k - 1]; after = false; }
+    else if (dir === 'top' && k < peers.length - 1) anchor = peers[peers.length - 1];
+    else if (dir === 'bottom' && k > 0) { anchor = peers[0]; after = false; }
+    if (anchor === -1) return; // already there: no history entry, nothing dirtied
+    const anchorId = order[anchor].z.id;
     const [moved] = order.splice(pos, 1);
-    order.splice(target, 0, moved);
+    const at = order.findIndex(o => o.z.id === anchorId);
+    order.splice(after ? at + 1 : at, 0, moved);
     const rank = new Map(order.map((o, r) => [o.z.id, r]));
     const past = [...prev.past, snapshot(prev)].slice(-HISTORY_LIMIT);
     const zones = prev.zones.map(z => (z.zIndex === rank.get(z.id) ? z : { ...z, zIndex: rank.get(z.id) as number }));

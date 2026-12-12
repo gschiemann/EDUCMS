@@ -255,7 +255,7 @@ export function ChatToEditBox({
       )}
 
       {review && (
-        <div role="dialog" aria-label="Review AI edit" className="rounded-md border border-indigo-200 bg-white p-2 space-y-1.5">
+        <div role="dialog" aria-label="Review AI edit" data-overlay-inline className="rounded-md border border-indigo-200 bg-white p-2 space-y-1.5">
           {changeCount > 0 ? (
             <>
               <p className="text-[10px] font-bold text-slate-500">

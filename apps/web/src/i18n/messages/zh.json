@@ -6656,6 +6656,7 @@
     "resultFailed": "{count} 个无法删除：{message}"
   },
   "builderPanel": {
+    "blankTextHint": "空白文字 — 点击输入",
     "deleteLocked": "已锁定 — 解锁后才能删除",
     "deleteTextElement": "删除文字元素",
     "deleteZone": "删除 (Del)",
@@ -9802,6 +9803,9 @@
     "comingSoonNotice": "这只是一张图片。轻点没有任何反应，也不会拍照或收集任何人的信息。这些功能需要先就摄像头、个人信息存储、同意书和通知接待人作出决定，目前尚未决定。",
     "triviaThanks": "感谢您的作答！",
     "editorAnswerPickRight": "请选择正确答案"
+  },
+  "builderCanvas": {
+    "groupResizeLocked": "无法调整大小：所选内容中有已锁定的元素。解锁后即可调整整组大小。"
   },
   "builderSave": {
     "notSaved": "您的更改未保存。",

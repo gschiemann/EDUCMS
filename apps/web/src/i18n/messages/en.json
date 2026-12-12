@@ -6656,6 +6656,7 @@
     "resultFailed": "{count} couldn't be deleted: {message}"
   },
   "builderPanel": {
+    "blankTextHint": "Empty text — click to type",
     "deleteLocked": "Locked — unlock to delete",
     "deleteTextElement": "Delete text element",
     "deleteZone": "Delete (Del)",
@@ -9802,6 +9803,9 @@
     "comingSoonNotice": "This is a picture only. Taps do nothing, and it does not take photos or collect anyone's details. Those need decisions about the camera, storing personal information, consent and notifying a host that have not been made yet.",
     "triviaThanks": "Thanks for answering!",
     "editorAnswerPickRight": "Choose the right answer"
+  },
+  "builderCanvas": {
+    "groupResizeLocked": "Can't resize: a selected element is locked. Unlock it to resize the group."
   },
   "builderSave": {
     "notSaved": "Your changes were not saved.",

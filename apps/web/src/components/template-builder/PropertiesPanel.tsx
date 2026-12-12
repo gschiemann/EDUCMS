@@ -226,6 +226,7 @@ export { measureZoneFontSize };
 import { configPageLinks, isInteractiveTemplate, isTapTargetZone, rowPageTarget, sortPages } from './pages';
 import { StreamingSourceField, StreamingVolumeField } from './StreamingSourceField';
 import { alignSelection, visualBox, visualOffset, type AlignMode } from './rotated-bounds';
+import { textWidgetAlignment, textWidgetAlignmentPatch, type TextWidgetAlignment } from '@/components/widgets/text-alignment';
 
 /** Controls in a board field row that take typed text. Colour swatches,
  *  checkboxes and sliders are inputs too, but typing into them does nothing. */
@@ -3305,7 +3306,10 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
         fields.push(<TextField key="date" label="Date (optional)" value={cfg.date || ''} placeholder="May 3, 2026" onChange={(v) => setField({ date: v })} />);
       }
       if (!isShapeTheme) {
-        fields.push(<SelectField key="alignment" label="Alignment" value={cfg.alignment || 'center'} options={[['left','Left'],['center','Center'],['right','Right']]} onChange={(v) => setField({ alignment: v })} />);
+        // Owner-reported bug (2026-12-12): this select wrote only `alignment`
+        // while the bottom bar wrote `textAlign` (which the canvas, Preview and
+        // screens draw with !important). Both read and write every alias now.
+        fields.push(<SelectField key="alignment" label="Alignment" value={textWidgetAlignment(cfg)} options={[['left','Left'],['center','Center'],['right','Right']]} onChange={(v) => setField(textWidgetAlignmentPatch(v as TextWidgetAlignment))} />);
         // Font family picker — Google Fonts catalog (curated to the
         // top design-tool fonts so the dropdown isn't 1000 entries).
         // Inherits from the template theme by default; override sets

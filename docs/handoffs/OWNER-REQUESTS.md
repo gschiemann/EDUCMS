@@ -95,6 +95,19 @@ Verdict reported to the owner: hold a broad launch of the editor until the six d
 | 2026-12-12 | Shift-click on a second image doesn't add it to the selection | building — `claude/builder-canvas-selection` |
 | 2026-12-12 | Nudging a group collapses the spacing between objects | building — `claude/builder-canvas-selection` |
 | 2026-12-12 | Locked + unlocked selection shows resize handles that do nothing | building — `claude/builder-canvas-selection` |
+| 2026-12-12 | B14 — 12 text fields select the wrong photo when clicked | open — waiting on the field list from the owner's report |
+| 2026-12-12 | B15 — Delete removes content behind an open dialog | building — `claude/builder-overlay-shortcuts` |
+| 2026-12-12 | B16 — Restoring a version silently destroys unsaved edits | building — `claude/editor-recovery-safety` (Fable) |
+| 2026-12-12 | B17 — Draft recovery overwrites newer work with no Undo | building — `claude/editor-recovery-safety` (Fable) |
+| 2026-12-12 | B18 — Saving in one tab erases another tab's recovery draft | building — `claude/editor-recovery-safety` (Fable) |
+| 2026-12-12 | B21 — Retrying a failed copy creates duplicate templates | building — `claude/editor-recovery-safety` (Fable) |
+| 2026-12-12 | B22 — A locked layer can still be moved by Align left in Properties | building — `claude/builder-lock-redo` (Fable) |
+| 2026-12-12 | B23 — Image alt text never reaches the image (canvas, Preview, player) | building — `claude/builder-a11y-touch` |
+| 2026-12-12 | B24 — Clicking a text field without typing wipes Redo | building — `claude/builder-lock-redo` (Fable) |
+| 2026-12-12 | B25 — Text that overflows its box saves with no warning; offer fit/resize | open — next after B14 |
+| 2026-12-12 | B26 — Keyboard focus on a canvas object is invisible | building — `claude/builder-a11y-touch` |
+| 2026-12-12 | B27 — Dragging on a tablet (touch) does nothing | building — `claude/builder-a11y-touch`; real iPad/Android owed |
+| 2026-12-12 | Group / ungroup objects (Ctrl+G) like Canva and Adobe Express | open — roadmap |
 | 2026-12-12 | Drag-to-reposition image cropping | open — after the six fixes |
 | 2026-12-12 | Collaborative editing and comments | open — after the six fixes |
 | 2026-12-12 | Mobile editing | open — after the six fixes |

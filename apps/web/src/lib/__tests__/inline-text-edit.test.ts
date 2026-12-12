@@ -27,3 +27,59 @@ it('pastes plain text without creating HTML elements and bounds directory field 
   node.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter'}));
   expect(commit).toHaveBeenCalledWith('<img src=x onerror=alert(1)>');
 });
+
+// Owner-reported bug B03 (2026-12-12): Ctrl/Cmd+S with the caret still in the
+// field sent no save and kept the old text — the editor swallowed the chord.
+describe('Ctrl/Cmd+S while typing', () => {
+  it('commits the in-progress text, then lets the save chord reach the builder once', () => {
+    const node = field(); const order: string[] = [];
+    const commit = jest.fn((v: string) => order.push(`commit:${v}`));
+    const onWindowKey = jest.fn((e: KeyboardEvent) => { if (e.ctrlKey && e.key === 's') order.push('save'); });
+    window.addEventListener('keydown', onWindowKey);
+    try {
+      beginInlineTextEdit(node, commit); node.textContent = 'Gates open at seven';
+      node.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true }));
+      node.dispatchEvent(new Event('blur'));
+      expect(order).toEqual(['commit:Gates open at seven', 'save']);
+      expect(commit).toHaveBeenCalledTimes(1);
+      expect(node.hasAttribute('contenteditable')).toBe(false);
+    } finally { window.removeEventListener('keydown', onWindowKey); }
+  });
+  it('works with Cmd+S on a Mac too', () => {
+    const node = field(); const commit = jest.fn(); const onWindowKey = jest.fn();
+    window.addEventListener('keydown', onWindowKey);
+    try {
+      beginInlineTextEdit(node, commit); node.textContent = 'Mac wording';
+      node.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true, bubbles: true, cancelable: true }));
+      expect(commit).toHaveBeenCalledWith('Mac wording'); expect(onWindowKey).toHaveBeenCalledTimes(1);
+    } finally { window.removeEventListener('keydown', onWindowKey); }
+  });
+  it('never commits mid-composition: the save waits for compositionend, then runs once', () => {
+    const node = field(); const order: string[] = [];
+    const commit = jest.fn((v: string) => order.push(`commit:${v}`));
+    const onWindowKey = jest.fn((e: KeyboardEvent) => { if (e.ctrlKey && e.key === 's') order.push('save'); });
+    window.addEventListener('keydown', onWindowKey);
+    try {
+      beginInlineTextEdit(node, commit); node.textContent = '七時';
+      const chord = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, isComposing: true, bubbles: true, cancelable: true });
+      node.dispatchEvent(chord);
+      expect(chord.defaultPrevented).toBe(true); // no browser "Save page" dialog
+      expect(order).toEqual([]);
+      expect(node.getAttribute('contenteditable')).toBe('true');
+      node.textContent = '七時に開門';
+      node.dispatchEvent(new Event('compositionend'));
+      expect(order).toEqual(['commit:七時に開門', 'save']);
+      expect(onWindowKey).toHaveBeenCalledTimes(1);
+    } finally { window.removeEventListener('keydown', onWindowKey); }
+  });
+  it('other keys still stay inside the field (no builder shortcut runs while typing)', () => {
+    const node = field(); const onWindowKey = jest.fn();
+    window.addEventListener('keydown', onWindowKey);
+    try {
+      beginInlineTextEdit(node, jest.fn());
+      node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));
+      node.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', ctrlKey: true, bubbles: true }));
+      expect(onWindowKey).not.toHaveBeenCalled();
+    } finally { window.removeEventListener('keydown', onWindowKey); }
+  });
+});

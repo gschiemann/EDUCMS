@@ -34,7 +34,10 @@ import { configWithPageLinksRemapped, copyPagesToTemplate, defaultTapActionFor, 
 import { BuilderToolbar } from './BuilderToolbar';
 import { BuilderCanvas } from './BuilderCanvas';
 import { ExternalBoardFieldBridge, deleteSelectedBoardField, nudgeSelectedBoardField } from './ExternalBoardFieldBridge';
-import { designEditingLocked, isTypingTarget } from './builder-shortcuts';
+import { designEditingLocked, isTypingTarget, overlayLocksDesignEditing, topmostOverlay } from './builder-shortcuts';
+import { textWidgetAlignment, textWidgetAlignmentPatch } from '@/components/widgets/text-alignment';
+import { nextToggleValue, supportsTextFormatShortcut, textFormatShortcut } from './text-format-shortcuts';
+import { groupNudgeDelta } from './group-nudge';
 import { CanvasContextMenu } from './CanvasContextMenu';
 // WidgetPalette.tsx deleted 2026-05-12 — was imported but never rendered.
 // The widgets-panel tab renders VariantPicker (see line where panel ===
@@ -998,6 +1001,11 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           ...geometry,
           zIndex: s.zones.reduce((m, z) => Math.max(m, z.zIndex), 0) + 1,
           sortOrder: s.zones.length,
+          // 2026-12-12 (owner-reported) — the copy belongs to the page being
+          // edited (null = the Shared view), exactly like a newly added
+          // widget. `...src` used to carry the SOURCE page's sceneId, so a
+          // copy from Home pasted on Events landed, invisible, on Home.
+          sceneId: s.activeSceneId,
           // Deliberate (unchanged by M0-7): a PASTED copy always lands
           // unlocked, even when its source was locked — the operator is
           // about to position it, and a copy that refuses to move is a
@@ -1014,6 +1022,22 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     state.endTransaction();
     select(newIds);
   }, [clipboard, select]);
+
+  // Owner-reported bug (2026-12-12): editing shortcuts acted behind an open
+  // dialog / menu / popover. Whether an overlay owns the key is read in the
+  // CAPTURE phase, before any overlay's own listener runs: an overlay that
+  // closes itself on Escape (app confirm, right-click menu) is gone from the
+  // DOM by the time this bubble handler runs in a real browser — React flushes
+  // the close between listeners — and the Escape would then ALSO deselect.
+  // Registered once, at mount, so it precedes every overlay's listener.
+  const keyOverlaySnapshot = useRef<{ event: KeyboardEvent | null; locked: boolean; top: Element | null }>({ event: null, locked: false, top: null });
+  useEffect(() => {
+    const snap = (e: KeyboardEvent) => {
+      keyOverlaySnapshot.current = { event: e, locked: overlayLocksDesignEditing(e), top: topmostOverlay() };
+    };
+    window.addEventListener('keydown', snap, true);
+    return () => window.removeEventListener('keydown', snap, true);
+  }, []);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -1043,6 +1067,27 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // closure cannot miss a just-flipped flag. The modal owns Escape.
       if (designEditingLocked({ previewMode: useBuilderStore.getState().previewMode, previewOpen })) return;
 
+      // While a dialog, menu or popover owns the key — it was pressed inside
+      // one, focus is inside one, or a blocking overlay is open anywhere — no
+      // shortcut may edit the design (delete, nudge, duplicate, copy/paste,
+      // undo/redo, text format). Escape belongs to the TOPMOST overlay: the
+      // shell closes it only when it is one of the shell's own (Keyboard
+      // shortcuts, Version history); it never also deselects behind it.
+      const snapshot = keyOverlaySnapshot.current.event === e
+        ? keyOverlaySnapshot.current
+        : { locked: overlayLocksDesignEditing(e), top: topmostOverlay() };
+      if (snapshot.locked || (e.key === 'Escape' && snapshot.top)) {
+        const own = snapshot.top?.getAttribute('data-builder-overlay-id') ?? null;
+        if (e.key === 'Escape' && !e.defaultPrevented) {
+          if (own === 'shortcuts') { e.preventDefault(); setShowShortcuts(false); }
+          else if (own === 'history') { e.preventDefault(); setHistoryOpen(false); }
+        } else if (own === 'shortcuts' && ((e.key === '?' && !mod) || (mod && e.key === '/'))) {
+          e.preventDefault();
+          setShowShortcuts(false);
+        }
+        return;
+      }
+
       if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
         if (inInput) return;
         e.preventDefault();
@@ -1059,6 +1104,24 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
 
       if (inInput) return;
 
+      // Owner-reported bug (2026-12-12): Ctrl/Cmd+B / I / U and
+      // Ctrl/Cmd+Shift+X were advertised (Shortcuts dialog, button tooltips)
+      // but did nothing. Each now does what its bottom-bar button does on the
+      // selected text widget(s): one undoable step, template marked dirty.
+      // Typing in a field or on the canvas returned above (inInput), so the
+      // browser keeps its own behaviour there; Preview returned before that.
+      const formatToggle = textFormatShortcut(e);
+      if (formatToggle) {
+        const state = useBuilderStore.getState();
+        const targets = state.zones.filter((z) => state.selectedIds.includes(z.id) && supportsTextFormatShortcut(z.widgetType));
+        if (targets.length === 0) return;
+        e.preventDefault();
+        if (e.repeat) return;
+        const value = nextToggleValue(targets.map((z) => z.defaultConfig as Record<string, unknown> | undefined), formatToggle);
+        updateZones(targets.map((z) => z.id), (z) => ({ defaultConfig: { ...(z.defaultConfig || {}), [formatToggle]: value } }), true);
+        return;
+      }
+
       // `?` (existing) AND Cmd/Ctrl+/ (Canva-standard) both toggle
       // the shortcuts modal. Cmd+/ is the discoverable form because
       // operators expect it from every modern design tool.
@@ -1069,6 +1132,9 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       }
 
       if (e.key === 'Escape') {
+        // A canvas gesture cancelled by this Escape (BuilderCanvas) has
+        // claimed it: cancelling a drag must not also drop the selection.
+        if (e.defaultPrevented) return;
         if (showShortcuts) { setShowShortcuts(false); return; }
         select(null);
         return;
@@ -1083,7 +1149,8 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       if (mod && e.key.toLowerCase() === 'd' && selectedIds.length > 0) {
         e.preventDefault();
         if (useBuilderStore.getState().activeMediaField) return;
-        selectedIds.forEach(id => duplicateZone(id));
+        // One edit for the whole selection: one undo, every copy selected.
+        useBuilderStore.getState().duplicateZones(selectedIds);
         return;
       }
 
@@ -1107,8 +1174,15 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
         if (nudgeSelectedBoardField(dx, dy)) return;
         const state = useBuilderStore.getState();
+        // 2026-12-12 (owner-reported) — move the selection as ONE block: a
+        // single delta, clamped by the group's collective bounds, so relative
+        // offsets survive. Clamping each zone separately at the canvas edge
+        // let the far zone stop while the near one kept going (two 15 %-wide
+        // widgets at 50 % and 85 % ended at 80 % and 85 %).
+        const delta = groupNudgeDelta(state.zones.filter((z) => selectedIds.includes(z.id)), dx, dy);
+        if (!delta) return;
         state.beginTransaction();
-        updateZones(selectedIds, (z) => ({ x: z.x + dx, y: z.y + dy }));
+        updateZones(selectedIds, (z) => ({ x: z.x + delta.dx, y: z.y + delta.dy }));
         state.endTransaction();
         return;
       }
@@ -1449,6 +1523,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           <div
             role="dialog"
             aria-label="Version history"
+            data-builder-overlay-id="history"
             className="absolute right-4 top-16 z-[1001] w-80 max-h-[70vh] overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-xl"
           >
             <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
@@ -2284,6 +2359,7 @@ function BuilderBottomBar() {
                   <div
                     role="group"
                     aria-label={tB('textOptions')}
+                    data-builder-overlay="popover"
                     data-builder-text-options
                     className="absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-xl shadow-xl px-2 py-1.5 flex items-center gap-1 whitespace-nowrap"
                   >
@@ -2421,20 +2497,28 @@ function BuilderBottomBar() {
                 />
               </label>
 
-              {smallBtn(
-                `Align: ${cfg.textAlign || cfg.align || 'left'} (click to cycle)`,
-                () => {
-                  const cur = cfg.textAlign || cfg.align || 'left';
-                  const next = cur === 'left' ? 'center' : cur === 'center' ? 'right' : 'left';
-                  // Write both keys: text widgets read textAlign, sport elements read align.
-                  setCfg({ textAlign: next, align: next });
-                },
-                (cfg.textAlign || cfg.align) === 'center'
-                  ? <AlignCenter className="w-3.5 h-3.5" />
-                  : (cfg.textAlign || cfg.align) === 'right'
-                    ? <AlignRight className="w-3.5 h-3.5" />
-                    : <AlignLeft className="w-3.5 h-3.5" />,
-              )}
+              {(() => {
+                // Owner-reported bug (2026-12-12): for the plain Text widget this
+                // button and the Properties "Alignment" select wrote different
+                // keys and disagreed. Both now read textWidgetAlignment() and
+                // write every alias (text-alignment.ts). Ticker and sport
+                // elements keep their own textAlign / align pair, unchanged.
+                const curAlign = isText ? textWidgetAlignment(cfg) : (cfg.textAlign || cfg.align || 'left');
+                return smallBtn(
+                  `Align: ${curAlign} (click to cycle)`,
+                  () => {
+                    const next = curAlign === 'left' ? 'center' : curAlign === 'center' ? 'right' : 'left';
+                    if (isText) setCfg(textWidgetAlignmentPatch(next));
+                    // Write both keys: text widgets read textAlign, sport elements read align.
+                    else setCfg({ textAlign: next, align: next });
+                  },
+                  curAlign === 'center'
+                    ? <AlignCenter className="w-3.5 h-3.5" />
+                    : curAlign === 'right'
+                      ? <AlignRight className="w-3.5 h-3.5" />
+                      : <AlignLeft className="w-3.5 h-3.5" />,
+                );
+              })()}
 
               <div className="w-px h-5 bg-slate-200 mx-0.5" />
             </>
@@ -2537,7 +2621,7 @@ function BuilderBottomBar() {
                   // the 176px the bare native input sat in. Its CALENDAR is
                   // portaled to <body> at fixed coordinates, so this popover's
                   // own box and z-index never clip it.
-                  <div className={`absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-lg shadow-xl p-2 ${coarsePointer ? 'w-44' : 'w-60'}`}>
+                  <div data-builder-overlay="popover" className={`absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-lg shadow-xl p-2 ${coarsePointer ? 'w-44' : 'w-60'}`}>
                     {/* a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control */}
                     <label htmlFor="bs-target-date-popover" className="block text-[10px] font-semibold text-slate-500 mb-1">Target date</label>
                     {coarsePointer ? (
@@ -2578,7 +2662,7 @@ function BuilderBottomBar() {
                   <Globe className="w-3.5 h-3.5" />
                 </button>
                 {urlOpen && (
-                  <div className="absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-lg shadow-xl p-2 w-56">
+                  <div data-builder-overlay="popover" className="absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-lg shadow-xl p-2 w-56">
                     {/* a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control */}
                     <label htmlFor="bs-page-url-popover" className="block text-[10px] font-semibold text-slate-500 mb-1">Page URL</label>
                     <input
@@ -2610,6 +2694,7 @@ function BuilderBottomBar() {
                 <div
                   role="group"
                   aria-label={tB('arrangeOptions')}
+                  data-builder-overlay="popover"
                   data-builder-arrange-options
                   className="absolute z-40 bottom-full mb-2 right-0 bg-white border border-slate-200 rounded-xl shadow-xl px-2 py-1.5 flex items-center gap-1 whitespace-nowrap"
                 >
@@ -2654,6 +2739,7 @@ function BuilderBottomBar() {
             <div
               role="group"
               aria-label={tB('viewOptions')}
+              data-builder-overlay="popover"
               data-builder-view-options
               className="absolute z-40 bottom-full mb-2 right-0 bg-white border border-slate-200 rounded-xl shadow-xl px-2 py-1.5 flex items-center gap-1 whitespace-nowrap"
             >
@@ -2701,7 +2787,7 @@ function ShortcutsModal({ onClose }: { onClose: () => void }) {
     ['Arrow keys', 'Nudge 1% (Shift = 10%, Alt = 0.1%)'],
     ['Shift-click / Ctrl-click zone', 'Multi-select'],
     ['Drag empty canvas', 'Marquee select'],
-    ['Escape', 'Deselect'],
+    ['Escape', 'Deselect · cancel a drag, resize or rotate in progress'],
     ['?  or  Ctrl / ⌘ + /', 'Toggle this dialog'],
   ];
 
@@ -2710,6 +2796,7 @@ function ShortcutsModal({ onClose }: { onClose: () => void }) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="shortcuts-title"
+      data-builder-overlay-id="shortcuts"
       className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[1000] flex items-center justify-center p-4"
     >
       <button
