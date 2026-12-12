@@ -9803,6 +9803,14 @@
     "triviaThanks": "Thanks for answering!",
     "editorAnswerPickRight": "Choose the right answer"
   },
+  "builderSave": {
+    "notSaved": "Your changes were not saved.",
+    "zoneOverflows": "A widget sticks out past the edge of the canvas. Move or resize it so it fits, then try again.",
+    "zoneInvalid": "A widget has an invalid size or position. Move or resize it, then try again.",
+    "starterReadOnly": "Starter templates can't be changed in place. Save your own copy to keep your edits.",
+    "retry": "Try again",
+    "dismiss": "Dismiss"
+  },
   "touchBuild": {
     "buttonHint": "Choose what this button opens under “When tapped”, above.",
     "opensPage": "Opens page",

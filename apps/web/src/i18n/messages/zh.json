@@ -9803,6 +9803,14 @@
     "triviaThanks": "感谢您的作答！",
     "editorAnswerPickRight": "请选择正确答案"
   },
+  "builderSave": {
+    "notSaved": "您的更改未保存。",
+    "zoneOverflows": "有一个小组件超出了画布边缘。请移动或调整其大小使其适合画布，然后重试。",
+    "zoneInvalid": "有一个小组件的大小或位置无效。请移动或调整其大小，然后重试。",
+    "starterReadOnly": "入门模板无法直接更改。请保存您自己的副本以保留编辑。",
+    "retry": "重试",
+    "dismiss": "关闭"
+  },
   "touchBuild": {
     "buttonHint": "在上方的“点击时”中选择此按钮打开什么。",
     "opensPage": "打开页面",

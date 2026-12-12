@@ -404,7 +404,10 @@ function ToolbarBtn({
  *  button? (Saved, and nothing unsaved since.) Shared with the toolbar so
  *  the permanent button never doubles it. */
 export function showsPutOnScreenCta(status: Props['saveStatus'], isDirty: boolean, lastSavedAt: number | null): boolean {
-  return status === 'saved' || (status === 'idle' && !isDirty && !!lastSavedAt);
+  // 2026-12-12 (owner-reported) — never "Saved" over unsaved edits: an edit
+  // made in the 2.5 s the chip stays on 'saved' used to keep reading "Saved".
+  if (isDirty) return false;
+  return status === 'saved' || (status === 'idle' && !!lastSavedAt);
 }
 
 function SaveStatusChip({
