@@ -209,7 +209,13 @@ export interface AutosaveScheduler {
   dispose(): void;
 }
 
-export function createAutosaveScheduler(getSnapshot: () => BuilderDraft | null): AutosaveScheduler {
+export function createAutosaveScheduler<D extends BuilderDraft = BuilderDraft>(
+  getSnapshot: () => D | null,
+  // 2026-12-12 — where a flush writes. The editor passes the per-session
+  // writer (draft-sessions.ts) so one tab's draft is never another tab's;
+  // the default is this module's original one-key-per-template write.
+  write: (draft: D) => void = writeDraft,
+): AutosaveScheduler {
   let debounceHandle: ReturnType<typeof setTimeout> | null = null;
   let maxIntervalHandle: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
@@ -222,7 +228,7 @@ export function createAutosaveScheduler(getSnapshot: () => BuilderDraft | null):
     // armed this timer and the timer firing): writing now would leave a draft
     // NEWER than the save and a false "restore your changes" on the next open.
     const snapshot = getSnapshot();
-    if (snapshot) writeDraft(snapshot);
+    if (snapshot) write(snapshot);
   };
 
   return {

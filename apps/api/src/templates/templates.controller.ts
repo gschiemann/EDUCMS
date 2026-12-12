@@ -99,6 +99,7 @@ import { playlistEmergencyUse, type EmergencyUseDb } from '../emergency/emergenc
 import { DesignerJobsService, type DesignerJobStatus, type DesignerJobView } from './designer-jobs/designer-jobs.service';
 import { buildDesignerJobRequest, replayableRequest } from './designer-jobs/designer-job-request';
 import { planTemplateCopy, assertCopyComplete, type TemplateCopyPlan } from './template-copy';
+import { idempotentTemplateId, isUniqueViolation } from './copy-idempotency';
 import { brandKitSnapshot, duplicateBrandKit, patchZoneIdentity, previousBrands, type ZoneIdentityOptions } from '../branding/brand-identity';
 // AI board HISTORY (2026-09-23) — the list of finished batches (GET generate-designer/jobs).
 import { DesignerJobHistoryQuerySchema, type DesignerJobHistoryQuery, type DesignerHistoryPage } from './designer-jobs/designer-job-history';
@@ -1449,6 +1450,19 @@ export class TemplatesController {
       throw new HttpException({ code: 'TEMPLATE_NAME_REQUIRED', message: 'Template name is required' }, HttpStatus.BAD_REQUEST);
     }
 
+    // One copy per user action (copy-idempotency.ts): a retry of the same
+    // "Save as copy" gets the template the first attempt made, not a second.
+    const copyId = idempotentTemplateId({
+      tenantId: req.user.tenantId,
+      userId: req.user.id,
+      operation: 'create',
+      key: (body as { idempotencyKey?: unknown }).idempotencyKey,
+    });
+    if (copyId) {
+      const already = await this.findIdempotentCopy(req, copyId, false);
+      if (already) return mapTemplate(already);
+    }
+
     // Validate zones don't overflow the canvas
     if (body.zones) {
       for (const zone of body.zones) {
@@ -1474,8 +1488,11 @@ export class TemplatesController {
     // values win. See getBrandDefaults() comment.
     const brand = await this.getBrandDefaults(req.user.tenantId);
 
-    const result = await this.prisma.client.template.create({
+    let result: any;
+    try {
+      result = await this.prisma.client.template.create({
       data: {
+        ...(copyId ? { id: copyId } : {}),
         tenantId: req.user.tenantId,
         name: body.name.trim(),
         description: body.description || null,
@@ -1524,7 +1541,14 @@ export class TemplatesController {
       include: {
         zones: { orderBy: { sortOrder: 'asc' } },
       },
-    });
+      });
+    } catch (err) {
+      // The same key, at the same moment (a retry while the first request was
+      // still running): that request's row is the answer.
+      const winner = copyId && isUniqueViolation(err) ? await this.findIdempotentCopy(req, copyId, false) : null;
+      if (!winner) throw err;
+      return mapTemplate(winner);
+    }
     if (!skipAudit) {
       await this.audit(req, 'TEMPLATE_CREATED', result.id, {
         name: result.name,
@@ -2844,6 +2868,21 @@ export class TemplatesController {
    * the request fails — a half copy is never handed back as the real one.
    * Returns the raw row with its zones and pages.
    */
+  /**
+   * The copy an earlier request with the same idempotency key made, if it is
+   * still there (copy-idempotency.ts). Tenant-scoped: the id is derived from
+   * the caller's tenant, and the read constrains it again.
+   */
+  private async findIdempotentCopy(req: any, copyId: string, withPages: boolean): Promise<any | null> {
+    return this.prisma.client.template.findFirst({
+      where: { id: copyId, tenantId: req.user.tenantId },
+      include: {
+        zones: { orderBy: { sortOrder: 'asc' } },
+        ...(withPages ? { scenes: { orderBy: { sortOrder: 'asc' } } } : {}),
+      },
+    });
+  }
+
   private async writeTemplateCopy(req: any, plan: TemplateCopyPlan, data: Record<string, unknown>): Promise<any> {
     const created: any = await this.prisma.client.template.create({
       data: {
@@ -2894,6 +2933,19 @@ export class TemplatesController {
     });
     if (!source) throw new HttpException({ code: 'TEMPLATE_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
 
+    // One copy per user action (copy-idempotency.ts): a second click, or a
+    // retry after a response that never arrived, gets the copy already made.
+    const copyId = idempotentTemplateId({
+      tenantId: req.user.tenantId,
+      userId: req.user.id,
+      operation: `duplicate:${id}`,
+      key: (body as { idempotencyKey?: unknown }).idempotencyKey,
+    });
+    if (copyId) {
+      const already = await this.findIdempotentCopy(req, copyId, true);
+      if (already) return already;
+    }
+
     // Resolve canvas size: explicit body overrides win, otherwise inherit
     // the source's dimensions. Cap inputs at sane bounds — anything
     // outside this range is almost certainly a typo and would break the
@@ -2929,9 +2981,11 @@ export class TemplatesController {
     // copy's pages (template-copy.ts). The plan refuses — before anything is
     // written — a zone it cannot copy faithfully.
     const plan = planTemplateCopy(source as any, (parsed, z) =>
-      this.applyBrandToZoneConfig(parsed, brand, z.widgetType, { history: sourceHistory }));
+      this.applyBrandToZoneConfig(parsed, brand, z.widgetType, { history: sourceHistory }), copyId);
 
-    const duplicated = await this.writeTemplateCopy(req, plan, {
+    let duplicated: any;
+    try {
+      duplicated = await this.writeTemplateCopy(req, plan, {
       tenantId: req.user.tenantId,
       name: body.name || defaultName,
       description: source.description,
@@ -2954,7 +3008,13 @@ export class TemplatesController {
       isTouchEnabled: source.isTouchEnabled === true,
       ...(typeof source.idleResetMs === 'number' ? { idleResetMs: source.idleResetMs } : {}),
       createdById: req.user.id,
-    });
+      });
+    } catch (err) {
+      // The same key at the same moment: the other request's copy is the answer.
+      const winner = copyId && isUniqueViolation(err) ? await this.findIdempotentCopy(req, copyId, true) : null;
+      if (!winner) throw err;
+      return winner;
+    }
     await this.audit(req, 'TEMPLATE_CREATED', duplicated.id, {
       name: duplicated.name,
       via: 'duplicate',

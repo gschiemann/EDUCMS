@@ -715,6 +715,9 @@ export const TemplateCreateSchema = z
     bgImage: BoundedText(2048).optional(),
     bgGradient: BoundedText(1024).optional(),
     zones: z.array(TemplateZoneBodySchema).max(500).optional(),
+    // One copy per user action: minted by the client for one "Save as copy",
+    // re-sent on every retry of it (apps/api/src/templates/copy-idempotency.ts).
+    idempotencyKey: BoundedText(128).optional(),
   })
   .passthrough();
 export type TemplateCreateInput = z.infer<typeof TemplateCreateSchema>;
@@ -1010,6 +1013,8 @@ export const TemplateDuplicateSchema = z
     screenWidth: z.number().optional(),
     screenHeight: z.number().optional(),
     orientation: BoundedText(32).optional(),
+    // One copy per user action (see TemplateCreateSchema.idempotencyKey).
+    idempotencyKey: BoundedText(128).optional(),
   })
   .passthrough();
 export type TemplateDuplicateInput = z.infer<typeof TemplateDuplicateSchema>;

@@ -74,12 +74,19 @@ const BrandKitPanel = dynamic(() => import('./BrandKitPanel').then((m) => ({ def
 const TemplatePreviewModal = dynamic(() => import('./TemplatePreviewModal').then((m) => ({ default: m.TemplatePreviewModal })), { ssr: false, loading: () => null });
 import { useUpdateTemplate, useUpdateTemplateZones, useCreateTemplate, useDeleteTemplate, useTemplateVersions, useRestoreTemplateVersion, useTemplateUsageSummary } from '@/hooks/use-api';
 import { apiFetch } from '@/lib/api-client';
-import { appConfirm, appPrompt } from '@/components/ui/app-dialog';
+import { appConfirm, appPrompt, appChoose } from '@/components/ui/app-dialog';
 import { DateField } from '@/components/ui/date-field';
 // Wave C / editor-crush C1+C2 (2026-07-02) — local draft autosave +
 // recovery, and the shared timestamp-parsing helper for the staleness
 // conflict bar. See autosave-draft.ts for the full contract.
-import { readDraft, clearDraft, isDraftNewer, createAutosaveScheduler, formatDraftAge, type BuilderDraft } from './autosave-draft';
+import { createAutosaveScheduler, formatDraftAge } from './autosave-draft';
+// 2026-12-12 — drafts belong to one writing session and name the saved copy
+// they were based on; see draft-sessions.ts.
+import {
+  newSessionId, writeSessionDraft, writeKeptCopy, clearSessionDraft, offerableDrafts, readDraftByKey,
+  removeDraftByKey, pruneDrafts, markDraftPassedOver, createTabPresence, type SessionDraft, type DraftOffer, type TabPresence,
+} from './draft-sessions';
+import { newIdempotencyKey } from '@/lib/copy-idempotency';
 // E3 (CRUSH Wave E, 2026-07-03) — "Put on a screen" express lane, shared
 // with the gallery's GalleryCard action (see lib/put-on-screen.ts).
 import { usePutOnScreen } from '@/lib/put-on-screen';
@@ -107,6 +114,11 @@ const AUTO_SAVE_IDLE_MS = 15_000;
 
 /** No pages: page links are cleared (see handleSaveAs). */
 const NO_PAGES: ReadonlyMap<string, string> = new Map();
+
+/** "Not looked yet" — told apart from "looked, nothing to offer" by identity. */
+const INITIAL_OFFERS: DraftOffer[] = [];
+/** The recovery bar lists this many drafts; older ones stay stored and age out. */
+const MAX_OFFERS_SHOWN = 3;
 
 export function BuilderShell({ template, onBack, onSaved }: Props) {
   // Atomic selectors (per-key) — destructuring subscribes the whole
@@ -145,7 +157,14 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // request at a time, and the error bar's "Try again" repeats whichever
   // save operation failed last.
   const saveAsInFlightRef = useRef(false);
-  const lastSaveOpRef = useRef<{ kind: 'save' } | { kind: 'saveAs'; name: string }>({ kind: 'save' });
+  // A "Save as copy" is ONE operation however many times it is retried: `key`
+  // is the idempotency key the API dedupes on, `copyId` the template the
+  // first attempt made (so a retry finishes THAT copy even against an API
+  // that predates the key).
+  const lastSaveOpRef = useRef<{ kind: 'save' } | { kind: 'saveAs'; name: string; key: string; copyId?: string }>({ kind: 'save' });
+  // The copy that has not finished yet. It outlives a dismissed error bar and
+  // a plain Save in between, so asking for the same copy again continues it.
+  const unfinishedCopyRef = useRef<{ kind: 'saveAs'; name: string; key: string; copyId?: string } | null>(null);
   const [saveError, setSaveError] = useState<string>();
   // K-12 launch, lane B3 — a refused save names what to fix, in the
   // operator's language, when the API says why (the Fan Cam's words where
@@ -153,6 +172,18 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // the server's own message.
   const tSports = useTranslations('sportsTemplates');
   const tSave = useTranslations('builderSave');
+  const tRecovery = useTranslations('builderRecovery');
+  /** "5 minutes ago", in the operator's language (the recovery bar). */
+  const ageText = useCallback((ts: number): string => {
+    const sec = Math.floor(Math.max(0, Date.now() - ts) / 1000);
+    if (sec < 60) return tRecovery('ageJustNow');
+    const min = Math.floor(sec / 60);
+    if (min < 60) return tRecovery('ageMinutes', { count: min });
+    const hr = Math.floor(min / 60);
+    if (hr < 24) return tRecovery('ageHours', { count: hr });
+    return tRecovery('ageDays', { count: Math.floor(hr / 24) });
+  }, [tRecovery]);
+  const savedCopyAt = useBuilderStore((s) => s.serverUpdatedAt);
   const saveErrorText = useCallback(
     (err: unknown): string => {
       const e = err as { code?: string; body?: { titles?: unknown } } | null;
@@ -176,9 +207,22 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [clipboard, setClipboard] = useState<Zone[] | null>(null);
   const [activeDragType, setActiveDragType] = useState<string | null>(null);
-  // C1 — a local draft found on open that's newer than the server's
-  // last save. null = nothing to offer / already dismissed this session.
-  const [recoverableDraft, setRecoverableDraft] = useState<BuilderDraft | null>(null);
+  // C1 — local drafts worth offering back (draft-sessions.ts offerableDrafts):
+  // what an earlier session of this template left unsaved, and what a version
+  // restore replaced. Empty = nothing to offer / all answered.
+  const [draftOffers, setDraftOffers] = useState<DraftOffer[]>([]);
+  // This mount's writing session: the key its own draft is stored under. A
+  // reload is a new session, so it never writes over what the last one left.
+  const [writingSessionId] = useState(newSessionId);
+  const sessionIdRef = useRef(writingSessionId);
+  const presenceRef = useRef<TabPresence | null>(null);
+  // The edit revision when the offers appeared: a Restore pressed after more
+  // editing says so before it replaces that newer work.
+  const offersRevRef = useRef(0);
+  // The same template open in another tab of this browser (BroadcastChannel).
+  const [otherTabs, setOtherTabs] = useState(0);
+  const [savedElsewhere, setSavedElsewhere] = useState(false);
+  const [otherTabNoticeDismissed, setOtherTabNoticeDismissed] = useState(false);
   // C2 — set when a Save 409s (someone else saved since we loaded).
   // Carries the server's current updatedAt so "Overwrite" can retry
   // without the guard, and "Reload theirs" can show what changed.
@@ -192,20 +236,24 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // fires a versions request the operator didn't ask for.
   const [historyOpen, setHistoryOpen] = useState(false);
   const [restoringVersionId, setRestoringVersionId] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
 
   const router = useRouter();
   const routeParams = useParams<{ schoolId: string }>();
 
-  const updateTemplate = useUpdateTemplate();
-  const updateZonesApi = useUpdateTemplateZones();
-  const createTemplate = useCreateTemplate();
+  // Every save failure is reported by the editor's own bar (or the conflict
+  // bar), so these never also raise the global error toast: one message.
+  const updateTemplate = useUpdateTemplate({ suppressGlobalError: true });
+  const updateZonesApi = useUpdateTemplateZones({ suppressGlobalError: true });
+  const createTemplate = useCreateTemplate({ suppressGlobalError: true });
   // Removes a half-made "Save as copy" (a page it could not get); the save
   // reports the failure itself, so no global toast.
   const deleteTemplateApi = useDeleteTemplate({ suppressGlobalError: true });
   // C3 — version history. isSystem templates never save, so they never
   // have versions; skip the request entirely for them.
   const versionsQuery = useTemplateVersions(template.id, { enabled: historyOpen && !template.isSystem });
-  const restoreVersion = useRestoreTemplateVersion();
+  // A failed or blocked restore is reported in the history panel / the conflict bar.
+  const restoreVersion = useRestoreTemplateVersion({ suppressGlobalError: true });
   // E3 (CRUSH Wave E, 2026-07-03) — the same express-lane hook the gallery
   // uses (see lib/put-on-screen.ts). `disabled` is always false here:
   // system templates already hide the CTA in BuilderToolbar (isSystem
@@ -310,12 +358,44 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // the same template mid-session doesn't re-pop a bar the operator
   // already dismissed. Skipped for system presets — those never Save
   // in place, so "restore your edits" would dangle with no Save target.
+  //
+  // 2026-12-12 (owner-reported) — what is offered is decided against the saved
+  // copy the draft was BASED on, not only two clocks, and a draft another open
+  // tab is still writing is that tab's, never offered here (and re-checked as
+  // the other tabs answer).
   useEffect(() => {
     if (template.isSystem) return;
-    const draft = readDraft(template.id);
-    if (isDraftNewer(draft, template.updatedAt ?? null)) {
-      setRecoverableDraft(draft);
-    }
+    const sessionId = sessionIdRef.current;
+    pruneDrafts();
+    const refresh = (live: string[]) => {
+      const serverUpdatedAt = useBuilderStore.getState().serverUpdatedAt ?? template.updatedAt ?? null;
+      setDraftOffers((prev) => {
+        const next = offerableDrafts(template.id, serverUpdatedAt, { ownSessionId: sessionId, liveSessionIds: live });
+        // Once shown, an offer only ever goes away (answered, or its tab turned
+        // out to be alive): nothing new appears under the operator's pointer.
+        return prev === INITIAL_OFFERS ? next : prev.filter((o) => next.some((n) => n.key === o.key));
+      });
+    };
+    offersRevRef.current = useBuilderStore.getState().editRev;
+    setDraftOffers(INITIAL_OFFERS);
+    const presence = createTabPresence(template.id, sessionId, {
+      change: (others) => { setOtherTabs(others.length); refresh(others); },
+      savedElsewhere: () => setSavedElsewhere(true),
+    });
+    presenceRef.current = presence;
+    refresh(presence.others());
+    const onVisible = () => { if (document.visibilityState === 'visible') presence.ping(); };
+    const onPageHide = () => presence.close();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('pagehide', onPageHide);
+      presence.close();
+      presenceRef.current = null;
+      setOtherTabs(0);
+      setSavedElsewhere(false);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [template.id]);
 
@@ -330,7 +410,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // so no stale timer outlives the builder session.
   useEffect(() => {
     if (template.isSystem) return; // nothing to autosave into — system presets have no Save target
-    const scheduler = createAutosaveScheduler((): BuilderDraft | null => {
+    const scheduler = createAutosaveScheduler((): SessionDraft | null => {
       const s = useBuilderStore.getState();
       // 2026-12-02 — nothing unsaved, nothing to keep. A write armed by an
       // edit used to fire AFTER the Save that covered it (Save clears the
@@ -344,8 +424,11 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         meta: s.meta,
         isTouchEnabled: s.isTouchEnabled,
         idleResetMs: s.idleResetMs,
+        // 2026-12-12 — whose draft this is, and which saved copy it sits on.
+        sessionId: sessionIdRef.current,
+        baseUpdatedAt: s.serverUpdatedAt,
       };
-    });
+    }, writeSessionDraft);
     // Fire on every store change, but only actually schedule a write
     // when there are real unsaved edits (isDirty) — a clean template
     // sitting open shouldn't churn localStorage on selection/zoom/pan
@@ -545,7 +628,17 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // it is stale the instant Save succeeds. Clearing here (not just
       // on unmount) means a crash 1ms later has nothing wrong to
       // "recover" back into. (Not while newer edits exist — see editsDuringSave.)
-      if (!editsDuringSave) clearDraft(template.id);
+      // 2026-12-12 (owner-reported) — only THIS session's draft: another tab's
+      // unsaved work on the same template is not this save's to delete.
+      if (!editsDuringSave) clearSessionDraft(template.id, sessionIdRef.current);
+      // A recovery offer still on screen was made against the copy this save
+      // just replaced: it is withdrawn (its Restore would put older work over
+      // the save). What a version restore kept stays until it is answered.
+      setDraftOffers((prev) => {
+        for (const o of prev) if (o.draft.kind !== 'replaced') markDraftPassedOver(o.key);
+        return prev.filter((o) => o.draft.kind === 'replaced');
+      });
+      presenceRef.current?.announceSaved();
       // C2 — this save's result is the new baseline for the NEXT
       // save's guard (and for isDraftNewer, if a fresh draft starts
       // accumulating right after).
@@ -596,33 +689,57 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   }, [handleSave, putOnScreen, template.id, template.name]);
 
   // C1 — the operator's response to the draft-recovery bar.
-  const handleRestoreDraft = useCallback(() => {
-    if (!recoverableDraft) return;
-    // A deliberate, one-time, user-initiated state replacement — not
-    // something autosave itself does. Mirrors what init() already sets
-    // on a fresh load, so the canvas/undo model comes up exactly as if
-    // the operator had made these edits themselves just now: history
-    // is reset (there's nothing to "undo back to" a moment ago that
-    // predates the crash) and isDirty is true (the restored state
-    // still needs an explicit Save to reach the server — restoring
-    // does not silently persist anything, same "explicit Save is the
-    // live step" principle the whole feature is built around).
-    useBuilderStore.setState({
-      zones: recoverableDraft.zones.map((z) => ({ ...(z as Zone) })),
-      meta: { ...useBuilderStore.getState().meta, ...recoverableDraft.meta },
-      isTouchEnabled: recoverableDraft.isTouchEnabled ?? useBuilderStore.getState().isTouchEnabled,
-      idleResetMs: recoverableDraft.idleResetMs ?? useBuilderStore.getState().idleResetMs,
-      past: [],
-      future: [],
-      isDirty: true,
+  //
+  // 2026-12-12 (owner-reported) — restoring a draft is ONE undoable step
+  // (replaceDocument): it used to reset the undo history, so work done since
+  // the editor reopened was replaced with no way back. It also re-reads the
+  // draft (an offer whose draft is gone restores nothing), and says so first
+  // when the design changed after the offer appeared.
+  const handleRestoreDraft = useCallback(async (offer: DraftOffer) => {
+    const draft = readDraftByKey(offer.key);
+    if (!draft) {
+      setDraftOffers((prev) => prev.filter((o) => o.key !== offer.key));
+      return;
+    }
+    const before = useBuilderStore.getState();
+    if (before.isDirty || before.editRev !== offersRevRef.current) {
+      const ok = await appConfirm({
+        title: tRecovery('replaceNewerTitle'),
+        message: tRecovery('replaceNewerBody'),
+        tone: 'warn',
+        confirmLabel: tRecovery('restore'),
+        cancelLabel: tRecovery('keepEditing'),
+      });
+      if (!ok) return;
+    }
+    useBuilderStore.getState().replaceDocument({
+      zones: draft.zones.map((z) => ({ ...(z as Zone) })),
+      meta: draft.meta as Partial<ReturnType<typeof useBuilderStore.getState>['meta']>,
+      isTouchEnabled: draft.isTouchEnabled,
+      idleResetMs: draft.idleResetMs,
     });
-    setRecoverableDraft(null);
-  }, [recoverableDraft]);
+    // The restored work is this session's unsaved work now: written under this
+    // session's key FIRST, then the old entry goes — never a moment with neither.
+    const now = useBuilderStore.getState();
+    const adopted = writeSessionDraft({
+      templateId: template.id,
+      savedAt: Date.now(),
+      zones: now.zones,
+      meta: now.meta,
+      isTouchEnabled: now.isTouchEnabled,
+      idleResetMs: now.idleResetMs,
+      sessionId: sessionIdRef.current,
+      baseUpdatedAt: now.serverUpdatedAt,
+    });
+    if (adopted) removeDraftByKey(offer.key);
+    offersRevRef.current = now.editRev;
+    setDraftOffers((prev) => prev.filter((o) => o.key !== offer.key));
+  }, [template.id, tRecovery]);
 
-  const handleDiscardDraft = useCallback(() => {
-    clearDraft(template.id);
-    setRecoverableDraft(null);
-  }, [template.id]);
+  const handleDiscardDraft = useCallback((offer: DraftOffer) => {
+    removeDraftByKey(offer.key);
+    setDraftOffers((prev) => prev.filter((o) => o.key !== offer.key));
+  }, []);
 
   // C2 — "Reload theirs": pull the current server row and re-init the
   // store on it, discarding the operator's local edits (they explicitly
@@ -651,7 +768,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         scenes: fresh.scenes ?? [],
         updatedAt: fresh.updatedAt ?? null,
       });
-      clearDraft(template.id); // their version supersedes any local draft too
+      clearSessionDraft(template.id, sessionIdRef.current); // they chose the saved copy over this session's edits
       setSaveConflict(null);
     } catch (err) {
       // Reload failing (network blip) shouldn't lose the conflict
@@ -676,17 +793,58 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // theirs / Overwrite buttons) rather than inventing a second UI.
   // `saveConflict.restoreVersionId` records which version was in flight so
   // handleOverwrite (below) knows to retry THIS restore, not a plain Save.
-  const handleRestoreVersion = useCallback(async (versionId: string, opts?: { overwrite?: boolean }) => {
+  //
+  // 2026-12-12 (owner-reported: "version restore silently destroys unsaved
+  // edits") — with unsaved edits a restore now asks first (save them, keep a
+  // copy of them, or keep editing); the edits are written to this device
+  // BEFORE the request, in a copy no save clears; and the restore itself is
+  // one undoable step (replaceDocument, not init), so Ctrl+Z brings back
+  // exactly what was on the canvas. A failed or blocked restore changes
+  // nothing: the canvas, the dirty flag and the draft all stay.
+  const handleRestoreVersion = useCallback(async (versionId: string, opts?: { overwrite?: boolean; confirmed?: boolean }) => {
+    if (useBuilderStore.getState().isDirty && !opts?.confirmed) {
+      const choice = await appChoose({
+        title: tRecovery('restoreDirtyTitle'),
+        message: tRecovery('restoreDirtyBody'),
+        tone: 'warn',
+        confirmLabel: tRecovery('saveThenRestore'),
+        alternateLabel: tRecovery('restoreKeepCopy'),
+        cancelLabel: tRecovery('keepEditing'),
+      });
+      if (choice === 'cancel') return;
+      if (choice === 'confirm') {
+        await handleSave();
+        // The save did not land (refused, offline, a conflict): its own bar
+        // says why, and nothing is restored over edits that are still unsaved.
+        if (useBuilderStore.getState().isDirty) return;
+      }
+    }
     setRestoringVersionId(versionId);
     setSaveConflict(null);
+    setRestoreError(null);
+    // Still dirty here = "restore and keep a copy" (or the conflict bar's
+    // Overwrite): the unsaved state goes to this device first.
+    const before = useBuilderStore.getState();
+    const kept = before.isDirty
+      ? writeKeptCopy({
+          templateId: template.id,
+          savedAt: Date.now(),
+          zones: before.zones,
+          meta: before.meta,
+          isTouchEnabled: before.isTouchEnabled,
+          idleResetMs: before.idleResetMs,
+          sessionId: sessionIdRef.current,
+          baseUpdatedAt: before.serverUpdatedAt,
+        })
+      : null;
     try {
-      const state = useBuilderStore.getState();
-      const expectedUpdatedAt = opts?.overwrite ? undefined : (state.serverUpdatedAt ?? undefined);
+      const expectedUpdatedAt = opts?.overwrite ? undefined : (before.serverUpdatedAt ?? undefined);
       const restored = await restoreVersion.mutateAsync({ id: template.id, versionId, expectedUpdatedAt });
       const fresh = restored as unknown as Template;
-      init({
-        id: fresh.id,
-        isSystem: !!fresh.isSystem,
+      const store = useBuilderStore.getState();
+      // Pages are untouched by a restore; adopt the list only when the response carries one.
+      if (Array.isArray(fresh.scenes)) store.setScenes(fresh.scenes);
+      store.replaceDocument({
         zones: (fresh.zones || []).map((z) => ({ ...z, locked: !!z.locked })), // M0-7: adopt the server's lock, don't clear it
         meta: {
           name: fresh.name,
@@ -699,34 +857,48 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         },
         isTouchEnabled: !!(fresh as any).isTouchEnabled,
         idleResetMs: (fresh as any).idleResetMs ?? undefined,
-        scenes: fresh.scenes ?? [],
-        updatedAt: fresh.updatedAt ?? null,
-      });
-      // The restore itself IS a save server-side (it wrote a fresh
-      // updatedAt) — clear any local draft so a stale autosave copy
-      // doesn't later look "newer" than the row and pop a bogus
-      // restore-draft bar.
-      clearDraft(template.id);
+      }, { clean: true, serverUpdatedAt: fresh.updatedAt ?? null });
+      // The restore IS a save server-side, and the canvas now equals it: this
+      // session's autosave draft is of a state that is no longer on screen.
+      // The copy kept above holds it, and is offered back right here.
+      clearSessionDraft(template.id, sessionIdRef.current);
+      offersRevRef.current = useBuilderStore.getState().editRev;
+      if (kept) setDraftOffers((prev) => [{ ...kept, standing: 'diverged' as const }, ...prev.filter((o) => o.draft.kind === 'replaced')]);
+      else setDraftOffers((prev) => prev.filter((o) => o.draft.kind === 'replaced'));
+      presenceRef.current?.announceSaved();
       setHistoryOpen(false);
       onSaved(fresh);
     } catch (err: any) {
+      // Nothing was replaced, so there is nothing "kept": the unsaved edits
+      // are still on the canvas and in this session's own draft.
+      if (kept) {
+        const now = useBuilderStore.getState();
+        writeSessionDraft({
+          templateId: template.id, savedAt: Date.now(), zones: now.zones, meta: now.meta,
+          isTouchEnabled: now.isTouchEnabled, idleResetMs: now.idleResetMs,
+          sessionId: sessionIdRef.current, baseUpdatedAt: now.serverUpdatedAt,
+        });
+        removeDraftByKey(kept.key);
+      }
       // Same 409 handling as handleSave: surface the shared conflict bar
-      // (Reload theirs / Overwrite) instead of a bare error chip. The
-      // history panel stays open underneath it so the operator can still
-      // see/retry other versions after resolving the conflict.
+      // (Reload theirs / Overwrite) instead of a bare error chip.
+      // 2026-12-12 — the history panel closes: it sits ON TOP of that bar's
+      // right-hand end (found in WebKit and Chromium alike), so "Overwrite"
+      // could not be clicked while it stayed open.
       if (err?.status === 409 && err?.code === 'TEMPLATE_STALE') {
         const serverUpdatedAt = err?.body?.serverUpdatedAt;
         setSaveConflict({
           serverUpdatedAt: typeof serverUpdatedAt === 'string' ? serverUpdatedAt : new Date().toISOString(),
           restoreVersionId: versionId,
         });
+        setHistoryOpen(false);
         return;
       }
-      setSaveError(saveErrorText(err));
+      setRestoreError(saveErrorText(err));
     } finally {
       setRestoringVersionId(null);
     }
-  }, [template.id, init, restoreVersion, onSaved, saveErrorText]);
+  }, [template.id, restoreVersion, onSaved, saveErrorText, tRecovery, handleSave]);
 
   // C2 — "Overwrite": the operator has seen the conflict and explicitly
   // chooses to blind-write their version anyway. Retries handleSave
@@ -741,13 +913,14 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     const restoreVersionId = saveConflict?.restoreVersionId;
     setSaveConflict(null);
     if (restoreVersionId) {
-      void handleRestoreVersion(restoreVersionId, { overwrite: true });
+      // They answered the conflict bar; the unsaved edits are still kept.
+      void handleRestoreVersion(restoreVersionId, { overwrite: true, confirmed: true });
     } else {
       void handleSave({ overwrite: true });
     }
   }, [handleSave, saveConflict, handleRestoreVersion]);
 
-  const handleSaveAs = useCallback(async (autoName?: string) => {
+  const handleSaveAs = useCallback(async (autoName?: string, resume?: { kind: 'saveAs'; name: string; key: string; copyId?: string }) => {
     const state = useBuilderStore.getState();
     const defaultName = `${state.meta.name || 'Untitled template'} copy`;
     // `autoName` skips the prompt — used by the one-click "Save to my
@@ -763,7 +936,16 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     // the template twice.
     if (saveAsInFlightRef.current) return;
     saveAsInFlightRef.current = true;
-    lastSaveOpRef.current = { kind: 'saveAs', name: name.trim() };
+    // 2026-12-12 (owner-reported: "Try again" after a failed copy made a
+    // second template) — one operation per user action. A retry (the error
+    // bar's "Try again", or asking for the same copy again after it failed)
+    // CONTINUES the operation: same idempotency key, same template.
+    const unfinished = unfinishedCopyRef.current;
+    const op = { ...(resume ?? (unfinished && unfinished.name === name.trim()
+      ? unfinished
+      : { kind: 'saveAs' as const, name: name.trim(), key: newIdempotencyKey() })) };
+    unfinishedCopyRef.current = op;
+    lastSaveOpRef.current = op;
 
     setSaveStatus('saving');
     setSaveError(undefined);
@@ -776,7 +958,18 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // the zones via PUT /:id/zones. Without this, duplicating a
       // multi-scene template lost ALL scene assignments + touch
       // actions (Functional audit #1).
-      const created = await createTemplate.mutateAsync({
+      // The copy an earlier attempt of THIS operation made, if it is still
+      // there: the retry finishes it instead of starting another.
+      let resumed: { id?: string } | null = null;
+      if (op.copyId) {
+        try {
+          resumed = await apiFetch<{ id?: string }>(`/templates/${op.copyId}`);
+        } catch {
+          resumed = null; // removed (a copy that could not get its pages is) — made again below
+        }
+      }
+      const created = resumed?.id ? resumed : await createTemplate.mutateAsync({
+        idempotencyKey: op.key,
         name: name.trim(),
         description: state.meta.description || undefined,
         orientation,
@@ -798,10 +991,12 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         })),
       });
       const newId = (created as { id?: string })?.id;
+      op.copyId = newId;
       // 2026-12-12 — touch mode and the idle reset ride this same write, so it
       // runs for a touch board too, not only when a background is set (a
       // kiosk with no background used to come out as passive signage).
-      if (newId && (state.meta.bgColor || state.meta.bgGradient || state.meta.bgImage || state.isTouchEnabled || (state.scenes?.length ?? 0) > 0)) {
+      // …and always when finishing an earlier attempt, whose own write of them may not have landed.
+      if (newId && (resumed?.id || state.meta.bgColor || state.meta.bgGradient || state.meta.bgImage || state.isTouchEnabled || (state.scenes?.length ?? 0) > 0)) {
         await updateTemplate.mutateAsync({
           id: newId,
           bgColor: state.meta.bgColor || null,
@@ -828,7 +1023,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         // link to it was cleared, and the copy opened as if it were whole).
         // The half-made copy is removed and the save fails, saying which pages.
         const { pageIds, missing } = await copyPagesToTemplate(state.scenes || [], {
-          listPages: () => apiFetch<Array<{ id?: string; isDefault?: boolean }>>(`/templates/${newId}/scenes`),
+          listPages: () => apiFetch<Array<{ id?: string; name?: string; isDefault?: boolean }>>(`/templates/${newId}/scenes`),
           createPage: (pageName) => apiFetch<{ id?: string }>(`/templates/${newId}/scenes`, {
             method: 'POST',
             body: JSON.stringify({ name: pageName }),
@@ -842,6 +1037,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           let removed = true;
           try {
             await deleteTemplateApi.mutateAsync(newId);
+            op.copyId = undefined; // gone: a retry makes the copy again (same key, same id)
           } catch {
             removed = false;
           }
@@ -883,6 +1079,9 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       }
       setSaveStatus('saved');
       setLastSavedAt(Date.now());
+      // Done: the next "Save as copy" is a new operation and a new template.
+      unfinishedCopyRef.current = null;
+      lastSaveOpRef.current = { kind: 'save' };
       setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 2500);
 
       const schoolId = routeParams?.schoolId;
@@ -911,7 +1110,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // 2026-12-12 — the save-error bar's "Try again": the same operation again.
   const handleRetrySave = useCallback(() => {
     const op = lastSaveOpRef.current;
-    if (op.kind === 'saveAs') void handleSaveAs(op.name);
+    if (op.kind === 'saveAs') void handleSaveAs(op.name, op);
     else void handleSave();
   }, [handleSave, handleSaveAs]);
 
@@ -951,7 +1150,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       markClean();
       // They chose to leave without saving: do not offer those same edits
       // back as a "crash recovery" the next time this template opens.
-      clearDraft(template.id);
+      clearSessionDraft(template.id, sessionIdRef.current);
     }
     onBack();
   }, [isDirty, onBack, template.isSystem, template.id, markClean]);
@@ -1415,6 +1614,9 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         onPreview={() => setPreviewOpen(true)}
         saveStatus={saveStatus}
         saveError={saveError}
+        // The bar below this toolbar already says what failed, with "Try
+        // again": the chip must not announce the same failure a second time.
+        saveErrorInBar={saveStatus === 'error' && !!saveError && !saveConflict}
         lastSavedAt={lastSavedAt}
         onOpenHistory={() => setHistoryOpen(true)}
         onPutOnScreen={handlePutOnScreen}
@@ -1422,30 +1624,63 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         scheduledScreens={scheduledScreens}
       />
 
-      {/* C1 — draft-recovery bar. One bar, two buttons, no new settings
-          (Greg's law). Only shown when a local draft is strictly newer
-          than the server's last save — see the effect above that sets
-          recoverableDraft on open via isDraftNewer(). */}
-      {recoverableDraft && (
-        <div className="shrink-0 flex items-center gap-3 px-4 py-2.5 bg-indigo-50 border-b border-indigo-200">
-          <RefreshCw className="w-4 h-4 shrink-0 text-indigo-500" aria-hidden />
-          <p className="text-xs font-medium text-indigo-900 flex-1 min-w-0">
-            You have unsaved changes from {formatDraftAge(recoverableDraft.savedAt)} — this browser tab closed or crashed before you hit Save.
+      {/* The same template open in another tab of this browser: said once,
+          plainly, before two tabs save over each other. */}
+      {otherTabs > 0 && !otherTabNoticeDismissed && !template.isSystem && (
+        <div data-testid="other-tab-notice" role="status" className="shrink-0 flex items-center gap-3 px-4 py-2 bg-amber-50 border-b border-amber-200">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" aria-hidden />
+          <p className="text-xs font-medium text-amber-900 flex-1 min-w-0">
+            {savedElsewhere ? tRecovery('savedInOtherTab') : tRecovery('openInOtherTab')}
           </p>
           <button
             type="button"
-            onClick={handleDiscardDraft}
-            className="shrink-0 px-3 py-1.5 bg-white border border-indigo-200 hover:bg-indigo-100 text-indigo-700 text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400"
+            onClick={() => setOtherTabNoticeDismissed(true)}
+            className="shrink-0 px-3 py-1.5 bg-white border border-amber-200 hover:bg-amber-100 text-amber-800 text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-amber-400"
           >
-            Discard
+            {tSave('dismiss')}
           </button>
-          <button
-            type="button"
-            onClick={handleRestoreDraft}
-            className="shrink-0 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400"
-          >
-            Restore
-          </button>
+        </div>
+      )}
+
+      {/* C1 — draft-recovery bar. One row per draft (newest first), each with
+          what it is, how old it is and how it stands against the saved copy,
+          so the choice is between two named things. 2026-12-12: several
+          sessions can each have left one; "Restore" is one undo step. */}
+      {draftOffers.length > 0 && (
+        <div data-testid="draft-recovery-bar" className="shrink-0 bg-indigo-50 border-b border-indigo-200">
+          {draftOffers.slice(0, MAX_OFFERS_SHOWN).map((offer) => (
+            <div key={offer.key} data-testid="draft-offer" data-draft-kind={offer.draft.kind} data-draft-standing={offer.standing} className="flex items-center gap-3 px-4 py-2.5">
+              <RefreshCw className="w-4 h-4 shrink-0 text-indigo-500" aria-hidden />
+              <p className="text-xs font-medium text-indigo-900 flex-1 min-w-0">
+                {offer.draft.kind === 'replaced'
+                  ? tRecovery('keptBeforeRestore', { age: ageText(offer.draft.savedAt), count: offer.draft.zones.length })
+                  : tRecovery('unsavedFromEarlier', { age: ageText(offer.draft.savedAt), count: offer.draft.zones.length })}
+                {' '}
+                {offer.draft.kind !== 'replaced' && offer.standing === 'diverged' && savedCopyAt
+                  ? <span className="font-bold">{tRecovery('savedCopyChanged', { age: ageText(Date.parse(savedCopyAt)) })}</span>
+                  : offer.draft.kind !== 'replaced' && savedCopyAt
+                    ? tRecovery('savedCopyFrom', { age: ageText(Date.parse(savedCopyAt)) })
+                    : null}
+              </p>
+              <button
+                type="button"
+                onClick={() => handleDiscardDraft(offer)}
+                className="shrink-0 px-3 py-1.5 bg-white border border-indigo-200 hover:bg-indigo-100 text-indigo-700 text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              >
+                {tRecovery('discard')}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleRestoreDraft(offer)}
+                className="shrink-0 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              >
+                {tRecovery('restore')}
+              </button>
+            </div>
+          ))}
+          {draftOffers.length > MAX_OFFERS_SHOWN && (
+            <p className="px-4 pb-2 text-[11px] text-indigo-700">{tRecovery('moreDrafts', { count: draftOffers.length - MAX_OFFERS_SHOWN })}</p>
+          )}
         </div>
       )}
 
@@ -1540,6 +1775,11 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
             <div className="p-2">
               {versionsQuery.isLoading && (
                 <p className="text-xs text-slate-400 px-2 py-3 text-center">Loading&hellip;</p>
+              )}
+              {restoreError && (
+                <p data-testid="restore-error" role="alert" className="text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 mb-2">
+                  <span className="font-bold">{tRecovery('restoreFailed')}</span> {restoreError}
+                </p>
               )}
               {versionsQuery.isError && (
                 <p className="text-xs text-rose-500 px-2 py-3 text-center">Couldn&apos;t load version history.</p>

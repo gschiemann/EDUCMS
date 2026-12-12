@@ -294,7 +294,7 @@ export function touchActionRemapped<A>(action: A, ids: ReadonlyMap<string, strin
 /** The calls "Save as copy" makes to give the copy its pages. */
 export type PageCopyApi = {
   /** The copy's pages as the API has them (normally none yet). */
-  listPages: () => Promise<Array<{ id?: string; isDefault?: boolean }> | null | undefined>;
+  listPages: () => Promise<Array<{ id?: string; name?: string; isDefault?: boolean }> | null | undefined>;
   createPage: (name: string) => Promise<{ id?: string } | null | undefined>;
   markStart: (pageId: string) => Promise<unknown>;
 };
@@ -321,7 +321,7 @@ export async function copyPagesToTemplate(
   const src = sortPages(scenes || []);
   if (src.length === 0) return { pageIds, missing };
   const srcStart = startPage(src);
-  let existing: Array<{ id?: string; isDefault?: boolean }> = [];
+  let existing: Array<{ id?: string; name?: string; isDefault?: boolean }> = [];
   try {
     existing = (await api.listPages()) || [];
   } catch {
@@ -330,8 +330,22 @@ export async function copyPagesToTemplate(
   }
   const existingStart = existing.find((s) => s.isDefault && s.id);
   if (srcStart && existingStart?.id) pageIds.set(srcStart.id, existingStart.id);
+  // 2026-12-12 — finishing a copy an earlier attempt started ("Try again"):
+  // a page that attempt already made is used, not made a second time. Matched
+  // by name, each existing page at most once (two pages may share a name).
+  const taken = new Set<string>(pageIds.values());
+  const reuse = (name: string): string | undefined => {
+    const hit = existing.find((e) => e.id && e.name === name && !taken.has(e.id));
+    if (hit?.id) taken.add(hit.id);
+    return hit?.id;
+  };
   for (const s of src) {
     if (pageIds.has(s.id)) continue;
+    const already = reuse(s.name);
+    if (already) {
+      pageIds.set(s.id, already);
+      continue;
+    }
     let made: { id?: string } | null | undefined;
     try {
       made = await api.createPage(s.name);
