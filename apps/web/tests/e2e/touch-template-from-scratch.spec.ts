@@ -1199,7 +1199,9 @@ test.describe('a basic user builds a touch template from scratch', () => {
     await dialog.getByRole('button', { name: /^Delete page$/i }).click();
 
     await expect(strip(page).locator('[data-page-id]')).toHaveCount(1);
-    expect(s.calls.sceneDeletes).toEqual(['scene-lunch?zones=delete']);
+    // #469: the delete names how many widgets the operator was told it removes,
+    // so the API refuses it if the page changed underneath.
+    expect(s.calls.sceneDeletes).toEqual(['scene-lunch?zones=delete&expectZones=2']);
     // Home keeps exactly what it had: the deleted page's widgets did not pile onto it.
     await expect(canvas(page).locator('[data-zone-id]')).toHaveCount(1);
     await expect(canvas(page).getByText('Pizza', { exact: true })).toHaveCount(0);
