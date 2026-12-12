@@ -2787,7 +2787,7 @@ function ShortcutsModal({ onClose }: { onClose: () => void }) {
     ['Arrow keys', 'Nudge 1% (Shift = 10%, Alt = 0.1%)'],
     ['Shift-click / Ctrl-click zone', 'Multi-select'],
     ['Drag empty canvas', 'Marquee select'],
-    ['Escape', 'Deselect'],
+    ['Escape', 'Deselect · cancel a drag, resize or rotate in progress'],
     ['?  or  Ctrl / ⌘ + /', 'Toggle this dialog'],
   ];
 
