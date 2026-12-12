@@ -215,7 +215,8 @@ interface BuilderState {
   isDirty: boolean;
   /**
    * Monotonic edit revision: bumped by EVERY change that dirties the template
-   * (the store's `set` wrapper does it). A save captures it at start and marks
+   * (the store's `set` wrapper does it, and so does the wrapped public
+   * `useBuilderStore.setState` — see the bottom of this file). A save captures it at start and marks
    * the template clean only if it is unchanged when the save completes, so an
    * edit made while a save was in flight can never be silently declared saved
    * (Codex T10, 2026-09-13).
@@ -1247,3 +1248,25 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
   setServerUpdatedAt: (updatedAt) => set({ serverUpdatedAt: updatedAt }),
 });
 });
+
+// 2026-12-12 (owner-reported: "my edits disappeared after it said Saved") —
+// the `set` wrapper above only covers mutations made INSIDE the store. Paste
+// and draft-restore in BuilderShell wrote with `useBuilderStore.setState`,
+// which skipped the editRev bump, so a paste that landed while a save was in
+// flight looked like "nothing changed during the save": the save marked the
+// template clean, cleared the local draft and showed "Saved" for a state that
+// did not contain the paste. Wrapping the public setState the same way means
+// no caller, inside or outside the store, can dirty the template without
+// advancing editRev. (The store's own `set` calls the raw setter, so nothing
+// is bumped twice.)
+{
+  const rawPublicSetState = useBuilderStore.setState;
+  useBuilderStore.setState = ((partial: Parameters<typeof rawPublicSetState>[0], replace?: boolean) => {
+    const next = (typeof partial === 'function' ? partial(useBuilderStore.getState()) : partial) as Partial<BuilderState>;
+    if (next && typeof next === 'object' && next.isDirty === true) {
+      (rawPublicSetState as (p: Partial<BuilderState>, r?: boolean) => void)({ ...next, editRev: (useBuilderStore.getState().editRev ?? 0) + 1 }, replace);
+    } else {
+      (rawPublicSetState as (p: Partial<BuilderState>, r?: boolean) => void)(next, replace);
+    }
+  }) as typeof rawPublicSetState;
+}

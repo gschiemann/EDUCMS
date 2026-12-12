@@ -9801,6 +9801,14 @@
     "triviaThanks": "¡Gracias por responder!",
     "editorAnswerPickRight": "Elige la respuesta correcta"
   },
+  "builderSave": {
+    "notSaved": "Tus cambios no se guardaron.",
+    "zoneOverflows": "Un widget sobresale del borde del lienzo. Muévelo o cambia su tamaño para que quepa y vuelve a intentarlo.",
+    "zoneInvalid": "Un widget tiene un tamaño o una posición no válidos. Muévelo o cambia su tamaño y vuelve a intentarlo.",
+    "starterReadOnly": "Las plantillas de inicio no se pueden modificar directamente. Guarda tu propia copia para conservar tus cambios.",
+    "retry": "Reintentar",
+    "dismiss": "Cerrar"
+  },
   "touchBuild": {
     "buttonHint": "Elige qué abre este botón en «Al tocar», arriba.",
     "opensPage": "Abre la página",

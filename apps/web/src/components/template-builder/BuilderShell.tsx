@@ -23,7 +23,8 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { AssetLibraryModal, measureZoneFontSize } from './PropertiesPanel';
 import { DndContext, DragOverlay, DragEndEvent, pointerWithin, PointerSensor, KeyboardSensor, useSensor, useSensors } from '@dnd-kit/core';
-import { getZoneColor } from './constants';
+import { getZoneColor, MIN_ZONE_SIZE } from './constants';
+import { pastedZoneGeometry } from './zone-geometry';
 import { useBuilderStore, seedDefaultConfig } from './useBuilderStore';
 import { OPEN_WIDGET_LIBRARY_EVENT, type OpenWidgetLibraryDetail } from './make-it-live';
 // Wave B / editor-crush B6a (2026-07-02) — smart drop sizes for palette
@@ -136,12 +137,18 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // reach the server and never race the response.
   const saveInFlightRef = useRef(false);
   const saveRequestedRef = useRef<{ overwrite?: boolean } | null>(null);
+  // 2026-12-12 — Save-as (and the starter "Save to my templates") is one
+  // request at a time, and the error bar's "Try again" repeats whichever
+  // save operation failed last.
+  const saveAsInFlightRef = useRef(false);
+  const lastSaveOpRef = useRef<{ kind: 'save' } | { kind: 'saveAs'; name: string }>({ kind: 'save' });
   const [saveError, setSaveError] = useState<string>();
   // K-12 launch, lane B3 — a refused save names what to fix, in the
   // operator's language, when the API says why (the Fan Cam's words where
   // students are on screen; templates/fan-cam-guard.ts). Anything else keeps
   // the server's own message.
   const tSports = useTranslations('sportsTemplates');
+  const tSave = useTranslations('builderSave');
   const saveErrorText = useCallback(
     (err: unknown): string => {
       const e = err as { code?: string; body?: { titles?: unknown } } | null;
@@ -149,9 +156,14 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         const titles = Array.isArray(e.body?.titles) ? e.body.titles : [];
         return tSports('venue.camSaveRefused', { text: String(titles[0] ?? '') });
       }
+      // 2026-12-12 (owner-reported) — the geometry refusals a paste used to
+      // trigger, and the read-only refusal for a starter template, in words.
+      if (e?.code === 'TEMPLATE_ZONE_OVERFLOWS_CANVAS') return tSave('zoneOverflows');
+      if (e?.code === 'TEMPLATE_ZONE_DIMENSIONS_INVALID') return tSave('zoneInvalid');
+      if (e?.code === 'TEMPLATE_SYSTEM_READ_ONLY') return tSave('starterReadOnly');
       return err instanceof Error ? err.message : String(err);
     },
-    [tSports],
+    [tSports, tSave],
   );
   const tTouch = useTranslations('touchBuild');
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
@@ -426,6 +438,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   const handleSave = useCallback(async (opts?: { overwrite?: boolean }) => {
     if (saveInFlightRef.current) { saveRequestedRef.current = opts ?? {}; return; }
     saveInFlightRef.current = true;
+    lastSaveOpRef.current = { kind: 'save' };
     setSaveStatus('saving');
     setSaveError(undefined);
     setSaveConflict(null);
@@ -515,7 +528,10 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       } else {
         markClean(revAtStart);
       }
-      setSaveStatus('saved');
+      // 2026-12-12 (owner-reported) — "Saved" means the server holds exactly
+      // what is on screen. With newer edits waiting for the follow-up save
+      // the chip stays on "Saving…"; it used to flash "Saved" here.
+      setSaveStatus(editsDuringSave ? 'saving' : 'saved');
       setLastSavedAt(Date.now());
       // C1 — the server now has this state; the local safety net for
       // it is stale the instant Save succeeds. Clearing here (not just
@@ -529,7 +545,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         setServerUpdatedAt((result as any).updatedAt);
       }
       onSaved(result);
-      setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 2500);
+      if (!editsDuringSave) setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 2500);
     } catch (err: any) {
       // C2 — a 409 from either PUT means someone else saved since we
       // loaded/last-saved. Surface the conflict bar instead of the
@@ -735,6 +751,11 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       confirmLabel: 'Create copy',
     });
     if (!name || !name.trim()) return;
+    // One copy per request: a held Ctrl+S (or a double click) must not fork
+    // the template twice.
+    if (saveAsInFlightRef.current) return;
+    saveAsInFlightRef.current = true;
+    lastSaveOpRef.current = { kind: 'saveAs', name: name.trim() };
 
     setSaveStatus('saving');
     setSaveError(undefined);
@@ -864,6 +885,8 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     } catch (err) {
       setSaveStatus('error');
       setSaveError(saveErrorText(err));
+    } finally {
+      saveAsInFlightRef.current = false;
     }
   }, [createTemplate, updateTemplate, updateZonesApi, router, routeParams, saveErrorText]);
 
@@ -877,6 +900,13 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     const base = useBuilderStore.getState().meta.name || 'My template';
     void handleSaveAs(base);
   }, [handleSaveAs]);
+
+  // 2026-12-12 — the save-error bar's "Try again": the same operation again.
+  const handleRetrySave = useCallback(() => {
+    const op = lastSaveOpRef.current;
+    if (op.kind === 'saveAs') void handleSaveAs(op.name);
+    else void handleSave();
+  }, [handleSave, handleSaveAs]);
 
   const handleSaveRef = useRef(handleSave);
   const saveStatusRef = useRef(saveStatus);
@@ -948,13 +978,20 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     for (const src of clipboard) {
       const nid = crypto.randomUUID();
       newIds.push(nid);
+      // 2026-12-12 (owner-reported) — the copy stays inside the canvas. The
+      // old `Math.min(95, x + 3)` ignored the width, so a full-width zone
+      // pasted at x=3,w=100 and the API refused the whole Save
+      // (TEMPLATE_ZONE_OVERFLOWS_CANVAS). See pastedZoneGeometry.
+      const minSize = ['IMAGE', 'VIDEO', 'LOGO'].includes(src.widgetType) ? 0.1 : MIN_ZONE_SIZE;
+      const geometry = pastedZoneGeometry(src, minSize);
       useBuilderStore.setState((s) => ({
         zones: [...s.zones, {
           ...src,
           id: nid,
-          name: `${src.name} copy`,
-          x: Math.min(95, src.x + 3),
-          y: Math.min(95, src.y + 3),
+          // The API caps a zone name at 200 characters; a copy of a copy of a
+          // copy must not grow past it.
+          name: `${src.name} copy`.slice(0, 200),
+          ...geometry,
           zIndex: s.zones.reduce((m, z) => Math.max(m, z.zIndex), 0) + 1,
           sortOrder: s.zones.length,
           // Deliberate (unchanged by M0-7): a PASTED copy always lands
@@ -981,8 +1018,16 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       const mod = e.metaKey || e.ctrlKey;
 
       if (mod && e.key.toLowerCase() === 's') {
+        // Always swallow it: the browser's own "Save page" dialog is never
+        // what the operator means inside the editor.
         e.preventDefault();
+        if (e.repeat) return;
         if (e.shiftKey) handleSaveAs();
+        // 2026-12-12 (owner-reported) — a starter (system) template has no
+        // in-place Save: the API refuses it (403 TEMPLATE_SYSTEM_READ_ONLY),
+        // so Ctrl+S used to fail and leave the edits unprotected. It now does
+        // what the toolbar's "Save to my templates" button does.
+        else if (template.isSystem) handleCustomize();
         else handleSave();
         return;
       }
@@ -1059,7 +1104,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [selectedIds, clipboard, undo, redo, select, removeSelected, duplicateZone, updateZones, handleSave, handleSaveAs, showShortcuts, pasteClipboard]);
+  }, [selectedIds, clipboard, undo, redo, select, removeSelected, duplicateZone, updateZones, handleSave, handleSaveAs, handleCustomize, template.isSystem, showShortcuts, pasteClipboard]);
 
   useEffect(() => {
     // beforeunload is the LAST line of defence against losing unsaved
@@ -1345,6 +1390,34 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
             className="shrink-0 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-rose-400"
           >
             Overwrite
+          </button>
+        </div>
+      )}
+
+      {/* 2026-12-12 (owner-reported) — a refused save, in words. It used to
+          show only as a 10px "Save failed" chip with the reason in a hover
+          tooltip, so a paste that broke saving looked like nothing at all.
+          "Try again" repeats the operation that failed (Save, or the
+          starter template's "Save to my templates"). */}
+      {saveStatus === 'error' && saveError && !saveConflict && (
+        <div data-testid="save-error-bar" role="alert" className="shrink-0 flex items-center gap-3 px-4 py-2.5 bg-rose-50 border-b border-rose-200">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-rose-500" aria-hidden />
+          <p className="text-xs font-medium text-rose-900 flex-1 min-w-0">
+            <span className="font-bold">{tSave('notSaved')}</span> {saveError}
+          </p>
+          <button
+            type="button"
+            onClick={handleRetrySave}
+            className="shrink-0 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-rose-400"
+          >
+            {tSave('retry')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSaveStatus('idle')}
+            className="shrink-0 px-3 py-1.5 bg-white border border-rose-200 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-rose-400"
+          >
+            {tSave('dismiss')}
           </button>
         </div>
       )}
