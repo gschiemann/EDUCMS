@@ -3,6 +3,7 @@ import type { Zone, HistoryEntry, TemplateScene, BoardMediaField } from './types
 import { DEFAULT_GRID_SIZE, MIN_ZONE_SIZE, widgetLabel } from './constants';
 import { startPage, zonesAfterPageDelete } from './pages';
 import { placeInFreeSpace } from './free-space';
+import { visualBox } from './rotated-bounds';
 import { resolveDropSize } from './drop-sizes';
 import { naturalMediaSize, type MediaDimensions } from './media-sizing';
 import { nameAfterEdit, nameFollowsLabel, nameForNewZone } from './zone-naming';
@@ -894,7 +895,13 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
       const onPage = activeSceneId
         ? zones.filter((z) => !z.sceneId || z.sceneId === activeSceneId)
         : zones;
-      const spot = placeInFreeSpace(onPage.filter((z) => z.widgetType !== 'EMPTY'), finalW, finalH);
+      // 2026-12-12 — a rotated zone is an obstacle with its ROTATED bounds
+      // (what is on the glass), so a new widget never lands on its corners.
+      const spot = placeInFreeSpace(
+        onPage.filter((z) => z.widgetType !== 'EMPTY').map((z) => visualBox(z, { width: sw, height: sh })),
+        finalW,
+        finalH,
+      );
       if (spot) { x = spot.x; y = spot.y; }
     }
 

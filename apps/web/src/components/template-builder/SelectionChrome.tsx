@@ -25,6 +25,7 @@ import type { Zone, ResizeHandle } from './types';
 import { getZoneColor } from './constants';
 import { RotateCw } from 'lucide-react';
 import { useBuilderStore } from './useBuilderStore';
+import { visualBox } from './rotated-bounds';
 
 export const HANDLES: ResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 
@@ -80,11 +81,44 @@ export function rotateHandlePlacement(zone: Pick<Zone, 'y' | 'height'>, rot: num
   return { side, inside: !fits };
 }
 
+/**
+ * Owner-reported bug (2026-12-12): a rotated image could overlap neighbouring
+ * text because the editor reasoned about its unrotated box. A rotated zone's
+ * chrome now also draws the box it really covers on the glass — its rotated
+ * bounds, the same box snapping, placement and align use — as a faint dashed
+ * outline, so the operator sees the footprint and keeps text out of it.
+ */
+export function RotatedBoundsOutline({ zone }: { zone: Zone }) {
+  const screenWidth = useBuilderStore((s) => s.meta.screenWidth);
+  const screenHeight = useBuilderStore((s) => s.meta.screenHeight);
+  const rot = zoneRotation(zone);
+  if (!rot || Math.abs(Math.sin((rot * Math.PI) / 180)) < 1e-9) return null;
+  const b = visualBox(zone, { width: screenWidth, height: screenHeight });
+  return (
+    <div
+      aria-hidden
+      data-rotated-bounds={zone.id}
+      className="absolute"
+      style={{
+        left: `${b.x}%`,
+        top: `${b.y}%`,
+        width: `${b.width}%`,
+        height: `${b.height}%`,
+        zIndex: 999,
+        pointerEvents: 'none',
+        outline: '1px dashed rgba(99, 102, 241, 0.7)',
+      }}
+    />
+  );
+}
+
 export function SelectionChrome({ zone, onResizePointerDown, onRotatePointerDown }: Props) {
   if (isFullCanvasExternalZone(zone)) return null;
   const rot = zoneRotation(zone);
   const canResize = !zone.locked;
   return (
+    <>
+    <RotatedBoundsOutline zone={zone} />
     <div
       data-selection-chrome={zone.id}
       className="absolute"
@@ -134,5 +168,6 @@ export function SelectionChrome({ zone, onResizePointerDown, onRotatePointerDown
         </>;
       })()}
     </div>
+    </>
   );
 }
