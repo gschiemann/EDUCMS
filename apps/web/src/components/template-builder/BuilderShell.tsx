@@ -998,6 +998,11 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           ...geometry,
           zIndex: s.zones.reduce((m, z) => Math.max(m, z.zIndex), 0) + 1,
           sortOrder: s.zones.length,
+          // 2026-12-12 (owner-reported) — the copy belongs to the page being
+          // edited (null = the Shared view), exactly like a newly added
+          // widget. `...src` used to carry the SOURCE page's sceneId, so a
+          // copy from Home pasted on Events landed, invisible, on Home.
+          sceneId: s.activeSceneId,
           // Deliberate (unchanged by M0-7): a PASTED copy always lands
           // unlocked, even when its source was locked — the operator is
           // about to position it, and a copy that refuses to move is a

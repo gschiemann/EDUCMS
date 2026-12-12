@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { Zone, HistoryEntry, TemplateScene, BoardMediaField } from './types';
 import { DEFAULT_GRID_SIZE, MIN_ZONE_SIZE, widgetLabel } from './constants';
-import { startPage, zonesAfterPageDelete } from './pages';
+import { startPage, zonesAfterPageDelete, zoneVisibleInEditor } from './pages';
 import { placeInFreeSpace } from './free-space';
 import { visualBox } from './rotated-bounds';
 import { resolveDropSize } from './drop-sizes';
@@ -1024,10 +1024,13 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
   // goes with everything else", and a per-call-site fix leaves the next
   // delete path someone adds unprotected.
   removeSelected: () => {
-    const { selectedIds, zones } = get();
+    const { selectedIds, zones, activeSceneId } = get();
     if (selectedIds.length === 0) return;
     const selected = new Set(selectedIds);
-    const doomed = new Set(zones.filter(z => selected.has(z.id) && !z.locked).map(z => z.id));
+    // 2026-12-12 (owner-reported) — never delete what the operator cannot
+    // see: a selected zone on another page (the Layers panel used to list,
+    // and select, every page's widgets) survives. Same filter as the canvas.
+    const doomed = new Set(zones.filter(z => selected.has(z.id) && !z.locked && zoneVisibleInEditor(z, activeSceneId)).map(z => z.id));
     const filtered = zones.filter(z => !doomed.has(z.id));
     // Nothing actually removed (empty selection of survivors, or every
     // selected zone is locked) — no history entry, no isDirty, no selection
@@ -1151,14 +1154,29 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     // zIndex ascending, array order as the stable tie-breaker.
     const order = prev.zones.map((z, i) => ({ z, i })).sort((a, b) => (a.z.zIndex - b.z.zIndex) || (a.i - b.i));
     const pos = order.findIndex(o => o.z.id === id);
-    let target = pos;
-    if (dir === 'up') target = Math.min(order.length - 1, pos + 1);
-    else if (dir === 'down') target = Math.max(0, pos - 1);
-    else if (dir === 'top') target = order.length - 1;
-    else if (dir === 'bottom') target = 0;
-    if (target === pos) return; // already there: no history entry, nothing dirtied
+    // 2026-12-12 (owner-reported) — the stack is ONE list for every page, so
+    // stepping to the adjacent entry could swap with a widget on another page:
+    // the step was spent and nothing on the glass changed. A step now moves
+    // past the next layer the operator can SEE (this page + the shared layer,
+    // the canvas's filter); other pages' widgets keep their relative order.
+    // A zone that is not on the canvas (an API call, never the UI) is ordered
+    // among its own page's peers.
+    const active = prev.activeSceneId;
+    const self = prev.zones[idx];
+    const viewOf = zoneVisibleInEditor(self, active) ? active : (self.sceneId ?? null);
+    const peers = order.map((o, r) => (zoneVisibleInEditor(o.z, viewOf) ? r : -1)).filter(r => r >= 0);
+    const k = peers.indexOf(pos);
+    let anchor = -1;          // stack position of the visible layer to step past
+    let after = true;         // land just above (true) or just below (false) it
+    if (dir === 'up' && k < peers.length - 1) anchor = peers[k + 1];
+    else if (dir === 'down' && k > 0) { anchor = peers[k - 1]; after = false; }
+    else if (dir === 'top' && k < peers.length - 1) anchor = peers[peers.length - 1];
+    else if (dir === 'bottom' && k > 0) { anchor = peers[0]; after = false; }
+    if (anchor === -1) return; // already there: no history entry, nothing dirtied
+    const anchorId = order[anchor].z.id;
     const [moved] = order.splice(pos, 1);
-    order.splice(target, 0, moved);
+    const at = order.findIndex(o => o.z.id === anchorId);
+    order.splice(after ? at + 1 : at, 0, moved);
     const rank = new Map(order.map((o, r) => [o.z.id, r]));
     const past = [...prev.past, snapshot(prev)].slice(-HISTORY_LIMIT);
     const zones = prev.zones.map(z => (z.zIndex === rank.get(z.id) ? z : { ...z, zIndex: rank.get(z.id) as number }));

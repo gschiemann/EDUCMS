@@ -5,6 +5,7 @@ import { uploadAssetDirect } from '@/lib/direct-upload';
 import { isLibraryImageFile } from '@/lib/upload-accept';
 import { useDroppable } from '@dnd-kit/core';
 import { useBuilderStore } from './useBuilderStore';
+import { zoneVisibleInEditor } from './pages';
 import { useTemplate } from '@/hooks/use-api';
 import { TEMPLATE_DEFAULT_BG } from '@cms/api-types';
 import { appAlert } from '@/components/ui/app-dialog';
@@ -538,12 +539,7 @@ export function BuilderCanvas() {
   // When activeSceneId is itself null (operator clicked the "Shared"
   // pseudo-scene at the bottom of the panel) we render ONLY shared
   // zones — that's how the operator audits "always-on" content.
-  const zones = (() => {
-    if (activeSceneId === null) {
-      return allZones.filter((z) => !z.sceneId);
-    }
-    return allZones.filter((z) => !z.sceneId || z.sceneId === activeSceneId);
-  })();
+  const zones = allZones.filter((z) => zoneVisibleInEditor(z, activeSceneId));
   /**
    * "This template is still blank" — 2026-09-11.
    *
