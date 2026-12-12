@@ -72,7 +72,7 @@ import { BackgroundPanel } from './BackgroundPanel';
 // Preview opens when its chunk has arrived (it is fetched as the builder mounts).
 const BrandKitPanel = dynamic(() => import('./BrandKitPanel').then((m) => ({ default: m.BrandKitPanel })), { ssr: false, loading: () => null });
 const TemplatePreviewModal = dynamic(() => import('./TemplatePreviewModal').then((m) => ({ default: m.TemplatePreviewModal })), { ssr: false, loading: () => null });
-import { useUpdateTemplate, useUpdateTemplateZones, useCreateTemplate, useDeleteTemplate, useTemplateVersions, useRestoreTemplateVersion, useTemplateUsageSummary } from '@/hooks/use-api';
+import { useUpdateTemplate, useUpdateTemplateZones, useSaveTemplateDocument, useCreateTemplate, useDeleteTemplate, useTemplateVersions, useRestoreTemplateVersion, useTemplateUsageSummary } from '@/hooks/use-api';
 import { apiFetch } from '@/lib/api-client';
 import { appConfirm, appPrompt, appChoose } from '@/components/ui/app-dialog';
 import { DateField } from '@/components/ui/date-field';
@@ -84,7 +84,7 @@ import { createAutosaveScheduler, formatDraftAge } from './autosave-draft';
 // they were based on; see draft-sessions.ts.
 import {
   newSessionId, writeSessionDraft, writeKeptCopy, clearSessionDraft, offerableDrafts, readDraftByKey,
-  removeDraftByKey, pruneDrafts, markDraftPassedOver, createTabPresence, type SessionDraft, type DraftOffer, type TabPresence,
+  removeDraftByKey, pruneDrafts, markDraftPassedOver, restampSessionDraft, createTabPresence, type SessionDraft, type DraftOffer, type TabPresence,
 } from './draft-sessions';
 import { newIdempotencyKey } from '@/lib/copy-idempotency';
 // E3 (CRUSH Wave E, 2026-07-03) — "Put on a screen" express lane, shared
@@ -245,6 +245,11 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // bar), so these never also raise the global error toast: one message.
   const updateTemplate = useUpdateTemplate({ suppressGlobalError: true });
   const updateZonesApi = useUpdateTemplateZones({ suppressGlobalError: true });
+  // 2026-12-12 — Save is ONE request (PUT /templates/:id/document). The web and
+  // the API deploy separately: when the API answers that the route does not
+  // exist, this session saves with the two requests above instead.
+  const saveDocumentApi = useSaveTemplateDocument({ suppressGlobalError: true });
+  const documentRouteMissingRef = useRef(false);
   const createTemplate = useCreateTemplate({ suppressGlobalError: true });
   // Removes a half-made "Save as copy" (a page it could not get); the save
   // reports the failure itself, so no global toast.
@@ -535,8 +540,8 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     setSaveConflict(null);
     try {
       const state = useBuilderStore.getState();
-      // The revision this save is a snapshot OF. Edits that land while the two
-      // requests are in flight advance it, and then this save must not mark the
+      // The revision this save is a snapshot OF. Edits that land while the save
+      // is in flight advance it, and then this save must not mark the
       // template clean or throw away the draft (see markClean(rev)).
       const revAtStart = state.editRev;
       const orientation = state.meta.screenHeight > state.meta.screenWidth ? 'PORTRAIT' : 'LANDSCAPE';
@@ -545,10 +550,13 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // behaves exactly like a pre-C2 client: a deliberate, informed
       // blind write, not a silent one.
       const expectedUpdatedAt = opts?.overwrite ? undefined : (state.serverUpdatedAt ?? undefined);
-      const metaResult = await updateTemplate.mutateAsync({
+      const settings = {
         id: template.id,
         name: state.meta.name,
-        description: state.meta.description || undefined,
+        // 2026-12-12 (owner-reported) — an emptied description is sent as ''
+        // (clear). `|| undefined` sent nothing, which the API rightly reads as
+        // "leave it as it is", so a cleared description came back on reopen.
+        description: state.meta.description ?? '',
         orientation,
         screenWidth: state.meta.screenWidth,
         screenHeight: state.meta.screenHeight,
@@ -569,48 +577,65 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         // (same additive path; only meaningful when dataSource === 'CUSTOM').
         dataUrl: state.meta.dataUrl || null,
         dataFormat: state.meta.dataFormat || 'json',
-        expectedUpdatedAt,
-      } as any);
-      const result = await updateZonesApi.mutateAsync({
-        id: template.id,
-        zones: state.zones.map((z, i) => ({
-          name: z.name,
-          widgetType: z.widgetType,
-          x: Math.round(z.x * 100) / 100,
-          y: Math.round(z.y * 100) / 100,
-          width: Math.round(z.width * 100) / 100,
-          height: Math.round(z.height * 100) / 100,
-          zIndex: z.zIndex,
-          sortOrder: i,
-          defaultConfig: z.defaultConfig,
-          // Phase D1 + D2.5 — persist the touch action + scene
-          // assignment along with the zone geometry. Without these
-          // fields in the PUT body the API atomic-replace silently
-          // wiped them on every save — a regression that pre-shipped
-          // the multi-scene model.
-          touchAction: z.touchAction ?? null,
-          sceneId: z.sceneId ?? null,
-          // M0-7 (2026-09-12) — persist the lock. Same class of omission as
-          // touchAction/sceneId above: this PUT is a delete-all-and-recreate,
-          // so a field missing from the body is a field ERASED on every save.
-          // That is why locking a zone never survived a reload.
-          locked: !!z.locked,
-        })),
-        // C2 FIX (2026-07-03) — do NOT re-send the staleness guard here. The
-        // metadata PUT above already (a) ran assertNotStale against the SAME
-        // expectedUpdatedAt and (b) bumped the row's @updatedAt to a newer
-        // value; re-sending the pre-save timestamp would make the server's
-        // now-newer updatedAt always exceed it, self-409ing EVERY save on this
-        // (destructive delete-all-and-recreate) zones write. The guard only
-        // needs to fire ONCE, at the first PUT — a genuine concurrent edit is
-        // caught there BEFORE this write ever runs, so nothing is unprotected.
-        // 2026-09-13 (Codex T10): …except in the window BETWEEN the two writes.
-        // The metadata PUT returns the row's NEW updatedAt; guarding the zones
-        // write with that value cannot self-409 (it is what the server holds)
-        // and turns another tab's write landing in between into a 409 instead
-        // of a silent interleave. Falls back to unguarded if it is absent.
-        expectedUpdatedAt: typeof (metaResult as any)?.updatedAt === 'string' ? (metaResult as any).updatedAt : undefined,
-      });
+      };
+      const zones = state.zones.map((z, i) => ({
+        name: z.name,
+        widgetType: z.widgetType,
+        x: Math.round(z.x * 100) / 100,
+        y: Math.round(z.y * 100) / 100,
+        width: Math.round(z.width * 100) / 100,
+        height: Math.round(z.height * 100) / 100,
+        zIndex: z.zIndex,
+        sortOrder: i,
+        defaultConfig: z.defaultConfig,
+        // Phase D1 + D2.5 — persist the touch action + scene
+        // assignment along with the zone geometry. Without these
+        // fields in the body the API atomic-replace silently
+        // wiped them on every save — a regression that pre-shipped
+        // the multi-scene model.
+        touchAction: z.touchAction ?? null,
+        sceneId: z.sceneId ?? null,
+        // M0-7 (2026-09-12) — persist the lock. Same class of omission as
+        // touchAction/sceneId above: the layout write is a delete-all-and-
+        // recreate, so a field missing from the body is a field ERASED on every
+        // save. That is why locking a zone never survived a reload.
+        locked: !!z.locked,
+      }));
+      // 2026-12-12 (owner-reported) — settings and layout in ONE request, one
+      // transaction, one revision, guarded at commit. A failure writes nothing,
+      // so "Try again" re-sends the same baseline safely, and there is no
+      // half-saved template for a second editor to open into.
+      let result: any;
+      let saved = false;
+      if (!documentRouteMissingRef.current) {
+        try {
+          result = await saveDocumentApi.mutateAsync({ ...settings, zones, expectedUpdatedAt } as any);
+          saved = true;
+        } catch (err: any) {
+          // An API older than the route (deploy skew): a 404/405 that is not
+          // the template's own "not found". Anything else is this save's answer.
+          const missingRoute = (err?.status === 404 || err?.status === 405) && err?.code !== 'TEMPLATE_NOT_FOUND';
+          if (!missingRoute) throw err;
+          documentRouteMissingRef.current = true;
+        }
+      }
+      if (!saved) {
+        // The two-request save, for an API without the document route.
+        const metaResult: any = await updateTemplate.mutateAsync({ ...settings, expectedUpdatedAt } as any);
+        const settingsAt = typeof metaResult?.updatedAt === 'string' ? metaResult.updatedAt : undefined;
+        if (settingsAt) {
+          // The server now holds THIS session's settings: that revision is the
+          // baseline from here on, so a "Try again" after a failed layout write
+          // is not a conflict with ourselves (owner-reported), and this
+          // session's draft sits on it (a reopen offers it as unsaved work).
+          setServerUpdatedAt(settingsAt);
+          restampSessionDraft(template.id, sessionIdRef.current, settingsAt);
+        }
+        // Guarded with the revision the settings write returned: it cannot
+        // self-409, and another tab's write landing in between is a 409
+        // instead of a silent interleave (Codex T10, 2026-09-13).
+        result = await updateZonesApi.mutateAsync({ id: template.id, zones, expectedUpdatedAt: settingsAt });
+      }
       const editsDuringSave = useBuilderStore.getState().editRev !== revAtStart;
       if (editsDuringSave) {
         // Newer edits exist: the template stays dirty, the draft stays, and a
@@ -665,7 +690,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       const again = saveRequestedRef.current;
       if (again) { saveRequestedRef.current = null; void handleSaveRef.current?.(again); }
     }
-  }, [template.id, updateTemplate, updateZonesApi, markClean, onSaved, setServerUpdatedAt, saveErrorText]);
+  }, [template.id, updateTemplate, updateZonesApi, saveDocumentApi, markClean, onSaved, setServerUpdatedAt, saveErrorText]);
 
   // E3 (CRUSH Wave E, 2026-07-03) — "Put on a screen" from inside the
   // editor. The template ALWAYS has a real server id by the time

@@ -21,6 +21,9 @@ jest.mock('@/hooks/use-api', () => ({
   useTemplateUsageSummary: () => ({ data: undefined }),
   useUpdateTemplate: () => ({ mutateAsync: (...a: unknown[]) => metaMutate(...a) }),
   useUpdateTemplateZones: () => ({ mutateAsync: (...a: unknown[]) => zonesMutate(...a) }),
+  // 2026-12-12 — Save is one request (PUT /templates/:id/document) and it carries
+  // the layout, so it answers through the same mock as the layout write.
+  useSaveTemplateDocument: () => ({ mutateAsync: (...a: unknown[]) => zonesMutate(...a) }),
   useCreateTemplate: () => ({ mutateAsync: jest.fn() }),
   useDeleteTemplate: () => ({ mutateAsync: jest.fn() }),
   useTemplateVersions: () => ({ data: [], isLoading: false }),
@@ -65,10 +68,13 @@ describe('save while editing', () => {
 
     act(() => { fireEvent.keyDown(window, { key: 's', metaKey: true }); });               // save #1 starts
     await flush();
-    expect(metaMutate).toHaveBeenCalledTimes(1);
+    // 2026-12-12 — one request per save (PUT /templates/:id/document), guarded
+    // by the revision the editor loaded. (The two-request path, whose layout
+    // write is guarded by the settings write's revision, is the deploy-skew
+    // fallback: editor-atomic-save.test.tsx.)
+    expect(metaMutate).not.toHaveBeenCalled();
     expect(zonesMutate).toHaveBeenCalledTimes(1);
-    // the zones write is guarded by the updatedAt the metadata write just returned
-    expect((zonesMutate.mock.calls[0][0] as { expectedUpdatedAt?: string }).expectedUpdatedAt).toBe('2026-09-13T00:00:01.000Z');
+    expect((zonesMutate.mock.calls[0][0] as { expectedUpdatedAt?: string }).expectedUpdatedAt).toBe('2026-09-13T00:00:00.000Z');
 
     act(() => { useBuilderStore.getState().updateZone('zone-1', { x: 9 }, true); });    // edit DURING the save
     await act(async () => { releaseFirst({ updatedAt: '2026-09-13T00:00:01.500Z' }); });
@@ -78,6 +84,7 @@ describe('save while editing', () => {
     expect(zonesMutate).toHaveBeenCalledTimes(2);                                        // the follow-up started
     const secondZones = (zonesMutate.mock.calls[1][0] as { zones: Array<{ x: number }> }).zones;
     expect(secondZones[0].x).toBe(9);                                                    // …carrying the newer edit
+    expect((zonesMutate.mock.calls[1][0] as { expectedUpdatedAt?: string }).expectedUpdatedAt).toBe('2026-09-13T00:00:01.500Z'); // …on the first save's revision
     await act(async () => { releaseSecond({ updatedAt: '2026-09-13T00:00:02.000Z' }); });
     await flush();
     expect(useBuilderStore.getState().isDirty).toBe(false);                              // the follow-up cleaned up

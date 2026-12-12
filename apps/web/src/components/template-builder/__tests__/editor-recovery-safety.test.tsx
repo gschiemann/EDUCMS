@@ -40,6 +40,9 @@ jest.mock('@/hooks/use-api', () => ({
   useTemplateUsageSummary: () => ({ data: undefined }),
   useUpdateTemplate: (o: unknown) => { hookOptions.update = o; return { mutateAsync: (...a: unknown[]) => metaMutate(...a) }; },
   useUpdateTemplateZones: (o: unknown) => { hookOptions.zones = o; return { mutateAsync: (...a: unknown[]) => zonesMutate(...a) }; },
+  // 2026-12-12 — Save is one request (PUT /templates/:id/document) and it carries
+  // the layout, so it answers through the same mock as the layout write.
+  useSaveTemplateDocument: (o: unknown) => { hookOptions.document = o; return { mutateAsync: (...a: unknown[]) => zonesMutate(...a) }; },
   useCreateTemplate: (o: unknown) => { hookOptions.create = o; return { mutateAsync: (...a: unknown[]) => createMutate(...a) }; },
   useDeleteTemplate: () => ({ mutateAsync: (...a: unknown[]) => deleteMutate(...a) }),
   useTemplateVersions: () => ({ data: versions, isLoading: false, isError: false }),
@@ -195,7 +198,7 @@ describe('B16 — restoring a version over unsaved edits', () => {
 
   it('"save, then restore" with a save that fails restores nothing', async () => {
     appChooseMock.mockResolvedValue('confirm');
-    metaMutate.mockRejectedValue(new Error('offline'));
+    zonesMutate.mockRejectedValue(new Error('offline')); // the save request (one since 2026-12-12)
     openWithUnsavedText();
     await openHistoryAndRestore();
     expect(restoreMutate).not.toHaveBeenCalled();

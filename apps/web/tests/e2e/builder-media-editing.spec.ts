@@ -53,6 +53,12 @@ async function openEditor(page: Page, portrait = false, initialZones?: TestZone[
   await page.route(/(?:http:\/\/api\.invalid\/|\/api\/v1\/)/, route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
     const endpoint = new URL(route.request().url()).pathname.replace('/api/v1', '');
+    // Save is one request since 2026-12-12 (…/document: settings + layout); …/zones is the older-API fallback.
+    if (endpoint === '/templates/media-editor/document' && route.request().method() === 'PUT') {
+      const { zones, ...settings } = route.request().postDataJSON();
+      template = { ...template, ...settings, zones: zones.map((z: TestZone, i: number) => ({ ...z, id: `saved-${i}` })) };
+      return json(route, template);
+    }
     if (endpoint === '/templates/media-editor/zones' && route.request().method() === 'PUT') {
       template = { ...template, zones: route.request().postDataJSON().zones.map((z: TestZone, i: number) => ({ ...z, id: `saved-${i}` })) };
       return json(route, template);

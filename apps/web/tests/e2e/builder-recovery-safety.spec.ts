@@ -88,7 +88,9 @@ async function mockApi(context: BrowserContext, server: Server) {
     });
     await context.route(`**/templates/${id}/**`, (route) => okJson(route, template(server, id)));
     await context.route(`**/templates/${id}/scenes`, (route) => okJson(route, []));
-    await context.route(`**/templates/${id}/zones`, (route) => {
+    // Save is one request since 2026-12-12 (PUT …/document, carrying the layout);
+    // the layout-only PUT is the fallback for an older API. Same answer for both.
+    await context.route(`**/templates/${id}/{zones,document}`, (route) => {
       if (route.request().method() !== 'PUT') return okJson(route, []);
       const body = JSON.parse(route.request().postData() || '{}') as { zones: ZoneRow[] };
       server.zonePuts.push({ id, zones: body.zones });

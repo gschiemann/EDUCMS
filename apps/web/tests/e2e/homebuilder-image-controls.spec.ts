@@ -75,7 +75,8 @@ async function openBuilder(page: Page, portrait = false) {
       "/api/v1",
       "",
     );
-    if (endpoint === "/templates/homebuilder-board/zones" && route.request().method() === "PUT") {
+    // Save is one request since 2026-12-12 (…/document, carrying the layout); …/zones is the older-API fallback.
+    if ((endpoint === "/templates/homebuilder-board/zones" || endpoint === "/templates/homebuilder-board/document") && route.request().method() === "PUT") {
       const payload = route.request().postDataJSON();
       savedConfig = payload.zones[0].defaultConfig;
       return json(route, currentTemplate());
@@ -261,7 +262,7 @@ for (const portrait of [false, true]) {
     await expect(caption).not.toBeVisible();
     await expect(frame.locator('.stage')).toHaveCount(1);
     await expect(frame.locator('[data-field="tour.title"]')).toBeVisible();
-    const saving = page.waitForRequest(r => r.url().endsWith('/templates/homebuilder-board/zones') && r.method() === 'PUT');
+    const saving = page.waitForRequest(r => /\/templates\/homebuilder-board\/(zones|document)$/.test(r.url()) && r.method() === 'PUT');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     const payload = (await saving).postDataJSON();
     expect(payload.zones).toHaveLength(1);

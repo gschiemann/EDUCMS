@@ -95,7 +95,9 @@ async function openBuilder(page: Page, opts: { isSystem: boolean; refuseZones?: 
     });
     await page.route(`**/templates/${id}/**`, (route) => okJson(route, template(id, isSystem)));
     await page.route(`**/templates/${id}/scenes`, (route) => okJson(route, []));
-    await page.route(`**/templates/${id}/zones`, (route) => {
+    // Save is one request since 2026-12-12 (PUT …/document, carrying the layout);
+    // the layout-only PUT is the fallback for an older API. Same answer for both.
+    await page.route(`**/templates/${id}/{zones,document}`, (route) => {
       if (route.request().method() !== 'PUT') return okJson(route, []);
       const body = JSON.parse(route.request().postData() || '{}') as { zones: ZoneBody[] };
       mock.zonePuts.push(body.zones);

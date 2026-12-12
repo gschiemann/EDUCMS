@@ -2399,6 +2399,27 @@ export function useUpdateTemplateZones(opts: { suppressGlobalError?: boolean } =
 }
 
 /**
+ * 2026-12-12 — the editor's whole Save in ONE request: the settings of
+ * useUpdateTemplate plus the complete layout of useUpdateTemplateZones, written
+ * by the API in one transaction under one new revision (PUT
+ * /templates/:id/document). `expectedUpdatedAt` is checked at commit; omit it
+ * for the explicit "Overwrite".
+ */
+export function useSaveTemplateDocument(opts: { suppressGlobalError?: boolean } = {}) {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: opts.suppressGlobalError ? { suppressGlobalError: true } : undefined,
+    mutationFn: ({ id, ...doc }: Parameters<ReturnType<typeof useUpdateTemplate>['mutateAsync']>[0] & {
+      zones: Parameters<ReturnType<typeof useUpdateTemplateZones>['mutateAsync']>[0]['zones'];
+    }) => apiFetch(`/templates/${id}/document`, { method: 'PUT', body: JSON.stringify(doc) }),
+    onSuccess: (_, vars) => {
+      qc.invalidateQueries({ queryKey: ['templates', vars.id] });
+      qc.invalidateQueries({ queryKey: ['templates'] });
+    },
+  });
+}
+
+/**
  * C3 (Wave C, 2026-07-02) — version-history list for the builder's
  * History affordance. Light payload only (id/createdAt/byUser) — see
  * the controller's listVersions doc comment for why the full zones/

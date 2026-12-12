@@ -35,6 +35,7 @@ jest.mock('@/hooks/use-api', () => ({
   useTemplateUsageSummary: () => ({ data: undefined }),
   useUpdateTemplate: () => ({ mutateAsync: jest.fn() }),
   useUpdateTemplateZones: () => ({ mutateAsync: jest.fn() }),
+  useSaveTemplateDocument: () => ({ mutateAsync: jest.fn() }),
   useCreateTemplate: () => ({ mutateAsync: jest.fn() }),
   useDeleteTemplate: () => ({ mutateAsync: jest.fn() }),
   useTemplateVersions: () => ({ data: undefined, isLoading: false }),

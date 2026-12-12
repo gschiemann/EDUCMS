@@ -132,7 +132,14 @@ async function mockApi(page: Page, s: Server) {
       Object.assign(s.template, patch, { updatedAt: new Date().toISOString() });
       return json(route, detail(s));
     }
-    if (path === `/templates/${TPL}/zones` && method === 'PUT') {
+    // Save is one request since 2026-12-12 (…/document: settings + layout); …/zones is the older-API fallback.
+    const isDocument = path === `/templates/${TPL}/document` && method === 'PUT';
+    if (isDocument) {
+      const { expectedUpdatedAt: _ignored, id: _id, zones: _zones, ...patch } = body();
+      s.calls.metaSaves.push(patch);
+      Object.assign(s.template, patch);
+    }
+    if ((path === `/templates/${TPL}/zones` && method === 'PUT') || isDocument) {
       // Delete-all-and-recreate, like the server: every save hands out new ids.
       s.calls.zoneSaves += 1;
       s.zones = (body().zones || []).map((z: any, i: number) => ({

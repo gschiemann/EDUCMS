@@ -219,6 +219,18 @@ export function markDraftPassedOver(key: string, now: number = Date.now()): void
   if (draft) put(key, { ...draft, passedOverAt: now });
 }
 
+/**
+ * This session's own write moved the saved copy (the settings half of a
+ * two-request save landed, the layout half has not): its draft now sits on
+ * that revision, so a reopen offers it as unsaved work on the saved copy, not
+ * as work someone else's save overtook.
+ */
+export function restampSessionDraft(templateId: string, sessionId: string, baseUpdatedAt: string): void {
+  const key = sessionDraftKey(templateId, sessionId);
+  const draft = readDraftByKey(key);
+  if (draft) put(key, { ...draft, baseUpdatedAt });
+}
+
 /** A save (or an explicit discard) clears ITS OWN session's draft, and only that. */
 export function clearSessionDraft(templateId: string, sessionId: string): void {
   removeDraftByKey(sessionDraftKey(templateId, sessionId));

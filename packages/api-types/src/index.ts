@@ -1057,6 +1057,17 @@ export const TemplateReplaceZonesSchema = z
   .passthrough();
 export type TemplateReplaceZonesInput = z.infer<typeof TemplateReplaceZonesSchema>;
 
+// 2026-12-12 — PUT /templates/:id/document: the editor's whole Save in ONE
+// request — the settings of TemplateUpdateSchema plus the complete layout of
+// TemplateReplaceZonesSchema, written in one transaction under one new
+// revision. `expectedUpdatedAt` is checked at commit; omitted = the explicit
+// "Overwrite". A property left out of the settings keeps its stored value,
+// exactly as on PUT /templates/:id (send `description: ''` to clear it).
+export const TemplateDocumentSchema = TemplateUpdateSchema.extend({
+  zones: z.array(TemplateZoneBodySchema).max(500),
+});
+export type TemplateDocumentInput = z.infer<typeof TemplateDocumentSchema>;
+
 
 // Broadcast banner colour + scroll options (2026-11-01).
 export * from './broadcast-banner';
