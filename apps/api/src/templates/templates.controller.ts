@@ -98,6 +98,7 @@ import { HttpCode, NotFoundException, UnprocessableEntityException } from '@nest
 import { playlistEmergencyUse, type EmergencyUseDb } from '../emergency/emergency-content-use';
 import { DesignerJobsService, type DesignerJobStatus, type DesignerJobView } from './designer-jobs/designer-jobs.service';
 import { buildDesignerJobRequest, replayableRequest } from './designer-jobs/designer-job-request';
+import { planTemplateCopy, assertCopyComplete, type TemplateCopyPlan } from './template-copy';
 import { brandKitSnapshot, duplicateBrandKit, patchZoneIdentity, previousBrands, type ZoneIdentityOptions } from '../branding/brand-identity';
 // AI board HISTORY (2026-09-23) — the list of finished batches (GET generate-designer/jobs).
 import { DesignerJobHistoryQuerySchema, type DesignerJobHistoryQuery, type DesignerHistoryPage } from './designer-jobs/designer-job-history';
@@ -110,10 +111,6 @@ import { DesignerJobHistoryQuerySchema, type DesignerJobHistoryQuery, type Desig
 // Shape-validated here; AiService.sanitizeClientDesignerBrief re-validates +
 // truncates server-side too (defense in depth — never trust client shape
 // alone for something that rides straight into the designer prompt).
-/** No pages: a copy that does not carry the source's pages remaps every
- *  in-widget page link to nothing (scene-links.ts). */
-const NO_PAGES: ReadonlyMap<string, string> = new Map();
-
 const DesignerBriefSchema = z.object({
   occasion: z.string().max(400).optional().default(''),
   headline: z.string().max(400).optional().default(''),
@@ -2733,7 +2730,10 @@ export class TemplatesController {
     // ids that must not be cloneable. A tenant-owned row can never match this where.
     let source = await this.prisma.client.template.findFirst({
       where: { id: presetId, isSystem: true },
-      include: { zones: { orderBy: { sortOrder: 'asc' } } },
+      include: {
+        zones: { orderBy: { sortOrder: 'asc' } },
+        scenes: { orderBy: { sortOrder: 'asc' } },
+      },
     });
 
     // Fall back to in-memory presets
@@ -2799,51 +2799,72 @@ export class TemplatesController {
       return mapTemplate(presetResult);
     }
 
-    // Clone from database system template — same fill-blanks rule.
+    // Clone from database system template — same fill-blanks rule. A system
+    // touch kiosk keeps its pages, its taps and its touch settings exactly as
+    // Duplicate does (template-copy.ts): this is "Use this template".
     const dbBrand = await this.getBrandDefaults(req.user.tenantId);
-    const dbPresetResult = await this.prisma.client.template.create({
-      data: {
-        tenantId: req.user.tenantId,
-        name: body.name || `${source.name} (Copy)`,
-        description: source.description,
-        category: source.category,
-        orientation: source.orientation,
-        screenWidth: source.screenWidth,
-        screenHeight: source.screenHeight,
-        bgColor: source.bgColor || dbBrand.surface || null,
-        bgImage: source.bgImage,
-        bgGradient: source.bgGradient,
-        brandKit: dbBrand.brandKit ?? undefined,
-        createdById: req.user.id,
-        zones: {
-          create: source.zones.map((z) => {
-            const cfg = this.applyBrandToZoneConfig(z.defaultConfig, dbBrand, z.widgetType);
-            return {
-              name: z.name,
-              widgetType: z.widgetType,
-              x: z.x,
-              y: z.y,
-              width: z.width,
-              height: z.height,
-              zIndex: z.zIndex,
-              sortOrder: z.sortOrder,
-              defaultConfig: Object.keys(cfg).length ? JSON.stringify(cfg) : null,
-            };
-          }),
-        },
-      },
-      include: { zones: { orderBy: { sortOrder: 'asc' } } },
+    const presetPlan = planTemplateCopy(source as any, (parsed, z) =>
+      this.applyBrandToZoneConfig(parsed, dbBrand, z.widgetType));
+    const dbPresetResult = await this.writeTemplateCopy(req, presetPlan, {
+      tenantId: req.user.tenantId,
+      name: body.name || `${source.name} (Copy)`,
+      description: source.description,
+      category: source.category,
+      orientation: source.orientation,
+      screenWidth: source.screenWidth,
+      screenHeight: source.screenHeight,
+      bgColor: source.bgColor || dbBrand.surface || null,
+      bgImage: source.bgImage,
+      bgGradient: source.bgGradient,
+      brandKit: dbBrand.brandKit ?? undefined,
+      isTouchEnabled: source.isTouchEnabled === true,
+      ...(typeof source.idleResetMs === 'number' ? { idleResetMs: source.idleResetMs } : {}),
+      createdById: req.user.id,
     });
     await this.audit(req, 'TEMPLATE_CREATED', dbPresetResult.id, {
       name: dbPresetResult.name,
       via: 'preset-db',
       presetId,
+      pagesCopied: presetPlan.counts.pages,
+      zonesCopied: presetPlan.counts.zones,
+      pageLinksRemapped: presetPlan.counts.pageLinksRemapped,
+      pageLinksCleared: presetPlan.counts.pageLinksCleared,
     });
     // Return shape preserved verbatim from before the audit change: this
     // branch historically returned the raw Prisma row (defaultConfig as
     // JSON strings), unlike the in-memory branch above which maps. Not
     // touching that to keep this a pure audit addition.
     return dbPresetResult;
+  }
+
+  /**
+   * Writes a planned copy (template-copy.ts): the template, its pages and the
+   * zones on each page in ONE nested create, so a copy is all there or not
+   * there at all. A copy that comes back short is deleted (tenant-scoped) and
+   * the request fails — a half copy is never handed back as the real one.
+   * Returns the raw row with its zones and pages.
+   */
+  private async writeTemplateCopy(req: any, plan: TemplateCopyPlan, data: Record<string, unknown>): Promise<any> {
+    const created: any = await this.prisma.client.template.create({
+      data: {
+        ...data,
+        id: plan.templateId,
+        tenantId: req.user.tenantId,
+        zones: { create: plan.sharedZones },
+        ...(plan.scenes.length > 0 ? { scenes: { create: plan.scenes } } : {}),
+      } as any,
+      include: {
+        zones: { orderBy: { sortOrder: 'asc' } },
+        scenes: { orderBy: { sortOrder: 'asc' } },
+      },
+    });
+    try {
+      assertCopyComplete(plan, created);
+    } catch (err) {
+      await this.prisma.client.template.deleteMany({ where: { id: created.id, tenantId: req.user.tenantId } });
+      throw err;
+    }
+    return created;
   }
 
   // ───────────────────────────────────────────────────────
@@ -2865,7 +2886,11 @@ export class TemplatesController {
         id,
         OR: [{ tenantId: req.user.tenantId }, { isSystem: true }],
       },
-      include: { zones: { orderBy: { sortOrder: 'asc' } } },
+      include: {
+        zones: { orderBy: { sortOrder: 'asc' } },
+        // A touch kiosk's pages: without them the copy is one flat page.
+        scenes: { orderBy: { sortOrder: 'asc' } },
+      },
     });
     if (!source) throw new HttpException({ code: 'TEMPLATE_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
 
@@ -2900,62 +2925,44 @@ export class TemplatesController {
       ? `${source.name} (${screenWidth}×${screenHeight})`
       : `${source.name} (Copy)`;
 
-    const duplicated = await this.prisma.client.template.create({
-      data: {
-        tenantId: req.user.tenantId,
-        name: body.name || defaultName,
-        description: source.description,
-        category: source.category,
-        orientation,
-        screenWidth,
-        screenHeight,
-        bgColor: source.bgColor || brand.surface || null,
-        bgImage: source.bgImage,
-        bgGradient: source.bgGradient,
-        // The source's per-template kit stays; a copy of the organisation
-        // brand becomes the CURRENT one (the blanks just filled are brand B,
-        // not the source's A), with A kept as history for the next rebrand.
-        brandKit: (duplicateBrandKit((source as any).brandKit, brand.brandKit) as any) ?? undefined,
-        // Website Tabs (2026-09-28): a touch kiosk stays a touch kiosk when it
-        // is duplicated ("Use this template" on the Touch Kiosks tab IS a
-        // duplicate). These two were dropped before, so every kiosk preset
-        // opened in the builder as passive signage with its tap actions
-        // hidden behind "enable touch on the template first".
-        isTouchEnabled: source.isTouchEnabled === true,
-        ...(typeof source.idleResetMs === 'number' ? { idleResetMs: source.idleResetMs } : {}),
-        createdById: req.user.id,
-        zones: {
-          create: source.zones.map((z) => {
-            const branded = this.applyBrandToZoneConfig(z.defaultConfig, brand, z.widgetType, { history: sourceHistory });
-            // The copy gets none of the source's pages (nor a zone's own tap),
-            // so a page link kept inside a widget — a Button list row, a
-            // Directory search entry, a Floor map pin — would point at a page
-            // of the SOURCE board. Cleared; the rest of the row stays.
-            const cfg = remapSceneLinksInConfig(branded, NO_PAGES).config as Record<string, unknown>;
-            return {
-              name: z.name,
-              widgetType: z.widgetType,
-              // Zones already stored as %-of-canvas — inherit verbatim.
-              // Widgets handle their own internal pixel scaling via
-              // useScaleToFit so the visual proportions stay correct
-              // even when the new canvas has a different aspect.
-              x: z.x,
-              y: z.y,
-              width: z.width,
-              height: z.height,
-              zIndex: z.zIndex,
-              sortOrder: z.sortOrder,
-              defaultConfig: Object.keys(cfg).length ? JSON.stringify(cfg) : null,
-            };
-          }),
-        },
-      },
-      include: { zones: { orderBy: { sortOrder: 'asc' } } },
+    // Every page, every zone on its own page, every link pointed at the
+    // copy's pages (template-copy.ts). The plan refuses — before anything is
+    // written — a zone it cannot copy faithfully.
+    const plan = planTemplateCopy(source as any, (parsed, z) =>
+      this.applyBrandToZoneConfig(parsed, brand, z.widgetType, { history: sourceHistory }));
+
+    const duplicated = await this.writeTemplateCopy(req, plan, {
+      tenantId: req.user.tenantId,
+      name: body.name || defaultName,
+      description: source.description,
+      category: source.category,
+      orientation,
+      screenWidth,
+      screenHeight,
+      bgColor: source.bgColor || brand.surface || null,
+      bgImage: source.bgImage,
+      bgGradient: source.bgGradient,
+      // The source's per-template kit stays; a copy of the organisation
+      // brand becomes the CURRENT one (the blanks just filled are brand B,
+      // not the source's A), with A kept as history for the next rebrand.
+      brandKit: (duplicateBrandKit((source as any).brandKit, brand.brandKit) as any) ?? undefined,
+      // Website Tabs (2026-09-28): a touch kiosk stays a touch kiosk when it
+      // is duplicated ("Use this template" on the Touch Kiosks tab IS a
+      // duplicate). These two were dropped before, so every kiosk preset
+      // opened in the builder as passive signage with its tap actions
+      // hidden behind "enable touch on the template first".
+      isTouchEnabled: source.isTouchEnabled === true,
+      ...(typeof source.idleResetMs === 'number' ? { idleResetMs: source.idleResetMs } : {}),
+      createdById: req.user.id,
     });
     await this.audit(req, 'TEMPLATE_CREATED', duplicated.id, {
       name: duplicated.name,
       via: 'duplicate',
       sourceId: id,
+      pagesCopied: plan.counts.pages,
+      zonesCopied: plan.counts.zones,
+      pageLinksRemapped: plan.counts.pageLinksRemapped,
+      pageLinksCleared: plan.counts.pageLinksCleared,
     });
     // Return shape preserved verbatim (raw Prisma row, as before).
     return duplicated;
