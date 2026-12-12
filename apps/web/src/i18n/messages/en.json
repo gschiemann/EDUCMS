@@ -6656,6 +6656,7 @@
     "resultFailed": "{count} couldn't be deleted: {message}"
   },
   "builderPanel": {
+    "blankTextHint": "Empty text — click to type",
     "deleteLocked": "Locked — unlock to delete",
     "deleteTextElement": "Delete text element",
     "deleteZone": "Delete (Del)",

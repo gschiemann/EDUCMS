@@ -14,6 +14,8 @@ import { buildQrPayload } from './qr-payload';
 import { GoogleReviewsWidget, type GoogleReviewsConfig } from './GoogleReviewsWidget';
 import { withMeasuredHeight } from './v2/_shared/measured';
 import { useState, useEffect, useRef, useMemo, useCallback, type ReactElement } from 'react';
+import { useTranslations } from 'next-intl';
+import { textWidgetAlignment } from './text-alignment';
 import { OnScreenKeyboard, TouchPressable, TOUCH_MIN_PX } from './OnScreenKeyboard';
 // P1-1 (2026-09-03) — the widget-chunk loader. `useWidgetChunk` is used
 // directly only by VariantDispatch below; every OTHER lazily-loaded widget
@@ -1854,10 +1856,22 @@ export function TextWidget({ config, onConfigChange }: { config: any; onConfigCh
   // director engine sizes text in real px (signage scale), not the legacy
   // /16-em fallback. When sizeMode is 'absolute', honor the px verbatim.
   if (config.sizeMode === 'absolute') return <SignageText config={config} />;
-  const content = config.content || 'Your text here';
+  // Owner-reported bug (2026-12-12): a Text widget the operator deliberately
+  // emptied came back as "Your text here" in the editor, in Preview and on
+  // screens. An explicitly saved string — even '' — is now drawn as saved.
+  // Only a content that was NEVER set (no `content` key: older presets and
+  // zones) keeps the old sample wording, so no other template changes. A new
+  // widget is seeded with its own wording (useBuilderStore seedDefault).
+  const explicitlyBlank = typeof config.content === 'string' && config.content === '';
+  const content = typeof config.content === 'string' ? config.content : (config.content || 'Your text here');
+  // The faint "type here" hint is editor chrome: only when the builder hands
+  // us onConfigChange (never in Preview, a thumbnail or on a screen).
+  const showEditorHint = explicitlyBlank && !!onConfigChange;
   const fontSize = config.fontSize || 24;
   const fontFamily = config.fontFamily;
-  const alignment = config.alignment || 'center';
+  // Owner-reported bug (2026-12-12): one effective alignment for every key
+  // the two alignment controls ever wrote (text-alignment.ts).
+  const alignment = textWidgetAlignment(config);
   const color = config.color || '#1e293b';
   const bgColor = config.bgColor || 'transparent';
   // Inline format toggles — match Canva's universal toolbar.
@@ -1904,10 +1918,28 @@ export function TextWidget({ config, onConfigChange }: { config: any; onConfigCh
           // user presses Enter.
           whiteSpace: 'pre-wrap' as const,
         }}
+        {...(showEditorHint ? { className: 'vos-blank-text-hint' } : {})}
       >
         {content}
       </p>
+      {showEditorHint && <BlankTextEditorHint />}
     </div>
+  );
+}
+
+/**
+ * Editor-only hint for an explicitly blank Text widget: a faint, italic "type
+ * here" drawn with ::before on the EMPTY paragraph, so it is not text content
+ * (inline editing starts from '' and the saved value stays ''), and it
+ * vanishes the moment the operator types. Rendered only when TextWidget has
+ * onConfigChange, i.e. inside the builder — which always has the intl
+ * provider — never in Preview or on a player.
+ */
+function BlankTextEditorHint() {
+  const t = useTranslations('builderPanel');
+  const hint = JSON.stringify(t('blankTextHint'));
+  return (
+    <style>{`.vos-blank-text-hint:empty::before{content:${hint};opacity:0.4;font-style:italic;pointer-events:none}`}</style>
   );
 }
 
