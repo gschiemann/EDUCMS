@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { useRef, useEffect, useState, useCallback } from 'react';
+import { useTranslations } from 'next-intl';
 import { uploadAssetDirect } from '@/lib/direct-upload';
 import { isLibraryImageFile } from '@/lib/upload-accept';
 import { useDroppable } from '@dnd-kit/core';
@@ -11,7 +12,7 @@ import { TEMPLATE_DEFAULT_BG } from '@cms/api-types';
 import { appAlert } from '@/components/ui/app-dialog';
 import { BuilderZone } from './BuilderZone';
 import { SelectionChrome } from './SelectionChrome';
-import { canvasFrameStyle } from './canvas-frame-style';
+import { canvasFrameStyle, type CanvasArea } from './canvas-frame-style';
 import { CANVAS_SCALE_VAR, canvasScale } from './canvas-scale';
 import { healPatternCss } from '@/lib/pattern-css';
 import { snapMove, snapResize } from './snap-engine';
@@ -113,6 +114,32 @@ export const BOTTOM_BAR_CLEARANCE = 84;
  * canvas underneath the pointer at the end of a drag. A real container
  * resize starts a new measurement; taller controls still receive room.
  */
+/**
+ * 2026-12-12 (owner-reported) — the canvas area's free content box (client
+ * size minus padding), so the frame can be fitted on both axes in pixels
+ * (canvas-frame-style.ts `fitFrameSize`). Re-measured whenever the area
+ * resizes — window, side panels, the bottom bar's reserved padding.
+ */
+function useCanvasArea(ref: React.RefObject<HTMLDivElement | null>): CanvasArea | null {
+  const [area, setArea] = useState<CanvasArea | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const cs = window.getComputedStyle(el);
+      const width = el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      const height = el.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+      if (!(width > 0) || !(height > 0)) return;
+      setArea((prev) => (prev && prev.width === width && prev.height === height ? prev : { width, height }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return area;
+}
+
 function useBottomBarClearance(previewMode: boolean): number {
   const [clearance, setClearance] = useState(BOTTOM_BAR_CLEARANCE);
   useEffect(() => {
@@ -607,6 +634,9 @@ export function BuilderCanvas() {
   // through Infinity / NaN. Guard here so the canvas always lays
   // out something sane while the operator is mid-edit.
   const bottomBarClearance = useBottomBarClearance(previewMode);
+  const tCanvas = useTranslations('builderCanvas');
+  const canvasAreaRef = useRef<HTMLDivElement>(null);
+  const canvasArea = useCanvasArea(canvasAreaRef);
 
   const aspectRatio = meta.screenHeight > 0 && Number.isFinite(meta.screenWidth) && Number.isFinite(meta.screenHeight)
     ? meta.screenWidth / meta.screenHeight
@@ -629,6 +659,11 @@ export function BuilderCanvas() {
     if (!captureGesture(e)) return;
     e.preventDefault();
     const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+    // 2026-12-12 (owner-reported) — read the selection FRESH. BuilderZone
+    // starts a body drag from its 4 px threshold listener, which holds the
+    // handler from before its own pointerdown selected the zone; with that
+    // stale list a Shift-drag toggled the just-added zone back out.
+    const selectedIds = useBuilderStore.getState().selectedIds;
     const alreadySelected = selectedIds.includes(zoneId);
 
     // A4 — alt/option-drag peels off a COPY and drags it, leaving the
@@ -658,11 +693,11 @@ export function BuilderCanvas() {
       // Nothing duplicable (all locked) — fall through to normal move.
     }
 
-    if (!alreadySelected && !additive) {
-      select([zoneId]);
-    } else if (additive) {
-      select([zoneId], true);
-    }
+    // A modifier press ADDS an unselected zone; it never removes one here —
+    // a press on a selected zone may be the start of a group drag, and the
+    // click that follows a press without a drag does the toggle-off
+    // (BuilderZone onClick). Toggling here as well removed the zone twice.
+    if (!alreadySelected) select([zoneId], additive);
     beginTransaction();
     const selectionForDrag = alreadySelected ? selectedIds : additive ? Array.from(new Set([...selectedIds, zoneId])) : [zoneId];
     const origs: Record<string, Zone> = {};
@@ -1038,11 +1073,20 @@ export function BuilderCanvas() {
     // the toolbar the operator needs. Reserve the bar's footprint here so
     // the canvas is laid out in the space that is actually free.
     // Preview mode hides the bar, so it gets the height back.
+    //
+    // 2026-12-12 (owner-reported) — no `items-center justify-center` here.
+    // Centring an item that overflows (zoom 150 % on a 1920×1080 design)
+    // pushed its left edge 191 px into the negative overflow, which a scroll
+    // container cannot reach. The frame centres itself with `margin: auto`,
+    // which collapses to 0 when it overflows (canvas-frame-style.ts).
     <div
-      className="flex-1 overflow-auto bg-slate-200 p-4 flex items-center justify-center min-h-0"
+      ref={canvasAreaRef}
+      data-builder-canvas-area="true"
+      className="flex-1 overflow-auto bg-slate-200 p-4 flex min-h-0"
       style={{ paddingBottom: bottomBarClearance || undefined }}>
       <div
         className="shadow-2xl rounded-lg relative"
+        data-builder-canvas-frame="true"
         style={{
           // 2026-05-12 — operator: "the template builder should already
           // be a representation of the final product... when i hit TV
@@ -1070,7 +1114,8 @@ export function BuilderCanvas() {
           // width-driven sizing as before.
           // Sizing lives in canvas-frame-style.ts (unit-tested): fit clamps at
           // zoom ≤ 1, real overflow + scroll above it — "Zoom in" used to be a no-op.
-          ...canvasFrameStyle(aspectRatio, zoom),
+          // 2026-12-12 — fitted on BOTH axes in pixels once the area is measured.
+          ...canvasFrameStyle(aspectRatio, zoom, canvasArea),
         }}
       >
         {/* Per-template brand CSS vars. Widgets that use
@@ -1206,7 +1251,13 @@ export function BuilderCanvas() {
             const selectedZones = zones.filter((z) => selectedIds.includes(z.id));
             if (selectedZones.length < 2) return null;
             const box = boundingBoxOf(selectedZones, { width: meta.screenWidth, height: meta.screenHeight });
-            const GROUP_HANDLES: ResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+            // 2026-12-12 (owner-reported) — a selection that includes a LOCKED
+            // zone cannot be group-resized (the lock protects its geometry and
+            // the gesture refuses a mixed group), so it must not offer handles
+            // that do nothing. The dashed box stays to show the selection, and
+            // a short note says why there are no handles.
+            const anyLocked = selectedZones.some((z) => z.locked);
+            const GROUP_HANDLES: ResizeHandle[] = anyLocked ? [] : ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
             const HANDLE_POS: Record<ResizeHandle, React.CSSProperties> = {
               nw: { top: -6, left: -6, cursor: 'nwse-resize' },
               n:  { top: -6, left: '50%', marginLeft: -6, cursor: 'ns-resize' },
@@ -1217,9 +1268,29 @@ export function BuilderCanvas() {
               sw: { bottom: -6, left: -6, cursor: 'nesw-resize' },
               w:  { top: '50%', left: -6, marginTop: -6, cursor: 'ew-resize' },
             };
+            const lockedNote = anyLocked ? (
+              <div
+                role="note"
+                data-testid="group-resize-locked"
+                className="absolute pointer-events-none px-2 py-1 rounded-md bg-slate-900/85 text-white text-[11px] font-semibold shadow-md"
+                style={{
+                  left: `${box.x}%`,
+                  ...(box.y > 8
+                    ? { bottom: `calc(${100 - box.y}% + 8px)` }
+                    : { top: `calc(${box.y + box.height}% + 8px)` }),
+                  maxWidth: 320,
+                  zIndex: 1002,
+                }}
+              >
+                {tCanvas('groupResizeLocked')}
+              </div>
+            ) : null;
             return (
+              <>
+              {lockedNote}
               <div
                 aria-hidden
+                data-group-selection-box="true"
                 className="absolute pointer-events-none"
                 style={{
                   left: `${box.x}%`,
@@ -1242,6 +1313,7 @@ export function BuilderCanvas() {
                   />
                 ))}
               </div>
+              </>
             );
           })()}
 

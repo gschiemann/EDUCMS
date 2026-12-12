@@ -35,6 +35,7 @@ import { BuilderToolbar } from './BuilderToolbar';
 import { BuilderCanvas } from './BuilderCanvas';
 import { ExternalBoardFieldBridge, deleteSelectedBoardField, nudgeSelectedBoardField } from './ExternalBoardFieldBridge';
 import { designEditingLocked, isTypingTarget } from './builder-shortcuts';
+import { groupNudgeDelta } from './group-nudge';
 import { CanvasContextMenu } from './CanvasContextMenu';
 // WidgetPalette.tsx deleted 2026-05-12 — was imported but never rendered.
 // The widgets-panel tab renders VariantPicker (see line where panel ===
@@ -1088,7 +1089,8 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       if (mod && e.key.toLowerCase() === 'd' && selectedIds.length > 0) {
         e.preventDefault();
         if (useBuilderStore.getState().activeMediaField) return;
-        selectedIds.forEach(id => duplicateZone(id));
+        // One edit for the whole selection: one undo, every copy selected.
+        useBuilderStore.getState().duplicateZones(selectedIds);
         return;
       }
 
@@ -1112,8 +1114,15 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
         if (nudgeSelectedBoardField(dx, dy)) return;
         const state = useBuilderStore.getState();
+        // 2026-12-12 (owner-reported) — move the selection as ONE block: a
+        // single delta, clamped by the group's collective bounds, so relative
+        // offsets survive. Clamping each zone separately at the canvas edge
+        // let the far zone stop while the near one kept going (two 15 %-wide
+        // widgets at 50 % and 85 % ended at 80 % and 85 %).
+        const delta = groupNudgeDelta(state.zones.filter((z) => selectedIds.includes(z.id)), dx, dy);
+        if (!delta) return;
         state.beginTransaction();
-        updateZones(selectedIds, (z) => ({ x: z.x + dx, y: z.y + dy }));
+        updateZones(selectedIds, (z) => ({ x: z.x + delta.dx, y: z.y + delta.dy }));
         state.endTransaction();
         return;
       }

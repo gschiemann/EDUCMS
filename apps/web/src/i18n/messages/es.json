@@ -9803,6 +9803,9 @@
     "triviaThanks": "¡Gracias por responder!",
     "editorAnswerPickRight": "Elige la respuesta correcta"
   },
+  "builderCanvas": {
+    "groupResizeLocked": "No se puede cambiar el tamaño: un elemento seleccionado está bloqueado. Desbloquéalo para cambiar el tamaño del grupo."
+  },
   "builderSave": {
     "notSaved": "Tus cambios no se guardaron.",
     "zoneOverflows": "Un widget sobresale del borde del lienzo. Muévelo o cambia su tamaño para que quepa y vuelve a intentarlo.",

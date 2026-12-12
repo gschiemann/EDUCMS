@@ -9803,6 +9803,9 @@
     "triviaThanks": "Thanks for answering!",
     "editorAnswerPickRight": "Choose the right answer"
   },
+  "builderCanvas": {
+    "groupResizeLocked": "Can't resize: a selected element is locked. Unlock it to resize the group."
+  },
   "builderSave": {
     "notSaved": "Your changes were not saved.",
     "zoneOverflows": "A widget sticks out past the edge of the canvas. Move or resize it so it fits, then try again.",

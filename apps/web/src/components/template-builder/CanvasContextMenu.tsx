@@ -159,7 +159,8 @@ export function CanvasContextMenu({ clipboard, onCopy, onPaste }: Props) {
         <>
           <button type="button" role="menuitem" className={itemCls} onClick={run(() => {
             const state = useBuilderStore.getState();
-            state.selectedIds.forEach((id) => state.duplicateZone(id));
+            // One edit for the whole selection (one undo, copies selected).
+            state.duplicateZones(state.selectedIds);
           })}>
             <CopyPlus className="w-3.5 h-3.5" aria-hidden /> Duplicate <Kbd k="⌘D" />
           </button>

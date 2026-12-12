@@ -326,6 +326,14 @@ interface BuilderState {
    */
   applyLayout(rects: Array<{ x: number; y: number; width: number; height: number }>, defaultWidgetType?: string): void;
   duplicateZone(id: string): string | null;
+  /**
+   * 2026-12-12 (owner-reported) — duplicate every zone in `ids` as ONE edit:
+   * one history entry (one Ctrl+Z restores the originals, one redo brings
+   * every copy back) and the copies become the selection. Ctrl+D used to call
+   * duplicateZone once per selected zone, which took one undo per copy and
+   * left only the last copy selected. Returns the copies' ids in `ids` order.
+   */
+  duplicateZones(ids: string[]): string[];
   removeSelected(): void;
   updateZone(id: string, patch: Partial<Zone>, commit?: boolean): void;
   updateZones(ids: string[], patcher: (z: Zone) => Partial<Zone>, commit?: boolean): void;
@@ -984,10 +992,16 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
   },
 
   duplicateZone: (id) => {
+    const ids = get().duplicateZones([id]);
+    return ids[0] ?? null;
+  },
+
+  duplicateZones: (ids) => {
     const prev = get();
-    const original = prev.zones.find(z => z.id === id);
-    if (!original) return null;
-    const newId = crypto.randomUUID();
+    const originals = ids
+      .map((id) => prev.zones.find((z) => z.id === id))
+      .filter((z): z is Zone => !!z);
+    if (originals.length === 0) return [];
     // A4 — respect an open transaction: alt-drag-duplicate wraps N
     // duplicateZone calls (one per selected zone) in a single
     // beginTransaction so the whole gesture is ONE undo step. Outside a
@@ -996,23 +1010,24 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     const past = prev.activeTransaction
       ? prev.past
       : [...prev.past, snapshot(prev)].slice(-HISTORY_LIMIT);
-    const dup: Zone = clampZone({
+    const copies: Zone[] = originals.map((original, i) => clampZone({
       ...original,
-      id: newId,
+      id: crypto.randomUUID(),
       name: `${original.name} copy`,
       x: original.x + 2,
       y: original.y + 2,
       zIndex: original.zIndex + 1,
-      sortOrder: get().zones.length,
+      sortOrder: prev.zones.length + i,
       // M0-7 (2026-09-12) — the COPY always lands unlocked, even when its
       // source was locked. `...original` used to carry the flag through, which
       // was harmless while the lock enforced nothing; now it would hand the
       // operator a brand-new zone at +2/+2 that refuses to move. Matches what
       // pasteClipboard already does for ⌘V, so ⌘D and ⌘V agree.
       locked: false,
-    });
-    set({ zones: [...get().zones, dup], past, future: [], selectedIds: [newId], isDirty: true });
-    return newId;
+    }));
+    const newIds = copies.map((c) => c.id);
+    set({ zones: [...prev.zones, ...copies], past, future: [], selectedIds: newIds, isDirty: true });
+    return newIds;
   },
 
   // M0-7 (2026-09-12) — a LOCKED zone is not deletable.
