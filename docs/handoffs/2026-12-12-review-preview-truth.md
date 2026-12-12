@@ -12,10 +12,10 @@ spec drives all three through the real builder route.
 
 ## What the player really does with Touch off (read from `app/player/page.tsx`)
 
-- **Rotation** — the "PASSIVE multi-scene auto-advance" effect: when
+- **Rotation** — the "PASSIVE multi-scene auto-advance" effect (as on master d0892f441): when
   `template.isTouchEnabled` is false and there are two or more pages, it sorts the pages by
   `sortOrder`, keeps those with widgets (a zone whose `sceneId` is the page, or — for the page
-  marked `isDefault` only — a shared zone), starts at the default page if it is in that list,
+  marked `isDefault` only — a shared zone; the intended rule drops that exception, see below), starts at the default page if it is in that list,
   otherwise the first in it, and moves on every 8 000 ms in a loop, from its own local counter.
 - **Taps still work.** The zone click handler (`onZoneClick`, which calls
   `dispatchTouchAction`) is attached to every zone with a `touchAction` whatever the Touch
@@ -47,9 +47,9 @@ player change (out of scope here, and a behaviour change operators would notice)
   own counter. The page walk (`PageNav`) is kept apart from the page on the glass, as the
   player keeps `pageNavRef` apart from `currentSceneId`, so a tap and Back behave as on the
   screen. Touch on: unchanged tap-to-test Preview.
-- **What the operator sees (touch off):** "Touch is off: the screen shows each page with
-  widgets for 8 seconds, in order" (or "only this page has widgets, so the screen stays on it" /
-  "no page has widgets yet"), the page name, "Play like the screen" (restarts from the start),
+- **What the operator sees (touch off):** "Touch is off: the screen shows each page that has
+  widgets of its own for 8 seconds, in order" (or "only this page has widgets of its own, so the
+  screen stays on it" / "no page has widgets of its own yet"), the page name, "Play like the screen" (restarts from the start),
   a note "If the screen takes taps, a linked button still opens its page until the next page
   turn.", and an **"Editor only"** page picker whose accessible name says "This is an editor
   control; visitors cannot do this." Picking a page pauses playback ("Paused — play like the
@@ -68,8 +68,15 @@ from master's player in two places the other builder is fixing:
 2. Content change: Preview re-derives the list when the zones or pages change (it restarts
    the rotation); master's player only re-runs on a new template id.
 
-One edge the intended rule leaves open and Preview copies from the player as-is: a page whose
-only widgets are shared ones counts as populated only if it is the page marked as start.
+3. "Populated" (rule confirmed by the player builder): a page with at least one widget of its
+   OWN. Shared every-page widgets alone never qualify — not even for the start page. Master's
+   player still counts shared widgets for the page marked as start; Preview follows the new
+   rule.
+
+The player's rule is moving into a new pure module, `apps/web/src/app/player/pageRotation.ts`
+(`playablePages`, `resolveActivePage`, `nextRotationPage`), which is not on master yet.
+`playbackPages` / `playbackStartIndex` are written to the same rule and should import that
+module once it lands, instead of restating it (a note in `pages.ts` says so).
 
 ## Bug 2 — Review missed pages that only link to each other
 
@@ -130,8 +137,8 @@ Red on master (product code stashed, tests present):
 
 Green on this branch:
 
-- Jest `npx jest src/components/template-builder --maxWorkers=2`: **108 suites, 1032 tests,
-  all passed** (includes the 18 new ones).
+- Jest `npx jest src/components/template-builder --maxWorkers=2`: **108 suites, 1033 tests,
+  all passed** (19 new ones; 1032 before the populated-rule follow-up added one).
 - Browser, one dev server (`next dev -p 3111`, `NEXT_PUBLIC_API_URL=http://api.invalid/api/v1`),
   `playwright.sandbox.config.ts`, `--workers=1 --trace off`:
   - `review-preview-truth.spec.ts`: **Chromium 4/4, WebKit 4/4.**
@@ -162,7 +169,11 @@ How the browsers ran here: Chromium is the pre-installed one, launched through
 `executablePath: '/opt/pw-browsers/chromium'` from a throwaway config (not committed), because
 the repo's Playwright 1.59.1 wants a headless shell that is not installed. WebKit was installed
 with `PLAYWRIGHT_BROWSERS_PATH=<scratch> npx playwright install webkit` plus
-`npx playwright install-deps webkit`.
+`npx playwright install-deps webkit` (done before the Lead asked builders not to install it).
+
+Follow-up commit (the "populated" rule: own widgets only, plus copy): Jest, i18n parity and tsc
+re-run; the browser specs were not re-run after it (the touch-off fixture's pages all have
+widgets of their own, so the spec does not depend on the change).
 
 ## Unverified / not done
 

@@ -464,13 +464,15 @@ export function unreachablePages<S extends PageLike>(
 }
 
 // ── Touch off: the screen plays the pages in turn (2026-12-12) ─────────────
-// Preview's copy of the player's page rotation for a template with touch off
-// (app/player/page.tsx, the "PASSIVE multi-scene auto-advance" effect): pages
-// in sortOrder (a stable sort, as the player sorts the API's list), only the
-// pages with widgets — a widget whose sceneId is the page, or, for the page
-// marked as the start page, a shared widget — 8 s each, looping. It starts on
-// the start page when that page is in the list, otherwise on the first page
-// in it. Keep the two in step.
+// Preview's copy of the player's page rotation for a template with touch off:
+// pages in sortOrder (a stable sort, as the player sorts the API's list), only
+// the "populated" pages — a page with at least one widget of its OWN (shared
+// every-page widgets alone never qualify, the start page included) — 8 s
+// each, looping, starting on the start page when it is populated, otherwise
+// on the first populated page. The player's rule is moving into a pure module,
+// app/player/pageRotation.ts (playablePages, resolveActivePage,
+// nextRotationPage), not on master yet: once it lands, these two functions
+// should import it instead of restating it.
 
 /** How long the player shows each page of a touch-off template. */
 export const PLAYBACK_PAGE_MS = 8000;
@@ -483,7 +485,7 @@ export function playbackPages<S extends PageLike>(
   return (scenes || [])
     .slice()
     .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
-    .filter((s) => zones.some((z) => z.sceneId === s.id || (!!s.isDefault && !z.sceneId)));
+    .filter((s) => zones.some((z) => z.sceneId === s.id));
 }
 
 /** Where in `playbackPages` the rotation starts: the start page when it is

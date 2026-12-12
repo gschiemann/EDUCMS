@@ -145,10 +145,17 @@ describe('playbackPages mirrors the player rotation on a touch-off screen', () =
   const events = scene('events', 'Events', 1);
   const empty = scene('empty', 'Empty', 2);
 
-  it('every page with widgets of its own, in order; the start page also counts shared widgets', () => {
+  it('every page with widgets of its own, in order', () => {
     const zones = [zone('a', 'home'), zone('b', 'events'), zone('shared', null)];
     expect(playbackPages([empty, events, home], zones).map((s) => s.id)).toEqual(['home', 'events']);
     expect(PLAYBACK_PAGE_MS).toBe(8000);
+  });
+
+  it('shared (every-page) widgets alone never make a page populated — the start page included', () => {
+    const zones = [zone('shared', null), zone('b', 'events')];
+    const list = playbackPages([home, events], zones);
+    expect(list.map((s) => s.id)).toEqual(['events']);
+    expect(playbackStartIndex(list, [home, events])).toBe(0);
   });
 
   it('starts on the start page when it is populated', () => {
