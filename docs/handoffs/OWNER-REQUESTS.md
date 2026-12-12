@@ -76,37 +76,46 @@ Verdict reported to the owner: hold a broad launch of the editor until the six d
 
 | Asked | Item | Status |
 |---|---|---|
-| 2026-12-12 | Edits can disappear after the editor says "Saved" | building — `claude/editor-save-integrity` |
-| 2026-12-12 | Pasting a full-width element can break saving | building — `claude/editor-save-integrity` |
-| 2026-12-12 | Ctrl+S does nothing on starter templates | building — `claude/editor-save-integrity` |
-| 2026-12-12 | Duplicating an interactive (touch) template can lose pages and navigation | building — `claude/template-duplicate-pages` |
-| 2026-12-12 | Delete during Preview removes design elements | building — `claude/editor-preview-rotation` |
-| 2026-12-12 | Rotated images can overlap neighbouring text | building — `claude/editor-preview-rotation` |
-| 2026-12-12 | Layers can delete an object on another page you can't see | building — `claude/builder-pages-layers` |
-| 2026-12-12 | Paste puts the copy on the source page, not the page you are on | building — `claude/builder-pages-layers` |
-| 2026-12-12 | Bring forward / back spends a step on another page's layer | building — `claude/builder-pages-layers` |
-| 2026-12-12 | Ctrl+S while still typing in a text label doesn't save the text | building — `claude/builder-text-fixes` |
-| 2026-12-12 | Cleared text comes back as "Your text here" in Preview | building — `claude/builder-text-fixes` |
-| 2026-12-12 | Alignment set in the bottom bar and in Properties disagree | building — `claude/builder-text-fixes` |
-| 2026-12-12 | Ctrl+B / I / U / Shift+X do nothing on a selected text widget | building — `claude/builder-text-fixes` |
-| 2026-12-12 | A square (1080×1080) design doesn't fit the canvas at 100% | building — `claude/builder-canvas-selection` |
-| 2026-12-12 | Zooming in clips the canvas's left edge | building — `claude/builder-canvas-selection` |
-| 2026-12-12 | Duplicating two objects needs several undos | building — `claude/builder-canvas-selection` |
-| 2026-12-12 | Shift-click on a second image doesn't add it to the selection | building — `claude/builder-canvas-selection` |
-| 2026-12-12 | Nudging a group collapses the spacing between objects | building — `claude/builder-canvas-selection` |
-| 2026-12-12 | Locked + unlocked selection shows resize handles that do nothing | building — `claude/builder-canvas-selection` |
-| 2026-12-12 | B14 — 12 text fields select the wrong photo when clicked | open — waiting on the field list from the owner's report |
-| 2026-12-12 | B15 — Delete removes content behind an open dialog | building — `claude/builder-overlay-shortcuts` |
-| 2026-12-12 | B16 — Restoring a version silently destroys unsaved edits | building — `claude/editor-recovery-safety` (Fable) |
-| 2026-12-12 | B17 — Draft recovery overwrites newer work with no Undo | building — `claude/editor-recovery-safety` (Fable) |
-| 2026-12-12 | B18 — Saving in one tab erases another tab's recovery draft | building — `claude/editor-recovery-safety` (Fable) |
-| 2026-12-12 | B21 — Retrying a failed copy creates duplicate templates | building — `claude/editor-recovery-safety` (Fable) |
-| 2026-12-12 | B22 — A locked layer can still be moved by Align left in Properties | building — `claude/builder-lock-redo` (Fable) |
+| 2026-12-12 | Edits can disappear after the editor says "Saved" | merged — #454 |
+| 2026-12-12 | Pasting a full-width element can break saving | merged — #454 |
+| 2026-12-12 | Ctrl+S does nothing on starter templates | merged — #454 |
+| 2026-12-12 | Duplicating an interactive (touch) template can lose pages and navigation | merged — #453 (API); different-vendor review owed |
+| 2026-12-12 | Delete during Preview removes design elements | merged — #452 |
+| 2026-12-12 | Rotated images can overlap neighbouring text | merged — #452 |
+| 2026-12-12 | Layers can delete an object on another page you can't see | merged — #457 |
+| 2026-12-12 | Paste puts the copy on the source page, not the page you are on | merged — #457 |
+| 2026-12-12 | Bring forward / back spends a step on another page's layer | merged — #457 |
+| 2026-12-12 | Ctrl+S while still typing in a text label doesn't save the text | merged — #459 |
+| 2026-12-12 | Cleared text comes back as "Your text here" in Preview | merged — #459 (its editor hint broke the Taurus style check; repaired in #465) |
+| 2026-12-12 | Alignment set in the bottom bar and in Properties disagree | merged — #459 |
+| 2026-12-12 | Ctrl+B / I / U / Shift+X do nothing on a selected text widget | merged — #459 |
+| 2026-12-12 | A square (1080×1080) design doesn't fit the canvas at 100% | merged — #458 |
+| 2026-12-12 | Zooming in clips the canvas's left edge | merged — #458 |
+| 2026-12-12 | Duplicating two objects needs several undos | merged — #458 |
+| 2026-12-12 | Shift-click on a second image doesn't add it to the selection | merged — #458 |
+| 2026-12-12 | Nudging a group collapses the spacing between objects | merged — #458 |
+| 2026-12-12 | Locked + unlocked selection shows resize handles that do nothing | merged — #458 |
+| 2026-12-12 | B14 — 12 text fields select the wrong photo when clicked | building — `claude/board-text-click-target` (a sweep of every board's text fields, since the field list was never published) |
+| 2026-12-12 | B15 — Delete removes content behind an open dialog (and B20 — Escape cancels a drag in progress) | merged — #462 |
+| 2026-12-12 | B16 — Restoring a version silently destroys unsaved edits | built and reviewed — #466, not merged yet: the bundle-size check failed, being split |
+| 2026-12-12 | B17 — Draft recovery overwrites newer work with no Undo | built and reviewed — #466, not merged yet: the bundle-size check failed, being split |
+| 2026-12-12 | B18 — Saving in one tab erases another tab's recovery draft | built and reviewed — #466, not merged yet: the bundle-size check failed, being split |
+| 2026-12-12 | B21 — Retrying a failed copy creates duplicate templates | built and reviewed — #466, not merged yet: the bundle-size check failed, being split; different-vendor review of the copy idempotency (API) owed |
+| 2026-12-12 | B22 — A locked layer can still be moved by Align left in Properties | built and reviewed — `claude/builder-lock-redo`, goes up right after #466 |
 | 2026-12-12 | B23 — Image alt text never reaches the image (canvas, Preview, player) | building — `claude/builder-a11y-touch` |
-| 2026-12-12 | B24 — Clicking a text field without typing wipes Redo | building — `claude/builder-lock-redo` (Fable) |
-| 2026-12-12 | B25 — Text that overflows its box saves with no warning; offer fit/resize | open — next after B14 |
+| 2026-12-12 | B24 — Clicking a text field without typing wipes Redo | built and reviewed — `claude/builder-lock-redo`, goes up right after #466 |
+| 2026-12-12 | B25 — Text that overflows its box saves with no warning; offer fit/resize | open — not started |
 | 2026-12-12 | B26 — Keyboard focus on a canvas object is invisible | building — `claude/builder-a11y-touch` |
 | 2026-12-12 | B27 — Dragging on a tablet (touch) does nothing | building — `claude/builder-a11y-touch`; real iPad/Android owed |
+| 2026-12-12 | B28 — Opening a template while someone else's save is half-way can silently undo their change (two editors, different text boxes) | open — reproduce first; the lasting fix is the one-document save, which waits on the owner's go |
+| 2026-12-12 | B29 — Restoring a draft after a save conflict lets the next ordinary Save overwrite the other person's work | open — reproduce against #466 first (it records each draft's base revision) |
+| 2026-12-12 | B30 — A save that half-fails (settings saved, layout refused) hides the still-valid draft on reopen | open — reproduce against #466 first |
+| 2026-12-12 | B31 — Try again after a half-failed save wrongly reports a competing editor | open — reproduce first |
+| 2026-12-12 | B32 — A slow "Reload theirs" replaces edits made after the click, with no Undo | open — reproduce first |
+| 2026-12-12 | B33 — Edits made while a copy is being saved (starter or Save as copy) are missing from the copy | open — reproduce first |
+| 2026-12-12 | B34 — Text still being typed on the canvas has no draft and no reload warning | open — reproduce first |
+| 2026-12-12 | B35 — Clearing a template's description does not save | open — reproduce first |
+| 2026-12-12 | The browser end-to-end suite has been red on every editor pull request since the first fixes (found in review) | building — `claude/e2e-suite-repair`: every failing test classified and repaired, none skipped |
 | 2026-12-12 | Group / ungroup objects (Ctrl+G) like Canva and Adobe Express | open — roadmap |
 | 2026-12-12 | Drag-to-reposition image cropping | open — after the six fixes |
 | 2026-12-12 | Collaborative editing and comments | open — after the six fixes |
@@ -121,6 +130,9 @@ Verdict reported to the owner: hold a broad launch of the editor until the six d
 - Bench drill for the folded-poster canvas once it lands (alert on both faces).
 - Different-vendor review of the sign-in change, the trust-code acknowledgement and the alert-adjacent touch change.
 - Earlier decisions still open: alert-rule changes, Houston schedule, photo booth and visitor sign-in, `CUSTOMER_ALERT_EMAILS_MODE`, hardware qualification.
+- The owner's go for the one-document save (settings and layout committed as one revision) and for version history — the lasting fix for B28 and B31 depends on the first; it is consequential (API contract) and needs a different-vendor review.
+- The web bundle is at both of its size ceilings (largest download and total). Editor fixes are being split into on-demand pieces to stay under; if a fix cannot fit, raising the ceiling is the owner's decision.
+- Staging-database and physical-player verification of the editor fixes (two real sessions against the target database; output on real screens).
 
 ## For the next session
 
