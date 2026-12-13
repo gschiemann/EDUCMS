@@ -144,6 +144,10 @@ test.describe('template editor — Preview and Review tell the truth', () => {
     await preview.getByText('To events', { exact: true }).click();
     await expect(preview.getByText('Concert', { exact: true })).toBeVisible();
     await expect(preview.locator('[data-preview-page-name]')).toHaveText('Events');
+    // As on the player, the next turn continues from the page on the glass:
+    // after Events comes Home.
+    await expect(preview.getByText('Admission', { exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(preview.locator('[data-preview-page-name]')).toHaveText('Home');
   });
 
   test('touch on: Review flags pages that only link to each other', async ({ page }) => {

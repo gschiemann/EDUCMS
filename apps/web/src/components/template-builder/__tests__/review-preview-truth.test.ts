@@ -1,19 +1,15 @@
 /**
  * Three owner-reported bugs in the template editor (2026-12-12).
  *
- * 1. Preview did not match a touch-off screen: the player rotates through the
- *    populated pages on a timer, Preview stayed on the start page.
- *    `playbackPages` / `playbackStartIndex` are Preview's copy of the player's
- *    page rotation (app/player/page.tsx, the "PASSIVE multi-scene auto-advance"
- *    effect).
+ * 1. Preview did not match a touch-off screen — tested against the modal in
+ *    preview-follows-player-rotation.test.tsx (Preview uses the player's
+ *    app/player/pageRotation.ts).
  * 2. Review missed pages that only link to each other: a link counted even
  *    when the page it sits on cannot be reached from the start page.
  * 3. A Button list row that opens nothing got no warning.
  */
 import { computeSuggestions } from '../suggestions';
-import {
-  PLAYBACK_PAGE_MS, playbackPages, playbackStartIndex, reachablePageIds, unreachablePages, zonesAfterPageDelete,
-} from '../pages';
+import { reachablePageIds, unreachablePages, zonesAfterPageDelete } from '../pages';
 import type { TemplateScene, Zone } from '../types';
 
 const scene = (id: string, name: string, sortOrder: number, isDefault = false): TemplateScene =>
@@ -119,6 +115,12 @@ describe('Review names a Button list row that opens nothing', () => {
       .not.toContain('norow:menu:1');
   });
 
+  it('a row with a page AND marked "Just a label" is a link: it reaches its page and is not flagged', () => {
+    const out = ids([menu([{ label: 'See music', goToPage: 'events', labelOnly: true }]), back], pages);
+    expect(out).not.toContain('norow:menu:0');
+    expect(out.filter((i) => i.startsWith('unreachable:'))).toEqual([]);
+  });
+
   it('a row with any other saved action (a web page) is never flagged', () => {
     expect(ids([menu([{ label: 'Site', action: { type: 'url', target: 'https://example.org' } }]), back], pages))
       .not.toContain('norow:menu:0');
@@ -136,44 +138,5 @@ describe('Review names a Button list row that opens nothing', () => {
     expect(out).toContain('deadrow:menu:0');
     expect(out).toContain('norow:menu:1');
     expect(out).not.toContain('norow:menu:0');
-  });
-});
-
-// ── 1. The touch-off rotation Preview plays ────────────────────────────────
-describe('playbackPages mirrors the player rotation on a touch-off screen', () => {
-  const home = scene('home', 'Home', 0, true);
-  const events = scene('events', 'Events', 1);
-  const empty = scene('empty', 'Empty', 2);
-
-  it('every page with widgets of its own, in order', () => {
-    const zones = [zone('a', 'home'), zone('b', 'events'), zone('shared', null)];
-    expect(playbackPages([empty, events, home], zones).map((s) => s.id)).toEqual(['home', 'events']);
-    expect(PLAYBACK_PAGE_MS).toBe(8000);
-  });
-
-  it('shared (every-page) widgets alone never make a page populated — the start page included', () => {
-    const zones = [zone('shared', null), zone('b', 'events')];
-    const list = playbackPages([home, events], zones);
-    expect(list.map((s) => s.id)).toEqual(['events']);
-    expect(playbackStartIndex(list, [home, events])).toBe(0);
-  });
-
-  it('starts on the start page when it is populated', () => {
-    const list = playbackPages([home, events], [zone('a', 'home'), zone('b', 'events')]);
-    expect(playbackStartIndex(list, [home, events])).toBe(0);
-  });
-
-  it('an empty start page: starts on the first populated page', () => {
-    const list = playbackPages([home, events, empty], [zone('b', 'events'), zone('c', 'empty')]);
-    expect(list.map((s) => s.id)).toEqual(['events', 'empty']);
-    expect(playbackStartIndex(list, [home, events, empty])).toBe(0);
-  });
-
-  it('a populated start page that is not first in order is where it starts', () => {
-    const start = scene('late', 'Late', 5, true);
-    const first = scene('first', 'First', 0);
-    const list = playbackPages([first, start], [zone('a', 'first'), zone('b', 'late')]);
-    expect(list.map((s) => s.id)).toEqual(['first', 'late']);
-    expect(playbackStartIndex(list, [first, start])).toBe(1);
   });
 });

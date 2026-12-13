@@ -462,35 +462,3 @@ export function unreachablePages<S extends PageLike>(
   const reached = reachablePageIds(scenes, zones);
   return scenes.filter((s) => !reached.has(s.id));
 }
-
-// ── Touch off: the screen plays the pages in turn (2026-12-12) ─────────────
-// Preview's copy of the player's page rotation for a template with touch off:
-// pages in sortOrder (a stable sort, as the player sorts the API's list), only
-// the "populated" pages — a page with at least one widget of its OWN (shared
-// every-page widgets alone never qualify, the start page included) — 8 s
-// each, looping, starting on the start page when it is populated, otherwise
-// on the first populated page. The player's rule is moving into a pure module,
-// app/player/pageRotation.ts (playablePages, resolveActivePage,
-// nextRotationPage), not on master yet: once it lands, these two functions
-// should import it instead of restating it.
-
-/** How long the player shows each page of a touch-off template. */
-export const PLAYBACK_PAGE_MS = 8000;
-
-/** The pages a touch-off screen shows, in the order it shows them. */
-export function playbackPages<S extends PageLike>(
-  scenes: readonly S[] | null | undefined,
-  zones: ReadonlyArray<{ sceneId?: string | null }>,
-): S[] {
-  return (scenes || [])
-    .slice()
-    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
-    .filter((s) => zones.some((z) => z.sceneId === s.id));
-}
-
-/** Where in `playbackPages` the rotation starts: the start page when it is
- *  there, otherwise the first. */
-export function playbackStartIndex<S extends PageLike>(pages: readonly S[], scenes: readonly PageLike[] | null | undefined): number {
-  const start = startPage(scenes);
-  return Math.max(0, pages.findIndex((p) => p.id === start?.id));
-}
