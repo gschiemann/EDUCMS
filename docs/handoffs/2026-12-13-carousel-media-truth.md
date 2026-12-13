@@ -92,6 +92,45 @@ Guards: `check-inset-serialization.cjs` OK (0 confirmed landmines); `check-scene
 
 `npx tsc --noEmit -p apps/web`: clean. `pnpm --filter web build`: exit 0. `node apps/web/tools/check-bundle-budget.cjs`: **OK**. Largest chunk = the builder chunk (BuilderShell + PropertiesPanel + MediaInsertPicker), **211,279 bytes gzipped** (zlib level 9, the checker's method), ceiling 207,654 × 1.02 = 211,807. The same chunk on master `f234cadbb`, built in place: **210,991** → this branch adds **+288 bytes**, leaving 528 bytes of headroom (master had 816). The "which photo" dialog lives in its own lazily loaded chunk (`CarouselPhotoChooser.tsx`, `next/dynamic`) for exactly this reason; with it inline the chunk was 211,691 (+700, 116 bytes left). Removing the bar's own `AssetLibraryModal` and the `assetOpen` state offsets part of the rest.
 
+## After merging `origin/master` 9489426e3
+
+One production build of the merged tree: `tsc` clean, build exit 0, `check-bundle-budget` **OK** — largest gzip chunk is still the builder chunk, **211,631 bytes** (ceiling 211,807; master's growth since f234cadbb plus this branch's +288), total chunk bytes **21,312,233** (the checker prints 20.32 MB). i18n parity OK (8995 keys). Jest: 70 suites / 627 tests passed (my related set plus every test file the merge brought in). Browser, production build: `builder-carousel-media` + master's new `review-preview-truth` + `board-text-click-target` — Chromium 16/16, WebKit 16/16. Neighbour specs: Chromium 68 passed / the same 4 failed as on master; WebKit 68 passed / the same 4 failed as on master.
+
+## Carry-over for the PropertiesPanel split / store-boundary batch
+
+Merged with `origin/master` at `9489426e3` (merge commit, no conflicts). My hunks in the four files that batch rewrites, exactly (diff against `9489426e3`):
+
+**`PropertiesPanel.tsx` — none. `BuilderCanvas.tsx` — none.**
+
+**`useBuilderStore.ts` — three hunks:**
+1. Imports, after `import { nameAfterEdit, nameFollowsLabel, nameForNewZone } from './zone-naming';`:
+   ```ts
+   import { withCanonicalCarouselFit } from './carousel-photos';
+   import { CAROUSEL_DEFAULT_FIT } from '../widgets/carousel-fit';
+   ```
+2. `seedDefaultConfig`, a new case just before `case 'MUSIC_PLAYER':`:
+   ```ts
+   // A new carousel states the fit it draws (the shared default), so the
+   // bar and Properties agree with the canvas from the first click.
+   case 'IMAGE_CAROUSEL':    return { fitMode: CAROUSEL_DEFAULT_FIT };
+   ```
+3. `init`, the `zones:` line in the `set({ … })`:
+   ```ts
+   // A carousel's fit is read through the one shared reader as the design
+   // opens, so Properties (which shows `fitMode`) reports what is drawn.
+   zones: zones.map(z => withCanonicalCarouselFit({ ...z })),
+   ```
+   (was `zones: zones.map(z => ({ ...z })),`). It is a load-time read, not an edit to an existing zone, so it should stay outside the new edit boundary: no dirty flag, no undo step (pinned by `carousel-photos.test.tsx`, "opening a design reads each carousel fit…"). The picker's carousel replace calls `st.updateZone(zone.id, { defaultConfig: … }, true)` after its own `locked` check, so it goes through whatever boundary `updateZone` becomes.
+
+**`WidgetRenderer.tsx` — two hunks:**
+1. Import after `import { NativeImageCarousel } from './NativeImageCarousel';`: `import { resolveCarouselFit } from './carousel-fit';`
+2. `ImageCarouselWidget`, the `NativeImageCarousel` config: `fitMode: config.fitMode || 'contain'` → `fitMode: resolveCarouselFit(config)`.
+
+**Couplings the split will touch (not hunks of mine in those files, but they break if missed):**
+- `MediaInsertPicker.tsx` imports `AssetLibraryModal` from `./PropertiesPanel` (unchanged line, pre-existing). When it moves to `AssetLibraryModal.tsx`, update that import.
+- `__tests__/carousel-photos.test.tsx` and the existing `media-insert-hugs-picture.test.tsx` mock `'../PropertiesPanel'` for `AssetLibraryModal`; point the mock at the new module.
+- This branch REMOVED `BuilderShell.tsx`'s own `AssetLibraryModal` import and usage (the carousel bar's private picker, and its `assetOpen` state); the split should not re-add it there.
+
 ## Unverified / left alone
 
 - **On glass:** the player draws through `WidgetRenderer → NativeImageCarousel` (module graph + Jest render of `WidgetPreview live`). No real screen or APK was run.
