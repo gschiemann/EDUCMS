@@ -74,11 +74,17 @@ New:
 |---|---|---|
 | Jest, behavioural blocks (run on master in temporary copies without the new-module imports) | 6 failed, 3 passed (the 3 passes are guards: today's no-fit `contain` and `fitMode` drawing) | — |
 | Jest, the two new suites in full | both fail to load (`Cannot find module '../carousel-fit'` / `'../carousel-photos'`) | 18 / 18 |
-| Jest, 67 existing suites touching these modules | — | 67 suites, 589 tests passed |
+| Jest, every suite that imports these modules (65 existing + the 2 new) | — | 67 suites, 589 tests passed |
 | Chromium e2e | 10 failed / 10 | 10 passed / 10 |
 | WebKit e2e | 10 failed / 10 | 10 passed / 10 |
+| Same spec against the production build (`next start`) | — | Chromium 10/10, WebKit 10/10 |
 
 No existing test was changed, skipped or deleted.
+
+**Neighbouring builder specs** (`builder-media-editing`, `homebuilder-image-controls`, `builder-canvas-selection`, `builder-text-fixes`), production build, both engines: **68 passed, 4 failed** in each engine. The same 4 fail on **master `f234cadbb`** built and served the same way in this container (Chromium and WebKit, 4/4 identical), so they are not caused by this branch:
+- `builder-media-editing.spec.ts:517` adapted portrait directory fills the screen (`fillsScreen` stays false);
+- `homebuilder-image-controls.spec.ts:121` and `:210` ×2 (the board's `[data-imgslot="tour.image"] img` never appears within 20 s).
+Also A/B'd: the `homebuilder-image-controls` failures are identical with master's `_native-image-carousel.js` swapped in. Cause not investigated (out of scope); worth a look by whoever owns those boards.
 
 Guards: `check-inset-serialization.cjs` OK (0 confirmed landmines); `check-scene-css.cjs` OK; no `inset` or flex `gap` added under `widgets/` (the new chooser in `template-builder/` uses Tailwind `gap`; the builder is not Taurus-shipped). ESLint: new files clean; `BuilderShell.tsx` / `useBuilderStore.ts` / `WidgetRenderer.tsx` keep master's pre-existing counts exactly (37e/5w, 2e/0w, 92e/22w).
 
