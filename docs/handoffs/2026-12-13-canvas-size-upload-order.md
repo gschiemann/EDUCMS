@@ -188,3 +188,54 @@ different build and WebKit was absent. Browsers were installed to a scratch
 `PLAYWRIGHT_BROWSERS_PATH` and WebKit's system libraries with
 `npx playwright install-deps webkit`. Dev server:
 `NEXT_PUBLIC_API_URL=http://api.invalid/api/v1 npx next dev -p 3200`.
+
+## Changes made in the Lead's review, at merge (2026-12-13)
+
+Everything above is the builder's record. These points were changed after
+the Lead read the diff and ran the tests; where this section and the text
+above disagree, this section describes what ships.
+
+**1. A zone upload loses only to a later choice of PICTURE.** As built, the
+zone counter advanced whenever a zone's config object was replaced, so setting
+the corner radius, the fit, the opacity or the rotation while a file uploaded
+threw the upload away with the "not applied" notice. The counter now advances
+on a change to the zone's picture keys only (`zone-media-keys.ts`:
+`assetUrl`, `imageUrl`, `logoUrl`, `url`, `photoUrl`), when the zone appears,
+disappears or becomes another widget type, and when a newer replacement
+upload starts. `upload-newest-choice-wins.test.tsx` fails if a drop writes a
+picture key that list does not hold.
+
+**2. A photo dropped on a carousel is an addition.** It takes a token with no
+counter (`beginZoneUpload(id, 'add')`): it is appended to the list as it
+stands when the upload finishes and is dropped only if the carousel is gone,
+or the design was reloaded or replaced. Two drops in a row both land (as
+built, the second cancelled the first).
+
+**3. The moment after the upload.** `assignMediaSource` reads the picture's
+size before applying it. It used to give up silently when the zone's config
+object was no longer the one it started with. It now follows rule 1, keeps
+any other change made in that moment, and answers whether it applied; the
+drop handler shows the "in your media library" notice when it did not.
+
+**4. The number field.** Merged with the held-draft work from the same batch:
+it commits only a typed value that differs from what it showed (this
+branch), and while such a value is held the template counts as unsaved and a
+keyboard save writes it first (`held-text-field.ts`). That exposed a store
+rule that compared only zones and canvas settings to decide "the typing
+ended and nothing else was written": a number field whose write lands
+elsewhere (the touch idle return) would have shown a changed template as
+saved. `endTextInProgress` now decides by the edit revision
+(`number-field-unsaved.test.tsx`).
+
+**5. The toolbar label.** A square canvas reads "Square" (it read
+"Landscape"). The orientation label and the flip control's name come from the
+message files (en, es, zh). The orientation a square is SAVED with is still
+`LANDSCAPE`, unchanged.
+
+**Decisions on the builder's open questions.** The create flow refuses a
+custom size outside 100–15360 px, the same range the editor and Adapt use —
+accepted. A stored size outside the range is kept until a new value is typed.
+
+**Known edge, not handled.** Picking, mid-upload, the very picture an item
+already shows is not seen as a later choice (nothing changes), so the upload
+still replaces it.
