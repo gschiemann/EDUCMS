@@ -318,10 +318,12 @@ interface BuilderState {
    * adding a step: no entry is left that could put a widget on a page that
    * no longer exists, or empty a page the restore just made. Returns whether
    * the history was kept, so the caller can say so where the operator sees it.
+   * `undoBaseline` — the save baseline Undo puts back with the replaced
+   * document (see HistoryEntry.baseline); omitted, Undo leaves it alone.
    */
   replaceDocument(
     doc: { zones: Zone[]; meta?: Partial<BuilderState['meta']>; isTouchEnabled?: boolean; idleResetMs?: number },
-    opts?: { clean?: boolean; serverUpdatedAt?: string | null; scenes?: TemplateScene[] },
+    opts?: { clean?: boolean; serverUpdatedAt?: string | null; scenes?: TemplateScene[]; undoBaseline?: string | null },
   ): { undoable: boolean };
   /**
    * `size` (percent-of-canvas w/h) — App Library smart-placement (world-class
@@ -405,6 +407,16 @@ function withFollowedName(before: Zone, after: Zone): Zone {
   if (after === before) return after;
   const name = nameAfterEdit(before, after);
   return name === after.name ? after : { ...after, name };
+}
+
+/**
+ * Stepping (undo or redo) onto `top`: the save baseline it carries, and the
+ * entry that records the step back. See HistoryEntry.baseline.
+ */
+function stepBaseline(top: HistoryEntry, prev: BuilderState): { patch: Partial<BuilderState>; back: HistoryEntry } {
+  const back = snapshot(prev);
+  if (top.baseline === undefined || prev.serverUpdatedAt !== top.after) return { patch: {}, back };
+  return { patch: { serverUpdatedAt: top.baseline }, back: { ...back, baseline: top.after, after: top.baseline } };
 }
 
 function snapshot(state: Pick<BuilderState, 'zones' | 'meta' | 'isTouchEnabled' | 'idleResetMs'>): HistoryEntry {
@@ -907,6 +919,10 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     }));
     const clean = opts.clean === true;
     const view = prev.activeSceneId;
+    const after = opts.serverUpdatedAt !== undefined ? opts.serverUpdatedAt : prev.serverUpdatedAt;
+    const replaced: HistoryEntry = opts.undoBaseline !== undefined
+      ? { ...snapshot(prev), baseline: opts.undoBaseline, after }
+      : snapshot(prev);
     set({
       zones,
       ...(opts.scenes
@@ -915,7 +931,7 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
       meta: { ...prev.meta, ...(doc.meta ?? {}) },
       isTouchEnabled: doc.isTouchEnabled ?? prev.isTouchEnabled,
       idleResetMs: doc.idleResetMs ?? prev.idleResetMs,
-      past: undoable ? [...prev.past, snapshot(prev)].slice(-HISTORY_LIMIT) : [],
+      past: undoable ? [...prev.past, replaced].slice(-HISTORY_LIMIT) : [],
       future: [],
       selectedIds: [],
       activeFieldName: null,
@@ -1384,7 +1400,9 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     const prev = get();
     const top = prev.past[prev.past.length - 1];
     if (!top) return;
+    const step = stepBaseline(top, prev);
     set({
+      ...step.patch,
       zones: top.zones.map(z => ({ ...z })),
       meta: { ...top.meta },
       // C4 — restore the touch scalars from the snapshot. `??` falls
@@ -1394,7 +1412,7 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
       isTouchEnabled: top.isTouchEnabled ?? prev.isTouchEnabled,
       idleResetMs: top.idleResetMs ?? prev.idleResetMs,
       past: prev.past.slice(0, -1),
-      future: [snapshot(prev), ...prev.future].slice(0, HISTORY_LIMIT),
+      future: [step.back, ...prev.future].slice(0, HISTORY_LIMIT),
       isDirty: true,
       txnOpened: prev.txnOpened, // history navigation is not a transaction's first edit
     });
@@ -1404,12 +1422,14 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     const prev = get();
     const top = prev.future[0];
     if (!top) return;
+    const step = stepBaseline(top, prev);
     set({
+      ...step.patch,
       zones: top.zones.map(z => ({ ...z })),
       meta: { ...top.meta },
       isTouchEnabled: top.isTouchEnabled ?? prev.isTouchEnabled,
       idleResetMs: top.idleResetMs ?? prev.idleResetMs,
-      past: [...prev.past, snapshot(prev)].slice(-HISTORY_LIMIT),
+      past: [...prev.past, step.back].slice(-HISTORY_LIMIT),
       future: prev.future.slice(1),
       isDirty: true,
       txnOpened: prev.txnOpened,

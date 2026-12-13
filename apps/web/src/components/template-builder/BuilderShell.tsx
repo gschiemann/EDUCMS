@@ -84,7 +84,7 @@ import { createAutosaveScheduler, formatDraftAge } from './autosave-draft';
 // they were based on; see draft-sessions.ts.
 import {
   newSessionId, writeSessionDraft, writeKeptCopy, clearSessionDraft, offerableDrafts, readDraftByKey,
-  removeDraftByKey, pruneDrafts, markDraftPassedOver, restampSessionDraft, createTabPresence, type SessionDraft, type DraftOffer, type TabPresence,
+  removeDraftByKey, pruneDrafts, markDraftPassedOver, restampSessionDraft, createTabPresence, saveBaselineFor, type SessionDraft, type DraftOffer, type TabPresence,
 } from './draft-sessions';
 import { newIdempotencyKey } from '@/lib/copy-idempotency';
 // E3 (CRUSH Wave E, 2026-07-03) — "Put on a screen" express lane, shared
@@ -246,6 +246,11 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [restoringVersionId, setRestoringVersionId] = useState<string | null>(null);
   const [restoreError, setRestoreError] = useState<string | null>(null);
+  // "Reload theirs" / Discard: the saved copy is being fetched (the conflict
+  // bar says so and its buttons wait), or the fetch failed (nothing changed).
+  const [reloadingSaved, setReloadingSaved] = useState(false);
+  const reloadingSavedRef = useRef(false);
+  const [reloadFailed, setReloadFailed] = useState(false);
 
   const router = useRouter();
   const routeParams = useParams<{ schoolId: string }>();
@@ -755,6 +760,13 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       });
       if (!ok) return;
     }
+    // 2026-12-12 (owner-reported) — the restored draft carries the revision
+    // it was BASED on as the save baseline. It used to keep the copy just
+    // loaded, so a `diverged` draft's next ordinary Save passed the stale-write
+    // check and replaced the newer saved work unseen; now that Save is refused
+    // and the conflict bar asks (Overwrite, or Reload theirs). Undo puts the
+    // loaded copy's baseline back with the loaded copy.
+    const baseline = saveBaselineFor(draft, before.serverUpdatedAt);
     // 2026-12-13 — the copy may name pages that are gone (deleted, or removed
     // by a version restore) or that were made again under a new id. Nothing is
     // dropped and nothing moves without a word: what goes where is said first.
@@ -783,7 +795,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       meta: draft.meta as Partial<ReturnType<typeof useBuilderStore.getState>['meta']>,
       isTouchEnabled: draft.isTouchEnabled,
       idleResetMs: draft.idleResetMs,
-    });
+    }, baseline === before.serverUpdatedAt ? undefined : { serverUpdatedAt: baseline, undoBaseline: before.serverUpdatedAt });
     // The restored work is this session's unsaved work now: written under this
     // session's key FIRST, then the old entry goes — never a moment with neither.
     const now = useBuilderStore.getState();
@@ -808,18 +820,51 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     setDraftOffers((prev) => prev.filter((o) => o.key !== offer.key));
   }, []);
 
-  // C2 — "Reload theirs": pull the current server row and re-init the
-  // store on it, discarding the operator's local edits (they explicitly
-  // chose this over Overwrite). Uses a raw GET rather than useTemplate's
-  // query object so this file doesn't need to thread a refetch callback
-  // through — same apiFetch this file already imports for save-as's
-  // scene bookkeeping.
-  const handleReloadTheirs = useCallback(async () => {
+  // C2 — "Reload theirs": pull the current server row and adopt it,
+  // replacing the operator's local edits (they explicitly chose this over
+  // Overwrite). Also Discard's second half (`discard: true`).
+  //
+  // 2026-12-12 (owner-reported: a slow reload replaced words typed after the
+  // click, cleared the draft, and Undo did not bring them back) —
+  //   - the bar says the saved copy is loading and its buttons wait;
+  //   - edits made while the request was out are not replaced without asking;
+  //   - the replacement is ONE undo step (replaceDocument, not init), and Undo
+  //     also puts back the save baseline those edits were made on, so the next
+  //     ordinary Save cannot replace the copy just loaded unseen;
+  //   - from the conflict bar, the unsaved work is first kept on this device
+  //     and offered back (Discard means "throw it away": Undo only);
+  //   - this session's draft goes only once that work is held elsewhere;
+  //   - a failed request changes nothing and says so.
+  const handleReloadTheirs = useCallback(async (opts?: { discard?: boolean }) => {
+    if (reloadingSavedRef.current) return;
+    reloadingSavedRef.current = true;
+    setReloadingSaved(true);
+    setReloadFailed(false);
+    const revAtClick = useBuilderStore.getState().editRev;
     try {
       const fresh = await apiFetch<Template>(`/templates/${template.id}`);
-      init({
-        id: fresh.id,
-        isSystem: !!fresh.isSystem,
+      if (useBuilderStore.getState().editRev !== revAtClick) {
+        const ok = await appConfirm({
+          title: tRecovery('reloadEditedTitle'),
+          message: tRecovery('reloadEditedBody'),
+          tone: 'warn',
+          confirmLabel: tRecovery('reloadReplace'),
+          cancelLabel: tRecovery('keepEditing'),
+        });
+        if (!ok) return;
+      }
+      const store = useBuilderStore.getState();
+      const kept = !opts?.discard && store.isDirty
+        ? writeKeptCopy({
+            templateId: template.id, savedAt: Date.now(), zones: store.zones, meta: store.meta,
+            isTouchEnabled: store.isTouchEnabled, idleResetMs: store.idleResetMs,
+            sessionId: sessionIdRef.current, baseUpdatedAt: store.serverUpdatedAt, replacedBy: 'saved-copy',
+            pages: draftPages(store.scenes),
+          })
+        : null;
+      // The saved copy's pages come with it, in the same step (replaceDocument
+      // starts a fresh history if the set of pages changed: see there).
+      store.replaceDocument({
         zones: (fresh.zones || []).map((z) => ({ ...z, locked: !!z.locked })), // M0-7: adopt the server's lock, don't clear it
         meta: {
           name: fresh.name,
@@ -832,18 +877,19 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         },
         isTouchEnabled: !!(fresh as any).isTouchEnabled,
         idleResetMs: (fresh as any).idleResetMs ?? undefined,
-        scenes: fresh.scenes ?? [],
-        updatedAt: fresh.updatedAt ?? null,
-      });
-      clearSessionDraft(template.id, sessionIdRef.current); // they chose the saved copy over this session's edits
+      }, { clean: true, serverUpdatedAt: fresh.updatedAt ?? null, undoBaseline: store.serverUpdatedAt, ...(Array.isArray(fresh.scenes) ? { scenes: fresh.scenes } : {}) });
+      if (kept || opts?.discard || !store.isDirty) clearSessionDraft(template.id, sessionIdRef.current);
+      offersRevRef.current = useBuilderStore.getState().editRev;
+      if (kept) setDraftOffers((prev) => [{ ...kept, standing: 'diverged' as const }, ...prev]);
       setSaveConflict(null);
-    } catch (err) {
-      // Reload failing (network blip) shouldn't lose the conflict
-      // banner — the operator can retry Reload or fall back to
-      // Overwrite. Surface it the same way a save error would.
-      setSaveError(err instanceof Error ? err.message : String(err));
+    } catch {
+      // Nothing was replaced: the canvas, the draft and the conflict bar stay.
+      setReloadFailed(true);
+    } finally {
+      reloadingSavedRef.current = false;
+      setReloadingSaved(false);
     }
-  }, [template.id, init]);
+  }, [template.id, tRecovery]);
 
   // C3 — restore one of the last 5 saved versions. The server snapshots
   // the CURRENT state first (never destructive — see the controller's
@@ -911,6 +957,21 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       const restored = await restoreVersion.mutateAsync({ id: template.id, versionId, expectedUpdatedAt });
       const fresh = restored as unknown as Template;
       const store = useBuilderStore.getState();
+      // 2026-12-12 (owner-reported) — what is kept is what is on the canvas
+      // NOW, including anything typed while the restore was out (the copy
+      // above was taken at the click). A guarded restore that landed proves
+      // nobody saved since that work's base, so the copy is rebased on the
+      // restored revision: restoring it later is plain unsaved work, not a
+      // conflict with this restore. After an Overwrite it keeps its old base.
+      let keptNow = kept;
+      if (store.isDirty) {
+        keptNow = writeKeptCopy({
+          templateId: template.id, savedAt: kept?.draft.savedAt ?? Date.now(), zones: store.zones, meta: store.meta,
+          isTouchEnabled: store.isTouchEnabled, idleResetMs: store.idleResetMs, sessionId: sessionIdRef.current,
+          baseUpdatedAt: opts?.overwrite ? before.serverUpdatedAt : (fresh.updatedAt ?? before.serverUpdatedAt),
+          pages: draftPages(store.scenes),
+        }) ?? kept;
+      }
       // 2026-12-13 — a restore brings the version's PAGES too (it removes the
       // ones the version did not have and makes the ones it did, under new
       // ids). They are adopted in the same step as the widgets, and when the
@@ -934,9 +995,10 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // The restore IS a save server-side, and the canvas now equals it: this
       // session's autosave draft is of a state that is no longer on screen.
       // The copy kept above holds it, and is offered back right here.
-      clearSessionDraft(template.id, sessionIdRef.current);
+      if (keptNow || !store.isDirty) clearSessionDraft(template.id, sessionIdRef.current);
       offersRevRef.current = useBuilderStore.getState().editRev;
-      if (kept) setDraftOffers((prev) => [{ ...kept, standing: 'diverged' as const }, ...prev.filter((o) => o.draft.kind === 'replaced')]);
+      const offer = keptNow;
+      if (offer) setDraftOffers((prev) => [{ ...offer, standing: 'diverged' as const }, ...prev.filter((o) => o.draft.kind === 'replaced' && o.key !== offer.key)]);
       else setDraftOffers((prev) => prev.filter((o) => o.draft.kind === 'replaced'));
       presenceRef.current?.announceSaved();
       setHistoryOpen(false);
@@ -1269,7 +1331,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       cancelLabel: tTouch('keepEditing'),
     });
     if (!ok) return;
-    await handleReloadTheirs();
+    await handleReloadTheirs({ discard: true });
   }, [template.isSystem, onBack, tTouch, handleReloadTheirs]);
 
   // Paste the zone clipboard onto the canvas (+3/+3 offset, one undo
@@ -1775,7 +1837,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
               <RefreshCw className="w-4 h-4 shrink-0 text-indigo-500" aria-hidden />
               <p className="text-xs font-medium text-indigo-900 flex-1 min-w-0">
                 {offer.draft.kind === 'replaced'
-                  ? tRecovery('keptBeforeRestore', { age: ageText(offer.draft.savedAt), count: offer.draft.zones.length })
+                  ? tRecovery(offer.draft.replacedBy === 'saved-copy' ? 'keptBeforeReload' : 'keptBeforeRestore', { age: ageText(offer.draft.savedAt), count: offer.draft.zones.length })
                   : tRecovery('unsavedFromEarlier', { age: ageText(offer.draft.savedAt), count: offer.draft.zones.length })}
                 {' '}
                 {offer.draft.kind !== 'replaced' && offer.standing === 'diverged' && savedCopyAt
@@ -1814,24 +1876,37 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           bar (see handleRestoreVersion); only the verb in the copy
           changes based on which operation was blocked. */}
       {saveConflict && (
-        <div className="shrink-0 flex items-center gap-3 px-4 py-2.5 bg-rose-50 border-b border-rose-200">
+        <div data-testid="save-conflict-bar" className="shrink-0 flex items-center gap-3 px-4 py-2.5 bg-rose-50 border-b border-rose-200">
           <AlertTriangle className="w-4 h-4 shrink-0 text-rose-500" aria-hidden />
           <p className="text-xs font-medium text-rose-900 flex-1 min-w-0">
-            Someone saved this template {formatDraftAge(Date.parse(saveConflict.serverUpdatedAt))} — your {saveConflict.restoreVersionId ? 'Restore' : 'Save'} was blocked so you don&apos;t overwrite their work.
+            {reloadingSaved
+              ? tRecovery('reloadingSaved')
+              : tRecovery(saveConflict.restoreVersionId ? 'conflictRestore' : 'conflictSave', { age: ageText(Date.parse(saveConflict.serverUpdatedAt)) })}
           </p>
           <button
             type="button"
-            onClick={handleReloadTheirs}
-            className="shrink-0 px-3 py-1.5 bg-white border border-rose-200 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-rose-400"
+            onClick={() => void handleReloadTheirs()}
+            disabled={reloadingSaved}
+            className="disabled:opacity-50 shrink-0 px-3 py-1.5 bg-white border border-rose-200 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-rose-400"
           >
-            Reload theirs
+            {tRecovery('conflictReload')}
           </button>
           <button
             type="button"
             onClick={handleOverwrite}
-            className="shrink-0 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-rose-400"
+            disabled={reloadingSaved}
+            className="disabled:opacity-50 shrink-0 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-rose-400"
           >
-            Overwrite
+            {tRecovery('conflictOverwrite')}
+          </button>
+        </div>
+      )}
+
+      {reloadFailed && (
+        <div data-testid="reload-error" role="alert" className="shrink-0 flex items-center gap-3 px-4 py-2 bg-rose-50 border-b border-rose-200">
+          <p className="text-xs font-medium text-rose-900 flex-1 min-w-0">{tRecovery('reloadFailed')}</p>
+          <button type="button" onClick={() => setReloadFailed(false)} className="shrink-0 px-3 py-1.5 bg-white border border-rose-200 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-lg">
+            {tSave('dismiss')}
           </button>
         </div>
       )}

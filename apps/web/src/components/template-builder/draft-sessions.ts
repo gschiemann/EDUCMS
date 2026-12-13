@@ -50,6 +50,9 @@ export interface SessionDraft extends BuilderDraft {
    *  draft written before this field existed. */
   baseUpdatedAt?: string | null;
   kind?: DraftKind;
+  /** For a `replaced` copy: what replaced it — a version restore, or loading
+   *  the saved copy ("Reload theirs"). Absent = a version restore. */
+  replacedBy?: 'version' | 'saved-copy';
   /** The pages the design had when this was written (2026-12-13): a page can
    *  be deleted, or removed and made again under a new id, after the draft
    *  was stored. With the names, applying it can say which page is gone and
@@ -253,6 +256,27 @@ export function draftStanding(draft: SessionDraft, serverUpdatedAt: string | nul
   const serverMs = Date.parse(serverUpdatedAt);
   if (Number.isNaN(serverMs)) return 'current';
   return draft.savedAt > serverMs ? 'diverged' : 'superseded';
+}
+
+/**
+ * The save baseline a restored draft must carry (owner-reported, 2026-12-12):
+ * the revision the draft was BASED on, not the copy just loaded. With the
+ * loaded copy as baseline a `diverged` draft's next ordinary Save passed the
+ * server's stale-write check and replaced the newer saved work unseen; with
+ * the draft's base it is refused, and the conflict bar makes the operator
+ * choose (Overwrite, or Reload theirs).
+ *
+ * `current` → the loaded copy (no conflict). `diverged` with a recorded base →
+ * that base. `diverged` with NO recorded base (a draft from before drafts
+ * recorded one) → its base is unknown, so it is treated as older than the
+ * loaded copy: one millisecond before it, which the server refuses the same
+ * way. Asking once too often is the price; overwriting unseen is not paid.
+ */
+export function saveBaselineFor(draft: SessionDraft, serverUpdatedAt: string | null | undefined): string | null {
+  if (!serverUpdatedAt || draftStanding(draft, serverUpdatedAt) === 'current') return serverUpdatedAt ?? null;
+  if (draft.baseUpdatedAt) return draft.baseUpdatedAt;
+  const ms = Date.parse(serverUpdatedAt);
+  return Number.isNaN(ms) ? serverUpdatedAt : new Date(ms - 1).toISOString();
 }
 
 export interface DraftOffer extends StoredDraft {

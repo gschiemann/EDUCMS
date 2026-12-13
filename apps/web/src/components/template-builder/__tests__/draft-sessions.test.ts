@@ -13,7 +13,7 @@
  */
 import {
   writeSessionDraft, writeKeptCopy, clearSessionDraft, listDrafts, offerableDrafts, draftStanding,
-  pruneDrafts, readDraftByKey, markDraftPassedOver, sessionDraftKey, createTabPresence, DRAFT_MAX_AGE_MS, MAX_DRAFTS_PER_TEMPLATE,
+  pruneDrafts, readDraftByKey, markDraftPassedOver, sessionDraftKey, createTabPresence, saveBaselineFor, DRAFT_MAX_AGE_MS, MAX_DRAFTS_PER_TEMPLATE,
   type SessionDraft,
 } from '../draft-sessions';
 import { createAutosaveScheduler } from '../autosave-draft';
@@ -257,5 +257,21 @@ describe('"this template is open in another tab"', () => {
     const a = createTabPresence('tpl-1', 'tab-a');
     expect(a.others()).toEqual([]);
     expect(() => { a.ping(); a.announceSaved(); a.close(); }).not.toThrow();
+  });
+});
+
+describe('the save baseline a restored draft carries (owner-reported: a restored draft overwrote newer saved work)', () => {
+  it('a draft on the loaded copy keeps the loaded copy as baseline', () => {
+    expect(saveBaselineFor(draft(), SERVER_AT)).toBe(SERVER_AT);
+  });
+  it('a diverged draft carries its own base, so the next Save is refused and asks', () => {
+    expect(saveBaselineFor(draft({ baseUpdatedAt: '2026-12-12T09:00:00.000Z' }), SERVER_AT)).toBe('2026-12-12T09:00:00.000Z');
+  });
+  it('a draft with no recorded base that the clock calls newer: a baseline just older than the loaded copy', () => {
+    const b = saveBaselineFor(draft({ baseUpdatedAt: undefined }), SERVER_AT)!;
+    expect(Date.parse(b)).toBe(serverMs - 1);
+  });
+  it('no known saved copy: nothing to guard against', () => {
+    expect(saveBaselineFor(draft({ baseUpdatedAt: '2026-12-12T09:00:00.000Z' }), null)).toBeNull();
   });
 });
