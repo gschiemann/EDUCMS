@@ -7564,7 +7564,13 @@
     "pageFieldHint": "Move this widget to another page, or share it on every page.",
     "stripLabel": "Pages",
     "openPage": "Open page {name}",
-    "showShared": "Show the shared layer"
+    "showShared": "Show the shared layer",
+    "deleteSaveFirst": "Save your changes first, then delete the page. Deleting acts on the saved template, so an unsaved move could delete a widget you took off this page.",
+    "deleteCountChanged": "Nothing was deleted: the saved page holds {count, plural, one {# saved widget} other {# saved widgets}}, not what this editor shows. Save or discard your changes, then try again.",
+    "restoreMissingTitle": "This version needs pages that were deleted",
+    "restoreMissingBody": "This version was saved before versions kept their pages, and {pages, plural, one {# page it uses was} other {# pages it uses were}} deleted since. Restoring it here would put {widgets, plural, =0 {no widgets} one {# widget} other {# widgets}} on the wrong page and leave {links, plural, =0 {no button links} one {# button link} other {# button links}} going nowhere, so nothing was changed. Restore it as a separate copy instead? The copy gets the missing pages back as “Recovered page” pages, and this template stays exactly as it is.",
+    "restoreAsCopy": "Restore as a copy",
+    "restoreCopyFailed": "Couldn’t make the copy. This template is unchanged. Try again."
   },
   "fleetMap": {
     "unplaced": "Screens without an address",
@@ -10254,5 +10260,10 @@
       "pinX": "Across (0 to 100)",
       "pinY": "Down (0 to 100)"
     }
+  },
+  "templateImport": {
+    "reviewTitle": "Imported — some links need a look",
+    "unresolved": "{count, plural, one {# page link in this file names a page the file does not have and was cleared} other {# page links in this file name a page the file does not have and were cleared}}: {widgets}. Open each one and pick the page again under When tapped → Go to page.",
+    "unknownPage": "{count, plural, one {# widget names a page the file does not have and was put on the start page} other {# widgets name a page the file does not have and were put on the start page}}: {widgets}."
   }
 }
