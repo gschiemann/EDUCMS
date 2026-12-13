@@ -47,8 +47,22 @@ import {
 const WIDGETS = path.resolve(__dirname, '../../../web/src/components/widgets');
 const cache = new Map<string, string>();
 const read = (rel: string): string => {
-  if (!cache.has(rel))
-    cache.set(rel, fs.readFileSync(path.join(WIDGETS, rel), 'utf8'));
+  if (!cache.has(rel)) {
+    let text = fs.readFileSync(path.join(WIDGETS, rel), 'utf8');
+    // A renderer may keep its DEFAULTS in a sibling `<Name>.defaults.ts` that
+    // it imports (the builder reads the defaults without loading the
+    // renderer). Renderer + that sibling are one source for these checks —
+    // only when the renderer really imports it, so a stray defaults file
+    // cannot satisfy a check on its own.
+    const sibling = rel.replace(/\.tsx$/, '.defaults.ts');
+    const base = path.basename(rel).replace(/\.tsx$/, '');
+    const importsSibling = new RegExp(
+      `from\\s+['"]\\./${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.defaults['"]`,
+    ).test(text);
+    if (rel.endsWith('.tsx') && importsSibling && fs.existsSync(path.join(WIDGETS, sibling)))
+      text += `\n${fs.readFileSync(path.join(WIDGETS, sibling), 'utf8')}`;
+    cache.set(rel, text);
+  }
   return cache.get(rel)!;
 };
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
