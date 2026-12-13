@@ -536,3 +536,202 @@ describe('regression guard — "Saved" flips to unsaved the moment something cha
     expect(toolbarModule.showsPutOnScreenCta(toolbar().saveStatus, useBuilderStore.getState().isDirty, Date.now())).toBe(false);
   });
 });
+
+/**
+ * 2026-12-13 — a version restore can change WHICH pages the design has: it
+ * removes the pages the version did not have and makes the ones it did, under
+ * new ids. Pages are saved the moment they change and Undo cannot bring one
+ * back. So such a restore starts a fresh undo history (and says so), and a
+ * kept copy or draft whose widgets sat on a page that is gone is never applied
+ * without saying where they go.
+ */
+describe('a version restore that changes the pages', () => {
+  const HOME = { id: 'home', templateId: 'tpl-1', name: 'Home', sortOrder: 0, isDefault: true };
+  const MENU = { id: 'menu', templateId: 'tpl-1', name: 'Menu', sortOrder: 1, isDefault: false };
+  const title = (text: string) => zoneRow(text, { sceneId: 'home' });
+  const dish = (sceneId: string | null = 'menu') => zoneRow('Soup', { id: 'dish', name: 'Dish', sceneId });
+  const toMenu = (target = 'menu') => zoneRow('Menu', { id: 'btn', name: 'Open menu', widgetType: 'TOUCH_BUTTON', sceneId: 'home', touchAction: { type: 'goto-scene', target } });
+  const kiosk = (zones: unknown[], scenes: unknown[], updatedAt = T0) =>
+    makeTemplate({ zones: zones as Template['zones'], scenes: scenes as Template['scenes'], updatedAt, isTouchEnabled: true } as Partial<Template>);
+  const st = () => useBuilderStore.getState();
+  const zoneById = (id: string) => st().zones.find((z) => z.id === id);
+  const restoreButton = () => within(screen.getByTestId('draft-recovery-bar')).getByRole('button', { name: /^restore$/i });
+  const V1 = '2026-12-12T09:00:00.000Z';
+
+  it('the restore REMOVES a page: Ctrl+Z brings nothing back, and the editor says why', async () => {
+    restoreMutate.mockResolvedValue(kiosk([title('Earlier')], [HOME], V1));
+    render(<BuilderShell template={kiosk([title('Original'), dish(), toMenu()], [HOME, MENU])} onBack={() => {}} onSaved={() => {}} />);
+    await openHistoryAndRestore();
+    expect(st().scenes.map((s) => s.id)).toEqual(['home']);
+    expect(st().zones.map((z) => z.id)).toEqual(['zone-1']);
+    undo();
+    // Not the Menu page's widget on Home, not an unsaved design whose page is gone.
+    expect(st().zones.map((z) => z.id)).toEqual(['zone-1']);
+    expect(canvasText()).toBe('Earlier');
+    expect(st().isDirty).toBe(false);
+    expect(screen.getByTestId('restore-pages-notice')).toHaveTextContent(/undo/i);
+    expect(screen.getByTestId('restore-pages-notice')).toHaveTextContent(/version history/i);
+  });
+
+  it('the restore MAKES a deleted page again: Undo does not empty it, and the editor says why', async () => {
+    const menu2 = { ...MENU, id: 'menu-2' };
+    restoreMutate.mockResolvedValue(kiosk([title('Earlier'), dish('menu-2'), toMenu('menu-2')], [HOME, menu2], V1));
+    render(<BuilderShell template={kiosk([title('Original')], [HOME])} onBack={() => {}} onSaved={() => {}} />);
+    await openHistoryAndRestore();
+    expect(zoneById('dish')?.sceneId).toBe('menu-2');
+    undo();
+    expect(st().zones.map((z) => z.id)).toEqual(['zone-1', 'dish', 'btn']);
+    expect(st().isDirty).toBe(false);
+    expect(screen.getByTestId('restore-pages-notice')).toBeInTheDocument();
+  });
+
+  it('the same pages: the restore is still one undo step and no notice is shown', async () => {
+    restoreMutate.mockResolvedValue(kiosk([title('Earlier'), dish()], [HOME, MENU], V1));
+    render(<BuilderShell template={kiosk([title('Original'), dish()], [HOME, MENU])} onBack={() => {}} onSaved={() => {}} />);
+    await openHistoryAndRestore();
+    expect(canvasText()).toBe('Earlier');
+    undo();
+    expect(canvasText()).toBe('Original');
+    expect(screen.queryByTestId('restore-pages-notice')).toBeNull();
+  });
+
+  it('unsaved edits + a restore that removes a page: the kept copy is not applied until the editor has said where its widgets go', async () => {
+    appChooseMock.mockResolvedValue('alternate'); // restore and keep a copy
+    restoreMutate.mockResolvedValue(kiosk([title('Earlier')], [HOME], V1));
+    render(<BuilderShell template={kiosk([title('Original'), dish(), toMenu()], [HOME, MENU])} onBack={() => {}} onSaved={() => {}} />);
+    type('Not yet saved');
+    await openHistoryAndRestore();
+    expect(st().zones.map((z) => z.id)).toEqual(['zone-1']);
+    expect(screen.getByTestId('restore-pages-notice')).toHaveTextContent(/kept on this device/i);
+
+    // "Keep editing": nothing is applied, the copy is still offered.
+    appConfirmMock.mockResolvedValueOnce(false);
+    await act(async () => { fireEvent.click(restoreButton()); });
+    await flush();
+    expect(appConfirmMock).toHaveBeenCalledTimes(1);
+    const said = String(appConfirmMock.mock.calls[0][0].message);
+    expect(said).toMatch(/1 widget/);
+    expect(said).toMatch(/Menu/);
+    expect(said).toMatch(/1 button link/);
+    expect(st().zones.map((z) => z.id)).toEqual(['zone-1']);
+    expect(canvasText()).toBe('Earlier');
+    expect(storedDraftTexts()).toContain('Not yet saved');
+
+    // Accepted: every widget of the copy is there, none on a page that is gone.
+    appConfirmMock.mockResolvedValueOnce(true);
+    await act(async () => { fireEvent.click(restoreButton()); });
+    await flush();
+    expect(canvasText()).toBe('Not yet saved');
+    expect(st().zones.map((z) => z.id).sort()).toEqual(['btn', 'dish', 'zone-1']);
+    expect(zoneById('dish')?.sceneId ?? null).toBeNull(); // Shared, as the dialog said
+    expect(zoneById('btn')?.touchAction ?? null).toBeNull(); // the link the dialog said would end
+    expect(st().zones.some((z) => z.sceneId === 'menu')).toBe(false);
+    expect(st().isDirty).toBe(true);
+    undo(); // applying the copy is one step back to the restored version
+    expect(st().zones.map((z) => z.id)).toEqual(['zone-1']);
+    expect(canvasText()).toBe('Earlier');
+  });
+
+  it('a draft from an earlier session whose page was removed and made again: its widgets follow the page name, and the editor says so first', async () => {
+    const menu2 = { ...MENU, id: 'menu-2' };
+    window.localStorage.setItem('educms_builder_draft_tpl-1::earlier-session', JSON.stringify({
+      templateId: 'tpl-1', sessionId: 'earlier-session', kind: 'autosave', savedAt: Date.now() - 60_000, baseUpdatedAt: T0,
+      zones: [title('Draft text'), dish(), toMenu()], pages: [{ id: 'home', name: 'Home' }, { id: 'menu', name: 'Menu' }],
+      meta: { name: 'Lobby board', description: '', screenWidth: 1920, screenHeight: 1080, bgColor: '#ffffff', bgGradient: '', bgImage: '' },
+      isTouchEnabled: true, idleResetMs: 60000,
+    }));
+    appConfirmMock.mockResolvedValue(true);
+    render(<BuilderShell template={kiosk([title('Saved')], [HOME, menu2], V1)} onBack={() => {}} onSaved={() => {}} />);
+    await act(async () => { fireEvent.click(restoreButton()); });
+    await flush();
+    expect(appConfirmMock).toHaveBeenCalledTimes(1);
+    expect(String(appConfirmMock.mock.calls[0][0].message)).toMatch(/Menu/);
+    expect(zoneById('dish')?.sceneId).toBe('menu-2');
+    expect((zoneById('btn')?.touchAction as { target?: string } | null)?.target).toBe('menu-2');
+  });
+
+  it('a draft whose pages all still exist is applied without that question', async () => {
+    window.localStorage.setItem('educms_builder_draft_tpl-1::earlier-session', JSON.stringify({
+      templateId: 'tpl-1', sessionId: 'earlier-session', kind: 'autosave', savedAt: Date.now() - 60_000, baseUpdatedAt: T0,
+      zones: [title('Draft text'), dish()], pages: [{ id: 'home', name: 'Home' }, { id: 'menu', name: 'Menu' }],
+      meta: { name: 'Lobby board', description: '', screenWidth: 1920, screenHeight: 1080, bgColor: '#ffffff', bgGradient: '', bgImage: '' },
+      isTouchEnabled: true, idleResetMs: 60000,
+    }));
+    render(<BuilderShell template={kiosk([title('Saved'), dish()], [HOME, MENU])} onBack={() => {}} onSaved={() => {}} />);
+    await act(async () => { fireEvent.click(restoreButton()); });
+    await flush();
+    expect(appConfirmMock).not.toHaveBeenCalled();
+    expect(zoneById('dish')?.sceneId).toBe('menu');
+  });
+
+  it('drafts record the pages they were made on', () => {
+    render(<BuilderShell template={kiosk([title('Original'), dish()], [HOME, MENU])} onBack={() => {}} onSaved={() => {}} />);
+    type('Not yet saved');
+    waitForLocalAutosave();
+    const key = Object.keys(window.localStorage).find((k) => k.startsWith('educms_builder_draft_tpl-1::')) as string;
+    expect(JSON.parse(window.localStorage.getItem(key) || '{}').pages).toEqual([{ id: 'home', name: 'Home' }, { id: 'menu', name: 'Menu' }]);
+  });
+});
+
+describe('a version that needs deleted pages, restored as a copy, with unsaved edits open', () => {
+  const pagesMissing = () => Object.assign(new Error('pages missing'), {
+    status: 409, code: 'TEMPLATE_VERSION_PAGES_MISSING', body: { impact: { missingPages: 1, widgetsOnMissingPages: 2, linksToMissingPages: 1 } },
+  });
+  const draftKeys = () => Object.keys(window.localStorage).filter((k) => k.startsWith('educms_builder_draft_'));
+
+  async function restoreAsCopyWithUnsavedText() {
+    appChooseMock.mockResolvedValue('alternate'); // restore and keep a copy
+    appConfirmMock.mockResolvedValue(true); // "Restore as a copy"
+    restoreMutate.mockRejectedValueOnce(pagesMissing()).mockResolvedValueOnce({ id: 'tpl-copy' });
+    const view = render(<BuilderShell template={makeTemplate()} onBack={() => {}} onSaved={() => {}} />);
+    type('Not yet saved');
+    await openHistoryAndRestore();
+    await flush();
+    return view;
+  }
+
+  it('the original is untouched and its unsaved edits stay on this device, under the original only', async () => {
+    await restoreAsCopyWithUnsavedText();
+    expect(restoreMutate).toHaveBeenCalledTimes(2);
+    expect(restoreMutate.mock.calls[1][0]).toMatchObject({ id: 'tpl-1', asCopy: true });
+    expect(routerPush).toHaveBeenCalledWith('/s1/templates/builder/tpl-copy');
+    expect(canvasText()).toBe('Not yet saved');
+    expect(useBuilderStore.getState().isDirty).toBe(true);
+    expect(storedDraftTexts()).toEqual(['Not yet saved']); // one draft, no leftover "kept" copy of a restore that did not happen
+    expect(draftKeys().every((k) => k.startsWith('educms_builder_draft_tpl-1::'))).toBe(true);
+    expect(draftKeys().some((k) => k.includes('tpl-copy'))).toBe(false);
+  });
+
+  it('nothing is offered on the copy; reopening the original offers the unsaved edits — after a reload', async () => {
+    const view = await restoreAsCopyWithUnsavedText();
+    view.unmount();
+    const copy = render(<BuilderShell template={makeTemplate({ id: 'tpl-copy', updatedAt: '2026-12-12T12:00:01.000Z' }, 'Earlier')} onBack={() => {}} onSaved={() => {}} />);
+    expect(screen.queryByTestId('draft-recovery-bar')).toBeNull();
+    copy.unmount();
+    render(<BuilderShell template={makeTemplate()} onBack={() => {}} onSaved={() => {}} />);
+    expect(screen.getByTestId('draft-recovery-bar')).toBeInTheDocument();
+    await act(async () => { fireEvent.click(within(screen.getByTestId('draft-recovery-bar')).getByRole('button', { name: /^restore$/i })); });
+    await flush();
+    expect(canvasText()).toBe('Not yet saved');
+  });
+
+  it('the same when the editor stays mounted while the route moves to the copy and back', async () => {
+    const view = await restoreAsCopyWithUnsavedText();
+    view.rerender(<BuilderShell template={makeTemplate({ id: 'tpl-copy', updatedAt: '2026-12-12T12:00:01.000Z' }, 'Earlier')} onBack={() => {}} onSaved={() => {}} />);
+    await flush();
+    expect(canvasText()).toBe('Earlier');
+    expect(screen.queryByTestId('draft-recovery-bar')).toBeNull();
+    // Work on the copy is the copy's: it never lands in the original's draft.
+    type('Copy edit');
+    waitForLocalAutosave();
+    expect(draftKeys().filter((k) => k.includes('tpl-copy'))).toHaveLength(1);
+    expect(storedDraftTexts()).toEqual(['Not yet saved']);
+    view.rerender(<BuilderShell template={makeTemplate()} onBack={() => {}} onSaved={() => {}} />);
+    await flush();
+    expect(canvasText()).toBe('Original');
+    expect(screen.getByTestId('draft-recovery-bar')).toHaveTextContent(/unsaved changes/i);
+    await act(async () => { fireEvent.click(within(screen.getByTestId('draft-recovery-bar')).getByRole('button', { name: /^restore$/i })); });
+    await flush();
+    expect(canvasText()).toBe('Not yet saved');
+  });
+});
