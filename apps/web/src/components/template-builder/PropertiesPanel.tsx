@@ -6651,15 +6651,21 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       const menuRows = (Array.isArray(cfg.buttons) ? cfg.buttons : []).map((row: unknown) => {
         if (!row || typeof row !== 'object') return row;
         const target = rowPageTarget(row);
-        return target ? { ...(row as Record<string, unknown>), goToPage: target } : row;
+        // A row with a page is a button: "Just a label" never applies to it
+        // (the widget and Review follow the same rule), so it shows unticked.
+        return target ? { ...(row as Record<string, unknown>), goToPage: target, labelOnly: false } : row;
       });
       const deadTargets = Array.from(new Set<string>(configPageLinks({ buttons: menuRows }).map((l) => l.target).filter((id) => !knownPages.has(id))));
       // Choosing a page here is the row's one page link from now on.
       const saveRows = (rows: Record<string, unknown>[]) => setField({
         buttons: rows.map((row) => {
           const act = row?.action as { type?: unknown } | null | undefined;
-          if (!act || typeof act !== 'object' || act.type !== 'goto-scene') return row;
-          const { action: _legacy, ...rest } = row;
+          // A link always wins over "Just a label": a row with a page or any
+          // other action does not keep the flag.
+          const linked = (typeof row?.goToPage === 'string' && row.goToPage.trim() !== '') || !!(act && typeof act === 'object' && act.type);
+          const base = linked && 'labelOnly' in row ? (({ labelOnly: _label, ...r }) => r)(row) : row;
+          if (!act || typeof act !== 'object' || act.type !== 'goto-scene') return base;
+          const { action: _legacy, ...rest } = base;
           return rest;
         }),
       });
@@ -6668,6 +6674,8 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(<ListItemsEditor key="buttons" label={tTouch('menuButtons')} itemNoun={tTouch('menuButtonNoun')} help={tTouch('menuHelp')} value={menuRows} onChange={saveRows} newItem={{ label: '', icon: '', bgColor: '', color: '' }} fields={[
         { key: 'label', label: tTouch('rowLabel'), type: 'text', placeholder: tTouch('rowLabelPlaceholder') },
         { key: 'goToPage', label: tTouch('opensPage'), type: 'select', options: [['', tTouch('opensNothing')], ...pageOptions, ...deadTargets.map((id) => [id, tTouch('opensDeletedPage')] as [string, string])] },
+        // A row meant to do nothing (2026-12-12): Review flags a row that opens nothing unless it is marked.
+        { key: 'labelOnly', label: tTouch('rowLabelOnly'), type: 'toggle' },
         { key: 'icon', label: tTouch('fieldIcon'), type: 'select', options: touchIconOptions(tTouch) },
         { key: 'bgColor', label: tTouch('fieldButtonColor'), type: 'color' },
         { key: 'color', label: tTouch('fieldLabelColor'), type: 'color' },

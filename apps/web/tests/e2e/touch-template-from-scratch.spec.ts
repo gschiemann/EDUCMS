@@ -1337,7 +1337,7 @@ test.describe('a basic user builds a touch template from scratch', () => {
     await mockApi(page, s);
     await openBuilder(page);
     await tab(page, /^review$/i).click();
-    await expect(page.getByText('No button opens: Visitor Info')).toBeVisible();
+    await expect(page.getByText('Visitors can’t reach: Visitor Info')).toBeVisible();
   });
 
   test('a saved template does not come back claiming unsaved changes', async ({ page }) => {
