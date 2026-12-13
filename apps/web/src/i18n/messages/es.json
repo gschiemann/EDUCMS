@@ -9986,7 +9986,15 @@
     "previewPaused": "En pausa — reproducir como la pantalla",
     "previewEditorPage": "Solo en el editor",
     "previewEditorPagePick": "Mostrar una página…",
-    "previewEditorPageAria": "Mostrar una página. Es un control del editor; los visitantes no pueden hacerlo."
+    "previewEditorPageAria": "Mostrar una página. Es un control del editor; los visitantes no pueden hacerlo.",
+    "reviewTextCutTitle": "Texto cortado: {name}",
+    "reviewTextCutBody": "Este texto no cabe en su cuadro, así que la pantalla corta líneas.",
+    "reviewTextShrink": "Reducir el texto para que quepa",
+    "reviewTextGrow": "Ajustar el cuadro al texto",
+    "reviewTextKeep": "Dejarlo cortado",
+    "reviewTextNoRoom": "Ningún cuadro que quepa en la pantalla es lo bastante grande para este texto. Reduce el texto o acórtalo.",
+    "reviewTextLocked": "Este elemento está bloqueado. Desbloquéalo para cambiarlo.",
+    "reviewTextChecking": "Comprobando que todo el texto cabe…"
   },
   "pairPhone": {
     "title": "Vincular una pantalla",

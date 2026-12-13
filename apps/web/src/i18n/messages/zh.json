@@ -9986,7 +9986,15 @@
     "previewPaused": "已暂停 — 像屏幕一样播放",
     "previewEditorPage": "仅限编辑器",
     "previewEditorPagePick": "显示页面…",
-    "previewEditorPageAria": "显示一个页面。这是编辑器控件，访客无法这样操作。"
+    "previewEditorPageAria": "显示一个页面。这是编辑器控件，访客无法这样操作。",
+    "reviewTextCutTitle": "文字被截断：{name}",
+    "reviewTextCutBody": "此文字放不进它的文本框，屏幕会截掉部分行。",
+    "reviewTextShrink": "缩小文字以适应",
+    "reviewTextGrow": "调整文本框以适应",
+    "reviewTextKeep": "保持截断",
+    "reviewTextNoRoom": "屏幕内放得下的文本框都不够大。请缩小文字或缩短内容。",
+    "reviewTextLocked": "此元素已锁定。解锁后才能更改。",
+    "reviewTextChecking": "正在检查所有文字是否放得下…"
   },
   "pairPhone": {
     "title": "配对屏幕",

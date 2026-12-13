@@ -191,3 +191,72 @@ server), or every test in `touch-template-from-scratch.spec.ts` fails at "Templa
   touch-wiring checks; left as it is.
 - The row editor's "a link wins" behaviour (toggle shown unticked on a row with a page, flag
   dropped on save) has no unit test of its own; the widget and Review rules do.
+
+## Text that does not fit its box (owner-reported bug, follow-up commit)
+
+Reported case: a 1920×1080 template, a plain text box 28% × 10% (538 × 108 px), 72 px text,
+"Doors open at 6 PM" / "West entrance only". It saved with no warning; on the screen the first
+and last wrapped lines were wholly outside the box (TextWidget centres its paragraph, so the
+overflow is split top and bottom) and only parts of the middle lines showed. Review said
+nothing.
+
+- **Reproduced:** yes, on the real player at native resolution, in Chromium and WebKit,
+  1920×1080 and 1080×1920 (`tests/e2e/text-fit.spec.ts` measures every text line's box
+  against every clipping box in the `/player` page). Review reported nothing.
+- **Red (head a7e81ac):** Jest `__tests__/text-fit.test.ts` failed to load (module missing,
+  0 of 15 ran). Browser `text-fit.spec.ts`: **Chromium 3 failed of 3, WebKit 3 failed of 3**.
+  In both orientation tests the player half passed (the player cuts `reported`, `breaks`,
+  `longword`; draws `roomy` whole) and the test then failed waiting for Review's check.
+- **How Review measures** (`text-fit-measure.tsx` and its cards `TextFitFindings.tsx`, both
+  loaded with a plain `import()` only when the Review tab opens; `SuggestionsPanel.tsx` gains
+  that import, the props and the count): each checked widget is drawn — through a portal in
+  the editor's own React tree, so widgets keep their providers — in a hidden box the size it has on the SCREEN
+  (zone percent × the design pixels), with the player's own component (`WidgetPreview` →
+  `TextWidget`) and the player's style rules (`buildZoneStyleCss`). The editor's zoom plays no
+  part. After `document.fonts.ready`, every line box of every text node (Range rects) is
+  checked against every clipping box up to the widget's box (1 px tolerance). It runs when the
+  tab opens, when the template changes while it is open (400 ms debounce) and when a font
+  finishes loading (`loadingdone`) — never on every keystroke or render.
+- **Corrections** (one `updateZone(…, true)` each = one Undo step): "Shrink text to fit" (the
+  largest whole-pixel size that fits, written to the key the screen honours —
+  `_styles.content.fontSize` when set, else `fontSize`); "Make the box fit" (the smallest box
+  that fits, taller first, wider only if the full height is not enough; moved up/left only as
+  far as needed to stay on the screen; when no box inside the screen fits, the card says so
+  and offers no box); "Keep it cut off" stores `_keepCutOffText: true` in the widget's config
+  (saved like any config; no API or schema change), after which the widget is not checked. A
+  **locked** widget is reported with "This element is locked. Unlock it to change it." and gets
+  no correction and no dismissal. Saving is never blocked; the findings add to Review's count.
+  While the first check is running Review shows "Checking that all text fits…" instead of
+  "No layout issues".
+- **Covered:** `TEXT` and `RICH_TEXT` (every TextWidget style, themed ones included).
+  **Not covered:** the engine text (`sizeMode: 'absolute'`, which scales itself to fit),
+  `TICKER` (scrolls on purpose), `ANNOUNCEMENT`, quotes and headlines in themed widgets,
+  Button / Button list labels (they truncate with an ellipsis), `EXTERNAL_HTML` boards (their
+  own fit shim), and every other text-bearing widget. The measuring is generic (any widget's
+  text against its clipping boxes), so adding a type is one entry in `TEXT_FIT_WIDGETS` plus a
+  check that its overflow is not deliberate.
+- **Proof that Review says what the player draws:** for each case the spec asks Review and,
+  independently, measures the real `/player` page; it requires the same list. Cases: the
+  reported box (cut), a roomy box (clean), Georgia and Courier New, an explicit line break
+  (cut), a long unbroken word (cut), and a font served 2.5 s late (Barlow Condensed in a
+  500 × 100 px box: one line in the real font, two in the fallback). With the late font
+  blocked, both the player and Review call that case cut; with it arriving late, both call it
+  clean — so Review waits for fonts.
+- **Green:** Jest `text-fit.test.ts` 15/15; template-builder folder 111 suites / 1052 tests, all passed. Browser
+  `text-fit.spec.ts` **Chromium 3/3, WebKit 3/3** (both orientations: player cuts and Review
+  reports exactly `[breaks, longword, reported]`). With the other specs that open Review:
+  Chromium 36 passed / 1 failed (`text-fit`, `review-preview-truth`, `touch-template-from-scratch`;
+  the one failure is the stale delete-request assertion at line 1180, fixed on another branch),
+  WebKit 7/7 (`text-fit`, `review-preview-truth`).
+- **Bundle** (`check-bundle-budget.cjs`, its own zlib level-9 measure): largest chunk gzip
+  **211,339 bytes before → 211,499 after** (+160; ceiling 211,807); total chunk payload
+  **21,305,073 → 21,315,686 bytes** (+10.6 KB; ceiling 21,321,000). "OK: bundle sizes within the
+  ratcheted ceiling." Baseline untouched. Two shapes measured and rejected on the way:
+  `next/dynamic` for the cards (total 21,347,550 — the bundler re-split shared modules) and a
+  static import (largest chunk 212,241 > ceiling). What passes: a plain `import()` of a cards
+  module that imports no shared editor module (store, translations and icons come in as
+  props), with the measuring code a second plain `import()`.
+- **Taurus:** nothing under `components/widgets` or the player changed;
+  `check-inset-serialization.cjs` clean.
+- **Not verified:** a font the operator's computer has installed but the screen does not (the
+  check measures with the fonts this browser has, as the canvas does); real screens.

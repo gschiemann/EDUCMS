@@ -9986,7 +9986,15 @@
     "previewPaused": "Paused — play like the screen",
     "previewEditorPage": "Editor only",
     "previewEditorPagePick": "Show a page…",
-    "previewEditorPageAria": "Show a page. This is an editor control; visitors cannot do this."
+    "previewEditorPageAria": "Show a page. This is an editor control; visitors cannot do this.",
+    "reviewTextCutTitle": "Text is cut off: {name}",
+    "reviewTextCutBody": "This text does not fit its box, so the screen cuts lines off.",
+    "reviewTextShrink": "Shrink text to fit",
+    "reviewTextGrow": "Make the box fit",
+    "reviewTextKeep": "Keep it cut off",
+    "reviewTextNoRoom": "No box that fits on the screen is big enough for this text. Shrink the text or shorten it.",
+    "reviewTextLocked": "This element is locked. Unlock it to change it.",
+    "reviewTextChecking": "Checking that all text fits…"
   },
   "pairPhone": {
     "title": "Pair a Screen",
