@@ -22,6 +22,7 @@ import type { Template } from '../types';
 
 const metaMutate = jest.fn();
 const zonesMutate = jest.fn();
+const documentMutate = jest.fn();
 const restoreMutate = jest.fn();
 const apiFetchMock = jest.fn();
 const appConfirmMock = jest.fn();
@@ -32,6 +33,9 @@ jest.mock('@/hooks/use-api', () => ({
   useTemplateUsageSummary: () => ({ data: undefined }),
   useUpdateTemplate: () => ({ mutateAsync: (...a: unknown[]) => metaMutate(...a) }),
   useUpdateTemplateZones: () => ({ mutateAsync: (...a: unknown[]) => zonesMutate(...a) }),
+  // The one-request Save another change introduces (settings + layout); the
+  // fake server answers it with the same rule, so these tests hold either way.
+  useSaveTemplateDocument: () => ({ mutateAsync: (...a: unknown[]) => documentMutate(...a) }),
   useCreateTemplate: () => ({ mutateAsync: jest.fn() }),
   useDeleteTemplate: () => ({ mutateAsync: jest.fn() }),
   useTemplateVersions: () => ({ data: [{ id: 'v-earlier', createdAt: '2026-12-11T08:00:00.000Z' }], isLoading: false, isError: false }),
@@ -75,7 +79,7 @@ const zone = (id: string, text: string, x: number) => ({
 const zonesOf = (box1: string, box2: string) => [zone('box-1', box1, 0), zone('box-2', box2, 50)];
 
 /** The fake API: one saved row, guarded the way the real API guards it. */
-const server = { box1: 'Welcome', box2: 'Friday', updatedAt: T0, tick: 0 };
+const server = { box1: 'Welcome', box2: 'Friday', updatedAt: T0, tick: 0, layoutWrites: 0 };
 function asTemplate(over: Partial<Template> = {}): Template {
   return {
     id: 'tpl-1', ...META, isSystem: false, scenes: [],
@@ -99,13 +103,16 @@ function wireServer() {
     bump();
     return { id: 'tpl-1', updatedAt: server.updatedAt };
   });
-  zonesMutate.mockImplementation(async (body: { expectedUpdatedAt?: string; zones: Array<{ defaultConfig: { text: string } }> }) => {
+  const writeLayout = async (body: { expectedUpdatedAt?: string; zones: Array<{ defaultConfig: { text: string } }> }) => {
     guard(body.expectedUpdatedAt);
     server.box1 = body.zones[0].defaultConfig.text;
     server.box2 = body.zones[1].defaultConfig.text;
+    server.layoutWrites += 1;
     bump();
     return { id: 'tpl-1', updatedAt: server.updatedAt };
-  });
+  };
+  zonesMutate.mockImplementation(writeLayout);
+  documentMutate.mockImplementation(writeLayout);
   apiFetchMock.mockImplementation(async (path: string) => (path === '/templates/tpl-1' ? asTemplate() : []));
 }
 
@@ -139,8 +146,8 @@ const restoreOffer = async () => {
 };
 
 beforeEach(() => {
-  for (const m of [metaMutate, zonesMutate, restoreMutate, apiFetchMock, appConfirmMock, appChooseMock]) m.mockReset();
-  Object.assign(server, { box1: 'Welcome', box2: 'Friday', updatedAt: T0, tick: 0 });
+  for (const m of [metaMutate, zonesMutate, documentMutate, restoreMutate, apiFetchMock, appConfirmMock, appChooseMock]) m.mockReset();
+  Object.assign(server, { box1: 'Welcome', box2: 'Friday', updatedAt: T0, tick: 0, layoutWrites: 0 });
   toolbarProps.length = 0;
   window.localStorage.clear();
   wireServer();
@@ -168,7 +175,7 @@ describe('Bug A — a draft restored after a conflict never silently overwrites 
     // The server still holds A's work: nothing was replaced without a choice.
     expect(server.box1).toBe('North hall');
     expect(server.box2).toBe('Friday');
-    expect(zonesMutate).not.toHaveBeenCalled();
+    expect(server.layoutWrites).toBe(0);
     expect(conflictBar()).toBeInTheDocument();
     // The draft is still on screen and still unsaved.
     expect(textOf('box-2')).toBe('Saturday');
@@ -181,7 +188,7 @@ describe('Bug A — a draft restored after a conflict never silently overwrites 
     await restoreOffer();
     await save();
     await save();
-    expect(zonesMutate).not.toHaveBeenCalled();
+    expect(server.layoutWrites).toBe(0);
     expect(server.box1).toBe('North hall');
     expect(conflictBar()).toBeInTheDocument();
   });
@@ -225,7 +232,7 @@ describe('Bug A — a draft restored after a conflict never silently overwrites 
     render(<BuilderShell template={asTemplate()} onBack={() => {}} onSaved={() => {}} />);
     await restoreOffer();
     await save();
-    expect(zonesMutate).not.toHaveBeenCalled();
+    expect(server.layoutWrites).toBe(0);
     expect(server.box1).toBe('North hall');
     expect(conflictBar()).toBeInTheDocument();
   });
@@ -239,7 +246,7 @@ describe('Bug A — a draft restored after a conflict never silently overwrites 
     expect(screen.getByTestId('draft-offer')).toHaveAttribute('data-draft-standing', 'diverged');
     await restoreOffer();
     await save();
-    expect(zonesMutate).not.toHaveBeenCalled();
+    expect(server.layoutWrites).toBe(0);
     expect(server.box1).toBe('North hall');
   });
 
@@ -278,7 +285,7 @@ describe('the save baseline follows Undo and Redo across a whole-document replac
     expect(textOf('box-2')).toBe('Saturday');
     expect(useBuilderStore.getState().serverUpdatedAt).toBe(T0);
     await save();
-    expect(zonesMutate).not.toHaveBeenCalled();
+    expect(server.layoutWrites).toBe(0);
     expect(server.box1).toBe('North hall');
     expect(conflictBar()).toBeInTheDocument();
     // Redo returns to the copy just loaded, and to its baseline.
