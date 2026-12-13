@@ -6715,7 +6715,12 @@
       "hint": "先选择照片，再选择新文件。",
       "photo": "第 {n} 张，共 {total} 张",
       "cancel": "取消"
-    }
+    },
+    "canvasSizeOutOfRange": "请输入 {min} 到 {max} 像素之间的尺寸。画布仍为 {current} 像素。",
+    "flipSquareDisabled": "此画布是正方形，旋转不会有任何变化。",
+    "bgUploadKeptInLibrary": "您的图片已上传完成，并已保存在媒体库中。由于上传期间您选择了其他背景，因此未应用该图片。",
+    "mediaUploadKeptInLibrary": "您的文件已上传完成，并已保存在媒体库中。由于上传期间该项目已更改，因此未应用该文件。",
+    "canvasSizeRange": "请输入 {min} 到 {max} 像素之间的尺寸。"
   },
   "uploadFormats": {
     "thisFile": "此文件",

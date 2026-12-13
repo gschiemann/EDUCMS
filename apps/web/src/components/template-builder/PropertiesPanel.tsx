@@ -98,6 +98,9 @@ import { ChatToEditBox } from '@/components/ai/ChatToEditBox';
 import { StockPhotoSearch } from '@/components/assets/StockPhotoSearch';
 import { uploadAssetDirect } from '@/lib/direct-upload';
 import { resolveCarouselFit } from '../widgets/carousel-fit';
+import { CANVAS_SIZE_MIN, CANVAS_SIZE_MAX } from '@/lib/canvas-size';
+import { beginBackgroundUpload, backgroundUploadStillWanted } from './upload-intent';
+import { toast } from 'sonner';
 import { useUploadErrorText, useUploadTooLargeText } from '@/lib/use-upload-error-text';
 import { uploadFormatForType } from '@cms/api-types';
 import { LIBRARY_IMAGE_ACCEPT, isConvertedAfterUpload, libraryAccept, uploadProblemFor, useUploadProblemText } from '@/lib/upload-accept';
@@ -231,7 +234,6 @@ import { alignSelection, alignZone, visualBox, visualOffset, type AlignMode } fr
 import { minZoneSize, minZoneSizePx } from './resize-math';
 import { textWidgetAlignment, textWidgetAlignmentPatch, type TextWidgetAlignment } from '@/components/widgets/text-alignment';
 import dynamic from 'next/dynamic';
-import { registerPendingFieldCommit } from './pending-field-commit';
 import { useHeldTextField } from './held-text-field';
 import { AssetLibraryModal, AssetListPickerField, AssetPickerField, BOARD_TIMEZONES, PhotoPlaybackFields, SettingNumber, SettingSelect, StyleableAreaField, StyleableField, TextAreaField, ToggleField, prettyFieldLabel, prettySectionLabel, prettyTitle, resolveAssetUrl, type FieldStyle, type FieldStyleMap } from './properties-panel-fields';
 export { AssetLibraryModal } from './properties-panel-fields';
@@ -1155,6 +1157,7 @@ function TemplateProperties() {
   const idleResetMs = useBuilderStore((s) => s.idleResetMs);
   const setIdleResetMs = useBuilderStore((s) => s.setIdleResetMs);
   const tTouchTpl = useTranslations('touchBuild');
+  const tPanel = useTranslations('builderPanel');
   const tPagesTpl = useTranslations('builderPages');
   const zones = useBuilderStore((s) => s.zones);
   const updateZones = useBuilderStore((s) => s.updateZones);
@@ -1224,8 +1227,13 @@ function TemplateProperties() {
         <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest pl-1">Canvas Resolution</h3>
         <div className="bg-slate-50/50 rounded-xl p-3 border border-slate-100 shadow-sm">
           <div className="grid grid-cols-2 gap-3">
-            <NumField id={widthId} label="Width (px)" value={meta.screenWidth} onChange={(v) => setMeta({ screenWidth: Math.round(v) })} min={200} max={10000} step={10} />
-            <NumField id={heightId} label="Height (px)" value={meta.screenHeight} onChange={(v) => setMeta({ screenHeight: Math.round(v) })} min={200} max={10000} step={10} />
+            {/* One supported range (lib/canvas-size.ts), shared with create and
+                Adapt. A typed size outside it is refused, never clamped; a stored
+                one outside it is kept until the operator types a new value. */}
+            <NumField id={widthId} label="Width (px)" value={meta.screenWidth} onChange={(v) => setMeta({ screenWidth: Math.round(v) })} min={CANVAS_SIZE_MIN} max={CANVAS_SIZE_MAX} step={10}
+              outOfRangeMessage={tPanel('canvasSizeOutOfRange', { min: CANVAS_SIZE_MIN, max: CANVAS_SIZE_MAX, current: meta.screenWidth })} />
+            <NumField id={heightId} label="Height (px)" value={meta.screenHeight} onChange={(v) => setMeta({ screenHeight: Math.round(v) })} min={CANVAS_SIZE_MIN} max={CANVAS_SIZE_MAX} step={10}
+              outOfRangeMessage={tPanel('canvasSizeOutOfRange', { min: CANVAS_SIZE_MIN, max: CANVAS_SIZE_MAX, current: meta.screenHeight })} />
           </div>
         </div>
       </section>
@@ -1684,11 +1692,17 @@ function CollapsibleSection({
   );
 }
 
-function NumField({ id, label, value, onChange, min, max, step = 1, disabled = false, disabledReason }: {
+function NumField({ id, label, value, onChange, min, max, step = 1, disabled = false, disabledReason, outOfRangeMessage }: {
   id: string; label: string; value: number; onChange: (v: number) => void;
   min?: number; max?: number; step?: number;
   /** The value cannot be changed right now; `disabledReason` says why (tooltip). */
   disabled?: boolean; disabledReason?: string;
+  /**
+   * Refuse a typed value outside [min, max] instead of clamping it: the old
+   * value stays and this message is shown. Used where silently clamping would
+   * change something the operator did not ask for (the canvas size).
+   */
+  outOfRangeMessage?: string;
 }) {
   // 2026-05-15 — buffered string state so we don't clamp / propagate
   // mid-typing values. Operator reported "typing custom template
@@ -1702,44 +1716,58 @@ function NumField({ id, label, value, onChange, min, max, step = 1, disabled = f
   //
   // Fix: keep a local string while the field is focused, and only
   // propagate after blur OR after the user explicitly commits with
-  // Enter. On commit we clamp to [min, max] so the canvas never
-  // sees an out-of-range value.
-  const [draft, setDraft] = useState<string | null>(null);
-  const displayed = draft !== null
-    ? draft
-    : (Number.isFinite(value) ? String(Math.round(value * 100) / 100) : '0');
+  // Enter.
+  //
+  // 2026-12-13 (owner-reported bug): leaving the field used to commit what
+  // it DISPLAYED, clamped — so focusing Width on a 15360-wide design and
+  // pressing Tab wrote 10000, and on any zone the 2-decimal display of X/Y/
+  // Width/Height overwrote the stored value. Now only a value the operator
+  // TYPED is committed; focus + Tab / Enter / Escape without typing writes
+  // nothing, whatever the stored value is. Escape discards what was typed.
+  const [draft, setDraftState] = useState<string | null>(null);
+  // A ref as well: Escape then blur arrive in one tick, before a re-render.
+  const draftRef = useRef<string | null>(null);
+  const setDraft = (v: string | null) => { draftRef.current = v; setDraftState(v); };
+  const [refused, setRefused] = useState(false);
+  const shown = Number.isFinite(value) ? String(Math.round(value * 100) / 100) : '0';
+  const displayed = draft !== null ? draft : shown;
   const why = disabled ? disabledReason : undefined;
-  const commit = (raw: string) => {
-    setDraft(null);
+  const errorId = `${id}-range`;
+  const apply = (raw: string) => {
     if (disabled) return;
     const parsed = parseFloat(raw);
     if (!Number.isFinite(parsed)) return; // keep existing value
+    if (outOfRangeMessage && ((typeof min === 'number' && parsed < min) || (typeof max === 'number' && parsed > max))) {
+      setRefused(true);
+      return;
+    }
+    setRefused(false);
     let clamped = parsed;
     if (typeof min === 'number') clamped = Math.max(min, clamped);
     if (typeof max === 'number') clamped = Math.min(max, clamped);
     if (clamped !== value) onChange(clamped);
   };
-  // 2026-12-13 (owner-reported) — a save with this field still focused
-  // (Ctrl/Cmd+S) must save what the field shows: while a draft is held, the
-  // save path can commit it (./pending-field-commit.ts).
-  // Re-registered after every render, so it always commits this render's
-  // draft against this render's value.
-  useEffect(() => {
-    if (draft === null) return undefined;
-    let done = false;
-    return registerPendingFieldCommit(() => {
-      if (done) return;
-      done = true;
-      commit(draft);
-    });
-  });
+  /** Leaving the field (blur / Enter): commit only what was typed, if it differs from what was shown. */
+  const commitTyped = () => {
+    const typed = draftRef.current;
+    setDraft(null);
+    if (typed === null || typed.trim() === shown) return;
+    apply(typed);
+  };
+  // 2026-12-13 (owner-reported) — while a typed value differs from what was
+  // shown: the template counts as unsaved from the first keystroke, and a
+  // save that runs with the caret still here (Ctrl/Cmd+S) writes it first
+  // through the same path a blur takes — one write, same clamping, same
+  // refusal (./held-text-field.ts). Focus alone holds nothing.
+  useHeldTextField(draft !== null && draft.trim() !== shown, commitTyped);
   // 2026-05-29 — operator: "the up arrows for font size are tiny and barely
   // clickable." The native <input type=number> spinner is ~10px and unusable.
   // Replaced with explicit big −/+ buttons (full-height, 40px wide) flanking
   // the input; the native spinner is hidden via appearance:none.
   const bump = (delta: number) => {
     const base = Number.isFinite(value) ? value : (min ?? 0);
-    commit(String(base + delta));
+    setDraft(null);
+    apply(String(base + delta));
   };
   return (
     <div>
@@ -1759,17 +1787,25 @@ function NumField({ id, label, value, onChange, min, max, step = 1, disabled = f
           id={id}
           type="number"
           value={displayed}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={(e) => commit(e.target.value)}
+          onChange={(e) => { setRefused(false); setDraft(e.target.value); }}
+          onBlur={commitTyped}
           onKeyDown={(e) => {
-            // Enter commits through the blur it causes: one write, not two.
-            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+            if (e.key === 'Enter') {
+              commitTyped();
+              (e.target as HTMLInputElement).blur();
+            } else if (e.key === 'Escape') {
+              // Discard the typing; the stored value shows again.
+              setDraft(null);
+              setRefused(false);
+            }
           }}
           min={min}
           max={max}
           step={step}
           disabled={disabled}
           title={why}
+          aria-invalid={refused || undefined}
+          aria-describedby={refused ? errorId : undefined}
           className="disabled:opacity-50 disabled:bg-slate-50 flex-1 min-w-0 px-3 py-2 rounded-lg bg-white border border-slate-200/60 text-[11px] font-mono text-slate-700 text-center focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 transition-all shadow-sm [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
         />
         <button
@@ -1783,6 +1819,11 @@ function NumField({ id, label, value, onChange, min, max, step = 1, disabled = f
           +
         </button>
       </div>
+      {refused && outOfRangeMessage && (
+        <p id={errorId} role="alert" data-range-refused="true" className="mt-1.5 text-[10px] font-semibold text-rose-600">
+          {outOfRangeMessage}
+        </p>
+      )}
     </div>
   );
 }
@@ -8245,6 +8286,7 @@ export function CanvasBackdropSection({
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const backdropProblemText = useUploadProblemText();
+  const tPanelBg = useTranslations('builderPanel');
 
   /**
    * Upload a file from the operator's computer, straight to storage
@@ -8265,8 +8307,15 @@ export function CanvasBackdropSection({
       return;
     }
     setUploading(true);
+    // Owner-reported bug (2026-12-13): a background chosen while this uploads
+    // wins; the file stays in the library (upload-intent.ts).
+    const intent = beginBackgroundUpload();
     try {
       const done = await uploadAssetDirect(file);
+      if (!backgroundUploadStillWanted(intent)) {
+        toast(tPanelBg('bgUploadKeptInLibrary'));
+        return;
+      }
       // Setting bgImage clears bgColor/bgGradient — they all stack with
       // image winning, but the operator picked image so be explicit.
       onChange({ bgImage: done.fileUrl, bgColor: '', bgGradient: '' });

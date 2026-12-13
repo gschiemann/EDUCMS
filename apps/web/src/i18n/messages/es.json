@@ -6715,7 +6715,12 @@
       "hint": "Elija la foto y luego el archivo nuevo.",
       "photo": "Foto {n} de {total}",
       "cancel": "Cancelar"
-    }
+    },
+    "canvasSizeOutOfRange": "Escriba un tamaño de {min} a {max} píxeles. El lienzo sigue en {current} px.",
+    "flipSquareDisabled": "Este lienzo es cuadrado, así que girarlo no cambiaría nada.",
+    "bgUploadKeptInLibrary": "Su imagen terminó de subirse y está en su biblioteca de medios. No se aplicó porque eligió otro fondo mientras se subía.",
+    "mediaUploadKeptInLibrary": "Su archivo terminó de subirse y está en su biblioteca de medios. No se aplicó porque ese elemento cambió mientras se subía.",
+    "canvasSizeRange": "Escriba un tamaño de {min} a {max} píxeles."
   },
   "uploadFormats": {
     "thisFile": "Este archivo",

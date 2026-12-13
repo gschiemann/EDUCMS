@@ -213,14 +213,19 @@ export function TemplatePreviewModal({
   // available viewport (minus padding for the close button + name pill).
   useEffect(() => {
     if (!open) return;
+    // Owner-reported bug (2026-12-13): this read getBoundingClientRect(),
+    // which INCLUDES the stage's padding — a 1920×1080 design in a 1440-wide
+    // window was scaled to 1440 px inside a 1408 px box and lost 32 px of its
+    // right edge. Fit the measured CONTENT box (client size minus the
+    // computed padding), whatever the padding is.
     const compute = () => {
       const el = stageRef.current;
       if (!el) return;
-      const rect = el.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const sx = rect.width / screenWidth;
-      const sy = rect.height / screenHeight;
-      setScale(Math.min(sx, sy));
+      const cs = window.getComputedStyle(el);
+      const w = el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      const h = el.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+      if (w <= 0 || h <= 0 || screenWidth <= 0 || screenHeight <= 0) return;
+      setScale(Math.min(w / screenWidth, h / screenHeight));
     };
     compute();
     const raf = requestAnimationFrame(compute);

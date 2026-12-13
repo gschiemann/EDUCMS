@@ -2,6 +2,7 @@
 
 import { useRef, useEffect, useState, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
+import { toast } from 'sonner';
 import { uploadAssetDirect } from '@/lib/direct-upload';
 import { isLibraryImageFile } from '@/lib/upload-accept';
 import { useDroppable } from '@dnd-kit/core';
@@ -72,9 +73,16 @@ export function scaleZoneInBox(orig: Rect, origBox: Rect, newBox: Rect): Rect {
 export async function placeDroppedImageFiles(
   files: File[],
   dropAt?: { x: number; y: number },
+  /** Told when a finished upload is not placed (page switched / reloaded); the file is in the library. */
+  onKeptInLibrary?: () => void,
 ): Promise<string[]> {
   const newIds: string[] = [];
-  const templateId = useBuilderStore.getState().templateId;
+  const started = useBuilderStore.getState();
+  const templateId = started.templateId;
+  // Owner-reported bug (2026-12-13): a drop lands on the design AND page it
+  // was dropped on — never on another page opened (or a reload) meanwhile.
+  const sceneId = started.activeSceneId;
+  const loadEpoch = started.loadEpoch;
   for (let i = 0; i < files.length; i++) {
     try {
       // 2026-09-23 — direct to storage; the created asset's `fileUrl` (the old
@@ -83,6 +91,11 @@ export async function placeDroppedImageFiles(
       const dimensions = await readMediaDimensions(url, 'image');
       const st = useBuilderStore.getState();
       if (st.templateId !== templateId) return newIds;
+      if (st.activeSceneId !== sceneId || st.loadEpoch !== loadEpoch) {
+        // The picture is in the library; say so rather than drop it silently.
+        onKeptInLibrary?.();
+        return newIds;
+      }
       const at = dropAt
         ? { x: Math.min(100, dropAt.x + i * 3), y: Math.min(100, dropAt.y + i * 3) }
         : undefined;
@@ -684,6 +697,7 @@ export function BuilderCanvas() {
   // out something sane while the operator is mid-edit.
   const bottomBarClearance = useBottomBarClearance(previewMode);
   const tCanvas = useTranslations('builderCanvas');
+  const tUpload = useTranslations('builderPanel');
   const canvasAreaRef = useRef<HTMLDivElement>(null);
   const canvasArea = useCanvasArea(canvasAreaRef);
 
@@ -1200,8 +1214,8 @@ export function BuilderCanvas() {
       ? { x: ((e.clientX - rect.left) / rect.width) * 100, y: ((e.clientY - rect.top) / rect.height) * 100 }
       : undefined;
     setDroppingFiles(true);
-    void placeDroppedImageFiles(files, dropAt).finally(() => setDroppingFiles(false));
-  }, [previewMode]);
+    void placeDroppedImageFiles(files, dropAt, () => toast(tUpload('mediaUploadKeptInLibrary'))).finally(() => setDroppingFiles(false));
+  }, [previewMode, tUpload]);
 
   const background = meta.bgImage
     ? { backgroundImage: meta.bgImage.trim().startsWith('url(') ? meta.bgImage : `url(${meta.bgImage})`, backgroundSize: 'cover', backgroundPosition: 'center' }

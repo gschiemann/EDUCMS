@@ -192,7 +192,12 @@ export function TimeField({
     }
     if (e.key === 'Enter') {
       e.preventDefault();
-      commit(open && activeIndex >= 0 ? OPTIONS[activeIndex] : display);
+      // A highlighted menu option is a choice; otherwise only a pending draft
+      // is worth committing. Re-committing the field's own display text turned
+      // a stored "8:00 AM" into "08:00" and marked the design changed when the
+      // operator had only looked (owner-reported bug, 2026-12-13).
+      if (open && activeIndex >= 0) commit(OPTIONS[activeIndex]);
+      else if (draft !== null) commit(draft);
       setOpen(false);
       setActiveIndex(-1);
     }
@@ -204,7 +209,8 @@ export function TimeField({
     if (next && (wrapRef.current?.contains(next) || next.closest?.('[data-popover-panel]'))) return;
     setOpen(false);
     setActiveIndex(-1);
-    commit(display);
+    // Leaving without typing is not an edit (same rule as Enter above).
+    if (draft !== null) commit(draft);
   };
 
   return (

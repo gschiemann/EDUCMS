@@ -6715,7 +6715,12 @@
       "hint": "Pick the photo, then choose the new file.",
       "photo": "Photo {n} of {total}",
       "cancel": "Cancel"
-    }
+    },
+    "canvasSizeOutOfRange": "Enter a size from {min} to {max} pixels. The canvas is still {current} px.",
+    "flipSquareDisabled": "This canvas is square, so turning it would not change anything.",
+    "bgUploadKeptInLibrary": "Your image finished uploading and is in your media library. It was not applied, because you chose a different background while it uploaded.",
+    "mediaUploadKeptInLibrary": "Your file finished uploading and is in your media library. It was not applied, because that item changed while it uploaded.",
+    "canvasSizeRange": "Enter a size from {min} to {max} pixels."
   },
   "uploadFormats": {
     "thisFile": "This file",

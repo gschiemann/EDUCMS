@@ -26,6 +26,9 @@ import { appAlert } from '@/components/ui/app-dialog';
 import { useBuilderStore } from './useBuilderStore';
 import { registerPendingFieldCommit } from './pending-field-commit';
 import { assignMediaSource } from './media-source';
+import { beginZoneUpload, zoneUploadStillWanted } from './upload-intent';
+import { toast } from 'sonner';
+import { useTranslations } from 'next-intl';
 import { cssStringValue } from './css-string-value';
 import { designSizeBodyStyle } from './canvas-scale';
 import { editorChromePx } from '@/components/widgets/editor-chrome';
@@ -143,6 +146,7 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
   const pendingApp = appInfo?.pending ? appInfo : null;
   // A hotspot linked to a page shows WHICH page ("→ Menu"), not "goto-scene".
   const linkedTarget = zone.touchAction?.type === 'goto-scene' ? String((zone.touchAction as { target?: string }).target || '') : '';
+  const tPanelUpload = useTranslations('builderPanel');
   const linkedPageName = useBuilderStore((s) => (linkedTarget ? s.scenes.find((sc) => sc.id === linkedTarget)?.name ?? '' : ''));
 
   // 2026-06-01 — a full-bleed EXTERNAL_HTML zone (a self-contained signage
@@ -204,16 +208,28 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
     if (!file || !isLibraryImageFile(file)) return;
 
     setIsUploading(true);
+    // Owner-reported bug (2026-12-13): an upload applies only if nothing has
+    // changed this zone since it began (a newer picture, Undo, another design
+    // opened) — the newest explicit choice wins (upload-intent.ts). The file
+    // stays in the library either way.
+    const intent = beginZoneUpload(zone.id);
     try {
       // 2026-09-23 — straight to storage (src/lib/direct-upload.ts). This used
       // to POST multipart and read `{ url }` off a response that only ever
       // carried `fileUrl`, so a dropped image left the zone's URL undefined.
       const { fileUrl: url } = await uploadAssetDirect(file);
-      
-      if (zone.widgetType === 'IMAGE_CAROUSEL') {
-        const existing = Array.isArray(zone.defaultConfig?.urls) ? zone.defaultConfig.urls : [];
+      if (!zoneUploadStillWanted(intent)) {
+        toast(tPanelUpload('mediaUploadKeptInLibrary'));
+        return;
+      }
+      // Read the zone as it is NOW (unchanged since the upload began, or the
+      // check above would have stopped us), never the render-time copy.
+      const live = useBuilderStore.getState().zones.find((z) => z.id === zone.id) ?? zone;
+
+      if (live.widgetType === 'IMAGE_CAROUSEL') {
+        const existing = Array.isArray(live.defaultConfig?.urls) ? live.defaultConfig.urls : [];
         onConfigChange(zone.id, { urls: [...existing, url] });
-      } else if (zone.widgetType === 'STAFF_SPOTLIGHT') {
+      } else if (live.widgetType === 'STAFF_SPOTLIGHT') {
         onConfigChange(zone.id, { photoUrl: url });
       } else {
         await assignMediaSource(zone.id, url, 'image');
