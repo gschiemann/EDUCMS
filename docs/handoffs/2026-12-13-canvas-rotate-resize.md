@@ -132,6 +132,30 @@ A separate, older inline editor in `apps/web/src/app/[schoolId]/templates/page.t
   - None of them touches the geometry this branch changed. They are not counted as green, and they should be re-checked in CI.
 - **Existing test changed:** `__tests__/rotated-bounds.test.ts`, import line only. `alignSelection` now comes from `../visual-bounds`. Its assertions are unchanged and pass.
 
+## My hunks in files the next builder batch touches
+
+These are listed so they can be carried across the store-boundary / touch-action batch. Hunks are against f234cad, from commit bb6b9c5.
+
+- **`useBuilderStore.ts`** (three hunks):
+  1. The `./constants` import drops `MIN_ZONE_SIZE`.
+  2. New `import { minZoneSize } from './resize-math'`.
+  3. In `clampZone`, the inline `['IMAGE','VIDEO','LOGO'].includes(...) ? 0.1 : MIN_ZONE_SIZE` becomes `minZoneSize(z.widgetType)`.
+  - After the batch, that one line belongs in the new clamp boundary (`guardZoneEdit` / `commitZoneEdits`). No rotated-footprint clamp was added to the store; the rule change was not made (see Bug 1).
+- **`BuilderCanvas.tsx`** (resize code only):
+  - New imports: `scaleZoneInVisualBox` from `./visual-bounds`; `edgeResize`, `fitsCanvas`, `limitDrag`, `minZoneSize`, `snapRespectsMinimum` from `./resize-math`.
+  - In `resizeWithModifiers`, `minimum` is now `minZoneSize(widgetType)`.
+  - The whole `dragState.mode === 'resize'` branch is rewritten: the rotated path, the modifier path and the plain path, all through `limitDrag`, with a snap dropped (not clamped) when it would leave the canvas.
+  - The whole group-resize `else` branch is rewritten: members are scaled by `scaleZoneInVisualBox`, the drag goes through `limitDrag`, and the box floor stays 3 %.
+  - The pointer-effect dependency array gains `meta.screenWidth, meta.screenHeight`.
+  - The batch's arrow-key group resize should use the same `limitDrag` + `scaleZoneInVisualBox`, or a rotated member will change height on an arrow-key resize the way it did on the pointer before this fix.
+- **`suggestions.ts`** (three hunks):
+  1. Imports from `./visual-bounds` and `./resize-math`.
+  2. A new `offScreenSuggestion` function above `computeSuggestions`.
+  3. In the per-zone loop, rule 1 is replaced by a call to `offScreenSuggestion` (the `fitW/fitH/fitX/fitY` locals are gone).
+  - The touch-wiring rules, master's unreachable-page and dead-row checks, and the overlap rule are untouched. They merged cleanly into 9489426.
+- **`canvas-frame-style.ts`**: no change from this branch.
+- **i18n**: two keys, `touchBuild.reviewOffscreenTitle` / `reviewOffscreenBody` (en, es, zh). They are placed right after master's reworded `reviewUnreachable*` keys, which was the only merge conflict.
+
 ## Checks before the push
 
 - `npx tsc --noEmit -p apps/web`: passed.
@@ -141,9 +165,17 @@ A separate, older inline editor in `apps/web/src/app/[schoolId]/templates/page.t
   - Master f234cad built in the same container measures **210,991** bytes, which passes with 816 bytes of headroom.
   - So the branch adds **1,346 gzipped bytes** (3,028 raw) and is **530 bytes over**.
   - The growth is the whole of this change to the builder chunk: the resize branches in BuilderCanvas, the off-screen check, `visual-bounds.ts` / `resize-math.ts`, and the PropertiesPanel lines.
+  - **After merging master 9489426** (one production build): largest gzipped chunk **212,667 B**, 860 B over the 211,807 ceiling; total **21,309,710 B** (20.32 MiB), within its own ceiling.
   - Not worked around; `bundle-budget-baseline.json` is untouched. The PropertiesPanel split on the other branch is expected to make the room.
 - `node apps/web/tools/check-i18n-parity.cjs`: passed.
 - ESLint on the touched files: no new findings (same 17 pre-existing as master).
+
+## After merging master 9489426
+
+- Only conflict: three i18n files, where master reworded `reviewUnreachable*` next to the new keys. Kept master's wording and added the two new keys after it; parity passes on 8993 keys.
+- `npx tsc --noEmit -p apps/web`: passed.
+- Jest, template-builder folder: 111 suites, 1099 tests passed.
+- Browser (`builder-rotate-resize`, `builder-preview-rotation`, `builder-canvas-selection`): Chromium 19/19, WebKit 19/19.
 
 ## Unverified
 

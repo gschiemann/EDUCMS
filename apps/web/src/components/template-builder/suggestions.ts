@@ -75,6 +75,28 @@ function isPlainButton(z: Zone): boolean {
   return variant !== 'qr';
 }
 
+/**
+ * Button list rows that do nothing on a screen: no page ("Opens page" empty or
+ * cleared by a page delete) and no other saved action (TouchMenuWidget fires
+ * `row.action ?? goToPage`). `labelOnly` is the operator's "Just a label".
+ */
+function idleMenuRows(z: Zone): Array<{ index: number; label: string }> {
+  if (String(z.widgetType || '').toUpperCase() !== 'TOUCH_MENU') return [];
+  const rows = (z.defaultConfig as { buttons?: unknown } | null | undefined)?.buttons;
+  if (!Array.isArray(rows)) return [];
+  const out: Array<{ index: number; label: string }> = [];
+  rows.forEach((row, index) => {
+    if (!row || typeof row !== 'object') return;
+    const r = row as { label?: unknown; goToPage?: unknown; action?: unknown; labelOnly?: unknown };
+    if (r.labelOnly === true) return;
+    if (r.action && typeof r.action === 'object' && (r.action as { type?: unknown }).type) return;
+    if (typeof r.goToPage === 'string' && r.goToPage.trim()) return;
+    const text = typeof r.label === 'string' ? r.label.trim() : '';
+    out.push({ index, label: text || String(index + 1) });
+  });
+  return out;
+}
+
 function zoneLabel(z: Zone): string {
   const n = (z.name || '').trim();
   if (n) return n;
@@ -198,6 +220,19 @@ export function computeSuggestions(input: SuggestionInput): Suggestion[] {
           });
         }
       }
+      // A Button list row that opens nothing (owner-reported bug, 2026-12-12):
+      // the screen draws it as a button and a tap does nothing. A row with a
+      // page, or with any other saved action, works; a row the operator
+      // marked "Just a label" is meant to do nothing.
+      for (const row of idleMenuRows(z)) {
+        out.push({
+          id: `norow:${z.id}:${row.index}`, severity: 'warn', zoneId: z.id,
+          ...(z.sceneId ? { sceneId: z.sceneId } : {}),
+          title: `Row does nothing: ${label} › ${row.label}`,
+          detail: 'Tapping this row does nothing. Pick a page for it under “Opens page”, or mark it “Just a label”.',
+          i18n: { title: 'reviewNoRowTitle', detail: 'reviewNoRowBody', values: { name: label, row: row.label } },
+        });
+      }
       if (deadInside.length > 0) continue;
       if (!action?.type && isPlainButton(z)) {
         out.push({
@@ -211,8 +246,8 @@ export function computeSuggestions(input: SuggestionInput): Suggestion[] {
     for (const page of unreachablePages(scenes, zones)) {
       out.push({
         id: `unreachable:${page.id}`, severity: 'tip', sceneId: page.id,
-        title: `No button opens: ${page.name}`,
-        detail: 'Nobody can get to this page. Add a button on another page and link it here.',
+        title: `Visitors can’t reach: ${page.name}`,
+        detail: 'No button on the start page, or on a page it leads to, opens this page. Link it from a page visitors can reach.',
         i18n: { title: 'reviewUnreachableTitle', detail: 'reviewUnreachableBody', values: { name: page.name } },
       });
     }
