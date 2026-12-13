@@ -4,6 +4,7 @@
 
 import dynamic from 'next/dynamic';
 import { useBuilderStore } from './useBuilderStore';
+import { useHeldTextField } from './held-text-field';
 import { SelectField, TextField } from './field-controls';
 import { useEffect, useState } from 'react';
 import { transformedImageUrl } from '@/lib/asset-image';
@@ -527,6 +528,8 @@ function ControlledUrlInput({ value, onChange }: { value: string; onChange: (v: 
   useEffect(() => {
     setDraft(value);
   }, [value]);
+  // Text still being typed here is unsaved work, and a save writes it first.
+  useHeldTextField(draft !== value, () => { if (draft !== value) onChange(draft); });
   return (
     <input
       spellCheck={false}

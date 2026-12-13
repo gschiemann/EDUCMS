@@ -254,6 +254,19 @@ interface BuilderState {
   txnOpened: boolean;
   txnFuture: HistoryEntry[] | null;
   /**
+   * 2026-12-13 (owner-reported) — text being typed on the canvas, not yet
+   * committed (the caret is still in it). The zone's config WITH that text;
+   * the autosave draft writes it so a reload offers what was typed. Never
+   * part of a history snapshot and never sent by a save (a save commits the
+   * text first). `textInProgressBase` is how the template stood when the
+   * typing began, so cancelling it (Escape) can give back a clean state.
+   * A Properties field that holds its text until you leave it reports its
+   * typing with no zone and no config: the template is unsaved, but there is
+   * no draftable value (the draft then carries the last written state).
+   */
+  textInProgress: { zoneId: string | null; config: Record<string, unknown> | null } | null;
+  textInProgressBase: { wasDirty: boolean; zones: Zone[]; meta: BuilderState['meta'] } | null;
+  /**
    * Wave C (2026-07-02) — the `updatedAt` the client currently believes
    * the server has for this template. Set on init() from the loaded
    * template, refreshed after every successful save. Two consumers:
@@ -396,6 +409,13 @@ interface BuilderState {
   setPreviewMode(v: boolean): void;
   undo(): void;
   redo(): void;
+  /** Text is being typed on the canvas: the template is unsaved from the
+   *  first keystroke. No history entry; the commit makes the one undo step. */
+  noteTextInProgress(zoneId: string | null, config: Record<string, unknown> | null): void;
+  /** The typing ended. `cancelled` = nothing was committed (Escape, or the
+   *  text ended as it began): an edit that made the template unsaved on its
+   *  own gives the clean state back. */
+  endTextInProgress(cancelled: boolean): void;
   beginTransaction(): void;
   /** A2 — close an open transaction (e.g. field blur). No-op on history;
    *  just clears the `activeTransaction` flag so the NEXT commit=true
@@ -659,6 +679,8 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
   activeTransaction: false,
   txnOpened: false,
   txnFuture: null,
+  textInProgress: null,
+  textInProgressBase: null,
   serverUpdatedAt: null,
 
   init: ({ id, isSystem, zones, meta, isTouchEnabled, idleResetMs, scenes, updatedAt }) => {
@@ -690,8 +712,35 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
       activeTransaction: false,
       txnOpened: false,
       txnFuture: null,
+      textInProgress: null,
+      textInProgressBase: null,
       serverUpdatedAt: updatedAt ?? null,
     });
+  },
+
+  noteTextInProgress: (zoneId, config) => {
+    const prev = get();
+    // Written with the raw setter: typing is not a history event (the commit
+    // is), so no snapshot, no redo discard, no transaction bookkeeping. The
+    // revision still advances so a save in flight cannot mark this clean.
+    (rawSet as (p: Partial<BuilderState>) => void)({
+      // A field with no draftable value never replaces canvas text's.
+      textInProgress: zoneId && config ? { zoneId, config } : (prev.textInProgress ?? { zoneId: null, config: null }),
+      textInProgressBase: prev.textInProgressBase ?? { wasDirty: prev.isDirty, zones: prev.zones, meta: prev.meta },
+      isDirty: true,
+      editRev: (prev.editRev ?? 0) + 1,
+    });
+  },
+
+  endTextInProgress: (cancelled) => {
+    const prev = get();
+    if (!prev.textInProgress && !prev.textInProgressBase) return;
+    const base = prev.textInProgressBase;
+    const patch: Partial<BuilderState> = { textInProgress: null, textInProgressBase: null };
+    // Clean again only when the typing alone made it unsaved and nothing else
+    // changed meanwhile.
+    if (cancelled && base && !base.wasDirty && prev.zones === base.zones && prev.meta === base.meta) patch.isDirty = false;
+    (rawSet as (p: Partial<BuilderState>) => void)(patch);
   },
 
   // C4 (Wave C, 2026-07-02) — "undo silently skips whole classes of

@@ -446,10 +446,13 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // draft, the 3 s timer then wrote a fresh one), so the next open showed
       // "unsaved changes … tab closed or crashed" over a fully saved template.
       if (!s.isDirty) return null;
+      // 2026-12-13 (owner-reported) — text still being typed on the canvas is
+      // part of the draft, so a reload or a crash offers it back.
+      const typing = s.textInProgress?.zoneId && s.textInProgress.config ? s.textInProgress : null;
       return {
         templateId: s.templateId,
         savedAt: Date.now(),
-        zones: s.zones,
+        zones: typing ? s.zones.map((z) => (z.id === typing.zoneId ? { ...z, defaultConfig: typing.config as Record<string, unknown> } : z)) : s.zones,
         meta: s.meta,
         isTouchEnabled: s.isTouchEnabled,
         idleResetMs: s.idleResetMs,
@@ -464,8 +467,13 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     // sitting open shouldn't churn localStorage on selection/zoom/pan
     // changes, none of which touch isDirty.
     const unsub = useBuilderStore.subscribe((state, prev) => {
-      if (state.isDirty && (state.zones !== prev.zones || state.meta !== prev.meta || state.isTouchEnabled !== prev.isTouchEnabled || state.idleResetMs !== prev.idleResetMs)) {
+      if (state.isDirty && (state.zones !== prev.zones || state.meta !== prev.meta || state.isTouchEnabled !== prev.isTouchEnabled || state.idleResetMs !== prev.idleResetMs || (state.textInProgress !== prev.textInProgress && !!(state.textInProgress?.config || prev.textInProgress?.config)))) {
         scheduler.notifyChange();
+      }
+      // Typing that was cancelled (Escape) and was the only unsaved thing:
+      // its draft goes too, so a reopen does not offer text that was undone.
+      if (prev.textInProgress && !state.textInProgress && prev.isDirty && !state.isDirty) {
+        clearSessionDraft(template.id, sessionIdRef.current);
       }
     });
     return () => {
