@@ -72,10 +72,15 @@ async function mockApi(page: Page, server: Server) {
   await page.route(`**/templates/${TEMPLATE_ID}`, (route) => okJson(route, kiosk(server)));
   await page.route(`**/templates/${TEMPLATE_ID}/**`, (route) => okJson(route, kiosk(server)));
   await page.route(`**/templates/${TEMPLATE_ID}/scenes`, (route) => okJson(route, kiosk(server).scenes));
-  await page.route(`**/templates/${TEMPLATE_ID}/zones`, (route) => {
+  // A Save is one request (PUT …/document: settings + the whole layout); an
+  // editor tab from before that route still sends the layout to …/zones. Both
+  // carry `zones`, and both are recorded.
+  const layoutWrite = (route: Route) => {
     if (route.request().method() === 'PUT') server.zonePuts.push((JSON.parse(route.request().postData() || '{}') as { zones?: [] }).zones ?? []);
     return okJson(route, kiosk(server));
-  });
+  };
+  await page.route(`**/templates/${TEMPLATE_ID}/zones`, layoutWrite);
+  await page.route(`**/templates/${TEMPLATE_ID}/document`, layoutWrite);
   await page.route(`**/templates/${TEMPLATE_ID}/versions`, (route) =>
     okJson(route, [{ id: 'v1', createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(), byUser: { email: 'e2e@example.com' } }]));
   await page.route(`**/templates/${TEMPLATE_ID}/versions/v1/restore`, (route) => {
