@@ -123,7 +123,7 @@ Why create, rename, order and start page are not guarded:
 
 - **A guarded save** (`/document` or the legacy layout write carrying `expectedUpdatedAt`) from an editor that loaded before the page was deleted gets **409 `TEMPLATE_STALE`**. The early check refuses it before validation, and the compare-and-swap at commit refuses it if the delete lands in between. Nothing is written.
 - **An unguarded save** (Overwrite, or a client that sends no revision) naming a page id that is not on this template gets **400 `TEMPLATE_ZONE_SCENE_MISMATCH`** from the page-id check before any write. Nothing is written.
-- **The remaining window:** an unguarded save racing a page delete between that check and its commit. The zone insert then fails the page foreign key, the whole batch rolls back (nothing written), and the client sees a 500, not a 4xx. This was not changed.
+- **The window between that check and the commit** (an unguarded save racing a page delete): the zone insert fails the page foreign key and the whole batch rolls back. Since 2026-12-13 that answers the same **400 `TEMPLATE_ZONE_SCENE_MISMATCH`** (it used to be a 500). Real-database spec: "an unguarded save racing a page delete…".
 
 ## Behaviour a client can observe differently
 
@@ -134,6 +134,43 @@ Why create, rename, order and start page are not guarded:
 - `DELETE /templates/:id/scenes/:sceneId` advances `updatedAt`, accepts `?expectedUpdatedAt=` (409 `TEMPLATE_STALE` when it is old), and returns `{ ok: true, updatedAt }` instead of `{ ok: true }`.
 - `POST /templates/:id/versions/:v/restore` is refused at commit, not only by the early check.
 - `description: ''` clears the description; an omitted description is kept, as before.
+
+## 2026-12-13: edits made while a copy is being saved (owner-reported bug)
+
+**Report:** "Edits made while a copy is being saved (starter template or Save as copy) are missing from the copy."
+
+**Reproduced.**
+- **Jest** (`__tests__/save-as-copy-in-flight-edits.test.tsx`, the real BuilderShell and store, with deferred create and design writes): 6 failed, 1 passed (the no-edit control).
+  - An edit made during the create: the copy got the old text ("Friday", not "Saturday").
+  - An edit made during the design write: the copy got the old text, and the copy opened anyway.
+  - A description changed meanwhile: not sent.
+  - A starter template's "Save to my templates": the copy got the old text.
+  - The newer edits' write fails: the copy opened anyway.
+  - An edit made while the copy was opening: wiped when the copy opened.
+- **Browser** (`tests/e2e/builder-copy-in-flight-edits.spec.ts`, the copy's create or design write held open, a widget nudged, then released), Chromium against the old code: 3 failed. Each time the copy held x = 10, not the nudged 15.
+
+**Cause.** `handleSaveAs` took ONE snapshot of the editor when the copy started and wrote it through create, pages, settings and layout. It then opened the copy, whose builder re-initialises from the server. Anything typed meanwhile was never sent, and was wiped when the copy opened.
+
+**Fix** (`BuilderShell.tsx`, client only):
+- **The copy's design is written from the editor's state as it is at that moment, not at the start.** Settings and layout go in one request (`PUT /templates/:copy/document`). An older API gets the old two requests.
+- **The design is written again while edits keep landing during the write.** Each write records the edit revision at its start, the same `editRev` pattern `handleSave` uses, for up to 5 writes.
+- **The copy opens only once it holds what is on screen.** If a write fails, the copy is not opened: the error bar shows, the edits stay in the editor (dirty), and "Try again" continues the same copy.
+- **An edit that lands after the last write, while the route is switching, is carried onto the copy.** It is taken from the store before the copy's `init()` and put back with `replaceDocument`, re-pointed at the copy's pages. The copy is then dirty, Undo returns to the copy as saved, the autosave keeps the edit as this session's draft under the copy's id, and the next Save writes it, guarded by the copy's revision.
+- **The copy is never shown as saved while it is missing edits.**
+- **Unchanged:** the half-made-copy clean-up (a page the copy did not get removes the copy) and the held idempotency key.
+
+**Green.**
+- New Jest file: 7/7.
+- Browser spec: Chromium 3/3, WebKit 3/3.
+
+**Two existing tests were updated** because the copy's settings now ride its one design write instead of a separate settings PUT. Each assertion moved to the design write and checks the same fields or more:
+- `save-as-copy-pages.test.tsx` "keeps touch mode and its idle reset";
+- `builder-save-integrity.spec.ts` "Ctrl+S on a starter template".
+
+**Limits.**
+- **A page added to the source while the copy is saving is not copied.** The copy's pages are made from the pages at the start, so a widget on that new page lands on the copy as shared.
+- **The source template's own session draft is left as it was.** Edits made in flight are still unsaved work on the source.
+- **The copy still takes several requests** (create, pages, design). Only the design step is atomic.
 
 ## Not verified
 
