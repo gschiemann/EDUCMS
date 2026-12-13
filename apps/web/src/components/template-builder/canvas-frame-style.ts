@@ -44,9 +44,19 @@ export function fitFrameSize(aspectRatio: number, area: CanvasArea): { width: nu
 export function canvasFrameStyle(aspectRatio: number, zoom: number, area?: CanvasArea | null): CSSProperties {
   const fit = area ? fitFrameSize(aspectRatio, area) : null;
   if (fit) {
+    // Floor ONE axis — the driving one (width for landscape and square, height
+    // for portrait) — and derive the other from it. Flooring both bent the
+    // aspect by up to a pixel: a 16:9 board at 988×555 (true height 555.75)
+    // letterboxed itself by 3 design pixels a side inside the canvas. The
+    // derived axis can only be smaller than the fit, so it never overflows.
+    if (aspectRatio < 1) {
+      const height = Math.max(1, Math.floor(fit.height * zoom));
+      return { width: height * aspectRatio, height, margin: 'auto', flexShrink: 0 };
+    }
+    const width = Math.max(1, Math.floor(fit.width * zoom));
     return {
-      width: Math.max(1, Math.floor(fit.width * zoom)),
-      height: Math.max(1, Math.floor(fit.height * zoom)),
+      width,
+      height: width / aspectRatio,
       // `margin: auto` centres the frame while it fits. Once it overflows
       // (zoom > 1) the auto margins collapse to 0 and the frame starts at the
       // area's padding edge, so every corner is reachable by scrolling — the
