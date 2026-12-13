@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Inject the STANDALONE click-to-edit shim (EDUCMS-CLICK-V2) — and, for the
+ * Inject the STANDALONE click-to-edit shim (EDUCMS-CLICK-V3) — and, for the
  * boards that already report clicks via a hand-crafted handler, a freeze-only
  * companion (EDUCMS-FREEZE-V1).
  *
@@ -32,8 +32,8 @@
  *       (e.g. the Domino's board's delegated editAtPoint handler), after any
  *       legacy CLICK-V1 is stripped → inject FREEZE-ONLY (EDUCMS-FREEZE-V1);
  *       injecting the full click shim would DOUBLE-report every click.
- *     - otherwise (the 30 menu boards on CLICK-V1) → strip CLICK-V1, inject
- *       the full CLICK-V2 (click-to-edit + freeze).
+ *     - otherwise (the 30 menu boards on CLICK-V1/V2) → strip the old block,
+ *       inject the full CLICK-V3 (innermost-wins click-to-edit + freeze).
  *
  * GALLERY FREEZE mode (shared by both shims): when the board URL carries
  * `freeze=1` (the templates GALLERY GRID appends it; the full-screen preview
@@ -61,12 +61,13 @@ const path = require('path');
 
 const SUBDIR = process.argv[2] ? process.argv[2].replace(/^\/+|\/+$/g, '') : '';
 const ROOT = path.resolve(__dirname, '../public/templates', SUBDIR);
-const MARKER = 'EDUCMS-CLICK-V2';
+const MARKER = 'EDUCMS-CLICK-V3';
 const FREEZE_MARKER = 'EDUCMS-FREEZE-V1';
 // CLICK-V2 = CLICK-V1's additive click-to-edit PLUS gallery freeze. CLICK-V1 is
 // removed + replaced. FREEZE-V1 = the same freeze logic with NO click handler,
 // for boards whose click-to-edit is already hand-crafted (so we don't double-arm).
-const OLD_MARKERS = ['EDUCMS-CLICK-V1'];
+// CLICK-V3 = CLICK-V2 with innermost-wins click targeting (see SHIM).
+const OLD_MARKERS = ['EDUCMS-CLICK-V1', 'EDUCMS-CLICK-V2'];
 
 // Shared freeze fragment — identical to inject-shim-v2 V6's freeze block.
 // Declares FROZEN + _frzStyle + _unfreeze, then installs the timer-recording
@@ -82,10 +83,25 @@ function freezeNow(){window.setInterval=_si;window.setTimeout=_st;if(_raf)window
 _st(freezeNow,1400);window.__educmsFreezeNow=freezeNow;}());`;
 
 // Full click-to-edit + freeze shim (the 30 menu boards lacking any click).
+//
+// CLICK-V3 (2026-12-12, owner report): click targeting. Listeners are bound in
+// CAPTURE phase, which runs OUTERMOST first, and each one used to report its
+// own key and stopPropagation(). On a board whose photo panel is itself an
+// editable element wrapping its copy — `<div class="hero" data-slot=…
+// data-field="hero.photo_url">…<span data-field="hero.t1">Eagle Rare</span>` in
+// signage/bar/05-now-pouring — the photo's listener ran first and every click
+// on the words jumped the editor to `hero.photo_url`. Each listener now
+// resolves the INNERMOST editable element of the real event target and stands
+// down when that element has its own listener (it reports itself, later in the
+// same capture pass); an innermost element that was never armed is reported by
+// the outer listener under its OWN key. The photo stays selectable from any
+// part of it that has no text on it. inject-shim-v2.cjs made the same change
+// at V12; this shim never got it.
 const SHIM = `<script>/*${MARKER}*/(function(){try{
 var editMode=false;
 ${FREEZE_FRAG}
-function armEdit(){document.querySelectorAll('[data-field],[data-imgslot],[data-img],[data-slot],[data-action]').forEach(function(el){if(el.__veArmed)return;if(el.closest&&el.closest('#venueos-fields'))return;el.__veArmed=true;el.style.cursor='pointer';var isAct=el.hasAttribute('data-action');el.addEventListener('mouseenter',function(){el.style.outline='2px dashed '+(isAct?'#f59e0b':'#06b6d4');el.style.outlineOffset='2px';});el.addEventListener('mouseleave',function(){el.style.outline='';});el.addEventListener('click',function(ev){ev.preventDefault();ev.stopPropagation();var key=el.getAttribute('data-action')||el.getAttribute('data-field')||el.getAttribute('data-imgslot')||el.getAttribute('data-slot')||el.getAttribute('data-img')||'';var kind=el.hasAttribute('data-action')?'action':(el.hasAttribute('data-field')?'text':'img');try{parent.postMessage({type:'educms-field-click',key:key,kind:kind},'*');}catch(_){}},true);});}
+var _VE_SEL='[data-field],[data-imgslot],[data-img],[data-slot],[data-action]';
+function armEdit(){document.querySelectorAll(_VE_SEL).forEach(function(el){if(el.__veArmed)return;if(el.closest&&el.closest('#venueos-fields'))return;el.__veArmed=true;el.style.cursor='pointer';var isAct=el.hasAttribute('data-action');el.addEventListener('mouseenter',function(){el.style.outline='2px dashed '+(isAct?'#f59e0b':'#06b6d4');el.style.outlineOffset='2px';});el.addEventListener('mouseleave',function(){el.style.outline='';});el.addEventListener('click',function(ev){var _t=ev.target;var _n=(_t&&_t.closest)?_t.closest(_VE_SEL):null;if(_n&&_n.closest('#venueos-fields'))_n=null;var t=_n||el;if(t!==el&&t.__veArmed)return;ev.preventDefault();ev.stopPropagation();var key=t.getAttribute('data-action')||t.getAttribute('data-field')||t.getAttribute('data-imgslot')||t.getAttribute('data-slot')||t.getAttribute('data-img')||'';var kind=t.hasAttribute('data-action')?'action':(t.hasAttribute('data-field')?'text':'img');try{parent.postMessage({type:'educms-field-click',key:key,kind:kind},'*');}catch(_){}},true);});}
 function ready(){try{parent.postMessage({type:'educms-ready'},'*');}catch(_){}}
 if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',ready);}else{ready();}
 addEventListener('message',function(e){try{var d=e.data;if(!d||typeof d!=='object')return;if(d.type==='educms-edit-mode'){editMode=!!d.on;if(editMode){_unfreeze();armEdit();}}}catch(_){}});
@@ -142,9 +158,10 @@ for (const file of files) {
   // No editable fields → nothing to arm / no point freezing a static doc here.
   if (!/data-field=/.test(html)) { skipped++; continue; }
 
-  // Strip our legacy CLICK-V1 (it lacked freeze) so we can re-inject CLICK-V2.
+  // Strip our own older click shims so we can re-inject the current one.
+  let hadOurClick = false;
   for (const old of OLD_MARKERS) {
-    if (html.includes(old)) html = removeLegacyShim(html, old);
+    if (html.includes(old)) { html = removeLegacyShim(html, old); hadOurClick = true; }
   }
 
   const idx = html.search(/<\/head>/i);
@@ -154,7 +171,15 @@ for (const file of files) {
   // (e.g. the Domino's board's delegated editAtPoint handler)? If so, inject
   // FREEZE-ONLY — a second full click shim would double-report every click.
   // Otherwise inject the full click shim (click-to-edit + freeze).
-  if (html.includes('educms-field-click')) {
+  //
+  // The probe ignores the shared media-controls companion
+  // (EDUCMS-MEDIA-CONTROLS-V*, inject-media-controls.cjs): it is baked into
+  // EVERY board and posts `educms-field-click` for media slots itself, so
+  // counting it would downgrade every board this shim already served to
+  // freeze-only and remove its text click-to-edit. A board whose click shim
+  // we just stripped was never hand-crafted, so it always gets the full shim.
+  const probe = html.replace(/<script>\s*\/\*EDUCMS-MEDIA-CONTROLS-V\d+\*\/[\s\S]*?<\/script>/g, '');
+  if (!hadOurClick && probe.includes('educms-field-click')) {
     html = html.slice(0, idx) + FREEZE_SHIM + '\n' + html.slice(idx);
     fs.writeFileSync(file, html);
     injectedFreeze++;

@@ -235,8 +235,19 @@
   function applyAll() { applyBrand(state.brand); applyRepeat(state.repeat); applyText(state.text, state.styles); applyImages(state.img); if (editMode) armEdit(); }
 
   // ── edit mode (builder) ──────────────────────────────────────────────
+  // Listeners run in CAPTURE phase, which visits the OUTERMOST element first.
+  // Each one used to report its own key and stopPropagation(), so a text field
+  // inside a photo or a button (museum `home.title` over `hero.image`,
+  // food-nutrition `dish.*.kcal` on `dish.*.image`) could never be clicked:
+  // the outer element always won (2026-12-12, owner report). Each listener now
+  // resolves the INNERMOST editable element of the real target and stands down
+  // when that element has its own listener; an innermost element that was
+  // never armed is reported by the outer listener under its OWN key. Same rule
+  // as the baked board shim (inject-shim-v2.cjs, since V12) and the menu shim
+  // (inject-click-shim.cjs, CLICK-V3).
+  var EDIT_SEL = '[data-field],[data-img],[data-action]';
   function armEdit() {
-    document.querySelectorAll('[data-field],[data-img],[data-action]').forEach(function (el) {
+    document.querySelectorAll(EDIT_SEL).forEach(function (el) {
       if (el.__veArmed) return;
       if (el.closest && el.closest('#venueos-fields')) return; // hidden manifest — not a click target
       el.__veArmed = true;
@@ -245,9 +256,13 @@
       el.addEventListener('mouseenter', function () { el.style.outline = '2px dashed ' + (isAct ? '#f59e0b' : '#06b6d4'); el.style.outlineOffset = '2px'; });
       el.addEventListener('mouseleave', function () { el.style.outline = ''; });
       el.addEventListener('click', function (e) {
+        var n = e.target && e.target.closest ? e.target.closest(EDIT_SEL) : null;
+        if (n && n.closest('#venueos-fields')) n = null;
+        var t = n || el;
+        if (t !== el && t.__veArmed) return;
         e.preventDefault(); e.stopPropagation();
-        var key = el.getAttribute('data-action') || el.getAttribute('data-field') || el.getAttribute('data-img') || '';
-        var kind = el.hasAttribute('data-action') ? 'action' : (el.hasAttribute('data-img') ? 'img' : 'text');
+        var key = t.getAttribute('data-action') || t.getAttribute('data-field') || t.getAttribute('data-img') || '';
+        var kind = t.hasAttribute('data-action') ? 'action' : (t.hasAttribute('data-img') ? 'img' : 'text');
         try { parent.postMessage({ type: 'educms-field-click', key: key, kind: kind }, '*'); } catch (_) {}
       }, true);
     });

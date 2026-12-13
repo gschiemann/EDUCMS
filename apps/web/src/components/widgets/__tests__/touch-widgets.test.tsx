@@ -87,6 +87,46 @@ describe('TOUCH_MENU', () => {
     expect(spy).toHaveBeenCalled();
     window.removeEventListener('edu:touch-action', spy);
   });
+  // Owner-reported bug (2026-12-12): a row the operator marked "Just a label"
+  // was still drawn and announced as a button that did nothing.
+  it('a "Just a label" row is a plain label: not a button, not focusable, and a tap dispatches nothing', () => {
+    const action = jest.fn();
+    const scene = jest.fn();
+    window.addEventListener('edu:touch-action', action);
+    window.addEventListener('edu:touch-scene-change', scene);
+    renderWidget('TOUCH_MENU', {
+      buttons: [
+        { label: 'See music', goToPage: 'events' },
+        { label: 'Find food', labelOnly: true, bgColor: '#123456', color: '#fedcba' },
+      ],
+    });
+    expect(screen.getByRole('button', { name: 'See music' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Find food' })).toBeNull();
+    const label = screen.getByText('Find food').closest('[data-touch-menu-label]') as HTMLElement;
+    expect(label).not.toBeNull();
+    expect(label.tagName).not.toBe('BUTTON');
+    expect(label.getAttribute('tabindex')).toBeNull();
+    expect(label.getAttribute('role')).toBeNull();
+    // The operator's colours and the row's place stay.
+    expect(label.style.background).toContain('rgb(18, 52, 86)');
+    expect(label.style.color).toBe('rgb(254, 220, 186)');
+    expect(label.style.boxShadow || '').toBe('');
+    fireEvent.click(screen.getByText('Find food'));
+    fireEvent.keyDown(label, { key: 'Enter' });
+    expect(action).not.toHaveBeenCalled();
+    expect(scene).not.toHaveBeenCalled();
+    window.removeEventListener('edu:touch-action', action);
+    window.removeEventListener('edu:touch-scene-change', scene);
+  });
+
+  it('a row with a page keeps working even if it is also marked "Just a label" (a link always wins)', () => {
+    const scene = jest.fn();
+    window.addEventListener('edu:touch-scene-change', scene);
+    renderWidget('TOUCH_MENU', { buttons: [{ label: 'Events', goToPage: 'events', labelOnly: true }] });
+    fireEvent.click(screen.getByRole('button', { name: 'Events' }));
+    expect(scene).toHaveBeenCalledTimes(1);
+    window.removeEventListener('edu:touch-scene-change', scene);
+  });
 });
 
 describe('ROOM_FINDER', () => {

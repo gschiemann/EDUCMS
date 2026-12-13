@@ -5928,7 +5928,7 @@ export function TouchButtonWidget({ config }: { config: any }) {
 // ─── TOUCH_MENU ──────────────────────────────────────────────────────────
 export function TouchMenuWidget({ config }: { config: any }) {
   const orientation: 'vertical' | 'horizontal' = config.orientation === 'horizontal' ? 'horizontal' : 'vertical';
-  const buttons: Array<{ label: string; icon?: string; action?: TouchAction; goToPage?: string; bgColor?: string; color?: string }> =
+  const buttons: Array<{ label: string; icon?: string; action?: TouchAction; goToPage?: string; bgColor?: string; color?: string; labelOnly?: boolean }> =
     Array.isArray(config.buttons) ? config.buttons : [];
   const gap = config.gap ?? 12;
 
@@ -5952,6 +5952,31 @@ export function TouchMenuWidget({ config }: { config: any }) {
         // "Opens page" (2026-12-02): the row's own page link. An older row
         // that carries a full `action` keeps it.
         const action: TouchAction | undefined = b.action ?? (b.goToPage ? { type: 'goto-scene', target: b.goToPage } : undefined);
+        // "Just a label" (2026-12-12, owner-reported bug): a row that opens
+        // nothing and that the operator marked as a label is drawn as plain
+        // text in its place and colours — not a button, not focusable, no
+        // press feedback, no raised shadow. A row with a page or any other
+        // action stays a button even if marked: a link always wins.
+        if (b.labelOnly === true && !action?.type) {
+          return (
+            <div
+              key={i}
+              data-touch-menu-label="true"
+              className="flex-1 flex items-center justify-center font-bold select-none"
+              style={{
+                ...(i > 0 ? (orientation === 'horizontal' ? { marginLeft: gap } : { marginTop: gap }) : {}),
+                background: b.bgColor || '#1e293b',
+                color: b.color || '#ffffff',
+                borderRadius: 14,
+                fontSize: 'clamp(0.9rem, 2.2vw, 1.6rem)',
+                padding: '0.75rem 1rem',
+              }}
+            >
+              {icon}
+              <span className="truncate" style={icon ? { marginLeft: '0.5rem' } : undefined}>{b.label}</span>
+            </div>
+          );
+        }
         return (
           <TouchPressable
             key={i}

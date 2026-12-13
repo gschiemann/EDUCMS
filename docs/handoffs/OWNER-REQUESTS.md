@@ -95,19 +95,19 @@ Verdict reported to the owner: hold a broad launch of the editor until the six d
 | 2026-12-12 | Shift-click on a second image doesn't add it to the selection | merged — #458 |
 | 2026-12-12 | Nudging a group collapses the spacing between objects | merged — #458 |
 | 2026-12-12 | Locked + unlocked selection shows resize handles that do nothing | merged — #458 |
-| 2026-12-12 | B14 — 12 text fields select the wrong photo when clicked | building — `claude/board-text-click-target` (a sweep of every board's text fields, since the field list was never published) |
+| 2026-12-12 | B14 — 12 text fields select the wrong photo when clicked | built and reviewed — `claude/board-text-click-target`, pull request opened with this update. Reproduced first: on master 12 of 38 browser tests fail (ten boards: four menu boards and six kiosk boards, 29 text fields); with the fix 38 of 38 pass in Chromium and in WebKit. Posters for the 30 re-injected boards were not regenerated (they need a Mac for the fonts); the pixels on a screen do not change |
 | 2026-12-12 | B15 — Delete removes content behind an open dialog (and B20 — Escape cancels a drag in progress) | merged — #462 |
-| 2026-12-12 | B16 — Restoring a version silently destroys unsaved edits | built and reviewed — #466, not merged yet: the bundle-size check failed, being split |
-| 2026-12-12 | B17 — Draft recovery overwrites newer work with no Undo | built and reviewed — #466, not merged yet: the bundle-size check failed, being split |
-| 2026-12-12 | B18 — Saving in one tab erases another tab's recovery draft | built and reviewed — #466, not merged yet: the bundle-size check failed, being split |
-| 2026-12-12 | B21 — Retrying a failed copy creates duplicate templates | built and reviewed — #466, not merged yet: the bundle-size check failed, being split; different-vendor review of the copy idempotency (API) owed |
-| 2026-12-12 | B22 — A locked layer can still be moved by Align left in Properties | built and reviewed — `claude/builder-lock-redo`, goes up right after #466 |
+| 2026-12-12 | B16 — Restoring a version silently destroys unsaved edits | built and reviewed — #466, not merged yet: the largest-file size check fails; waits for the properties panel to be split (row below) |
+| 2026-12-12 | B17 — Draft recovery overwrites newer work with no Undo | built and reviewed — #466, not merged yet: the largest-file size check fails; waits for the properties panel to be split (row below) |
+| 2026-12-12 | B18 — Saving in one tab erases another tab's recovery draft | built and reviewed — #466, not merged yet: the largest-file size check fails; waits for the properties panel to be split (row below) |
+| 2026-12-12 | B21 — Retrying a failed copy creates duplicate templates | built and reviewed — #466, not merged yet: the largest-file size check fails; waits for the properties panel to be split (row below); different-vendor review of the copy idempotency (API) owed |
+| 2026-12-12 | B22 — A locked layer can still be moved by Align left in Properties | built and reviewed — `claude/builder-lock-redo`, goes up with #466 |
 | 2026-12-12 | B23 — Image alt text never reaches the image (canvas, Preview, player) | building — `claude/builder-a11y-touch` |
-| 2026-12-12 | B24 — Clicking a text field without typing wipes Redo | built and reviewed — `claude/builder-lock-redo`, goes up right after #466 |
-| 2026-12-12 | B25 — Text that overflows its box saves with no warning; offer fit/resize | open — not started |
+| 2026-12-12 | B24 — Clicking a text field without typing wipes Redo | built and reviewed — `claude/builder-lock-redo`, goes up with #466 |
+| 2026-12-12 | B25 — Text that overflows its box saves with no warning; offer fit/resize | building — with the Review and Preview builder, reproduce first |
 | 2026-12-12 | B26 — Keyboard focus on a canvas object is invisible | building — `claude/builder-a11y-touch` |
 | 2026-12-12 | B27 — Dragging on a tablet (touch) does nothing | building — `claude/builder-a11y-touch`; real iPad/Android owed |
-| 2026-12-12 | B28 — Opening a template while someone else's save is half-way can silently undo their change (two editors, different text boxes) | building — `claude/editor-atomic-save`: Save becomes one atomic request with the conflict check at commit (no database change) |
+| 2026-12-12 | B28 — Opening a template while someone else's save is half-way can silently undo their change (two editors, different text boxes) | built — `claude/editor-atomic-save`: Save is one atomic request with the conflict check at commit; being merged with #469 (same controller) before review finishes; different-vendor review owed |
 | 2026-12-12 | B29 — Restoring a draft after a save conflict lets the next ordinary Save overwrite the other person's work | building — `claude/editor-conflict-flows` |
 | 2026-12-12 | B30 — A save that half-fails (settings saved, layout refused) hides the still-valid draft on reopen | building — `claude/editor-atomic-save` |
 | 2026-12-12 | B31 — Try again after a half-failed save wrongly reports a competing editor | building — `claude/editor-atomic-save` |
@@ -115,17 +115,33 @@ Verdict reported to the owner: hold a broad launch of the editor until the six d
 | 2026-12-12 | B33 — Edits made while a copy is being saved (starter or Save as copy) are missing from the copy | open — reproduce first |
 | 2026-12-12 | B34 — Text still being typed on the canvas has no draft and no reload warning | open — reproduce first |
 | 2026-12-12 | B35 — Clearing a template's description does not save | building — `claude/editor-atomic-save` |
-| 2026-12-12 | B36 — Deleting a page the dialog calls empty can destroy a saved widget (an unsaved move off that page) | open — reproduce first |
-| 2026-12-12 | B37 — Export then import drops the touch setting, the idle timeout and a button's direct page link | open — reproduce first |
-| 2026-12-12 | B38 — Restoring a version after a page was deleted puts its content on Home and revives broken links | open — reproduce first |
-| 2026-12-12 | B39 — A screen can show nothing although a page has content (empty start page, touch off) | open — reproduce first; player change, bench check owed |
-| 2026-12-12 | B40 — Removing the page a visitor is on leaves only the shared footer until a reload | open — reproduce first; player change, bench check owed |
-| 2026-12-12 | B41 — Adding a second slide does not start rotation until the player restarts | open — reproduce first; player change, bench check owed |
-| 2026-12-12 | B42 — Preview invites taps and stays on Home while a touch-off screen rotates pages | open — reproduce first |
-| 2026-12-12 | B43 — Review misses pages that link only to each other and cannot be reached from the start | open — reproduce first |
-| 2026-12-12 | B44 — Review does not warn about a button-list row that does nothing | open — reproduce first |
-| 2026-12-12 | The editor's page ships a second copy of 47 scene widgets (found while unblocking the bundle-size check) | building — `claude/builder-widget-defaults-split` |
-| 2026-12-12 | The browser end-to-end suite has been red on every editor pull request since the first fixes (found in review) | building — `claude/e2e-suite-repair`: every failing test classified and repaired, none skipped |
+| 2026-12-12 | B36 — Deleting a page the dialog calls empty can destroy a saved widget (an unsaved move off that page) | merged — #469, live (API and web at the merge commit). Reproduced first: 8 of 10 real-database tests failed on the old code, 10 of 10 pass. Different-vendor review owed (API) |
+| 2026-12-12 | B37 — Export then import drops the touch setting, the idle timeout and a button's direct page link | merged — #469, live (API and web at the merge commit). Reproduced first: 8 of 10 real-database tests failed on the old code, 10 of 10 pass. Different-vendor review owed (API) |
+| 2026-12-12 | B38 — Restoring a version after a page was deleted puts its content on Home and revives broken links | merged — #469, live (API and web at the merge commit). Reproduced first: 8 of 10 real-database tests failed on the old code, 10 of 10 pass. Different-vendor review owed (API) |
+| 2026-12-12 | B39 — A screen can show nothing although a page has content (empty start page, touch off) | merged — #470, live on the web player. Reproduced first: 4 of 5 browser tests failed on the old code in WebKit, 5 of 5 pass in WebKit and Chromium. CI did not run this browser test (its shards were cancelled); bench check on a physical player owed |
+| 2026-12-12 | B40 — Removing the page a visitor is on leaves only the shared footer until a reload | merged — #470, live on the web player. Reproduced first: 4 of 5 browser tests failed on the old code in WebKit, 5 of 5 pass in WebKit and Chromium. CI did not run this browser test (its shards were cancelled); bench check on a physical player owed |
+| 2026-12-12 | B41 — Adding a second slide does not start rotation until the player restarts | merged — #470, live on the web player. Reproduced first: 4 of 5 browser tests failed on the old code in WebKit, 5 of 5 pass in WebKit and Chromium. CI did not run this browser test (its shards were cancelled); bench check on a physical player owed |
+| 2026-12-12 | B42 — Preview invites taps and stays on Home while a touch-off screen rotates pages | built and reviewed — `claude/review-preview-truth`, pull request opened with this update. Reproduced first; Preview now uses the player's own page rules instead of a copy of them |
+| 2026-12-12 | B43 — Review misses pages that link only to each other and cannot be reached from the start | built and reviewed — `claude/review-preview-truth`, pull request opened with this update. Reproduced first |
+| 2026-12-12 | B44 — Review does not warn about a button-list row that does nothing | built and reviewed — `claude/review-preview-truth`, pull request opened with this update. Reproduced first; a row marked "Just a label" is drawn as a label on the screen, not as a button |
+| 2026-12-12 | B45 — Ctrl+S saves the previous position while the number field shows the new one (typed 35, saved 10) | building — with the properties panel builder on `claude/builder-widget-defaults-split`, reproduce first |
+| 2026-12-12 | B46 — Typing one coordinate and pressing Enter costs two Undo steps | building — same builder as B45, reproduce first |
+| 2026-12-12 | B47 — Replace image on a carousel saves the new file but the old photo keeps playing | building — `claude/carousel-media-truth`, reproduce first |
+| 2026-12-12 | B48 — Crop / fit: the toolbar, Properties and the screen disagree about which part of a carousel photo shows | building — `claude/carousel-media-truth`, reproduce first; touches what the screen draws, so a saved board with no explicit fit must keep showing what it shows today |
+| 2026-12-12 | B49 — The carousel file chooser opens below the visible screen | building — `claude/carousel-media-truth`, reproduce first |
+| 2026-12-12 | B50 — Align right on a rotated image clips it (45°: 162 px past the edge) or leaves a gap (90°: 276 px) | building — `claude/canvas-rotate-resize`, reproduce first. The 90° case cannot end flush under today's save rule (the stored box must sit inside the canvas even when the rotated photo is narrower than it); the builder is adding the rule change as a separate commit so it can be reviewed, or dropped, on its own — an API validation change, independent review owed |
+| 2026-12-12 | B51 — Review's off-screen check misses the clipped corner of a rotated photo | building — `claude/canvas-rotate-resize`, reproduce first |
+| 2026-12-12 | B52 — Dragging several selected photos into an edge squeezes the spacing between them, and it saves that way | building — `claude/canvas-drag-precision`, reproduce first |
+| 2026-12-12 | B53 — Dragging a resize handle past the edge moves the opposite side | building — `claude/canvas-rotate-resize`, reproduce first |
+| 2026-12-12 | B54 — A tiny resize triples a thin banner's height (1% to 3%; typing 12 px gives 32) | building — `claude/canvas-rotate-resize`, reproduce first |
+| 2026-12-12 | B55 — The same drag distance lands in different places depending on how many mouse events arrive | building — `claude/canvas-drag-precision`, reproduce first |
+| 2026-12-12 | B56 — Two selected photos snap differently depending on which one is dragged | building — `claude/canvas-drag-precision`, reproduce first |
+| 2026-12-12 | B57 — Resizing a selection sideways also changes its height when a member is rotated | building — `claude/canvas-rotate-resize`, reproduce first |
+| 2026-12-12 | B58 — Tab reaches group resize handles that are hidden from screen readers | building — `claude/builder-a11y-touch`, reproduce first; screen-reader check owed |
+| 2026-12-12 | Canva parity gaps the owner named with these bugs: grouping that persists, and moving a photo inside its crop frame | open — roadmap (same items as "Group / ungroup" and "Drag-to-reposition image cropping" below) |
+| 2026-12-12 | Owner's re-check of earlier fixes: three passed (Shift-click adds an image; nudging a group keeps its spacing; mixed lock selection). Alt text (B23) showed again on the build checked, which predates its fix | noted — the build checked was d0892f4, before #469 and #470; ask for a re-check once the held fixes are on master |
+| 2026-12-12 | The editor's page ships a second copy of 47 scene widgets (found while unblocking the bundle-size check) | built and reviewed — `claude/builder-widget-defaults-split` (total download 21.34 MB → 21.07 MB). It did not move the largest-file check: that file is one 840 KB module, the properties panel — being split on the same branch |
+| 2026-12-12 | The browser end-to-end suite has been red on every editor pull request since the first fixes (found in review) | building — `claude/e2e-suite-repair`: every failing test classified and repaired, none skipped; on every run three of its six shards are also cancelled before they finish, so a new browser test can go unrun in CI — cause being traced on the same branch (a workflow change would need the owner's go) |
 | 2026-12-12 | Group / ungroup objects (Ctrl+G) like Canva and Adobe Express | open — roadmap |
 | 2026-12-12 | Drag-to-reposition image cropping | open — after the six fixes |
 | 2026-12-12 | Collaborative editing and comments | open — after the six fixes |
@@ -141,8 +157,10 @@ Verdict reported to the owner: hold a broad launch of the editor until the six d
 - Different-vendor review of the sign-in change, the trust-code acknowledgement and the alert-adjacent touch change.
 - Earlier decisions still open: alert-rule changes, Houston schedule, photo booth and visitor sign-in, `CUSTOMER_ALERT_EMAILS_MODE`, hardware qualification.
 - The owner's go for version history beyond the last five saves (it needs a migration). The one-document save is being built on the owner's "Go" of 2026-12-12 with no database change; a different-vendor review of it is owed.
-- The web bundle is at both of its size ceilings (largest download and total). The cause of most of the total is being removed (the editor's second copy of the scene widgets); if a fix still cannot fit, raising the ceiling is the owner's decision.
+- The web bundle is at both of its size ceilings (largest download and total). The total is fixed on a branch (the editor's second copy of the scene widgets is gone: 21.34 MB → 21.07 MB). The largest download is one module, the editor's properties panel, and is being split; until that lands, any change to that panel fails the size check, which is what holds #466 and the work stacked on it. Raising a ceiling stays the owner's decision and has not been done; once the split lands, lowering both ceilings to the new sizes is proposed.
 - Staging-database and physical-player verification of the editor fixes (two real sessions against the target database; output on real screens) — and a bench check of the page-rotation fixes (B39, B40, B41) on a physical player.
+- Different-vendor reviews owed for merged work: the page delete, import and version-restore change (#469, API) and the player page-rotation change (#470). Only one vendor's models are available in these sessions.
+- 2026-12-12: every builder stopped for about seven and a half hours (16:15–23:45 UTC) when the account's five-hour usage limit was reached; nothing was lost, and the builders are resumed four at a time.
 
 ## For the next session
 
