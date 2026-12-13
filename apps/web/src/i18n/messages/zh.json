@@ -9866,6 +9866,8 @@
     "reviewNoActionBody": "点击它目前没有任何效果。请在“点击时”中选择它打开什么。",
     "reviewUnreachableTitle": "没有按钮能打开：{name}",
     "reviewUnreachableBody": "没有人能到达这个页面。请在另一个页面上添加按钮并链接到这里。",
+    "reviewOffscreenTitle": "超出屏幕：{name}",
+    "reviewOffscreenBody": "{edge, select, left {它的左边缘超出屏幕 {px} 像素} right {它的右边缘超出屏幕 {px} 像素} top {它的上边缘超出屏幕 {px} 像素} bottom {它的下边缘超出屏幕 {px} 像素} other {它超出了屏幕边缘}}{edge2, select, left {，左边缘超出 {px2} 像素} right {，右边缘超出 {px2} 像素} top {，上边缘超出 {px2} 像素} bottom {，下边缘超出 {px2} 像素} other {}}，因此有一部分不会显示。请把它完全移回画面内。{locked, select, yes { 此元素已锁定——请先解锁再移动或调整大小。} other {}}",
     "reviewDeadRowTitle": "打开的页面已不存在：{name} › {row}",
     "reviewDeadRowBody": "此行打开的页面已被删除。请在“打开页面”中为它选择另一个页面。",
     "opensDeletedPage": "已删除的页面",

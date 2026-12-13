@@ -9866,6 +9866,8 @@
     "reviewNoActionBody": "Tocarlo todavía no hace nada. Elige qué abre en «Al tocar».",
     "reviewUnreachableTitle": "Ningún botón abre: {name}",
     "reviewUnreachableBody": "Nadie puede llegar a esta página. Agrega un botón en otra página y enlázalo aquí.",
+    "reviewOffscreenTitle": "Fuera de pantalla: {name}",
+    "reviewOffscreenBody": "{edge, select, left {Su borde izquierdo sobresale {px} px de la pantalla} right {Su borde derecho sobresale {px} px de la pantalla} top {Su borde superior sobresale {px} px de la pantalla} bottom {Su borde inferior sobresale {px} px de la pantalla} other {Sobresale del borde de la pantalla}}{edge2, select, left {, y su borde izquierdo {px2} px} right {, y su borde derecho {px2} px} top {, y su borde superior {px2} px} bottom {, y su borde inferior {px2} px} other {}}, así que una parte no se verá. Llévalo por completo dentro del encuadre.{locked, select, yes { Este elemento está bloqueado: desbloquéalo para moverlo o cambiar su tamaño.} other {}}",
     "reviewDeadRowTitle": "Abre una página que ya no existe: {name} › {row}",
     "reviewDeadRowBody": "Esta fila abre una página que se eliminó. Elige otra página para ella en «Abre la página».",
     "opensDeletedPage": "Una página que se eliminó",

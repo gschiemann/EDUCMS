@@ -9866,6 +9866,8 @@
     "reviewNoActionBody": "Tapping this does nothing yet. Choose what it opens under “When tapped”.",
     "reviewUnreachableTitle": "No button opens: {name}",
     "reviewUnreachableBody": "Nobody can get to this page. Add a button on another page and link it here.",
+    "reviewOffscreenTitle": "Off-screen: {name}",
+    "reviewOffscreenBody": "{edge, select, left {Its left edge runs {px} px past the screen} right {Its right edge runs {px} px past the screen} top {Its top edge runs {px} px past the screen} bottom {Its bottom edge runs {px} px past the screen} other {It runs past the screen edge}}{edge2, select, left {, and its left edge {px2} px} right {, and its right edge {px2} px} top {, and its top edge {px2} px} bottom {, and its bottom edge {px2} px} other {}}, so part of it won’t show. Pull it fully into frame.{locked, select, yes { This element is locked — unlock it to move or resize it.} other {}}",
     "reviewDeadRowTitle": "Opens a page that is gone: {name} › {row}",
     "reviewDeadRowBody": "This row opens a page that was deleted. Pick another page for it under “Opens page”.",
     "opensDeletedPage": "A page that was deleted",
