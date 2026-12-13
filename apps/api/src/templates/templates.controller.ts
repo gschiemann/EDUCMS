@@ -3564,6 +3564,16 @@ export class TemplatesController {
       const results = await client.$transaction(ops);
       return results[results.length - 1];
     } catch (e: any) {
+      // 2026-12-13 — a page this layout names was deleted after
+      // assertLayoutWritable checked it (an unguarded save racing a page
+      // delete): the zone → page foreign key refuses the insert and the whole
+      // batch rolls back. The same answer the up-front check gives, never a 500.
+      if (e?.code === 'P2003' && /scene/i.test(String(e?.meta?.field_name ?? ''))) {
+        throw new HttpException(
+          { code: 'TEMPLATE_ZONE_SCENE_MISMATCH', message: "Zones reference scene ids that don't belong to this template." },
+          HttpStatus.BAD_REQUEST,
+        );
+      }
       return this.rethrowLostRevision(e, req, id);
     }
   }

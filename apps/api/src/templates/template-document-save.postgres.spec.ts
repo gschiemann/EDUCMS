@@ -560,6 +560,52 @@ suite('template document save — real Postgres', () => {
       expect((await stored())!.updatedAt.getTime()).toBeGreaterThan(before);
     });
 
+    it('an unguarded save racing a page delete is refused as a page mismatch (400), not a server error, and writes nothing', async () => {
+      // The save's page check runs before its write; the page is deleted in
+      // between. Held open deterministically: another connection deletes the
+      // page and takes the template row (as a page delete does) without
+      // committing, the save passes its page check (the delete is not visible
+      // yet) and waits on the row, then the delete commits.
+      const a = await open();
+      const blocker = new PrismaClient({ datasources: { db: { url } } });
+      let release!: () => void;
+      const released = new Promise<void>((r) => { release = r; });
+      let locked!: () => void;
+      const lockTaken = new Promise<void>((r) => { locked = r; });
+      const deleting = blocker.$transaction(async (tx) => {
+        await tx.templateScene.delete({ where: { id: menu.id } });
+        await tx.template.update({ where: { id: templateId }, data: { updatedAt: new Date(Date.now() + 1000) } });
+        locked();
+        await released;
+      }, { timeout: 30_000 });
+      try {
+        await lockTaken;
+        const saving = save(a, { name: 'Overwrite', expectedUpdatedAt: undefined }).then(
+          (v: unknown) => ({ ok: true as const, v }),
+          (e: unknown) => ({ ok: false as const, e }),
+        );
+        // Wait until the save is queued behind the row lock.
+        for (let i = 0; i < 200; i += 1) {
+          const [{ n }] = await db.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted`;
+          if (n > 0) break;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        release();
+        await deleting;
+        const outcome = await saving;
+        expect(outcome.ok).toBe(false);
+        expect((outcome as any).e).toMatchObject({ status: 400, response: { code: 'TEMPLATE_ZONE_SCENE_MISMATCH' } });
+      } finally {
+        release();
+        await deleting.catch(() => undefined);
+        await blocker.$disconnect();
+      }
+      // Nothing of the save was written: the name and the widgets are what the delete left.
+      expect((await stored())!.name).toBe('Lobby');
+      expect(await storedTexts()).toEqual(['Hall', 'Friday']);
+      expect(await db.templateZone.count({ where: { templateId, sceneId: menu.id } })).toBe(0);
+    });
+
     it('restore as a copy leaves the original, and its revision, untouched', async () => {
       const a = await open();
       await save(a, { name: 'Versioned' });
