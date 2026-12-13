@@ -6656,10 +6656,13 @@
     "resultFailed": "{count} couldn't be deleted: {message}"
   },
   "builderPanel": {
+    "alignAllLocked": "Every selected layer is locked. Unlock one to align or distribute.",
+    "alignSomeLocked": "Locked layers stay where they are; the others line up around them.",
     "blankTextHint": "Empty text — click to type",
     "deleteLocked": "Locked — unlock to delete",
     "deleteTextElement": "Delete text element",
     "deleteZone": "Delete (Del)",
+    "geometryLocked": "This layer is locked. Unlock it in Layers to move, resize or rotate it.",
     "photoPlayback": "Photo playback",
     "photoSeconds": "Show each photo for (seconds)",
     "photoTransition": "Transition between photos",
