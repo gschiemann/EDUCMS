@@ -28,6 +28,8 @@ jest.mock('@/hooks/use-api', () => ({
   useTemplateUsageSummary: () => ({ data: undefined }),
   useUpdateTemplate: () => ({ mutateAsync: (...a: unknown[]) => metaMutate(...a) }),
   useUpdateTemplateZones: () => ({ mutateAsync: (...a: unknown[]) => zonesMutate(...a) }),
+  // The editor saves in one request; it carries the same `zones` the layout write did.
+  useSaveTemplateDocument: () => ({ mutateAsync: (...a: unknown[]) => zonesMutate(...a) }),
   useCreateTemplate: () => ({ mutateAsync: jest.fn() }),
   useDeleteTemplate: () => ({ mutateAsync: jest.fn() }),
   useTemplateVersions: () => ({ data: [], isLoading: false }),

@@ -95,10 +95,12 @@ describe('B27 — touch / pen drag and resize', () => {
     for (let i = 2; i <= 12; i++) move(109 + i * 10, 109 + i * 3);
     up(229, 145);
     const a = useBuilderStore.getState().zones.find((z) => z.id === 'a')!;
-    // 120 px right / 36 px down of a 1000×500 canvas, measured from the first
-    // threshold-crossing move (10 px / 3 px in): +11 % x, +6.6 % y.
-    expect(a.x).toBeCloseTo(21, 0);
-    expect(a.y).toBeCloseTo(26.6, 0);
+    // 120 px right / 36 px down of a 1000×500 canvas, measured from the PRESS
+    // (109,109) to the release (229,145): +12 % x, +7.2 % y. The travel up to
+    // the 4 px threshold is part of the drag — a drag lands where the pointer
+    // is released (this expectation used to allow the first step to be lost).
+    expect(a.x).toBeCloseTo(22, 1);
+    expect(a.y).toBeCloseTo(27.2, 1);
     expect(useBuilderStore.getState().past).toHaveLength(1);
     expect(useBuilderStore.getState().activeTransaction).toBe(false);
   });
