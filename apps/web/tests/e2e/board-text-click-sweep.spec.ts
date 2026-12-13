@@ -100,11 +100,20 @@ async function sweepBoard(page: Page, board: string, baseURL: string): Promise<C
       w.__sweepLast = { inside, expected: inner ? keyOf(inner) : '' };
     }, true);
   });
-  await page.setContent(
-    `<!doctype html><html><body style="margin:0"><iframe title="Signage template" sandbox="allow-scripts" ` +
-    `src="${new URL('/' + board, baseURL).href}" style="position:absolute;left:0;top:0;width:1920px;height:1080px;border:0"></iframe>` +
-    `<script>window.__clicks=[];addEventListener('message',function(e){var d=e.data;if(d&&d.type==='educms-field-click')window.__clicks.push(d.key);});</script></body></html>`,
-  );
+  // The parent page is served from the board's own origin, as the builder is.
+  // The web server sends every board with `X-Frame-Options: SAMEORIGIN` and
+  // `frame-ancestors 'self'`, so an about:blank parent (page.setContent) gets a
+  // refused frame there — while a plain static server, which sends neither,
+  // hides that.
+  const harness = new URL('/__board-text-sweep__', baseURL).href;
+  await page.route(harness, (route) => route.fulfill({
+    contentType: 'text/html',
+    body:
+      `<!doctype html><html><body style="margin:0"><iframe title="Signage template" sandbox="allow-scripts" ` +
+      `src="${new URL('/' + board, baseURL).href}" style="position:absolute;left:0;top:0;width:1920px;height:1080px;border:0"></iframe>` +
+      `<script>window.__clicks=[];addEventListener('message',function(e){var d=e.data;if(d&&d.type==='educms-field-click')window.__clicks.push(d.key);});</script></body></html>`,
+  }));
+  await page.goto(harness);
   const handle = await page.waitForSelector('iframe');
   const frame = (await handle.contentFrame())!;
   await frame.waitForLoadState('load');
@@ -184,7 +193,10 @@ test.describe('a click on a board text field targets that field', () => {
 
   for (const board of BOARDS) {
     test(board, async ({ page, baseURL }) => {
-      test.setTimeout(process.env.BOARD_TEXT_SWEEP === 'all' ? 240_000 : 90_000);
+      // One budget for both modes: the time a board takes grows with its
+      // number of text fields (a tap list or a full menu has hundreds), and
+      // WebKit on a busy machine needed more than 90 s for three of them.
+      test.setTimeout(240_000);
       // Hermetic: boards fetch Google fonts; nothing here measures glyphs.
       const base = new URL(baseURL!);
       await page.route((u) => u.host !== base.host, (route) => route.abort());
@@ -198,8 +210,12 @@ test.describe('a click on a board text field targets that field', () => {
         misses.map((m) => `${m.key} -> ${m.reported ?? '(nothing reported)'}`),
         `${board}: a click on the centre of these text fields targeted another element`,
       ).toEqual([]);
-      // Not vacuous: a board with text must have had some of it clicked.
-      if (clicks.length) expect(asserted.length, `${board}: every text field was obscured`).toBeGreaterThan(0);
+      // Not vacuous: every board in the corpus has visible text fields (the
+      // full sweep measured at least one per board), so none clicked means the
+      // board never loaded in the frame — a refused frame shows an error page
+      // with no fields, and an unconditional zero would pass every test above.
+      expect(clicks.length, `${board}: no text field was found to click — did the board load in the frame?`).toBeGreaterThan(0);
+      expect(asserted.length, `${board}: every text field was obscured`).toBeGreaterThan(0);
     });
   }
 
