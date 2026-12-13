@@ -17,6 +17,8 @@ import { CAROUSEL_DEFAULT_FIT, carouselFitPatch, resolveCarouselFit } from '../c
 import { WidgetPreview } from '../WidgetRenderer';
 
 describe('resolveCarouselFit — one canonical value, one fallback', () => {
+  // A saved board may still carry the old bar's keys; the resolver's type names only the one it reads.
+  const legacy = (cfg: Record<string, unknown>) => resolveCarouselFit(cfg as { fitMode?: unknown });
   it('no explicit fit reads as the renderer default, contain', () => {
     expect(CAROUSEL_DEFAULT_FIT).toBe('contain');
     expect(resolveCarouselFit({})).toBe('contain');
@@ -24,11 +26,10 @@ describe('resolveCarouselFit — one canonical value, one fallback', () => {
     expect(resolveCarouselFit(undefined)).toBe('contain');
   });
   it('fitMode wins over the old bar keys', () => {
-    expect(resolveCarouselFit({ fitMode: 'cover', fit: 'contain', objectFit: 'contain' })).toBe('cover');
-    expect(resolveCarouselFit({ fitMode: 'contain', fit: 'cover', objectFit: 'fill' })).toBe('contain');
+    expect(legacy({ fitMode: 'cover', fit: 'contain', objectFit: 'contain' })).toBe('cover');
+    expect(legacy({ fitMode: 'contain', fit: 'cover', objectFit: 'fill' })).toBe('contain');
   });
   it('a board saved by the old bar (fit / objectFit, no fitMode) reads as what its screens draw: contain', () => {
-    const legacy = (cfg: Record<string, unknown>) => resolveCarouselFit(cfg as { fitMode?: unknown });
     expect(legacy({ fit: 'cover', objectFit: 'cover' })).toBe('contain');
     expect(legacy({ objectFit: 'cover' })).toBe('contain');
     expect(legacy({ fit: 'contain' })).toBe('contain');
