@@ -836,13 +836,10 @@ export function BuilderCanvas() {
         canvas: rect,
       });
       setActiveSnapLines(showGuides ? lines : []);
-      const live = useBuilderStore.getState().zones;
-      const already = ids.every((id) => {
-        const o = dragState.origs[id];
-        const l = live.find((z) => z.id === id);
-        return !l || (l.x === o.x + dx && l.y === o.y + dy);
-      });
-      if (already) return;
+      // One block delta: if the first member is already there, all are.
+      const first = dragState.origs[ids[0]];
+      const now = useBuilderStore.getState().zones.find((z) => z.id === ids[0]);
+      if (now && now.x === first.x + dx && now.y === first.y + dy) return;
       updateZones(ids, (z) => {
         const orig = dragState.origs[z.id];
         return { x: orig.x + dx, y: orig.y + dy };

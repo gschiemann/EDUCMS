@@ -45,11 +45,12 @@ export function pointerDeltaPct(
 }
 
 function union(boxes: Box[]): Box {
-  const left = Math.min(...boxes.map((b) => b.x));
-  const top = Math.min(...boxes.map((b) => b.y));
-  const right = Math.max(...boxes.map((b) => b.x + b.width));
-  const bottom = Math.max(...boxes.map((b) => b.y + b.height));
-  return { x: left, y: top, width: right - left, height: bottom - top };
+  let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+  for (const x of boxes) {
+    l = Math.min(l, x.x); t = Math.min(t, x.y);
+    r = Math.max(r, x.x + x.width); b = Math.max(b, x.y + x.height);
+  }
+  return { x: l, y: t, width: r - l, height: b - t };
 }
 
 /** The visible footprint of one zone: its rotated bounds when a canvas size is known. */
@@ -60,16 +61,15 @@ export function visibleFootprint(zone: DragZone, canvas?: CanvasSize | null): Bo
 /** The union of the movable members' visible footprints (null when none can move). */
 export function selectionVisibleBounds(zones: readonly DragZone[], canvas?: CanvasSize | null): Box | null {
   const movable = zones.filter((z) => !z.locked);
-  if (movable.length === 0) return null;
-  return union(movable.map((z) => visibleFootprint(z, canvas)));
+  return movable.length ? union(movable.map((z) => visibleFootprint(z, canvas))) : null;
 }
 
 /**
  * Clamp ONE delta so every movable member moves by it and the selection stays
  * on the canvas: the union of the visible footprints keeps inside 0–100, and
- * so does the union of the stored boxes (what the store and the API check).
- * The room on each side is never negative: a selection already past an edge
- * is not yanked back, it just cannot move further out.
+ * so does the union of the stored boxes (what the store and the API check) —
+ * one union over both. The room on each side is never negative: a selection
+ * already past an edge is not yanked back, it just cannot move further out.
  */
 export function clampGroupDelta(
   zones: readonly DragZone[],
@@ -78,31 +78,22 @@ export function clampGroupDelta(
   canvas?: CanvasSize | null,
 ): { dx: number; dy: number } {
   const movable = zones.filter((z) => !z.locked);
-  if (movable.length === 0) return { dx: 0, dy: 0 };
-  const stored = union(movable.map((z) => ({ x: z.x, y: z.y, width: z.width, height: z.height })));
-  const visible = union(movable.map((z) => visibleFootprint(z, canvas)));
-  const roomBefore = (a: number, b: number) => Math.max(0, Math.min(a, b));
-  const clamp = (d: number, before: number, after: number) => (d < 0 ? Math.max(d, -before) : Math.min(d, after));
-  const leftRoom = roomBefore(stored.x, visible.x);
-  const rightRoom = roomBefore(100 - (stored.x + stored.width), 100 - (visible.x + visible.width));
-  const topRoom = roomBefore(stored.y, visible.y);
-  const bottomRoom = roomBefore(100 - (stored.y + stored.height), 100 - (visible.y + visible.height));
-  return { dx: clamp(dx, leftRoom, rightRoom), dy: clamp(dy, topRoom, bottomRoom) };
+  if (!movable.length) return { dx: 0, dy: 0 };
+  const u = union(movable.flatMap((z) => [z, visibleFootprint(z, canvas)]));
+  const clamp = (d: number, lo: number, hi: number) =>
+    d < 0 ? Math.max(d, -Math.max(0, lo)) : Math.min(d, Math.max(0, 100 - hi));
+  return { dx: clamp(dx, u.x, u.x + u.width), dy: clamp(dy, u.y, u.y + u.height) };
 }
 
-export interface GroupMoveOpts {
-  gridSize: number;
-  snapEnabled: boolean;
-  snapGrid: boolean;
-  /** The on-screen canvas rect (or any size with the template's aspect). */
-  canvas: CanvasSize;
-}
+/** Snap settings plus the on-screen canvas rect (or any size with the template's aspect). */
+export interface GroupMoveOpts { gridSize: number; snapEnabled: boolean; snapGrid: boolean; canvas: CanvasSize }
 
 /**
  * The delta for a mouse move of the selection `members` (their geometry at
  * the press) when the pointer has travelled `raw` (canvas %). The selection's
  * visible union is the ONE snap candidate, so the result does not depend on
- * which member was grabbed; then the delta is clamped as a block.
+ * which member was grabbed; then the delta is clamped as a block, and a guide
+ * the clamp overrode is not shown.
  */
 export function groupMoveDelta(
   members: readonly (DragZone & Partial<Pick<Zone, 'id'>>)[],
@@ -112,17 +103,8 @@ export function groupMoveDelta(
 ): { dx: number; dy: number; lines: SnapLine[] } {
   const box = selectionVisibleBounds(members, opts.canvas);
   if (!box) return { dx: 0, dy: 0, lines: [] };
-  const proposed = { x: box.x + raw.dx, y: box.y + raw.dy, width: box.width, height: box.height, rotation: 0 };
-  const snapped = snapMove(proposed, others, {
-    gridSize: opts.gridSize,
-    snapEnabled: opts.snapEnabled,
-    snapGrid: opts.snapGrid,
-    canvas: opts.canvas,
-  });
-  const clamped = clampGroupDelta(members, snapped.x - box.x, snapped.y - box.y, opts.canvas);
-  // A guide is only true if the clamp left the snapped position alone.
-  const lines = snapped.lines.filter((l) =>
-    l.orientation === 'v' ? Math.abs(clamped.dx - (snapped.x - box.x)) < 1e-9 : Math.abs(clamped.dy - (snapped.y - box.y)) < 1e-9,
-  );
-  return { dx: clamped.dx, dy: clamped.dy, lines };
+  const s = snapMove({ ...box, x: box.x + raw.dx, y: box.y + raw.dy }, others, opts);
+  const sx = s.x - box.x, sy = s.y - box.y;
+  const d = clampGroupDelta(members, sx, sy, opts.canvas);
+  return { ...d, lines: s.lines.filter((l) => (l.orientation === 'v' ? d.dx === sx : d.dy === sy)) };
 }
