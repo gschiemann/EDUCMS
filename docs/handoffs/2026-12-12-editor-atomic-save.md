@@ -167,6 +167,16 @@ Why create, rename, order and start page are not guarded:
 - `save-as-copy-pages.test.tsx` "keeps touch mode and its idle reset";
 - `builder-save-integrity.spec.ts` "Ctrl+S on a starter template".
 
+**Checks** (on the branch merged with `lead/batch-3` at 1284a4410):
+- **Real database:** `template-document-save.postgres` 28/28 (adds the save racing a page delete), `template-pages-integrity.postgres` 10/10, `template-copy-idempotency.postgres` 7/7.
+- **API Jest `src/templates`:** 47 suites passed, 3 skipped; 495 tests passed, 45 skipped.
+- **API build:** exit 0.
+- **Tenant isolation:** OK.
+- **Web `tsc --noEmit`:** exit 0.
+- **Web Jest (template-builder, hooks, templates pages):** 163 suites, 1645 tests, 1644 passed. The one failure is `carousel-photos.test.tsx` "a board saved by the old bar…" (expected `cover`, received `contain`). It comes from the merged batch, not from this change.
+- **Browser** (`builder-copy-in-flight-edits`, `builder-save-integrity`, `builder-atomic-save`, `builder-recovery-safety`, `builder-pages-integrity`): Chromium 23/23, WebKit 23/23.
+- **Bundle** (`next build` under flock): within the ceiling. Total 21,243,431 bytes (room 77,569); largest gzipped 194,656 (room 17,151).
+
 **Limits.**
 - **A page added to the source while the copy is saving is not copied.** The copy's pages are made from the pages at the start, so a widget on that new page lands on the copy as shared.
 - **The source template's own session draft is left as it was.** Edits made in flight are still unsaved work on the source.
