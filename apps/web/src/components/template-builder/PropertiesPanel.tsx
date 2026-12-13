@@ -229,11 +229,45 @@ import { alignSelection, visualBox, visualOffset, type AlignMode } from './rotat
 import { textWidgetAlignment, textWidgetAlignmentPatch, type TextWidgetAlignment } from '@/components/widgets/text-alignment';
 import dynamic from 'next/dynamic';
 import { AssetLibraryModal, AssetListPickerField, AssetPickerField, BOARD_TIMEZONES, PhotoPlaybackFields, SettingNumber, SettingSelect, StyleableAreaField, StyleableField, TextAreaField, ToggleField, prettyFieldLabel, prettySectionLabel, prettyTitle, resolveAssetUrl, type FieldStyle, type FieldStyleMap } from './properties-panel-fields';
-import { ColorField, GameBindField, ListItemsEditor, SourcedField, StringListEditor, parseTypedNumber, type ListItemFieldSpec, type ListItemFieldType } from './properties-panel-list-fields';
-import { PanelTimeField, useCoarsePointer, type PanelFieldProps } from './panel-time-field';
-
-export { ColorField, type ListItemFieldType, type ListItemFieldSpec, ListItemsEditor, StringListEditor } from './properties-panel-list-fields';
 export { AssetLibraryModal } from './properties-panel-fields';
+
+/* ── Date / time entry in this panel ──────────────────────────────────
+ *
+ * 2026-09-22 (operator, desktop Safari): the native pickers are "kinda
+ * tiny", and Safari's native `<input type=time>` has no menu at all. The
+ * panel's twelve date/time controls now draw `DateField` / `TimeField` —
+ * typed OR picked, same `''` / `YYYY-MM-DD` / `HH:MM` values as before.
+ *
+ * COARSE POINTER (phone / tablet) keeps the NATIVE input: iOS and Android
+ * already draw a big, well-tuned wheel, and a text field would pop the
+ * on-screen keyboard over the panel being edited.
+ *
+ * These two wrappers exist because most of the call sites below are
+ * `fields.push(<…/>)` inside a plain function, where a hook cannot be
+ * called. A component can.
+ */
+
+function useCoarsePointer(): boolean {
+  // Read once, lazily. The builder mounts client-side only (its route sits
+  // under /[schoolId], whose layout paints a neutral placeholder until
+  // `mounted`), so there is no SSR pass for this read to mismatch.
+  const [coarse] = useState(
+    () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches,
+  );
+  return coarse;
+}
+
+interface PanelFieldProps {
+  id: string;
+  value: string;
+  onChange: (next: string) => void;
+  ariaLabel: string;
+  disabled?: boolean;
+  /** The classes the native input had — kept verbatim on the coarse path. */
+  nativeClassName: string;
+  /** Outer-box classes for the typed field (sizing the host owns). */
+  className?: string;
+}
 
 function PanelDateField({ id, value, onChange, ariaLabel, disabled, nativeClassName, className }: PanelFieldProps) {
   return useCoarsePointer() ? (
@@ -253,6 +287,29 @@ function PanelDateField({ id, value, onChange, ariaLabel, disabled, nativeClassN
       onChange={onChange}
       ariaLabel={ariaLabel}
       placeholder={ariaLabel}
+      disabled={disabled}
+      className={className}
+    />
+  );
+}
+
+function PanelTimeField({ id, value, onChange, ariaLabel, disabled, nativeClassName, className }: PanelFieldProps) {
+  return useCoarsePointer() ? (
+    <input
+      id={id}
+      type="time"
+      aria-label={ariaLabel}
+      value={value}
+      disabled={disabled}
+      onChange={(e) => onChange(e.target.value)}
+      className={`min-h-[44px] ${nativeClassName}`}
+    />
+  ) : (
+    <TimeField
+      id={id}
+      value={value}
+      onChange={onChange}
+      ariaLabel={ariaLabel}
       disabled={disabled}
       className={className}
     />
@@ -2246,8 +2303,83 @@ function MultiAlignButtons() {
   );
 }
 
-// Loads on demand; see ./ContentFieldEditors.tsx.
-const CustomColumnPicker = dynamic(() => import('./ContentFieldEditors').then((m) => ({ default: m.CustomColumnPicker })), { ssr: false, loading: () => null });
+/**
+ * Phase 3 — column picker for the per-element Custom-data card. Reads the
+ * template's feed URL + format from the builder store and does ONE fetch
+ * (via the shared useCustomData hook) to detect the available columns, so
+ * the operator picks "which field shows" from a real dropdown instead of
+ * typing a column name blind. Falls back to a free-text input until the
+ * first fetch resolves (or if the feed can't be read) so the operator is
+ * never blocked. The fetch flows through the same SSRF-gated proxy the
+ * widget uses — no direct browser call to the operator's URL.
+ */
+function CustomColumnPicker({
+  zoneId,
+  value,
+  enabled,
+  url,
+  format,
+  onChange,
+}: {
+  zoneId: string;
+  value: string;
+  enabled: boolean;
+  url: string;
+  format: 'json' | 'csv';
+  onChange: (col: string) => void;
+}) {
+  const selectId = `custom-col-${zoneId}`;
+  // Read the URL/format from the zone config (the persisted, player-bound
+  // source of truth) so the column dropdown works even on a reloaded
+  // template where the session-only template meta has reset to NONE.
+  const feedUrl = (url || '').trim();
+  // Only fetch when the widget is actually live AND we have a URL.
+  const rows = useCustomData(enabled && feedUrl.length > 0, feedUrl, format);
+  const columns: string[] = rows && rows.length > 0 ? Object.keys(rows[0]) : [];
+
+  return (
+    <div>
+      <label htmlFor={selectId} style={{ display: 'block', fontSize: 10, fontWeight: 600, color: '#c7d2fe', marginBottom: 4 }}>
+        Show column
+      </label>
+      {columns.length > 0 ? (
+        <select
+          id={selectId}
+          value={value || ''}
+          onChange={(e) => onChange(e.target.value)}
+          style={{
+            width: '100%', padding: '6px 8px', borderRadius: 6,
+            border: '1px solid #4338ca', background: '#312e81', color: '#e0e7ff',
+            fontSize: 11, fontWeight: 600, cursor: 'pointer', appearance: 'auto',
+          }}
+        >
+          <option value="">First text column (auto)</option>
+          {columns.map((c) => (
+            <option key={c} value={c}>{c}</option>
+          ))}
+        </select>
+      ) : (
+        <input
+          id={selectId}
+          type="text"
+          value={value || ''}
+          placeholder="First text column (auto)"
+          onChange={(e) => onChange(e.target.value)}
+          style={{
+            width: '100%', padding: '6px 8px', boxSizing: 'border-box', borderRadius: 6,
+            border: '1px solid #4338ca', background: '#312e81', color: '#e0e7ff',
+            fontSize: 11, fontWeight: 500,
+          }}
+        />
+      )}
+      <span style={{ fontSize: 9, color: '#a5b4fc', display: 'block', marginTop: 3 }}>
+        {columns.length > 0
+          ? 'Pick which feed column to scroll, or leave on auto.'
+          : 'Save the feed URL above, then reopen to pick a column. Auto uses the first text column.'}
+      </span>
+    </div>
+  );
+}
 
 // ─────────────────────────────────────────────────────────
 // CTS field picker — "Reads from CTS field" dropdown.
@@ -7375,11 +7507,121 @@ const ExternalHtmlTextEditor = dynamic(() => import('./ExternalHtmlTextEditor').
 // Loads on demand; see ./MenuMatchReport.tsx.
 const MenuMatchReport = dynamic(() => import('./MenuMatchReport').then((m) => ({ default: m.MenuMatchReport })), { ssr: false, loading: () => null });
 
-// Loads on demand; see ./ContentFieldEditors.tsx.
-const HolidayMediaFields = dynamic(() => import('./ContentFieldEditors').then((m) => ({ default: m.HolidayMediaFields })), { ssr: false, loading: () => null });
+/** Discover real slots from the selected holiday board, including alternates. */
+function HolidayMediaFields({ config, onChange }: { config: HolidayConfig; onChange: (patch: Partial<HolidayConfig>) => void }) {
+  const src = holidaySourceFor(config);
+  const [slots, setSlots] = useState<Array<{ key: string; source: string }> | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    setSlots(null); setFailed(false);
+    fetch(src, { signal: controller.signal }).then(response => {
+      if (!response.ok) throw new Error('Holiday board unavailable');
+      return response.text();
+    }).then(html => {
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const found = new Map<string, { key: string; source: string }>();
+      doc.querySelectorAll('[data-imgslot],[data-posterslot],[data-img],[data-widget="image-slot"]').forEach(el => {
+        const key = el.getAttribute('data-imgslot') || el.getAttribute('data-posterslot') || el.getAttribute('data-slot') || el.getAttribute('data-img');
+        if (!key || found.has(key)) return;
+        const image = el.matches('img') ? el : el.querySelector('img');
+        const source = image?.getAttribute('src') || /url\(["']?([^"')]+)["']?\)/.exec(el.getAttribute('style') || '')?.[1] || '';
+        found.set(key, { key, source });
+      });
+      if (!controller.signal.aborted) setSlots([...found.values()]);
+    }).catch(() => { if (!controller.signal.aborted) { setSlots([]); setFailed(true); } });
+    return () => controller.abort();
+  }, [src]);
+  if (failed) return <p className="text-xs text-slate-500">Images will be available when this holiday template loads.</p>;
+  if (!slots) return <p className="text-xs text-slate-500">Loading template images…</p>;
+  if (!slots.length) return null;
+  return <div className="space-y-3 border-t border-slate-100 pt-3">
+    <div className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Images</div>
+    {slots.map(slot => {
+      const overrides = config.imageOverrides || {};
+      const current = slot.key in overrides ? overrides[slot.key] : slot.source;
+      const value = Array.isArray(current) ? current[0] || '' : current;
+      return <div key={slot.key} data-edit-img={slot.key} data-field-section={slot.key}>
+        <AssetPickerField label={prettyFieldLabel(slot.key)} value={value} kind="image"
+          onChange={url => onChange({ imageOverrides: { ...overrides, [slot.key]: url } })} />
+        {slot.key in overrides && <button type="button" className="mt-1 text-xs font-semibold text-indigo-600" onClick={() => {
+          const next = { ...overrides }; delete next[slot.key];
+          onChange({ imageOverrides: Object.keys(next).length ? next : undefined });
+        }}>Restore template image</button>}
+      </div>;
+    })}
+  </div>;
+}
 
 // Loads on demand; see ./HolidayPanelExtras.tsx.
 const HolidayPanelExtras = dynamic(() => import('./HolidayPanelExtras').then((m) => ({ default: m.HolidayPanelExtras })), { ssr: false, loading: () => null });
+
+
+/**
+ * GameBindField — "Bind to game" picker (Sports Wave S2-2, 2026-07-02).
+ * ONE dropdown (Greg's law — no new settings sprawl): LIVE games first
+ * (🔴 dot in the label — native <option> elements can't carry real
+ * color, so a text glyph is the only cross-browser way to flag it),
+ * then upcoming/other games, with an explicit "Unbound (sample in
+ * builder)" first option that clears config.gameId. Setting a value
+ * makes WidgetRenderer's WidgetPreview wrap this zone in its own
+ * <GameStateProvider gameId> (see GameStateContext.tsx / WidgetRenderer.tsx)
+ * — independent of whatever ambient provider (or lack of one) the
+ * screen this template ends up scheduled to would otherwise supply.
+ *
+ * Self-fetches via useGames() (mounted here, NOT in ContentFields) —
+ * matching the file's existing convention for every other React-Query-
+ * backed field (useTemplates()/useAssets() live in their OWN leaf
+ * components, e.g. line ~1601/~9017 below, never at ContentFields' top
+ * level). Several editability-wave test suites mount ContentFields
+ * directly with no QueryClientProvider for widget types that never
+ * reach a sports case — an unconditional hook at the top of
+ * ContentFields would break every one of them.
+ */
+function GameBindField({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (gameId: string) => void;
+}) {
+  const { data: gamesRaw } = useGames();
+  const list: any[] = Array.isArray(gamesRaw) ? gamesRaw : [];
+  const STATUS_RANK: Record<string, number> = { LIVE: 0, HALFTIME: 0, PRE_GAME: 1, SCHEDULED: 2, FINAL: 3 };
+  const sorted = [...list].sort((a, b) => {
+    const ra = STATUS_RANK[a.status] ?? 2;
+    const rb = STATUS_RANK[b.status] ?? 2;
+    if (ra !== rb) return ra - rb;
+    // Newest-first within the same status bucket.
+    return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+  });
+  const optionLabel = (g: any): string => {
+    const isLive = g.status === 'LIVE' || g.status === 'HALFTIME';
+    const prefix = isLive ? '🔴 LIVE — ' : g.status === 'FINAL' ? 'Final — ' : '';
+    return `${prefix}${g.homeTeam || 'Home'} vs ${g.awayTeam || 'Away'}`;
+  };
+  return (
+    <div>
+      <label htmlFor="sports-gameId" className="block text-[10px] font-semibold text-slate-500 mb-1.5">Bind to game</label>
+      <select
+        id="sports-gameId"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200/60 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 transition-all shadow-sm cursor-pointer"
+      >
+        <option value="">Unbound (sample in builder)</option>
+        {sorted.map((g) => (
+          <option key={g.id} value={g.id}>{optionLabel(g)}</option>
+        ))}
+      </select>
+      <p className="mt-1 text-[10px] text-slate-400">
+        {value
+          ? 'On a real screen, this zone reads THIS game — never the sample, never whatever game the screen might otherwise show.'
+          : 'Unbound zones show a sample in the builder and a "bind a game" prompt on a real screen (never invented scores).'}
+      </p>
+    </div>
+  );
+}
 
 /**
  * Look + banner for the HS / College / Pro live scoreboard (v2
@@ -7415,6 +7657,79 @@ function SportsTierFields({
       <p className="text-[10px] text-slate-400 px-0.5">{t('boundHint')}</p>
     </div>
   );
+}
+
+/**
+ * One field whose value can come from the bound game (K-12 launch audit F29).
+ *
+ *   sourced && unset  → "● From the game" + an Override button — nothing is
+ *                       written until the operator types, so a stray click
+ *                       can never mask the live value;
+ *   sourced && set    → the input, badged "Overrides the live value", with
+ *                       "Use live value" to clear it;
+ *   !sourced          → the plain input (a manual board, or a presentation
+ *                       field that has no live source).
+ */
+function SourcedField({
+  label,
+  sourced,
+  isSet,
+  onClear,
+  children,
+}: {
+  label: string;
+  sourced: boolean;
+  isSet: boolean;
+  onClear: () => void;
+  children: React.ReactNode;
+}) {
+  const t = useTranslations('sportsTemplates');
+  const [editing, setEditing] = useState(false);
+  if (!sourced) return <>{children}</>;
+  if (!isSet && !editing) {
+    return (
+      <div data-sourced-field="live" className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2">
+        <div className="min-w-0">
+          <div className="text-[10px] font-semibold text-slate-500">{label}</div>
+          <div className="text-[11px] font-medium text-emerald-700">● {t('override.fromGame')}</div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          aria-label={t('override.overrideField', { field: label })}
+          className="shrink-0 px-2.5 py-1 rounded-md border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 hover:border-amber-300 hover:text-amber-700"
+        >
+          {t('override.override')}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div data-sourced-field={isSet ? 'override' : 'editing'} className="rounded-lg border border-amber-300 bg-amber-50/70 p-2 space-y-1.5">
+      {children}
+      <div className="flex items-center justify-between">
+        <span className="text-[10px] font-bold text-amber-800">
+          {isSet ? t('override.active') : t('override.typeToOverride')}
+        </span>
+        <button
+          type="button"
+          onClick={() => { onClear(); setEditing(false); }}
+          aria-label={t('override.useLiveField', { field: label })}
+          className="px-2.5 py-1 rounded-md border border-amber-300 bg-white text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
+        >
+          {t('override.useLive')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Parse a typed number: '' clears (undefined), anything else must be finite. */
+function parseTypedNumber(v: string): number | undefined {
+  const s = v.trim();
+  if (!s) return undefined;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : undefined;
 }
 
 /**
@@ -7535,8 +7850,203 @@ function MainScoreboardFields({
   );
 }
 
-// Loads on demand; see ./SportsVenueEditor.tsx.
-const SportsVenueEditor = dynamic(() => import('./SportsVenueEditor').then((m) => ({ default: m.SportsVenueEditor })), { ssr: false, loading: () => null });
+/**
+ * The sports-venue pack's editor (K-12 launch audit F30) — renders the
+ * per-variant schema in `sports-venue-editor.ts` with this file's own field
+ * components. Every key it writes is one the renderer reads (see the schema
+ * file's header for the bug this replaces).
+ */
+function SportsVenueEditor({
+  variant,
+  cfg,
+  setField,
+}: {
+  variant: string;
+  cfg: Record<string, any>;
+  setField: (patch: Record<string, any>) => void;
+}) {
+  const t = useTranslations('sportsTemplates');
+  const tv = (k: string) => t(`venue.${k}`);
+  const specs = SPORTS_VENUE_EDITOR[variant] || [];
+  const hasModes = venueHasModes(variant);
+  const mode: 'live' | 'manual' = hasModes && cfg.dataMode !== 'manual' ? 'live' : 'manual';
+  const live = hasModes && mode === 'live';
+  const set = (path: string, value: unknown) => setField(patchPath(cfg, path, value));
+  const str = (path: string) => {
+    const v = getPath(cfg, path);
+    return v === undefined || v === null ? '' : String(v);
+  };
+
+  const teamEditor = (key: string, label: string, facts: boolean) => {
+    const team = (getPath(cfg, key) as Record<string, any>) || {};
+    const setTeam = (k: string, v: unknown) => set(key, { ...team, [k]: v });
+    return (
+      <div key={`team-${key}`} className="rounded-lg border border-slate-200 p-2 space-y-2">
+        <div className="text-[11px] font-bold text-slate-600">{tv(label)}</div>
+        {TEAM_IDENTITY_FIELDS.map((f) => {
+          const isSet = isSetValue(team[f.key]);
+          const clear = () => setTeam(f.key, undefined);
+          const input =
+            f.type === 'color' ? (
+              <ColorField label={tv(f.label)} value={String(team[f.key] || '#1e3a8a')} onChange={(v) => setTeam(f.key, v)} />
+            ) : f.type === 'image' ? (
+              <AssetPickerField label={tv(f.label)} kind="image" value={String(team[f.key] || '')} onChange={(v) => setTeam(f.key, v || undefined)} />
+            ) : (
+              <TextField label={tv(f.label)} value={String(team[f.key] ?? '')} placeholder={f.placeholder} onChange={(v) => setTeam(f.key, v === '' ? undefined : v)} />
+            );
+          return (
+            <SourcedField key={f.key} label={tv(f.label)} sourced={live} isSet={isSet} onClear={clear}>
+              {input}
+            </SourcedField>
+          );
+        })}
+        {facts && !live && TEAM_FACT_FIELDS.map((f) => (
+          <TextField
+            key={f.key}
+            label={tv(f.label)}
+            value={team[f.key] === undefined || team[f.key] === null ? '' : String(team[f.key])}
+            placeholder={f.placeholder}
+            onChange={(v) => setTeam(f.key, v === '' ? undefined : (f.key === 'score' || f.key === 'shots') ? v : parseTypedNumber(v))}
+          />
+        ))}
+      </div>
+    );
+  };
+
+  const out: React.ReactNode[] = [];
+  // Lane B4 — "don't type student names here" right before the first field
+  // whose typed names the API blanks on screens (player / lineup / scorer /
+  // shoutout / ticker lines).
+  const studentNotice = studentNameNoticePlacer(null, { ...cfg, variant });
+  specs.forEach((f, i) => {
+    if (f.only && (!hasModes || f.only !== mode)) return;
+    const k = `${f.kind}-${'key' in f ? f.key : i}`;
+    if ('key' in f) {
+      const notice = studentNotice(f.key);
+      if (notice) out.push(notice);
+    }
+    switch (f.kind) {
+      case 'mode':
+        out.push(
+          <div key={k} className="space-y-1">
+            <SelectField
+              label={t('source.label')}
+              value={mode}
+              options={[['live', t('source.live')], ['manual', t('source.manual')]]}
+              onChange={(v) => setField({ dataMode: v === 'manual' ? 'manual' : 'live' })}
+            />
+            <p className="text-[10px] text-slate-400 px-0.5">{mode === 'manual' ? t('source.manualHint') : tv('liveHint')}</p>
+          </div>,
+        );
+        return;
+      case 'game':
+        out.push(<GameBindField key={k} value={cfg.gameId || ''} onChange={(v) => setField({ gameId: v })} />);
+        return;
+      case 'section':
+        out.push(<div key={k} className="pt-2 text-[10px] font-bold text-indigo-500 uppercase tracking-widest border-b border-slate-200">{tv(f.label)}</div>);
+        return;
+      case 'text':
+        // K-12 launch, lane B3 — the Fan Cam's words refuse a "KISS CAM" where
+        // students are on screen and offer school-safe titles.
+        if (variant === FAN_CAM_VARIANT_ID && (FAN_CAM_TEXT_KEYS as readonly string[]).includes(f.key)) {
+          out.push(
+            <div key={k} data-field-section={f.key}>
+              <FanCamTextField label={tv(f.label)} value={str(f.key)} placeholder={f.placeholder} presets={f.key === 'kind'} onChange={(v) => set(f.key, v === '' ? undefined : v)} />
+            </div>,
+          );
+          return;
+        }
+        out.push(
+          <div key={k} data-field-section={f.key.split('.')[0]}>
+            {f.multiline ? (
+              <TextAreaField label={tv(f.label)} value={str(f.key)} placeholder={f.placeholder} onChange={(v) => set(f.key, v === '' ? undefined : v)} rows={3} />
+            ) : (
+              <TextField label={tv(f.label)} value={str(f.key)} placeholder={f.placeholder} onChange={(v) => set(f.key, v === '' ? undefined : v)} />
+            )}
+          </div>,
+        );
+        return;
+      case 'number':
+        out.push(<TextField key={k} label={tv(f.label)} value={str(f.key)} placeholder={f.placeholder} onChange={(v) => set(f.key, parseTypedNumber(v))} />);
+        return;
+      case 'color':
+        out.push(<ColorField key={k} label={tv(f.label)} value={str(f.key) || f.fallback} onChange={(v) => set(f.key, v)} />);
+        return;
+      case 'image':
+        out.push(<AssetPickerField key={k} label={tv(f.label)} kind="image" value={str(f.key)} onChange={(v) => set(f.key, v || undefined)} />);
+        return;
+      case 'toggle': {
+        const v = getPath(cfg, f.key);
+        out.push(<ToggleField key={k} label={tv(f.label)} value={v === undefined ? !!f.defaultOn : !!v} onChange={(nv) => set(f.key, nv)} />);
+        return;
+      }
+      case 'select':
+        out.push(
+          <SelectField
+            key={k}
+            label={tv(f.label)}
+            value={str(f.key) || f.fallback}
+            options={f.options.map(([val, lab]) => [val, tv(lab)] as [string, string])}
+            onChange={(v) => set(f.key, v === '' ? undefined : v)}
+          />,
+        );
+        return;
+      case 'team':
+        out.push(teamEditor(f.key, f.label, !!f.facts));
+        return;
+      case 'strings': {
+        const cur = getPath(cfg, f.key);
+        const has = Array.isArray(cur) && cur.length > 0;
+        out.push(
+          <div key={k} data-field-section={f.key} className="space-y-1.5">
+            <StringListEditor label={tv(f.label)} itemNoun={tv(f.item)} value={has ? cur : []} onChange={(v) => set(f.key, v)} />
+            {!has && (
+              <button type="button" onClick={() => set(f.key, f.sample())} className="w-full py-1.5 text-[11px] font-semibold text-slate-600 bg-slate-50 hover:bg-slate-100 rounded-lg border border-slate-200">
+                {tv('useSample')}
+              </button>
+            )}
+          </div>,
+        );
+        return;
+      }
+      case 'rows': {
+        const cur = getPath(cfg, f.key);
+        const stored: Record<string, unknown>[] = Array.isArray(cur) ? (cur as Record<string, unknown>[]) : [];
+        const rows = f.toRow ? stored.map(f.toRow) : stored;
+        const write = (next: Record<string, unknown>[]) => {
+          const value = f.fromRow ? next.map(f.fromRow) : next;
+          const patch = patchPath(cfg, f.key, value);
+          setField(f.stampAsOf ? { ...patch, asOf: new Date().toISOString() } : patch);
+        };
+        out.push(
+          <div key={k} data-field-section={f.key.split('.')[0]} className="space-y-1.5">
+            <ListItemsEditor
+              label={tv(f.label)}
+              help={f.stampAsOf ? tv('asOfHelp') : undefined}
+              itemNoun={tv(f.item)}
+              value={rows}
+              onChange={write}
+              fields={f.fields.map((rf) => ({
+                key: rf.key,
+                label: tv(rf.label),
+                type: rf.type,
+                placeholder: rf.placeholder,
+                options: rf.options?.map(([val, lab]) => [val, tv(lab)] as [string, string]),
+              }))}
+            />
+            {rows.length === 0 && (
+              <button type="button" onClick={() => write(f.sample())} className="w-full py-1.5 text-[11px] font-semibold text-slate-600 bg-slate-50 hover:bg-slate-100 rounded-lg border border-slate-200">
+                {tv('useSample')}
+              </button>
+            )}
+          </div>,
+        );
+        return;
+      }
+    }
+  });
+  return <div className="space-y-3">{out}</div>;
+}
 
 /**
  * Ribbon Board (live) + Scorebug — the config keys their renderers read
@@ -8062,11 +8572,220 @@ function AdvancedJson({ zone, configString, configId, updateZone }: { zone: any;
   );
 }
 
-// Loads on demand; see ./ScheduleTimeEditors.tsx.
-const PeriodsEditor = dynamic(() => import('./ScheduleTimeEditors').then((m) => ({ default: m.PeriodsEditor })), { ssr: false, loading: () => null });
+// ─────────────────────────────────────────────────────────
+// Recurring periods editor (for COUNTDOWN "lunch" mode)
+// ─────────────────────────────────────────────────────────
+type Period = { label: string; daysOfWeek: number[]; startTime: string };
+const DOW = [
+  { n: 1, l: 'M' }, { n: 2, l: 'T' }, { n: 3, l: 'W' },
+  { n: 4, l: 'Th' }, { n: 5, l: 'F' }, { n: 6, l: 'Sa' }, { n: 0, l: 'Su' },
+];
 
-// Loads on demand; see ./ScheduleTimeEditors.tsx.
-const BusinessHoursField = dynamic(() => import('./ScheduleTimeEditors').then((m) => ({ default: m.BusinessHoursField })), { ssr: false, loading: () => null });
+function PeriodsEditor({ value, onChange }: { value: Period[]; onChange: (next: Period[]) => void }) {
+  const periods = value.length ? value : [];
+
+  const update = (idx: number, patch: Partial<Period>) => {
+    const next = periods.slice();
+    next[idx] = { ...next[idx], ...patch };
+    onChange(next);
+  };
+  const add = () => {
+    onChange([...periods, { label: `Lunch ${periods.length + 1}`, daysOfWeek: [1, 2, 3, 4, 5], startTime: '11:30' }]);
+  };
+  const remove = (idx: number) => {
+    onChange(periods.filter((_, i) => i !== idx));
+  };
+  const toggleDay = (idx: number, dow: number) => {
+    const cur = periods[idx].daysOfWeek;
+    const next = cur.includes(dow) ? cur.filter(d => d !== dow) : [...cur, dow].sort((a, b) => a - b);
+    update(idx, { daysOfWeek: next });
+  };
+
+  return (
+    <div>
+      {/* a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control:
+          heads a dynamic list of period rows, not one control. */}
+      <div className="block text-[10px] font-semibold text-slate-500 mb-1.5">Lunch periods</div>
+      <div className="space-y-2">
+        {periods.length === 0 && (
+          <p className="text-[11px] text-slate-400 italic px-1">No periods yet — add your first below.</p>
+        )}
+        {periods.map((p, idx) => (
+          <div key={idx} className="bg-white border border-slate-200 rounded-lg p-2.5 space-y-1.5 shadow-sm">
+            {/* The time column was 5.75rem (92px). The typed field writes
+                "10:30 AM" plus a clock affordance, which is the same
+                ~110-130px BellScheduleEditor measured below — so the column
+                grows to 8.5rem rather than truncating the meridiem again. */}
+            <div className="grid grid-cols-[minmax(0,1fr)_8.5rem_1.75rem] items-center gap-1.5">
+              <input
+                type="text"
+                value={p.label}
+                onChange={(e) => update(idx, { label: e.target.value })}
+                placeholder="6th Grade Lunch"
+                className="min-w-0 w-full px-2 py-1 text-xs font-semibold rounded border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              />
+              <PanelTimeField
+                id={`pp-lunch-period-${idx}-start`}
+                ariaLabel={`${p.label || `Lunch period ${idx + 1}`} start time`}
+                value={p.startTime}
+                onChange={(v) => update(idx, { startTime: v })}
+                className="min-w-0"
+                nativeClassName="min-w-0 w-full px-2 py-1 text-xs rounded border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              />
+              <button
+                type="button"
+                onClick={() => remove(idx)}
+                aria-label="Remove period"
+                className="w-7 h-7 rounded border border-slate-200 text-slate-400 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 flex items-center justify-center text-xs"
+              >
+                ×
+              </button>
+            </div>
+            <div className="flex gap-1">
+              {DOW.map(({ n, l }) => {
+                const active = p.daysOfWeek.includes(n);
+                return (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => toggleDay(idx, n)}
+                    className={`flex-1 py-1 text-[10px] font-bold rounded transition-colors ${
+                      active ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+                    }`}
+                  >
+                    {l}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+        <button
+          type="button"
+          onClick={add}
+          className="w-full py-2 text-xs font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg border border-dashed border-indigo-200"
+        >
+          + Add period
+        </button>
+      </div>
+      <p className="mt-2 text-[10px] text-slate-400 leading-relaxed">
+        The widget shows the time until the <strong>next upcoming period</strong>. Skips weekends if no day selected.
+      </p>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────
+// Business-hours editor (MUSIC_PLAYER) — structured start/end +
+// day-of-week toggles. Replaces the old raw-JSON textarea (§19 P3).
+// Blank/undefined = plays 24/7. Empty daysOfWeek = every day (matches
+// MusicPlayerWidget.isWithinBusinessHours). daysOfWeek uses 0=Sun..6=Sat,
+// the same numbering as the shared DOW constant above.
+// ─────────────────────────────────────────────────────────
+type BusinessHours = { start: string; end: string; daysOfWeek?: number[] };
+
+function BusinessHoursField({
+  value,
+  onChange,
+}: {
+  value: BusinessHours | null | undefined;
+  onChange: (v: BusinessHours | undefined) => void;
+}) {
+  const bh = value || null;
+  // a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control.
+  const openId = useId();
+  const closeId = useId();
+
+  const toggleDay = (dow: number) => {
+    const cur = bh?.daysOfWeek || [];
+    const next = cur.includes(dow) ? cur.filter((d) => d !== dow) : [...cur, dow].sort((a, b) => a - b);
+    onChange({ start: bh?.start || '08:00', end: bh?.end || '22:00', daysOfWeek: next });
+  };
+
+  return (
+    <div>
+      {/* Group heading — toggles between an "add" button and the open/close
+          fields below, so it isn't associated with one single control. */}
+      <div className="block text-[10px] font-semibold text-slate-500 mb-1.5">Business hours</div>
+      {!bh ? (
+        <div className="bg-white border border-slate-200 rounded-lg p-2.5 shadow-sm">
+          <p className="text-[11px] text-slate-500 mb-2">
+            Plays <strong>24/7</strong>. Set a window to silence the player outside open hours.
+          </p>
+          <button
+            type="button"
+            onClick={() => onChange({ start: '08:00', end: '22:00' })}
+            className="w-full py-2 text-xs font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg border border-dashed border-indigo-200"
+          >
+            + Set business hours
+          </button>
+        </div>
+      ) : (
+        <div className="bg-white border border-slate-200 rounded-lg p-2.5 space-y-2 shadow-sm">
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label htmlFor={openId} className="block text-[10px] text-slate-400 mb-0.5">Open</label>
+              <PanelTimeField
+                id={openId}
+                ariaLabel="Open"
+                value={bh.start || '08:00'}
+                onChange={(v) => onChange({ ...bh, start: v })}
+                nativeClassName="w-full px-2 py-1 text-xs rounded border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              />
+            </div>
+            <div>
+              <label htmlFor={closeId} className="block text-[10px] text-slate-400 mb-0.5">Close</label>
+              <PanelTimeField
+                id={closeId}
+                ariaLabel="Close"
+                value={bh.end || '22:00'}
+                onChange={(v) => onChange({ ...bh, end: v })}
+                nativeClassName="w-full px-2 py-1 text-xs rounded border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              />
+            </div>
+          </div>
+          <div className="flex gap-1">
+            {DOW.map(({ n, l }) => {
+              const active = (bh.daysOfWeek || []).includes(n);
+              return (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => toggleDay(n)}
+                  aria-pressed={active}
+                  className={`flex-1 py-1 text-[10px] font-bold rounded transition-colors ${
+                    active ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+                  }`}
+                >
+                  {l}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[10px] text-slate-400 leading-tight">
+              {(bh.daysOfWeek || []).length === 0
+                ? 'Plays every day in this window.'
+                : 'Plays only on the selected days.'}
+              {(() => {
+                const [sh, sm] = (bh.start || '00:00').split(':').map(Number);
+                const [eh, em] = (bh.end || '23:59').split(':').map(Number);
+                return sh * 60 + sm > eh * 60 + em ? ' Overnight window (wraps midnight).' : '';
+              })()}
+            </p>
+            <button
+              type="button"
+              onClick={() => onChange(undefined)}
+              className="shrink-0 px-2 py-1 text-[10px] font-bold text-slate-500 bg-slate-100 hover:bg-slate-200 rounded"
+            >
+              Clear (24/7)
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** Inline B / I / U / S format toggles. Mirrors Canva's universal
  *  text-formatting bar — bold / italic / underline / strikethrough.
@@ -8146,11 +8865,167 @@ function LineHeightField({ value, onChange }: { value: number; onChange: (v: num
   );
 }
 
-// Loads on demand; see ./ContentFieldEditors.tsx.
-const IconPickerField = dynamic(() => import('./ContentFieldEditors').then((m) => ({ default: m.IconPickerField })), { ssr: false, loading: () => null });
+/**
+ * ColorField — thin wrapper around the app-themed ColorPickerField so
+ * we don't fall back to the OS-native <input type="color"> picker
+ * (Windows shows an unsynced bar+gradient that confuses operators).
+ * Same call signature as before — every existing import keeps working.
+ */
+export function ColorField({ label, value, onChange, allowTransparent }: { label: string; value: string; onChange: (v: string) => void; allowTransparent?: boolean }) {
+  return (
+    <ColorPickerField
+      label={label}
+      value={value}
+      onChange={onChange}
+      allowTransparent={allowTransparent}
+    />
+  );
+}
 
-// Loads on demand; see ./ContentFieldEditors.tsx.
-const PhotosArrayField = dynamic(() => import('./ContentFieldEditors').then((m) => ({ default: m.PhotosArrayField })), { ssr: false, loading: () => null });
+// Wave B / editor-crush B5 (2026-07-02) — searchable lucide icon picker for
+// the ICON widget. Type-to-filter across ~1500 icon names; the grid renders
+// the real icons (DynamicIcon lazy-loads each glyph's module, so showing 48
+// results costs 48 tiny chunks, not the whole set). Results capped so the
+// panel stays snappy on a phone.
+function IconPickerField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [query, setQuery] = useState('');
+  const results = searchIconNames(query, 48);
+  const current = isValidIconName(value) ? value : undefined;
+  return (
+    <div>
+      <label className="block text-[10px] font-semibold text-slate-500 mb-1.5">
+        Icon{current ? <span className="ml-1.5 font-mono text-slate-400">— {current}</span> : null}
+      </label>
+      <input
+        type="search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Search icons (star, trophy, pizza…)"
+        className="w-full px-2 py-1.5 mb-1.5 text-xs rounded border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+        aria-label="Search icons"
+      />
+      <div className="grid grid-cols-6 gap-1 max-h-44 overflow-y-auto rounded border border-slate-100 bg-slate-50/50 p-1.5">
+        {results.length === 0 ? (
+          <p className="col-span-6 text-[10px] text-slate-400 italic py-3 text-center">No icons match.</p>
+        ) : (
+          results.map((name) => (
+            <button
+              key={name}
+              type="button"
+              onClick={() => onChange(name)}
+              title={name}
+              aria-pressed={name === current}
+              className={`aspect-square rounded flex items-center justify-center transition-colors ${
+                name === current
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-white text-slate-600 border border-slate-200 hover:border-indigo-400 hover:text-indigo-600'
+              }`}
+            >
+              <DynamicIcon name={name} className="w-4 h-4" fallback={() => null} />
+            </button>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * PhotosArrayField — list editor for `config.photos: { url, caption }[]`.
+ *
+ * Used by every v2 PHOTO_* widget (NeonGlitch, PolaroidPin,
+ * CrayonScrapbook, GlassMosaic, OpsContactSheet). Each entry is a
+ * thumbnail + caption text + remove button + reorder controls.
+ * Picking an image opens the same shared AssetLibraryModal as the
+ * single AssetPickerField.
+ *
+ * 2026-05-04 — operator: "i picked an iage and nothing loaded, the
+ * second one has a spot for two images but can only select one".
+ * Pre-fix the editor only had the single-image AssetPickerField for
+ * IMAGE/HERO_IMAGE which writes config.assetUrl. v2 PHOTO widgets
+ * read config.photos[i].url so the assetUrl write was dead-code.
+ */
+function PhotosArrayField({ value, onChange }: { value: Array<{ url?: string; caption?: string }>; onChange: (v: Array<{ url?: string; caption?: string }>) => void }) {
+  const [pickerOpen, setPickerOpen] = useState<number | null>(null);
+  const remove = (i: number) => onChange(value.filter((_, idx) => idx !== i));
+  const moveUp = (i: number) => {
+    if (i === 0) return;
+    const next = value.slice();
+    [next[i - 1], next[i]] = [next[i], next[i - 1]];
+    onChange(next);
+  };
+  const setCaption = (i: number, caption: string) => {
+    const next = value.slice();
+    next[i] = { ...(next[i] || {}), caption };
+    onChange(next);
+  };
+  const setUrl = (i: number, url: string) => {
+    const next = value.slice();
+    next[i] = { ...(next[i] || {}), url };
+    onChange(next);
+  };
+  return (
+    <div>
+      {/* a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control:
+          heads a dynamic photo list, not one control. */}
+      <div className="block text-[10px] font-semibold text-slate-500 mb-1.5">Photos</div>
+      <div className="space-y-2">
+        {value.length === 0 && (
+          <p className="text-[11px] text-slate-400 italic">No photos yet — click + below to add. Each photo can have an optional caption (e.g. &ldquo;Recess!&rdquo; / &ldquo;Reading Buddies&rdquo;).</p>
+        )}
+        {value.map((photo, idx) => (
+          <div key={idx} className="flex items-center gap-2 p-1.5 bg-white border border-slate-200 rounded">
+            <button
+              type="button"
+              onClick={() => setPickerOpen(idx)}
+              className="w-12 h-12 rounded shrink-0 bg-slate-100 border border-slate-200 hover:border-indigo-400 hover:ring-2 hover:ring-indigo-200 overflow-hidden flex items-center justify-center transition-all"
+              aria-label={photo.url ? 'Replace image' : 'Pick image'}
+            >
+              {photo.url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                // 2026-05-30 — EGRESS FIX: 48px photo thumb → 96px transform
+                <img src={transformedImageUrl(resolveAssetUrl(photo.url), { width: 96, quality: 60 })} alt="" className="w-full h-full object-cover" />
+              ) : (
+                <span className="text-[18px] text-slate-400">+</span>
+              )}
+            </button>
+            <input
+              type="text"
+              value={photo.caption || ''}
+              onChange={(e) => setCaption(idx, e.target.value)}
+              placeholder={`Caption ${idx + 1}`}
+              className="flex-1 px-2 py-1 text-xs rounded border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+            />
+            <button type="button" onClick={() => moveUp(idx)} disabled={idx === 0} className="text-[10px] text-slate-400 hover:text-indigo-600 disabled:opacity-30 px-1" aria-label="Move up">↑</button>
+            <button type="button" onClick={() => remove(idx)} className="text-[10px] text-rose-500 hover:text-rose-700 px-1" aria-label="Remove">×</button>
+          </div>
+        ))}
+        <button
+          type="button"
+          onClick={() => setPickerOpen(value.length)}
+          className="w-full py-1.5 text-[10px] font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded border border-dashed border-indigo-200"
+        >
+          + Add photo from library
+        </button>
+      </div>
+      {pickerOpen !== null && (
+        <AssetLibraryModal
+          kind="image"
+          onPick={(url) => {
+            const idx = pickerOpen;
+            if (idx >= value.length) {
+              onChange([...value, { url, caption: '' }]);
+            } else {
+              setUrl(idx, url);
+            }
+            setPickerOpen(null);
+          }}
+          onClose={() => setPickerOpen(null)}
+        />
+      )}
+    </div>
+  );
+}
 
 function PlaylistPickerField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   const { data: playlists, isLoading } = usePlaylists();
@@ -8175,11 +9050,200 @@ function PlaylistPickerField({ label, value, onChange }: { label: string; value:
   );
 }
 
-// Loads on demand; see ./ContentFieldEditors.tsx.
-const StreamingChannelPickerField = dynamic(() => import('./ContentFieldEditors').then((m) => ({ default: m.StreamingChannelPickerField })), { ssr: false, loading: () => null });
+// ─── Streaming channel picker ──────────────────────────────────────────
+//
+// Sprint 8c follow-up (2026-05-03). When the operator drops a STREAMING
+// or FITNESS_LIVE_TV widget on the canvas, they need to pick from
+// channels they've connected via Settings → Streaming. Without this
+// picker the widget needed JSON-edited config to play anything — the
+// integration was wired through the API but invisible in the editor.
+//
+// Picking a channel populates ALL the playback fields the widget needs:
+//   • playbackUrl (HLS m3u8)  OR  embedUrl (iframe)
+//   • playbackType (hls / dash / iframe)
+//   • channelTitle (display text in the widget bug)
+//   • allowAdOverlay (channel-level flag from the catalog)
+//   • streamingChannelId (so we can re-resolve later)
+//
+// "Refresh" re-fetches /streaming/channels/:id so a channel that had its
+// signed playback URL rotated server-side updates without the operator
+// re-picking. No-op if the channel was deleted (clears the fields and
+// surfaces a "channel disconnected" warning).
+interface StreamingChannelDto {
+  id: string;
+  connectionId: string;
+  providerId: string;
+  externalId: string;
+  title: string;
+  description?: string;
+  thumbnailUrl?: string;
+  category?: string;
+  playbackUrl?: string;
+  playbackType?: string;
+  allowAdOverlay: boolean;
+  status: string;
+}
 
-// Loads on demand; see ./ContentFieldEditors.tsx.
-const PosCategoryPickerField = dynamic(() => import('./ContentFieldEditors').then((m) => ({ default: m.PosCategoryPickerField })), { ssr: false, loading: () => null });
+function StreamingChannelPickerField({
+  value,
+  onPick,
+  onClear,
+}: {
+  value: string;
+  onPick: (channel: StreamingChannelDto) => void;
+  onClear: () => void;
+}) {
+  // Cycle-2 BUG-005 fix (2026-05-03) — relative href resolved to
+  // /[schoolId]/templates/[id]/edit/settings/streaming (404). Resolve
+  // the schoolId from the dynamic route segment so the link points at
+  // /[schoolId]/settings/streaming regardless of where the picker is
+  // rendered.
+  const params = useParams<{ schoolId?: string | string[] }>();
+  const schoolId = Array.isArray(params?.schoolId) ? params.schoolId[0] : params?.schoolId;
+  // CYCLE-5 streaming-picker-no-catch fix — surface query errors instead
+  // of leaving the picker spinning forever on 401 / 5xx / transient
+  // network drops. `isError` from useQuery toggles the error message
+  // below; `isLoading` only fires while the request is in flight.
+  const { data: channels, isLoading, isError } = useQuery<StreamingChannelDto[]>({
+    queryKey: ['streaming-channels-picker'],
+    queryFn: () => apiFetch<StreamingChannelDto[]>('/streaming/channels'),
+    staleTime: 30_000,
+  });
+  const picked = (channels || []).find((c) => c.id === value);
+  // a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control.
+  const id = useId();
+
+  return (
+    <div>
+      <label htmlFor={id} className="block text-[10px] font-semibold text-slate-500 mb-1.5 flex items-center gap-1">
+        <Tv className="w-3 h-3" /> Streaming channel
+      </label>
+      <select
+        id={id}
+        value={value || ''}
+        onChange={(e) => {
+          const id = e.target.value;
+          if (!id) { onClear(); return; }
+          const ch = (channels || []).find((c) => c.id === id);
+          if (ch) onPick(ch);
+        }}
+        className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200/60 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400 transition-all shadow-sm cursor-pointer"
+      >
+        <option value="">— Pick a channel —</option>
+        {(channels || []).map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.title}{c.category ? ` · ${c.category}` : ''}
+          </option>
+        ))}
+      </select>
+      {isLoading && <p className="text-[10px] text-slate-400 mt-1">Loading channels…</p>}
+      {!isLoading && isError && (
+        <p className="text-[10px] text-rose-600 mt-1">
+          Couldn't load channels — try refresh.
+        </p>
+      )}
+      {!isLoading && !isError && (!channels || channels.length === 0) && (
+        <p className="text-[10px] text-slate-400 mt-1">
+          No live streams yet — add one in{' '}
+          <a href={schoolId ? `/${schoolId}/settings/streaming` : '/settings/streaming'} className="underline text-indigo-600 inline-flex items-center gap-0.5">
+            Settings → Connections → Live video <ExternalLink className="w-2.5 h-2.5" />
+          </a>
+        </p>
+      )}
+      {picked && (
+        <div className="mt-2 px-2 py-1.5 rounded bg-slate-50 border border-slate-200/60 text-[10px] text-slate-600 flex items-center gap-1.5">
+          <span className="font-bold">{picked.providerId}</span>
+          <span className="text-slate-400">·</span>
+          <span>{picked.playbackType || 'hls'}</span>
+          {picked.allowAdOverlay && <span className="ml-auto text-emerald-600 font-bold">Ad overlay OK</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── POS category picker ──────────────────────────────────────────────
+//
+// Sprint 8d follow-up (2026-05-03). Menu-board widgets (RESTAURANT_MENU_BOARD,
+// BAR_TAP_LIST, BAR_COCKTAIL_MENU, RETAIL_PRODUCT_GRID) need to pull
+// from the live PosMenuItem catalog the operator synced from Square /
+// Toast / Clover / etc. The picker fetches /pos/categories so the
+// operator can scope a board to e.g. "Burgers" or "On Tap" instead of
+// dumping every item from every category onto one screen.
+//
+// Falls back gracefully when no POS is connected — admin sees
+// "Connect a POS first" with link to settings/pos.
+interface PosCategoryDto {
+  id: string;
+  name: string;
+  itemCount: number;
+}
+
+function PosCategoryPickerField({
+  label,
+  value,
+  onChange,
+  tone = 'light',
+}: {
+  label: string;
+  value: string;
+  onChange: (categoryId: string) => void;
+  /** 'amber' = themed for the dark "Driven by POS" mapping card; 'light'
+   *  (default) = the standard slate content-field panel. */
+  tone?: 'light' | 'amber';
+}) {
+  const amber = tone === 'amber';
+  // Cycle-2 BUG-005 fix (2026-05-03) — see StreamingChannelPickerField
+  // above. Resolve schoolId from the dynamic route so the link to
+  // settings/pos lands at /[schoolId]/settings/pos.
+  const params = useParams<{ schoolId?: string | string[] }>();
+  const schoolId = Array.isArray(params?.schoolId) ? params.schoolId[0] : params?.schoolId;
+  // CYCLE-5 pos-picker-error-swallow fix — the previous .catch(() => [])
+  // hid every transient 5xx behind an empty result, making operators
+  // think no POS was connected when really the categories endpoint was
+  // briefly down. Surface isError separately so the empty-list path
+  // genuinely means "no POS connected" and the fetch-failed path shows
+  // a different message.
+  const { data: categories, isLoading, isError } = useQuery<PosCategoryDto[]>({
+    queryKey: ['pos-categories-picker'],
+    queryFn: () => apiFetch<PosCategoryDto[]>('/pos/categories'),
+    staleTime: 60_000,
+  });
+
+  return (
+    <div>
+      <label className={amber ? 'block text-[10px] font-semibold text-[#fcd34d] mb-1.5' : 'block text-[10px] font-semibold text-slate-500 mb-1.5'}>{label}</label>
+      <select
+        value={value || ''}
+        onChange={(e) => onChange(e.target.value)}
+        className={amber
+          ? 'w-full px-3 py-2 rounded-lg bg-[#7c2d12] border border-[#b45309] text-[#fde68a] text-xs font-medium focus:outline-none focus:ring-2 focus:ring-amber-400 transition-all cursor-pointer'
+          : 'w-full px-3 py-2 rounded-lg bg-white border border-slate-200/60 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400 transition-all shadow-sm cursor-pointer'}
+      >
+        <option value="">— All categories —</option>
+        {(categories || []).map((cat) => (
+          <option key={cat.id} value={cat.id}>
+            {cat.name} ({cat.itemCount})
+          </option>
+        ))}
+      </select>
+      {isLoading && <p className={amber ? 'text-[10px] text-[#fdba74] mt-1' : 'text-[10px] text-slate-400 mt-1'}>Loading POS catalog…</p>}
+      {!isLoading && isError && (
+        <p className="text-[10px] text-rose-600 mt-1">
+          Couldn't load POS categories — try refresh.
+        </p>
+      )}
+      {!isLoading && !isError && (!categories || categories.length === 0) && (
+        <p className={amber ? 'text-[10px] text-[#fdba74] mt-1' : 'text-[10px] text-slate-400 mt-1'}>
+          No POS connected yet —{' '}
+          <a href={schoolId ? `/${schoolId}/settings/pos` : '/settings/pos'} className="underline text-indigo-600 inline-flex items-center gap-0.5">
+            connect Square / Toast / Clover <ExternalLink className="w-2.5 h-2.5" />
+          </a>
+        </p>
+      )}
+    </div>
+  );
+}
 
 // ─────────────────────────────────────────────────────────
 // SmartLocationField — single input for the WEATHER widget that
@@ -8276,8 +9340,46 @@ function SmartLocationField({ value, onChange, helpText }: { value: string; onCh
   );
 }
 
-// Loads on demand; see ./ContentFieldEditors.tsx.
-const WeatherOverrideAdvanced = dynamic(() => import('./ContentFieldEditors').then((m) => ({ default: m.WeatherOverrideAdvanced })), { ssr: false, loading: () => null });
+
+// WeatherOverrideAdvanced — collapsible section containing the
+// manual override fields (tempF / high / low / condition / icon).
+// Empty by default — operator never has to touch these. Opens to
+// reveal the inputs only if they want to fake a weather state for
+// a static demo / signage drill.
+function WeatherOverrideAdvanced({ cfg, weatherUnits, setField }: { cfg: any; weatherUnits: 'imperial' | 'metric'; setField: (patch: Record<string, any>) => void }) {
+  const hasOverride = (cfg.tempF != null && cfg.tempF !== '') ||
+    (cfg.high != null && cfg.high !== '') ||
+    (cfg.low != null && cfg.low !== '') ||
+    !!cfg.condition || !!cfg.staticDesc || !!cfg.staticIcon;
+  const [open, setOpen] = useState(hasOverride);
+
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50/60 overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        className="w-full flex items-center justify-between px-3 py-2 text-left hover:bg-slate-100/60"
+      >
+        <span className="text-[11px] font-semibold text-slate-700">
+          Advanced — override live data {hasOverride && <span className="text-amber-600 font-bold">(active)</span>}
+        </span>
+        <span className="text-[10px] text-slate-400">{open ? '▾ Hide' : '▸ Show'}</span>
+      </button>
+      {open && (
+        <div className="px-3 pb-3 space-y-2 border-t border-slate-200">
+          <div className="text-[10px] text-slate-500 leading-relaxed pt-2">
+            Leave these BLANK to use real-time weather from the location above. Filling any field forces that value to display instead of the live feed — useful for demos or signage drills.
+          </div>
+          <TextField label={`Override current temp (${weatherUnits === 'metric' ? '°C' : '°F'})`} value={cfg.tempF != null ? String(cfg.tempF) : ''} placeholder="(blank = live)" onChange={(v) => { if (!v) { setField({ tempF: undefined, staticTemp: undefined }); return; } const n = parseInt(v); if (Number.isFinite(n)) setField({ tempF: n, staticTemp: n }); }} />
+          <TextField label="Override high" value={cfg.high != null ? String(cfg.high) : ''} placeholder="(blank = live)" onChange={(v) => { if (!v) { setField({ high: undefined }); return; } const n = parseInt(v); if (Number.isFinite(n)) setField({ high: n }); }} />
+          <TextField label="Override low" value={cfg.low != null ? String(cfg.low) : ''} placeholder="(blank = live)" onChange={(v) => { if (!v) { setField({ low: undefined }); return; } const n = parseInt(v); if (Number.isFinite(n)) setField({ low: n }); }} />
+          <TextField label="Override condition" value={cfg.condition || cfg.staticDesc || ''} placeholder="(blank = live)" onChange={(v) => setField({ condition: v || undefined, staticDesc: v || undefined })} />
+          <TextField label="Override icon (emoji)" value={cfg.staticIcon || ''} placeholder="☀️ (blank = live)" onChange={(v) => setField({ staticIcon: v || undefined })} />
+        </div>
+      )}
+    </div>
+  );
+}
 
 // TickerSpeedField — shared across every animated widget that has
 // a bottom ticker (3 welcomes + cafeteria). Stores 'slow' | 'normal'
@@ -8321,8 +9423,92 @@ function TickerSpeedField({ value, onChange }: { value: 'slow' | 'normal' | 'fas
 // Loads on demand; see ./WeekMenuEditor.tsx.
 const WeekMenuEditor = dynamic(() => import('./WeekMenuEditor').then((m) => ({ default: m.WeekMenuEditor })), { ssr: false, loading: () => null });
 
-// Loads on demand; see ./ScheduleTimeEditors.tsx.
-const BellScheduleEditor = dynamic(() => import('./ScheduleTimeEditors').then((m) => ({ default: m.BellScheduleEditor })), { ssr: false, loading: () => null });
+function BellScheduleEditor({ value, onChange }: { value: Array<{ label: string; start: string; end?: string }>; onChange: (next: Array<{ label: string; start: string; end?: string }>) => void }) {
+  // 2026-05-03 — operator complaint: "you dumped the AM/PM selection
+  // and the picker is gone now." Reverted from the loose-text input
+  // back to the native `<input type="time">` so the browser provides
+  // the picker UI + AM/PM toggle for free. Existing values stored as
+  // "8:30 AM" still load into the picker via `to24Hour()`, which
+  // converts to the HH:MM 24-hour format the input requires. We store
+  // the picker's raw HH:MM output (e.g. "08:30" / "13:30") — every
+  // bell-schedule widget renderer pipes display through formatTime12
+  // so the canvas always shows "8:30am" / "1:30pm" regardless of the
+  // stored format.
+  const periods = value.length ? value : [];
+  const update = (idx: number, patch: Partial<{ label: string; start: string; end?: string }>) => {
+    const next = periods.slice();
+    next[idx] = { ...next[idx], ...patch };
+    onChange(next);
+  };
+  const add = () => onChange([...periods, { label: `Period ${periods.length + 1}`, start: '08:00', end: '08:50' }]);
+  const remove = (idx: number) => onChange(periods.filter((_, i) => i !== idx));
+
+  return (
+    <div>
+      {/* a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control:
+          heads a dynamic period list, not one control. */}
+      <div className="block text-[10px] font-semibold text-slate-500 mb-1.5">Bell schedule</div>
+      <p className="text-[10px] text-slate-400 mb-2 px-0.5">Click a time field to open the picker. Times always display as 12-hour on the canvas.</p>
+      <div className="space-y-2">
+        {periods.length === 0 && <p className="text-[11px] text-slate-400 italic px-1">No periods yet — add your first below.</p>}
+        {periods.map((p, idx) => (
+          // 2026-05-03 — operator: bell schedule editor was truncating
+          // the picker's AM/PM ("08:50 A", "12:10 PI"). Native
+          // `<input type="time">` needs ~110-130px to fit HH:MM + clock
+          // glyph + AM/PM in Chromium; the prior 92px column ate the
+          // suffix. Switched from a single 5-column grid to a 2-row
+          // layout per period: label + remove on row 1 (full width),
+          // time pickers + arrow on row 2 (each picker gets 1fr =
+          // ~150px on the 420px panel, plenty for AM/PM).
+          <div key={idx} className="bg-white border border-slate-200 rounded-lg p-2 space-y-1.5 shadow-sm">
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={p.label}
+                onChange={(e) => update(idx, { label: e.target.value })}
+                placeholder={`Period ${idx + 1}`}
+                aria-label={`Period ${idx + 1} label`}
+                className="flex-1 min-w-0 px-2 py-1 text-xs font-semibold rounded border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              />
+              <button
+                type="button"
+                onClick={() => remove(idx)}
+                aria-label="Remove period"
+                className="w-7 h-7 shrink-0 rounded border border-slate-200 text-slate-400 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 flex items-center justify-center text-xs"
+              >×</button>
+            </div>
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
+              <PanelTimeField
+                id={`pp-bell-period-${idx}-start`}
+                value={to24Hour(p.start)}
+                onChange={(v) => update(idx, { start: v })}
+                ariaLabel={`Period ${idx + 1} start time`}
+                className="min-w-0"
+                nativeClassName="min-w-0 w-full px-2 py-1 text-xs rounded border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              />
+              <span className="text-[10px] text-slate-400 px-1">→</span>
+              <PanelTimeField
+                id={`pp-bell-period-${idx}-end`}
+                value={to24Hour(p.end)}
+                onChange={(v) => update(idx, { end: v || undefined })}
+                ariaLabel={`Period ${idx + 1} end time`}
+                className="min-w-0"
+                nativeClassName="min-w-0 w-full px-2 py-1 text-xs rounded border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              />
+            </div>
+          </div>
+        ))}
+        <button
+          type="button"
+          onClick={add}
+          className="w-full py-2 text-xs font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg border border-dashed border-indigo-200"
+        >
+          + Add period
+        </button>
+      </div>
+    </div>
+  );
+}
 
 // 2026-05-28 (P0-3 §19) — class-row schedule editor for the themed Hallway /
 // AnimatedHallwaySchedule widgets. Their primary content is an array of
@@ -8537,8 +9723,105 @@ function YouAreHereField({ label, value, onChange }: { label: string; value: unk
   );
 }
 
-// Loads on demand; see ./ContentFieldEditors.tsx.
-const MenuCardsField = dynamic(() => import('./ContentFieldEditors').then((m) => ({ default: m.MenuCardsField })), { ssr: false, loading: () => null });
+// 2026-05-28 (P0-3 §19) — menu-card editor for ScrapbookCafeteria, whose
+// primary content is cfg.cards ({title,desc,badges?,accent?,rot?,tape?}[]).
+// We expose just title + desc (the operator-facing essentials); the optional
+// styling props (accent / rot / tape / badges) are preserved on edit and a
+// rotating accent/tape palette is assigned to NEW cards so they keep the
+// scrapbook look without the operator touching CSS.
+type MenuCard = { title?: string; desc?: string; badges?: { label?: string; kind?: string }[]; accent?: string; rot?: string; tape?: string };
+const SCRAPBOOK_CARD_ACCENTS: Array<{ accent: string; rot: string; tape: string }> = [
+  { accent: '#f472b6', rot: '-1.5deg', tape: '#fcd34d' },
+  { accent: '#86efac', rot: '1.2deg',  tape: '#86efac' },
+  { accent: '#fcd34d', rot: '-1deg',   tape: '#93c5fd' },
+  { accent: '#93c5fd', rot: '1.4deg',  tape: '#f472b6' },
+];
+function MenuCardsField({ label, value, onChange }: { label: string; value: MenuCard[]; onChange: (v: MenuCard[]) => void }) {
+  const cards = Array.isArray(value) ? value : [];
+  const update = (idx: number, patch: Partial<MenuCard>) => {
+    const next = cards.slice();
+    next[idx] = { ...next[idx], ...patch };
+    onChange(next);
+  };
+  const add = () => {
+    const style = SCRAPBOOK_CARD_ACCENTS[cards.length % SCRAPBOOK_CARD_ACCENTS.length];
+    onChange([...cards, { title: '', desc: '', ...style }]);
+  };
+  const remove = (idx: number) => onChange(cards.filter((_, i) => i !== idx));
+  const moveUp = (idx: number) => {
+    if (idx === 0) return;
+    const next = cards.slice();
+    [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+    onChange(next);
+  };
+  return (
+    <div>
+      <label className="block text-[10px] font-semibold text-slate-500 mb-1.5">{label}</label>
+      <p className="text-[10px] text-slate-400 mb-2 px-0.5">Each card is one dish — a name and a short description.</p>
+      <div className="space-y-2">
+        {cards.length === 0 && <p className="text-[11px] text-slate-400 italic px-1">No cards yet — add your first below.</p>}
+        {cards.map((card, idx) => (
+          <div key={idx} className="bg-white border border-slate-200 rounded-lg p-2 space-y-1.5 shadow-sm">
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={card.title || ''}
+                onChange={(e) => update(idx, { title: e.target.value })}
+                placeholder="Chef Salad"
+                aria-label={`Card ${idx + 1} name`}
+                className="flex-1 min-w-0 px-2 py-1 text-xs font-semibold rounded border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              />
+              <button type="button" onClick={() => moveUp(idx)} disabled={idx === 0} aria-label="Move up" className="w-6 h-6 shrink-0 rounded border border-slate-200 text-slate-400 hover:text-indigo-600 disabled:opacity-30 flex items-center justify-center text-[11px]">↑</button>
+              <button type="button" onClick={() => remove(idx)} aria-label="Remove card" className="w-6 h-6 shrink-0 rounded border border-slate-200 text-slate-400 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 flex items-center justify-center text-xs">×</button>
+            </div>
+            <input
+              type="text"
+              value={card.desc || ''}
+              onChange={(e) => update(idx, { desc: e.target.value })}
+              placeholder="Romaine, grilled chicken, tomatoes, cheese, ranch."
+              aria-label={`Card ${idx + 1} description`}
+              className="w-full px-2 py-1 text-xs rounded border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+            />
+          </div>
+        ))}
+        <button
+          type="button"
+          onClick={add}
+          className="w-full py-2 text-xs font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg border border-dashed border-indigo-200"
+        >
+          + Add card
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ─── ListItemsEditor (2026-05-28, audit "make templates editable") ──────────
+// THE fix for the operator complaint: "I have menus for restaurants, but how
+// the fuck do I even update the pricing?" Every list-based widget (menu items,
+// taps, cocktails, products, combos, class schedules, team lists, …) used to be
+// edited via a raw JSON textarea — `JSON array of { name, price, ... }`. No
+// operator hand-edits JSON to change a price. This schema-driven component
+// replaces all of those: each item is a card with real inputs (text / price /
+// description / image picker / color / number / toggle / select), plus add,
+// remove, and reorder. One component, driven by a per-widget field schema.
+//
+// `value` may arrive as a parsed array OR a JSON string (legacy configs store
+// some lists stringified) — we normalize defensively so the editor never blanks
+// out on a string. onChange always emits a real array.
+export type ListItemFieldType =
+  | 'text'
+  | 'textarea'
+  | 'number'
+  | 'price'
+  | 'image'
+  | 'color'
+  | 'toggle'
+  | 'select'
+  // A sub-array of plain strings inside one item (e.g. a combo's
+  // `includes` bullets). Edited as a newline-delimited textarea and
+  // stored back as `string[]` so the widget's `.map()` keeps working.
+  | 'stringList';
 
 /**
  * Does this default value describe a list of ROWS (objects) rather than a list
@@ -8584,6 +9867,304 @@ export function blankRowFromSample(sample: Record<string, unknown>): Record<stri
     out[k] = Array.isArray(v) ? [] : typeof v === 'number' ? 0 : typeof v === 'boolean' ? false : '';
   }
   return out;
+}
+
+export interface ListItemFieldSpec {
+  key: string;
+  label: string;
+  type?: ListItemFieldType; // default 'text'
+  placeholder?: string;
+  options?: [string, string][]; // for 'select'
+  maxLength?: number;
+}
+
+export function ListItemsEditor({
+  label,
+  help,
+  value,
+  onChange,
+  fields,
+  newItem,
+  makeNewItem,
+  itemNoun = 'item',
+  compact = false,
+  onItemFocus,
+}: {
+  label: string;
+  help?: string;
+  value: unknown;
+  onChange: (v: Record<string, unknown>[]) => void;
+  fields: ListItemFieldSpec[];
+  newItem?: Record<string, unknown>;
+  /**
+   * Factory for a fresh blank item. Use this (instead of `newItem`) when
+   * each row needs a UNIQUE value — e.g. a stable `id` used as the
+   * widget's React `key`. Static `newItem` would clone the same id into
+   * every added row, producing duplicate-key warnings + render glitches.
+   */
+  makeNewItem?: () => Record<string, unknown>;
+  itemNoun?: string;
+  compact?: boolean;
+  onItemFocus?: (id: string) => void;
+}) {
+  const beginEdit = useBuilderStore(s => s.beginTransaction);
+  const endEdit = useBuilderStore(s => s.endTransaction);
+  // Normalize: accept a parsed array OR a JSON string OR null/undefined.
+  let items: Record<string, unknown>[] = [];
+  if (Array.isArray(value)) {
+    items = value as Record<string, unknown>[];
+  } else if (typeof value === 'string' && value.trim()) {
+    try {
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed)) items = parsed as Record<string, unknown>[];
+    } catch {
+      /* leave empty — malformed legacy string */
+    }
+  }
+
+  const update = (idx: number, patch: Record<string, unknown>) => {
+    const next = items.slice();
+    next[idx] = { ...next[idx], ...patch };
+    onChange(next);
+  };
+  const add = () => {
+    const blank: Record<string, unknown> = makeNewItem
+      ? { ...makeNewItem() }
+      : newItem
+        ? { ...newItem }
+        : {};
+    for (const f of fields) {
+      if (!(f.key in blank)) blank[f.key] = f.type === 'toggle' ? false : f.type === 'stringList' ? [] : '';
+    }
+    onChange([...items, blank]);
+  };
+  const remove = (idx: number) => onChange(items.filter((_, i) => i !== idx));
+  const move = (idx: number, dir: -1 | 1) => {
+    const j = idx + dir;
+    if (j < 0 || j >= items.length) return;
+    const next = items.slice();
+    [next[idx], next[j]] = [next[j], next[idx]];
+    onChange(next);
+  };
+
+  if (compact) return (
+    <div className="space-y-2">
+      <label className="block text-[10px] font-semibold text-slate-500">{label}</label>
+      <div className="max-h-[360px] space-y-1.5 overflow-y-auto pr-1">
+        {items.map((item, idx) => <div key={typeof item.id === 'string' ? item.id : idx} data-list-id={String(item.id || '')} className="flex items-center gap-1.5">
+          {fields.map(f => <input key={f.key} data-list-field={f.key} onFocus={() => { beginEdit(); onItemFocus?.(String(item.id || '')); }} onBlur={endEdit} aria-label={`${itemNoun} ${idx + 1} ${f.label}`} value={String(item[f.key] ?? '')} maxLength={f.maxLength} placeholder={f.label} onChange={e => update(idx, { [f.key]: e.target.value })} className={`min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-400 ${f.key === 'suite' ? 'w-24' : 'flex-1'}`} />)}
+          <button type="button" onClick={() => remove(idx)} aria-label={`Remove ${itemNoun} ${idx + 1}`} className="h-8 w-7 shrink-0 rounded text-slate-400 hover:bg-rose-50 hover:text-rose-600">×</button>
+        </div>)}
+      </div>
+      <button type="button" onClick={add} className="w-full rounded-lg border border-dashed border-indigo-200 bg-indigo-50 py-2 text-xs font-bold text-indigo-600 hover:bg-indigo-100">+ Add {itemNoun}</button>
+    </div>
+  );
+
+  const primaryKey = fields[0]?.key;
+
+  return (
+    <div>
+      <label className="block text-[10px] font-semibold text-slate-500 mb-1.5">{label}</label>
+      {help && <p className="text-[10px] text-slate-400 mb-2 px-0.5">{help}</p>}
+      <div className="space-y-2">
+        {items.length === 0 && (
+          <p className="text-[11px] text-slate-400 italic px-1">No {itemNoun}s yet — add your first below.</p>
+        )}
+        {items.map((item, idx) => (
+          <div key={idx} className="bg-white border border-slate-200 rounded-lg p-2 space-y-1.5 shadow-sm">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] font-bold text-slate-400 shrink-0 w-4 text-center">{idx + 1}</span>
+              <span className="flex-1 min-w-0 truncate text-[11px] font-semibold text-slate-600">
+                {String(item[primaryKey] || '') || `Untitled ${itemNoun}`}
+              </span>
+              <button type="button" onClick={() => move(idx, -1)} disabled={idx === 0} aria-label={`Move ${itemNoun} ${idx + 1} up`} className="w-6 h-6 shrink-0 rounded border border-slate-200 text-slate-400 hover:text-indigo-600 disabled:opacity-30 flex items-center justify-center text-[11px]">↑</button>
+              <button type="button" onClick={() => move(idx, 1)} disabled={idx === items.length - 1} aria-label={`Move ${itemNoun} ${idx + 1} down`} className="w-6 h-6 shrink-0 rounded border border-slate-200 text-slate-400 hover:text-indigo-600 disabled:opacity-30 flex items-center justify-center text-[11px]">↓</button>
+              <button type="button" onClick={() => remove(idx)} aria-label={`Remove ${itemNoun} ${idx + 1}`} className="w-6 h-6 shrink-0 rounded border border-slate-200 text-slate-400 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 flex items-center justify-center text-xs">×</button>
+            </div>
+            <div className="space-y-1.5 pl-5">
+              {fields.map((f) => {
+                const t = f.type || 'text';
+                const raw = item[f.key];
+                if (t === 'toggle') {
+                  return (
+                    <label key={f.key} className="flex items-center gap-2 text-[11px] text-slate-600">
+                      <input type="checkbox" checked={!!raw} onChange={(e) => update(idx, { [f.key]: e.target.checked })} aria-label={`${itemNoun} ${idx + 1} ${f.label}`} />
+                      {f.label}
+                    </label>
+                  );
+                }
+                if (t === 'image') {
+                  return (
+                    <AssetPickerField key={f.key} label={f.label} kind="image" value={typeof raw === 'string' ? raw : ''} onChange={(v) => update(idx, { [f.key]: v })} />
+                  );
+                }
+                if (t === 'color') {
+                  return (
+                    <ColorPickerField key={f.key} label={f.label} value={typeof raw === 'string' ? raw : '#000000'} onChange={(v: string) => update(idx, { [f.key]: v })} />
+                  );
+                }
+                if (t === 'select' && f.options) {
+                  return (
+                    <SelectField key={f.key} label={f.label} value={typeof raw === 'string' ? raw : (f.options[0]?.[0] ?? '')} options={f.options} onChange={(v) => update(idx, { [f.key]: v })} />
+                  );
+                }
+                if (t === 'textarea') {
+                  return (
+                    <textarea
+                      key={f.key}
+                      value={typeof raw === 'string' ? raw : ''}
+                      onChange={(e) => update(idx, { [f.key]: e.target.value })}
+                      placeholder={f.placeholder || f.label}
+                      aria-label={`${itemNoun} ${idx + 1} ${f.label}`}
+                      rows={2}
+                      className="w-full px-2 py-1 text-xs rounded border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                    />
+                  );
+                }
+                if (t === 'stringList') {
+                  // Sub-array of plain strings: one per line in the
+                  // textarea, stored back as string[]. Blank lines are
+                  // dropped so the widget never renders an empty bullet.
+                  const arr = Array.isArray(raw) ? (raw as unknown[]).map((s) => String(s)) : [];
+                  return (
+                    <label key={f.key} className="block">
+                      <span className="block text-[10px] text-slate-400 mb-0.5">{f.label} (one per line)</span>
+                      <textarea
+                        value={arr.join('\n')}
+                        onChange={(e) =>
+                          update(idx, {
+                            [f.key]: e.target.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean),
+                          })
+                        }
+                        placeholder={f.placeholder || f.label}
+                        aria-label={`${itemNoun} ${idx + 1} ${f.label}`}
+                        rows={3}
+                        className="w-full px-2 py-1 text-xs rounded border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                      />
+                    </label>
+                  );
+                }
+                // text | number | price
+                return (
+                  <input
+                    key={f.key}
+                    type={t === 'number' ? 'number' : 'text'}
+                    inputMode={t === 'price' ? 'decimal' : undefined}
+                    value={raw === undefined || raw === null ? '' : String(raw)}
+                    onChange={(e) =>
+                      update(idx, {
+                        [f.key]: t === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value,
+                      })
+                    }
+                    placeholder={f.placeholder || f.label}
+                    aria-label={`${itemNoun} ${idx + 1} ${f.label}`}
+                    className="w-full px-2 py-1 text-xs rounded border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                  />
+                );
+              })}
+            </div>
+          </div>
+        ))}
+        <button
+          type="button"
+          onClick={add}
+          className="w-full py-2 text-xs font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg border border-dashed border-indigo-200"
+        >
+          + Add {itemNoun}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ─── StringListEditor ───────────────────────────────────────────────────────
+// Sibling of ListItemsEditor for the handful of widget configs whose list is
+// a plain `string[]` (not an array of objects) — e.g. RETAIL_LOYALTY_QR.perks
+// and RETAIL_PRICE_CALLOUT.sellingPoints. Each string gets its own input with
+// add / remove / reorder, so the operator never hand-edits a JSON array of
+// quoted strings. onChange always emits a real `string[]`; `value` is
+// normalized from an array OR a legacy JSON string.
+export function StringListEditor({
+  label,
+  help,
+  value,
+  onChange,
+  placeholder,
+  itemNoun = 'line',
+  maxItems,
+}: {
+  label: string;
+  help?: string;
+  value: unknown;
+  onChange: (v: string[]) => void;
+  placeholder?: string;
+  itemNoun?: string;
+  maxItems?: number;
+}) {
+  let items: string[] = [];
+  if (Array.isArray(value)) {
+    items = (value as unknown[]).map((s) => String(s));
+  } else if (typeof value === 'string' && value.trim()) {
+    try {
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed)) items = parsed.map((s) => String(s));
+    } catch {
+      /* leave empty — malformed legacy string */
+    }
+  }
+
+  const update = (idx: number, v: string) => {
+    const next = items.slice();
+    next[idx] = v;
+    onChange(next);
+  };
+  const add = () => onChange([...items, '']);
+  const remove = (idx: number) => onChange(items.filter((_, i) => i !== idx));
+  const move = (idx: number, dir: -1 | 1) => {
+    const j = idx + dir;
+    if (j < 0 || j >= items.length) return;
+    const next = items.slice();
+    [next[idx], next[j]] = [next[j], next[idx]];
+    onChange(next);
+  };
+
+  const atCap = typeof maxItems === 'number' && items.length >= maxItems;
+
+  return (
+    <div>
+      <label className="block text-[10px] font-semibold text-slate-500 mb-1.5">{label}</label>
+      {help && <p className="text-[10px] text-slate-400 mb-2 px-0.5">{help}</p>}
+      <div className="space-y-2">
+        {items.length === 0 && (
+          <p className="text-[11px] text-slate-400 italic px-1">No {itemNoun}s yet — add your first below.</p>
+        )}
+        {items.map((item, idx) => (
+          <div key={idx} className="flex items-center gap-1.5">
+            <span className="text-[10px] font-bold text-slate-400 shrink-0 w-4 text-center">{idx + 1}</span>
+            <input
+              type="text"
+              value={item}
+              onChange={(e) => update(idx, e.target.value)}
+              placeholder={placeholder || `${itemNoun} ${idx + 1}`}
+              aria-label={`${itemNoun} ${idx + 1}`}
+              className="flex-1 min-w-0 px-2 py-1 text-xs rounded border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+            />
+            <button type="button" onClick={() => move(idx, -1)} disabled={idx === 0} aria-label={`Move ${itemNoun} ${idx + 1} up`} className="w-6 h-6 shrink-0 rounded border border-slate-200 text-slate-400 hover:text-indigo-600 disabled:opacity-30 flex items-center justify-center text-[11px]">↑</button>
+            <button type="button" onClick={() => move(idx, 1)} disabled={idx === items.length - 1} aria-label={`Move ${itemNoun} ${idx + 1} down`} className="w-6 h-6 shrink-0 rounded border border-slate-200 text-slate-400 hover:text-indigo-600 disabled:opacity-30 flex items-center justify-center text-[11px]">↓</button>
+            <button type="button" onClick={() => remove(idx)} aria-label={`Remove ${itemNoun} ${idx + 1}`} className="w-6 h-6 shrink-0 rounded border border-slate-200 text-slate-400 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 flex items-center justify-center text-xs">×</button>
+          </div>
+        ))}
+        <button
+          type="button"
+          onClick={add}
+          disabled={atCap}
+          className="w-full py-2 text-xs font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg border border-dashed border-indigo-200 disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          {atCap ? `Max ${maxItems} ${itemNoun}s` : `+ Add ${itemNoun}`}
+        </button>
+      </div>
+    </div>
+  );
 }
 
 function TransitAgencyPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
