@@ -208,11 +208,12 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
     if (!file || !isLibraryImageFile(file)) return;
 
     setIsUploading(true);
-    // Owner-reported bug (2026-12-13): an upload applies only if nothing has
-    // changed this zone since it began (a newer picture, Undo, another design
-    // opened) — the newest explicit choice wins (upload-intent.ts). The file
-    // stays in the library either way.
-    const intent = beginZoneUpload(zone.id);
+    // Owner-reported bug (2026-12-13): the newest explicit choice wins
+    // (upload-intent.ts). A replacement applies only if no other picture was
+    // chosen for this zone since the upload began (another pick, removing it,
+    // Undo, a newer drop, another design opened); a photo for a carousel is
+    // added to the list as it stands. The file stays in the library either way.
+    const intent = beginZoneUpload(zone.id, zone.widgetType === 'IMAGE_CAROUSEL' ? 'add' : 'replace');
     try {
       // 2026-09-23 — straight to storage (src/lib/direct-upload.ts). This used
       // to POST multipart and read `{ url }` off a response that only ever
@@ -222,8 +223,8 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
         toast(tPanelUpload('mediaUploadKeptInLibrary'));
         return;
       }
-      // Read the zone as it is NOW (unchanged since the upload began, or the
-      // check above would have stopped us), never the render-time copy.
+      // Read the zone as it is NOW, never the render-time copy: anything else
+      // changed about it while the file uploaded is kept.
       const live = useBuilderStore.getState().zones.find((z) => z.id === zone.id) ?? zone;
 
       if (live.widgetType === 'IMAGE_CAROUSEL') {
@@ -231,8 +232,9 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
         onConfigChange(zone.id, { urls: [...existing, url] });
       } else if (live.widgetType === 'STAFF_SPOTLIGHT') {
         onConfigChange(zone.id, { photoUrl: url });
-      } else {
-        await assignMediaSource(zone.id, url, 'image');
+      } else if (!(await assignMediaSource(zone.id, url, 'image'))) {
+        // Another picture was chosen while this one was being measured.
+        toast(tPanelUpload('mediaUploadKeptInLibrary'));
       }
     } catch (err) {
       console.error('Upload failed:', err);

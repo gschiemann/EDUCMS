@@ -6720,7 +6720,12 @@
     "flipSquareDisabled": "Este lienzo es cuadrado, así que girarlo no cambiaría nada.",
     "bgUploadKeptInLibrary": "Su imagen terminó de subirse y está en su biblioteca de medios. No se aplicó porque eligió otro fondo mientras se subía.",
     "mediaUploadKeptInLibrary": "Su archivo terminó de subirse y está en su biblioteca de medios. No se aplicó porque ese elemento cambió mientras se subía.",
-    "canvasSizeRange": "Escriba un tamaño de {min} a {max} píxeles."
+    "canvasSizeRange": "Escriba un tamaño de {min} a {max} píxeles.",
+    "flipToLandscape": "Girar a horizontal",
+    "flipToPortrait": "Girar a vertical",
+    "orientationLandscape": "Horizontal",
+    "orientationPortrait": "Vertical",
+    "orientationSquare": "Cuadrado"
   },
   "uploadFormats": {
     "thisFile": "Este archivo",

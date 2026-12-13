@@ -48,6 +48,8 @@ import { PropertiesPanel, AssetLibraryModal } from '../PropertiesPanel';
 import { BuilderZone } from '../BuilderZone';
 import { placeDroppedImageFiles } from '../BuilderCanvas';
 import { useBuilderStore } from '../useBuilderStore';
+import { ZONE_MEDIA_KEYS } from '../zone-media-keys';
+import { readMediaDimensions } from '../media-sizing';
 import type { Zone } from '../types';
 
 beforeAll(() => {
@@ -319,15 +321,183 @@ describe('drop a picture on a zone', () => {
     expect(cfg('zc').urls).toEqual(['https://x/a.jpg', NEW_IMG]);
   });
 
-  it('a carousel: photos changed mid-upload — the newer list is not overwritten', async () => {
+  // A drop on a carousel ADDS a photo. It is never in competition with the
+  // photos already there, so it is added to the list as it stands when the
+  // upload finishes — never written over it, and never thrown away because
+  // the list moved.
+  it('a carousel: photos changed mid-upload — the upload is added to the list as it is now', async () => {
     open('t1', {}, [carousel()]);
     mountZone(carousel());
     const up = await drop('zc');
     act(() => { useBuilderStore.getState().updateZone('zc', { defaultConfig: { urls: ['https://x/a.jpg', 'https://x/b.jpg'] } }, true); });
     await act(async () => { up.finish(); });
     await settle();
-    expect(cfg('zc').urls).toEqual(['https://x/a.jpg', 'https://x/b.jpg']);
+    expect(cfg('zc').urls).toEqual(['https://x/a.jpg', 'https://x/b.jpg', NEW_IMG]);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('a carousel: two drops in a row both land, whichever finishes first', async () => {
+    open('t1', {}, [carousel()]);
+    mountZone(carousel());
+    const first = await drop('zc');
+    const second = await drop('zc');
+    await act(async () => { second.finish('https://x/second.jpg'); });
+    await settle();
+    await act(async () => { first.finish('https://x/first.jpg'); });
+    await settle();
+    expect(cfg('zc').urls).toEqual(['https://x/a.jpg', 'https://x/second.jpg', 'https://x/first.jpg']);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('a carousel deleted mid-upload: nothing is applied, and the notice says the file is in the library', async () => {
+    open('t1', {}, [carousel()]);
+    mountZone(carousel());
+    const up = await drop('zc');
+    act(() => { useBuilderStore.getState().select('zc'); useBuilderStore.getState().removeSelected(); });
+    await act(async () => { up.finish(); });
+    await settle();
+    expect(useBuilderStore.getState().zones).toHaveLength(0);
     expect(toast).toHaveBeenCalledWith(KEPT_MEDIA);
+  });
+
+  it('a carousel: another design opened mid-upload — never added there', async () => {
+    open('t1', {}, [carousel()]);
+    mountZone(carousel());
+    const up = await drop('zc');
+    act(() => { open('t2', {}, [carousel()]); });
+    await act(async () => { up.finish(); });
+    await settle();
+    expect(cfg('zc').urls).toEqual(['https://x/a.jpg']);
+  });
+
+  // A replacement loses only to a later choice of PICTURE for the same item.
+  // Changing something else about the item while the file uploads (corner
+  // radius, fit, rotation) is not a competing choice: the picture still
+  // arrives, and the other change is kept.
+  it.each([
+    ['the corner radius', { borderRadius: 24 }],
+    ['the fit', { fitMode: 'contain' }],
+    ['the rotation', { _zoneRotation: 15 }],
+    ['the opacity', { opacity: 0.5 }],
+  ])('an image zone: changing %s mid-upload does not cancel the upload', async (_name, patch) => {
+    open('t1', {}, [imageZone()]);
+    mountZone(imageZone());
+    const up = await drop('zi');
+    act(() => {
+      const z = useBuilderStore.getState().zones.find((x) => x.id === 'zi')!;
+      useBuilderStore.getState().updateZone('zi', { defaultConfig: { ...z.defaultConfig, ...patch } }, true);
+    });
+    await act(async () => { up.finish(); });
+    await settle();
+    expect(JSON.stringify(cfg('zi'))).toContain(NEW_IMG);
+    expect(cfg('zi')).toMatchObject(patch);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('an image zone: moving or resizing it mid-upload does not cancel the upload', async () => {
+    open('t1', {}, [imageZone()]);
+    mountZone(imageZone());
+    const up = await drop('zi');
+    act(() => { useBuilderStore.getState().updateZone('zi', { x: 20, y: 30, width: 40, height: 40 }, true); });
+    await act(async () => { up.finish(); });
+    await settle();
+    const z = useBuilderStore.getState().zones.find((x) => x.id === 'zi')!;
+    expect(JSON.stringify(z.defaultConfig)).toContain(NEW_IMG);
+    expect([z.x, z.y, z.width, z.height]).toEqual([20, 30, 40, 40]);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('an image zone: of two overlapping drops only the newer one applies', async () => {
+    open('t1', {}, [imageZone()]);
+    mountZone(imageZone());
+    const first = await drop('zi');
+    const second = await drop('zi');
+    await act(async () => { second.finish('https://x/second.jpg'); });
+    await settle();
+    await act(async () => { first.finish('https://x/first.jpg'); });
+    await settle();
+    expect(JSON.stringify(cfg('zi'))).toContain('https://x/second.jpg');
+    expect(JSON.stringify(cfg('zi'))).not.toContain('https://x/first.jpg');
+    expect(toast).toHaveBeenCalledWith(KEPT_MEDIA);
+  });
+
+  it('an image zone deleted mid-upload: nothing is applied, and the notice says the file is in the library', async () => {
+    open('t1', {}, [imageZone()]);
+    mountZone(imageZone());
+    const up = await drop('zi');
+    act(() => { useBuilderStore.getState().select('zi'); useBuilderStore.getState().removeSelected(); });
+    await act(async () => { up.finish(); });
+    await settle();
+    expect(useBuilderStore.getState().zones).toHaveLength(0);
+    expect(toast).toHaveBeenCalledWith(KEPT_MEDIA);
+  });
+
+  it('an image zone: the picture removed mid-upload is a later choice — the upload does not bring one back', async () => {
+    open('t1', {}, [imageZone()]);
+    mountZone(imageZone());
+    const up = await drop('zi');
+    act(() => { useBuilderStore.getState().updateZone('zi', { defaultConfig: { url: '' } }, true); });
+    await act(async () => { up.finish(); });
+    await settle();
+    expect(JSON.stringify(cfg('zi'))).not.toContain(NEW_IMG);
+    expect(toast).toHaveBeenCalledWith(KEPT_MEDIA);
+  });
+
+  // The window after the upload: the picture's size is read before it is
+  // applied. The same rule holds there.
+  it('an image zone: a newer picture chosen while the uploaded one is being measured wins, with the notice', async () => {
+    open('t1', {}, [imageZone()]);
+    mountZone(imageZone());
+    let measured!: (v: { width: number; height: number }) => void;
+    (readMediaDimensions as jest.Mock).mockReturnValueOnce(new Promise((r) => { measured = r; }));
+    const up = await drop('zi');
+    await act(async () => { up.finish(); });
+    await settle();
+    act(() => { useBuilderStore.getState().updateZone('zi', { defaultConfig: { url: 'https://x/newer.jpg' } }, true); });
+    await act(async () => { measured({ width: 800, height: 600 }); });
+    await settle();
+    expect(cfg('zi').url).toBe('https://x/newer.jpg');
+    expect(JSON.stringify(cfg('zi'))).not.toContain(NEW_IMG);
+    expect(toast).toHaveBeenCalledWith(KEPT_MEDIA);
+  });
+
+  it('an image zone: an unrelated change while the uploaded picture is being measured is kept, and the picture applies', async () => {
+    open('t1', {}, [imageZone()]);
+    mountZone(imageZone());
+    let measured!: (v: { width: number; height: number }) => void;
+    (readMediaDimensions as jest.Mock).mockReturnValueOnce(new Promise((r) => { measured = r; }));
+    const up = await drop('zi');
+    await act(async () => { up.finish(); });
+    await settle();
+    act(() => {
+      const z = useBuilderStore.getState().zones.find((x) => x.id === 'zi')!;
+      useBuilderStore.getState().updateZone('zi', { defaultConfig: { ...z.defaultConfig, borderRadius: 24 } }, true);
+    });
+    await act(async () => { measured({ width: 800, height: 600 }); });
+    await settle();
+    expect(JSON.stringify(cfg('zi'))).toContain(NEW_IMG);
+    expect(cfg('zi').borderRadius).toBe(24);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  // The rule above only holds if every key a drop writes is one the store
+  // watches. A handler that starts writing a new picture key fails here
+  // until that key is added to ZONE_MEDIA_KEYS.
+  it.each(['IMAGE', 'LOGO', 'STAFF_SPOTLIGHT'])('every key a drop writes on a %s is a watched picture key (or the measured size)', async (widgetType) => {
+    const zone = { id: 'zk', name: 'K', widgetType, x: 0, y: 0, width: 50, height: 50, zIndex: 1, sortOrder: 0, defaultConfig: { keep: 'me' } } as unknown as Zone;
+    open('t1', {}, [zone]);
+    mountZone(zone);
+    const before = { ...cfg('zk') };
+    const up = await drop('zk');
+    await act(async () => { up.finish(); });
+    await settle();
+    const after = cfg('zk');
+    const written = Array.from(new Set([...Object.keys(before), ...Object.keys(after)])).filter((k) => before[k] !== after[k]);
+    expect(written.length).toBeGreaterThan(0); // the drop really wrote something
+    const watched = new Set<string>([...ZONE_MEDIA_KEYS, '_mediaWidth', '_mediaHeight']);
+    expect(written.filter((k) => !watched.has(k))).toEqual([]);
+    expect(written.some((k) => (ZONE_MEDIA_KEYS as readonly string[]).includes(k))).toBe(true);
+    expect(after.keep).toBe('me');
   });
 });
 

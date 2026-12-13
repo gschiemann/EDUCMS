@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { Zone, HistoryEntry, TemplateScene, BoardMediaField } from './types';
+import { zoneMediaChanged } from './zone-media-keys';
 import { DEFAULT_GRID_SIZE, widgetLabel } from './constants';
 import { samePageSet, startPage, zonesAfterPageDelete, zoneVisibleInEditor } from './pages';
 import { placeInFreeSpace } from './free-space';
@@ -294,9 +295,12 @@ interface BuilderState {
    *     that names a background field, even with the value already there),
    *     on any write that changes a background field (undo, redo, paste,
    *     draft restore), on starting a background upload, and on init().
-   *   - `zoneIntent[id]` advances whenever that zone's config object is
-   *     replaced or the zone appears / disappears (undo included), and on
-   *     starting a media upload for it.
+   *   - `zoneIntent[id]` advances whenever that zone's picture/video changes
+   *     (the keys in zone-media-keys.ts — by a pick, a removal, undo, redo,
+   *     paste), when the zone appears, disappears or becomes another kind of
+   *     widget, and on starting a replacement upload for it. It does NOT
+   *     advance for anything else about the zone (fit, corner radius,
+   *     rotation, position): those are not a competing choice of picture.
    *   - `loadEpoch` advances on every init() (opening a design, reloading it).
    * An upload captures the counter when it starts and applies its result
    * only if the counter has not moved: the newest explicit choice wins.
@@ -660,13 +664,16 @@ function stageIntent(prev: BuilderState, next: Partial<BuilderState>): Partial<B
   }
   const nz = next.zones;
   if (nz && nz !== prev.zones) {
-    const before = new Map<string, unknown>();
-    for (const z of prev.zones) before.set(z.id, z.defaultConfig);
+    const before = new Map<string, Zone>();
+    for (const z of prev.zones) before.set(z.id, z);
     let bumped: Record<string, number> | null = null;
     const seen = new Set<string>();
     for (const z of nz) {
       seen.add(z.id);
-      if (!before.has(z.id) || before.get(z.id) !== z.defaultConfig) {
+      const was = before.get(z.id);
+      // A later choice of PICTURE for this zone (or the zone is new, or became
+      // another kind of widget). Fit, radius, rotation, position are not.
+      if (!was || was.widgetType !== z.widgetType || zoneMediaChanged(was.defaultConfig, z.defaultConfig)) {
         bumped ??= { ...(prev.zoneIntent ?? {}) };
         bumped[z.id] = (bumped[z.id] ?? 0) + 1;
       }

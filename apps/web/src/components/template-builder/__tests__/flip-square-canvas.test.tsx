@@ -59,4 +59,25 @@ describe('orientation flip on a square canvas', () => {
     expect(s.past).toHaveLength(1);
     expect(screen.queryByRole('tooltip')).toBeNull();
   });
+
+  // The label next to the size used to read "Landscape" for a square.
+  it.each([
+    [1080, 1080, 'square', 'Square'],
+    [1920, 1080, 'landscape', 'Landscape'],
+    [1080, 1920, 'portrait', 'Portrait'],
+  ])('a %i×%i canvas is labelled as what it is', (w, h, kind, text) => {
+    init(w, h);
+    toolbar();
+    const label = document.querySelector('[data-canvas-orientation]') as HTMLElement;
+    expect(label.getAttribute('data-canvas-orientation')).toBe(kind);
+    expect(label).toHaveTextContent(text);
+  });
+
+  it('after a flip the label and the flip control both follow', () => {
+    init(1920, 1080);
+    toolbar();
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Flip to portrait' })); });
+    expect(document.querySelector('[data-canvas-orientation]')).toHaveTextContent('Portrait');
+    expect(screen.getByRole('button', { name: 'Flip to landscape' })).toBeInTheDocument();
+  });
 });

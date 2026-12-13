@@ -90,7 +90,9 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
   // 2026-12-13: the flip did nothing but marked the design changed).
   const isSquare = meta.screenWidth === meta.screenHeight;
   const tPanel = useTranslations('builderPanel');
-  const flipLabel = isSquare ? tPanel('flipSquareDisabled') : `Flip to ${isPortrait ? 'landscape' : 'portrait'}`;
+  const flipLabel = isSquare ? tPanel('flipSquareDisabled') : tPanel(isPortrait ? 'flipToLandscape' : 'flipToPortrait');
+  // A square is neither: it used to read "Landscape".
+  const orientationLabel = tPanel(isSquare ? 'orientationSquare' : isPortrait ? 'orientationPortrait' : 'orientationLandscape');
 
   return (
     <div className="h-14 bg-white border-b border-slate-200 flex items-center justify-between px-4 shrink-0 shadow-sm">
@@ -240,8 +242,8 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
           </span>
         )}
         </span>
-        <span className="text-[10px] font-bold text-slate-600 bg-slate-50 px-2 py-1 rounded">
-          {isPortrait ? 'Portrait' : 'Landscape'}
+        <span data-canvas-orientation={isSquare ? 'square' : isPortrait ? 'portrait' : 'landscape'} className="text-[10px] font-bold text-slate-600 bg-slate-50 px-2 py-1 rounded">
+          {orientationLabel}
         </span>
 
         <SaveStatusChip
