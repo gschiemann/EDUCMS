@@ -2,7 +2,7 @@
 import { useEffect, useId, useState } from 'react';
 import { useBuilderStore } from './useBuilderStore';
 
-export function TextField({ label, value, placeholder, onChange, onFocus }: { label: string; value: string; placeholder?: string; onChange: (v: string) => void; onFocus?: () => void }) {
+export function TextField({ label, value, placeholder, onChange, onFocus, disabled }: { label: string; value: string; placeholder?: string; onChange: (v: string) => void; onFocus?: () => void; disabled?: boolean }) {
   const [local, setLocal] = useState(value);
   useEffect(() => { setLocal(value); }, [value]);
   // A2 — undo keystroke coalescing. Every TextField's onChange ultimately
@@ -27,10 +27,11 @@ export function TextField({ label, value, placeholder, onChange, onFocus }: { la
         type="text"
         value={local}
         placeholder={placeholder}
+        disabled={disabled}
         onFocus={() => { beginTransaction(); onFocus?.(); }}
         onBlur={endTransaction}
         onChange={(e) => { setLocal(e.target.value); onChange(e.target.value); }}
-        className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200/60 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 transition-all shadow-sm" />
+        className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200/60 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 transition-all shadow-sm disabled:bg-slate-50 disabled:text-slate-400" />
     </div>
   );
 }

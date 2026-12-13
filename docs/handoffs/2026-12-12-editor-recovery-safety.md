@@ -187,3 +187,80 @@ Read every product line of the change; merged `origin/master` (the dialog/Escape
   oldest draft on the device is evicted, and that can be a kept copy. Both are small; neither loses the
   work on screen.
 - **Still owed:** a different vendor's review of the API part, real Safari / an iPad.
+
+## 2026-12-13 — after master was merged in: a restore that changes the pages
+
+Master's restore now brings a version's **pages** with it: it removes the pages the version did not
+have and makes the ones it did — under **new ids** (`planVersionRestore`, `newId()`), not the old
+ones. This branch made a restore one undo step. The two did not fit, and the tests below failed first.
+
+**What was wrong (proved by failing tests, then fixed — web only, no API change):**
+
+- *Restore removes a page, then Ctrl+Z.* The editor adopted the new page list first (`setScenes`,
+  which moves widgets of a removed page onto the start page) and only then took the undo snapshot.
+  Ctrl+Z after "v1 = Home only" put the Menu page's widget and its button **on Home, unsaved**
+  (test: expected `[zone-1]`, received `[zone-1, dish, btn]`). Older undo entries still named the
+  dead page id.
+- *Restore makes a deleted page again, then Undo.* Undo emptied the page the server had just made
+  and left the design unsaved.
+- *The kept copy / a later draft.* Applying one whose widgets sat on a page that is gone silently
+  set those widgets to "Shared" and left their links pointing at a dead page id.
+- *"Restore as a copy" with unsaved edits open.* The original's edits were kept (session draft,
+  no leftover "kept" copy), and nothing was stored under the copy. But the editor can stay mounted
+  while the route moves to the copy and back, and then the original's draft counted as "this
+  session's own" and was **not offered**.
+
+**The rule now:**
+
+- `replaceDocument(doc, { scenes })` adopts the pages in the same step as the widgets. Same set of
+  page ids (renames and reorders included) → still one undo step, as before. A different set →
+  **a fresh undo history** (no step back, no step forward), and a bar says so in plain words:
+  Undo cannot go back past the restore; the design as it was just before is in Version history;
+  and, when there were unsaved edits, that they are in the copy kept on this device. The restore
+  prompt no longer promises Undo unconditionally. Option (b), an Undo that calls the server, was
+  not taken: it would be a second restore with its own conflicts and refusals behind a keystroke.
+- Drafts and kept copies now record the pages they were made on (`pages: [{id, name}]`).
+  Before one is applied, `fitZonesToPages` (pages.ts) compares it with the pages that exist:
+  a page that was removed and made again (exactly one page with that name now, not one the draft
+  already knew) takes its widgets and links back; a page that is gone sends its widgets to
+  "Shared (every page)" and clears links to it. **None of that happens without a dialog that says
+  it first** (how many widgets, which page names, how many links); "Keep editing" applies nothing
+  and keeps the offer. Nothing is ever dropped. A link re-pointed to the same-named page with no
+  widget moved is the one case applied without the dialog.
+- A move to another template inside the same mounted editor starts a new writing session.
+
+**Checks on the merged tree (2026-12-13):**
+
+| Check | Result |
+|---|---|
+| web `tsc --noEmit` | clean, before and after the change |
+| api `tsc -p tsconfig.build.json` | 0 errors (`tsconfig.json`, which includes specs and scripts, reports 465 errors, all in spec/script files; not compared with master) |
+| new tests before the fix | 17 failed of 46 (2 suites) |
+| the same after | 46 of 46 |
+| web jest `src/components/template-builder` + the key ring | 112 suites / 1,087 tests pass |
+| api jest `src/templates` | 46 suites / 481 tests pass, the 2 real-database suites skipped without the variable |
+| real-database specs with `TEMPLATE_COPY_TEST_DATABASE_URL` (copy idempotency, pages integrity) | 2 suites / 17 tests pass |
+| Playwright Chromium: `builder-recovery-safety`, `builder-pages-integrity`, new `builder-restore-pages` | 12 of 12 (the new spec's first run failed on its own wrong assertion about Save; corrected) |
+| Playwright WebKit, same three | 12 of 12 |
+| eslint on the touched files | same counts per rule as before the change |
+| translation parity (en, es, zh) | OK, 9,008 keys |
+| mobile-perf guard, rulebook guard | OK |
+
+The three merge resolutions (controller imports, `useRestoreTemplateVersion` with `asCopy`, the
+`TEMPLATE_VERSION_PAGES_MISSING` branch in `handleRestoreVersion`) compile, and the tests that
+exercise each pass (copy idempotency specs, the pages-integrity browser flow, the new copy-path tests).
+
+**`builder-recovery-safety.spec.ts:195` in WebKit:** passed in this run (once, in the full file). The
+failure seen on the very first run before the original commit was a real defect, not a flake: the
+Version history panel stayed open on top of the conflict bar's "Overwrite" button; the panel now
+closes when a restore is refused as stale. The single later click timeout noted above was not
+reproduced here.
+
+**Unverified / open:**
+- Not run after the change: the full web jest suite, the cross-browser script, `next build`.
+- Only one browser pass per engine for the new spec after its last assertion fix.
+- A widget sent to "Shared" appears on every page until the operator moves it; the dialog says so,
+  but nothing marks those widgets afterwards.
+- Leaving a template with edits younger than the 3 s local autosave, by an in-app route change, is
+  not covered by the "Restore as a copy" path fix (that path writes the draft itself).
+- Real Safari / an iPad; a different vendor's review.

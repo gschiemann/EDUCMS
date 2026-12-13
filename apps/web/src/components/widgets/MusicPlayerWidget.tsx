@@ -47,6 +47,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { sceneCss } from './scene-css';
+import { resolveMusicDisplay } from './MusicPlayerWidget.display';
 
 type MusicSource =
   | 'somafm'
@@ -193,16 +194,7 @@ export function resolveStreamUrl(c: MusicPlayerConfig): ResolvedStream {
 
 export type MusicDisplay = 'hidden' | 'badge' | 'card';
 
-/**
- * How the player looks on screen. Owner, 2026-10-12: background music should
- * not sit on top of the content, so a NEW music zone is `hidden` (its seed
- * carries `display: 'hidden'`). A zone saved before `display` existed keeps
- * what it had: the card, unless its old `hideOnScreen` toggle was on.
- */
-export function resolveMusicDisplay(c: { display?: unknown; hideOnScreen?: unknown }): MusicDisplay {
-  if (c.display === 'hidden' || c.display === 'badge' || c.display === 'card') return c.display;
-  return c.hideOnScreen === true ? 'hidden' : 'card';
-}
+export { resolveMusicDisplay };
 
 
 type MusicState = 'playing' | 'tap' | 'off-hours' | 'silenced' | 'unset';

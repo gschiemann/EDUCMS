@@ -26,6 +26,7 @@ import * as React from 'react';
 import { HsStage } from '../hs/HsStage';
 import { useLiveTemplateData, fmt } from '../lib/useLiveTemplateData';
 import { sceneCss } from '../scene-css';
+import { DEFAULTS } from './MsAtlasPortraitWidget.defaults';
 
 export interface MsAtlasPortraitConfig {
   // Top band — brand
@@ -135,115 +136,7 @@ export interface MsAtlasPortraitConfig {
   'ticker.5'?: string;
 }
 
-export const DEFAULTS: Required<MsAtlasPortraitConfig> = {
-  // Top band — brand
-  'brand.logoUrl': '',
-  'brand.eye': 'Middle School Atlas',
-  'brand.name': 'WESTRIDGE.MS',
-  'brand.sub': '42.3601° N · 71.0589° W · ',
-  'brand.subDay': 'DAY B',
-  // Date strip — center banner
-  'banner.label': 'Entry · Volume 07',
-  'banner.date': 'Tuesday, Apr 21',
-  'banner.stamp': 'Field Day · 12 days out',
-  // Date strip — meta tiles
-  'meta.temp.label': 'Temp',
-  'meta.temp.value': '46°',
-  'meta.sky.label': 'Sky',
-  'meta.sky.value': '☀',
-  'meta.time.label': 'Time',
-  'meta.time.value': '07:53',
-  // Hero poster
-  'poster.chapter': 'Chapter 147 · Morning Edition',
-  'poster.h1.go': 'Go ',
-  'poster.h1.em': 'forth,',
-  'poster.h1.mark': 'Otters.',
-  'poster.lede':
-    'Today’s journey assembles at 08:05. Pack pencil, journal, and a quiet bit of courage. Mr. Nguyen awaits in Room 108 — the poetry workshop has a new chapter for you.',
-  'poster.dest.0': 'Rm 108 · Poetry',
-  'poster.dest.1': 'Gym A · Mile Run',
-  'poster.dest.2': 'Lib · Sign-ups Close Fri',
-  'poster.dest.3': 'Aud · Drama Auditions',
-  // Almanac
-  'almanac.title.go': 'Today’s ',
-  'almanac.title.em': 'Almanac',
-  'almanac.vol': 'School-Agnostic · No Setup Required',
-  'almanac.sky.label': 'Sky · Tuesday',
-  'almanac.sky.headline': 'Crisp & Clear',
-  'almanac.sky.sub': 'Light easterly breeze · light jacket weather',
-  'almanac.cell.0.k': 'Sunrise',
-  'almanac.cell.0.v': '6:14a',
-  'almanac.cell.1.k': 'Sunset',
-  'almanac.cell.1.v': '7:32p',
-  'almanac.cell.2.k': 'High',
-  'almanac.cell.2.v': '62°',
-  'almanac.cell.3.k': 'Low',
-  'almanac.cell.3.v': '41°',
-  'almanac.cell.4.k': 'Sky',
-  'almanac.cell.4.v': 'Clear',
-  'almanac.cell.5.k': 'Moon',
-  'almanac.cell.5.v': 'Waxing',
-  'almanac.quote.body':
-    'Not all who wander are lost — some are simply looking for Room 108.',
-  'almanac.quote.cite': '— Today’s field note',
-  'almanac.quote.stamp': 'Vol 07',
-  // Routes — header
-  'routes.title.go': 'Today’s ',
-  'routes.title.em': 'Routes',
-  'routes.meta': '4 lines · 22 stops · on schedule',
-  // Routes — Morning
-  'routes.morning.badge': 'AM',
-  'routes.morning.name': 'Morning Line',
-  'routes.morning.periods': 'P1 · P2 · P3',
-  'routes.morning.stop.0': 'MATH',
-  'routes.morning.stop.1': 'ENG',
-  'routes.morning.stop.2': 'SCI',
-  'routes.morning.next.title': 'Now arriving',
-  'routes.morning.next.sub': 'Rm 108 · Mr. Nguyen',
-  'routes.morning.status': 'On time',
-  // Routes — Afternoon
-  'routes.afternoon.badge': 'PM',
-  'routes.afternoon.name': 'Afternoon Line',
-  'routes.afternoon.periods': 'P4 · P5 · P6',
-  'routes.afternoon.stop.0': 'PE',
-  'routes.afternoon.stop.1': 'SS',
-  'routes.afternoon.stop.2': 'ART',
-  'routes.afternoon.next.title': 'Next departure',
-  'routes.afternoon.next.sub': 'Gym A · Mile run · 10:50',
-  'routes.afternoon.status': '10:50',
-  // Routes — Lunch
-  'routes.lunch.badge': 'LN',
-  'routes.lunch.name': 'Lunch Line',
-  'routes.lunch.periods': 'A · B · C Period',
-  'routes.lunch.stop.0': '7TH',
-  'routes.lunch.stop.1': '8TH',
-  'routes.lunch.stop.2': '6TH',
-  'routes.lunch.next.title': 'Chicken & rice',
-  'routes.lunch.next.sub': 'A-period · 7th grade · 11:45',
-  'routes.lunch.status': '11:45',
-  // Routes — Clubs
-  'routes.clubs.badge': 'CL',
-  'routes.clubs.name': 'Clubs Line',
-  'routes.clubs.periods': 'After School',
-  'routes.clubs.stop.0': 'ROB',
-  'routes.clubs.stop.1': 'DRM',
-  'routes.clubs.stop.2': 'BND',
-  'routes.clubs.next.title': 'Robotics build week',
-  'routes.clubs.next.sub': 'Rm 207 · 3:00 · rare loot',
-  'routes.clubs.status': 'On time',
-  // Spotlight
-  'spot.eyebrow': 'Destination Today',
-  'spot.title': 'Picture Day — Thu',
-  'spot.sub': 'Full uniform · permission slips to front office by Wed',
-  // Ticker
-  'ticker.tag': 'NEWS',
-  'ticker.0': 'Bus 14 running +10',
-  'ticker.1': 'Sub covering Rm B-12',
-  'ticker.2': 'Spelling bee sign-ups end Friday',
-  'ticker.3': '8th grade field trip forms due tomorrow',
-  'ticker.4': 'Library returns due this week',
-  'ticker.5': 'Lost blue water bottle → front office',
-};
+export { DEFAULTS };
 
 /**
  * Pick a value from the merged config, falling back to DEFAULTS if the

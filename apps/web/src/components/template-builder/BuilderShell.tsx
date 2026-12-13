@@ -30,7 +30,7 @@ import { OPEN_WIDGET_LIBRARY_EVENT, type OpenWidgetLibraryDetail } from './make-
 // Wave B / editor-crush B6a (2026-07-02) — smart drop sizes for palette
 // drags (shared with VariantPicker.handlePick's click-add path).
 import { resolveDropSize } from './drop-sizes';
-import { configWithPageLinksRemapped, copyPagesToTemplate, defaultTapActionFor, touchActionRemapped } from './pages';
+import { configWithPageLinksRemapped, copyPagesToTemplate, defaultTapActionFor, fitZonesToPages, touchActionRemapped } from './pages';
 import { BuilderToolbar } from './BuilderToolbar';
 import { BuilderCanvas } from './BuilderCanvas';
 import { ExternalBoardFieldBridge, deleteSelectedBoardField, nudgeSelectedBoardField } from './ExternalBoardFieldBridge';
@@ -116,6 +116,10 @@ const AUTO_SAVE_IDLE_MS = 15_000;
 const NO_PAGES: ReadonlyMap<string, string> = new Map();
 
 /** "Not looked yet" — told apart from "looked, nothing to offer" by identity. */
+/** What a draft records about the design's pages (draft-sessions.ts `pages`). */
+const draftPages = (scenes: ReadonlyArray<{ id: string; name: string }> | null | undefined) =>
+  (scenes || []).map((p) => ({ id: p.id, name: p.name }));
+
 const INITIAL_OFFERS: DraftOffer[] = [];
 /** The recovery bar lists this many drafts; older ones stay stored and age out. */
 const MAX_OFFERS_SHOWN = 3;
@@ -219,6 +223,11 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // The edit revision when the offers appeared: a Restore pressed after more
   // editing says so before it replaces that newer work.
   const offersRevRef = useRef(0);
+  // 2026-12-13 — a restore that changed WHICH pages the design has started a
+  // fresh undo history (Undo cannot bring a page back). Said in a bar until
+  // dismissed; `kept` = unsaved edits were kept in a copy on this device.
+  const [restorePagesNotice, setRestorePagesNotice] = useState<{ kept: boolean } | null>(null);
+  const draftsTemplateIdRef = useRef<string | null>(null);
   // The same template open in another tab of this browser (BroadcastChannel).
   const [otherTabs, setOtherTabs] = useState(0);
   const [savedElsewhere, setSavedElsewhere] = useState(false);
@@ -369,6 +378,14 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // tab is still writing is that tab's, never offered here (and re-checked as
   // the other tabs answer).
   useEffect(() => {
+    setRestorePagesNotice(null);
+    // 2026-12-13 — the route can move to another template without this
+    // component remounting ("Restore as a copy" opens the copy). That is a
+    // new writing session: otherwise the draft left on the FIRST template
+    // would count as this session's own when it is reopened, and never be
+    // offered back.
+    if (draftsTemplateIdRef.current !== null && draftsTemplateIdRef.current !== template.id) sessionIdRef.current = newSessionId();
+    draftsTemplateIdRef.current = template.id;
     if (template.isSystem) return;
     const sessionId = sessionIdRef.current;
     pruneDrafts();
@@ -432,6 +449,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         // 2026-12-12 — whose draft this is, and which saved copy it sits on.
         sessionId: sessionIdRef.current,
         baseUpdatedAt: s.serverUpdatedAt,
+        pages: draftPages(s.scenes),
       };
     }, writeSessionDraft);
     // Fire on every store change, but only actually schedule a write
@@ -737,8 +755,31 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       });
       if (!ok) return;
     }
+    // 2026-12-13 — the copy may name pages that are gone (deleted, or removed
+    // by a version restore) or that were made again under a new id. Nothing is
+    // dropped and nothing moves without a word: what goes where is said first.
+    const fit = fitZonesToPages(draft.zones as Zone[], draft.pages, before.scenes);
+    const said = [
+      fit.rejoined > 0 ? tRecovery('draftPagesRejoin', { count: fit.rejoined, names: fit.rejoinedNames.join(', ') }) : '',
+      fit.toShared > 0
+        ? (fit.goneNames.length > 0
+          ? tRecovery('draftPagesShared', { count: fit.toShared, names: fit.goneNames.join(', ') })
+          : tRecovery('draftPagesSharedUnnamed', { count: fit.toShared }))
+        : '',
+      fit.linksCleared > 0 ? tRecovery('draftLinksCleared', { count: fit.linksCleared }) : '',
+    ].filter(Boolean);
+    if (said.length > 0) {
+      const ok = await appConfirm({
+        title: tRecovery('draftPagesTitle'),
+        message: said.join(' '),
+        tone: 'warn',
+        confirmLabel: tRecovery('draftPagesConfirm'),
+        cancelLabel: tRecovery('keepEditing'),
+      });
+      if (!ok) return;
+    }
     useBuilderStore.getState().replaceDocument({
-      zones: draft.zones.map((z) => ({ ...(z as Zone) })),
+      zones: fit.zones.map((z) => ({ ...z })),
       meta: draft.meta as Partial<ReturnType<typeof useBuilderStore.getState>['meta']>,
       isTouchEnabled: draft.isTouchEnabled,
       idleResetMs: draft.idleResetMs,
@@ -755,6 +796,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       idleResetMs: now.idleResetMs,
       sessionId: sessionIdRef.current,
       baseUpdatedAt: now.serverUpdatedAt,
+      pages: draftPages(now.scenes),
     });
     if (adopted) removeDraftByKey(offer.key);
     offersRevRef.current = now.editRev;
@@ -847,6 +889,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     setRestoringVersionId(versionId);
     setSaveConflict(null);
     setRestoreError(null);
+    setRestorePagesNotice(null);
     // Still dirty here = "restore and keep a copy" (or the conflict bar's
     // Overwrite): the unsaved state goes to this device first.
     const before = useBuilderStore.getState();
@@ -860,6 +903,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           idleResetMs: before.idleResetMs,
           sessionId: sessionIdRef.current,
           baseUpdatedAt: before.serverUpdatedAt,
+          pages: draftPages(before.scenes),
         })
       : null;
     try {
@@ -867,9 +911,12 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       const restored = await restoreVersion.mutateAsync({ id: template.id, versionId, expectedUpdatedAt });
       const fresh = restored as unknown as Template;
       const store = useBuilderStore.getState();
-      // Pages are untouched by a restore; adopt the list only when the response carries one.
-      if (Array.isArray(fresh.scenes)) store.setScenes(fresh.scenes);
-      store.replaceDocument({
+      // 2026-12-13 — a restore brings the version's PAGES too (it removes the
+      // ones the version did not have and makes the ones it did, under new
+      // ids). They are adopted in the same step as the widgets, and when the
+      // set of pages changed the undo history starts again: a step back would
+      // put widgets on a page that no longer exists, or empty one just made.
+      const { undoable } = store.replaceDocument({
         zones: (fresh.zones || []).map((z) => ({ ...z, locked: !!z.locked })), // M0-7: adopt the server's lock, don't clear it
         meta: {
           name: fresh.name,
@@ -882,7 +929,8 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         },
         isTouchEnabled: !!(fresh as any).isTouchEnabled,
         idleResetMs: (fresh as any).idleResetMs ?? undefined,
-      }, { clean: true, serverUpdatedAt: fresh.updatedAt ?? null });
+      }, { clean: true, serverUpdatedAt: fresh.updatedAt ?? null, ...(Array.isArray(fresh.scenes) ? { scenes: fresh.scenes } : {}) });
+      setRestorePagesNotice(undoable ? null : { kept: !!kept });
       // The restore IS a save server-side, and the canvas now equals it: this
       // session's autosave draft is of a state that is no longer on screen.
       // The copy kept above holds it, and is offered back right here.
@@ -901,7 +949,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         writeSessionDraft({
           templateId: template.id, savedAt: Date.now(), zones: now.zones, meta: now.meta,
           isTouchEnabled: now.isTouchEnabled, idleResetMs: now.idleResetMs,
-          sessionId: sessionIdRef.current, baseUpdatedAt: now.serverUpdatedAt,
+          sessionId: sessionIdRef.current, baseUpdatedAt: now.serverUpdatedAt, pages: draftPages(now.scenes),
         });
         removeDraftByKey(kept.key);
       }
@@ -1690,6 +1738,25 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           <button
             type="button"
             onClick={() => setOtherTabNoticeDismissed(true)}
+            className="shrink-0 px-3 py-1.5 bg-white border border-amber-200 hover:bg-amber-100 text-amber-800 text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-amber-400"
+          >
+            {tSave('dismiss')}
+          </button>
+        </div>
+      )}
+
+      {/* 2026-12-13 — a restore that changed which pages the design has:
+          Undo starts again from here, and this is where the rest still is. */}
+      {restorePagesNotice && (
+        <div data-testid="restore-pages-notice" role="status" className="shrink-0 flex items-center gap-3 px-4 py-2 bg-amber-50 border-b border-amber-200">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" aria-hidden />
+          <p className="text-xs font-medium text-amber-900 flex-1 min-w-0">
+            {tRecovery('restoreFreshUndo')}
+            {restorePagesNotice.kept ? <>{' '}{tRecovery('restoreFreshUndoKept')}</> : null}
+          </p>
+          <button
+            type="button"
+            onClick={() => setRestorePagesNotice(null)}
             className="shrink-0 px-3 py-1.5 bg-white border border-amber-200 hover:bg-amber-100 text-amber-800 text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-amber-400"
           >
             {tSave('dismiss')}

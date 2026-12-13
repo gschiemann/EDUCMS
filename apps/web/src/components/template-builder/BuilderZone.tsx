@@ -379,6 +379,12 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
         outline: selected && !previewMode && !isFullCanvasExternal ? '2px solid #6366f1' : 'none',
         outlineOffset: selected && !previewMode && !isFullCanvasExternal ? 2 : 0,
         cursor: zone.locked || previewMode ? 'default' : 'move',
+        // B27 (owner-reported 2026-12-12) — a movable zone claims touch and
+        // pen gestures, so a finger drag moves it instead of being taken by
+        // the browser as a pan (which fired pointercancel: no movement). Only
+        // zones — the canvas background, the scroll area around it and locked
+        // or Preview zones keep the browser's own scroll and pinch-zoom.
+        touchAction: zone.locked || previewMode ? undefined : 'none',
         userSelect: 'none',
         overflow: 'hidden',
       }}

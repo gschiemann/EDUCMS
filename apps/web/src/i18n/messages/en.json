@@ -6683,6 +6683,8 @@
     "rotatePhotos": "Rotate photos",
     "advancedImage": "Advanced image settings",
     "altText": "Alt text (for screen readers)",
+    "altDecorative": "Decorative image (screen readers skip it)",
+    "altDecorativeHint": "Decorative: screen readers skip this image. The description above is kept for when you switch this off.",
     "imageFocus": "Image focus",
     "focus": {
       "template": "Template focus",
@@ -9815,7 +9817,8 @@
     "editorAnswerPickRight": "Choose the right answer"
   },
   "builderCanvas": {
-    "groupResizeLocked": "Can't resize: a selected element is locked. Unlock it to resize the group."
+    "groupResizeLocked": "Can't resize: a selected element is locked. Unlock it to resize the group.",
+    "groupResizeKeys": "Arrow keys resize the selection from this handle (Shift: 10 %, Alt: 0.1 %)"
   },
   "builderSave": {
     "notSaved": "Your changes were not saved.",
@@ -9831,7 +9834,7 @@
     "ageHours": "{count, plural, one {# hour} other {# hours}} ago",
     "ageDays": "{count, plural, one {# day} other {# days}} ago",
     "restoreDirtyTitle": "You have unsaved changes",
-    "restoreDirtyBody": "Restoring this version replaces what is on the canvas. Save your changes first, or restore now and keep a copy of them on this device. Undo also brings them back.",
+    "restoreDirtyBody": "Restoring this version replaces what is on the canvas. Save your changes first, or restore now and keep a copy of them on this device. If the version has the same pages as now, Undo also brings them back.",
     "saveThenRestore": "Save, then restore",
     "restoreKeepCopy": "Restore and keep a copy",
     "keepEditing": "Keep editing",
@@ -9846,7 +9849,15 @@
     "savedCopyChanged": "The saved copy was changed after that ({age}). Restoring replaces it when you next save.",
     "moreDrafts": "{count, plural, one {# older draft is} other {# older drafts are}} also kept on this device.",
     "openInOtherTab": "This template is also open in another tab. Changes are not merged between tabs: save in one, then reload the other.",
-    "savedInOtherTab": "This template was just saved in another tab. Saving here will ask before replacing that save."
+    "savedInOtherTab": "This template was just saved in another tab. Saving here will ask before replacing that save.",
+    "restoreFreshUndo": "This version has different pages from the design you had open, so Undo cannot go back past the restore. The design as it was just before is in Version history.",
+    "restoreFreshUndoKept": "Your unsaved changes are in the copy kept on this device.",
+    "draftPagesTitle": "Some pages in this copy are not in the design now",
+    "draftPagesRejoin": "{count, plural, one {# widget was} other {# widgets were}} on a page that was removed and added again ({names}). Restoring puts each on the page with that name.",
+    "draftPagesShared": "{count, plural, one {# widget was} other {# widgets were}} on a page that no longer exists ({names}). That page cannot be brought back from here, so restoring puts each on “Shared (every page)” for you to move.",
+    "draftPagesSharedUnnamed": "{count, plural, one {# widget was} other {# widgets were}} on a page that no longer exists. That page cannot be brought back from here, so restoring puts each on “Shared (every page)” for you to move.",
+    "draftLinksCleared": "{count, plural, one {# button link} other {# button links}} to a page that no longer exists will open nothing until you choose a page.",
+    "draftPagesConfirm": "Restore anyway"
   },
   "touchBuild": {
     "buttonHint": "Choose what this button opens under “When tapped”, above.",

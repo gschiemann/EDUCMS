@@ -209,7 +209,10 @@ test.describe('step 1 — one field', () => {
 
     const email = page.locator('#login-email');
     await expect(email).toBeFocused();
-    await expect(email).toHaveAttribute('autocomplete', 'username webauthn');
+    // A plain `username` field: the `webauthn` token asks the browser for passkey autofill — the
+    // passwordless step-1 entry switched off on 2026-12-11 (PR #427,
+    // PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS in lib/passkey-sign-in-mode.ts).
+    await expect(email).toHaveAttribute('autocomplete', 'username');
     await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Request info' })).toBeVisible();
 
@@ -221,44 +224,32 @@ test.describe('step 1 — one field', () => {
     await expect(page.getByRole('link', { name: /Forgot password/i })).toHaveCount(0);
   });
 
-  // 2026-11-11 (62e7224d6, PR #306) — the owner: "most other apps ask you for your email and then
-  // you can select a button that says sign in with passkey". The button now shows on EVERY browser
-  // that can do passkeys; where the browser also lists passkeys in the email field's autofill, the
-  // autofill stays and the button rides ITS options, so the page still asks the server once. (This
-  // test asserted the old rule — no control at all where autofill exists — and went red with #306.)
-  test('passkeys: one visible "Sign in with a passkey" button wherever the browser can do passkeys — one options request, never a box', async ({ page }) => {
+  // 2026-12-11 (PR #427, then #432) — the owner: "you enter email / password and then passkey",
+  // then "login should start with just email and then next page knows if u got passkey or needs
+  // password". Step 1 offers no passwordless way in: no "Sign in with a passkey" button, no
+  // autofill request, no options prefetch (PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS = false). A
+  // passkey comes in on step 2, for a device that remembers one (the test after this one). This
+  // test asserted the button rule of PR #306 and went red with #427.
+  test('passkeys: step 1 offers no passwordless way in — no "Sign in with a passkey" button, no options request, never a box', async ({ page }) => {
     const a = api();
     await open(page, a);
-    const support = await page.evaluate(async () => {
-      type Probe = (() => void) & { isConditionalMediationAvailable?: () => Promise<boolean> };
-      const pkc = (globalThis as unknown as { PublicKeyCredential?: Probe }).PublicKeyCredential;
-      // The app's own support check: `PublicKeyCredential` must be a FUNCTION.
-      if (typeof pkc !== 'function') return 'none';
-      if (typeof pkc.isConditionalMediationAvailable !== 'function') return 'modal-only';
-      return (await pkc.isConditionalMediationAvailable()) ? 'autofill' : 'modal-only';
-    });
-    const button = page.getByRole('button', { name: 'Sign in with a passkey' });
-    if (support === 'none') {
-      await expect(button).toHaveCount(0);
-      expect(a.passkeyOptionCalls).toBe(0);
-    } else {
-      await expect(button).toBeVisible();
-      // A second way in, never the primary: Continue stays the one submit button on the card.
-      await expect(button).toHaveAttribute('type', 'button');
-      await expect(card(page).locator('button[type="submit"]')).toHaveCount(1);
-      // ONE options request either way: the email field's autofill request where the browser has
-      // one (the button uses that set), else the button's own prefetch (Safari gesture, 2026-10-11).
-      await expect.poll(() => a.passkeyOptionCalls).toBe(1);
-    }
-    // Either way: the refused options call left no error, and the old explainer box is gone.
+    await expect(page.getByRole('button', { name: 'Sign in with a passkey' })).toHaveCount(0);
+    // Continue stays the one submit button on the card, and the only button.
+    await expect(card(page).locator('button[type="submit"]')).toHaveCount(1);
+    await expect(card(page).getByRole('button')).toHaveCount(1);
+    // Nothing was asked of the server for a passkey, and nothing is pending.
+    await page.waitForLoadState('networkidle');
+    expect(a.passkeyOptionCalls).toBe(0);
     // (Scoped to the card: Next's own route announcer is a page-level role="alert".)
     await expect(card(page).getByRole('alert')).toHaveCount(0);
     await expect(page.getByText(/No passkey on this device/)).toHaveCount(0);
-    // Showing the button cost no extra request.
-    expect(a.passkeyOptionCalls).toBe(support === 'none' ? 0 : 1);
   });
 
-  test('chromium: a passkey for this site signs in from step 1 — the real ceremony, with a virtual authenticator', async ({ page, browserName }) => {
+  // 2026-12-11 (PR #432) — a passkey now comes in on step 2: after Continue, a browser that
+  // remembers a passkey for this email (lib/passkey-on-device.ts, a hashed tag in localStorage)
+  // gets the passkey step. This test signed in from step 1's autofill until #427 switched that
+  // entry off; it now walks the passkey step with the same real ceremony and the same proofs.
+  test('chromium: a passkey remembered on this device signs in from step 2 — the real ceremony, with a virtual authenticator', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'the virtual authenticator is a CDP (Chromium) feature');
     const a = api({ passkeyOptions: 'serve' });
     // A platform authenticator holding ONE discoverable credential for this site and account.
@@ -296,18 +287,26 @@ test.describe('step 1 — one field', () => {
       { key: KEEP_KEY, handle: userHandle.toString('base64url') },
     );
 
+    // This device remembers a passkey for this email: the tag the page computes —
+    // base64url(sha256("venueos-passkey-on-device:" + email)) — with the account's user handle.
+    const tag = createHash('sha256').update(`venueos-passkey-on-device:${EMAIL.toLowerCase()}`).digest('base64url');
+    await page.addInitScript(
+      ({ key, entry }: { key: string; entry: { t: string; h: string } }) => {
+        try { localStorage.setItem(key, JSON.stringify([entry])); } catch { /* ignore */ }
+      },
+      { key: 'venueos_passkey_on_device.v1', entry: { t: tag, h: userHandle.toString('base64url') } },
+    );
+
     await open(page, a);
-    const conditional = await page.evaluate(async () => {
-      const pkc = (globalThis as unknown as { PublicKeyCredential?: { isConditionalMediationAvailable?: () => Promise<boolean> } })
-        .PublicKeyCredential;
-      return typeof pkc?.isConditionalMediationAvailable === 'function' && (await pkc.isConditionalMediationAvailable());
-    });
-    if (!conditional) {
-      // This build has no passkey autofill: the page shows its one quiet link instead.
-      await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
-    }
-    // With autofill, the virtual authenticator answers the pending request by itself — the
-    // stand-in for a person picking the passkey from the field's suggestions.
+    // Step 1 asks the server nothing about passkeys.
+    expect(a.passkeyOptionCalls).toBe(0);
+    await continueWith(page, EMAIL);
+    // Step 2 is the passkey step, with the password one tap away.
+    const usePasskey = page.getByRole('button', { name: 'Use your passkey', exact: true });
+    await expect(usePasskey).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Use your password instead', exact: true })).toBeVisible();
+    await expect(page.locator('#login-password')).toHaveCount(0);
+    await usePasskey.click();
     await page.waitForURL(new RegExp(`/${SLUG}/dashboard`), { timeout: 30_000 });
 
     expect(a.passkeyOptionCalls).toBeGreaterThan(0);
@@ -324,10 +323,9 @@ test.describe('step 1 — one field', () => {
     // choice travelled with the request.
     expect(verify.response?.response?.userHandle).toBe(userHandle.toString('base64url'));
     expect(verify.rememberMe).toBe(true);
-    // No address was typed and no lookup or password call was made.
-    expect(a.optionsCalls).toHaveLength(0);
+    // One domain lookup for the typed address; no password was sent.
+    expect(a.optionsCalls).toHaveLength(1);
     expect(a.loginCalls).toHaveLength(0);
-    test.info().annotations.push({ type: 'passkey-path', description: conditional ? 'autofill (conditional mediation)' : 'link (modal)' });
   });
 
   test('a first-time browser sees the same step 1 — and no passkey way in before the EULA', async ({ page }) => {

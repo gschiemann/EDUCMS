@@ -6683,6 +6683,8 @@
     "rotatePhotos": "Rotar fotos",
     "advancedImage": "Ajustes avanzados de imagen",
     "altText": "Texto alternativo (para lectores de pantalla)",
+    "altDecorative": "Imagen decorativa (los lectores de pantalla la omiten)",
+    "altDecorativeHint": "Decorativa: los lectores de pantalla omiten esta imagen. La descripción de arriba se conserva por si desactivas esta opción.",
     "imageFocus": "Punto de enfoque de la imagen",
     "focus": {
       "template": "Enfoque de la plantilla",
@@ -9815,7 +9817,8 @@
     "editorAnswerPickRight": "Elige la respuesta correcta"
   },
   "builderCanvas": {
-    "groupResizeLocked": "No se puede cambiar el tamaño: un elemento seleccionado está bloqueado. Desbloquéalo para cambiar el tamaño del grupo."
+    "groupResizeLocked": "No se puede cambiar el tamaño: un elemento seleccionado está bloqueado. Desbloquéalo para cambiar el tamaño del grupo.",
+    "groupResizeKeys": "Las flechas cambian el tamaño de la selección desde este tirador (Mayús: 10 %, Alt: 0,1 %)"
   },
   "builderSave": {
     "notSaved": "Tus cambios no se guardaron.",
@@ -9831,7 +9834,7 @@
     "ageHours": "hace {count, plural, one {# hora} other {# horas}}",
     "ageDays": "hace {count, plural, one {# día} other {# días}}",
     "restoreDirtyTitle": "Tienes cambios sin guardar",
-    "restoreDirtyBody": "Restaurar esta versión reemplaza lo que hay en el lienzo. Guarda primero tus cambios, o restaura ahora y conserva una copia de ellos en este dispositivo. Deshacer también los recupera.",
+    "restoreDirtyBody": "Restaurar esta versión reemplaza lo que hay en el lienzo. Guarda tus cambios primero, o restaura ahora y conserva una copia de ellos en este dispositivo. Si la versión tiene las mismas páginas que ahora, Deshacer también los recupera.",
     "saveThenRestore": "Guardar y restaurar",
     "restoreKeepCopy": "Restaurar y conservar una copia",
     "keepEditing": "Seguir editando",
@@ -9846,7 +9849,15 @@
     "savedCopyChanged": "La copia guardada se modificó después ({age}). Restaurar la reemplaza la próxima vez que guardes.",
     "moreDrafts": "{count, plural, one {También se conserva # borrador más antiguo} other {También se conservan # borradores más antiguos}} en este dispositivo.",
     "openInOtherTab": "Esta plantilla también está abierta en otra pestaña. Los cambios no se combinan entre pestañas: guarda en una y vuelve a cargar la otra.",
-    "savedInOtherTab": "Esta plantilla se acaba de guardar en otra pestaña. Al guardar aquí se te preguntará antes de reemplazar ese guardado."
+    "savedInOtherTab": "Esta plantilla se acaba de guardar en otra pestaña. Al guardar aquí se te preguntará antes de reemplazar ese guardado.",
+    "restoreFreshUndo": "Esta versión tiene páginas distintas a las del diseño que tenías abierto, así que Deshacer no puede volver más allá de la restauración. El diseño tal como estaba justo antes está en el Historial de versiones.",
+    "restoreFreshUndoKept": "Tus cambios sin guardar están en la copia conservada en este dispositivo.",
+    "draftPagesTitle": "Algunas páginas de esta copia ya no están en el diseño",
+    "draftPagesRejoin": "{count, plural, one {# widget estaba} other {# widgets estaban}} en una página que se eliminó y se volvió a añadir ({names}). Al restaurar, cada uno va a la página con ese nombre.",
+    "draftPagesShared": "{count, plural, one {# widget estaba} other {# widgets estaban}} en una página que ya no existe ({names}). Esa página no se puede recuperar desde aquí, así que al restaurar cada uno va a «Compartido (todas las páginas)» para que lo muevas.",
+    "draftPagesSharedUnnamed": "{count, plural, one {# widget estaba} other {# widgets estaban}} en una página que ya no existe. Esa página no se puede recuperar desde aquí, así que al restaurar cada uno va a «Compartido (todas las páginas)» para que lo muevas.",
+    "draftLinksCleared": "{count, plural, one {# enlace de botón} other {# enlaces de botón}} a una página que ya no existe no abrirá nada hasta que elijas una página.",
+    "draftPagesConfirm": "Restaurar de todos modos"
   },
   "touchBuild": {
     "buttonHint": "Elige qué abre este botón en «Al tocar», arriba.",

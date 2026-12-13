@@ -476,3 +476,102 @@ export function unreachablePages<S extends PageLike>(
   const reached = reachablePageIds(scenes, zones);
   return scenes.filter((s) => !reached.has(s.id));
 }
+
+// ── A document put back over a different set of pages (2026-12-13) ──────────
+// A version restore removes the pages the version did not have and makes the
+// ones it did under NEW ids; a page delete is saved at once. Neither can be
+// undone from the editor. Two things use the helpers below: the restore
+// itself (a changed page set ends the undo history) and a kept copy or draft
+// being applied (its widgets may sit on pages that are gone).
+
+type PageRef = { id: string; name?: string | null };
+
+/** True when both lists hold exactly the same page ids. Names and order are
+ *  not compared: a rename or a move is the same set of pages. */
+export function samePageSet(a: readonly { id: string }[] | null | undefined, b: readonly { id: string }[] | null | undefined): boolean {
+  const ids = new Set((a || []).map((p) => p.id));
+  const other = b || [];
+  return ids.size === new Set(other.map((p) => p.id)).size && other.every((p) => ids.has(p.id));
+}
+
+export type PageFit<Z> = {
+  /** The zones, fitted to the pages that exist. Never fewer than came in. */
+  zones: Z[];
+  /** False = every page the zones name exists; `zones` is the input, as it was. */
+  changed: boolean;
+  /** Widgets whose page is gone: they are put on "Shared" (no page). */
+  toShared: number;
+  /** Names of those pages, when the document recorded them. */
+  goneNames: string[];
+  /** Widgets whose page was removed and made again (one page with that name
+   *  exists now): they go on that page. */
+  rejoined: number;
+  rejoinedNames: string[];
+  /** Links ("When tapped", list rows, entries, pins) to a page that is gone: cleared. */
+  linksCleared: number;
+};
+
+/**
+ * Fit a stored document's zones (a kept copy, a recovery draft) to the pages
+ * the design has NOW. `docPages` is what the document recorded about its own
+ * pages (id and name; absent on a draft written before 2026-12-13).
+ *
+ * A page id that no longer exists is matched to the ONE current page with the
+ * same name that the document did not itself know under another id (the page
+ * a restore made again); otherwise the page is gone, its widgets go to
+ * "Shared" and links to it are cleared. Nothing is ever dropped, and the
+ * counts are returned so the caller can say all of it BEFORE applying
+ * (`changed` true = ask first).
+ */
+export function fitZonesToPages<Z extends TapLike & ConfigLike & { sceneId?: string | null }>(
+  zones: readonly Z[],
+  docPages: readonly PageRef[] | null | undefined,
+  livePages: readonly PageRef[],
+): PageFit<Z> {
+  const live = new Set(livePages.map((p) => p.id));
+  const docNames = new Map((docPages || []).map((p) => [p.id, (p.name || '').trim()]));
+  const ids = new Map<string, string>(livePages.map((p) => [p.id, p.id]));
+  const resolve = (id: string): string | null => {
+    if (ids.has(id)) return ids.get(id) as string;
+    const name = docNames.get(id);
+    if (!name) return null;
+    const same = livePages.filter((p) => (p.name || '').trim() === name && !docNames.has(p.id));
+    if (same.length !== 1) return null;
+    ids.set(id, same[0].id);
+    return same[0].id;
+  };
+  const gone = new Set<string>();
+  const back = new Set<string>();
+  let toShared = 0;
+  let rejoined = 0;
+  let linksCleared = 0;
+  const linkEnds = (target: string) => {
+    if (!target || isPageSentinel(target) || live.has(target)) return;
+    if (resolve(target) === null) linksCleared += 1;
+  };
+  for (const z of zones) {
+    linkEnds(goToPageTarget(z).trim());
+    for (const l of configPageLinks(z.defaultConfig)) linkEnds(l.target);
+  }
+  let changed = false;
+  const out = zones.map((z) => {
+    let next: Z = z;
+    const page = z.sceneId ?? null;
+    if (page && !live.has(page)) {
+      const to = resolve(page);
+      if (to) { rejoined += 1; back.add(docNames.get(page) || ''); }
+      else { toShared += 1; gone.add(docNames.get(page) || ''); }
+      next = { ...next, sceneId: to };
+    }
+    const tapTarget = goToPageTarget(z).trim();
+    if (tapTarget && !isPageSentinel(tapTarget) && !live.has(tapTarget)) {
+      next = { ...next, touchAction: touchActionRemapped((z as { touchAction?: unknown }).touchAction, ids) };
+    }
+    const cfg = configWithPageLinksRemapped(z.defaultConfig, ids);
+    if (cfg !== z.defaultConfig) next = { ...next, defaultConfig: cfg };
+    if (next !== z) changed = true;
+    return next;
+  });
+  const names = (s: Set<string>) => [...s].filter(Boolean);
+  return { zones: changed ? out : (zones as Z[]), changed, toShared, goneNames: names(gone), rejoined, rejoinedNames: names(back), linksCleared };
+}
