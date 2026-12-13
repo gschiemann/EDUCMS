@@ -15,11 +15,12 @@ import { SelectionChrome } from './SelectionChrome';
 import { canvasFrameStyle, type CanvasArea } from './canvas-frame-style';
 import { CANVAS_SCALE_VAR, canvasScale } from './canvas-scale';
 import { healPatternCss } from '@/lib/pattern-css';
-import { snapMove, snapResize } from './snap-engine';
+import { snapResize } from './snap-engine';
+import { dragThresholdCrossed, groupMoveDelta, pointerDeltaPct } from './drag-math';
 import type { ResizeHandle, SnapLine, Zone } from './types';
 import { readMediaDimensions } from './media-sizing';
 import { rotateResizeFrame } from './zone-geometry';
-import { visualBox, zoneRotationDeg, type CanvasSize } from './rotated-bounds';
+import { visualBox, type CanvasSize } from './rotated-bounds';
 
 interface Rect { x: number; y: number; width: number; height: number }
 
@@ -643,6 +644,11 @@ export function BuilderCanvas() {
     : 16 / 9;
 
   const gesturePointer = useRef<number | null>(null);
+  // Move drags (2026-12-13, owner-reported bugs): has the press travelled past
+  // the 4 px threshold yet, and the pointer position of the event that
+  // started the drag, applied as soon as the move listeners are attached.
+  const moveEngagedRef = useRef(false);
+  const pendingMovePointerRef = useRef<{ x: number; y: number } | null>(null);
   const captureGesture = useCallback((e: React.PointerEvent) => {
     // The move drag starts from BuilderZone's 4 px threshold with a POINTERMOVE
     // event, whose `button` is -1 (only `buttons` carries the held key). Refusing
@@ -655,9 +661,17 @@ export function BuilderCanvas() {
     return true;
   }, []);
 
-  const onZonePointerDown = useCallback((e: React.PointerEvent, zoneId: string) => {
+  const onZonePointerDown = useCallback((e: React.PointerEvent, zoneId: string, _mode?: 'move', origin?: { x: number; y: number }) => {
     if (!captureGesture(e)) return;
     e.preventDefault();
+    // A drag that BuilderZone starts after its 4 px threshold brings the press
+    // position: measure from there (the threshold is already crossed) and
+    // apply this event's position once the listeners are up. A press that
+    // starts the drag directly gets the same threshold below, in onMove.
+    const startX = origin ? origin.x : e.clientX;
+    const startY = origin ? origin.y : e.clientY;
+    moveEngagedRef.current = !!origin;
+    pendingMovePointerRef.current = origin ? { x: e.clientX, y: e.clientY } : null;
     const additive = e.shiftKey || e.metaKey || e.ctrlKey;
     // 2026-12-12 (owner-reported) — read the selection FRESH. BuilderZone
     // starts a body drag from its 4 px threshold listener, which holds the
@@ -687,7 +701,7 @@ export function BuilderCanvas() {
         // actually pressed; fall back to the first copy.
         const pressedIdx = sourceIds.indexOf(zoneId);
         const primaryId = (pressedIdx >= 0 && newIds[pressedIdx]) || newIds[0];
-        setDragState({ mode: 'move', zoneId: primaryId, startX: e.clientX, startY: e.clientY, origs });
+        setDragState({ mode: 'move', zoneId: primaryId, startX, startY, origs });
         return;
       }
       // Nothing duplicable (all locked) — fall through to normal move.
@@ -705,7 +719,7 @@ export function BuilderCanvas() {
       const z = zones.find(zz => zz.id === id);
       if (z && !z.locked) origs[id] = { ...z };
     }
-    setDragState({ mode: 'move', zoneId, startX: e.clientX, startY: e.clientY, origs });
+    setDragState({ mode: 'move', zoneId, startX, startY, origs });
   }, [zones, selectedIds, select, beginTransaction, captureGesture]);
 
   const onResizePointerDown = useCallback((e: React.PointerEvent, zoneId: string, handle: ResizeHandle) => {
@@ -793,6 +807,52 @@ export function BuilderCanvas() {
       try { if (pointer != null && canvasRef.current?.hasPointerCapture?.(pointer)) canvasRef.current.releasePointerCapture(pointer); } catch { /* browser already released */ }
     };
     const end = () => finish(false);
+    // 2026-12-13 (owner-reported bugs) — a move drag is measured from the
+    // PRESS to the pointer, whatever the number of events in between; the
+    // whole selection moves by ONE delta, snapped on its visible union and
+    // clamped as a block (drag-math.ts), so spacing survives every edge and
+    // the grabbed member does not change where the selection lands. Nothing
+    // is written until the press travels past 4 px, nor when the delta
+    // would leave every zone where it already is — a click is not an edit.
+    const applyMove = (clientX: number, clientY: number) => {
+      if (dragState.mode !== 'move') return;
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const origin = { x: dragState.startX, y: dragState.startY };
+      const pointer = { x: clientX, y: clientY };
+      if (!moveEngagedRef.current) {
+        if (!dragThresholdCrossed(origin, pointer)) return;
+        moveEngagedRef.current = true;
+      }
+      const ids = Object.keys(dragState.origs);
+      if (ids.length === 0) return;
+      const rect = canvas.getBoundingClientRect();
+      const members = ids.map((id) => dragState.origs[id]);
+      const others = zones.filter((z) => !ids.includes(z.id));
+      const { dx, dy, lines } = groupMoveDelta(members, pointerDeltaPct(origin, pointer, rect), others, {
+        gridSize,
+        snapEnabled,
+        snapGrid: showGrid,
+        canvas: rect,
+      });
+      setActiveSnapLines(showGuides ? lines : []);
+      const live = useBuilderStore.getState().zones;
+      const already = ids.every((id) => {
+        const o = dragState.origs[id];
+        const l = live.find((z) => z.id === id);
+        return !l || (l.x === o.x + dx && l.y === o.y + dy);
+      });
+      if (already) return;
+      updateZones(ids, (z) => {
+        const orig = dragState.origs[z.id];
+        return { x: orig.x + dx, y: orig.y + dy };
+      });
+    };
+    if (dragState.mode === 'move' && pendingMovePointerRef.current) {
+      const p = pendingMovePointerRef.current;
+      pendingMovePointerRef.current = null;
+      applyMove(p.x, p.y);
+    }
     const onMove = (e: PointerEvent) => {
       if (done || e.pointerId !== gesturePointer.current) return;
       // A release outside the window (or inside an iframe) may never deliver pointerup.
@@ -811,32 +871,7 @@ export function BuilderCanvas() {
         const zone = useBuilderStore.getState().zones.find(z => z.id === dragState.zoneId);
         if (zone && !zone.locked) updateZone(zone.id, { defaultConfig: { ...zone.defaultConfig, _zoneRotation: Math.round(degrees) } });
       } else if (dragState.mode === 'move') {
-        const ids = Object.keys(dragState.origs);
-        const primary = dragState.origs[dragState.zoneId];
-        if (!primary) return;
-        const proposed = {
-          x: primary.x + dx,
-          y: primary.y + dy,
-          width: primary.width,
-          height: primary.height,
-          // 2026-12-12 — snap what is on the glass: a rotated zone snaps its
-          // rotated bounds, and neighbours offer theirs (rotated-bounds.ts).
-          rotation: zoneRotationDeg(primary),
-        };
-        const others = zones.filter(z => !ids.includes(z.id));
-        const snapped = snapMove(proposed, others, {
-          gridSize,
-          snapEnabled,
-          snapGrid: showGrid,
-          canvas: rect,
-        });
-        const actualDx = snapped.x - primary.x;
-        const actualDy = snapped.y - primary.y;
-        setActiveSnapLines(showGuides ? snapped.lines : []);
-        updateZones(ids, (z) => {
-          const orig = dragState.origs[z.id];
-          return { x: orig.x + actualDx, y: orig.y + actualDy };
-        });
+        applyMove(e.clientX, e.clientY);
       } else if (dragState.mode === 'resize') {
         const o = dragState.orig;
         const h = dragState.handle;
@@ -922,7 +957,13 @@ export function BuilderCanvas() {
         });
       }
     };
-    const onUp = (e: PointerEvent) => { if (e.pointerId === gesturePointer.current) end(); };
+    const onUp = (e: PointerEvent) => {
+      if (done || e.pointerId !== gesturePointer.current) return;
+      // The release position is where the selection lands, even when no move
+      // event reported it (a sparse event stream).
+      if (e.type === 'pointerup' && dragState.mode === 'move') applyMove(e.clientX, e.clientY);
+      end();
+    };
     const onHidden = () => { if (document.hidden) end(); };
     // Capture phase, and the key is claimed (default prevented), so the
     // shell's Escape — deselect — does not also run for this press.

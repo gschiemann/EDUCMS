@@ -83,7 +83,10 @@ interface Props {
   zone: Zone;
   selected: boolean;
   previewMode: boolean;
-  onPointerDown: (e: React.PointerEvent, zoneId: string, mode: 'move') => void;
+  /** `origin`: where the press went down, when the drag starts later (after
+   *  the 4 px threshold) — the drag is measured from there, not from the
+   *  event that crossed the threshold. */
+  onPointerDown: (e: React.PointerEvent, zoneId: string, mode: 'move', origin?: { x: number; y: number }) => void;
   onResizePointerDown: (e: React.PointerEvent, zoneId: string, handle: ResizeHandle) => void;
   onSelect: (e: React.MouseEvent, zoneId: string) => void;
   onConfigChange?: (zoneId: string, patch: Record<string, any>) => void;
@@ -486,7 +489,10 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
               // shiftKey/metaKey/ctrlKey, all of which native
               // PointerEvent has. The React.PointerEvent typing is
               // overly strict here but the runtime shape works.
-              onPointerDown(ev as any, zone.id, 'move');
+              // 2026-12-13 (owner-reported bug: a one-event 160 px drag moved
+              // nothing, a two-event one half) — hand over the PRESS position
+              // so the movement up to the threshold is not dropped.
+              onPointerDown(ev as any, zone.id, 'move', { x: startX, y: startY });
             }
           };
           const onUp = () => {
