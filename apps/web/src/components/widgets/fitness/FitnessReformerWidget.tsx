@@ -28,6 +28,7 @@
 import { useEffect, useState } from 'react';
 import { HsStage } from '../hs/HsStage';
 import { sceneCss } from '../scene-css';
+import { DEFAULTS } from './FitnessReformerWidget.defaults';
 
 export interface FitnessReformerConfig {
   // Gym logo — optional image that replaces the text logo in the header
@@ -107,80 +108,7 @@ export interface FitnessReformerConfig {
 }
 
 /* eslint-disable @typescript-eslint/quotes */
-export const DEFAULTS: Record<string, string> = {
-  // Gym logo image upload (optional — falls back to text logo)
-  'gymLogoUrl':        '',
-  'head.t1':           'Reformer ',
-  'head.t2':           '& Co.',
-  'head.lab':          'TUESDAY · MARCH 18 · 6:14 AM',
-  'head.v':            'Class begins at 6:30 sharp.',
-
-  'flow.pre':          '▸ TODAY’S FLOW · CLASSICAL · 50 MIN',
-  'flow.t1':           'Spine ',
-  'flow.t2':           '& Stillness.',
-  'flow.sub':          'A slow, articulating sequence focused on segmental control of the spine. Bring socks. Hydrate. We will work the springs lighter than you expect.',
-
-  'flow.n1':           '01',
-  'flow.s1':           'Footwork series',
-  'flow.m1':           'SPRINGS · 3 RED',
-  'flow.n2':           '02',
-  'flow.s2':           'Hundred & coordination',
-  'flow.m2':           'SPRINGS · 2 RED 1 BLUE',
-  'flow.n3':           '03',
-  'flow.s3':           'Short spine massage',
-  'flow.m3':           'SPRINGS · 2 RED',
-  'flow.n4':           '04',
-  'flow.s4':           'Stomach massage',
-  'flow.m4':           'SPRINGS · 3 RED 1 BLUE',
-  'flow.n5':           '05',
-  'flow.s5':           'Long box · pulling straps',
-  'flow.m5':           'SPRINGS · 1 RED',
-  'flow.n6':           '06',
-  'flow.s6':           'Backstroke',
-  'flow.m6':           'SPRINGS · 2 BLUE',
-  'flow.n7':           '07',
-  'flow.s7':           'Tendon stretch',
-  'flow.m7':           'SPRINGS · 2 RED',
-  'flow.n8':           '08',
-  'flow.s8':           'Mermaid & closing',
-  'flow.m8':           'SPRINGS · 1 BLUE',
-  'flow.n9':           '09',
-  'flow.s9':           'Standing roll-up',
-  'flow.m9':           'OFF REFORMER',
-
-  'reformers.t1':      'Studio ',
-  'reformers.t2':      'A.',
-  'reformers.meta':    '▸ 6:30 AM CLASS · 10/10 · WAITLIST 3',
-  'reformers.n0':      '★ INSTR',
-  'reformers.w0':      'Annika',
-  'reformers.n1':      '01',
-  'reformers.w1':      'Lia P.',
-  'reformers.n2':      '02',
-  'reformers.w2':      'Marcus B.',
-  'reformers.n3':      '03',
-  'reformers.w3':      'Hanna S.',
-  'reformers.n4':      '04',
-  'reformers.w4':      'Pia G.',
-  'reformers.n5':      '05',
-  'reformers.w5':      'Olu A.',
-  'reformers.n6':      '06',
-  'reformers.w6':      'Imani C.',
-  'reformers.n7':      '07',
-  'reformers.w7':      'Ravi T.',
-  'reformers.n8':      '08',
-  'reformers.w8':      'Maja D.',
-  'reformers.n9':      '09',
-  'reformers.w9':      '— hold',
-
-  'instr.lab':         '★ TODAY’S TEACHER',
-  'instr.ini':         'A',
-  'instr.t1':          'Annika ',
-  'instr.t2':          'Sand.',
-  'instr.quote':       '"Move slowly. Breathe with the spring, not against it. The reformer is patient — be patient with yourself."',
-
-  'foot.tag':          'SOCIAL',
-  'foot.message':      'Tag the studio @reformerco — Friday’s reels feature member transformations · Late cancel cut-off is 12 hours · Thank you for being here.',
-};
+export { DEFAULTS };
 /* eslint-enable @typescript-eslint/quotes */
 
 function pick(cfg: FitnessReformerConfig | undefined, key: keyof typeof DEFAULTS): string {
