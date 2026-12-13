@@ -22,7 +22,7 @@ import { LazyPlayerZoneWidget } from './lazyRenderer';
 import { TemplateScaler } from './TemplateScaler';
 import { withDefaultTimeZone } from './screenTimeZone';
 import { templateSlideZones } from './templateSlideRules';
-import { healPatternCss } from '@/lib/pattern-css';
+import { templateBackground } from '@/lib/template-background';
 import { buildTextStyleRules, buildFieldOnlyStyleRules, textBoxRadius } from '@/components/widgets/text-style-contract';
 import { zoneBackgroundFillsBox } from '@/components/widgets/zone-background';
 
@@ -107,17 +107,13 @@ export function TemplateSlide({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
   const zones = templateSlideZones(template.zones as Array<{ sceneId?: string | null } & Record<string, any>>, template.scenes);
-  const bg: CSSProperties = {
-    backgroundColor: template.bgColor || '#000000',
-    ...(template.bgGradient ? { background: healPatternCss(template.bgGradient) as string } : {}),
-    ...(template.bgImage
-      ? {
-          backgroundImage: template.bgImage.trim().startsWith('url(') ? template.bgImage : `url(${template.bgImage})`,
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
-        }
-      : {}),
-  };
+  // The same background stack as the full-screen template path (and the
+  // editor and Preview): lib/template-background.ts. The picture is painted by
+  // TemplateScaler on the composition rectangle; this box paints only the calm
+  // colour around it (owner-reported 2026-12-13: on a square display the
+  // background slid away from the foreground).
+  const paint = templateBackground(template);
+  const bg: CSSProperties = { background: paint.base };
   return (
     <div
       data-template-slide={template.id ?? ''}
@@ -133,7 +129,12 @@ export function TemplateSlide({
         ...bg,
       }}
     >
-      <TemplateScaler designW={template.screenWidth || 1920} designH={template.screenHeight || 1080} fitMode={fitMode}>
+      <TemplateScaler
+        designW={template.screenWidth || 1920}
+        designH={template.screenHeight || 1080}
+        fitMode={fitMode}
+        backdrop={{ key: paint.form, style: paint.layer }}
+      >
         {zones.map((zone: Record<string, any>) => {
           const cfg = parsedConfig(zone.defaultConfig);
           const css = slideZoneCss(String(zone.id), String(zone.widgetType), cfg);

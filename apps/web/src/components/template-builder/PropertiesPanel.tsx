@@ -8251,9 +8251,10 @@ export function CanvasBackdropSection({
     setUploading(true);
     try {
       const done = await uploadAssetDirect(file);
-      // Setting bgImage clears bgColor/bgGradient — they all stack with
-      // image winning, but the operator picked image so be explicit.
-      onChange({ bgImage: done.fileUrl, bgColor: '', bgGradient: '' });
+      // The image replaces a gradient but keeps the base colour under it
+      // (owner-reported 2026-12-13): a PNG's transparent areas show that
+      // colour on the canvas, in Preview and on the screen alike.
+      onChange({ bgImage: done.fileUrl, bgGradient: '' });
     } catch (err: any) {
       setUploadError(err?.message || 'Could not upload image. Try a smaller file.');
     } finally {

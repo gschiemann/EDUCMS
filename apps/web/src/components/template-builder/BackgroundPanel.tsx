@@ -6,6 +6,7 @@ import { LIBRARY_IMAGE_ACCEPT, uploadProblemFor, useUploadProblemText } from '@/
 import { createPortal } from 'react-dom';
 import { Palette, Image as ImageIcon, Code2, Upload, X, Check, Pipette } from 'lucide-react';
 import { useBuilderStore } from './useBuilderStore';
+import { TEMPLATE_UNDERLAY, templateBackgroundImageCss } from '@/lib/template-background';
 import { useTemplate } from '@/hooks/use-api';
 import { ColorPickerBody } from '@/components/ui/color-picker';
 import { TemplateBackdropPicker } from './PropertiesPanel';
@@ -188,8 +189,11 @@ export function BackgroundPanel() {
     // tile). Renderer composites them; without the base, the tile
     // shows transparent gaps.
     setMeta({ bgColor: p.bg, bgGradient: patternToCss(p), bgImage: '' });
+  // An image keeps the base colour under it (owner-reported 2026-12-13): a
+  // PNG with transparent areas shows that colour through them on the canvas,
+  // in Preview and on the screen. It still replaces a gradient.
   const applyImage = (url: string) =>
-    setMeta({ bgImage: url, bgColor: '', bgGradient: '' });
+    setMeta({ bgImage: url, bgGradient: '' });
   const clearAll = () =>
     setMeta({ bgColor: '', bgGradient: '', bgImage: '' });
 
@@ -228,7 +232,7 @@ export function BackgroundPanel() {
             className="w-16 h-12 rounded-lg border border-slate-200 shrink-0 overflow-hidden bg-white"
             style={{
               background:
-                currentBgImage ? `url(${currentBgImage}) center/cover` :
+                currentBgImage ? `${templateBackgroundImageCss(currentBgImage)} center/cover ${currentBgColor || TEMPLATE_UNDERLAY}` :
                 currentBgGradient ? currentBgGradient :
                 currentBgColor || '#ffffff',
             }}
