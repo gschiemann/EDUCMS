@@ -16,7 +16,7 @@ Branch `claude/carousel-media-truth`, cut from `origin/master` at `f234cadbb`. N
 
 **Fix:**
 - New pure module `template-builder/carousel-photos.ts`: `carouselPhotos(cfg)` (the renderer's read: `urls || assetUrls`) and `replaceCarouselPhoto(cfg, index, url)` → patch `{ urls, assetUrls: undefined, photos }` — the same saved shape the Properties photo list writes. Only the chosen item changes; order, timing keys and captions (`photos[i].caption`) are kept; an empty list or an out-of-range index appends (never a hole). `assetUrl` is never written.
-- The bar's Replace button now calls `openMediaPicker({ kind: 'image', zoneId, carouselPhoto: 'ask' })` (new optional field on `MediaPickerRequest`). `MediaInsertPicker` resolves it: 0 or 1 photo → that slot directly (the target is unambiguous); 2+ photos → a "Which photo do you want to replace?" dialog with one numbered thumbnail per photo in playing order (`Photo n of N`), Cancel, Escape, backdrop click. Then the library; the pick replaces that item with one undo step.
+- The bar's Replace button now calls `openMediaPicker({ kind: 'image', zoneId, carouselPhoto: 'ask' })` (new optional field on `MediaPickerRequest`). `MediaInsertPicker` resolves it (the dialog itself is `CarouselPhotoChooser.tsx`, loaded on demand): 0 or 1 photo → that slot directly (the target is unambiguous); 2+ photos → a "Which photo do you want to replace?" dialog with one numbered thumbnail per photo in playing order (`Photo n of N`), Cancel, Escape, backdrop click. Then the library; the pick replaces that item with one undo step.
 - New strings (en, es, zh) under `builderPanel.carouselReplace`: `title`, `hint`, `photo`, `cancel`. `check-i18n-parity.cjs`: OK, 8983 keys in each catalog.
 
 **What the operator now sees:** one photo — Replace image swaps it; the canvas, Preview and the saved board show the new file; timing and transition unchanged. Several photos — the editor asks which, replaces only that one, the rest keep their order and captions. After save + reload the chosen file is what plays.
@@ -81,6 +81,10 @@ New:
 No existing test was changed, skipped or deleted.
 
 Guards: `check-inset-serialization.cjs` OK (0 confirmed landmines); `check-scene-css.cjs` OK; no `inset` or flex `gap` added under `widgets/` (the new chooser in `template-builder/` uses Tailwind `gap`; the builder is not Taurus-shipped). ESLint: new files clean; `BuilderShell.tsx` / `useBuilderStore.ts` / `WidgetRenderer.tsx` keep master's pre-existing counts exactly (37e/5w, 2e/0w, 92e/22w).
+
+## Build and bundle
+
+`npx tsc --noEmit -p apps/web`: clean. `pnpm --filter web build`: exit 0. `node apps/web/tools/check-bundle-budget.cjs`: **OK**. Largest chunk = the builder chunk (BuilderShell + PropertiesPanel + MediaInsertPicker), **211,279 bytes gzipped** (zlib level 9, the checker's method), ceiling 207,654 × 1.02 = 211,807. The same chunk on master `f234cadbb`, built in place: **210,991** → this branch adds **+288 bytes**, leaving 528 bytes of headroom (master had 816). The "which photo" dialog lives in its own lazily loaded chunk (`CarouselPhotoChooser.tsx`, `next/dynamic`) for exactly this reason; with it inline the chunk was 211,691 (+700, 116 bytes left). Removing the bar's own `AssetLibraryModal` and the `assetOpen` state offsets part of the rest.
 
 ## Unverified / left alone
 
