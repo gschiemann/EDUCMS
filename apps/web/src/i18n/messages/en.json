@@ -6677,7 +6677,10 @@
     },
     "fit": {
       "cover": "Fill (crop)",
-      "contain": "Fit (no crop)"
+      "contain": "Fit (no crop)",
+      "fill": "Stretch to the frame",
+      "none": "Original size (no scaling)",
+      "scaleDown": "Shrink to fit (never enlarge)"
     },
     "qrDestination": "QR destination URL",
     "rotatePhotos": "Rotate photos",

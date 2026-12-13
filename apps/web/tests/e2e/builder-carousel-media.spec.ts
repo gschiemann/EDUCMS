@@ -2,6 +2,7 @@ import { test, expect, type Locator, type Page, type Route } from '@playwright/t
 import { E2E_ORIGIN } from './helpers/e2e-origin';
 import fs from 'node:fs';
 import path from 'node:path';
+import { resolveCarouselFit } from '../../src/components/widgets/carousel-fit';
 
 /**
  * The Image Carousel in the template builder, through the real builder route
@@ -47,6 +48,12 @@ async function openEditor(page: Page, zones: TestZone[], viewport = { width: 144
   await page.route(/(?:http:\/\/api\.invalid\/|\/api\/v1\/)/, route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
     const endpoint = new URL(route.request().url()).pathname.replace('/api/v1', '');
+    // Save is one request (…/document: settings + layout); …/zones is the older-API fallback.
+    if (endpoint === '/templates/carousel-editor/document' && route.request().method() === 'PUT') {
+      const { zones: sent, ...settings } = route.request().postDataJSON();
+      template = { ...template, ...settings, zones: sent.map((z: TestZone, i: number) => ({ ...z, id: `saved-${i}` })) };
+      return json(route, template);
+    }
     if (endpoint === '/templates/carousel-editor/zones' && route.request().method() === 'PUT') {
       template = { ...template, zones: route.request().postDataJSON().zones.map((z: TestZone, i: number) => ({ ...z, id: `saved-${i}` })) };
       return json(route, template);
@@ -173,6 +180,16 @@ test.describe('owner-reported bug: carousel fit disagrees between the bar, Prope
     await expect(panelFit(page)).toHaveValue('contain');
   });
 
+  test('a board stored as stretch: the picture stays stretched and both controls say so, not "Fill (crop)"', async ({ page }) => {
+    await openEditor(page, [carousel({ urls: [url('portrait')], fitMode: 'stretch' })]);
+    await expect.poll(() => fitOf(canvasPhoto(page))).toBe('fill');
+    await expect(barFit(page)).toHaveAccessibleName(/^Fit: fill/);
+    await expect(panelFit(page)).toHaveValue('fill');
+    await expect(panelFit(page).locator('option:checked')).toHaveText('Stretch to the frame');
+    // Opening it changed nothing.
+    await expect(page.getByRole('button', { name: /^Save$/ })).toBeDisabled();
+  });
+
   test('a board saved by the old bar (objectFit + fit, no fitMode): the picture does not change, both controls report it, and Fit then really applies', async ({ page }) => {
     await openEditor(page, [carousel({ urls: [url('portrait')], objectFit: 'cover', fit: 'cover' })]);
     // No renderer ever drew those keys: the screen has been showing contain.
@@ -183,6 +200,40 @@ test.describe('owner-reported bug: carousel fit disagrees between the bar, Prope
     await expect.poll(() => fitOf(canvasPhoto(page))).toBe('cover');
     await expect(barFit(page)).toHaveAccessibleName(/^Fit: cover/);
     await expect(panelFit(page)).toHaveValue('cover');
+  });
+});
+
+test.describe('the shared fit reader changes no pixel on a screen already running', () => {
+  /**
+   * Before there was a shared reader the renderer handed
+   * `fitMode === 'stretch' ? 'fill' : fitMode || 'contain'` to `object-fit` as
+   * an inline style. This asks the REAL engine what it draws for that, value
+   * by value (set the way React sets an inline style), and requires the reader
+   * to answer the same — including for values no editor ever wrote.
+   */
+  const STORED: unknown[] = [
+    undefined, null, '', 0, false,
+    'contain', 'cover', 'fill', 'none', 'scale-down', 'stretch',
+    'Cover', 'CONTAIN', ' cover ', 'Scale-Down', 'Stretch',
+    'bogus', 'crop', 'fit', 'auto', 'inherit', 'initial', 'unset', 'cover !important', 'contain cover', '   ',
+    42, true, 1,
+  ];
+  test('for every stored value the reader equals what the engine drew before', async ({ page }) => {
+    await page.setContent('<div style="width:200px;height:100px"><img id="probe" style="width:100%;height:100%"></div>');
+    const drawn = await page.evaluate((stored) => stored.map((value) => {
+      const handed = value === 'stretch' ? 'fill' : (value || 'contain');
+      const img = document.getElementById('probe') as HTMLImageElement;
+      img.style.objectFit = '';
+      // React's inline-style rules: a boolean or empty value sets nothing, a
+      // number on a non-unitless property gets "px", anything else is trimmed text.
+      if (typeof handed === 'number') img.style.objectFit = `${handed}px`;
+      else if (typeof handed === 'string') img.style.objectFit = handed.trim();
+      return getComputedStyle(img).objectFit;
+    }), STORED.map((v) => (v === undefined ? null : v)));
+    const read = STORED.map((value) => resolveCarouselFit({ fitMode: value }));
+    expect(read).toEqual(drawn);
+    // Not vacuous: the engine really distinguishes the values.
+    expect(new Set(drawn)).toEqual(new Set(['contain', 'cover', 'fill', 'none', 'scale-down']));
   });
 });
 

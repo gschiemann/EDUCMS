@@ -6677,7 +6677,10 @@
     },
     "fit": {
       "cover": "填充（裁剪）",
-      "contain": "适应（不裁剪）"
+      "contain": "适应（不裁剪）",
+      "fill": "拉伸至边框",
+      "none": "原始大小（不缩放）",
+      "scaleDown": "缩小以适应（不放大）"
     },
     "qrDestination": "二维码目标网址",
     "rotatePhotos": "轮播照片",

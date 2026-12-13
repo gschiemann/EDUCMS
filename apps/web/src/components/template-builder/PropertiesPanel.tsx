@@ -97,6 +97,7 @@ import { ChatToEditBox } from '@/components/ai/ChatToEditBox';
 // 05-EDITOR-CRUSH-LENSES.md elements-assets P0/P2).
 import { StockPhotoSearch } from '@/components/assets/StockPhotoSearch';
 import { uploadAssetDirect } from '@/lib/direct-upload';
+import { resolveCarouselFit } from '../widgets/carousel-fit';
 import { useUploadErrorText, useUploadTooLargeText } from '@/lib/use-upload-error-text';
 import { uploadFormatForType } from '@cms/api-types';
 import { LIBRARY_IMAGE_ACCEPT, isConvertedAfterUpload, libraryAccept, uploadProblemFor, useUploadProblemText } from '@/lib/upload-accept';
@@ -4360,7 +4361,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       const currentMs = cfg.intervalMs || cfg.rotateMs || (cfg.intervalSec ? cfg.intervalSec * 1000 : 5000);
       const currentSec = Math.max(1, Math.round(currentMs / 1000));
       fields.push(<TextField key="title" label="Caption" value={cfg.title || ''} placeholder="Photo Gallery" onChange={(v) => setField({ title: v })} />);
-      fields.push(<PhotoPlaybackFields key="playback" seconds={String(currentSec)} transition={cfg.transition || 'fade'} fit={cfg.fitMode || 'cover'}
+      fields.push(<PhotoPlaybackFields key="playback" seconds={String(currentSec)} transition={cfg.transition || 'fade'} fit={resolveCarouselFit(cfg)}
         onSeconds={(v) => { const seconds = Math.max(1, parseInt(v) || 5); setField({ intervalSec: seconds, intervalMs: seconds * 1000, rotateMs: seconds * 1000 }); }}
         onTransition={(transition) => setField({ transition })} onFit={(fitMode) => setField({ fitMode })} />);
       // v2 PHOTO_* widgets read `c.photos: { url, caption }[]` — mirror

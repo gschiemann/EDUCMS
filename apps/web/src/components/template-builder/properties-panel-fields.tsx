@@ -650,6 +650,17 @@ export function AssetPickerField({ label, value, onChange, kind, emptyLabel = 'N
 const PHOTO_TRANSITION_OPTIONS: [string, string][] = [['fade', 'transition.fade'], ['slide-left', 'transition.slideLeft'], ['slide-right', 'transition.slideRight'], ['slide-up', 'transition.slideUp'], ['zoom', 'transition.zoom'], ['cut', 'transition.cut']];
 
 export const PHOTO_FIT_OPTIONS: [string, string][] = [['cover', 'fit.cover'], ['contain', 'fit.contain']];
+/**
+ * Fits a screen can be drawing that the two choices above do not offer (an
+ * older board, or one made elsewhere). The control lists the stored one as a
+ * third, selected option — a select whose value matches no option shows its
+ * first option, which would say "Fill (crop)" over a picture drawn stretched.
+ */
+const PHOTO_FIT_STORED_ONLY: Record<string, string> = { fill: 'fit.fill', none: 'fit.none', 'scale-down': 'fit.scaleDown' };
+export function photoFitOptions(fit: string | undefined): [string, string][] {
+  const key = fit !== undefined && !PHOTO_FIT_OPTIONS.some(([value]) => value === fit) ? PHOTO_FIT_STORED_ONLY[fit] : undefined;
+  return key && fit !== undefined ? [...PHOTO_FIT_OPTIONS, [fit, key]] : PHOTO_FIT_OPTIONS;
+}
 
 export const photoOptions = (tB: (key: string) => string, options: [string, string][]): [string, string][] =>
   options.map(([value, key]) => [value, tB(key)]);
@@ -663,7 +674,7 @@ export function PhotoPlaybackFields({ seconds, transition, fit, onSeconds, onTra
   return <div className="space-y-2">
     <TextField label={tB('photoSeconds')} value={seconds} placeholder="5" onChange={onSeconds} />
     <SelectField label={tB('photoTransition')} value={transition} options={photoOptions(tB, PHOTO_TRANSITION_OPTIONS)} onChange={onTransition} />
-    {fit !== undefined && onFit && <SelectField label={tB('imageFit')} value={fit} options={photoOptions(tB, PHOTO_FIT_OPTIONS)} onChange={onFit} />}
+    {fit !== undefined && onFit && <SelectField label={tB('imageFit')} value={fit} options={photoOptions(tB, photoFitOptions(fit))} onChange={onFit} />}
   </div>;
 }
 

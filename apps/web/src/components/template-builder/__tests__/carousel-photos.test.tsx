@@ -100,9 +100,17 @@ describe('opening a design reads each carousel fit through the shared reader', (
     expect(useBuilderStore.getState().isDirty).toBe(false);
     expect(useBuilderStore.getState().past).toHaveLength(0);
   });
-  it('a board saved by the old bar (objectFit + fit) reads as its choice', () => {
+  it('a board saved by the old bar (objectFit + fit, no fitMode) reads as what its screens draw: contain', () => {
+    // No renderer ever drew those two keys, so reading them now would change
+    // the picture on a running screen. The store reports what is drawn.
     open([carousel({ urls: ['/p.png'], objectFit: 'cover', fit: 'cover' })]);
-    expect(cfgOf().fitMode).toBe('cover');
+    expect(cfgOf().fitMode).toBe('contain');
+    expect(useBuilderStore.getState().isDirty).toBe(false);
+  });
+  it('a stored fit CSS does not know reads as fill — what the browser has been drawing — not as a tidier contain', () => {
+    open([carousel({ urls: ['/p.png'], fitMode: 'bogus' })]);
+    expect(cfgOf().fitMode).toBe('fill');
+    expect(useBuilderStore.getState().isDirty).toBe(false);
   });
   it('an explicit fitMode is untouched; non-carousel zones are untouched', () => {
     const image = { ...carousel({ assetUrl: '/i.png' }), id: 'i', widgetType: 'IMAGE' } as Zone;

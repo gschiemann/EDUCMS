@@ -75,11 +75,14 @@ async function openBuilder(page: Page, opts: { w: number; h: number; zones: Z[];
   });
   await page.route(`**/templates/${TEMPLATE_ID}/**`, (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname.endsWith('/zones') && route.request().method() === 'PUT') {
-      const zones = route.request().postDataJSON().zones as SavedZone[];
+    // Save is one request (…/document: settings + layout); …/zones is the
+    // older-API fallback. Both record what was sent.
+    const put = route.request().method() === 'PUT';
+    if (put && (url.pathname.endsWith('/document') || url.pathname.endsWith('/zones'))) {
+      const { zones, ...settings } = route.request().postDataJSON() as { zones: SavedZone[] } & Record<string, unknown>;
       saved = zones;
       saves += 1;
-      body = { ...body, zones: zones.map((z, i) => ({ ...z, id: `saved-${i}`, templateId: TEMPLATE_ID })) };
+      body = { ...body, ...(url.pathname.endsWith('/document') ? settings : {}), zones: zones.map((z, i) => ({ ...z, id: `saved-${i}`, templateId: TEMPLATE_ID })) };
     }
     return okJson(route, body);
   });

@@ -6677,7 +6677,10 @@
     },
     "fit": {
       "cover": "Rellenar (recortar)",
-      "contain": "Ajustar (sin recortar)"
+      "contain": "Ajustar (sin recortar)",
+      "fill": "Estirar al marco",
+      "none": "Tamaño original (sin escalar)",
+      "scaleDown": "Reducir para ajustar (sin ampliar)"
     },
     "qrDestination": "URL de destino del QR",
     "rotatePhotos": "Rotar fotos",
