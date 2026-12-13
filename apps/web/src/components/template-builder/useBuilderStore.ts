@@ -1,9 +1,10 @@
 import { create } from 'zustand';
 import type { Zone, HistoryEntry, TemplateScene, BoardMediaField } from './types';
-import { DEFAULT_GRID_SIZE, MIN_ZONE_SIZE, widgetLabel } from './constants';
+import { DEFAULT_GRID_SIZE, widgetLabel } from './constants';
 import { samePageSet, startPage, zonesAfterPageDelete, zoneVisibleInEditor } from './pages';
 import { placeInFreeSpace } from './free-space';
 import { visualBox } from './rotated-bounds';
+import { minZoneSize } from './resize-math';
 import { resolveDropSize } from './drop-sizes';
 import { naturalMediaSize, type MediaDimensions } from './media-sizing';
 import { nameAfterEdit, nameFollowsLabel, nameForNewZone } from './zone-naming';
@@ -565,7 +566,8 @@ function guardZoneEdits(before: Zone[], after: Zone[]): Zone[] {
 function clampZone(z: Zone): Zone {
   // A small logo or a thin banner must retain its source proportions. The
   // generic 3% minimum on each axis independently stretched their frames.
-  const minimum = ['IMAGE', 'VIDEO', 'LOGO'].includes(z.widgetType) ? 0.1 : MIN_ZONE_SIZE;
+  // One documented floor for every path (resize-math.ts `minZoneSize`).
+  const minimum = minZoneSize(z.widgetType);
   const width = Math.max(minimum, Math.min(100, z.width));
   const height = Math.max(minimum, Math.min(100, z.height));
   const x = Math.max(0, Math.min(100 - width, z.x));

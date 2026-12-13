@@ -226,7 +226,8 @@ import { measureZoneFontSize } from './measure-font-size';
 export { measureZoneFontSize };
 import { configPageLinks, isInteractiveTemplate, isTapTargetZone, rowPageTarget, sortPages } from './pages';
 import { StreamingSourceField, StreamingVolumeField } from './StreamingSourceField';
-import { alignSelection, visualBox, visualOffset, type AlignMode } from './rotated-bounds';
+import { alignSelection, alignZone, visualBox, visualOffset, type AlignMode } from './visual-bounds';
+import { minZoneSize, minZoneSizePx } from './resize-math';
 import { textWidgetAlignment, textWidgetAlignmentPatch, type TextWidgetAlignment } from '@/components/widgets/text-alignment';
 import dynamic from 'next/dynamic';
 import { AssetLibraryModal, AssetListPickerField, AssetPickerField, BOARD_TIMEZONES, PhotoPlaybackFields, SettingNumber, SettingSelect, StyleableAreaField, StyleableField, TextAreaField, ToggleField, prettyFieldLabel, prettySectionLabel, prettyTitle, resolveAssetUrl, type FieldStyle, type FieldStyleMap } from './properties-panel-fields';
@@ -953,8 +954,8 @@ export function PropertiesPanel() {
             <div className="grid grid-cols-2 gap-3">
               <NumField id={xId} disabled={geometryLocked} disabledReason={lockedReason} label="X (%)" value={zone.x} onChange={(v) => set({ x: v })} min={0} max={100} />
               <NumField id={yId} disabled={geometryLocked} disabledReason={lockedReason} label="Y (%)" value={zone.y} onChange={(v) => set({ y: v })} min={0} max={100} />
-              <NumField id={wId} disabled={geometryLocked} disabledReason={lockedReason} label="Width (%)" value={zone.width} onChange={(v) => set({ width: v })} min={3} max={100} />
-              <NumField id={hId} disabled={geometryLocked} disabledReason={lockedReason} label="Height (%)" value={zone.height} onChange={(v) => set({ height: v })} min={3} max={100} />
+              <NumField id={wId} disabled={geometryLocked} disabledReason={lockedReason} label="Width (%)" value={zone.width} onChange={(v) => set({ width: v })} min={minZoneSize(zone.widgetType)} max={100} />
+              <NumField id={hId} disabled={geometryLocked} disabledReason={lockedReason} label="Height (%)" value={zone.height} onChange={(v) => set({ height: v })} min={minZoneSize(zone.widgetType)} max={100} />
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3">
@@ -985,7 +986,7 @@ export function PropertiesPanel() {
                 disabledReason={lockedReason}
                 value={Math.round((zone.width / 100) * meta.screenWidth)}
                 onChange={(v) => set({ width: meta.screenWidth > 0 ? (v / meta.screenWidth) * 100 : zone.width })}
-                min={Math.max(1, Math.round((3 / 100) * meta.screenWidth))}
+                min={minZoneSizePx(zone.widgetType, meta.screenWidth)}
                 max={meta.screenWidth}
               />
               <NumField
@@ -995,7 +996,7 @@ export function PropertiesPanel() {
                 disabledReason={lockedReason}
                 value={Math.round((zone.height / 100) * meta.screenHeight)}
                 onChange={(v) => set({ height: meta.screenHeight > 0 ? (v / meta.screenHeight) * 100 : zone.height })}
-                min={Math.max(1, Math.round((3 / 100) * meta.screenHeight))}
+                min={minZoneSizePx(zone.widgetType, meta.screenHeight)}
                 max={meta.screenHeight}
               />
             </div>
@@ -1008,13 +1009,13 @@ export function PropertiesPanel() {
           </div>
 
           <div className="pt-2 border-t border-slate-200/50 flex justify-center gap-1">
-            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align left" onClick={() => set({ x: 0 })}><AlignLeft className="w-4 h-4" aria-hidden /></IconBtn>
-            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Center horz" onClick={() => set({ x: (100 - zone.width) / 2 })}><AlignCenter className="w-4 h-4" aria-hidden /></IconBtn>
-            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align right" onClick={() => set({ x: 100 - zone.width })}><AlignRight className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align left" onClick={() => set(alignZone(zone, 'left', meta))}><AlignLeft className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Center horz" onClick={() => set(alignZone(zone, 'centerX', meta))}><AlignCenter className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align right" onClick={() => set(alignZone(zone, 'right', meta))}><AlignRight className="w-4 h-4" aria-hidden /></IconBtn>
             <div className="w-px h-6 bg-slate-200/60 mx-1.5 self-center" />
-            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align top" onClick={() => set({ y: 0 })}><AlignStartVertical className="w-4 h-4" aria-hidden /></IconBtn>
-            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Center vert" onClick={() => set({ y: (100 - zone.height) / 2 })}><AlignVerticalJustifyCenter className="w-4 h-4" aria-hidden /></IconBtn>
-            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align bottom" onClick={() => set({ y: 100 - zone.height })}><AlignEndVertical className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align top" onClick={() => set(alignZone(zone, 'top', meta))}><AlignStartVertical className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Center vert" onClick={() => set(alignZone(zone, 'centerY', meta))}><AlignVerticalJustifyCenter className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align bottom" onClick={() => set(alignZone(zone, 'bottom', meta))}><AlignEndVertical className="w-4 h-4" aria-hidden /></IconBtn>
           </div>
 
           <div className="flex gap-2">

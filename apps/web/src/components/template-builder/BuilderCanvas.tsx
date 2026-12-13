@@ -21,6 +21,8 @@ import type { ResizeHandle, SnapLine, Zone } from './types';
 import { readMediaDimensions } from './media-sizing';
 import { rotateResizeFrame } from './zone-geometry';
 import { visualBox, type CanvasSize } from './rotated-bounds';
+import { scaleZoneInVisualBox } from './visual-bounds';
+import { edgeResize, fitsCanvas, limitDrag, minZoneSize, snapRespectsMinimum } from './resize-math';
 
 interface Rect { x: number; y: number; width: number; height: number }
 
@@ -230,7 +232,8 @@ export function resizeWithModifiers(
   if (handle.includes('s')) rawH = orig.height + dy * f;
   if (handle.includes('n')) rawH = orig.height - dy * f;
 
-  const minimum = ASPECT_DEFAULT_TYPES.has(widgetType) ? 0.1 : 3;
+  // One documented floor: 0.1 % for media, 3 % otherwise (resize-math.ts).
+  const minimum = minZoneSize(widgetType);
   let nw = Math.max(minimum, rawW);
   let nh = Math.max(minimum, rawH);
   if (aspectLock) {
@@ -822,7 +825,8 @@ export function BuilderCanvas() {
   // inside an aria-hidden box — Tab landed on controls a screen reader could
   // not see. They are real controls now: arrow keys resize the group from the
   // focused handle (1 %, Shift 10 %, Alt 0.1 %), one undo step per press,
-  // with the same edge rule and 3 % floor as the pointer path above. The press
+  // with the same edge rule, floor and rotated-footprint scaling as the
+  // pointer path (one shared set of helpers). The press
   // is claimed so the shell's arrow-key nudge does not also move the group.
   const onGroupResizeKeyDown = useCallback((e: React.KeyboardEvent, handle: ResizeHandle) => {
     const dir = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[e.key];
@@ -833,16 +837,17 @@ export function BuilderCanvas() {
     const selected = st.zones.filter((z) => st.selectedIds.includes(z.id));
     if (selected.length < 2 || selected.some((z) => z.locked)) return;
     const step = e.shiftKey ? 10 : e.altKey ? 0.1 : 1;
-    const box = boundingBoxOf(selected, { width: meta.screenWidth, height: meta.screenHeight });
-    const dx = dir[0] * step, dy = dir[1] * step;
-    let { x, y, width, height } = box;
-    if (handle.includes('e')) width = Math.max(3, box.width + dx);
-    if (handle.includes('s')) height = Math.max(3, box.height + dy);
-    if (handle.includes('w')) { const d = Math.min(dx, box.width - 3); x += d; width -= d; }
-    if (handle.includes('n')) { const d = Math.min(dy, box.height - 3); y += d; height -= d; }
-    if (x === box.x && y === box.y && width === box.width && height === box.height) return;
-    const next: Rect = { x, y, width, height };
-    updateZones(selected.map((z) => z.id), (z) => scaleZoneInBox(z, box, next), true);
+    // The pointer path's own math (resize-math.ts, visual-bounds.ts): the box
+    // is the union of the members' ROTATED footprints, each footprint is what
+    // scales, and the step is limited so no member leaves the canvas.
+    const design = { width: meta.screenWidth, height: meta.screenHeight };
+    const box = boundingBoxOf(selected, design);
+    const membersIn = (b: Rect) => selected.map((z) => ({ id: z.id, ...scaleZoneInVisualBox(z, box, b, design, minZoneSize(z.widgetType)) }));
+    const lim = limitDrag(dir[0] * step, dir[1] * step, (a, c) => membersIn(edgeResize(box, handle, a, c, 3)));
+    const next = edgeResize(box, handle, lim.dx, lim.dy, 3);
+    if (next.x === box.x && next.y === box.y && next.width === box.width && next.height === box.height) return;
+    const byId = new Map(membersIn(next).map(({ id, ...geo }) => [id, geo]));
+    updateZones(selected.map((z) => z.id), (z) => byId.get(z.id) ?? {}, true);
   }, [meta.screenWidth, meta.screenHeight, updateZones]);
 
   const onZoneSelect = useCallback((e: React.MouseEvent, zoneId: string) => {
@@ -942,88 +947,99 @@ export function BuilderCanvas() {
       } else if (dragState.mode === 'move') {
         applyMove(e.clientX, e.clientY);
       } else if (dragState.mode === 'resize') {
+        // 2026-12-13 (owner-reported bugs) — every path below:
+        //  - uses ONE minimum (resize-math.ts `minZoneSize`: 0.1 % for media,
+        //    3 % otherwise) — a 2 px drag on a 1 % banner used to jump to 3 %;
+        //  - limits the pointer travel against the canvas BEFORE the size is
+        //    applied (`limitDrag`) — the store's bounds clamp used to slide the
+        //    whole frame back, moving the opposite edge (or, with Alt, the
+        //    centre) when a handle was dragged past the canvas edge.
         const o = dragState.orig;
         const h = dragState.handle;
+        const minimum = minZoneSize(o.widgetType);
+        const mods = { shiftKey: e.shiftKey, altKey: e.altKey };
         const rotation = Number(o.defaultConfig?._zoneRotation) || 0;
         if (rotation % 360 !== 0) {
           const angle = rotation * Math.PI / 180;
-          const px = dx / 100 * rect.width, py = dy / 100 * rect.height;
-          const localDx = (px * Math.cos(angle) + py * Math.sin(angle)) / rect.width * 100;
-          const localDy = (-px * Math.sin(angle) + py * Math.cos(angle)) / rect.height * 100;
-          let resized = resizeWithModifiers(o, o.widgetType, h, localDx, localDy, { shiftKey: e.shiftKey, altKey: e.altKey });
-          if (!resized) {
-            let x = o.x, y = o.y, width = o.width, height = o.height;
-            const minimum = ASPECT_DEFAULT_TYPES.has(o.widgetType) ? 0.1 : 3;
-            if (h.includes('e')) width = Math.max(minimum, o.width + localDx);
-            if (h.includes('s')) height = Math.max(minimum, o.height + localDy);
-            if (h.includes('w')) { const delta = Math.min(localDx, o.width - minimum); x += delta; width -= delta; }
-            if (h.includes('n')) { const delta = Math.min(localDy, o.height - minimum); y += delta; height -= delta; }
-            resized = { x, y, width, height };
-          }
+          const rotatedFrame = (ddx: number, ddy: number) => {
+            const px = ddx / 100 * rect.width, py = ddy / 100 * rect.height;
+            const localDx = (px * Math.cos(angle) + py * Math.sin(angle)) / rect.width * 100;
+            const localDy = (-px * Math.sin(angle) + py * Math.cos(angle)) / rect.height * 100;
+            const resized = resizeWithModifiers(o, o.widgetType, h, localDx, localDy, mods)
+              ?? edgeResize(o, h, localDx, localDy, minimum);
+            return rotateResizeFrame(o, resized, rotation, rect);
+          };
+          const lim = limitDrag(dx, dy, (a, b) => [rotatedFrame(a, b)]);
           setActiveSnapLines([]);
-          updateZone(o.id, rotateResizeFrame(o, resized, rotation, rect));
+          updateZone(o.id, rotatedFrame(lim.dx, lim.dy));
           return;
         }
         // A5 — modifier-constrained resize (aspect-lock / from-center).
         // When a constraint is active it owns the geometry: no edge
         // snapping, no guide lines (matching how Canva relaxes snap
         // under modifier keys). Returns null when no modifier applies.
-        const constrained = resizeWithModifiers(
-          { x: o.x, y: o.y, width: o.width, height: o.height },
-          o.widgetType,
-          h,
-          dx,
-          dy,
-          { shiftKey: e.shiftKey, altKey: e.altKey },
-        );
-        if (constrained) {
+        const plain = { x: o.x, y: o.y, width: o.width, height: o.height };
+        const constrainedAt = (a: number, b: number) => resizeWithModifiers(plain, o.widgetType, h, a, b, mods);
+        if (constrainedAt(dx, dy)) {
+          const lim = limitDrag(dx, dy, (a, b) => [constrainedAt(a, b)!]);
           setActiveSnapLines([]);
-          updateZone(dragState.zoneId, constrained);
+          updateZone(dragState.zoneId, constrainedAt(lim.dx, lim.dy)!);
           return;
         }
-        let nx = o.x, ny = o.y, nw = o.width, nh = o.height;
-        if (h.includes('e')) nw = Math.max(3, o.width + dx);
-        if (h.includes('s')) nh = Math.max(3, o.height + dy);
-        if (h.includes('w')) { const s = Math.min(dx, o.width - 3); nx = o.x + s; nw = o.width - s; }
-        if (h.includes('n')) { const s = Math.min(dy, o.height - 3); ny = o.y + s; nh = o.height - s; }
+        const lim = limitDrag(dx, dy, (a, b) => [edgeResize(plain, h, a, b, minimum)]);
+        const proposed = edgeResize(plain, h, lim.dx, lim.dy, minimum);
         const others = zones.filter(z => z.id !== dragState.zoneId);
-        const snapped = snapResize({ x: nx, y: ny, width: nw, height: nh }, others, h, {
+        const snapResult = snapResize(proposed, others, h, {
           gridSize,
           snapEnabled,
           snapGrid: showGrid,
           canvas: rect,
         });
-        setActiveSnapLines(showGuides ? snapped.lines : []);
-        updateZone(dragState.zoneId, snapped);
+        const snapped = snapRespectsMinimum(proposed, snapResult);
+        // A snap that would leave the canvas is dropped, not clamped (a clamp
+        // would move the opposite edge).
+        const useSnap = fitsCanvas(snapped);
+        setActiveSnapLines(showGuides && useSnap ? snapResult.lines : []);
+        updateZone(dragState.zoneId, useSnap ? { x: snapped.x, y: snapped.y, width: snapped.width, height: snapped.height } : proposed);
       } else {
         // A3 — group resize. Compute the new bounding-box rect using
         // the SAME per-handle edge math as single-zone resize (dragged
         // edge moves, opposite edge stays anchored), snap that box's
         // moving edge against sibling zones just like single resize
-        // does, then scale every selected zone's rect proportionally
-        // relative to the ORIGINAL box's origin — the classic
-        // "one corner-handle scales the whole group" gesture.
+        // does, then scale every selected zone relative to the ORIGINAL
+        // box — the classic "one corner-handle scales the whole group"
+        // gesture.
+        //
+        // 2026-12-13 (owner-reported bug) — the box is the union of the
+        // members' ROTATED footprints, so each member's footprint is what
+        // scales (visual-bounds.ts `scaleZoneInVisualBox`): with a member at
+        // 90°, a sideways drag used to scale its stored width — its visible
+        // HEIGHT — and the group grew taller. The drag is also limited so no
+        // member is pushed off the canvas (the clamp would shift it).
         const b = dragState.box;
         const h = dragState.handle;
-        let nx = b.x, ny = b.y, nw = b.width, nh = b.height;
-        if (h.includes('e')) nw = Math.max(3, b.width + dx);
-        if (h.includes('s')) nh = Math.max(3, b.height + dy);
-        if (h.includes('w')) { const s = Math.min(dx, b.width - 3); nx = b.x + s; nw = b.width - s; }
-        if (h.includes('n')) { const s = Math.min(dy, b.height - 3); ny = b.y + s; nh = b.height - s; }
         const ids = Object.keys(dragState.origs);
+        const design = { width: meta.screenWidth, height: meta.screenHeight };
+        const membersIn = (box: Rect) => ids.map((id) => {
+          const orig = dragState.origs[id];
+          return { id, ...scaleZoneInVisualBox(orig, b, box, design, minZoneSize(orig.widgetType)) };
+        });
+        const lim = limitDrag(dx, dy, (a, c) => membersIn(edgeResize(b, h, a, c, 3)));
+        const proposed = edgeResize(b, h, lim.dx, lim.dy, 3);
         const others = zones.filter(z => !ids.includes(z.id));
-        const snapped = snapResize({ x: nx, y: ny, width: nw, height: nh }, others, h, {
+        const snapped = snapResize(proposed, others, h, {
           gridSize,
           snapEnabled,
           snapGrid: showGrid,
           canvas: rect,
         });
-        setActiveSnapLines(showGuides ? snapped.lines : []);
-        const newBox: Rect = { x: snapped.x, y: snapped.y, width: snapped.width, height: snapped.height };
-        updateZones(ids, (z) => {
-          const orig = dragState.origs[z.id];
-          return scaleZoneInBox(orig, b, newBox);
-        });
+        const snappedBox: Rect = { x: snapped.x, y: snapped.y, width: snapped.width, height: snapped.height };
+        const snappedMembers = membersIn(snappedBox);
+        const useSnap = snappedMembers.every(fitsCanvas);
+        setActiveSnapLines(showGuides && useSnap ? snapped.lines : []);
+        const members = useSnap ? snappedMembers : membersIn(proposed);
+        const byId = new Map(members.map(({ id, ...geo }) => [id, geo]));
+        updateZones(ids, (z) => byId.get(z.id) ?? {});
       }
     };
     const onUp = (e: PointerEvent) => {
@@ -1071,7 +1087,7 @@ export function BuilderCanvas() {
       window.removeEventListener('keydown', onEscape, true);
       document.removeEventListener('visibilitychange', onHidden);
     };
-  }, [dragState, zones, gridSize, snapEnabled, showGrid, showGuides, updateZone, updateZones, endTransaction]);
+  }, [dragState, zones, gridSize, snapEnabled, showGrid, showGuides, updateZone, updateZones, endTransaction, meta.screenWidth, meta.screenHeight]);
 
   // 2026-12-02 — the canvas is a scale model of the screen: publish
   // `canvas width ÷ design width`; each zone lays its widget out in screen
