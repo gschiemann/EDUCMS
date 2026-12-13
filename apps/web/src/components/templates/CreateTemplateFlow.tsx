@@ -45,6 +45,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { CANVAS_SIZE_MAX, CANVAS_SIZE_MIN, isCanvasSizeInRange } from '@/lib/canvas-size';
 import { Segmented } from '@/components/ui/segmented';
 import {
   ArrowLeft, ChevronDown, ChevronRight, ImageIcon, Loader2, Monitor,
@@ -130,6 +131,7 @@ export function CreateTemplateFlow(props: CreateTemplateFlowProps) {
   // screen; the switch was at the bottom of Properties in the builder.
   const [touch, setTouch] = useState(false);
   const tTouch = useTranslations('touchBuild');
+  const tPanel = useTranslations('builderPanel');
   const [customRes, setCustomRes] = useState(false);
   const [query, setQuery] = useState('');
   const [shown, setShown] = useState(PAGE_SIZE);
@@ -202,6 +204,9 @@ export function CreateTemplateFlow(props: CreateTemplateFlowProps) {
 
   const visible = matches.slice(0, shown);
   const canContinue = name.trim().length > 0 && !busy;
+  // The one supported canvas range (lib/canvas-size.ts) — the editor refuses a
+  // typed size outside it, so the create flow does not start one either.
+  const sizeOk = isCanvasSizeInRange(size.w) && isCanvasSizeInRange(size.h);
 
   const shapeWord = draft.orientation === 'PORTRAIT' ? 'Portrait' : 'Landscape';
 
@@ -332,18 +337,23 @@ export function CreateTemplateFlow(props: CreateTemplateFlowProps) {
                 <div className="mt-3 flex items-center gap-3">
                   <label className="sr-only" htmlFor="new-template-w">Canvas width in pixels</label>
                   <input
-                    id="new-template-w" type="number" min={100} max={15360} value={size.w}
+                    id="new-template-w" type="number" min={CANVAS_SIZE_MIN} max={CANVAS_SIZE_MAX} value={size.w}
                     onChange={(e) => setSize((s) => ({ ...s, w: parseInt(e.target.value, 10) || 1920 }))}
                     className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
                   />
                   <span className="text-xs font-bold text-slate-400" aria-hidden>×</span>
                   <label className="sr-only" htmlFor="new-template-h">Canvas height in pixels</label>
                   <input
-                    id="new-template-h" type="number" min={100} max={15360} value={size.h}
+                    id="new-template-h" type="number" min={CANVAS_SIZE_MIN} max={CANVAS_SIZE_MAX} value={size.h}
                     onChange={(e) => setSize((s) => ({ ...s, h: parseInt(e.target.value, 10) || 1080 }))}
                     className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
                   />
                 </div>
+              )}
+              {customRes && !sizeOk && (
+                <p role="alert" data-range-refused="true" className="mt-2 text-xs font-semibold text-rose-600">
+                  {tPanel('canvasSizeRange', { min: CANVAS_SIZE_MIN, max: CANVAS_SIZE_MAX })}
+                </p>
               )}
             </div>
 
@@ -400,7 +410,7 @@ export function CreateTemplateFlow(props: CreateTemplateFlowProps) {
       <button
         type="button"
         onClick={() => onStartBlank(draft)}
-        disabled={busy}
+        disabled={busy || !sizeOk}
         className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-[13px] font-semibold text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-indigo-500 disabled:opacity-50 motion-reduce:transition-none"
       >
         <Plus className="h-4 w-4" aria-hidden /> Start from blank
@@ -409,7 +419,7 @@ export function CreateTemplateFlow(props: CreateTemplateFlowProps) {
         <button
           type="button"
           onClick={() => onDescribeInstead(draft)}
-          disabled={busy}
+          disabled={busy || !sizeOk}
           className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-indigo-200 bg-white px-4 text-[13px] font-semibold text-indigo-600 transition-colors hover:bg-indigo-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-indigo-500 disabled:opacity-50 motion-reduce:transition-none"
         >
           <Sparkles className="h-4 w-4" aria-hidden /> Describe it instead
@@ -498,7 +508,7 @@ export function CreateTemplateFlow(props: CreateTemplateFlowProps) {
                   <button
                     type="button"
                     onClick={() => onPickPreset(t, draft)}
-                    disabled={busy}
+                    disabled={busy || !sizeOk}
                     className="group flex w-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-left transition-shadow hover:border-indigo-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-60 motion-reduce:transition-none"
                   >
                     <span className="relative flex h-[132px] w-full items-center justify-center overflow-hidden border-b border-slate-100 bg-slate-100">

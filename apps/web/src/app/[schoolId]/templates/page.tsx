@@ -4,6 +4,7 @@
 /* eslint-disable jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions, jsx-a11y/label-has-associated-control, jsx-a11y/no-autofocus */
 "use client";
 
+import { CANVAS_SIZE_MAX, CANVAS_SIZE_MIN, clampCanvasSize } from '@/lib/canvas-size';
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import '@/components/widgets/variants-register'; // Boot-time registration for custom themes
@@ -4947,8 +4948,8 @@ function AdaptForLedModal({
   const resolveCanvas = (): { screenWidth: number; screenHeight: number; orientation: 'LANDSCAPE' | 'PORTRAIT' } => {
     if (mode === 'PORTRAIT') return { screenWidth: 1080, screenHeight: 1920, orientation: 'PORTRAIT' };
     if (mode === 'LANDSCAPE') return { screenWidth: 1920, screenHeight: 1080, orientation: 'LANDSCAPE' };
-    const w = Math.max(100, Math.min(15360, Math.round(numW)));
-    const h = Math.max(100, Math.min(15360, Math.round(numH)));
+    const w = clampCanvasSize(numW);
+    const h = clampCanvasSize(numH);
     return {
       screenWidth: w,
       screenHeight: h,
@@ -5020,8 +5021,8 @@ function AdaptForLedModal({
               <div className="flex items-center gap-3">
                 <input
                   type="number"
-                  min={100}
-                  max={15360}
+                  min={CANVAS_SIZE_MIN}
+                  max={CANVAS_SIZE_MAX}
                   value={customW}
                   onChange={(e) => setCustomW(e.target.value)}
                   className="flex-1 px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-300"
@@ -5030,8 +5031,8 @@ function AdaptForLedModal({
                 <span className="text-slate-400 text-xs font-bold">×</span>
                 <input
                   type="number"
-                  min={100}
-                  max={15360}
+                  min={CANVAS_SIZE_MIN}
+                  max={CANVAS_SIZE_MAX}
                   value={customH}
                   onChange={(e) => setCustomH(e.target.value)}
                   className="flex-1 px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-300"
