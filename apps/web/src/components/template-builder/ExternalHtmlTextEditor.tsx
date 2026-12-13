@@ -1129,6 +1129,7 @@ export function ExternalHtmlTextEditor({
                     </button>
                   )}
                   {(!nativeCarousels || !f.key.startsWith("theme.")) && (
+                  // pill-allow: this toggle moved here unchanged when the Properties panel was split (it was that file's one counted entry); it is still owed a shared control.
                   <button
                     type="button"
                     onClick={(e) => { e.stopPropagation(); toggleFieldHidden(f.key); }}
