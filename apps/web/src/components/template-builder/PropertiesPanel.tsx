@@ -232,6 +232,7 @@ import { minZoneSize, minZoneSizePx } from './resize-math';
 import { textWidgetAlignment, textWidgetAlignmentPatch, type TextWidgetAlignment } from '@/components/widgets/text-alignment';
 import dynamic from 'next/dynamic';
 import { registerPendingFieldCommit } from './pending-field-commit';
+import { useHeldTextField } from './held-text-field';
 import { AssetLibraryModal, AssetListPickerField, AssetPickerField, BOARD_TIMEZONES, PhotoPlaybackFields, SettingNumber, SettingSelect, StyleableAreaField, StyleableField, TextAreaField, ToggleField, prettyFieldLabel, prettySectionLabel, prettyTitle, resolveAssetUrl, type FieldStyle, type FieldStyleMap } from './properties-panel-fields';
 export { AssetLibraryModal } from './properties-panel-fields';
 
@@ -9348,6 +9349,8 @@ function SmartLocationField({ value, onChange, helpText }: { value: string; onCh
   const [geolocating, setGeolocating] = useState(false);
   const [geoError, setGeoError] = useState<string | null>(null);
   useEffect(() => { setDraft(value); }, [value]);
+  // Text still being typed here is unsaved work, and a save writes it first.
+  useHeldTextField(draft !== value, () => { if (draft !== value) onChange(draft); });
 
   const useCurrentLocation = () => {
     setGeoError(null);

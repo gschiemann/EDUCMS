@@ -1,7 +1,19 @@
 import { editorChromePx } from '@/components/widgets/editor-chrome';
 
+/** Optional observers of one edit (the builder uses them to count text being
+ *  typed as unsaved work). All are called synchronously. */
+export interface InlineTextEditHooks {
+  /** Once, as the edit starts: commits the text as it stands now (the same
+   *  as Enter), for a save that must not leave typed text behind. */
+  onStart?: (commitNow: () => void) => void;
+  /** After every keystroke / paste that changes the text, with the text. */
+  onInput?: (text: string) => void;
+  /** As the edit ends; `committed` = onCommit ran with a changed value. */
+  onFinish?: (committed: boolean) => void;
+}
+
 /** Shared canvas typing behavior for native widgets and sandboxed directory fields. */
-export function beginInlineTextEdit(target: HTMLElement, onCommit: (value: string) => void, maxLength = Infinity) {
+export function beginInlineTextEdit(target: HTMLElement, onCommit: (value: string) => void, maxLength = Infinity, hooks?: InlineTextEditHooks) {
   if (target.isContentEditable) return;
   const doc = target.ownerDocument;
   const original = target.innerText ?? target.textContent ?? '';
@@ -30,14 +42,19 @@ export function beginInlineTextEdit(target: HTMLElement, onCommit: (value: strin
     target.removeEventListener('paste', paste);
     target.removeEventListener('drop', drop);
     target.removeEventListener('compositionend', compositionEnd);
+    target.removeEventListener('input', input);
     const value = (target.innerText ?? target.textContent ?? '').replace(/\u00a0/g, ' ').slice(0, maxLength);
     target.removeAttribute('contenteditable');
     before.forEach(([name, value, priority]) => value ? target.style.setProperty(name, value, priority) : target.style.removeProperty(name));
     if (pause) pause.style.animationPlayState = paused;
     // Flatten pasted content into text nodes; never carry markup into saved content.
     target.textContent = commit ? value : original;
-    if (commit && value !== original) onCommit(value);
+    const committed = commit && value !== original;
+    if (committed) onCommit(value);
+    hooks?.onFinish?.(committed);
   }
+  function currentText() { return (target.innerText ?? target.textContent ?? '').replace(/\u00a0/g, ' ').slice(0, maxLength); }
+  function input() { if (!finished) hooks?.onInput?.(currentText()); }
   // A Ctrl/Cmd+S pressed while an IME composition is still open: the save
   // waits for compositionend so a half-composed word is never committed.
   let saveAfterComposition: KeyboardEvent | null = null;
@@ -75,7 +92,7 @@ export function beginInlineTextEdit(target: HTMLElement, onCommit: (value: strin
     range.insertNode(node); range.setStartAfter(node); range.collapse(true);
     selection.removeAllRanges(); selection.addRange(range);
   }
-  function paste(event: ClipboardEvent) { event.preventDefault(); insert(event.clipboardData?.getData('text/plain') || ''); }
+  function paste(event: ClipboardEvent) { event.preventDefault(); insert(event.clipboardData?.getData('text/plain') || ''); input(); }
   function drop(event: DragEvent) { event.preventDefault(); }
   function compositionEnd() {
     const pending = saveAfterComposition;
@@ -93,6 +110,8 @@ export function beginInlineTextEdit(target: HTMLElement, onCommit: (value: strin
   target.addEventListener('keydown', key);
   target.addEventListener('paste', paste);
   target.addEventListener('drop', drop);
+  target.addEventListener('input', input);
+  hooks?.onStart?.(() => finish(true));
   target.focus();
   const range = doc.createRange(); range.selectNodeContents(target);
   const selection = doc.defaultView?.getSelection();

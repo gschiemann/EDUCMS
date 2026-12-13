@@ -24,6 +24,7 @@ import { WidgetErrorBoundary } from '@/components/widgets/WidgetErrorBoundary';
 import { buildTextStyleRules, buildFieldOnlyStyleRules, textBoxRadius } from '@/components/widgets/text-style-contract';
 import { appAlert } from '@/components/ui/app-dialog';
 import { useBuilderStore } from './useBuilderStore';
+import { registerPendingFieldCommit } from './pending-field-commit';
 import { assignMediaSource } from './media-source';
 import { cssStringValue } from './css-string-value';
 import { designSizeBodyStyle } from './canvas-scale';
@@ -283,9 +284,28 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
       }));
     } catch { /* CustomEvent unsupported in older runtimes */ }
 
+    // 2026-12-13 (owner-reported) — text being typed is unsaved work from the
+    // first keystroke: the store marks the template unsaved and keeps the
+    // in-progress config for the autosave draft, and a save commits it first
+    // (./pending-field-commit.ts). The commit itself is still the one undo step.
+    let commitNow: (() => void) | null = null;
+    let unregisterPending: (() => void) | null = null;
     beginInlineTextEdit(target, newValue => {
       const patch = setByPath((zone.defaultConfig || {}) as Record<string, any>, fieldKey, newValue);
       onConfigChange(zone.id, patch);
+    }, Infinity, {
+      onStart: (commit) => { commitNow = commit; },
+      onInput: (text) => {
+        // The whole config with the typed text in it (setByPath returns only the patch).
+        const config = (zone.defaultConfig || {}) as Record<string, unknown>;
+        useBuilderStore.getState().noteTextInProgress(zone.id, { ...config, ...setByPath(config, fieldKey, text) });
+        if (!unregisterPending && commitNow) unregisterPending = registerPendingFieldCommit(commitNow);
+      },
+      onFinish: (committed) => {
+        unregisterPending?.();
+        unregisterPending = null;
+        useBuilderStore.getState().endTextInProgress(!committed);
+      },
     });
   };
 

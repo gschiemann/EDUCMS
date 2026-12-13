@@ -66,7 +66,9 @@ async function openBuilder(page: Page) {
   await page.route(`**/templates/${TEMPLATE_ID}`, (route) => okJson(route, TEMPLATE));
   await page.route(`**/templates/${TEMPLATE_ID}/**`, (route) => {
     const req = route.request();
-    if (req.method() === 'PUT' && /\/zones(\?|$)/.test(req.url())) {
+    // The editor's Save is one request (PUT /templates/:id/document, carrying
+    // the layout); the layout-only PUT /zones is the fallback for an older API.
+    if (req.method() === 'PUT' && /\/(zones|document)(\?|$)/.test(req.url())) {
       zonePuts.push((req.postDataJSON() as { zones: SentZone[] }).zones);
       return okJson(route, { ...TEMPLATE, updatedAt: '2026-12-13T00:00:05.000Z' });
     }
