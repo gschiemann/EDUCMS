@@ -9813,7 +9813,8 @@
     "editorAnswerPickRight": "请选择正确答案"
   },
   "builderCanvas": {
-    "groupResizeLocked": "无法调整大小：所选内容中有已锁定的元素。解锁后即可调整整组大小。"
+    "groupResizeLocked": "无法调整大小：所选内容中有已锁定的元素。解锁后即可调整整组大小。",
+    "groupResizeKeys": "方向键从此控点调整所选内容大小（Shift：10%，Alt：0.1%）"
   },
   "builderSave": {
     "notSaved": "您的更改未保存。",

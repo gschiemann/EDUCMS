@@ -9813,7 +9813,8 @@
     "editorAnswerPickRight": "Choose the right answer"
   },
   "builderCanvas": {
-    "groupResizeLocked": "Can't resize: a selected element is locked. Unlock it to resize the group."
+    "groupResizeLocked": "Can't resize: a selected element is locked. Unlock it to resize the group.",
+    "groupResizeKeys": "Arrow keys resize the selection from this handle (Shift: 10 %, Alt: 0.1 %)"
   },
   "builderSave": {
     "notSaved": "Your changes were not saved.",

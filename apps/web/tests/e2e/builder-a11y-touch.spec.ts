@@ -11,6 +11,11 @@
  *      Checked: pixels change on focus, the ring is not the selection ring,
  *      Enter selects the focused zone, Delete acts on the selection, and the
  *      ring's on-screen width is the same at 50 % and 200 % zoom.
+ * Group handles (owner-reported): with two images Shift-selected, Tab walked
+ *      the eight group-resize buttons inside an aria-hidden box (focus on
+ *      controls no screen reader could see). Checked: tabbing on from the last
+ *      selected object, every focused element is exposed by role with a name,
+ *      all eight handles are reached, and arrow keys on a handle resize the group.
  * B27  Touch drag failed on a 1180×820 touch viewport (pointercancel, no
  *      movement; with touch-action: none, pointerup but still no movement).
  *      Chromium: real touch input through CDP (Input.dispatchTouchEvent), the
@@ -291,6 +296,53 @@ test.describe('B26 — keyboard focus ring', () => {
     const at200 = await ringPx();
     expect(at50).toBeGreaterThanOrEqual(2.5);
     expect(Math.abs(at50 - at200)).toBeLessThan(0.5);
+  });
+});
+
+// ── Group resize handles ────────────────────────────────────────────────────
+test.describe('group resize handles — every tab stop is exposed and named', () => {
+  test.setTimeout(240_000);
+
+  test('Tab from the last selected image reaches all eight handles, each exposed by role with a name; arrows resize', async ({ page }) => {
+    await openBuilder(page);
+    const info = canvasZone(page, 'zone-img-info');
+    const deco = canvasZone(page, 'zone-img-deco');
+    await info.click({ position: { x: 6, y: 6 } });
+    await deco.click({ position: { x: 6, y: 6 }, modifiers: ['Shift'] });
+    await expect(page.locator('[data-group-selection-box]')).toBeVisible();
+    await deco.focus();
+    const canvas = page.locator('[data-template-canvas]');
+    const reached: string[] = [];
+    for (let i = 0; i < 14 && reached.filter((l) => l.startsWith('Resize group')).length < 8; i++) {
+      await page.keyboard.press('Tab');
+      const f = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        if (!el || !el.closest('[data-template-canvas]')) return null;
+        const cs = getComputedStyle(el);
+        return { label: el.getAttribute('aria-label') || '', hidden: !!el.closest('[aria-hidden="true"]'), outline: `${cs.outlineStyle} ${cs.outlineWidth} ${cs.outlineColor}` };
+      });
+      if (!f) break; // focus left the canvas
+      // A handle reached by Tab shows its own focus indicator (amber, like the zone ring).
+      if (f.label.startsWith('Resize group')) expect(f.outline, f.label).toBe('solid 3px rgb(245, 158, 11)');
+      expect(f.hidden, `focused "${f.label}" sits inside aria-hidden`).toBe(false);
+      expect(f.label.length).toBeGreaterThan(0);
+      // Role discovery finds the focused element by its name (aria-hidden would hide it).
+      await expect(canvas.getByRole('button', { name: f.label, exact: true }).first()).toBeFocused();
+      reached.push(f.label);
+    }
+    for (const h of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']) expect(reached).toContain(`Resize group ${h}`);
+    // Keyboard resizing from a handle: the right edge moves, the left edge stays.
+    const before = { info: (await info.boundingBox())!, deco: (await deco.boundingBox())! };
+    const se = canvas.getByRole('button', { name: 'Resize group se', exact: true });
+    await se.focus();
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect(se).toBeFocused();
+    const after = { info: (await info.boundingBox())!, deco: (await deco.boundingBox())! };
+    expect(Math.abs(after.info.x - before.info.x)).toBeLessThan(1.5);
+    expect(after.deco.x + after.deco.width).toBeGreaterThan(before.deco.x + before.deco.width + 20);
+    // One undo step puts it back.
+    await page.keyboard.press('Control+z');
+    await expect.poll(async () => Math.abs((await deco.boundingBox())!.width - before.deco.width)).toBeLessThan(1.5);
   });
 });
 

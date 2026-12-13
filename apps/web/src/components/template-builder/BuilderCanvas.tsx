@@ -561,6 +561,8 @@ function mergeInlineConfigPatch(widgetType: string, current: Record<string, unkn
  * specificity-boosted selector (`:not(#\#):not(#\#)::after { border: 0 solid }`)
  * that outranks any plain attribute selector — measured in Chromium.
  *
+ * A focused group-resize handle gets the same amber, as an outline.
+ *
  * Sizes are CSS pixels of the canvas frame, which is sized in real pixels at
  * every zoom (canvas-frame-style.ts), so the ring reads the same at 50 % and
  * 200 %. Editor-only: the player never renders BuilderCanvas.
@@ -579,6 +581,10 @@ export const ZONE_FOCUS_RING_CSS = `
   border-radius: 2px !important;
   pointer-events: none !important;
   z-index: 2147483000 !important;
+}
+[data-template-canvas] [data-group-selection-box] button:focus-visible {
+  outline: 3px solid #f59e0b !important;
+  outline-offset: 2px !important;
 }
 `;
 
@@ -797,6 +803,33 @@ export function BuilderCanvas() {
     beginTransaction();
     setDragState({ mode: 'group-resize', handle, startX: e.clientX, startY: e.clientY, box, origs });
   }, [zones, selectedIds, beginTransaction, captureGesture, meta.screenWidth, meta.screenHeight]);
+
+  // Owner-reported bug (2026-12-12): the group handles were focusable buttons
+  // inside an aria-hidden box — Tab landed on controls a screen reader could
+  // not see. They are real controls now: arrow keys resize the group from the
+  // focused handle (1 %, Shift 10 %, Alt 0.1 %), one undo step per press,
+  // with the same edge rule and 3 % floor as the pointer path above. The press
+  // is claimed so the shell's arrow-key nudge does not also move the group.
+  const onGroupResizeKeyDown = useCallback((e: React.KeyboardEvent, handle: ResizeHandle) => {
+    const dir = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[e.key];
+    if (!dir) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const st = useBuilderStore.getState();
+    const selected = st.zones.filter((z) => st.selectedIds.includes(z.id));
+    if (selected.length < 2 || selected.some((z) => z.locked)) return;
+    const step = e.shiftKey ? 10 : e.altKey ? 0.1 : 1;
+    const box = boundingBoxOf(selected, { width: meta.screenWidth, height: meta.screenHeight });
+    const dx = dir[0] * step, dy = dir[1] * step;
+    let { x, y, width, height } = box;
+    if (handle.includes('e')) width = Math.max(3, box.width + dx);
+    if (handle.includes('s')) height = Math.max(3, box.height + dy);
+    if (handle.includes('w')) { const d = Math.min(dx, box.width - 3); x += d; width -= d; }
+    if (handle.includes('n')) { const d = Math.min(dy, box.height - 3); y += d; height -= d; }
+    if (x === box.x && y === box.y && width === box.width && height === box.height) return;
+    const next: Rect = { x, y, width, height };
+    updateZones(selected.map((z) => z.id), (z) => scaleZoneInBox(z, box, next), true);
+  }, [meta.screenWidth, meta.screenHeight, updateZones]);
 
   const onZoneSelect = useCallback((e: React.MouseEvent, zoneId: string) => {
     const additive = e.shiftKey || e.metaKey || e.ctrlKey;
@@ -1369,7 +1402,6 @@ export function BuilderCanvas() {
               <>
               {lockedNote}
               <div
-                aria-hidden
                 data-group-selection-box="true"
                 className="absolute pointer-events-none"
                 style={{
@@ -1387,9 +1419,12 @@ export function BuilderCanvas() {
                     key={h}
                     type="button"
                     aria-label={`Resize group ${h}`}
+                    title={tCanvas('groupResizeKeys')}
+                    aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight"
                     className="absolute w-3 h-3 rounded-sm bg-white border-2 border-indigo-500 shadow-sm hover:scale-125 transition-transform pointer-events-auto"
                     style={HANDLE_POS[h]}
                     onPointerDown={(e) => onGroupResizePointerDown(e, h)}
+                    onKeyDown={(e) => onGroupResizeKeyDown(e, h)}
                   />
                 ))}
               </div>
