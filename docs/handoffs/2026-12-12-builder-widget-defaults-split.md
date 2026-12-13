@@ -70,3 +70,83 @@ So the widget is now on demand in the builder, but the bundle still holds two on
 - That chunk-level duplication across loader contexts existed for these widgets before this change. No before build was run, so before/after per-chunk composition is not compared.
 - On-glass behaviour on players: there is no rendering, CSS or JSX change, and only constants moved, but no device was run.
 - CI.
+
+---
+
+# Part 2 (2026-12-13): PropertiesPanel carve, behind `next/dynamic`
+
+Merged `origin/master` (f234cadbb) first, then carved. The largest gzipped chunk was PropertiesPanel's own chunk, and that file alone set it. So any edit to it failed the required bundle check.
+
+## What moved
+
+Every move is a whole top-level declaration, text unchanged, plus an `export` keyword where another module needs the name.
+- **Proof the moves are complete:** every line removed from PropertiesPanel was found in the new files. 5,086 lines removed, 0 missing.
+- **Mount lines:** each lazy editor keeps its name in PropertiesPanel as `const X = dynamic(() => import('./X').then(m => ({ default: m.X })), { ssr: false, loading: () => null })`, written where the function was. So `ContentFields` is not edited at all.
+- **Merge-friendly diff:** PropertiesPanel's diff is 17 added lines (imports, re-exports, mounts) and pure deletions.
+  - Under git's histogram/patience diff it reads cleanly. The default myers display realigns the hunks confusingly. merge-ort uses histogram.
+  - The TOUCH_MENU `ListItemsEditor` fields array inside `ContentFields` was not moved. Only the `ListItemsEditor` definition moved, re-exported under the same name.
+
+**Lazy leaves (each its own module, loaded on demand):**
+
+| Module | Moved declarations | Chunk |
+|---|---|---|
+| `ExternalHtmlTextEditor.tsx` | the editor + KioskActionRow, RepeatCountField, QrUrlField, SettingCheck, PosItemBindField/Controls, the board-key constants | `2lu8hzt5__ona.js` 35,162 B / 10,891 gzip-9 |
+| `AssetLibraryModal.tsx` | AssetLibraryModal + TabButton. The `AssetLibraryModal` name exported from PropertiesPanel and from `properties-panel-fields` is now the dynamic wrapper. BuilderShell and MediaInsertPicker are unchanged. | |
+| `WeekMenuEditor.tsx` | WeekMenuEditor + LunchEmojiPicker + cafe types | `1ubjk3wa87bwj.js` 7,836 B / 2,744 |
+| `MenuMatchReport.tsx` | | `224xftl-s6ry2.js` 5,514 B / 2,450 |
+| `PosDriverPicker.tsx` | | |
+| `HolidayPanelExtras.tsx` | | |
+| `SportsVenueEditor.tsx` | | |
+| `ContentFieldEditors.tsx` | CustomColumnPicker, HolidayMediaFields, IconPickerField, PhotosArrayField, StreamingChannelPickerField, MenuCardsField, PosCategoryPickerField, WeatherOverrideAdvanced | `221su36lcrj0p.js` 16,503 B / 5,240 |
+| `ScheduleTimeEditors.tsx` | BellScheduleEditor, BusinessHoursField, PeriodsEditor | `08sg_3wr1qvir.js` 8,253 B / 2,138 |
+
+**Light shared modules (static, imported by PropertiesPanel and by the lazy leaves; they never import PropertiesPanel):**
+- `properties-panel-fields.tsx`: label helpers, StyleableField/AreaField, Setting*, TextAreaField, ToggleField, AssetPickerField, AssetListPickerField, PhotoPlaybackFields, VideoThumb, resolveAssetUrl, and the AssetLibraryModal dynamic wrapper. Chunk `1_5r4irgrs_la.js` 38,943 B / 11,975.
+- `properties-panel-list-fields.tsx`: GameBindField, SourcedField, parseTypedNumber, ColorField, ListItemsEditor, StringListEditor, re-exported from PropertiesPanel. Chunk `1-jk7h1zj35vx.js` 37,981 B / 10,462.
+- `panel-time-field.tsx`: PanelTimeField, useCoarsePointer.
+
+**Kept in PropertiesPanel because a Jest test renders them synchronously and the test was not changed:** MainScoreboardFields, ScheduleRowsField, DayHoursField, YouAreHereField. TemplateProperties and TapActionEditor were not moved because they render on every selection or with no selection; loading them on demand would flash the panel.
+
+**Leaf proof:** a script (kept out of the repo) computed each piece's transitive top-level dependencies inside PropertiesPanel. It refused any move where a lazy module would need something still in PropertiesPanel. Shared dependencies went to the light modules.
+
+**Loading state:** every `loading` is `null`. What the operator sees on a slow connection:
+- **Modal:** nothing until the chunk arrives, then the modal, the same as it opens today. The first open per session waits for the chunk; after that it is cached.
+- **External-HTML editor:** before its board fetch it rendered an empty `space-y-3` box, so `null` matches.
+- **Per-widget editors:** the section appears when its chunk lands, on the first selection of that widget type only.
+
+Nothing is prefetched.
+
+## Numbers
+
+All builds were `pnpm --filter web build`; the bundle numbers come from `node apps/web/tools/check-bundle-budget.cjs` (gzip level 9), and the chunk bytes are from the same files.
+
+| | Before carve (part 1 build) | After carve (merged master) |
+|---|---|---|
+| Largest chunk by gzip | `34_nc98onc4l8.js` (PropertiesPanel) 878,264 raw / **210,649** gzip-9 | `2f2e5jf1s24dr.js` (a shared all-routes chunk, not the builder) 793,188 / **179,600** |
+| PropertiesPanel's chunk | the one above | `37udydw6xinnc.js` 737,850 / **174,993** |
+| Total | 21,070,465 (old master) | 21,271,726 (2,222 chunks) |
+
+The budget tool's line: `Bundle budget: 2222 chunks, total 20.29 MB, largest 0.76 MB (2f2e5jf1s24dr.js), largest gzipped 175 KB (2f2e5jf1s24dr.js).` / `OK`.
+- **Largest chunk:** down 31,049 B gzip. Headroom to the 211,807 ceiling is now 32,207 B.
+- **PropertiesPanel's own chunk:** down 35,656 B gzip. It can grow 36,814 B before it hits the ceiling.
+- **Floor:** the largest chunk can't go lower without touching the shared chunk `2f2e5jf1s24dr.js`, which is out of scope.
+- **Mid-way build (after the first six moves only):** PropertiesPanel's chunk was 187,014 gzip-9 and the total 21,190,719. The later moves bought the last ~12 KB gzip.
+- **Cost in total bytes:** about +81 KB. New chunk boundaries duplicate small modules (lucide icons, the colour picker) across chunks.
+- **Total headroom is now 49,274 B** under 21,321,000. That is the tighter ceiling now; watch it.
+
+## Checks
+
+- **`tsc --noEmit -p apps/web`:** clean.
+- **Jest `src/components/template-builder` (`--maxWorkers=2`):** 108/108 suites, 1,017/1,017 tests.
+  - The two AssetLibraryModal suites now import the modal from `../AssetLibraryModal` rather than `../PropertiesPanel`. This follows how the BrandKitPanel suites test BuilderShell's dynamic panel; no assertion changed.
+- **ESLint:** errors across PropertiesPanel and the new files are 127, the same as HEAD. Warnings went from 20 to 83, almost all unused imports left in PropertiesPanel on purpose so the diff stays block moves. A follow-up can prune them once the parallel PropertiesPanel branches land.
+- **`check-i18n-parity`:** OK. **`check-scene-css`:** OK.
+- **Browser** (dev server, one project at a time, `--workers=1`):
+  - **Board text editor:** `ai-board-builder-edit.spec.ts`, Chromium 2/2, WebKit 2/2.
+  - **Media library modal:** `builder-media-editing.spec.ts -g "media starts at the top"` opens and closes the library. Chromium 1/1, WebKit 1/1.
+  - **Moved widget editor:** new `builder-lazy-widget-editor.spec.ts` covers the cafeteria WeekMenuEditor: loads the saved item, renames it, adds an item, opens the emoji picker. Chromium 1/1 (its first run failed on a spec selector, fixed to match by placeholder), WebKit 1/1.
+
+## Not run
+
+- The full cross-browser suite.
+- CI.
