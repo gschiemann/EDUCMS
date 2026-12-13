@@ -21,7 +21,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { AssetLibraryModal, measureZoneFontSize } from './PropertiesPanel';
+import { measureZoneFontSize } from './PropertiesPanel';
 import { DndContext, DragOverlay, DragEndEvent, pointerWithin, PointerSensor, KeyboardSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { getZoneColor, MIN_ZONE_SIZE } from './constants';
 import { pastedZoneGeometry } from './zone-geometry';
@@ -48,6 +48,7 @@ import { CanvasContextMenu } from './CanvasContextMenu';
 import { VariantPicker } from './VariantPicker';
 import { MediaInsertPicker } from './MediaInsertPicker';
 import { openMediaPicker } from './media-sizing';
+import { carouselFitPatch, resolveCarouselFit } from '../widgets/carousel-fit';
 import { BoardMediaControls, MediaQuickControls, RotationControls } from './SelectionControls';
 // App Library (Phase 1, 2026-06-30) — curated "Apps" tab. Each app is a
 // thin config-form wrapper that produces a standard zone config for a
@@ -2264,7 +2265,6 @@ function BuilderBottomBar() {
 
   const [urlOpen,      setUrlOpen]      = useState(false);
   const [dateOpen,     setDateOpen]     = useState(false);
-  const [assetOpen,    setAssetOpen]    = useState(false);
   // 2026-12-11 — with a widget selected, zoom / grid / snap / guides sit
   // behind one "View" button so the bar stays ONE row at 1440 px
   // (with a Text widget selected it wrapped to two). Nothing selected: inline.
@@ -2285,16 +2285,16 @@ function BuilderBottomBar() {
 
   // Close all popovers on Escape
   useEffect(() => {
-    if (!urlOpen && !dateOpen && !assetOpen && !viewOpen && !arrangeOpen && !textOpen) return;
+    if (!urlOpen && !dateOpen && !viewOpen && !arrangeOpen && !textOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setUrlOpen(false); setViewOpen(false); setArrangeOpen(false); setTextOpen(false);
-        setDateOpen(false); setAssetOpen(false);
+        setDateOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [urlOpen, dateOpen, assetOpen, viewOpen, arrangeOpen, textOpen]);
+  }, [urlOpen, dateOpen, viewOpen, arrangeOpen, textOpen]);
 
   // 2026-06-01 — operator: "none of the fields are editable." Every
   // EXTERNAL_HTML signage / menu board is a single full-bleed "Scene" zone,
@@ -2964,6 +2964,14 @@ function BuilderBottomBar() {
           {/* IMAGE / IMAGE_CAROUSEL / LOGO */}
           {activeMediaField && <BoardMediaControls zone={selectedZone} field={activeMediaField} />}
           {isPlainMedia && <MediaQuickControls key={selectedZone.id} zone={selectedZone} />}
+          {/* IMAGE_CAROUSEL (IMAGE and LOGO are plain media, above).
+              Owner-reported bugs: Replace wrote `assetUrl`, which the carousel
+              never plays, and opened its chooser inside this transformed bar
+              (below the screen); Fit wrote `objectFit`/`fit`, which nothing
+              drew. Replace now asks the shell's viewport-level picker to swap
+              one photo of the list (carousel-photos.ts); Fit reads and writes
+              `fitMode` through the reader every renderer and Properties use
+              (widgets/carousel-fit.ts). */}
           {isImage && !isPlainMedia && (
             <>
               <div className="relative">
@@ -2971,21 +2979,23 @@ function BuilderBottomBar() {
                   type="button"
                   aria-label="Replace image"
                   title="Replace image"
-                  onClick={(e) => { e.stopPropagation(); setAssetOpen((v) => !v); setUrlOpen(false); setDateOpen(false); }}
+                  onClick={(e) => { e.stopPropagation(); setUrlOpen(false); setDateOpen(false); openMediaPicker({ kind: 'image', zoneId: selectedZone!.id, carouselPhoto: 'ask' }); }}
                   className="w-8 h-8 rounded-md flex items-center justify-center transition-colors text-slate-600 hover:bg-slate-100"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                 </button>
               </div>
-              {smallBtn(
-                `Fit: ${cfg.objectFit || cfg.fit || 'cover'} (click to cycle)`,
-                () => {
-                  const cur = cfg.objectFit || cfg.fit || 'cover';
-                  const next = cur === 'cover' ? 'contain' : cur === 'contain' ? 'fill' : 'cover';
-                  setCfg({ objectFit: next, fit: next });
-                },
-                <Maximize2 className="w-3.5 h-3.5" />,
-              )}
+              {(() => {
+                const curFit = resolveCarouselFit(cfg);
+                // Properties offers cover and contain; the bar toggles the
+                // same two (a legacy 'fill' board reports itself and leaves on
+                // the next click).
+                return smallBtn(
+                  `Fit: ${curFit} (click to cycle)`,
+                  () => setCfg(carouselFitPatch(curFit === 'cover' ? 'contain' : 'cover')),
+                  <Maximize2 className="w-3.5 h-3.5" />,
+                );
+              })()}
               <div className="w-px h-5 bg-slate-200 mx-0.5" />
             </>
           )}
@@ -3047,7 +3057,7 @@ function BuilderBottomBar() {
                   type="button"
                   aria-label="Set target date"
                   title="Set target date"
-                  onClick={(e) => { e.stopPropagation(); setDateOpen((v) => !v); setUrlOpen(false); setAssetOpen(false); }}
+                  onClick={(e) => { e.stopPropagation(); setDateOpen((v) => !v); setUrlOpen(false); }}
                   className="w-8 h-8 rounded-md flex items-center justify-center transition-colors text-slate-600 hover:bg-slate-100"
                 >
                   <Calendar className="w-3.5 h-3.5" />
@@ -3093,7 +3103,7 @@ function BuilderBottomBar() {
                   type="button"
                   aria-label="Edit URL"
                   title="Edit URL"
-                  onClick={(e) => { e.stopPropagation(); setUrlOpen((v) => !v); setDateOpen(false); setAssetOpen(false); }}
+                  onClick={(e) => { e.stopPropagation(); setUrlOpen((v) => !v); setDateOpen(false); }}
                   className="w-8 h-8 rounded-md flex items-center justify-center transition-colors text-slate-600 hover:bg-slate-100"
                 >
                   <Globe className="w-3.5 h-3.5" />
@@ -3171,7 +3181,7 @@ function BuilderBottomBar() {
           an image stays on the bar: it is content, not a view setting. */}
       {selectedZone ? (
         <div className="relative">
-          {groupBtn(viewOpen, tB('viewOptions'), () => { setViewOpen((v) => !v); setArrangeOpen(false); setTextOpen(false); setUrlOpen(false); setDateOpen(false); setAssetOpen(false); }, <Settings2 className="w-4 h-4" />)}
+          {groupBtn(viewOpen, tB('viewOptions'), () => { setViewOpen((v) => !v); setArrangeOpen(false); setTextOpen(false); setUrlOpen(false); setDateOpen(false); }, <Settings2 className="w-4 h-4" />)}
           {viewOpen && (
             <div
               role="group"
@@ -3194,18 +3204,6 @@ function BuilderBottomBar() {
           this button now adds a picture through the SAME media picker the
           Image tile uses (library or upload), sized to the picture. */}
       {groupBtn(false, tB('addImage'), () => openMediaPicker({ kind: 'image' }), <ImageIcon className="w-4 h-4" />)}
-
-      {/* Asset picker modal — outside bar stacking context */}
-      {assetOpen && selectedZone && (
-        <AssetLibraryModal
-          kind="image"
-          onPick={(url) => {
-            setCfg({ assetUrl: url, imageUrl: undefined });
-            setAssetOpen(false);
-          }}
-          onClose={() => setAssetOpen(false)}
-        />
-      )}
     </div>
   );
 }

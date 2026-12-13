@@ -6706,7 +6706,13 @@
     "addImage": "Agregar una imagen",
     "viewOptions": "Vista y zoom",
     "arrangeOptions": "Girar, ordenar y eliminar",
-    "textOptions": "Colores de marca, interlineado y restablecer"
+    "textOptions": "Colores de marca, interlineado y restablecer",
+    "carouselReplace": {
+      "title": "¿Qué foto quiere reemplazar?",
+      "hint": "Elija la foto y luego el archivo nuevo.",
+      "photo": "Foto {n} de {total}",
+      "cancel": "Cancelar"
+    }
   },
   "uploadFormats": {
     "thisFile": "Este archivo",
