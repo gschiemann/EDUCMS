@@ -2455,8 +2455,14 @@ export function useRestoreTemplateVersion(opts: { suppressGlobalError?: boolean 
   const qc = useQueryClient();
   return useMutation({
     meta: opts.suppressGlobalError ? { suppressGlobalError: true } : undefined,
-    mutationFn: ({ id, versionId, expectedUpdatedAt }: { id: string; versionId: string; expectedUpdatedAt?: string | null }) =>
-      apiFetch(`/templates/${id}/versions/${versionId}/restore`, { method: 'POST', body: JSON.stringify({ expectedUpdatedAt }) }),
+    // `asCopy` (2026-12-12, owner-reported bug): restore the version as a NEW
+    // template and leave this one untouched — offered when a plain restore is
+    // refused with TEMPLATE_VERSION_PAGES_MISSING (a version saved before
+    // versions kept their pages, whose widgets or links need a deleted page).
+    mutationFn: ({ id, versionId, expectedUpdatedAt, asCopy }: { id: string; versionId: string; expectedUpdatedAt?: string | null; asCopy?: boolean }) =>
+      asCopy
+        ? apiFetch(`/templates/${id}/versions/${versionId}/restore-copy`, { method: 'POST', body: '{}' })
+        : apiFetch(`/templates/${id}/versions/${versionId}/restore`, { method: 'POST', body: JSON.stringify({ expectedUpdatedAt }) }),
     onSuccess: (_, vars) => {
       qc.invalidateQueries({ queryKey: ['templates', vars.id] });
       qc.invalidateQueries({ queryKey: ['templates', vars.id, 'versions'] });
@@ -3035,13 +3041,30 @@ export function useUpdateScene(templateId: string) {
 
 export function useDeleteScene(templateId: string) {
   const qc = useQueryClient();
-  return useMutation<{ success: boolean }, Error, string>({
-    mutationFn: (sceneId) =>
+  return useMutation<
+    { ok?: boolean; success?: boolean; updatedAt?: string },
+    Error,
+    string | { sceneId: string; expectZones: number; expectedUpdatedAt?: string | null }
+  >({
+    // usePages answers every failure itself (a refused count is not an outage).
+    meta: { suppressGlobalError: true },
+    mutationFn: (vars) => {
+      const sceneId = typeof vars === 'string' ? vars : vars.sceneId;
       // `zones=delete` (2026-12-02): a deleted page takes its widgets with
-      // it instead of piling them onto the start page.
-      apiFetch<{ success: boolean }>(`/templates/${templateId}/scenes/${sceneId}?zones=delete`, {
+      // it instead of piling them onto the start page. `expectZones`
+      // (2026-12-12): how many widgets the operator was told it holds — the
+      // server deletes only when that is what it stores. `expectedUpdatedAt`
+      // (2026-12-12): the template revision the editor holds; the delete is a
+      // design revision, refused (TEMPLATE_STALE) when someone saved since,
+      // and it answers with the new revision for the editor to adopt.
+      const expect = typeof vars === 'string' ? '' : `&expectZones=${vars.expectZones}`;
+      const rev = typeof vars !== 'string' && vars.expectedUpdatedAt
+        ? `&expectedUpdatedAt=${encodeURIComponent(vars.expectedUpdatedAt)}`
+        : '';
+      return apiFetch<{ ok?: boolean; success?: boolean; updatedAt?: string }>(`/templates/${templateId}/scenes/${sceneId}?zones=delete${expect}${rev}`, {
         method: 'DELETE',
-      }),
+      });
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['templates', templateId] });
     },

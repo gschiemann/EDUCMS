@@ -148,6 +148,12 @@ export function usePages() {
     const page = (st.scenes || []).find((s) => s.id === sceneId);
     if (!page) return;
     if (page.id === startPage(st.scenes || [])?.id) { setError(t('cantDeleteStart')); return; }
+    // 2026-12-12 (owner-reported bug) — the dialog below counts the editor's
+    // copy of the page, but the delete acts on what is SAVED. With an unsaved
+    // "move to Shared" the dialog said "This page is empty" and the saved
+    // widget was destroyed. So: save first, and the server is sent the count
+    // the operator confirmed (it refuses a different one).
+    if (st.isDirty) { setError(t('deleteSaveFirst')); return; }
     const count = zonesOnPage(st.zones, sceneId).length;
     // 2026-12-02 — say what is lost, and which buttons stop working. The
     // widgets used to MOVE onto the start page (five of them piled on Home)
@@ -177,12 +183,27 @@ export function usePages() {
     });
     if (!ok) return;
     try {
-      await deleteScene.mutateAsync(sceneId);
+      const res = await deleteScene.mutateAsync({ sceneId, expectZones: count, expectedUpdatedAt: st.serverUpdatedAt });
       // Same change the API just made, before the refetch lands — otherwise
       // the store's own reconciliation would re-home the widgets instead.
-      useBuilderStore.getState().removePage(sceneId);
-    } catch {
-      setError(t('errDelete'));
+      const store = useBuilderStore.getState();
+      store.removePage(sceneId);
+      // 2026-12-12 (owner-reported bug) — the delete is a design revision.
+      // The editor held the revision it was based on (the server checked) and
+      // has nothing unsaved (checked above), so it adopts the new one: its own
+      // next Save must not be refused as "someone else changed this".
+      if (typeof res?.updatedAt === 'string') store.setServerUpdatedAt(res.updatedAt);
+    } catch (err) {
+      const e = err as { code?: string; body?: { code?: string; storedZoneCount?: unknown } } | null;
+      const stored = e?.body?.storedZoneCount;
+      const code = e?.code ?? e?.body?.code;
+      if (code === 'TEMPLATE_SCENE_DELETE_COUNT_MISMATCH' && typeof stored === 'number') {
+        setError(t('deleteCountChanged', { count: stored }));
+      } else if (code === 'TEMPLATE_STALE') {
+        setError(t('deleteStale'));
+      } else {
+        setError(t('errDelete'));
+      }
     }
   }, [deleteScene, t, tTouch]);
 

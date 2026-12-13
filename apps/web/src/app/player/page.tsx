@@ -453,6 +453,7 @@ import {
 import { derivePosterCanvas, isPosterClassUserAgent, offersLedResize } from './posterCanvas';
 import { zoneBackgroundFillsBox } from '@/components/widgets/zone-background';
 import { StillThereNotice, TOUCH_NOTICE_SIZES, alertTakesScreen, useEndVisitOnAlert } from './touchVisitNotices';
+import { PAGE_ROTATION_MS, nextRotationPage, reconcilePageNav, reconcileRequestedPage, resolveActivePage, rotationKey } from './pageRotation';
 import { EMPTY_PAGE_NAV, PREVIOUS_PAGE, analyticsTargetFor, navigatePage, startPage, pointerDownHidesStillThere, resetPageNav, stillThereLeadMs, tapTargetForZone, type PageNav } from './touchPageHistory';
 // Display-capability self-report (2026-08-13). The last mile that makes the
 // fleet self-describing: without it the native probe is reachable only over
@@ -12271,38 +12272,30 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   }, [touchBoardId]);
 
   // Wave 2a (2026-06-27) — PASSIVE multi-scene auto-advance. A NON-touch
-  // template with >1 scene (an AI-generated "set" / lobby loop) plays itself:
-  // walk currentSceneId through the scenes on a timer so each board shows in
-  // turn. Touch templates are untouched (they advance on tap); single-scene
-  // signage is untouched (effect no-ops). Taurus-safe (setInterval only).
+  // template with more than one POPULATED page plays itself: walk
+  // currentSceneId through those pages on a timer (pageRotation.ts). Touch
+  // templates advance on tap; a board with fewer than two populated pages
+  // needs no timer (the renderer picks the populated one itself). The key is
+  // re-derived from the CURRENT content on every render, so a revision that
+  // adds, removes or reorders pages under the same template id re-arms the
+  // timer at once (owner-reported bug, 2026-12-12), and a revision that only
+  // edits a page keeps the running timer. A local timer only: no network, and
+  // it does not take part in playlist sync. Taurus-safe (setInterval only).
+  const rotationScenes: any[] | undefined = (playlist?.template as any)?.scenes;
+  const rotationZones: any[] | undefined = (playlist?.template as any)?.zones;
+  const pageRotationKey = rotationKey(rotationScenes, rotationZones, isTouchTemplate);
   useEffect(() => {
-    if (isTouchTemplate) return;
-    const tpl: any = playlist?.template;
-    const scenes: any[] = Array.isArray(tpl?.scenes) ? tpl.scenes : [];
-    if (scenes.length < 2) return;
-    // Only cycle scenes that actually HAVE zones — a truncated set can leave a
-    // trailing scene with zero zones; never auto-advance onto a blank board
-    // (beta-QA P1). A zone with no sceneId belongs to the default scene.
-    const allZones: any[] = Array.isArray(tpl?.zones) ? tpl.zones : [];
-    const ordered = [...scenes]
-      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
-      .filter((s) =>
-        allZones.some((z: any) => z.sceneId === s.id || (!!s.isDefault && !z.sceneId)),
-      );
-    if (ordered.length < 2) return;
-    const perSceneMs = 8000;
-    // Start from the current/default scene, then cycle.
-    const startId =
-      currentSceneId || ordered.find((s) => s.isDefault)?.id || ordered[0]?.id || null;
-    let idx = Math.max(0, ordered.findIndex((s) => s.id === startId));
-    setCurrentSceneId(ordered[idx]?.id ?? null);
+    if (!pageRotationKey) return;
+    // The same key means the same start page and the same ordered populated
+    // pages, so these captured lists give the same next page as the latest.
+    const pages = rotationScenes;
+    const zones = rotationZones;
     const timer = setInterval(() => {
-      idx = (idx + 1) % ordered.length;
-      setCurrentSceneId(ordered[idx]?.id ?? null);
-    }, perSceneMs);
+      setCurrentSceneId((prev) => nextRotationPage({ pages, zones, requested: prev, isTouch: false }) ?? prev);
+    }, PAGE_ROTATION_MS);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isTouchTemplate, playlist?.template?.id]);
+  }, [pageRotationKey]);
 
   // ── Kiosk (EXTERNAL_HTML) wired-button actions ───────────────────
   // The Touch Kiosks pack runs inside a sandboxed null-origin iframe, so
@@ -12372,6 +12365,17 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     pageNavRef.current = resetPageNav();
     unknownPageLoggedRef.current.clear();
   }, [playlist?.template?.id]);
+
+  // Every content revision, not only a new template id (owner-reported bug,
+  // 2026-12-12): a page the revision removed is no longer the visitor's page
+  // or in their Back history; a page that still exists keeps the visit.
+  const pageIdsKey = Array.isArray(rotationScenes) ? rotationScenes.map((sc: any) => sc?.id ?? '').join('|') : '';
+  useEffect(() => {
+    const scenes = rotationScenes;
+    pageNavRef.current = reconcilePageNav(pageNavRef.current, scenes);
+    setCurrentSceneId((prev) => reconcileRequestedPage(prev, scenes));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageIdsKey]);
 
   // Phase D5 — touch analytics shipping.
   //
@@ -14380,10 +14384,16 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     // The one start-page rule (touchPageHistory.ts startPage), the same the
     // page walk uses for Back.
     const defaultScene = startPage(tplScenes);
-    const activeSceneId = currentSceneId || defaultScene?.id || null;
+    // The page on the glass is derived from the CURRENT content every render
+    // (pageRotation.ts): a stale or deleted page id, or an empty start page
+    // on a Touch-off board, never blanks the screen while a page has content.
+    const activeSceneId = resolveActivePage({ pages: tplScenes, zones: allZones, requested: currentSceneId, isTouch: isTouchTemplate });
     const zones = activeSceneId
       ? allZones.filter((z: any) => !z.sceneId || z.sceneId === activeSceneId)
       : allZones;
+    // Shared zones (a footer) are on every page; they do not make a page
+    // worth showing, so they never hide the empty-page notice below.
+    const activePageHasOwnZones = !!activeSceneId && allZones.some((z: any) => z.sceneId === activeSceneId);
 
     // v1.0.16 — auto-promote interactive UX when the template
     // contains a WEBPAGE zone. Operator (2026-04-27): "when i push a
@@ -14818,7 +14828,8 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
             cross-template "Nothing to show here" fallback only lives in
             TouchNavOverlay, which doesn't cover in-template scene switches.
 
-            Trigger: interactive context + the active scene has no zones +
+            Trigger: interactive context + the active scene has no zones of
+            its own (a shared footer does not count, 2026-12-12) +
             we've navigated AWAY from the home/default scene (so there's
             somewhere to go back TO). We never show this for a legacy
             single-scene template that's simply empty on the home scene —
@@ -14826,7 +14837,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
 
             Taurus-safe: longhand top/right/bottom/left (no `inset`), no
             flex `gap` (margins instead), per apps/web/CLAUDE.md rule 10. */}
-        {isInteractive && zones.length === 0 && activeSceneId && defaultScene?.id && activeSceneId !== defaultScene.id && (
+        {isInteractive && !activePageHasOwnZones && activeSceneId && defaultScene?.id && activeSceneId !== defaultScene.id && (
           // 2026-12-11 — the message sits on its own dark card, so it reads on
           // any template background (it was white text straight on the
           // template's colour: invisible on a white board). Back opens the page

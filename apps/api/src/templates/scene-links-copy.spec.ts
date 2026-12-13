@@ -178,19 +178,19 @@ describe('export → import', () => {
     const exporter: any = await controllerWith({ template: { findFirst: jest.fn().mockResolvedValue(kiosk) } });
     const envelope = await exporter.exportTemplate(req, 'tpl-1');
 
-    let stored: Array<{ id: string; sortOrder: number; defaultConfig: string | null }> = [];
+    // 2026-12-12 — the import is ONE nested create (template, pages, zones):
+    // the page ids are chosen before anything is written.
     const client: any = {
       template: {
         create: jest.fn().mockImplementation(async ({ data }: any) => {
-          stored = data.zones.create.map((z: any, i: number) => ({ id: `nz-${i}`, sortOrder: z.sortOrder, defaultConfig: z.defaultConfig }));
-          return { id: 'tpl-new', ...data, zones: stored };
+          const onPages = (data.scenes?.create ?? []).flatMap((sc: any) => sc.zones.create);
+          return { ...data, zones: [...data.zones.create, ...onPages], scenes: data.scenes?.create ?? [] };
         }),
       },
       tenantBranding: { findUnique: jest.fn().mockResolvedValue(null) },
-      // The page ids are chosen before the zones are written (see below).
-      templateScene: { create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: data.id })) },
+      templateScene: { create: jest.fn() },
       templateZone: {
-        findMany: jest.fn().mockImplementation(async () => stored),
+        findMany: jest.fn().mockResolvedValue([]),
         update: jest.fn().mockResolvedValue({}),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
@@ -202,16 +202,22 @@ describe('export → import', () => {
     // The configs are remapped BEFORE the zones are written: the create
     // itself carries the new page ids, so no moment exists where a page name
     // sits where an id belongs, and no follow-up config write is needed.
-    const pageId = new Map<string, string>(client.templateScene.create.mock.calls.map((c: any) => [c[0].data.name, c[0].data.id]));
+    const data = client.template.create.mock.calls[0][0].data;
+    const pageId = new Map<string, string>(data.scenes.create.map((sc: any) => [sc.name, sc.id]));
     expect(Array.from(pageId.keys())).toEqual(['Home', 'Pediatrics', 'Cardiology']);
-    for (const c of client.templateScene.create.mock.calls) expect(c[0].data.templateId).toBe('tpl-new');
+    expect(client.templateScene.create).not.toHaveBeenCalled();
+    for (const sc of data.scenes.create) for (const z of sc.zones.create) expect(z.templateId).toBe(data.id);
     const peds = pageId.get('Pediatrics');
     const cardio = pageId.get('Cardiology');
     expect(peds).toMatch(/^[0-9a-f-]{36}$/);
-    const createdZones = client.template.create.mock.calls[0][0].data.zones.create.map((z: any) => JSON.parse(z.defaultConfig));
+    const allZones = [...data.zones.create, ...data.scenes.create.flatMap((sc: any) => sc.zones.create)]
+      .sort((a: any, b: any) => a.sortOrder - b.sortOrder);
+    const createdZones = allZones.map((z: any) => JSON.parse(z.defaultConfig));
     expect(createdZones[0].entries.map((e: any) => e.goToPage)).toEqual([peds, cardio, '']);
     expect(createdZones[1].pins.map((p: any) => p.goToPage)).toEqual([peds, undefined, undefined]);
     expect(createdZones[2].buttons).toEqual([{ label: 'Peds', goToPage: peds }, { label: 'Old', action: { type: 'goto-scene', target: cardio } }]);
+    // Each zone on its own page.
+    expect(data.scenes.create.find((sc: any) => sc.name === 'Pediatrics').zones.create.map((z: any) => z.name)).toEqual(['menu']);
     const configWrites = [...client.templateZone.update.mock.calls, ...client.templateZone.updateMany.mock.calls]
       .map((call: any) => call[0]).filter((a: any) => 'defaultConfig' in a.data);
     expect(configWrites).toEqual([]);
@@ -228,7 +234,11 @@ describe('export → import', () => {
   it('an older file (links by id) imports with those links cleared, never pointing at another board', async () => {
     const client: any = {
       template: {
-        create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'tpl-new', ...data, zones: data.zones.create })),
+        create: jest.fn().mockImplementation(async ({ data }: any) => ({
+          ...data,
+          zones: [...data.zones.create, ...(data.scenes?.create ?? []).flatMap((sc: any) => sc.zones.create)],
+          scenes: data.scenes?.create ?? [],
+        })),
       },
       tenantBranding: { findUnique: jest.fn().mockResolvedValue(null) },
       templateScene: { create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: data.id })) },

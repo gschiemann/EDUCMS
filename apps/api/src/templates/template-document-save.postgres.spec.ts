@@ -37,6 +37,7 @@ import { BrandingScraperService } from '../branding/branding-scraper.service';
 import { SupabaseStorageService } from '../storage/supabase-storage.service';
 import { RedisService } from '../realtime/redis.service';
 import { currentManifestContentRev } from '../screens/manifest-hot-cache';
+import { planVersionRestore } from './version-snapshot';
 
 const url = process.env.TEMPLATE_COPY_TEST_DATABASE_URL;
 if (url && !['localhost', '127.0.0.1'].includes(new URL(url).hostname))
@@ -451,6 +452,122 @@ suite('template document save — real Postgres', () => {
       expect(z.locked).toBe(true);
       expect(z.sceneId).toBe(page.id);
       expect(z.touchAction).toEqual({ type: 'goto-scene', target: page.id });
+    });
+  });
+
+  describe('pages: a document save records them, and deleting one is a design revision', () => {
+    let home: { id: string };
+    let menu: { id: string };
+    beforeEach(async () => {
+      home = await db.templateScene.create({ data: { templateId, name: 'Home', sortOrder: 0, isDefault: true } });
+      menu = await db.templateScene.create({ data: { templateId, name: 'Menu', sortOrder: 1, isDefault: false } });
+      await db.templateZone.updateMany({ where: { templateId, name: 'Box 2' }, data: { sceneId: menu.id } });
+    });
+    const save = (base: Awaited<ReturnType<typeof open>>, over: Record<string, unknown> = {}) =>
+      ctrl.saveDocument(req, templateId, { name: base.name, description: base.description, zones: base.zones, expectedUpdatedAt: base.updatedAt, ...over });
+    const deletePage = (pageId: string, expectZones: number, expectedUpdatedAt?: string) =>
+      ctrl.deleteScene(req, templateId, pageId, 'delete', String(expectZones), expectedUpdatedAt);
+
+    it('the version a document save writes carries the pages; after the page is deleted, restoring it passes planVersionRestore and brings the page back', async () => {
+      const a = await open();
+      await save(a, { name: 'With menu' });
+      const version = await db.templateVersion.findFirst({ where: { templateId }, orderBy: { createdAt: 'desc' } });
+      const pages = (version!.meta as any).pages as Array<{ id: string; name: string }>;
+      expect(pages.map((p) => p.id)).toEqual([home.id, menu.id]);
+
+      const b = await open();
+      const del: any = await deletePage(menu.id, 1, b.updatedAt);
+      expect(await db.templateScene.count({ where: { id: menu.id } })).toBe(0);
+
+      const live = await db.templateScene.findMany({ where: { templateId } });
+      const plan = planVersionRestore(version!.zones as any, version!.meta as any, live as any);
+      expect(plan.kind).not.toBe('refuse');
+
+      const restored: any = await ctrl.restoreVersion(req, templateId, version!.id, { expectedUpdatedAt: del.updatedAt });
+      expect(restored.name).toBe('With menu');
+      // The deleted page is made again (under a fresh id, version-snapshot.ts)
+      // and its widget is back on it, not piled onto Home.
+      const menuAgain = await db.templateScene.findFirst({ where: { templateId, name: 'Menu' } });
+      expect(menuAgain).not.toBeNull();
+      const back = await db.templateZone.findFirst({ where: { templateId, name: 'Box 2' } });
+      expect(back!.sceneId).toBe(menuAgain!.id);
+    });
+
+    it('a stale editor saving after another session deleted a page gets TEMPLATE_STALE, and nothing is re-created on the page that is gone', async () => {
+      const a = await open(); // still shows Menu and the widget on it
+      const b = await open();
+      const del: any = await deletePage(menu.id, 1, b.updatedAt);
+      expect(new Date(del.updatedAt).getTime()).toBeGreaterThan(new Date(a.updatedAt).getTime());
+      const revAfterDelete = iso((await stored())!.updatedAt);
+
+      await expect(save(a, { name: 'Stale' })).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'TEMPLATE_STALE', serverUpdatedAt: revAfterDelete },
+      });
+      // The legacy two-request client is refused the same way.
+      await expect(
+        ctrl.replaceZones(req, templateId, { zones: a.zones, expectedUpdatedAt: a.updatedAt }),
+      ).rejects.toMatchObject({ status: 409, response: { code: 'TEMPLATE_STALE' } });
+
+      expect(await db.templateScene.count({ where: { id: menu.id } })).toBe(0);
+      expect(await db.templateZone.count({ where: { templateId, sceneId: menu.id } })).toBe(0);
+      expect(await storedTexts()).toEqual(['Hall']);
+      expect((await stored())!.name).toBe('Lobby');
+      expect(iso((await stored())!.updatedAt)).toBe(revAfterDelete);
+    });
+
+    it('the editor that deleted the page adopts the revision the delete returns, and its next Save is not refused', async () => {
+      const a = await open();
+      const del: any = await deletePage(menu.id, 1, a.updatedAt);
+      const after = await open();
+      expect(after.updatedAt).toBe(iso(del.updatedAt));
+      const res: any = await save({ ...after, updatedAt: del.updatedAt }, { name: 'Mine' });
+      expect(res.name).toBe('Mine');
+    });
+
+    it('a delete from a stale editor is refused at the check and changes nothing', async () => {
+      const a = await open();
+      await save(await open(), { name: 'Theirs' });
+      const before = iso((await stored())!.updatedAt);
+      await expect(deletePage(menu.id, 1, a.updatedAt)).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'TEMPLATE_STALE', serverUpdatedAt: before },
+      });
+      expect(await db.templateScene.count({ where: { id: menu.id } })).toBe(1);
+      expect(await db.templateZone.count({ where: { templateId, sceneId: menu.id } })).toBe(1);
+      expect(iso((await stored())!.updatedAt)).toBe(before);
+    });
+
+    it('a delete racing a save on the same baseline: exactly one lands, at commit', async () => {
+      for (let round = 0; round < 4; round += 1) {
+        const page = await db.templateScene.create({ data: { templateId, name: `Race ${round}`, sortOrder: 10 + round } });
+        const base = await open();
+        const results = await Promise.allSettled([
+          deletePage(page.id, 0, base.updatedAt),
+          save(base, { name: `save-${round}` }),
+        ]);
+        expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+        const lost = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+        expect(lost.reason).toMatchObject({ status: 409, response: { code: 'TEMPLATE_STALE' } });
+        const pageLeft = await db.templateScene.count({ where: { id: page.id } });
+        expect(pageLeft).toBe(results[0].status === 'fulfilled' ? 0 : 1);
+      }
+    });
+
+    it('a delete from a client that states no revision still advances it (an older editor tab)', async () => {
+      const before = (await stored())!.updatedAt.getTime();
+      await deletePage(menu.id, 1);
+      expect((await stored())!.updatedAt.getTime()).toBeGreaterThan(before);
+    });
+
+    it('restore as a copy leaves the original, and its revision, untouched', async () => {
+      const a = await open();
+      await save(a, { name: 'Versioned' });
+      const version = await db.templateVersion.findFirst({ where: { templateId }, orderBy: { createdAt: 'desc' } });
+      const before = iso((await stored())!.updatedAt);
+      const copy: any = await ctrl.restoreVersionAsCopy(req, templateId, version!.id);
+      expect(copy.id).not.toBe(templateId);
+      expect(iso((await stored())!.updatedAt)).toBe(before);
     });
   });
 

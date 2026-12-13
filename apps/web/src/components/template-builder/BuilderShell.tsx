@@ -919,11 +919,37 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         setHistoryOpen(false);
         return;
       }
+      // 2026-12-12 (owner-reported bug) — a version saved before versions kept
+      // their pages, whose widgets or links need a page deleted since. The
+      // server changed nothing; show the impact and offer a separate copy
+      // instead of piling that page's widgets onto the start page.
+      if (err?.status === 409 && err?.code === 'TEMPLATE_VERSION_PAGES_MISSING') {
+        const impact = err?.body?.impact ?? {};
+        const ok = await appConfirm({
+          title: tPagesCopy('restoreMissingTitle'),
+          message: tPagesCopy('restoreMissingBody', {
+            pages: Number(impact.missingPages) || 0,
+            widgets: Number(impact.widgetsOnMissingPages) || 0,
+            links: Number(impact.linksToMissingPages) || 0,
+          }),
+          confirmLabel: tPagesCopy('restoreAsCopy'),
+        });
+        if (!ok) return;
+        try {
+          const copy = (await restoreVersion.mutateAsync({ id: template.id, versionId, asCopy: true })) as { id?: string } | undefined;
+          setHistoryOpen(false);
+          const schoolId = routeParams?.schoolId;
+          if (copy?.id && schoolId) router.push(`/${schoolId}/templates/builder/${copy.id}`);
+        } catch {
+          setRestoreError(tPagesCopy('restoreCopyFailed'));
+        }
+        return;
+      }
       setRestoreError(saveErrorText(err));
     } finally {
       setRestoringVersionId(null);
     }
-  }, [template.id, restoreVersion, onSaved, saveErrorText, tRecovery, handleSave]);
+  }, [template.id, restoreVersion, onSaved, saveErrorText, tRecovery, handleSave, tPagesCopy, routeParams, router]);
 
   // C2 — "Overwrite": the operator has seen the conflict and explicitly
   // chooses to blind-write their version anyway. Retries handleSave
