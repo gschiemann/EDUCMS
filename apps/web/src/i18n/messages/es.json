@@ -7564,7 +7564,13 @@
     "pageFieldHint": "Mueve este widget a otra página o compártelo en todas.",
     "stripLabel": "Páginas",
     "openPage": "Abrir la página {name}",
-    "showShared": "Mostrar la capa compartida"
+    "showShared": "Mostrar la capa compartida",
+    "deleteSaveFirst": "Primero guarda tus cambios y luego elimina la página. La eliminación actúa sobre la plantilla guardada, así que un movimiento sin guardar podría eliminar un widget que sacaste de esta página.",
+    "deleteCountChanged": "No se eliminó nada: la página guardada tiene {count, plural, one {# widget guardado} other {# widgets guardados}}, no lo que muestra este editor. Guarda o descarta tus cambios y vuelve a intentarlo.",
+    "restoreMissingTitle": "Esta versión necesita páginas que se eliminaron",
+    "restoreMissingBody": "Esta versión se guardó antes de que las versiones conservaran sus páginas, y {pages, plural, one {# página que usa se eliminó} other {# páginas que usa se eliminaron}} desde entonces. Restaurarla aquí pondría {widgets, plural, =0 {ningún widget} one {# widget} other {# widgets}} en la página equivocada y dejaría {links, plural, =0 {ningún enlace de botón} one {# enlace de botón} other {# enlaces de botón}} sin destino, así que no se cambió nada. ¿Restaurarla como una copia aparte? La copia recupera las páginas que faltan como páginas “Página recuperada”, y esta plantilla queda exactamente como está.",
+    "restoreAsCopy": "Restaurar como copia",
+    "restoreCopyFailed": "No se pudo crear la copia. Esta plantilla no cambió. Inténtalo de nuevo."
   },
   "fleetMap": {
     "unplaced": "Pantallas sin dirección",
@@ -10265,5 +10271,10 @@
       "pinX": "Horizontal (0 a 100)",
       "pinY": "Vertical (0 a 100)"
     }
+  },
+  "templateImport": {
+    "reviewTitle": "Importada: revisa algunos enlaces",
+    "unresolved": "{count, plural, one {# enlace de página de este archivo nombra una página que el archivo no tiene y se quitó} other {# enlaces de página de este archivo nombran una página que el archivo no tiene y se quitaron}}: {widgets}. Abre cada uno y elige la página otra vez en Al tocar → Ir a la página.",
+    "unknownPage": "{count, plural, one {# widget nombra una página que el archivo no tiene y se colocó en la página de inicio} other {# widgets nombran una página que el archivo no tiene y se colocaron en la página de inicio}}: {widgets}."
   }
 }

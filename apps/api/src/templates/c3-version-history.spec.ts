@@ -76,6 +76,8 @@ describe('C3 — version history (snapshot-on-save, cap-at-5, restore-snapshots-
           deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
           findFirst: jest.fn().mockResolvedValue(null),
         },
+        // 2026-12-12 — a version records the template's pages (snapshotVersion reads them).
+        templateScene: { findMany: jest.fn().mockResolvedValue([]) },
         auditLog: { create: jest.fn().mockResolvedValue({}) },
         // snapshotVersion (C3) now runs create+findMany+deleteMany inside an
         // INTERACTIVE $transaction(async tx => ...) so the cap-eviction is
