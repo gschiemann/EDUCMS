@@ -6701,7 +6701,13 @@
     "addImage": "Add an image",
     "viewOptions": "View and zoom",
     "arrangeOptions": "Rotate, order and delete",
-    "textOptions": "Brand colors, line height and reset"
+    "textOptions": "Brand colors, line height and reset",
+    "carouselReplace": {
+      "title": "Which photo do you want to replace?",
+      "hint": "Pick the photo, then choose the new file.",
+      "photo": "Photo {n} of {total}",
+      "cancel": "Cancel"
+    }
   },
   "uploadFormats": {
     "thisFile": "This file",

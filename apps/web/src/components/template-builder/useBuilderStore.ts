@@ -7,6 +7,8 @@ import { visualBox } from './rotated-bounds';
 import { resolveDropSize } from './drop-sizes';
 import { naturalMediaSize, type MediaDimensions } from './media-sizing';
 import { nameAfterEdit, nameFollowsLabel, nameForNewZone } from './zone-naming';
+import { withCanonicalCarouselFit } from './carousel-photos';
+import { CAROUSEL_DEFAULT_FIT } from '../widgets/carousel-fit';
 
 const HISTORY_LIMIT = 50;
 
@@ -39,6 +41,9 @@ export function seedDefaultConfig(type: string): Record<string, any> {
       case 'QUOTE':             return { quote: 'Click to edit quote', author: 'Author' };
       // 2026-10-12 (owner) — background music is audio only until the
       // operator asks for a badge or a now-playing card.
+      // A new carousel states the fit it draws (the shared default), so the
+      // bar and Properties agree with the canvas from the first click.
+      case 'IMAGE_CAROUSEL':    return { fitMode: CAROUSEL_DEFAULT_FIT };
       case 'MUSIC_PLAYER':      return { source: 'somafm', somafmStationId: 'groovesalad', defaultVolume: 70, autoResume: true, pauseDuringEmergency: true, display: 'hidden', hideOnScreen: true };
       // Phase D2.9 — Touch palette tiles. Each canonicalizes to
       // widgetType='TOUCH_POINT' (see below) with the variant in
@@ -514,7 +519,9 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     set({
       templateId: id,
       isSystem,
-      zones: zones.map(z => ({ ...z })),
+      // A carousel's fit is read through the one shared reader as the design
+      // opens, so Properties (which shows `fitMode`) reports what is drawn.
+      zones: zones.map(z => withCanonicalCarouselFit({ ...z })),
       meta,
       isTouchEnabled: isTouchEnabled ?? false,
       touchOnAtOpen: isTouchEnabled ?? false,

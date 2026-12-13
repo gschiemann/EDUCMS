@@ -547,6 +547,7 @@ import { resolveCountdownTarget } from './countdown-utils';
 import { toCssTextStyleMap } from './text-style-contract';
 import { sceneCss } from './scene-css';
 import { NativeImageCarousel } from './NativeImageCarousel';
+import { resolveCarouselFit } from './carousel-fit';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // THEME SYSTEM
@@ -3474,7 +3475,7 @@ function ImageCarouselWidget({ config }: { config: any }) {
   if (urls.length > 0) {
     return <NativeImageCarousel config={{
       urls: urls.map((url) => resolveUrl(url)), intervalMs: interval,
-      transition: config.transition || 'fade', fitMode: config.fitMode || 'contain',
+      transition: config.transition || 'fade', fitMode: resolveCarouselFit(config),
       objectPosition: config.objectPosition, alt: config.alt,
       paused: config.paused, showIndicators: config.showIndicators,
     }} />;
