@@ -56,3 +56,17 @@ New: `__tests__/canvas-drag-precision.test.tsx` (15, real BuilderCanvas + Builde
 - Real hardware mice / trackpads and touch: only Playwright-synthesised mouse events in Chromium and WebKit, and jsdom pointer events. Firefox not run.
 - A touch drag on a phone (pointerType `touch` skips the `buttons` check) was not exercised.
 - Not on master, not deployed.
+
+## For the merge with the pending canvas batch (touch-action, capture-loss, store edit boundary, frame sizing)
+
+- `useBuilderStore.ts`: **no hunks** from this branch. `canvas-frame-style.ts`: **no hunks**.
+- Pointer math does not assume integer frame sizes: `pointerDeltaPct` divides by `canvas.getBoundingClientRect()` width/height as floats, and rotated footprints use the same rect.
+- `BuilderCanvas.tsx`, every hunk of this branch (against master `9489426e3`), all inside the move drag:
+  1. Imports: `snapMove` no longer imported (only `snapResize`); new `import { dragThresholdCrossed, groupMoveDelta, pointerDeltaPct } from './drag-math'`; `zoneRotationDeg` dropped from the `rotated-bounds` import (it became unused).
+  2. After `gesturePointer`: two refs, `moveEngagedRef` (press past 4 px yet?) and `pendingMovePointerRef` (the threshold event's position, applied once listeners attach).
+  3. `onZonePointerDown` signature gains `(_mode?: 'move', origin?: {x, y})`; at the top it sets `startX/startY` from `origin` (else the event), `moveEngagedRef = !!origin`, `pendingMovePointerRef = origin ? event position : null`.
+  4. The alt-drag `setDragState` and 5. the normal `setDragState` use `startX, startY` instead of `e.clientX, e.clientY`.
+  6. In the gesture effect, after `const end = …`: new `applyMove(clientX, clientY)` (threshold gate → `groupMoveDelta` → guides → skip when every member is already at the target → `updateZones`), then the one-time apply of `pendingMovePointerRef`.
+  7. The `dragState.mode === 'move'` branch of `onMove` is now `applyMove(e.clientX, e.clientY)`.
+  8. `onUp`: returns when `done` or a foreign pointer; on a `pointerup` of a move it calls `applyMove(e.clientX, e.clientY)` before `end()`. If the batch makes only canvas capture loss end a gesture, keep the "apply the release position first" step on whichever event ends a move with a real release (`pointerup`), never on `pointercancel` (which must restore).
+- With the batch's "an edit that changes nothing leaves no history entry" boundary, hunk 6's "already at target" skip becomes belt-and-braces; keep it — it also avoids a dirty flag in the current store.
