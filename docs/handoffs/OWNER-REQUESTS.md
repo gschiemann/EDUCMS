@@ -171,6 +171,14 @@ Verdict reported to the owner: hold a broad launch of the editor until the six d
 | 2026-12-12 | Validate the editor's output on physical screens before a broad launch | owed — bench |
 | 2026-12-12 | Follow-ups from the second editor pass: 35 boards whose sampled click target differed, 32 directory entries where the link text overrode the heading, Ctrl+S inside a board's frame, two-tab drafts / offline recovery / version restore | open — leads, not yet confirmed defects |
 
+## Platform and dependencies — reported 2026-12-13
+
+| Asked | Item | Status |
+|---|---|---|
+| 2026-12-13 | A Next.js security release is announced for Tuesday 2026-12-15 and the fix lands on the 16.5 line only: move the web app to 16.5 now and install the patched 16.5 release on the day | building — the web app pins 16.4.5 and the current release is 16.5.1; the upgrade is its own pull request, separate from the editor work; the patched release is installed when it is published |
+| 2026-12-13 | GitLab serves a hidden instruction block for AI agents on work-item pages (disclosed 2026-12-10): check whether it reaches us | checked — not used: this repository has no GitLab remote, pipeline or integration (`git grep -il gitlab` on master returns a font licence text and an archived 2026-04 design note). The rule that already covers the class stays: a session that reads untrusted pages holds no write tools |
+| 2026-12-13 | OpenAI moves the end of self-serve fine-tuning up to 2026-12-15: check whether the product depends on it | checked — not used: no call to a fine-tuning endpoint and no fine-tuned model id in the API, the web app or the model catalog (`git grep -niE "fine_tuning|fine-tun|finetun|ft:"` on master returns only the English word in interface copy) |
+
 ## Owed by the owner or a bench screen
 
 - Bench drill for #430 (non-default language + high contrast on, raise a drill, check the first frame and the all-clear).
