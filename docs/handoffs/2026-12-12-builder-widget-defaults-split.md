@@ -80,11 +80,11 @@ Merged `origin/master` (f234cadbb) first, then carved. The largest gzipped chunk
 ## What moved
 
 Every move is a whole top-level declaration, text unchanged, plus an `export` keyword where another module needs the name.
-- **Proof the moves are complete:** every line removed from PropertiesPanel was found in the new files. 5,086 lines removed, 0 missing.
+- **Proof the moves are complete:** every line removed from PropertiesPanel was found in the new files. After the reshape: 3,374 lines removed, 0 missing (24 differ only by an added `export`).
 - **Mount lines:** each lazy editor keeps its name in PropertiesPanel as `const X = dynamic(() => import('./X').then(m => ({ default: m.X })), { ssr: false, loading: () => null })`, written where the function was. So `ContentFields` is not edited at all.
-- **Merge-friendly diff:** PropertiesPanel's diff is 17 added lines (imports, re-exports, mounts) and pure deletions.
+- **Merge-friendly diff:** PropertiesPanel's diff is 13 added lines (imports, re-exports, mounts) and pure deletions.
   - Under git's histogram/patience diff it reads cleanly. The default myers display realigns the hunks confusingly. merge-ort uses histogram.
-  - The TOUCH_MENU `ListItemsEditor` fields array inside `ContentFields` was not moved. Only the `ListItemsEditor` definition moved, re-exported under the same name.
+  - `ListItemsEditor` and its fields stay in PropertiesPanel (see "Reshape" below).
 
 **Lazy leaves (each its own module, loaded on demand):**
 
@@ -96,14 +96,9 @@ Every move is a whole top-level declaration, text unchanged, plus an `export` ke
 | `MenuMatchReport.tsx` | | `224xftl-s6ry2.js` 5,514 B / 2,450 |
 | `PosDriverPicker.tsx` | | |
 | `HolidayPanelExtras.tsx` | | |
-| `SportsVenueEditor.tsx` | | |
-| `ContentFieldEditors.tsx` | CustomColumnPicker, HolidayMediaFields, IconPickerField, PhotosArrayField, StreamingChannelPickerField, MenuCardsField, PosCategoryPickerField, WeatherOverrideAdvanced | `221su36lcrj0p.js` 16,503 B / 5,240 |
-| `ScheduleTimeEditors.tsx` | BellScheduleEditor, BusinessHoursField, PeriodsEditor | `08sg_3wr1qvir.js` 8,253 B / 2,138 |
 
-**Light shared modules (static, imported by PropertiesPanel and by the lazy leaves; they never import PropertiesPanel):**
+**Light shared module (static, imported by PropertiesPanel and by the lazy leaves; it never imports PropertiesPanel):**
 - `properties-panel-fields.tsx`: label helpers, StyleableField/AreaField, Setting*, TextAreaField, ToggleField, AssetPickerField, AssetListPickerField, PhotoPlaybackFields, VideoThumb, resolveAssetUrl, and the AssetLibraryModal dynamic wrapper. Chunk `1_5r4irgrs_la.js` 38,943 B / 11,975.
-- `properties-panel-list-fields.tsx`: GameBindField, SourcedField, parseTypedNumber, ColorField, ListItemsEditor, StringListEditor, re-exported from PropertiesPanel. Chunk `1-jk7h1zj35vx.js` 37,981 B / 10,462.
-- `panel-time-field.tsx`: PanelTimeField, useCoarsePointer.
 
 **Kept in PropertiesPanel because a Jest test renders them synchronously and the test was not changed:** MainScoreboardFields, ScheduleRowsField, DayHoursField, YouAreHereField. TemplateProperties and TapActionEditor were not moved because they render on every selection or with no selection; loading them on demand would flash the panel.
 
@@ -116,35 +111,81 @@ Every move is a whole top-level declaration, text unchanged, plus an `export` ke
 
 Nothing is prefetched.
 
-## Numbers
+## Reshape: the total is the tighter ceiling now
 
-All builds were `pnpm --filter web build`; the bundle numbers come from `node apps/web/tools/check-bundle-budget.cjs` (gzip level 9), and the chunk bytes are from the same files.
+The first carve commit moved 11 modules and cost about 81 KB of total bytes. A follow-up commit put the last five back into PropertiesPanel, text unchanged: `ContentFieldEditors`, `ScheduleTimeEditors`, `SportsVenueEditor`, `properties-panel-list-fields` and `panel-time-field`. The six lazy leaves in the table above stay.
 
-| | Before carve (part 1 build) | After carve (merged master) |
+**Which moves cost total bytes, and why.** A dependency leaves the builder's initial chunks when the last static user of a module moves behind `next/dynamic`. Then each builder-context async chunk that also needs that module carries its own copy. Before, those chunks found it in the parent. Measured by putting moves back one group at a time (same source, pre-merge):
+
+| Move | Module it pushed out of the initial chunks | Effect | Total bytes |
+|---|---|---|---|
+| `SportsVenueEditor` | `sports-venue-editor.ts`, and through it `widgets/v2/sports-venue-data.ts` (7,448 B) | the data module went from 1 copy to 9 (8 sports-widget chunks plus 1) | +61,772 |
+| `HolidayMediaFields`, `IconPickerField` (in `ContentFieldEditors`) | `HolidayWidget` and `IconWidget` | a new holiday chunk for the builder's async editors | +12,148 |
+| the rest of `ContentFieldEditors`, `ScheduleTimeEditors`, `panel-time-field` | none | Next's dynamic-import runtime (10 modules, about 4,830 B) went from one shared chunk for the two playlists pages to one copy each. The rest is per-chunk wrapper overhead | +7,083 |
+| `properties-panel-list-fields` | none | | −4 (none) |
+
+**Points on the curve** (one production build each; `bundle-bytes.cjs` numbers):
+
+| Variant | Total | Largest gzip chunk |
 |---|---|---|
-| Largest chunk by gzip | `34_nc98onc4l8.js` (PropertiesPanel) 878,264 raw / **210,649** gzip-9 | `2f2e5jf1s24dr.js` (a shared all-routes chunk, not the builder) 793,188 / **179,600** |
-| PropertiesPanel's chunk | the one above | `37udydw6xinnc.js` 737,850 / **174,993** |
-| Total | 21,070,465 (old master) | 21,271,726 (2,222 chunks) |
+| all 11 moves (carve commit, pre-merge) | 21,271,726 | 179,600 (shared chunk; PropertiesPanel 174,993) |
+| 11 minus SportsVenueEditor/HolidayMediaFields/IconPickerField/list-fields (pre-merge) | 21,197,802 | 183,438 (PropertiesPanel) |
+| **six moves (chosen, pre-merge)** | **21,190,719** | **187,014 (PropertiesPanel)** |
+| six moves, merged with master 9489426e3 | **21,197,938** | **187,358 (PropertiesPanel)** |
 
-The budget tool's line: `Bundle budget: 2222 chunks, total 20.29 MB, largest 0.76 MB (2f2e5jf1s24dr.js), largest gzipped 175 KB (2f2e5jf1s24dr.js).` / `OK`.
-- **Largest chunk:** down 31,049 B gzip. Headroom to the 211,807 ceiling is now 32,207 B.
-- **PropertiesPanel's own chunk:** down 35,656 B gzip. It can grow 36,814 B before it hits the ceiling.
-- **Floor:** the largest chunk can't go lower without touching the shared chunk `2f2e5jf1s24dr.js`, which is out of scope.
-- **Mid-way build (after the first six moves only):** PropertiesPanel's chunk was 187,014 gzip-9 and the total 21,190,719. The later moves bought the last ~12 KB gzip.
-- **Cost in total bytes:** about +81 KB. New chunk boundaries duplicate small modules (lucide icons, the colour picker) across chunks.
-- **Total headroom is now 49,274 B** under 21,321,000. That is the tighter ceiling now; watch it.
+On the same pre-merge source, the chosen point is 81,007 bytes under the carve commit. The cost is 7,414 B more gzip on PropertiesPanel's chunk than the full carve. After the merge: 123,062 B under the 21,321,000 total ceiling and 24,449 B under the 211,807 gzip ceiling. Master's merged changes added 7,219 B to the total and 344 B gzip to PropertiesPanel's chunk.
+
+The budget tool's line after the merge: `Bundle budget: 2218 chunks, total 20.22 MB, largest 0.76 MB (19vkd3rffcj66.js), largest gzipped 183 KB (19vkd3rffcj66.js).` / `OK`.
+
+**To get the rest back without that cost:** keep a static use of a module in PropertiesPanel when a lazy editor would otherwise take it away from the canvas widgets. Or move the widgets' shared data (`sports-venue-data`) to a module the builder imports up front.
+
+### Top 20 modules by bytes wasted in duplicate copies, all chunks (report only, merged build)
+
+Waste = (copies − 1) × size. Across the whole build, 2,708 modules have more than one copy, wasting 6,396,494 bytes.
+
+| Waste | Copies × size | Module | Example chunks |
+|---|---|---|---|
+| 177,072 | 32 × 5,712 | `widgets/hs/useHsLiveClock.ts` | `0-xpeak0s0jk2`, `00d3k7x__odim`, `0194hvvtwjok2` |
+| 116,424 | 67 × 1,764 | `widgets/lib/useLiveTemplateData.ts` (date formatters) | same family of widget chunks |
+| 105,012 | 10 × 11,668 | `DecorationWidget`'s `DECORATION_VARIANTS` | `0b6xs2zfpozqb`, `0yyhizbyci4by`, `1g4adf7-k2kts` |
+| 96,906 | 94 × 1,042 | `widgets/hs/HsStage.tsx` | `0-xpeak0s0jk2`, `00d3k7x__odim`, `0194hvvtwjok2` |
+| 86,886 | 7 × 14,481 | `widgets/sports/SportElementWidgets.tsx` (tier fonts) | `0ccwwlb81m9nq`, `0fsc7lfgcjxri`, `1jgl6o6i4_1mi` |
+| 86,800 | 6 × 17,360 | `lib/designer-safe-srcdoc.ts` | `0-nlpcak82aph`, `0cp1aiehkm49h`, `0ogvpxeegp_7e` |
+| 79,040 | 20 × 4,160 | `widgets/themes/FitText.tsx` | `052594rdbja21`, `0992f72gzr6dr`, `0dp6tm9_22quu` |
+| 74,523 | 4 × 24,841 | the swim/meet board (`SwimDiveWidgets` / `StadiumMeetBoardWidget`) | `0r07xfrot02b4`, `0xdghw9ox2p27`, `1bf4okz1qc6sv` |
+| 73,108 | 15 × 5,222 | `widgets/sports/cts-fields.ts` | `0-av-yu290khm`, `0-px9izlz56p5`, `062fr1y2407b1` |
+| 68,106 | 4 × 22,702 | the `buffer` polyfill | `05-bkbkxb1hoh`, `18n1z2d320kc7`, `1o0nqj2nl668v` |
+| 67,298 | 8 × 9,614 | `lib/direct-upload.ts` | `0xkxz8ym6nrek`, `1e17c37saa_vl`, `1ouc883khzkr4` |
+| 62,455 | 6 × 12,491 | `widgets/v2/_shared/sports-situational.tsx` | `057ejhmg8gp3o`, `0883w2z-hpkdz`, `0h2gy1_fdgjbm` |
+| 52,676 | 27 × 2,026 | `widgets/WidgetEmptyState.tsx` | `0-nlpcak82aph`, `02_j0ttbv-_b1`, `049wxemig1j8_` |
+| 49,440 | 2 × 49,440 | `MsFieldnotesWidget` | `0lv48otc9tsql`, `13jqcmydk54mr` |
+| 48,888 | 3 × 24,444 | `MsArcadePortraitWidget` | `1bb-rmcca0fc7`, `1p1mwb0zi_zlx`, `2afspiox_8fqw` |
+| 47,241 | 4 × 15,747 | `widgets/sports/SportElementWidgets.sports.tsx` | `19f7z59n7sawx`, `1jgl6o6i4_1mi`, `22t1wssgfk2gg` |
+| 47,019 | 2 × 47,019 | `MsPlaylistPortraitWidget` | `1vgv1shkli1xd`, `30epes7uor35r` |
+| 46,320 | 6 × 9,264 | `components/ui/date-field.tsx` | `0io-974su1j41`, `0xkxz8ym6nrek`, `1u2g-y9p3du50` |
+| 45,225 | 6 × 9,045 | `components/settings/shell/primitives.tsx` | `02_iy5efjuo14`, `09atyrbviz5a9`, `1r4rgcbgidvgf` |
+| 43,792 | 2 × 43,792 | `MsHomeroomWidget` | `0hezy9dw664kp`, `2w96osb_wpphb` |
+
+The module names come from string literals matched back to the source. The ids are Turbopack's and change per build.
+
+## Numbers (original carve, kept for the record)
+
+| | Before carve (part 1 build) | After the 11-move carve (merged f234cadbb) |
+|---|---|---|
+| Largest chunk by gzip | `34_nc98onc4l8.js` (PropertiesPanel) 878,264 raw / **210,649** gzip-9 | `2f2e5jf1s24dr.js` (a shared all-routes chunk) 793,188 / **179,600** |
+| Total | 21,070,465 (old master) | 21,271,726 |
 
 ## Checks
 
+After the reshape and the merge of master 9489426e3:
 - **`tsc --noEmit -p apps/web`:** clean.
-- **Jest `src/components/template-builder` (`--maxWorkers=2`):** 108/108 suites, 1,017/1,017 tests.
-  - The two AssetLibraryModal suites now import the modal from `../AssetLibraryModal` rather than `../PropertiesPanel`. This follows how the BrandKitPanel suites test BuilderShell's dynamic panel; no assertion changed.
-- **ESLint:** errors across PropertiesPanel and the new files are 127, the same as HEAD. Warnings went from 20 to 83, almost all unused imports left in PropertiesPanel on purpose so the diff stays block moves. A follow-up can prune them once the parallel PropertiesPanel branches land.
-- **`check-i18n-parity`:** OK. **`check-scene-css`:** OK.
-- **Browser** (dev server, one project at a time, `--workers=1`):
+- **Jest `src/components/template-builder` (`--maxWorkers=2`):** 110/110 suites, 1,037/1,037 tests.
+  - The two AssetLibraryModal suites import the modal from `../AssetLibraryModal` rather than `../PropertiesPanel`. This follows how the BrandKitPanel suites test BuilderShell's dynamic panel; no assertion changed.
+- **Browser** (dev server, one engine at a time, `--workers=1 --trace off`):
   - **Board text editor:** `ai-board-builder-edit.spec.ts`, Chromium 2/2, WebKit 2/2.
-  - **Media library modal:** `builder-media-editing.spec.ts -g "media starts at the top"` opens and closes the library. Chromium 1/1, WebKit 1/1.
-  - **Moved widget editor:** new `builder-lazy-widget-editor.spec.ts` covers the cafeteria WeekMenuEditor: loads the saved item, renames it, adds an item, opens the emoji picker. Chromium 1/1 (its first run failed on a spec selector, fixed to match by placeholder), WebKit 1/1.
+  - **Media library modal:** `builder-media-editing.spec.ts -g "media starts at the top"`, Chromium 1/1, WebKit 1/1.
+  - **Moved widget editor:** `builder-lazy-widget-editor.spec.ts` covers the cafeteria WeekMenuEditor: loads, renames and adds an item, opens the emoji picker. Chromium 1/1, WebKit 1/1.
+- **Earlier, on the 11-move carve:** ESLint errors unchanged at 127, `check-i18n-parity` OK, `check-scene-css` OK.
 
 ## Not run
 
