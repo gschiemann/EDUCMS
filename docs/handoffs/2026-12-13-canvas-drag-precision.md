@@ -1,0 +1,56 @@
+# 2026-12-13 — Moving objects with the mouse on the template canvas (three owner-reported bugs)
+
+Branch `claude/canvas-drag-precision`, cut from `origin/master` at `f234cadbb`. Web only: no API, schema, migration, CI, emergency-path or auth change, and no new user-facing string. Resize, rotation, `SelectionChrome.tsx`, `suggestions.ts`, `PropertiesPanel.tsx` and the selection handles' `aria-*` / `tabIndex` were not touched.
+
+**Files**
+- `apps/web/src/components/template-builder/drag-math.ts` (new, pure): threshold, press-to-pointer delta, union of visible (rotated) footprints, the block clamp `clampGroupDelta`, and `groupMoveDelta` (snap the selection's visible union, then clamp). It carries its own copy of nothing: rotated footprints come from the existing `rotated-bounds.ts`. If the parallel branch's `visual-bounds.ts` lands, `visibleFootprint` / `selectionVisibleBounds` are the two functions to fold into it.
+- `BuilderCanvas.tsx`: only the move-drag code — `onZonePointerDown` takes the press origin, a new `applyMove` replaces the old move branch, the release applies the final position. Resize, group resize and rotate branches are unchanged.
+- `BuilderZone.tsx`: the 4 px threshold listener passes the press position (`origin`) to `onPointerDown`. The prop type gained one optional argument.
+- `group-nudge.ts`: delegates to `clampGroupDelta`; takes an optional canvas size so a rotated member limits the arrow-key nudge by its visible corners. `BuilderShell.tsx`: one call site passes `meta.screenWidth/Height`.
+- `snap-engine.ts`: not changed. The group snap calls the existing `snapMove` with the selection's union as the candidate.
+
+**Mounted (rule 9):** module-graph walk from `src/app/[schoolId]/templates/builder/[id]/page.tsx` (492 modules reached): `page.tsx → BuilderShell.tsx → BuilderCanvas.tsx → {BuilderZone.tsx, drag-math.ts}` and `BuilderShell.tsx → group-nudge.ts`. Negative controls `AddSidebar.tsx` / `WidgetPalette.tsx` (deleted files) come back unreachable. The browser spec drives that route with the real mouse.
+
+## Bug 1 — a multi-selection dragged into an edge squeezed its spacing, and saved that way
+
+**Reproduced: yes**, Jest and both browsers. Red (master): Jest `dragging the left photo 15 % right stops the pair together at 50 / 85` — expected 50, received 62 (b stayed at 85: gap 8). Browser `1 — a selected pair dragged into the right edge…` — expected 50, received 60.999 (Chromium) / 60.968 (WebKit); the lower number is bug 2 dropping the first drag step on top. Rotated member (45°): its visible right edge ended at 101.78 %. Control: three Shift+Right nudges → 50 / 85 (passed on master, as reported).
+
+**Cause, as found:** the reading in the report is right. The move branch computed one delta from the GRABBED zone and handed `orig + delta` for every member to `updateZones`; the store's `clampZone` then clamped each zone to 0–100 on its own, so the member at the wall stopped and the others kept the full delta. The keyboard path already used one block delta (`group-nudge.ts`) but on stored boxes only, so a rotated member's corners could leave the canvas.
+
+**Fix:** one shared delta, clamped so that both the union of the members' VISIBLE (rotated) footprints and the union of their stored boxes stay inside 0–100 (the stored boxes must too: the store and the API's `TEMPLATE_ZONE_OVERFLOWS_CANVAS` check them, and a member rotated 90° can be visibly narrower than its stored box). Room is never negative, so a selection already past an edge is not yanked back. Locked members neither move nor limit the block (unchanged). Mouse and keyboard use the same function. The drag is still one transaction, so one Undo restores the whole move.
+
+**Operator now sees:** the pair stops together at 50 / 85 — on the canvas, in the save request and after reopening; spacing intact at every edge, rotated members stop at their visible corner.
+
+## Bug 2 — the same drag distance landed differently depending on the number of mouse events
+
+**Reproduced: yes**, exactly as reported. Red (master, browser, 160 px drag of the photo body, snapping off, canvas 988 px wide): 1 event → x 19.999 % (0 px), 2 → 28.10 % (80 px), 20 → 35.38 % (152 px); expected 36.19 % (160 px) in both engines. Jest: x 20 / 25 / 29.5, expected 30. Jest also: a 3 px move pressed on the zone's border moved it (x 20.1875) and dirtied the template.
+
+**Cause, as found:** the reading in the report is right, with two more pieces. (a) `BuilderZone` starts a body drag from its 4 px threshold listener and passed THAT move event to `onZonePointerDown`, which used its coordinates as the drag origin — the travel up to the threshold was dropped. (b) The canvas's move listener is attached in an effect after that event, so the threshold event itself was never applied, and nothing applied the release position — with one move event the drag moved nothing at all. (c) A press on the zone's border started the drag with no threshold, so any 1–3 px jitter moved the zone and dirtied the template. The "dirty without moving" in the one-event case: every `updateZones` call clamps into a fresh object, so a no-op patch still marked the template dirty.
+
+**Fix:** the press position is kept as the origin (`BuilderZone` passes it; `onZonePointerDown` uses it). The event that crossed the threshold is applied as soon as the canvas listeners are attached, and the `pointerup` position is applied before the drag ends. Border presses get the same 4 px threshold in the canvas. A move that would leave every member where it already is writes nothing. Escape still cancels (the transaction is rolled back; a release after Escape does nothing); an idle text hotspot still drags after 4 px (click = edit, travel = drag — `hotspot-press-can-drag` stays green); z-order is not touched.
+
+**Operator now sees:** a drag lands where the pointer is released, however many events the browser delivers; a click or a sub-threshold wobble does not move anything and leaves "Unsaved" off.
+
+## Bug 3 — a selected pair snapped differently depending on which photo was grabbed
+
+**Reproduced: yes.** Red (master): Jest, grid hidden, grabbing the left photo — expected the pair's right edge at 100, received 99.3; grabbing the right one snapped flush. Browser (both engines) — received 99.3 (Chromium) / 99.29 (WebKit). Note: the first browser variant (path straight from the press) was masked on master by bug 2 — the dropped first step left the pair 3 points short and neither grab snapped (96.87 / 96.86). A second variant starts with a 6 px lead-in step that crosses the threshold on its own, so it isolates bug 3; both variants are kept and both pass now.
+
+**Cause, as found:** the reading in the report is right. `snapMove` received only the grabbed zone (with its own rotation) as the candidate, so the far edge of the selection was never a candidate.
+
+**Fix:** the moving candidate is the union of the selection's visible footprints (`groupMoveDelta`); the result is then block-clamped, and a guide the clamp overrode is not drawn. Same path, edge and settings → same positions and guides whichever member is grabbed.
+
+**Behaviour change to know about (grid visible):** the selection's CENTRE is now a candidate as well. On this fixture with the grid showing, the centre (70.3 %) is 0.3 points from the 70 % grid line, nearer than the far edge is to 100 % (0.7), so both grabs land with the centre on the grid (right edge at 99 %), where master happened to land flush. It is consistent for both grabs (Jest `grid visible: grabbing either photo gives the same positions and guides`). If the owner wants canvas edges to win over a nearer centre, that is a priority rule in `snap-engine.ts`, not done here.
+
+## Tests
+
+New: `__tests__/canvas-drag-precision.test.tsx` (15, real BuilderCanvas + BuilderZone with pointer events), `__tests__/drag-math.test.ts` (13), `__tests__/group-nudge-rotated.test.ts` (3), `tests/e2e/builder-canvas-drag-precision.spec.ts` (9 per engine). No existing test was changed, skipped or loosened.
+
+- Jest red on master: 10 failed / 8 passed across `canvas-drag-precision` (15) and `group-nudge-rotated` (3) (`drag-math.test.ts` was written after and cannot run on master — the module is new). One of those 10 was the grid-visible bug-3 case as first written ("lands flush"); it was rewritten after the fix to the invariance assertion described above, so it is a pin of the new behaviour, not a repro — on master both grabs happened to land flush. Green: whole `template-builder` folder 111 suites / 1048 tests passed (includes the three new files).
+- Browser red on master: new spec 6 failed / 2 passed per engine (the passing two are the controls), plus the lead-in bug-3 variant failed in both. Green: new spec 9/9 in Chromium and in WebKit; with `builder-canvas-selection` (7), `builder-text-fixes` (4), `builder-overlay-shortcuts` (4): 24/24 in each engine. Repeat run (`--repeat-each=2`): see the Lead message for the final counts.
+- Pre-existing failure, not caused by this branch: `builder-media-editing.spec.ts` › "adapted portrait directory fills the screen and saves numeric suite sorting" fails at its line 531 (an iframe layout poll, before any pointer input) on master with this branch's changes stashed, identically.
+
+## Unverified
+
+- Real hardware mice / trackpads and touch: only Playwright-synthesised mouse events in Chromium and WebKit, and jsdom pointer events. Firefox not run.
+- A touch drag on a phone (pointerType `touch` skips the `buttons` check) was not exercised.
+- Not on master, not deployed.
