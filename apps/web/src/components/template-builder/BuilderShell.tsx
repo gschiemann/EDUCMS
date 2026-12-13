@@ -1540,7 +1540,12 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         // offsets survive. Clamping each zone separately at the canvas edge
         // let the far zone stop while the near one kept going (two 15 %-wide
         // widgets at 50 % and 85 % ended at 80 % and 85 %).
-        const delta = groupNudgeDelta(state.zones.filter((z) => selectedIds.includes(z.id)), dx, dy);
+        // Rotated members limit the block by their visible corners
+        // (2026-12-13), measured on the template's own aspect.
+        const delta = groupNudgeDelta(
+          state.zones.filter((z) => selectedIds.includes(z.id)), dx, dy,
+          { width: state.meta.screenWidth, height: state.meta.screenHeight },
+        );
         if (!delta) return;
         state.beginTransaction();
         updateZones(selectedIds, (z) => ({ x: z.x + delta.dx, y: z.y + delta.dy }));

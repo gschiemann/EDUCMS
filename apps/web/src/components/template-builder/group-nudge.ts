@@ -16,21 +16,24 @@
  * already against the wall in the nudge direction), so the caller spends no
  * undo step on a no-op.
  */
-export interface NudgeZone { x: number; y: number; width: number; height: number; locked?: boolean }
+import { clampGroupDelta } from './drag-math';
+import type { CanvasSize } from './rotated-bounds';
 
-export function groupNudgeDelta(zones: readonly NudgeZone[], dx: number, dy: number): { dx: number; dy: number } | null {
-  const movable = zones.filter((z) => !z.locked);
-  if (movable.length === 0) return null;
-  const left = Math.min(...movable.map((z) => z.x));
-  const top = Math.min(...movable.map((z) => z.y));
-  const right = Math.max(...movable.map((z) => z.x + z.width));
-  const bottom = Math.max(...movable.map((z) => z.y + z.height));
-  // The room on each side; never negative (a zone already past an edge must
-  // not be yanked back by a nudge in the other direction).
-  const clamp = (d: number, before: number, after: number) =>
-    d < 0 ? Math.max(d, -Math.max(0, before)) : Math.min(d, Math.max(0, after));
-  const cdx = clamp(dx, left, 100 - right);
-  const cdy = clamp(dy, top, 100 - bottom);
-  if (Math.abs(cdx) < 1e-9 && Math.abs(cdy) < 1e-9) return null;
-  return { dx: cdx, dy: cdy };
+export interface NudgeZone { x: number; y: number; width: number; height: number; locked?: boolean; defaultConfig?: unknown }
+
+/**
+ * 2026-12-13 (owner-reported bug) — with the template's size (`canvas`, any
+ * width/height with its aspect) a rotated member limits the block by its
+ * VISIBLE corners too, the same rule as the mouse drag (drag-math.ts
+ * clampGroupDelta). Without it, the stored boxes alone (the old answer).
+ */
+export function groupNudgeDelta(
+  zones: readonly NudgeZone[],
+  dx: number,
+  dy: number,
+  canvas?: CanvasSize | null,
+): { dx: number; dy: number } | null {
+  const d = clampGroupDelta(zones, dx, dy, canvas);
+  if (Math.abs(d.dx) < 1e-9 && Math.abs(d.dy) < 1e-9) return null;
+  return d;
 }
