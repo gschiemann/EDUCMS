@@ -13,7 +13,7 @@
  */
 import {
   writeSessionDraft, writeKeptCopy, clearSessionDraft, listDrafts, offerableDrafts, draftStanding,
-  pruneDrafts, readDraftByKey, markDraftPassedOver, sessionDraftKey, createTabPresence, saveBaselineFor, DRAFT_MAX_AGE_MS, MAX_DRAFTS_PER_TEMPLATE,
+  pruneDrafts, readDraftByKey, markDraftPassedOver, sessionDraftKey, createTabPresence, saveBaselineFor, newSessionId, DRAFT_MAX_AGE_MS, MAX_DRAFTS_PER_TEMPLATE,
   type SessionDraft,
 } from '../draft-sessions';
 import { createAutosaveScheduler } from '../autosave-draft';
@@ -273,5 +273,30 @@ describe('the save baseline a restored draft carries (owner-reported: a restored
   });
   it('no known saved copy: nothing to guard against', () => {
     expect(saveBaselineFor(draft({ baseUpdatedAt: '2026-12-12T09:00:00.000Z' }), null)).toBeNull();
+  });
+});
+
+describe('a session id never comes from Math.random', () => {
+  const realCrypto = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  const setCrypto = (value: unknown) => Object.defineProperty(globalThis, 'crypto', { value, configurable: true });
+  afterEach(() => {
+    if (realCrypto) Object.defineProperty(globalThis, 'crypto', realCrypto);
+    jest.restoreAllMocks();
+  });
+
+  const real = globalThis.crypto;
+  const cases: Array<[string, unknown]> = [
+    ['a secure origin', { randomUUID: () => real.randomUUID(), getRandomValues: <T extends ArrayBufferView>(a: T) => real.getRandomValues(a) }],
+    ['an origin without randomUUID', { getRandomValues: <T extends ArrayBufferView>(a: T) => real.getRandomValues(a) }],
+    ['no crypto at all', undefined],
+  ];
+
+  it.each(cases)('%s: ids are distinct and Math.random is not called', (_name, cryptoValue) => {
+    setCrypto(cryptoValue);
+    const random = jest.spyOn(Math, 'random');
+    const ids = Array.from({ length: 50 }, () => newSessionId());
+    expect(new Set(ids).size).toBe(50);
+    for (const id of ids) expect(id.length).toBeGreaterThan(8);
+    expect(random).not.toHaveBeenCalled();
   });
 });

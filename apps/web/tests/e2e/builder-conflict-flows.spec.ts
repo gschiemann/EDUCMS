@@ -90,7 +90,10 @@ async function mockApi(context: BrowserContext, server: Server) {
   });
   await context.route(`**/templates/${TEMPLATE_ID}/**`, (route) => okJson(route, []));
   await context.route(`**/templates/${TEMPLATE_ID}/scenes`, (route) => okJson(route, []));
-  await context.route(`**/templates/${TEMPLATE_ID}/zones`, (route) => {
+  // A Save is one request (PUT …/document: settings + the whole layout, one
+  // revision, refused as a whole when stale); an editor tab from before that
+  // route still sends the layout to …/zones. Same rule on both.
+  const layoutWrite = (route: Route) => {
     if (route.request().method() !== 'PUT') return okJson(route, []);
     const body = JSON.parse(route.request().postData() || '{}') as { expectedUpdatedAt?: string; zones: Array<{ x: number }> };
     if (stale(body)) return refuse(route);
@@ -98,7 +101,9 @@ async function mockApi(context: BrowserContext, server: Server) {
     server.zonePuts += 1;
     stamp();
     return okJson(route, template(server));
-  });
+  };
+  await context.route(`**/templates/${TEMPLATE_ID}/zones`, layoutWrite);
+  await context.route(`**/templates/${TEMPLATE_ID}/document`, layoutWrite);
   await context.route('**/branding/me', (route) => okJson(route, {}));
   await context.route('**/screens', (route) => okJson(route, []));
   await context.route('**/playlists', (route) => okJson(route, []));
