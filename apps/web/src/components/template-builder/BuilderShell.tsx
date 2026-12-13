@@ -1254,6 +1254,10 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   const tPages = useTranslations('builderPages');
   const interactive = useBuilderStore((s) => isInteractiveTemplate(s));
   const scenesForPreview = useBuilderStore((s) => s.scenes);
+  // Preview follows the stored Touch setting, not `interactive` (which also
+  // keeps the Pages tab open for a multi-page board): a touch-off screen
+  // plays its pages in turn, and Preview has to show that (2026-12-12).
+  const touchForPreview = useBuilderStore((s) => s.isTouchEnabled);
   useEffect(() => {
     if (!interactive && panel === 'scenes') setPanel('widgets');
   }, [interactive, panel]);
@@ -1808,7 +1812,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         bgImage={meta.bgImage || undefined}
         templateName={meta.name}
         scenes={scenesForPreview}
-        interactive={interactive}
+        touchEnabled={touchForPreview}
       />
     </div>
     </DndContext>
