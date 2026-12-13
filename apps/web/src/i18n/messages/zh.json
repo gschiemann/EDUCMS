@@ -7567,7 +7567,13 @@
     "pageFieldHint": "将此组件移到其他页面，或在每个页面共享。",
     "stripLabel": "页面",
     "openPage": "打开页面 {name}",
-    "showShared": "显示共享层"
+    "showShared": "显示共享层",
+    "deleteSaveFirst": "请先保存更改，再删除页面。删除针对的是已保存的模板，未保存的移动可能会删除你从此页面移走的组件。",
+    "deleteCountChanged": "未删除任何内容：已保存的页面有 {count} 个已保存的组件，与此编辑器显示的不同。请保存或放弃更改后重试。",
+    "restoreMissingTitle": "此版本需要已删除的页面",
+    "restoreMissingBody": "此版本保存于版本记录页面之前，它使用的 {pages} 个页面此后已被删除。在此恢复会把 {widgets} 个组件放到错误的页面上，并让 {links} 个按钮链接无处可去，因此未做任何更改。改为恢复为单独的副本？副本会以“恢复的页面”重新获得缺失的页面，此模板保持原样。",
+    "restoreAsCopy": "恢复为副本",
+    "restoreCopyFailed": "无法创建副本。此模板未更改。请重试。"
   },
   "fleetMap": {
     "unplaced": "没有地址的屏幕",
@@ -9824,7 +9830,7 @@
     "ageHours": "{count, plural, other {# 小时}}前",
     "ageDays": "{count, plural, other {# 天}}前",
     "restoreDirtyTitle": "您有未保存的更改",
-    "restoreDirtyBody": "恢复此版本会替换画布上的内容。请先保存您的更改，或立即恢复并在此设备上保留一份副本。撤销也可以找回这些更改。",
+    "restoreDirtyBody": "恢复此版本会替换画布上的内容。请先保存更改，或立即恢复并在此设备上保留一份更改的副本。如果该版本的页面与现在相同，撤销也能找回这些更改。",
     "saveThenRestore": "保存后恢复",
     "restoreKeepCopy": "恢复并保留副本",
     "keepEditing": "继续编辑",
@@ -9845,7 +9851,15 @@
     "reloadFailed": "无法加载已保存的副本。画布上的内容没有任何更改。",
     "moreDrafts": "此设备上还保留着 {count, plural, other {# 份更早的草稿}}。",
     "openInOtherTab": "此模板也在另一个标签页中打开。标签页之间不会合并更改：请在一个标签页保存，然后重新加载另一个。",
-    "savedInOtherTab": "此模板刚刚在另一个标签页中保存。在此处保存时会先询问，再替换那次保存。"
+    "savedInOtherTab": "此模板刚刚在另一个标签页中保存。在此处保存时会先询问，再替换那次保存。",
+    "restoreFreshUndo": "此版本的页面与您刚才打开的设计不同，因此撤销无法回到恢复之前。恢复前的设计保存在版本历史中。",
+    "restoreFreshUndoKept": "您未保存的更改在此设备保留的副本中。",
+    "draftPagesTitle": "此副本中的某些页面现在已不在设计中",
+    "draftPagesRejoin": "{count, plural, other {# 个组件}}原本位于一个被移除后又重新添加的页面（{names}）。恢复时会将其放到同名页面上。",
+    "draftPagesShared": "{count, plural, other {# 个组件}}原本位于一个已不存在的页面（{names}）。该页面无法从这里恢复，因此恢复时会将其放到“共享（每个页面）”，由您再移动。",
+    "draftPagesSharedUnnamed": "{count, plural, other {# 个组件}}原本位于一个已不存在的页面。该页面无法从这里恢复，因此恢复时会将其放到“共享（每个页面）”，由您再移动。",
+    "draftLinksCleared": "{count, plural, other {# 个按钮链接}}指向已不存在的页面，在您选择页面之前不会打开任何内容。",
+    "draftPagesConfirm": "仍然恢复"
   },
   "touchBuild": {
     "buttonHint": "在上方的“点击时”中选择此按钮打开什么。",
@@ -10274,5 +10288,10 @@
       "pinX": "横向（0 到 100）",
       "pinY": "纵向（0 到 100）"
     }
+  },
+  "templateImport": {
+    "reviewTitle": "已导入——部分链接需要检查",
+    "unresolved": "此文件中有 {count} 个页面链接指向文件中没有的页面，因此已被清除：{widgets}。请打开它们，在“点击时 → 转到页面”中重新选择页面。",
+    "unknownPage": "有 {count} 个组件指向文件中没有的页面，已放到起始页：{widgets}。"
   }
 }

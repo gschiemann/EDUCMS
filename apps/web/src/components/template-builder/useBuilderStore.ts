@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { Zone, HistoryEntry, TemplateScene, BoardMediaField } from './types';
 import { DEFAULT_GRID_SIZE, MIN_ZONE_SIZE, widgetLabel } from './constants';
-import { startPage, zonesAfterPageDelete, zoneVisibleInEditor } from './pages';
+import { samePageSet, startPage, zonesAfterPageDelete, zoneVisibleInEditor } from './pages';
 import { placeInFreeSpace } from './free-space';
 import { visualBox } from './rotated-bounds';
 import { resolveDropSize } from './drop-sizes';
@@ -309,13 +309,22 @@ interface BuilderState {
    * `clean: true` — the new document IS the saved copy (a version restore the
    * server just wrote); `serverUpdatedAt` records that copy's revision.
    * Otherwise the document is unsaved work and the template is dirty.
+   *
+   * `scenes` (2026-12-13) — the pages that come WITH the document (a version
+   * restore removes pages the version did not have and makes the ones it did
+   * under new ids). They are adopted in the same step. Pages are saved the
+   * moment they change and Undo cannot bring one back, so when the set of
+   * page ids differs the replacement starts a FRESH undo history instead of
+   * adding a step: no entry is left that could put a widget on a page that
+   * no longer exists, or empty a page the restore just made. Returns whether
+   * the history was kept, so the caller can say so where the operator sees it.
    * `undoBaseline` — the save baseline Undo puts back with the replaced
    * document (see HistoryEntry.baseline); omitted, Undo leaves it alone.
    */
   replaceDocument(
     doc: { zones: Zone[]; meta?: Partial<BuilderState['meta']>; isTouchEnabled?: boolean; idleResetMs?: number },
-    opts?: { clean?: boolean; serverUpdatedAt?: string | null; undoBaseline?: string | null },
-  ): void;
+    opts?: { clean?: boolean; serverUpdatedAt?: string | null; scenes?: TemplateScene[]; undoBaseline?: string | null },
+  ): { undoable: boolean };
   /**
    * `size` (percent-of-canvas w/h) — App Library smart-placement (world-class
    * build, 2026-07-01). Lets a caller (AppConfigForm) override the generic
@@ -897,25 +906,32 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
 
   replaceDocument: (doc, opts = {}) => {
     const prev = get();
-    // A page the incoming document names may be gone (pages are saved the
-    // moment they change, outside drafts): such a zone becomes shared rather
-    // than carrying a page id the next Save would be refused for.
-    const pages = new Set(prev.scenes.map((s) => s.id));
+    const scenes = opts.scenes ?? prev.scenes;
+    const undoable = !opts.scenes || samePageSet(prev.scenes, scenes);
+    // Last line of defence only: a caller applying a stored document fits it
+    // to the pages first and tells the operator (pages.ts fitZonesToPages),
+    // and a restore brings its own pages. A page id that still slipped
+    // through must not be saved (the Save would be refused for it).
+    const pages = new Set(scenes.map((s) => s.id));
     const zones = doc.zones.map((z) => ({
       ...z,
       sceneId: z.sceneId && pages.has(z.sceneId) ? z.sceneId : null,
     }));
     const clean = opts.clean === true;
+    const view = prev.activeSceneId;
     const after = opts.serverUpdatedAt !== undefined ? opts.serverUpdatedAt : prev.serverUpdatedAt;
     const replaced: HistoryEntry = opts.undoBaseline !== undefined
       ? { ...snapshot(prev), baseline: opts.undoBaseline, after }
       : snapshot(prev);
     set({
       zones,
+      ...(opts.scenes
+        ? { scenes, activeSceneId: view === null || scenes.some((s) => s.id === view) ? view : (startPage(scenes)?.id ?? null) }
+        : {}),
       meta: { ...prev.meta, ...(doc.meta ?? {}) },
       isTouchEnabled: doc.isTouchEnabled ?? prev.isTouchEnabled,
       idleResetMs: doc.idleResetMs ?? prev.idleResetMs,
-      past: [...prev.past, replaced].slice(-HISTORY_LIMIT),
+      past: undoable ? [...prev.past, replaced].slice(-HISTORY_LIMIT) : [],
       future: [],
       selectedIds: [],
       activeFieldName: null,
@@ -931,6 +947,7 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
       ...(clean ? { editRev: (prev.editRev ?? 0) + 1 } : {}),
       ...(opts.serverUpdatedAt !== undefined ? { serverUpdatedAt: opts.serverUpdatedAt } : {}),
     } as Partial<BuilderState> as BuilderState);
+    return { undoable };
   },
 
   addMediaZone: (kind, url, dimensions, dropAt) => {

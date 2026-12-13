@@ -7567,7 +7567,13 @@
     "pageFieldHint": "Mueve este widget a otra página o compártelo en todas.",
     "stripLabel": "Páginas",
     "openPage": "Abrir la página {name}",
-    "showShared": "Mostrar la capa compartida"
+    "showShared": "Mostrar la capa compartida",
+    "deleteSaveFirst": "Primero guarda tus cambios y luego elimina la página. La eliminación actúa sobre la plantilla guardada, así que un movimiento sin guardar podría eliminar un widget que sacaste de esta página.",
+    "deleteCountChanged": "No se eliminó nada: la página guardada tiene {count, plural, one {# widget guardado} other {# widgets guardados}}, no lo que muestra este editor. Guarda o descarta tus cambios y vuelve a intentarlo.",
+    "restoreMissingTitle": "Esta versión necesita páginas que se eliminaron",
+    "restoreMissingBody": "Esta versión se guardó antes de que las versiones conservaran sus páginas, y {pages, plural, one {# página que usa se eliminó} other {# páginas que usa se eliminaron}} desde entonces. Restaurarla aquí pondría {widgets, plural, =0 {ningún widget} one {# widget} other {# widgets}} en la página equivocada y dejaría {links, plural, =0 {ningún enlace de botón} one {# enlace de botón} other {# enlaces de botón}} sin destino, así que no se cambió nada. ¿Restaurarla como una copia aparte? La copia recupera las páginas que faltan como páginas “Página recuperada”, y esta plantilla queda exactamente como está.",
+    "restoreAsCopy": "Restaurar como copia",
+    "restoreCopyFailed": "No se pudo crear la copia. Esta plantilla no cambió. Inténtalo de nuevo."
   },
   "fleetMap": {
     "unplaced": "Pantallas sin dirección",
@@ -9824,7 +9830,7 @@
     "ageHours": "hace {count, plural, one {# hora} other {# horas}}",
     "ageDays": "hace {count, plural, one {# día} other {# días}}",
     "restoreDirtyTitle": "Tienes cambios sin guardar",
-    "restoreDirtyBody": "Restaurar esta versión reemplaza lo que hay en el lienzo. Guarda primero tus cambios, o restaura ahora y conserva una copia de ellos en este dispositivo. Deshacer también los recupera.",
+    "restoreDirtyBody": "Restaurar esta versión reemplaza lo que hay en el lienzo. Guarda tus cambios primero, o restaura ahora y conserva una copia de ellos en este dispositivo. Si la versión tiene las mismas páginas que ahora, Deshacer también los recupera.",
     "saveThenRestore": "Guardar y restaurar",
     "restoreKeepCopy": "Restaurar y conservar una copia",
     "keepEditing": "Seguir editando",
@@ -9845,7 +9851,15 @@
     "reloadFailed": "No se pudo cargar la copia guardada. No cambió nada en el lienzo.",
     "moreDrafts": "{count, plural, one {También se conserva # borrador más antiguo} other {También se conservan # borradores más antiguos}} en este dispositivo.",
     "openInOtherTab": "Esta plantilla también está abierta en otra pestaña. Los cambios no se combinan entre pestañas: guarda en una y vuelve a cargar la otra.",
-    "savedInOtherTab": "Esta plantilla se acaba de guardar en otra pestaña. Al guardar aquí se te preguntará antes de reemplazar ese guardado."
+    "savedInOtherTab": "Esta plantilla se acaba de guardar en otra pestaña. Al guardar aquí se te preguntará antes de reemplazar ese guardado.",
+    "restoreFreshUndo": "Esta versión tiene páginas distintas a las del diseño que tenías abierto, así que Deshacer no puede volver más allá de la restauración. El diseño tal como estaba justo antes está en el Historial de versiones.",
+    "restoreFreshUndoKept": "Tus cambios sin guardar están en la copia conservada en este dispositivo.",
+    "draftPagesTitle": "Algunas páginas de esta copia ya no están en el diseño",
+    "draftPagesRejoin": "{count, plural, one {# widget estaba} other {# widgets estaban}} en una página que se eliminó y se volvió a añadir ({names}). Al restaurar, cada uno va a la página con ese nombre.",
+    "draftPagesShared": "{count, plural, one {# widget estaba} other {# widgets estaban}} en una página que ya no existe ({names}). Esa página no se puede recuperar desde aquí, así que al restaurar cada uno va a «Compartido (todas las páginas)» para que lo muevas.",
+    "draftPagesSharedUnnamed": "{count, plural, one {# widget estaba} other {# widgets estaban}} en una página que ya no existe. Esa página no se puede recuperar desde aquí, así que al restaurar cada uno va a «Compartido (todas las páginas)» para que lo muevas.",
+    "draftLinksCleared": "{count, plural, one {# enlace de botón} other {# enlaces de botón}} a una página que ya no existe no abrirá nada hasta que elijas una página.",
+    "draftPagesConfirm": "Restaurar de todos modos"
   },
   "touchBuild": {
     "buttonHint": "Elige qué abre este botón en «Al tocar», arriba.",
@@ -10274,5 +10288,10 @@
       "pinX": "Horizontal (0 a 100)",
       "pinY": "Vertical (0 a 100)"
     }
+  },
+  "templateImport": {
+    "reviewTitle": "Importada: revisa algunos enlaces",
+    "unresolved": "{count, plural, one {# enlace de página de este archivo nombra una página que el archivo no tiene y se quitó} other {# enlaces de página de este archivo nombran una página que el archivo no tiene y se quitaron}}: {widgets}. Abre cada uno y elige la página otra vez en Al tocar → Ir a la página.",
+    "unknownPage": "{count, plural, one {# widget nombra una página que el archivo no tiene y se colocó en la página de inicio} other {# widgets nombran una página que el archivo no tiene y se colocaron en la página de inicio}}: {widgets}."
   }
 }

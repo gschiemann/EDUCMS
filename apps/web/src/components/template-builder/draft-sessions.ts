@@ -53,6 +53,11 @@ export interface SessionDraft extends BuilderDraft {
   /** For a `replaced` copy: what replaced it — a version restore, or loading
    *  the saved copy ("Reload theirs"). Absent = a version restore. */
   replacedBy?: 'version' | 'saved-copy';
+  /** The pages the design had when this was written (2026-12-13): a page can
+   *  be deleted, or removed and made again under a new id, after the draft
+   *  was stored. With the names, applying it can say which page is gone and
+   *  find the one that came back (pages.ts fitZonesToPages). */
+  pages?: Array<{ id: string; name: string }>;
   /** Set when this draft was on screen as a recovery offer and the operator
    *  saved a newer version instead of answering: it is not offered again (it
    *  stays stored until it ages out — passing it over is not deleting it). */
