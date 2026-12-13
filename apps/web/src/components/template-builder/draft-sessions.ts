@@ -89,11 +89,27 @@ function getStorage(): Storage | null {
   }
 }
 
+let sessionSeq = 0;
+
+/**
+ * Names one editing session's draft so two tabs never write over each other.
+ * `randomUUID` exists only on a secure origin; `getRandomValues` exists
+ * everywhere the editor runs. With no `crypto` at all, the clock, a counter
+ * and the page's own timer still keep ids apart — never `Math.random`.
+ */
 export function newSessionId(): string {
   try {
     return crypto.randomUUID();
   } catch {
-    return `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    /* not a secure origin, or an older engine */
+  }
+  try {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    return `s${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+  } catch {
+    const tick = typeof performance !== 'undefined' ? Math.round(performance.now() * 1000) : 0;
+    sessionSeq += 1;
+    return `s${Date.now().toString(36)}-${sessionSeq.toString(36)}-${tick.toString(36)}`;
   }
 }
 
