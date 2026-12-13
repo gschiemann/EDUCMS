@@ -191,3 +191,47 @@ After the reshape and the merge of master 9489426e3:
 
 - The full cross-browser suite.
 - CI.
+
+---
+
+# Part 3 (2026-12-13): Position & size number fields — save and undo (owner-reported)
+
+**Base:** `lead/train-466` at 1bee87b59, which includes the store's single edit boundary (`commitZoneEdits`, no-op writes leave no history).
+
+## 1. Ctrl/Cmd+S with a number field focused saved the previous value — fixed
+
+- **Cause:** `NumField` (PropertiesPanel) keeps what the operator types as a local draft and writes it only on blur or Enter. A keyboard save never moves focus, so the save read the old value from the store while the field showed the new one.
+- **Fix:** a new module, `pending-field-commit.ts`.
+  - A field registers a commit function while it holds a draft.
+  - `commitPendingFieldEdits()` writes every draft through the field's normal path (same clamping, same single undo step) and leaves focus where it is.
+  - An invalid draft is corrected exactly as a blur would correct it, so the save carries the value the field then shows. Example: 150 in X becomes 100, then 70 for a 30%-wide layer. An empty field shows and keeps its old value.
+- **Call sites in `BuilderShell.tsx`:** each is one line, so the save-body rewrite on another branch can merge around them.
+  - The first statement of `handleSave`: `commitPendingFieldEdits(); // a focused field's typed value is part of this save`.
+  - In the Ctrl/Cmd+S branch, after `if (e.repeat) return;`: `commitPendingFieldEdits(); // also before Save As / Save to my templates`. This also covers Ctrl+Shift+S and the starter-template path.
+  - Plus the import. The Save button already blurred the field before its click; it now also goes through the top of `handleSave`.
+- **Wired today:** `NumField`, which covers X, Y, width, height (percent and pixel modes), rotation, opacity and every other `NumField` in the panel.
+- **Not wired yet, same pattern:** other draft-on-blur fields in the builder could register the same way if they show the same symptom. These are `ControlledUrlInput` in `properties-panel-fields.tsx` and the draft inputs in PropertiesPanel around the `onBlur={() => { if (draft !== value) onChange(draft); }}` editor.
+
+## 2. Enter then two Undos — does not reproduce on this base
+
+On 1bee87b59, Enter, Tab and a click away are each one undo step, Redo restores in one step, and typing the value already there is no step and leaves the template clean. Tested for X, width and opacity, plus X in pixel mode, in Jest, Chromium and WebKit. The tests passed before any change.
+
+The cause was the double write: Enter committed, then the blur that Enter triggers committed again. The store's no-op boundary now drops that second write. `NumField` no longer writes twice anyway: Enter only blurs, and the blur commits once. The new tests pin the behaviour.
+
+## Tests
+
+- **`__tests__/number-field-commit.test.tsx`** (29 tests). It mounts the real Properties panel next to `BuilderShell` with the API mocked.
+  - Save path: Ctrl+S and Cmd+S; clean and already-dirty templates; X/Y/width/height in percent and pixel modes; rotation; opacity; the toolbar Save while focused; out-of-range and empty drafts; no re-dirty on a later blur.
+  - Undo path: Enter, Tab and click away for X, width and opacity; Redo; equal value.
+  - Before the fix, the 16 save tests failed and the 13 undo tests passed.
+- **`tests/e2e/builder-number-field-commit.spec.ts`** (4 tests).
+  - Before the fix: Chromium 3 failed and 1 passed; WebKit 3 failed and 1 passed. The undo test passed both times.
+  - After the fix: Chromium 4/4, WebKit 4/4. `builder-lock-redo.spec.ts` (which uses the same fields): 2/2 in each engine.
+- **`tsc --noEmit -p apps/web`:** clean.
+- **Jest `src/components/template-builder`:** 118/118 suites, 1,181/1,181 tests.
+- **ESLint on PropertiesPanel and BuilderShell:** the same counts as the base.
+- **Strings:** none changed.
+- **Production build** (`bundle-bytes.cjs`):
+  - Total: 21,226,077 (94,923 under the ceiling).
+  - Largest gzip: 191,557 (20,250 under).
+  - The base 1bee87b59 was not built separately, so this change's own share is not isolated. It adds about 40 lines of source.
