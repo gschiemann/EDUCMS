@@ -1,6 +1,6 @@
 # Editor Save: one atomic, commit-guarded revision (2026-12-12)
 
-Branch `claude/editor-atomic-save`, merged with `origin/master` at f234cadbb. Builder agent, Claude Code. Not pushed; the Lead reviews, pushes and merges.
+Branch `claude/editor-atomic-save`, merged with `origin/master` (f234cadbb, then 9489426e3) and with `lead/train-466`. Builder agent, Claude Code. Not pushed; the Lead reviews, pushes and merges.
 
 ## Situation
 
@@ -100,24 +100,40 @@ Why create, rename, order and start page are not guarded:
   - The race test: both requests landed.
   - The older-client test failed: no advance.
 
-### Green after the merge
+## Checks (on the branch merged with master 9489426e3 and lead/train-466)
 
-Counts are below, under Checks.
+| Check | Result |
+|---|---|
+| `template-document-save.postgres` (real Postgres) | 27/27 |
+| `template-pages-integrity.postgres` (real Postgres) | 10/10 |
+| `template-copy-idempotency.postgres` (real Postgres) | 7/7 |
+| API Jest `src/templates` | 47 suites passed, 3 skipped (the opt-in database suites); 493 tests passed, 44 skipped |
+| Tenant isolation scan | OK: 0 unscoped, 136 ten-ok, 0 grandfathered |
+| `pnpm --filter api build` | exit 0 |
+| Web `tsc --noEmit` | exit 0 |
+| Web Jest: template-builder, hooks, templates pages | 155 suites, 1483 tests, all passed |
+| i18n parity | OK, 9004 keys |
+| Browser: `builder-atomic-save` + `builder-pages-integrity`, Chromium | 11/11 |
+| Browser: same two specs, WebKit | 11/11 |
+| Neighbour builder specs (8 files), WebKit, before the last two merges | 98/98 |
+| Neighbour builder specs (8 files), Chromium, on the final merge | 108/109 on the first run. The one failure was `touch-template-from-scratch` "deleting a page deletes its widgets…": it asserted the exact DELETE query, which now also carries `expectedUpdatedAt`. The assertion was updated to that full query, and the case passed alone in Chromium (2/2 page-delete cases) and WebKit (2/2) |
+| `next build` (under flock) + `check-bundle-budget.cjs` | build exit 0; 2223 chunks, 20.32 MB total, largest 0.76 MB, largest gzipped 175 KB: within the ceiling. Baseline not touched |
 
-## Checks (after the merge with f234cadbb)
+## What the server does with a zone whose page is gone
 
-See the Lead report for the final counts of the browser runs and the bundle check; they are repeated here once known.
+- **A guarded save** (`/document` or the legacy layout write carrying `expectedUpdatedAt`) from an editor that loaded before the page was deleted gets **409 `TEMPLATE_STALE`**. The early check refuses it before validation, and the compare-and-swap at commit refuses it if the delete lands in between. Nothing is written.
+- **An unguarded save** (Overwrite, or a client that sends no revision) naming a page id that is not on this template gets **400 `TEMPLATE_ZONE_SCENE_MISMATCH`** from the page-id check before any write. Nothing is written.
+- **The remaining window:** an unguarded save racing a page delete between that check and its commit. The zone insert then fails the page foreign key, the whole batch rolls back (nothing written), and the client sees a 500, not a 4xx. This was not changed.
 
-- **Real database** (`TEMPLATE_COPY_TEST_DATABASE_URL`, local Postgres):
-  - `template-document-save.postgres` 27/27;
-  - master's `template-pages-integrity.postgres`;
-  - `template-copy-idempotency.postgres`.
-  - The three suites together: 44/44.
-- **API Jest `src/templates`:** 47 suites passed, 3 skipped. 493 tests passed, 44 skipped.
-- **Tenant isolation:** OK. 0 unscoped, 136 ten-ok, 0 grandfathered.
-- **`pnpm --filter api build`:** exit 0.
-- **Web `tsc --noEmit`:** exit 0, no errors.
-- **i18n parity:** OK, 9004 keys.
+## Behaviour a client can observe differently
+
+- `PUT /templates/:id/zones` now advances `updatedAt`, and it is refused at commit (409 `TEMPLATE_STALE`) when its guard no longer matches. Before, it was refused only by the early check.
+- `PUT /templates/:id` is refused at commit in the same way, and the 409 body's `serverUpdatedAt` is the current revision.
+- New route `PUT /templates/:id/document`: same roles as `PUT /:id` (CONTRIBUTOR included). It writes one audit row with `via: 'document'` and one version row.
+- The legacy layout write's audit row now carries `via: 'replace-zones'`.
+- `DELETE /templates/:id/scenes/:sceneId` advances `updatedAt`, accepts `?expectedUpdatedAt=` (409 `TEMPLATE_STALE` when it is old), and returns `{ ok: true, updatedAt }` instead of `{ ok: true }`.
+- `POST /templates/:id/versions/:v/restore` is refused at commit, not only by the early check.
+- `description: ''` clears the description; an omitted description is kept, as before.
 
 ## Not verified
 
