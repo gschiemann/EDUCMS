@@ -1538,6 +1538,7 @@ import { useLiveWeather } from './use-live-weather';
 import { SampleStamp } from './v2/_shared/live-data-truth';
 import { readTextDirection } from '@/lib/board-text-direction';
 import { editorChromeBadgeStyle, editorChromeLayerStyle, editorChromeShare } from './editor-chrome';
+import { resolveImageAlt } from './image-alt';
 export { getWMO, fetchWeather } from './weather-api';
 
 function WeatherWidget({ config, compact }: { config: any; compact: boolean }) {
@@ -3302,7 +3303,16 @@ function ImageWidget({ config }: { config: any }) {
       >
         <img
           src={resolveUrl(config.assetUrl)}
-          alt=""
+          // B23 (owner-reported 2026-12-12): the author's description, or ""
+          // when decorative / nothing authored — never the file name.
+          alt={resolveImageAlt(config)}
+          // A failed load must paint nothing: with a description the browser
+          // would draw a broken-image icon plus the alt text on the glass.
+          // Hidden, the alt stays for assistive tech; a later load (a new
+          // URL) shows it again. Set on the element: no hook below the
+          // early returns above; `visibility` is not in the style prop.
+          onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }}
+          onLoad={(e) => { e.currentTarget.style.visibility = ''; }}
           className={imgAnim ? 'w-full h-full sigd-anim' : 'w-full h-full'}
           style={{ objectFit: fit, opacity, animation: imgAnim, willChange: imgAnim ? 'transform' : undefined }}
         />

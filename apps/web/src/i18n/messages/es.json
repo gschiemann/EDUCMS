@@ -6683,6 +6683,8 @@
     "rotatePhotos": "Rotar fotos",
     "advancedImage": "Ajustes avanzados de imagen",
     "altText": "Texto alternativo (para lectores de pantalla)",
+    "altDecorative": "Imagen decorativa (los lectores de pantalla la omiten)",
+    "altDecorativeHint": "Decorativa: los lectores de pantalla omiten esta imagen. La descripción de arriba se conserva por si desactivas esta opción.",
     "imageFocus": "Punto de enfoque de la imagen",
     "focus": {
       "template": "Enfoque de la plantilla",
@@ -9814,7 +9816,8 @@
     "editorAnswerPickRight": "Elige la respuesta correcta"
   },
   "builderCanvas": {
-    "groupResizeLocked": "No se puede cambiar el tamaño: un elemento seleccionado está bloqueado. Desbloquéalo para cambiar el tamaño del grupo."
+    "groupResizeLocked": "No se puede cambiar el tamaño: un elemento seleccionado está bloqueado. Desbloquéalo para cambiar el tamaño del grupo.",
+    "groupResizeKeys": "Las flechas cambian el tamaño de la selección desde este tirador (Mayús: 10 %, Alt: 0,1 %)"
   },
   "builderSave": {
     "notSaved": "Tus cambios no se guardaron.",
