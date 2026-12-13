@@ -1856,7 +1856,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           <p className="text-xs font-medium text-rose-900 flex-1 min-w-0">
             {reloadingSaved
               ? tRecovery('reloadingSaved')
-              : <>Someone saved this template {formatDraftAge(Date.parse(saveConflict.serverUpdatedAt))} — your {saveConflict.restoreVersionId ? 'Restore' : 'Save'} was blocked so you don&apos;t overwrite their work.</>}
+              : tRecovery(saveConflict.restoreVersionId ? 'conflictRestore' : 'conflictSave', { age: ageText(Date.parse(saveConflict.serverUpdatedAt)) })}
           </p>
           <button
             type="button"
@@ -1864,7 +1864,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
             disabled={reloadingSaved}
             className="disabled:opacity-50 shrink-0 px-3 py-1.5 bg-white border border-rose-200 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-rose-400"
           >
-            Reload theirs
+            {tRecovery('conflictReload')}
           </button>
           <button
             type="button"
@@ -1872,7 +1872,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
             disabled={reloadingSaved}
             className="disabled:opacity-50 shrink-0 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-rose-400"
           >
-            Overwrite
+            {tRecovery('conflictOverwrite')}
           </button>
         </div>
       )}
