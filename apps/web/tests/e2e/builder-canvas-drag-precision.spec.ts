@@ -73,7 +73,9 @@ async function openBuilder(page: Page, specs: ZoneSpec[]): Promise<Mock> {
   });
   await page.route(`**/templates/${TEMPLATE_ID}/**`, (route) => okJson(route, body()));
   await page.route(`**/templates/${TEMPLATE_ID}/scenes`, (route) => okJson(route, []));
-  await page.route(`**/templates/${TEMPLATE_ID}/zones`, (route) => {
+  // Save is one request (…/document: settings + layout, `zones` at the top level of the
+  // body); …/zones is the older pair the editor falls back to. Both carry the layout.
+  await page.route(`**/templates/${TEMPLATE_ID}/{zones,document}`, (route) => {
     if (route.request().method() !== 'PUT') return okJson(route, mock.zones);
     const sent = (JSON.parse(route.request().postData() || '{}') as { zones: SavedZone[] }).zones;
     mock.zonePuts.push(sent);
