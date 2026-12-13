@@ -5,11 +5,11 @@
  *
  * One reader now decides, for the bar, the builder's store (which Properties
  * reads) and every renderer: `resolveCarouselFit`.
- *  - `fitMode` (what Properties writes) wins;
- *  - else the old bar's `fit`, else its `objectFit` (boards saved by that bar
- *    keep the choice it showed);
- *  - else 'contain' — what the renderer has always drawn for a board with no
- *    explicit fit, so no saved board changes on a screen.
+ *  - `fitMode` (what Properties writes, and the only key a renderer ever drew);
+ *  - else 'contain' — what the renderer has always drawn without one.
+ *  The old bar's `fit` / `objectFit` were never drawn by any renderer, so they
+ *  are not read: no saved board changes on a screen, and the controls report
+ *  what the screen shows.
  *  'stretch' reads as 'fill' (the renderer's long-standing alias).
  */
 import { render } from '@testing-library/react';
@@ -27,17 +27,18 @@ describe('resolveCarouselFit — one canonical value, one fallback', () => {
     expect(resolveCarouselFit({ fitMode: 'cover', fit: 'contain', objectFit: 'contain' })).toBe('cover');
     expect(resolveCarouselFit({ fitMode: 'contain', fit: 'cover', objectFit: 'fill' })).toBe('contain');
   });
-  it('a board saved by the old bar (fit / objectFit, no fitMode) keeps its choice', () => {
-    expect(resolveCarouselFit({ fit: 'cover', objectFit: 'cover' })).toBe('cover');
-    expect(resolveCarouselFit({ objectFit: 'cover' })).toBe('cover');
-    expect(resolveCarouselFit({ fit: 'contain' })).toBe('contain');
-    expect(resolveCarouselFit({ fit: 'fill', objectFit: 'fill' })).toBe('fill');
-    expect(resolveCarouselFit({ fit: 'cover', objectFit: 'fill' })).toBe('cover');
+  it('a board saved by the old bar (fit / objectFit, no fitMode) reads as what its screens draw: contain', () => {
+    const legacy = (cfg: Record<string, unknown>) => resolveCarouselFit(cfg as { fitMode?: unknown });
+    expect(legacy({ fit: 'cover', objectFit: 'cover' })).toBe('contain');
+    expect(legacy({ objectFit: 'cover' })).toBe('contain');
+    expect(legacy({ fit: 'contain' })).toBe('contain');
+    expect(legacy({ fit: 'fill', objectFit: 'fill' })).toBe('contain');
   });
-  it('stretch is fill; unknown and empty values fall through', () => {
+  it('stretch is fill; unknown and empty values read as contain', () => {
+    const legacy = (cfg: Record<string, unknown>) => resolveCarouselFit(cfg as { fitMode?: unknown });
     expect(resolveCarouselFit({ fitMode: 'stretch' })).toBe('fill');
-    expect(resolveCarouselFit({ fitMode: '', fit: 'cover' })).toBe('cover');
-    expect(resolveCarouselFit({ fitMode: 'bogus', objectFit: 'cover' })).toBe('cover');
+    expect(legacy({ fitMode: '', fit: 'cover' })).toBe('contain');
+    expect(legacy({ fitMode: 'bogus', objectFit: 'cover' })).toBe('contain');
     expect(resolveCarouselFit({ fitMode: 42 })).toBe('contain');
   });
   it('the write patch sets fitMode and clears the old keys', () => {
@@ -60,7 +61,7 @@ describe('the renderer (Preview and the player both draw through WidgetPreview)'
     expect(drawnFit({ fitMode: 'cover' })).toBe('cover');
     expect(drawnFit({ fitMode: 'stretch' })).toBe('fill');
   });
-  it('a board saved by the old bar with Fill (objectFit + fit: cover) draws cover', () => {
-    expect(drawnFit({ objectFit: 'cover', fit: 'cover' })).toBe('cover');
+  it('a board saved by the old bar (objectFit + fit: cover, no fitMode) still draws contain — its screens do not change', () => {
+    expect(drawnFit({ objectFit: 'cover', fit: 'cover' })).toBe('contain');
   });
 });

@@ -173,8 +173,13 @@ test.describe('owner-reported bug: carousel fit disagrees between the bar, Prope
     await expect(panelFit(page)).toHaveValue('contain');
   });
 
-  test('a board saved by the old bar (objectFit + fit, no fitMode) keeps its fill', async ({ page }) => {
+  test('a board saved by the old bar (objectFit + fit, no fitMode): the picture does not change, both controls report it, and Fit then really applies', async ({ page }) => {
     await openEditor(page, [carousel({ urls: [url('portrait')], objectFit: 'cover', fit: 'cover' })]);
+    // No renderer ever drew those keys: the screen has been showing contain.
+    await expect.poll(() => fitOf(canvasPhoto(page))).toBe('contain');
+    await expect(barFit(page)).toHaveAccessibleName(/^Fit: contain/);
+    await expect(panelFit(page)).toHaveValue('contain');
+    await barFit(page).click();
     await expect.poll(() => fitOf(canvasPhoto(page))).toBe('cover');
     await expect(barFit(page)).toHaveAccessibleName(/^Fit: cover/);
     await expect(panelFit(page)).toHaveValue('cover');
