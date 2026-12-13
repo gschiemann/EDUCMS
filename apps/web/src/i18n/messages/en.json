@@ -6656,10 +6656,13 @@
     "resultFailed": "{count} couldn't be deleted: {message}"
   },
   "builderPanel": {
+    "alignAllLocked": "Every selected layer is locked. Unlock one to align or distribute.",
+    "alignSomeLocked": "Locked layers stay where they are; the others line up around them.",
     "blankTextHint": "Empty text — click to type",
     "deleteLocked": "Locked — unlock to delete",
     "deleteTextElement": "Delete text element",
     "deleteZone": "Delete (Del)",
+    "geometryLocked": "This layer is locked. Unlock it in Layers to move, resize or rotate it.",
     "photoPlayback": "Photo playback",
     "photoSeconds": "Show each photo for (seconds)",
     "photoTransition": "Transition between photos",
@@ -6680,6 +6683,8 @@
     "rotatePhotos": "Rotate photos",
     "advancedImage": "Advanced image settings",
     "altText": "Alt text (for screen readers)",
+    "altDecorative": "Decorative image (screen readers skip it)",
+    "altDecorativeHint": "Decorative: screen readers skip this image. The description above is kept for when you switch this off.",
     "imageFocus": "Image focus",
     "focus": {
       "template": "Template focus",
@@ -7567,6 +7572,7 @@
     "showShared": "Show the shared layer",
     "deleteSaveFirst": "Save your changes first, then delete the page. Deleting acts on the saved template, so an unsaved move could delete a widget you took off this page.",
     "deleteCountChanged": "Nothing was deleted: the saved page holds {count, plural, one {# saved widget} other {# saved widgets}}, not what this editor shows. Save or discard your changes, then try again.",
+    "deleteStale": "Nothing was deleted: someone else saved this template after you opened it. Reload to get their changes, then delete the page.",
     "restoreMissingTitle": "This version needs pages that were deleted",
     "restoreMissingBody": "This version was saved before versions kept their pages, and {pages, plural, one {# page it uses was} other {# pages it uses were}} deleted since. Restoring it here would put {widgets, plural, =0 {no widgets} one {# widget} other {# widgets}} on the wrong page and leave {links, plural, =0 {no button links} one {# button link} other {# button links}} going nowhere, so nothing was changed. Restore it as a separate copy instead? The copy gets the missing pages back as “Recovered page” pages, and this template stays exactly as it is.",
     "restoreAsCopy": "Restore as a copy",
@@ -9811,7 +9817,8 @@
     "editorAnswerPickRight": "Choose the right answer"
   },
   "builderCanvas": {
-    "groupResizeLocked": "Can't resize: a selected element is locked. Unlock it to resize the group."
+    "groupResizeLocked": "Can't resize: a selected element is locked. Unlock it to resize the group.",
+    "groupResizeKeys": "Arrow keys resize the selection from this handle (Shift: 10 %, Alt: 0.1 %)"
   },
   "builderSave": {
     "notSaved": "Your changes were not saved.",
@@ -9820,6 +9827,47 @@
     "starterReadOnly": "Starter templates can't be changed in place. Save your own copy to keep your edits.",
     "retry": "Try again",
     "dismiss": "Dismiss"
+  },
+  "builderRecovery": {
+    "ageJustNow": "a moment ago",
+    "ageMinutes": "{count, plural, one {# minute} other {# minutes}} ago",
+    "ageHours": "{count, plural, one {# hour} other {# hours}} ago",
+    "ageDays": "{count, plural, one {# day} other {# days}} ago",
+    "restoreDirtyTitle": "You have unsaved changes",
+    "restoreDirtyBody": "Restoring this version replaces what is on the canvas. Save your changes first, or restore now and keep a copy of them on this device. If the version has the same pages as now, Undo also brings them back.",
+    "saveThenRestore": "Save, then restore",
+    "restoreKeepCopy": "Restore and keep a copy",
+    "keepEditing": "Keep editing",
+    "restore": "Restore",
+    "discard": "Discard",
+    "restoreFailed": "This version was not restored.",
+    "replaceNewerTitle": "Replace what you are working on?",
+    "replaceNewerBody": "You have changed this design since the recovery offer appeared. Restoring replaces what is on the canvas now. Undo brings it back.",
+    "unsavedFromEarlier": "Unsaved changes from {age} are kept on this device ({count, plural, one {# element} other {# elements}}).",
+    "keptBeforeRestore": "The unsaved changes you had before restoring a version ({age}) are kept on this device ({count, plural, one {# element} other {# elements}}).",
+    "savedCopyFrom": "The saved copy is from {age}.",
+    "savedCopyChanged": "The saved copy was changed after that ({age}). If you restore this, your next Save will ask before it replaces that copy.",
+    "keptBeforeReload": "The unsaved changes you had before loading the saved copy ({age}) are kept on this device ({count, plural, one {# element} other {# elements}}).",
+    "reloadingSaved": "Loading the saved copy…",
+    "reloadEditedTitle": "Replace your latest changes?",
+    "reloadEditedBody": "You changed the design while the saved copy was loading. Loading it replaces what is on the canvas now. Undo brings it back.",
+    "reloadReplace": "Load the saved copy",
+    "reloadFailed": "The saved copy could not be loaded. Nothing on the canvas changed.",
+    "conflictSave": "This template was saved {age} in another tab or by someone else. Your Save was blocked so that work is not overwritten.",
+    "conflictRestore": "This template was saved {age} in another tab or by someone else. Your Restore was blocked so that work is not overwritten.",
+    "conflictReload": "Reload theirs",
+    "conflictOverwrite": "Overwrite",
+    "moreDrafts": "{count, plural, one {# older draft is} other {# older drafts are}} also kept on this device.",
+    "openInOtherTab": "This template is also open in another tab. Changes are not merged between tabs: save in one, then reload the other.",
+    "savedInOtherTab": "This template was just saved in another tab. Saving here will ask before replacing that save.",
+    "restoreFreshUndo": "This version has different pages from the design you had open, so Undo cannot go back past the restore. The design as it was just before is in Version history.",
+    "restoreFreshUndoKept": "Your unsaved changes are in the copy kept on this device.",
+    "draftPagesTitle": "Some pages in this copy are not in the design now",
+    "draftPagesRejoin": "{count, plural, one {# widget was} other {# widgets were}} on a page that was removed and added again ({names}). Restoring puts each on the page with that name.",
+    "draftPagesShared": "{count, plural, one {# widget was} other {# widgets were}} on a page that no longer exists ({names}). That page cannot be brought back from here, so restoring puts each on “Shared (every page)” for you to move.",
+    "draftPagesSharedUnnamed": "{count, plural, one {# widget was} other {# widgets were}} on a page that no longer exists. That page cannot be brought back from here, so restoring puts each on “Shared (every page)” for you to move.",
+    "draftLinksCleared": "{count, plural, one {# button link} other {# button links}} to a page that no longer exists will open nothing until you choose a page.",
+    "draftPagesConfirm": "Restore anyway"
   },
   "touchBuild": {
     "buttonHint": "Choose what this button opens under “When tapped”, above.",

@@ -84,6 +84,7 @@ import {
   TemplateDuplicateSchema, type TemplateDuplicateInput,
   TemplateUpdateSchema, type TemplateUpdateInput,
   TemplateReplaceZonesSchema, type TemplateReplaceZonesInput,
+  TemplateDocumentSchema, type TemplateDocumentInput,
   ConciergeChatSchema, type ConciergeChatInput,
   ConciergeReferenceUrlSchema, type ConciergeReferenceUrlInput,
   ConciergePosSelectionSchema,
@@ -99,6 +100,7 @@ import { playlistEmergencyUse, type EmergencyUseDb } from '../emergency/emergenc
 import { DesignerJobsService, type DesignerJobStatus, type DesignerJobView } from './designer-jobs/designer-jobs.service';
 import { buildDesignerJobRequest, replayableRequest } from './designer-jobs/designer-job-request';
 import { planTemplateCopy, assertCopyComplete, remapTouchAction, type TemplateCopyPlan, type SourceZone } from './template-copy';
+import { idempotentTemplateId, isUniqueViolation } from './copy-idempotency';
 import { brandKitSnapshot, duplicateBrandKit, patchZoneIdentity, previousBrands, type ZoneIdentityOptions } from '../branding/brand-identity';
 // AI board HISTORY (2026-09-23) — the list of finished batches (GET generate-designer/jobs).
 import { DesignerJobHistoryQuerySchema, type DesignerJobHistoryQuery, type DesignerHistoryPage } from './designer-jobs/designer-job-history';
@@ -359,16 +361,7 @@ export class TemplatesController {
     const expectedMs = Date.parse(expectedUpdatedAt);
     if (Number.isNaN(expectedMs)) return; // malformed value — fail OPEN, never block a save on a client bug
     const currentMs = current.updatedAt.getTime();
-    if (currentMs > expectedMs) {
-      throw new HttpException(
-        {
-          message: 'This template was changed since you opened it.',
-          code: 'TEMPLATE_STALE',
-          serverUpdatedAt: current.updatedAt.toISOString(),
-        },
-        HttpStatus.CONFLICT,
-      );
-    }
+    if (currentMs > expectedMs) throw staleTemplateException(current.updatedAt);
   }
 
   /**
@@ -1322,8 +1315,22 @@ export class TemplatesController {
     // stored count is the confirmed count, and a client that states none
     // cannot delete a page that still holds widgets.
     @Query('expectZones') expectZones?: string,
+    // 2026-12-12 (owner-reported bug) — deleting a page rewrites the
+    // template's widgets (the page's own go, links to it are cleared), so it
+    // is a design revision like a Save: it advances the revision, which makes
+    // an editor still holding the old one get TEMPLATE_STALE on their next
+    // Save instead of re-creating widgets on a page that is gone. The builder
+    // states the revision it holds; the delete is then guarded at commit like
+    // a Save, and the new revision comes back for the builder to adopt.
+    @Query('expectedUpdatedAt') expectedUpdatedAt?: string,
   ) {
     const tpl = await this.assertOwnedTemplate(id, req.user.tenantId);
+    const read = await this.prisma.client.template.findFirst({
+      where: { id: tpl.id, tenantId: req.user.tenantId },
+      select: { id: true, updatedAt: true },
+    });
+    if (!read) throw new HttpException({ code: 'TEMPLATE_NOT_FOUND', message: 'Template not found' }, HttpStatus.NOT_FOUND);
+    this.assertNotStale(read, expectedUpdatedAt);
     const scene = await (this.prisma.client as any).templateScene.findFirst({
       where: { id: sceneId, templateId: tpl.id },
     });
@@ -1397,35 +1404,49 @@ export class TemplatesController {
       .filter((z) => !(deleteZones && doomedIds.includes(z.id)))
       .map((z) => ({ id: z.id, ...clearSceneLinksInStoredConfig(z.defaultConfig, sceneId) }))
       .filter((z) => z.cleared > 0);
-    await this.prisma.client.$transaction(async (tx: any) => {
-      // Zones first when they are going: the scene FK is ON DELETE SET NULL,
-      // which would turn them into shared zones for an instant otherwise.
-      if (deleteZones && doomedIds.length > 0) {
-        const gone = await tx.templateZone.deleteMany({ where: { id: { in: doomedIds }, templateId: tpl.id, sceneId } });
-        // A save that landed between the read above and this write changed
-        // what is on the page: roll back rather than delete a different set.
-        if (gone?.count !== doomedIds.length) throw countMismatch(gone?.count ?? 0);
-      }
-      await tx.templateScene.delete({ where: { id: sceneId } });
-      if (!deleteZones && def && doomedIds.length > 0) {
-        await tx.templateZone.updateMany({
-          where: { id: { in: doomedIds } },
-          data: { sceneId: def.id },
+    let revision: Date = read.updatedAt;
+    try {
+      await this.prisma.client.$transaction(async (tx: any) => {
+        // The revision first (see the SAVE section): filtered on the one this
+        // request read when the builder sent it, so a Save that lands in
+        // between wins and this delete rolls back with a 409.
+        const bumped = await tx.template.update({
+          where: this.revisionWhere(req, read, expectedUpdatedAt),
+          data: { updatedAt: this.nextRevision(read.updatedAt) },
+          select: { updatedAt: true },
         });
-      }
-      if (danglingIds.length > 0) {
-        await tx.templateZone.updateMany({
-          where: { id: { in: danglingIds }, templateId: tpl.id },
-          data: { touchAction: Prisma.DbNull },
-        });
-      }
-      for (const fix of configFixes) {
-        await tx.templateZone.updateMany({
-          where: { id: fix.id, templateId: tpl.id },
-          data: { defaultConfig: fix.stored },
-        });
-      }
-    });
+        revision = bumped.updatedAt;
+        // Zones first when they are going: the scene FK is ON DELETE SET NULL,
+        // which would turn them into shared zones for an instant otherwise.
+        if (deleteZones && doomedIds.length > 0) {
+          const gone = await tx.templateZone.deleteMany({ where: { id: { in: doomedIds }, templateId: tpl.id, sceneId } });
+          // A save that landed between the read above and this write changed
+          // what is on the page: roll back rather than delete a different set.
+          if (gone?.count !== doomedIds.length) throw countMismatch(gone?.count ?? 0);
+        }
+        await tx.templateScene.delete({ where: { id: sceneId } });
+        if (!deleteZones && def && doomedIds.length > 0) {
+          await tx.templateZone.updateMany({
+            where: { id: { in: doomedIds } },
+            data: { sceneId: def.id },
+          });
+        }
+        if (danglingIds.length > 0) {
+          await tx.templateZone.updateMany({
+            where: { id: { in: danglingIds }, templateId: tpl.id },
+            data: { touchAction: Prisma.DbNull },
+          });
+        }
+        for (const fix of configFixes) {
+          await tx.templateZone.updateMany({
+            where: { id: fix.id, templateId: tpl.id },
+            data: { defaultConfig: fix.stored },
+          });
+        }
+      });
+    } catch (e: any) {
+      await this.rethrowLostRevision(e, req, tpl.id);
+    }
     await this.audit(req, 'TEMPLATE_UPDATED', tpl.id, {
       via: 'scene-delete',
       sceneId,
@@ -1435,7 +1456,7 @@ export class TemplatesController {
       linksCleared: danglingIds.length,
       rowLinksCleared: configFixes.reduce((n, z) => n + z.cleared, 0),
     });
-    return { ok: true };
+    return { ok: true, updatedAt: revision.toISOString() };
   }
 
   // Shared owner-check helper. SUPER_ADMIN sees everything; everyone
@@ -1486,6 +1507,19 @@ export class TemplatesController {
       throw new HttpException({ code: 'TEMPLATE_NAME_REQUIRED', message: 'Template name is required' }, HttpStatus.BAD_REQUEST);
     }
 
+    // One copy per user action (copy-idempotency.ts): a retry of the same
+    // "Save as copy" gets the template the first attempt made, not a second.
+    const copyId = idempotentTemplateId({
+      tenantId: req.user.tenantId,
+      userId: req.user.id,
+      operation: 'create',
+      key: (body as { idempotencyKey?: unknown }).idempotencyKey,
+    });
+    if (copyId) {
+      const already = await this.findIdempotentCopy(req, copyId, false);
+      if (already) return mapTemplate(already);
+    }
+
     // Validate zones don't overflow the canvas
     if (body.zones) {
       for (const zone of body.zones) {
@@ -1511,8 +1545,11 @@ export class TemplatesController {
     // values win. See getBrandDefaults() comment.
     const brand = await this.getBrandDefaults(req.user.tenantId);
 
-    const result = await this.prisma.client.template.create({
+    let result: any;
+    try {
+      result = await this.prisma.client.template.create({
       data: {
+        ...(copyId ? { id: copyId } : {}),
         tenantId: req.user.tenantId,
         name: body.name.trim(),
         description: body.description || null,
@@ -1561,7 +1598,14 @@ export class TemplatesController {
       include: {
         zones: { orderBy: { sortOrder: 'asc' } },
       },
-    });
+      });
+    } catch (err) {
+      // The same key, at the same moment (a retry while the first request was
+      // still running): that request's row is the answer.
+      const winner = copyId && isUniqueViolation(err) ? await this.findIdempotentCopy(req, copyId, false) : null;
+      if (!winner) throw err;
+      return mapTemplate(winner);
+    }
     if (!skipAudit) {
       await this.audit(req, 'TEMPLATE_CREATED', result.id, {
         name: result.name,
@@ -2881,6 +2925,21 @@ export class TemplatesController {
    * the request fails — a half copy is never handed back as the real one.
    * Returns the raw row with its zones and pages.
    */
+  /**
+   * The copy an earlier request with the same idempotency key made, if it is
+   * still there (copy-idempotency.ts). Tenant-scoped: the id is derived from
+   * the caller's tenant, and the read constrains it again.
+   */
+  private async findIdempotentCopy(req: any, copyId: string, withPages: boolean): Promise<any | null> {
+    return this.prisma.client.template.findFirst({
+      where: { id: copyId, tenantId: req.user.tenantId },
+      include: {
+        zones: { orderBy: { sortOrder: 'asc' } },
+        ...(withPages ? { scenes: { orderBy: { sortOrder: 'asc' } } } : {}),
+      },
+    });
+  }
+
   private async writeTemplateCopy(req: any, plan: TemplateCopyPlan, data: Record<string, unknown>): Promise<any> {
     const created: any = await this.prisma.client.template.create({
       data: {
@@ -2931,6 +2990,19 @@ export class TemplatesController {
     });
     if (!source) throw new HttpException({ code: 'TEMPLATE_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
 
+    // One copy per user action (copy-idempotency.ts): a second click, or a
+    // retry after a response that never arrived, gets the copy already made.
+    const copyId = idempotentTemplateId({
+      tenantId: req.user.tenantId,
+      userId: req.user.id,
+      operation: `duplicate:${id}`,
+      key: (body as { idempotencyKey?: unknown }).idempotencyKey,
+    });
+    if (copyId) {
+      const already = await this.findIdempotentCopy(req, copyId, true);
+      if (already) return already;
+    }
+
     // Resolve canvas size: explicit body overrides win, otherwise inherit
     // the source's dimensions. Cap inputs at sane bounds — anything
     // outside this range is almost certainly a typo and would break the
@@ -2966,9 +3038,11 @@ export class TemplatesController {
     // copy's pages (template-copy.ts). The plan refuses — before anything is
     // written — a zone it cannot copy faithfully.
     const plan = planTemplateCopy(source as any, (parsed, z) =>
-      this.applyBrandToZoneConfig(parsed, brand, z.widgetType, { history: sourceHistory }));
+      this.applyBrandToZoneConfig(parsed, brand, z.widgetType, { history: sourceHistory }), copyId);
 
-    const duplicated = await this.writeTemplateCopy(req, plan, {
+    let duplicated: any;
+    try {
+      duplicated = await this.writeTemplateCopy(req, plan, {
       tenantId: req.user.tenantId,
       name: body.name || defaultName,
       description: source.description,
@@ -2991,7 +3065,13 @@ export class TemplatesController {
       isTouchEnabled: source.isTouchEnabled === true,
       ...(typeof source.idleResetMs === 'number' ? { idleResetMs: source.idleResetMs } : {}),
       createdById: req.user.id,
-    });
+      });
+    } catch (err) {
+      // The same key at the same moment: the other request's copy is the answer.
+      const winner = copyId && isUniqueViolation(err) ? await this.findIdempotentCopy(req, copyId, true) : null;
+      if (!winner) throw err;
+      return winner;
+    }
     await this.audit(req, 'TEMPLATE_CREATED', duplicated.id, {
       name: duplicated.name,
       via: 'duplicate',
@@ -3268,22 +3348,31 @@ export class TemplatesController {
   }
 
   // ───────────────────────────────────────────────────────
-  // UPDATE — template metadata (name, description, status)
+  // SAVE — one design revision per write (2026-12-12)
+  //
+  // Three endpoints write a template's design: PUT /:id (settings), PUT
+  // /:id/zones (layout, the legacy second half of the editor's Save) and PUT
+  // /:id/document (both, the editor's Save since 2026-12-12). They share the
+  // checks and the writes below so they cannot drift.
+  //
+  // The revision is `Template.updatedAt`. Every write of the design:
+  //   - advances it, INCLUDING a layout-only write (owner-reported: the zone
+  //     replace used to leave it alone, so an editor who opened the template
+  //     between the two halves of another editor's Save kept a baseline that
+  //     still matched, and its next Save silently undid the other layout);
+  //   - when the caller sent `expectedUpdatedAt`, checks it twice: early
+  //     (`assertNotStale`, so a stale save fails before any validation) and at
+  //     COMMIT — the template row is the transaction's first write, filtered
+  //     on the revision this request READ (`updatedAt = <read value>`), so of
+  //     two saves on one baseline Postgres lets exactly one through and the
+  //     other's filter matches nothing (P2025 → the same 409 TEMPLATE_STALE,
+  //     carrying the real current revision).
+  // Writing the template row first also takes its row lock before the zone
+  // rows are touched, so two saves of one template never interleave.
   // ───────────────────────────────────────────────────────
 
-  @Put(':id')
-  // CONTRIBUTOR (Editor) may update their OWN, non-system templates: the
-  // method below is tenant-scoped (findFirst {id, tenantId: req.user.tenantId})
-  // AND throws on isSystem, so an Editor still can't touch system presets or
-  // another tenant's templates. This is the metadata write the builder's
-  // handleSave() hits FIRST — it was admin-only, so every Editor save 403'd
-  // before the zones ever wrote. (2026-06-09 — "editor … fails to save".)
-  @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN, AppRole.CONTRIBUTOR)
-  async update(
-    @Request() req: any,
-    @Param('id') id: string,
-    @Body(new ZodValidationPipe(TemplateUpdateSchema)) body: TemplateUpdateInput,
-  ) {
+  /** The tenant-scoped read every save starts from, and the refusals before any write. */
+  private async loadTemplateForSave(req: any, id: string) {
     const template = await this.prisma.client.template.findFirst({
       where: { id, tenantId: req.user.tenantId },
     });
@@ -3292,15 +3381,51 @@ export class TemplatesController {
       throw new HttpException({ code: 'TEMPLATE_SYSTEM_READ_ONLY', message: 'Cannot modify system templates. Duplicate it first.' }, HttpStatus.FORBIDDEN);
     }
     // INJ-003 — an Editor may not edit a template that is already live on
-    // screens. This metadata PUT writes bgColor / bgImage / bgGradient,
-    // which render on the wall exactly like a zone does. It is also the
-    // FIRST half of the builder's two-phase save (metadata, then zones), so
-    // gating only the zones half would half-apply an Editor's save.
+    // screens: settings (bgColor / bgImage / bgGradient render on the wall
+    // exactly like a zone does) and layout alike.
     await this.assertContributorMayEditLiveTemplate(req, id);
-    // C2 — staleness guard. No-op (and no behavior change) when the
-    // client omits expectedUpdatedAt.
-    this.assertNotStale(template, body.expectedUpdatedAt);
+    return template;
+  }
 
+  /** Same rule as `assertNotStale`: a missing or unparseable value opts out. */
+  private isGuarded(expectedUpdatedAt: string | null | undefined): boolean {
+    return !!expectedUpdatedAt && !Number.isNaN(Date.parse(expectedUpdatedAt));
+  }
+
+  /** The next revision: now, and always strictly after the one this request read. */
+  private nextRevision(read: Date): Date {
+    return new Date(Math.max(Date.now(), read.getTime() + 1));
+  }
+
+  /**
+   * The `where` of the revision write. Guarded: only the row as this request
+   * read it (compare-and-swap at commit). Unguarded (the explicit Overwrite,
+   * or a caller that never sends the field): the row, whatever its revision.
+   */
+  private revisionWhere(req: any, template: { id: string; updatedAt: Date }, expectedUpdatedAt: string | null | undefined) {
+    return {
+      id: template.id,
+      tenantId: req.user.tenantId,
+      ...(this.isGuarded(expectedUpdatedAt) ? { updatedAt: template.updatedAt } : {}),
+    };
+  }
+
+  /** A revision write whose filter matched nothing: someone saved in between (or the row is gone). */
+  private async rethrowLostRevision(e: any, req: any, id: string): Promise<never> {
+    if (e?.code !== 'P2025') throw e;
+    const now = await this.prisma.client.template.findFirst({
+      where: { id, tenantId: req.user.tenantId },
+      select: { updatedAt: true },
+    });
+    if (!now) throw new HttpException({ code: 'TEMPLATE_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
+    throw staleTemplateException(now.updatedAt);
+  }
+
+  /**
+   * The settings columns a save writes. A property the body leaves out keeps
+   * its stored value (`description: ''` clears; an omitted description stays).
+   */
+  private settingsData(template: { bgColor: string | null; bgImage: string | null; bgGradient: string | null }, body: TemplateUpdateInput): Record<string, unknown> {
     // Clamp idleResetMs into a sane window so a buggy client can't
     // brick a kiosk by saving idleResetMs=0 (visitor flow returns
     // home before the first frame paints). 5s floor, 10min ceiling.
@@ -3319,86 +3444,43 @@ export class TemplatesController {
       bgGradient: body.bgGradient !== undefined ? body.bgGradient : template.bgGradient,
     });
 
-    const updated = await this.prisma.client.template.update({
-      where: { id, tenantId: req.user.tenantId },
-      data: {
-        ...(body.name && { name: body.name.trim() }),
-        ...(body.description !== undefined && { description: body.description }),
-        ...(body.category && { category: body.category }),
-        ...(body.orientation && { orientation: body.orientation }),
-        ...(body.screenWidth && { screenWidth: body.screenWidth }),
-        ...(body.screenHeight && { screenHeight: body.screenHeight }),
-        ...(body.status && { status: body.status }),
-        ...(body.bgColor !== undefined && { bgColor: body.bgColor }),
-        ...(body.bgImage !== undefined && { bgImage: body.bgImage }),
-        ...(body.bgGradient !== undefined && { bgGradient: body.bgGradient }),
-        // Written LAST so it wins over a `bgColor: null` in the same body.
-        ...(statedBgColor !== undefined && { bgColor: statedBgColor }),
-        ...(typeof body.isTouchEnabled === 'boolean' && { isTouchEnabled: body.isTouchEnabled }),
-        ...(clampedIdle !== undefined && { idleResetMs: clampedIdle }),
-      } as any,
-      include: { zones: { orderBy: { sortOrder: 'asc' } } },
-    });
-    await this.audit(req, 'TEMPLATE_UPDATED', updated.id, {
-      // Record which fields the operator changed (keys only, not values
-      // — values can be large bgImage data URLs). Status changes
-      // (DRAFT→PUBLISHED→ARCHIVED) are the forensically interesting ones.
-      changedFields: Object.keys(body || {}),
-      ...(body.status ? { status: body.status } : {}),
-    });
-    return mapTemplate(updated);
+    return {
+      ...(body.name && { name: body.name.trim() }),
+      ...(body.description !== undefined && { description: body.description }),
+      ...(body.category && { category: body.category }),
+      ...(body.orientation && { orientation: body.orientation }),
+      ...(body.screenWidth && { screenWidth: body.screenWidth }),
+      ...(body.screenHeight && { screenHeight: body.screenHeight }),
+      ...(body.status && { status: body.status }),
+      ...(body.bgColor !== undefined && { bgColor: body.bgColor }),
+      ...(body.bgImage !== undefined && { bgImage: body.bgImage }),
+      ...(body.bgGradient !== undefined && { bgGradient: body.bgGradient }),
+      // Written LAST so it wins over a `bgColor: null` in the same body.
+      ...(statedBgColor !== undefined && { bgColor: statedBgColor }),
+      ...(typeof body.isTouchEnabled === 'boolean' && { isTouchEnabled: body.isTouchEnabled }),
+      ...(clampedIdle !== undefined && { idleResetMs: clampedIdle }),
+    };
   }
 
-  // ───────────────────────────────────────────────────────
-  // REPLACE ZONES — atomic zone layout update (like playlist items)
-  // The frontend builder sends the complete zone layout, and we
-  // replace everything in a transaction for consistency.
-  // ───────────────────────────────────────────────────────
-
-  @Put(':id/zones')
-  @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN, AppRole.CONTRIBUTOR)
-  async replaceZones(
-    @Request() req: any,
-    @Param('id') id: string,
-    @Body(new ZodValidationPipe(TemplateReplaceZonesSchema)) body: TemplateReplaceZonesInput,
-  ) {
-    const template = await this.prisma.client.template.findFirst({
-      where: { id, tenantId: req.user.tenantId },
-    });
-    if (!template) throw new HttpException({ code: 'TEMPLATE_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
-    if (template.isSystem) {
-      throw new HttpException({ code: 'TEMPLATE_SYSTEM_READ_ONLY', message: 'Cannot modify system templates. Duplicate it first.' }, HttpStatus.FORBIDDEN);
-    }
-    // INJ-003 — an Editor may not rewrite the zones of a template that is
-    // already live on screens (the un-reviewed content-injection path).
-    await this.assertContributorMayEditLiveTemplate(req, id);
-    // C2 — staleness guard on the MOST destructive of the two save
-    // calls (this is the delete-all-and-recreate). No-op when the
-    // client omits expectedUpdatedAt.
-    this.assertNotStale(template, body.expectedUpdatedAt);
-
-    // Validate all zones
-    for (const zone of body.zones) {
+  /** Every check a layout must pass before anything is written. */
+  private async assertLayoutWritable(req: any, id: string, zones: TemplateReplaceZonesInput['zones']): Promise<void> {
+    for (const zone of zones) {
       validateZoneBounds(zone);
     }
     // INJ-003 — scheme/SSRF gate on every URL-bearing zone config
     // (WEBPAGE / EXTERNAL_HTML / STREAMING). `defaultConfig` is z.any() and
-    // is persisted verbatim a few lines below, so this is the only place a
-    // `javascript:` / `data:` iframe src can be stopped server-side.
-    assertZoneUrlsSafe(body.zones);
-    await assertFanCamTextSchoolSafe(
-      this.prisma.client,
-      req.user.tenantId,
-      body.zones,
-    );
+    // is persisted verbatim, so this is the only place a `javascript:` /
+    // `data:` iframe src can be stopped server-side.
+    assertZoneUrlsSafe(zones);
+    await assertFanCamTextSchoolSafe(this.prisma.client, req.user.tenantId, zones);
 
-    // Phase D2.5 — guard sceneId references. The atomic replace below
-    // would happily insert sceneIds that don't belong to this template
-    // (or don't exist at all); validating up-front gives the operator
-    // a friendly error instead of a foreign-key violation later.
+    // Phase D2.5 — guard sceneId references. The atomic replace would
+    // happily insert sceneIds that don't belong to this template (or don't
+    // exist at all); validating up-front gives the operator a friendly error
+    // instead of a foreign-key violation later.
     const referencedSceneIds = Array.from(
       new Set(
-        body.zones
+        zones
           .map((z) => z.sceneId)
           .filter((s): s is string => typeof s === 'string' && !!s),
       ),
@@ -3414,12 +3496,33 @@ export class TemplatesController {
         throw new HttpException({ code: 'TEMPLATE_ZONE_SCENE_MISMATCH', message: `Zones reference scene ids that don't belong to this template: ${bad.join(', ')}` }, HttpStatus.BAD_REQUEST);
       }
     }
+  }
 
-    // Atomic replace: delete all existing zones then create new ones
-    await this.prisma.client.$transaction([
-      this.prisma.client.templateZone.deleteMany({ where: { templateId: id } }),
-      ...body.zones.map((z, i) =>
-        this.prisma.client.templateZone.create({
+  /**
+   * ONE transaction: the revision write (with the settings, if any), the
+   * delete-all-and-recreate of the zones, and the read-back of the committed
+   * state. Batch form: Prisma runs the operations in order inside one
+   * BEGIN/COMMIT and rolls all of them back when one fails — including the
+   * revision write's P2025 — and the manifest-cache wrapper bumps after it.
+   */
+  private async commitDesign(
+    req: any,
+    template: { id: string; updatedAt: Date },
+    expectedUpdatedAt: string | null | undefined,
+    settings: Record<string, unknown>,
+    zones: TemplateReplaceZonesInput['zones'],
+  ): Promise<any> {
+    const id = template.id;
+    const client = this.prisma.client;
+    const ops: any[] = [
+      client.template.update({
+        where: this.revisionWhere(req, template, expectedUpdatedAt),
+        data: { ...settings, updatedAt: this.nextRevision(template.updatedAt) } as any,
+        select: { id: true },
+      }),
+      client.templateZone.deleteMany({ where: { templateId: id } }),
+      ...zones.map((z, i) =>
+        client.templateZone.create({
           data: {
             templateId: id,
             name: z.name,
@@ -3437,7 +3540,7 @@ export class TemplatesController {
             // schema migrations.
             touchAction: z.touchAction == null ? null : (z.touchAction as any),
             // Phase D2.5 — scene assignment. Null = shared across
-            // every scene. Validated above; safe to write directly.
+            // every scene. Validated by assertLayoutWritable.
             sceneId: z.sceneId ?? null,
             // M0-7 (2026-09-12) — the builder's per-zone lock. This replace
             // is the ONLY writer of the flag, so omitting it here is what
@@ -3449,38 +3552,159 @@ export class TemplatesController {
           } as any,
         }),
       ),
-    ]);
+      client.template.findUnique({
+        where: { id, tenantId: req.user.tenantId },
+        include: {
+          zones: { orderBy: { sortOrder: 'asc' } },
+          scenes: { orderBy: { sortOrder: 'asc' } } as any,
+        } as any,
+      }),
+    ];
+    try {
+      const results = await client.$transaction(ops);
+      return results[results.length - 1];
+    } catch (e: any) {
+      return this.rethrowLostRevision(e, req, id);
+    }
+  }
 
-    const freshTemplate = await this.prisma.client.template.findUnique({
-      where: { id, tenantId: req.user.tenantId },
-      include: {
-        zones: { orderBy: { sortOrder: 'asc' } },
-        scenes: { orderBy: { sortOrder: 'asc' } } as any,
-      } as any,
+  /** The builder-edited scalars a version row keeps (see TemplateVersion's schema comment). */
+  private versionMeta(t: any): Record<string, unknown> {
+    return {
+      name: t.name,
+      description: t.description,
+      screenWidth: t.screenWidth,
+      screenHeight: t.screenHeight,
+      bgColor: t.bgColor,
+      bgGradient: t.bgGradient,
+      bgImage: t.bgImage,
+      isTouchEnabled: t.isTouchEnabled,
+      idleResetMs: t.idleResetMs,
+      // The pages, when the row was read with them. Compared only (restore's
+      // safety-snapshot check): snapshotVersion reads the pages itself, in
+      // its own transaction, and records those — one writer for meta.pages.
+      ...(Array.isArray(t.scenes) && {
+        pages: (t.scenes as any[]).map((sc) => ({ id: sc.id, name: sc.name, sortOrder: sc.sortOrder, isDefault: sc.isDefault })),
+      }),
+    };
+  }
+
+  // ───────────────────────────────────────────────────────
+  // UPDATE — template metadata (name, description, status)
+  // ───────────────────────────────────────────────────────
+
+  @Put(':id')
+  // CONTRIBUTOR (Editor) may update their OWN, non-system templates: the
+  // method below is tenant-scoped (findFirst {id, tenantId: req.user.tenantId})
+  // AND throws on isSystem, so an Editor still can't touch system presets or
+  // another tenant's templates. This was the metadata write the builder's
+  // handleSave() hit FIRST — it was admin-only, so every Editor save 403'd
+  // before the zones ever wrote. (2026-06-09 — "editor … fails to save".)
+  @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN, AppRole.CONTRIBUTOR)
+  async update(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(TemplateUpdateSchema)) body: TemplateUpdateInput,
+  ) {
+    const template = await this.loadTemplateForSave(req, id);
+    // C2 — staleness guard (early). No-op when the client omits
+    // expectedUpdatedAt. Enforced again at commit by revisionWhere.
+    this.assertNotStale(template, body.expectedUpdatedAt);
+
+    let updated: any;
+    try {
+      // One statement (UPDATE … WHERE id AND tenant AND updated_at = read
+      // RETURNING), so the commit-time check needs no transaction here.
+      updated = await this.prisma.client.template.update({
+        where: this.revisionWhere(req, template, body.expectedUpdatedAt),
+        data: { ...this.settingsData(template, body), updatedAt: this.nextRevision(template.updatedAt) } as any,
+        include: { zones: { orderBy: { sortOrder: 'asc' } } },
+      });
+    } catch (e: any) {
+      await this.rethrowLostRevision(e, req, id);
+    }
+    await this.audit(req, 'TEMPLATE_UPDATED', updated.id, {
+      // Record which fields the operator changed (keys only, not values
+      // — values can be large bgImage data URLs). Status changes
+      // (DRAFT→PUBLISHED→ARCHIVED) are the forensically interesting ones.
+      changedFields: Object.keys(body || {}),
+      ...(body.status ? { status: body.status } : {}),
     });
+    return mapTemplate(updated);
+  }
+
+  // ───────────────────────────────────────────────────────
+  // REPLACE ZONES — atomic zone layout update (like playlist items)
+  // The legacy second half of the editor's Save (an editor tab loaded before
+  // PUT /:id/document existed still sends it). It now advances the revision
+  // and checks the guard at commit like every other design write, so such a
+  // tab can no longer produce the owner-reported "second editor undoes the
+  // first" sequence. The legacy client guards it with the revision the
+  // settings write returned and adopts this write's revision afterwards, so
+  // it never trips over its own save.
+  // ───────────────────────────────────────────────────────
+
+  @Put(':id/zones')
+  @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN, AppRole.CONTRIBUTOR)
+  async replaceZones(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(TemplateReplaceZonesSchema)) body: TemplateReplaceZonesInput,
+  ) {
+    const template = await this.loadTemplateForSave(req, id);
+    // C2 — staleness guard on the MOST destructive of the two legacy save
+    // calls (the delete-all-and-recreate), before any validation. No-op
+    // when the client omits expectedUpdatedAt.
+    this.assertNotStale(template, body.expectedUpdatedAt);
+    await this.assertLayoutWritable(req, id, body.zones);
+
+    const freshTemplate = await this.commitDesign(req, template, body.expectedUpdatedAt, {}, body.zones);
     await this.audit(req, 'TEMPLATE_UPDATED', id, {
       via: 'replace-zones',
       zoneCount: body.zones.length,
     });
-    // C3 — this is the LATER of the builder's two save calls (metadata
-    // PUT already landed by the time handleSave fires this one), so
-    // freshTemplate's scalars are the complete post-save state. One
-    // version row per logical builder Save. Best-effort — see
-    // snapshotVersion's doc comment.
+    // C3 — this is the LATER of the legacy client's two save calls, so
+    // freshTemplate's scalars are the complete post-save state. One version
+    // row per logical builder Save. Best-effort — see snapshotVersion.
     if (freshTemplate) {
-      await this.snapshotVersion(req, id, req.user.tenantId, freshTemplate.zones, {
-        name: freshTemplate.name,
-        description: freshTemplate.description,
-        screenWidth: freshTemplate.screenWidth,
-        screenHeight: freshTemplate.screenHeight,
-        bgColor: freshTemplate.bgColor,
-        bgGradient: freshTemplate.bgGradient,
-        bgImage: (freshTemplate as any).bgImage,
-        isTouchEnabled: (freshTemplate as any).isTouchEnabled,
-        idleResetMs: (freshTemplate as any).idleResetMs,
-      });
+      await this.snapshotVersion(req, id, req.user.tenantId, freshTemplate.zones, this.versionMeta(freshTemplate));
     }
     return mapTemplate(freshTemplate);
+  }
+
+  // ───────────────────────────────────────────────────────
+  // DOCUMENT — the editor's whole Save in one request (2026-12-12)
+  // Settings + layout under ONE new revision, in one transaction, guarded at
+  // commit. A refused save (stale, invalid layout, foreign page, URL gate,
+  // Fan Cam gate) writes nothing at all — the owner-reported half-saved
+  // template (new name, old layout) cannot happen through this route. One
+  // TEMPLATE_UPDATED audit row and one version row per save. "Overwrite"
+  // (no expectedUpdatedAt) stays possible and stays atomic.
+  // ───────────────────────────────────────────────────────
+
+  @Put(':id/document')
+  @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN, AppRole.CONTRIBUTOR)
+  async saveDocument(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(TemplateDocumentSchema)) body: TemplateDocumentInput,
+  ) {
+    const { zones, expectedUpdatedAt, ...settings } = body;
+    const template = await this.loadTemplateForSave(req, id);
+    this.assertNotStale(template, expectedUpdatedAt);
+    await this.assertLayoutWritable(req, id, zones);
+
+    const fresh = await this.commitDesign(req, template, expectedUpdatedAt, this.settingsData(template, settings), zones);
+    await this.audit(req, 'TEMPLATE_UPDATED', id, {
+      via: 'document',
+      changedFields: Object.keys(settings),
+      zoneCount: zones.length,
+      ...(settings.status ? { status: settings.status } : {}),
+    });
+    if (fresh) {
+      await this.snapshotVersion(req, id, req.user.tenantId, fresh.zones, this.versionMeta(fresh));
+    }
+    return mapTemplate(fresh);
   }
 
   // ───────────────────────────────────────────────────────
@@ -3613,19 +3837,7 @@ export class TemplatesController {
     // replaceZones), and writing a duplicate costs the operator one of
     // their five slots and evicts their oldest real save. See the doc
     // comment above for the full decision.
-    const currentMeta = {
-      name: template.name,
-      description: template.description,
-      screenWidth: template.screenWidth,
-      screenHeight: template.screenHeight,
-      bgColor: template.bgColor,
-      bgGradient: template.bgGradient,
-      bgImage: (template as any).bgImage,
-      isTouchEnabled: (template as any).isTouchEnabled,
-      idleResetMs: (template as any).idleResetMs,
-      // Compared only: snapshotVersion reads the pages itself.
-      pages: (((template as any).scenes ?? []) as any[]).map((sc) => ({ id: sc.id, name: sc.name, sortOrder: sc.sortOrder, isDefault: sc.isDefault })),
-    };
+    const currentMeta = this.versionMeta(template);
     const newestVersion = await (this.prisma.client as any).templateVersion.findFirst({
       where: { templateId: id },
       orderBy: { createdAt: 'desc' },
@@ -3692,9 +3904,14 @@ export class TemplatesController {
     // from it with `zones: []` and `templateId` set to a zone's id, and the
     // operator is looking at a blank canvas bound to a nonexistent template.
     const restoreOps = [
+      // 2026-12-12 — first write of the transaction, filtered on the revision
+      // this request read when the caller sent a guard (see the SAVE section:
+      // a restore racing a save on the same baseline now loses with a 409
+      // instead of interleaving), and it advances the revision explicitly.
       this.prisma.client.template.update({
-        where: { id, tenantId: req.user.tenantId },
+        where: this.revisionWhere(req, template, body?.expectedUpdatedAt),
         data: {
+          updatedAt: this.nextRevision(template.updatedAt),
           ...(typeof snapshotMeta.name === 'string' && { name: snapshotMeta.name }),
           ...(snapshotMeta.description !== undefined && { description: snapshotMeta.description }),
           ...(typeof snapshotMeta.screenWidth === 'number' && { screenWidth: snapshotMeta.screenWidth }),
@@ -3748,7 +3965,12 @@ export class TemplatesController {
         } as any,
       }),
     ];
-    const restoreResults = await this.prisma.client.$transaction(restoreOps);
+    let restoreResults: any[] = [];
+    try {
+      restoreResults = await this.prisma.client.$transaction(restoreOps);
+    } catch (e: any) {
+      await this.rethrowLostRevision(e, req, id);
+    }
     const restored = restoreResults[restoreResults.length - 1];
 
     await this.audit(req, 'TEMPLATE_UPDATED', id, {
@@ -4200,6 +4422,18 @@ export function isRehostableStockUrl(url: string): boolean {
   }
   if (u.protocol !== 'https:') return false;
   return u.hostname.toLowerCase() === PEXELS_IMAGE_HOST;
+}
+
+/** The 409 every save answers when the template moved since the caller's baseline. */
+function staleTemplateException(serverUpdatedAt: Date): HttpException {
+  return new HttpException(
+    {
+      message: 'This template was changed since you opened it.',
+      code: 'TEMPLATE_STALE',
+      serverUpdatedAt: serverUpdatedAt.toISOString(),
+    },
+    HttpStatus.CONFLICT,
+  );
 }
 
 function validateZoneBounds(zone: { x: number; y: number; width: number; height: number }) {

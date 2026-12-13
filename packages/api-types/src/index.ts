@@ -715,6 +715,9 @@ export const TemplateCreateSchema = z
     bgImage: BoundedText(2048).optional(),
     bgGradient: BoundedText(1024).optional(),
     zones: z.array(TemplateZoneBodySchema).max(500).optional(),
+    // One copy per user action: minted by the client for one "Save as copy",
+    // re-sent on every retry of it (apps/api/src/templates/copy-idempotency.ts).
+    idempotencyKey: BoundedText(128).optional(),
   })
   .passthrough();
 export type TemplateCreateInput = z.infer<typeof TemplateCreateSchema>;
@@ -1010,6 +1013,8 @@ export const TemplateDuplicateSchema = z
     screenWidth: z.number().optional(),
     screenHeight: z.number().optional(),
     orientation: BoundedText(32).optional(),
+    // One copy per user action (see TemplateCreateSchema.idempotencyKey).
+    idempotencyKey: BoundedText(128).optional(),
   })
   .passthrough();
 export type TemplateDuplicateInput = z.infer<typeof TemplateDuplicateSchema>;
@@ -1051,6 +1056,17 @@ export const TemplateReplaceZonesSchema = z
   })
   .passthrough();
 export type TemplateReplaceZonesInput = z.infer<typeof TemplateReplaceZonesSchema>;
+
+// 2026-12-12 — PUT /templates/:id/document: the editor's whole Save in ONE
+// request — the settings of TemplateUpdateSchema plus the complete layout of
+// TemplateReplaceZonesSchema, written in one transaction under one new
+// revision. `expectedUpdatedAt` is checked at commit; omitted = the explicit
+// "Overwrite". A property left out of the settings keeps its stored value,
+// exactly as on PUT /templates/:id (send `description: ''` to clear it).
+export const TemplateDocumentSchema = TemplateUpdateSchema.extend({
+  zones: z.array(TemplateZoneBodySchema).max(500),
+});
+export type TemplateDocumentInput = z.infer<typeof TemplateDocumentSchema>;
 
 
 // Broadcast banner colour + scroll options (2026-11-01).

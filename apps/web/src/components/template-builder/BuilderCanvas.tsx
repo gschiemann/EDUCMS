@@ -543,6 +543,51 @@ function mergeInlineConfigPatch(widgetType: string, current: Record<string, unkn
   return next;
 }
 
+/**
+ * B26 (owner-reported 2026-12-12) — the keyboard-focus ring for zones.
+ *
+ * A Tab-focused zone matched :focus-visible and drew nothing: the zone's
+ * inline `outline` (none, or the selection ring) beats any stylesheet rule.
+ * So the ring is its own layer — an `::after` drawn over the widget inside the
+ * zone — and it is deliberately NOT the selection ring:
+ *   selection = solid indigo, outside the zone (SelectionChrome / zone outline)
+ *   focus     = dashed amber with a dark inner line, inside the zone edge
+ * Both can show at once. Delete / arrows / Ctrl+D act on the SELECTION, never
+ * on focus (Shortcuts dialog: "Remove selected"); Enter on a focused zone
+ * selects it (Shift/Ctrl/Cmd+Enter adds it), so the two marks tell the
+ * operator exactly what a key will act on.
+ *
+ * `!important` throughout: the app's reset styles every `::after` with a
+ * specificity-boosted selector (`:not(#\#):not(#\#)::after { border: 0 solid }`)
+ * that outranks any plain attribute selector — measured in Chromium.
+ *
+ * A focused group-resize handle gets the same amber, as an outline.
+ *
+ * Sizes are CSS pixels of the canvas frame, which is sized in real pixels at
+ * every zoom (canvas-frame-style.ts), so the ring reads the same at 50 % and
+ * 200 %. Editor-only: the player never renders BuilderCanvas.
+ */
+export const ZONE_FOCUS_RING_CSS = `
+[data-template-canvas] [data-zone-id]:focus-visible::after {
+  content: '' !important;
+  position: absolute !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  box-sizing: border-box !important;
+  border: 3px dashed #f59e0b !important;
+  box-shadow: inset 0 0 0 2px #1e293b !important;
+  border-radius: 2px !important;
+  pointer-events: none !important;
+  z-index: 2147483000 !important;
+}
+[data-template-canvas] [data-group-selection-box] button:focus-visible {
+  outline: 3px solid #f59e0b !important;
+  outline-offset: 2px !important;
+}
+`;
+
 export function BuilderCanvas() {
   // dnd-kit drop target. BuilderShell.handleDragEnd checks
   // `over.id === 'builder-canvas'` to know whether to add a zone, but
@@ -759,6 +804,33 @@ export function BuilderCanvas() {
     setDragState({ mode: 'group-resize', handle, startX: e.clientX, startY: e.clientY, box, origs });
   }, [zones, selectedIds, beginTransaction, captureGesture, meta.screenWidth, meta.screenHeight]);
 
+  // Owner-reported bug (2026-12-12): the group handles were focusable buttons
+  // inside an aria-hidden box — Tab landed on controls a screen reader could
+  // not see. They are real controls now: arrow keys resize the group from the
+  // focused handle (1 %, Shift 10 %, Alt 0.1 %), one undo step per press,
+  // with the same edge rule and 3 % floor as the pointer path above. The press
+  // is claimed so the shell's arrow-key nudge does not also move the group.
+  const onGroupResizeKeyDown = useCallback((e: React.KeyboardEvent, handle: ResizeHandle) => {
+    const dir = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[e.key];
+    if (!dir) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const st = useBuilderStore.getState();
+    const selected = st.zones.filter((z) => st.selectedIds.includes(z.id));
+    if (selected.length < 2 || selected.some((z) => z.locked)) return;
+    const step = e.shiftKey ? 10 : e.altKey ? 0.1 : 1;
+    const box = boundingBoxOf(selected, { width: meta.screenWidth, height: meta.screenHeight });
+    const dx = dir[0] * step, dy = dir[1] * step;
+    let { x, y, width, height } = box;
+    if (handle.includes('e')) width = Math.max(3, box.width + dx);
+    if (handle.includes('s')) height = Math.max(3, box.height + dy);
+    if (handle.includes('w')) { const d = Math.min(dx, box.width - 3); x += d; width -= d; }
+    if (handle.includes('n')) { const d = Math.min(dy, box.height - 3); y += d; height -= d; }
+    if (x === box.x && y === box.y && width === box.width && height === box.height) return;
+    const next: Rect = { x, y, width, height };
+    updateZones(selected.map((z) => z.id), (z) => scaleZoneInBox(z, box, next), true);
+  }, [meta.screenWidth, meta.screenHeight, updateZones]);
+
   const onZoneSelect = useCallback((e: React.MouseEvent, zoneId: string) => {
     const additive = e.shiftKey || e.metaKey || e.ctrlKey;
     select([zoneId], additive);
@@ -923,6 +995,20 @@ export function BuilderCanvas() {
       }
     };
     const onUp = (e: PointerEvent) => { if (e.pointerId === gesturePointer.current) end(); };
+    // B27 (owner-reported 2026-12-12) — a cancelled gesture (the OS or the
+    // browser took the pointer: a palm, a system swipe, a lost touch) must not
+    // COMMIT a half-made move as an undo step: it restores the pre-gesture
+    // geometry, exactly like Escape (B20).
+    const onCancel = (e: PointerEvent) => { if (e.pointerId === gesturePointer.current) finish(true); };
+    // Only the CANVAS losing its capture ends the gesture. A touch or pen
+    // pointer is implicitly captured by the element it went down on (the
+    // zone body, a resize handle); captureGesture moves that capture to the
+    // canvas, and the browser then fires `lostpointercapture` on the zone —
+    // it bubbles here. Ending on it stopped every touch drag before its first
+    // move (mouse has no implicit capture, which is why only tablets broke).
+    const onLostCapture = (e: PointerEvent) => {
+      if (e.pointerId === gesturePointer.current && e.target === canvasRef.current) end();
+    };
     const onHidden = () => { if (document.hidden) end(); };
     // Capture phase, and the key is claimed (default prevented), so the
     // shell's Escape — deselect — does not also run for this press.
@@ -933,16 +1019,16 @@ export function BuilderCanvas() {
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-    window.addEventListener('lostpointercapture', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('lostpointercapture', onLostCapture);
     window.addEventListener('blur', end);
     window.addEventListener('keydown', onEscape, true);
     document.addEventListener('visibilitychange', onHidden);
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-      window.removeEventListener('lostpointercapture', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('lostpointercapture', onLostCapture);
       window.removeEventListener('blur', end);
       window.removeEventListener('keydown', onEscape, true);
       document.removeEventListener('visibilitychange', onHidden);
@@ -1151,6 +1237,8 @@ export function BuilderCanvas() {
             brandKit → no <style> rendered → widgets fall back to
             the document-level :root vars from BrandStyleInjector. */}
         {brandVarsCss && <style>{brandVarsCss}</style>}
+        {/* B26 — the keyboard-focus ring (editor chrome; never on a player). */}
+        <style>{ZONE_FOCUS_RING_CSS}</style>
         <div
           // Compose refs: BuilderCanvas needs the DOM node for its own
           // pointer-drag math (canvasRef), and dnd-kit needs it as the
@@ -1314,7 +1402,6 @@ export function BuilderCanvas() {
               <>
               {lockedNote}
               <div
-                aria-hidden
                 data-group-selection-box="true"
                 className="absolute pointer-events-none"
                 style={{
@@ -1332,9 +1419,12 @@ export function BuilderCanvas() {
                     key={h}
                     type="button"
                     aria-label={`Resize group ${h}`}
+                    title={tCanvas('groupResizeKeys')}
+                    aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight"
                     className="absolute w-3 h-3 rounded-sm bg-white border-2 border-indigo-500 shadow-sm hover:scale-125 transition-transform pointer-events-auto"
                     style={HANDLE_POS[h]}
                     onPointerDown={(e) => onGroupResizePointerDown(e, h)}
+                    onKeyDown={(e) => onGroupResizeKeyDown(e, h)}
                   />
                 ))}
               </div>

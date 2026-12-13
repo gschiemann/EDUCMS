@@ -43,7 +43,12 @@ describe('scene delete — widgets and links', () => {
 
   beforeEach(async () => {
     client = {
-      template: { findFirst: jest.fn().mockResolvedValue({ id: 'tpl1', tenantId: 't1', isSystem: false }) },
+      // 2026-12-12 — the delete also reads and advances the template revision
+      // (one design revision, like a Save).
+      template: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'tpl1', tenantId: 't1', isSystem: false, updatedAt: new Date('2026-12-12T10:00:00.000Z') }),
+        update: jest.fn().mockImplementation(({ data }: any) => Promise.resolve({ updatedAt: data.updatedAt })),
+      },
       templateScene: {
         findFirst: jest.fn().mockImplementation(({ where }: any) =>
           Promise.resolve(where.isDefault
@@ -96,6 +101,26 @@ describe('scene delete — widgets and links', () => {
     expect(moved).toEqual([]);
     // Zones go before the page: the FK is ON DELETE SET NULL.
     expect(client.templateZone.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(client.templateScene.delete.mock.invocationCallOrder[0]);
+  });
+
+  it('advances the template revision first, guarded on the one the editor holds, and returns the new one', async () => {
+    const res: any = await controller.deleteScene(req, 'tpl1', 'lunch', 'delete', '3', '2026-12-12T10:00:00.000Z');
+
+    expect(client.template.update).toHaveBeenCalledTimes(1);
+    const [{ where, data }] = client.template.update.mock.calls[0];
+    expect(where).toEqual({ id: 'tpl1', tenantId: 't1', updatedAt: new Date('2026-12-12T10:00:00.000Z') });
+    expect(data.updatedAt.getTime()).toBeGreaterThan(new Date('2026-12-12T10:00:00.000Z').getTime());
+    expect(client.template.update.mock.invocationCallOrder[0]).toBeLessThan(client.templateZone.deleteMany.mock.invocationCallOrder[0]);
+    expect(res).toEqual({ ok: true, updatedAt: data.updatedAt.toISOString() });
+  });
+
+  it('an editor holding an older revision is refused before anything is written', async () => {
+    await expect(controller.deleteScene(req, 'tpl1', 'lunch', 'delete', '3', '2026-12-12T09:00:00.000Z')).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'TEMPLATE_STALE', serverUpdatedAt: '2026-12-12T10:00:00.000Z' },
+    });
+    expect(client.$transaction).not.toHaveBeenCalled();
+    expect(client.templateScene.delete).not.toHaveBeenCalled();
   });
 
   it('clears exactly the buttons that opened the deleted page', async () => {

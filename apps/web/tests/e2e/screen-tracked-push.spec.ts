@@ -135,7 +135,8 @@ test('a held push shows why, when it was sent and how often — and Cancel ends 
   await expect.poll(() => state.cancelled).toEqual(['M24']);
   // The list re-reads: no push, so the row offers a fresh one again.
   await expect(row.getByTestId('apk-push-tracked')).toHaveCount(0);
-  await expect(drawer.getByTestId('apk-push')).toHaveText('Push update');
+  // "Update now" — the button's name since the drawer redesign (PR #444, was "Push update").
+  await expect(drawer.getByTestId('apk-push')).toHaveText('Update now');
   await expect(row.getByText('Waiting for someone at the screen')).toHaveCount(0);
 });
 

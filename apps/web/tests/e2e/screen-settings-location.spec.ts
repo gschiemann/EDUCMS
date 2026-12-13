@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { openSettingsRow } from './helpers/screen-drawer';
 import { E2E_ORIGIN } from './helpers/e2e-origin';
 import {
   emptyDistrictReadiness,
@@ -108,18 +109,27 @@ test('Settings inherits the group address and offers one clear update action', a
   await page.getByRole('button', { name: 'DH43', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('tab', { name: 'Settings', exact: true }).click();
-  await expect(dialog.getByText(ADDRESS, { exact: true })).toBeVisible();
-  await expect(dialog.getByText('From group address')).toBeVisible();
+  // Basics → "Address and time zone" (PR #444): the address leads the row's
+  // one line, and the row opens on where it comes from.
+  const address = dialog.getByTestId('basics-address');
+  await expect(address.locator(':scope > button')).toContainText(`${ADDRESS} · `);
+  await openSettingsRow(dialog, 'basics-address');
+  await expect(address.getByText(ADDRESS, { exact: true })).toBeVisible();
+  await expect(address.getByText('From group address')).toBeVisible();
   await expect(dialog.getByRole('button', { name: /^Resync content/ })).toHaveCount(1);
   await expect(dialog.getByRole('link', { name: 'Open live preview', exact: true })).toHaveCount(1);
   await expect(dialog.getByTestId('apk-push')).toBeVisible();
-  await expect(dialog.getByTestId('apk-push')).toHaveText('Push update');
+  // "Update now" — the button's name since the drawer redesign (PR #444, was "Push update").
+  await expect(dialog.getByTestId('apk-push')).toHaveText('Update now');
   await expect(dialog.getByTestId('apk-push')).toHaveClass(/bg-indigo-600/);
   await page.screenshot({ path: info.outputPath('screen-settings-update.png'), fullPage: true });
   await dialog.getByRole('button', { name: 'Close details' }).click();
   await page.getByRole('button', { name: 'L55VEC', exact: true }).click();
   await dialog.getByRole('tab', { name: 'Settings', exact: true }).click();
-  await expect(dialog.getByText('Player app v1.1.20 — up to date')).toBeVisible();
+  // The update row's words since the drawer redesign (PR #444): "App up to date" over "has 1.1.20".
+  const update = dialog.getByTestId('apk-up-to-date');
+  await expect(update.getByText('App up to date', { exact: true })).toBeVisible();
+  await expect(update.getByText('has 1.1.20', { exact: true })).toBeVisible();
   await expect(dialog.getByTestId('apk-push')).toHaveCount(0);
 });
 

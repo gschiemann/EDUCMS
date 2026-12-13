@@ -1,3 +1,4 @@
+import { createCopyKeyRing } from '@/lib/copy-idempotency';
 import { deleteAssetsInBatches, isBulkAssetDelete, type BulkAssetDeleteTarget } from '@/lib/asset-bulk-delete';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -2214,10 +2215,15 @@ export function useTemplateBackdrops() {
   });
 }
 
-export function useCreateTemplate() {
+export function useCreateTemplate(opts: { suppressGlobalError?: boolean } = {}) {
   const qc = useQueryClient();
   return useMutation({
+    // The builder reports a failed "Save as copy" in its own bar (one message).
+    meta: opts.suppressGlobalError ? { suppressGlobalError: true } : undefined,
     mutationFn: (data: {
+      /** One per user action, re-sent on a retry of it: the API then returns
+       *  the copy the first attempt made instead of making another. */
+      idempotencyKey?: string;
       name: string;
       description?: string;
       category?: string;
@@ -2252,9 +2258,17 @@ export function useCreateFromPreset() {
   });
 }
 
+/** Pending "Duplicate" actions → their idempotency key (module-wide: the
+ *  gallery and the adapt dialog share it). */
+const duplicateKeys = createCopyKeyRing();
+
 export function useDuplicateTemplate() {
   const qc = useQueryClient();
   return useMutation({
+    // 2026-12-12 (owner-reported: retrying a failed copy made a second copy).
+    // One key per user action; a retry of the same duplicate — after an error,
+    // or after a response that never arrived — re-sends it and the API returns
+    // the copy it already made (lib/copy-idempotency.ts).
     // 2026-05-13 — gained optional screenWidth / screenHeight /
     // orientation so the "Adapt for LED" flow can pick a new canvas size
     // when duplicating. Zones inherit their %-based positions; widgets
@@ -2268,15 +2282,22 @@ export function useDuplicateTemplate() {
     }) =>
       apiFetch(`/templates/${id}/duplicate`, {
         method: 'POST',
-        body: JSON.stringify({ name, screenWidth, screenHeight, orientation }),
+        body: JSON.stringify({
+          name, screenWidth, screenHeight, orientation,
+          idempotencyKey: duplicateKeys.keyFor(JSON.stringify([id, name ?? null, screenWidth ?? null, screenHeight ?? null, orientation ?? null])),
+        }),
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['templates'] }),
+    onSuccess: (_, v) => {
+      duplicateKeys.settle(JSON.stringify([v.id, v.name ?? null, v.screenWidth ?? null, v.screenHeight ?? null, v.orientation ?? null]));
+      return qc.invalidateQueries({ queryKey: ['templates'] });
+    },
   });
 }
 
-export function useUpdateTemplate() {
+export function useUpdateTemplate(opts: { suppressGlobalError?: boolean } = {}) {
   const qc = useQueryClient();
   return useMutation({
+    meta: opts.suppressGlobalError ? { suppressGlobalError: true } : undefined,
     mutationFn: ({ id, ...data }: {
       id: string;
       name?: string;
@@ -2337,9 +2358,10 @@ export function useRegenerateBoardImage() {
   });
 }
 
-export function useUpdateTemplateZones() {
+export function useUpdateTemplateZones(opts: { suppressGlobalError?: boolean } = {}) {
   const qc = useQueryClient();
   return useMutation({
+    meta: opts.suppressGlobalError ? { suppressGlobalError: true } : undefined,
     mutationFn: ({ id, zones, expectedUpdatedAt }: {
       id: string;
       zones: Array<{
@@ -2369,6 +2391,27 @@ export function useUpdateTemplateZones() {
        *  both — see its comment for why). */
       expectedUpdatedAt?: string | null;
     }) => apiFetch(`/templates/${id}/zones`, { method: 'PUT', body: JSON.stringify({ zones, expectedUpdatedAt }) }),
+    onSuccess: (_, vars) => {
+      qc.invalidateQueries({ queryKey: ['templates', vars.id] });
+      qc.invalidateQueries({ queryKey: ['templates'] });
+    },
+  });
+}
+
+/**
+ * 2026-12-12 — the editor's whole Save in ONE request: the settings of
+ * useUpdateTemplate plus the complete layout of useUpdateTemplateZones, written
+ * by the API in one transaction under one new revision (PUT
+ * /templates/:id/document). `expectedUpdatedAt` is checked at commit; omit it
+ * for the explicit "Overwrite".
+ */
+export function useSaveTemplateDocument(opts: { suppressGlobalError?: boolean } = {}) {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: opts.suppressGlobalError ? { suppressGlobalError: true } : undefined,
+    mutationFn: ({ id, ...doc }: Parameters<ReturnType<typeof useUpdateTemplate>['mutateAsync']>[0] & {
+      zones: Parameters<ReturnType<typeof useUpdateTemplateZones>['mutateAsync']>[0]['zones'];
+    }) => apiFetch(`/templates/${id}/document`, { method: 'PUT', body: JSON.stringify(doc) }),
     onSuccess: (_, vars) => {
       qc.invalidateQueries({ queryKey: ['templates', vars.id] });
       qc.invalidateQueries({ queryKey: ['templates'] });
@@ -2408,9 +2451,10 @@ export function useTemplateVersions(id: string | undefined, opts?: { enabled?: b
  * same backward-compat contract: omit it and the server behaves
  * exactly like before this fix.
  */
-export function useRestoreTemplateVersion() {
+export function useRestoreTemplateVersion(opts: { suppressGlobalError?: boolean } = {}) {
   const qc = useQueryClient();
   return useMutation({
+    meta: opts.suppressGlobalError ? { suppressGlobalError: true } : undefined,
     // `asCopy` (2026-12-12, owner-reported bug): restore the version as a NEW
     // template and leave this one untouched — offered when a plain restore is
     // refused with TEMPLATE_VERSION_PAGES_MISSING (a version saved before
@@ -2997,7 +3041,11 @@ export function useUpdateScene(templateId: string) {
 
 export function useDeleteScene(templateId: string) {
   const qc = useQueryClient();
-  return useMutation<{ success: boolean }, Error, string | { sceneId: string; expectZones: number }>({
+  return useMutation<
+    { ok?: boolean; success?: boolean; updatedAt?: string },
+    Error,
+    string | { sceneId: string; expectZones: number; expectedUpdatedAt?: string | null }
+  >({
     // usePages answers every failure itself (a refused count is not an outage).
     meta: { suppressGlobalError: true },
     mutationFn: (vars) => {
@@ -3005,9 +3053,15 @@ export function useDeleteScene(templateId: string) {
       // `zones=delete` (2026-12-02): a deleted page takes its widgets with
       // it instead of piling them onto the start page. `expectZones`
       // (2026-12-12): how many widgets the operator was told it holds — the
-      // server deletes only when that is what it stores.
+      // server deletes only when that is what it stores. `expectedUpdatedAt`
+      // (2026-12-12): the template revision the editor holds; the delete is a
+      // design revision, refused (TEMPLATE_STALE) when someone saved since,
+      // and it answers with the new revision for the editor to adopt.
       const expect = typeof vars === 'string' ? '' : `&expectZones=${vars.expectZones}`;
-      return apiFetch<{ success: boolean }>(`/templates/${templateId}/scenes/${sceneId}?zones=delete${expect}`, {
+      const rev = typeof vars !== 'string' && vars.expectedUpdatedAt
+        ? `&expectedUpdatedAt=${encodeURIComponent(vars.expectedUpdatedAt)}`
+        : '';
+      return apiFetch<{ ok?: boolean; success?: boolean; updatedAt?: string }>(`/templates/${templateId}/scenes/${sceneId}?zones=delete${expect}${rev}`, {
         method: 'DELETE',
       });
     },

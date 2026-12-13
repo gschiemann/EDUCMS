@@ -73,8 +73,11 @@ for (const child of [false, true]) {
       }
       expect((await page.getByTestId('dashboard-health').boundingBox())!.height).toBeLessThan(320);
       await expand.click();
-      // Make it yours (no logo or website on file), board, pair, publish.
-      await expect(setup.getByRole('link')).toHaveCount(4);
+      // Make it yours (no logo or website on file), board, pair, publish, and
+      // "Add your name and language" — the onramp's last step since 2026-12-09
+      // (PR #417); it shows for every admin, ticked once a name is on file.
+      await expect(setup.getByRole('link')).toHaveCount(5);
+      await expect(setup.getByTestId('onramp-step-profile')).toHaveAttribute('href', '/local-layout-test/account');
       expect((await setup.boundingBox())!.height).toBeLessThan(330);
       await expand.click();
       const main = page.locator('#main-content');

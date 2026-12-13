@@ -125,8 +125,10 @@ export function planTemplateCopy(
     parsed: Record<string, unknown>,
     zone: SourceZone,
   ) => Record<string, unknown> = (p) => p,
+  /** The copy's id when the caller must choose it (copy-idempotency.ts). */
+  copyId?: string | null,
 ): TemplateCopyPlan {
-  const templateId = randomUUID();
+  const templateId = copyId || randomUUID();
   const pages = [...(source.scenes ?? [])].sort(
     (a, b) => a.sortOrder - b.sortOrder,
   );

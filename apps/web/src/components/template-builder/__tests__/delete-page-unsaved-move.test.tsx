@@ -37,9 +37,11 @@ const zone = (id: string, name: string, sceneId: string | null, extra: Partial<Z
   ({ id, name, widgetType: 'TEXT', x: 40, y: 40, width: 20, height: 10, zIndex: 1, sortOrder: 0, sceneId, ...extra }) as Zone;
 const st = () => useBuilderStore.getState();
 
+const LOADED = '2026-12-12T10:00:00.000Z';
 function open() {
   st().init({
     id: 'tpl',
+    updatedAt: LOADED,
     isSystem: false,
     zones: [zone('btn', 'Go to events', 'home', { widgetType: 'TOUCH_BUTTON', touchAction: { type: 'goto-scene', target: 'events' } } as never), zone('concert', 'Concert', 'events')],
     meta: META as never,
@@ -76,8 +78,39 @@ it('sends the count the operator confirmed with the delete', async () => {
 
   expect(appConfirm).toHaveBeenCalledTimes(1);
   expect(String(appConfirm.mock.calls[0][0].message)).toMatch(/1 widget/);
-  expect(deleteScene).toHaveBeenCalledWith({ sceneId: 'events', expectZones: 1 });
+  expect(deleteScene).toHaveBeenCalledWith({ sceneId: 'events', expectZones: 1, expectedUpdatedAt: LOADED });
   expect(st().scenes.map((s) => s.id)).toEqual(['home']);
+});
+
+// 2026-12-12 (owner-reported bug) — deleting a page is a design revision: the
+// server advances the template's revision, so an editor still holding the old
+// one is refused on its next Save instead of re-creating widgets on the gone
+// page. The editor that deleted it adopts the new revision (it had nothing
+// unsaved), so ITS next Save is not refused.
+it('adopts the revision the delete returns, so its own next Save is not refused', async () => {
+  const { result } = open();
+  deleteScene.mockResolvedValue({ ok: true, updatedAt: '2026-12-12T10:00:05.000Z' });
+
+  await act(async () => { await result.current.deletePage('events'); });
+
+  expect(st().serverUpdatedAt).toBe('2026-12-12T10:00:05.000Z');
+  expect(st().isDirty).toBe(false);
+});
+
+it('when someone else saved since this editor opened, nothing is removed and the operator is told to reload', async () => {
+  const { result } = open();
+  deleteScene.mockRejectedValue(Object.assign(new Error('stale'), {
+    status: 409,
+    code: 'TEMPLATE_STALE',
+    body: { code: 'TEMPLATE_STALE', serverUpdatedAt: '2026-12-12T10:00:09.000Z' },
+  }));
+
+  await act(async () => { await result.current.deletePage('events'); });
+
+  expect(st().scenes.map((s) => s.id)).toEqual(['home', 'events']);
+  expect(st().zones.find((z) => z.id === 'concert')?.sceneId).toBe('events');
+  expect(st().serverUpdatedAt).toBe(LOADED);
+  expect(result.current.error).toMatch(/someone else saved this template/);
 });
 
 it('when the server refuses a different count, nothing is removed from the editor and the operator is told', async () => {

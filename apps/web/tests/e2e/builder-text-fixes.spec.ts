@@ -62,7 +62,9 @@ async function openBuilder(page: Page, cfg: Record<string, unknown>): Promise<{ 
     route.request().method() === 'PUT' ? okJson(route, { ...template(cfg), updatedAt: stamp() }) : okJson(route, template(cfg)));
   await page.route(`**/templates/${TEMPLATE_ID}/**`, (route) => okJson(route, template(cfg)));
   await page.route(`**/templates/${TEMPLATE_ID}/scenes`, (route) => okJson(route, []));
-  await page.route(`**/templates/${TEMPLATE_ID}/zones`, (route) => {
+  // The editor's Save is one request since 2026-12-12 (PUT /templates/:id/document,
+  // carrying the layout); the layout-only PUT is the fallback for an older API.
+  await page.route(`**/templates/${TEMPLATE_ID}/{zones,document}`, (route) => {
     if (route.request().method() !== 'PUT') return okJson(route, []);
     mock.zonePuts.push((JSON.parse(route.request().postData() || '{}') as { zones: ZonePut[] }).zones);
     return okJson(route, { ...template(cfg), updatedAt: stamp() });

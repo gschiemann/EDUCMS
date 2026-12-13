@@ -162,6 +162,14 @@ export interface HistoryEntry {
    *  `future` are wiped on every init()) still type-checks. */
   isTouchEnabled?: boolean;
   idleResetMs?: number;
+  /** Only on an entry pushed by a whole-document replacement that moved the
+   *  save baseline (owner-reported, 2026-12-12): stepping across it puts
+   *  `baseline` back as `serverUpdatedAt`, but only while the baseline is
+   *  still `after` (no save since). Otherwise Undo after "Reload theirs"
+   *  would put the operator's older work back under the NEWER baseline, and
+   *  the next ordinary Save would replace the other copy unseen. */
+  baseline?: string | null;
+  after?: string | null;
 }
 
 export type DragMode = 'move' | 'resize';

@@ -132,7 +132,14 @@ async function mockApi(page: Page, s: Server) {
       Object.assign(s.template, patch, { updatedAt: new Date().toISOString() });
       return json(route, detail(s));
     }
-    if (path === `/templates/${TPL}/zones` && method === 'PUT') {
+    // Save is one request since 2026-12-12 (…/document: settings + layout); …/zones is the older-API fallback.
+    const isDocument = path === `/templates/${TPL}/document` && method === 'PUT';
+    if (isDocument) {
+      const { expectedUpdatedAt: _ignored, id: _id, zones: _zones, ...patch } = body();
+      s.calls.metaSaves.push(patch);
+      Object.assign(s.template, patch);
+    }
+    if ((path === `/templates/${TPL}/zones` && method === 'PUT') || isDocument) {
       // Delete-all-and-recreate, like the server: every save hands out new ids.
       s.calls.zoneSaves += 1;
       s.zones = (body().zones || []).map((z: any, i: number) => ({
@@ -1199,7 +1206,11 @@ test.describe('a basic user builds a touch template from scratch', () => {
     await dialog.getByRole('button', { name: /^Delete page$/i }).click();
 
     await expect(strip(page).locator('[data-page-id]')).toHaveCount(1);
-    expect(s.calls.sceneDeletes).toEqual(['scene-lunch?zones=delete']);
+    // #469: the delete names how many widgets the operator was told it removes,
+    // so the API refuses it if the page changed underneath.
+    // It also states the template revision this editor holds (2026-12-12): a
+    // page delete is a design revision, refused if someone saved since.
+    expect(s.calls.sceneDeletes).toEqual(['scene-lunch?zones=delete&expectZones=2&expectedUpdatedAt=2026-12-01T10%3A00%3A00.000Z']);
     // Home keeps exactly what it had: the deleted page's widgets did not pile onto it.
     await expect(canvas(page).locator('[data-zone-id]')).toHaveCount(1);
     await expect(canvas(page).getByText('Pizza', { exact: true })).toHaveCount(0);

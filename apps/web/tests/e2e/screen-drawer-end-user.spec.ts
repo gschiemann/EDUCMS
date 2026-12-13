@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { openDeviceDetails } from './helpers/screen-drawer';
 import { emptyScreenDiagnostics, emptyScreenEvents, screenDiagnosticsScreenId, screenEventsScreenId } from '../fixtures/api-contract';
 
 /**
@@ -159,9 +160,9 @@ test.describe('Screen drawer for an end user', () => {
       await expect(drawer.getByText(/Stuttered on this screen/)).toHaveCount(0);
       await expect(drawer.getByTestId('screen-playback-files')).toHaveCount(0);
 
-      // Technical details: closed, then everything is still there.
-      const tech = drawer.getByTestId('screen-technical-details');
-      await tech.getByText('Technical details').click();
+      // Device details and measurements — Settings → Support tools since the
+      // drawer redesign (PR #444): closed, then everything is still there.
+      const tech = await openDeviceDetails(drawer);
       await expect(tech.getByTestId('screen-live-link')).toContainText('Live connection: down since 14h ago');
       const sample = tech.getByTestId('screen-video-playback');
       await expect(sample).toHaveAttribute('data-video-news', 'false');

@@ -6656,10 +6656,13 @@
     "resultFailed": "{count, plural, one {# no se pudo eliminar} other {# no se pudieron eliminar}}: {message}"
   },
   "builderPanel": {
+    "alignAllLocked": "Todas las capas seleccionadas están bloqueadas. Desbloquea una para alinear o distribuir.",
+    "alignSomeLocked": "Las capas bloqueadas se quedan donde están; las demás se alinean a su alrededor.",
     "blankTextHint": "Texto vacío — haz clic para escribir",
     "deleteLocked": "Bloqueado — desbloquéalo para eliminarlo",
     "deleteTextElement": "Eliminar elemento de texto",
     "deleteZone": "Eliminar (Supr)",
+    "geometryLocked": "Esta capa está bloqueada. Desbloquéala en Capas para moverla, cambiar su tamaño o girarla.",
     "photoPlayback": "Reproducción de fotos",
     "photoSeconds": "Mostrar cada foto durante (segundos)",
     "photoTransition": "Transición entre fotos",
@@ -6680,6 +6683,8 @@
     "rotatePhotos": "Rotar fotos",
     "advancedImage": "Ajustes avanzados de imagen",
     "altText": "Texto alternativo (para lectores de pantalla)",
+    "altDecorative": "Imagen decorativa (los lectores de pantalla la omiten)",
+    "altDecorativeHint": "Decorativa: los lectores de pantalla omiten esta imagen. La descripción de arriba se conserva por si desactivas esta opción.",
     "imageFocus": "Punto de enfoque de la imagen",
     "focus": {
       "template": "Enfoque de la plantilla",
@@ -7567,6 +7572,7 @@
     "showShared": "Mostrar la capa compartida",
     "deleteSaveFirst": "Primero guarda tus cambios y luego elimina la página. La eliminación actúa sobre la plantilla guardada, así que un movimiento sin guardar podría eliminar un widget que sacaste de esta página.",
     "deleteCountChanged": "No se eliminó nada: la página guardada tiene {count, plural, one {# widget guardado} other {# widgets guardados}}, no lo que muestra este editor. Guarda o descarta tus cambios y vuelve a intentarlo.",
+    "deleteStale": "No se eliminó nada: otra persona guardó esta plantilla después de que la abriste. Recarga para ver sus cambios y luego elimina la página.",
     "restoreMissingTitle": "Esta versión necesita páginas que se eliminaron",
     "restoreMissingBody": "Esta versión se guardó antes de que las versiones conservaran sus páginas, y {pages, plural, one {# página que usa se eliminó} other {# páginas que usa se eliminaron}} desde entonces. Restaurarla aquí pondría {widgets, plural, =0 {ningún widget} one {# widget} other {# widgets}} en la página equivocada y dejaría {links, plural, =0 {ningún enlace de botón} one {# enlace de botón} other {# enlaces de botón}} sin destino, así que no se cambió nada. ¿Restaurarla como una copia aparte? La copia recupera las páginas que faltan como páginas “Página recuperada”, y esta plantilla queda exactamente como está.",
     "restoreAsCopy": "Restaurar como copia",
@@ -9811,7 +9817,8 @@
     "editorAnswerPickRight": "Elige la respuesta correcta"
   },
   "builderCanvas": {
-    "groupResizeLocked": "No se puede cambiar el tamaño: un elemento seleccionado está bloqueado. Desbloquéalo para cambiar el tamaño del grupo."
+    "groupResizeLocked": "No se puede cambiar el tamaño: un elemento seleccionado está bloqueado. Desbloquéalo para cambiar el tamaño del grupo.",
+    "groupResizeKeys": "Las flechas cambian el tamaño de la selección desde este tirador (Mayús: 10 %, Alt: 0,1 %)"
   },
   "builderSave": {
     "notSaved": "Tus cambios no se guardaron.",
@@ -9820,6 +9827,47 @@
     "starterReadOnly": "Las plantillas de inicio no se pueden modificar directamente. Guarda tu propia copia para conservar tus cambios.",
     "retry": "Reintentar",
     "dismiss": "Cerrar"
+  },
+  "builderRecovery": {
+    "ageJustNow": "hace un momento",
+    "ageMinutes": "hace {count, plural, one {# minuto} other {# minutos}}",
+    "ageHours": "hace {count, plural, one {# hora} other {# horas}}",
+    "ageDays": "hace {count, plural, one {# día} other {# días}}",
+    "restoreDirtyTitle": "Tienes cambios sin guardar",
+    "restoreDirtyBody": "Restaurar esta versión reemplaza lo que hay en el lienzo. Guarda tus cambios primero, o restaura ahora y conserva una copia de ellos en este dispositivo. Si la versión tiene las mismas páginas que ahora, Deshacer también los recupera.",
+    "saveThenRestore": "Guardar y restaurar",
+    "restoreKeepCopy": "Restaurar y conservar una copia",
+    "keepEditing": "Seguir editando",
+    "restore": "Restaurar",
+    "discard": "Descartar",
+    "restoreFailed": "Esta versión no se restauró.",
+    "replaceNewerTitle": "¿Reemplazar lo que estás haciendo?",
+    "replaceNewerBody": "Has cambiado este diseño desde que apareció la oferta de recuperación. Restaurar reemplaza lo que hay ahora en el lienzo. Deshacer lo recupera.",
+    "unsavedFromEarlier": "Los cambios sin guardar de {age} se conservan en este dispositivo ({count, plural, one {# elemento} other {# elementos}}).",
+    "keptBeforeRestore": "Los cambios sin guardar que tenías antes de restaurar una versión ({age}) se conservan en este dispositivo ({count, plural, one {# elemento} other {# elementos}}).",
+    "savedCopyFrom": "La copia guardada es de {age}.",
+    "savedCopyChanged": "La copia guardada se modificó después ({age}). Si restauras esto, la próxima vez que guardes se te preguntará antes de reemplazar esa copia.",
+    "keptBeforeReload": "Los cambios sin guardar que tenías antes de cargar la copia guardada ({age}) se conservan en este dispositivo ({count, plural, one {# elemento} other {# elementos}}).",
+    "reloadingSaved": "Cargando la copia guardada…",
+    "reloadEditedTitle": "¿Reemplazar tus últimos cambios?",
+    "reloadEditedBody": "Cambiaste el diseño mientras se cargaba la copia guardada. Cargarla reemplaza lo que hay ahora en el lienzo. Deshacer lo recupera.",
+    "reloadReplace": "Cargar la copia guardada",
+    "reloadFailed": "No se pudo cargar la copia guardada. No cambió nada en el lienzo.",
+    "conflictSave": "Esta plantilla se guardó {age} en otra pestaña o por otra persona. Tu guardado se bloqueó para no sobrescribir ese trabajo.",
+    "conflictRestore": "Esta plantilla se guardó {age} en otra pestaña o por otra persona. Tu restauración se bloqueó para no sobrescribir ese trabajo.",
+    "conflictReload": "Cargar la copia guardada",
+    "conflictOverwrite": "Sobrescribir",
+    "moreDrafts": "{count, plural, one {También se conserva # borrador más antiguo} other {También se conservan # borradores más antiguos}} en este dispositivo.",
+    "openInOtherTab": "Esta plantilla también está abierta en otra pestaña. Los cambios no se combinan entre pestañas: guarda en una y vuelve a cargar la otra.",
+    "savedInOtherTab": "Esta plantilla se acaba de guardar en otra pestaña. Al guardar aquí se te preguntará antes de reemplazar ese guardado.",
+    "restoreFreshUndo": "Esta versión tiene páginas distintas a las del diseño que tenías abierto, así que Deshacer no puede volver más allá de la restauración. El diseño tal como estaba justo antes está en el Historial de versiones.",
+    "restoreFreshUndoKept": "Tus cambios sin guardar están en la copia conservada en este dispositivo.",
+    "draftPagesTitle": "Algunas páginas de esta copia ya no están en el diseño",
+    "draftPagesRejoin": "{count, plural, one {# widget estaba} other {# widgets estaban}} en una página que se eliminó y se volvió a añadir ({names}). Al restaurar, cada uno va a la página con ese nombre.",
+    "draftPagesShared": "{count, plural, one {# widget estaba} other {# widgets estaban}} en una página que ya no existe ({names}). Esa página no se puede recuperar desde aquí, así que al restaurar cada uno va a «Compartido (todas las páginas)» para que lo muevas.",
+    "draftPagesSharedUnnamed": "{count, plural, one {# widget estaba} other {# widgets estaban}} en una página que ya no existe. Esa página no se puede recuperar desde aquí, así que al restaurar cada uno va a «Compartido (todas las páginas)» para que lo muevas.",
+    "draftLinksCleared": "{count, plural, one {# enlace de botón} other {# enlaces de botón}} a una página que ya no existe no abrirá nada hasta que elijas una página.",
+    "draftPagesConfirm": "Restaurar de todos modos"
   },
   "touchBuild": {
     "buttonHint": "Elige qué abre este botón en «Al tocar», arriba.",
