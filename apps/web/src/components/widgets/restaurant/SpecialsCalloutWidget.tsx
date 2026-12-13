@@ -12,6 +12,7 @@
 // price/item feeds).
 
 import { usePosMenuItems } from '@/lib/menu/use-pos-menu-items';
+import { specialsCalloutText } from './specials-callout-text';
 import { sceneCss } from '../scene-css';
 
 /**
@@ -71,13 +72,15 @@ export function SpecialsCalloutWidget({
   const posItems = usePosMenuItems(!!c.posSync, c.posCategory);
   const liveItem = c.posSync && posItems && posItems.length > 0 ? posItems[0] : null;
 
-  const headline = c.headline || 'TODAY ONLY';
-  const subhead = c.subhead || 'while supplies last';
-  const itemName = liveItem ? liveItem.name : (c.itemName || 'Smash Burger Combo');
-  const itemDesc = liveItem ? (liveItem.desc ?? '') : (c.itemDesc || '1/3 lb smash, fries & 22oz drink');
-  const price = liveItem ? liveItem.price : (c.price || '$5.99');
+  // Static text comes from specialsCalloutText, the same function the
+  // Properties panel reads, so the fields always show what renders here.
+  const headline = specialsCalloutText(c, 'headline');
+  const subhead = specialsCalloutText(c, 'subhead');
+  const itemName = liveItem ? liveItem.name : specialsCalloutText(c, 'itemName');
+  const itemDesc = liveItem ? (liveItem.desc ?? '') : specialsCalloutText(c, 'itemDesc');
+  const price = liveItem ? liveItem.price : specialsCalloutText(c, 'price');
   const originalPrice = liveItem ? undefined : c.originalPrice;
-  const emoji = liveItem ? (liveItem.emoji || '🍽️') : (c.emoji || '🍔');
+  const emoji = liveItem ? (liveItem.emoji || '🍽️') : specialsCalloutText(c, 'emoji');
   const theme = c.theme || 'red';
 
   const bg =

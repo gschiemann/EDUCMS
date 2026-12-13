@@ -92,7 +92,11 @@ jest.mock('@/lib/api-client', () => ({
 // The display-control panel's own behaviour is pinned in its suite; here it
 // only has to mount inside the Settings tab.
 jest.mock('@/components/screens/ScreenDisplayControls', () => ({
-  ScreenDisplayControls: () => <div data-testid="display-controls" />,
+  // It renders the rows the menu slots in before Restart (Sides, Which way it
+  // faces, LED size — 2026-12-11) so they stay reachable here.
+  ScreenDisplayControls: ({ beforeRestart }: { beforeRestart?: React.ReactNode }) => (
+    <div data-testid="display-controls">{beforeRestart}</div>
+  ),
 }));
 jest.mock('@/components/screens/ScreenSetupSection', () => ({
   ScreenSetupSection: () => <div data-testid="setup-section" />,
@@ -168,11 +172,23 @@ isLoading={false}
   return utils;
 }
 
+/**
+ * The drawer's Overview reads the screen's storage grade (GET
+ * /screens/:id/diagnostics, admin-only) for its "Needs you" card
+ * (2026-12-11); every other call answers a plain success.
+ */
+function defaultApi(path: string): unknown {
+  if (String(path).endsWith('/diagnostics')) {
+    return { enabled: true, canRequestLogs: true, retentionDays: 7, storage: null, selfTest: null, logs: [] };
+  }
+  return { success: true };
+}
+
 beforeEach(() => {
   refreshMutate.mockClear();
   onPairScreen.mockClear();
   apiFetchMock.mockReset();
-  apiFetchMock.mockResolvedValue({ success: true });
+  apiFetchMock.mockImplementation(async (path: string) => defaultApi(path));
   // scrollIntoView / rAF are not implemented in jsdom.
   Element.prototype.scrollIntoView = jest.fn();
 });
@@ -316,13 +332,25 @@ describe('status filter: tabs + one Filter menu (§7, pill cleanup 2026-11-02)',
   });
 });
 
-/** Technical details start closed and render nothing until opened (2026-10-22). */
+/**
+ * Device details and measurements (the Overview's old Technical details) live
+ * in Settings → Support tools since 2026-12-11; both start closed and render
+ * nothing until opened.
+ */
 function openTechnicalDetails() {
-  const d = rtl.getByTestId('screen-technical-details') as HTMLDetailsElement;
-  act(() => {
-    d.open = true;
-    d.dispatchEvent(new Event('toggle'));
-  });
+  fireEvent.click(within(rtl.getByRole('dialog')).getByRole('tab', { name: 'Settings' }));
+  for (const id of ['screen-support-tools', 'screen-technical-details']) {
+    const d = rtl.getByTestId(id) as HTMLDetailsElement;
+    act(() => {
+      d.open = true;
+      d.dispatchEvent(new Event('toggle'));
+    });
+  }
+}
+
+/** A Settings row is closed until tapped; its controls mount on open. */
+function openRow(testId: string) {
+  fireEvent.click(rtl.getByTestId(testId).querySelector('button[aria-expanded]')!);
 }
 
 describe('detail drawer (§10 / §14)', () => {
@@ -332,19 +360,19 @@ describe('detail drawer (§10 / §14)', () => {
     return rtl.getByRole('dialog');
   };
 
-  it('opens on the screen name with the location in the title and Online kept separate', () => {
+  it('opens on the screen name with the location in the title and ONE status sentence', () => {
     const dialog = open();
     expect(within(dialog).getByText(/G43/)).toBeInTheDocument();
     expect(within(dialog).getByText(/RIOT Sacramento/)).toBeInTheDocument();
-    expect(within(dialog).getByText('Online')).toBeInTheDocument();
-    // …and the issue banner is a separate line from connectivity.
-    expect(within(dialog).getByText(/Content behind · 18 minutes/)).toBeInTheDocument();
+    // 2026-12-11 — connectivity and the issue are one sentence, not a green
+    // line over an amber banner.
+    expect(within(dialog).getByTestId('screen-status-sentence')).toHaveTextContent('Online · Content behind · 18 minutes');
   });
 
   it('one Content card: what is scheduled and, under it, what the player reports — never "On screen" (2026-09-24)', () => {
     const dialog = open();
     const card = within(dialog).getByTestId('screen-content-card');
-    expect(within(card).getByText('Content')).toBeInTheDocument();
+    expect(within(card).getByText('Playing')).toBeInTheDocument();
     // G43 takes its playlist from the Sacramento group's schedule.
     expect(within(card).getByText('Summer Strength')).toBeInTheDocument();
     expect(within(card).getByText(/Scheduled for this group/)).toBeInTheDocument();
@@ -479,14 +507,19 @@ describe('detail drawer (§10 / §14)', () => {
     expect(within(dialog).getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('groups the Settings tab by risk and keeps the display/restart panel reachable', async () => {
+  it('groups the Settings tab in plain groups and keeps the display/restart panel reachable', async () => {
     const dialog = open();
     fireEvent.click(within(dialog).getByRole('tab', { name: 'Settings' }));
     expect(within(dialog).queryByText('Safe')).not.toBeInTheDocument();
     expect(within(dialog).getAllByRole('button', { name: /^Resync content/ })).toHaveLength(1);
     expect(within(dialog).getAllByRole('link', { name: 'Open live preview' })).toHaveLength(1);
-    expect(within(dialog).getByText('Configuration')).toBeInTheDocument();
-    expect(within(dialog).getByText('Disruptive')).toBeInTheDocument();
+    // 2026-12-11 — Basics, Screen, App and setup, Support tools (closed);
+    // the old Configuration / Disruptive labels are gone.
+    expect(within(dialog).getByTestId('settings-group-basics')).toBeInTheDocument();
+    expect(await within(dialog).findByTestId('settings-group-screen')).toBeInTheDocument();
+    expect(within(dialog).getByTestId('screen-support-tools')).not.toHaveAttribute('open');
+    expect(within(dialog).queryByText('Configuration')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('Disruptive')).not.toBeInTheDocument();
     expect(await within(dialog).findByTestId('display-controls')).toBeInTheDocument();
   });
 
@@ -503,12 +536,13 @@ describe('detail drawer (§10 / §14)', () => {
     fireEvent.click(within(dialog).getByRole('tab', { name: 'Settings' }));
     // The shared sections load lazily; wait for the first of them.
     expect(await within(dialog).findByTestId('display-controls')).toBeInTheDocument();
-    // Orientation — was duplicated here and in the popover; now one control.
+    // Orientation ("Which way it faces") — one row, one control.
+    openRow('orientation-section');
     expect(within(dialog).getByRole('button', { name: 'Portrait' })).toBeInTheDocument();
     // The app-update control, with the popover's real push reporting behind it.
     expect(await within(dialog).findByTestId('apk-push')).toBeInTheDocument();
-    // Advanced (closed) holds the diagnostics: Android settings, network, device details.
-    expect(within(dialog).getByRole('button', { name: /^Advanced/i })).toBeInTheDocument();
+    // Support tools (closed) hold the diagnostics: Android settings, network, device details.
+    expect(within(dialog).getByTestId('screen-support-tools')).toBeInTheDocument();
   });
 
   /**
@@ -528,7 +562,8 @@ describe('detail drawer (§10 / §14)', () => {
     fireEvent.click(within(rtl.getByTestId('screens-desktop')).getAllByRole('button', { name: 'G43' })[0]);
     const dialog = rtl.getByRole('dialog');
     fireEvent.click(within(dialog).getByRole('tab', { name: 'Settings' }));
-    expect(await within(dialog).findByText(/LED canvas/i)).toBeInTheDocument();
+    expect(await within(dialog).findByTestId('led-canvas-section')).toHaveTextContent('LED size');
+    openRow('led-canvas-section');
     // Off + one button per daisy-chained 320×1080 panel.
     for (const label of ['Off', '1', '2', '3', '4', '5', '6']) {
       expect(within(dialog).getByRole('button', { name: label })).toBeInTheDocument();
@@ -539,7 +574,7 @@ describe('detail drawer (§10 / §14)', () => {
     const dialog = open();
     fireEvent.click(within(dialog).getByRole('tab', { name: 'Settings' }));
     await within(dialog).findByTestId('display-controls');
-    expect(within(dialog).queryByText(/LED canvas/i)).not.toBeInTheDocument();
+    expect(within(dialog).queryByTestId('led-canvas-section')).not.toBeInTheDocument();
   });
 
   it('no longer sends the operator to a second settings surface', async () => {
@@ -572,30 +607,42 @@ describe('detail drawer (§10 / §14)', () => {
 // it: a REPAIR_REQUIRED screen never shows a pairing code, because it is
 // still happily playing content on renewed 1-hour unproven tokens.
 // ═══════════════════════════════════════════════════════════════════
-describe('Restore trust', () => {
+describe('Verify this screen (was Restore trust; 2026-12-11)', () => {
   const REPAIR_FLEET: OpsScreen[] = [
     scr({ id: 'g43', name: 'G43', screenGroupId: 'sac', screenGroup: SAC, authState: 'REPAIR_REQUIRED' }),
     scr({ id: 'hen1', name: 'Henderson Lobby', screenGroupId: 'hen', screenGroup: HEN }),
   ];
 
-  const openActions = (name: string, over: Partial<React.ComponentProps<typeof ScreenOperationsV3>> = {}) => {
+  /** Open the drawer from the row name, then the Overview's one "Needs you" button. */
+  const openVerify = (name: string, over: Partial<React.ComponentProps<typeof ScreenOperationsV3>> = {}) => {
     renderPage({ screens: REPAIR_FLEET, ...over });
     fireEvent.click(within(rtl.getByTestId('screens-desktop')).getAllByRole('button', { name })[0]);
     const dialog = rtl.getByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('tab', { name: 'Settings' }));
+    fireEvent.click(within(dialog).getByTestId('needs-you-button'));
     return dialog;
   };
 
   /** 2026-12-02 — the operator types the restore code shown on the screen. */
   const typeCode = (dialog: HTMLElement, code = 'k7qp2m') =>
-    fireEvent.change(within(dialog).getByLabelText('Restore code'), { target: { value: code } });
+    fireEvent.change(within(dialog).getByLabelText('Code shown on the screen'), { target: { value: code } });
+  const submit = (dialog: HTMLElement) => within(dialog).getByTestId('restore-trust-submit');
+  /** Requests other than this flow's two POSTs (the diagnostics read) are not counted. */
+  const verifyCalls = () => apiFetchMock.mock.calls.filter(([path]) => String(path).includes('/restore-trust'));
 
-  it('renders on the Settings tab for a REPAIR_REQUIRED screen', () => {
-    const dialog = openActions('G43');
-    expect(within(dialog).getByText('Credential')).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: /Restore trust/ })).toBeInTheDocument();
-    expect(within(dialog).getByText(/Cached content may keep playing/)).toBeInTheDocument();
-    expect(within(dialog).queryByText('Content keeps playing.')).not.toBeInTheDocument();
+  it('is the Overview’s one "Needs you" button for a screen that needs verifying, in three steps', () => {
+    renderPage({ screens: REPAIR_FLEET });
+    fireEvent.click(within(rtl.getByTestId('screens-desktop')).getAllByRole('button', { name: 'G43' })[0]);
+    const dialog = rtl.getByRole('dialog');
+    const card = within(dialog).getByTestId('needs-you-card');
+    expect(card).toHaveAttribute('data-need', 'verify');
+    expect(within(card).getByText(/It keeps playing/)).toBeInTheDocument();
+    fireEvent.click(within(card).getByTestId('needs-you-button'));
+    const flow = within(dialog).getByTestId('verify-screen-flow');
+    expect(within(flow).getByText('Show the code on the screen')).toBeInTheDocument();
+    expect(within(flow).getByText('Type the code')).toBeInTheDocument();
+    expect(within(flow).getByText('Wait for the screen to confirm')).toBeInTheDocument();
+    // One name for the condition: no "Re-pair", no "Restore trust", no "Credential".
+    expect(within(dialog).queryByText(/Re-pair|Restore trust|Credential/)).not.toBeInTheDocument();
   });
 
   it('is ABSENT on a healthy screen — no button for a problem that is not there', () => {
@@ -604,120 +651,137 @@ describe('Restore trust', () => {
     renderPage();
     fireEvent.click(within(rtl.getByTestId('screens-desktop')).getAllByRole('button', { name: 'G43' })[0]);
     const dialog = rtl.getByRole('dialog');
+    expect(within(dialog).queryByTestId('verify-screen-flow')).not.toBeInTheDocument();
+    expect(within(dialog).queryByTestId('restore-trust-submit')).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('tab', { name: 'Settings' }));
-    expect(within(dialog).queryByText('Credential')).not.toBeInTheDocument();
-    expect(within(dialog).queryByRole('button', { name: /Restore trust/ })).not.toBeInTheDocument();
+    expect(within(dialog).queryByTestId('restore-trust-submit')).not.toBeInTheDocument();
   });
 
-  it('is where the row’s own "Re-pair" action lands — that verb opens this tab', () => {
+  it('is where the row’s own "Verify" action lands — the Overview, steps already open', () => {
     renderPage({ screens: REPAIR_FLEET });
-    fireEvent.click(within(rtl.getByTestId('screens-desktop')).getByRole('button', { name: 'Re-pair' }));
+    fireEvent.click(within(rtl.getByTestId('screens-desktop')).getByRole('button', { name: 'Verify' }));
     const dialog = rtl.getByRole('dialog');
-    expect(within(dialog).getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true');
-    expect(within(dialog).getByRole('button', { name: /Restore trust/ })).toBeInTheDocument();
+    expect(within(dialog).getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(dialog).getByTestId('verify-screen-flow')).toBeInTheDocument();
   });
 
   it('POSTs to the narrow endpoint for THAT screen, with the restore code read off its glass', async () => {
-    const dialog = openActions('G43');
+    const dialog = openVerify('G43');
     typeCode(dialog, ' k7qp 2m ');
-    fireEvent.click(within(dialog).getByRole('button', { name: /Restore trust/ }));
-    await waitFor(() => expect(apiFetchMock).toHaveBeenCalledTimes(1));
+    fireEvent.click(submit(dialog));
+    await waitFor(() => expect(verifyCalls()).toHaveLength(1));
     expect(apiFetchMock).toHaveBeenCalledWith('/screens/g43/restore-trust', {
       method: 'POST',
       body: JSON.stringify({ restoreCode: 'K7QP2M' }),
     });
   });
 
-  it('asks the screen to show its restore code, with no code and no remote needed (2026-12-04)', async () => {
-    const dialog = openActions('G43');
-    fireEvent.click(within(dialog).getByRole('button', { name: /Show code on screen/ }));
-    await waitFor(() => expect(apiFetchMock).toHaveBeenCalledTimes(1));
+  it('step 1 asks the screen to show its code and can only say when it asked (2026-12-04)', async () => {
+    const dialog = openVerify('G43');
+    fireEvent.click(within(dialog).getByTestId('restore-trust-show-code'));
+    await waitFor(() => expect(verifyCalls()).toHaveLength(1));
     expect(apiFetchMock).toHaveBeenCalledWith('/screens/g43/restore-trust/show-code', { method: 'POST' });
     await waitFor(() =>
-      expect(within(dialog).getByTestId('restore-trust-show-code-result')).toHaveTextContent(/next check-in/),
+      expect(within(dialog).getByTestId('restore-trust-show-code-result')).toHaveTextContent(/^Asked .* ago$/),
     );
-    // It is not a restore: the Restore trust button still needs the code.
-    expect(within(dialog).getByRole('button', { name: /Restore trust/ })).toBeDisabled();
+    // It is not a verification: the Verify button still needs the code.
+    expect(submit(dialog)).toBeDisabled();
+  });
+
+  it('honours alreadyProven from show-code: says so and offers no code to type', async () => {
+    apiFetchMock.mockImplementation(async (path: string) =>
+      String(path).endsWith('/show-code') ? { success: true, alreadyProven: true } : defaultApi(path));
+    const dialog = openVerify('G43');
+    fireEvent.click(within(dialog).getByTestId('restore-trust-show-code'));
+    await waitFor(() =>
+      expect(within(dialog).getByTestId('restore-trust-show-code-result')).toHaveTextContent('This screen is already verified.'),
+    );
+    expect(within(dialog).queryByLabelText('Code shown on the screen')).not.toBeInTheDocument();
   });
 
   it('sends nothing until a well-formed restore code is typed', () => {
-    const dialog = openActions('G43');
-    const button = within(dialog).getByRole('button', { name: /Restore trust/ });
+    const dialog = openVerify('G43');
+    const button = submit(dialog);
     expect(button).toBeDisabled();
     for (const partial of ['', 'K7', 'K7QP2', 'K7QP2M-TOO-LONG']) {
       typeCode(dialog, partial);
       expect(button).toBeDisabled();
       fireEvent.click(button);
     }
-    expect(apiFetchMock).not.toHaveBeenCalled();
+    expect(verifyCalls()).toHaveLength(0);
     typeCode(dialog);
     expect(button).not.toBeDisabled();
   });
 
   it('a corrected code can be sent after the first one was accepted', async () => {
-    const dialog = openActions('G43');
+    const dialog = openVerify('G43');
     typeCode(dialog, 'WRONG1');
-    fireEvent.click(within(dialog).getByRole('button', { name: /Restore trust/ }));
-    await waitFor(() => expect(within(dialog).getByRole('button', { name: /Restore requested/ })).toBeDisabled());
+    fireEvent.click(submit(dialog));
+    await waitFor(() => expect(submit(dialog)).toHaveTextContent('Sent'));
+    expect(submit(dialog)).toBeDisabled();
     typeCode(dialog, 'K7QP2M');
-    const again = within(dialog).getByRole('button', { name: /Restore trust/ });
-    expect(again).not.toBeDisabled();
-    fireEvent.click(again);
-    await waitFor(() => expect(apiFetchMock).toHaveBeenCalledTimes(2));
+    expect(submit(dialog)).not.toBeDisabled();
+    fireEvent.click(submit(dialog));
+    await waitFor(() => expect(verifyCalls()).toHaveLength(2));
     expect(apiFetchMock).toHaveBeenLastCalledWith('/screens/g43/restore-trust', {
       method: 'POST',
       body: JSON.stringify({ restoreCode: 'K7QP2M' }),
     });
   });
 
-  it('never claims the screen is healthy — the copy says the DEVICE still has to check in', async () => {
-    const dialog = openActions('G43');
+  it('never claims the screen is verified — step 3 waits for the DEVICE to check in', async () => {
+    const dialog = openVerify('G43');
     typeCode(dialog);
-    fireEvent.click(within(dialog).getByRole('button', { name: /Restore trust/ }));
+    fireEvent.click(submit(dialog));
     await waitFor(() =>
-      expect(within(dialog).getByText(/once the screen checks in/)).toBeInTheDocument(),
+      expect(within(dialog).getByText(/Waiting for the screen’s next check-in/)).toBeInTheDocument(),
     );
-    expect(within(dialog).getByText(/within ten minutes/)).toBeInTheDocument();
+    expect(within(dialog).queryByText('The screen confirmed. It is verified.')).not.toBeInTheDocument();
     // …and the button latches so a second click can't churn the credential.
-    expect(within(dialog).getByRole('button', { name: /Restore requested/ })).toBeDisabled();
+    expect(submit(dialog)).toBeDisabled();
   });
 
-  it('re-pulls the fleet payload on success (the chip clears only when the device heals)', async () => {
+  it('re-pulls the fleet payload on success (the badge clears only when the device heals)', async () => {
     const onChanged = jest.fn();
-    const dialog = openActions('G43', { onChanged });
+    const dialog = openVerify('G43', { onChanged });
     typeCode(dialog);
-    fireEvent.click(within(dialog).getByRole('button', { name: /Restore trust/ }));
+    fireEvent.click(submit(dialog));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
   });
 
   it('surfaces a failure instead of a silent no-op', async () => {
-    apiFetchMock.mockRejectedValueOnce(new Error('Not found'));
-    const dialog = openActions('G43');
+    apiFetchMock.mockImplementation(async (path: string) => {
+      if (String(path).endsWith('/restore-trust')) throw new Error('Not found');
+      return defaultApi(path);
+    });
+    const dialog = openVerify('G43');
     typeCode(dialog);
-    fireEvent.click(within(dialog).getByRole('button', { name: /Restore trust/ }));
+    fireEvent.click(submit(dialog));
     await waitFor(() =>
-      // Twice, deliberately: the visible line in the card AND the drawer's
+      // Twice, deliberately: the visible line in the step AND the drawer's
       // aria-live region, so a screen-reader user hears the failure too.
-      expect(within(dialog).getAllByText(/Couldn’t restore trust: Not found/)).toHaveLength(2),
+      expect(within(dialog).getAllByText(/Couldn’t verify: Not found/)).toHaveLength(2),
     );
     // Still offerable — a failed attempt must not latch the button closed.
-    expect(within(dialog).getByRole('button', { name: /Restore trust/ })).not.toBeDisabled();
+    expect(submit(dialog)).not.toBeDisabled();
   });
 
   it('says so plainly when the server was already trusting the screen', async () => {
-    apiFetchMock.mockResolvedValueOnce({ success: true, alreadyProven: true });
-    const dialog = openActions('G43');
+    apiFetchMock.mockImplementation(async (path: string) =>
+      String(path).endsWith('/restore-trust') ? { success: true, alreadyProven: true } : defaultApi(path));
+    const dialog = openVerify('G43');
     typeCode(dialog);
-    fireEvent.click(within(dialog).getByRole('button', { name: /Restore trust/ }));
+    fireEvent.click(submit(dialog));
     await waitFor(() =>
-      expect(within(dialog).getByText(/This screen is already trusted/)).toBeInTheDocument(),
+      expect(within(dialog).getAllByText(/This screen is already verified/).length).toBeGreaterThan(0),
     );
   });
 
   it('is admin-gated, exactly like every other write in this drawer', () => {
-    const dialog = openActions('G43', { canControl: false });
-    expect(within(dialog).getByLabelText('Restore code')).toBeDisabled();
-    expect(within(dialog).getByRole('button', { name: /Restore trust/ })).toBeDisabled();
+    const dialog = openVerify('G43', { canControl: false });
+    expect(within(dialog).getByLabelText('Code shown on the screen')).toBeDisabled();
+    expect(within(dialog).getByTestId('restore-trust-show-code')).toBeDisabled();
+    expect(submit(dialog)).toBeDisabled();
   });
 });
 
@@ -1028,19 +1092,23 @@ describe('write gates match the API’s @RequireRoles', () => {
 
     it('gates the drawer’s rename (PUT /screens/:id)', () => {
       const dialog = openDrawer(canControl);
+      openRow('basics-name');
       check(within(dialog).getByLabelText('Screen name'));
       // The Save button also waits on a dirty draft, so drive a real edit.
       fireEvent.change(within(dialog).getByLabelText('Screen name'), { target: { value: 'G43 North' } });
       check(within(dialog).getByRole('button', { name: 'Save' }));
     });
 
-    it('gates the drawer’s orientation (PUT /screens/:id/orientation)', () => {
+    it('gates the drawer’s orientation (PUT /screens/:id/orientation)', async () => {
       const dialog = openDrawer(canControl);
+      await within(dialog).findByTestId('orientation-section');
+      openRow('orientation-section');
       check(within(dialog).getByRole('button', { name: 'Portrait' }));
     });
 
     it('gates the drawer’s group move (PUT /screens/:id)', () => {
       const dialog = openDrawer(canControl);
+      openRow('basics-group');
       check(within(dialog).getByLabelText('Group'));
     });
 
@@ -1051,7 +1119,7 @@ describe('write gates match the API’s @RequireRoles', () => {
 
     it('gates Remove screen (DELETE /screens/:id)', () => {
       const dialog = openDrawer(canControl);
-      check(within(dialog).getByRole('button', { name: /Remove screen/ }));
+      check(within(dialog).getByRole('button', { name: /Remove this screen/ }));
     });
 
     it('gates both of the drawer’s resync buttons', () => {
@@ -1199,6 +1267,7 @@ describe('location details agree with the fleet map', () => {
     fireEvent.click(within(rtl.getByTestId('screens-desktop')).getAllByRole('button', { name: 'G43' })[0]);
     const dialog = rtl.getByRole('dialog');
     fireEvent.click(within(dialog).getByRole('tab', { name: 'Settings' }));
+    openRow('basics-address');
     expect(within(dialog).getByText(address)).toBeInTheDocument();
     expect(within(dialog).getByText('From group address')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Override' })).toBeEnabled();
@@ -1209,6 +1278,9 @@ describe('location details agree with the fleet map', () => {
     fireEvent.click(within(rtl.getByTestId('screens-desktop')).getByRole('button', { name: 'Located' }));
     const dialog = rtl.getByRole('dialog');
     fireEvent.click(within(dialog).getByRole('tab', { name: 'Settings' }));
+    // The row's one line carries the address and the screen's clock…
+    expect(within(rtl.getByTestId('basics-address')).getByText(/^100 Market Street, Sacramento, CA · /)).toBeInTheDocument();
+    openRow('basics-address');
     expect(within(dialog).getByText(address)).toBeInTheDocument();
     expect(within(dialog).getByText('From account location')).toBeInTheDocument();
   });

@@ -34,6 +34,7 @@
 import { useEffect, useState } from 'react';
 import { HsStage } from '../hs/HsStage';
 import { sceneCss } from '../scene-css';
+import { DEFAULTS } from './FitnessStadiumWidget.defaults';
 
 export interface FitnessStadiumConfig {
   // Gym logo — optional image for the TV pane mark area
@@ -87,47 +88,7 @@ export interface FitnessStadiumConfig {
 }
 
 /* eslint-disable @typescript-eslint/quotes */
-export const DEFAULTS: Record<string, string> = {
-  // Gym logo image upload (optional — shown as the TV mark branding)
-  'gymLogoUrl':          '',
-  'scorebug.live':       'LIVE',
-  'scorebug.channel':    '12',
-  'scorebug.network':    'ESPN',
-  'clock.time':          '7:42',
-  'clock.date':          'TUE · APR 23 · 72°F',
-  'tv.mark':             'ESPN',
-  'tv.show':             'SPORTSCENTER · LIVE',
-  'tv.tag':              '▸ NOW PLAYING ON CARDIO',
-  'tv.t1':               'Top ',
-  'tv.t2':               '10',
-  'tv.t3':               ' plays of the week.',
-  'nowplaying.label':    '▸ NOW BLASTING · CARDIO FLOOR',
-  'nowplaying.title':    'Titanium',
-  'nowplaying.artist':   'David Guetta ft. Sia',
-  'nowplaying.elapsed':  '2:01',
-  'nowplaying.total':    '4:05',
-  'promo.badge':         'AD',
-  'promo.label':         '▸ FEATURED · LIMITED TIME',
-  'promo.t1':            'First ',
-  'promo.t2':            'PT',
-  'promo.t3':            ' session free.',
-  'promo.sub':           'Book at the front desk before Friday — new members only.',
-  'promo.cta':           '→ Ask the desk',
-  'stats.0.k':           'CHECKED IN TODAY',
-  'stats.0.v':           '412',
-  'stats.0.cap':         '+18% vs Tuesday avg',
-  'stats.1.k':           'PRS THIS WEEK',
-  'stats.1.v':           '37',
-  'stats.1.cap':         'Heavy Hour at 5:30 again',
-  'stats.2.k':           'CLASSES TODAY',
-  'stats.2.v':           '11',
-  'stats.2.cap':         '8 still have spots',
-  'stats.3.k':           'FLOOR TEMP',
-  'stats.3.v':           '68°',
-  'stats.3.cap':         'Set & holding',
-  'ticker.tag':          '★ THE GRIND',
-  'ticker.message':      "★ THE BAR DOESN'T CARE ABOUT YOUR FEELINGS ★ SHOW UP. THAT'S THE WHOLE SECRET. ★ HEAVY HOUR · 5:30PM · PLATFORM C ★ FREE GUEST PASSES ALL MONTH ★",
-};
+export { DEFAULTS };
 /* eslint-enable @typescript-eslint/quotes */
 
 function pick(cfg: FitnessStadiumConfig | undefined, key: keyof typeof DEFAULTS): string {

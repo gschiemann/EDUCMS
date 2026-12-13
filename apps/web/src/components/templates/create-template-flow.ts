@@ -215,6 +215,23 @@ function preferExactCanvas<T extends PresetLike>(
   return exact.length > 0 ? [...exact, ...rest] : items;
 }
 
+/**
+ * The category a ready-made touch kiosk carries (the gallery's "Touch Kiosks"
+ * tab). Picking it for a new template means the operator is building for a
+ * touch screen, so it answers "Will people touch this screen?" with yes.
+ */
+export const TOUCH_CATEGORY = 'KIOSK';
+
+/**
+ * The touch answer after the operator picks a category (2026-12-11). Picking
+ * Touch Kiosks switches touch on; any other category leaves the answer as it
+ * was, so a deliberate "yes" is never undone by a category change and a
+ * kiosk-category pick can still be turned back to "no" by hand afterwards.
+ */
+export function touchAfterCategoryPick(category: string, touch: boolean): boolean {
+  return (category || '').toUpperCase() === TOUCH_CATEGORY ? true : touch;
+}
+
 /** "3840 × 2160" — one place, so the label never drifts between surfaces. */
 export function canvasLabel(w: number, h: number): string {
   return `${w} × ${h}`;

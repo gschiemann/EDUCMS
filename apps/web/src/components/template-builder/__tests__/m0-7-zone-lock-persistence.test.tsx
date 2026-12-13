@@ -29,8 +29,12 @@ jest.mock('next/navigation', () => ({
 }));
 
 jest.mock('@/hooks/use-api', () => ({
+  useTemplateUsageSummary: () => ({ data: undefined }),
   useUpdateTemplate: () => ({ mutateAsync: updateTemplateMock }),
   useUpdateTemplateZones: () => ({ mutateAsync: updateZonesMock }),
+  // 2026-12-12 — Save is one request (PUT /templates/:id/document) and it carries
+  // the layout, so it answers through the same mock as the layout write.
+  useSaveTemplateDocument: () => ({ mutateAsync: updateZonesMock }),
   useCreateTemplate: () => ({ mutateAsync: jest.fn() }),
   useDeleteTemplate: () => ({ mutateAsync: jest.fn() }),
   useTemplateVersions: () => ({ data: undefined, isLoading: false }),

@@ -14,6 +14,9 @@ import { buildQrPayload } from './qr-payload';
 import { GoogleReviewsWidget, type GoogleReviewsConfig } from './GoogleReviewsWidget';
 import { withMeasuredHeight } from './v2/_shared/measured';
 import { useState, useEffect, useRef, useMemo, useCallback, type ReactElement } from 'react';
+import { useTranslations } from 'next-intl';
+import { textWidgetAlignment } from './text-alignment';
+import { OnScreenKeyboard, TouchPressable, TOUCH_MIN_PX } from './OnScreenKeyboard';
 // P1-1 (2026-09-03) — the widget-chunk loader. `useWidgetChunk` is used
 // directly only by VariantDispatch below; every OTHER lazily-loaded widget
 // comes through the proxies in ./widget-families.
@@ -800,6 +803,18 @@ export function WidgetPreview(props: {
   if (renderSurface) {
     node = <RenderSurfaceProvider surface={renderSurface}>{node}</RenderSurfaceProvider>;
   }
+  // A translated element carries its language and writing direction
+  // (lib/board-text-direction.ts). `display: contents` adds no box, so layout is
+  // untouched; the widget inherits `dir` (Arabic lays out right to left) and `lang`.
+  // Elements never translated have neither key and render exactly as before.
+  const textDirection = readTextDirection(cfg);
+  if (textDirection) {
+    node = (
+      <div data-text-direction="" dir={textDirection.dir} lang={textDirection.lang} style={{ display: 'contents' }}>
+        {node}
+      </div>
+    );
+  }
   return node;
 }
 
@@ -1521,7 +1536,9 @@ function ClockWidget({ config, compact }: { config: any; compact: boolean }) {
 import { getWMO, fetchWeather, WEATHER_CACHE_MS as CACHE_MS } from './weather-api';
 import { useLiveWeather } from './use-live-weather';
 import { SampleStamp } from './v2/_shared/live-data-truth';
+import { readTextDirection } from '@/lib/board-text-direction';
 import { editorChromeBadgeStyle, editorChromeLayerStyle, editorChromeShare } from './editor-chrome';
+import { resolveImageAlt } from './image-alt';
 export { getWMO, fetchWeather } from './weather-api';
 
 function WeatherWidget({ config, compact }: { config: any; compact: boolean }) {
@@ -1840,10 +1857,22 @@ export function TextWidget({ config, onConfigChange }: { config: any; onConfigCh
   // director engine sizes text in real px (signage scale), not the legacy
   // /16-em fallback. When sizeMode is 'absolute', honor the px verbatim.
   if (config.sizeMode === 'absolute') return <SignageText config={config} />;
-  const content = config.content || 'Your text here';
+  // Owner-reported bug (2026-12-12): a Text widget the operator deliberately
+  // emptied came back as "Your text here" in the editor, in Preview and on
+  // screens. An explicitly saved string — even '' — is now drawn as saved.
+  // Only a content that was NEVER set (no `content` key: older presets and
+  // zones) keeps the old sample wording, so no other template changes. A new
+  // widget is seeded with its own wording (useBuilderStore seedDefault).
+  const explicitlyBlank = typeof config.content === 'string' && config.content === '';
+  const content = typeof config.content === 'string' ? config.content : (config.content || 'Your text here');
+  // The faint "type here" hint is editor chrome: only when the builder hands
+  // us onConfigChange (never in Preview, a thumbnail or on a screen).
+  const showEditorHint = explicitlyBlank && !!onConfigChange;
   const fontSize = config.fontSize || 24;
   const fontFamily = config.fontFamily;
-  const alignment = config.alignment || 'center';
+  // Owner-reported bug (2026-12-12): one effective alignment for every key
+  // the two alignment controls ever wrote (text-alignment.ts).
+  const alignment = textWidgetAlignment(config);
   const color = config.color || '#1e293b';
   const bgColor = config.bgColor || 'transparent';
   // Inline format toggles — match Canva's universal toolbar.
@@ -1890,10 +1919,28 @@ export function TextWidget({ config, onConfigChange }: { config: any; onConfigCh
           // user presses Enter.
           whiteSpace: 'pre-wrap' as const,
         }}
+        {...(showEditorHint ? { className: 'vos-blank-text-hint' } : {})}
       >
         {content}
       </p>
+      {showEditorHint && <BlankTextEditorHint />}
     </div>
+  );
+}
+
+/**
+ * Editor-only hint for an explicitly blank Text widget: a faint, italic "type
+ * here" drawn with ::before on the EMPTY paragraph, so it is not text content
+ * (inline editing starts from '' and the saved value stays ''), and it
+ * vanishes the moment the operator types. Rendered only when TextWidget has
+ * onConfigChange, i.e. inside the builder — which always has the intl
+ * provider — never in Preview or on a player.
+ */
+function BlankTextEditorHint() {
+  const t = useTranslations('builderPanel');
+  const hint = JSON.stringify(t('blankTextHint'));
+  return (
+    <style>{sceneCss(`.vos-blank-text-hint:empty::before{content:${hint};opacity:0.4;font-style:italic;pointer-events:none}`)}</style>
   );
 }
 
@@ -3256,7 +3303,16 @@ function ImageWidget({ config }: { config: any }) {
       >
         <img
           src={resolveUrl(config.assetUrl)}
-          alt=""
+          // B23 (owner-reported 2026-12-12): the author's description, or ""
+          // when decorative / nothing authored — never the file name.
+          alt={resolveImageAlt(config)}
+          // A failed load must paint nothing: with a description the browser
+          // would draw a broken-image icon plus the alt text on the glass.
+          // Hidden, the alt stays for assistive tech; a later load (a new
+          // URL) shows it again. Set on the element: no hook below the
+          // early returns above; `visibility` is not in the style prop.
+          onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }}
+          onLoad={(e) => { e.currentTarget.style.visibility = ''; }}
           className={imgAnim ? 'w-full h-full sigd-anim' : 'w-full h-full'}
           style={{ objectFit: fit, opacity, animation: imgAnim, willChange: imgAnim ? 'transform' : undefined }}
         />
@@ -5810,48 +5866,9 @@ export function fireTouchAction(action: TouchAction | null | undefined) {
   }
 }
 
-// Shared touch-button style — WCAG 44×44, pressed-state, bold focus ring
-const TOUCH_MIN_PX = 44;
-
-function TouchPressable({
-  onActivate, children, className, style, ariaLabel, testId,
-}: {
-  onActivate: () => void;
-  children: React.ReactNode;
-  className?: string;
-  style?: React.CSSProperties;
-  ariaLabel?: string;
-  testId?: string;
-}) {
-  const [pressed, setPressed] = useState(false);
-  return (
-    <button
-      type="button"
-      aria-label={ariaLabel}
-      data-testid={testId}
-      onPointerDown={() => setPressed(true)}
-      onPointerUp={() => setPressed(false)}
-      onPointerCancel={() => setPressed(false)}
-      onPointerLeave={() => setPressed(false)}
-      onClick={onActivate}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onActivate();
-        }
-      }}
-      className={`touch-pressable select-none transition-transform duration-75 focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-400 ${className ?? ''}`}
-      style={{
-        minWidth: TOUCH_MIN_PX,
-        minHeight: TOUCH_MIN_PX,
-        transform: pressed ? 'scale(0.96)' : 'scale(1)',
-        ...style,
-      }}
-    >
-      {children}
-    </button>
-  );
-}
+// TouchPressable, TOUCH_MIN_PX and OnScreenKeyboard live in ./OnScreenKeyboard (2026-12-11)
+// so touch widgets outside this file (the Directory search) can open the same keyboard
+// without a static edge from the variant catalog back into this renderer.
 
 // Resolve a lucide icon by config name (optional). Defaults: null.
 function touchIcon(name?: string) {
@@ -5921,7 +5938,7 @@ export function TouchButtonWidget({ config }: { config: any }) {
 // ─── TOUCH_MENU ──────────────────────────────────────────────────────────
 export function TouchMenuWidget({ config }: { config: any }) {
   const orientation: 'vertical' | 'horizontal' = config.orientation === 'horizontal' ? 'horizontal' : 'vertical';
-  const buttons: Array<{ label: string; icon?: string; action?: TouchAction; goToPage?: string; bgColor?: string; color?: string }> =
+  const buttons: Array<{ label: string; icon?: string; action?: TouchAction; goToPage?: string; bgColor?: string; color?: string; labelOnly?: boolean }> =
     Array.isArray(config.buttons) ? config.buttons : [];
   const gap = config.gap ?? 12;
 
@@ -5945,6 +5962,31 @@ export function TouchMenuWidget({ config }: { config: any }) {
         // "Opens page" (2026-12-02): the row's own page link. An older row
         // that carries a full `action` keeps it.
         const action: TouchAction | undefined = b.action ?? (b.goToPage ? { type: 'goto-scene', target: b.goToPage } : undefined);
+        // "Just a label" (2026-12-12, owner-reported bug): a row that opens
+        // nothing and that the operator marked as a label is drawn as plain
+        // text in its place and colours — not a button, not focusable, no
+        // press feedback, no raised shadow. A row with a page or any other
+        // action stays a button even if marked: a link always wins.
+        if (b.labelOnly === true && !action?.type) {
+          return (
+            <div
+              key={i}
+              data-touch-menu-label="true"
+              className="flex-1 flex items-center justify-center font-bold select-none"
+              style={{
+                ...(i > 0 ? (orientation === 'horizontal' ? { marginLeft: gap } : { marginTop: gap }) : {}),
+                background: b.bgColor || '#1e293b',
+                color: b.color || '#ffffff',
+                borderRadius: 14,
+                fontSize: 'clamp(0.9rem, 2.2vw, 1.6rem)',
+                padding: '0.75rem 1rem',
+              }}
+            >
+              {icon}
+              <span className="truncate" style={icon ? { marginLeft: '0.5rem' } : undefined}>{b.label}</span>
+            </div>
+          );
+        }
         return (
           <TouchPressable
             key={i}
@@ -5972,55 +6014,6 @@ export function TouchMenuWidget({ config }: { config: any }) {
 }
 
 // ─── ON_SCREEN_KEYBOARD ──────────────────────────────────────────────────
-function OnScreenKeyboard({
-  value, onChange, mode, onSubmit,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  mode?: 'qwerty' | 'numeric';
-  onSubmit?: () => void;
-}) {
-  const layout = mode === 'numeric'
-    ? [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['.', '0', '⌫']]
-    : [
-        ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
-        ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'],
-        ['Z', 'X', 'C', 'V', 'B', 'N', 'M', '⌫'],
-        ['␣', '⏎'],
-      ];
-
-  const handleKey = (k: string) => {
-    if (k === '⌫') onChange(value.slice(0, -1));
-    else if (k === '␣') onChange(value + ' ');
-    else if (k === '⏎') onSubmit?.();
-    else onChange(value + k);
-  };
-
-  return (
-    <div className="flex flex-col gap-2 w-full" data-testid="on-screen-keyboard" data-mode={mode ?? 'qwerty'}>
-      {layout.map((row, ri) => (
-        <div key={ri} className="flex gap-2 justify-center">
-          {row.map((k) => (
-            <TouchPressable
-              key={k}
-              ariaLabel={`Key ${k}`}
-              onActivate={() => handleKey(k)}
-              className="flex-1 font-semibold bg-white text-slate-800 shadow-sm border border-slate-200 active:bg-slate-100"
-              style={{
-                minWidth: k === '␣' ? 200 : TOUCH_MIN_PX,
-                minHeight: TOUCH_MIN_PX,
-                borderRadius: 10,
-                fontSize: '1.15rem',
-              }}
-            >
-              {k}
-            </TouchPressable>
-          ))}
-        </div>
-      ))}
-    </div>
-  );
-}
 
 export function OnScreenKeyboardWidget({ config }: { config: any }) {
   const [value, setValue] = useState('');

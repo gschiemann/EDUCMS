@@ -584,31 +584,34 @@ function SupportPage() {
     <section className="guide-page">
       <PageHeader chapter="Support" title="Need a hand?" />
       <p className="guide-lede">
-        We&rsquo;re a phone call away. Every customer gets direct access to
-        the engineering team — most replies under an hour during business
-        hours.
+        Something not working, or not sure how to do something? These are
+        the ways to reach us and to check on the service yourself.
       </p>
 
       <div className="guide-support-grid">
         <div className="guide-support-card">
-          <h3>Help Center</h3>
-          <p>Step-by-step articles, video walkthroughs, and a searchable knowledge base.</p>
-          <p className="guide-support-link">venue-os.app/help</p>
+          <h3>Report a problem</h3>
+          <p>
+            Use the Report a problem button in the dashboard. It sends your
+            note to our team along with the page you were on, so we can see
+            what you saw.
+          </p>
+          <p className="guide-support-link">In the dashboard</p>
         </div>
         <div className="guide-support-card">
           <h3>Email Support</h3>
-          <p>Get a real human, not a ticket bot. Most replies within the business day.</p>
+          <p>Write to us with a question or a problem, and a person on our team will answer.</p>
           <p className="guide-support-link">support@venue-os.app</p>
         </div>
         <div className="guide-support-card">
-          <h3>Status Page</h3>
-          <p>Live system health for every region. Bookmark this on every IT laptop.</p>
-          <p className="guide-support-link">venue-os.app/status</p>
+          <h3>Help Center</h3>
+          <p>Step-by-step articles on setting up screens, content and alerts.</p>
+          <p className="guide-support-link">venue-os.app/help</p>
         </div>
         <div className="guide-support-card">
-          <h3>Customer Onboarding</h3>
-          <p>Dedicated onboarding manager during your first 90 days. Direct line on your welcome packet.</p>
-          <p className="guide-support-link">In your welcome email</p>
+          <h3>Status Page</h3>
+          <p>Live health of the dashboard, the API, uploads and the emergency alert path.</p>
+          <p className="guide-support-link">venue-os.app/status</p>
         </div>
       </div>
 

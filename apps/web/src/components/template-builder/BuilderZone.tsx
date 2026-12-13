@@ -30,6 +30,7 @@ import { designSizeBodyStyle } from './canvas-scale';
 import { editorChromePx } from '@/components/widgets/editor-chrome';
 import { appZoneInfo } from '@/components/apps/app-zone';
 import { AppSetupCard } from '@/components/apps/AppSetupCard';
+import { zoneBackgroundFillsBox } from '@/components/widgets/zone-background';
 
 /**
  * setByPath — build a shallow-merge patch that updates a nested
@@ -122,6 +123,12 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
   // don't also enter edit mode on a drag-end click.
   const dragStartRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const wasJustDraggedRef = useRef(false);
+  // 2026-12-12 (owner-reported) — Shift/Ctrl/Cmd-click must toggle the zone's
+  // membership ONCE per press. Pointerdown already adds an unselected zone to
+  // the selection; the click that follows used to toggle it straight back
+  // out, so Shift-clicking a second image left only the first selected. This
+  // flag tells the click that the press already did the toggle.
+  const additiveHandledRef = useRef(false);
   const color = getZoneColor(zone.widgetType);
   const icon = widgetIcon(zone.widgetType);
   const label = widgetLabel(zone.widgetType);
@@ -372,6 +379,12 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
         outline: selected && !previewMode && !isFullCanvasExternal ? '2px solid #6366f1' : 'none',
         outlineOffset: selected && !previewMode && !isFullCanvasExternal ? 2 : 0,
         cursor: zone.locked || previewMode ? 'default' : 'move',
+        // B27 (owner-reported 2026-12-12) — a movable zone claims touch and
+        // pen gestures, so a finger drag moves it instead of being taken by
+        // the browser as a pan (which fired pointercancel: no movement). Only
+        // zones — the canvas background, the scroll area around it and locked
+        // or Preview zones keep the browser's own scroll and pinch-zoom.
+        touchAction: zone.locked || previewMode ? undefined : 'none',
         userSelect: 'none',
         overflow: 'hidden',
       }}
@@ -433,8 +446,11 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
         // Always select the zone immediately (clicking SELECTS even
         // if no drag follows). For non-additive clicks on already-
         // selected zones, onSelect is a no-op.
+        const additivePress = e.shiftKey || e.metaKey || e.ctrlKey;
+        additiveHandledRef.current = false;
         if (!selected) {
           onSelect(e as any, zone.id);
+          additiveHandledRef.current = additivePress;
         }
 
         if (isContentClick) {
@@ -509,6 +525,16 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
         // every drag would also enter edit mode at the end, which is
         // confusing.
         if (wasJustDraggedRef.current) return;
+        // A modifier click is a selection gesture, never an edit: toggle the
+        // zone's membership exactly once (pointerdown may already have added
+        // it — see additiveHandledRef), and do not arm a text field.
+        if (e.shiftKey || e.metaKey || e.ctrlKey) {
+          const handled = additiveHandledRef.current;
+          additiveHandledRef.current = false;
+          if (!handled) onSelect(e, zone.id);
+          return;
+        }
+        additiveHandledRef.current = false;
         const fieldEl = (e.target as HTMLElement | null)?.closest?.('[data-field],[data-field-jump]') as HTMLElement | null;
         const isTextZone = zone.widgetType === 'TEXT' || zone.widgetType === 'RICH_TEXT';
         const isContentClick = e.target !== e.currentTarget;
@@ -662,7 +688,8 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
         // is preserved (themed glows survive). The same rule applied
         // to descendant `*` wins specificity over each themed panel's
         // inline `style={{ background: ... }}` because of !important.
-        const bgRule = buildBgRule(cfg);
+        // A tap tile paints its own disc / pill (zone-background.ts).
+        const bgRule = zoneBackgroundFillsBox(zone.widgetType, cfg) ? buildBgRule(cfg) : null;
         if (bgRule) {
           cssChunks.push(`${contentSel}, ${contentSel} *:not(svg):not(svg *) { ${bgRule}; background-image: none !important }`);
         }

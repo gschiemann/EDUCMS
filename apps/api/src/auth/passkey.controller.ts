@@ -1066,9 +1066,22 @@ export class PasskeyController {
 
   // ── PASSWORDLESS ────────────────────────────────────────────────────────
 
+  // ── WHY 30/MIN AND NOT /auth/login's 10 (2026-12-11) ──────────────────────
+  // The web sign-in page's passkey step fetches these options BEFORE the tap
+  // (Safari runs a WebAuthn ceremony only inside the tap's user activation),
+  // as soon as a device that remembers a passkey opens the step after
+  // Continue, and again after a dismissed sheet so the next tap is ready. A
+  // building behind one address at 8 a.m. would spend a 10/min cap on
+  // options alone and get a 429 before anyone had tried a credential. This
+  // route tests nothing — no account, no credential, one random challenge
+  // stored for 5 minutes — so it gets three times the login cap. The
+  // brute-force wall is, and stays, the 10/min on `passkeys/login/verify`
+  // (below) and on `/auth/login`. The key is the client IP from
+  // `ClientIpThrottlerGuard` (`security/client-ip.ts`), like every other
+  // `@Throttle` in the app. Pinned by `passkey.login-throttle.spec.ts`.
   @Post('passkeys/login/options')
   @HttpCode(HttpStatus.OK)
-  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
   async loginOptions(
     @Body(new ZodValidationPipe(LoginOptionsSchema)) _body: unknown,
     @Req() req: Request,

@@ -78,7 +78,8 @@ export function DashboardOnramp({ steps, onDismiss }: { steps: OnrampStep[]; onD
           aria-valuenow={progress.done}
           aria-label={t('progress', { done: progress.done, total: progress.total })}
         >
-          <div className="h-full rounded-full bg-indigo-500" style={{ width: `${pct}%` }} />
+          {/* Progress fill in the tenant accent (2026-12-11); the track stays the primary wash. */}
+          <div className="h-full rounded-full bg-tenant-accent-line" style={{ width: `${pct}%` }} />
         </div>
       </div>
 

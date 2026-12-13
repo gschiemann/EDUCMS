@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { openDeviceDetails } from './helpers/screen-drawer';
 import {
   emptyDistrictReadiness,
   emptyScreenEvents,
@@ -102,8 +103,9 @@ test('corporate sees local and company group cards, details and location map wit
   await expect(page.getByRole('button', { name: 'Pair screen', exact: true })).toBeDisabled();
   await desktop.getByRole('button', { name: 'Austin office screen', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: /Austin office screen/ });
-  // Device facts live under Technical details since 2026-10-22.
-  await drawer.getByTestId('screen-technical-details').getByText('Technical details').click();
+  // Device facts live under Settings → Support tools → Device details and
+  // measurements since the drawer redesign (PR #444, 2026-12-11).
+  await openDeviceDetails(drawer);
   await expect(drawer.getByText('Test LCD · Test OS', { exact: true })).toBeVisible();
   await expect(drawer.getByText('192.0.2.10', { exact: true })).toBeVisible();
   await expect(drawer.getByRole('link', { name: 'Open live preview' })).toHaveCount(0);

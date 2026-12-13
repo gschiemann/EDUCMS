@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { openSettingsRow, openSupportTools } from './helpers/screen-drawer';
 import { emptyScreenDiagnostics, screenDiagnosticsScreenId } from '../fixtures/api-contract';
 
 /**
@@ -112,12 +113,20 @@ async function openAndroidSettings(page: Page) {
   // a card whose button name starts with it.
   await page.getByRole('button', { name: /^GUQ55\b/ }).first().click();
   const drawer = page.getByRole('dialog').first();
-  await drawer.getByRole('tab', { name: 'Settings', exact: true }).click();
-  // 2026-11-01: Android settings sit under the closed Advanced group.
-  await drawer.getByRole('button', { name: /^Advanced/ }).click();
-  const section = drawer.getByTestId('device-settings-section');
+  // Since the drawer redesign (PR #444, 2026-12-11) Android settings are the
+  // "Android" row of Settings → Support tools; the Wi-Fi network is its own
+  // "Network" row beside it.
+  const support = await openSupportTools(drawer);
+  const row = await openSettingsRow(support, 'support-android');
+  const section = row.getByTestId('device-settings-section');
   await expect(section.getByLabel('Brightness')).toBeVisible();
   return section;
+}
+
+async function openNetworkSettings(page: Page) {
+  const support = page.getByRole('dialog').first().getByTestId('screen-support-tools');
+  const row = await openSettingsRow(support, 'support-network');
+  return row.getByTestId('device-settings-section');
 }
 
 test('controls only where the unit can set it, the reason elsewhere, and one PUT per change', async ({ page }, info) => {
@@ -147,6 +156,7 @@ test('fits a phone: no horizontal scroll, controls at least 40 px tall', async (
   expect(width).toBeLessThanOrEqual(390);
   const box = await section.getByLabel('Brightness').boundingBox();
   expect(box!.height).toBeGreaterThanOrEqual(40);
-  await section.getByTestId('device-setting-wifi').scrollIntoViewIfNeeded();
+  const network = await openNetworkSettings(page);
+  await network.getByTestId('device-setting-wifi').scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('device-settings-iphone-390.png'), fullPage: false });
 });

@@ -661,6 +661,12 @@ const MATRIX: Case[] = [
     invoke: (c, req) => c.updateAltText(req, 'asset-b', { altText: 'pwned' }),
   },
   {
+    name: 'assets: set the web refresh interval on another tenant\'s asset',
+    controller: AssetsController, handler: 'updateWebRefresh', op: 'write',
+    build: (p) => new AssetsController(p, stubStorage, {} as any, {} as any, {} as any, stubVideoPoster),
+    invoke: (c, req) => c.updateWebRefresh(req, 'asset-b', { webRefreshMinutes: 30 }),
+  },
+  {
     name: 'assets: approve another tenant\'s pending asset',
     controller: AssetsController, handler: 'approve', op: 'write',
     build: (p) => new AssetsController(p, stubStorage, {} as any, {} as any, {} as any, stubVideoPoster),

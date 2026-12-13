@@ -42,7 +42,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { X as XIcon, Home as HomeIcon, Hand } from 'lucide-react';
+import { X as XIcon, Home as HomeIcon, Hand, Play, MonitorPlay } from 'lucide-react';
 import dynamic from 'next/dynamic';
 
 // Bundle-split step 2 (2026-07-20): WidgetRenderer is the widget world —
@@ -57,7 +57,9 @@ const WidgetPreview = dynamic(
 );
 import { WidgetErrorBoundary } from '@/components/widgets/WidgetErrorBoundary';
 import type { Zone, TemplateScene } from './types';
-import { startPage, zonesForPage } from './pages';
+import { sortPages, zonesForPage } from './pages';
+import { EMPTY_PAGE_NAV, navigatePage, tapTargetForZone, type PageNav } from '@/app/player/touchPageHistory';
+import { PAGE_ROTATION_MS, nextRotationPage, playablePages, resolveActivePage, rotationKey } from '@/app/player/pageRotation';
 import { buildZoneStyleCss } from '@/components/widgets/zone-style-css';
 
 type Props = {
@@ -76,8 +78,13 @@ type Props = {
    * page drawn on top of the others.
    */
   scenes?: TemplateScene[];
-  /** A touch template: taps follow "Go to page", with a way back to the start. */
-  interactive?: boolean;
+  /**
+   * The template's stored Touch setting (2026-12-12). On: Preview waits for
+   * taps, like a touch screen. Off: Preview plays the pages in turn exactly as
+   * the player does (app/player/pageRotation.ts) — it used to infer touch from
+   * the page count and sit on the start page while the screen moved on.
+   */
+  touchEnabled?: boolean;
 };
 
 function bgStyle(bgImage?: string, bgGradient?: string, bgColor?: string): React.CSSProperties {
@@ -95,49 +102,101 @@ function bgStyle(bgImage?: string, bgGradient?: string, bgColor?: string): React
 
 export function TemplatePreviewModal({
   open, onClose, zones, screenWidth, screenHeight,
-  bgColor, bgGradient, bgImage, templateName, scenes, interactive,
+  bgColor, bgGradient, bgImage, templateName, scenes, touchEnabled,
 }: Props) {
   const t = useTranslations('touchBuild');
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [scale, setScale] = useState(1);
-  // The page on the glass. null = the start page — the player's own model.
-  const [currentSceneId, setCurrentSceneId] = useState<string | null>(null);
+  // The page last asked for — the player's `currentSceneId` (null = the start
+  // page). The page DRAWN is derived from it on every render by the player's
+  // own rule (app/player/pageRotation.ts `resolveActivePage`), so Preview and
+  // the screen draw the same page: an empty start page, a stale or empty
+  // requested page, Touch on or off.
+  const [requested, setRequested] = useState<string | null>(null);
+  // The visitor's page walk (touchPageHistory), kept apart from the requested
+  // page exactly as the player keeps `pageNavRef` apart from `currentSceneId`:
+  // the rotation moves the requested page and never the walk, so Back in
+  // Preview opens what it opens on the screen.
+  const [nav, setNav] = useState<PageNav>(EMPTY_PAGE_NAV);
+  // The editor's own page picker: shows that page as it is, even one the
+  // screen would never draw. Not something a visitor can do; cleared by a
+  // tap, by "Play like the screen" and by reopening.
+  const [editorPage, setEditorPage] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const pages = scenes ?? [];
-  const start = startPage(pages);
+  const isTouch = !!touchEnabled;
   const hasPages = pages.length > 0;
-  const shownPage = pages.find((p) => p.id === currentSceneId) ?? start;
+  const editorPageKnown = editorPage && pages.some((p) => p.id === editorPage) ? editorPage : null;
+  const activePageId = editorPageKnown ?? resolveActivePage({ pages, zones, requested, isTouch });
+  const shownPage = pages.find((p) => p.id === activePageId) ?? null;
+  // Touch off with two or more pages: the screen plays the populated ones.
+  const playback = !isTouch && pages.length >= 2;
+  const playableCount = playback ? playablePages(pages, zones).length : 0;
+  // The player's own timer key: touch mode, the start page and the ordered
+  // populated pages. Empty = no rotation.
+  const pageRotationKey = rotationKey(pages, zones, isTouch);
+  const paused = !!editorPageKnown;
+  const [playRun, setPlayRun] = useState(0);
   const visibleZones = useMemo(
-    () => zonesForPage(zones, pages, currentSceneId),
+    () => zonesForPage(zones, pages, activePageId),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [zones, scenes, currentSceneId],
+    [zones, scenes, activePageId],
   );
   const goTo = (sceneId: string | null) => {
     setNote(null);
-    if (sceneId && !pages.some((p) => p.id === sceneId)) { setNote(t('previewMissingPage')); return; }
-    setCurrentSceneId(sceneId && sceneId !== start?.id ? sceneId : null);
+    setEditorPage(null);
+    if (!sceneId) { setRequested(null); setNav(EMPTY_PAGE_NAV); return; }
+    const r = navigatePage(nav, sceneId, pages);
+    if (r.outcome === 'unknown') { setNote(t('previewMissingPage')); return; }
+    setNav(r.nav);
+    // The player: `if (result.outcome === 'moved') setCurrentSceneId(result.nav.current)`.
+    if (r.outcome === 'moved') setRequested(r.nav.current);
+  };
+  const playLikeTheScreen = () => {
+    setNote(null); setEditorPage(null); setRequested(null); setNav(EMPTY_PAGE_NAV); setPlayRun((n) => n + 1);
   };
 
-  // Every open starts on the start page, like a screen that just woke up.
-  // (Adjusted while rendering when `open` flips, React's "reset state on a
-  // prop change" pattern, not in an effect: no extra render of the old page.)
+  // Every open starts like a screen that just woke up: nothing requested,
+  // so the player's rule picks the page. (Adjusted while rendering when
+  // `open` flips, React's "reset state on a prop change" pattern, not in an
+  // effect: no extra render of the old page.)
   const [openSeen, setOpenSeen] = useState(open);
   if (open !== openSeen) {
     setOpenSeen(open);
-    if (open) { setCurrentSceneId(null); setNote(null); }
+    if (open) { setRequested(null); setNav(EMPTY_PAGE_NAV); setNote(null); setEditorPage(null); }
   }
 
-  // A Button list row announces its page the way the player hears it.
+  // Touch off: the player's rotation effect (page.tsx, keyed on rotationKey):
+  // every PAGE_ROTATION_MS the requested page moves to `nextRotationPage`
+  // from the page on the glass, so after a tap the next turn carries on from
+  // the page the tap opened.
   useEffect(() => {
-    if (!open || !interactive) return;
+    if (!open || paused || !pageRotationKey) return;
+    const pagesNow = pages;
+    const zonesNow = zones;
+    const timer = setInterval(() => {
+      setRequested((prev) => nextRotationPage({ pages: pagesNow, zones: zonesNow, requested: prev, isTouch: false }) ?? prev);
+    }, PAGE_ROTATION_MS);
+    return () => clearInterval(timer);
+    // The key stands for pages + zones (same key = same next page); playRun
+    // restarts the timer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, paused, pageRotationKey, playRun]);
+
+  // A Button list row announces its page the way the player hears it. The
+  // player listens whatever the Touch setting (page.tsx registers it
+  // globally), so Preview does too.
+  useEffect(() => {
+    if (!open) return;
     const onScene = (e: Event) => {
       const id = (e as CustomEvent<{ sceneId?: string }>).detail?.sceneId;
       if (typeof id === 'string' && id) goTo(id);
     };
     window.addEventListener('edu:touch-scene-change', onScene as EventListener);
     return () => window.removeEventListener('edu:touch-scene-change', onScene as EventListener);
+    // goTo reads the page walk, so the listener re-binds when it moves.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, interactive, scenes]);
+  }, [open, scenes, requested, nav]);
 
   // Esc closes. Mounted only when open so the listener doesn't
   // intercept Esc during normal builder use.
@@ -195,23 +254,58 @@ export function TemplatePreviewModal({
             {screenWidth}&times;{screenHeight}
           </span>
         </div>
-        {interactive && hasPages && (
-          <div className="flex items-center gap-2 min-w-0" data-preview-touch-bar="true">
-            <span className="hidden md:inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-200">
-              <Hand className="w-3.5 h-3.5" aria-hidden /> {t('previewCue')}
-            </span>
+        {hasPages && (touchEnabled || playback) && (
+          <div className="flex items-center gap-2 min-w-0" data-preview-touch-bar="true" data-preview-mode={playback ? 'playback' : 'touch'}>
+            {playback ? (
+              <span className="hidden md:inline-flex items-center gap-1.5 text-[11px] font-semibold text-sky-200 min-w-0" data-preview-playback-cue="true">
+                <MonitorPlay className="w-3.5 h-3.5 shrink-0" aria-hidden />
+                <span className="truncate">
+                  {playableCount >= 2
+                    ? t('previewPlaybackCue', { seconds: Math.round(PAGE_ROTATION_MS / 1000) })
+                    : playableCount === 1 ? t('previewPlaybackOne') : t('previewPlaybackNone')}
+                </span>
+              </span>
+            ) : (
+              <span className="hidden md:inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-200">
+                <Hand className="w-3.5 h-3.5" aria-hidden /> {t('previewCue')}
+              </span>
+            )}
             <span className="px-2 py-1 rounded bg-white/10 text-white text-[11px] font-bold truncate max-w-[180px]" data-preview-page-name="true" aria-live="polite">
               {shownPage?.name ?? ''}
             </span>
-            <button
-              type="button"
-              onClick={() => goTo(null)}
-              disabled={!currentSceneId}
-              data-preview-home="true"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-indigo-400"
-            >
-              <HomeIcon className="w-3.5 h-3.5" aria-hidden /> {t('previewStartOver')}
-            </button>
+            {playback ? (
+              <button
+                type="button"
+                onClick={playLikeTheScreen}
+                data-preview-play="true"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              >
+                <Play className="w-3.5 h-3.5" aria-hidden /> {paused ? t('previewPaused') : t('previewPlayAgain')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => goTo(null)}
+                disabled={!requested && !editorPageKnown}
+                data-preview-home="true"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              >
+                <HomeIcon className="w-3.5 h-3.5" aria-hidden /> {t('previewStartOver')}
+              </button>
+            )}
+            <label className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-200/90">
+              {t('previewEditorPage')}
+              <select
+                value=""
+                onChange={(e) => { if (e.target.value) { setNote(null); setEditorPage(e.target.value); } }}
+                aria-label={t('previewEditorPageAria')}
+                data-preview-editor-page="true"
+                className="max-w-[140px] rounded bg-white/10 text-white text-[11px] font-semibold normal-case tracking-normal px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              >
+                <option value="" className="text-slate-900">{t('previewEditorPagePick')}</option>
+                {sortPages(pages).map((p) => <option key={p.id} value={p.id} className="text-slate-900">{p.name}</option>)}
+              </select>
+            </label>
           </div>
         )}
         <div className="flex items-center gap-3">
@@ -265,7 +359,11 @@ export function TemplatePreviewModal({
             }}
           >
             {visibleZones.map((zone) => {
-              const action = interactive ? (zone.touchAction as { type?: string; target?: string } | null | undefined) : null;
+              // The player attaches the tap handler to every zone with a
+              // touchAction whatever the Touch setting or the page count, so
+              // Preview does too (on a touch-off screen the page a tap opens
+              // stays until the rotation's next turn).
+              const action = zone.touchAction as { type?: string; target?: string } | null | undefined;
               const css = buildZoneStyleCss(`[data-preview-zone="${zone.id}"]`, zone.widgetType, zone.defaultConfig);
               return (
               // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
@@ -276,7 +374,10 @@ export function TemplatePreviewModal({
                 onClick={action?.type ? () => {
                   // "Go to page" is followed here; anything else (a web
                   // page, a video, a help request) only runs on a screen.
-                  if (action.type === 'goto-scene') goTo(action.target || null);
+                  if (action.type === 'goto-scene') {
+                    const target = tapTargetForZone(action, zone.defaultConfig, pages);
+                    goTo(typeof target === 'string' && target ? target : null);
+                  }
                   else setNote(t('previewOtherAction'));
                 } : undefined}
                 style={{
@@ -323,6 +424,11 @@ export function TemplatePreviewModal({
           </div>
         </div>
       </div>
+      {playback && !note && (
+        <div data-preview-taps-note="true" className="absolute bottom-5 left-1/2 -translate-x-1/2 max-w-[min(520px,calc(100%_-_32px))] px-4 py-2 rounded-xl bg-slate-900/90 text-white/80 text-[11px] font-semibold shadow-2xl ring-1 ring-white/10 text-center">
+          {t('previewPlaybackTaps')}
+        </div>
+      )}
       {note && (
         <div role="status" data-preview-note="true" className="absolute bottom-5 left-1/2 -translate-x-1/2 max-w-[min(520px,calc(100%_-_32px))] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-2xl ring-1 ring-white/20">
           {note}

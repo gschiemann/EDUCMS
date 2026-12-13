@@ -195,6 +195,13 @@ test.describe('playlists gallery (filmstrip)', () => {
       await cards.first().waitFor({ state: 'visible', timeout: 120_000 });
       await expect(page.getByTestId('playlists-v2')).toHaveCount(1);
       await expect(cards).toHaveCount(15);
+      // The library opens newest first (PR #434, 2026-12-11): one flat list,
+      // no "Playing now" section. "Playing first" is one pick away and brings
+      // the section back.
+      const sort = page.getByTestId('playlists-sort');
+      await expect(sort).toHaveValue('updated');
+      await expect(page.getByRole('heading', { name: /Playing now/ })).toHaveCount(0);
+      await sort.selectOption('playing');
       await expect(page.getByRole('heading', { name: /Playing now/ })).toBeVisible();
       await expect(page.locator('[data-testid="playlist-card-v2"][data-orientation="portrait"]').first()).toBeAttached();
       // The offline screen is named on the card's "playing where" line.

@@ -15,8 +15,12 @@
  *    owner, and without device owner Android refuses to install an older
  *    version over the one running, so a build on the screen only goes forward.
  *
- * Shown only for a screen that has reported a companion (managerVersion) and
+ * Shown only for a screen whose companion REPORTS a held-back build
+ * (`managerHealth.quarantined`, the list companionHealth.ts already reads) and
  * only to roles that can control the screen (the same set as the route).
+ * 2026-12-11: it used to show on every Android screen whether or not anything
+ * was set aside; it now lives in Support tools as "Allow a held-back update
+ * again", named for what it does.
  */
 
 import { useState } from 'react';
@@ -27,16 +31,19 @@ import { apiFetch } from '@/lib/api-client';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { SettingsRow } from '../SettingsRows';
 
 export interface UpdateQuarantineSectionProps {
   screenId: string;
   /** `Screen.managerVersion` - null/empty = no companion has reported. */
   managerVersion?: string | null;
+  /** `managerHealth.quarantined` — the builds the companion holds back. Empty/absent = nothing to allow. */
+  quarantined?: number[] | null;
   canControl: boolean;
   onSent?: () => void;
 }
 
-export function UpdateQuarantineSection({ screenId, managerVersion, canControl, onSent }: UpdateQuarantineSectionProps) {
+export function UpdateQuarantineSection({ screenId, managerVersion, quarantined, canControl, onSent }: UpdateQuarantineSectionProps) {
   const t = useTranslations();
   const [sentFor, setSentFor] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ screenId: string; message: string } | null>(null);
@@ -48,7 +55,8 @@ export function UpdateQuarantineSection({ screenId, managerVersion, canControl, 
       apiFetch<{ ok: boolean; published: boolean }>(`/screens/${id}/clear-update-quarantine`, { method: 'POST' }),
   });
 
-  if (!managerVersion || !canControl) return null;
+  const heldBack = Array.isArray(quarantined) ? quarantined.length : 0;
+  if (!managerVersion || !canControl || heldBack === 0) return null;
 
   const sent = sentFor === screenId;
   const error = failure?.screenId === screenId ? failure.message : null;
@@ -72,15 +80,13 @@ export function UpdateQuarantineSection({ screenId, managerVersion, canControl, 
   };
 
   return (
-    <section data-testid="update-quarantine-section" aria-labelledby={`uq-${screenId}`}>
-      <div className="mb-2">
-        <h3 id={`uq-${screenId}`} className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-          {t('screens.quarantine.title')}
-        </h3>
-        <p className="text-[11px] font-semibold text-slate-400 mt-0.5">{t('screens.quarantine.hint')}</p>
-      </div>
-      <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
-        <p className="text-[12.5px] font-semibold text-slate-700 leading-snug">{t('screens.quarantine.body')}</p>
+    <SettingsRow
+      testId="update-quarantine-section"
+      title={t('screens.quarantine.title')}
+      value={t('screens.quarantine.value', { count: heldBack })}
+    >
+      <div className="px-3.5 pt-1">
+        <p className="text-[12px] font-semibold text-slate-700 leading-snug">{t('screens.quarantine.body')}</p>
         <p className="mt-2 text-[11.5px] font-semibold text-slate-500 leading-snug" data-testid="update-quarantine-no-rollback">
           {t('screens.quarantine.noRollback')}
         </p>
@@ -110,6 +116,6 @@ export function UpdateQuarantineSection({ screenId, managerVersion, canControl, 
           </Alert>
         )}
       </div>
-    </section>
+    </SettingsRow>
   );
 }

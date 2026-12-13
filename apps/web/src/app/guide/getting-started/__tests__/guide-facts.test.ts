@@ -66,4 +66,19 @@ describe('guide copy that must stay true', () => {
   it('does not tell a reader their login is in a welcome email', () => {
     expect(page).not.toMatch(/admin login from the welcome email/);
   });
+
+  it('promises only support channels that exist (no phone line, reply-time, video, region or onboarding-manager claims)', () => {
+    const support = page.slice(page.indexOf('function SupportPage'), page.indexOf('function PageHeader'));
+    expect(support.length).toBeGreaterThan(200);
+    expect(support).not.toMatch(/phone call/i);
+    expect(support).not.toMatch(/under an hour|within the business day/i);
+    expect(support).not.toMatch(/video walkthrough/i);
+    expect(support).not.toMatch(/every region/i);
+    expect(support).not.toMatch(/onboarding manager|direct line|welcome packet|welcome email/i);
+    // The channels that do exist stay named.
+    expect(support).toMatch(/Report a problem/);
+    expect(support).toMatch(/support@venue-os\.app/);
+    expect(support).toMatch(/venue-os\.app\/help/);
+    expect(support).toMatch(/venue-os\.app\/status/);
+  });
 });

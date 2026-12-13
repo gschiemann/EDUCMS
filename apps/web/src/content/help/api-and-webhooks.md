@@ -258,7 +258,7 @@ Webhooks send an HTTPS `POST` to your server when an event happens.
 | --- | --- |
 | `emergency.triggered` | An organization-wide emergency alert (or a drill) starts. A district-wide alert is sent once to each school it reaches. |
 
-`emergency.cleared` appears in the event list but is **not delivered yet** — do not rely on it to end an alert in another system.
+`emergency.cleared` is **not delivered yet**, so it is not offered for new webhooks and the API refuses a new subscription to it. A webhook saved earlier with it still lists it, marked as not sent — do not rely on it to end an alert in another system.
 
 ### Request format
 

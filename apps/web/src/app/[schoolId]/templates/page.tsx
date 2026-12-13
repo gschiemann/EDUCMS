@@ -2456,8 +2456,12 @@ export default function TemplatesPage() {
     if (tplBulkBusy) return;
     setTplBulkBusy(true);
     try {
-      for (const t of selectedTpls) await duplicateTemplate.mutateAsync({ id: t.id });
-      setTplSelected(new Set());
+      // 2026-12-12 — each template leaves the selection as its copy lands, so
+      // running this again after a failure part-way copies only the rest.
+      for (const t of selectedTpls) {
+        await duplicateTemplate.mutateAsync({ id: t.id });
+        setTplSelected((prev) => { const next = new Set(prev); next.delete(t.id); return next; });
+      }
     } finally { setTplBulkBusy(false); }
   }
   async function bulkExportTpls() {

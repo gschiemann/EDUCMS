@@ -138,6 +138,29 @@ describe('V-5 per-account login throttle', () => {
     expect(await run('real.admin@acme.edu')).toEqual(await run('nobody-000@acme.edu'));
   });
 
+  it('a completed password reset clears an active lock (the refusal offers the reset as the way out)', async () => {
+    const clock = { now: 20_000_000 };
+    const redis = fakeRedis(clock);
+    const limiter = new LoginAttemptLimiter(() => redis);
+    for (let i = 0; i < LOGIN_LOCK_AFTER; i++) await limiter.recordFailure('Locked@Acme.edu');
+    await expect(limiter.check('locked@acme.edu')).rejects.toBeInstanceOf(HttpException);
+    // Same normalisation as the lock key: case and surrounding space do not matter.
+    await limiter.clearAfterPasswordReset('  LOCKED@acme.edu ');
+    await expect(limiter.check('locked@acme.edu')).resolves.toBeUndefined();
+    // The failure count starts again from zero: one more miss is not a backoff.
+    expect(await limiter.recordFailure('locked@acme.edu')).toEqual({ failures: 1, locked: false });
+    await expect(limiter.check('locked@acme.edu')).resolves.toBeUndefined();
+  });
+
+  it('clearing after a reset leaves other addresses locked', async () => {
+    const clock = { now: 21_000_000 };
+    const redis = fakeRedis(clock);
+    const limiter = new LoginAttemptLimiter(() => redis);
+    for (let i = 0; i < LOGIN_LOCK_AFTER; i++) await limiter.recordFailure('other@acme.edu');
+    await limiter.clearAfterPasswordReset('someone-else@acme.edu');
+    await expect(limiter.check('other@acme.edu')).rejects.toBeInstanceOf(HttpException);
+  });
+
   it('Redis unavailable: fails open to the per-IP limit (no 429 from this layer)', async () => {
     const broken: LimiterRedis = {
       incr: async () => { throw new Error('down'); },
@@ -149,6 +172,7 @@ describe('V-5 per-account login throttle', () => {
     const limiter = new LoginAttemptLimiter(() => broken);
     await expect(limiter.check('a@b.c')).resolves.toBeUndefined();
     await expect(limiter.recordFailure('a@b.c')).resolves.toBeNull();
+    await expect(limiter.clearAfterPasswordReset('a@b.c')).resolves.toBeUndefined();
     const { controller } = controllerWith(null, (_e, pw) => (pw === 'right' ? { id: 'u1', email: 'a@b.c', tenantId: 't1' } : null));
     for (let i = 0; i < 25; i++) await outcome(controller.login({ email: 'a@b.c', password: 'no' } as any, req('10.2.0.1')));
     expect(await outcome(controller.login({ email: 'a@b.c', password: 'right' } as any, req('10.2.0.1')))).toBe('ok');

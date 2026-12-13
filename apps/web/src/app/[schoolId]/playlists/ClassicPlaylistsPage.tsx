@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Play, Plus, Clock, Loader2, Trash2, Save, GripVertical, Image as ImageIcon, Video, Music, Globe, File, Calendar, CalendarDays, Power, Eye, LayoutTemplate, Pencil, Monitor, Layers, ChevronRight, ChevronLeft, Tv2, Wifi, WifiOff, ArrowLeft, Smartphone, FolderOpen, Home, CheckSquare, Search, Settings, Upload, AlertCircle, Download, Usb, Check, RefreshCw, Building2 } from 'lucide-react';
 import { useUIStore } from '@/store/ui-store';
 import { PlaylistPreviewThumb, derivePlaylistContentLabel, type TemplateLookupEntry } from '@/components/playlists/PlaylistPreviewThumb';
+import { AddTemplateSlideButton, TemplateSlidePicker, TemplateSlidePreview, isTemplateSlide, newTemplateSlideItem, playlistItemPayload } from '@/components/playlists/TemplateSlideParts';
 import { PlaylistCreateWizard, ScheduleWindowFields } from '@/components/playlists/PlaylistCreateWizard';
 import { PublishToLocationsModal } from '@/components/playlists/PublishToLocationsModal';
 import {
@@ -241,13 +242,18 @@ function SortableItem({ item, index, onRemove, onDurationChange, onUpdate, isSel
   // a preview so i can make sure its the correct content".
   const [preview, setPreview] = useState(false);
   const style = { transform: CSS.Transform.toString(transform), transition, zIndex: isDragging ? 50 : undefined, opacity: isDragging ? 0.5 : 1 };
-  const thumb = thumbUrl(item.asset);
-  const name = assetName(item.asset);
+  // Templates mixed into playlists (2026-12-11): a template SLIDE plays for
+  // its duration between the images and videos. Same row, same grip, seconds,
+  // transition and trash as an image; its thumbnail is the template's saved
+  // artwork (hover runs it live), and Edit opens the builder.
+  const slideTemplate = isTemplateSlide(item) ? item.template : null;
+  const thumb = slideTemplate ? null : thumbUrl(item.asset);
+  const name = slideTemplate ? (slideTemplate.name || t('playlistsPage.templateSlideKind')) : assetName(item.asset);
   // 2026-10-05 — the screens are not being handed this video (converting / failed).
-  const notPlaying = notPlayingOnScreens(screenReadinessOf(item.asset));
+  const notPlaying = !slideTemplate && notPlayingOnScreens(screenReadinessOf(item.asset));
   // 2026-10-05 — a PDF plays as its pages, each for this item's duration:
   // "12 pages · 10 s each = 2 min" (or "Preparing pages… 7 of 12").
-  const pdfLine = pdfItemLine(t, item.asset, item.durationMs || 10000);
+  const pdfLine = slideTemplate ? null : pdfItemLine(t, item.asset, item.durationMs || 10000);
 
   return (
     <div ref={setNodeRef} style={style} className={`bg-white rounded-2xl border ${isSelected ? 'border-indigo-400 ring-2 ring-indigo-100 shadow-[0_4px_20px_rgba(99,102,241,0.12)]' : 'border-slate-100 group hover:shadow-[0_4px_20px_rgba(0,0,0,0.04)]'} transition-all overflow-hidden flex flex-col`}>
@@ -326,7 +332,9 @@ function SortableItem({ item, index, onRemove, onDurationChange, onUpdate, isSel
           title={`Preview ${name}`}
           className="w-10 h-10 md:w-14 md:h-10 p-0 rounded-lg bg-slate-50 border border-slate-100 hover:border-indigo-300 flex items-center justify-center overflow-hidden shrink-0 cursor-zoom-in focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
         >
-          {thumb
+          {slideTemplate
+            ? <PlaylistPreviewThumb playlist={{ name, template: slideTemplate, items: [] }} size="list" className="w-full h-full" />
+            : thumb
             ? <AssetThumb asset={item.asset} className="w-full h-full object-cover" />
             : mimeIcon(item.asset?.mimeType)}
         </button>
@@ -338,7 +346,9 @@ function SortableItem({ item, index, onRemove, onDurationChange, onUpdate, isSel
                 beside its name. Hover for the reasons; tap for the details
                 popover (a phone has no hover). The banner above the list
                 carries the full sentences. */}
-            <AssetEncodeBadge asset={item.asset} interactive className="shrink-0" />
+            {slideTemplate
+              ? <StatusPill tone="brand" className="uppercase tracking-wider shrink-0" data-testid="template-slide-pill">{t('playlistsPage.templateSlideKind')}</StatusPill>
+              : <AssetEncodeBadge asset={item.asset} interactive className="shrink-0" />}
           </div>
           {/* 2026-10-05 — a video the screens are NOT being handed (still
               converting for screens, or its conversion failed) says so: the
@@ -358,7 +368,11 @@ function SortableItem({ item, index, onRemove, onDurationChange, onUpdate, isSel
           {/* Mime label is desktop-only — secondary info, eats a
               line on mobile that we can't afford. Available via
               the row's title attribute for accessibility. */}
-          <p className="text-[10px] text-slate-400 truncate hidden md:block">{item.asset?.mimeType}</p>
+          <p className="text-[10px] text-slate-400 truncate hidden md:block">
+            {slideTemplate
+              ? `${slideTemplate.screenWidth || 1920}×${slideTemplate.screenHeight || 1080}${slideTemplate.isTouchEnabled ? ` · ${t('playlistsPage.templateItemTouch')}` : ''}`
+              : item.asset?.mimeType}
+          </p>
         </div>
         {/* Duration input + side-controls. data-allow-small-input
             opts this number field out of the global 16px iOS-zoom
@@ -437,8 +451,11 @@ function SortableItem({ item, index, onRemove, onDurationChange, onUpdate, isSel
         </div>
       )}
 
-      {preview && (
+      {preview && !slideTemplate && (
         <AssetPreviewOverlay url={item.asset?.fileUrl} mimeType={item.asset?.mimeType} name={name} onClose={() => setPreview(false)} />
+      )}
+      {preview && slideTemplate && (
+        <TemplateSlidePreview template={slideTemplate} name={name} onClose={() => setPreview(false)} />
       )}
 
       {showSettings && (
@@ -467,6 +484,23 @@ function SortableItem({ item, index, onRemove, onDurationChange, onUpdate, isSel
             </select>
           </div>}
           {item.asset?.mimeType?.startsWith('video/') && !isEmergencyContent && <p className="text-xs text-slate-600">{t('playlistsPage.videoSwitchNote')}</p>}
+          {slideTemplate && (
+            <div className="mt-4 pt-4 border-t border-slate-200/60">
+              <p className="text-[11px] text-slate-500 leading-snug">
+                {slideTemplate.isTouchEnabled ? t('playlistsPage.templateSlideTouchHelp') : t('playlistsPage.templateSlideHelp')}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  const schoolSlug = window.location.pathname.split('/')[1] || '';
+                  window.location.href = `/${schoolSlug}/templates/builder/${slideTemplate.id}`;
+                }}
+                className="mt-2 min-h-11 sm:min-h-9 px-3 py-1.5 bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition-colors"
+              >
+                <Pencil className="w-3.5 h-3.5" aria-hidden /> {t('playlistsPage.templateEdit')}
+              </button>
+            </div>
+          )}
 
           {/* 2026-05-05 — per-video audio toggle. Only shown for video
               items because images and webpages don't have an audio
@@ -1018,6 +1052,8 @@ export default function ClassicPlaylistsPage({
     } catch { /* ignore */ }
   }, []);
   const [showPicker, setShowPicker] = useState(false);
+  // Templates mixed into playlists (2026-12-11) — the "Add template" picker.
+  const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   const [showPublishModal, setShowPublishModal] = useState(false);
   /**
    * The Schedule tab's own dialog (2026-09-16). `schedule: null` adds a new
@@ -1095,19 +1131,9 @@ export default function ClassicPlaylistsPage({
       if (hasChanges) {
         await saveItems.mutateAsync({
           playlistId: selectedId,
-          items: localItems.map((item, i) => ({
-            assetId: item.assetId || item.asset?.id,
-            durationMs: item.durationMs || 10000,
-            sequenceOrder: i,
-            daysOfWeek: item.daysOfWeek || null,
-            timeStart: item.timeStart || null,
-            timeEnd: item.timeEnd || null,
-            transitionType: item.transitionType || null,
-            // 2026-05-05 — only persist `muted` for video items. For
-            // images/webpages the column is irrelevant; sending true
-            // would still be harmless but we keep it semantic.
-            muted: item.asset?.mimeType?.startsWith('video/') ? (item.muted === false ? false : true) : true,
-          })),
+          // One row shape for a file or a template slide (TemplateSlideParts).
+          // `muted` is persisted as the operator set it for video only.
+          items: localItems.map((item, i) => playlistItemPayload(item, i)),
         });
         setHasChanges(false);
       }
@@ -1644,6 +1670,14 @@ export default function ClassicPlaylistsPage({
   // straight into the editor — see the wizard mount near the bottom
   // of this component.
 
+  // Add a template as one slide of this playlist (templates mixed into
+  // playlists, 2026-12-11). A working-copy edit like adding media: Save is the
+  // commit point.
+  const handleAddTemplateSlide = (template: any) => {
+    setLocalItems(prev => [...prev, newTemplateSlideItem(template, prev.length)]);
+    setHasChanges(true);
+  };
+
   const handleAddAsset = (asset: any) => {
     const dur = asset.mimeType?.startsWith('video/') || asset.mimeType?.startsWith('audio/') ? 30000 : 10000;
     const generateId = () => {
@@ -1705,19 +1739,8 @@ export default function ClassicPlaylistsPage({
     if (!selectedId) return;
     await saveItems.mutateAsync({
       playlistId: selectedId,
-      items: localItems.map((item, i) => ({
-        assetId: item.assetId || item.asset?.id,
-        durationMs: item.durationMs || 10000,
-        sequenceOrder: i,
-        daysOfWeek: item.daysOfWeek || null,
-        timeStart: item.timeStart || null,
-        timeEnd: item.timeEnd || null,
-        transitionType: item.transitionType || null,
-        // 2026-05-05 — see submitForReview comment. Per-video audio
-        // toggle: video gets the operator's choice, non-video stays
-        // true (column harmless on images).
-        muted: item.asset?.mimeType?.startsWith('video/') ? (item.muted === false ? false : true) : true,
-      })),
+      // A file or a template slide — one row shape (TemplateSlideParts).
+      items: localItems.map((item, i) => playlistItemPayload(item, i)),
     });
     setHasChanges(false);
   };
@@ -1811,18 +1834,7 @@ export default function ClassicPlaylistsPage({
     const targets = [...schedTargets];
     const playlistId = selectedId;
     const editId = editingScheduleId;
-    const itemsSnapshot = localItems.map((item, i) => ({
-      assetId: item.assetId || item.asset?.id,
-      durationMs: item.durationMs || 10000,
-      sequenceOrder: i,
-      daysOfWeek: item.daysOfWeek || null,
-      timeStart: item.timeStart || null,
-      timeEnd: item.timeEnd || null,
-      transitionType: item.transitionType || null,
-      muted: item.asset?.mimeType?.startsWith('video/')
-        ? (item.muted === false ? false : true)
-        : true,
-    }));
+    const itemsSnapshot = localItems.map((item, i) => playlistItemPayload(item, i));
     const needsSave = hasChanges;
     // Launch QA U15 — set only when the operator answers "Replace everything"
     // below; the default keeps an always-on playlist as the fallback.
@@ -2234,6 +2246,11 @@ export default function ClassicPlaylistsPage({
                 >
                   <Plus className="w-3.5 h-3.5" /> {t('playlistsPage.addMedia')}
                 </button>
+                {/* A template as one slide among the media (2026-12-11).
+                    Never on emergency content: its boards are files only. */}
+                {!(selectedPlaylist.isProtected || selectedPlaylist.isEmergency) && (
+                  <AddTemplateSlideButton onClick={() => setShowTemplatePicker(true)} disabled={isViewer} />
+                )}
                 {hasChanges && (
                   <button
                     onClick={handleSave}
@@ -2285,34 +2302,64 @@ export default function ClassicPlaylistsPage({
         <div className="bg-white rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.04)] overflow-hidden min-h-[400px]">
           <div className="p-3 md:p-6">
             {tab === 'editor' && selectedPlaylist.template ? (
-              <div className="flex flex-col items-center justify-center py-12 text-center">
-                <div className="w-16 h-16 rounded-2xl bg-violet-100 flex items-center justify-center mb-4">
-                  <LayoutTemplate className="w-8 h-8 text-violet-500" />
+              // 2026-12-11 — a template playlist's content reads like a media
+              // item (Greg: it "shows just template"): the template's own
+              // saved artwork — the same PlaylistPreviewThumb the library card
+              // draws, hover runs it live — its name, shape, size and kind,
+              // and Edit. No grip, duration or trash: a template is the WHOLE
+              // playlist, not one slide in it — the player shows it alone and
+              // ignores items (player/page.tsx, `templateWinner`), so those
+              // controls would promise behaviour no screen has.
+              <div className="flex flex-col">
+                <div className="bg-white rounded-2xl border border-slate-100 overflow-hidden" data-testid="template-content-item">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 md:p-3.5">
+                    <div className="w-full sm:w-48 shrink-0" title={t('playlistsPage.templatePreviewTitle')}>
+                      <PlaylistPreviewThumb playlist={selectedPlaylist} templateLookup={templateLookup} size="tile" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <LayoutTemplate className="w-4 h-4 text-violet-500 shrink-0" aria-hidden />
+                        <p className="text-sm font-semibold text-slate-800 truncate" title={selectedPlaylist.template.name}>{selectedPlaylist.template.name}</p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                        <StatusPill tone="brand" className="uppercase tracking-wider">{t('playlistsPage.templateItemKind')}</StatusPill>
+                        <StatusPill tone="neutral">
+                          {(selectedPlaylist.template.screenHeight || 1080) > (selectedPlaylist.template.screenWidth || 1920)
+                            ? t('playlistsPage.v2.portrait')
+                            : t('playlistsPage.v2.landscape')}
+                        </StatusPill>
+                        <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+                          {selectedPlaylist.template.screenWidth || 1920}×{selectedPlaylist.template.screenHeight || 1080}
+                        </span>
+                        {selectedPlaylist.template.category && (
+                          <StatusPill tone="info" className="uppercase tracking-wider">{selectedPlaylist.template.category}</StatusPill>
+                        )}
+                        {selectedPlaylist.template.isTouchEnabled && (
+                          <StatusPill tone="neutral">{t('playlistsPage.templateItemTouch')}</StatusPill>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1.5 leading-snug">{t('playlistsPage.templateItemPlaysAlone')}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        // 2026-05-26 — was navigating to /templates?edit=<id>
+                        // (the templates LIST page, which ignored the query
+                        // param) instead of the actual builder route. Operator:
+                        // "when i click on a playlist and open up the editor
+                        // and hit edit template, it takes me to the main template
+                        // page and not into the template i just clicked edit on."
+                        // The builder route is /[schoolId]/templates/builder/[id].
+                        const schoolSlug = window.location.pathname.split('/')[1] || '';
+                        window.location.href = `/${schoolSlug}/templates/builder/${selectedPlaylist.template.id}`;
+                      }}
+                      className="self-start sm:self-center shrink-0 min-h-11 sm:min-h-9 px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <Pencil className="w-3.5 h-3.5" aria-hidden /> {t('playlistsPage.templateEdit')}
+                    </button>
+                  </div>
                 </div>
-                <h3 className="text-base font-bold text-slate-700">{selectedPlaylist.template.name}</h3>
-                <p className="text-xs text-slate-400 mt-1 mb-1">Template-based layout · {selectedPlaylist.template.screenWidth}x{selectedPlaylist.template.screenHeight}</p>
-                <StatusPill tone="brand" className="uppercase tracking-wider mb-6">
-                  {selectedPlaylist.template.category}
-                </StatusPill>
-                <p className="text-xs text-slate-400 max-w-sm mb-6">
-                  {t('playlistsPage.templateLayoutHelp')}
-                </p>
-                <button
-                  onClick={() => {
-                    // 2026-05-26 — was navigating to /templates?edit=<id>
-                    // (the templates LIST page, which ignored the query
-                    // param) instead of the actual builder route. Operator:
-                    // "when i click on a playlist and open up the editor
-                    // and hit edit template, it takes me to the main template
-                    // page and not into the template i just clicked edit on."
-                    // The builder route is /[schoolId]/templates/builder/[id].
-                    const schoolSlug = window.location.pathname.split('/')[1] || '';
-                    window.location.href = `/${schoolSlug}/templates/builder/${selectedPlaylist.template.id}`;
-                  }}
-                  className="px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors"
-                >
-                  <Pencil className="w-3.5 h-3.5" /> Edit Template
-                </button>
+                <p className="text-xs text-slate-400 mt-3 px-1">{t('playlistsPage.templateLayoutHelp')}</p>
               </div>
             ) : tab === 'editor' ? (
               localItems.length > 0 ? (
@@ -2440,6 +2487,13 @@ export default function ClassicPlaylistsPage({
                   >
                     <Plus className="w-3.5 h-3.5" /> {t('playlistsPage.addMedia')}
                   </button>
+                  {!(selectedPlaylist.isProtected || selectedPlaylist.isEmergency) && (
+                    <AddTemplateSlideButton
+                      onClick={() => setShowTemplatePicker(true)}
+                      disabled={isViewer}
+                      className="mt-2 px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+                    />
+                  )}
                 </div>
               )
             ) : (
@@ -2708,6 +2762,14 @@ export default function ClassicPlaylistsPage({
             )}
           </div>
         </div>
+
+        {showTemplatePicker && (
+          <TemplateSlidePicker
+            templates={templates as any[] | undefined}
+            onPick={handleAddTemplateSlide}
+            onClose={() => setShowTemplatePicker(false)}
+          />
+        )}
 
         {/* ─── Asset Picker Modal ─── */}
         {showPicker && (

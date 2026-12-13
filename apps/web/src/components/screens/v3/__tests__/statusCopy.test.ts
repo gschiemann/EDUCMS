@@ -11,6 +11,7 @@ import zh from '@/i18n/messages/zh.json';
 import { createTestTranslator } from '../../../../../test-mocks/next-intl';
 import { deriveScreenStatus, STATUS_ORDER, type OpsScreen, type StatusDescriptor } from '../screenOps';
 import { ACTION_KEYS, FILTER_KEYS, STATUS_COPY_EN, ageParts } from '../statusCopy';
+import { parseBundleHistory } from '../../bundleSkew';
 
 const NOW = Date.parse('2026-08-31T17:00:00.000Z');
 const MIN = 60_000;
@@ -29,7 +30,16 @@ function scr(over: Partial<OpsScreen> = {}): OpsScreen {
     ...over,
   };
 }
-const status = (over: Partial<OpsScreen> = {}) => deriveScreenStatus({ screen: scr(over), deployedSha: SHA, now: NOW });
+const status = (over: Partial<OpsScreen> = {}) =>
+  deriveScreenStatus({
+    screen: scr(over),
+    deployedSha: SHA,
+    // 2026-12-11: only a MISSED web update is a status — 'oldsha000000' is
+    // older than this history's whole window, whose newest bundle change was
+    // three days ago.
+    deployedHistory: parseBundleHistory(`v1;${Math.floor((NOW - 3 * 24 * 60 * MIN) / 1000)};${SHA}:0`),
+    now: NOW,
+  });
 
 const SCENARIOS: Array<[string, Partial<OpsScreen>]> = [
   ['current', {}],
@@ -37,7 +47,7 @@ const SCENARIOS: Array<[string, Partial<OpsScreen>]> = [
   ['not-painting', { renderHealth: 'STALE', renderStale: true, lastRenderedAt: new Date(NOW - 20 * MIN).toISOString() }],
   ['media-stalled', { lastRenderedHash: 'stall|content:9f2' }],
   ['content-behind', { pendingRefreshAt: new Date(NOW - 18 * MIN).toISOString() }],
-  ['app-updating', { lastBundleSha: 'oldsha000000' }],
+  ['update-missed', { lastBundleSha: 'oldsha000000' }],
   ['offline', { status: 'OFFLINE', lastPingAt: new Date(NOW - 18 * MIN).toISOString() }],
   ['offline', { status: 'OFFLINE', lastPingAt: new Date(NOW - 1 * 60 * MIN).toISOString() }],
   ['offline', { status: 'OFFLINE', lastPingAt: null }],

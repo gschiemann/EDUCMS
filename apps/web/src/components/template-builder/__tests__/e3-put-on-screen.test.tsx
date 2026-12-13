@@ -81,7 +81,12 @@ describe('E3 — SaveStatusChip morphs into "Put on a screen" CTA', () => {
     expect(screen.getByRole('button', { name: /put on a screen/i })).toBeTruthy();
   });
 
-  it('a DIRTY template (unsaved edits) does NOT show the CTA — publishing must reflect what is actually saved', () => {
+  // 2026-12-11 — a permanent "Put on a screen" button now sits beside the
+  // chip (the handoff's design); BuilderShell's handlePutOnScreen saves the
+  // unsaved edits FIRST and bails if the save does not land, so publishing
+  // still reflects what is saved. What must not appear while dirty is the
+  // green "Saved · Put on a screen" chip, which would claim a save.
+  it('a DIRTY template (unsaved edits) does NOT show the "Saved" CTA — the permanent button says it saves first', () => {
     resetStore({ isDirty: true });
     const onPutOnScreen = jest.fn();
     render(
@@ -93,7 +98,10 @@ describe('E3 — SaveStatusChip morphs into "Put on a screen" CTA', () => {
         onPutOnScreen={onPutOnScreen}
       />,
     );
-    expect(screen.queryByRole('button', { name: /put on a screen/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /saved/i })).toBeNull();
+    const permanent = screen.getByRole('button', { name: 'Put on a screen' });
+    expect(permanent).toHaveAttribute('title', 'Put on a screen. Your changes are saved first.');
+    expect(screen.getAllByRole('button', { name: /put on a screen/i })).toHaveLength(1);
     expect(screen.getByText('Unsaved')).toBeTruthy();
   });
 

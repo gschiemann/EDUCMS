@@ -1,4 +1,5 @@
 import { emergencyLayoutIsPortrait, emergencyLayoutOrientation } from './emergency-layout';
+import { manifestWebRefresh } from '../assets/web-refresh';
 import { emergencyPaintSchema, emergencyRenderEvidence, nativePaintedTransition, newEmergencyEvents, type EmergencyPaint } from './emergency-proof';
 import { nativeSharedVideoTarget, buildNativeSharedVideoDescriptor } from './native-shared-video';
 import { buildNativeVideoDescriptor, nativeVideoCandidate, nativeVideoEnrolled, nativeVideoWinner } from './native-video';
@@ -52,6 +53,11 @@ import { RequireRoles } from '../auth/roles.decorator';
 import { AppRole } from '@cms/database';
 // 2026-05-27 — player-hardware catalog. Used by PUT /screens/:id to
 // validate hardwareModel against the known SKU list.
+import {
+  decideRestoreCodeAck,
+  restoreCodeFleetFields,
+  parseCanvasFold,
+} from '@cms/api-types';
 import {
   HARDWARE_CATALOG,
   HARDWARE_MODELS,
@@ -284,6 +290,7 @@ import { ADMIN_ROLES_FOR_SCREEN_SECRETS } from '../security/screen-secrets';
 // screen when the school's student-privacy policy hides it — B3's rule, the
 // shared list of typed-name fields.
 import { redactTypedStudentNames } from '../sports/typed-student-names';
+import { serializeManifestTemplate, templateManifestItem, templateItemRev } from './manifest-template';
 import { assertSupportReach, hasSupportReach } from '../support-access/support-access.context';
 // SDW-01 (2026-11-23): the manifest is the one screens route on the guard
 // surface that answers a screen with no tenant (see getManifest).
@@ -428,6 +435,20 @@ export function manifestPosterStandard(
     return { w: Math.round(w), h: Math.round(h) };
   }
   return { w: 320, h: 1080 };
+}
+
+/**
+ * The LED canvas fold for the manifest (2026-12-11, @cms/api-types
+ * led-canvas-fold): `{ canvasFold: 'MIRRORED' }` for a Foldable LED, NOTHING
+ * for a flat canvas — so no existing screen's manifest (or ETag) moves. Spread
+ * into every branch that carries `canvasW`/`canvasH`, the emergency one
+ * included: an alert on a folded poster is drawn on both faces.
+ */
+export function manifestCanvasFold(
+  screen: { canvasFold?: string | null } | null | undefined,
+): { canvasFold?: 'MIRRORED' } {
+  const fold = parseCanvasFold(screen?.canvasFold);
+  return fold ? { canvasFold: fold } : {};
 }
 
 function generatePairingCode(length: number = 6): string {
@@ -815,6 +836,12 @@ export class ScreensController {
      *  STRICT_REPAIR_AUTH escape hatch that used to make omitting it mint a
      *  full-lifetime credential by default). */
     priorDeviceToken?: string;
+    /** 2026-12-11 — "Show code on screen" acknowledged BY VALUE: the
+     *  `restoreCodeShownAt` (ms) whose restore code this page's repair chip
+     *  actually painted. Untrusted; honoured only for the live request and
+     *  only from a temporary credential of this screen that carries a code
+     *  (`decideRestoreCodeAck`, @cms/api-types). Writes one column. */
+    restoreCodeShownAck?: number;
   }, @Req() req: ExpressReq) {
     // `body?` — a POST with no body at all (no Content-Type, or an empty one)
     // arrives here as `undefined`, not `{}`, because this route has no
@@ -1342,6 +1369,18 @@ export class ScreensController {
           // boot-wave re-register stays a telemetry-only write (both columns
           // are in SCREEN_TELEMETRY_ONLY_FIELDS — no manifest-cache churn).
           const newAuthState = renewed ? 'PROVEN' : 'REPAIR_REQUIRED';
+          // 2026-12-11 — "Show code on screen" acknowledged by value. The one
+          // column a temporary credential adds to this write, and only when
+          // the value names the request live on this row right now and the
+          // caller presented a credential of THIS screen carrying a restore
+          // code. Telemetry-only for the manifest cache.
+          const restoreAck = decideRestoreCodeAck({
+            ack: body.restoreCodeShownAck,
+            shownAt: (existing as any).trustRestoreCodeShownAt ?? null,
+            alreadyAcked: (existing as any).trustRestoreCodeShownAck ?? null,
+            priorClaims: priorClaimsIgnoringExpiry(existing.id),
+            renewed,
+          });
           // ten-ok: device re-registration. There is no caller tenant — the
           // principal is the screen itself, and `existing` was resolved from the
           // presented credential / fingerprint above, so the id IS the identity.
@@ -1351,6 +1390,7 @@ export class ScreensController {
           const updated = await tx.screen.update({
             where: { id: existing.id },
             data: {
+              ...(restoreAck.write ? { trustRestoreCodeShownAck: restoreAck.value } : {}),
               // A browser-sized report never shrinks a known panel size
               // (2026-10-17, registered-resolution.ts) — it moved 4K screens
               // onto the 1080p copy.
@@ -1379,8 +1419,29 @@ export class ScreensController {
               ...(renewed && (existing as any).trustRestoreCodeShownAt != null
                 ? { trustRestoreCodeShownAt: null }
                 : {}),
-            },
+              ...(renewed && (existing as any).trustRestoreCodeShownAck != null
+                ? { trustRestoreCodeShownAck: null }
+                : {}),
+            } as any,
           });
+          if (restoreAck.write) {
+            // Same rule as the request itself (SCREEN_RESTORE_CODE_SHOWN): the
+            // record of the code reaching the glass is immutable, and written
+            // in the same transaction as the column.
+            await tx.auditLog.create({
+              data: {
+                tenantId: existing.tenantId,
+                userId: null,
+                action: 'SCREEN_RESTORE_CODE_ON_GLASS',
+                targetType: 'Screen',
+                targetId: existing.id,
+                details: JSON.stringify({
+                  restoreCodeShownAt: restoreAck.value.toISOString(),
+                  ip: clientIpFromRequest(req),
+                }),
+              },
+            });
+          }
 
           // ── Credential timeline (2026-08-31, Fleet Command Phase 2) ────
           // TRANSITIONS ONLY. Every screen re-registers on a 10-minute timer,
@@ -3161,6 +3222,11 @@ export class ScreensController {
         effectiveLongitude,
         effectiveAddress,
         geoSource,
+        // 2026-12-11 — "Show code on screen", acknowledged by value:
+        // `restoreCodeOnGlass` is true only while the screen's acknowledgement
+        // names the live request ("Showing on the screen"). The raw columns
+        // ride through `...rest`; these are the dashboard's ms + boolean.
+        ...restoreCodeFleetFields(s as any),
         // 2026-10-24 — the screen's effective time zone and where it came
         // from, by the SAME resolver the manifest uses (screen-time-zone.ts),
         // plus the automatic answer so the drawer can say "Automatic (X)".
@@ -3694,9 +3760,14 @@ export class ScreensController {
                   width: true,
                   height: true,
                   zIndex: true,
+                  // With `scenes` below, the thumbnail draws only the start
+                  // page of a touch template instead of every page stacked
+                  // (2026-12-11). Read-only; nothing new leaves the tenant.
+                  sceneId: true,
                 },
                 orderBy: { sortOrder: 'asc' },
               },
+              scenes: { select: { id: true, isDefault: true, sortOrder: true }, orderBy: { sortOrder: 'asc' } },
             },
           },
         },
@@ -4105,6 +4176,7 @@ export class ScreensController {
                 // A pair is a new start: no restore is waiting on this row.
                 trustRestoreCodeHash: null,
                 trustRestoreCodeShownAt: null,
+                trustRestoreCodeShownAck: null,
               } as any,
               include: { screenGroup: { select: { id: true, name: true } } },
             });
@@ -4815,7 +4887,7 @@ export class ScreensController {
   async setCanvas(
     @Request() req: any,
     @Param('id') id: string,
-    @Body() body: { canvasW?: number | null; canvasH?: number | null; repeats?: number; reason?: string },
+    @Body() body: { canvasW?: number | null; canvasH?: number | null; repeats?: number; canvasFold?: string | null; reason?: string },
   ) {
     // Accept null to CLEAR; otherwise clamp to a sane range. 32px floor
     // catches typo "0", 8192px ceiling catches typo "32000" — anything
@@ -4840,18 +4912,33 @@ export class ScreensController {
       }
       repeats = r;
     }
+    // 2026-12-11 — the Foldable LED (`canvasFold`, @cms/api-types
+    // led-canvas-fold). Absent = unchanged (every caller before this one sends
+    // no such key); null = flat; 'MIRRORED' = two faces, the bottom one drawn
+    // rotated 180°. Anything else is refused, never silently stored.
+    let canvasFold: string | null | undefined;
+    if (body.canvasFold !== undefined) {
+      if (body.canvasFold === null) {
+        canvasFold = null;
+      } else {
+        canvasFold = parseCanvasFold(body.canvasFold);
+        if (canvasFold === null) {
+          throw new HttpException({ code: 'SCREEN_CANVAS_FOLD_INVALID', message: "canvasFold must be null or 'MIRRORED'" }, HttpStatus.BAD_REQUEST);
+        }
+      }
+    }
 
     const screen = await this.prisma.client.screen.findFirst({
       where: { id, tenantId: req.user.tenantId },
-      select: { id: true, name: true, tenantId: true, canvasW: true, canvasH: true, repeats: true },
-    });
+      select: { id: true, name: true, tenantId: true, canvasW: true, canvasH: true, repeats: true, canvasFold: true } as any,
+    }) as any;
     if (!screen) throw new HttpException({ code: 'SCREEN_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
 
     const updated = await this.prisma.client.$transaction(async (tx) => {
       const u = await tx.screen.update({
         // SEC-009: tenant predicate in the write, matching the read above.
         where: { id, tenantId: req.user.tenantId },
-        data: { canvasW: w, canvasH: h, repeats },
+        data: { canvasW: w, canvasH: h, repeats, ...(canvasFold !== undefined ? { canvasFold } : {}) } as any,
       });
       await tx.auditLog.create({
         data: {
@@ -4861,8 +4948,8 @@ export class ScreensController {
           targetType: 'Screen',
           targetId: id,
           details: JSON.stringify({
-            from: { w: screen.canvasW, h: screen.canvasH, repeats: screen.repeats },
-            to: { w, h, repeats },
+            from: { w: screen.canvasW, h: screen.canvasH, repeats: screen.repeats, fold: screen.canvasFold ?? null },
+            to: { w, h, repeats, fold: canvasFold !== undefined ? canvasFold : (screen.canvasFold ?? null) },
             reason: body.reason ?? null,
           }),
         },
@@ -7757,7 +7844,7 @@ export class ScreensController {
           canvasW: (screen as any).canvasW ?? null,
           canvasH: (screen as any).canvasH ?? null,
           posterStandard: manifestPosterStandard((screen as any).tenant),
-          repeats: (screen as any).repeats ?? 1,
+          repeats: (screen as any).repeats ?? 1, ...manifestCanvasFold(screen as any),
           // 2026-05-27 — EP6N GPIO output state. The player applies
           // these to the Phoenix terminal's relay outputs. Emergency
           // branch must carry the same state as the normal branch so
@@ -7853,7 +7940,7 @@ export class ScreensController {
           timeZone: manifestTimeZone(screen as any, (screen as any).screenGroup, (screen as any).tenant),
           // 2026-11-09 — screen PIN flag (screen-pin.ts); absent when unset.
           ...manifestUnpairPin((screen as any).tenant),
-          repeats: (screen as any).repeats ?? 1,
+          repeats: (screen as any).repeats ?? 1, ...manifestCanvasFold(screen as any),
           // 2026-05-27 — EP6N GPIO output state (status lamp / horn).
           // Same shape across every manifest branch.
           gpio: (() => {
@@ -8014,10 +8101,21 @@ export class ScreensController {
             // includes it. All admin-uploaded assets land directly at
             // PUBLISHED so this is a strict tightening with no impact
             // on the existing admin-content flow.
+            // Templates mixed into playlists (2026-12-11): a template SLIDE
+            // has no asset, so it rides the second arm; its template comes
+            // with the same zones + scenes a playlist-level template does.
             items: {
-              where: { asset: { status: 'PUBLISHED' } },
+              where: { OR: [{ asset: { status: 'PUBLISHED' } }, { templateId: { not: null } }] },
               orderBy: { sequenceOrder: 'asc' },
-              include: { asset: true },
+              include: {
+                asset: true,
+                template: {
+                  include: {
+                    zones: { orderBy: { sortOrder: 'asc' } },
+                    scenes: { orderBy: { sortOrder: 'asc' } },
+                  },
+                },
+              },
             },
             template: {
               include: {
@@ -8171,7 +8269,7 @@ export class ScreensController {
         timeZone: manifestTimeZone(screen as any, (screen as any).screenGroup, (screen as any).tenant),
         // 2026-11-09 — screen PIN flag (screen-pin.ts); absent when unset.
         ...manifestUnpairPin((screen as any).tenant),
-        repeats: (screen as any).repeats ?? 1,
+        repeats: (screen as any).repeats ?? 1, ...manifestCanvasFold(screen as any),
         hardwareModel: (screen as any).hardwareModel ?? null,
         // 2026-08-30 (reliability W1-11) — durable REFRESH_WEB. A stable
         // column value (not a clock): set by the wedge detector, cleared on
@@ -8294,9 +8392,14 @@ export class ScreensController {
     // its payload and ETag do not move. The pages' write is a Prisma write to
     // Asset, so the hot cache is busted and they reach the screen on its next
     // poll with no publish.
+    // A template slide (2026-12-11) is delivered whenever its template row is
+    // there; file items keep every gate above.
     const deliverableItems = s.playlist.items.filter(
-      (pi) => !withheldFromScreens(pi.asset) && pdfDelivery(pi.asset) !== 'withhold',
+      (pi) => pi.templateId
+        ? !!pi.template
+        : !!pi.asset && !withheldFromScreens(pi.asset) && pdfDelivery(pi.asset) !== 'withhold',
     );
+    const fileAsset = (pi: (typeof deliverableItems)[number]) => pi.asset as NonNullable<typeof pi.asset>;
     const itemMuted = (pi: (typeof deliverableItems)[number]): boolean =>
       typeof scheduleMute === 'boolean' ? scheduleMute : ((pi as any).muted ?? true);
     return ({
@@ -8321,63 +8424,29 @@ export class ScreensController {
       totalBytes: deliverableItems.reduce(
         (sum, pi) =>
           sum +
-          (pdfDelivery(pi.asset) === 'pages'
-            ? pdfPageBytes(pi, pdfShape)
-            : selectVideoFile(pi.asset, screen.resolution, portraitAvcCompatibility, noBFrameCompatibility, demotedSources).size || 0),
+          (pi.templateId
+            ? 0 // a template slide downloads no file
+            : pdfDelivery(fileAsset(pi)) === 'pages'
+            ? pdfPageBytes({ ...pi, assetId: fileAsset(pi).id, asset: fileAsset(pi) }, pdfShape)
+            : selectVideoFile(fileAsset(pi), screen.resolution, portraitAvcCompatibility, noBFrameCompatibility, demotedSources).size || 0),
         0,
       ),
-      // Include template data when playlist is template-based
+      // Include template data when playlist is template-based. The shape
+      // (touch flags, per-zone touchAction / sceneId, scenes — the 2026-05-14
+      // passthrough fixes) lives in manifest-template.ts, shared with a
+      // template SLIDE, and is byte-for-byte what this block used to inline.
       ...(s.playlist.template ? {
-        template: {
-          id: s.playlist.template.id,
-          name: s.playlist.template.name,
-          screenWidth: s.playlist.template.screenWidth,
-          screenHeight: s.playlist.template.screenHeight,
-          bgColor: s.playlist.template.bgColor,
-          bgGradient: s.playlist.template.bgGradient,
-          bgImage: s.playlist.template.bgImage,
-          // 2026-05-14 — operator: "i created a touch template and
-          // everytime i tap the screen this menu pops up, something
-          // is very broken in our touch workflow". Root cause was
-          // here: isTouchEnabled + idleResetMs were stored on the
-          // Template row but NEVER serialized into the manifest
-          // payload, so the player's `playlist.template.isTouchEnabled`
-          // read as undefined → falsy → the canvas onClick fell back
-          // to the operator-info overlay toggle instead of letting
-          // taps reach the touch widgets. Wiring them in here is the
-          // whole fix.
-          isTouchEnabled: !!(s.playlist.template as any).isTouchEnabled,
-          idleResetMs: (s.playlist.template as any).idleResetMs ?? undefined,
-          zones: s.playlist.template.zones.map(z => ({
-            id: z.id,
-            name: z.name,
-            widgetType: z.widgetType,
-            x: z.x,
-            y: z.y,
-            width: z.width,
-            height: z.height,
-            zIndex: z.zIndex,
-            sortOrder: z.sortOrder,
-            // Surface touchAction on each zone too — D1 phase added
-            // per-zone tap dispatchers. Same audit miss as above:
-            // the field existed in the DB + builder but never made
-            // it through the manifest serializer.
-            touchAction: (z as any).touchAction ?? null,
-            // sceneId from D2 touch-scene support. Player groups
-            // zones by sceneId for the active-scene render filter.
-            sceneId: (z as any).sceneId ?? null,
-            defaultConfig: z.defaultConfig ? JSON.parse(z.defaultConfig) : null,
-          })),
-          // Scene metadata for D2 touch-navigation. Empty array for
-          // non-multi-scene templates.
-          scenes: Array.isArray((s.playlist.template as any).scenes)
-            ? (s.playlist.template as any).scenes
-            : [],
-        },
+        template: serializeManifestTemplate(s.playlist.template as any),
       } : {}),
-      items: deliverableItems.flatMap(pi => {
-        if (pdfDelivery(pi.asset) === 'pages') return pdfPageManifestItems(pi, pdfShape, itemMuted(pi));
-        const selected = selectVideoFile(pi.asset, screen.resolution, portraitAvcCompatibility, noBFrameCompatibility, demotedSources);
+      items: deliverableItems.flatMap((pi): any[] => {
+        // A template slide (2026-12-11): one item carrying the template's
+        // renderable payload, played for its duration like an image.
+        if (pi.templateId && pi.template) {
+          return [templateManifestItem(pi, serializeManifestTemplate(pi.template as any))];
+        }
+        const asset = fileAsset(pi);
+        if (pdfDelivery(asset) === 'pages') return pdfPageManifestItems({ ...pi, assetId: asset.id, asset }, pdfShape, itemMuted(pi));
+        const selected = selectVideoFile(asset, screen.resolution, portraitAvcCompatibility, noBFrameCompatibility, demotedSources);
         return [({
         item_id: pi.id,
         asset_id: pi.assetId,
@@ -8405,7 +8474,7 @@ export class ScreensController {
         // The Asset row always has a real mimeType set: 'text/html'
         // for URL assets via /assets/url, 'application/pdf' for PDFs,
         // 'video/*' or 'image/*' for uploads.
-        mime_type: pi.asset.mimeType ?? null,
+        mime_type: asset.mimeType ?? null,
         transition_type: pi.transitionType ?? null,
         // 2026-05-05 — final muted resolution.
         // Precedence: schedule.mutedOverride > item.muted > true.
@@ -8415,6 +8484,11 @@ export class ScreensController {
         muted: typeof scheduleMute === 'boolean'
           ? scheduleMute
           : ((pi as any).muted ?? true),
+        // 2026-12-11 — how often a web page reloads while it stays on screen
+        // (Asset.webRefreshMinutes). Present ONLY on a text/html item with an
+        // interval set, so every other manifest serialises exactly as before.
+        // Never on the emergency branch, which builds its items above.
+        ...manifestWebRefresh(pi.asset as { mimeType?: string | null; webRefreshMinutes?: number | null }),
       })];})
     });
     });
@@ -8438,6 +8512,23 @@ export class ScreensController {
       (dynamicPlaylists as any[]).forEach((pl, i) => {
         if (pl.template) pl.template = redactedTemplates[i];
       });
+      // Template SLIDES (2026-12-11) pass the same gate — a slide is the same
+      // template payload, so a hidden student's typed name stays hidden.
+      // `redactTypedStudentNames` asks the database only when a zone carries
+      // a typed-name value.
+      const slideItems = (dynamicPlaylists as any[]).flatMap((pl) =>
+        (pl.items as any[]).filter((it) => it?.kind === 'template' && it.template));
+      if (slideItems.length > 0) {
+        const redactedSlides = await redactTypedStudentNames(
+          this.prisma.client as any,
+          screen.tenantId,
+          slideItems.map((it) => it.template),
+        );
+        slideItems.forEach((it, i) => {
+          it.template = redactedSlides[i];
+          it.template_rev = templateItemRev(it.template);
+        });
+      }
     }
 
     // 2026-08-30 (reliability W1-7 / audit P0-4) — content revision. The
@@ -8487,7 +8578,7 @@ export class ScreensController {
       // Operator's 40ft × 1m ribbon with repeats=4: each 10ft segment
       // gets the same score / sponsor / celebration. Viewing angle
       // problem solved (no one's far from a visible repeat).
-      repeats: (screen as any).repeats ?? 1,
+      repeats: (screen as any).repeats ?? 1, ...manifestCanvasFold(screen as any),
       // 2026-05-27 — Goodview EP6N hardware state surfaced to the player.
       //   gpio   — current OUT pin state (Agent C). Player applies
       //            out1 / out2 to the Phoenix terminal's relay outputs.

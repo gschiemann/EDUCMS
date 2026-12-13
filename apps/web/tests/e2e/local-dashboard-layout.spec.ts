@@ -74,8 +74,10 @@ for (const child of [false, true]) {
       expect((await page.getByTestId('dashboard-health').boundingBox())!.height).toBeLessThan(320);
       await expand.click();
       // Make it yours (no logo or website on file), board, pair, publish, and
-      // "Add your name and language" (this fixture's user has no name).
+      // "Add your name and language" — the onramp's last step since 2026-12-09
+      // (PR #417); it shows for every admin, ticked once a name is on file.
       await expect(setup.getByRole('link')).toHaveCount(5);
+      await expect(setup.getByTestId('onramp-step-profile')).toHaveAttribute('href', '/local-layout-test/account');
       // Five single-line rows measure 370 px at 390 and 320 px wide; a row that
       // wraps to two lines crosses the cap.
       expect((await setup.boundingBox())!.height).toBeLessThan(390);

@@ -85,14 +85,15 @@ export function FilterMenu({ groups, value, onChange, onClear, label, testId, wi
         aria-label={t('ui.filterButton', { count })}
         data-testid={testId}
         onClick={() => setOpen((v) => !v)}
-        className={`min-h-11 sm:min-h-9 px-3 rounded-lg border text-[13px] font-semibold flex items-center gap-1.5 shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-          count > 0 || open ? 'border-indigo-200 bg-indigo-50 text-indigo-700' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+        className={`min-h-11 sm:min-h-9 px-3 rounded-lg border text-[13px] font-semibold flex items-center gap-1.5 shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tenant-accent-line ${
+          // Tenant accent chip (2026-12-11): an active filter reads as "ours".
+          count > 0 || open ? 'border-tenant-accent-line/40 bg-tenant-accent-wash text-tenant-accent-text' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
         }`}
       >
         <SlidersHorizontal className="w-4 h-4" aria-hidden />
         {label ?? t('ui.filter')}
         {count > 0 && (
-          <span aria-hidden className="min-w-[18px] h-[18px] px-1 rounded-full bg-indigo-600 text-white text-[11px] font-bold leading-[18px] text-center tabular-nums">
+          <span aria-hidden className="min-w-[18px] h-[18px] px-1 rounded-full bg-tenant-accent text-tenant-accent-ink text-[11px] font-bold leading-[18px] text-center tabular-nums">
             {count}
           </span>
         )}
@@ -145,7 +146,7 @@ export function FilterMenu({ groups, value, onChange, onClear, label, testId, wi
               type="button"
               onClick={() => { onClear(); }}
               disabled={selectedCount === 0}
-              className="min-h-11 sm:min-h-0 px-2 py-1 rounded-md text-xs font-semibold text-indigo-700 hover:bg-indigo-50 disabled:text-slate-300 disabled:hover:bg-transparent"
+              className="min-h-11 sm:min-h-0 px-2 py-1 rounded-md text-xs font-semibold text-tenant-accent-text hover:bg-tenant-accent-wash disabled:text-slate-300 disabled:hover:bg-transparent"
             >
               {t('ui.clearFilters')}
             </button>

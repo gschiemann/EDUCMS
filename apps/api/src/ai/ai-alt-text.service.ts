@@ -218,6 +218,17 @@ export class AiAltTextQuotaError extends Error {
   }
 }
 
+/**
+ * Kill switch for AUTOMATIC alt text on upload: AI_AUTO_ALT_TEXT_DISABLED=1|true|yes.
+ * Unset (the default) = today's behaviour: every uploaded image is described in the
+ * background. Set = no uploaded image is sent to an AI vendor automatically; the
+ * operator-triggered "Generate alt text" button is unaffected. Failure direction:
+ * closed for the vendor call (nothing is sent), open for the upload (it never fails).
+ */
+export function isAutoAltTextDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return /^(1|true|yes)$/i.test((env.AI_AUTO_ALT_TEXT_DISABLED || '').trim());
+}
+
 @Injectable()
 export class AiAltTextService {
   private readonly logger = new Logger(AiAltTextService.name);

@@ -48,22 +48,36 @@ export interface CustomerActivityRule {
    *            changing after a payment).
    */
   actor?: 'person' | 'any';
+  /**
+   * false — listed on the Activity page and in its export, but kept off the
+   * Home "Recent activity" card, where a day of routine sign-ins would bury
+   * every content change. Default: on the card.
+   */
+  onHomeCard?: false;
 }
 
 const person = (category: ActivityCategory): CustomerActivityRule => ({ category });
 const any = (category: ActivityCategory): CustomerActivityRule => ({ category, actor: 'any' });
+/** A sign-in row: written with no actor (the account is named by an email hash), off the Home card. */
+const signIn = (): CustomerActivityRule => ({ category: 'security', actor: 'any', onHomeCard: false });
 
 /**
  * THE ALLOWLIST. Action → category. Keep it to things an operator would
  * recognise as something they, their team, or VenueOS support did for them.
  *
- * Deliberately NOT here (owner console / raw audit log only): sign-ins and
- * tenant switches (sessions, not changes), token renewals and refreshes,
+ * Sign-ins, failed sign-ins and sign-in lockouts ARE here (2026-12-09): the
+ * Activity page's "Sign-in & security" tab has to answer "did someone get
+ * into this account". They stay off the Home card (`onHomeCard: false`), and
+ * a failed attempt against an address with no account is written to the
+ * sentinel system tenant, so it never reaches any customer's log.
+ *
+ * Deliberately NOT here (owner console / raw audit log only): tenant
+ * switches (sessions, not changes), token renewals and refreshes,
  * device credentials and trust, key rotation, OTA pushes / holds / offers /
  * field builds / update windows / staged rollouts, player recovery and
  * diagnostics, render renditions, transcodes and re-muxes, alt-text jobs, AI
  * usage telemetry, geocode backfills, catalog syncs, sports game commands and
- * cues (a live game writes hundreds), sports feed tokens, and every
+ * cues (a live game writes hundreds), sports feed tokens, and every other
  * `*_FAILED` / `*_REFUSED` / `*_DENIED` guard row.
  */
 export const CUSTOMER_ACTIVITY: Readonly<Record<string, CustomerActivityRule>> = Object.freeze({
@@ -152,6 +166,12 @@ export const CUSTOMER_ACTIVITY: Readonly<Record<string, CustomerActivityRule>> =
   // ── Sign-in and account security ────────────────────────────────────
   /** A sign-in finished with an emailed code — the "New sign-in … on <device>" moment. */
   MFA_EMAIL_CODE_SUCCESS: person('security'),
+  /** Password accepted (an MFA step, when required, is a separate row). */
+  AUTH_LOGIN_SUCCESS: signIn(),
+  /** A wrong password for an account in this organisation. */
+  AUTH_LOGIN_FAILED: signIn(),
+  /** Too many wrong passwords: sign-in to that address paused for 15 minutes. */
+  AUTH_LOGIN_LOCKED: { category: 'security', actor: 'any' },
   PASSKEY_REGISTERED: person('security'),
   PASSKEY_REMOVED: person('security'),
   PASSWORD_CHANGED: person('security'),
@@ -191,6 +211,16 @@ export const CUSTOMER_ACTIVITY: Readonly<Record<string, CustomerActivityRule>> =
   WEBHOOK_DELETED: person('settings'),
   USB_INGEST_TOGGLED: person('settings'),
   STUDENT_PRIVACY_SERVES_MINORS_SET: person('settings'),
+  // An administrator's student-privacy attestation (confirm) and its
+  // revocation, and the stricter hide / un-hide, per category.
+  STUDENT_PRIVACY_NAMES_CONFIRM: person('settings'),
+  STUDENT_PRIVACY_NAMES_REVOKE: person('settings'),
+  STUDENT_PRIVACY_NAMES_HIDE: person('settings'),
+  STUDENT_PRIVACY_NAMES_UNHIDE: person('settings'),
+  STUDENT_PRIVACY_PHOTOS_CONFIRM: person('settings'),
+  STUDENT_PRIVACY_PHOTOS_REVOKE: person('settings'),
+  STUDENT_PRIVACY_PHOTOS_HIDE: person('settings'),
+  STUDENT_PRIVACY_PHOTOS_UNHIDE: person('settings'),
 
   // ── Integrations ─────────────────────────────────────────────────────
   POS_CONNECTION_CREATED: person('integrations'),
@@ -231,6 +261,11 @@ export const CUSTOMER_ACTIVITY_ACTIONS: readonly string[] = Object.freeze(Object
 /** Allowed actions whose rows count with no person behind them. */
 export const CUSTOMER_ACTIVITY_ANY_ACTOR_ACTIONS: readonly string[] = Object.freeze(
   Object.keys(CUSTOMER_ACTIVITY).filter((a) => CUSTOMER_ACTIVITY[a].actor === 'any'),
+);
+
+/** Allowed actions the Home "Recent activity" card leaves out. */
+export const CUSTOMER_ACTIVITY_OFF_HOME_CARD_ACTIONS: readonly string[] = Object.freeze(
+  Object.keys(CUSTOMER_ACTIVITY).filter((a) => CUSTOMER_ACTIVITY[a].onHomeCard === false),
 );
 
 export function isCustomerActivityAction(action: string | null | undefined): boolean {

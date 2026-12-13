@@ -492,12 +492,14 @@ export default function DashboardPage() {
 
   return (
     <div className="min-w-0 max-w-full space-y-4 sm:space-y-6 pb-12" data-testid="dashboard-content">
-      {/* Brand-aware overrides — swaps hardcoded indigo for CSS vars */}
+      {/* Brand-aware overrides — swaps hardcoded indigo for CSS vars.
+          Links, card hovers and arrows wear the tenant ACCENT (2026-12-11);
+          the accent text role is ≥4.5:1 on white (lib/branding.ts accentVars). */}
       <style>{`
-        .dash-link { color: var(--brand-primary, #4f46e5); }
-        .dash-link:hover { color: color-mix(in srgb, var(--brand-primary, #4f46e5) 80%, black); }
-        .dash-kpi-card:hover { border-color: color-mix(in srgb, var(--brand-primary, #6366f1) 50%, transparent); }
-        .group:hover .dash-arrow { color: var(--brand-primary, #6366f1); }
+        .dash-link { color: var(--tenant-accent-text, #cf1671); }
+        .dash-link:hover { color: color-mix(in srgb, var(--tenant-accent-text, #cf1671) 80%, black); }
+        .dash-kpi-card:hover { border-color: color-mix(in srgb, var(--tenant-accent-line, #ec4899) 60%, transparent); }
+        .group:hover .dash-arrow { color: var(--tenant-accent-line, #ec4899); }
         .dash-quick-brand:hover { background: color-mix(in srgb, var(--brand-primary, #6366f1) 8%, white); }
       `}</style>
       {/* ─── Header ─────────────────────────────────────────────
@@ -550,6 +552,17 @@ export default function DashboardPage() {
                 filter: isMobile ? undefined : 'blur(20px)',
               }}
             />
+            {/* The tenant's accent: a second, warmer glow and a ribbon along
+                the bottom edge — the hero reads as THEIR site (2026-12-11). */}
+            <div
+              className="absolute -bottom-16 right-24 w-40 h-40 rounded-full"
+              style={{
+                background:
+                  'radial-gradient(circle, color-mix(in srgb, var(--tenant-accent-fill, #ec4899) 30%, transparent), transparent 70%)',
+                filter: isMobile ? undefined : 'blur(20px)',
+              }}
+            />
+            <div className="absolute left-0 right-0 bottom-0 h-1 bg-tenant-accent" data-testid="dashboard-hero-accent" />
           </div>
           <div className="relative flex flex-col sm:flex-row items-start justify-between gap-3 sm:gap-6">
             <div className="min-w-0 w-full sm:w-auto sm:flex-1">
@@ -613,6 +626,8 @@ export default function DashboardPage() {
       ) : (
         <header className="flex flex-col sm:flex-row items-start justify-between gap-3 sm:gap-6">
           <div>
+            {/* Accent kicker — the tenant's second colour on a plain header too. */}
+            <span aria-hidden className="block h-1 w-10 rounded-full bg-tenant-accent mb-2" data-testid="dashboard-hero-accent" />
             <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">
               {greeting}, {firstName}
             </h1>
@@ -887,7 +902,7 @@ export default function DashboardPage() {
         <section className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
           <div className="px-4 sm:px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-slate-500" />
+              <Building2 className="w-4 h-4 text-tenant-accent-text" />
               <h2 className="text-sm font-bold text-slate-700">{t('dashboard.sites')}</h2>
               <span className="text-[11px] text-slate-500 uppercase tracking-wider font-semibold">
                 {t('dashboard.healthByLocation')}

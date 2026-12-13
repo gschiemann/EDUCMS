@@ -7,8 +7,8 @@
     "Mode \"native\" is the APK (Kotlin). Its floors are checked; it is not added to the two totals, which describe the web player."
   ],
   "ceilings": {
-    "healthyPerScreenDay": 20400,
-    "degradedPerScreenDay": 53520
+    "healthyPerScreenDay": 20448,
+    "degradedPerScreenDay": 53568
   },
   "timerBaseline": {
     "apps/web/src/app/player": 44,
@@ -85,6 +85,14 @@
       "file": "apps/web/src/app/player/page.tsx",
       "pattern": "const iv = setInterval\\(check, ([^)]+)\\);",
       "floorMs": 900000,
+      "mode": "both"
+    },
+    {
+      "id": "web page refresh (a web-URL slide with an interval, while on glass)",
+      "route": "GET /api/v1/proxy/web",
+      "file": "apps/web/src/app/player/webRefresh.ts",
+      "pattern": "export const WEB_REFRESH_FLOOR_MS = ([^;]+);",
+      "floorMs": 1800000,
       "mode": "both"
     },
     {

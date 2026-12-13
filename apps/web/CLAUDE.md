@@ -167,7 +167,13 @@ merge (see Deploy Reliability).
    - **Canvas frame sizing lives in `canvas-frame-style.ts`.** Above 1×
      the frame overflows its `overflow-auto` area (no `max*: 100%`,
      `flex-shrink: 0`, `margin: auto`) — "Zoom in" used to move only the
-     label. Presets ship sample NUMBERS, never a literal `countdownDate`
+     label. Since 2026-12-12 the frame is fitted on BOTH axes in pixels
+     against the measured area (`fitFrameSize`; `max-height: 100%` broke a
+     square's aspect in Chromium and overflowed in WebKit), and the area has
+     no `justify-content`/`align-items: center` — centring an overflowing
+     item clips its left/top edge out of scroll reach
+     (`apps/web/tests/e2e/builder-canvas-selection.spec.ts`, both engines).
+     Presets ship sample NUMBERS, never a literal `countdownDate`
      (`preset-countdown-dates.spec.ts`).
    - `apps/web/playwright.sandbox.config.ts` runs the e2e specs against the
      RUNNING dev server (no `next build`). (The 42-check `BROWSER=webkit`

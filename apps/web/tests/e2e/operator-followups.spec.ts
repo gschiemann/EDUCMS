@@ -38,9 +38,9 @@ test('getting started walks a new admin from a first board to a paired screen to
   await expect(page.getByRole('heading', { name: 'Getting started' })).toBeVisible();
   const setup = page.getByTestId('dashboard-setup');
   // The onramp's own order (components/dashboard/onramp.ts): an optional brand
-  // step first, then the board, the screen and publishing — each a real link —
-  // and, while the signed-in person has no name on file, "Add your name and
-  // language" last (edea7092e; this fixture's user has none).
+  // step first, then the board, the screen and publishing — each a real link.
+  // This admin has no name on file, so the list ends with "Add your name and
+  // language" (My account) — the step added on purpose on 2026-12-09 (PR #417).
   const ids = await setup.locator('[data-testid^="onramp-step-"]').evaluateAll(
     (els) => els.map((el) => (el.getAttribute('data-testid') ?? '').replace('onramp-step-', '')),
   );

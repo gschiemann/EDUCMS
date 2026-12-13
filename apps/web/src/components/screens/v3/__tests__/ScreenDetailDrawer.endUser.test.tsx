@@ -8,7 +8,7 @@
  * fixture is made up.
  */
 import * as React from 'react';
-import { act, cleanup, render, screen as rtl, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen as rtl, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ScreenDetailDrawer } from '../ScreenDetailDrawer';
 import { buildScreenOps, type OpsScreen } from '../screenOps';
@@ -36,6 +36,9 @@ jest.mock('@/hooks/use-api', () => ({
 jest.mock('@/lib/store', () => ({
   useAppStore: (sel: (s: unknown) => unknown) => sel({ user: { id: 'u1', role: 'SCHOOL_ADMIN' } }),
 }));
+// The Settings tab mounts the shared settings sections through next/dynamic;
+// these suites are about the drawer itself.
+jest.mock('next/dynamic', () => () => () => null);
 jest.mock('@/hooks/use-overlay-lock', () => ({ useOverlayLock: () => {} }));
 jest.mock('@/lib/api-client', () => ({ apiFetch: jest.fn(async () => ({ success: true })) }));
 jest.mock('@/components/ui/app-dialog', () => ({ appConfirm: jest.fn(async () => true) }));
@@ -90,13 +93,20 @@ function renderDrawer(row: ReturnType<typeof screenRow>) {
 }
 
 
-/** Technical details start closed and render nothing until opened (2026-10-22). */
+/**
+ * Device details and measurements (was the Overview's Technical details) live
+ * in Settings → Support tools since 2026-12-11. Both disclosures start closed
+ * and render nothing until opened.
+ */
 function openTechnicalDetails() {
-  const d = rtl.getByTestId('screen-technical-details') as HTMLDetailsElement;
-  act(() => {
-    d.open = true;
-    d.dispatchEvent(new Event('toggle'));
-  });
+  fireEvent.click(rtl.getByRole('tab', { name: 'Settings' }));
+  for (const id of ['screen-support-tools', 'screen-technical-details']) {
+    const d = rtl.getByTestId(id) as HTMLDetailsElement;
+    act(() => {
+      d.open = true;
+      d.dispatchEvent(new Event('toggle'));
+    });
+  }
 }
 
 
@@ -134,7 +144,7 @@ describe('ScreenDetailDrawer for an end user (2026-10-22)', () => {
   it('a real problem still gets its banner: offline', () => {
     renderDrawer(screenRow({ status: 'OFFLINE', lastPingAt: ago(2 * HOUR) }));
     const dialog = rtl.getByRole('dialog');
-    expect(within(dialog).getByText('Offline · 2 hours')).toBeInTheDocument();
+    expect(within(dialog).getByTestId('screen-status-sentence')).toHaveTextContent('Offline · 2 hours');
   });
 
   it('an old, invisible video blip is never red on the Overview', () => {
@@ -214,8 +224,8 @@ describe('ScreenDetailDrawer for an end user (2026-10-22)', () => {
     expect(rtl.queryByTestId('screen-playback-files')).not.toBeInTheDocument();
     openTechnicalDetails();
     expect(rtl.getByTestId('screen-playback-files')).toBeInTheDocument();
-    // The verdict is not drawn twice.
-    expect(rtl.getAllByTestId('screen-playback-summary')).toHaveLength(1);
+    // The verdict is not drawn twice: it belongs to the Overview alone.
+    expect(rtl.queryAllByTestId('screen-playback-summary')).toHaveLength(0);
   });
 
   it('a screen with nothing measured says nothing about video on the Overview', () => {
@@ -225,10 +235,12 @@ describe('ScreenDetailDrawer for an end user (2026-10-22)', () => {
     expect(rtl.queryByTestId('screen-playback-summary')).not.toBeInTheDocument();
   });
 
-  it('Technical details start closed and fetch nothing until opened', () => {
+  it('Device details and measurements start closed and fetch nothing until opened', () => {
     renderDrawer(screenRow());
-    const d = rtl.getByTestId('screen-technical-details') as HTMLDetailsElement;
-    expect(d.open).toBe(false);
+    fireEvent.click(rtl.getByRole('tab', { name: 'Settings' }));
+    const support = rtl.getByTestId('screen-support-tools') as HTMLDetailsElement;
+    expect(support.open).toBe(false);
+    expect(rtl.queryByTestId('screen-technical-details')).not.toBeInTheDocument();
     expect(interruptionsCalls).toHaveLength(0);
     expect(usbCalls).toHaveLength(0);
     openTechnicalDetails();

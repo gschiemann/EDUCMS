@@ -20,6 +20,7 @@ import { readPlayerStorageEstimate, requestPersistentStorage, storageEstimateTex
 import { DIAGNOSTICS_WS_TYPE, onLiveManifestApplied, onPushedDiagnosticsRequest } from './screenDiagnostics';
 import { fitSplashK } from './splashFit';
 import { healPatternCss } from '@/lib/pattern-css';
+import { announceTouchBoardReset } from '@/lib/touch-board-reset';
 // ⚠️ NOTHING in this file's STATIC import list may pull in the widget /
 // template renderer world (`WidgetRenderer`, `variants-register`, the
 // holiday/kiosk machinery). Registration + pairing are what a fresh device
@@ -44,6 +45,7 @@ import { EmergencyOverlay, type EmergencyMessageView } from '@/components/player
 import { useEmergencyFaceStage, readEmergencyFaceStage } from '@/components/player/useEmergencyFaceStage';
 import { EmergencyFaceText } from '@/components/player/EmergencyFaceText';
 import { pushedEmergencyFromPayload } from './pushedEmergencyMessage';
+import { isWebRefreshable, normalizeWebRefreshMinutes, useWebRefreshEpoch, webRefreshKeySuffix } from './webRefresh';
 // EMG-04 (2026-11-21): every pushed message held by its signed id; the glass
 // shows the most severe, then the newest; a clear removes only its own id.
 import {
@@ -105,7 +107,7 @@ import { createStaleDropState, planStaleDropRecovery, relearnServerClockOffset }
 //     polling can never silently stop again;
 //   wsAuthPolicy — WS failures reset on AUTH_OK, not TCP open, so repeated
 //     AUTH_FAIL actually reaches the SSE/HTTP fallback ladder.
-import { renewalDecision, mayAttemptRecovery } from './deviceCredential';
+import { renewalDecision, mayAttemptRecovery, RECOVERY_ATTEMPT_COOLDOWN_MS } from './deviceCredential';
 import { createManifestGate } from './manifestGate';
 import { createPairingLoop } from './pairingLoop';
 import { createWsAuthPolicy } from './wsAuthPolicy';
@@ -144,6 +146,7 @@ import {
   isBundleUpdateRecord,
   parseDisplayWindows,
   parseUpdateAppliedRecord,
+  readPendingSince,
   resolveUpdateZone,
   type UpdateBoundary,
   type UpdateEvidenceReport,
@@ -202,6 +205,16 @@ import {
 // (the dashboard chip + every operator surface still say it, forever); only
 // the PERMANENT placement over live public content is retired. Pure module.
 import { shouldShowRepairChip, repairChipPaints, REPAIR_CHIP_BOOT_WINDOW_MS } from './repairChipPolicy';
+import { ledCornerChipStyle } from './ledCornerChip';
+import { restoreCodeAckDue, elementOnLitGlass } from './restoreCodeAck';
+import {
+  LED_FOLD_ATTR,
+  foldFaceHeight,
+  foldedCanvasHeight,
+  parseCanvasFold,
+  writeStoredCanvasFold,
+} from './ledFold';
+import { startFoldMirror, type FoldMirror } from './foldMirror';
 import {
   NO_RESTORE_CODE_REQUEST,
   RESTORE_CODE_SHOW_MS,
@@ -275,6 +288,9 @@ import {
 // inside the Suspense boundary around the zone list;
 // `preloadPlayerRenderer()` warms the chunk once we know it will be needed.
 import { LazyPlayerZoneWidget, preloadPlayerRenderer } from './lazyRenderer';
+import { TemplateScaler } from './TemplateScaler';
+import { TemplateSlide } from './TemplateSlide';
+import { isTemplateSlideItem, templateSlideHeldByTouch, templateSlideIsTouch } from './templateSlideRules';
 // 2026-10-24 — the screen's effective time zone (manifest `timeZone`): the
 // default for every clock/date widget without its own zone and for the
 // off-hours update window. Pure module; see its header for the three answers.
@@ -435,6 +451,10 @@ import {
 } from './bootDiagnostics';
 // 2026-09-01 — LED poster canvas rule (NovaStar TB posters). See posterCanvas.ts.
 import { derivePosterCanvas, isPosterClassUserAgent, offersLedResize } from './posterCanvas';
+import { zoneBackgroundFillsBox } from '@/components/widgets/zone-background';
+import { StillThereNotice, TOUCH_NOTICE_SIZES, alertTakesScreen, useEndVisitOnAlert } from './touchVisitNotices';
+import { PAGE_ROTATION_MS, nextRotationPage, reconcilePageNav, reconcileRequestedPage, resolveActivePage, rotationKey } from './pageRotation';
+import { EMPTY_PAGE_NAV, PREVIOUS_PAGE, analyticsTargetFor, navigatePage, startPage, pointerDownHidesStillThere, resetPageNav, stillThereLeadMs, tapTargetForZone, type PageNav } from './touchPageHistory';
 // Display-capability self-report (2026-08-13). The last mile that makes the
 // fleet self-describing: without it the native probe is reachable only over
 // an adb cable. See displayCapabilityReport.ts for the once-per-version rule.
@@ -972,6 +992,18 @@ export function dispatchTouchAction(
   }
 }
 
+// 2026-12-11 — the two corner chips, anchored to the LIT area (ledCornerChip.ts).
+const REPAIR_CHIP_STYLE = ledCornerChipStyle({ edge: 'top', maxWidthPx: 384, gutterPx: 24 });
+const UNSIGNED_WS_BANNER_STYLE = ledCornerChipStyle({ edge: 'bottom', maxWidthPx: 448, gutterPx: 24 });
+
+/**
+ * 2026-12-11 — "Show code on screen" acknowledged by value (restoreCodeAck.ts):
+ * the `restoreCodeShownAt` whose code the chip painted, carried on every
+ * register until one is answered. Module-level because the register request
+ * is built here; written only by the page's acknowledgement effect.
+ */
+let pendingRestoreCodeAck: number | null = null;
+
 const deviceTokenSession = createDeviceTokenSession<BoundedJsonResult>({
   storage: () => typeof window === 'undefined' ? null : window.localStorage,
   search: () => typeof window === 'undefined' ? '' : window.location.search,
@@ -999,8 +1031,14 @@ function registerDeviceCredential(deviceInfo: Record<string, unknown> = {}, time
       deviceTimeZone: deviceTimeZoneOf(),
       ...deviceInfo,
       ...(prior ? { priorDeviceToken: prior } : {}),
+      ...(pendingRestoreCodeAck !== null ? { restoreCodeShownAck: pendingRestoreCodeAck } : {}),
     }),
-  }, timeoutMs));
+  }, timeoutMs).then((result) => {
+    // Answered: the server has had its one chance to record it (it ignores a
+    // value that no longer names the live request). Never resent.
+    if (result && result.res.ok && pendingRestoreCodeAck !== null) pendingRestoreCodeAck = null;
+    return result;
+  }));
 }
 
 /** Compute exponential backoff with full jitter. Capped at maxMs. */
@@ -1564,11 +1602,15 @@ function ScaledWebFrame({
   useEffect(() => {
     try {
       const p = new URLSearchParams(window.location.search);
+      // A stored/URL height is PHYSICAL; a folded LED draws into one face
+      // (ledFold.ts). `--led-h` is already the face.
+      const face = (v: number, isH: boolean) => (isH ? foldedCanvasHeight(v, localStorage) : v);
       const pick = (urlKey: string, lsKey: string, cssVar: string) => {
+        const isH = lsKey === 'edu_canvasH';
         const fromUrl = parseInt(p.get(urlKey) || '', 10);
-        if (Number.isFinite(fromUrl) && fromUrl > 0) return fromUrl;
+        if (Number.isFinite(fromUrl) && fromUrl > 0) return face(fromUrl, isH);
         const fromLs = parseInt(localStorage.getItem(lsKey) || '', 10);
-        if (Number.isFinite(fromLs) && fromLs > 0) return fromLs;
+        if (Number.isFinite(fromLs) && fromLs > 0) return face(fromLs, isH);
         const fromCss = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(cssVar));
         return Number.isFinite(fromCss) && fromCss > 0 ? fromCss : 0;
       };
@@ -1682,6 +1724,11 @@ function combinedItemsFromSources(mediaSources: any[]): any[] {
         // undefined, defaulted to muted=true, video played
         // silent. Carry it through.
         muted: item.muted,
+        // How often a web page reloads while it stays on glass (2026-12-11,
+        // webRefresh.ts). Absent = never; carried only when the API sent it.
+        ...(normalizeWebRefreshMinutes(item.web_refresh_minutes) !== null
+          ? { webRefreshMinutes: normalizeWebRefreshMinutes(item.web_refresh_minutes) }
+          : {}),
         // The file's own pixel shape (2026-10-12): playlistItemFit reads
         // these to fill only when the shapes are close and show the whole
         // file otherwise. The mapping used to drop them, so every screen
@@ -1689,9 +1736,15 @@ function combinedItemsFromSources(mediaSources: any[]): any[] {
         ...(Number.isInteger(item.media_w) && item.media_w > 0 && Number.isInteger(item.media_h) && item.media_h > 0
           ? { media_w: item.media_w, media_h: item.media_h }
           : {}),
+        // Templates mixed into playlists (2026-12-11): a template SLIDE
+        // carries its renderable payload and no file (templateSlideRules.ts).
+        ...(item.kind === 'template' && item.template && typeof item.template === 'object'
+          ? { template: item.template, templateId: typeof item.template_id === 'string' ? item.template_id : null }
+          : {}),
         asset: {
           id: item.asset_id ?? null,
-          fileUrl: item.url,
+          // '' for a template slide (no file) — every URL helper takes a string.
+          fileUrl: typeof item.url === 'string' ? item.url : '',
           // Use the manifest's mime_type when available (always set
           // by the API now). Fall back to URL-extension guessing
           // only for legacy manifests / older payloads, which is
@@ -2889,7 +2942,11 @@ class PlayerErrorBoundary extends Component<{ children: ReactNode; drillBanner?:
       // 1920 frame-buffer viewport), anchored top-left, so the cached takeover
       // isn't cropped by half on a 960-wide panel during a crash. Same fix as
       // the live EmergencyOverlay. Falls back to full viewport when no override.
-      const led = readCanvasOverride();
+      const ledRaw = readCanvasOverride();
+      // A folded LED: the crash board fits ONE face (ledFold.ts).
+      let ledFaceH = ledRaw.h;
+      try { if (ledRaw.h) ledFaceH = foldedCanvasHeight(ledRaw.h, window.localStorage); } catch { /* storage denied */ }
+      const led = { ...ledRaw, h: ledFaceH };
       const faceStage = readEmergencyFaceStage();
       // 2026-10-26 — a DRILL is never red, not even from the crash boundary:
       // the same indigo the API's drill board and the dashboard use.
@@ -2981,7 +3038,46 @@ class PlayerErrorBoundary extends Component<{ children: ReactNode; drillBanner?:
   }
 }
 
+/**
+ * 2026-12-11 — the Foldable LED's bottom face (foldMirror.ts). Runs while the
+ * root carries `data-led-fold` (set by the boot pin and the manifest canvas
+ * block); the face size is the pinned canvas. Owns one element of its own on
+ * <body>, outside React. Not in an admin preview.
+ */
+function useFoldMirror(): void {
+  useEffect(() => {
+    if (typeof document === 'undefined' || isPreviewMode()) return;
+    const root = document.documentElement;
+    let mirror: FoldMirror | null = null;
+    const apply = () => {
+      try {
+        if (!root.hasAttribute(LED_FOLD_ATTR)) {
+          mirror?.stop();
+          mirror = null;
+          return;
+        }
+        const css = getComputedStyle(root);
+        const w = parseFloat(css.getPropertyValue('--led-w'));
+        const h = parseFloat(css.getPropertyValue('--led-h'));
+        if (!(w > 0) || !(h > 0)) return;
+        if (mirror) mirror.resize(w, h);
+        else mirror = startFoldMirror(document, w, h);
+      } catch (e) {
+        console.warn('[Player] folded LED mirror:', (e as Error)?.message);
+      }
+    };
+    apply();
+    const observer = new MutationObserver(apply);
+    observer.observe(root, { attributes: true, attributeFilter: [LED_FOLD_ATTR, 'style'] });
+    return () => {
+      observer.disconnect();
+      mirror?.stop();
+    };
+  }, []);
+}
+
 export default function PlayerPageWrapper() {
+  useFoldMirror();
   const emergencyMonitor = useRef<EmergencyPaintMonitorRefs>({
     watcher: { current: null }, expectedIdentity: { current: null },
     screenId: { current: null }, manifestOkAt: { current: 0 },
@@ -3032,6 +3128,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   const tEmergency = useTranslations('emergency');
   const tPlayerMenu = useTranslations('playerMenu');
   const tSplash = useTranslations('playerSplash');
+  const tTouch = useTranslations('touchPlayer');
   const emergencyRenderHold = useSyncExternalStore(subscribeDisplayEmergencyHold, displayEmergencyHoldRaised, () => false);
   const emergencyPlaybackHold = useSyncExternalStore(subscribeDisplayEmergencyHold, displayEmergencyPlaybackHeld, () => false);
   // 2026-11-02: the app refused banner posture (its native video could not be
@@ -3807,6 +3904,8 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   // and by the item-boundary hook in `advanceSlide` / the heartbeat.
   const pendingUpdateRef = useRef<{
     mine: string; theirs: string; by: 'bundleId' | 'sha'; detectedAt: number;
+    /** When THIS bundle first saw a newer one (persisted; offHoursUpdate.readPendingSince). */
+    pendingSince: number;
     prepared: boolean; prepareAttempts: number; preparing: boolean; boundaryArmedAt: number;
   } | null>(null);
   // Set when the window is open and the screen is waiting for the next item
@@ -5619,6 +5718,13 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   // keep rendering normally. Once a goto-scene action fires we
   // pin the sceneId and the zone render path filters accordingly.
   const [currentSceneId, setCurrentSceneId] = useState<string | null>(null);
+  // 2026-12-11 — the visitor's page walk (touchPageHistory.ts): the page on
+  // the glass plus the pages they came from, so Back opens the PREVIOUS page.
+  // A ref, not state: only the scene-change listener reads it, and
+  // currentSceneId stays the one value the render path filters by.
+  const pageNavRef = useRef<PageNav>(EMPTY_PAGE_NAV);
+  // A page id this template does not have is ignored; logged once per id.
+  const unknownPageLoggedRef = useRef<Set<string>>(new Set());
   // FIX (player-007): when the kiosk is in production but cannot find a
   // signed device JWT, the WS HELLO falls back to a `dev_<screenId>_*`
   // token that the server rejects unless DEV_WS_ALLOW=true. In prod
@@ -7988,6 +8094,14 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       });
       const cw = posterCanvas ? posterCanvas.w : explicitCw;
       const ch = posterCanvas ? posterCanvas.h : explicitCh;
+      // 2026-12-11 — the Foldable LED (ledFold.ts). `ch` stays the PHYSICAL
+      // height (what is persisted, what the operator set); the canvas the page
+      // pins and every surface sizes to is ONE FACE. Carried by every manifest
+      // branch that carries the canvas, the emergency one included, so an
+      // alert never flips it.
+      const canvasFold = parseCanvasFold((manifest as { canvasFold?: unknown }).canvasFold);
+      const faceH = ch ? foldFaceHeight(ch, canvasFold) : ch;
+      const foldAttr = canvasFold && faceH !== ch ? canvasFold.toLowerCase() : null;
       // Persist only what an operator set (dashboard or on-device). A derived
       // poster size is recomputed from the manifest + OS width every poll.
       const persistCanvas = !posterCanvas || posterCanvas.source === 'explicit';
@@ -8140,17 +8254,19 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
             if (explicitCw && explicitCh) localStorage.setItem('edu_canvasOrigin', 'server');
           }
           localStorage.setItem('edu_repeats', String(rp));
+          writeStoredCanvasFold(localStorage, canvasFold);
           const root = document.documentElement;
           const currentW = root.style.getPropertyValue('--led-w').trim();
           const currentH = root.style.getPropertyValue('--led-h').trim();
           const currentRepeats = root.getAttribute('data-led-repeats');
           const targetW = `${cw}px`;
-          const targetH = `${ch}px`;
+          const targetH = `${faceH}px`;
           const targetRepeats = String(rp);
           // The CANVAS changing is what must reload on the APK shell (below);
           // the repeats attribute is not set by the boot pin script, so its
           // first stamp is not a size change and must never trigger one.
-          const canvasChanged = currentW !== targetW || currentH !== targetH;
+          const canvasChanged = currentW !== targetW || currentH !== targetH
+            || (root.getAttribute(LED_FOLD_ATTR) ?? null) !== foldAttr;
           // Only mutate when the value actually changed (cheap setter
           // pattern, same as the bridge.setOrientation gate above).
           if (canvasChanged || currentRepeats !== targetRepeats) {
@@ -8174,10 +8290,12 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
               return;
             }
             root.style.width = `${cw}px`;
-            root.style.height = `${ch}px`;
+            root.style.height = `${faceH}px`;
             root.style.overflow = 'hidden';
             root.style.setProperty('--led-w', `${cw}px`);
-            root.style.setProperty('--led-h', `${ch}px`);
+            root.style.setProperty('--led-h', `${faceH}px`);
+            if (foldAttr) root.setAttribute(LED_FOLD_ATTR, foldAttr);
+            else root.removeAttribute(LED_FOLD_ATTR);
             root.style.setProperty('--led-repeats', String(rp));
             root.setAttribute('data-led-cfg', '1');
             root.setAttribute('data-led-repeats', String(rp));
@@ -8198,10 +8316,12 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
             }
             if (document.body) {
               document.body.style.width = `${cw}px`;
-              document.body.style.height = `${ch}px`;
+              document.body.style.height = `${faceH}px`;
               document.body.style.overflow = 'hidden';
               document.body.style.background = '#000';
             }
+            // The viewport meta keeps the PHYSICAL size (as the pin script
+            // does): the bottom face is drawn there by foldMirror.ts.
             const meta = document.querySelector('meta[name="viewport"]') as HTMLMetaElement | null;
             if (meta) meta.content = `width=${cw}, height=${ch}, initial-scale=1, user-scalable=no`;
           }
@@ -9865,6 +9985,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
         syncActive: syncActiveRef.current,
         evidence: ev,
         hasItemBoundary: sortedItemsRef.current.length > 1,
+        pendingSinceMs: p.pendingSince,
       });
       return { decision, zone };
     };
@@ -10003,8 +10124,10 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
         );
         const p = pendingUpdateRef.current;
         if (!p || p.theirs !== theirs) {
+          let pendingSince = Date.now();
+          try { pendingSince = readPendingSince(window.localStorage, mine, pendingSince); } catch { /* storage blocked — this sighting */ }
           pendingUpdateRef.current = {
-            mine, theirs, by: useBundleId ? 'bundleId' : 'sha', detectedAt: Date.now(),
+            mine, theirs, by: useBundleId ? 'bundleId' : 'sha', detectedAt: Date.now(), pendingSince,
             prepared: false, prepareAttempts: 0, preparing: false, boundaryArmedAt: 0,
           };
           updateAtBoundaryRef.current = null;
@@ -11644,6 +11767,9 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
 
   // Refs the heartbeat reads — kept fresh by the render-time mirror below.
   const slideStartedAtRef = useRef<number>(Date.now());
+  // The last press on a touch template's slide (templates mixed into
+  // playlists, 2026-12-11) — which slide, and when (Date.now()).
+  const templateSlideTouchRef = useRef<{ id: string; at: number } | null>(null);
   const sortedItemsRef = useRef<any[]>([]);
   const currentIndexRef = useRef<number>(0);
 
@@ -11795,6 +11921,13 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       // the PLAYABLE items (2026-09-26): one ready image beside a video
       // that is still downloading is a solo slide until the video lands.
       if (countDistinctPlayable(sorted, playable) <= 1) return;
+
+      // A visitor is using a touch template's slide: the rotation waits until
+      // it has been idle for the template's idle time, then moves on at once
+      // (templateSlideRules.ts, rule 2). Free-run only — this heartbeat is
+      // stood down while sync drives.
+      const touched = templateSlideTouchRef.current;
+      if (templateSlideHeldByTouch(item, touched && touched.id === String(item.id) ? touched.at : null, Date.now())) return;
 
       const duration = item.durationMs || 10000;
       const elapsed = Date.now() - slideStartedAtRef.current;
@@ -12036,13 +12169,48 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   const idleResetTimerRef = useRef<NodeJS.Timeout | null>(null);
   const isTouchTemplate = !!playlist?.template?.isTouchEnabled;
   const idleResetMs: number = playlist?.template?.idleResetMs ?? 60000;
+  // 2026-12-11 — "Are you still there?" a few seconds before the idle return
+  // (stillThereLeadMs). Only after a visitor has touched the screen since the
+  // last return — an untouched kiosk never shows it. Any tap or key hides it
+  // and keeps the visit (the same listeners that re-arm the idle timer).
+  const [stillThere, setStillThere] = useState(false);
+  const stillThereTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const touchedSinceReturnRef = useRef(false);
+  const stillThereSeconds = Math.round(stillThereLeadMs(idleResetMs) / 1000);
+
+  // 2026-12-11 (review) — an alert ends the visit BEFORE it paints: the
+  // visitor's language and high contrast (touch-board reset) and the
+  // still-there notice, from a layout effect (touchVisitNotices.ts). This
+  // only READS the emergency signals the page already has; it changes
+  // nothing about raising, holding or releasing an alert.
+  const touchAlertUp = alertTakesScreen({
+    activeEmergency,
+    renderHold: emergencyRenderHold,
+    playbackHold: emergencyPlaybackHold,
+    pushedMessage: pushedEmergencyMessage,
+    polledHeld: polledEmergencyHeld,
+    polledTakeover: polledEmergencyTakeover,
+    playlistIsEmergency: playlist?.isEmergency === true,
+    emergencyTemplateReady,
+  });
+  useEndVisitOnAlert(touchAlertUp, () => setStillThere(false));
 
   useEffect(() => {
     if (!isTouchTemplate) return;
 
+    const lead = stillThereLeadMs(idleResetMs);
     const reset = () => {
       if (idleResetTimerRef.current) clearTimeout(idleResetTimerRef.current);
+      if (stillThereTimerRef.current) clearTimeout(stillThereTimerRef.current);
+      stillThereTimerRef.current = null;
+      if (lead > 0 && touchedSinceReturnRef.current) {
+        stillThereTimerRef.current = setTimeout(() => setStillThere(true), idleResetMs - lead);
+      }
       idleResetTimerRef.current = setTimeout(() => {
+        setStillThere(false);
+        touchedSinceReturnRef.current = false;
+        // The visit is over: the next visitor's Back starts from the start page.
+        pageNavRef.current = resetPageNav();
         setSceneTick(t => t + 1);
         // Phase D1.5 + D2 — when idle elapses, also dismiss any
         // active touch overlay, return to the home template if we
@@ -12052,15 +12220,27 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
         setTouchOverlay(null);
         setTouchNavigatedTemplate(null);
         setCurrentSceneId(null);
+        // A visitor's board-wide choices (Language picker, Accessibility
+        // tray) go back too — lib/touch-board-reset.ts.
+        announceTouchBoardReset();
       }, idleResetMs);
     };
 
-    const onTouch = () => reset();
+    // A tap on the still-there notice is left to the notice's own onClick
+    // (pointerDownHidesStillThere): hiding it here would let that same tap
+    // land on the tile underneath.
+    const onTouch = (e?: Event) => {
+      touchedSinceReturnRef.current = true;
+      if (!e || e.type !== 'pointerdown' || pointerDownHidesStillThere(e.target)) setStillThere(false);
+      reset();
+    };
     const onTouchAction = (e: Event) => {
       const ce = e as CustomEvent<{ type: string; target: string }>;
       if (ce.detail && (ce.detail.type === 'navigate' || ce.detail.type === 'show')) {
         setSceneTick(t => t + 1);
       }
+      touchedSinceReturnRef.current = true;
+      setStillThere(false);
       reset();
     };
 
@@ -12074,42 +12254,48 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       window.removeEventListener('keydown', onTouch);
       window.removeEventListener('edu:touch-action', onTouchAction as EventListener);
       if (idleResetTimerRef.current) clearTimeout(idleResetTimerRef.current);
+      if (stillThereTimerRef.current) clearTimeout(stillThereTimerRef.current);
+      stillThereTimerRef.current = null;
+      // Touch off or a new idle time: no notice left up from the old timer,
+      // and the next visit starts untouched.
+      setStillThere(false);
+      touchedSinceReturnRef.current = false;
     };
   }, [isTouchTemplate, idleResetMs]);
 
-  // Wave 2a (2026-06-27) — PASSIVE multi-scene auto-advance. A NON-touch
-  // template with >1 scene (an AI-generated "set" / lobby loop) plays itself:
-  // walk currentSceneId through the scenes on a timer so each board shows in
-  // turn. Touch templates are untouched (they advance on tap); single-scene
-  // signage is untouched (effect no-ops). Taurus-safe (setInterval only).
+  // The board this screen shows changed (another item, an alert, touch off):
+  // the last visitor's board-wide choices end with it (lib/touch-board-reset.ts).
+  const touchBoardId: string | null = isTouchTemplate ? (playlist?.template?.id ?? null) : null;
   useEffect(() => {
-    if (isTouchTemplate) return;
-    const tpl: any = playlist?.template;
-    const scenes: any[] = Array.isArray(tpl?.scenes) ? tpl.scenes : [];
-    if (scenes.length < 2) return;
-    // Only cycle scenes that actually HAVE zones — a truncated set can leave a
-    // trailing scene with zero zones; never auto-advance onto a blank board
-    // (beta-QA P1). A zone with no sceneId belongs to the default scene.
-    const allZones: any[] = Array.isArray(tpl?.zones) ? tpl.zones : [];
-    const ordered = [...scenes]
-      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
-      .filter((s) =>
-        allZones.some((z: any) => z.sceneId === s.id || (!!s.isDefault && !z.sceneId)),
-      );
-    if (ordered.length < 2) return;
-    const perSceneMs = 8000;
-    // Start from the current/default scene, then cycle.
-    const startId =
-      currentSceneId || ordered.find((s) => s.isDefault)?.id || ordered[0]?.id || null;
-    let idx = Math.max(0, ordered.findIndex((s) => s.id === startId));
-    setCurrentSceneId(ordered[idx]?.id ?? null);
+    if (!touchBoardId) return;
+    return () => announceTouchBoardReset();
+  }, [touchBoardId]);
+
+  // Wave 2a (2026-06-27) — PASSIVE multi-scene auto-advance. A NON-touch
+  // template with more than one POPULATED page plays itself: walk
+  // currentSceneId through those pages on a timer (pageRotation.ts). Touch
+  // templates advance on tap; a board with fewer than two populated pages
+  // needs no timer (the renderer picks the populated one itself). The key is
+  // re-derived from the CURRENT content on every render, so a revision that
+  // adds, removes or reorders pages under the same template id re-arms the
+  // timer at once (owner-reported bug, 2026-12-12), and a revision that only
+  // edits a page keeps the running timer. A local timer only: no network, and
+  // it does not take part in playlist sync. Taurus-safe (setInterval only).
+  const rotationScenes: any[] | undefined = (playlist?.template as any)?.scenes;
+  const rotationZones: any[] | undefined = (playlist?.template as any)?.zones;
+  const pageRotationKey = rotationKey(rotationScenes, rotationZones, isTouchTemplate);
+  useEffect(() => {
+    if (!pageRotationKey) return;
+    // The same key means the same start page and the same ordered populated
+    // pages, so these captured lists give the same next page as the latest.
+    const pages = rotationScenes;
+    const zones = rotationZones;
     const timer = setInterval(() => {
-      idx = (idx + 1) % ordered.length;
-      setCurrentSceneId(ordered[idx]?.id ?? null);
-    }, perSceneMs);
+      setCurrentSceneId((prev) => nextRotationPage({ pages, zones, requested: prev, isTouch: false }) ?? prev);
+    }, PAGE_ROTATION_MS);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isTouchTemplate, playlist?.template?.id]);
+  }, [pageRotationKey]);
 
   // ── Kiosk (EXTERNAL_HTML) wired-button actions ───────────────────
   // The Touch Kiosks pack runs inside a sandboxed null-origin iframe, so
@@ -12176,7 +12362,20 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   // own default scene. (Functional audit #7, 2026-05-12.)
   useEffect(() => {
     setCurrentSceneId(null);
+    pageNavRef.current = resetPageNav();
+    unknownPageLoggedRef.current.clear();
   }, [playlist?.template?.id]);
+
+  // Every content revision, not only a new template id (owner-reported bug,
+  // 2026-12-12): a page the revision removed is no longer the visitor's page
+  // or in their Back history; a page that still exists keeps the visit.
+  const pageIdsKey = Array.isArray(rotationScenes) ? rotationScenes.map((sc: any) => sc?.id ?? '').join('|') : '';
+  useEffect(() => {
+    const scenes = rotationScenes;
+    pageNavRef.current = reconcilePageNav(pageNavRef.current, scenes);
+    setCurrentSceneId((prev) => reconcileRequestedPage(prev, scenes));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageIdsKey]);
 
   // Phase D5 — touch analytics shipping.
   //
@@ -12258,12 +12457,16 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       // Happens during the kiosk-paired empty state; just skip.
       if (!tplId) return;
       const detail = ce.detail || {};
+      // A Back tap reports the page it opens, not "__previous__"
+      // (touchPageHistory.ts analyticsTargetFor). This listener runs before
+      // the scene-change listener moves the walk.
+      const analyticsScenes = playlistRef.current?.template?.scenes;
       queue.push({
         templateId: tplId,
         zoneId: detail.zoneId || undefined,
         sceneId: currentSceneId || undefined,
         actionType: detail.type,
-        actionTarget: detail.target,
+        actionTarget: analyticsTargetFor(detail.type, detail.target, pageNavRef.current, Array.isArray(analyticsScenes) ? analyticsScenes : []),
         clientTs: Date.now(),
       });
       if (queue.length >= 50) flush();
@@ -12406,9 +12609,22 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     const onSceneChange = (e: Event) => {
       const ce = e as CustomEvent<any>;
       const sid = ce.detail?.sceneId;
-      if (typeof sid === 'string' && sid) {
-        setCurrentSceneId(sid);
+      // 2026-12-11 — through the page walk: Back (PREVIOUS_PAGE) opens the
+      // page the visitor came from (the start page when there is none), and
+      // a page id this template does not have leaves the glass as it is
+      // instead of filtering every zone out. Never throws.
+      const scenes = playlistRef.current?.template?.scenes;
+      const result = navigatePage(pageNavRef.current, sid, Array.isArray(scenes) ? scenes : []);
+      if (result.outcome === 'unknown') {
+        const key = typeof sid === 'string' ? sid : String(sid);
+        if (!unknownPageLoggedRef.current.has(key)) {
+          unknownPageLoggedRef.current.add(key);
+          try { console.warn('[touch] go-to-page ignored: this template has no page', key); } catch {}
+        }
+        return;
       }
+      pageNavRef.current = result.nav;
+      if (result.outcome === 'moved') setCurrentSceneId(result.nav.current);
     };
 
     window.addEventListener('edu:touch-overlay', onOverlay as EventListener);
@@ -12667,6 +12883,25 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     return () => { clearInterval(t); window.removeEventListener('online', onOnline); };
   }, []);
 
+  // Web-page refresh (2026-12-11, webRefresh.ts). The web slide ON GLASS
+  // reloads every `web_refresh_minutes` (floor 30) while it stays there — the
+  // epoch folds into its React key below (iframe remount) and, on the APK's
+  // native overlay, into a hide + show of the same URL. Held under any alert,
+  // a stop or a blank, and off the `playing` phase; a slide that rotates in
+  // and out reloads on each visit anyway and its timer restarts with it.
+  const webRefreshItem = displayIndex !== null ? sorted[displayIndex] : null;
+  const webRefreshMinutes = webRefreshItem && isWebRefreshable(webRefreshItem.asset?.mimeType)
+    ? normalizeWebRefreshMinutes(webRefreshItem.webRefreshMinutes)
+    : null;
+  const webRefreshPaused = phase !== 'playing' || playbackStopped || softBlank || !!activeEmergency ||
+    nativeFirstHoldRaised || !!pushedEmergencyMessage || playlist?.isEmergency === true;
+  const webRefreshEpoch = useWebRefreshEpoch(
+    webRefreshMinutes !== null && webRefreshItem ? String(webRefreshItem.id) : null,
+    webRefreshMinutes,
+    webRefreshPaused,
+  );
+  const nativeUrlShownRef = useRef<{ id: string; epoch: number } | null>(null);
+
   // Native Android URL overlay. For asset playlists containing URL
   // items, a modern APK renders the upstream site in a second top-level
   // WebView while this React player stays mounted underneath. Browser
@@ -12697,9 +12932,20 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       apiRoot: getApiRoot(),
     });
     if (!url) {
+      nativeUrlShownRef.current = null;
       hide();
       return;
     }
+    // Web-page refresh on the native overlay: the APK ignores a repeat show
+    // of the URL it is showing, so a due refresh of the SAME item is a hide
+    // then a show — the bridge's only reload (no APK change). Only when the
+    // epoch moved for the item still on glass; never on a first show.
+    const currentId = current ? String(current.id) : '';
+    const shown = nativeUrlShownRef.current;
+    if (shown && shown.id === currentId && webRefreshEpoch > shown.epoch && !webRefreshPaused) {
+      hide();
+    }
+    nativeUrlShownRef.current = { id: currentId, epoch: webRefreshEpoch };
 
     // A website slide on the APK's native viewer renders only a black
     // placeholder here, so nothing on this page ever fires `load` for it and
@@ -12709,7 +12955,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     // load back yet, so this is "requested", exactly as `pl:` was before the
     // readiness flag existed.
     if (nativeFire('showUrlOverlay', url)) setMediaReady(true);
-  }, [nativeFirstHoldRaised, currentIndex, isItemValid, phase, playbackStopped, softBlank, sorted]);
+  }, [nativeFirstHoldRaised, currentIndex, isItemValid, phase, playbackStopped, softBlank, sorted, webRefreshEpoch, webRefreshPaused]);
 
   // Device play log (2026-11-09): one entry per item on glass; never in preview, never an alert. Rules: playLog.ts.
   const playLogRef = useRef<PlayLogHandle | null>(null);
@@ -13318,13 +13564,14 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   const unsignedWsBanner = unsignedWsTokenWarning && !glassQuiet && !isPreviewMode() ? (
     <div
       data-edu-player-control-surface
-      className="fixed bottom-6 right-6 z-[10001] max-w-md px-5 py-4 rounded-2xl bg-amber-500 text-amber-950 shadow-2xl border border-amber-300 flex items-start [&>*+*]:ml-3"
+      className="fixed z-[10001] px-5 py-4 rounded-2xl bg-amber-500 text-amber-950 shadow-2xl border border-amber-300 flex items-start [&>*+*]:ml-3"
       role="alert"
       aria-live="assertive"
       style={{
-        bottom: 'calc(24px * var(--splash-k, 1))',
-        right: 'calc(24px * var(--splash-k, 1))',
-        maxWidth: 'calc(448px * var(--splash-k, 1))',
+        // 2026-12-11 — anchored to the LIT area, not the window: on an LED
+        // poster the window is the 1920×1080 frame buffer and `right`/`bottom`
+        // put this banner off the glass (ledCornerChip.ts).
+        ...UNSIGNED_WS_BANNER_STYLE,
         paddingTop: 'calc(16px * var(--splash-k, 1))',
         paddingBottom: 'calc(16px * var(--splash-k, 1))',
         paddingLeft: 'calc(20px * var(--splash-k, 1))',
@@ -13377,13 +13624,16 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   const repairRequiredChipNode = (
     <div
       data-edu-player-control-surface
-      className="fixed top-6 right-6 z-[10001] max-w-sm px-4 py-3 rounded-xl bg-amber-500/95 text-amber-950 shadow-xl border border-amber-300 flex items-start [&>*+*]:ml-2.5"
+      className="fixed z-[10001] px-4 py-3 rounded-xl bg-amber-500/95 text-amber-950 shadow-xl border border-amber-300 flex items-start [&>*+*]:ml-2.5"
       role="alert"
       aria-live="polite"
+      data-edu-repair-chip=""
       style={{
-        top: 'calc(24px * var(--splash-k, 1))',
-        right: 'calc(24px * var(--splash-k, 1))',
-        maxWidth: 'calc(384px * var(--splash-k, 1))',
+        // 2026-12-11 — LEFT-anchored from `--led-w` so the chip (and the
+        // restore code on it) lands on the lit strip of an LED poster, sized
+        // to fit 320 px; it used to sit `right: 24px` of the 1920-wide frame
+        // buffer, off the glass (ledCornerChip.ts).
+        ...REPAIR_CHIP_STYLE,
         paddingTop: 'calc(12px * var(--splash-k, 1))',
         paddingBottom: 'calc(12px * var(--splash-k, 1))',
         paddingLeft: 'calc(16px * var(--splash-k, 1))',
@@ -13423,6 +13673,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
         {restoreCode ? (
           <div
             data-testid="player-restore-code"
+            data-edu-restore-code=""
             className="mt-1 font-bold"
             style={{
               fontSize: 'calc(13px * var(--splash-k, 1))',
@@ -13464,6 +13715,45 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     requestOpen: restoreCodeRequestOpen(restoreCodeRequest, performance.now()),
     preview: isPreviewMode(),
   });
+  // 2026-12-11 — "Show code on screen" acknowledged BY VALUE (restoreCodeAck.ts).
+  // After the commit that should paint the code, look at the glass itself: the
+  // code element laid out inside the lit area. Then carry that value on the
+  // next register and ask for that register now (the shared single-flight,
+  // cooldown-gated recovery — one try now, one more after its cooldown).
+  const restoreCodeAckReportedRef = useRef<number | null>(null);
+  const restoreCodeAckRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    let codeOnGlass = false;
+    try {
+      const el = document.querySelector('[data-edu-repair-chip] [data-edu-restore-code]');
+      const css = getComputedStyle(document.documentElement);
+      const ledW = parseFloat(css.getPropertyValue('--led-w')) || window.innerWidth;
+      const ledH = parseFloat(css.getPropertyValue('--led-h')) || window.innerHeight;
+      codeOnGlass = elementOnLitGlass(el ? el.getBoundingClientRect() : null, ledW, ledH);
+    } catch { codeOnGlass = false; }
+    const due = restoreCodeAckDue({
+      value: restoreCodeRequest.value,
+      requested: restoreCodeRequested,
+      alertUp: emergencyUp,
+      codeOnGlass,
+      lastReported: restoreCodeAckReportedRef.current,
+    });
+    if (due === null) return;
+    restoreCodeAckReportedRef.current = due;
+    pendingRestoreCodeAck = due;
+    if (phaseRef.current !== 'playing') return; // the next register carries it
+    void attemptCredentialRecoveryRef.current('restore-code-ack').then((outcome) => {
+      if (outcome !== 'cooldown' || restoreCodeAckRetryRef.current) return;
+      restoreCodeAckRetryRef.current = setTimeout(() => {
+        restoreCodeAckRetryRef.current = null;
+        if (pendingRestoreCodeAck === due && phaseRef.current === 'playing') {
+          void attemptCredentialRecoveryRef.current('restore-code-ack');
+        }
+      }, RECOVERY_ATTEMPT_COOLDOWN_MS + 1_000);
+    });
+  }, [restoreCodeRequested, restoreCodeRequest.value, emergencyUp, restoreCode, phase]);
+  useEffect(() => () => { if (restoreCodeAckRetryRef.current) clearTimeout(restoreCodeAckRetryRef.current); }, []);
   // ONE GATE (`repairChipPaints`): the chip is above the alert overlay in the
   // stacking order, so on every path — the request above or the placement
   // policy — it does not paint while any alert is up (`emergencyUp`, the same
@@ -14091,11 +14381,19 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     // exactly, since the D2 migration backfilled every zone's
     // sceneId to its default scene.
     const tplScenes: any[] = Array.isArray((tpl as any).scenes) ? (tpl as any).scenes : [];
-    const defaultScene = tplScenes.find((s) => s.isDefault) || tplScenes[0] || null;
-    const activeSceneId = currentSceneId || defaultScene?.id || null;
+    // The one start-page rule (touchPageHistory.ts startPage), the same the
+    // page walk uses for Back.
+    const defaultScene = startPage(tplScenes);
+    // The page on the glass is derived from the CURRENT content every render
+    // (pageRotation.ts): a stale or deleted page id, or an empty start page
+    // on a Touch-off board, never blanks the screen while a page has content.
+    const activeSceneId = resolveActivePage({ pages: tplScenes, zones: allZones, requested: currentSceneId, isTouch: isTouchTemplate });
     const zones = activeSceneId
       ? allZones.filter((z: any) => !z.sceneId || z.sceneId === activeSceneId)
       : allZones;
+    // Shared zones (a footer) are on every page; they do not make a page
+    // worth showing, so they never hide the empty-page notice below.
+    const activePageHasOwnZones = !!activeSceneId && allZones.some((z: any) => z.sceneId === activeSceneId);
 
     // v1.0.16 — auto-promote interactive UX when the template
     // contains a WEBPAGE zone. Operator (2026-04-27): "when i push a
@@ -14265,7 +14563,13 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           // INSIDE the zone .map() — before the per-widget boundary can
           // catch it. cfg is a plain object past this line.
           if (!cfg || typeof cfg !== 'object') cfg = {};
-          const zoneTouchAction = zone.touchAction || null;
+          // 2026-12-11 — a Back tile saved linked to the start page means
+          // "the previous page" on the glass (tapTargetForZone).
+          const savedTouchAction = zone.touchAction || null;
+          const zoneTouchAction = savedTouchAction && savedTouchAction.type === 'goto-scene'
+            && tapTargetForZone(savedTouchAction, cfg, tplScenes) === PREVIOUS_PAGE
+            ? { ...savedTouchAction, target: PREVIOUS_PAGE }
+            : savedTouchAction;
           // Phase D1 — full action dispatcher.
           // Replaces the v0 inline `if (type === 'url')` with a real
           // handler for all 8 v1 primitives (open-url, play-video,
@@ -14368,7 +14672,9 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           if (zoneRules.length) {
             _cssChunks.push(`${_zoneSel} *:not(svg):not(svg *) { ${zoneRules.join('; ')} }`);
           }
-          const _zoneBg = _buildPlayerBgRule(cfg);
+          // A tap tile paints its own disc / pill (zone-background.ts), not
+          // the zone rectangle as well.
+          const _zoneBg = zoneBackgroundFillsBox(zone.widgetType, cfg) ? _buildPlayerBgRule(cfg) : null;
           if (_zoneBg) {
             _cssChunks.push(`${_zoneSel}, ${_zoneSel} *:not(svg):not(svg *) { ${_zoneBg} }`);
           }
@@ -14522,7 +14828,8 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
             cross-template "Nothing to show here" fallback only lives in
             TouchNavOverlay, which doesn't cover in-template scene switches.
 
-            Trigger: interactive context + the active scene has no zones +
+            Trigger: interactive context + the active scene has no zones of
+            its own (a shared footer does not count, 2026-12-12) +
             we've navigated AWAY from the home/default scene (so there's
             somewhere to go back TO). We never show this for a legacy
             single-scene template that's simply empty on the home scene —
@@ -14530,36 +14837,58 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
 
             Taurus-safe: longhand top/right/bottom/left (no `inset`), no
             flex `gap` (margins instead), per apps/web/CLAUDE.md rule 10. */}
-        {isInteractive && zones.length === 0 && activeSceneId && defaultScene?.id && activeSceneId !== defaultScene.id && (
+        {isInteractive && !activePageHasOwnZones && activeSceneId && defaultScene?.id && activeSceneId !== defaultScene.id && (
+          // 2026-12-11 — the message sits on its own dark card, so it reads on
+          // any template background (it was white text straight on the
+          // template's colour: invisible on a white board). Back opens the page
+          // the visitor came from (the start page when there is none).
           // eslint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events
           <div
-            className="absolute flex items-center justify-center text-white text-center px-8 z-[900]"
-            style={{ top: 0, right: 0, bottom: 0, left: 0 }}
+            className="absolute flex items-center justify-center text-center z-[900]"
+            style={{ top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(15, 23, 42, 0.35)', padding: '0 4vmin' }}
             onClick={(e) => e.stopPropagation()}
+            data-touch-empty-page="true"
           >
-            <div>
-              <h2 className="text-4xl font-black mb-3">This section is empty</h2>
-              <p className="text-lg text-white/60 mb-8">There&apos;s nothing here yet.</p>
+            <div
+              className="shadow-2xl"
+              style={{ ...TOUCH_NOTICE_SIZES.card, backgroundColor: 'rgba(15, 23, 42, 0.94)', color: '#ffffff', border: '1px solid rgba(255, 255, 255, 0.18)' }}
+            >
+              <h2 className="font-black" style={{ ...TOUCH_NOTICE_SIZES.title, color: '#ffffff' }}>{tTouch('emptyTitle')}</h2>
+              <p style={{ ...TOUCH_NOTICE_SIZES.body, color: 'rgba(255, 255, 255, 0.78)' }}>{tTouch('emptyBody')}</p>
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  // Return to the home/default scene. Reuse the same
-                  // scene-change path a goto-scene action fires so all the
-                  // idle-reset + analytics listeners stay consistent.
+                  // The same scene-change path a goto-scene action fires, so
+                  // the page walk, idle-reset and analytics listeners agree.
                   try {
                     window.dispatchEvent(new CustomEvent('edu:touch-scene-change', {
-                      detail: { sceneId: defaultScene.id, transition: 'cut' },
+                      detail: { sceneId: PREVIOUS_PAGE, transition: 'cut' },
                     }));
                   } catch {}
-                  setCurrentSceneId(defaultScene.id);
                 }}
-                className="px-7 py-4 rounded-xl text-lg font-bold text-white bg-white/15 hover:bg-white/25 border border-white/30 transition-colors"
+                className="font-bold text-white bg-white/15 hover:bg-white/25 border border-white/30 transition-colors focus:outline-none focus:ring-4 focus:ring-white/60"
+                style={TOUCH_NOTICE_SIZES.button}
               >
-                ← Back
+                {'\u2190 '}{tTouch('back')}
               </button>
             </div>
           </div>
+        )}
+
+        {/* 2026-12-11 — "Are you still there?" before the idle return. Shown
+            only after a visitor touched the screen (see stillThereLeadMs);
+            never over an alert (any emergency signal, touchAlertUp). Any tap or key (the remote's OK included)
+            hides it and keeps the visit — the window listeners re-arm the
+            idle timer; this layer only stops the tap reaching a widget
+            underneath. Longhand sides, no flex gap (Taurus). */}
+        {isTouchTemplate && stillThere && !touchAlertUp && (
+          <StillThereNotice
+            title={tTouch('stillThereTitle')}
+            body={tTouch('stillThereBody', { seconds: stillThereSeconds })}
+            keepLabel={tTouch('stillThereKeep')}
+            onDismiss={() => setStillThere(false)}
+          />
         )}
 
         {/* Preview mode chip — always visible in the top-right corner so
@@ -14670,7 +14999,8 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   // surface into interactive mode (cursor visible, clicks pass to
   // iframe, overlay only opens via remote/keyboard).
   const hasHtmlAsset = sorted.some((it: any) => it?.asset?.mimeType === 'text/html');
-  const isPlaylistInteractive = hasHtmlAsset;
+  // A touch template's slide takes taps too (templateSlideRules.ts, rule 2).
+  const isPlaylistInteractive = hasHtmlAsset || sorted.some((it: any) => templateSlideIsTouch(it));
   // 2026-05-26 — repeats > 1 means the operator wants the same content
   // rendered N times across the canvas (LED ribbon use case: 40ft
   // ribbon, repeats=4, content shows every 10ft).
@@ -14917,6 +15247,44 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
             else if (trans === 'SLIDE_UP') classes += isActive ? "translate-y-0 z-10" : "translate-y-full z-0";
             else if (trans === 'SLIDE_DOWN') classes += isActive ? "translate-y-0 z-10" : "-translate-y-full z-0";
             else classes += isActive ? "opacity-100 z-10 duration-0" : "opacity-0 z-0 duration-0";
+
+            // Templates mixed into playlists (2026-12-11): a template SLIDE.
+            // Mounted while active and as the hidden next-up (like an image,
+            // so its widgets are drawn before the transition reaches it),
+            // with the image's transition classes. It loads nothing from the
+            // network itself, so it proves its paint the moment it is active.
+            if (isTemplateSlideItem(item)) {
+              if (!isActive && !isNext) return null;
+              const touchSlide = templateSlideIsTouch(item);
+              const slideId = String(item.id);
+              return (
+                <div
+                  key={slideKey(item)}
+                  data-slide-id={slideId}
+                  data-slide-kind="template"
+                  className={classes}
+                  style={{
+                    position: 'absolute',
+                    top: 0, left: 0,
+                    width: '100%',
+                    height: '100%',
+                    opacity: isActive ? 1 : 0,
+                    zIndex: isActive ? 10 : 0,
+                    pointerEvents: isActive && touchSlide ? undefined : 'none',
+                  }}
+                >
+                  <TemplateSlide
+                    template={(item as { template: any }).template}
+                    screenTimeZone={screenTimeZone}
+                    fitMode={canvasOverride.fitMode}
+                    active={isActive}
+                    onShown={markItemSucceeded}
+                    interactive={isActive && touchSlide}
+                    onInteract={() => { templateSlideTouchRef.current = { id: slideId, at: Date.now() }; }}
+                  />
+                </div>
+              );
+            }
 
             if (isVid) {
               // 2026-05-02 — operator: "videos play once and stop. all
@@ -15170,9 +15538,14 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
               // to fit instead of a squeezed 960px layout. PDFs keep the
               // direct iframe — the native viewer already fits pages.
               if (!isPdf) {
+                // The refresh epoch re-mounts ONLY the web slide on glass
+                // that has an interval; every other slide keeps its key.
+                const webKey = slideKey(item) + (isActive && item === webRefreshItem
+                  ? webRefreshKeySuffix(webRefreshMinutes, webRefreshEpoch)
+                  : '');
                 return (
                   <ScaledWebFrame
-                    key={slideKey(item)}
+                    key={webKey}
                     src={iframeSrc}
                     classes={classes}
                     title={item.id}
@@ -17216,131 +17589,6 @@ function TouchDiagToast() {
     >
       <span className="font-bold uppercase tracking-wider">{last.label}</span>
       <span className="opacity-90 break-all">{last.detail}</span>
-    </div>
-  );
-}
-
-function TemplateScaler({
-  designW,
-  designH,
-  fitMode = 'auto',
-  onLayout,
-  children,
-}: {
-  designW: number;
-  designH: number;
-  /** Protocol 3 (nativeZones.ts): the scale + anchor the native-zone hole math mirrors. */
-  onLayout?: (scale: number, align: 'center' | 'left') => void;
-  /**
-   * - contain: fit the WHOLE design inside the LED (letterbox bars
-   *   on the axis that doesn't match).
-   * - cover: scale to FILL the LED (crop the design's overflow).
-   * - auto (default 2026-05-13 — partner's "320×1080 to 1920×1080,
-   *   auto-fill all of those" ask): cover when aspect difference is
-   *   small (< 25%), contain when it's large. Sensible default that
-   *   makes the common 2-panel/portrait-template case fill perfectly
-   *   without cropping anything important, while a portrait template
-   *   on a 6-panel 16:9 LED still preserves the whole design.
-   */
-  fitMode?: 'contain' | 'cover' | 'auto';
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(0);
-  // 'left' for LED-poster shapes (narrow content at native size on a
-  // wider frame buffer — full height, so left-aligned not top-left);
-  // 'center' for everything else. See compute().
-  const [align, setAlign] = useState<'center' | 'left'>('center');
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const compute = () => {
-      const w = el.offsetWidth;
-      const h = el.offsetHeight;
-      if (w <= 0 || h <= 0) return;
-      // Effective mode resolution. `auto` looks at aspect mismatch:
-      //   designAspect / canvasAspect within ±25% → cover (fills LED,
-      //   minor crop on one axis the operator likely won't notice).
-      //   beyond 25% → contain (preserves the design, takes black bars
-      //   rather than cropping ~half the template off-LED).
-      // 25% threshold is empirical: 320×1080 (0.30) vs portrait template
-      // (0.56) = 46% diff → contain. 640×1080 (0.59) vs portrait (0.56)
-      // = 5% → cover. 1920×1080 (1.78) vs landscape (1.78) = 0% → cover.
-      // 960×1080 (0.89) vs portrait (0.56) = 37% → contain.
-      let effective: 'contain' | 'cover' = fitMode === 'cover' ? 'cover' : 'contain';
-      if (fitMode === 'auto') {
-        const canvasAspect = w / h;
-        const designAspect = designW / designH;
-        const aspectDiff = Math.abs(canvasAspect - designAspect)
-          / Math.max(canvasAspect, designAspect);
-        effective = aspectDiff < 0.25 ? 'cover' : 'contain';
-      }
-      const fn = effective === 'cover' ? Math.max : Math.min;
-      const s = fn(w / designW, h / designH);
-      setScale(s);
-      // Poster auto-anchor (2026-05-20): when content renders at native
-      // size or LARGER (i.e. NOT downscaled) AND is narrower than the LED,
-      // it's an LED-poster shape — e.g. a 320×1080 layout on a 1920 frame
-      // buffer. Anchor it TOP-LEFT — the region a NovaStar/TB controller
-      // shows by default with NO pixel-mapping — so the poster lights up
-      // out of the box with zero controller config and zero on-poster
-      // menu fiddling. Anything that fills the LED, or is downscaled to
-      // fit, stays centered exactly as before.
-      const a: 'center' | 'left' = s >= 0.999 && designW * s < w - 1 ? 'left' : 'center';
-      setAlign(a);
-      onLayout?.(s, a);
-    };
-    compute();
-    // Two RAFs — first paint may report 0 offsetWidth on the Taurus
-    // WebView; the second tick has real dimensions. Same pattern the
-    // rainbow-animated theme's useScaleToFit uses, copied for
-    // consistency.
-    const r1 = requestAnimationFrame(compute);
-    const r2 = requestAnimationFrame(() => requestAnimationFrame(compute));
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(compute) : null;
-    if (ro) ro.observe(el);
-    window.addEventListener('resize', compute);
-    return () => {
-      cancelAnimationFrame(r1);
-      cancelAnimationFrame(r2);
-      if (ro) ro.disconnect();
-      window.removeEventListener('resize', compute);
-    };
-  }, [designW, designH, fitMode]);
-  return (
-    <div
-      ref={ref}
-      style={{
-        position: 'absolute',
-        top: 0, right: 0, bottom: 0, left: 0,
-        width: '100%',
-        height: '100%',
-        display: 'flex',
-        // Poster shapes anchor LEFT (full height — the LED is full
-        // 1080px tall, so it's left-aligned, not top-left). Everything
-        // else stays centered.
-        alignItems: 'center',
-        justifyContent: align === 'left' ? 'flex-start' : 'center',
-        overflow: 'hidden',
-      }}
-    >
-      <div
-        // Inner scene at the template's authored design resolution.
-        // Zones inside use %-offsets, which now resolve against the
-        // design res — matching what the operator saw in the builder.
-        style={{
-          width: `${designW}px`,
-          height: `${designH}px`,
-          flexShrink: 0,
-          position: 'relative',
-          transform: scale > 0 ? `scale(${scale})` : 'scale(0)',
-          // Scale from the left edge (vertically centered) for posters so
-          // the scaled box stays pinned to x=0; center otherwise.
-          transformOrigin: align === 'left' ? 'left center' : 'center center',
-        }}
-      >
-        {children}
-      </div>
     </div>
   );
 }

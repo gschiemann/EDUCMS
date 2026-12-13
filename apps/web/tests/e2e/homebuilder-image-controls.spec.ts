@@ -75,7 +75,8 @@ async function openBuilder(page: Page, portrait = false) {
       "/api/v1",
       "",
     );
-    if (endpoint === "/templates/homebuilder-board/zones" && route.request().method() === "PUT") {
+    // Save is one request since 2026-12-12 (…/document, carrying the layout); …/zones is the older-API fallback.
+    if ((endpoint === "/templates/homebuilder-board/zones" || endpoint === "/templates/homebuilder-board/document") && route.request().method() === "PUT") {
       const payload = route.request().postDataJSON();
       savedConfig = payload.zones[0].defaultConfig;
       return json(route, currentTemplate());
@@ -222,7 +223,9 @@ for (const portrait of [false, true]) {
     await expect.poll(() => frame.locator('.stage').evaluate(el => Math.abs(el.getBoundingClientRect().width - innerWidth))).toBeLessThan(1);
     const imageCanvas = (await canvas.boundingBox())!;
     await caption.click();
-    await expect(bar.getByRole('button', { name: 'Delete text element', exact: true })).toBeVisible();
+    // A selected text element keeps rotate, order and Delete behind one "Rotate, order and delete"
+    // button, so the bar stays on one row (b8e294f3b, 2026-12-11 — before that Delete sat in the bar).
+    await expect(bar.getByRole('button', { name: 'Rotate, order and delete', exact: true })).toBeVisible();
     await frame.locator('html').evaluate(() => document.fonts.ready);
     await expect.poll(() => frame.locator('.stage').evaluate(el => Math.abs(el.getBoundingClientRect().width - innerWidth))).toBeLessThan(1);
     // Changing selection controls must not enlarge the portrait canvas.
@@ -257,11 +260,12 @@ for (const portrait of [false, true]) {
     await bar.getByRole('button', { name: 'Redo (Ctrl/⌘+Y)', exact: true }).click();
     await expect.poll(positionError(dx, -15)).toBeLessThan(2);
     await caption.click();
-    await bar.getByRole('button', { name: 'Delete text element', exact: true }).click();
+    await bar.getByRole('button', { name: 'Rotate, order and delete', exact: true }).click();
+    await bar.getByRole('group', { name: 'Rotate, order and delete' }).getByRole('button', { name: 'Delete text element', exact: true }).click();
     await expect(caption).not.toBeVisible();
     await expect(frame.locator('.stage')).toHaveCount(1);
     await expect(frame.locator('[data-field="tour.title"]')).toBeVisible();
-    const saving = page.waitForRequest(r => r.url().endsWith('/templates/homebuilder-board/zones') && r.method() === 'PUT');
+    const saving = page.waitForRequest(r => /\/templates\/homebuilder-board\/(zones|document)$/.test(r.url()) && r.method() === 'PUT');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     const payload = (await saving).postDataJSON();
     expect(payload.zones).toHaveLength(1);

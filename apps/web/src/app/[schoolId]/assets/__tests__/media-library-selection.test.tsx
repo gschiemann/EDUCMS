@@ -74,6 +74,7 @@ jest.mock('@/hooks/use-api', () => {
     useMoveAsset: mutation,
     useGenerateAltText: mutation,
     useUpdateAltText: mutation,
+    useUpdateWebRefresh: mutation,
     useCheckAssetPlayback: mutation,
     useAssetStorageSummary: () => ({ data: { totalBytes: 1, totalFiles: 60, videos: { bytes: 0, files: 0 }, images: { bytes: 1, files: 60 }, other: { bytes: 0, files: 0 } }, isLoading: false }),
     useAssetStorageUsage: () => ({ data: undefined, isLoading: false, isError: false }),
