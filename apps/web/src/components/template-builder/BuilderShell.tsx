@@ -99,6 +99,7 @@ import {
 import type { Template, Zone } from './types';
 import { isFromDocumentFrame } from '@/lib/board-message-source';
 import { registerUnsavedWork } from '@/lib/unsaved-work';
+import { commitPendingFieldEdits } from './pending-field-commit';
 
 interface Props {
   template: Template;
@@ -545,6 +546,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   }, []);
 
   const handleSave = useCallback(async (opts?: { overwrite?: boolean }) => {
+    commitPendingFieldEdits(); // a focused field's typed value is part of this save
     if (saveInFlightRef.current) { saveRequestedRef.current = opts ?? {}; return; }
     saveInFlightRef.current = true;
     lastSaveOpRef.current = { kind: 'save' };
@@ -1322,6 +1324,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         // what the operator means inside the editor.
         e.preventDefault();
         if (e.repeat) return;
+        commitPendingFieldEdits(); // also before Save As / Save to my templates
         if (e.shiftKey) handleSaveAs();
         // 2026-12-12 (owner-reported) — a starter (system) template has no
         // in-place Save: the API refuses it (403 TEMPLATE_SYSTEM_READ_ONLY),

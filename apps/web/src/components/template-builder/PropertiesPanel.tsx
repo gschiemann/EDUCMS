@@ -229,6 +229,7 @@ import { StreamingSourceField, StreamingVolumeField } from './StreamingSourceFie
 import { alignSelection, visualBox, visualOffset, type AlignMode } from './rotated-bounds';
 import { textWidgetAlignment, textWidgetAlignmentPatch, type TextWidgetAlignment } from '@/components/widgets/text-alignment';
 import dynamic from 'next/dynamic';
+import { registerPendingFieldCommit } from './pending-field-commit';
 import { AssetLibraryModal, AssetListPickerField, AssetPickerField, BOARD_TIMEZONES, PhotoPlaybackFields, SettingNumber, SettingSelect, StyleableAreaField, StyleableField, TextAreaField, ToggleField, prettyFieldLabel, prettySectionLabel, prettyTitle, resolveAssetUrl, type FieldStyle, type FieldStyleMap } from './properties-panel-fields';
 export { AssetLibraryModal } from './properties-panel-fields';
 
@@ -1715,6 +1716,20 @@ function NumField({ id, label, value, onChange, min, max, step = 1, disabled = f
     if (typeof max === 'number') clamped = Math.min(max, clamped);
     if (clamped !== value) onChange(clamped);
   };
+  // 2026-12-13 (owner-reported) — a save with this field still focused
+  // (Ctrl/Cmd+S) must save what the field shows: while a draft is held, the
+  // save path can commit it (./pending-field-commit.ts).
+  // Re-registered after every render, so it always commits this render's
+  // draft against this render's value.
+  useEffect(() => {
+    if (draft === null) return undefined;
+    let done = false;
+    return registerPendingFieldCommit(() => {
+      if (done) return;
+      done = true;
+      commit(draft);
+    });
+  });
   // 2026-05-29 — operator: "the up arrows for font size are tiny and barely
   // clickable." The native <input type=number> spinner is ~10px and unusable.
   // Replaced with explicit big −/+ buttons (full-height, 40px wide) flanking
@@ -1744,10 +1759,8 @@ function NumField({ id, label, value, onChange, min, max, step = 1, disabled = f
           onChange={(e) => setDraft(e.target.value)}
           onBlur={(e) => commit(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              commit((e.target as HTMLInputElement).value);
-              (e.target as HTMLInputElement).blur();
-            }
+            // Enter commits through the blur it causes: one write, not two.
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
           }}
           min={min}
           max={max}
