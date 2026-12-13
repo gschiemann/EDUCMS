@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { useRef, useEffect, useState, useCallback } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { uploadAssetDirect } from '@/lib/direct-upload';
@@ -734,6 +735,17 @@ export function BuilderCanvas() {
     const startY = origin ? origin.y : e.clientY;
     moveEngagedRef.current = !!origin;
     pendingMovePointerRef.current = origin ? { x: e.clientX, y: e.clientY } : null;
+    // A drag that BuilderZone starts from its threshold begins inside a
+    // POINTERMOVE, which React renders as low-urgency work: the effect below
+    // that listens for the release would attach in a later task. A busy page
+    // delivers the queued press, move and release in one burst, and the
+    // release then found nobody listening — the selection landed late and the
+    // drag stayed open, so the next Escape threw the move away. Rendering this
+    // one state change at once puts the listeners up before this returns.
+    const startMove = (next: NonNullable<typeof dragState>) => {
+      if (origin) flushSync(() => setDragState(next));
+      else setDragState(next);
+    };
     const additive = e.shiftKey || e.metaKey || e.ctrlKey;
     // 2026-12-12 (owner-reported) — read the selection FRESH. BuilderZone
     // starts a body drag from its 4 px threshold listener, which holds the
@@ -763,7 +775,7 @@ export function BuilderCanvas() {
         // actually pressed; fall back to the first copy.
         const pressedIdx = sourceIds.indexOf(zoneId);
         const primaryId = (pressedIdx >= 0 && newIds[pressedIdx]) || newIds[0];
-        setDragState({ mode: 'move', zoneId: primaryId, startX, startY, origs });
+        startMove({ mode: 'move', zoneId: primaryId, startX, startY, origs });
         return;
       }
       // Nothing duplicable (all locked) — fall through to normal move.
@@ -781,7 +793,7 @@ export function BuilderCanvas() {
       const z = zones.find(zz => zz.id === id);
       if (z && !z.locked) origs[id] = { ...z };
     }
-    setDragState({ mode: 'move', zoneId, startX, startY, origs });
+    startMove({ mode: 'move', zoneId, startX, startY, origs });
   }, [zones, selectedIds, select, beginTransaction, captureGesture]);
 
   const onResizePointerDown = useCallback((e: React.PointerEvent, zoneId: string, handle: ResizeHandle) => {

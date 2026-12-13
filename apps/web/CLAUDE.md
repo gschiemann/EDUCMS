@@ -199,6 +199,15 @@ merge (see Deploy Reliability).
         its place has not been given another picture since — an unrelated
         edit must not cancel it
         (`apps/web/src/components/template-builder/__tests__/upload-newest-choice-wins.test.tsx`).
+     5. *A gesture is listening before the event that starts it returns.*
+        A drag that starts inside a `pointermove` (the 4 px threshold) sets
+        its state with `flushSync`, so the effect that listens for the
+        release is attached at once. Left to a later task, a busy page that
+        delivers press, move and release in one burst lost the release: the
+        selection landed late and the drag stayed open until the next
+        pointer event, so Escape threw the move away
+        (`apps/web/tests/e2e/builder-canvas-drag-precision.spec.ts`, the
+        one-burst case, both engines).
    - **A board message speaks only for what it carries.** `educms-overrides`
      is one message type for text styles, pictures, menus and live data. A
      board handler that reads a missing key as "empty" erases what another

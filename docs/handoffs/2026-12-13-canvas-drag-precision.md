@@ -41,6 +41,15 @@ Branch `claude/canvas-drag-precision`, cut from `origin/master` at `f234cadbb`. 
 
 **Behaviour change to know about (grid visible):** the selection's CENTRE is now a candidate as well. On this fixture with the grid showing, the centre (70.3 %) is 0.3 points from the 70 % grid line, nearer than the far edge is to 100 % (0.7), so both grabs land with the centre on the grid (right edge at 99 %), where master happened to land flush. It is consistent for both grabs (Jest `grid visible: grabbing either photo gives the same positions and guides`). If the owner wants canvas edges to win over a nearer centre, that is a priority rule in `snap-engine.ts`, not done here.
 
+## Found in the Lead's verification — a release delivered with the move that starts the drag
+
+The move and release listeners are attached by an effect that runs when the drag state is set. A drag from a zone's body starts inside a `pointermove` (BuilderZone's 4 px threshold), and React renders a state change made there as low-urgency work, in a later task. When the page is busy the browser delivers the queued press, move and release back to back, and the release arrived before the effect: nobody was listening. The pending position was applied when the effect finally ran, so the object landed, late; but the drag stayed open (transaction open, drag state set) until the next pointer event, and an Escape pressed in between — meant to deselect — cancelled the move.
+
+- Seen first as one WebKit miss of "a 160 px drag delivered as 1 mouse-move event" while a second browser was running on the same machine (the photo read 20 %, unmoved, right after the release).
+- Reproduced on demand in Chromium and WebKit by dispatching press, one move and the release inside one script turn: the photo had not moved when the release returned, and after Escape it was back at 20 %.
+- Fix (`BuilderCanvas.tsx`, `onZonePointerDown`): a threshold-started move sets its drag state inside `flushSync`, so the render and the effect run before the handler returns. A press that starts a drag directly (a border press, a resize or rotate handle) starts inside a `pointerdown`, which React already renders at once; those paths are unchanged.
+- Test: `builder-canvas-drag-precision.spec.ts`, "press, one move and the release delivered in one burst land the photo and end the drag" — failed on both checks before the fix in both engines, passes after. The spec's API mock was also taught the one-request save (it recorded only the older layout request, so on the merged tree every case waited for a save that had already happened).
+
 ## Tests
 
 New: `__tests__/canvas-drag-precision.test.tsx` (15, real BuilderCanvas + BuilderZone with pointer events), `__tests__/drag-math.test.ts` (13), `__tests__/group-nudge-rotated.test.ts` (3), `tests/e2e/builder-canvas-drag-precision.spec.ts` (9 per engine). No existing test was changed, skipped or loosened.

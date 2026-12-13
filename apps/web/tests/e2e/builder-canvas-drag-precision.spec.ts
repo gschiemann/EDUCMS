@@ -221,6 +221,37 @@ test.describe('builder — moving objects with the mouse', () => {
     });
   }
 
+  // A busy page hands the browser's queued pointer events to the editor in one
+  // burst: press, move and release with nothing able to run in between. The
+  // drag must already be listening for the release when the move that starts
+  // it returns — otherwise the photo lands late and the drag stays open, so
+  // the next Escape (meant to deselect) throws the move away.
+  test('2 — press, one move and the release delivered in one burst land the photo and end the drag', async ({ page }) => {
+    const mock = await openBuilder(page, [{ id: 'a', x: 20, y: 35, width: 15, height: 30 }]);
+    await setToggle(page, 'Snap to elements', false);
+    const before = await pct(page, 'a');
+    const from = await centre(page, 'a');
+    const expected = 20 + 160 / before.cw * 100;
+    const landedInTheSameTurn = await page.evaluate(({ x, y }) => {
+      const at = (type: string, cx: number, button: number, buttons: number) =>
+        new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, button, buttons, clientX: cx, clientY: y });
+      const body = document.elementFromPoint(x, y)!;
+      body.dispatchEvent(at('pointerdown', x, 0, 1));
+      window.dispatchEvent(at('pointermove', x + 160, -1, 1));
+      window.dispatchEvent(at('pointerup', x + 160, 0, 0));
+      const c = document.querySelector('[data-template-canvas]')!.getBoundingClientRect();
+      const r = document.querySelector('[data-template-canvas] [data-zone-id="a"]')!.getBoundingClientRect();
+      return (r.left - c.left) / c.width * 100;
+    }, from);
+    expect(landedInTheSameTurn).toBeCloseTo(expected, 0);
+    // The drag is over: Escape only deselects, it has no move left to cancel.
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+    expect((await pct(page, 'a')).x).toBeCloseTo(expected, 0);
+    const sent = await save(page, mock);
+    expect(savedX(sent, 'a')).toBeCloseTo(expected, 1);
+  });
+
   test('2 control — a stationary click moves nothing and leaves the template clean', async ({ page }) => {
     await openBuilder(page, [{ id: 'a', x: 20, y: 35, width: 15, height: 30 }]);
     await setToggle(page, 'Snap to elements', false);
