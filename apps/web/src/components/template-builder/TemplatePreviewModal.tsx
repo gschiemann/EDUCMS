@@ -61,6 +61,8 @@ import { sortPages, zonesForPage } from './pages';
 import { EMPTY_PAGE_NAV, navigatePage, tapTargetForZone, type PageNav } from '@/app/player/touchPageHistory';
 import { PAGE_ROTATION_MS, nextRotationPage, playablePages, resolveActivePage, rotationKey } from '@/app/player/pageRotation';
 import { buildZoneStyleCss } from '@/components/widgets/zone-style-css';
+import { templateBackground } from '@/lib/template-background';
+import { TEMPLATE_DEFAULT_BG } from '@cms/api-types';
 
 type Props = {
   open: boolean;
@@ -86,19 +88,6 @@ type Props = {
    */
   touchEnabled?: boolean;
 };
-
-function bgStyle(bgImage?: string, bgGradient?: string, bgColor?: string): React.CSSProperties {
-  // Match the canvas's layered approach: solid color underneath, then
-  // gradient, then image on top. Keeps templates that mix all three
-  // (e.g. Sunny Meadow) looking right in preview.
-  const layers: string[] = [];
-  if (bgImage) layers.push(`url(${bgImage}) center/cover no-repeat`);
-  if (bgGradient) layers.push(bgGradient);
-  return {
-    background: layers.length > 0 ? layers.join(', ') : (bgColor || '#ffffff'),
-    backgroundColor: layers.length === 0 ? bgColor : undefined,
-  };
-}
 
 export function TemplatePreviewModal({
   open, onClose, zones, screenWidth, screenHeight,
@@ -241,6 +230,7 @@ export function TemplatePreviewModal({
 
   if (!open) return null;
 
+  const paint = templateBackground({ bgColor, bgGradient, bgImage }, { emptyFallback: TEMPLATE_DEFAULT_BG });
   const stageW = screenWidth * scale;
   const stageH = screenHeight * scale;
 
@@ -347,10 +337,21 @@ export function TemplatePreviewModal({
           style={{
             width: stageW,
             height: stageH,
-            ...bgStyle(bgImage, bgGradient, bgColor),
+            backgroundColor: paint.base,
           }}
           onClick={(e) => e.stopPropagation()}
         >
+          {/* The template's background — the same stack as the canvas and the
+              screen (lib/template-background.ts; owner-reported 2026-12-13:
+              Preview dropped the base colour under an image and wrapped an
+              existing url(...) a second time). Keyed by form: the forms use
+              different CSS keys. */}
+          <div
+            key={paint.form}
+            data-preview-backdrop={paint.form}
+            aria-hidden="true"
+            style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', ...paint.layer }}
+          />
           {/* Native-resolution stage; transform:scale shrinks it to fit. */}
           <div
             style={{

@@ -15,7 +15,7 @@ import { BuilderZone } from './BuilderZone';
 import { SelectionChrome } from './SelectionChrome';
 import { canvasFrameStyle, type CanvasArea } from './canvas-frame-style';
 import { CANVAS_SCALE_VAR, canvasScale } from './canvas-scale';
-import { healPatternCss } from '@/lib/pattern-css';
+import { templateBackground } from '@/lib/template-background';
 import { snapResize } from './snap-engine';
 import { dragThresholdCrossed, groupMoveDelta, pointerDeltaPct } from './drag-math';
 import type { ResizeHandle, SnapLine, Zone } from './types';
@@ -1217,18 +1217,17 @@ export function BuilderCanvas() {
     void placeDroppedImageFiles(files, dropAt, () => toast(tUpload('mediaUploadKeptInLibrary'))).finally(() => setDroppingFiles(false));
   }, [previewMode, tUpload]);
 
-  const background = meta.bgImage
-    ? { backgroundImage: meta.bgImage.trim().startsWith('url(') ? meta.bgImage : `url(${meta.bgImage})`, backgroundSize: 'cover', backgroundPosition: 'center' }
-    : meta.bgGradient
-      ? { background: healPatternCss(meta.bgGradient) as string }
-      // The fallback is the LAST resort, not the design default: since
-      // 2026-09-15 the API writes an explicit colour on any row that would
-      // state no background, so a saved template answers this itself. Kept
-      // (and sourced from the shared constant) for a row written before
-      // that, and because an unsaved draft has no row at all. The player
-      // deliberately falls back to BLACK — see `template-background.ts`
-      // for why both are right and why the row must not leave it open.
-      : { background: meta.bgColor || TEMPLATE_DEFAULT_BG };
+  // The template's background — the SAME stack the screen and Preview paint
+  // (lib/template-background.ts; owner-reported 2026-12-13: an image with no
+  // base colour showed this editor's light workspace through its transparent
+  // areas while the screen showed black). The empty fallback is the LAST
+  // resort, not the design default: since 2026-09-15 the API writes an
+  // explicit colour on any row that would state no background, so a saved
+  // template answers this itself. Kept (and sourced from the shared constant)
+  // for a row written before that, and because an unsaved draft has no row at
+  // all. The player deliberately falls back to BLACK for that one case — see
+  // `template-background.ts` in api-types for why both are right.
+  const paint = templateBackground(meta, { emptyFallback: TEMPLATE_DEFAULT_BG });
 
   const gridStep = gridSize;
   const gridBg = showGrid && !previewMode ? {
@@ -1316,7 +1315,7 @@ export function BuilderCanvas() {
             setDroppableRef(node);
           }}
           className="absolute inset-0 rounded-lg overflow-hidden"
-          style={{ ...background }}
+          style={{ backgroundColor: paint.base }}
           data-template-canvas="true"
           onPointerDown={onCanvasPointerDown}
           onDragEnter={() => setHoverFromDrag(true)}
@@ -1325,6 +1324,16 @@ export function BuilderCanvas() {
           role="application"
           aria-label="Template canvas"
         >
+          {/* The background layer, keyed by its form: the forms use different
+              CSS keys and React does not move one element between a shorthand
+              and its longhands reliably. */}
+          <div
+            key={paint.form}
+            data-template-backdrop={paint.form}
+            className="absolute inset-0 pointer-events-none"
+            style={paint.layer}
+            aria-hidden
+          />
           {showGrid && !previewMode && (
             <div className="absolute inset-0 pointer-events-none" style={gridBg} aria-hidden />
           )}
