@@ -131,7 +131,10 @@ async function openBuilder(page: Page, initial: Row): Promise<{ row: () => Row; 
     if (endpoint === '/assets/complete-upload') {
       return json(route, { id: 'uploaded-half', fileUrl: HALF_PNG, mimeType: 'image/png', originalName: 'half.png', status: 'PUBLISHED' });
     }
-    if (endpoint === `/templates/${TEMPLATE_ID}` && req.method() === 'PUT') {
+    // Save is one request (PUT …/document: the settings and the layout together);
+    // PUT …/:id followed by …/zones is what an older API gets. Both carry the
+    // background fields at the top level of the body.
+    if ((endpoint === `/templates/${TEMPLATE_ID}` || endpoint === `/templates/${TEMPLATE_ID}/document`) && req.method() === 'PUT') {
       const body = req.postDataJSON() as Record<string, unknown>;
       puts.push(body);
       row = {
