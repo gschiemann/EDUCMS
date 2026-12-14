@@ -30,7 +30,7 @@ any) confirmed the list and found the cross-component case the scan cannot
 see (`AiImageModal` → `AiImageGenerateButton` → `AssetLibraryModal.onPick` /
 `TouchPropertyEditor`), which is why that file is scanned explicitly.
 
-## The full list (29 writers)
+## The full list (29 writers when the branch was pushed; 30 after the Lead's review)
 
 "Token" = takes a token from `upload-intent.ts` and checks it before writing.
 "Equivalent" = its own check is as good, for the reason given. "Place" = what a
@@ -51,7 +51,8 @@ is `ASYNC_WRITERS` in `__tests__/async-writers-registry.test.ts`.
 | `SelectionControls.tsx` › `MediaQuickControls.fitFrame` | size | the zone's frame | template + same picture | **token** + frame unchanged |
 | `PropertiesPanel.tsx` › `ContentFields` board picker `onChange` | fetch | HTML board zone's board | none | **token** |
 | `ExternalHtmlTextEditor.tsx` › `QrUrlField.gen` | debounce + `qrcode` | a board's QR field | none | **equivalent**: sequence number + unmount |
-| `MediaSourcePicker.tsx` › `onConnected` | list refresh | a board's streaming slot | none | equivalent **with a caveat** (open item 1) |
+| `MediaSourcePicker.tsx` › `onConnected` | provider check, list refresh | a board's streaming slot | none | **token** + what both slots held when Connect was pressed (Lead's review) |
+| `WeekMenuEditor.tsx` › `LunchEmojiPicker` file `onload` | a picture read from disk | a lunch menu item's icon | none | **equivalent**: sequence number, same item, same value, current callback (Lead's review; found by the widened scan) |
 | `BrandKitPanel.tsx` › `addLogoAt` | size | new logo zone (adds) | template only | **token** |
 | `BrandKitPanel.tsx` › `handleScrape` | scrape + adopt | the design's brand styling | none | **token** (kit still adopted on the server) |
 | `apps/AppConfigForm.tsx` › `handleDesignWithAi` | AI generation | new board, or the app zone it replaces | none | **token** |
@@ -219,10 +220,10 @@ TouchPropertyEditor. `QrUrlField` was made `export`ed for its test only.
 
 - `handleRestoreVersion` has the same guard as `handleReloadTheirs` but no
   direct test (the history panel is mocked out of the shell suites).
-- `MediaSourcePicker.onConnected` (open item 1).
+- `MediaSourcePicker.onConnected` — closed in the Lead's review (below).
 - Carousel slot replacement and a board's picture slot through the media picker
-  are guarded (slot check / zone token) and share `pick`'s tests, but have no
-  case of their own.
+  — given their own cases in the Lead's review (below); the board slot was not
+  in fact guarded.
 - The leave crossing is proven for leaving the builder and for opening another
   or the same design; a full browser reload mid-upload is proven only through
   the draft cases (the upload itself dies with the page).
@@ -231,7 +232,9 @@ TouchPropertyEditor. `QrUrlField` was made `export`ed for its test only.
 
 ## Decisions left to the Lead or the owner
 
-1. **`MediaSourcePicker.onConnected`** spreads the binding as rendered and does
+1. *(Closed in the Lead's review: option (a), with the snapshot taken when
+   Connect is pressed. The connect form is inline, not modal.)*
+   **`MediaSourcePicker.onConnected`** spreads the binding as rendered and does
    not check the design. It runs while the modal connect dialog is open, so a
    competing change is unlikely, but it is not a full equivalent. Options: (a)
    add a `zoneId` prop, take an `'add'` zone token and read the live binding
@@ -267,6 +270,32 @@ TouchPropertyEditor. `QrUrlField` was made `export`ed for its test only.
    > `__tests__/async-writers-registry.test.ts` fails when a new asynchronous
    > writer does not go through it or a listed equivalent
    > (`upload-newest-choice-wins.test.tsx`, `newest-choice-crossings.test.tsx`).
+
+## The Lead's review (2026-12-14, Claude Fable 5.2)
+
+Every product file on the branch was read; every suite was run again by the
+Lead; each guarded file was put back to `origin/master` on its own to see its
+suite fail (PropertiesPanel 4 cases, SelectionControls 2, usePages 3,
+BrandKitPanel 2, BuilderShell 13, BuilderZone 2, AiImageGenerateButton 1) and
+then restored. The token model and the copy carry stand as built. The review
+found six things the branch did not, each fixed test-first on `lead/batch6`:
+
+| Found | Where | What was wrong | Proof |
+|---|---|---|---|
+| The QR field never drew in `next dev` | `ExternalHtmlTextEditor.tsx` › `QrUrlField` | The "gone" flag set in the effect cleanup was never lowered again; React Strict Mode mounts, unmounts and mounts once, so the field was dead from the start in development. Production was not affected. | `async-writers-zone-pictures` (Strict Mode case) |
+| A board's picture slot was overwritten by a late pick | `MediaInsertPicker.tsx` › `pick` | The comment said the slot was checked; only a carousel slot was. A newer picture put in the same board slot lost to the older pick. | `async-writers-zone-pictures` (six slot cases) |
+| An AI design was dropped without a word | `apps/AppConfigForm.tsx` › `handleDesignWithAi` | When the design had been closed, or the app widget removed, the finished design vanished. Now the operator is told (`builderPanel.aiDesignNotAdded`, en/es/zh). | `async-writers-design-adds` |
+| A menu icon read from disk wrote late | `WeekMenuEditor.tsx` › `LunchEmojiPicker` | A `FileReader` result landed through a stale callback: on another item after a row was removed, over an emoji picked meanwhile, and it wiped anything typed meanwhile. Leaving the "type any emoji" box without typing also cleared an uploaded icon. | `week-menu-icon-late-read` (7 of 10 failed before) |
+| The scan could not see this class | `__tests__/async-writers-scan.ts` | It followed `await` and `.then` only. It now also treats timers, animation frames and load / error handlers (`onload`, `addEventListener('load')`, …) as "later"; that is how the menu icon was found. | registry self-tests |
+| A streaming source bound late | `MediaSourcePicker.tsx` › `onConnected` | Open item 1. The connect form is inline, so the slots stay usable while the provider checks the source: a source chosen for the same slot meanwhile was overwritten, the other slot chosen during the list refresh was lost, and a reloaded or other design was written into. | `async-writers-zone-pictures` (9 of 14 failed before) |
+
+Known limit of the scan, unchanged: it cannot follow a write made through a
+ref (`commitRef.current()` inside a timer). Those are held by the focus/blur
+and pending-commit suites, not by this registry.
+
+A rule that came out of the first row, for the rulebook: **a flag lowered in an
+effect cleanup is raised again in the effect body** — Strict Mode runs the
+cleanup once before the component is ever used.
 
 ## Environment notes for the next session
 

@@ -225,6 +225,204 @@ describe('Properties ▸ board template picker: a directory board is fetched, th
   });
 });
 
+// ─── A board's streaming source (the source is connected, then bound) ────────
+
+describe("a board's streaming source: the source is connected, then bound", () => {
+  const GYM = '/templates/fitness/gym-media-pulsecast.html';
+  const PROVIDERS = [
+    { id: 'custom-hls', name: 'My own video stream', category: 'custom', integrationTier: 'DIRECT', blurb: 'Your own licensed HLS feed.', auth: 'customHls', commercialUseLegal: true },
+    { id: 'soundtrack', name: 'Soundtrack', category: 'music', integrationTier: 'PARTNER', blurb: 'Licensed business audio.', auth: 'apiKey', commercialUseLegal: true },
+  ];
+  const video = (id: string, displayName: string) => ({ id, providerId: 'custom-hls', providerName: 'My own video stream', displayName, status: 'ACTIVE', mediaRole: 'RENDERS', isMusic: false });
+  const music = (id: string) => ({ id, providerId: 'soundtrack', providerName: 'Soundtrack', status: 'PENDING', mediaRole: 'PENDING_ADAPTER', isMusic: true });
+  let connections: Array<Record<string, unknown>> = [];
+  // The two slow steps of a connect, each held: the provider checking the
+  // source (the POST), then the list being read again.
+  let created = deferred<{ id: string }>();
+  let reread: ReturnType<typeof deferred<void>> | null = null;
+  let refuseNext = false;
+  const api = jest.requireMock('@/lib/api-client').apiFetch as jest.Mock;
+  beforeEach(() => {
+    connections = [video('c-video', 'Cardio floor feed'), video('c-video-2', 'Lobby feed'), music('c-music')];
+    created = deferred<{ id: string }>();
+    reread = null;
+    refuseNext = false;
+    api.mockImplementation((url: string, init?: { method?: string }) => {
+      if (url === '/streaming/providers') return Promise.resolve(PROVIDERS);
+      if (url === '/streaming/connections' && init?.method === 'POST') {
+        if (refuseNext) { refuseNext = false; return Promise.reject(new Error('That address did not play.')); }
+        return created.promise;
+      }
+      if (url === '/streaming/connections') return reread ? reread.promise.then(() => [...connections]) : Promise.resolve([...connections]);
+      return new Promise(() => undefined);
+    });
+    (globalThis as unknown as { fetch: unknown }).fetch = jest.fn(() => new Promise(() => undefined));
+  });
+  afterEach(() => { api.mockImplementation(() => new Promise(() => undefined)); });
+
+  const gymZone = (mediaSource?: Record<string, string>): Zone => ({ id: 'zg', name: 'Gym board', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0,
+    defaultConfig: { url: GYM, ...(mediaSource ? { mediaSource } : {}) } } as Zone);
+  const source = () => (cfg('zg')?.mediaSource ?? {}) as Record<string, string | undefined>;
+  const slot = (title: string) => screen.getByText(title).closest('div')!.parentElement!.querySelector('select') as HTMLSelectElement;
+
+  /** Open the board, press "Connect a source" on a slot, fill the form and press Connect. The provider's answer is held. */
+  async function startConnect(opts: { zone?: Zone; from?: 'video' | 'music'; provider?: 'My own video stream' | 'Soundtrack' } = {}) {
+    open('t1', [opts.zone ?? gymZone()]);
+    act(() => { st().select('zg'); });
+    wrap(<PropertiesPanel />);
+    await settle();
+    const buttons = screen.getAllByText('Connect a source');
+    fireEvent.click(buttons[opts.from === 'music' ? buttons.length - 1 : 0]);
+    await settle();
+    const provider = opts.provider ?? 'My own video stream';
+    fireEvent.click(screen.getAllByText(provider).find((n) => n.closest('button'))!);
+    if (provider === 'Soundtrack') fireEvent.change(screen.getByPlaceholderText(/API key/), { target: { value: 'k' } });
+    else fireEvent.change(screen.getByPlaceholderText(/master\.m3u8/), { target: { value: 'https://feeds.example/a/master.m3u8' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Connect' })); });
+  }
+  /** The provider accepts the source; the new connection is in the list from now on. */
+  const providerAnswers = (row: Record<string, unknown> = video('c-new', 'New feed')) => act(async () => {
+    connections = [...connections, row];
+    created.resolve({ id: String(row.id) });
+  });
+
+  it('binds the slot the operator opened when nothing else was chosen', async () => {
+    await startConnect();
+    expect(source()).toEqual({});
+    await providerAnswers();
+    await settle();
+    expect(source()).toEqual({ programConnectionId: 'c-new' });
+    expect(st().isDirty).toBe(true);
+  });
+
+  it('a music service connected from the video slot is bound as music', async () => {
+    await startConnect({ provider: 'Soundtrack' });
+    await providerAnswers(music('c-new'));
+    await settle();
+    expect(source()).toEqual({ musicConnectionId: 'c-new' });
+  });
+
+  it('another source chosen for that slot while the provider checks wins', async () => {
+    await startConnect();
+    await act(async () => { fireEvent.change(slot('Program video'), { target: { value: 'c-video-2' } }); });
+    expect(source()).toEqual({ programConnectionId: 'c-video-2' });
+    await providerAnswers();
+    await settle();
+    expect(source()).toEqual({ programConnectionId: 'c-video-2' });
+  });
+
+  it('another source chosen for that slot while the list is read again wins', async () => {
+    await startConnect({ zone: gymZone({ programConnectionId: 'c-video' }) });
+    reread = deferred<void>();
+    await providerAnswers();
+    await act(async () => { fireEvent.change(slot('Program video'), { target: { value: 'c-video-2' } }); });
+    await act(async () => { reread!.resolve(); });
+    await settle();
+    expect(source()).toEqual({ programConnectionId: 'c-video-2' });
+  });
+
+  it('the slot cleared while it connects stays cleared', async () => {
+    await startConnect({ zone: gymZone({ programConnectionId: 'c-video' }) });
+    await act(async () => { fireEvent.change(slot('Program video'), { target: { value: '' } }); });
+    await providerAnswers();
+    await settle();
+    expect(source().programConnectionId).toBeUndefined();
+  });
+
+  it('Undo that changes that slot while it connects wins', async () => {
+    await startConnect();
+    await act(async () => { fireEvent.change(slot('Program video'), { target: { value: 'c-video' } }); });
+    await act(async () => { fireEvent.change(slot('Program video'), { target: { value: 'c-video-2' } }); });
+    act(() => { st().undo(); });
+    expect(source()).toEqual({ programConnectionId: 'c-video' });
+    await providerAnswers();
+    await settle();
+    expect(source()).toEqual({ programConnectionId: 'c-video' });
+  });
+
+  it('the other slot chosen while the list is read again is kept, and the connect still binds', async () => {
+    await startConnect();
+    reread = deferred<void>();
+    await providerAnswers();
+    await act(async () => { fireEvent.change(slot('Business music'), { target: { value: 'c-music' } }); });
+    await act(async () => { reread!.resolve(); });
+    await settle();
+    expect(source()).toEqual({ programConnectionId: 'c-new', musicConnectionId: 'c-music' });
+  });
+
+  it('an unrelated change made while it connects is kept, and the connect still binds', async () => {
+    await startConnect();
+    reread = deferred<void>();
+    await providerAnswers();
+    act(() => { st().updateZone('zg', { name: 'Cardio floor', defaultConfig: { ...cfg('zg'), opacity: 0.5 } }, true); });
+    await act(async () => { reread!.resolve(); });
+    await settle();
+    expect(source()).toEqual({ programConnectionId: 'c-new' });
+    expect(cfg('zg').opacity).toBe(0.5);
+    expect(zoneOf('zg').name).toBe('Cardio floor');
+  });
+
+  it('the board deselected while it connects is still bound', async () => {
+    await startConnect();
+    act(() => { st().select(null); });
+    await providerAnswers();
+    await settle();
+    expect(source()).toEqual({ programConnectionId: 'c-new' });
+  });
+
+  it('the same design reloaded while it connects is not written into', async () => {
+    await startConnect();
+    reread = deferred<void>();
+    await providerAnswers();
+    act(() => { open('t1', [gymZone()]); });
+    await act(async () => { reread!.resolve(); });
+    await settle();
+    expect(source()).toEqual({});
+    expect(st().isDirty).toBe(false);
+  });
+
+  it('another design opened while it connects is not written into', async () => {
+    await startConnect();
+    act(() => { open('t2', [gymZone()]); });
+    await providerAnswers();
+    await settle();
+    expect(st().templateId).toBe('t2');
+    expect(source()).toEqual({});
+    expect(st().isDirty).toBe(false);
+  });
+
+  it('a design the builder has left is not written into', async () => {
+    await startConnect();
+    act(() => { noteDesignClosed('t1'); });
+    await providerAnswers();
+    await settle();
+    expect(source()).toEqual({});
+  });
+
+  it('the board removed while it connects takes nothing, and nothing breaks', async () => {
+    await startConnect();
+    act(() => { st().removeSelected(); });
+    expect(st().zones).toHaveLength(0);
+    await providerAnswers();
+    await settle();
+    expect(st().zones).toHaveLength(0);
+  });
+
+  it('a second press after the provider refused the first is judged from that second press', async () => {
+    refuseNext = true;
+    await startConnect();
+    await settle();
+    expect(screen.getByText('That address did not play.')).toBeInTheDocument();
+    // Between the two presses the operator picks a source: that is not a
+    // choice made WHILE the second connect ran, so the second connect binds.
+    await act(async () => { fireEvent.change(slot('Program video'), { target: { value: 'c-video' } }); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Connect' })); });
+    await providerAnswers();
+    await settle();
+    expect(source()).toEqual({ programConnectionId: 'c-new' });
+  });
+});
+
 // ─── A board's QR field (the QR is drawn, then applied) ──────────────────────
 
 describe('a board QR field: the code is drawn after a pause, then applied', () => {

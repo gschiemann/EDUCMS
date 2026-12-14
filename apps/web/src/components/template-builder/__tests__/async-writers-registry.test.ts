@@ -84,9 +84,9 @@ export const ASYNC_WRITERS: Record<string, Entry> = {
     proof: 'week-menu-icon-late-read',
   },
   [`${rel('template-builder/MediaSourcePicker.tsx')}::MediaSourcePicker>onConnected`]: {
-    how: 'equivalent', place: "a board's streaming source (the slot just connected)",
-    why: 'Runs while the connect dialog (modal) is still open, for the connection the operator just made, after one list refresh. NOT a full equivalent: it spreads the binding as rendered, and does not check the design. Left as an open item in the handoff.',
-    proof: 'none yet (open item)',
+    how: 'token', place: "a board's streaming source (the slot just connected)",
+    why: "A zone token ('add': the board still stands in the design that asked, or its copy) taken when Connect is pressed, plus what both slots held then: the bind is written into the board as it stands, and only if that slot has not been given another source since. A connect that loses is saved and listed, so nothing is said.",
+    proof: 'async-writers-zone-pictures',
   },
   // ── adds to the design, or replaces it as a whole ───────────────────────
   [`${rel('template-builder/BrandKitPanel.tsx')}::BrandKitPanel>addLogoAt`]: {

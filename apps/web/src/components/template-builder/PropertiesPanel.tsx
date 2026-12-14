@@ -2868,7 +2868,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
         const mediaUrl = typeof cfg.url === 'string' ? cfg.url : '';
         if (/\/templates\/fitness\/gym-media-/.test(mediaUrl)) {
           fields.push(SH('ext-media', 'Media source'));
-          fields.push(<MediaSourcePicker key="ext-media-picker" cfg={cfg} setField={setField} />);
+          fields.push(<MediaSourcePicker key="ext-media-picker" cfg={cfg} setField={setField} zoneId={zone.id} />);
         }
       }
 
