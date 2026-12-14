@@ -207,12 +207,30 @@ merge (see Deploy Reliability).
         selection landed late and the drag stayed open until the next
         pointer event, so Escape threw the move away
         (`apps/web/tests/e2e/builder-canvas-drag-precision.spec.ts`, the
-        one-burst case, both engines).
+        one-burst case, both engines). For the same reason a gesture's live
+        value is read from a ref the event itself wrote, never from a render
+        closure: a `pointermove` renders in a later task, so a release
+        handled first saw the rubber-band as it was one move earlier and
+        selected nothing. A gesture belongs to the pointer that started it —
+        primary button, primary pointer — and ends on `pointercancel` as on
+        release (`apps/web/tests/e2e/builder-canvas-selection.spec.ts`, the
+        rubber-band cases, both engines).
    - **A board message speaks only for what it carries.** `educms-overrides`
      is one message type for text styles, pictures, menus and live data. A
      board handler that reads a missing key as "empty" erases what another
      message set: the photo boards put every moved text back on each picture
      message (`apps/web/src/components/template-builder/__tests__/board-text-offset-messages.test.ts`).
+   - **A test that falls back says so, or fails.** The board text sweep
+     judged a click by a point measured before the press whenever its
+     recorder had not heard the click. In WebKit the recorder was never
+     there — no init script runs in a sandboxed frame — so every click took
+     the fallback, each waited a second, and one board failed for a reason
+     that was the test's own. A weaker path in a spec is asserted unused
+     (`apps/web/tests/e2e/board-text-click-sweep.spec.ts` names every click
+     it could not judge by its real target). Two engine facts found there: a
+     listener added after a board loads sits behind the board's own capture
+     listeners, and Chromium refuses loopback requests from a document the
+     test itself fulfilled.
    - **A spec's API mock follows the current save route.** Save is one
      request, `PUT /templates/:id/document`, with the settings and `zones`
      at the top level of the body; a mock that only answers the older
