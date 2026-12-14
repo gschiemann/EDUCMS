@@ -458,6 +458,11 @@ export const PlaylistCreateSchema = z
   .object({
     name: PlaylistName,
     templateId: OptionalIdString.optional(),
+    // The template revision (its `updatedAt`, ISO) the operator reviewed —
+    // the one on the editor's canvas or the gallery row. When present and the
+    // template has been saved since, the create answers 409
+    // PLAYLIST_TEMPLATE_CHANGED and creates nothing. Omitted: no check.
+    expectedTemplateUpdatedAt: BoundedText(64).optional(),
   })
   .passthrough();
 export type PlaylistCreateInput = z.infer<typeof PlaylistCreateSchema>;

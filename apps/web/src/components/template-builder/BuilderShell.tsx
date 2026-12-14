@@ -92,6 +92,7 @@ import { newIdempotencyKey } from '@/lib/copy-idempotency';
 // E3 (CRUSH Wave E, 2026-07-03) — "Put on a screen" express lane, shared
 // with the gallery's GalleryCard action (see lib/put-on-screen.ts).
 import { usePutOnScreen } from '@/lib/put-on-screen';
+import { putOnScreenFromEditor } from './put-on-screen-from-editor';
 import { deriveTemplateUsage } from '@/components/templates/template-usage';
 import {
   isHolidayStyleToggleActive,
@@ -861,27 +862,6 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     }
   }, [template.id, updateTemplate, updateZonesApi, saveDocumentApi, markClean, onSaved, setServerUpdatedAt, saveErrorText]);
 
-  // E3 (CRUSH Wave E, 2026-07-03) — "Put on a screen" from inside the
-  // editor. The template ALWAYS has a real server id by the time
-  // BuilderShell mounts (both openInBuilder and the V2 builder route only
-  // ever hand it an already-created Template — see templates/page.tsx
-  // openInBuilder / builder/[id]/page.tsx), so the only gate needed is
-  // "does the server copy reflect what's on screen": if there are unsaved
-  // edits, run the exact same handleSave the Save button uses FIRST, then
-  // publish whatever the server now has. handleSave never throws (it
-  // catches internally and drives saveStatus/saveConflict), so success is
-  // read back via isDirty — save either cleared it (markClean) or it
-  // didn't (409 conflict / network error), in which case publishing a
-  // stale server copy would be wrong and we bail with the same conflict
-  // bar already on screen.
-  const handlePutOnScreen = useCallback(async () => {
-    if (useBuilderStore.getState().isDirty) {
-      await handleSave();
-      if (useBuilderStore.getState().isDirty) return; // save didn't land — conflict/error banner is already showing
-    }
-    await putOnScreen({ id: template.id, name: useBuilderStore.getState().meta.name || template.name });
-  }, [handleSave, putOnScreen, template.id, template.name]);
-
   // C1 — the operator's response to the draft-recovery bar.
   //
   // 2026-12-12 (owner-reported) — restoring a draft is ONE undoable step
@@ -1040,6 +1020,26 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       setReloadingSaved(false);
     }
   }, [template.id, tRecovery]);
+
+  // E3 (CRUSH Wave E, 2026-07-03) — "Put on a screen" from inside the
+  // editor. The template ALWAYS has a real server id by the time
+  // BuilderShell mounts (both openInBuilder and the V2 builder route only
+  // ever hand it an already-created Template — see templates/page.tsx
+  // openInBuilder / builder/[id]/page.tsx), so the only gate needed is
+  // "does the server copy reflect what's on screen": if there are unsaved
+  // edits, run the exact same handleSave the Save button uses FIRST, then
+  // publish whatever the server now has. handleSave never throws (it
+  // catches internally and drives saveStatus/saveConflict), so success is
+  // read back via isDirty — save either cleared it (markClean) or it
+  // didn't (409 conflict / network error), in which case publishing a
+  // stale server copy would be wrong and we bail with the same conflict
+  // bar already on screen.
+  // 2026-12-14 — and the publish names the revision on the canvas; a design
+  // saved elsewhere is shown before it can be published (put-on-screen-from-editor.ts).
+  const tPutOnScreen = useTranslations('putOnScreen');
+  const handlePutOnScreen = useCallback(() => putOnScreenFromEditor({
+    template, save: () => handleSave(), reloadTheirs: () => handleReloadTheirs(), putOnScreen, t: tPutOnScreen,
+  }), [handleSave, handleReloadTheirs, putOnScreen, template, tPutOnScreen]);
 
   // C3 — restore one of the last 5 saved versions. The server snapshots
   // the CURRENT state first (never destructive — see the controller's
@@ -1760,7 +1760,9 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     // — anything they typed is in a draft copy that opens elsewhere).
     if (template.isSystem || previewMode) return;
     const warn = (e: BeforeUnloadEvent) => {
-      if (isDirty) {
+      // Read at the moment of leaving, not from this render: a save that lands
+      // just before a navigation ("Put on a screen") has not re-rendered yet.
+      if (useBuilderStore.getState().isDirty) {
         e.preventDefault();
         e.returnValue = '';
       }

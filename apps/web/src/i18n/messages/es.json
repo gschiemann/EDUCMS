@@ -10345,5 +10345,24 @@
     "reviewTitle": "Importada: revisa algunos enlaces",
     "unresolved": "{count, plural, one {# enlace de página de este archivo nombra una página que el archivo no tiene y se quitó} other {# enlaces de página de este archivo nombran una página que el archivo no tiene y se quitaron}}: {widgets}. Abre cada uno y elige la página otra vez en Al tocar → Ir a la página.",
     "unknownPage": "{count, plural, one {# widget nombra una página que el archivo no tiene y se colocó en la página de inicio} other {# widgets nombran una página que el archivo no tiene y se colocaron en la página de inicio}}: {widgets}."
+  },
+  "putOnScreen": {
+    "failedTitle": "No se pudo empezar a publicar",
+    "failedBody": "No pudimos crear una lista de reproducción con este diseño. Inténtelo de nuevo.",
+    "gotIt": "Entendido",
+    "changedTitle": "Este diseño se cambió en otro lugar",
+    "changedBody": "Alguien guardó una versión más reciente después de que usted lo abriera. No se publicó nada. Cargue la versión más reciente y revísela antes de ponerla en una pantalla.",
+    "loadNewer": "Cargar la versión más reciente",
+    "notNow": "Ahora no",
+    "loadedBody": "Revísela detrás de este mensaje. Póngala en una pantalla ahora, o cierre esto y pulse Poner en una pantalla cuando esté listo.",
+    "publishThis": "Poner esta versión en una pantalla",
+    "editedTitle": "Cambió el diseño mientras se publicaba",
+    "editedBody": "Esos cambios aún no están guardados. Guárdelos y continúe para elegir pantallas, o siga editando aquí. Nada se muestra en una pantalla hasta que elija pantallas.",
+    "saveAndContinue": "Guardar y continuar",
+    "keepEditing": "Seguir editando",
+    "galleryChangedBody": "Este diseño se cambió después de que se cargara esta página. No se publicó nada. Revise la versión actual y póngala en una pantalla desde allí.",
+    "showCurrent": "Mostrar la versión actual",
+    "loadedTitle": "La versión más reciente está en el lienzo",
+    "lookFirst": "Revisar primero"
   }
 }

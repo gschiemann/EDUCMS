@@ -133,7 +133,7 @@ import { isFeatureEnabled, FLAGS } from '@/lib/feature-flags';
 import { useUIStore } from '@/store/ui-store';
 import { useTenantCopy } from '@/hooks/use-tenant-copy';
 import { getAiTemplatePrompts } from '@cms/api-types';
-import { appAlert } from '@/components/ui/app-dialog';
+import { appAlert, appConfirm } from '@/components/ui/app-dialog';
 import { DateField } from '@/components/ui/date-field';
 import { getAiStatusSource, aiStatusPlanRequired, aiStatusAddonCents } from '@/components/ai/AiGenerateButton';
 import { AiPlanUpsellDialog, aiEntryAction } from '@/components/ai/AiPlanUpsellDialog';
@@ -1844,7 +1844,27 @@ export default function TemplatesPage() {
   // same handler (see usePutOnScreen above) from the in-editor toolbar too.
   // The AI generation flow itself no longer publishes-to-screen directly
   // (operators always tweak first, 2026-06-30).
-  const putOnScreen = putOnScreenShared;
+  //
+  // 2026-12-14 — the publish names the revision this row shows (its
+  // `updatedAt`). When the design was saved since (another tab, another
+  // operator), the API creates nothing; the row is refreshed and the operator
+  // is offered the CURRENT version to look at — publishing happens from that
+  // preview, with its revision. Neither answer here publishes.
+  const tPutOnScreen = useTranslations('putOnScreen');
+  const putOnScreen = useCallback(async (t: Template) => {
+    const outcome = await putOnScreenShared(t);
+    if (outcome.kind !== 'changed') return;
+    const refreshed = await refetchTemplates();
+    const fresh = ((refreshed.data as Template[] | undefined) ?? []).find((row) => row.id === t.id) ?? null;
+    const look = await appConfirm({
+      title: tPutOnScreen('changedTitle'),
+      message: tPutOnScreen('galleryChangedBody'),
+      tone: 'warn',
+      confirmLabel: tPutOnScreen('showCurrent'),
+      cancelLabel: tPutOnScreen('notNow'),
+    });
+    if (look && fresh) setPreviewTemplate(fresh);
+  }, [putOnScreenShared, refetchTemplates, tPutOnScreen]);
 
   // Phase 2 — persist ONE candidate as a real template WITHOUT discarding the
   // set (2026-06-30). The operator can save any/all of the 3; each saved board
