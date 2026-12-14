@@ -5,7 +5,10 @@ import { apiFetch } from '@/lib/api-client';
 
 /**
  * useCustomData — Phase 3 field-mapping. The shared live-feed hook for
- * the generic "Custom data" source (template meta.dataSource === 'CUSTOM').
+ * the generic "Custom data" source (the widget's own config.customSync;
+ * lib/live-data/template-live-data.ts). It asks the API with the signed-in
+ * editor's session, so it reads in the editor preview; a paired screen has no
+ * such session and the route refuses it — the picker says so.
  * Mirrors the Phase-2 usePosMenuItems pattern: poll a server endpoint,
  * keep the last-good result on error, return null before the first load
  * so the caller can fall back to its static config.
