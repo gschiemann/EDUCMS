@@ -1183,10 +1183,13 @@ export function usePlaylistDelivery(playlistId: string | null | undefined, opts?
   });
 }
 
-export function useCreatePlaylist() {
+export function useCreatePlaylist(opts: { suppressGlobalError?: boolean } = {}) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: { name: string; templateId?: string }) =>
+    // "Put on a screen" reports its own failures (and a changed design is a
+    // question for the operator, not an error toast).
+    meta: opts.suppressGlobalError ? { suppressGlobalError: true } : undefined,
+    mutationFn: (data: { name: string; templateId?: string; expectedTemplateUpdatedAt?: string }) =>
       apiFetch('/playlists', { method: 'POST', body: JSON.stringify(data) }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['playlists'] }),
   });

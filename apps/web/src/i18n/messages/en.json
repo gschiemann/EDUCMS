@@ -10443,5 +10443,24 @@
     "genericError": "The server did not accept it. Try again.",
     "wizardUncheckedTitle": "Not published yet",
     "wizardPartial": "Added to {added} of {total}. Not added: {names}."
+  },
+  "putOnScreen": {
+    "failedTitle": "Could not start publishing",
+    "failedBody": "We could not create a playlist from this design. Try again.",
+    "gotIt": "Got it",
+    "changedTitle": "This design was changed somewhere else",
+    "changedBody": "Someone saved a newer version after you opened it. Nothing was published. Load the newer version and look at it before you put it on a screen.",
+    "loadNewer": "Load the newer version",
+    "notNow": "Not now",
+    "loadedBody": "Look it over behind this message. Put it on a screen now, or close this and press Put on a screen when you are ready.",
+    "publishThis": "Put this version on a screen",
+    "editedTitle": "You changed the design while it was being published",
+    "editedBody": "Those changes are not saved yet. Save them and continue to choosing screens, or keep editing here. Nothing plays on a screen until you choose screens.",
+    "saveAndContinue": "Save and continue",
+    "keepEditing": "Keep editing",
+    "galleryChangedBody": "This design was changed after this page loaded. Nothing was published. Look at the current version, then put it on a screen from there.",
+    "showCurrent": "Show the current version",
+    "loadedTitle": "The newer version is on the canvas",
+    "lookFirst": "Look first"
   }
 }
