@@ -1065,6 +1065,13 @@ export type TemplateReplaceZonesInput = z.infer<typeof TemplateReplaceZonesSchem
 // exactly as on PUT /templates/:id (send `description: ''` to clear it).
 export const TemplateDocumentSchema = TemplateUpdateSchema.extend({
   zones: z.array(TemplateZoneBodySchema).max(500),
+  // 2026-12-14 (owner-reported defect) — "Save, then restore": the version
+  // about to be restored. This save's new version never pushes it out of the
+  // five kept; the oldest OTHER version leaves instead. Only a version of this
+  // template and tenant counts; anything else is ignored (ordinary retention).
+  // About the history, not the design: the API takes it out of the body
+  // before the settings write and the audit row. Omitted by every other save.
+  keepVersionId: BoundedText(64).nullish(),
 });
 export type TemplateDocumentInput = z.infer<typeof TemplateDocumentSchema>;
 

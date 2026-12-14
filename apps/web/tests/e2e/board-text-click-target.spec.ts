@@ -120,3 +120,136 @@ for (const { name, url, text, words, photo, photoOpens } of [
     }
   });
 }
+
+/**
+ * THE FIRST CLICK WAITS FOR ITS ROW (2026-12-14).
+ *
+ * The row that answers a board click is not always there when the click
+ * arrives. The board editor in the Properties panel is a chunk loaded on
+ * demand, and it lists a board's texts only after it has read the board's
+ * file; from another tab the panel has to mount first. The editor used to
+ * drop a click whose row was not rendered, and the builder replayed a click
+ * made from another tab once, 60 ms later, to a panel that had to be ready by
+ * then. On a local server that is usually enough, which is how this stayed
+ * hidden; on a real connection it is not, and the click did nothing.
+ *
+ * Here the editor's read of the board (not the board's own frame) is held
+ * until the test lets it go, so the click always arrives first.
+ */
+const SLOW_BOARD = '/templates/signage/bar/05-now-pouring.html';
+async function holdTheEditorsRead(page: Page) {
+  let open: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => { open = resolve; });
+  const held = { count: 0, release: () => open() };
+  await page.route((u) => u.pathname === SLOW_BOARD, async (route) => {
+    // The board's frame is a navigation; the editor's read is a fetch.
+    if (!route.request().isNavigationRequest()) { held.count++; await gate; }
+    await route.continue();
+  });
+  return held;
+}
+const scanning = (page: Page) => page.getByText('Scanning template…');
+const clickCentre = async (page: Page, box: { x: number; y: number; width: number; height: number }) =>
+  page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+
+test('a click made while the panel is still reading the board opens its row when the rows appear', async ({ page }) => {
+  test.setTimeout(120_000);
+  const held = await holdTheEditorsRead(page);
+  const frame = await openBoard(page, SLOW_BOARD);
+  const field = frame.locator('[data-field="hero.t1"]');
+  await expect(field).toHaveCSS('cursor', 'pointer', { timeout: 20_000 });
+  // A board-only design opens on Properties with its board selected: the
+  // editor is on screen, and still reading.
+  await expect(scanning(page)).toBeVisible({ timeout: 20_000 });
+  await clickCentre(page, (await field.boundingBox())!);
+  await expect(scanning(page)).toBeVisible();
+  expect(await editingRow(page)).toBeNull();
+  held.release();
+  await expect.poll(() => editingRow(page), { message: 'the click should open hero.t1 once the panel has its rows' }).toBe('hero.t1');
+  // The read was really held: a test that delayed nothing proves nothing.
+  expect(held.count, 'the editor never read the board through the held route').toBeGreaterThan(0);
+});
+
+test('a click made from another tab opens its row: the panel mounts, reads the board, then answers', async ({ page }) => {
+  test.setTimeout(120_000);
+  const held = await holdTheEditorsRead(page);
+  const frame = await openBoard(page, SLOW_BOARD);
+  const field = frame.locator('[data-field="hero.t1"]');
+  await expect(field).toHaveCSS('cursor', 'pointer', { timeout: 20_000 });
+  await page.getByRole('tab', { name: /^Widgets$/i }).click();
+  await expect(page.getByRole('tab', { name: /^Widgets$/i })).toHaveAttribute('aria-selected', 'true');
+  await expect(scanning(page)).toHaveCount(0);
+  const readsBefore = held.count;
+  await clickCentre(page, (await field.boundingBox())!);
+  // The click brought Properties back, and its editor has to read the board again.
+  await expect(page.getByRole('tab', { name: /^Properties$/i })).toHaveAttribute('aria-selected', 'true');
+  await expect(scanning(page)).toBeVisible({ timeout: 20_000 });
+  // Longer than the old replay waited.
+  await page.waitForTimeout(300);
+  expect(await editingRow(page)).toBeNull();
+  held.release();
+  await expect.poll(() => editingRow(page), { message: 'the click should open hero.t1 once the panel has its rows' }).toBe('hero.t1');
+  expect(held.count, 'the remounted editor never read the board through the held route').toBeGreaterThan(readsBefore);
+});
+
+test('a second click made while the first is still waiting is the one answered', async ({ page }) => {
+  test.setTimeout(120_000);
+  const held = await holdTheEditorsRead(page);
+  const frame = await openBoard(page, SLOW_BOARD);
+  const first = frame.locator('[data-field="hero.t1"]');
+  await expect(first).toHaveCSS('cursor', 'pointer', { timeout: 20_000 });
+  await expect(scanning(page)).toBeVisible({ timeout: 20_000 });
+  // Another text of the same board.
+  const second = frame.locator('[data-field="hero.lede"]');
+  await expect(second).toBeVisible();
+  await clickCentre(page, (await first.boundingBox())!);
+  await clickCentre(page, (await second.boundingBox())!);
+  expect(await editingRow(page)).toBeNull();
+  held.release();
+  await expect.poll(() => editingRow(page), { message: 'the later click should open hero.lede' }).toBe('hero.lede');
+  // And it stays there: the earlier click does not take the caret back.
+  await page.waitForTimeout(1200);
+  expect(await editingRow(page)).toBe('hero.lede');
+  expect(held.count).toBeGreaterThan(0);
+});
+
+test('with nothing selected, a click on a board text selects its board and opens the row', async ({ page }) => {
+  test.setTimeout(120_000);
+  const held = await holdTheEditorsRead(page);
+  const frame = await openBoard(page, SLOW_BOARD);
+  const field = frame.locator('[data-field="hero.t1"]');
+  await expect(field).toHaveCSS('cursor', 'pointer', { timeout: 20_000 });
+  await expect(scanning(page)).toBeVisible({ timeout: 20_000 });
+  // Properties stays open, on the design's own settings: no board editor.
+  await page.keyboard.press('Escape');
+  await expect(scanning(page)).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: /^Properties$/i })).toHaveAttribute('aria-selected', 'true');
+  const readsBefore = held.count;
+  await clickCentre(page, (await field.boundingBox())!);
+  await expect(scanning(page)).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(300);
+  expect(await editingRow(page)).toBeNull();
+  held.release();
+  await expect.poll(() => editingRow(page), { message: 'the click should open hero.t1 once the panel has its rows' }).toBe('hero.t1');
+  expect(held.count, 'the mounted editor never read the board through the held route').toBeGreaterThan(readsBefore);
+});
+
+test('a press elsewhere in the builder ends the wait: the late rows do not take the caret', async ({ page }) => {
+  test.setTimeout(120_000);
+  const held = await holdTheEditorsRead(page);
+  const frame = await openBoard(page, SLOW_BOARD);
+  const field = frame.locator('[data-field="hero.t1"]');
+  await expect(field).toHaveCSS('cursor', 'pointer', { timeout: 20_000 });
+  await expect(scanning(page)).toBeVisible({ timeout: 20_000 });
+  await clickCentre(page, (await field.boundingBox())!);
+  // The operator goes on to something else in the builder's own document —
+  // here the tab that is already open, which changes nothing by itself.
+  const tab = page.getByRole('tab', { name: /^Properties$/i });
+  await tab.click();
+  await expect(scanning(page)).toBeVisible();
+  held.release();
+  await expect(page.locator('[data-edit-field="hero.t1"]')).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(800);
+  expect(await editingRow(page), 'a click the operator had moved on from was answered late').toBeNull();
+  expect(held.count).toBeGreaterThan(0);
+});

@@ -57,3 +57,27 @@ it('adopting zones keeps an existing unsaved state unsaved, and re-homes them in
   st().undo();
   expect(st().zones[0].sceneId).toBe('home');
 });
+
+it('a real widget put on Home after the design was saved is unsaved work, and a save already on its way cannot call it saved', () => {
+  // Touch switched on, Save pressed while Home was still being made: the save
+  // carried the clock on every page; then the clock moved onto Home.
+  const clock = { ...placeholder, id: 'clock', name: 'Clock', widgetType: 'CLOCK' } as Zone;
+  st().init({ id: 'tpl3', isSystem: false, zones: [clock], meta: META as never, isTouchEnabled: true, scenes: [] });
+  expect(st().isDirty).toBe(false);
+  const sentAt = st().editRev; // the revision that save read
+  st().adoptZonesIntoPage(['clock'], 'home');
+  expect(st().zones[0].sceneId).toBe('home');
+  expect(st().isDirty).toBe(true);
+  st().markClean(sentAt); // that save lands
+  expect(st().isDirty).toBe(true);
+  expect(st().past).toHaveLength(0); // still not an undo step
+});
+
+it('adopting a widget that is already on that page changes nothing', () => {
+  const clock = { ...placeholder, id: 'clock', name: 'Clock', widgetType: 'CLOCK', sceneId: 'home' } as Zone;
+  st().init({ id: 'tpl4', isSystem: false, zones: [clock], meta: META as never, isTouchEnabled: true, scenes: [] });
+  const rev = st().editRev;
+  st().adoptZonesIntoPage(['clock'], 'home');
+  expect(st().isDirty).toBe(false);
+  expect(st().editRev).toBe(rev);
+});

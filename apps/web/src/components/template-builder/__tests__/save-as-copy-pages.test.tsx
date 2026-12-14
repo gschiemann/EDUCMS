@@ -75,6 +75,7 @@ function kiosk(): Template {
     updatedAt: '2026-12-11T00:00:00.000Z',
   } as unknown as Template;
 }
+const COPY_MADE = '2026-12-11T00:00:01.000Z';
 const flush = async () => { for (let i = 0; i < 12; i++) await act(async () => { await Promise.resolve(); }); };
 
 describe('Save as copy of a multi-page board', () => {
@@ -86,11 +87,13 @@ describe('Save as copy of a multi-page board', () => {
     deleteMutate.mockReset().mockResolvedValue({});
     routerPush.mockReset();
     zonesMutate.mockReset().mockResolvedValue({});
-    createMutate.mockReset().mockResolvedValue({ id: 'copy' });
+    // As the API answers a create: the copy, with its revision (created = updated).
+    createMutate.mockReset().mockResolvedValue({ id: 'copy', createdAt: COPY_MADE, updatedAt: COPY_MADE });
     made = [];
     defaults = [];
     apiFetch.mockReset().mockImplementation(async (url: string, init?: { method?: string; body?: string }) => {
       if (url === '/templates/copy/scenes' && !init?.method) return []; // POST /templates wrote no page
+      if (url === '/templates/copy' && !init?.method) return { id: 'copy', createdAt: COPY_MADE, updatedAt: COPY_MADE, scenes: made }; // the copy as it is now
       if (url === '/templates/copy/scenes' && init?.method === 'POST') {
         const { name } = JSON.parse(init.body || '{}');
         const s = { id: `new-${name.toLowerCase()}`, name };
