@@ -9848,7 +9848,13 @@
     "zoneInvalid": "A widget has an invalid size or position. Move or resize it, then try again.",
     "starterReadOnly": "Starter templates can't be changed in place. Save your own copy to keep your edits.",
     "retry": "Try again",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "copyChangedTitle": "This copy was changed somewhere else",
+    "copyChangedMessage": "The copy “{name}” was changed somewhere else after this copy was started — in another tab or by someone else — and the work in this tab is not in it. Nothing from this tab has been written over it. What would you like to do?",
+    "copyChangedSeparate": "Save my work as a separate copy",
+    "copyChangedReplace": "Replace that copy with my work",
+    "copyChangedKeep": "Keep editing",
+    "copyMissingPagesChanged": "The copy could not get {count, plural, one {the page} other {# pages}} {pages}. The copy “{name}” was changed somewhere else meanwhile, so it was left exactly as it is. Your work is still open here."
   },
   "builderRecovery": {
     "ageJustNow": "a moment ago",

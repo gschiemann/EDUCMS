@@ -9848,7 +9848,13 @@
     "zoneInvalid": "有一个小组件的大小或位置无效。请移动或调整其大小，然后重试。",
     "starterReadOnly": "入门模板无法直接更改。请保存您自己的副本以保留编辑。",
     "retry": "重试",
-    "dismiss": "关闭"
+    "dismiss": "关闭",
+    "copyChangedTitle": "此副本已在别处被更改",
+    "copyChangedMessage": "开始此副本后，副本“{name}”已在别处被更改（在另一个标签页中或由其他人更改），此标签页中的内容不在其中。此标签页没有覆盖它的任何内容。你想怎么做？",
+    "copyChangedSeparate": "将我的内容另存为一个新副本",
+    "copyChangedReplace": "用我的内容替换那个副本",
+    "copyChangedKeep": "继续编辑",
+    "copyMissingPagesChanged": "副本未能获得{count, plural, one {页面} other {# 个页面}} {pages}。在此期间，副本“{name}”已在别处被更改，因此保持原样未动。你的内容仍在此处打开。"
   },
   "builderRecovery": {
     "ageJustNow": "刚才",

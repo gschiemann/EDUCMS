@@ -130,13 +130,15 @@ async function saveToMyTemplates() {
   await act(async () => { fireEvent.keyDown(window, { key: 's', metaKey: true }); });
 }
 
+const COPY_CREATED = { id: 'copy', createdAt: '2026-12-13T00:00:01.000Z', updatedAt: '2026-12-13T00:00:01.000Z' };
 beforeEach(() => {
   try { window.localStorage.clear(); } catch { /* not available */ }
   metaMutate.mockReset().mockResolvedValue({ updatedAt: '2026-12-13T00:00:04.000Z' });
   designQueue = [];
   zonesMutate.mockReset().mockImplementation(designWrite);
   documentMutate.mockReset().mockImplementation(designWrite);
-  createMutate.mockReset().mockResolvedValue({ id: 'copy' });
+  // As the API answers a create: the copy, with its revision (created = updated).
+  createMutate.mockReset().mockResolvedValue(COPY_CREATED);
   deleteMutate.mockReset().mockResolvedValue({});
   routerPush.mockReset();
   apiFetch.mockReset().mockImplementation(async (url: string, init?: { method?: string; body?: string }) => {
@@ -159,7 +161,7 @@ describe('Save as copy keeps the edits made while it was saving', () => {
     expect(createMutate).toHaveBeenCalledTimes(1);
 
     edit('note', 'Saturday'); // typed while the copy request is still open
-    await act(async () => { create.resolve({ id: 'copy' }); });
+    await act(async () => { create.resolve(COPY_CREATED); });
     await flush();
 
     expect(contents(lastDesign())).toEqual(['Welcome', 'Saturday']);
@@ -194,7 +196,7 @@ describe('Save as copy keeps the edits made while it was saving', () => {
     await flush();
 
     act(() => { st().setMeta({ description: 'North door' }); });
-    await act(async () => { create.resolve({ id: 'copy' }); });
+    await act(async () => { create.resolve(COPY_CREATED); });
     await flush();
 
     expect(lastDesign()?.description).toBe('North door');
@@ -209,7 +211,7 @@ describe('Save as copy keeps the edits made while it was saving', () => {
     expect(createMutate).toHaveBeenCalledTimes(1);
 
     edit('note', 'Saturday');
-    await act(async () => { create.resolve({ id: 'copy' }); });
+    await act(async () => { create.resolve(COPY_CREATED); });
     await flush();
 
     expect(contents(lastDesign())).toEqual(['Welcome', 'Saturday']);
