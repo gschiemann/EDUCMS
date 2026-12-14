@@ -5,7 +5,7 @@
 //
 // Two parts per board, both replaced in place on every run:
 //   <script>/*EDUCMS-TEXT-FIRST-PAINT-V1*/…</script>   right after <meta charset>, ahead of every other script
-//   <script>/*EDUCMS-TEXT-FIRST-PAINT-PLACE*/…</script> right after the board's markup, before its first body script
+//   <script>/*EDUCMS-TEXT-FIRST-PAINT-PLACE*/…</script> right after the board's first body script (a fallback call)
 //
 //   node apps/web/scripts/inject-text-first-paint.cjs           # write
 //   node apps/web/scripts/inject-text-first-paint.cjs --check   # exit 1 when a board is not current
@@ -42,16 +42,20 @@ function inject(file) {
   const clean = before.replace(OLD, '');
   if (clean.split(CHARSET).length !== 2) throw new Error(`${path.relative(root, file)}: expected exactly one ${CHARSET}`);
   if (clean.split(CAROUSEL_TAG).length !== 2) throw new Error(`${path.relative(root, file)}: expected exactly one ${CAROUSEL_TAG}`);
-  // Placement goes after the board's markup and before its first body script:
-  // the whole stage exists there, and nothing the parser runs sits between the
-  // last text and the placement. Refuse a board with markup after that point.
+  // The inline placement call goes right after the board's first body
+  // script (the one that sizes, themes and fits the stage) — the fallback for
+  // the observer in the <head> part, which places at the checkpoint after
+  // that same script. Refuse a board with markup after the first body
+  // script: placement there would miss it.
   const body = clean.search(/<body[\s>]/i);
   const firstScript = clean.indexOf('<script', body);
   if (body < 0 || firstScript < 0) throw new Error(`${path.relative(root, file)}: no <body> script`);
   const afterScripts = clean.slice(firstScript).replace(/<script[\s\S]*?<\/script>/g, '').replace(/<\/body>[\s\S]*$/i, '').trim();
   if (afterScripts) throw new Error(`${path.relative(root, file)}: markup after the first body script — placement there would miss it`);
+  const firstEnd = clean.indexOf('</script>', firstScript) + '</script>'.length;
+  if (!/--stage-scale/.test(clean.slice(firstScript, firstEnd))) throw new Error(`${path.relative(root, file)}: the first body script does not size the stage (--stage-scale)`);
   // Function replacers: the inlined code contains `$&`, which a string replacement would expand.
-  const withPlace = clean.slice(0, firstScript) + place + clean.slice(firstScript);
+  const withPlace = clean.slice(0, firstEnd) + place + clean.slice(firstEnd);
   const after = withPlace.replace(CHARSET, () => CHARSET + head);
   if (after === before) return;
   if (check) { stale.push(path.relative(root, file)); return; }

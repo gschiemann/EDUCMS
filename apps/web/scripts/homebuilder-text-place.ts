@@ -96,7 +96,40 @@ export function placeText(el: HTMLElement, x: number, y: number): void {
     placed.__educmsTextAuthored = { value, priority, base: computedBase(el) };
   }
   const original = placed.__educmsTextAuthored;
-  if (x || y) el.style.setProperty("transform", "translate(" + x + "px," + y + "px) " + original.base, "important");
+  if (x || y) {
+    el.style.setProperty("transform", "translate(" + x + "px," + y + "px) " + original.base, "important");
+    keepMoveOverOwnAnimations(el);
+  }
   else if (original.value) el.style.setProperty("transform", original.value, original.priority);
   else el.style.removeProperty("transform");
+}
+
+/**
+ * An important inline transform outranks a CSS animation of `transform` in
+ * the cascade, and Chromium shows it so; WebKit lets the animation win while
+ * it runs. A moved text with its own reveal animation (the photo boards'
+ * `reveal`, 1.8 s, which slides a text up 18 px while it fades in) was then
+ * drawn at its original place in WebKit until the animation ended, and
+ * jumped. So `transform` is taken out of the element's own animations: what
+ * Chromium shows already — the fade stays, the move holds. Needs Web
+ * Animations (Safari 13.1+, Chromium 84+); without it nothing changes, which
+ * is right on Chromium 83, where the cascade already holds.
+ */
+function keepMoveOverOwnAnimations(el: HTMLElement): void {
+  if (typeof el.getAnimations !== "function") return;
+  try {
+    el.getAnimations().forEach(animation => {
+      const effect = animation.effect as KeyframeEffect | null;
+      if (!effect || typeof effect.getKeyframes !== "function" || typeof effect.setKeyframes !== "function") return;
+      const frames = effect.getKeyframes();
+      if (!frames.some(frame => "transform" in frame)) return;
+      effect.setKeyframes(frames.map(frame => {
+        const kept: Record<string, unknown> = {};
+        Object.keys(frame).forEach(key => { if (key !== "transform" && key !== "computedOffset") kept[key] = frame[key]; });
+        return kept as Keyframe;
+      }));
+    });
+  } catch {
+    /* an engine that refuses: the old behaviour */
+  }
 }
