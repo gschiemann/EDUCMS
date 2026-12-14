@@ -117,6 +117,17 @@ export function newSessionId(): string {
   }
 }
 
+/**
+ * The id a design's drafts are kept under. A starter (system template) has
+ * ONE id for every account on every tenant, so a draft of a starter also names
+ * the person who made it: another person signed in on the same browser is
+ * never offered it. A design of the tenant's own keeps its id as it is.
+ */
+export function draftsIdFor(templateId: string, opts: { isSystem: boolean; userId: string | null | undefined }): string {
+  if (!opts.isSystem) return templateId;
+  return `${templateId}~user-${opts.userId || 'unknown'}`;
+}
+
 export const sessionDraftKey = (templateId: string, sessionId: string) =>
   `${KEY_PREFIX}${templateId}${SEP}${sessionId}`;
 

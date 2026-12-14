@@ -88,7 +88,9 @@ import {
   newSessionId, writeSessionDraft, writeKeptCopy, clearSessionDraft, offerableDrafts, readDraftByKey,
   removeDraftByKey, pruneDrafts, markDraftPassedOver, restampSessionDraft, createTabPresence, saveBaselineFor, type SessionDraft, type DraftOffer, type TabPresence,
   draftStanding, type StoredDraft, type DraftStoreProblem,
+  draftsIdFor,
 } from './draft-sessions';
+import { useAppStore } from '@/lib/store';
 // 2026-12-14 — a copy kept on this device is verified before anything is
 // replaced, a failed autosave is said, and everything kept is listable.
 import { askWhenCopyFails } from './recovery-copy';
@@ -287,6 +289,10 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // dismissed; `kept` = unsaved edits were kept in a copy on this device.
   const [restorePagesNotice, setRestorePagesNotice] = useState<{ kept: boolean } | null>(null);
   const draftsTemplateIdRef = useRef<string | null>(null);
+  // Where this design's drafts are kept on this device: its id, and for a
+  // starter (one id for every account) also the person signed in.
+  const draftUserId = useAppStore((s) => s.user?.id ?? null);
+  const draftsId = draftsIdFor(template.id, { isSystem: !!template.isSystem, userId: draftUserId });
   // The same template open in another tab of this browser (BroadcastChannel).
   const [otherTabs, setOtherTabs] = useState(0);
   // The writing sessions behind that count: the "Kept on this device" list
@@ -481,8 +487,9 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // object identity change, which can happen from React Query refetches
   // that don't actually change which template is open) so re-fetching
   // the same template mid-session doesn't re-pop a bar the operator
-  // already dismissed. Skipped for system presets — those never Save
-  // in place, so "restore your edits" would dangle with no Save target.
+  // already dismissed. A starter (system template) is included: its edits
+  // are unsaved work until "Save to my templates" has made the copy, and a
+  // restored draft is saved the same way (as the operator's own copy).
   //
   // 2026-12-12 (owner-reported) — what is offered is decided against the saved
   // copy the draft was BASED on, not only two clocks, and a draft another open
@@ -495,15 +502,14 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     // new writing session: otherwise the draft left on the FIRST template
     // would count as this session's own when it is reopened, and never be
     // offered back.
-    if (draftsTemplateIdRef.current !== null && draftsTemplateIdRef.current !== template.id) sessionIdRef.current = newSessionId();
-    draftsTemplateIdRef.current = template.id;
-    if (template.isSystem) return;
+    if (draftsTemplateIdRef.current !== null && draftsTemplateIdRef.current !== draftsId) sessionIdRef.current = newSessionId();
+    draftsTemplateIdRef.current = draftsId;
     const sessionId = sessionIdRef.current;
     pruneDrafts();
     const refresh = (live: string[]) => {
       const serverUpdatedAt = useBuilderStore.getState().serverUpdatedAt ?? template.updatedAt ?? null;
       setDraftOffers((prev) => {
-        const next = offerableDrafts(template.id, serverUpdatedAt, { ownSessionId: sessionId, liveSessionIds: live });
+        const next = offerableDrafts(draftsId, serverUpdatedAt, { ownSessionId: sessionId, liveSessionIds: live });
         // Once shown, an offer only ever goes away (answered, or its tab turned
         // out to be alive): nothing new appears under the operator's pointer.
         return prev === INITIAL_OFFERS ? next : prev.filter((o) => next.some((n) => n.key === o.key));
@@ -511,7 +517,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     };
     offersRevRef.current = useBuilderStore.getState().editRev;
     setDraftOffers(INITIAL_OFFERS);
-    const presence = createTabPresence(template.id, sessionId, {
+    const presence = createTabPresence(draftsId, sessionId, {
       change: (others) => { setOtherTabs(others.length); setLiveElsewhere(new Set(others)); refresh(others); },
       savedElsewhere: () => setSavedElsewhere(true),
     });
@@ -531,7 +537,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       setSavedElsewhere(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [template.id]);
+  }, [template.id, draftsId]);
 
   // C1 — the autosave scheduler: a debounced (~3s idle) + max-interval
   // (~30s under continuous activity) local-only mirror of the dirty
@@ -543,7 +549,8 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // when the open template changes; disposed on unmount/template swap
   // so no stale timer outlives the builder session.
   useEffect(() => {
-    if (template.isSystem) return; // nothing to autosave into — system presets have no Save target
+    // A starter is mirrored too: until its copy exists on the server with the
+    // edits in it, this device is the only place they are kept.
     const scheduler = createAutosaveScheduler((): SessionDraft | null => {
       const s = useBuilderStore.getState();
       // 2026-12-02 — nothing unsaved, nothing to keep. A write armed by an
@@ -555,7 +562,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // part of the draft, so a reload or a crash offers it back.
       const typing = s.textInProgress?.zoneId && s.textInProgress.config ? s.textInProgress : null;
       return {
-        templateId: s.templateId,
+        templateId: draftsId,
         savedAt: Date.now(),
         zones: typing ? s.zones.map((z) => (z.id === typing.zoneId ? { ...z, defaultConfig: typing.config as Record<string, unknown> } : z)) : s.zones,
         meta: s.meta,
@@ -584,7 +591,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // Typing that was cancelled (Escape) and was the only unsaved thing:
       // its draft goes too, so a reopen does not offer text that was undone.
       if (prev.textInProgress && !state.textInProgress && prev.isDirty && !state.isDirty) {
-        clearSessionDraft(template.id, sessionIdRef.current);
+        clearSessionDraft(draftsId, sessionIdRef.current);
       }
       // Nothing unsaved any more (saved, or the last change undone): nothing
       // is waiting to be backed up.
@@ -610,7 +617,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       scheduler.dispose();
       setBackupProblem(null);
     };
-  }, [template.id, template.isSystem]);
+  }, [template.id, draftsId]);
 
   // 2026-12-13 (owner-reported bug) — the edits made while a copy was being
   // opened go onto the copy as UNSAVED work: dirty (the next Save writes them,
@@ -843,7 +850,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           // is not a conflict with ourselves (owner-reported), and this
           // session's draft sits on it (a reopen offers it as unsaved work).
           setServerUpdatedAt(settingsAt);
-          restampSessionDraft(template.id, sessionIdRef.current, settingsAt);
+          restampSessionDraft(draftsId, sessionIdRef.current, settingsAt);
         }
         // Guarded with the revision the settings write returned: it cannot
         // self-409, and another tab's write landing in between is a 409
@@ -877,7 +884,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // "recover" back into. (Not while newer edits exist — see editsDuringSave.)
       // 2026-12-12 (owner-reported) — only THIS session's draft: another tab's
       // unsaved work on the same template is not this save's to delete.
-      if (!editsDuringSave) clearSessionDraft(template.id, sessionIdRef.current);
+      if (!editsDuringSave) clearSessionDraft(draftsId, sessionIdRef.current);
       // A recovery offer still on screen was made against the copy this save
       // just replaced: it is withdrawn (its Restore would put older work over
       // the save). What a version restore kept stays until it is answered.
@@ -918,7 +925,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       const again = saveRequestedRef.current;
       if (again) { saveRequestedRef.current = null; void handleSaveRef.current?.(again); }
     }
-  }, [template.id, updateTemplate, updateZonesApi, saveDocumentApi, markClean, onSaved, setServerUpdatedAt, saveErrorText]);
+  }, [template.id, draftsId, updateTemplate, updateZonesApi, saveDocumentApi, markClean, onSaved, setServerUpdatedAt, saveErrorText]);
 
   // E3 (CRUSH Wave E, 2026-07-03) — "Put on a screen" from inside the
   // editor. The template ALWAYS has a real server id by the time
@@ -1003,7 +1010,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     let keptCurrent: StoredDraft | null = null;
     if (current.isDirty) {
       const copy = writeKeptCopy({
-        templateId: template.id, savedAt: Date.now(), zones: current.zones, meta: current.meta,
+        templateId: draftsId, savedAt: Date.now(), zones: current.zones, meta: current.meta,
         isTouchEnabled: current.isTouchEnabled, idleResetMs: current.idleResetMs,
         sessionId: sessionIdRef.current, baseUpdatedAt: current.serverUpdatedAt, replacedBy: 'draft',
         pages: draftPages(current.scenes),
@@ -1025,7 +1032,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     // session's key FIRST, then the old entry goes — never a moment with neither.
     const now = useBuilderStore.getState();
     const adopted = writeSessionDraft({
-      templateId: template.id,
+      templateId: draftsId,
       savedAt: Date.now(),
       zones: now.zones,
       meta: now.meta,
@@ -1039,7 +1046,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     offersRevRef.current = now.editRev;
     const keptOffer = keptCurrent ? { ...keptCurrent, standing: draftStanding(keptCurrent.draft, before.serverUpdatedAt) } : null;
     setDraftOffers((prev) => [...(keptOffer ? [keptOffer] : []), ...prev.filter((o) => o.key !== offer.key)]);
-  }, [template.id, tRecovery]);
+  }, [template.id, draftsId, tRecovery]);
 
   const handleDiscardDraft = useCallback((offer: DraftOffer) => {
     removeDraftByKey(offer.key);
@@ -1066,7 +1073,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // How many entries this device keeps for the design (a key count): shown on
   // the bar's "Show everything" and in History. Re-counted when either opens
   // and when the offers change.
-  const keptCount = useKeptCount(template.id, draftOffers, historyOpen, keptListOpen);
+  const keptCount = useKeptCount(draftsId, draftOffers, historyOpen, keptListOpen);
 
   // C2 — "Reload theirs": pull the current server row and adopt it,
   // replacing the operator's local edits (they explicitly chose this over
@@ -1114,7 +1121,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       let discarded = !!opts?.discard;
       if (!opts?.discard && store.isDirty) {
         const copy = writeKeptCopy({
-          templateId: template.id, savedAt: Date.now(), zones: store.zones, meta: store.meta,
+          templateId: draftsId, savedAt: Date.now(), zones: store.zones, meta: store.meta,
           isTouchEnabled: store.isTouchEnabled, idleResetMs: store.idleResetMs,
           sessionId: sessionIdRef.current, baseUpdatedAt: store.serverUpdatedAt, replacedBy: 'saved-copy',
           pages: draftPages(store.scenes),
@@ -1144,7 +1151,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         isTouchEnabled: !!(fresh as any).isTouchEnabled,
         idleResetMs: (fresh as any).idleResetMs ?? undefined,
       }, { clean: true, serverUpdatedAt: fresh.updatedAt ?? null, undoBaseline: store.serverUpdatedAt, ...(Array.isArray(fresh.scenes) ? { scenes: fresh.scenes } : {}) });
-      if (kept || discarded || !store.isDirty) clearSessionDraft(template.id, sessionIdRef.current);
+      if (kept || discarded || !store.isDirty) clearSessionDraft(draftsId, sessionIdRef.current);
       offersRevRef.current = useBuilderStore.getState().editRev;
       if (kept) setDraftOffers((prev) => [{ ...kept, standing: 'diverged' as const }, ...prev]);
       setSaveConflict(null);
@@ -1155,7 +1162,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       reloadingSavedRef.current = false;
       setReloadingSaved(false);
     }
-  }, [template.id, tRecovery]);
+  }, [template.id, draftsId, tRecovery]);
 
   // C3 — restore one of the last 5 saved versions. The server snapshots
   // the CURRENT state first (never destructive — see the controller's
@@ -1220,7 +1227,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     let discarded = false;
     if (before.isDirty) {
       const copy = writeKeptCopy({
-        templateId: template.id,
+        templateId: draftsId,
         savedAt: Date.now(),
         zones: before.zones,
         meta: before.meta,
@@ -1270,7 +1277,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       let keptNow = kept;
       if (store.isDirty && !discarded) {
         const again = writeKeptCopy({
-          templateId: template.id, savedAt: kept?.draft.savedAt ?? Date.now(), zones: store.zones, meta: store.meta,
+          templateId: draftsId, savedAt: kept?.draft.savedAt ?? Date.now(), zones: store.zones, meta: store.meta,
           isTouchEnabled: store.isTouchEnabled, idleResetMs: store.idleResetMs, sessionId: sessionIdRef.current,
           baseUpdatedAt: opts?.overwrite ? before.serverUpdatedAt : (fresh.updatedAt ?? before.serverUpdatedAt),
           pages: draftPages(store.scenes),
@@ -1312,7 +1319,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // The restore IS a save server-side, and the canvas now equals it: this
       // session's autosave draft is of a state that is no longer on screen.
       // The copy kept above holds it, and is offered back right here.
-      if (keptNow || discarded || !store.isDirty) clearSessionDraft(template.id, sessionIdRef.current);
+      if (keptNow || discarded || !store.isDirty) clearSessionDraft(draftsId, sessionIdRef.current);
       offersRevRef.current = useBuilderStore.getState().editRev;
       // 2026-12-14 (found by the seeded lost-work hunt) — a restore from
       // History is not an answer to the recovery offers on the bar. Every one
@@ -1340,7 +1347,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       if (kept) {
         const now = useBuilderStore.getState();
         const back = writeSessionDraft({
-          templateId: template.id, savedAt: Date.now(), zones: now.zones, meta: now.meta,
+          templateId: draftsId, savedAt: Date.now(), zones: now.zones, meta: now.meta,
           isTouchEnabled: now.isTouchEnabled, idleResetMs: now.idleResetMs,
           sessionId: sessionIdRef.current, baseUpdatedAt: now.serverUpdatedAt, pages: draftPages(now.scenes),
         });
@@ -1409,7 +1416,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     } finally {
       setRestoringVersionId(null);
     }
-  }, [template.id, restoreVersion, onSaved, saveErrorText, tRecovery, handleSave, tPagesCopy, routeParams, router, versionsQuery]);
+  }, [template.id, draftsId, restoreVersion, onSaved, saveErrorText, tRecovery, handleSave, tPagesCopy, routeParams, router, versionsQuery]);
 
   // C2 — "Overwrite": the operator has seen the conflict and explicitly
   // chooses to blind-write their version anyway. Retries handleSave
@@ -1730,6 +1737,14 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       }
       setSaveStatus('saved');
       setLastSavedAt(Date.now());
+      // A starter's edits were kept on this device as unsaved work until a
+      // copy held them. The copy now holds every edit up to the last write;
+      // only then does the starter's draft go. Edits that landed after it
+      // still go over as unsaved work (copyHandoff), and the starter's draft
+      // stays until the copy has them too.
+      if (template.isSystem && writtenRev !== null && designStillOpen(design) && useBuilderStore.getState().editRev === writtenRev) {
+        clearSessionDraft(draftsId, sessionIdRef.current);
+      }
       // Done: the next "Save as copy" is a new operation and a new template.
       unfinishedCopyRef.current = null;
       lastSaveOpRef.current = { kind: 'save' };
@@ -1775,7 +1790,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     unfinishedCopyRef.current = next;
     lastSaveOpRef.current = next;
     return handleSaveAsRef.current?.(next.name, next);
-  }, [template.id, createTemplate, updateTemplate, updateZonesApi, saveDocumentApi, deleteTemplateApi, router, routeParams, saveErrorText, tPagesCopy, tSave]);
+  }, [template.id, template.isSystem, draftsId, createTemplate, updateTemplate, updateZonesApi, saveDocumentApi, deleteTemplateApi, router, routeParams, saveErrorText, tPagesCopy, tSave]);
   useEffect(() => { handleSaveAsRef.current = handleSaveAs; }, [handleSaveAs]);
 
   // Starter/system templates can't be overwritten — editing them forks the
@@ -1809,12 +1824,9 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // (Keeping the constant + scaffolding in case we add a per-template opt-in later.)
 
   const handleBack = useCallback(async () => {
-    // System presets open in draft mode — nothing is persisted to the
-    // preset itself, so "unsaved changes" is misleading (there's
-    // nothing to save, only Save-as-copy). Skip the prompt for system
-    // presets so Back exits silently. For custom templates, the prompt
-    // still protects real in-progress edits.
-    if (template.isSystem) { onBack(); return; }
+    // A starter's edits are unsaved work like any other until "Save to my
+    // templates" has made the copy: Back asks for them too (it used to leave
+    // a starter silently, and a failed copy's edits went with it).
     if (isDirty) {
       const ok = await appConfirm({
         title: 'Unsaved changes',
@@ -1835,17 +1847,17 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       markClean();
       // They chose to leave without saving: do not offer those same edits
       // back as a "crash recovery" the next time this template opens.
-      clearSessionDraft(template.id, sessionIdRef.current);
+      clearSessionDraft(draftsId, sessionIdRef.current);
     }
     onBack();
-  }, [isDirty, onBack, template.isSystem, template.id, markClean]);
+  }, [isDirty, onBack, draftsId, markClean]);
 
   // 2026-12-02 — "Discard" means "throw away what I have not saved". It used
   // to DELETE THE TEMPLATE (even one playing on a screen) from a red button
   // beside Save. Deleting a template is the gallery card's own action, where
   // it says which playlists and screens use it.
   const handleDiscard = useCallback(async () => {
-    if (template.isSystem) { onBack(); return; }
+    // A starter too: "Discard" puts the starter back as it is published.
     if (!useBuilderStore.getState().isDirty) return;
     const ok = await appConfirm({
       title: tTouch('discardTitle'),
@@ -1856,7 +1868,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     });
     if (!ok) return;
     await handleReloadTheirs({ discard: true });
-  }, [template.isSystem, onBack, tTouch, handleReloadTheirs]);
+  }, [tTouch, handleReloadTheirs]);
 
   // Paste the zone clipboard onto the canvas (+3/+3 offset, one undo
   // step). Shared by the ⌘V keyboard shortcut AND the A6 right-click
@@ -2092,26 +2104,25 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     // with our themed AppDialog. Every OTHER confirm/alert in the app
     // uses appConfirm/appAlert; this one's the documented exception.
     //
-    // Auto-save is disabled, so this prompt protects any explicit-save
-    // work when the operator refreshes or closes the tab. To keep the
-    // surface area tight we ALSO skip when previewMode is on (no edits
-    // are happening) and when isSystem (system presets aren't editable
-    // — anything they typed is in a draft copy that opens elsewhere).
-    if (template.isSystem || previewMode) return;
+    // It depends on unsaved work ALONE. It used to be skipped while Preview
+    // was showing ("no edits happen there") — but edits made before Preview
+    // are still unsaved — and for a starter (system template), whose edits
+    // are unsaved until "Save to my templates" has made the copy: a refresh
+    // after a failed copy lost them without a word.
     const warn = (e: BeforeUnloadEvent) => {
-      if (isDirty) {
+      if (useBuilderStore.getState().isDirty) {
         e.preventDefault();
         e.returnValue = '';
       }
     };
     window.addEventListener('beforeunload', warn);
     // Same answer for the unsaved-work registry (StaleBundleWatcher).
-    const unregister = registerUnsavedWork(() => isDirty);
+    const unregister = registerUnsavedWork(() => useBuilderStore.getState().isDirty);
     return () => {
       window.removeEventListener('beforeunload', warn);
       unregister();
     };
-  }, [isDirty, template.isSystem, previewMode]);
+  }, []);
 
   // 2026-10-12 (owner) — Scenes are "Pages", and they only exist for an
   // interactive (touch) template: the Pages tab and the page strip under the
@@ -2338,7 +2349,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         onSave={handleSave}
         onSaveAs={() => handleSaveAs()}
         onCustomize={handleCustomize}
-        onDiscard={template.isSystem ? undefined : handleDiscard}
+        onDiscard={handleDiscard}
         onPreview={() => setPreviewOpen(true)}
         saveStatus={saveStatus}
         saveError={saveError}
@@ -2354,7 +2365,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
 
       {/* The same template open in another tab of this browser: said once,
           plainly, before two tabs save over each other. */}
-      {otherTabs > 0 && !otherTabNoticeDismissed && !template.isSystem && (
+      {otherTabs > 0 && !otherTabNoticeDismissed && (
         <div data-testid="other-tab-notice" role="status" className="shrink-0 flex items-center gap-3 px-4 py-2 bg-amber-50 border-b border-amber-200">
           <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" aria-hidden />
           <p className="text-xs font-medium text-amber-900 flex-1 min-w-0">
@@ -2396,8 +2407,13 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       {/* 2026-12-14 — the autosave could not store the unsaved changes on this
           device: said while it matters, until a later autosave lands or the
           design is saved. */}
-      {backupProblem && !template.isSystem && (
-        <BackupFailedNotice reason={backupProblem} onSave={() => void handleSave()} onSaveAs={() => void handleSaveAs()} />
+      {backupProblem && (
+        <BackupFailedNotice
+          reason={backupProblem}
+          // A starter has no in-place Save: its Save is "Save to my templates".
+          onSave={() => void (template.isSystem ? handleCustomize() : handleSave())}
+          onSaveAs={() => void handleSaveAs()}
+        />
       )}
 
       {draftOffers.length > 0 && (
@@ -2450,7 +2466,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
 
       {keptListOpen && (
         <KeptOnDeviceDialog
-          templateId={template.id}
+          templateId={draftsId}
           serverUpdatedAt={savedCopyAt ?? template.updatedAt ?? null}
           isOwnSession={(id) => id === sessionIdRef.current}
           liveElsewhere={liveElsewhere}

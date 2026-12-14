@@ -270,8 +270,18 @@ merge (see Deploy Reliability).
         (`visibilitychange`: a phone sends no `pagehide`). Every copy on the
         device is reachable from "Kept on this device" (`KeptOnDevice.tsx`),
         and a row that belongs to another open tab of the same design has no
-        buttons
-        (`apps/web/src/components/template-builder/__tests__/recovery-storage-failures.test.ts`,
+        buttons. A starter (system template) is no exception: its edits are
+        unsaved work from the first one until "Save to my templates" has made
+        a copy holding them — drafted, prompted on refresh and close, asked
+        on Back, offered back on reopen; a failed copy changes none of that
+        and the starter itself is never written. A starter's id is the same
+        for every account, so its drafts are kept under the starter AND the
+        person signed in (`draft-sessions.ts` `draftsIdFor`). The page-leave
+        prompt depends on unsaved work alone — never on Preview, never on the
+        kind of template
+        (`apps/web/src/components/template-builder/__tests__/starter-unsaved-work.test.tsx`,
+        `apps/web/tests/e2e/builder-starter-unsaved-work.spec.ts`,
+        `apps/web/src/components/template-builder/__tests__/recovery-storage-failures.test.ts`,
         `apps/web/src/components/template-builder/__tests__/draft-sessions.test.ts`,
         `apps/web/src/components/template-builder/__tests__/recovery-copy-before-replace.test.tsx`).
      9. *History is not spent on nothing, and never deletes what it is about
