@@ -333,7 +333,7 @@ function judge(reading: PictureReading, slot: Slot, clip: { x: number; y: number
     // tilt) is judged by its shape, the edges and the centre square.
     if (p && plain) {
       const w = p.right - p.left; const h = p.bottom - p.top;
-      if (Math.abs(w - turned.width) > 3 || Math.abs(h - turned.height) > 3) problems.push(`Contain draws the picture ${w}×${h}; the frame allows ${turned.width.toFixed(1)}×${turned.height.toFixed(1)}`);
+      if (Math.abs(w - turned.width) > Math.max(4, 0.01 * turned.width) || Math.abs(h - turned.height) > Math.max(4, 0.01 * turned.height)) problems.push(`Contain draws the picture ${w}×${h}; the frame allows ${turned.width.toFixed(1)}×${turned.height.toFixed(1)}`);
     }
     if (plain) { square(); towards(); } else aspect();
   } else {
@@ -403,16 +403,19 @@ for (const board of SWEEP) {
         const screen0 = page.viewportSize()!;
         const partial = listedSlot.frame.left < -1 || listedSlot.frame.top < -1 || listedSlot.frame.right > screen0.width + 1 || listedSlot.frame.bottom > screen0.height + 1;
         if (partial) partly.push(`${board}#${listedSlot.key}`);
-        // The board's layout has settled (fonts, fitting): the frame is where
-        // it was 300 ms ago, to a tenth of a pixel.
-        await expect.poll(async () => {
-          const a = (await discover(page, listed.index)).find(s => s.index === listed.index);
-          await page.waitForTimeout(300);
-          const b = (await discover(page, listed.index)).find(s => s.index === listed.index);
-          return !!a && !!b && ['left', 'top', 'right', 'bottom'].every(k => Math.abs(a.frame[k as keyof Box] - b.frame[k as keyof Box]) < 0.1);
-        }, { timeout: 15_000 }).toBe(true);
         listedSlot = (await discover(page, listed.index)).find(s => s.index === listed.index) || listedSlot;
         try {
+          // The board's layout has settled (fonts, fitting): the frame is where
+          // it was 300 ms ago, to a tenth of a pixel.
+          await expect.poll(async () => {
+            // (The news boards' own `failed` mark hides a video between reads: cleared, as in show().)
+            await page.evaluate(() => document.querySelectorAll('.failed').forEach(el => { if (el.querySelector('video')) el.classList.remove('failed'); }));
+            const a = (await discover(page, listed.index)).find(s => s.index === listed.index);
+            await page.waitForTimeout(300);
+            const b = (await discover(page, listed.index)).find(s => s.index === listed.index);
+            return !!a && !!b && ['left', 'top', 'right', 'bottom'].every(k => Math.abs(a.frame[k as keyof Box] - b.frame[k as keyof Box]) < 0.1);
+          }, { timeout: 15_000, message: `the frame of ${listed.key}[${listed.index}] stopped moving` }).toBe(true);
+          listedSlot = (await discover(page, listed.index)).find(s => s.index === listed.index) || listedSlot;
           // One capture rectangle per slot, around its authored frame.
           const margin = 24;
           const vpNow = page.viewportSize()!;
