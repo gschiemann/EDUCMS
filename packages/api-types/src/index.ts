@@ -458,6 +458,11 @@ export const PlaylistCreateSchema = z
   .object({
     name: PlaylistName,
     templateId: OptionalIdString.optional(),
+    // The template revision (its `updatedAt`, ISO) the operator reviewed —
+    // the one on the editor's canvas or the gallery row. When present and the
+    // template has been saved since, the create answers 409
+    // PLAYLIST_TEMPLATE_CHANGED and creates nothing. Omitted: no check.
+    expectedTemplateUpdatedAt: BoundedText(64).optional(),
   })
   .passthrough();
 export type PlaylistCreateInput = z.infer<typeof PlaylistCreateSchema>;
@@ -542,9 +547,42 @@ export const ScheduleCreateSchema = z
      * instead. Omitted / false = keep it (the default).
      */
     replaceAlwaysOn: z.boolean().optional(),
+    /**
+     * The active rules the operator was SHOWN and agreed to switch off.
+     * An empty array means "I was shown that nothing is switched off".
+     *
+     * The server works out, inside the same transaction as the write, which
+     * active rules of OTHER playlists this publish switches off (or, for a
+     * publish held for a playback copy, will switch off when it goes live) —
+     * exactly what the displacement does after an always-on rule has been kept
+     * as the fallback (unless `replaceAlwaysOn`). Rules of the playlist being
+     * published, and always-on rules kept as the fallback, are not listed. If
+     * any such rule is not in this list the request writes NOTHING and answers
+     * 409 `{ code: 'SCHEDULE_DISPLACEMENT_UNCONFIRMED', displaced: [{ id,
+     * playlistId, playlistName, screenId, screenGroupId }] }`.
+     *
+     * Omitted = the behaviour before this field existed (no check), so older
+     * bundles keep working. Ids of another organisation are ignored and never
+     * named in the answer.
+     */
+    confirmedDisplacedScheduleIds: z.array(Id).max(1000).optional(),
   })
   .passthrough();
 export type ScheduleCreateInput = z.infer<typeof ScheduleCreateSchema>;
+
+/** One entry of a 409 SCHEDULE_DISPLACEMENT_UNCONFIRMED answer from POST /schedules. */
+export interface ScheduleDisplacedRule {
+  id: string;
+  playlistId: string;
+  playlistName: string | null;
+  screenId: string | null;
+  screenGroupId: string | null;
+}
+export interface ScheduleDisplacementUnconfirmedBody {
+  code: 'SCHEDULE_DISPLACEMENT_UNCONFIRMED';
+  message: string;
+  displaced: ScheduleDisplacedRule[];
+}
 
 export const ScheduleUpdateSchema = z
   .object({

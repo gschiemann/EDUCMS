@@ -714,6 +714,7 @@ export class PlaylistsController {
     // template belonging to the caller's tenant. Without this gate a
     // user could attach another tenant's custom template to their own
     // playlist and the player would render that tenant's layout.
+    let templateUpdatedAt: Date | null = null;
     if (body.templateId) {
       // ten-ok: tenant scope IS applied — `OR: [{ tenantId: caller }, { isSystem: true }]`
       // below. This IS the auth-BUG-004 gate that stops a tenant-B template being
@@ -726,10 +727,30 @@ export class PlaylistsController {
             { isSystem: true },
           ],
         },
-        select: { id: true },
+        select: { id: true, updatedAt: true },
       });
       if (!templateOwned) {
         throw new HttpException({ code: 'PLAYLIST_TEMPLATE_NOT_FOUND', message: 'Template not found' }, HttpStatus.NOT_FOUND);
+      }
+      templateUpdatedAt = templateOwned.updatedAt ?? null;
+      // Publishing names the revision that was reviewed ("Put on a screen"
+      // sends the revision on the editor's canvas or in the gallery row). If
+      // the template was saved since, the operator has not seen what would
+      // play: create nothing and say which revision is current. Any value that
+      // is not that exact instant — older, newer or not a date — is a change.
+      // Omitted: today's behaviour, so an older bundle keeps working. (A save
+      // landing after this read is after publishing: a template-backed
+      // playlist follows its template from then on, by design.)
+      const expected = body.expectedTemplateUpdatedAt;
+      if (expected !== undefined && expected !== null) {
+        const expectedMs = Date.parse(String(expected));
+        if (!templateUpdatedAt || Number.isNaN(expectedMs) || expectedMs !== templateUpdatedAt.getTime()) {
+          throw new HttpException({
+            code: 'PLAYLIST_TEMPLATE_CHANGED',
+            message: 'This design was changed after you opened it. Look at the current version before you publish it.',
+            updatedAt: templateUpdatedAt ? templateUpdatedAt.toISOString() : null,
+          }, HttpStatus.CONFLICT);
+        }
       }
     }
 
@@ -770,6 +791,8 @@ export class PlaylistsController {
     await this.audit(req, 'PLAYLIST_CREATED', res.id, {
       name: res.name,
       templateId: body.templateId ?? null,
+      // The template revision this playlist was published from.
+      ...(templateUpdatedAt ? { templateUpdatedAt: templateUpdatedAt.toISOString() } : {}),
     });
     this.notifySync(req.user.tenantId);
     return res;

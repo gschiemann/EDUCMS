@@ -39,8 +39,13 @@ jest.mock('@/components/ui/app-dialog', () => ({
   appAlert: jest.fn().mockResolvedValue(undefined),
 }));
 
-import { AddScreensDialog, ScheduleDialog, inheritedWindow } from '../PlaylistDialogs';
+import { AddScreensDialog, ScheduleDialog } from '../PlaylistDialogs';
 import type { OpsScheduleRef } from '../playlistOps';
+import { readyKnown } from '../replacingRules';
+
+const K = readyKnown;
+const NO_PLAYLISTS = K([] as never[]);
+const EMPTY_LISTS = K({ playlists: [], schedules: [], screens: [], groups: [] });
 
 const SCREENS = [
   { id: 's1', name: 'LED Poster 1', status: 'ONLINE', screenGroupId: null },
@@ -56,10 +61,10 @@ describe('AddScreensDialog', () => {
         open
         onClose={jest.fn()}
         playlistId="p1"
-        screens={SCREENS as never}
-        groups={GROUPS as never}
-        schedules={[]}
-        alreadyScreenIds={new Set()}
+        screens={K(SCREENS as never)}
+        groups={K(GROUPS as never)}
+        schedules={K([])}
+        playlists={NO_PLAYLISTS}
         onDone={jest.fn()}
       />,
     );
@@ -76,10 +81,10 @@ describe('AddScreensDialog', () => {
         open
         onClose={jest.fn()}
         playlistId="p1"
-        screens={[] as never}
-        groups={[] as never}
-        schedules={[]}
-        alreadyScreenIds={new Set()}
+        screens={K([] as never)}
+        groups={K([] as never)}
+        schedules={K([])}
+        playlists={NO_PLAYLISTS}
         onDone={jest.fn()}
       />,
     );
@@ -100,10 +105,11 @@ describe('AddScreensDialog', () => {
         open
         onClose={jest.fn()}
         playlistId="p1"
-        screens={SCREENS as never}
-        groups={GROUPS as never}
-        schedules={[]}
-        alreadyScreenIds={new Set(['s1'])}
+        screens={K(SCREENS as never)}
+        groups={K(GROUPS as never)}
+        // It already plays on s1 (its own rule there).
+        schedules={K([{ id: 'own-s1', playlistId: 'p1', screenId: 's1', isActive: true }] as OpsScheduleRef[])}
+        playlists={NO_PLAYLISTS}
         onDone={jest.fn()}
       />,
     );
@@ -117,14 +123,17 @@ describe('AddScreensDialog', () => {
         open={false}
         onClose={jest.fn()}
         playlistId="p1"
-        screens={SCREENS as never}
-        groups={GROUPS as never}
-        schedules={[]}
-        alreadyScreenIds={new Set()}
+        screens={K(SCREENS as never)}
+        groups={K(GROUPS as never)}
+        schedules={K([])}
+        playlists={NO_PLAYLISTS}
         onDone={jest.fn()}
       />,
     );
-    expect(container).toBeEmptyDOMElement();
+    // Only the (empty, visually hidden) announcer stays mounted, so the final
+    // result can be heard after the dialog closes.
+    expect(container.textContent).toBe('');
+    expect(container.querySelector('[data-testid="add-screens-announcer"]')).not.toBeNull();
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   });
 });
@@ -151,21 +160,26 @@ describe('AddScreensDialog — the conflict warning', () => {
   ] as unknown as OpsScheduleRef[];
 
   type DialogProps = React.ComponentProps<typeof AddScreensDialog>;
-  const renderDialog = (over: Partial<DialogProps> = {}) =>
-    render(
+  /** `allSchedules` / `ownRules` are joined into the one list the dialog reads. */
+  const renderDialog = (
+    over: Partial<DialogProps> & { allSchedules?: OpsScheduleRef[]; ownRules?: OpsScheduleRef[] } = {},
+  ) => {
+    const { allSchedules = [], ownRules = [], ...rest } = over;
+    return render(
       <AddScreensDialog
         open
         onClose={jest.fn()}
         playlistId="p1"
         playlistName="Fall Assembly"
-        screens={SCREENS as never}
-        groups={GROUPS as never}
-        schedules={[]}
-        alreadyScreenIds={new Set()}
+        screens={K(SCREENS as never)}
+        groups={K(GROUPS as never)}
+        schedules={K([...ownRules, ...allSchedules])}
+        playlists={K(OTHER_PLAYLISTS)}
         onDone={jest.fn()}
-        {...over}
+        {...rest}
       />,
     );
+  };
 
   const pickAndAdd = async () => {
     fireEvent.click(rtl.getByText('LED Poster 1'));           // = s1
@@ -180,7 +194,7 @@ describe('AddScreensDialog — the conflict warning', () => {
   });
 
   it('warns, naming the other playlist and the screen it will be replaced on', async () => {
-    renderDialog({ playlists: OTHER_PLAYLISTS, allSchedules: LIVE_ELSEWHERE });
+    renderDialog({ allSchedules: LIVE_ELSEWHERE });
     await pickAndAdd();
 
     const arg = appConfirmMock.mock.calls[0][0] as { title: string; message: string; confirmLabel: string; tone: string };
@@ -194,13 +208,13 @@ describe('AddScreensDialog — the conflict warning', () => {
 
   it('REFUSING adds nothing — the rules are never created', async () => {
     appConfirmMock.mockResolvedValue(false);
-    renderDialog({ playlists: OTHER_PLAYLISTS, allSchedules: LIVE_ELSEWHERE });
+    renderDialog({ allSchedules: LIVE_ELSEWHERE });
     await pickAndAdd();
     await waitFor(() => expect(createSpy).not.toHaveBeenCalled());
   });
 
   it('agreeing proceeds — the server then displaces, this client does not', async () => {
-    renderDialog({ playlists: OTHER_PLAYLISTS, allSchedules: LIVE_ELSEWHERE });
+    renderDialog({ allSchedules: LIVE_ELSEWHERE });
     await pickAndAdd();
     await waitFor(() => expect(createSpy).toHaveBeenCalled());
     // mode:'replace' + isActive:true is what makes the API displace the
@@ -209,7 +223,7 @@ describe('AddScreensDialog — the conflict warning', () => {
   });
 
   it('no conflict → no prompt at all, it just adds', async () => {
-    renderDialog({ playlists: OTHER_PLAYLISTS, allSchedules: [] });
+    renderDialog({ allSchedules: [] });
     fireEvent.click(rtl.getByText('LED Poster 1'));
     fireEvent.click(rtl.getByRole('button', { name: /^Add/ }));
     await waitFor(() => expect(createSpy).toHaveBeenCalled());
@@ -218,7 +232,6 @@ describe('AddScreensDialog — the conflict warning', () => {
 
   it('a PAUSED rule elsewhere is not a conflict', async () => {
     renderDialog({
-      playlists: OTHER_PLAYLISTS,
       allSchedules: [{ id: 'sc-off', playlistId: 'p2', screenId: 's1', isActive: false }] as unknown as OpsScheduleRef[],
     });
     fireEvent.click(rtl.getByText('LED Poster 1'));
@@ -227,12 +240,32 @@ describe('AddScreensDialog — the conflict warning', () => {
     expect(appConfirmMock).not.toHaveBeenCalled();
   });
 
-  it('without the playlist lists it adds silently rather than warning wrongly', async () => {
-    renderDialog();                                  // no playlists, no allSchedules
-    fireEvent.click(rtl.getByText('LED Poster 1'));
-    fireEvent.click(rtl.getByRole('button', { name: /^Add/ }));
+  it('while any list is still loading, or failed, nothing is sent and the submit cannot fire', async () => {
+    const retry = jest.fn();
+    for (const unknown of [{ state: 'loading' as const }, { state: 'failed' as const, retry }]) {
+      createSpy.mockClear();
+      const { unmount } = renderDialog({ schedules: unknown });
+      fireEvent.click(rtl.getByText('LED Poster 1'));
+      const add = rtl.getByRole('button', { name: /^Add 1 screen$/ });
+      expect(add).toBeDisabled();
+      fireEvent.click(add);
+      expect(rtl.getAllByRole('status').map((n) => n.textContent).join(' ')).toMatch(unknown.state === 'loading' ? /Checking/ : /couldn’t check/);
+      if (unknown.state === 'failed') {
+        fireEvent.click(rtl.getByRole('button', { name: 'Retry' }));
+        expect(retry).toHaveBeenCalled();
+      }
+      await new Promise((r) => setTimeout(r, 0));
+      expect(createSpy).not.toHaveBeenCalled();
+      expect(appConfirmMock).not.toHaveBeenCalled();
+      unmount();
+    }
+  });
+
+  it('every replacing rule carries the ids the operator agreed to', async () => {
+    renderDialog({ allSchedules: LIVE_ELSEWHERE });
+    await pickAndAdd();
     await waitFor(() => expect(createSpy).toHaveBeenCalled());
-    expect(appConfirmMock).not.toHaveBeenCalled();
+    expect(createSpy.mock.calls[0][0]).toMatchObject({ confirmedDisplacedScheduleIds: ['sc-other'] });
   });
 
   // Launch QA U15 (2026-10-24): a WINDOWED playlist (its rules inherit Mon–Fri
@@ -249,7 +282,7 @@ describe('AddScreensDialog — the conflict warning', () => {
     });
 
     it('asks Keep both / Replace everything, and KEEP adds without replaceAlwaysOn', async () => {
-      renderDialog({ playlists: OTHER_PLAYLISTS, allSchedules: LIVE_ELSEWHERE, schedules: OWN_WINDOW });
+      renderDialog({ allSchedules: LIVE_ELSEWHERE, ownRules: OWN_WINDOW });
       fireEvent.click(rtl.getByText('LED Poster 1'));
       fireEvent.click(rtl.getByRole('button', { name: /^Add/ }));
       await waitFor(() => expect(createSpy).toHaveBeenCalled());
@@ -265,7 +298,7 @@ describe('AddScreensDialog — the conflict warning', () => {
 
     it('REPLACE EVERYTHING sends replaceAlwaysOn: true', async () => {
       appChooseMock.mockResolvedValue('alternate');
-      renderDialog({ playlists: OTHER_PLAYLISTS, allSchedules: LIVE_ELSEWHERE, schedules: OWN_WINDOW });
+      renderDialog({ allSchedules: LIVE_ELSEWHERE, ownRules: OWN_WINDOW });
       fireEvent.click(rtl.getByText('LED Poster 1'));
       fireEvent.click(rtl.getByRole('button', { name: /^Add/ }));
       await waitFor(() => expect(createSpy).toHaveBeenCalled());
@@ -275,7 +308,7 @@ describe('AddScreensDialog — the conflict warning', () => {
     it('Cancel adds nothing', async () => {
       appChooseMock.mockResolvedValue('cancel');
       createSpy.mockClear();
-      renderDialog({ playlists: OTHER_PLAYLISTS, allSchedules: LIVE_ELSEWHERE, schedules: OWN_WINDOW });
+      renderDialog({ allSchedules: LIVE_ELSEWHERE, ownRules: OWN_WINDOW });
       fireEvent.click(rtl.getByText('LED Poster 1'));
       fireEvent.click(rtl.getByRole('button', { name: /^Add/ }));
       await waitFor(() => expect(appChooseMock).toHaveBeenCalled());
@@ -288,6 +321,7 @@ describe('ScheduleDialog', () => {
   it('renders the publishing step when open', () => {
     render(
       <ScheduleDialog
+        replacementLists={EMPTY_LISTS}
         open
         onClose={jest.fn()}
         playlistId="p1"
@@ -308,6 +342,7 @@ describe('ScheduleDialog', () => {
     } as OpsScheduleRef;
     render(
       <ScheduleDialog
+        replacementLists={EMPTY_LISTS}
         open
         onClose={jest.fn()}
         playlistId="p1"
@@ -325,6 +360,7 @@ describe('ScheduleDialog', () => {
   it('says so instead of failing when the playlist has no screens yet', () => {
     render(
       <ScheduleDialog
+        replacementLists={EMPTY_LISTS}
         open
         onClose={jest.fn()}
         playlistId="p1"
@@ -340,6 +376,7 @@ describe('ScheduleDialog', () => {
   it('renders nothing when closed', () => {
     const { container } = render(
       <ScheduleDialog
+        replacementLists={EMPTY_LISTS}
         open={false}
         onClose={jest.fn()}
         playlistId="p1"
@@ -353,20 +390,39 @@ describe('ScheduleDialog', () => {
   });
 });
 
-describe('inheritedWindow', () => {
-  const w = (d: string | null, a: string | null, b: string | null) =>
-    ({ id: 'x', playlistId: 'p', daysOfWeek: d, timeStart: a, timeEnd: b }) as OpsScheduleRef;
+describe('ScheduleDialog — a new window asks before it can replace', () => {
+  beforeEach(() => { createSpy.mockClear(); appConfirmMock.mockClear(); appConfirmMock.mockResolvedValue(true); });
+  const save = () => fireEvent.click(rtl.getByRole('button', { name: 'Save schedule' }));
 
-  it('copies the window when every rule agrees', () => {
-    expect(inheritedWindow([w('Mon,Tue', '08:00', '15:00'), w('Mon,Tue', '08:00', '15:00')]))
-      .toEqual({ daysOfWeek: 'Mon,Tue', timeStart: '08:00', timeEnd: '15:00' });
+  it('while the lists are unknown nothing is sent, and it says so', async () => {
+    render(
+      <ScheduleDialog
+        open onClose={jest.fn()} playlistId="p1" schedule={null} targetCount={1}
+        addTargets={{ screenIds: ['s1'], groupIds: [] }} onDone={jest.fn()}
+        replacementLists={{ state: 'loading' }}
+      />,
+    );
+    save();
+    await waitFor(() => expect(rtl.getByText(/Checking what these screens play now/)).toBeInTheDocument());
+    expect(createSpy).not.toHaveBeenCalled();
   });
 
-  it('falls back to always-on when they disagree — never a guessed window', () => {
-    expect(inheritedWindow([w('Mon', '08:00', '15:00'), w('Tue', '09:00', '17:00')])).toEqual({});
-  });
-
-  it('an always-on playlist stays always-on', () => {
-    expect(inheritedWindow([w(null, null, null)])).toEqual({});
+  it('asks about another playlist on those screens, and sends the agreed ids', async () => {
+    render(
+      <ScheduleDialog
+        open onClose={jest.fn()} playlistId="p1" playlistName="Fall Assembly" schedule={null} targetCount={1}
+        addTargets={{ screenIds: ['s1'], groupIds: [] }} onDone={jest.fn()}
+        replacementLists={K({
+          playlists: [{ id: 'p1', name: 'Fall Assembly' }, { id: 'p2', name: 'Kings Portrait' }],
+          schedules: [{ id: 'sc-other', playlistId: 'p2', screenId: 's1', isActive: true }] as OpsScheduleRef[],
+          screens: SCREENS as never,
+          groups: GROUPS as never,
+        })}
+      />,
+    );
+    save();
+    await waitFor(() => expect(createSpy).toHaveBeenCalled());
+    expect(appConfirmMock).toHaveBeenCalled();
+    expect(createSpy.mock.calls[0][0]).toMatchObject({ screenId: 's1', confirmedDisplacedScheduleIds: ['sc-other'] });
   });
 });

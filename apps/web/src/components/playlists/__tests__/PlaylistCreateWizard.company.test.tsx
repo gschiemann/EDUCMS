@@ -48,6 +48,7 @@ jest.mock('@/hooks/use-overlay-lock', () => ({ useOverlayLock: () => {} }));
 jest.mock('@/store/ui-store', () => ({ useUIStore: (select: (state: unknown) => unknown) => select({ user: { role, tenantId: currentTenant } }) }));
 
 import { PlaylistCreateWizard } from '../PlaylistCreateWizard';
+import { readyKnown } from '@/components/playlists/v1/replacingRules';
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -61,7 +62,7 @@ beforeEach(() => {
 
 function openToScreens(custom = false) {
   const onCreated = jest.fn();
-  render(<PlaylistCreateWizard open onClose={() => {}} onCreated={onCreated} />);
+  render(<PlaylistCreateWizard open onClose={() => {}} onCreated={onCreated} playlists={readyKnown([])} allSchedules={readyKnown([])} />);
   fireEvent.change(screen.getByPlaceholderText(/e\.g\.|name/i), { target: { value: 'Company welcome' } });
   fireEvent.click(screen.getByText(custom ? 'From Template' : 'Media Playlist'));
   fireEvent.click(screen.getByRole('button', { name: /^Next/ }));

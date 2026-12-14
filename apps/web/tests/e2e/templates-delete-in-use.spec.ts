@@ -276,7 +276,8 @@ test('Put on a screen loads its template playlist and opens the screen picker ov
   await expect(picker).toBeVisible();
   await expect(picker).toContainText('Demo screen');
   await expect(page.getByRole('tab', { name: 'Content', exact: true })).toHaveAttribute('aria-selected', 'true');
-  expect(creates).toEqual([{ name: TEMPLATE.name, templateId: TEMPLATE.id }]);
+  // The request names the revision the card shows (POST /playlists refuses a design saved since).
+  expect(creates).toEqual([{ name: TEMPLATE.name, templateId: TEMPLATE.id, expectedTemplateUpdatedAt: TEMPLATE.updatedAt }]);
   expect(scheduleWrites).toEqual([]);
   await page.screenshot({ path: info.outputPath('template-screen-picker.png'), fullPage: true });
   await picker.getByRole('button', { name: 'Cancel' }).click();

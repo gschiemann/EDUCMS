@@ -58,13 +58,14 @@ jest.mock('@/store/ui-store', () => ({
 }));
 
 import { PlaylistCreateWizard, SelectedMediaDrawer } from '../PlaylistCreateWizard';
+import { readyKnown } from '@/components/playlists/v1/replacingRules';
 
 // Five wizard steps per case; the first case also pays the module warm-up, which
 // on a shared CI runner can pass jest's 5 s default.
 jest.setTimeout(30_000);
 
 function openToMedia() {
-  render(<PlaylistCreateWizard open onClose={() => {}} onCreated={() => {}} playlists={[]} allSchedules={[]} />);
+  render(<PlaylistCreateWizard open onClose={() => {}} onCreated={() => {}} playlists={readyKnown([])} allSchedules={readyKnown([])} />);
   fireEvent.change(rtl.getByPlaceholderText(/e\.g\.|name/i), { target: { value: 'Lobby Loop' } });
   fireEvent.click(rtl.getByText('Media Playlist'));
   fireEvent.click(rtl.getByRole('button', { name: /^Next/ }));
