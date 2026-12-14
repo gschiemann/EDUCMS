@@ -48,6 +48,42 @@ Before the fix the same WebKit run took over an hour and was stopped with 24 boa
 
 **Why the local gate missed it:** the gate ran the builder, review and player specs with this machine's fonts; it did not run the `board-*` specs and CI has fewer fonts. The sweep and a CI-like font set are now part of the Lead's gate run.
 
+## 3. The moved-text check that missed now and then (found in CI and in the local gate; no report)
+
+`apps/web/tests/e2e/homebuilder-image-controls.spec.ts`, "canvas text moves,
+deletes, restores and saves independently of its scene". It failed once in CI
+and once in this batch's local gate (Chromium, landscape): after reload and
+Restore the text was "off" by 0.0405 of the stage — exactly the 40 px drag on a
+988 px stage.
+
+**Cause: the check's baseline, not the product.** A text move is saved as a
+text style; a text style is part of the board iframe's address, and the iframe
+is keyed by it, so every move mounts a new frame. The drag has already moved
+the text in the old document, so the "has it moved" poll passes there. The
+next line read the position to remember — and when that read landed in the new
+document before the board's script (`/templates/_native-image-carousel.js`, the
+last script in the board) had placed the text, it remembered the text's
+authored position. Everything after was compared with that.
+
+**Proof.** With that one script held back 1.5 s (a route in a temporary,
+uncommitted copy of the check): the old check fails the same way (portrait:
+off by 0.0729 = the 35 px drag on a 480 px stage); the position it remembered
+equals the authored position to 16 digits; the position at the end equals the
+dragged position to 16 digits. The product was right every time.
+
+**The corrected check** waits for the reloaded frame (`src` carries
+`textStyles=`, the frame is armed again), then reads the position and compares
+it with the drag itself, and compares the saved offsets with the drag in the
+design's own pixels (before, any number passed). Runs by the Lead: 10 of 10 in
+Chromium and in WebKit; 6 of 6 in each with the script held back; the whole
+file in both engines.
+
+**What the proof also showed, and is not fixed here.** The same order of
+events is on the product: a moved text is painted at its authored place until
+that script runs — 4 frames (about 70 ms) on a fast local load, 2 s when the
+script was held back 2 s; screenshots taken mid-load show the caption in its
+old place. It is in the ledger as an open row with a recommended fix.
+
 ## Owed
 
 - A different vendor's review of the `BuilderCanvas.tsx` change.

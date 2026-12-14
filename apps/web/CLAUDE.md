@@ -231,6 +231,16 @@ merge (see Deploy Reliability).
      listener added after a board loads sits behind the board's own capture
      listeners, and Chromium refuses loopback requests from a document the
      test itself fulfilled.
+   - **An edit that changes a board's address reloads its frame.** Every
+     text-style edit (a move, a colour, hiding a text) is part of the board
+     iframe's URL, and the iframe is keyed by it: the edit mounts a NEW
+     frame. A spec that measures the board after such an edit first waits
+     for the new frame (`src` carries the edit, `data-educms-layout-edit` is
+     back) — or it reads the text where the board first drew it. The
+     moved-text check kept such a reading as its baseline and failed by
+     exactly the drag whenever the machine was busy
+     (`apps/web/tests/e2e/homebuilder-image-controls.spec.ts`). Saved text
+     positions are placed by the board's last script, after the first paint.
    - **A spec's API mock follows the current save route.** Save is one
      request, `PUT /templates/:id/document`, with the settings and `zones`
      at the top level of the body; a mock that only answers the older

@@ -254,11 +254,27 @@ for (const portrait of [false, true]) {
     await page.mouse.move(before.x + before.width / 2 + dx, before.y + before.height / 2 - 15, { steps: 12 });
     await page.mouse.up();
     await expect.poll(positionError(dx, -15)).toBeLessThan(2);
+    // The move is saved as a text style, and a text style is part of the
+    // board's address: the frame is loaded again, and the board's own script
+    // places the text a moment after the new document paints. The drag has
+    // already moved the text in the OLD document, so the poll above passes
+    // there. A position read in the new document before its script ran is the
+    // text's AUTHORED position, and the comparison after the reload was then
+    // off by exactly the drag — now and then, when the machine was busy. So:
+    // the reloaded frame first, its script ready, the text placed — then the
+    // position, which must be where the drag put it.
+    await expect(page.locator('[data-zone-id="tour-zone"] iframe')).toHaveAttribute('src', /[?&]textStyles=/);
+    await expect(frame.locator("html")).toHaveAttribute("data-educms-layout-edit", "");
+    await expect.poll(positionError(dx, -15)).toBeLessThan(2);
     const moved = (await relativePosition())!;
+    const dragged = { x: (before.x + dx - stage.x) / stage.width, y: (before.y - 15 - stage.y) / stage.height };
+    expect(Math.max(Math.abs(moved.x - dragged.x) * stage.width, Math.abs(moved.y - dragged.y) * stage.height)).toBeLessThan(2);
     await bar.getByRole('button', { name: 'Undo (Ctrl/⌘+Z)', exact: true }).click();
     await expect.poll(positionError(0, 0)).toBeLessThan(2);
     await bar.getByRole('button', { name: 'Redo (Ctrl/⌘+Y)', exact: true }).click();
     await expect.poll(positionError(dx, -15)).toBeLessThan(2);
+    // Redo loaded the frame again; a press before it is armed selects nothing.
+    await expect(frame.locator("html")).toHaveAttribute("data-educms-layout-edit", "");
     await caption.click();
     await bar.getByRole('button', { name: 'Rotate, order and delete', exact: true }).click();
     await bar.getByRole('group', { name: 'Rotate, order and delete' }).getByRole('button', { name: 'Delete text element', exact: true }).click();
@@ -269,7 +285,13 @@ for (const portrait of [false, true]) {
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     const payload = (await saving).postDataJSON();
     expect(payload.zones).toHaveLength(1);
-    expect(payload.zones[0].defaultConfig._styles['tour.photoCaption']).toMatchObject({ hidden: true, offsetX: expect.any(Number), offsetY: expect.any(Number) });
+    const savedStyle = payload.zones[0].defaultConfig._styles['tour.photoCaption'];
+    expect(savedStyle).toMatchObject({ hidden: true, offsetX: expect.any(Number), offsetY: expect.any(Number) });
+    // What is saved is the drag itself, in the design's own pixels — not
+    // merely "a number": the board is drawn at design size and scaled to fit.
+    const designPerScreenPx = (portrait ? 2160 : 3840) / stage.width;
+    expect(Math.abs(savedStyle.offsetX - dx * designPerScreenPx)).toBeLessThan(1);
+    expect(Math.abs(savedStyle.offsetY - -15 * designPerScreenPx)).toBeLessThan(1);
     await expect(page.getByRole('button', { name: 'Saved · Put on a screen', exact: true })).toBeVisible();
     await page.reload();
     await expect(page.locator('[data-edit-field="tour.photoCaption"]')).toBeVisible({ timeout: 20_000 });
