@@ -47,6 +47,8 @@ otherwise.
 
 ## Tests written (fail today for the stated reason)
 
+Run on this branch with `claude/history-recovery-copies-keep-work` merged in (the new save, copy and version code): the results below are the same before and after that merge.
+
 - `apps/web/tests/e2e/live-data-choice-is-kept.spec.ts` — builder with a fake API
   that keeps what the real API keeps; screen with every request mocked. Both
   engines, 15 tests each: **8 fail, 7 pass, the same in Chromium and WebKit.**
