@@ -87,7 +87,12 @@ import { createAutosaveScheduler, formatDraftAge } from './autosave-draft';
 import {
   newSessionId, writeSessionDraft, writeKeptCopy, clearSessionDraft, offerableDrafts, readDraftByKey,
   removeDraftByKey, pruneDrafts, markDraftPassedOver, restampSessionDraft, createTabPresence, saveBaselineFor, type SessionDraft, type DraftOffer, type TabPresence,
+  draftStanding, type StoredDraft, type DraftStoreProblem,
 } from './draft-sessions';
+// 2026-12-14 — a copy kept on this device is verified before anything is
+// replaced, a failed autosave is said, and everything kept is listable.
+import { askWhenCopyFails } from './recovery-copy';
+import { BackupFailedNotice, KeptOnDeviceDialog, useKeptCount } from './KeptOnDevice';
 import { newIdempotencyKey } from '@/lib/copy-idempotency';
 // E3 (CRUSH Wave E, 2026-07-03) — "Put on a screen" express lane, shared
 // with the gallery's GalleryCard action (see lib/put-on-screen.ts).
@@ -252,6 +257,16 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // what an earlier session of this template left unsaved, and what a version
   // restore replaced. Empty = nothing to offer / all answered.
   const [draftOffers, setDraftOffers] = useState<DraftOffer[]>([]);
+  // 2026-12-14 — why the autosave could not store the unsaved changes on this
+  // device (a standing notice while it lasts), and the full "Kept on this
+  // device" list (from the bar or from History).
+  const [backupProblem, setBackupProblem] = useState<DraftStoreProblem | null>(null);
+  const [keptListOpen, setKeptListOpen] = useState(false);
+  // "Save as copy" and the restore's own "Save, then restore", offered from the
+  // questions asked when no copy could be kept: those callbacks are declared
+  // further down, so the questions reach them through these.
+  const handleSaveAsRef = useRef<(() => Promise<void>) | null>(null);
+  const restoreVersionRef = useRef<((versionId: string, opts?: { overwrite?: boolean; confirmed?: boolean; answer?: 'confirm' }) => Promise<void>) | null>(null);
   // This mount's writing session: the key its own draft is stored under. A
   // reload is a new session, so it never writes over what the last one left.
   const [writingSessionId] = useState(newSessionId);
@@ -540,7 +555,13 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         baseUpdatedAt: s.serverUpdatedAt,
         pages: draftPages(s.scenes),
       };
-    }, writeSessionDraft);
+    }, (draft: SessionDraft) => {
+      // 2026-12-14 (an owner-reported defect) — a write that could not be kept
+      // is said while it matters (a standing notice), and a later one that
+      // lands takes the notice away.
+      const result = writeSessionDraft(draft);
+      setBackupProblem(result.ok ? null : result.reason);
+    });
     // Fire on every store change, but only actually schedule a write
     // when there are real unsaved edits (isDirty) — a clean template
     // sitting open shouldn't churn localStorage on selection/zoom/pan
@@ -554,6 +575,9 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       if (prev.textInProgress && !state.textInProgress && prev.isDirty && !state.isDirty) {
         clearSessionDraft(template.id, sessionIdRef.current);
       }
+      // Nothing unsaved any more (saved, or the last change undone): nothing
+      // is waiting to be backed up.
+      if (prev.isDirty && !state.isDirty) setBackupProblem(null);
     });
     // 2026-12-14 — the page going away (a reload, a closed tab) writes the
     // draft a pending timer was about to write: work that landed in the last
@@ -565,6 +589,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       window.removeEventListener('pagehide', onPageHide);
       unsub();
       scheduler.dispose();
+      setBackupProblem(null);
     };
   }, [template.id, template.isSystem]);
 
@@ -828,9 +853,15 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // A recovery offer still on screen was made against the copy this save
       // just replaced: it is withdrawn (its Restore would put older work over
       // the save). What a version restore kept stays until it is answered.
+      // 2026-12-14 (an owner-reported defect) — only the offers the operator
+      // actually had in front of them (on the bar with buttons) are passed
+      // over. One that was never shown stays offered, now older than this save.
       setDraftOffers((prev) => {
-        for (const o of prev) if (o.draft.kind !== 'replaced') markDraftPassedOver(o.key);
-        return prev.filter((o) => o.draft.kind === 'replaced');
+        const shown = new Set(prev.slice(0, MAX_OFFERS_SHOWN).map((o) => o.key));
+        for (const o of prev) if (shown.has(o.key) && o.draft.kind !== 'replaced') markDraftPassedOver(o.key);
+        return prev
+          .filter((o) => o.draft.kind === 'replaced' || !shown.has(o.key))
+          .map((o) => (o.draft.kind === 'replaced' ? o : { ...o, standing: 'diverged' as const }));
       });
       presenceRef.current?.announceSaved();
       // C2 — this save's result is the new baseline for the NEXT
@@ -936,6 +967,26 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       });
       if (!ok) return;
     }
+    // 2026-12-14 (a sibling of an owner-reported defect) — unsaved work on the
+    // canvas is kept on this device, verified, before the restored changes
+    // replace it; if it cannot be kept, nothing is replaced unless the
+    // operator says, in so many words, to lose it.
+    const current = useBuilderStore.getState();
+    let keptCurrent: StoredDraft | null = null;
+    if (current.isDirty) {
+      const copy = writeKeptCopy({
+        templateId: template.id, savedAt: Date.now(), zones: current.zones, meta: current.meta,
+        isTouchEnabled: current.isTouchEnabled, idleResetMs: current.idleResetMs,
+        sessionId: sessionIdRef.current, baseUpdatedAt: current.serverUpdatedAt, replacedBy: 'draft',
+        pages: draftPages(current.scenes),
+      });
+      if (copy.ok) keptCurrent = { key: copy.key, draft: copy.draft };
+      else {
+        const answer = await askWhenCopyFails(tRecovery, 'draft', copy.reason);
+        if (answer === 'confirm') void handleSaveAsRef.current?.();
+        if (answer !== 'alternate') return;
+      }
+    }
     useBuilderStore.getState().replaceDocument({
       zones: fit.zones.map((z) => ({ ...z })),
       meta: draft.meta as Partial<ReturnType<typeof useBuilderStore.getState>['meta']>,
@@ -956,15 +1007,38 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       baseUpdatedAt: now.serverUpdatedAt,
       pages: draftPages(now.scenes),
     });
-    if (adopted) removeDraftByKey(offer.key);
+    if (adopted.ok) removeDraftByKey(offer.key);
     offersRevRef.current = now.editRev;
-    setDraftOffers((prev) => prev.filter((o) => o.key !== offer.key));
+    const keptOffer = keptCurrent ? { ...keptCurrent, standing: draftStanding(keptCurrent.draft, before.serverUpdatedAt) } : null;
+    setDraftOffers((prev) => [...(keptOffer ? [keptOffer] : []), ...prev.filter((o) => o.key !== offer.key)]);
   }, [template.id, tRecovery]);
 
   const handleDiscardDraft = useCallback((offer: DraftOffer) => {
     removeDraftByKey(offer.key);
     setDraftOffers((prev) => prev.filter((o) => o.key !== offer.key));
   }, []);
+
+  // 2026-12-14 — Discard from the full "Kept on this device" list. It is the
+  // only thing that deletes a kept draft, and for one the operator has never
+  // been shown it asks first.
+  const handleDiscardKept = useCallback(async (offer: DraftOffer, opts: { neverShown: boolean }) => {
+    if (opts.neverShown) {
+      const ok = await appConfirm({
+        title: tRecovery('discardUnseenTitle'),
+        message: tRecovery('discardUnseenBody', { age: ageText(offer.draft.savedAt) }),
+        tone: 'warn',
+        confirmLabel: tRecovery('discardUnseenConfirm'),
+        cancelLabel: tRecovery('keepEditing'),
+      });
+      if (!ok) return false;
+    }
+    handleDiscardDraft(offer);
+    return true;
+  }, [tRecovery, ageText, handleDiscardDraft]);
+  // How many entries this device keeps for the design (a key count): shown on
+  // the bar's "Show everything" and in History. Re-counted when either opens
+  // and when the offers change.
+  const keptCount = useKeptCount(template.id, draftOffers, historyOpen, keptListOpen);
 
   // C2 — "Reload theirs": pull the current server row and adopt it,
   // replacing the operator's local edits (they explicitly chose this over
@@ -1003,15 +1077,29 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         });
         if (!ok || !designStillOpen(design)) return;
       }
-      const store = useBuilderStore.getState();
-      const kept = !opts?.discard && store.isDirty
-        ? writeKeptCopy({
-            templateId: template.id, savedAt: Date.now(), zones: store.zones, meta: store.meta,
-            isTouchEnabled: store.isTouchEnabled, idleResetMs: store.idleResetMs,
-            sessionId: sessionIdRef.current, baseUpdatedAt: store.serverUpdatedAt, replacedBy: 'saved-copy',
-            pages: draftPages(store.scenes),
-          })
-        : null;
+      // 2026-12-14 (an owner-reported defect) — the unsaved work is replaced
+      // only once a copy of it is verified on this device (written and read
+      // back), or the operator says, in so many words, to lose it. A copy that
+      // cannot be kept changes nothing and asks why-and-what-now.
+      let store = useBuilderStore.getState();
+      let kept: StoredDraft | null = null;
+      let discarded = !!opts?.discard;
+      if (!opts?.discard && store.isDirty) {
+        const copy = writeKeptCopy({
+          templateId: template.id, savedAt: Date.now(), zones: store.zones, meta: store.meta,
+          isTouchEnabled: store.isTouchEnabled, idleResetMs: store.idleResetMs,
+          sessionId: sessionIdRef.current, baseUpdatedAt: store.serverUpdatedAt, replacedBy: 'saved-copy',
+          pages: draftPages(store.scenes),
+        });
+        if (copy.ok) kept = { key: copy.key, draft: copy.draft };
+        else {
+          const answer = await askWhenCopyFails(tRecovery, 'reload', copy.reason);
+          if (answer === 'confirm') void handleSaveAsRef.current?.();
+          if (answer !== 'alternate' || !designStillOpen(design)) return;
+          discarded = true;
+          store = useBuilderStore.getState();
+        }
+      }
       // The saved copy's pages come with it, in the same step (replaceDocument
       // starts a fresh history if the set of pages changed: see there).
       store.replaceDocument({
@@ -1028,7 +1116,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         isTouchEnabled: !!(fresh as any).isTouchEnabled,
         idleResetMs: (fresh as any).idleResetMs ?? undefined,
       }, { clean: true, serverUpdatedAt: fresh.updatedAt ?? null, undoBaseline: store.serverUpdatedAt, ...(Array.isArray(fresh.scenes) ? { scenes: fresh.scenes } : {}) });
-      if (kept || opts?.discard || !store.isDirty) clearSessionDraft(template.id, sessionIdRef.current);
+      if (kept || discarded || !store.isDirty) clearSessionDraft(template.id, sessionIdRef.current);
       offersRevRef.current = useBuilderStore.getState().editRev;
       if (kept) setDraftOffers((prev) => [{ ...kept, standing: 'diverged' as const }, ...prev]);
       setSaveConflict(null);
@@ -1064,10 +1152,13 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // one undoable step (replaceDocument, not init), so Ctrl+Z brings back
   // exactly what was on the canvas. A failed or blocked restore changes
   // nothing: the canvas, the dirty flag and the draft all stay.
-  const handleRestoreVersion = useCallback(async (versionId: string, opts?: { overwrite?: boolean; confirmed?: boolean }) => {
+  const handleRestoreVersion = useCallback(async (versionId: string, opts?: { overwrite?: boolean; confirmed?: boolean; answer?: 'confirm' }): Promise<void> => {
     const design = beginDesignWork();
     if (useBuilderStore.getState().isDirty && !opts?.confirmed) {
-      const choice = await appChoose({
+      // `answer` — the operator already chose "Save, then restore" in the
+      // question asked when no copy could be kept (below): that answer takes
+      // this same path, not a second copy of it.
+      const choice = opts?.answer ?? await appChoose({
         title: tRecovery('restoreDirtyTitle'),
         message: tRecovery('restoreDirtyBody'),
         tone: 'warn',
@@ -1089,20 +1180,40 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     setRestorePagesNotice(null);
     // Still dirty here = "restore and keep a copy" (or the conflict bar's
     // Overwrite): the unsaved state goes to this device first.
+    //
+    // 2026-12-14 (an owner-reported defect) — and the restore goes ahead only
+    // once that copy is verified (written and read back). A copy that could
+    // not be kept used to be ignored: the restore ran, and after one that
+    // changed the pages Undo could not bring the work back. Now nothing
+    // changes and nothing is sent; the operator is told why and chooses:
+    // save first (the same "Save, then restore" path as above), keep
+    // editing, or — said in so many words — restore and lose the changes.
     const before = useBuilderStore.getState();
-    const kept = before.isDirty
-      ? writeKeptCopy({
-          templateId: template.id,
-          savedAt: Date.now(),
-          zones: before.zones,
-          meta: before.meta,
-          isTouchEnabled: before.isTouchEnabled,
-          idleResetMs: before.idleResetMs,
-          sessionId: sessionIdRef.current,
-          baseUpdatedAt: before.serverUpdatedAt,
-          pages: draftPages(before.scenes),
-        })
-      : null;
+    let kept: StoredDraft | null = null;
+    let discarded = false;
+    if (before.isDirty) {
+      const copy = writeKeptCopy({
+        templateId: template.id,
+        savedAt: Date.now(),
+        zones: before.zones,
+        meta: before.meta,
+        isTouchEnabled: before.isTouchEnabled,
+        idleResetMs: before.idleResetMs,
+        sessionId: sessionIdRef.current,
+        baseUpdatedAt: before.serverUpdatedAt,
+        pages: draftPages(before.scenes),
+      });
+      if (copy.ok) kept = { key: copy.key, draft: copy.draft };
+      else {
+        const answer = await askWhenCopyFails(tRecovery, 'restore', copy.reason);
+        if (answer !== 'alternate') {
+          setRestoringVersionId(null);
+          if (answer === 'confirm') return restoreVersionRef.current?.(versionId, { overwrite: opts?.overwrite, answer: 'confirm' });
+          return;
+        }
+        discarded = true;
+      }
+    }
     try {
       const expectedUpdatedAt = opts?.overwrite ? undefined : (before.serverUpdatedAt ?? undefined);
       const restored = await restoreVersion.mutateAsync({ id: template.id, versionId, expectedUpdatedAt });
@@ -1117,14 +1228,33 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // nobody saved since that work's base, so the copy is rebased on the
       // restored revision: restoring it later is plain unsaved work, not a
       // conflict with this restore. After an Overwrite it keeps its old base.
+      //
+      // 2026-12-14 (an owner-reported defect) — that second copy is verified
+      // too. When it cannot be kept and there is work newer than the first
+      // copy, the canvas is NOT replaced (it used to fall back to the older
+      // copy, and the newer work was gone): the version is restored on the
+      // server, the work stays on screen, and the operator chooses.
       let keptNow = kept;
-      if (store.isDirty) {
-        keptNow = writeKeptCopy({
+      if (store.isDirty && !discarded) {
+        const again = writeKeptCopy({
           templateId: template.id, savedAt: kept?.draft.savedAt ?? Date.now(), zones: store.zones, meta: store.meta,
           isTouchEnabled: store.isTouchEnabled, idleResetMs: store.idleResetMs, sessionId: sessionIdRef.current,
           baseUpdatedAt: opts?.overwrite ? before.serverUpdatedAt : (fresh.updatedAt ?? before.serverUpdatedAt),
           pages: draftPages(store.scenes),
-        }) ?? kept;
+        });
+        if (again.ok) keptNow = { key: again.key, draft: again.draft };
+        else if (!kept || store.editRev !== before.editRev) {
+          const answer = await askWhenCopyFails(tRecovery, 'late', again.reason);
+          if (answer !== 'alternate' || !designStillOpen(design)) {
+            // Nothing on the canvas changes. Its save baseline stays the copy
+            // the work was made on, so the next Save asks before it replaces
+            // the restored version (the conflict bar).
+            presenceRef.current?.announceSaved();
+            setHistoryOpen(false);
+            if (answer === 'confirm') void handleSaveAsRef.current?.();
+            return;
+          }
+        }
       }
       // 2026-12-13 — a restore brings the version's PAGES too (it removes the
       // ones the version did not have and makes the ones it did, under new
@@ -1149,7 +1279,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // The restore IS a save server-side, and the canvas now equals it: this
       // session's autosave draft is of a state that is no longer on screen.
       // The copy kept above holds it, and is offered back right here.
-      if (keptNow || !store.isDirty) clearSessionDraft(template.id, sessionIdRef.current);
+      if (keptNow || discarded || !store.isDirty) clearSessionDraft(template.id, sessionIdRef.current);
       offersRevRef.current = useBuilderStore.getState().editRev;
       const offer = keptNow;
       if (offer) setDraftOffers((prev) => [{ ...offer, standing: 'diverged' as const }, ...prev.filter((o) => o.draft.kind === 'replaced' && o.key !== offer.key)]);
@@ -1160,14 +1290,16 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     } catch (err: any) {
       // Nothing was replaced, so there is nothing "kept": the unsaved edits
       // are still on the canvas and in this session's own draft.
+      // 2026-12-14 — the kept copy goes only once the session's draft holds
+      // the same work (a refused write leaves the copy where it is).
       if (kept) {
         const now = useBuilderStore.getState();
-        writeSessionDraft({
+        const back = writeSessionDraft({
           templateId: template.id, savedAt: Date.now(), zones: now.zones, meta: now.meta,
           isTouchEnabled: now.isTouchEnabled, idleResetMs: now.idleResetMs,
           sessionId: sessionIdRef.current, baseUpdatedAt: now.serverUpdatedAt, pages: draftPages(now.scenes),
         });
-        removeDraftByKey(kept.key);
+        if (back.ok) removeDraftByKey(kept.key);
       }
       // Same 409 handling as handleSave: surface the shared conflict bar
       // (Reload theirs / Overwrite) instead of a bare error chip.
@@ -1467,6 +1599,9 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   const saveStatusRef = useRef(saveStatus);
   useEffect(() => { handleSaveRef.current = handleSave; }, [handleSave]);
   useEffect(() => { saveStatusRef.current = saveStatus; }, [saveStatus]);
+  // 2026-12-14 — kept current for the questions asked when no copy could be kept.
+  useEffect(() => { handleSaveAsRef.current = handleSaveAs; }, [handleSaveAs]);
+  useEffect(() => { restoreVersionRef.current = handleRestoreVersion; }, [handleRestoreVersion]);
 
   // Auto-save was making changes "stick" without an explicit Save action — confusing
   // because the user expects nothing to persist until they click Save. Disabled.
@@ -2024,14 +2159,21 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           what it is, how old it is and how it stands against the saved copy,
           so the choice is between two named things. 2026-12-12: several
           sessions can each have left one; "Restore" is one undo step. */}
+      {/* 2026-12-14 — the autosave could not store the unsaved changes on this
+          device: said while it matters, until a later autosave lands or the
+          design is saved. */}
+      {backupProblem && !template.isSystem && (
+        <BackupFailedNotice reason={backupProblem} onSave={() => void handleSave()} onSaveAs={() => void handleSaveAs()} />
+      )}
+
       {draftOffers.length > 0 && (
         <div data-testid="draft-recovery-bar" className="shrink-0 bg-indigo-50 border-b border-indigo-200">
           {draftOffers.slice(0, MAX_OFFERS_SHOWN).map((offer) => (
-            <div key={offer.key} data-testid="draft-offer" data-draft-kind={offer.draft.kind} data-draft-standing={offer.standing} className="flex items-center gap-3 px-4 py-2.5">
+            <div key={offer.key} data-testid="draft-offer" data-draft-key={offer.key} data-draft-kind={offer.draft.kind} data-draft-standing={offer.standing} className="flex items-center gap-3 px-4 py-2.5">
               <RefreshCw className="w-4 h-4 shrink-0 text-indigo-500" aria-hidden />
               <p className="text-xs font-medium text-indigo-900 flex-1 min-w-0">
                 {offer.draft.kind === 'replaced'
-                  ? tRecovery(offer.draft.replacedBy === 'saved-copy' ? 'keptBeforeReload' : 'keptBeforeRestore', { age: ageText(offer.draft.savedAt), count: offer.draft.zones.length })
+                  ? tRecovery(offer.draft.replacedBy === 'saved-copy' ? 'keptBeforeReload' : offer.draft.replacedBy === 'draft' ? 'keptBeforeDraftRestore' : 'keptBeforeRestore', { age: ageText(offer.draft.savedAt), count: offer.draft.zones.length })
                   : tRecovery('unsavedFromEarlier', { age: ageText(offer.draft.savedAt), count: offer.draft.zones.length })}
                 {' '}
                 {offer.draft.kind !== 'replaced' && offer.standing === 'diverged' && savedCopyAt
@@ -2056,10 +2198,33 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
               </button>
             </div>
           ))}
-          {draftOffers.length > MAX_OFFERS_SHOWN && (
-            <p className="px-4 pb-2 text-[11px] text-indigo-700">{tRecovery('moreDrafts', { count: draftOffers.length - MAX_OFFERS_SHOWN })}</p>
-          )}
+          <div className="flex items-center gap-3 px-4 pb-2">
+            <p className="flex-1 min-w-0 text-[11px] text-indigo-700">
+              {draftOffers.length > MAX_OFFERS_SHOWN ? tRecovery('moreDrafts', { count: draftOffers.length - MAX_OFFERS_SHOWN }) : null}
+            </p>
+            {/* 2026-12-14 — everything kept on this device for the design. */}
+            <button
+              type="button"
+              onClick={() => setKeptListOpen(true)}
+              className="shrink-0 text-[11px] font-bold text-indigo-700 underline hover:text-indigo-900 rounded focus:outline-none focus:ring-2 focus:ring-indigo-400"
+            >
+              {tRecovery('showAll', { count: keptCount })}
+            </button>
+          </div>
         </div>
+      )}
+
+      {keptListOpen && (
+        <KeptOnDeviceDialog
+          templateId={template.id}
+          serverUpdatedAt={savedCopyAt ?? template.updatedAt ?? null}
+          isOwnSession={(id) => id === sessionIdRef.current}
+          shownKeys={new Set(draftOffers.slice(0, MAX_OFFERS_SHOWN).map((o) => o.key))}
+          ageText={ageText}
+          onRestore={(offer) => void handleRestoreDraft(offer)}
+          onDiscard={handleDiscardKept}
+          onClose={() => setKeptListOpen(false)}
+        />
       )}
 
       {/* C2 — save-conflict bar. Shown when a Save 409s because the row
@@ -2206,6 +2371,17 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
                   </button>
                 </div>
               ))}
+              {/* 2026-12-14 — after the saved versions, what this device keeps:
+                  reachable even when the recovery bar is not showing. */}
+              {!template.isSystem && (
+                <button
+                  type="button"
+                  onClick={() => { setHistoryOpen(false); setKeptListOpen(true); }}
+                  className="w-full mt-1 border-t border-slate-100 px-2 py-2 text-left text-xs font-semibold text-indigo-700 hover:bg-indigo-50 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                >
+                  {tRecovery('historyKept', { count: keptCount })}
+                </button>
+              )}
             </div>
           </div>
         </>
