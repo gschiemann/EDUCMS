@@ -89,6 +89,7 @@ import {
   removeDraftByKey, pruneDrafts, markDraftPassedOver, restampSessionDraft, createTabPresence, saveBaselineFor, type SessionDraft, type DraftOffer, type TabPresence,
 } from './draft-sessions';
 import { newIdempotencyKey } from '@/lib/copy-idempotency';
+import { afterAnswer, afterCreate, answerFromChoice, CopyChangedElsewhere, judgeRetry, newCopyOp, pagesUnchanged, revisionOf, sameRevision, staleRefusal, type CopyOp, type PageRef } from '@/lib/copy-operation';
 // E3 (CRUSH Wave E, 2026-07-03) — "Put on a screen" express lane, shared
 // with the gallery's GalleryCard action (see lib/put-on-screen.ts).
 import { usePutOnScreen } from '@/lib/put-on-screen';
@@ -202,10 +203,13 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // is the idempotency key the API dedupes on, `copyId` the template the
   // first attempt made (so a retry finishes THAT copy even against an API
   // that predates the key).
-  const lastSaveOpRef = useRef<{ kind: 'save' } | { kind: 'saveAs'; name: string; key: string; copyId?: string }>({ kind: 'save' });
+  const lastSaveOpRef = useRef<{ kind: 'save' } | CopyOp>({ kind: 'save' });
   // The copy that has not finished yet. It outlives a dismissed error bar and
   // a plain Save in between, so asking for the same copy again continues it.
-  const unfinishedCopyRef = useRef<{ kind: 'saveAs'; name: string; key: string; copyId?: string } | null>(null);
+  const unfinishedCopyRef = useRef<CopyOp | null>(null);
+  // The latest handleSaveAs: an answer to "the copy was changed somewhere
+  // else" starts the operation again (a separate copy, or the replace).
+  const handleSaveAsRef = useRef<((autoName?: string, resume?: CopyOp) => Promise<void>) | null>(null);
   const [saveError, setSaveError] = useState<string>();
   // K-12 launch, lane B3 — a refused save names what to fix, in the
   // operator's language, when the API says why (the Fan Cam's words where
@@ -1235,7 +1239,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     }
   }, [handleSave, saveConflict, handleRestoreVersion]);
 
-  const handleSaveAs = useCallback(async (autoName?: string, resume?: { kind: 'saveAs'; name: string; key: string; copyId?: string }) => {
+  const handleSaveAs = useCallback(async (autoName?: string, resume?: CopyOp): Promise<void> => {
     const state = useBuilderStore.getState();
     // The design being copied. Edits made to it while the copy is written go
     // into the copy (below); a DIFFERENT design opened meanwhile never does
@@ -1259,12 +1263,23 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     // second template) — one operation per user action. A retry (the error
     // bar's "Try again", or asking for the same copy again after it failed)
     // CONTINUES the operation: same idempotency key, same template.
+    //
+    // 2026-12-14 (a defect found in review: "Try again" wrote this tab's design
+    // over work another tab had saved into the copy) — the operation writes
+    // over its copy only on a revision the server gave IT, in answer to its own
+    // create or design write (copy-operation.ts). A retry first checks the copy
+    // is as this operation left it; if not, nothing is written and the
+    // operator is asked (below the try).
     const unfinished = unfinishedCopyRef.current;
-    const op = { ...(resume ?? (unfinished && unfinished.name === name.trim()
+    const op: CopyOp = { ...(resume ?? (unfinished && unfinished.name === name.trim()
       ? unfinished
-      : { kind: 'saveAs' as const, name: name.trim(), key: newIdempotencyKey() })) };
+      : newCopyOp(name.trim(), newIdempotencyKey()))) };
     unfinishedCopyRef.current = op;
     lastSaveOpRef.current = op;
+    let changedElsewhere: CopyChangedElsewhere | null = null;
+    // The copy's pages as the API has them now.
+    const pagesOf = async (copyId: string, read?: object): Promise<Array<{ id?: string; name?: string }>> =>
+      Array.isArray((read as { scenes?: unknown } | undefined)?.scenes) ? ((read as { scenes: Array<{ id?: string; name?: string }> }).scenes) : ((await apiFetch<Array<{ id?: string; name?: string }>>(`/templates/${copyId}/scenes`)) || []);
 
     setSaveStatus('saving');
     setSaveError(undefined);
@@ -1278,15 +1293,37 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // multi-scene template lost ALL scene assignments + touch
       // actions (Functional audit #1).
       // The copy an earlier attempt of THIS operation made, if it is still
-      // there: the retry finishes it instead of starting another.
-      let resumed: { id?: string } | null = null;
+      // there: the retry finishes it instead of starting another — but only
+      // when it is as this operation left it (same revision and pages, or
+      // field for field what it last sent: its own write whose answer was
+      // lost). Anything else is someone else's work: nothing is written.
+      let resumed: { id?: string; name?: string } | null = null;
       if (op.copyId) {
         try {
-          resumed = await apiFetch<{ id?: string }>(`/templates/${op.copyId}`);
-        } catch {
-          resumed = null; // removed (a copy that could not get its pages is) — made again below
+          resumed = await apiFetch<{ id?: string; name?: string }>(`/templates/${op.copyId}`);
+        } catch (err) {
+          if ((err as { status?: number } | null)?.status !== 404) throw err; // not known to be gone: "Try again" checks again later
+          resumed = null;
+        }
+        if (!resumed?.id) {
+          // Gone (a copy that could not get its pages is removed): made again
+          // below under the same key, as a new record nobody has written.
+          op.copyId = undefined;
+          op.ownedRevision = undefined;
+          op.lastSent = undefined;
+          op.knownPages = undefined;
+          op.unansweredPages = undefined;
+        } else {
+          const pages = await pagesOf(resumed.id, resumed);
+          const verdict = judgeRetry(op, resumed, pages);
+          if (verdict.kind === 'changed') throw new CopyChangedElsewhere(verdict.revision, pages, resumed.name);
+          op.ownedRevision = verdict.revision;
         }
       }
+      // A create this operation already sent (its answer lost, or its copy
+      // since removed): the API answers with the copy AS IT IS NOW.
+      const repeatedCreate = !resumed?.id && !!op.createSent;
+      if (!resumed?.id) op.createSent = true;
       const created = resumed?.id ? resumed : await createTemplate.mutateAsync({
         idempotencyKey: op.key,
         name: name.trim(),
@@ -1311,6 +1348,16 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       });
       const newId = (created as { id?: string })?.id;
       op.copyId = newId;
+      if (!resumed?.id && newId) {
+        const verdict = afterCreate(created, repeatedCreate);
+        // A repeated create is this operation's copy only while nobody has
+        // written it since it was made — its pages included.
+        const pages = repeatedCreate ? await pagesOf(newId) : [];
+        if (verdict.kind === 'changed' || (repeatedCreate && !pagesUnchanged(pages, op))) {
+          throw new CopyChangedElsewhere(verdict.kind === 'changed' ? verdict.revision : revisionOf(created), pages, (created as { name?: string })?.name);
+        }
+        op.ownedRevision = verdict.revision;
+      }
       let writtenRev: number | null = null;
       let pageIdsForHandoff: ReadonlyMap<string, string> = NO_PAGES;
       // Recreate scenes on the new template (if the source had any
@@ -1329,30 +1376,69 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         // longer skipped silently (its widgets used to become shared and every
         // link to it was cleared, and the copy opened as if it were whole).
         // The half-made copy is removed and the save fails, saying which pages.
+        //
+        // What this operation knows of the copy's pages afterwards (pages do not
+        // move the revision, so a retry compares them separately): the pages
+        // it found, the ones it made, and the ones it asked for without an answer.
+        let pagesFound: PageRef[] | null = null;
+        const pagesMade: PageRef[] = [];
+        const pagesUnanswered: string[] = [];
         const { pageIds, missing } = await copyPagesToTemplate(state.scenes || [], {
-          listPages: () => apiFetch<Array<{ id?: string; name?: string; isDefault?: boolean }>>(`/templates/${newId}/scenes`),
-          createPage: (pageName) => apiFetch<{ id?: string }>(`/templates/${newId}/scenes`, {
-            method: 'POST',
-            body: JSON.stringify({ name: pageName }),
-          }),
+          listPages: async () => {
+            const list = await apiFetch<Array<{ id?: string; name?: string; isDefault?: boolean }>>(`/templates/${newId}/scenes`);
+            pagesFound = (list || []).filter((p): p is PageRef => !!p?.id).map((p) => ({ id: p.id, name: p.name ?? '' }));
+            return list;
+          },
+          createPage: async (pageName) => {
+            let made: { id?: string } | null | undefined;
+            try {
+              made = await apiFetch<{ id?: string }>(`/templates/${newId}/scenes`, {
+                method: 'POST',
+                body: JSON.stringify({ name: pageName }),
+              });
+            } catch (err) {
+              pagesUnanswered.push(pageName);
+              throw err;
+            }
+            if (made?.id) pagesMade.push({ id: made.id, name: pageName });
+            return made;
+          },
           markStart: (pageId) => apiFetch(`/templates/${newId}/scenes/${pageId}`, {
             method: 'PUT',
             body: JSON.stringify({ isDefault: true }),
           }),
         });
         pageIdsForHandoff = pageIds;
+        const found: PageRef[] = pagesFound ?? op.knownPages ?? [];
+        op.knownPages = [...found, ...pagesMade.filter((m) => !found.some((f) => f.id === m.id))];
+        op.unansweredPages = pagesFound ? pagesUnanswered : [...(op.unansweredPages ?? []), ...pagesUnanswered];
         if (missing.length > 0) {
-          let removed = true;
+          // The half-made copy is removed only while it is exactly as this
+          // operation left it: same revision, pages it knows. A copy someone
+          // else has written into since is never deleted.
+          let outcome: 'removed' | 'kept' | 'changed' = 'kept';
           try {
-            await deleteTemplateApi.mutateAsync(newId);
-            op.copyId = undefined; // gone: a retry makes the copy again (same key, same id)
+            const now = await apiFetch<{ id?: string; updatedAt?: string; scenes?: unknown }>(`/templates/${newId}`);
+            const unchanged = sameRevision(revisionOf(now), op.ownedRevision) && pagesUnchanged(await pagesOf(newId, now ?? undefined), op);
+            if (!unchanged) outcome = 'changed';
+            else {
+              await deleteTemplateApi.mutateAsync(newId);
+              outcome = 'removed';
+              op.copyId = undefined; // gone: a retry makes the copy again (same key, same id)
+              op.ownedRevision = undefined;
+              op.lastSent = undefined;
+              op.knownPages = undefined;
+              op.unansweredPages = undefined;
+            }
           } catch {
-            removed = false;
+            // Not checked, or not removed: it stays, and the operator is told.
           }
           const pages = missing.map((n) => `“${n}”`).join(', ');
-          throw new Error(removed
+          throw new Error(outcome === 'removed'
             ? tPagesCopy('copyMissingPages', { count: missing.length, pages })
-            : tPagesCopy('copyMissingPagesKept', { count: missing.length, pages, name: name.trim() }));
+            : outcome === 'changed'
+              ? tSave('copyMissingPagesChanged', { count: missing.length, pages, name: name.trim() })
+              : tPagesCopy('copyMissingPagesKept', { count: missing.length, pages, name: name.trim() }));
         }
         // The copy's design: its settings (touch mode and the idle reset
         // included, so a kiosk does not come out as passive signage) and
@@ -1399,23 +1485,47 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
               sceneId: onCopy.sceneId ?? null,
             };
           });
+          // Remembered BEFORE it is sent: if the answer is lost, a retry can
+          // still recognise this design as the operation's own (judgeRetry).
+          op.lastSent = { settings, zones };
+          // Every design write is guarded on the revision this operation owns,
+          // and owns the revision its answer gives.
           if (!documentRouteMissingRef.current) {
             try {
-              return await saveDocumentApi.mutateAsync({ ...settings, zones } as any);
+              const result = await saveDocumentApi.mutateAsync({ ...settings, zones, expectedUpdatedAt: op.ownedRevision } as any);
+              op.ownedRevision = revisionOf(result);
+              return result;
             } catch (err: any) {
               const missingRoute = (err?.status === 404 || err?.status === 405) && err?.code !== 'TEMPLATE_NOT_FOUND';
               if (!missingRoute) throw err;
               documentRouteMissingRef.current = true;
             }
           }
-          await updateTemplate.mutateAsync(settings as any);
-          return updateZonesApi.mutateAsync({ id: newId, zones });
+          // The two-request write: the layout on the revision the settings
+          // write returned (without one, on the revision before it — which the
+          // API then refuses, and the operator is asked).
+          const settingsResult = await updateTemplate.mutateAsync({ ...settings, expectedUpdatedAt: op.ownedRevision } as any);
+          op.ownedRevision = revisionOf(settingsResult) ?? op.ownedRevision;
+          const result = await updateZonesApi.mutateAsync({ id: newId, zones, expectedUpdatedAt: op.ownedRevision });
+          op.ownedRevision = revisionOf(result);
+          return result;
         };
         let snap = designStillOpen(design) ? useBuilderStore.getState() : state;
         for (let round = 0; ; round += 1) {
           const revAtWrite = snap.editRev;
-          await writeCopyDesign(snap);
+          try {
+            await writeCopyDesign(snap);
+          } catch (err) {
+            // Refused as stale: someone else wrote the copy since this
+            // operation last did. Nothing of ours went over it — ask.
+            const stale = staleRefusal(err);
+            if (stale) throw new CopyChangedElsewhere(stale.revision, undefined, undefined);
+            throw err;
+          }
           writtenRev = revAtWrite;
+          // An answer that names no revision cannot guard another write: the
+          // rest goes onto the opened copy as unsaved work (copyHandoff).
+          if (!op.ownedRevision) break;
           if (!designStillOpen(design)) break;
           const now = useBuilderStore.getState();
           // Nothing new, or edits keep coming (the rest go over as unsaved work).
@@ -1438,12 +1548,40 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         router.push(`/${schoolId}/templates/builder/${newId}`);
       }
     } catch (err) {
-      setSaveStatus('error');
-      setSaveError(saveErrorText(err));
+      if (err instanceof CopyChangedElsewhere) {
+        changedElsewhere = err;
+      } else {
+        setSaveStatus('error');
+        setSaveError(saveErrorText(err));
+      }
     } finally {
       saveAsInFlightRef.current = false;
     }
-  }, [template.id, createTemplate, updateTemplate, updateZonesApi, saveDocumentApi, deleteTemplateApi, router, routeParams, saveErrorText, tPagesCopy]);
+    if (!changedElsewhere) return;
+    // The copy was changed elsewhere: nothing more is written until the
+    // operator says what to do. Their design stays open and unsaved work stays
+    // unsaved whatever they answer.
+    setSaveStatus('idle');
+    setSaveError(undefined);
+    const answer = answerFromChoice(await appChoose({
+      title: tSave('copyChangedTitle'),
+      message: tSave('copyChangedMessage', { name: changedElsewhere.copyName || op.name }),
+      tone: 'warn',
+      confirmLabel: tSave('copyChangedSeparate'),
+      alternateLabel: tSave('copyChangedReplace'),
+      cancelLabel: tSave('copyChangedKeep'),
+    }));
+    // "Separate": a new operation and a new record; the changed copy is left
+    // as it is. "Replace": the same copy, still guarded — on the revision the
+    // question was asked about, so a third change asks again. "Keep editing"
+    // (or a design no longer on screen): nothing is written.
+    const next = designStillOpen(design) ? afterAnswer(op, answer, changedElsewhere, newIdempotencyKey) : null;
+    if (!next) return;
+    unfinishedCopyRef.current = next;
+    lastSaveOpRef.current = next;
+    return handleSaveAsRef.current?.(next.name, next);
+  }, [template.id, createTemplate, updateTemplate, updateZonesApi, saveDocumentApi, deleteTemplateApi, router, routeParams, saveErrorText, tPagesCopy, tSave]);
+  useEffect(() => { handleSaveAsRef.current = handleSaveAs; }, [handleSaveAs]);
 
   // Starter/system templates can't be overwritten — editing them forks the
   // operator's OWN editable copy (carrying every in-progress edit from the

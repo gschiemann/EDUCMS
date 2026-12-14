@@ -171,6 +171,7 @@ async function dropOn(zoneId: string) {
   return up;
 }
 
+const COPY_CREATED = { id: 'copy', createdAt: '2026-12-14T00:00:01.000Z', updatedAt: '2026-12-14T00:00:01.000Z' };
 beforeEach(() => {
   try { window.localStorage.clear(); } catch { /* not available */ }
   toast.mockReset();
@@ -178,7 +179,8 @@ beforeEach(() => {
   metaMutate.mockReset().mockResolvedValue({ updatedAt: '2026-12-14T00:00:04.000Z' });
   zonesMutate.mockReset().mockImplementation(async (b: SaveBody) => ({ id: b.id, updatedAt: '2026-12-14T00:00:05.000Z' }));
   documentMutate.mockReset().mockImplementation(async (b: SaveBody) => ({ id: b.id, updatedAt: `${b.id}-saved-${documentMutate.mock.calls.length}` }));
-  createMutate.mockReset().mockResolvedValue({ id: 'copy' });
+  // As the API answers a create: the copy, with its revision (created = updated).
+  createMutate.mockReset().mockResolvedValue(COPY_CREATED);
   deleteMutate.mockReset().mockResolvedValue({});
   restoreMutate.mockReset();
   routerPush.mockReset();
@@ -450,7 +452,8 @@ describe('Save as copy while an upload is in flight', () => {
     await saveAsCopy();
     await up.finish();
     await flush();
-    await act(async () => { first.resolve({ id: 'copy', updatedAt: 'c1' }); });
+    // A revision as the API states it (a date): the copy's next write is guarded on it.
+    await act(async () => { first.resolve({ id: 'copy', updatedAt: '2026-12-14T00:00:06.000Z' }); });
     await flush();
     expect(lastSave('copy').bgImage).toBe(NEW_IMG);
   });
@@ -480,7 +483,7 @@ describe('a save, a reload or a copy that finishes after another design was open
     await saveAsCopy();
     await show(other());
     act(() => { st().updateZone('zi', { defaultConfig: { assetUrl: 'https://x/gym-only.jpg' } }, true); });
-    await act(async () => { create.resolve({ id: 'copy' }); });
+    await act(async () => { create.resolve(COPY_CREATED); });
     await flush();
     expect(saves('copy').length).toBeGreaterThan(0);
     for (const b of saves('copy')) expect(JSON.stringify(b)).not.toContain('gym-only');

@@ -187,9 +187,12 @@ describe('bug 2 — pasting a full-width zone', () => {
   });
 });
 
+// As the API answers a create: the copy, with its revision (created = updated).
+const COPY_AS_MADE = { id: 'tpl-copy', createdAt: '2026-12-12T00:00:01.000Z', updatedAt: '2026-12-12T00:00:01.000Z' };
+
 describe('bug 3 — Ctrl+S / Cmd+S on a starter template', () => {
   it('saves the operator\'s own copy (same as "Save to my templates") and blocks the browser save dialog', async () => {
-    createMutate.mockResolvedValue({ id: 'tpl-copy' });
+    createMutate.mockResolvedValue(COPY_AS_MADE);
     zonesMutate.mockResolvedValue({ updatedAt: '2026-12-12T00:00:02.000Z' });
     render(<BuilderShell template={makeTemplate({ isSystem: true })} onBack={() => {}} onSaved={() => {}} />);
     act(() => { useBuilderStore.getState().updateZone('zone-1', { x: 5 }, true); });
@@ -206,7 +209,7 @@ describe('bug 3 — Ctrl+S / Cmd+S on a starter template', () => {
   });
 
   it('Cmd+S works the same way', async () => {
-    createMutate.mockResolvedValue({ id: 'tpl-copy' });
+    createMutate.mockResolvedValue(COPY_AS_MADE);
     zonesMutate.mockResolvedValue({});
     render(<BuilderShell template={makeTemplate({ isSystem: true })} onBack={() => {}} onSaved={() => {}} />);
     act(() => { fireEvent.keyDown(window, { key: 's', metaKey: true }); });
@@ -225,7 +228,7 @@ describe('bug 3 — Ctrl+S / Cmd+S on a starter template', () => {
     act(() => { fireEvent.keyDown(window, { key: 's', ctrlKey: true }); });
     await flush();
     expect(createMutate).toHaveBeenCalledTimes(1);
-    await act(async () => { release({ id: 'tpl-copy' }); });
+    await act(async () => { release(COPY_AS_MADE); });
     await flush();
   });
 });

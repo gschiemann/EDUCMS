@@ -9847,7 +9847,13 @@
     "zoneInvalid": "Un widget tiene un tamaño o una posición no válidos. Muévelo o cambia su tamaño y vuelve a intentarlo.",
     "starterReadOnly": "Las plantillas de inicio no se pueden modificar directamente. Guarda tu propia copia para conservar tus cambios.",
     "retry": "Reintentar",
-    "dismiss": "Cerrar"
+    "dismiss": "Cerrar",
+    "copyChangedTitle": "Esta copia se cambió en otro lugar",
+    "copyChangedMessage": "La copia “{name}” se cambió en otro lugar después de empezar esta copia (en otra pestaña o por otra persona) y el trabajo de esta pestaña no está en ella. No se ha escrito nada de esta pestaña encima. ¿Qué quieres hacer?",
+    "copyChangedSeparate": "Guardar mi trabajo como otra copia",
+    "copyChangedReplace": "Reemplazar esa copia con mi trabajo",
+    "copyChangedKeep": "Seguir editando",
+    "copyMissingPagesChanged": "La copia no pudo recibir {count, plural, one {la página} other {# páginas}} {pages}. La copia “{name}” se cambió en otro lugar mientras tanto, así que se dejó tal como está. Tu trabajo sigue abierto aquí."
   },
   "builderRecovery": {
     "ageJustNow": "hace un momento",
