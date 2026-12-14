@@ -193,7 +193,8 @@ merge (see Deploy Reliability).
         `apps/web/src/lib/template-background.ts`, on the composition's own
         rectangle (the `backdrop` of `TemplateScaler`) — never a surface's
         private rule (`apps/web/tests/e2e/background-truth.spec.ts` compares
-        pixels in both engines).
+        pixels in both engines, the player on both of its paths: the
+        full-screen template and a template slide of a mixed playlist).
      4. *The newest choice wins.* Work that finishes later than it started
         (an upload, a size being read, a fetched board, a drawn QR, a file
         read from disk, a source being connected, an AI design, a page made
@@ -231,8 +232,9 @@ merge (see Deploy Reliability).
         release (`apps/web/tests/e2e/builder-canvas-selection.spec.ts`, the
         rubber-band cases, both engines).
      6. *One composition, three surfaces — the objects too.* For every
-        object, the canvas, Preview and the player agree on its rectangle
-        normalised to the composition's own rectangle (one device pixel), on
+        object, the canvas, Preview and the player (on both of its paths)
+        agree on its rectangle normalised to the composition's own rectangle
+        (one device pixel), on
         the drawn text's box, and on colours sampled inside it, at four
         display shapes. The property list is read from `types.ts` and
         `PropertiesPanel.tsx`, so a new Image / Text / Rich text / Position
@@ -241,7 +243,8 @@ merge (see Deploy Reliability).
         engines). The screen draws a template through TWO copies of the zone
         box — full-screen in `apps/web/src/app/player/page.tsx` and, as a
         slide of a mixed playlist, in `apps/web/src/app/player/TemplateSlide.tsx`:
-        a change to one is made to both.
+        a change to one is made to both, and both are measured, so a defect
+        in one cannot hide behind the other.
    - **A board message speaks only for what it carries.** `educms-overrides`
      is one message type for text styles, pictures, menus and live data. A
      board handler that reads a missing key as "empty" erases what another
