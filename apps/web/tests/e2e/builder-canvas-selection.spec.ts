@@ -182,4 +182,63 @@ test.describe('builder — canvas fit, zoom scroll, Shift-click', () => {
     await expect(page.locator('[aria-label^="Resize group"]')).toHaveCount(0);
     await expect(page.getByTestId('group-resize-locked')).toBeVisible();
   });
+
+  // ── Rubber-band selection ───────────────────────────────────────────────
+  // A press on empty canvas, a drag and a release select every object the band
+  // touches. The band's rectangle used to live only in React state that the
+  // release handler read from its closure, and the handlers were re-attached
+  // after each render of a move. React renders a `pointermove` in a later
+  // task, so a release handled before that render still saw the band as it was
+  // one move earlier — released right after its only move, an empty band that
+  // selected nothing.
+  const canvasPoint = async (page: Page, fx: number, fy: number) => {
+    const box = (await page.locator('[data-template-canvas]').first().boundingBox())!;
+    return { x: box.x + box.width * fx, y: box.y + box.height * fy };
+  };
+
+  test('a rubber-band dragged with the mouse selects both photos it covers', async ({ page }) => {
+    await openBuilder(page, { w: 1920, h: 1080, vw: 1440, vh: 900 });
+    const one = page.locator('[data-template-canvas] [data-zone-id="img-1"]');
+    const two = page.locator('[data-template-canvas] [data-zone-id="img-2"]');
+    const from = await canvasPoint(page, 0.04, 0.08);
+    const to = await canvasPoint(page, 0.96, 0.9);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+    await page.mouse.up();
+    await expect(one).toHaveAttribute('aria-pressed', 'true');
+    await expect(two).toHaveAttribute('aria-pressed', 'true');
+    // A band that covers only the first photo selects only it.
+    await page.keyboard.press('Escape');
+    const left = await canvasPoint(page, 0.45, 0.9);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(left.x, left.y, { steps: 8 });
+    await page.mouse.up();
+    await expect(one).toHaveAttribute('aria-pressed', 'true');
+    await expect(two).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('a rubber-band whose only move and release arrive together still selects what it covers', async ({ page }) => {
+    await openBuilder(page, { w: 1920, h: 1080, vw: 1440, vh: 900 });
+    const one = page.locator('[data-template-canvas] [data-zone-id="img-1"]');
+    const two = page.locator('[data-template-canvas] [data-zone-id="img-2"]');
+    const from = await canvasPoint(page, 0.04, 0.08);
+    const to = await canvasPoint(page, 0.96, 0.9);
+    const init = { bubbles: true, cancelable: true, composed: true, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+    // The press is its own event, as in any browser.
+    await page.evaluate(({ x, y, init }) => {
+      document.elementFromPoint(x, y)!.dispatchEvent(new PointerEvent('pointerdown', { ...init, clientX: x, clientY: y, button: 0, buttons: 1 }));
+    }, { ...from, init });
+    await expect(page.locator('[data-template-canvas] [data-marquee]')).toHaveCount(1);
+    // One move and the release, back to back: the release is handled before
+    // React has rendered the move — what a busy page does with queued input.
+    await page.evaluate(({ x, y, init }) => {
+      window.dispatchEvent(new PointerEvent('pointermove', { ...init, clientX: x, clientY: y, button: -1, buttons: 1 }));
+      window.dispatchEvent(new PointerEvent('pointerup', { ...init, clientX: x, clientY: y, button: 0, buttons: 0 }));
+    }, { ...to, init });
+    await expect(one).toHaveAttribute('aria-pressed', 'true');
+    await expect(two).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('[data-template-canvas] [data-marquee]')).toHaveCount(0);
+  });
 });

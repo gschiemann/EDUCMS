@@ -1561,6 +1561,7 @@ export function BuilderCanvas() {
           {marqueeState && (
             <div
               aria-hidden
+              data-marquee
               className="absolute border-2 border-indigo-500 bg-indigo-500/10 pointer-events-none"
               style={{
                 left: `${Math.min(marqueeState.startX, marqueeState.currX)}%`,
