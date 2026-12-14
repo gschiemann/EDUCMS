@@ -28,7 +28,7 @@
  */
 import type { BuilderDraft } from './autosave-draft';
 import {
-  DRAFT_KEY_PREFIX as KEY_PREFIX, DRAFT_MAX_AGE_MS, draftStorage, readableDraftAt, storeDraftEntry,
+  DRAFT_KEY_PREFIX as KEY_PREFIX, DRAFT_MAX_AGE_MS, draftStorage, isDraftRubbish, readableDraftAt, storeDraftEntry,
   type DraftStoreProblem, type DraftStoreResult,
 } from './draft-storage';
 
@@ -68,8 +68,9 @@ export interface SessionDraft extends BuilderDraft {
   /** Set when this draft was on screen as a recovery offer WITH buttons and
    *  the operator saved a newer version instead of answering: it is not
    *  offered on the bar again. It stays stored, and listed under "Kept on this
-   *  device", until it is restored, discarded or ages out — passing it over
-   *  is not deleting it. A draft never shown is never marked (2026-12-14). */
+   *  device", until it is restored or discarded, or two weeks after this
+   *  moment — passing it over is not deleting it. A draft never shown is
+   *  never marked, and so never leaves by age or count (2026-12-14). */
   passedOverAt?: number;
 }
 
@@ -209,7 +210,7 @@ export type KeptCopyResult =
 /**
  * Keep the edits a restore is about to replace. Its own key every time, so a
  * second restore never writes over what the first one kept, and no save
- * clears it: it goes when the operator restores or discards it, or ages out.
+ * clears it: it goes when the operator restores or discards it, never by age.
  * `ok: true` means it was written AND read back: only then may the caller
  * replace the work it holds.
  */
@@ -314,20 +315,22 @@ export function offerableDrafts(
 }
 
 /**
- * Housekeeping on open, across every template: unreadable entries and drafts
- * older than DRAFT_MAX_AGE_MS go. Beyond that (2026-12-14, an owner-reported
- * defect) a stored copy of unsaved work leaves only by the operator's hand —
- * restored or discarded — with ONE exception by count:
- *   - a kept copy (`kind: 'replaced'`) is never removed for being one too
- *     many;
- *   - a draft the operator has not passed over (never shown with buttons, or
- *     shown and not yet answered) is never removed for being one too many
- *     either: nobody has decided anything about it;
+ * Housekeeping on open, across every template. A stored copy of unsaved work
+ * leaves only by the operator's hand — restored or discarded — with these
+ * exceptions (2026-12-14, owner-reported defects and the lost-work hunt):
+ *   - an entry that cannot be read goes;
  *   - a draft the operator WAS shown and passed over by saving
- *     (`passedOverAt`) leaves, oldest first, while the design holds more than
+ *     (`passedOverAt`) goes two weeks after that save (isDraftRubbish), and
+ *     earlier, oldest first, while the design holds more than
  *     MAX_DRAFTS_PER_TEMPLATE ordinary drafts.
- * So what one design can hold is bounded by age and by the operator, not by a
- * silent count; a full store is said in the editor (BackupFailedNotice).
+ * Never by age or by count:
+ *   - a kept copy (`kind: 'replaced'`);
+ *   - a draft the operator has not passed over (never shown with buttons, or
+ *     shown and not yet answered): nobody has decided anything about it. A tab
+ *     left open over a school break, a design not opened for months — the work
+ *     is offered when the design is next opened.
+ * So what the device holds is bounded by the operator, not by a silent clock
+ * or count; a full store is said in the editor (BackupFailedNotice).
  * Returns how many were removed.
  */
 export function pruneDrafts(now: number = Date.now()): number {
@@ -348,7 +351,7 @@ export function pruneDrafts(now: number = Date.now()): number {
       continue;
     }
     const at = readableDraftAt(raw);
-    if (at === null || now - at > DRAFT_MAX_AGE_MS) {
+    if (at === null || isDraftRubbish(raw, now)) {
       removeDraftByKey(key);
       removed += 1;
       continue;

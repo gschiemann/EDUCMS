@@ -8,8 +8,9 @@
  *
  * The rule: a write that fails destroys nothing that was readable before it.
  * To make room a write may remove only rubbish (entries that cannot be read,
- * and entries past DRAFT_MAX_AGE_MS) — never a kept copy, never another
- * design's draft — and a failed write says WHY it failed.
+ * and drafts the operator saw and saved past more than DRAFT_MAX_AGE_MS ago) —
+ * never a kept copy, never another design's unanswered draft, however old —
+ * and a failed write says WHY it failed.
  *
  * Every write function is run against a storage double that refuses by quota,
  * by size and entirely, and that can be "full even after a removal".
@@ -135,10 +136,14 @@ describe('a failed write leaves what was stored exactly as it was', () => {
 });
 
 describe('making room removes only rubbish', () => {
-  it('unreadable and aged-out entries go, and then the write lands; valuables stay', () => {
+  it('unreadable entries and drafts saved past two weeks ago go, and then the write lands; valuables stay', () => {
     seedValuables();
     store.setItem('educms_builder_draft_gone::x', '{not json');
-    store.setItem(sessionDraftKey('design-d', 'old'), JSON.stringify(draft({ templateId: 'design-d', savedAt: NOW - DRAFT_MAX_AGE_MS - 1, zones: [{ id: 'big', defaultConfig: { note: 'y'.repeat(6_000) } }] })));
+    const seenLongAgo = sessionDraftKey('design-d', 'old');
+    store.setItem(seenLongAgo, JSON.stringify(draft({
+      templateId: 'design-d', savedAt: NOW - DRAFT_MAX_AGE_MS - 5_000, passedOverAt: NOW - DRAFT_MAX_AGE_MS - 1,
+      zones: [{ id: 'big', defaultConfig: { note: 'y'.repeat(6_000) } }],
+    })));
     store.setItem('other-app-setting', 'kept');
     const valuables = Object.entries(store.snapshot()).filter(([k]) => k.includes('design-a') || k.includes('design-c') || k === 'other-app-setting');
     // Room for B only once the rubbish is gone.
@@ -147,7 +152,23 @@ describe('making room removes only rubbish', () => {
     const after = store.snapshot();
     for (const [k, v] of valuables) expect(after[k]).toBe(v);
     expect(after['educms_builder_draft_gone::x']).toBeUndefined();
-    expect(after[sessionDraftKey('design-d', 'old')]).toBeUndefined();
+    expect(after[seenLongAgo]).toBeUndefined();
+  });
+
+  // Found by the seeded lost-work hunt: "older than two weeks" used to count
+  // as rubbish whatever the entry was, so a full store took another design's
+  // unsaved work that nobody had ever been offered.
+  it('old is not rubbish: another design\'s unanswered draft and kept copy from months ago survive a write that finds the store full', () => {
+    const longAgo = NOW - 5 * DRAFT_MAX_AGE_MS;
+    const oldDraft = sessionDraftKey('design-d', 'before-the-break');
+    store.setItem(oldDraft, JSON.stringify(draft({ templateId: 'design-d', sessionId: 'before-the-break', savedAt: longAgo, zones: [{ id: 'big', defaultConfig: { note: 'y'.repeat(6_000) } }] })));
+    const oldKept = writeKeptCopy(draft({ templateId: 'design-e', sessionId: 'e-1', savedAt: longAgo, zones: [{ id: 'big', defaultConfig: { note: 'z'.repeat(6_000) } }] }));
+    const before = store.snapshot();
+    store.capacity = store.used() + 1_000;
+    expect(writeSessionDraft(bigB())).toEqual({ ok: false, reason: 'full' });
+    expect(store.snapshot()).toEqual(before);
+    expect(oldKept.ok && store.getItem(oldKept.key)).toBeTruthy();
+    expect(store.getItem(oldDraft)).not.toBeNull();
   });
 
   it('when removing the rubbish is still not enough, the rubbish is gone and nothing else is', () => {
@@ -224,13 +245,18 @@ describe('pruneDrafts — what leaves when a design has too many', () => {
     expect(left).not.toContain('seen-mid');
   });
 
-  it('an aged-out draft goes whatever it is: a kept copy, one never shown', () => {
-    const old = NOW - DRAFT_MAX_AGE_MS - 1;
+  it('age removes nothing nobody answered: a kept copy and a draft never shown are still there months later', () => {
+    const old = NOW - 5 * DRAFT_MAX_AGE_MS;
     writeSessionDraft(draft({ sessionId: 'never-shown', savedAt: old }));
     const kept = writeKeptCopy(draft({ sessionId: 'restorer', savedAt: old }));
     writeSessionDraft(draft({ sessionId: 'recent', savedAt: NOW - 1000 }));
-    expect(pruneDrafts(NOW)).toBe(2);
-    expect(kept.ok && listDrafts('design-a').some((d) => d.key === kept.key)).toBe(false);
-    expect(listDrafts('design-a').map((d) => d.draft.sessionId)).toEqual(['recent']);
+    expect(pruneDrafts(NOW)).toBe(0);
+    expect(kept.ok && listDrafts('design-a').some((d) => d.key === kept.key)).toBe(true);
+    expect(listDrafts('design-a').map((d) => d.draft.sessionId).sort()).toEqual(['never-shown', 'recent', 'restorer']);
+    // A kept copy has no age even if something marks it passed over: only an
+    // ordinary draft is ever "saved past".
+    if (kept.ok) markDraftPassedOver(kept.key, old);
+    expect(pruneDrafts(NOW)).toBe(0);
+    expect(kept.ok && listDrafts('design-a').some((d) => d.key === kept.key)).toBe(true);
   });
 });

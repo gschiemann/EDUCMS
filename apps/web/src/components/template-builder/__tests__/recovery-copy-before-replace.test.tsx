@@ -389,17 +389,19 @@ describe('a failed autosave is said while it matters', () => {
   });
 });
 
-describe('a save withdraws only the offers the operator had in front of them', () => {
-  function seedFourSessions() {
-    [13, 15, 17, 19].forEach((pct, i) => {
-      store.setItem(`${PREFIX}tpl-1::session-${pct}`, JSON.stringify({
-        templateId: 'tpl-1', sessionId: `session-${pct}`, savedAt: Date.now() - (4 - i) * 60_000, baseUpdatedAt: T0, zones: [clock(pct)], meta: META, kind: 'autosave',
-      }));
-    });
-  }
-  const offered = () => screen.queryAllByTestId('draft-offer').map((el) => el.getAttribute('data-draft-key'));
-  const passedOver = (pct: number) => !!JSON.parse(store.getItem(`${PREFIX}tpl-1::session-${pct}`) || '{}').passedOverAt;
+/** Four earlier sessions left unsaved work: the bar shows three, newest first. */
+function seedFourSessions() {
+  [13, 15, 17, 19].forEach((pct, i) => {
+    store.setItem(`${PREFIX}tpl-1::session-${pct}`, JSON.stringify({
+      templateId: 'tpl-1', sessionId: `session-${pct}`, savedAt: Date.now() - (4 - i) * 60_000, baseUpdatedAt: T0, zones: [clock(pct)], meta: META, kind: 'autosave',
+    }));
+  });
+}
+const offered = () => screen.queryAllByTestId('draft-offer').map((el) => el.getAttribute('data-draft-key'));
+const passedOver = (pct: number) => !!JSON.parse(store.getItem(`${PREFIX}tpl-1::session-${pct}`) || '{}').passedOverAt;
+const sessionKey = (pct: number) => `${PREFIX}tpl-1::session-${pct}`;
 
+describe('a save withdraws only the offers the operator had in front of them', () => {
   it('the one that never had buttons is not passed over, is offered on the next open marked as older, and stays in the full list', async () => {
     seedFourSessions();
     zonesMutate.mockResolvedValue({ id: 'tpl-1', updatedAt: '2026-12-14T11:00:00.000Z' });
@@ -465,6 +467,124 @@ describe('a save withdraws only the offers the operator had in front of them', (
     expect(clockAt()).toBe(13);
     // Made on T0, the saved copy is newer: the next Save asks instead of overwriting.
     expect(st().serverUpdatedAt).toBe(T0);
+  });
+});
+
+/**
+ * Found by the seeded lost-work hunt: a version restore took EVERY ordinary
+ * recovery offer off the bar — the three with buttons and the ones never
+ * shown — without a word. With none left the whole bar went, and with it the
+ * "show everything kept on this device" link, until the design was opened
+ * again. A restore from History is not an answer to those offers: they stay
+ * where they were, marked as made before the saved copy now on screen, and
+ * nothing puts them on the way out.
+ */
+describe('a version restore hides no recovery offer', () => {
+  it('nothing unsaved: every offer is still on the bar afterwards, none passed over, and the full list is one press away', async () => {
+    seedFourSessions();
+    restoreMutate.mockResolvedValue(version(false));
+    render(<BuilderShell template={design(10)} onBack={() => {}} onSaved={() => {}} />);
+    expect(offered()).toEqual([19, 17, 15].map(sessionKey));
+    const stored = draftEntries(store);
+    await clickHistoryRestore();
+    expect(restoreMutate).toHaveBeenCalledTimes(1);
+    expect(clockAt()).toBe(60);
+    expect(offered()).toEqual([19, 17, 15].map(sessionKey));
+    expect(screen.getAllByTestId('draft-offer').map((el) => el.getAttribute('data-draft-standing'))).toEqual(['diverged', 'diverged', 'diverged']);
+    expect([13, 15, 17, 19].map(passedOver)).toEqual([false, false, false, false]);
+    expect(draftEntries(store)).toEqual(stored);
+    fireEvent.click(within(screen.getByTestId('draft-recovery-bar')).getByRole('button', { name: /show everything kept on this device/i }));
+    expect(within(screen.getByRole('dialog', { name: /kept on this device/i })).getAllByTestId('kept-item')).toHaveLength(4);
+  });
+
+  it('with unsaved work: the copy kept by the restore leads the bar and the earlier offers stay behind it', async () => {
+    seedFourSessions();
+    appChooseMock.mockResolvedValueOnce('alternate'); // "Restore and keep a copy"
+    restoreMutate.mockResolvedValue(version(false));
+    render(<BuilderShell template={design(10)} onBack={() => {}} onSaved={() => {}} />);
+    moveClock(21);
+    await clickHistoryRestore();
+    expect(clockAt()).toBe(60);
+    const kept = keptCopies(store);
+    expect(kept.map(([, v]) => JSON.parse(v).zones[0].x)).toEqual([21]);
+    expect(offered()).toEqual([kept[0][0], sessionKey(19), sessionKey(17)]);
+    expect([13, 15, 17, 19].map(passedOver)).toEqual([false, false, false, false]);
+    // The one pushed off the bar is counted on it, and nothing was removed.
+    expect(screen.getByTestId('draft-recovery-bar')).toHaveTextContent(/2 older drafts are also kept on this device/i);
+    for (const pct of [13, 15, 17, 19]) expect(store.getItem(sessionKey(pct))).not.toBeNull();
+  });
+
+  it('a restored draft is still guarded: made before the restored version, its next Save asks', async () => {
+    seedFourSessions();
+    restoreMutate.mockResolvedValue(version(false));
+    render(<BuilderShell template={design(10)} onBack={() => {}} onSaved={() => {}} />);
+    await clickHistoryRestore();
+    expect(st().serverUpdatedAt).toBe(V1);
+    await act(async () => { fireEvent.click(within(screen.getAllByTestId('draft-offer')[0]).getByRole('button', { name: /^restore$/i })); });
+    await flush();
+    expect(clockAt()).toBe(19);
+    expect(st().serverUpdatedAt).toBe(T0); // the draft's own base: a Save on it is a stale write the server refuses
+  });
+});
+
+/**
+ * Found by the seeded lost-work hunt: a draft's age was counted from its last
+ * write and every open pruned before it offered, so unsaved work left in a tab
+ * over a school break was deleted by the next open without ever being offered.
+ * And a phone that puts the browser in the background sends no `pagehide`: an
+ * edit made in the last three seconds was in no draft if the tab was then
+ * closed by the system.
+ */
+describe('unsaved work nobody answered is offered however long it waited', () => {
+  it('ten weeks later, on the next open, it is on the bar with its buttons', () => {
+    const tenWeeks = 70 * 24 * 60 * 60 * 1000;
+    store.setItem(sessionKey(13), JSON.stringify({
+      templateId: 'tpl-1', sessionId: 'session-13', savedAt: Date.now() - tenWeeks, baseUpdatedAt: T0, zones: [clock(13)], meta: META, kind: 'autosave',
+    }));
+    render(<BuilderShell template={design(10)} onBack={() => {}} onSaved={() => {}} />);
+    expect(offered()).toEqual([sessionKey(13)]);
+    expect(within(screen.getByTestId('draft-offer')).getByRole('button', { name: /^restore$/i })).toBeInTheDocument();
+    expect(store.getItem(sessionKey(13))).not.toBeNull();
+  });
+
+  it('opening ANOTHER design does not remove it either', () => {
+    const tenWeeks = 70 * 24 * 60 * 60 * 1000;
+    store.setItem(sessionKey(13), JSON.stringify({
+      templateId: 'tpl-1', sessionId: 'session-13', savedAt: Date.now() - tenWeeks, baseUpdatedAt: T0, zones: [clock(13)], meta: META, kind: 'autosave',
+    }));
+    render(<BuilderShell template={{ ...design(10), id: 'tpl-2' } as Template} onBack={() => {}} onSaved={() => {}} />);
+    expect(store.getItem(sessionKey(13))).not.toBeNull();
+  });
+});
+
+describe('the page going to the background writes the draft a timer was about to write', () => {
+  const setVisibility = (state: 'hidden' | 'visible') => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  };
+  afterEach(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }); });
+  const ownDraftX = () => Object.values(draftEntries(store)).map((v) => JSON.parse(v)).filter((d) => d.kind === 'autosave').map((d) => d.zones[0].x);
+
+  it('an edit made a moment before the tab is hidden is in the draft at once', () => {
+    render(<BuilderShell template={design(10)} onBack={() => {}} onSaved={() => {}} />);
+    moveClock(15);
+    expect(ownDraftX()).toEqual([]); // the three-second pause has not passed
+    setVisibility('hidden');
+    expect(ownDraftX()).toEqual([15]);
+  });
+
+  it('nothing unsaved, or nothing new since the last write: hiding the tab writes nothing', () => {
+    render(<BuilderShell template={design(10)} onBack={() => {}} onSaved={() => {}} />);
+    const writes = () => store.writes.filter((k) => k.startsWith(PREFIX)).length;
+    setVisibility('hidden');
+    expect(writes()).toBe(0);
+    setVisibility('visible');
+    moveClock(15);
+    waitForAutosave();
+    const afterAutosave = writes();
+    setVisibility('hidden');
+    setVisibility('visible');
+    expect(writes()).toBe(afterAutosave);
   });
 });
 

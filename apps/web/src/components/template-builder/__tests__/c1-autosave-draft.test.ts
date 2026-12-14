@@ -11,7 +11,7 @@
  * mount needed — the module is a pure store OBSERVER):
  *   - write/read/clear round-trip
  *   - capacity guard skips oversized drafts (>2MB)
- *   - oldest-eviction on a simulated quota-exceeded write
+ *   - a simulated quota-exceeded write removes only an entry nobody can read
  *   - isDraftNewer compares against the server's updatedAt correctly
  *   - the debounce (~3s) + max-interval (~30s) scheduler timing
  *   - THE key safety property: none of this ever touches
@@ -94,7 +94,7 @@ describe('C1 — draft write/read/clear round-trip', () => {
   });
 });
 
-describe('C1 — capacity guard (skip drafts over 2MB, evict-oldest on quota)', () => {
+describe('C1 — capacity guard (skip drafts over 2MB; a full store takes nobody\'s draft)', () => {
   it('skips persisting a draft whose JSON exceeds the 2MB cap', () => {
     const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
     // A single zone with a ~3MB base64 "image" blob in defaultConfig —
@@ -109,30 +109,45 @@ describe('C1 — capacity guard (skip drafts over 2MB, evict-oldest on quota)', 
     warnSpy.mockRestore();
   });
 
-  it('evicts the oldest OTHER draft and retries once when setItem throws (quota exceeded)', () => {
-    // Seed an old draft for a different template.
-    writeDraft(makeDraft({ templateId: 'old-template', savedAt: 1000 }));
-    expect(readDraft('old-template')).not.toBeNull();
-
-    // Force the NEXT setItem call to throw once (simulating
-    // QuotaExceededError), succeed on the retry.
+  // 2026-12-14 — this used to read "evicts the oldest OTHER draft and retries
+  // once": the very behaviour an owner-reported defect was (a full store took
+  // another design's recovery copy). It went on passing after that fix only
+  // because its "old" draft was dated 1970, which the age rule of the day
+  // called rubbish. A refused write removes nothing anyone can read, however
+  // old; only an entry nobody can read makes room.
+  const quotaOnce = () => {
     const realSetItem = window.localStorage.setItem.bind(window.localStorage);
     let calls = 0;
     const spy = jest.spyOn(window.localStorage.__proto__, 'setItem') as jest.SpyInstance<void, [string, string]>;
     spy.mockImplementation((key: string, value: string) => {
       calls += 1;
-      if (calls === 1) {
-        const err = new DOMException('The quota has been exceeded.', 'QuotaExceededError');
-        throw err;
-      }
+      if (calls === 1) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
       realSetItem(key, value);
     });
+    return spy;
+  };
 
-    writeDraft(makeDraft({ templateId: 'new-template', savedAt: 5000 }));
-
+  it('a write the store refuses (quota) removes no other design\'s draft, however old, and says the store is full', () => {
+    writeDraft(makeDraft({ templateId: 'old-template', savedAt: 1000 }));
+    const before = window.localStorage.getItem('educms_builder_draft_old-template');
+    expect(before).not.toBeNull();
+    const spy = quotaOnce();
+    const result = writeDraft(makeDraft({ templateId: 'new-template', savedAt: 5000 }));
     spy.mockRestore();
-    // The old draft was evicted to make room; the new one landed.
-    expect(readDraft('old-template')).toBeNull();
+    expect(result).toEqual({ ok: false, reason: 'full' });
+    expect(window.localStorage.getItem('educms_builder_draft_old-template')).toBe(before);
+    expect(readDraft('new-template')).toBeNull();
+  });
+
+  it('an entry nobody can read is removed to make room, and the retry lands', () => {
+    window.localStorage.setItem('educms_builder_draft_broken', '{not valid json');
+    writeDraft(makeDraft({ templateId: 'old-template', savedAt: 1000 }));
+    const spy = quotaOnce();
+    const result = writeDraft(makeDraft({ templateId: 'new-template', savedAt: 5000 }));
+    spy.mockRestore();
+    expect(result).toEqual({ ok: true });
+    expect(window.localStorage.getItem('educms_builder_draft_broken')).toBeNull();
+    expect(readDraft('old-template')).not.toBeNull();
     expect(readDraft('new-template')).not.toBeNull();
   });
 });

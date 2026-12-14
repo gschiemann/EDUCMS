@@ -255,17 +255,25 @@ merge (see Deploy Reliability).
         never by default
         (`apps/web/src/components/template-builder/__tests__/recovery-copy-before-replace.test.tsx`,
         `apps/web/tests/e2e/builder-recovery-copy-before-replace.spec.ts`).
-     8. *A failed write destroys nothing readable.* A draft or kept copy is
-        replaced only by a write that was read back; a full or refusing
-        store leaves the earlier copy where it was and never removes another
-        design's copy to make room. A draft the operator has not answered
-        leaves only by the operator's own choice or by age (14 days); the
-        per-design count removes only drafts the operator saw and saved past
-        (`draft-sessions.ts`, `pruneDrafts`). Every copy on the device is
-        reachable from "Kept on this device" (`KeptOnDevice.tsx`), and a row
-        that belongs to another open tab of the same design has no buttons
+     8. *A failed write destroys nothing readable, and unsaved work nobody
+        answered has no age.* A draft or kept copy is replaced only by a
+        write that was read back; a full or refusing store leaves the earlier
+        copy where it was and never removes another design's copy to make
+        room. A draft the operator has not answered, and a copy kept before a
+        restore, leave only by the operator's own choice — never by age,
+        never by count. Only a draft the operator was shown with its buttons
+        and saved past leaves by itself: two weeks after that save, or sooner
+        by the per-design count (`draft-storage.ts` `isDraftRubbish`,
+        `draft-sessions.ts` `pruneDrafts`). A version restore and "Reload
+        theirs" take no offer off the recovery bar; only a save passes one
+        over. The tab going to the background writes a pending draft at once
+        (`visibilitychange`: a phone sends no `pagehide`). Every copy on the
+        device is reachable from "Kept on this device" (`KeptOnDevice.tsx`),
+        and a row that belongs to another open tab of the same design has no
+        buttons
         (`apps/web/src/components/template-builder/__tests__/recovery-storage-failures.test.ts`,
-        `apps/web/src/components/template-builder/__tests__/draft-sessions.test.ts`).
+        `apps/web/src/components/template-builder/__tests__/draft-sessions.test.ts`,
+        `apps/web/src/components/template-builder/__tests__/recovery-copy-before-replace.test.tsx`).
      9. *History is not spent on nothing, and never deletes what it is about
         to use.* A save with nothing unsaved sends no request
         (`save-request.ts`), and the API writes no version equal to the

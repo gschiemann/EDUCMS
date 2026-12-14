@@ -204,3 +204,32 @@ config was changed. Runs were against `next dev` on :3100 with
 
 - Flush the pending autosave when the editor moves to another design in-app, except right after the toolbar's Discard.
 - A conflict-bar wording for "the version you restored" in the late case.
+
+## Changed after hand-in (the Lead, 2026-12-14)
+
+The text above describes the branch as its builder handed it in. On the merged
+tree these differ:
+
+- **The per-design count.** It removes only drafts the operator was shown and
+  saved past; a draft nobody has answered is never removed for being one too
+  many (`pruneDrafts`).
+- **Age.** "Drafts past `DRAFT_MAX_AGE_MS`" are no longer rubbish. Unsaved
+  work nobody has answered, and a copy kept before a restore, have no age;
+  only a draft that was shown with its buttons and saved past leaves by
+  itself, two weeks after the later of its last write and that save
+  (`draft-storage.ts`, `isDraftRubbish`). Found by the seeded lost-work hunt:
+  age was counted from the last write and every open pruned before it
+  offered, so work in a tab left open over a school break was deleted at the
+  next open without ever being offered.
+- **Decision 3 above no longer holds.** `c1-autosave-draft.test.ts`'s
+  "evicts the oldest OTHER draft" case passed only because its fixture was
+  dated 1970. It is rewritten to the rule: a refused write removes no other
+  design's draft, however old, and says the store is full; an entry nobody
+  can read makes room.
+- **A version restore takes no offer off the recovery bar** (it used to drop
+  every ordinary one, shown or not, unmarked). Only a save passes an offer
+  over.
+- **The tab going to the background** (`visibilitychange` → hidden) writes a
+  pending draft at once, as `pagehide` does.
+- "Kept on this device": a row that belongs to this design open in another
+  tab is listed without Restore or Discard.

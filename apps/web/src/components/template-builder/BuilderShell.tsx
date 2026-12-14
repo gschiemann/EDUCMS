@@ -165,7 +165,8 @@ const draftPages = (scenes: ReadonlyArray<{ id: string; name: string }> | null |
   (scenes || []).map((p) => ({ id: p.id, name: p.name }));
 
 const INITIAL_OFFERS: DraftOffer[] = [];
-/** The recovery bar lists this many drafts; older ones stay stored and age out. */
+/** The recovery bar lists this many drafts; the rest stay stored, are counted
+ *  on the bar and are listed under "Kept on this device". */
 const MAX_OFFERS_SHOWN = 3;
 
 export function BuilderShell({ template, onBack, onSaved }: Props) {
@@ -594,8 +595,16 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     // never the older draft before it.
     const onPageHide = () => scheduler.flushPending();
     window.addEventListener('pagehide', onPageHide);
+    // 2026-12-14 (found by the seeded lost-work hunt) — and so does the tab
+    // going to the background. A phone that switches apps sends no `pagehide`,
+    // and the system may close the tab later without any event at all: this
+    // is the last moment the page is sure to run. Nothing pending, nothing
+    // written — coming back and going away again costs no write.
+    const onHidden = () => { if (document.visibilityState === 'hidden') scheduler.flushPending(); };
+    document.addEventListener('visibilitychange', onHidden);
     return () => {
       window.removeEventListener('pagehide', onPageHide);
+      document.removeEventListener('visibilitychange', onHidden);
       unsub();
       scheduler.dispose();
       setBackupProblem(null);
@@ -1304,9 +1313,21 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // The copy kept above holds it, and is offered back right here.
       if (keptNow || discarded || !store.isDirty) clearSessionDraft(template.id, sessionIdRef.current);
       offersRevRef.current = useBuilderStore.getState().editRev;
+      // 2026-12-14 (found by the seeded lost-work hunt) — a restore from
+      // History is not an answer to the recovery offers on the bar. Every one
+      // stays, an ordinary draft now marked as made before the saved copy on
+      // screen (restoring it carries its own base, so the next Save asks).
+      // This used to drop every ordinary offer, shown or never shown, without
+      // marking any: with none left the bar and its "show everything" link
+      // were gone until the design was opened again. Only a save passes an
+      // offer over (handleSave), and only one that had its buttons.
       const offer = keptNow;
-      if (offer) setDraftOffers((prev) => [{ ...offer, standing: 'diverged' as const }, ...prev.filter((o) => o.draft.kind === 'replaced' && o.key !== offer.key)]);
-      else setDraftOffers((prev) => prev.filter((o) => o.draft.kind === 'replaced'));
+      setDraftOffers((prev) => [
+        ...(offer ? [{ ...offer, standing: 'diverged' as const }] : []),
+        ...prev
+          .filter((o) => o.key !== offer?.key)
+          .map((o) => (o.draft.kind === 'replaced' ? o : { ...o, standing: 'diverged' as const })),
+      ]);
       presenceRef.current?.announceSaved();
       setHistoryOpen(false);
       onSaved(fresh);

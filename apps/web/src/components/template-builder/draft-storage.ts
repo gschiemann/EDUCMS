@@ -10,10 +10,11 @@
  *
  * The rule here: a write that fails destroys nothing that was readable
  * before it.
- *   - To make room, a write removes only rubbish: entries under the draft
- *     prefix that cannot be read, and entries older than DRAFT_MAX_AGE_MS
- *     (which the next open would prune anyway). Never a kept copy, never
- *     another design's draft, never a draft that can still be read.
+ *   - To make room, a write removes only rubbish (`isDraftRubbish`): entries
+ *     under the draft prefix that cannot be read, and drafts the operator was
+ *     shown and saved past more than DRAFT_MAX_AGE_MS ago (which the next open
+ *     would prune anyway). Never a kept copy, never unsaved work nobody has
+ *     answered — this design's or another's, however old.
  *   - A write counts only once it is read back and found to be what was
  *     written. If it is not, the key's previous value is put back.
  *   - A failed write says why: the store is full, this one draft is over the
@@ -23,7 +24,8 @@
 export const DRAFT_KEY_PREFIX = 'educms_builder_draft_';
 /** One draft over this is not kept on this device (a giant inline picture). */
 export const MAX_DRAFT_BYTES = 2 * 1024 * 1024;
-/** A draft nobody came back for in two weeks is removed on the next open. */
+/** How long a draft the operator was shown and saved past stays on the
+ *  device afterwards. Nothing else has an age (see isDraftRubbish). */
 export const DRAFT_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 
 /**
@@ -65,22 +67,49 @@ export function readableDraftAt(raw: string | null): number | null {
 }
 
 /**
- * Removes the rubbish under the draft prefix — unreadable entries and drafts
- * past DRAFT_MAX_AGE_MS — and nothing else. `exceptKey` (the key being
- * written) is never touched. Returns how many entries went.
+ * The only entries that may leave without the operator's say-so:
+ *   - one that cannot be read;
+ *   - an ordinary draft the operator was shown, with its buttons, and saved
+ *     past (`passedOverAt`) — DRAFT_MAX_AGE_MS after the LATER of its last
+ *     write and that save, so "two weeks" starts when they passed it over.
+ *
+ * 2026-12-14 (found by the seeded lost-work hunt) — "older than two weeks"
+ * used to be rubbish whatever the entry was, counted from its last write, and
+ * every open pruned before it offered. Unsaved work in a tab left open over a
+ * school break was deleted by the next open without ever being offered; so
+ * was a copy kept before a restore. Unsaved work nobody has answered has no
+ * age: it leaves when it is restored or discarded.
+ */
+export function isDraftRubbish(raw: string | null, now: number = Date.now()): boolean {
+  if (!raw) return true;
+  let d: { zones?: unknown; savedAt?: unknown; kind?: unknown; passedOverAt?: unknown } | null;
+  try {
+    d = JSON.parse(raw);
+  } catch {
+    return true;
+  }
+  if (!d || typeof d !== 'object' || !Array.isArray(d.zones) || typeof d.savedAt !== 'number') return true;
+  if (d.kind === 'replaced' || typeof d.passedOverAt !== 'number') return false;
+  return now - Math.max(d.savedAt, d.passedOverAt) > DRAFT_MAX_AGE_MS;
+}
+
+/**
+ * Removes the rubbish under the draft prefix (isDraftRubbish) and nothing
+ * else. `exceptKey` (the key being written) is never touched. Returns how
+ * many entries went.
  */
 export function removeDraftRubbish(storage: Storage, now: number = Date.now(), exceptKey?: string): number {
   const rubbish: string[] = [];
   for (let i = 0; i < storage.length; i++) {
     const key = storage.key(i);
     if (!key || !key.startsWith(DRAFT_KEY_PREFIX) || key === exceptKey) continue;
-    let at: number | null;
+    let raw: string | null;
     try {
-      at = readableDraftAt(storage.getItem(key));
+      raw = storage.getItem(key);
     } catch {
       continue; // cannot even read it: leave it alone
     }
-    if (at === null || now - at > DRAFT_MAX_AGE_MS) rubbish.push(key);
+    if (isDraftRubbish(raw, now)) rubbish.push(key);
   }
   let removed = 0;
   for (const key of rubbish) {
