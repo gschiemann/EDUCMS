@@ -1020,8 +1020,19 @@ function heldOnServer(world: World, templateId: string, fp: string, body: string
   return null;
 }
 
+/**
+ * The age rule the fixed tree keeps (`draft-storage.ts` `isDraftRubbish`):
+ * unsaved work nobody has answered has no age. Only an ordinary draft that was
+ * passed over leaves by age, 14 days after the later of its write and its
+ * passing over. A kept copy and a draft never passed over never age out.
+ */
+function agedOut(d: StoredDraftView, now: number): boolean {
+  if (d.kind === 'replaced' || !d.passedOverAt) return false;
+  return now - Math.max(d.savedAt, d.passedOverAt) > DRAFT_MAX_AGE_MS;
+}
+
 function eligibleDraft(d: StoredDraftView, now: number): boolean {
-  if (now - d.savedAt > DRAFT_MAX_AGE_MS) return false;
+  if (agedOut(d, now)) return false;
   return !(d.passedOverAt && d.kind !== 'replaced') ;
 }
 
@@ -1052,12 +1063,13 @@ function check(world: World, before: Before, writes: WriteRecord[], action: Acti
     }
   }
 
-  // B. A stored recovery copy leaves only by the operator's hand or by age.
+  // B. A stored recovery copy leaves only by the operator's hand, or — once
+  // passed over — by age (unanswered work has no age).
   for (const d of before.drafts) {
     const now2 = draftsAfter.find((x) => x.key === d.key);
     if (now2 && now2.fp === d.fp) continue;
     if (world.handledKeys.has(d.key)) continue;
-    if (now - d.savedAt > DRAFT_MAX_AGE_MS) continue;
+    if (agedOut(d, now)) continue;
     const ownAutosave = d.kind === 'autosave' && d.sessionId === before.ownSession;
     const tab2Own = d.kind === 'autosave' && d.sessionId.startsWith('tab2-');
     if (ownAutosave || tab2Own) {
@@ -1078,7 +1090,7 @@ function check(world: World, before: Before, writes: WriteRecord[], action: Acti
     out.push({
       check: 'B',
       message: `the stored ${d.kind} copy ${d.key.slice(PREFIX.length)} of ${d.templateId} ${now2 ? 'was overwritten' : 'was removed'} by ${describeAction(action)} — not restored, not discarded, not aged out`,
-      tags: [...tagsBase, `action:${action.t}`, d.templateId === after.templateId ? 'same-design' : 'other-design', ...(now2 ? [] : [`removed-by:${world.storage.removedBy.get(d.key) ?? 'unknown'}`])],
+      tags: [...tagsBase, `action:${action.t}`, d.templateId === after.templateId ? 'same-design' : 'other-design', ...(now - d.savedAt > DRAFT_MAX_AGE_MS ? ['older-than-14-days'] : []), ...(now2 ? [] : [`removed-by:${world.storage.removedBy.get(d.key) ?? 'unknown'}`])],
     });
   }
 
@@ -1164,7 +1176,7 @@ function check(world: World, before: Before, writes: WriteRecord[], action: Acti
     const hidden = draftsAfter.filter((d) => {
       if (d.templateId !== after.templateId) return false;
       if (d.kind === 'autosave' && d.sessionId === own) return false; // the work on screen
-      if (now - d.savedAt > DRAFT_MAX_AGE_MS) return false;
+      if (agedOut(d, now)) return false;
       if (shown.has(d.key)) return false;
       if (d.fp === after.fp) return false; // what it holds is on the canvas
       // Exception: the operator answered this offer (Restore put it on the
@@ -1291,6 +1303,8 @@ export function classifyFailure(f: Failure): string {
   if (f.check === 'F' && tag('kept-never-offered') && !tag('after-restore-over-offers')) return 'N8';
   if (f.check === 'F' && (tag('after-restore-over-offers') || f.tags.some((t) => t === 'left-bar-on:historyRestore' || t === 'left-bar-on:conflictOverwrite'))) return 'N2';
   if (f.check === 'B' && (tag('removed-by:evictOldest') || tag('removed-by:evictOldestDraft'))) return '6';
+  // Removed for its age though nobody answered it: the same root as N5.
+  if (f.check === 'B' && tag('older-than-14-days') && !tag('removed-by:evictOldest') && !tag('removed-by:evictOldestDraft')) return 'N5';
   if (f.check === 'B' && tag('removed-by:pruneDrafts')) return 'N6';
   return `new: ${f.check} on ${action}${f.tags.filter((t) => !t.startsWith('action:')).length ? ` [${f.tags.filter((t) => !t.startsWith('action:')).join(', ')}]` : ''}`;
 }

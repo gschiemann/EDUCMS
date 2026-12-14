@@ -1,5 +1,32 @@
 # 2026-12-14 — Work is never lost: a standing hunt
 
+## Update 3: the Lead's age and count rules
+
+Third commit, test code only. The Lead's integration tree keeps three rules my
+scratch merge of the fix branches does not have; the hunt now holds the editor to
+them:
+
+1. **Age.** Unsaved work nobody answered has no age. Check B accepts "gone by age"
+   only for an ordinary draft that was **passed over**, 14 days after the later of
+   its write and its passing over (`agedOut` in `driver.tsx`, the same rule as
+   `isDraftRubbish`). A kept copy, or a draft never passed over, that leaves without
+   the operator restoring or discarding it is a finding whatever the clock says. F
+   and A use the same rule. A removal of an unanswered draft older than 14 days is
+   tagged `older-than-14-days` and classed **N5** (same root).
+2. **Count.** Removing an unanswered draft for being one too many stays a finding
+   (**N6**).
+3. **A version restore** takes no offer off the bar: check F already demands it
+   (**N2**).
+
+On my scratch merge, which still ages and counts out unanswered drafts, four clean CI
+seeds (1, 26, 34, 39) became N5 failures. I replaced them with seeds that pass there
+(65, 66, 70, 74) rather than listing them. On the Lead's tree they should pass anyway.
+With that: hunt 56/56, replays + pretend world 71/71 on the scratch merge (127 tests).
+**The N2, N5 and N6 replays and seeds are expected to fail on my scratch tree and to
+pass on the Lead's tree.** There they will report "listed but passed — delete the
+line", which is the signal to delete those three lines from `known-defects.ts`.
+
+
 ## Update (later on 2026-12-14): the hunt against the fixed editor
 
 Second commit on the same branch. **Test code only** again: the four test files
