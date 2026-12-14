@@ -6722,6 +6722,7 @@
     "mediaUploadKeptInLibrary": "您的文件已上传完成，并已保存在媒体库中。由于上传期间该项目已更改，因此未应用该文件。",
     "mediaPickNotApplied": "您选择的图片未被应用，因为该项目在此期间已更改。它仍在您的媒体库中。",
     "aiImageKeptInLibrary": "您的 AI 图片已生成，并已保存在媒体库中。由于生成期间其所属位置已关闭，因此未应用该图片。",
+    "aiDesignNotAdded": "您的 AI 设计已生成，但未添加，因为生成期间其所属位置已关闭或被移除。",
     "canvasSizeRange": "请输入 {min} 到 {max} 像素之间的尺寸。",
     "flipToLandscape": "切换为横向",
     "flipToPortrait": "切换为纵向",

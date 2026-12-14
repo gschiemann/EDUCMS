@@ -176,6 +176,8 @@ describe('Brand kit ▸ Detect from website', () => {
 
 // ─── Apps ▸ "Design one with AI" ─────────────────────────────────────────────
 
+const AI_DESIGN_NOT_ADDED = 'Your AI design is ready, but it was not added, because the place it was for was closed or removed while it was made.';
+
 describe('Apps ▸ Design one with AI', () => {
   async function startDesign() {
     const made = deferred<{ candidates: Array<{ html: string }> }>();
@@ -206,6 +208,28 @@ describe('Apps ▸ Design one with AI', () => {
     await act(async () => { made.resolve({ candidates: [{ html: '<p>AI</p>' }] }); });
     await settle();
     expect(snapshot()).toBe(before);
+    // An AI design is not kept anywhere else: a result that is not added is
+    // said out loud, never dropped in silence.
+    expect(toast).toHaveBeenCalledWith(AI_DESIGN_NOT_ADDED);
+  });
+
+  it('setting up an app widget that was removed while the AI works: nothing is added in its place, and the operator is told', async () => {
+    open('t1');
+    act(() => { st().addZone('WEBPAGE'); });
+    const appZone = st().zones.find((z) => z.widgetType === 'WEBPAGE')!.id;
+    const made = deferred<{ candidates: Array<{ html: string }> }>();
+    generateDesigner.mockReturnValueOnce(made.promise);
+    render(<AppConfigForm app={getApp('web-url')!} zoneId={appZone} onBack={jest.fn()} onDone={jest.fn()} initialValues={{ url: 'https://example.com' }} />);
+    await settle();
+    await act(async () => { fireEvent.click(screen.getByTitle('Design a bespoke on-brand board with AI')); });
+    act(() => { st().select(appZone); st().removeSelected(); });
+    expect(st().zones.some((z) => z.id === appZone)).toBe(false);
+    const before = snapshot();
+    await act(async () => { made.resolve({ candidates: [{ html: '<p>AI</p>' }] }); });
+    await settle();
+    expect(snapshot()).toBe(before);
+    expect(boards()).toHaveLength(0);
+    expect(toast).toHaveBeenCalledWith(AI_DESIGN_NOT_ADDED);
   });
 });
 

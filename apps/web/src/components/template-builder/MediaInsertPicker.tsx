@@ -7,7 +7,7 @@ import { AssetLibraryModal } from './PropertiesPanel';
 import { useBuilderStore } from './useBuilderStore';
 import { mediaFrameGeometry, OPEN_MEDIA_PICKER_EVENT, readMediaDimensions, type MediaDimensions, type MediaKind, type MediaPickerRequest } from './media-sizing';
 import { mediaSourcePatch } from './media-source';
-import { replaceBoardMedia } from './board-media';
+import { mediaRecord, replaceBoardMedia } from './board-media';
 import { carouselPhotos, replaceCarouselPhoto } from './carousel-photos';
 import { beginDesignWork, beginZoneUpload, designStillOpen, zoneUploadTarget } from './upload-intent';
 import { toast } from 'sonner';
@@ -70,14 +70,20 @@ export function MediaInsertPicker() {
     // The newest choice wins (upload-intent.ts). Choosing a picture for a zone
     // is a choice of that zone's picture: it supersedes an older drop still
     // uploading, and loses to a newer one that lands while this pick's size is
-    // read. A carousel photo or a board's own picture slot is checked against
-    // that slot below; a new picture needs only its design to be open.
+    // read. A carousel photo or a board's own picture slot is not the zone's
+    // picture (the zone's counter does not move for it), so it is checked
+    // against that slot itself below: another picture put there meanwhile
+    // wins, a change to any other slot is kept. A new picture needs only its
+    // design to be open.
     const slot = typeof request.carouselPhoto === 'number' ? request.carouselPhoto : null;
     const intent = request.zoneId ? beginZoneUpload(request.zoneId, slot !== null || request.fieldKey ? 'add' : 'replace') : null;
     const design = beginDesignWork();
-    const slotBefore = slot !== null && request.zoneId
-      ? carouselPhotos(useBuilderStore.getState().zones.find(z => z.id === request.zoneId)?.defaultConfig)[slot]
-      : undefined;
+    const inSlot = (cfg: Record<string, unknown> | null | undefined): string => {
+      if (slot !== null) return JSON.stringify(carouselPhotos(cfg)[slot] ?? null);
+      if (request.fieldKey) return JSON.stringify(mediaRecord(cfg?.[request.kind === 'video' ? 'videoOverrides' : 'imageOverrides'])[request.fieldKey] ?? null);
+      return '';
+    };
+    const slotBefore = request.zoneId ? inSlot(useBuilderStore.getState().zones.find(z => z.id === request.zoneId)?.defaultConfig) : '';
     // Known size first (the library's server-measured metadata, or the local
     // file before upload); only otherwise read the file itself.
     const dimensions = known ?? await readMediaDimensions(url, request.kind);
@@ -87,7 +93,7 @@ export function MediaInsertPicker() {
     if (intent) {
       const target = zoneUploadTarget(intent);
       const zone = target ? st.zones.find(z => z.id === target) : undefined;
-      const slotMoved = slot !== null && zone ? carouselPhotos(zone.defaultConfig)[slot] !== slotBefore : false;
+      const slotMoved = !!zone && inSlot(zone.defaultConfig) !== slotBefore;
       if (!zone || slotMoved) {
         toast(tPanel('mediaPickNotApplied'));
         close();

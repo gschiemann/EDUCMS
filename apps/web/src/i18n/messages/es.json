@@ -6722,6 +6722,7 @@
     "mediaUploadKeptInLibrary": "Su archivo terminó de subirse y está en su biblioteca de medios. No se aplicó porque ese elemento cambió mientras se subía.",
     "mediaPickNotApplied": "La imagen que eligió no se aplicó porque ese elemento cambió mientras tanto. Sigue estando en su biblioteca de medios.",
     "aiImageKeptInLibrary": "Su imagen de IA está lista y está en su biblioteca de medios. No se aplicó porque el lugar para el que era se cerró mientras se creaba.",
+    "aiDesignNotAdded": "Su diseño de IA está listo, pero no se añadió porque el lugar para el que era se cerró o se quitó mientras se creaba.",
     "canvasSizeRange": "Escriba un tamaño de {min} a {max} píxeles.",
     "flipToLandscape": "Girar a horizontal",
     "flipToPortrait": "Girar a vertical",

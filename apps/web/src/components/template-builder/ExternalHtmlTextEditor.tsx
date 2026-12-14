@@ -1290,8 +1290,14 @@ export function QrUrlField({ label, value, onChange }: { label: string; value: s
   // gone (the zone deselected, the design closed). Clearing the link while a
   // code is being drawn is the newest choice: the old code must not come back.
   // (The equivalent of upload-intent.ts for a value that lives in this field.)
+  // -1 while the field is not on screen. Set back on every mount: React Strict
+  // Mode (`next dev`) unmounts and remounts a component once as it appears,
+  // and a flag only ever lowered then said "gone" for the field on screen.
   const drawing = useRef(0);
-  useEffect(() => () => { drawing.current = -1; if (timer.current) clearTimeout(timer.current); }, []);
+  useEffect(() => {
+    if (drawing.current < 0) drawing.current = 0;
+    return () => { drawing.current = -1; if (timer.current) clearTimeout(timer.current); };
+  }, []);
   const gen = (raw: string) => {
     setUrl(raw);
     setErr('');

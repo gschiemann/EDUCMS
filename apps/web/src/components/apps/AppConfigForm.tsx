@@ -36,6 +36,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ExternalLink, AlertTriangle, Loader2, Sparkles, LayoutTemplate } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
+import { toast } from 'sonner';
 
 // Bundle-split step 2 (2026-07-20): WidgetRenderer is the widget world —
 // a ~3.4 MB chunk when bundled statically. Load it on demand so this
@@ -288,6 +289,7 @@ export function AppConfigForm({
     return () => { alive = false; };
   }, []);
   const generateDesigner = useGenerateDesignerCandidates();
+  const tPanel = useTranslations('builderPanel');
   const [aiDesignError, setAiDesignError] = useState<string | null>(null);
   const handleDesignWithAi = async () => {
     if (!buildApp(app, values).ok) { setTouched(true); return; }
@@ -311,11 +313,14 @@ export function AppConfigForm({
         setAiDesignError('The AI returned no design. Try again in a moment.');
         return;
       }
-      if (!designStillOpen(design)) return;
+      // An AI design is kept nowhere else (a picture that loses is still in
+      // the library): one that is not added is said out loud, never dropped
+      // in silence.
+      if (!designStillOpen(design)) { toast(tPanel('aiDesignNotAdded')); return; }
       const target = intent ? zoneUploadTarget(intent) : null;
       // The zone it was asked for is gone (or became something else): the
       // board it would have replaced is not dropped on top of whatever is there.
-      if (intent && !target) return;
+      if (intent && !target) { toast(tPanel('aiDesignNotAdded')); return; }
       if (target) removeAppZone(target);
       const id = addZone('EXTERNAL_HTML', undefined, { w: 100, h: 100 });
       updateZone(id, { x: 0, y: 0, width: 100, height: 100, zIndex: 1, defaultConfig: { html: board.html } });

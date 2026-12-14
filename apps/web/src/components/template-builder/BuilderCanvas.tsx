@@ -81,8 +81,9 @@ export async function placeDroppedImageFiles(
   const newIds: string[] = [];
   // Owner-reported bug (2026-12-13): a drop lands on the design AND page it
   // was dropped on — never on another page opened, another design, a reload
-  // or a design the builder has left (upload-intent.ts). On a copy opened by
-  // "Save as copy" meanwhile, it lands on the copy of that page.
+  // or a design the builder has left (upload-intent.ts). A drop ADDS a
+  // picture, so it does not follow "Save as copy" onto the copy either: the
+  // file is in the library and the operator is told.
   const design = beginDesignWork();
   for (let i = 0; i < files.length; i++) {
     try {

@@ -13,7 +13,7 @@
  */
 import fs from 'fs';
 import path from 'path';
-import React from 'react';
+import React, { StrictMode } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -277,6 +277,20 @@ describe('a board QR field: the code is drawn after a pause, then applied', () =
     expect(onChange).toHaveBeenLastCalledWith('data:qr-two');
   });
 
+  // `next dev` renders in React Strict Mode, which unmounts and remounts every
+  // component once as it first appears. A guard that only ever says "this
+  // field is gone" then says it for the field on screen: the code was drawn
+  // and thrown away, and the "drawing" state never cleared.
+  it('still applies the drawn code in React Strict Mode (the field is mounted twice as it appears)', async () => {
+    const onChange = jest.fn();
+    render(<StrictMode><QrUrlField label="QR" value="" onChange={onChange} /></StrictMode>);
+    qrDataUrl.mockResolvedValueOnce('data:qr-one');
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'https://one.example' } });
+    await act(async () => { jest.advanceTimersByTime(450); });
+    await act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); });
+    expect(onChange).toHaveBeenLastCalledWith('data:qr-one');
+  });
+
   it('a field closed while the code is being drawn writes nothing', async () => {
     const onChange = jest.fn();
     const view = render(<QrUrlField label="QR" value="" onChange={onChange} />);
@@ -350,6 +364,94 @@ describe('media picker: a library picture whose size is unknown is measured, the
     await settle();
     expect(cfg('zi').assetUrl).toBe('https://x/old.jpg');
     expect(st().isDirty).toBe(false);
+  });
+});
+
+// One photo of a carousel and a board's own picture slot are places too: the
+// zone's picture counter does not move for them (a carousel's list and a
+// board's slots are not the zone's picture), so each is checked on its own.
+describe('media picker: a pick for one slot — a carousel photo, a board picture — is measured, then applied', () => {
+  const carousel = (): Zone => ({ id: 'zc', name: 'Photos', widgetType: 'IMAGE_CAROUSEL', x: 0, y: 0, width: 50, height: 50, zIndex: 1, sortOrder: 0,
+    defaultConfig: { urls: ['https://x/one.jpg', 'https://x/two.jpg'] } } as Zone);
+  const board = (): Zone => ({ id: 'zb', name: 'Board', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0,
+    defaultConfig: { url: '/templates/x.html', imageOverrides: { hero: 'https://x/old-hero.jpg', side: 'https://x/side.jpg' } } } as Zone);
+  function mountPicker(zone: Zone) {
+    open('t1', [zone]);
+    assets.push({ id: 'a1', fileUrl: 'https://x/library.jpg', mimeType: 'image/jpeg', originalName: 'library.jpg', fileSize: 10, createdAt: '2026-12-01T00:00:00Z' });
+    wrap(<MediaInsertPicker />);
+  }
+  async function pickFromLibrary(detail: Record<string, unknown>) {
+    await act(async () => { window.dispatchEvent(new CustomEvent(OPEN_MEDIA_PICKER_EVENT, { detail: { kind: 'image', ...detail } })); });
+    await settle();
+    const tile = document.querySelector('[data-asset-id="a1"]') as HTMLElement
+      ?? screen.getAllByRole('button').find((b) => b.textContent?.includes('library.jpg') || b.querySelector('img[src*="library"]'))!;
+    await act(async () => { fireEvent.click(tile); });
+    const confirm = screen.queryAllByRole('button').find((b) => /^(Use|Choose|Insert|Select)\b/.test(b.textContent || ''));
+    if (confirm) await act(async () => { fireEvent.click(confirm); });
+  }
+  const photos = () => (cfg('zc').urls as string[]);
+  const slots = () => (cfg('zb').imageOverrides as Record<string, string>);
+
+  it('a carousel photo: applies to that photo when nothing else changed', async () => {
+    mountPicker(carousel());
+    const m = holdMeasure();
+    await pickFromLibrary({ zoneId: 'zc', carouselPhoto: 1 });
+    await m.finish();
+    await settle();
+    expect(photos()).toEqual(['https://x/one.jpg', 'https://x/library.jpg']);
+  });
+
+  it('a carousel photo: another picture put in that slot while the pick is measured wins, and the operator is told', async () => {
+    mountPicker(carousel());
+    const m = holdMeasure();
+    await pickFromLibrary({ zoneId: 'zc', carouselPhoto: 1 });
+    act(() => { st().updateZone('zc', { defaultConfig: { ...cfg('zc'), urls: ['https://x/one.jpg', 'https://x/newer.jpg'] } }, true); });
+    await m.finish();
+    await settle();
+    expect(photos()).toEqual(['https://x/one.jpg', 'https://x/newer.jpg']);
+    expect(toast).toHaveBeenCalledWith(PICK_NOT_APPLIED);
+  });
+
+  it('a carousel photo: a change to ANOTHER photo meanwhile is kept, and the pick applies', async () => {
+    mountPicker(carousel());
+    const m = holdMeasure();
+    await pickFromLibrary({ zoneId: 'zc', carouselPhoto: 1 });
+    act(() => { st().updateZone('zc', { defaultConfig: { ...cfg('zc'), urls: ['https://x/other.jpg', 'https://x/two.jpg'] } }, true); });
+    await m.finish();
+    await settle();
+    expect(photos()).toEqual(['https://x/other.jpg', 'https://x/library.jpg']);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('a board picture: applies to that slot when nothing else changed', async () => {
+    mountPicker(board());
+    const m = holdMeasure();
+    await pickFromLibrary({ zoneId: 'zb', fieldKey: 'hero' });
+    await m.finish();
+    await settle();
+    expect(slots()).toEqual({ hero: 'https://x/library.jpg', side: 'https://x/side.jpg' });
+  });
+
+  it('a board picture: another picture put in that slot while the pick is measured wins, and the operator is told', async () => {
+    mountPicker(board());
+    const m = holdMeasure();
+    await pickFromLibrary({ zoneId: 'zb', fieldKey: 'hero' });
+    act(() => { st().updateZone('zb', { defaultConfig: { ...cfg('zb'), imageOverrides: { ...slots(), hero: 'https://x/newer-hero.jpg' } } }, true); });
+    await m.finish();
+    await settle();
+    expect(slots().hero).toBe('https://x/newer-hero.jpg');
+    expect(toast).toHaveBeenCalledWith(PICK_NOT_APPLIED);
+  });
+
+  it('a board picture: a change to ANOTHER slot meanwhile is kept, and the pick applies', async () => {
+    mountPicker(board());
+    const m = holdMeasure();
+    await pickFromLibrary({ zoneId: 'zb', fieldKey: 'hero' });
+    act(() => { st().updateZone('zb', { defaultConfig: { ...cfg('zb'), imageOverrides: { ...slots(), side: 'https://x/new-side.jpg' } } }, true); });
+    await m.finish();
+    await settle();
+    expect(slots()).toEqual({ hero: 'https://x/library.jpg', side: 'https://x/new-side.jpg' });
+    expect(toast).not.toHaveBeenCalled();
   });
 });
 
