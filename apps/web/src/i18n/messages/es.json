@@ -9888,7 +9888,9 @@
     "draftPagesShared": "{count, plural, one {# widget estaba} other {# widgets estaban}} en una página que ya no existe ({names}). Esa página no se puede recuperar desde aquí, así que al restaurar cada uno va a «Compartido (todas las páginas)» para que lo muevas.",
     "draftPagesSharedUnnamed": "{count, plural, one {# widget estaba} other {# widgets estaban}} en una página que ya no existe. Esa página no se puede recuperar desde aquí, así que al restaurar cada uno va a «Compartido (todas las páginas)» para que lo muevas.",
     "draftLinksCleared": "{count, plural, one {# enlace de botón} other {# enlaces de botón}} a una página que ya no existe no abrirá nada hasta que elijas una página.",
-    "draftPagesConfirm": "Restaurar de todos modos"
+    "draftPagesConfirm": "Restaurar de todos modos",
+    "restoreVersionGone": "Ya no está en el historial: solo se guardan las cinco versiones más recientes y otras más nuevas ocuparon su lugar. No se cambió nada y tu trabajo está guardado.",
+    "restoreVersionGoneUnsaved": "Ya no está en el historial: solo se guardan las cinco versiones más recientes y otras más nuevas ocuparon su lugar. No se cambió nada. Tus cambios siguen en el lienzo y aún no están guardados; guárdalos cuando quieras."
   },
   "touchBuild": {
     "buttonHint": "Elige qué abre este botón en «Al tocar», arriba.",

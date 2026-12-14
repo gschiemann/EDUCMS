@@ -132,7 +132,13 @@ test.describe('builder — a restore that changes the pages', () => {
     await page.keyboard.press('Control+z');
     // Not the Menu page's clock or its button back on Home.
     await expect.poll(() => zoneIds(page)).toEqual(['zone-title']);
-    // And a Save from here writes the restored version, nothing of the removed page.
+    // Undo left nothing unsaved, so a Save here has nothing to send (since
+    // 2026-12-14 a save with nothing unsaved sends nothing) ...
+    await page.keyboard.press('Control+s');
+    await page.waitForTimeout(1000);
+    expect(server.zonePuts).toHaveLength(0);
+    // ... and a Save after a real edit writes the restored version, nothing of the removed page.
+    await page.keyboard.press('ArrowRight');
     await page.keyboard.press('Control+s');
     await expect.poll(() => server.zonePuts.length).toBeGreaterThan(0);
     for (const zones of server.zonePuts) {

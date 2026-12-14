@@ -123,6 +123,8 @@ function deferred<T = unknown>() {
 }
 const flush = async () => { for (let i = 0; i < 20; i++) await act(async () => { await Promise.resolve(); }); };
 const st = () => useBuilderStore.getState();
+/** An edit no upload touches: the design's name. */
+const unrelatedEdit = () => act(() => { st().setMeta({ name: `${st().meta.name} (edited)` }); expect(st().isDirty).toBe(true); });
 const cfg = (id: string) => st().zones.find((z) => z.id === id)?.defaultConfig as Record<string, unknown>;
 const saves = (id = 'tpl-1') => documentMutate.mock.calls.map((c) => c[0] as SaveBody).filter((b) => b?.id === id);
 const lastSave = (id = 'tpl-1') => saves(id)[saves(id).length - 1];
@@ -202,6 +204,9 @@ describe.each([
     await open(lobby());
     const before = onScreen();
     const up = await start();
+    // Something to save: since 2026-12-14 a save with nothing unsaved sends
+    // nothing. An unrelated edit, which must not cancel the upload either.
+    unrelatedEdit();
     await save();
     expect(inSave(lastSave())).toBe(before);
     expect(st().isDirty).toBe(false);
@@ -222,6 +227,7 @@ describe.each([
     const up = await start();
     const answer = deferred<{ id: string; updatedAt: string }>();
     documentMutate.mockImplementationOnce(() => answer.promise);
+    unrelatedEdit(); // something to save (see above)
     await save();
     expect(saves()).toHaveLength(1);
     await up.finish();

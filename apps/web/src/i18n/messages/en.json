@@ -9888,7 +9888,9 @@
     "draftPagesShared": "{count, plural, one {# widget was} other {# widgets were}} on a page that no longer exists ({names}). That page cannot be brought back from here, so restoring puts each on “Shared (every page)” for you to move.",
     "draftPagesSharedUnnamed": "{count, plural, one {# widget was} other {# widgets were}} on a page that no longer exists. That page cannot be brought back from here, so restoring puts each on “Shared (every page)” for you to move.",
     "draftLinksCleared": "{count, plural, one {# button link} other {# button links}} to a page that no longer exists will open nothing until you choose a page.",
-    "draftPagesConfirm": "Restore anyway"
+    "draftPagesConfirm": "Restore anyway",
+    "restoreVersionGone": "It is no longer in the history: only the five newest versions are kept, and newer saves have taken its place. Nothing was changed, and your work is saved.",
+    "restoreVersionGoneUnsaved": "It is no longer in the history: only the five newest versions are kept, and newer saves have taken its place. Nothing was changed. Your changes are still on the canvas and not saved yet; save them when you are ready."
   },
   "touchBuild": {
     "buttonHint": "Choose what this button opens under “When tapped”, above.",

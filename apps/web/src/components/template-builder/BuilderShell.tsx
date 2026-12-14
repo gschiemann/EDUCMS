@@ -102,6 +102,7 @@ import type { Template, Zone } from './types';
 import { isFromDocumentFrame } from '@/lib/board-message-source';
 import { registerUnsavedWork } from '@/lib/unsaved-work';
 import { commitPendingFieldEdits } from './pending-field-commit';
+import { saveHasWork, saveRequestBody, type SaveRequest } from './save-request';
 
 interface Props {
   template: Template;
@@ -687,9 +688,18 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     });
   }, []);
 
-  const handleSave = useCallback(async (opts?: { overwrite?: boolean }) => {
+  const handleSave = useCallback(async (opts?: SaveRequest) => {
     commitPendingFieldEdits(); // a focused field's typed value is part of this save
     if (saveInFlightRef.current) { saveRequestedRef.current = opts ?? {}; return; }
+    // 2026-12-14 (owner-reported defect) — nothing unsaved, nothing sent: a
+    // save of an unchanged design used to cost a version every time, and five
+    // Ctrl+S replaced the whole history with copies (save-request.ts). The key
+    // press still gets its answer: the same "Saved" a save that went shows.
+    if (!saveHasWork(useBuilderStore.getState(), opts)) {
+      setSaveStatus('saved');
+      setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 2500);
+      return;
+    }
     saveInFlightRef.current = true;
     lastSaveOpRef.current = { kind: 'save' };
     setSaveStatus('saving');
@@ -770,7 +780,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       let saved = false;
       if (!documentRouteMissingRef.current) {
         try {
-          result = await saveDocumentApi.mutateAsync({ ...settings, zones, expectedUpdatedAt } as any);
+          result = await saveDocumentApi.mutateAsync({ ...settings, zones, expectedUpdatedAt, ...saveRequestBody(opts) } as any);
           saved = true;
         } catch (err: any) {
           // An API older than the route (deploy skew): a 404/405 that is not
@@ -1077,7 +1087,10 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       });
       if (choice === 'cancel') return;
       if (choice === 'confirm') {
-        await handleSave();
+        // 2026-12-14 (owner-reported defect) — the save names the version about
+        // to be restored, so its own new version never pushes that one out of
+        // the five kept (it was the oldest: the restore then found nothing).
+        await handleSave({ keepVersionId: versionId });
         // The save did not land (refused, offline, a conflict): its own bar
         // says why, and nothing is restored over edits that are still unsaved.
         if (useBuilderStore.getState().isDirty) return;
@@ -1209,11 +1222,23 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         }
         return;
       }
+      // 2026-12-14 (owner-reported defect) — the version left the history (a
+      // save in another tab pushed it out of the five kept, or an API one
+      // deploy behind did it during "Save, then restore"). Nothing changed on
+      // the server; the canvas is untouched; the list is read again so it
+      // shows what History really holds now.
+      if (err?.status === 404 && err?.code === 'TEMPLATE_VERSION_NOT_FOUND') {
+        setRestoreError(
+          useBuilderStore.getState().isDirty ? tRecovery('restoreVersionGoneUnsaved') : tRecovery('restoreVersionGone'),
+        );
+        void versionsQuery.refetch();
+        return;
+      }
       setRestoreError(saveErrorText(err));
     } finally {
       setRestoringVersionId(null);
     }
-  }, [template.id, restoreVersion, onSaved, saveErrorText, tRecovery, handleSave, tPagesCopy, routeParams, router]);
+  }, [template.id, restoreVersion, onSaved, saveErrorText, tRecovery, handleSave, tPagesCopy, routeParams, router, versionsQuery]);
 
   // C2 — "Overwrite": the operator has seen the conflict and explicitly
   // chooses to blind-write their version anyway. Retries handleSave

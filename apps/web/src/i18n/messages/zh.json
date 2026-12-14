@@ -9888,7 +9888,9 @@
     "draftPagesShared": "{count, plural, other {# 个组件}}原本位于一个已不存在的页面（{names}）。该页面无法从这里恢复，因此恢复时会将其放到“共享（每个页面）”，由您再移动。",
     "draftPagesSharedUnnamed": "{count, plural, other {# 个组件}}原本位于一个已不存在的页面。该页面无法从这里恢复，因此恢复时会将其放到“共享（每个页面）”，由您再移动。",
     "draftLinksCleared": "{count, plural, other {# 个按钮链接}}指向已不存在的页面，在您选择页面之前不会打开任何内容。",
-    "draftPagesConfirm": "仍然恢复"
+    "draftPagesConfirm": "仍然恢复",
+    "restoreVersionGone": "它已不在历史记录中：只保留最新的五个版本，较新的保存已取代了它。没有任何更改，你的作品已保存。",
+    "restoreVersionGoneUnsaved": "它已不在历史记录中：只保留最新的五个版本，较新的保存已取代了它。没有任何更改。你的修改仍在画布上，尚未保存；准备好后再保存即可。"
   },
   "touchBuild": {
     "buttonHint": "在上方的“点击时”中选择此按钮打开什么。",
