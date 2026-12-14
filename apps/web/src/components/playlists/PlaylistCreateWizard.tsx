@@ -167,6 +167,15 @@ import { appConfirm, appAlert } from '@/components/ui/app-dialog';
 // rather than growing a fourth hand-rolled copy of it.
 import { describeScreenConflicts, findScreenConflicts, isTimeLimited } from '@/components/playlists/v1/playlistOps';
 import { askScreenConflicts } from '@/components/playlists/v1/conflictPrompt';
+import {
+  allKnown,
+  confirmedIdsFor,
+  conflictsFromRefusal,
+  knownFromQuery,
+  predictDisplaced,
+  sendReplacingRules,
+  type Known,
+} from '@/components/playlists/v1/replacingRules';
 import { useOverlayLock } from '@/hooks/use-overlay-lock';
 import { transformedImageUrl } from '@/lib/asset-image';
 import { websitePreviewUrl } from '@/lib/website-preview';
@@ -249,18 +258,22 @@ interface Props {
   /**
    * Every playlist + EVERY playlist's rules, for the one-screen-two-playlists
    * warning on Step 3 (Greg, 2026-09-16: it must catch "building a new
-   * playlist", not just adding screens to an existing one). Optional: without
-   * both, the wizard creates without warning rather than warning wrongly.
+   * playlist", not just adding screens to an existing one).
+   *
+   * KNOWN values, required: a list that has not loaded (or failed to) is not
+   * an empty list. Until both have really arrived the wizard publishes to no
+   * screen — it used to treat "omitted" and "not loaded" as "nothing plays
+   * there" and replace in silence.
    */
-  playlists?: Array<{ id: string; name?: string | null }>;
-  allSchedules?: Array<{
+  playlists: Known<Array<{ id: string; name?: string | null }>>;
+  allSchedules: Known<Array<{
     id: string; playlistId: string;
     screenId?: string | null; screenGroupId?: string | null; isActive?: boolean | null;
     daysOfWeek?: string | null; timeStart?: string | null; timeEnd?: string | null;
     // 2026-10-24 (U15) — the fallback tier (always-on at a negative priority)
     // is never a conflict, and only replace-mode always-on rules are kept.
     priority?: number | null; mode?: string | null;
-  }>;
+  }>>;
 }
 
 /**
@@ -585,13 +598,16 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
   const { data: templates } = useTemplates();
   // The wizard stays mounted while closed; its screen/group reads poll only
   // while it is open (closed, they read the host page's cache). 2026-12-09.
-  const { data: localScreens } = useScreens({ enabled: open });
-  const { data: localGroups } = useScreenGroups({ enabled: open });
+  const localScreensQuery = useScreens({ enabled: open });
+  const localGroupsQuery = useScreenGroups({ enabled: open });
+  const { data: localScreens } = localScreensQuery;
+  const { data: localGroups } = localGroupsQuery;
   const user = useUIStore((s) => s.user);
   const canPublishCompany = user?.role === 'SUPER_ADMIN' || user?.role === 'DISTRICT_ADMIN';
   const tc = useTranslations('companyPublish');
   // The "one screen, two playlists" question, in the operator's language.
   const tConflict = useTranslations('playlistConflict');
+  const tDialogs = useTranslations('playlistDialogs');
   const tPl = useTranslations('playlistsPage');
   const fleetQuery = useFleetOperations({ enabled: open && canPublishCompany });
   const publishToFleet = usePublishToFleet();
@@ -1154,6 +1170,8 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
     // (the default — the always-on one fills the other hours) or "Replace
     // everything".
     let replaceAlwaysOn = false;
+    /** The active rules the operator was shown and agreed to switch off. */
+    let confirmedDisplaced: string[] = [];
     const ask = async (...args: Parameters<typeof askScreenConflicts>) => {
       setAskingConflict(true);
       try {
@@ -1177,17 +1195,45 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
         { cancelLabel: tConflict('cancel') },
       );
       if (!answer.proceed) { setCreating(false); return; }
-    } else if ((selectedScreenIds.size > 0 || selectedGroupIds.size > 0) && playlists && allSchedules) {
+    } else if (selectedScreenIds.size > 0 || selectedGroupIds.size > 0) {
+      // Every list the question reads must really have arrived. Unknown is
+      // not "nothing plays there": say so, refetch what failed, write nothing.
+      const known = allKnown({
+        playlists,
+        schedules: allSchedules,
+        screens: companyScope ? knownFromQuery(fleetQuery, () => screens) : knownFromQuery(localScreensQuery, () => screens),
+        groups: companyScope ? knownFromQuery(fleetQuery, () => screenGroups) : knownFromQuery(localGroupsQuery, () => screenGroups),
+      });
+      if (known.state !== 'ready') {
+        if (known.state === 'failed') known.retry();
+        setCreating(false);
+        await appAlert({
+          title: tDialogs('wizardUncheckedTitle'),
+          message: known.state === 'failed' ? tDialogs('checkFailed') : tDialogs('checking'),
+          tone: 'warn',
+        });
+        return;
+      }
       const conflicts = findScreenConflicts({
         targetScreenIds: [...coveredScreenIds, ...Array.from(selectedScreenIds)],
         windows: [ruleWindow],
         limited: isTimeLimited({ ...ruleWindow, startTime: ruleStartTime, endTime: ruleEndTime ?? null }),
         excludePlaylistId: NEW_PLAYLIST_ID,
-        playlists: playlists as never,
-        schedules: allSchedules as never,
+        playlists: known.data.playlists as never,
+        schedules: known.data.schedules as never,
         screens: (screens || []) as never,
         groups: (screenGroups || []) as never,
       });
+      confirmedDisplaced = confirmedIdsFor(conflicts, predictDisplaced({
+        targets: [
+          ...Array.from(selectedGroupIds).map((screenGroupId) => ({ screenGroupId })),
+          ...Array.from(selectedScreenIds).filter((id) => !coveredScreenIds.has(id)).map((screenId) => ({ screenId })),
+        ],
+        window: { daysOfWeek: null, timeStart: null, timeEnd: null, ...ruleWindow },
+        schedules: known.data.schedules as never,
+        screens: (screens || []) as never,
+        groups: (screenGroups || []) as never,
+      }));
       const answer = await ask(
         describeScreenConflicts(conflicts, name.trim() || 'this playlist', 'add-screens', { t: tConflict }),
         // An Editor's publish is a draft; its approval always keeps the
@@ -1406,8 +1452,41 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
         // gate); capture their ids to bundle into the review submission.
         // The "one screen, two playlists" question was asked before the
         // playlist was created (launch QA U14) — see the top of handleCreate.
-        const createdScheds = await Promise.all(schedules.map((s) => createSchedule.mutateAsync(s)));
-        draftScheduleIds = createdScheds.map((s: any) => s?.id).filter(Boolean);
+        // Each rule carries the ids the operator agreed to; a rule the server
+        // finds would switch off something else is put back to them with the
+        // server's own list, and is not sent unless they agree.
+        const outcome = await sendReplacingRules({
+          targets: schedules,
+          confirmed: confirmedDisplaced,
+          create: (body) => createSchedule.mutateAsync(body as never),
+          bodyFor: (rule, ids) => ({ ...rule, confirmedDisplacedScheduleIds: ids }),
+          askAgain: async (displaced) => (await ask(
+            describeScreenConflicts(
+              conflictsFromRefusal(displaced, (screens || []) as never, (screenGroups || []) as never),
+              name.trim() || 'this playlist', 'add-screens', { t: tConflict },
+            ),
+            { cancelLabel: tConflict('cancel') },
+          )).proceed,
+        });
+        draftScheduleIds = outcome.added
+          .map((a) => (a.result as { id?: string } | null)?.id)
+          .filter((id): id is string => typeof id === 'string');
+        if (outcome.failed.length > 0 || outcome.declined.length > 0) {
+          // Honest about each target: which went on, which did not, and why.
+          const nameOf = (rule: { screenId?: string; screenGroupId?: string }) =>
+            rule.screenGroupId
+              ? (screenGroups || []).find((g) => g.id === rule.screenGroupId)?.name || rule.screenGroupId
+              : (screens || []).find((sc) => sc.id === rule.screenId)?.name || rule.screenId || '';
+          const notAdded = [
+            ...outcome.failed.map((f) => `${nameOf(f.target)} (${(f.error as { message?: string } | null)?.message || tDialogs('genericError')})`),
+            ...outcome.declined.map((d) => `${nameOf(d)} (${tDialogs('rowDeclined')})`),
+          ];
+          throw new Error(tDialogs('wizardPartial', {
+            added: outcome.added.length,
+            total: schedules.length,
+            names: notAdded.join('; '),
+          }));
+        }
       }
 
       // 3b. Editor (CONTRIBUTOR) publishing → Submit for Review instead of

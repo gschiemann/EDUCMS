@@ -83,12 +83,13 @@ jest.mock('@dnd-kit/sortable', () => {
 });
 
 import { PlaylistCreateWizard } from '../PlaylistCreateWizard';
+import { readyKnown } from '@/components/playlists/v1/replacingRules';
 import { playlistItemPayload, isTemplateSlide } from '../TemplateSlideParts';
 
 jest.setTimeout(30_000);
 
 function openToMediaWithImageAndVideo() {
-  render(<PlaylistCreateWizard open onClose={() => {}} onCreated={() => {}} playlists={[]} allSchedules={[]} />);
+  render(<PlaylistCreateWizard open onClose={() => {}} onCreated={() => {}} playlists={readyKnown([])} allSchedules={readyKnown([])} />);
   fireEvent.change(rtl.getByPlaceholderText(/e\.g\.|name/i), { target: { value: 'Mixed' } });
   fireEvent.click(rtl.getByText('Media Playlist'));
   fireEvent.click(rtl.getByRole('button', { name: /^Next/ }));

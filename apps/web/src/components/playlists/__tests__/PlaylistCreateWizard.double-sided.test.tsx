@@ -92,10 +92,11 @@ jest.mock('@/store/ui-store', () => ({
 // ts-jest hoists the mocks above this import, so the wizard sees the stubs.
 // The wizard itself is the real component under test.
 import { PlaylistCreateWizard } from '../PlaylistCreateWizard';
+import { readyKnown } from '@/components/playlists/v1/replacingRules';
 
 /** Drive the wizard as far as the screens step. */
 function openToScreens() {
-  render(<PlaylistCreateWizard open onClose={() => {}} onCreated={() => {}} />);
+  render(<PlaylistCreateWizard open onClose={() => {}} onCreated={() => {}} playlists={readyKnown([])} allSchedules={readyKnown([])} />);
   fireEvent.change(rtl.getByPlaceholderText(/e\.g\.|name/i), { target: { value: 'Fall Assembly' } });
   fireEvent.click(rtl.getByText('Media Playlist'));
   fireEvent.click(rtl.getByRole('button', { name: /^Next/ }));

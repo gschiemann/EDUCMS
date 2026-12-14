@@ -23,26 +23,41 @@
  * hand-rolled copies of one concept is how one of them silently goes wrong.
  */
 
-import { useMemo, useState, type CSSProperties } from 'react';
-import { useTranslations } from 'next-intl';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import { useParams } from 'next/navigation';
 import { createPortal } from 'react-dom';
-import { Loader2, X } from 'lucide-react';
+import { Check, Loader2, X } from 'lucide-react';
 import { Step3Screens, Step4Publish } from '@/components/playlists/PlaylistCreateWizard';
 import { publicationOptimizationNotice } from '@/components/playlists/publish-media-notice';
 import { useCreateSchedule, useUpdateSchedule, useSetScreenFaceMode } from '@/hooks/use-api';
 import { askScreenConflicts } from './conflictPrompt';
+import { askAgain as askAgainFromServer, confirmReplacement, type ReplacementLists } from './confirmReplacement';
 import { addScreensReturnPath, pairThenReturnHref } from '@/lib/pair-return';
 import {
   describeScreenConflicts,
   findScreenConflicts,
   isTimeLimited,
+  resolveTargetScreenIds,
   windowsCollide,
   type OpsGroupRef,
   type OpsPlaylistRef,
   type OpsScheduleRef,
   type OpsScreenRef,
 } from './playlistOps';
+import {
+  allKnown,
+  campaignWindowChoice,
+  confirmedIdsFor,
+  conflictsFromRefusal,
+  predictDisplaced,
+  sendReplacingRules,
+  windowKey,
+  windowRequestFields,
+  type CampaignWindow,
+  type Known,
+  type RuleTarget,
+} from './replacingRules';
 
 const DEFAULT_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 
@@ -50,20 +65,54 @@ const DEFAULT_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
    Portaled to document.body for the reason the wizard documents: an
    ancestor with transform/filter makes `position: fixed` relative to THAT
    ancestor instead of the viewport, and the dialog lands half off-screen
-   inside the dashboard shell. */
+   inside the dashboard shell.
+
+   Mounted only while open (the dialogs return null before rendering it), so:
+   focus moves into the panel when it appears and back to whatever opened it
+   when it goes; Escape closes it like the X and the backdrop do. While
+   `busy`, every way out is refused — the X and the backdrop are disabled and
+   Escape does nothing — so work in flight is never dismissed into silence. */
 function Shell({
   title,
   subtitle,
   onClose,
+  busy = false,
   children,
   footer,
 }: {
   title: string;
   subtitle: string;
   onClose: () => void;
+  busy?: boolean;
   children: React.ReactNode;
   footer: React.ReactNode;
 }) {
+  const t = useTranslations('playlistDialogs');
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
+  useEffect(() => {
+    const opener = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+    panelRef.current?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      // A dialog stacked above this one (the conflict question) owns Escape;
+      // this one is busy while that question is open, so it would refuse anyway.
+      if (busyRef.current) return;
+      e.preventDefault();
+      closeRef.current();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      // Back to the control that opened it, if it is still on the page.
+      if (opener && opener.isConnected && typeof opener.focus === 'function') opener.focus({ preventScroll: true });
+    };
+  }, []);
+
   if (typeof window === 'undefined') return null;
 
   const scrim: CSSProperties = {
@@ -91,24 +140,28 @@ function Shell({
     backgroundColor: 'white',
     borderRadius: 20,
     boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+    outline: 'none',
   };
 
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label={title} style={scrim}>
+    <div role="dialog" aria-modal="true" aria-label={title} aria-busy={busy || undefined} style={scrim}>
       {/* A REAL button for the backdrop, not a div with onClick.
           click-events-have-key-events fires on the latter, and the a11y
           baseline (43) is a ratchet that only goes down — the same fix the
-          playlist preview overlay took earlier today rather than raising it. */}
+          playlist preview overlay took earlier today rather than raising it.
+          Out of the tab order: the X and Escape are the keyboard's ways out. */}
       <button
         type="button"
-        aria-label={`Close ${title}`}
-        onClick={onClose}
+        tabIndex={-1}
+        aria-label={t('closeNamed', { title })}
+        onClick={() => { if (!busyRef.current) onClose(); }}
+        disabled={busy}
         style={{
           position: 'fixed', top: 0, right: 0, bottom: 0, left: 0,
           background: 'transparent', border: 0, padding: 0, cursor: 'default',
         }}
       />
-      <div style={panel}>
+      <div ref={panelRef} tabIndex={-1} style={panel}>
         <div className="px-6 pt-5 pb-4 flex items-start justify-between border-b border-slate-100">
           <div className="min-w-0">
             <h2 className="text-xl font-bold text-slate-900">{title}</h2>
@@ -117,14 +170,15 @@ function Shell({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
-            className="text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg p-1.5 transition-colors shrink-0"
+            disabled={busy}
+            aria-label={t('close')}
+            className="text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg p-1.5 transition-colors shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <X className="w-5 h-5" aria-hidden />
           </button>
         </div>
         <div className="flex-1 overflow-y-auto px-6 py-5 min-h-0">{children}</div>
-        <div className="border-t border-slate-100 bg-slate-50/40 px-6 py-3 flex items-center justify-end gap-2">
+        <div className="border-t border-slate-100 bg-slate-50/40 px-6 py-3 flex flex-wrap items-center justify-end gap-2">
           {footer}
         </div>
       </div>
@@ -133,77 +187,143 @@ function Shell({
   );
 }
 
-/* ── window inheritance ───────────────────────────────────────────────
-   A screen added to a playlist that plays "Always" must not silently
-   acquire a weekday window, and one added to a playlist that plays
-   Mon-Fri 8-3 must not silently start playing at 3am. So: copy the window
-   only when every existing rule already agrees on one. When they disagree
-   there is no single honest answer, and always-on is the one that cannot
-   hide the playlist from a screen the operator just chose. */
-export function inheritedWindow(schedules: OpsScheduleRef[]): {
-  daysOfWeek?: string; timeStart?: string; timeEnd?: string;
-} {
-  if (schedules.length === 0) return {};
-  const key = (s: OpsScheduleRef) =>
-    `${s.daysOfWeek ?? ''}|${s.timeStart ?? ''}|${s.timeEnd ?? ''}`;
-  const first = key(schedules[0]);
-  if (!schedules.every((s) => key(s) === first)) return {};
-  const s = schedules[0];
-  if (!s.daysOfWeek && !s.timeStart && !s.timeEnd) return {};
-  return {
-    ...(s.daysOfWeek ? { daysOfWeek: s.daysOfWeek } : {}),
-    ...(s.timeStart ? { timeStart: s.timeStart } : {}),
-    ...(s.timeEnd ? { timeEnd: s.timeEnd } : {}),
-  };
+/* ── window wording ──────────────────────────────────────────────────── */
+
+const WEEKDAY_INDEX: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+
+/** Words for a campaign window, in the operator's language. */
+function useWindowWords() {
+  const t = useTranslations('playlistDialogs');
+  const locale = useLocale();
+  return useCallback((w: CampaignWindow) => {
+    const date = (v: string) => new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(v));
+    const day = (d: string) => {
+      const idx = WEEKDAY_INDEX[d];
+      if (idx === undefined) return d;
+      // 2023-01-01 was a Sunday: any week works, only the weekday is read.
+      return new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2023, 0, 1 + idx)));
+    };
+    const clock = (hhmm: string) => {
+      const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
+      if (!m) return hhmm;
+      return new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' })
+        .format(new Date(Date.UTC(2023, 0, 1, Number(m[1]), Number(m[2]))));
+    };
+    const days = w.daysOfWeek
+      ? w.daysOfWeek.split(',').map((d) => d.trim()).filter(Boolean).map(day).join(', ')
+      : t('windowEveryDay');
+    const hours = w.timeStart && w.timeEnd ? t('windowHours', { start: clock(w.timeStart), end: clock(w.timeEnd) }) : t('windowAllDay');
+    const from = w.startTime ? t('windowFrom', { date: date(w.startTime) }) : t('windowFromNow');
+    const until = w.endTime ? t('windowUntil', { date: date(w.endTime) }) : t('windowNoEnd');
+    return { days, hours, dates: `${from} · ${until}`, line: `${days} · ${hours} · ${from}, ${until}` };
+  }, [locale, t]);
 }
 
-/* ── Add screens ──────────────────────────────────────────────────── */
+/* ── Add screens ──────────────────────────────────────────────────────
 
-export function AddScreensDialog({
-  open,
-  onClose,
-  playlistId,
-  playlistName,
-  playlistItems,
-  screens,
-  groups,
-  schedules,
-  allSchedules,
-  playlists,
-  alreadyScreenIds,
-  onDone,
-}: {
+   What the operator is told before anything is sent, and why each part is
+   here:
+
+   - THE INPUTS ARE `Known`, not arrays. A list that has not loaded, or
+     failed, is a different value from an empty one; the conflict check reads
+     only lists that arrived, and while any is unknown the dialog says it is
+     checking (or offers Retry) and the submit cannot fire. Passing
+     `query.data ?? []` once made "not loaded" look like "nothing plays
+     there", and the replace went out in silence.
+   - THE SELECTION IS LISTED BY NAME under the picker, including rows the
+     search is hiding, and every state lives in a body that is mounted only
+     while the dialog is open — so every way out (Cancel, X, Escape, the
+     backdrop, a successful add) leaves nothing behind for next time.
+   - THE WINDOW IS SHOWN, WHOLE, before submit: start date, end date, days,
+     hours, time zone. When this playlist's rules disagree, the operator
+     chooses; nothing is picked for them.
+   - EACH TARGET HAS ITS OWN RESULT. A retry sends only what failed; a target
+     that was added is never sent twice; the counts are counted, not assumed.
+   - WHILE SENDING IT STAYS: Cancel, the X, Escape and the backdrop are
+     refused, the pending count is announced (`aria-live`), and the final
+     result is announced from outside the dialog so it is heard after it
+     closes.
+   - THE SERVER HAS THE LAST WORD. Every replacing rule carries
+     `confirmedDisplacedScheduleIds`; a 409 SCHEDULE_DISPLACEMENT_UNCONFIRMED
+     is put to the operator with the server's own list, and nothing more is
+     sent until they answer. */
+
+export interface AddScreensDialogProps {
   open: boolean;
   onClose: () => void;
   playlistId: string;
   /** Named in the conflict prompt, so it says which playlist is taking over. */
   playlistName?: string | null;
   playlistItems?: Array<{ asset?: { mimeType?: string | null; processingMeta?: unknown } | null }>;
-  screens: OpsScreenRef[];
-  groups: OpsGroupRef[];
-  /** This playlist's existing rules — the window to inherit comes from these. */
-  schedules: OpsScheduleRef[];
+  screens: Known<OpsScreenRef[]>;
+  groups: Known<OpsGroupRef[]>;
   /**
-   * EVERY playlist's rules, for the conflict check. Separate from `schedules`
-   * on purpose: that one is scoped to this playlist and inheriting a window
-   * from someone else's rule would be a silent bug. Omitted ⇒ no check runs.
+   * EVERY playlist's rules. This playlist's own rules (the window to inherit,
+   * the screens it already plays on) are read from these; the conflict check
+   * reads the rest.
    */
-  allSchedules?: OpsScheduleRef[];
-  /** Every playlist, so a conflict can be named. Omitted ⇒ no check runs. */
-  playlists?: OpsPlaylistRef[];
-  /** Screens it already plays on; they are not offered a second time. */
-  alreadyScreenIds: Set<string>;
+  schedules: Known<OpsScheduleRef[]>;
+  /** Every playlist, so a conflict can be named. */
+  playlists: Known<OpsPlaylistRef[]>;
   onDone: () => void;
-}) {
-  const [search, setSearch] = useState('');
-  const [pickedScreens, setPickedScreens] = useState<Set<string>>(new Set());
-  const [pickedGroups, setPickedGroups] = useState<Set<string>>(new Set());
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const createSchedule = useCreateSchedule();
+}
+
+type TargetResult =
+  | { state: 'sending' }
+  | { state: 'added' }
+  | { state: 'failed'; message: string }
+  | { state: 'declined' };
+
+interface PlannedTarget extends RuleTarget {
+  key: string;
+  name: string;
+  /** The screens this target lands on (a group: its members). */
+  screenIds: string[];
+}
+
+export function AddScreensDialog(props: AddScreensDialogProps) {
+  // The announcement outlives the dialog: the final result is read out after
+  // it closes, from a region that is always mounted.
+  const [announcement, setAnnouncement] = useState('');
+  const { open } = props;
+  useEffect(() => { if (open) setAnnouncement(''); }, [open]);
+  return (
+    <>
+      <div aria-live="polite" role="status" className="sr-only" data-testid="add-screens-announcer">
+        {announcement}
+      </div>
+      {open && <AddScreensBody {...props} announce={setAnnouncement} />}
+    </>
+  );
+}
+
+function AddScreensBody({
+  onClose,
+  playlistId,
+  playlistName,
+  playlistItems,
+  screens: screensKnown,
+  groups: groupsKnown,
+  schedules: schedulesKnown,
+  playlists: playlistsKnown,
+  onDone,
+  announce,
+}: AddScreensDialogProps & { announce: (text: string) => void }) {
+  const t = useTranslations('playlistDialogs');
   // The "one screen, two playlists" question, in the operator's language.
   const tConflict = useTranslations('playlistConflict');
   const tTouch = useTranslations('touchBuild');
+  const words = useWindowWords();
+  const [search, setSearch] = useState('');
+  const [pickedScreens, setPickedScreens] = useState<Set<string>>(new Set());
+  const [pickedGroups, setPickedGroups] = useState<Set<string>>(new Set());
+  /** The window chosen when this playlist's rules disagree (a `windowKey`). */
+  const [chosenWindow, setChosenWindow] = useState<string | null>(null);
+  const [results, setResults] = useState<Map<string, TargetResult>>(new Map());
+  /** 'asking' = the conflict question is open; 'sending' = requests in flight. */
+  const [phase, setPhase] = useState<'idle' | 'asking' | 'sending'>('idle');
+  const busy = phase !== 'idle';
+  const createSchedule = useCreateSchedule();
   // The tenant segment of the dashboard URL, for the "Pair a screen" link.
   const routeParams = useParams<{ schoolId?: string }>();
   /**
@@ -218,11 +338,24 @@ export function AddScreensDialog({
    */
   const setFaceMode = useSetScreenFaceMode();
 
+  const screens = screensKnown.state === 'ready' ? screensKnown.data : null;
+  const groups = groupsKnown.state === 'ready' ? groupsKnown.data : null;
+  const check = allKnown({ screens: screensKnown, groups: groupsKnown, schedules: schedulesKnown, playlists: playlistsKnown });
+  const ready = check.state === 'ready' ? check.data : null;
+
+  const ownRules = useMemo(
+    () => (ready ? ready.schedules.filter((s) => s.playlistId === playlistId) : null),
+    [ready, playlistId],
+  );
   // Screens it already plays on are removed rather than shown ticked: a
-  // pre-ticked row the operator can untick implies unticking REMOVES it,
-  // and nothing here removes anything.
+  // pre-ticked row the operator can untick implies unticking REMOVES it, and
+  // nothing here removes anything. Unknown until the rules arrive.
+  const alreadyScreenIds = useMemo(
+    () => (ready && ownRules ? new Set(resolveTargetScreenIds(ownRules, ready.groups, ready.screens)) : new Set<string>()),
+    [ready, ownRules],
+  );
   const addable = useMemo(
-    () => screens.filter((s) => !alreadyScreenIds.has(s.id)),
+    () => (screens ?? []).filter((s) => !alreadyScreenIds.has(s.id)),
     [screens, alreadyScreenIds],
   );
   const visible = useMemo(() => {
@@ -231,130 +364,213 @@ export function AddScreensDialog({
     return addable.filter((s) => `${s.name || ''} ${s.id}`.toLowerCase().includes(needle));
   }, [addable, search]);
 
-  if (!open) return null;
+  const windowChoice = useMemo(() => (ownRules ? campaignWindowChoice(ownRules) : null), [ownRules]);
+  const window_: CampaignWindow | null = !windowChoice
+    ? null
+    : windowChoice.kind === 'choose'
+      ? windowChoice.options.find((w) => windowKey(w) === chosenWindow) ?? null
+      : windowChoice.window;
 
-  const count = pickedScreens.size;
-  const pickedTargets = screens.filter((screen) => pickedScreens.has(screen.id) ||
-    (screen.screenGroupId && pickedGroups.has(screen.screenGroupId)));
+  /* The targets, in the order the operator sees them. A picked group becomes
+     ONE group-scoped rule that keeps fanning out to screens added to that
+     group later; its members must not ALSO get a per-screen rule, or the two
+     drift apart. Same rule the wizard uses. */
+  const targets: PlannedTarget[] = useMemo(() => {
+    const out: PlannedTarget[] = [];
+    const covered = new Set<string>();
+    for (const g of groups ?? []) {
+      if (!pickedGroups.has(g.id)) continue;
+      const members = (g.screens ?? []).map((s) => s?.id).filter((id): id is string => !!id);
+      members.forEach((id) => covered.add(id));
+      out.push({ key: `group:${g.id}`, screenGroupId: g.id, name: g.name || g.id, screenIds: members });
+    }
+    const byId = new Map((screens ?? []).map((s) => [s.id, s]));
+    for (const id of pickedScreens) {
+      if (covered.has(id) || alreadyScreenIds.has(id)) continue;
+      out.push({ key: `screen:${id}`, screenId: id, name: byId.get(id)?.name || id, screenIds: [id] });
+    }
+    return out;
+  }, [groups, screens, pickedGroups, pickedScreens, alreadyScreenIds]);
+
+  const toSend = targets.filter((tg) => results.get(tg.key)?.state !== 'added');
+  const screenCount = (list: PlannedTarget[]) => new Set(list.flatMap((tg) => tg.screenIds)).size;
+  const sendCount = screenCount(toSend);
+  const isRetry = toSend.length > 0 && toSend.every((tg) => {
+    const r = results.get(tg.key)?.state;
+    return r === 'failed' || r === 'declined';
+  });
+  const hiddenBySearch = !!search && targets.some((tg) => tg.screenId && !visible.some((s) => s.id === tg.screenId));
+  const pickedTargets = (screens ?? []).filter((s) => toSend.some((tg) => tg.screenIds.includes(s.id)));
   const mediaNotice = publicationOptimizationNotice(
     (playlistItems ?? []).flatMap((item) => item.asset ? [item.asset] : []), pickedTargets,
   );
+  const canSubmit = !busy && !!ready && !!window_ && toSend.length > 0;
+
+  const requestClose = () => { if (!busy) onClose(); };
+
+  const removeTarget = (tg: PlannedTarget) => {
+    if (busy || results.get(tg.key)?.state === 'added') return;
+    if (tg.screenGroupId) {
+      setPickedGroups((prev) => { const next = new Set(prev); next.delete(tg.screenGroupId!); return next; });
+      setPickedScreens((prev) => { const next = new Set(prev); tg.screenIds.forEach((id) => next.delete(id)); return next; });
+    } else if (tg.screenId) {
+      setPickedScreens((prev) => { const next = new Set(prev); next.delete(tg.screenId!); return next; });
+    }
+    setResults((prev) => { const next = new Map(prev); next.delete(tg.key); return next; });
+  };
 
   const submit = async () => {
-    if (count === 0 && pickedGroups.size === 0) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const window = inheritedWindow(schedules);
-      const base: Record<string, unknown> = {
-        playlistId,
-        startTime: new Date().toISOString(),
-        priority: 0,
-        mode: 'replace' as const,
-        isActive: true,
-        ...window,
-      };
-      // A picked group becomes ONE group-scoped rule that keeps fanning out to
-      // screens added to that group later; its members must not ALSO get a
-      // per-screen rule, or the two drift apart. Same rule the wizard uses.
-      const covered = new Set<string>();
-      for (const g of groups) {
-        if (pickedGroups.has(g.id)) (g.screens ?? []).forEach((s) => { if (s?.id) covered.add(s.id); });
-      }
-      const rules = [
-        ...Array.from(pickedGroups).map((screenGroupId) => ({ ...base, screenGroupId })),
-        ...Array.from(pickedScreens)
-          .filter((id) => !covered.has(id) && !alreadyScreenIds.has(id))
-          .map((screenId) => ({ ...base, screenId })),
-      ];
+    if (!canSubmit || !ready || !window_) return;
+    const batch = toSend;
+    const name = playlistName || t('thisPlaylist');
+    const ask = async (conflicts: ReturnType<typeof findScreenConflicts>) => {
+      setPhase('asking');
+      return askScreenConflicts(
+        describeScreenConflicts(conflicts, name, 'add-screens', { t: tConflict }),
+        { cancelLabel: tConflict('cancel') },
+      );
+    };
 
-      // Greg, 2026-09-16: "the playlist allowed me to add screens that already
-      // had an active playlist...it needs to warn that those screens have an
-      // active playlist and if i agree it disables those screens in the other
-      // playlist."
-      //
-      // The disabling is NOT done here. These rules carry mode:'replace' and
-      // isActive:true, so schedules.controller's `willBeActive && mode !==
-      // 'append'` branch runs displaceCompetingActiveSchedules server-side and
-      // deactivates exactly the competing rules — per-screen pins for a screen
-      // target, the group plus its member pins for a group target. Toggling
-      // them off from here as well would be a second, racing writer for the
-      // same effect. So the client's whole job is to tell the truth about what
-      // is about to happen and let the operator refuse.
-      //
-      // Both lists must be supplied for the check to mean anything; with
-      // either missing we add without warning rather than warn wrongly.
-      if (playlists && allSchedules) {
-        const conflicts = findScreenConflicts({
-          // The window these new rules will carry. Breakfast beside lunch on
-          // one screen is a supported setup, not a clash — only an overlap is.
-          windows: [window],
-          // Launch QA U15 — a windowed playlist keeps an always-on one there
-          // as the fallback outside its hours (the server's default).
-          limited: isTimeLimited({ ...window, startTime: base.startTime as string }),
-          // The screens these rules will actually occupy — a group rule lands
-          // on every member, which is what the server will displace against.
-          targetScreenIds: [
-            ...Array.from(covered),
-            ...Array.from(pickedScreens).filter((id) => !alreadyScreenIds.has(id)),
-          ],
-          excludePlaylistId: playlistId,
-          playlists,
-          schedules: allSchedules,
-          screens,
-          groups,
-        });
-        const prompt = describeScreenConflicts(
-          conflicts,
-          playlistName || 'this playlist',
-          'add-screens',
-          { t: tConflict },
-        );
-        const answer = await askScreenConflicts(prompt, { cancelLabel: tConflict('cancel') });
-        // Refusing leaves the picks intact so the operator can deselect the
-        // screens they did not mean to take, rather than starting over.
-        if (!answer.proceed) { setBusy(false); return; }
+    // Greg, 2026-09-16: "the playlist allowed me to add screens that already
+    // had an active playlist...it needs to warn that those screens have an
+    // active playlist and if i agree it disables those screens in the other
+    // playlist." The disabling is the SERVER's (mode:'replace' runs
+    // displaceCompetingActiveSchedules); the client's job is to tell the
+    // truth first, from lists that really arrived, and to send the ids the
+    // operator agreed to — the server refuses anything beyond them.
+    const startIso = window_.startTime ?? new Date().toISOString();
+    const conflicts = findScreenConflicts({
+      windows: [window_],
+      limited: isTimeLimited({ ...window_, startTime: startIso }),
+      targetScreenIds: batch.flatMap((tg) => tg.screenIds),
+      excludePlaylistId: playlistId,
+      playlists: ready.playlists,
+      schedules: ready.schedules,
+      screens: ready.screens,
+      groups: ready.groups,
+    });
+    const answer = await ask(conflicts);
+    // Refusing leaves the picks intact so the operator can deselect the
+    // screens they did not mean to take, rather than starting over.
+    if (!answer.proceed) { setPhase('idle'); return; }
+    const confirmed = confirmedIdsFor(conflicts, predictDisplaced({
+      targets: batch, window: window_, schedules: ready.schedules, screens: ready.screens, groups: ready.groups,
+    }));
+
+    const next = new Map(results);
+    const fields = windowRequestFields(window_);
+    setPhase('sending');
+    announce('');
+    const outcome = await sendReplacingRules<PlannedTarget>({
+      targets: batch,
+      confirmed,
+      create: (body) => createSchedule.mutateAsync(body as never),
+      bodyFor: (tg, ids) => ({
+        playlistId,
+        ...fields,
+        ...(tg.screenGroupId ? { screenGroupId: tg.screenGroupId } : { screenId: tg.screenId }),
+        priority: 0,
+        mode: 'replace',
+        isActive: true,
         // "Replace everything" — switch an always-on playlist there off
         // instead of keeping it for the other hours (launch QA U15).
-        if (answer.replaceAlwaysOn) for (const rule of rules) (rule as Record<string, unknown>).replaceAlwaysOn = true;
-      }
+        ...(answer.replaceAlwaysOn ? { replaceAlwaysOn: true } : {}),
+        confirmedDisplacedScheduleIds: ids,
+      }),
+      // The server found rules the page did not show: ask with ITS list.
+      askAgain: async (displaced) => {
+        const again = await ask(conflictsFromRefusal(displaced, ready.screens, ready.groups));
+        setPhase('sending');
+        return again.proceed;
+      },
+      onSending: (queue) => {
+        for (const tg of queue) next.set(tg.key, { state: 'sending' });
+        setResults(new Map(next));
+      },
+      onRound: (o) => {
+        for (const a of o.added) next.set(a.target.key, { state: 'added' });
+        for (const f of o.failed) {
+          next.set(f.target.key, { state: 'failed', message: (f.error as { message?: string } | null)?.message || t('genericError') });
+        }
+        for (const d of o.declined) next.set(d.key, { state: 'declined' });
+        setResults(new Map(next));
+      },
+    });
+    void outcome;
 
-      await Promise.all(rules.map((r) => createSchedule.mutateAsync(r as any)));
-      setPickedScreens(new Set());
-      setPickedGroups(new Set());
-      onDone();
+    const addedNow = batch.filter((tg) => next.get(tg.key)?.state === 'added');
+    const allTargets = targets;
+    const allAdded = allTargets.every((tg) => next.get(tg.key)?.state === 'added');
+    if (addedNow.length > 0) onDone();
+    if (allAdded) {
+      announce(t('doneAll', { count: screenCount(allTargets) }));
+      setPhase('idle');
       onClose();
-    } catch (e: any) {
-      setError(e?.message || 'Those screens were not added. Try again.');
-    } finally {
-      setBusy(false);
+      return;
     }
+    const addedAll = allTargets.filter((tg) => next.get(tg.key)?.state === 'added');
+    announce(t('donePartial', {
+      added: screenCount(addedAll),
+      total: screenCount(allTargets),
+      failed: screenCount(allTargets.filter((tg) => next.get(tg.key)?.state !== 'added')),
+    }));
+    setPhase('idle');
   };
+
+  const status = (() => {
+    if (phase === 'sending') return { tone: 'info' as const, text: t('pending', { count: screenCount(toSend.filter((tg) => results.get(tg.key)?.state === 'sending')) || sendCount }) };
+    if (check.state === 'failed') return { tone: 'error' as const, text: t('checkFailed'), retry: check.retry };
+    if (check.state === 'loading') return { tone: 'info' as const, text: t('checking') };
+    if (windowChoice?.kind === 'choose' && !window_ && toSend.length > 0) return { tone: 'warn' as const, text: t('chooseRequired') };
+    return null;
+  })();
+
+  const submitLabel = sendCount === 0
+    ? t('submitNone')
+    : isRetry ? t('retrySubmit', { count: sendCount }) : t('submit', { count: sendCount });
 
   return (
     <Shell
-      title="Add screens"
-      subtitle="Pick the screens this playlist should also play on."
-      onClose={onClose}
+      title={t('addTitle')}
+      subtitle={t('addSubtitle')}
+      onClose={requestClose}
+      busy={busy}
       footer={
         <>
-          {error && <p className="text-xs text-rose-600 mr-auto">{error}</p>}
+          <p
+            aria-live="polite"
+            role="status"
+            className={`text-xs mr-auto min-w-0 ${status?.tone === 'error' ? 'text-rose-700' : status?.tone === 'warn' ? 'text-amber-800' : 'text-slate-600'}`}
+          >
+            {status?.text}
+            {phase === 'sending' && <span className="block text-slate-500">{t('pendingWait')}</span>}
+          </p>
+          {status && 'retry' in status && status.retry && (
+            <button
+              type="button"
+              onClick={status.retry}
+              className="px-3 py-2 text-sm font-semibold rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50"
+            >
+              {t('retry')}
+            </button>
+          )}
           <button
             type="button"
-            onClick={onClose}
-            className="px-4 py-2 text-sm font-semibold rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+            onClick={requestClose}
+            disabled={busy}
+            className="px-4 py-2 text-sm font-semibold rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            Cancel
+            {t('cancel')}
           </button>
           <button
             type="button"
             onClick={() => void submit()}
-            disabled={busy || (count === 0 && pickedGroups.size === 0)}
+            disabled={!canSubmit}
             className="px-4 py-2 text-sm font-bold rounded-lg text-white inline-flex items-center gap-2 disabled:opacity-50"
             style={{ background: 'var(--brand-primary, #3515E8)' }}
           >
-            {busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}
-            Add {count || ''} screen{count === 1 ? '' : 's'}
+            {phase === 'sending' && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}
+            {submitLabel}
           </button>
         </>
       }
@@ -364,7 +580,22 @@ export function AddScreensDialog({
           {mediaNotice}
         </p>
       )}
-      {screens.length === 0 ? (
+      {screensKnown.state !== 'ready' ? (
+        <div className="py-10 text-center space-y-3">
+          <p className="text-sm text-slate-500">
+            {screensKnown.state === 'failed' ? t('screensFailed') : t('screensLoading')}
+          </p>
+          {screensKnown.state === 'failed' && (
+            <button
+              type="button"
+              onClick={screensKnown.retry}
+              className="px-3 py-2 text-sm font-semibold rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"
+            >
+              {t('retry')}
+            </button>
+          )}
+        </div>
+      ) : screensKnown.data.length === 0 ? (
         // 2026-12-02 — with no screen paired at all this said "already plays on
         // every screen you have", which is true and useless: "Put on a screen"
         // dead-ended. Say what is missing and where to fix it.
@@ -386,55 +617,142 @@ export function AddScreensDialog({
             {tTouch('noScreensAction')}
           </a>
         </div>
-      ) : addable.length === 0 ? (
-        <p className="text-sm text-slate-500 py-10 text-center">
-          This playlist already plays on every screen you have.
-        </p>
+      ) : ready && addable.length === 0 && targets.length === 0 ? (
+        <p className="text-sm text-slate-500 py-10 text-center">{t('alreadyEverywhere')}</p>
       ) : (
-        <Step3Screens
-          screens={visible}
-          total={addable.length}
-          groups={groups}
-          search={search}
-          setSearch={setSearch}
-          selectedIds={pickedScreens}
-          onToggle={(id: string) => {
-            setPickedScreens((prev) => {
-              const next = new Set(prev);
-              if (next.has(id)) next.delete(id); else next.add(id);
-              return next;
-            });
-            // Hand-editing a member downgrades the group to per-screen, so a
-            // whole-group rule never ignores the operator's edit.
-            setPickedGroups((prev) => {
-              const next = new Set(prev);
-              for (const g of groups) {
-                if ((g.screens ?? []).some((s) => s?.id === id)) next.delete(g.id);
-              }
-              return next;
-            });
-          }}
-          onPickGroup={(group: any) => {
-            const ids: string[] = (group.screens || []).map((s: any) => s.id).filter(Boolean);
-            if (!ids.length) return;
-            const turningOff = ids.every((id) => pickedScreens.has(id));
-            setPickedScreens((prev) => {
-              const next = new Set(prev);
-              ids.forEach((id) => (turningOff ? next.delete(id) : next.add(id)));
-              return next;
-            });
-            setPickedGroups((prev) => {
-              const next = new Set(prev);
-              if (turningOff) next.delete(group.id); else next.add(group.id);
-              return next;
-            });
-          }}
-          onSetFaceMode={(faceScreenId: string, mode: 'MIRROR' | 'OWN') =>
-            setFaceMode.mutate({ id: faceScreenId, mode, reason: 'add-screens-dialog' })
-          }
-          faceModePending={setFaceMode.isPending}
-          onSkip={onClose}
-        />
+        <>
+          <Step3Screens
+            screens={visible}
+            total={addable.length}
+            groups={groups ?? []}
+            search={search}
+            setSearch={setSearch}
+            selectedIds={pickedScreens}
+            selectedCount={sendCount}
+            onToggle={(id: string) => {
+              if (busy) return;
+              setPickedScreens((prev) => {
+                const next = new Set(prev);
+                if (next.has(id)) next.delete(id); else next.add(id);
+                return next;
+              });
+              // Hand-editing a member downgrades the group to per-screen, so a
+              // whole-group rule never ignores the operator's edit.
+              setPickedGroups((prev) => {
+                const next = new Set(prev);
+                for (const g of groups ?? []) {
+                  if ((g.screens ?? []).some((s) => s?.id === id)) next.delete(g.id);
+                }
+                return next;
+              });
+            }}
+            onPickGroup={(group: any) => {
+              if (busy) return;
+              const ids: string[] = (group.screens || []).map((s: any) => s.id).filter(Boolean);
+              if (!ids.length) return;
+              const turningOff = ids.every((id) => pickedScreens.has(id));
+              setPickedScreens((prev) => {
+                const next = new Set(prev);
+                ids.forEach((id) => (turningOff ? next.delete(id) : next.add(id)));
+                return next;
+              });
+              setPickedGroups((prev) => {
+                const next = new Set(prev);
+                if (turningOff) next.delete(group.id); else next.add(group.id);
+                return next;
+              });
+            }}
+            onSetFaceMode={(faceScreenId: string, mode: 'MIRROR' | 'OWN') =>
+              setFaceMode.mutate({ id: faceScreenId, mode, reason: 'add-screens-dialog' })
+            }
+            faceModePending={setFaceMode.isPending}
+            onSkip={requestClose}
+          />
+
+          {targets.length > 0 && (
+            <section className="mt-4 rounded-xl border border-slate-200 p-3" aria-labelledby="add-screens-selected-heading">
+              <p id="add-screens-selected-heading" className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                {t('selectedHeading', { count: screenCount(targets) })}
+              </p>
+              {hiddenBySearch && <p className="text-xs text-slate-500 mt-0.5">{t('selectedHidden')}</p>}
+              <ul aria-label={t('selectedLabel')} className="mt-2 space-y-1">
+                {targets.map((tg) => {
+                  const r = results.get(tg.key);
+                  const label = tg.screenGroupId ? t('groupItem', { name: tg.name, count: tg.screenIds.length }) : tg.name;
+                  return (
+                    <li key={tg.key} className="flex items-center justify-between gap-2 text-sm min-h-[36px]">
+                      <span className="min-w-0">
+                        <span className="font-semibold text-slate-800">{label}</span>
+                        {r && (
+                          <span
+                            className={`block text-xs ${r.state === 'added' ? 'text-emerald-700' : r.state === 'sending' ? 'text-slate-500' : 'text-rose-700'}`}
+                          >
+                            {r.state === 'added' && (<><Check className="inline w-3 h-3 mr-1" aria-hidden />{t('rowAdded')}</>)}
+                            {r.state === 'sending' && t('rowSending')}
+                            {r.state === 'failed' && t('rowFailed', { reason: r.message })}
+                            {r.state === 'declined' && t('rowDeclined')}
+                          </span>
+                        )}
+                      </span>
+                      {r?.state !== 'added' && (
+                        <button
+                          type="button"
+                          onClick={() => removeTarget(tg)}
+                          disabled={busy}
+                          aria-label={t('remove', { name: tg.name })}
+                          className="shrink-0 rounded-lg p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                        >
+                          <X className="w-4 h-4" aria-hidden />
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+
+          {windowChoice && (
+            <section className="mt-4 rounded-xl border border-slate-200 p-3">
+              <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">{t('windowHeading')}</p>
+              {windowChoice.kind === 'choose' && (
+                <fieldset className="mt-2" disabled={busy}>
+                  <legend className="text-sm text-slate-700 mb-2">{t('chooseHeading')}</legend>
+                  <div role="radiogroup" aria-label={t('windowHeading')} className="space-y-1">
+                    {windowChoice.options.map((w) => {
+                      const k = windowKey(w);
+                      const text = w.startTime === null && w.endTime === null && !w.daysOfWeek && !w.timeStart && !w.timeEnd
+                        ? t('windowAlways')
+                        : words(w).line;
+                      return (
+                        <label key={k} className="flex items-start gap-2 text-sm text-slate-800 min-h-[36px] cursor-pointer">
+                          <input
+                            type="radio"
+                            name="add-screens-window"
+                            className="mt-1"
+                            checked={chosenWindow === k}
+                            onChange={() => setChosenWindow(k)}
+                          />
+                          <span>{text}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+              )}
+              {window_ && (
+                <div data-testid="add-screens-window" className="mt-2 text-sm text-slate-800 space-y-0.5">
+                  <p className="font-semibold">{words(window_).days} · {words(window_).hours}</p>
+                  <p>{words(window_).dates}</p>
+                  <p className="text-xs text-slate-500">
+                    {windowChoice.kind === 'none' ? t('windowNone') : windowChoice.kind === 'agreed' ? t('windowSame') : null}
+                  </p>
+                  <p className="text-xs text-slate-500">{t('windowTimeZone')}</p>
+                </div>
+              )}
+            </section>
+          )}
+        </>
       )}
     </Shell>
   );
@@ -494,6 +812,8 @@ export function ScheduleDialog({
   targetCount,
   addTargets,
   existingSchedules = [],
+  replacementLists,
+  playlistName,
   onDone,
 }: {
   open: boolean;
@@ -518,8 +838,18 @@ export function ScheduleDialog({
   addTargets: { screenIds: string[]; groupIds: string[] };
   /** Every rule already on this playlist — a new window may not collide. */
   existingSchedules?: OpsScheduleRef[];
+  /**
+   * What every playlist plays where, for the "one screen, two playlists"
+   * question a NEW window asks before it is sent (it can stand down another
+   * playlist on these screens). Unknown = nothing is sent.
+   */
+  replacementLists: Known<ReplacementLists>;
+  /** Named in that question. */
+  playlistName?: string | null;
   onDone: () => void;
 }) {
+  const tDialogs = useTranslations('playlistDialogs');
+  const tConflict = useTranslations('playlistConflict');
   const windowed = !!(schedule?.daysOfWeek || schedule?.timeStart);
   const [activate, setActivate] = useState(!windowed);
   const [days, setDays] = useState<string[]>(
@@ -583,11 +913,59 @@ export function ScheduleDialog({
           isActive: true,
           ...(activate ? {} : { daysOfWeek: days.join(','), timeStart, timeEnd }),
         };
-        const rules = [
-          ...addTargets.groupIds.map((screenGroupId) => ({ ...base, screenGroupId })),
-          ...addTargets.screenIds.map((screenId) => ({ ...base, screenId })),
+        const targets: RuleTarget[] = [
+          ...addTargets.groupIds.map((screenGroupId) => ({ screenGroupId })),
+          ...addTargets.screenIds.map((screenId) => ({ screenId })),
         ];
-        await Promise.all(rules.map((r) => createSchedule.mutateAsync(r as any)));
+        const name = playlistName || tDialogs('thisPlaylist');
+        // A new window can stand down another playlist on these screens: ask
+        // first, from lists that really arrived, and send what was agreed.
+        const answer = await confirmReplacement({
+          lists: replacementLists,
+          targets,
+          window: { ...base, endTime: base.endTime ?? null },
+          excludePlaylistId: playlistId,
+          playlistName: name,
+          t: tConflict,
+          cancelLabel: tConflict('cancel'),
+        });
+        if (answer.state === 'unknown') {
+          answer.retry?.();
+          setError(answer.retry ? tDialogs('checkFailed') : tDialogs('checking'));
+          return;
+        }
+        if (answer.state === 'cancelled') return;
+        const outcome = await sendReplacingRules({
+          targets,
+          confirmed: answer.confirmed,
+          create: (body) => createSchedule.mutateAsync(body as never),
+          bodyFor: (target, ids) => ({
+            ...base,
+            ...target,
+            ...(answer.replaceAlwaysOn ? { replaceAlwaysOn: true } : {}),
+            confirmedDisplacedScheduleIds: ids,
+          }),
+          askAgain: (displaced) => askAgainFromServer(displaced, {
+            screens: replacementLists.state === 'ready' ? replacementLists.data.screens : [],
+            groups: replacementLists.state === 'ready' ? replacementLists.data.groups : [],
+            playlistName: name,
+            t: tConflict,
+            cancelLabel: tConflict('cancel'),
+          }),
+        });
+        if (outcome.added.length > 0) onDone();
+        if (outcome.failed.length > 0 || outcome.declined.length > 0) {
+          // Honest, and nothing resent behind the operator's back: what was
+          // added stays added; Save again sends the window to every target,
+          // and the server folds a repeat into the rule it already has.
+          const first = outcome.failed[0]?.error as { message?: string } | undefined;
+          setError(tDialogs('donePartial', {
+            added: outcome.added.length,
+            total: targets.length,
+            failed: outcome.failed.length + outcome.declined.length,
+          }) + (first?.message ? ` ${first.message}` : ''));
+          return;
+        }
       }
       onDone();
       onClose();
@@ -602,16 +980,18 @@ export function ScheduleDialog({
     <Shell
       title={schedule ? 'Edit schedule' : 'Add schedule'}
       subtitle="Choose the days and times this playlist plays."
-      onClose={onClose}
+      onClose={() => { if (!busy) onClose(); }}
+      busy={busy}
       footer={
         <>
           {error && <p className="text-xs text-rose-600 mr-auto">{error}</p>}
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-sm font-semibold rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+            disabled={busy}
+            className="px-4 py-2 text-sm font-semibold rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            Cancel
+            {tDialogs('cancel')}
           </button>
           <button
             type="button"
