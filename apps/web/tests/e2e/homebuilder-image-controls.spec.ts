@@ -23,7 +23,7 @@ const catalog = JSON.parse(
   ),
 ) as Array<{ id: string; url: string; orientation: string }>;
 
-async function openBuilder(page: Page, portrait = false) {
+async function openBuilder(page: Page, portrait = false, saved: Record<string, unknown> = {}) {
   const user = {
     id: "homebuilder-user",
     email: "homebuilder@example.com",
@@ -52,7 +52,7 @@ async function openBuilder(page: Page, portrait = false) {
         height: 100,
         zIndex: 1,
         sortOrder: 0,
-        defaultConfig: { url: BOARD },
+        defaultConfig: { url: BOARD, ...saved },
         sceneId: null,
       },
     ],
@@ -285,6 +285,45 @@ for (const portrait of [false, true]) {
     await page.screenshot({ path: info.outputPath('canvas-text-moved-' + (portrait ? 'portrait' : 'landscape') + '.png'), fullPage: true });
   });
 }
+
+test("a moved text stays moved on a board whose photo was replaced", async ({ page }) => {
+  // A replaced photo makes the renderer post the pictures into the board on
+  // every frame load. The board's text layout used to read that message as
+  // "there are no text styles" and put every moved text back.
+  const frame = await openBuilder(page, false, {
+    imageOverrides: { "tour.image": `${ASSETS}bonus-room.jpg` },
+    textOverrides: { "media.tour.image.slides": JSON.stringify([`${ASSETS}bonus-room.jpg`]) },
+    _styles: { "tour.photoCaption": { offsetX: 240, offsetY: -180 } },
+  });
+  const caption = frame.locator('[data-field="tour.photoCaption"]');
+  await expect(caption).toBeVisible();
+  await expect(
+    frame.locator('[data-imgslot="tour.image"] img').last(),
+  ).toHaveAttribute("src", `${ASSETS}bonus-room.jpg`);
+  const offset = () =>
+    caption.evaluate((el) => {
+      const m = new DOMMatrix(getComputedStyle(el).transform);
+      return [m.e, m.f];
+    });
+  // The pictures are posted on the frame's load event and again when the
+  // board announces itself; both have landed well inside this wait.
+  await page.waitForTimeout(750);
+  expect(await offset()).toEqual([240, -180]);
+  // A later picture change (fit) posts the pictures again without reloading
+  // the frame; the text must still be where it was saved.
+  const gallery = page.locator('[data-edit-img="tour.image"]');
+  await gallery.getByRole("combobox").first().selectOption("contain");
+  await expect
+    .poll(() =>
+      frame
+        .locator('[data-imgslot="tour.image"] img')
+        .last()
+        .evaluate((img) => getComputedStyle(img).objectFit),
+    )
+    .toBe("contain");
+  await page.waitForTimeout(300);
+  expect(await offset()).toEqual([240, -180]);
+});
 
 test("all newly installed designs paint photos, logos and floor plans in the real opaque-origin sandbox", async ({
   page,

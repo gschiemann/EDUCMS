@@ -24,7 +24,11 @@ import { WidgetErrorBoundary } from '@/components/widgets/WidgetErrorBoundary';
 import { buildTextStyleRules, buildFieldOnlyStyleRules, textBoxRadius } from '@/components/widgets/text-style-contract';
 import { appAlert } from '@/components/ui/app-dialog';
 import { useBuilderStore } from './useBuilderStore';
+import { registerPendingFieldCommit } from './pending-field-commit';
 import { assignMediaSource } from './media-source';
+import { beginZoneUpload, zoneUploadStillWanted } from './upload-intent';
+import { toast } from 'sonner';
+import { useTranslations } from 'next-intl';
 import { cssStringValue } from './css-string-value';
 import { designSizeBodyStyle } from './canvas-scale';
 import { editorChromePx } from '@/components/widgets/editor-chrome';
@@ -83,7 +87,10 @@ interface Props {
   zone: Zone;
   selected: boolean;
   previewMode: boolean;
-  onPointerDown: (e: React.PointerEvent, zoneId: string, mode: 'move') => void;
+  /** `origin`: where the press went down, when the drag starts later (after
+   *  the 4 px threshold) — the drag is measured from there, not from the
+   *  event that crossed the threshold. */
+  onPointerDown: (e: React.PointerEvent, zoneId: string, mode: 'move', origin?: { x: number; y: number }) => void;
   onResizePointerDown: (e: React.PointerEvent, zoneId: string, handle: ResizeHandle) => void;
   onSelect: (e: React.MouseEvent, zoneId: string) => void;
   onConfigChange?: (zoneId: string, patch: Record<string, any>) => void;
@@ -139,6 +146,7 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
   const pendingApp = appInfo?.pending ? appInfo : null;
   // A hotspot linked to a page shows WHICH page ("→ Menu"), not "goto-scene".
   const linkedTarget = zone.touchAction?.type === 'goto-scene' ? String((zone.touchAction as { target?: string }).target || '') : '';
+  const tPanelUpload = useTranslations('builderPanel');
   const linkedPageName = useBuilderStore((s) => (linkedTarget ? s.scenes.find((sc) => sc.id === linkedTarget)?.name ?? '' : ''));
 
   // 2026-06-01 — a full-bleed EXTERNAL_HTML zone (a self-contained signage
@@ -200,19 +208,33 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
     if (!file || !isLibraryImageFile(file)) return;
 
     setIsUploading(true);
+    // Owner-reported bug (2026-12-13): the newest explicit choice wins
+    // (upload-intent.ts). A replacement applies only if no other picture was
+    // chosen for this zone since the upload began (another pick, removing it,
+    // Undo, a newer drop, another design opened); a photo for a carousel is
+    // added to the list as it stands. The file stays in the library either way.
+    const intent = beginZoneUpload(zone.id, zone.widgetType === 'IMAGE_CAROUSEL' ? 'add' : 'replace');
     try {
       // 2026-09-23 — straight to storage (src/lib/direct-upload.ts). This used
       // to POST multipart and read `{ url }` off a response that only ever
       // carried `fileUrl`, so a dropped image left the zone's URL undefined.
       const { fileUrl: url } = await uploadAssetDirect(file);
-      
-      if (zone.widgetType === 'IMAGE_CAROUSEL') {
-        const existing = Array.isArray(zone.defaultConfig?.urls) ? zone.defaultConfig.urls : [];
+      if (!zoneUploadStillWanted(intent)) {
+        toast(tPanelUpload('mediaUploadKeptInLibrary'));
+        return;
+      }
+      // Read the zone as it is NOW, never the render-time copy: anything else
+      // changed about it while the file uploaded is kept.
+      const live = useBuilderStore.getState().zones.find((z) => z.id === zone.id) ?? zone;
+
+      if (live.widgetType === 'IMAGE_CAROUSEL') {
+        const existing = Array.isArray(live.defaultConfig?.urls) ? live.defaultConfig.urls : [];
         onConfigChange(zone.id, { urls: [...existing, url] });
-      } else if (zone.widgetType === 'STAFF_SPOTLIGHT') {
+      } else if (live.widgetType === 'STAFF_SPOTLIGHT') {
         onConfigChange(zone.id, { photoUrl: url });
-      } else {
-        await assignMediaSource(zone.id, url, 'image');
+      } else if (!(await assignMediaSource(zone.id, url, 'image'))) {
+        // Another picture was chosen while this one was being measured.
+        toast(tPanelUpload('mediaUploadKeptInLibrary'));
       }
     } catch (err) {
       console.error('Upload failed:', err);
@@ -280,9 +302,28 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
       }));
     } catch { /* CustomEvent unsupported in older runtimes */ }
 
+    // 2026-12-13 (owner-reported) — text being typed is unsaved work from the
+    // first keystroke: the store marks the template unsaved and keeps the
+    // in-progress config for the autosave draft, and a save commits it first
+    // (./pending-field-commit.ts). The commit itself is still the one undo step.
+    let commitNow: (() => void) | null = null;
+    let unregisterPending: (() => void) | null = null;
     beginInlineTextEdit(target, newValue => {
       const patch = setByPath((zone.defaultConfig || {}) as Record<string, any>, fieldKey, newValue);
       onConfigChange(zone.id, patch);
+    }, Infinity, {
+      onStart: (commit) => { commitNow = commit; },
+      onInput: (text) => {
+        // The whole config with the typed text in it (setByPath returns only the patch).
+        const config = (zone.defaultConfig || {}) as Record<string, unknown>;
+        useBuilderStore.getState().noteTextInProgress(zone.id, { ...config, ...setByPath(config, fieldKey, text) });
+        if (!unregisterPending && commitNow) unregisterPending = registerPendingFieldCommit(commitNow);
+      },
+      onFinish: (committed) => {
+        unregisterPending?.();
+        unregisterPending = null;
+        useBuilderStore.getState().endTextInProgress(!committed);
+      },
     });
   };
 
@@ -492,7 +533,10 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
               // shiftKey/metaKey/ctrlKey, all of which native
               // PointerEvent has. The React.PointerEvent typing is
               // overly strict here but the runtime shape works.
-              onPointerDown(ev as any, zone.id, 'move');
+              // 2026-12-13 (owner-reported bug: a one-event 160 px drag moved
+              // nothing, a two-event one half) — hand over the PRESS position
+              // so the movement up to the threshold is not dropped.
+              onPointerDown(ev as any, zone.id, 'move', { x: startX, y: startY });
             }
           };
           const onUp = () => {

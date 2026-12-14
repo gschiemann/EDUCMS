@@ -97,6 +97,10 @@ import { ChatToEditBox } from '@/components/ai/ChatToEditBox';
 // 05-EDITOR-CRUSH-LENSES.md elements-assets P0/P2).
 import { StockPhotoSearch } from '@/components/assets/StockPhotoSearch';
 import { uploadAssetDirect } from '@/lib/direct-upload';
+import { resolveCarouselFit } from '../widgets/carousel-fit';
+import { CANVAS_SIZE_MIN, CANVAS_SIZE_MAX } from '@/lib/canvas-size';
+import { beginBackgroundUpload, backgroundUploadStillWanted } from './upload-intent';
+import { toast } from 'sonner';
 import { useUploadErrorText, useUploadTooLargeText } from '@/lib/use-upload-error-text';
 import { uploadFormatForType } from '@cms/api-types';
 import { LIBRARY_IMAGE_ACCEPT, isConvertedAfterUpload, libraryAccept, uploadProblemFor, useUploadProblemText } from '@/lib/upload-accept';
@@ -226,9 +230,11 @@ import { measureZoneFontSize } from './measure-font-size';
 export { measureZoneFontSize };
 import { configPageLinks, isInteractiveTemplate, isTapTargetZone, rowPageTarget, sortPages } from './pages';
 import { StreamingSourceField, StreamingVolumeField } from './StreamingSourceField';
-import { alignSelection, visualBox, visualOffset, type AlignMode } from './rotated-bounds';
+import { alignSelection, alignZone, visualBox, visualOffset, type AlignMode } from './visual-bounds';
+import { minZoneSize, minZoneSizePx } from './resize-math';
 import { textWidgetAlignment, textWidgetAlignmentPatch, type TextWidgetAlignment } from '@/components/widgets/text-alignment';
 import dynamic from 'next/dynamic';
+import { useHeldTextField } from './held-text-field';
 import { AssetLibraryModal, AssetListPickerField, AssetPickerField, BOARD_TIMEZONES, PhotoPlaybackFields, SettingNumber, SettingSelect, StyleableAreaField, StyleableField, TextAreaField, ToggleField, prettyFieldLabel, prettySectionLabel, prettyTitle, resolveAssetUrl, type FieldStyle, type FieldStyleMap } from './properties-panel-fields';
 export { AssetLibraryModal } from './properties-panel-fields';
 
@@ -953,8 +959,8 @@ export function PropertiesPanel() {
             <div className="grid grid-cols-2 gap-3">
               <NumField id={xId} disabled={geometryLocked} disabledReason={lockedReason} label="X (%)" value={zone.x} onChange={(v) => set({ x: v })} min={0} max={100} />
               <NumField id={yId} disabled={geometryLocked} disabledReason={lockedReason} label="Y (%)" value={zone.y} onChange={(v) => set({ y: v })} min={0} max={100} />
-              <NumField id={wId} disabled={geometryLocked} disabledReason={lockedReason} label="Width (%)" value={zone.width} onChange={(v) => set({ width: v })} min={3} max={100} />
-              <NumField id={hId} disabled={geometryLocked} disabledReason={lockedReason} label="Height (%)" value={zone.height} onChange={(v) => set({ height: v })} min={3} max={100} />
+              <NumField id={wId} disabled={geometryLocked} disabledReason={lockedReason} label="Width (%)" value={zone.width} onChange={(v) => set({ width: v })} min={minZoneSize(zone.widgetType)} max={100} />
+              <NumField id={hId} disabled={geometryLocked} disabledReason={lockedReason} label="Height (%)" value={zone.height} onChange={(v) => set({ height: v })} min={minZoneSize(zone.widgetType)} max={100} />
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3">
@@ -985,7 +991,7 @@ export function PropertiesPanel() {
                 disabledReason={lockedReason}
                 value={Math.round((zone.width / 100) * meta.screenWidth)}
                 onChange={(v) => set({ width: meta.screenWidth > 0 ? (v / meta.screenWidth) * 100 : zone.width })}
-                min={Math.max(1, Math.round((3 / 100) * meta.screenWidth))}
+                min={minZoneSizePx(zone.widgetType, meta.screenWidth)}
                 max={meta.screenWidth}
               />
               <NumField
@@ -995,7 +1001,7 @@ export function PropertiesPanel() {
                 disabledReason={lockedReason}
                 value={Math.round((zone.height / 100) * meta.screenHeight)}
                 onChange={(v) => set({ height: meta.screenHeight > 0 ? (v / meta.screenHeight) * 100 : zone.height })}
-                min={Math.max(1, Math.round((3 / 100) * meta.screenHeight))}
+                min={minZoneSizePx(zone.widgetType, meta.screenHeight)}
                 max={meta.screenHeight}
               />
             </div>
@@ -1008,13 +1014,13 @@ export function PropertiesPanel() {
           </div>
 
           <div className="pt-2 border-t border-slate-200/50 flex justify-center gap-1">
-            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align left" onClick={() => set({ x: 0 })}><AlignLeft className="w-4 h-4" aria-hidden /></IconBtn>
-            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Center horz" onClick={() => set({ x: (100 - zone.width) / 2 })}><AlignCenter className="w-4 h-4" aria-hidden /></IconBtn>
-            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align right" onClick={() => set({ x: 100 - zone.width })}><AlignRight className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align left" onClick={() => set(alignZone(zone, 'left', meta))}><AlignLeft className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Center horz" onClick={() => set(alignZone(zone, 'centerX', meta))}><AlignCenter className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align right" onClick={() => set(alignZone(zone, 'right', meta))}><AlignRight className="w-4 h-4" aria-hidden /></IconBtn>
             <div className="w-px h-6 bg-slate-200/60 mx-1.5 self-center" />
-            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align top" onClick={() => set({ y: 0 })}><AlignStartVertical className="w-4 h-4" aria-hidden /></IconBtn>
-            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Center vert" onClick={() => set({ y: (100 - zone.height) / 2 })}><AlignVerticalJustifyCenter className="w-4 h-4" aria-hidden /></IconBtn>
-            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align bottom" onClick={() => set({ y: 100 - zone.height })}><AlignEndVertical className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align top" onClick={() => set(alignZone(zone, 'top', meta))}><AlignStartVertical className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Center vert" onClick={() => set(alignZone(zone, 'centerY', meta))}><AlignVerticalJustifyCenter className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align bottom" onClick={() => set(alignZone(zone, 'bottom', meta))}><AlignEndVertical className="w-4 h-4" aria-hidden /></IconBtn>
           </div>
 
           <div className="flex gap-2">
@@ -1151,6 +1157,7 @@ function TemplateProperties() {
   const idleResetMs = useBuilderStore((s) => s.idleResetMs);
   const setIdleResetMs = useBuilderStore((s) => s.setIdleResetMs);
   const tTouchTpl = useTranslations('touchBuild');
+  const tPanel = useTranslations('builderPanel');
   const tPagesTpl = useTranslations('builderPages');
   const zones = useBuilderStore((s) => s.zones);
   const updateZones = useBuilderStore((s) => s.updateZones);
@@ -1220,8 +1227,13 @@ function TemplateProperties() {
         <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest pl-1">Canvas Resolution</h3>
         <div className="bg-slate-50/50 rounded-xl p-3 border border-slate-100 shadow-sm">
           <div className="grid grid-cols-2 gap-3">
-            <NumField id={widthId} label="Width (px)" value={meta.screenWidth} onChange={(v) => setMeta({ screenWidth: Math.round(v) })} min={200} max={10000} step={10} />
-            <NumField id={heightId} label="Height (px)" value={meta.screenHeight} onChange={(v) => setMeta({ screenHeight: Math.round(v) })} min={200} max={10000} step={10} />
+            {/* One supported range (lib/canvas-size.ts), shared with create and
+                Adapt. A typed size outside it is refused, never clamped; a stored
+                one outside it is kept until the operator types a new value. */}
+            <NumField id={widthId} label="Width (px)" value={meta.screenWidth} onChange={(v) => setMeta({ screenWidth: Math.round(v) })} min={CANVAS_SIZE_MIN} max={CANVAS_SIZE_MAX} step={10}
+              outOfRangeMessage={tPanel('canvasSizeOutOfRange', { min: CANVAS_SIZE_MIN, max: CANVAS_SIZE_MAX, current: meta.screenWidth })} />
+            <NumField id={heightId} label="Height (px)" value={meta.screenHeight} onChange={(v) => setMeta({ screenHeight: Math.round(v) })} min={CANVAS_SIZE_MIN} max={CANVAS_SIZE_MAX} step={10}
+              outOfRangeMessage={tPanel('canvasSizeOutOfRange', { min: CANVAS_SIZE_MIN, max: CANVAS_SIZE_MAX, current: meta.screenHeight })} />
           </div>
         </div>
       </section>
@@ -1680,11 +1692,17 @@ function CollapsibleSection({
   );
 }
 
-function NumField({ id, label, value, onChange, min, max, step = 1, disabled = false, disabledReason }: {
+function NumField({ id, label, value, onChange, min, max, step = 1, disabled = false, disabledReason, outOfRangeMessage }: {
   id: string; label: string; value: number; onChange: (v: number) => void;
   min?: number; max?: number; step?: number;
   /** The value cannot be changed right now; `disabledReason` says why (tooltip). */
   disabled?: boolean; disabledReason?: string;
+  /**
+   * Refuse a typed value outside [min, max] instead of clamping it: the old
+   * value stays and this message is shown. Used where silently clamping would
+   * change something the operator did not ask for (the canvas size).
+   */
+  outOfRangeMessage?: string;
 }) {
   // 2026-05-15 — buffered string state so we don't clamp / propagate
   // mid-typing values. Operator reported "typing custom template
@@ -1698,30 +1716,58 @@ function NumField({ id, label, value, onChange, min, max, step = 1, disabled = f
   //
   // Fix: keep a local string while the field is focused, and only
   // propagate after blur OR after the user explicitly commits with
-  // Enter. On commit we clamp to [min, max] so the canvas never
-  // sees an out-of-range value.
-  const [draft, setDraft] = useState<string | null>(null);
-  const displayed = draft !== null
-    ? draft
-    : (Number.isFinite(value) ? String(Math.round(value * 100) / 100) : '0');
+  // Enter.
+  //
+  // 2026-12-13 (owner-reported bug): leaving the field used to commit what
+  // it DISPLAYED, clamped — so focusing Width on a 15360-wide design and
+  // pressing Tab wrote 10000, and on any zone the 2-decimal display of X/Y/
+  // Width/Height overwrote the stored value. Now only a value the operator
+  // TYPED is committed; focus + Tab / Enter / Escape without typing writes
+  // nothing, whatever the stored value is. Escape discards what was typed.
+  const [draft, setDraftState] = useState<string | null>(null);
+  // A ref as well: Escape then blur arrive in one tick, before a re-render.
+  const draftRef = useRef<string | null>(null);
+  const setDraft = (v: string | null) => { draftRef.current = v; setDraftState(v); };
+  const [refused, setRefused] = useState(false);
+  const shown = Number.isFinite(value) ? String(Math.round(value * 100) / 100) : '0';
+  const displayed = draft !== null ? draft : shown;
   const why = disabled ? disabledReason : undefined;
-  const commit = (raw: string) => {
-    setDraft(null);
+  const errorId = `${id}-range`;
+  const apply = (raw: string) => {
     if (disabled) return;
     const parsed = parseFloat(raw);
     if (!Number.isFinite(parsed)) return; // keep existing value
+    if (outOfRangeMessage && ((typeof min === 'number' && parsed < min) || (typeof max === 'number' && parsed > max))) {
+      setRefused(true);
+      return;
+    }
+    setRefused(false);
     let clamped = parsed;
     if (typeof min === 'number') clamped = Math.max(min, clamped);
     if (typeof max === 'number') clamped = Math.min(max, clamped);
     if (clamped !== value) onChange(clamped);
   };
+  /** Leaving the field (blur / Enter): commit only what was typed, if it differs from what was shown. */
+  const commitTyped = () => {
+    const typed = draftRef.current;
+    setDraft(null);
+    if (typed === null || typed.trim() === shown) return;
+    apply(typed);
+  };
+  // 2026-12-13 (owner-reported) — while a typed value differs from what was
+  // shown: the template counts as unsaved from the first keystroke, and a
+  // save that runs with the caret still here (Ctrl/Cmd+S) writes it first
+  // through the same path a blur takes — one write, same clamping, same
+  // refusal (./held-text-field.ts). Focus alone holds nothing.
+  useHeldTextField(draft !== null && draft.trim() !== shown, commitTyped);
   // 2026-05-29 — operator: "the up arrows for font size are tiny and barely
   // clickable." The native <input type=number> spinner is ~10px and unusable.
   // Replaced with explicit big −/+ buttons (full-height, 40px wide) flanking
   // the input; the native spinner is hidden via appearance:none.
   const bump = (delta: number) => {
     const base = Number.isFinite(value) ? value : (min ?? 0);
-    commit(String(base + delta));
+    setDraft(null);
+    apply(String(base + delta));
   };
   return (
     <div>
@@ -1741,12 +1787,16 @@ function NumField({ id, label, value, onChange, min, max, step = 1, disabled = f
           id={id}
           type="number"
           value={displayed}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={(e) => commit(e.target.value)}
+          onChange={(e) => { setRefused(false); setDraft(e.target.value); }}
+          onBlur={commitTyped}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
-              commit((e.target as HTMLInputElement).value);
+              commitTyped();
               (e.target as HTMLInputElement).blur();
+            } else if (e.key === 'Escape') {
+              // Discard the typing; the stored value shows again.
+              setDraft(null);
+              setRefused(false);
             }
           }}
           min={min}
@@ -1754,6 +1804,8 @@ function NumField({ id, label, value, onChange, min, max, step = 1, disabled = f
           step={step}
           disabled={disabled}
           title={why}
+          aria-invalid={refused || undefined}
+          aria-describedby={refused ? errorId : undefined}
           className="disabled:opacity-50 disabled:bg-slate-50 flex-1 min-w-0 px-3 py-2 rounded-lg bg-white border border-slate-200/60 text-[11px] font-mono text-slate-700 text-center focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 transition-all shadow-sm [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
         />
         <button
@@ -1767,6 +1819,11 @@ function NumField({ id, label, value, onChange, min, max, step = 1, disabled = f
           +
         </button>
       </div>
+      {refused && outOfRangeMessage && (
+        <p id={errorId} role="alert" data-range-refused="true" className="mt-1.5 text-[10px] font-semibold text-rose-600">
+          {outOfRangeMessage}
+        </p>
+      )}
     </div>
   );
 }
@@ -4346,7 +4403,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       const currentMs = cfg.intervalMs || cfg.rotateMs || (cfg.intervalSec ? cfg.intervalSec * 1000 : 5000);
       const currentSec = Math.max(1, Math.round(currentMs / 1000));
       fields.push(<TextField key="title" label="Caption" value={cfg.title || ''} placeholder="Photo Gallery" onChange={(v) => setField({ title: v })} />);
-      fields.push(<PhotoPlaybackFields key="playback" seconds={String(currentSec)} transition={cfg.transition || 'fade'} fit={cfg.fitMode || 'cover'}
+      fields.push(<PhotoPlaybackFields key="playback" seconds={String(currentSec)} transition={cfg.transition || 'fade'} fit={resolveCarouselFit(cfg)}
         onSeconds={(v) => { const seconds = Math.max(1, parseInt(v) || 5); setField({ intervalSec: seconds, intervalMs: seconds * 1000, rotateMs: seconds * 1000 }); }}
         onTransition={(transition) => setField({ transition })} onFit={(fitMode) => setField({ fitMode })} />);
       // v2 PHOTO_* widgets read `c.photos: { url, caption }[]` — mirror
@@ -8229,6 +8286,7 @@ export function CanvasBackdropSection({
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const backdropProblemText = useUploadProblemText();
+  const tPanelBg = useTranslations('builderPanel');
 
   /**
    * Upload a file from the operator's computer, straight to storage
@@ -8249,11 +8307,19 @@ export function CanvasBackdropSection({
       return;
     }
     setUploading(true);
+    // Owner-reported bug (2026-12-13): a background chosen while this uploads
+    // wins; the file stays in the library (upload-intent.ts).
+    const intent = beginBackgroundUpload();
     try {
       const done = await uploadAssetDirect(file);
-      // Setting bgImage clears bgColor/bgGradient — they all stack with
-      // image winning, but the operator picked image so be explicit.
-      onChange({ bgImage: done.fileUrl, bgColor: '', bgGradient: '' });
+      if (!backgroundUploadStillWanted(intent)) {
+        toast(tPanelBg('bgUploadKeptInLibrary'));
+        return;
+      }
+      // The image replaces a gradient but keeps the base colour under it
+      // (owner-reported 2026-12-13): a PNG's transparent areas show that
+      // colour on the canvas, in Preview and on the screen alike.
+      onChange({ bgImage: done.fileUrl, bgGradient: '' });
     } catch (err: any) {
       setUploadError(err?.message || 'Could not upload image. Try a smaller file.');
     } finally {
@@ -9333,6 +9399,8 @@ function SmartLocationField({ value, onChange, helpText }: { value: string; onCh
   const [geolocating, setGeolocating] = useState(false);
   const [geoError, setGeoError] = useState<string | null>(null);
   useEffect(() => { setDraft(value); }, [value]);
+  // Text still being typed here is unsaved work, and a save writes it first.
+  useHeldTextField(draft !== value, () => { if (draft !== value) onChange(draft); });
 
   const useCurrentLocation = () => {
     setGeoError(null);

@@ -191,3 +191,129 @@ After the reshape and the merge of master 9489426e3:
 
 - The full cross-browser suite.
 - CI.
+
+---
+
+# Part 3 (2026-12-13): Position & size number fields — save and undo (owner-reported)
+
+**Base:** `lead/train-466` at 1bee87b59, which includes the store's single edit boundary (`commitZoneEdits`, no-op writes leave no history).
+
+## 1. Ctrl/Cmd+S with a number field focused saved the previous value — fixed
+
+- **Cause:** `NumField` (PropertiesPanel) keeps what the operator types as a local draft and writes it only on blur or Enter. A keyboard save never moves focus, so the save read the old value from the store while the field showed the new one.
+- **Fix:** a new module, `pending-field-commit.ts`.
+  - A field registers a commit function while it holds a draft.
+  - `commitPendingFieldEdits()` writes every draft through the field's normal path (same clamping, same single undo step) and leaves focus where it is.
+  - An invalid draft is corrected exactly as a blur would correct it, so the save carries the value the field then shows. Example: 150 in X becomes 100, then 70 for a 30%-wide layer. An empty field shows and keeps its old value.
+- **Call sites in `BuilderShell.tsx`:** each is one line, so the save-body rewrite on another branch can merge around them.
+  - The first statement of `handleSave`: `commitPendingFieldEdits(); // a focused field's typed value is part of this save`.
+  - In the Ctrl/Cmd+S branch, after `if (e.repeat) return;`: `commitPendingFieldEdits(); // also before Save As / Save to my templates`. This also covers Ctrl+Shift+S and the starter-template path.
+  - Plus the import. The Save button already blurred the field before its click; it now also goes through the top of `handleSave`.
+- **Wired today:** `NumField`, which covers X, Y, width, height (percent and pixel modes), rotation, opacity and every other `NumField` in the panel.
+- **Not wired yet, same pattern:** other draft-on-blur fields in the builder could register the same way if they show the same symptom. These are `ControlledUrlInput` in `properties-panel-fields.tsx` and the draft inputs in PropertiesPanel around the `onBlur={() => { if (draft !== value) onChange(draft); }}` editor.
+
+## 2. Enter then two Undos — does not reproduce on this base
+
+On 1bee87b59, Enter, Tab and a click away are each one undo step, Redo restores in one step, and typing the value already there is no step and leaves the template clean. Tested for X, width and opacity, plus X in pixel mode, in Jest, Chromium and WebKit. The tests passed before any change.
+
+The cause was the double write: Enter committed, then the blur that Enter triggers committed again. The store's no-op boundary now drops that second write. `NumField` no longer writes twice anyway: Enter only blurs, and the blur commits once. The new tests pin the behaviour.
+
+## Tests
+
+- **`__tests__/number-field-commit.test.tsx`** (29 tests). It mounts the real Properties panel next to `BuilderShell` with the API mocked.
+  - Save path: Ctrl+S and Cmd+S; clean and already-dirty templates; X/Y/width/height in percent and pixel modes; rotation; opacity; the toolbar Save while focused; out-of-range and empty drafts; no re-dirty on a later blur.
+  - Undo path: Enter, Tab and click away for X, width and opacity; Redo; equal value.
+  - Before the fix, the 16 save tests failed and the 13 undo tests passed.
+- **`tests/e2e/builder-number-field-commit.spec.ts`** (4 tests).
+  - Before the fix: Chromium 3 failed and 1 passed; WebKit 3 failed and 1 passed. The undo test passed both times.
+  - After the fix: Chromium 4/4, WebKit 4/4. `builder-lock-redo.spec.ts` (which uses the same fields): 2/2 in each engine.
+- **`tsc --noEmit -p apps/web`:** clean.
+- **Jest `src/components/template-builder`:** 118/118 suites, 1,181/1,181 tests.
+- **ESLint on PropertiesPanel and BuilderShell:** the same counts as the base.
+- **Strings:** none changed.
+- **Production build** (`bundle-bytes.cjs`):
+  - Total: 21,226,077 (94,923 under the ceiling).
+  - Largest gzip: 191,557 (20,250 under).
+  - The base 1bee87b59 was not built separately, so this change's own share is not isolated. It adds about 40 lines of source.
+
+# Part 4 (2026-12-13): text still being typed is unsaved work (owner-reported)
+
+**Base:** `lead/batch-3` at 1284a4410.
+
+**The report:** "Text still being typed on the canvas has no draft and no reload warning."
+
+## Cause
+
+- **Canvas text** (`beginInlineTextEdit`, `src/lib/inline-text-edit.ts`) holds the typed text in the `contenteditable` until blur, Enter or Escape. Until then the store did not change:
+  - `isDirty` stayed false, so the Save button stayed disabled and `beforeunload` was not armed;
+  - the autosave scheduler saw nothing, so no draft was written;
+  - a reload lost the text with no warning.
+- **Ctrl/Cmd+S already worked:** the editor's own chord handler commits and then lets the key bubble to the save. The Save button could not be clicked, because it was disabled.
+- **Two Properties fields hold text until you leave them and showed the same loss:**
+  - `ControlledUrlInput`, the URL box of every `AssetPickerField` (image and video pickers);
+  - `SmartLocationField`, the weather location box.
+  - In both, typing did not mark the template unsaved, and Ctrl+S saved the old value.
+
+## Fix
+
+- **Store** (`useBuilderStore.ts`): `textInProgress` / `textInProgressBase`, set by `noteTextInProgress(zoneId, config)` and cleared by `endTextInProgress(cancelled)`.
+  - Written with the raw setter: no history entry. `isDirty` becomes true and `editRev` advances, so a save already in flight cannot mark the template clean.
+  - Cancelling (Escape, or text that ends as it began) restores the clean state only if the typing alone made the template unsaved and nothing else changed meanwhile (`zones`/`meta` identity).
+  - A call with no zone and no config (a Properties field) marks the template unsaved without a draftable value, and never replaces canvas text's value.
+- **`inline-text-edit.ts`:** an optional 4th argument of hooks: `onStart(commitNow)`, `onInput(text)`, `onFinish(committed)`. Without hooks it behaves exactly as before.
+- **`BuilderZone.enterFieldEdit`:**
+  - each keystroke records the zone's whole config with the typed text in it;
+  - the first keystroke registers the edit's commit with `pending-field-commit.ts`, so a save (toolbar, Put on screen, any `handleSave`) commits the text first, as one undo step;
+  - finishing the edit unregisters it and calls `endTextInProgress`.
+- **`BuilderShell` autosave:**
+  - the draft snapshot applies `textInProgress`, so the draft holds the typed text;
+  - a change to it schedules a write;
+  - cancelled typing that was the only unsaved thing removes this session's draft.
+- **Properties fields:** a new hook, `held-text-field.ts` (`useHeldTextField(draft !== value, commit)`), used by `ControlledUrlInput` and `SmartLocationField`. While the draft differs from the stored value, it registers a pending commit and marks the template unsaved.
+- **No strings changed. No API change.**
+
+## Reach: what is and is not covered
+
+- **Native canvas text widgets** (every `[data-field]` edited in place): covered. The draft carries the typed text and a reopen offers it.
+- **Properties URL and location boxes:** unsaved indicator, leave warning and save-commits-first are covered. **The autosave draft does not carry their typed text**: it holds the last written state, so the draft is only scheduled by other changes. Canvas text is the only typing with a draftable value.
+- **Generic HTML boards** (inject-shim-v2, click shim, kiosk shim): the shims only post `educms-field-click`, and the text is edited in Properties `TextField`/`StyleableField`. Those write on every keystroke inside one transaction, so they were already protected. Nothing to change.
+- **Corporate directory boards — NOT covered:**
+  - `scripts/directory-text-edit.ts` runs `beginInlineTextEdit` inside the null-origin sandboxed iframe and posts `arc-directory-text-change` only on commit.
+  - The parent cannot read text still being typed there, and Ctrl/Cmd+S pressed inside the iframe never reaches the parent window.
+  - Covering it needs a shim protocol change: a new in-progress message type, a parent-side handler in `DirectoryBoardEditor.tsx`, a key relay for the save chord, and a re-sync with `scripts/sync-directory-text-edit.cjs`. That re-sync rewrites every directory board and the hashes in `docs/templates/corporate-directory-touch-install-manifest.json`. Not done here.
+  - The boards' bundled editor was not re-synced. It still runs the previous `inline-text-edit.ts`, which behaves the same because the new hooks are optional. No check compares the bundled copy with the source.
+- **Also holds a draft and is not wired for the unsaved state: `NumField`.** Part 3 made its draft save-commits-first, but typing a number still does not light the indicator until you leave the field. `useHeldTextField` would cover it in one line. Left for a decision.
+
+## Found and fixed during the work
+
+`BuilderZone`'s `setByPath` returns a patch (only the edited key), not the whole config. My first version stored that patch as the in-progress config, so the draft's text zone lost every other setting (colour, size and so on). The Jest test now pins the whole config, and it failed before the correction.
+
+## Tests (red, then green)
+
+- **`__tests__/canvas-text-unsaved.test.tsx`** (7 tests). It mounts the real `BuilderShell`, `BuilderCanvas` and `BuilderZone`; the widget body is a stub with a `[data-field]`.
+  - Covers: the owner's steps (unsaved, `beforeunload` stopped, `hasUnsavedWork()`, draft after 3.5 s offered on reopen with the whole config); Ctrl+S as one undo step; `commitPendingFieldEdits()`; Escape restoring a clean state; Escape keeping other unsaved edits; Enter as one undo step; opening without typing changes nothing.
+  - Red: 2 failed, 5 passed. Green: 7/7.
+- **`__tests__/held-text-fields-unsaved.test.tsx`** (8 tests, 4 per field). It mounts the real Properties panel next to `BuilderShell`.
+  - Covers: typing marks the template unsaved and arms the warning; Ctrl+S saves the typed text as one undo step; typing back to the original and leaving restores a clean state; leaving writes once.
+  - Red: 4 failed (the unsaved state and Ctrl+S, for each field), 4 passed. Green: 8/8.
+- **`tests/e2e/builder-canvas-text-unsaved.spec.ts`** (4 tests).
+  - Covers: the owner's steps (Save button enabled; `beforeunload` stopped; a localStorage draft with the typed text; a real reload raises a `beforeunload` dialog; the reload offers the draft; Restore brings the text back); Ctrl/Cmd+S; the Save button while typing; Escape.
+  - Red against the base: Chromium 3 failed / 1 passed, WebKit 3 failed / 1 passed. Ctrl+S passed both times.
+  - Green: Chromium 4/4, WebKit 4/4.
+- **`tests/e2e/builder-number-field-commit.spec.ts`:** its mock recorded only PUT `/zones`, and since batch 3 the editor saves with one PUT to `/document`. Updated to record both, as `builder-text-fixes.spec.ts` does. No assertion changed.
+- **Related e2e:** `builder-text-fixes` 4/4, `builder-number-field-commit` 4/4 and `builder-lock-redo` 2/2, in both Chromium and WebKit.
+- **Jest `src/components/template-builder`:** 126/127 suites, 1,332/1,333 tests. The one failure is `carousel-photos.test.tsx` "a board saved by the old bar (objectFit + fit) reads as its choice", which fails the same way on the base 1284a4410 without this work.
+- **`src/lib/__tests__/inline-text-edit.test.ts`:** 7/7.
+- **`tsc --noEmit -p apps/web`:** clean.
+- **ESLint on changed files:** the same counts as the base. The new files are clean.
+- **Production build** (`bundle-bytes.cjs`):
+  - Total: 21,244,282 (76,718 under the ceiling).
+  - Largest gzip: 194,622 (17,185 under).
+  - The base was not built separately.
+
+## Unverified
+
+- Real Safari and real Chrome were not tried; Playwright Chromium and WebKit were.
+- No touch device was tried.
+- No browser spec covers the two Properties fields; Jest covers them.
+- The directory-board limit above was read from the code, not exercised in a browser. `DirectoryBoardEditor.test.tsx` passes inside the template-builder Jest run above.

@@ -6677,7 +6677,10 @@
     },
     "fit": {
       "cover": "Fill (crop)",
-      "contain": "Fit (no crop)"
+      "contain": "Fit (no crop)",
+      "fill": "Stretch to the frame",
+      "none": "Original size (no scaling)",
+      "scaleDown": "Shrink to fit (never enlarge)"
     },
     "qrDestination": "QR destination URL",
     "rotatePhotos": "Rotate photos",
@@ -6706,7 +6709,23 @@
     "addImage": "Add an image",
     "viewOptions": "View and zoom",
     "arrangeOptions": "Rotate, order and delete",
-    "textOptions": "Brand colors, line height and reset"
+    "textOptions": "Brand colors, line height and reset",
+    "carouselReplace": {
+      "title": "Which photo do you want to replace?",
+      "hint": "Pick the photo, then choose the new file.",
+      "photo": "Photo {n} of {total}",
+      "cancel": "Cancel"
+    },
+    "canvasSizeOutOfRange": "Enter a size from {min} to {max} pixels. The canvas is still {current} px.",
+    "flipSquareDisabled": "This canvas is square, so turning it would not change anything.",
+    "bgUploadKeptInLibrary": "Your image finished uploading and is in your media library. It was not applied, because you chose a different background while it uploaded.",
+    "mediaUploadKeptInLibrary": "Your file finished uploading and is in your media library. It was not applied, because that item changed while it uploaded.",
+    "canvasSizeRange": "Enter a size from {min} to {max} pixels.",
+    "flipToLandscape": "Flip to landscape",
+    "flipToPortrait": "Flip to portrait",
+    "orientationLandscape": "Landscape",
+    "orientationPortrait": "Portrait",
+    "orientationSquare": "Square"
   },
   "uploadFormats": {
     "thisFile": "This file",
@@ -9914,6 +9933,8 @@
     "reviewNoActionBody": "Tapping this does nothing yet. Choose what it opens under “When tapped”.",
     "reviewUnreachableTitle": "Visitors can’t reach: {name}",
     "reviewUnreachableBody": "No button on the start page, or on a page it leads to, opens this page. Link it from a page visitors can reach.",
+    "reviewOffscreenTitle": "Off-screen: {name}",
+    "reviewOffscreenBody": "{edge, select, left {Its left edge runs {px} px past the screen} right {Its right edge runs {px} px past the screen} top {Its top edge runs {px} px past the screen} bottom {Its bottom edge runs {px} px past the screen} other {It runs past the screen edge}}{edge2, select, left {, and its left edge {px2} px} right {, and its right edge {px2} px} top {, and its top edge {px2} px} bottom {, and its bottom edge {px2} px} other {}}, so part of it won’t show. Pull it fully into frame.{locked, select, yes { This element is locked — unlock it to move or resize it.} other {}}",
     "reviewDeadRowTitle": "Opens a page that is gone: {name} › {row}",
     "reviewDeadRowBody": "This row opens a page that was deleted. Pick another page for it under “Opens page”.",
     "opensDeletedPage": "A page that was deleted",
@@ -9975,7 +9996,15 @@
     "previewPaused": "Paused — play like the screen",
     "previewEditorPage": "Editor only",
     "previewEditorPagePick": "Show a page…",
-    "previewEditorPageAria": "Show a page. This is an editor control; visitors cannot do this."
+    "previewEditorPageAria": "Show a page. This is an editor control; visitors cannot do this.",
+    "reviewTextCutTitle": "Text is cut off: {name}",
+    "reviewTextCutBody": "This text does not fit its box, so the screen cuts lines off.",
+    "reviewTextShrink": "Shrink text to fit",
+    "reviewTextGrow": "Make the box fit",
+    "reviewTextKeep": "Keep it cut off",
+    "reviewTextNoRoom": "No box that fits on the screen is big enough for this text. Shrink the text or shorten it.",
+    "reviewTextLocked": "This element is locked. Unlock it to change it.",
+    "reviewTextChecking": "Checking that all text fits…"
   },
   "pairPhone": {
     "title": "Pair a Screen",

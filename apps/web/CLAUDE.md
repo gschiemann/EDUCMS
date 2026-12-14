@@ -175,6 +175,50 @@ merge (see Deploy Reliability).
      (`apps/web/tests/e2e/builder-canvas-selection.spec.ts`, both engines).
      Presets ship sample NUMBERS, never a literal `countdownDate`
      (`preset-countdown-dates.spec.ts`).
+   - **Editor invariants (2026-12-13) — each has a standing suite; a change
+     in its area keeps the suite green and adds its new control or surface
+     to it.**
+     1. *Looking is not editing.* Focusing a field and leaving it without
+        typing writes nothing, marks nothing unsaved and adds no Undo step
+        (`apps/web/src/components/template-builder/__tests__/properties-focus-blur-sweep.test.tsx`
+        walks every Properties field of every widget type).
+     2. *What is typed is what is saved.* A save first commits the value
+        still being typed (`pending-field-commit.ts`, `held-text-field.ts`).
+        A field may hand the template back as "clean" only when the store's
+        edit revision is the one its own typing produced — comparing zones
+        and meta alone loses a setting stored outside them
+        (`apps/web/src/components/template-builder/__tests__/number-field-unsaved.test.tsx`).
+     3. *One background, three surfaces.* The canvas, Preview and the player
+        paint a template's background only through
+        `apps/web/src/lib/template-background.ts`, on the composition's own
+        rectangle (the `backdrop` of `TemplateScaler`) — never a surface's
+        private rule (`apps/web/tests/e2e/background-truth.spec.ts` compares
+        pixels in both engines).
+     4. *The newest choice wins.* Work that finishes later than it started
+        (an upload) takes a token from `upload-intent.ts` and writes only if
+        its place has not been given another picture since — an unrelated
+        edit must not cancel it
+        (`apps/web/src/components/template-builder/__tests__/upload-newest-choice-wins.test.tsx`).
+     5. *A gesture is listening before the event that starts it returns.*
+        A drag that starts inside a `pointermove` (the 4 px threshold) sets
+        its state with `flushSync`, so the effect that listens for the
+        release is attached at once. Left to a later task, a busy page that
+        delivers press, move and release in one burst lost the release: the
+        selection landed late and the drag stayed open until the next
+        pointer event, so Escape threw the move away
+        (`apps/web/tests/e2e/builder-canvas-drag-precision.spec.ts`, the
+        one-burst case, both engines).
+   - **A board message speaks only for what it carries.** `educms-overrides`
+     is one message type for text styles, pictures, menus and live data. A
+     board handler that reads a missing key as "empty" erases what another
+     message set: the photo boards put every moved text back on each picture
+     message (`apps/web/src/components/template-builder/__tests__/board-text-offset-messages.test.ts`).
+   - **A spec's API mock follows the current save route.** Save is one
+     request, `PUT /templates/:id/document`, with the settings and `zones`
+     at the top level of the body; a mock that only answers the older
+     `PUT /templates/:id` + `/zones` pair records nothing and the spec
+     waits for a save that already happened. A branch cut before a save or
+     route change is re-run on the merged tree before it counts.
    - `apps/web/playwright.sandbox.config.ts` runs the e2e specs against the
      RUNNING dev server (no `next build`). (The 42-check `BROWSER=webkit`
      builder harness once named here, `audit-builder.mjs`, was never

@@ -75,7 +75,12 @@ export function initTextLayout(initialStyles: Record<string, unknown>) {
       selected = fields.find(el => el.dataset.field === data.key) || null;
       selected?.setAttribute("data-layout-selected", "");
     }
-    if (data.type === "educms-overrides") apply(data.textStyles || {});
+    // Only a message that CARRIES text styles speaks for them. The renderer
+    // posts pictures, videos, live menus and live data through this same
+    // message type; reading those as "no text styles" put every moved text
+    // back where the board first drew it — on each frame load of a board
+    // with a replaced photo (board-text-offset-messages.test.ts).
+    if (data.type === "educms-overrides" && data.textStyles && typeof data.textStyles === "object") apply(data.textStyles);
   });
   document.addEventListener("pointerdown", event => {
     if (!editing || event.button !== 0) return;

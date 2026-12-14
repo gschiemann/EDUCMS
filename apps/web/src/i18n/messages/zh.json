@@ -6677,7 +6677,10 @@
     },
     "fit": {
       "cover": "填充（裁剪）",
-      "contain": "适应（不裁剪）"
+      "contain": "适应（不裁剪）",
+      "fill": "拉伸至边框",
+      "none": "原始大小（不缩放）",
+      "scaleDown": "缩小以适应（不放大）"
     },
     "qrDestination": "二维码目标网址",
     "rotatePhotos": "轮播照片",
@@ -6706,7 +6709,23 @@
     "addImage": "添加图片",
     "viewOptions": "视图和缩放",
     "arrangeOptions": "旋转、排序和删除",
-    "textOptions": "品牌颜色、行高和重置"
+    "textOptions": "品牌颜色、行高和重置",
+    "carouselReplace": {
+      "title": "要替换哪张照片？",
+      "hint": "先选择照片，再选择新文件。",
+      "photo": "第 {n} 张，共 {total} 张",
+      "cancel": "取消"
+    },
+    "canvasSizeOutOfRange": "请输入 {min} 到 {max} 像素之间的尺寸。画布仍为 {current} 像素。",
+    "flipSquareDisabled": "此画布是正方形，旋转不会有任何变化。",
+    "bgUploadKeptInLibrary": "您的图片已上传完成，并已保存在媒体库中。由于上传期间您选择了其他背景，因此未应用该图片。",
+    "mediaUploadKeptInLibrary": "您的文件已上传完成，并已保存在媒体库中。由于上传期间该项目已更改，因此未应用该文件。",
+    "canvasSizeRange": "请输入 {min} 到 {max} 像素之间的尺寸。",
+    "flipToLandscape": "切换为横向",
+    "flipToPortrait": "切换为纵向",
+    "orientationLandscape": "横向",
+    "orientationPortrait": "纵向",
+    "orientationSquare": "正方形"
   },
   "uploadFormats": {
     "thisFile": "此文件",
@@ -9914,6 +9933,8 @@
     "reviewNoActionBody": "点击它目前没有任何效果。请在“点击时”中选择它打开什么。",
     "reviewUnreachableTitle": "访客无法到达：{name}",
     "reviewUnreachableBody": "起始页以及它通往的页面上，没有任何按钮打开此页面。请从访客能到达的页面链接到这里。",
+    "reviewOffscreenTitle": "超出屏幕：{name}",
+    "reviewOffscreenBody": "{edge, select, left {它的左边缘超出屏幕 {px} 像素} right {它的右边缘超出屏幕 {px} 像素} top {它的上边缘超出屏幕 {px} 像素} bottom {它的下边缘超出屏幕 {px} 像素} other {它超出了屏幕边缘}}{edge2, select, left {，左边缘超出 {px2} 像素} right {，右边缘超出 {px2} 像素} top {，上边缘超出 {px2} 像素} bottom {，下边缘超出 {px2} 像素} other {}}，因此有一部分不会显示。请把它完全移回画面内。{locked, select, yes { 此元素已锁定——请先解锁再移动或调整大小。} other {}}",
     "reviewDeadRowTitle": "打开的页面已不存在：{name} › {row}",
     "reviewDeadRowBody": "此行打开的页面已被删除。请在“打开页面”中为它选择另一个页面。",
     "opensDeletedPage": "已删除的页面",
@@ -9975,7 +9996,15 @@
     "previewPaused": "已暂停 — 像屏幕一样播放",
     "previewEditorPage": "仅限编辑器",
     "previewEditorPagePick": "显示页面…",
-    "previewEditorPageAria": "显示一个页面。这是编辑器控件，访客无法这样操作。"
+    "previewEditorPageAria": "显示一个页面。这是编辑器控件，访客无法这样操作。",
+    "reviewTextCutTitle": "文字被截断：{name}",
+    "reviewTextCutBody": "此文字放不进它的文本框，屏幕会截掉部分行。",
+    "reviewTextShrink": "缩小文字以适应",
+    "reviewTextGrow": "调整文本框以适应",
+    "reviewTextKeep": "保持截断",
+    "reviewTextNoRoom": "屏幕内放得下的文本框都不够大。请缩小文字或缩短内容。",
+    "reviewTextLocked": "此元素已锁定。解锁后才能更改。",
+    "reviewTextChecking": "正在检查所有文字是否放得下…"
   },
   "pairPhone": {
     "title": "配对屏幕",

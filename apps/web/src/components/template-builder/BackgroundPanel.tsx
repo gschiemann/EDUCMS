@@ -6,6 +6,10 @@ import { LIBRARY_IMAGE_ACCEPT, uploadProblemFor, useUploadProblemText } from '@/
 import { createPortal } from 'react-dom';
 import { Palette, Image as ImageIcon, Code2, Upload, X, Check, Pipette } from 'lucide-react';
 import { useBuilderStore } from './useBuilderStore';
+import { beginBackgroundUpload, backgroundUploadStillWanted } from './upload-intent';
+import { toast } from 'sonner';
+import { useTranslations } from 'next-intl';
+import { TEMPLATE_UNDERLAY, templateBackgroundImageCss } from '@/lib/template-background';
 import { useTemplate } from '@/hooks/use-api';
 import { ColorPickerBody } from '@/components/ui/color-picker';
 import { TemplateBackdropPicker } from './PropertiesPanel';
@@ -126,6 +130,7 @@ export function BackgroundPanel() {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const problemText = useUploadProblemText();
+  const tPanel = useTranslations('builderPanel');
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
   // What's on the canvas right now? Used to render the "currently
@@ -188,8 +193,11 @@ export function BackgroundPanel() {
     // tile). Renderer composites them; without the base, the tile
     // shows transparent gaps.
     setMeta({ bgColor: p.bg, bgGradient: patternToCss(p), bgImage: '' });
+  // An image keeps the base colour under it (owner-reported 2026-12-13): a
+  // PNG with transparent areas shows that colour through them on the canvas,
+  // in Preview and on the screen. It still replaces a gradient.
   const applyImage = (url: string) =>
-    setMeta({ bgImage: url, bgColor: '', bgGradient: '' });
+    setMeta({ bgImage: url, bgGradient: '' });
   const clearAll = () =>
     setMeta({ bgColor: '', bgGradient: '', bgImage: '' });
 
@@ -203,11 +211,19 @@ export function BackgroundPanel() {
       return;
     }
     setUploading(true);
+    // Owner-reported bug (2026-12-13): the newest explicit choice wins. A
+    // background chosen (or undone, or another design opened) while this
+    // uploads keeps; the file stays in the library (upload-intent.ts).
+    const intent = beginBackgroundUpload();
     try {
       // 2026-09-23 — direct to storage (src/lib/direct-upload.ts). The old
       // multipart response had no `url` — it answers `fileUrl` — so this set
       // the background to undefined.
       const { fileUrl } = await uploadAssetDirect(file);
+      if (!backgroundUploadStillWanted(intent)) {
+        toast(tPanel('bgUploadKeptInLibrary'));
+        return;
+      }
       applyImage(fileUrl);
     } catch (err: any) {
       setUploadError(err?.message || 'Upload failed.');
@@ -228,7 +244,7 @@ export function BackgroundPanel() {
             className="w-16 h-12 rounded-lg border border-slate-200 shrink-0 overflow-hidden bg-white"
             style={{
               background:
-                currentBgImage ? `url(${currentBgImage}) center/cover` :
+                currentBgImage ? `${templateBackgroundImageCss(currentBgImage)} center/cover ${currentBgColor || TEMPLATE_UNDERLAY}` :
                 currentBgGradient ? currentBgGradient :
                 currentBgColor || '#ffffff',
             }}

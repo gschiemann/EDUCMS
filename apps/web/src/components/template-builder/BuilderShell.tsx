@@ -21,7 +21,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { AssetLibraryModal, measureZoneFontSize } from './PropertiesPanel';
+import { measureZoneFontSize } from './PropertiesPanel';
 import { DndContext, DragOverlay, DragEndEvent, pointerWithin, PointerSensor, KeyboardSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { getZoneColor, MIN_ZONE_SIZE } from './constants';
 import { pastedZoneGeometry } from './zone-geometry';
@@ -48,6 +48,7 @@ import { CanvasContextMenu } from './CanvasContextMenu';
 import { VariantPicker } from './VariantPicker';
 import { MediaInsertPicker } from './MediaInsertPicker';
 import { openMediaPicker } from './media-sizing';
+import { carouselFitPatch, resolveCarouselFit } from '../widgets/carousel-fit';
 import { BoardMediaControls, MediaQuickControls, RotationControls } from './SelectionControls';
 // App Library (Phase 1, 2026-06-30) — curated "Apps" tab. Each app is a
 // thin config-form wrapper that produces a standard zone config for a
@@ -99,6 +100,7 @@ import {
 import type { Template, Zone } from './types';
 import { isFromDocumentFrame } from '@/lib/board-message-source';
 import { registerUnsavedWork } from '@/lib/unsaved-work';
+import { commitPendingFieldEdits } from './pending-field-commit';
 
 interface Props {
   template: Template;
@@ -114,6 +116,32 @@ const AUTO_SAVE_IDLE_MS = 15_000;
 
 /** No pages: page links are cleared (see handleSaveAs). */
 const NO_PAGES: ReadonlyMap<string, string> = new Map();
+
+/**
+ * 2026-12-13 (owner-reported bug: edits made while a copy was being saved were
+ * missing from the copy) — a zone of the source board as it goes onto the
+ * copy: on the copy's page, every page link pointed at the copy's pages (one
+ * whose page the copy did not get is cleared, and the zone becomes shared,
+ * never a bogus id: the API refuses a page id that is not the template's).
+ */
+function zoneOnCopy<T extends Pick<Zone, 'defaultConfig' | 'sceneId'> & { touchAction?: unknown }>(z: T, pageIds: ReadonlyMap<string, string>): T {
+  return {
+    ...z,
+    defaultConfig: configWithPageLinksRemapped(z.defaultConfig, pageIds),
+    touchAction: touchActionRemapped((z.touchAction ?? null) as any, pageIds),
+    sceneId: z.sceneId ? pageIds.get(z.sceneId) ?? null : null,
+  };
+}
+
+/**
+ * The hand-over from a finished copy to the builder opening it. The copy's
+ * design was written from the editor's state at edit revision `rev`; an edit
+ * that lands after that (while the route is switching to the copy) would be
+ * wiped when the copy opens from the server. The opening builder carries it
+ * over as unsaved work instead. Module scope: the builder can remount on the
+ * way. Consumed once, by the copy it names.
+ */
+let copyHandoff: { sourceId: string; copyId: string; rev: number; name: string; pageIds: ReadonlyMap<string, string> } | null = null;
 
 /** "Not looked yet" — told apart from "looked, nothing to offer" by identity. */
 /** What a draft records about the design's pages (draft-sessions.ts `pages`). */
@@ -264,6 +292,8 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // exist, this session saves with the two requests above instead.
   const saveDocumentApi = useSaveTemplateDocument({ suppressGlobalError: true });
   const documentRouteMissingRef = useRef(false);
+  // Edits carried onto a copy that is being opened (see copyHandoff).
+  const copyCarryRef = useRef<{ zones: Zone[]; meta: ReturnType<typeof useBuilderStore.getState>['meta']; isTouchEnabled: boolean; idleResetMs: number | undefined } | null>(null);
   const createTemplate = useCreateTemplate({ suppressGlobalError: true });
   // Removes a half-made "Save as copy" (a page it could not get); the save
   // reports the failure itself, so no global toast.
@@ -289,6 +319,21 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   const scheduledScreens = usage?.kind === 'live' ? usage.screens : null;
 
   useEffect(() => {
+    // 2026-12-13 (owner-reported bug) — opening the copy a "Save as copy" just
+    // made: an edit made after the copy's last write is still only in the
+    // store, and init() below replaces the store with the copy as saved.
+    // Take it first; the effect after the autosave puts it back as unsaved work.
+    const handoff = copyHandoff && copyHandoff.copyId === template.id ? copyHandoff : null;
+    if (handoff) copyHandoff = null;
+    const before = useBuilderStore.getState();
+    copyCarryRef.current = handoff && before.templateId === handoff.sourceId && before.editRev !== handoff.rev
+      ? {
+          zones: before.zones.map((z) => zoneOnCopy(z, handoff.pageIds)),
+          meta: { ...before.meta, name: handoff.name },
+          isTouchEnabled: before.isTouchEnabled,
+          idleResetMs: before.idleResetMs,
+        }
+      : null;
     init({
       id: template.id,
       isSystem: !!template.isSystem,
@@ -444,10 +489,13 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // draft, the 3 s timer then wrote a fresh one), so the next open showed
       // "unsaved changes … tab closed or crashed" over a fully saved template.
       if (!s.isDirty) return null;
+      // 2026-12-13 (owner-reported) — text still being typed on the canvas is
+      // part of the draft, so a reload or a crash offers it back.
+      const typing = s.textInProgress?.zoneId && s.textInProgress.config ? s.textInProgress : null;
       return {
         templateId: s.templateId,
         savedAt: Date.now(),
-        zones: s.zones,
+        zones: typing ? s.zones.map((z) => (z.id === typing.zoneId ? { ...z, defaultConfig: typing.config as Record<string, unknown> } : z)) : s.zones,
         meta: s.meta,
         isTouchEnabled: s.isTouchEnabled,
         idleResetMs: s.idleResetMs,
@@ -462,8 +510,13 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     // sitting open shouldn't churn localStorage on selection/zoom/pan
     // changes, none of which touch isDirty.
     const unsub = useBuilderStore.subscribe((state, prev) => {
-      if (state.isDirty && (state.zones !== prev.zones || state.meta !== prev.meta || state.isTouchEnabled !== prev.isTouchEnabled || state.idleResetMs !== prev.idleResetMs)) {
+      if (state.isDirty && (state.zones !== prev.zones || state.meta !== prev.meta || state.isTouchEnabled !== prev.isTouchEnabled || state.idleResetMs !== prev.idleResetMs || (state.textInProgress !== prev.textInProgress && !!(state.textInProgress?.config || prev.textInProgress?.config)))) {
         scheduler.notifyChange();
+      }
+      // Typing that was cancelled (Escape) and was the only unsaved thing:
+      // its draft goes too, so a reopen does not offer text that was undone.
+      if (prev.textInProgress && !state.textInProgress && prev.isDirty && !state.isDirty) {
+        clearSessionDraft(template.id, sessionIdRef.current);
       }
     });
     return () => {
@@ -471,6 +524,18 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       scheduler.dispose();
     };
   }, [template.id, template.isSystem]);
+
+  // 2026-12-13 (owner-reported bug) — the edits made while a copy was being
+  // opened go onto the copy as UNSAVED work: dirty (the next Save writes them,
+  // guarded by the copy's revision), one undo step back to the copy as saved,
+  // and kept as this session's draft by the autosave above (declared first, so
+  // it is already listening).
+  useEffect(() => {
+    const carry = copyCarryRef.current;
+    copyCarryRef.current = null;
+    if (!carry) return;
+    useBuilderStore.getState().replaceDocument(carry);
+  }, [template.id]);
 
   // "Browse all widgets instead" on the Properties panel's Make-it-live control
   // (template-import Package D, 2026-09-15). The curated six live widgets must
@@ -555,6 +620,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   }, []);
 
   const handleSave = useCallback(async (opts?: { overwrite?: boolean }) => {
+    commitPendingFieldEdits(); // a focused field's typed value is part of this save
     if (saveInFlightRef.current) { saveRequestedRef.current = opts ?? {}; return; }
     saveInFlightRef.current = true;
     lastSaveOpRef.current = { kind: 'save' };
@@ -1153,20 +1219,8 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       });
       const newId = (created as { id?: string })?.id;
       op.copyId = newId;
-      // 2026-12-12 — touch mode and the idle reset ride this same write, so it
-      // runs for a touch board too, not only when a background is set (a
-      // kiosk with no background used to come out as passive signage).
-      // …and always when finishing an earlier attempt, whose own write of them may not have landed.
-      if (newId && (resumed?.id || state.meta.bgColor || state.meta.bgGradient || state.meta.bgImage || state.isTouchEnabled || (state.scenes?.length ?? 0) > 0)) {
-        await updateTemplate.mutateAsync({
-          id: newId,
-          bgColor: state.meta.bgColor || null,
-          bgGradient: state.meta.bgGradient || null,
-          bgImage: state.meta.bgImage || null,
-          isTouchEnabled: state.isTouchEnabled,
-          idleResetMs: state.idleResetMs,
-        } as any);
-      }
+      let writtenRev: number | null = null;
+      let pageIdsForHandoff: ReadonlyMap<string, string> = NO_PAGES;
       // Recreate scenes on the new template (if the source had any
       // beyond the auto-created default) and persist zone-level
       // touchAction + sceneId via the zones PUT (which DOES accept
@@ -1194,6 +1248,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
             body: JSON.stringify({ isDefault: true }),
           }),
         });
+        pageIdsForHandoff = pageIds;
         if (missing.length > 0) {
           let removed = true;
           try {
@@ -1207,36 +1262,73 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
             ? tPagesCopy('copyMissingPages', { count: missing.length, pages })
             : tPagesCopy('copyMissingPagesKept', { count: missing.length, pages, name: name.trim() }));
         }
-        // Re-issue zones with the resolved sceneId + touchAction
-        // payload that POST /templates couldn't accept.
-        // 2026-12-11 — every page link (the zone's own Go to page, a Button
-        // list row, a Directory search entry, a Floor map pin) points at the
-        // COPY's page; one whose page the copy did not get is cleared. They
-        // used to keep the source board's page ids, so a tap on the copy
-        // went nowhere.
-        await updateZonesApi.mutateAsync({
-          id: newId,
-          zones: state.zones.map((z, i) => ({
-            name: z.name,
-            widgetType: z.widgetType,
-            x: Math.round(z.x * 100) / 100,
-            y: Math.round(z.y * 100) / 100,
-            width: Math.round(z.width * 100) / 100,
-            height: Math.round(z.height * 100) / 100,
-            zIndex: z.zIndex,
-            sortOrder: i,
-            defaultConfig: configWithPageLinksRemapped(z.defaultConfig, pageIds),
-            touchAction: touchActionRemapped(z.touchAction ?? null, pageIds),
-            // M0-7 (2026-09-12) — carry the lock into the copy, for the same
-            // reason touchAction is here: POST /templates cannot express it,
-            // so this follow-up zones PUT is where it lands.
-            locked: !!z.locked,
-            // 2026-06-09 — a zone whose page was not made goes to "shared"
-            // (null), never a bogus id: the zones endpoint 400s on a scene id
-            // that does not belong to the template.
-            sceneId: z.sceneId ? pageIds.get(z.sceneId) ?? null : null,
-          })),
-        });
+        // The copy's design: its settings (touch mode and the idle reset
+        // included, so a kiosk does not come out as passive signage) and
+        // every zone with the resolved page and page links POST /templates
+        // could not carry, plus the lock (M0-7). One request, one transaction
+        // (PUT /templates/:id/document); an older API gets the two-request
+        // write. See zoneOnCopy for the page links.
+        //
+        // 2026-12-13 (owner-reported bug: edits made while a copy was being
+        // saved were missing from the copy) — written from the editor's state
+        // AS IT IS NOW, not as it was when the copy started, and written again
+        // while edits keep landing during the write (the edit revision at the
+        // start of each write, as handleSave does). The copy opens only once
+        // it holds what is on screen; an edit that still lands after the last
+        // write is carried onto the opened copy as unsaved work (copyHandoff).
+        const writeCopyDesign = async (s: ReturnType<typeof useBuilderStore.getState>) => {
+          const settings = {
+            id: newId,
+            name: name.trim(),
+            description: s.meta.description ?? '',
+            orientation: s.meta.screenHeight > s.meta.screenWidth ? 'PORTRAIT' : 'LANDSCAPE',
+            screenWidth: s.meta.screenWidth,
+            screenHeight: s.meta.screenHeight,
+            bgColor: s.meta.bgColor || null,
+            bgGradient: s.meta.bgGradient || null,
+            bgImage: s.meta.bgImage || null,
+            isTouchEnabled: s.isTouchEnabled,
+            idleResetMs: s.idleResetMs,
+          };
+          const zones = s.zones.map((z, i) => {
+            const onCopy = zoneOnCopy(z, pageIds);
+            return {
+              name: z.name,
+              widgetType: z.widgetType,
+              x: Math.round(z.x * 100) / 100,
+              y: Math.round(z.y * 100) / 100,
+              width: Math.round(z.width * 100) / 100,
+              height: Math.round(z.height * 100) / 100,
+              zIndex: z.zIndex,
+              sortOrder: i,
+              defaultConfig: onCopy.defaultConfig,
+              touchAction: onCopy.touchAction ?? null,
+              locked: !!z.locked,
+              sceneId: onCopy.sceneId ?? null,
+            };
+          });
+          if (!documentRouteMissingRef.current) {
+            try {
+              return await saveDocumentApi.mutateAsync({ ...settings, zones } as any);
+            } catch (err: any) {
+              const missingRoute = (err?.status === 404 || err?.status === 405) && err?.code !== 'TEMPLATE_NOT_FOUND';
+              if (!missingRoute) throw err;
+              documentRouteMissingRef.current = true;
+            }
+          }
+          await updateTemplate.mutateAsync(settings as any);
+          return updateZonesApi.mutateAsync({ id: newId, zones });
+        };
+        let snap = useBuilderStore.getState();
+        for (let round = 0; ; round += 1) {
+          const revAtWrite = snap.editRev;
+          await writeCopyDesign(snap);
+          writtenRev = revAtWrite;
+          const now = useBuilderStore.getState();
+          // Nothing new, or edits keep coming (the rest go over as unsaved work).
+          if (now.editRev === revAtWrite || round >= 4) break;
+          snap = now;
+        }
       }
       setSaveStatus('saved');
       setLastSavedAt(Date.now());
@@ -1247,6 +1339,9 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
 
       const schoolId = routeParams?.schoolId;
       if (newId && schoolId) {
+        if (writtenRev !== null) {
+          copyHandoff = { sourceId: template.id, copyId: newId, rev: writtenRev, name: name.trim(), pageIds: pageIdsForHandoff };
+        }
         router.push(`/${schoolId}/templates/builder/${newId}`);
       }
     } catch (err) {
@@ -1255,7 +1350,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     } finally {
       saveAsInFlightRef.current = false;
     }
-  }, [createTemplate, updateTemplate, updateZonesApi, deleteTemplateApi, router, routeParams, saveErrorText, tPagesCopy]);
+  }, [template.id, createTemplate, updateTemplate, updateZonesApi, saveDocumentApi, deleteTemplateApi, router, routeParams, saveErrorText, tPagesCopy]);
 
   // Starter/system templates can't be overwritten — editing them forks the
   // operator's OWN editable copy (carrying every in-progress edit from the
@@ -1409,6 +1504,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         // what the operator means inside the editor.
         e.preventDefault();
         if (e.repeat) return;
+        commitPendingFieldEdits(); // also before Save As / Save to my templates
         if (e.shiftKey) handleSaveAs();
         // 2026-12-12 (owner-reported) — a starter (system) template has no
         // in-place Save: the API refuses it (403 TEMPLATE_SYSTEM_READ_ONLY),
@@ -1539,7 +1635,12 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         // offsets survive. Clamping each zone separately at the canvas edge
         // let the far zone stop while the near one kept going (two 15 %-wide
         // widgets at 50 % and 85 % ended at 80 % and 85 %).
-        const delta = groupNudgeDelta(state.zones.filter((z) => selectedIds.includes(z.id)), dx, dy);
+        // Rotated members limit the block by their visible corners
+        // (2026-12-13), measured on the template's own aspect.
+        const delta = groupNudgeDelta(
+          state.zones.filter((z) => selectedIds.includes(z.id)), dx, dy,
+          { width: state.meta.screenWidth, height: state.meta.screenHeight },
+        );
         if (!delta) return;
         state.beginTransaction();
         updateZones(selectedIds, (z) => ({ x: z.x + delta.dx, y: z.y + delta.dy }));
@@ -2264,7 +2365,6 @@ function BuilderBottomBar() {
 
   const [urlOpen,      setUrlOpen]      = useState(false);
   const [dateOpen,     setDateOpen]     = useState(false);
-  const [assetOpen,    setAssetOpen]    = useState(false);
   // 2026-12-11 — with a widget selected, zoom / grid / snap / guides sit
   // behind one "View" button so the bar stays ONE row at 1440 px
   // (with a Text widget selected it wrapped to two). Nothing selected: inline.
@@ -2285,16 +2385,16 @@ function BuilderBottomBar() {
 
   // Close all popovers on Escape
   useEffect(() => {
-    if (!urlOpen && !dateOpen && !assetOpen && !viewOpen && !arrangeOpen && !textOpen) return;
+    if (!urlOpen && !dateOpen && !viewOpen && !arrangeOpen && !textOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setUrlOpen(false); setViewOpen(false); setArrangeOpen(false); setTextOpen(false);
-        setDateOpen(false); setAssetOpen(false);
+        setDateOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [urlOpen, dateOpen, assetOpen, viewOpen, arrangeOpen, textOpen]);
+  }, [urlOpen, dateOpen, viewOpen, arrangeOpen, textOpen]);
 
   // 2026-06-01 — operator: "none of the fields are editable." Every
   // EXTERNAL_HTML signage / menu board is a single full-bleed "Scene" zone,
@@ -2964,6 +3064,14 @@ function BuilderBottomBar() {
           {/* IMAGE / IMAGE_CAROUSEL / LOGO */}
           {activeMediaField && <BoardMediaControls zone={selectedZone} field={activeMediaField} />}
           {isPlainMedia && <MediaQuickControls key={selectedZone.id} zone={selectedZone} />}
+          {/* IMAGE_CAROUSEL (IMAGE and LOGO are plain media, above).
+              Owner-reported bugs: Replace wrote `assetUrl`, which the carousel
+              never plays, and opened its chooser inside this transformed bar
+              (below the screen); Fit wrote `objectFit`/`fit`, which nothing
+              drew. Replace now asks the shell's viewport-level picker to swap
+              one photo of the list (carousel-photos.ts); Fit reads and writes
+              `fitMode` through the reader every renderer and Properties use
+              (widgets/carousel-fit.ts). */}
           {isImage && !isPlainMedia && (
             <>
               <div className="relative">
@@ -2971,21 +3079,23 @@ function BuilderBottomBar() {
                   type="button"
                   aria-label="Replace image"
                   title="Replace image"
-                  onClick={(e) => { e.stopPropagation(); setAssetOpen((v) => !v); setUrlOpen(false); setDateOpen(false); }}
+                  onClick={(e) => { e.stopPropagation(); setUrlOpen(false); setDateOpen(false); openMediaPicker({ kind: 'image', zoneId: selectedZone!.id, carouselPhoto: 'ask' }); }}
                   className="w-8 h-8 rounded-md flex items-center justify-center transition-colors text-slate-600 hover:bg-slate-100"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                 </button>
               </div>
-              {smallBtn(
-                `Fit: ${cfg.objectFit || cfg.fit || 'cover'} (click to cycle)`,
-                () => {
-                  const cur = cfg.objectFit || cfg.fit || 'cover';
-                  const next = cur === 'cover' ? 'contain' : cur === 'contain' ? 'fill' : 'cover';
-                  setCfg({ objectFit: next, fit: next });
-                },
-                <Maximize2 className="w-3.5 h-3.5" />,
-              )}
+              {(() => {
+                const curFit = resolveCarouselFit(cfg);
+                // Properties offers cover and contain; the bar toggles the
+                // same two (a legacy 'fill' board reports itself and leaves on
+                // the next click).
+                return smallBtn(
+                  `Fit: ${curFit} (click to cycle)`,
+                  () => setCfg(carouselFitPatch(curFit === 'cover' ? 'contain' : 'cover')),
+                  <Maximize2 className="w-3.5 h-3.5" />,
+                );
+              })()}
               <div className="w-px h-5 bg-slate-200 mx-0.5" />
             </>
           )}
@@ -3047,7 +3157,7 @@ function BuilderBottomBar() {
                   type="button"
                   aria-label="Set target date"
                   title="Set target date"
-                  onClick={(e) => { e.stopPropagation(); setDateOpen((v) => !v); setUrlOpen(false); setAssetOpen(false); }}
+                  onClick={(e) => { e.stopPropagation(); setDateOpen((v) => !v); setUrlOpen(false); }}
                   className="w-8 h-8 rounded-md flex items-center justify-center transition-colors text-slate-600 hover:bg-slate-100"
                 >
                   <Calendar className="w-3.5 h-3.5" />
@@ -3093,7 +3203,7 @@ function BuilderBottomBar() {
                   type="button"
                   aria-label="Edit URL"
                   title="Edit URL"
-                  onClick={(e) => { e.stopPropagation(); setUrlOpen((v) => !v); setDateOpen(false); setAssetOpen(false); }}
+                  onClick={(e) => { e.stopPropagation(); setUrlOpen((v) => !v); setDateOpen(false); }}
                   className="w-8 h-8 rounded-md flex items-center justify-center transition-colors text-slate-600 hover:bg-slate-100"
                 >
                   <Globe className="w-3.5 h-3.5" />
@@ -3171,7 +3281,7 @@ function BuilderBottomBar() {
           an image stays on the bar: it is content, not a view setting. */}
       {selectedZone ? (
         <div className="relative">
-          {groupBtn(viewOpen, tB('viewOptions'), () => { setViewOpen((v) => !v); setArrangeOpen(false); setTextOpen(false); setUrlOpen(false); setDateOpen(false); setAssetOpen(false); }, <Settings2 className="w-4 h-4" />)}
+          {groupBtn(viewOpen, tB('viewOptions'), () => { setViewOpen((v) => !v); setArrangeOpen(false); setTextOpen(false); setUrlOpen(false); setDateOpen(false); }, <Settings2 className="w-4 h-4" />)}
           {viewOpen && (
             <div
               role="group"
@@ -3194,18 +3304,6 @@ function BuilderBottomBar() {
           this button now adds a picture through the SAME media picker the
           Image tile uses (library or upload), sized to the picture. */}
       {groupBtn(false, tB('addImage'), () => openMediaPicker({ kind: 'image' }), <ImageIcon className="w-4 h-4" />)}
-
-      {/* Asset picker modal — outside bar stacking context */}
-      {assetOpen && selectedZone && (
-        <AssetLibraryModal
-          kind="image"
-          onPick={(url) => {
-            setCfg({ assetUrl: url, imageUrl: undefined });
-            setAssetOpen(false);
-          }}
-          onClose={() => setAssetOpen(false)}
-        />
-      )}
     </div>
   );
 }

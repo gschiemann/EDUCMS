@@ -86,6 +86,13 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
   );
 
   const isPortrait = meta.screenHeight > meta.screenWidth;
+  // A square canvas has no other orientation to flip to (owner-reported bug,
+  // 2026-12-13: the flip did nothing but marked the design changed).
+  const isSquare = meta.screenWidth === meta.screenHeight;
+  const tPanel = useTranslations('builderPanel');
+  const flipLabel = isSquare ? tPanel('flipSquareDisabled') : tPanel(isPortrait ? 'flipToLandscape' : 'flipToPortrait');
+  // A square is neither: it used to read "Landscape".
+  const orientationLabel = tPanel(isSquare ? 'orientationSquare' : isPortrait ? 'orientationPortrait' : 'orientationLandscape');
 
   return (
     <div className="h-14 bg-white border-b border-slate-200 flex items-center justify-between px-4 shrink-0 shadow-sm">
@@ -211,17 +218,32 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
         <span className="text-[10px] font-mono text-slate-600 bg-slate-50 px-2 py-1 rounded">
           {meta.screenWidth}&times;{meta.screenHeight}
         </span>
+        {/* aria-disabled, not disabled: a disabled button cannot take focus,
+            and the reason must be reachable by keyboard as well as hover. */}
+        <span className="relative group inline-flex">
         <button
           type="button"
-          onClick={flipCanvas}
-          aria-label={`Flip to ${isPortrait ? 'landscape' : 'portrait'}`}
-          title={`Flip to ${isPortrait ? 'landscape' : 'portrait'}`}
-          className="p-1.5 hover:bg-indigo-50 rounded text-slate-400 hover:text-indigo-600 transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400"
+          onClick={isSquare ? undefined : flipCanvas}
+          aria-disabled={isSquare || undefined}
+          aria-label={flipLabel}
+          title={flipLabel}
+          data-flip-square={isSquare ? 'true' : undefined}
+          className={`p-1.5 rounded transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400 ${isSquare ? 'text-slate-300 cursor-not-allowed' : 'hover:bg-indigo-50 text-slate-400 hover:text-indigo-600'}`}
         >
           <RotateCw className="w-3.5 h-3.5" aria-hidden />
         </button>
-        <span className="text-[10px] font-bold text-slate-600 bg-slate-50 px-2 py-1 rounded">
-          {isPortrait ? 'Portrait' : 'Landscape'}
+        {isSquare && (
+          <span
+            role="tooltip"
+            data-flip-square-reason="true"
+            className="pointer-events-none absolute right-0 top-full mt-1.5 z-50 hidden w-56 rounded-md bg-slate-900 px-2.5 py-1.5 text-[11px] font-medium leading-snug text-white shadow-lg group-hover:block group-focus-within:block"
+          >
+            {flipLabel}
+          </span>
+        )}
+        </span>
+        <span data-canvas-orientation={isSquare ? 'square' : isPortrait ? 'portrait' : 'landscape'} className="text-[10px] font-bold text-slate-600 bg-slate-50 px-2 py-1 rounded">
+          {orientationLabel}
         </span>
 
         <SaveStatusChip

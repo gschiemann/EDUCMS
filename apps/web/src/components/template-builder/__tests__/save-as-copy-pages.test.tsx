@@ -136,7 +136,10 @@ describe('Save as copy of a multi-page board', () => {
 
   it('a kiosk with no background still keeps touch mode and its idle reset', async () => {
     await saveAs();
-    expect(metaMutate).toHaveBeenCalledWith(expect.objectContaining({ id: 'copy', isTouchEnabled: true }));
+    // 2026-12-13 — the copy's settings ride its one design write (the document
+    // route, answered here through the layout mock) instead of a separate
+    // settings request.
+    expect(zonesMutate).toHaveBeenCalledWith(expect.objectContaining({ id: 'copy', isTouchEnabled: true, idleResetMs: 60000 }));
   });
 
   // Owner-reported bug (2026-12-12): a page the copy could not get was skipped

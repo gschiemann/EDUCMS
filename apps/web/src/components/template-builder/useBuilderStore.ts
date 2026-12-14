@@ -1,12 +1,16 @@
 import { create } from 'zustand';
 import type { Zone, HistoryEntry, TemplateScene, BoardMediaField } from './types';
-import { DEFAULT_GRID_SIZE, MIN_ZONE_SIZE, widgetLabel } from './constants';
+import { zoneMediaChanged } from './zone-media-keys';
+import { DEFAULT_GRID_SIZE, widgetLabel } from './constants';
 import { samePageSet, startPage, zonesAfterPageDelete, zoneVisibleInEditor } from './pages';
 import { placeInFreeSpace } from './free-space';
 import { visualBox } from './rotated-bounds';
+import { minZoneSize } from './resize-math';
 import { resolveDropSize } from './drop-sizes';
 import { naturalMediaSize, type MediaDimensions } from './media-sizing';
 import { nameAfterEdit, nameFollowsLabel, nameForNewZone } from './zone-naming';
+import { withCanonicalCarouselFit } from './carousel-photos';
+import { CAROUSEL_DEFAULT_FIT } from '../widgets/carousel-fit';
 
 const HISTORY_LIMIT = 50;
 
@@ -39,6 +43,9 @@ export function seedDefaultConfig(type: string): Record<string, any> {
       case 'QUOTE':             return { quote: 'Click to edit quote', author: 'Author' };
       // 2026-10-12 (owner) — background music is audio only until the
       // operator asks for a badge or a now-playing card.
+      // A new carousel states the fit it draws (the shared default), so the
+      // bar and Properties agree with the canvas from the first click.
+      case 'IMAGE_CAROUSEL':    return { fitMode: CAROUSEL_DEFAULT_FIT };
       case 'MUSIC_PLAYER':      return { source: 'somafm', somafmStationId: 'groovesalad', defaultVolume: 70, autoResume: true, pauseDuringEmergency: true, display: 'hidden', hideOnScreen: true };
       // Phase D2.9 — Touch palette tiles. Each canonicalizes to
       // widgetType='TOUCH_POINT' (see below) with the variant in
@@ -248,6 +255,26 @@ interface BuilderState {
   txnOpened: boolean;
   txnFuture: HistoryEntry[] | null;
   /**
+   * 2026-12-13 (owner-reported) — text being typed on the canvas, not yet
+   * committed (the caret is still in it). The zone's config WITH that text;
+   * the autosave draft writes it so a reload offers what was typed. Never
+   * part of a history snapshot and never sent by a save (a save commits the
+   * text first). `textInProgressBase` is how the template stood when the
+   * typing began, so cancelling it (Escape) can give back a clean state.
+   * A Properties field that holds its text until you leave it reports its
+   * typing with no zone and no config: the template is unsaved, but there is
+   * no draftable value (the draft then carries the last written state).
+   */
+  textInProgress: { zoneId: string | null; config: Record<string, unknown> | null } | null;
+  /**
+   * `rev` is the edit revision as the latest keystroke left it. Any other
+   * write that makes the template unsaved moves the revision past it, so
+   * "the typing ended and nothing else was written" is decided by the
+   * revision — whatever that other write touched (the idle return and touch
+   * mode live outside `zones` and `meta`).
+   */
+  textInProgressBase: { wasDirty: boolean; zones: Zone[]; meta: BuilderState['meta']; rev: number } | null;
+  /**
    * Wave C (2026-07-02) — the `updatedAt` the client currently believes
    * the server has for this template. Set on init() from the loaded
    * template, refreshed after every successful save. Two consumers:
@@ -260,6 +287,27 @@ interface BuilderState {
    * Pure metadata — never part of HistoryEntry, never touched by undo.
    */
   serverUpdatedAt: string | null;
+  /**
+   * 2026-12-13 (owner-reported: a slow background upload overwrote a newer
+   * choice) — intent tokens for upload-then-apply handlers. Monotonic, never
+   * reset, never part of a history snapshot; read only by `upload-intent.ts`.
+   *   - `bgIntent` advances on every explicit background choice (any setMeta
+   *     that names a background field, even with the value already there),
+   *     on any write that changes a background field (undo, redo, paste,
+   *     draft restore), on starting a background upload, and on init().
+   *   - `zoneIntent[id]` advances whenever that zone's picture/video changes
+   *     (the keys in zone-media-keys.ts — by a pick, a removal, undo, redo,
+   *     paste), when the zone appears, disappears or becomes another kind of
+   *     widget, and on starting a replacement upload for it. It does NOT
+   *     advance for anything else about the zone (fit, corner radius,
+   *     rotation, position): those are not a competing choice of picture.
+   *   - `loadEpoch` advances on every init() (opening a design, reloading it).
+   * An upload captures the counter when it starts and applies its result
+   * only if the counter has not moved: the newest explicit choice wins.
+   */
+  bgIntent: number;
+  zoneIntent: Record<string, number>;
+  loadEpoch: number;
 
   // actions
   init(payload: { id: string; isSystem: boolean; zones: Zone[]; meta: BuilderState['meta']; isTouchEnabled?: boolean; idleResetMs?: number; scenes?: TemplateScene[]; updatedAt?: string | null }): void;
@@ -390,6 +438,13 @@ interface BuilderState {
   setPreviewMode(v: boolean): void;
   undo(): void;
   redo(): void;
+  /** Text is being typed on the canvas: the template is unsaved from the
+   *  first keystroke. No history entry; the commit makes the one undo step. */
+  noteTextInProgress(zoneId: string | null, config: Record<string, unknown> | null): void;
+  /** The typing ended. `cancelled` = nothing was committed (Escape, or the
+   *  text ended as it began): an edit that made the template unsaved on its
+   *  own gives the clean state back. */
+  endTextInProgress(cancelled: boolean): void;
   beginTransaction(): void;
   /** A2 — close an open transaction (e.g. field blur). No-op on history;
    *  just clears the `activeTransaction` flag so the NEXT commit=true
@@ -560,7 +615,8 @@ function guardZoneEdits(before: Zone[], after: Zone[]): Zone[] {
 function clampZone(z: Zone): Zone {
   // A small logo or a thin banner must retain its source proportions. The
   // generic 3% minimum on each axis independently stretched their frames.
-  const minimum = ['IMAGE', 'VIDEO', 'LOGO'].includes(z.widgetType) ? 0.1 : MIN_ZONE_SIZE;
+  // One documented floor for every path (resize-math.ts `minZoneSize`).
+  const minimum = minZoneSize(z.widgetType);
   const width = Math.max(minimum, Math.min(100, z.width));
   const height = Math.max(minimum, Math.min(100, z.height));
   const x = Math.max(0, Math.min(100 - width, z.x));
@@ -592,12 +648,53 @@ function stageDirtyingWrite(prev: BuilderState, next: Partial<BuilderState>): Pa
   return out;
 }
 
+const BG_KEYS = ['bgColor', 'bgGradient', 'bgImage'] as const;
+
+/**
+ * Advance the upload intent counters for a write (see `bgIntent`). Runs in
+ * the store's own `set` and in the public `setState`, so undo, redo, paste and
+ * draft restore count as later choices exactly like a click does.
+ */
+function stageIntent(prev: BuilderState, next: Partial<BuilderState>): Partial<BuilderState> {
+  if (!next || typeof next !== 'object') return next;
+  let out = next;
+  const nm = next.meta;
+  if (nm && nm !== prev.meta && !('bgIntent' in next) && BG_KEYS.some((k) => (nm[k] ?? '') !== (prev.meta[k] ?? ''))) {
+    out = { ...out, bgIntent: (prev.bgIntent ?? 0) + 1 };
+  }
+  const nz = next.zones;
+  if (nz && nz !== prev.zones) {
+    const before = new Map<string, Zone>();
+    for (const z of prev.zones) before.set(z.id, z);
+    let bumped: Record<string, number> | null = null;
+    const seen = new Set<string>();
+    for (const z of nz) {
+      seen.add(z.id);
+      const was = before.get(z.id);
+      // A later choice of PICTURE for this zone (or the zone is new, or became
+      // another kind of widget). Fit, radius, rotation, position are not.
+      if (!was || was.widgetType !== z.widgetType || zoneMediaChanged(was.defaultConfig, z.defaultConfig)) {
+        bumped ??= { ...(prev.zoneIntent ?? {}) };
+        bumped[z.id] = (bumped[z.id] ?? 0) + 1;
+      }
+    }
+    for (const id of before.keys()) {
+      if (!seen.has(id)) {
+        bumped ??= { ...(prev.zoneIntent ?? {}) };
+        bumped[id] = (bumped[id] ?? 0) + 1;
+      }
+    }
+    if (bumped) out = { ...out, zoneIntent: bumped };
+  }
+  return out;
+}
+
 export const useBuilderStore = create<BuilderState>((rawSet, get) => {
   // Every patch that dirties the template also advances editRev (see the
   // interface). Wrapping `set` here means no mutation site can forget it.
   const set: typeof rawSet = ((partial: Parameters<typeof rawSet>[0], replace?: boolean) => {
     const next = (typeof partial === 'function' ? partial(get()) : partial) as Partial<BuilderState>;
-    (rawSet as (p: Partial<BuilderState>, r?: boolean) => void)(stageDirtyingWrite(get(), next), replace);
+    (rawSet as (p: Partial<BuilderState>, r?: boolean) => void)(stageIntent(get(), stageDirtyingWrite(get(), next)), replace);
   }) as typeof rawSet;
   /**
    * Commit an edit to EXISTING zones (`zones` is `prev.zones` mapped, same
@@ -652,7 +749,12 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
   activeTransaction: false,
   txnOpened: false,
   txnFuture: null,
+  textInProgress: null,
+  textInProgressBase: null,
   serverUpdatedAt: null,
+  bgIntent: 0,
+  zoneIntent: {},
+  loadEpoch: 0,
 
   init: ({ id, isSystem, zones, meta, isTouchEnabled, idleResetMs, scenes, updatedAt }) => {
     // Pick the default scene (or first by sort order) so the canvas
@@ -665,7 +767,9 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     set({
       templateId: id,
       isSystem,
-      zones: zones.map(z => ({ ...z })),
+      // A carousel's fit is read through the one shared reader as the design
+      // opens, so Properties (which shows `fitMode`) reports what is drawn.
+      zones: zones.map(z => withCanonicalCarouselFit({ ...z })),
       meta,
       isTouchEnabled: isTouchEnabled ?? false,
       touchOnAtOpen: isTouchEnabled ?? false,
@@ -681,8 +785,43 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
       activeTransaction: false,
       txnOpened: false,
       txnFuture: null,
+      textInProgress: null,
+      textInProgressBase: null,
       serverUpdatedAt: updatedAt ?? null,
+      // A pending upload from before this load never applies to it.
+      bgIntent: get().bgIntent + 1,
+      loadEpoch: get().loadEpoch + 1,
     });
+  },
+
+  noteTextInProgress: (zoneId, config) => {
+    const prev = get();
+    // Written with the raw setter: typing is not a history event (the commit
+    // is), so no snapshot, no redo discard, no transaction bookkeeping. The
+    // revision still advances so a save in flight cannot mark this clean.
+    const rev = (prev.editRev ?? 0) + 1;
+    const base = prev.textInProgressBase ?? { wasDirty: prev.isDirty, zones: prev.zones, meta: prev.meta, rev };
+    (rawSet as (p: Partial<BuilderState>) => void)({
+      // A field with no draftable value never replaces canvas text's.
+      textInProgress: zoneId && config ? { zoneId, config } : (prev.textInProgress ?? { zoneId: null, config: null }),
+      // A write that landed between two keystrokes stays counted: the base
+      // follows the revision only while typing is the only thing moving it.
+      textInProgressBase: prev.textInProgressBase && prev.editRev !== prev.textInProgressBase.rev ? base : { ...base, rev },
+      isDirty: true,
+      editRev: rev,
+    });
+  },
+
+  endTextInProgress: (cancelled) => {
+    const prev = get();
+    if (!prev.textInProgress && !prev.textInProgressBase) return;
+    const base = prev.textInProgressBase;
+    const patch: Partial<BuilderState> = { textInProgress: null, textInProgressBase: null };
+    // Clean again only when the typing alone made it unsaved and nothing else
+    // was written meanwhile — to the zones, the canvas settings or anything
+    // else that a save carries (the revision moves on every such write).
+    if (cancelled && base && !base.wasDirty && prev.editRev === base.rev && prev.zones === base.zones && prev.meta === base.meta) patch.isDirty = false;
+    (rawSet as (p: Partial<BuilderState>) => void)(patch);
   },
 
   // C4 (Wave C, 2026-07-02) — "undo silently skips whole classes of
@@ -1285,8 +1424,13 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
 
   setMeta: (patch) => {
     const prev = get();
-    // A write of the values already there is not an edit.
-    if ((Object.keys(patch) as Array<keyof BuilderState['meta']>).every((k) => sameValue(prev.meta[k], patch[k]))) return;
+    // A write of the values already there is not an edit — but naming a
+    // background field is still an explicit background CHOICE: a pending
+    // upload must not overwrite it (see `bgIntent`).
+    if ((Object.keys(patch) as Array<keyof BuilderState['meta']>).every((k) => sameValue(prev.meta[k], patch[k]))) {
+      if (BG_KEYS.some((k) => k in patch)) set({ bgIntent: prev.bgIntent + 1 });
+      return;
+    }
     const meta = { ...prev.meta, ...patch };
     const base: Partial<BuilderState> = { meta, isDirty: true, future: [] };
     // A2 — same coalescing as updateZone/updateZones. setMeta previously
@@ -1380,6 +1524,10 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
 
   flipCanvas: () => {
     const prev = get();
+    // Owner-reported bug (2026-12-13): on a square canvas the swap changes
+    // nothing, yet it pushed an undo entry and marked the design changed. A
+    // true no-op now — the toolbar also disables the control for a square.
+    if (prev.meta.screenWidth === prev.meta.screenHeight) return;
     const past = [...prev.past, snapshot(prev)].slice(-HISTORY_LIMIT);
     set({
       meta: { ...prev.meta, screenWidth: prev.meta.screenHeight, screenHeight: prev.meta.screenWidth },
@@ -1507,6 +1655,7 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     const next = (typeof partial === 'function' ? partial(useBuilderStore.getState()) : partial) as Partial<BuilderState>;
     // Same staging as the store's own `set`: an outside write that dirties the
     // template inside an open transaction (paste) opens it too.
-    (rawPublicSetState as (p: Partial<BuilderState>, r?: boolean) => void)(stageDirtyingWrite(useBuilderStore.getState(), next), replace);
+    const cur = useBuilderStore.getState();
+    (rawPublicSetState as (p: Partial<BuilderState>, r?: boolean) => void)(stageIntent(cur, stageDirtyingWrite(cur, next)), replace);
   }) as typeof rawPublicSetState;
 }

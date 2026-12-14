@@ -3564,6 +3564,16 @@ export class TemplatesController {
       const results = await client.$transaction(ops);
       return results[results.length - 1];
     } catch (e: any) {
+      // 2026-12-13 — a page this layout names was deleted after
+      // assertLayoutWritable checked it (an unguarded save racing a page
+      // delete): the zone → page foreign key refuses the insert and the whole
+      // batch rolls back. The same answer the up-front check gives, never a 500.
+      if (e?.code === 'P2003' && /scene/i.test(String(e?.meta?.field_name ?? ''))) {
+        throw new HttpException(
+          { code: 'TEMPLATE_ZONE_SCENE_MISMATCH', message: "Zones reference scene ids that don't belong to this template." },
+          HttpStatus.BAD_REQUEST,
+        );
+      }
       return this.rethrowLostRevision(e, req, id);
     }
   }
@@ -3903,6 +3913,21 @@ export class TemplatesController {
     // it through untouched (no `.zones` key to map), the builder re-inits
     // from it with `zones: []` and `templateId` set to a zone's id, and the
     // operator is looking at a blank canvas bound to a nonexistent template.
+    // Owner-reported bug (2026-12-13) — the restored size brought its old
+    // orientation with it only in restore-copy; in place, a 1920×1080 version
+    // restored over a 1080×1920 row stayed PORTRAIT. The orientation follows
+    // the size the row ENDS UP with, by the rule every other writer uses
+    // (height > width is PORTRAIT, so a square is LANDSCAPE). A version with
+    // no numeric size leaves size and orientation as they are. Deliberately
+    // not recorded in versionMeta: snapshotMatchesLiveState compares meta, and
+    // a new key would make every existing newest version look drifted.
+    const restoredWidth = typeof snapshotMeta.screenWidth === 'number' ? snapshotMeta.screenWidth : undefined;
+    const restoredHeight = typeof snapshotMeta.screenHeight === 'number' ? snapshotMeta.screenHeight : undefined;
+    const restoredOrientation =
+      restoredWidth !== undefined || restoredHeight !== undefined
+        ? ((restoredHeight ?? template.screenHeight) > (restoredWidth ?? template.screenWidth) ? 'PORTRAIT' : 'LANDSCAPE')
+        : undefined;
+
     const restoreOps = [
       // 2026-12-12 — first write of the transaction, filtered on the revision
       // this request read when the caller sent a guard (see the SAVE section:
@@ -3914,8 +3939,9 @@ export class TemplatesController {
           updatedAt: this.nextRevision(template.updatedAt),
           ...(typeof snapshotMeta.name === 'string' && { name: snapshotMeta.name }),
           ...(snapshotMeta.description !== undefined && { description: snapshotMeta.description }),
-          ...(typeof snapshotMeta.screenWidth === 'number' && { screenWidth: snapshotMeta.screenWidth }),
-          ...(typeof snapshotMeta.screenHeight === 'number' && { screenHeight: snapshotMeta.screenHeight }),
+          ...(restoredWidth !== undefined && { screenWidth: restoredWidth }),
+          ...(restoredHeight !== undefined && { screenHeight: restoredHeight }),
+          ...(restoredOrientation !== undefined && { orientation: restoredOrientation }),
           ...(snapshotMeta.bgColor !== undefined && { bgColor: snapshotMeta.bgColor }),
           ...(snapshotMeta.bgGradient !== undefined && { bgGradient: snapshotMeta.bgGradient }),
           ...(snapshotMeta.bgImage !== undefined && { bgImage: snapshotMeta.bgImage }),

@@ -12,6 +12,8 @@
 // fast-follow once the per-widget config keys are confirmed (see BUILD-LOG).
 import type { Zone } from './types';
 import { configPageLinks, unreachablePages } from './pages';
+import { canvasOverflow, fitIntoCanvas, zoneRotationDeg, type CanvasEdge } from './visual-bounds';
+import { minZoneSize } from './resize-math';
 
 export type SuggestionSeverity = 'warn' | 'tip';
 
@@ -99,6 +101,74 @@ function zoneLabel(z: Zone): string {
   const n = (z.name || '').trim();
   if (n) return n;
   return (z.widgetType || 'Element').replace(/_/g, ' ').toLowerCase();
+}
+
+/**
+ * OFF-SCREEN on what is on the glass (owner-reported bug, 2026-12-13).
+ *
+ * A rotated zone is drawn rotated about its centre (builder, Preview and
+ * player alike), so its corners can leave the screen while its stored box
+ * fits: Review said "no layout issues" about a 45° photo the player clipped
+ * by 162 design px. The check measures the rotated footprint at the design's
+ * resolution (visual-bounds.ts `canvasOverflow`) — so it works for any
+ * design, old or new, however the zone got there — and names the edge(s)
+ * and the amount. Unrotated zones are checked exactly as before (any part of
+ * the stored box outside 0..100), and keep their old fix.
+ *
+ * The fix: an unrotated zone is clamped as before; a rotated one is moved the
+ * least distance that brings its footprint fully on screen, keeping its size,
+ * and only when it is bigger than the screen is it scaled down uniformly
+ * (proportions and rotation kept), never below the media / widget minimum.
+ * Locked zones keep the diagnosis and lose the fix (computeSuggestions).
+ */
+function offScreenSuggestion(z: Zone, label: string, design: { width: number; height: number }): Suggestion | null {
+  const x = Number(z.x) || 0;
+  const y = Number(z.y) || 0;
+  const zw = Number(z.width) || 0;
+  const zh = Number(z.height) || 0;
+  const fitW = clamp(zw, 1, 100);
+  const fitH = clamp(zh, 1, 100);
+  const storedOff = clamp(x, 0, 100 - fitW) !== x || clamp(y, 0, 100 - fitH) !== y || fitW !== zw || fitH !== zh;
+  const geo = { x, y, width: zw, height: zh, defaultConfig: z.defaultConfig };
+  const over = canvasOverflow(geo, design);
+  const edges = (['left', 'right', 'top', 'bottom'] as CanvasEdge[])
+    // A twentieth of a design pixel is float dust, not a clipped corner
+    // (unrotated zones are still caught to the hair by `storedOff`).
+    .filter((e) => over[e].px > 0.05)
+    .sort((a, b) => over[b].px - over[a].px);
+  if (!storedOff && edges.length === 0) return null;
+
+  const rotated = zoneRotationDeg(geo) % 180 !== 0;
+  let patch: Partial<Zone>;
+  if (!rotated) {
+    patch = { x: round1(clamp(x, 0, 100 - fitW)), y: round1(clamp(y, 0, 100 - fitH)), width: round1(fitW), height: round1(fitH) };
+  } else {
+    const f = fitIntoCanvas(geo, design, minZoneSize(z.widgetType));
+    // Three decimals, rounded toward the inside, so the fixed zone is not
+    // flagged again for a rounding hair.
+    const r3 = (n: number) => Math.round(n * 1000) / 1000;
+    const width = Math.floor(f.width * 1000) / 1000;
+    const height = Math.floor(f.height * 1000) / 1000;
+    patch = { x: r3(f.x + (f.width - width) / 2), y: r3(f.y + (f.height - height) / 2), width, height };
+  }
+  const px = (e: CanvasEdge | undefined) => (e ? Math.max(1, Math.round(over[e].px)) : 0);
+  const [edge, edge2] = edges;
+  const where = edges.length
+    ? edges.map((e) => `${e} edge by ${px(e)} px`).join(', ')
+    : 'screen edge';
+  return {
+    id: `offscreen:${z.id}`,
+    severity: 'warn',
+    zoneId: z.id,
+    title: `Off-screen: ${label}`,
+    detail: `This element runs past the ${where}, so part of it won’t show. Pull it fully into frame.`,
+    fix: { label: 'Bring into frame', patch },
+    i18n: {
+      title: 'reviewOffscreenTitle',
+      detail: 'reviewOffscreenBody',
+      values: { name: label, edge: edge ?? 'none', px: px(edge), edge2: edge2 ?? 'none', px2: px(edge2), locked: z.locked ? 'yes' : 'no' },
+    },
+  };
 }
 
 /**
@@ -198,20 +268,9 @@ export function computeSuggestions(input: SuggestionInput): Suggestion[] {
     const label = zoneLabel(z);
 
     // ── 1. OFF-SCREEN — runs past a canvas edge (top text-overlap fire) ──
-    const fitW = clamp(zw, 1, 100);
-    const fitH = clamp(zh, 1, 100);
-    const fitX = clamp(x, 0, 100 - fitW);
-    const fitY = clamp(y, 0, 100 - fitH);
-    const offScreen = fitX !== x || fitY !== y || fitW !== zw || fitH !== zh;
-    if (offScreen) {
-      out.push({
-        id: `offscreen:${z.id}`,
-        severity: 'warn',
-        zoneId: z.id,
-        title: `Off-screen: ${label}`,
-        detail: 'This element runs past the screen edge, so part of it won’t show. Pull it fully into frame.',
-        fix: { label: 'Bring into frame', patch: { x: round1(fitX), y: round1(fitY), width: round1(fitW), height: round1(fitH) } },
-      });
+    const off = offScreenSuggestion(z, label, { width: w, height: h });
+    if (off) {
+      out.push(off);
       continue; // don't double-flag an off-screen zone for size
     }
 
