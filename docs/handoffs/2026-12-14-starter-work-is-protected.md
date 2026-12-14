@@ -7,7 +7,7 @@ workflow, dependency, emergency, player or `apps/player` change. No baseline
 file touched (`.a11y-baseline`, `apps/web/scripts/a11y-warning-baseline.json`
 unchanged). No new user-facing string.
 
-Each item has a test written from the reported steps that fails on the code as
+Each item has a test written from the steps that show the defect, failing on the code as
 it was for the stated reason; the red and green numbers are below.
 
 ---
@@ -145,7 +145,7 @@ design is still unsaved and Ctrl+S saves it (tested in unit and browser).
   as copy" dialog opened in Preview). On this branch: that spec and
   `builder-preview-rotation.spec.ts`, **14 passed** (both engines).
 
-### Ctrl+S with focus inside a board's iframe (report only, not changed)
+### Ctrl+S with focus inside a board's iframe (described, not changed)
 
 The key never reaches the builder: a board is a sandboxed, null-origin
 iframe, its keydown is dispatched in the frame's own window, and no shim
@@ -206,7 +206,21 @@ Green: see "Run numbers".
 
 ## Run numbers (this branch, this machine)
 
-RUN_NUMBERS_PLACEHOLDER
+| Run | Result |
+|---|---|
+| `pnpm --filter web exec tsc --noEmit` | exit 0 |
+| Whole web Jest suite (`pnpm exec jest --silent --maxWorkers=3`) | 889 of 890 suites passed, 13,342 tests passed, 0 failed. The 890th (`celebration-real-screen.test.tsx`) was killed by the kernel for memory (the dev server shares this container) before it ran; run alone it passes. Earlier full runs lost other suites the same way (`BuilderShell.preview-keyboard`, a 5 s timeout in `LanePadSection`); run alone, those four suites pass: 286 tests. |
+| Every `tests/e2e/builder-*.spec.ts` (33 files), Chromium + WebKit | 427 passed, 2 skipped, 1 failed: `builder-text-fixes.spec.ts` B09 in Chromium (a colour input over the Align button). It fails the same way on `master` at `e5206fd` and on `3ba1984`, so it predates this branch; not changed here. |
+| `properties-active-section-contrast.spec.ts`, Chromium + WebKit | 18 passed: 950 sections per engine, 0 findings (axe and computed), 0 unmeasured |
+| `builder-starter-unsaved-work.spec.ts` | 4 passed in Chromium, 4 passed in WebKit |
+| `properties-widget-types-fixture.test.ts` | passed (fixture equals the registry: 96 widget types) |
+| `node apps/web/tools/check-i18n-parity.cjs` | OK (9,116 keys in en, es, zh) |
+| `node apps/web/tools/check-mobile-perf.cjs` | OK |
+| `node apps/web/tools/check-inset-serialization.cjs` | OK (0 confirmed landmines) |
+| `node scripts/check-rulebook.cjs` | PASS |
+
+The browser runs used `playwright.sandbox.config.ts` against `next dev` on
+:3100 with `NEXT_PUBLIC_API_URL=http://api.invalid/api/v1`.
 
 ---
 
@@ -237,4 +251,10 @@ RUN_NUMBERS_PLACEHOLDER
    contrast then depends on the brand colour. The sweep runs on the default
    brand.
 
-Screenshots: SCREENSHOTS_PLACEHOLDER
+Screenshots (Chromium, the TEXT widget's first selected section, at rest):
+`docs/handoffs/img/2026-12-14-selected-section-before-chromium.png` (`master`)
+and `docs/handoffs/img/2026-12-14-selected-section-after-chromium.png` (this
+branch) — the "Set up AI" link goes from a pale grey to slate-600; nothing
+else on the section moves. Items A and B change behaviour, not looks: a
+"Leave site?" / "Unsaved changes" question where a starter used to leave
+silently, and nothing happening on Ctrl+S in Preview.
