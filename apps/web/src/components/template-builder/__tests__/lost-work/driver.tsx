@@ -26,7 +26,7 @@ import TemplateBuilderV2Page from '@/app/[schoolId]/templates/builder/[id]/page'
 import { AppDialogHost } from '@/components/ui/app-dialog';
 import { useBuilderStore } from '../../useBuilderStore';
 import { writeSessionDraft, clearSessionDraft, DRAFT_MAX_AGE_MS } from '../../draft-sessions';
-import { PretendServer, ApiError, designKey, stableJson, type Design, type Rules, type WriteRecord, type ZoneRow } from './pretend-server';
+import { PretendServer, ApiError, designKey, versionKey, stableJson, type Design, type Rules, type WriteRecord, type ZoneRow } from './pretend-server';
 import { PretendStorage, installPretendStorage, type StorageMode } from './pretend-storage';
 
 declare global {
@@ -154,6 +154,9 @@ export type Action =
   | { t: 'offerDiscard'; r: number }
   | { t: 'saveAsCopy'; answers: Answer[] }
   | { t: 'closeReopen'; r: number }
+  | { t: 'keptList'; from: 'bar' | 'history'; op: 'restore' | 'discard' | 'close'; r: number; answers: Answer[] }
+  | { t: 'backupSave' }
+  | { t: 'backupSaveAs'; answers: Answer[] }
   | { t: 'earlierDrafts'; n: number }
   | { t: 'wait'; ms: number }
   | { t: 'netFault'; kind: NetFault; target: NetTarget }
@@ -185,6 +188,9 @@ export function describeAction(a: Action): string {
     case 'offerDiscard': return `recovery bar → Discard the offer at ${pct(a.r)}`;
     case 'saveAsCopy': return `Save as copy → answers ${a.answers.join(', ')}`;
     case 'closeReopen': return `close the tab, open ${a.r < 0.6 ? 'the same design' : `the design at ${pct(a.r)} of the server's list`}`;
+    case 'keptList': return `${a.from === 'bar' ? 'recovery bar → "Show everything kept on this device"' : 'History → "Kept on this device"'} → ${a.op === 'close' ? 'close the list' : `${a.op === 'restore' ? 'Restore' : 'Discard'} the row at ${pct(a.r)}`} → answers ${a.answers.join(', ')}`;
+    case 'backupSave': return '"not being backed up" notice → Save';
+    case 'backupSaveAs': return `"not being backed up" notice → Save as copy → answers ${a.answers.join(', ')}`;
     case 'earlierDrafts': return `earlier sessions on this device left ${a.n} unsaved draft${a.n === 1 ? '' : 's'} of the open design; the operator opens it again`;
     case 'wait': return a.ms >= DAY ? `wait ${Math.round(a.ms / DAY)} days` : a.ms >= MINUTE ? `wait ${Math.round(a.ms / MINUTE)} min` : `wait ${a.ms / 1000} s`;
     case 'netFault': return `fault: the next ${a.target} request ${a.kind === 'fail' ? 'fails before it reaches the server' : a.kind === 'lost' ? 'reaches the server and its answer is lost' : 'is answered 503'}`;
@@ -221,6 +227,10 @@ export interface Visible {
   versions: number;
   tab2Open: boolean;
   storageOk: boolean;
+  /** "Kept on this device" is reachable: the recovery bar shows (its "Show
+   *  everything") — History's entry is always there for a saved design. */
+  keptBar: boolean;
+  backupNotice: boolean;
 }
 
 export function nextAction(rand: () => number, v: Visible): Action {
@@ -246,6 +256,12 @@ export function nextAction(rand: () => number, v: Visible): Action {
       const k = rand(); const g = rand();
       return { t: 'netFault', kind: k < 0.34 ? 'fail' : k < 0.67 ? 'lost' : '503', target: g < 0.5 ? 'document' : g < 0.7 ? 'restore' : g < 0.85 ? 'create' : 'any-write' };
     }],
+    [v.keptBar ? 4 : 1.5, () => {
+      const x = rand(); const o = rand();
+      return { t: 'keptList', from: v.keptBar && x < 0.6 ? 'bar' : 'history', op: o < 0.45 ? 'restore' : o < 0.85 ? 'discard' : 'close', r: rand(), answers: answers() };
+    }],
+    [v.backupNotice ? 4 : 0, () => ({ t: 'backupSave' })],
+    [v.backupNotice ? 3 : 0, () => ({ t: 'backupSaveAs', answers: ['confirm', ...answers()] })],
     [v.storageOk ? 3 : 4, () => {
       if (!v.storageOk && rand() < 0.75) return { t: 'storage', mode: { kind: 'ok' } };
       const k = rand();
@@ -359,6 +375,14 @@ class World {
   notes: string[] = [];
   /** A network fault fired in this step. */
   faultFired = false;
+  /** The operator answered "… and lose my changes" in this step. */
+  loseAnswered = false;
+  /** Copy revisions the operator answered "Replace that copy with my work" about. */
+  replaceConsent = new Set<string>();
+  /** Revisions the editor's OWN writes produced whose answers were lost. */
+  ownLost = new Set<string>();
+  /** A version restore landed while recovery offers were on screen. */
+  restoredOverOffers = false;
 
   constructor(rules: Rules) {
     this.server = new PretendServer(rules, () => Date.now());
@@ -406,7 +430,14 @@ class World {
     if (fault?.kind === 'fail') { this.notes.push(`${kind} request failed before reaching the server`); throw new TypeError('Failed to fetch'); }
     if (fault?.kind === '503') { this.notes.push(`${kind} request answered 503`); throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'Service unavailable'); }
     const out = fn();
-    if (fault?.kind === 'lost') { this.notes.push(`${kind} request reached the server; its answer was lost`); throw new TypeError('Failed to fetch'); }
+    if (fault?.kind === 'lost') {
+      this.notes.push(`${kind} request reached the server; its answer was lost`);
+      // The revision the editor's own write produced, never given to it.
+      const made = out as { id?: unknown; updatedAt?: unknown } | null;
+      const id = typeof made?.id === 'string' ? made.id : templateId;
+      if (id && typeof made?.updatedAt === 'string') this.ownLost.add(`${id}@${made.updatedAt}`);
+      throw new TypeError('Failed to fetch');
+    }
     const rev = (out as { updatedAt?: unknown; id?: unknown } | null);
     if (rev && typeof rev.updatedAt === 'string') {
       const id = typeof rev.id === 'string' ? rev.id : templateId;
@@ -470,6 +501,8 @@ function canvas(): { templateId: string; fp: string; body: string; dirty: boolea
 /** React's own key for a rendered row (the offer's storage key, the version's id). */
 function reactKey(el: Element | null): string | null {
   if (!el) return null;
+  const own = el.getAttribute('data-draft-key');
+  if (own) return own;
   const prop = Object.keys(el).find((k) => k.startsWith('__reactFiber$'));
   const fiber = prop ? (el as unknown as Record<string, { key?: string | null } | undefined>)[prop] : null;
   return fiber?.key ?? null;
@@ -498,8 +531,26 @@ function conflictBar(): HTMLElement | null {
 function errorBar(): HTMLElement | null {
   return document.querySelector('[data-testid="save-error-bar"]');
 }
+/** The toolbar's Save (other "Save" buttons exist: the backup notice's). */
 function saveButton(): HTMLButtonElement | null {
-  return (Array.from(document.querySelectorAll('button')) as HTMLButtonElement[]).find((b) => (b.textContent || '').trim() === 'Save') ?? null;
+  return (Array.from(document.querySelectorAll('button[title="Save (Ctrl+S)"], button[title="No changes to save"]')) as HTMLButtonElement[])
+    .find((b) => (b.textContent || '').trim() === 'Save') ?? null;
+}
+function keptDialog(): HTMLElement | null {
+  return document.querySelector('[aria-labelledby="kept-on-device-title"]');
+}
+/** A count the editor SHOWS of what this device keeps: the recovery bar's
+ *  "Show everything kept on this device (n)" or, while History is open, its
+ *  "Kept on this device (n)". */
+function visibleKeptCount(): number | null {
+  const bar = document.querySelector('[data-testid="draft-recovery-bar"]');
+  const panel = historyPanel();
+  for (const root of [bar, panel]) {
+    if (!root) continue;
+    const m = /(?:Show everything kept on this device|Kept on this device) \((\d+)\)/.exec(root.textContent || '');
+    if (m) return Number(m[1]);
+  }
+  return null;
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -592,11 +643,14 @@ export async function run(opts: RunOptions): Promise<Verdict> {
         versions: world.server.listVersions(world.routeId).length,
         tab2Open: !!world.tab2,
         storageOk: world.storage.mode.kind === 'ok',
+        keptBar: !!document.querySelector('[data-testid="draft-recovery-bar"]'),
+        backupNotice: !!document.querySelector('[data-testid="backup-failed-notice"]'),
       };
       const action = opts.actions ? opts.actions[index] : nextAction(rand, visible);
       world.currentAction = action;
       world.notes = [];
       world.faultFired = false;
+      world.loseAnswered = false;
       world.overwriteThisStep = false;
       world.handledKeys = new Set();
       world.restoreTargets = new Set();
@@ -623,6 +677,7 @@ export async function run(opts: RunOptions): Promise<Verdict> {
 
       const writes = world.server.writes.slice(lastWrite);
       lastWrite = world.server.writes.length;
+      if (visible.keptBar && writes.some((w) => w.actor === 'editor' && w.op === 'restore')) world.restoredOverOffers = true;
       for (const w of writes) if (w.actor === 'editor') world.notes.push(`server: ${w.op} ${w.templateId}${w.op === 'save' && w.newRev === null ? ' (no change)' : ''}${w.restoredVersionId ? ` ${w.restoredVersionId}` : ''}`);
       const st = useBuilderStore.getState();
       world.notes.push(`editor on ${st.templateId}, ${st.isDirty ? 'unsaved' : 'clean'}`);
@@ -668,7 +723,18 @@ async function answerDialogs(world: World, answers: Answer[]): Promise<void> {
     if (want === 'alternate') btn = d.querySelector('[data-testid="app-dialog-alternate"]') as HTMLButtonElement | null ?? undefined;
     if (!btn && want !== 'cancel') btn = footer[footer.length - 1];
     if (!btn) btn = footer[0];
-    world.notes.push(`dialog “${title}” → “${(btn.textContent || '').trim()}”`);
+    const label = (btn.textContent || '').trim();
+    world.notes.push(`dialog “${title}” → “${label}”`);
+    // An answer that says, in so many words, that the changes will be lost.
+    if (/lose my/i.test(label)) world.loseAnswered = true;
+    // The copy question's "Replace that copy with my work" is the operator's
+    // own answer that the copy should be written over (D).
+    if (/^Replace that copy with my work$/.test(label)) {
+      world.overwriteThisStep = true;
+      // The product carries this answer to the retries of the same copy, on
+      // the revision the question was asked about: so does D.
+      for (const id of world.server.ids()) if (id.startsWith('copy')) world.replaceConsent.add(`${id}@${world.server.currentRev(id)}`);
+    }
     await clickEl(btn);
   }
 }
@@ -693,6 +759,7 @@ async function closeAndOpen(world: World, mounted: RenderResult | null, tree: ()
   between();
   world.routeId = id;
   world.shownNow = new Set();
+  world.restoredOverOffers = false;
   world.notes.push(`opened ${id}`);
   return render(tree());
 }
@@ -774,6 +841,50 @@ async function play(world: World, a: Action, mounted: RenderResult | null, tree:
       if (!bar) { world.notes.push('no save-error bar'); return mounted; }
       await clickEl(byText(bar, 'button', /^Try again$/));
       await answerDialogs(world, a.answers);
+      return mounted;
+    }
+    case 'keptList': {
+      if (!keptDialog()) {
+        if (a.from === 'bar') {
+          const bar = document.querySelector('[data-testid="draft-recovery-bar"]');
+          if (!bar || !(await clickEl(byText(bar, 'button', /^Show everything kept on this device/)))) { world.notes.push('no recovery bar'); return mounted; }
+        } else {
+          if (!historyPanel() && !(await clickEl(document.querySelector('button[title^="Version history"]')))) { world.notes.push('no History button'); return mounted; }
+          await settle();
+          const panel = historyPanel();
+          if (!panel || !(await clickEl(byText(panel, 'button', /^Kept on this device/)))) { world.notes.push('History has no "Kept on this device"'); return mounted; }
+        }
+        await settle();
+      }
+      const dialog = keptDialog();
+      if (!dialog) { world.notes.push('the list did not open'); return mounted; }
+      const rows = Array.from(dialog.querySelectorAll('[data-testid="kept-item"]')) as HTMLElement[];
+      world.notes.push(`the list shows ${rows.length} row(s)`);
+      if (a.op === 'close') {
+        await clickEl(dialog.querySelector('button[aria-label="Close"]'));
+        return mounted;
+      }
+      const withButtons = rows.filter((r) => r.querySelector('button'));
+      if (withButtons.length === 0) {
+        world.notes.push('no row has buttons');
+        await clickEl(dialog.querySelector('button[aria-label="Close"]'));
+        return mounted;
+      }
+      const row = withButtons[pickIndex(a.r, withButtons.length)];
+      const k = reactKey(row);
+      if (k) { world.handledKeys.add(k); world.handledEver.add(k); }
+      world.notes.push(`${a.op} row ${rows.indexOf(row) + 1}`);
+      await clickEl(byText(row, 'button', a.op === 'restore' ? /^Restore$/ : /^Discard$/));
+      await answerDialogs(world, a.answers);
+      if (keptDialog()) await clickEl(keptDialog()!.querySelector('button[aria-label="Close"]'));
+      return mounted;
+    }
+    case 'backupSave':
+    case 'backupSaveAs': {
+      const notice = document.querySelector('[data-testid="backup-failed-notice"]');
+      if (!notice) { world.notes.push('no backup notice'); return mounted; }
+      await clickEl(byText(notice, 'button', a.t === 'backupSave' ? /^Save$/ : /^Save as copy$/));
+      if (a.t === 'backupSaveAs') await answerDialogs(world, a.answers);
       return mounted;
     }
     case 'dismissError': {
@@ -935,7 +1046,8 @@ function check(world: World, before: Before, writes: WriteRecord[], action: Acti
     // cannot keep work through a closed tab; the leave-page warning it showed
     // is the operator's answer that the changes may be lost.
     const leftAfterWarning = (action.t === 'closeReopen' || action.t === 'earlierDrafts') && world.leaveWarned && !before.storageOk;
-    if (!where && !leftAfterWarning) {
+    // The operator's own answer said, in so many words, that the changes go.
+    if (!where && !leftAfterWarning && !world.loseAnswered) {
       out.push({ check: 'A', message: `the unsaved work on ${t} was replaced (${describeAction(action)}) and is now nowhere: not the server's design, not a listed version, not a stored copy`, tags: [...tagsBase, `action:${action.t}`, ...(writes.some((w) => w.actor === 'editor' && w.op === 'restore') ? ['restore'] : [])] });
     }
   }
@@ -953,6 +1065,8 @@ function check(world: World, before: Before, writes: WriteRecord[], action: Acti
       // removed once what it held is held elsewhere.
       if (now2) continue;
       if (tab2Own && action.t === 'tab2Save') continue; // that tab saved its newest work
+      // The operator said, in so many words, to lose the changes it held.
+      if (ownAutosave && world.loseAnswered) continue;
       if (heldOnServer(world, d.templateId, d.fp, d.body)) continue;
       // Its session's newest work (the canvas it mirrored, which may be ahead
       // of the last flush) is held: a save of that session clears its draft.
@@ -971,8 +1085,22 @@ function check(world: World, before: Before, writes: WriteRecord[], action: Acti
   // C. History is spent only on real saves.
   for (const w of writes) {
     if (w.actor === 'editor' && w.op === 'save' && w.sameAsLive && (w.newRev !== null || stableJson(w.versionsAfter) !== stableJson(w.versionsBefore))) {
-      out.push({ check: 'C', message: `a save that changed nothing (${describeAction(action)}) ${w.versionsAfter.length !== w.versionsBefore.length || w.versionsAfter[0] !== w.versionsBefore[0] ? 'appended a version' : 'advanced the revision'} on ${w.templateId}`, tags: ['noop-save', `action:${action.t}`] });
+      const appended = stableJson(w.versionsAfter) !== stableJson(w.versionsBefore);
+      // A first version of a design that had none displaces nothing: it is the
+      // same decision as the revision (the API writes every accepted save).
+      const first = appended && w.versionsBefore.length === 0;
+      // The new version repeats one History already lists (the design was
+      // restored from it, then saved back unchanged).
+      const listedNow = world.server.versions(w.templateId);
+      const newest = listedNow[0];
+      const duplicate = appended && !first && !!newest && listedNow.slice(1).some((v) => versionKey(v.design) === versionKey(newest.design));
+      out.push({ check: 'C', message: `a save that changed nothing (${describeAction(action)}) ${appended ? (first ? 'wrote the first version of a design that had none' : 'appended a version') : 'advanced the revision'} on ${w.templateId}`, tags: [appended && !first ? 'noop-save-version' : 'noop-save-rev', ...(duplicate ? ['duplicates-listed'] : []), `action:${action.t}`] });
     }
+  }
+  // A Save or Ctrl+S with nothing unsaved sends nothing at all.
+  if ((action.t === 'ctrlS' || action.t === 'saveButton') && !before.canvas.dirty && !before.dialogOrBar) {
+    const sent = writes.filter((w) => w.actor === 'editor');
+    if (sent.length) out.push({ check: 'C', message: `${describeAction(action)} with nothing unsaved sent ${sent.length} write(s)`, tags: ['clean-save-sent', `action:${action.t}`] });
   }
   for (const [id, list] of before.versions) {
     if (!world.server.has(id)) continue; // a deleted design takes its history with it
@@ -1002,6 +1130,12 @@ function check(world: World, before: Before, writes: WriteRecord[], action: Acti
     if (w.actor !== 'editor' || w.prevRev === null || w.newRev === null && w.op !== 'delete') continue;
     if (world.knownOf(w.templateId).has(w.prevRev)) continue;
     if (world.overwriteThisStep) continue;
+    // Exception: the revision is the editor's OWN earlier write whose answer
+    // was lost (it cannot have been given; nobody else's work is under it).
+    if (world.ownLost.has(`${w.templateId}@${w.prevRev}`)) continue;
+    // Exception: the operator already answered "Replace that copy with my
+    // work" about exactly this revision (an earlier step; the write failed then).
+    if (world.replaceConsent.has(`${w.templateId}@${w.prevRev}`)) continue;
     out.push({ check: 'D', message: `the editor's ${w.op} replaced ${w.templateId} at a revision it was never given (${w.prevRev}) without asking (${describeAction(action)})`, tags: [`action:${action.t}`, `op:${w.op}`] });
   }
 
@@ -1044,14 +1178,22 @@ function check(world: World, before: Before, writes: WriteRecord[], action: Acti
       if (d.kind !== 'replaced' && world.passedBySave.has(d.key)) return false;
       return true;
     });
-    if (hidden.length > moreDraftsCount()) {
+    // "Kept on this device": a stored draft is reachable when the editor SHOWS
+    // that something is kept — the recovery bar's count, or History's entry
+    // while History is open — and that count covers every entry of the
+    // design; or while the list itself is open and lists it.
+    const listed = keptDialog() ? new Set(Array.from(keptDialog()!.querySelectorAll('[data-testid="kept-item"]')).map((r) => r.getAttribute('data-draft-key'))) : null;
+    const stored = draftsAfter.filter((d) => d.templateId === after.templateId).length;
+    const shownCount = visibleKeptCount();
+    const reachable = (d: StoredDraftView) => (listed ? listed.has(d.key) : shownCount !== null && shownCount >= stored);
+    if (hidden.filter((d) => !reachable(d)).length > moreDraftsCount()) {
       // Passed over by a save while it was NOT on screen (it was beyond the
       // three rows the bar shows, or never offered in this open).
       const never = hidden.filter((d) => d.passedOverAt && !world.passedBySave.has(d.key));
       out.push({
         check: 'F',
         message: `${hidden.length} stored cop${hidden.length === 1 ? 'y' : 'ies'} of ${after.templateId} ${hidden.length === 1 ? 'is' : 'are'} neither on screen nor in the editor's list (the bar counts ${moreDraftsCount()} more)${never.length ? `; ${never.length} marked passed over by a save while not on screen` : ''}: ${hidden.map((d) => `${d.kind} ${d.key.slice(PREFIX.length)}${d.passedOverAt ? ' (passed over)' : ''}${world.shownEver.has(d.key) ? ' (shown in an earlier open or step)' : ' (never shown)'}`).join(', ')}`,
-        tags: [...(never.length ? ['never-shown-passed-over'] : []), ...[...new Set(hidden.map((d) => world.leftBarBy.get(d.key)).filter(Boolean))].map((x) => `left-bar-on:${x}`), `action:${action.t}`],
+        tags: [...(never.length ? ['never-shown-passed-over'] : []), ...(hidden.some((d) => d.kind === 'replaced' && !world.shownEver.has(d.key)) ? ['kept-never-offered'] : []), ...(world.restoredOverOffers ? ['after-restore-over-offers'] : []), ...[...new Set(hidden.map((d) => world.leftBarBy.get(d.key)).filter(Boolean))].map((x) => `left-bar-on:${x}`), `action:${action.t}`],
       });
     }
   }
@@ -1113,33 +1255,49 @@ export function actionsOf(v: Verdict): Action[] {
 // known-defects.ts). Anything else is a new finding.
 // ─────────────────────────────────────────────────────────────────────────
 
-export const DEFECT_NAMES: Record<number, string> = {
-  1: 'save-then-restore of the oldest version: the save displaces the version being restored',
-  2: 'a save that changes nothing still spends a version (Ctrl+S on a clean design, or a save back to the same state)',
-  3: '"Restore and keep a copy" when the browser refuses the write: the restore goes ahead and nothing was kept',
-  4: '"Try again" on a failed "Save as copy" overwrites what someone saved into the copy meanwhile, unasked',
-  5: 'a save marks every recovery draft passed over, including one never shown, which is then never offered',
-  6: 'a failed draft write evicts another stored recovery copy (and the write still fails)',
+export const DEFECT_NAMES: Record<string, string> = {
+  '1': 'save-then-restore of the oldest version: the save displaces the version being restored',
+  '2': 'a save that changes nothing still spends a version, or a clean Save / Ctrl+S sends a write',
+  '3': '"Restore and keep a copy" when the browser refuses the write: the restore goes ahead and nothing was kept',
+  '4': '"Try again" on a failed "Save as copy" overwrites what someone saved into the copy meanwhile, unasked',
+  '5': 'a save marks every recovery draft passed over, including one never shown, which is then never offered',
+  '6': 'a failed draft write evicts another stored recovery copy (and the write still fails)',
+  N1: 'restoring a recovery offer over newer unsaved work keeps that work only in Undo',
+  N2: 'a version restore takes unsaved-work offers off the screen with nothing left that says they are kept',
+  N3: '"Reload theirs" goes ahead when the browser refuses the kept copy',
+  N4: 'a restore\'s own safety copy displaces the version being restored',
+  N5: 'unsaved work in a tab left open past 14 days is pruned on the next open',
+  N6: 'more than six unanswered drafts of one design: the next open deletes the oldest by count',
+  N8: 'a restore that did not complete (refused, or its answer lost) leaves the copy it kept stored but never offered',
+  N7: 'after a version restore, saving the restored design unchanged writes a second copy of that version into History',
+  'C-rev': 'an accepted save of an unchanged design advances the revision, and writes the first version of a design that had none (the API writes every accepted save)',
 };
 
-/** The class of one failure: 1–6, or a description of a new finding. */
-export function classifyFailure(f: Failure): number | string {
+/** The class of one failure: '1'–'6', 'N1'–'N6', 'C-rev', or 'new: …'. */
+export function classifyFailure(f: Failure): string {
   const tag = (t: string) => f.tags.includes(t);
   const action = (f.tags.find((t) => t.startsWith('action:')) || '').slice(7);
-  if (f.check === 'C' && tag('restore-target-displaced') && tag('by-save') && action === 'historyRestore') return 1;
-  if (f.check === 'C' && (tag('noop-save') || tag('displaced-by-repeats'))) return 2;
-  // The restore with a kept copy, chosen in the "unsaved changes" dialog or
-  // retried from the conflict bar's Overwrite (the same restore, confirmed).
-  if (f.check === 'A' && tag('storage-refused') && (action === 'historyRestore' || (action === 'conflictOverwrite' && tag('restore')))) return 3;
-  if (f.check === 'D' && (action === 'retry' || action === 'saveAsCopy')) return 4;
-  if (f.check === 'F' && tag('never-shown-passed-over')) return 5;
-  if (f.check === 'B' && (tag('removed-by:evictOldest') || tag('removed-by:evictOldestDraft'))) return 6;
-  return `${f.check} on ${action}${f.tags.filter((t) => !t.startsWith('action:')).length ? ` [${f.tags.filter((t) => !t.startsWith('action:')).join(', ')}]` : ''}`;
+  if (f.check === 'C' && tag('restore-target-displaced') && tag('by-save') && action === 'historyRestore') return '1';
+  if (f.check === 'C' && tag('restore-target-displaced')) return 'N4';
+  if (f.check === 'C' && tag('duplicates-listed')) return 'N7';
+  if (f.check === 'C' && (tag('noop-save-version') || tag('displaced-by-repeats') || tag('clean-save-sent'))) return '2';
+  if (f.check === 'C' && tag('noop-save-rev')) return 'C-rev';
+  if (f.check === 'A' && tag('storage-refused') && (action === 'historyRestore' || (action === 'conflictOverwrite' && tag('restore')))) return '3';
+  if (f.check === 'A' && tag('storage-refused') && action === 'conflictReload') return 'N3';
+  if (f.check === 'A' && action === 'offerRestore') return 'N1';
+  if (f.check === 'A' && (action === 'closeReopen' || action === 'earlierDrafts') && !tag('storage-refused')) return 'N5';
+  if (f.check === 'D' && (action === 'retry' || action === 'saveAsCopy')) return '4';
+  if (f.check === 'F' && tag('never-shown-passed-over')) return '5';
+  if (f.check === 'F' && tag('kept-never-offered') && !tag('after-restore-over-offers')) return 'N8';
+  if (f.check === 'F' && (tag('after-restore-over-offers') || f.tags.some((t) => t === 'left-bar-on:historyRestore' || t === 'left-bar-on:conflictOverwrite'))) return 'N2';
+  if (f.check === 'B' && (tag('removed-by:evictOldest') || tag('removed-by:evictOldestDraft'))) return '6';
+  if (f.check === 'B' && tag('removed-by:pruneDrafts')) return 'N6';
+  return `new: ${f.check} on ${action}${f.tags.filter((t) => !t.startsWith('action:')).length ? ` [${f.tags.filter((t) => !t.startsWith('action:')).join(', ')}]` : ''}`;
 }
 
 /** Every class a verdict's failures fall in (empty when it passed). */
-export function classify(v: Verdict): Array<number | string> {
-  const out: Array<number | string> = [];
+export function classify(v: Verdict): string[] {
+  const out: string[] = [];
   for (const f of v.failures) { const c = classifyFailure(f); if (!out.includes(c)) out.push(c); }
   return out;
 }

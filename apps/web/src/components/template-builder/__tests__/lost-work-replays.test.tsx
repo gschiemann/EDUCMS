@@ -1,17 +1,19 @@
 /**
  * Fixed replays beside the random lost-work hunt (lost-work-hunt.test.tsx):
- * the six owner-reported ways to lose work, each as the short sequence the
- * hunt's reducer found, played through the same driver and checks; and
- * controls — sequences that keep work safe on this base, one per check A–F,
- * each of which fails when the product line named beside it is removed (the
- * proof that the check can fail; runs are in the handoff).
+ * the six owner-reported ways to lose work and the classes the hunt found
+ * after them (N1–N7, C-rev), each in an operator's steps, played through the
+ * same driver and checks; the new recovery controls exercised through the
+ * screen; and controls — sequences that keep work safe, one per check, each of
+ * which fails when the product line named beside it is removed (the proof
+ * that the check can fail; runs are in the handoff).
  *
- * A replay whose defect is listed in lost-work/known-defects.ts is EXPECTED to
- * fail with that defect until the fix lands and the line is deleted.
+ * A replay listed in lost-work/known-defects.ts is EXPECTED to fail with its
+ * class until the fix lands and the line is deleted; every other replay must
+ * pass.
  */
 import { existsSync, readFileSync } from 'fs';
 import { dirname, join, resolve } from 'path';
-import { run, report, classify, DEFECT_NAMES, type Action } from './lost-work/driver';
+import { run, report, classify, DEFECT_NAMES, DAY, type Action } from './lost-work/driver';
 import { SERVER_RULES, knownForReplay } from './lost-work/known-defects';
 
 beforeAll(() => {
@@ -50,6 +52,27 @@ const REPLAYS: Record<string, Action[]> = {
   // Design A: unsaved edits kept by "Restore and keep a copy". Design B opened;
   // storage full; an edit, and the autosave fires.
   'defect 6': [edit(), { t: 'historyRestore', r: 0.5, answers: ['alternate'] }, close(0.99), { t: 'storage', mode: { kind: 'quota' } }, edit(), wait()],
+
+  // Found by the hunt (handoff, N1–N6), each in an operator's steps.
+  // Earlier sessions left two drafts; the operator edits, then restores an
+  // offer over that newer work ("Replace what you are working on?" → Restore).
+  'N1 restore an offer over newer work': [{ t: 'earlierDrafts', n: 2 }, edit(), { t: 'offerRestore', r: 0.1, answers: ['confirm'] }],
+  // A draft is offered after a reopen; the operator restores a version.
+  'N2 a version restore over a shown offer': [edit(), close(), { t: 'historyRestore', r: 0.3, answers: ['confirm'] }],
+  // Someone else saves; the operator's Save is refused (conflict bar); the
+  // browser stops storing anything; "Reload theirs" → "Keep editing".
+  'N3 Reload theirs with storage refusing': [edit(), { t: 'otherSaves', r: 0.1 }, { t: 'saveButton' }, { t: 'storage', mode: { kind: 'quota' } }, { t: 'conflictReload', answers: ['cancel'] }],
+  // Restore a middle version, then the oldest.
+  'N4 restore after a restore': [{ t: 'historyRestore', r: 0.5, answers: [] }, { t: 'historyRestore', r: 0.99, answers: [] }],
+  // Unsaved work, the tab left open 15 days, then closed and reopened.
+  'N5 a tab left open past 14 days': [edit(), wait(15 * DAY), close()],
+  // Five earlier drafts, the operator edits and opens again; one more earlier
+  // draft, opened again: seven unanswered drafts of one design.
+  // Edit, undo back to the saved state (still marked unsaved), Save.
+  'C-rev undo back, then Save': [edit(), { t: 'undo' }, { t: 'saveButton' }],
+  // Restore a version; edit; undo back to it; Save.
+  'N7 restore, edit, undo, Save': [{ t: 'historyRestore', r: 0.5, answers: [] }, edit(), { t: 'undo' }, { t: 'saveButton' }],
+  'N6 seven unanswered drafts': [edit(), { t: 'earlierDrafts', n: 5 }, { t: 'earlierDrafts', n: 1 }],
 };
 
 /** Sequences that keep work safe today; the named line's removal breaks each. */
@@ -57,19 +80,19 @@ const CONTROLS: Array<{ name: string; check: string; mutation: string; actions: 
   {
     name: 'A — "Restore and keep a copy" keeps the unsaved work on this device',
     check: 'A',
-    mutation: 'draft-sessions.ts put(): remove `storage.setItem(key, serialized);` (the first write)',
-    actions: [edit(), { t: 'historyRestore', r: 0.5, answers: ['alternate'] }],
+    mutation: 'BuilderShell.tsx handleRestoreVersion: remove the question asked when the kept copy cannot be written (`const answer = await askWhenCopyFails(tRecovery, \'restore\', copy.reason);` and the `if (answer !== \'alternate\') { … }` after it)',
+    actions: [edit(), { t: 'historyRestore', r: 0.5, answers: ['alternate'] }, edit(0.5), { t: 'storage', mode: { kind: 'quota' } }, { t: 'historyRestore', r: 0.5, answers: ['alternate', 'cancel'] }],
   },
   {
     name: 'B — the draft a closed tab left survives the next open',
     check: 'B',
-    mutation: 'draft-sessions.ts pruneDrafts(): remove the line `if (!draft || now - draft.savedAt > DRAFT_MAX_AGE_MS) {` and its closing brace',
+    mutation: 'draft-sessions.ts pruneDrafts(): remove the line `if (at === null || now - at > DRAFT_MAX_AGE_MS) {` and its closing brace',
     actions: [edit(), wait(), close(), wait()],
   },
   {
     name: 'C — clicking Save on a clean design writes nothing',
     check: 'C',
-    mutation: 'BuilderToolbar.tsx: remove `disabled={saveStatus === \'saving\' || !isDirty}` from the Save button',
+    mutation: 'BuilderToolbar.tsx: remove `disabled={saveStatus === \'saving\' || !isDirty}` from the Save button — since the fixes this no longer fails on its own (handleSave sends nothing when nothing is unsaved: the next control); both lines together do',
     actions: [edit(), { t: 'saveButton' }, { t: 'saveButton' }],
   },
   {
@@ -90,16 +113,69 @@ const CONTROLS: Array<{ name: string; check: string; mutation: string; actions: 
     mutation: 'BuilderShell.tsx handleRestoreVersion: remove the two lines `if (offer) setDraftOffers(…)` / `else setDraftOffers(…)`',
     actions: [edit(), { t: 'historyRestore', r: 0.5, answers: ['alternate'] }],
   },
+  {
+    name: 'C — a clean Ctrl+S sends nothing',
+    check: 'C',
+    mutation: 'BuilderShell.tsx handleSave: remove the early return `if (!saveHasWork(useBuilderStore.getState(), opts)) { … return; }`',
+    actions: [{ t: 'ctrlS' }, edit(), { t: 'saveButton' }, { t: 'ctrlS' }],
+  },
+  {
+    name: 'D — "Replace that copy with my work" is the operator\'s answer; "Keep editing" writes nothing',
+    check: 'D',
+    mutation: 'BuilderShell.tsx handleSaveAs: remove `if (verdict.kind === \'changed\') throw new CopyChangedElsewhere(…)` (the retry\'s check of the copy before it writes)',
+    actions: [edit(), { t: 'netFault', kind: '503', target: 'document' }, { t: 'saveAsCopy', answers: ['confirm'] }, { t: 'otherSaves', r: 0.6 }, { t: 'retry', answers: ['cancel'] }, { t: 'retry', answers: ['alternate'] }],
+  },
+  {
+    name: 'F — the changes a recovery restore replaced are offered at once',
+    check: 'F',
+    mutation: 'BuilderShell.tsx handleRestoreDraft: remove `...(keptOffer ? [keptOffer] : []),` from the `setDraftOffers` after the restore',
+    actions: [{ t: 'earlierDrafts', n: 1 }, edit(), { t: 'offerRestore', r: 0.1, answers: ['confirm'] }],
+  },
 ];
 
-describe(`six owner-reported defects, replayed (rules ${SERVER_RULES})`, () => {
+/**
+ * The new controls, exercised through the screen (each must keep every
+ * promise). "Could not keep a copy" in three of its four cases with each
+ * answer — the fourth ("late": edits made while the restore request is out)
+ * needs an edit between a request and its answer, which the driver's atomic
+ * steps cannot place (handoff, "Not modelled").
+ */
+const quota: Action = { t: 'storage', mode: { kind: 'quota' } };
+const EXERCISES: Record<string, Action[]> = {
+  ...Object.fromEntries((['confirm', 'alternate', 'cancel'] as const).flatMap((ans) => [
+    [`could not keep a copy (restore) → ${ans}`, [edit(), quota, { t: 'historyRestore', r: 0.5, answers: ['alternate', ans, 'confirm'] }]],
+    [`could not keep a copy (reload) → ${ans}`, [edit(), { t: 'otherSaves', r: 0.1 }, { t: 'saveButton' }, quota, { t: 'conflictReload', answers: [ans, 'confirm'] }]],
+    [`could not keep a copy (draft) → ${ans}`, [{ t: 'earlierDrafts', n: 1 }, edit(), quota, { t: 'offerRestore', r: 0.1, answers: ['confirm', ans, 'confirm'] }]],
+  ])),
+  'backup notice → Save': [quota, edit(), wait(), { t: 'backupSave' }],
+  'backup notice → Save as copy': [quota, edit(), wait(), { t: 'backupSaveAs', answers: ['confirm'] }],
+  'Kept on this device (from the bar) → Discard a never-shown row → Delete them': [{ t: 'earlierDrafts', n: 5 }, { t: 'keptList', from: 'bar', op: 'discard', r: 0.99, answers: ['confirm'] }],
+  'Kept on this device (from the bar) → Discard a never-shown row → Keep editing': [{ t: 'earlierDrafts', n: 5 }, { t: 'keptList', from: 'bar', op: 'discard', r: 0.99, answers: ['cancel'] }],
+  'Kept on this device (from History) → Restore a row over unsaved work': [{ t: 'earlierDrafts', n: 2 }, edit(), { t: 'keptList', from: 'history', op: 'restore', r: 0.5, answers: ['confirm'] }],
+  'copy changed elsewhere → Save my work as a separate copy': [edit(), { t: 'netFault', kind: '503', target: 'document' }, { t: 'saveAsCopy', answers: ['confirm'] }, { t: 'otherSaves', r: 0.6 }, { t: 'retry', answers: ['confirm', 'confirm'] }],
+  'copy changed elsewhere → Replace that copy with my work': [edit(), { t: 'netFault', kind: '503', target: 'document' }, { t: 'saveAsCopy', answers: ['confirm'] }, { t: 'otherSaves', r: 0.6 }, { t: 'retry', answers: ['alternate'] }],
+  'copy changed elsewhere → Keep editing': [edit(), { t: 'netFault', kind: '503', target: 'document' }, { t: 'saveAsCopy', answers: ['confirm'] }, { t: 'otherSaves', r: 0.6 }, { t: 'retry', answers: ['cancel'] }],
+  'Save, then restore the oldest': [edit(), { t: 'historyRestore', r: 0.99, answers: ['confirm'] }],
+  'a clean Ctrl+S': [{ t: 'ctrlS' }],
+};
+
+describe('the new controls, exercised', () => {
+  it.each(Object.keys(EXERCISES))('%s', async (name) => {
+    const v = await run({ rules: SERVER_RULES, actions: EXERCISES[name] });
+    // LOST_WORK_PRINT=1 shows each run's steps and what the screen did.
+    if (process.env.LOST_WORK_PRINT) process.stdout.write(`${report(v, name)}\n\n`);
+    if (v.failures.length) throw new Error(report(v, name));
+  });
+});
+
+describe(`owner-reported defects and what the hunt found, replayed (rules ${SERVER_RULES})`, () => {
   it.each(Object.keys(REPLAYS))('%s', async (name) => {
     const v = await run({ rules: SERVER_RULES, actions: REPLAYS[name] });
     const known = knownForReplay(name);
     const c = classify(v);
     if (known) {
-      if (!(c.length === 1 && c[0] === known.defect)) {
-        throw new Error(`replay "${name}" is listed as defect ${known.defect} (${DEFECT_NAMES[known.defect]}) but ${v.failures.length ? `failed as ${c.join(' + ')}` : 'passed — if it is fixed, delete its line in known-defects.ts'}\n\n${report(v, name)}`);
+      if (!(c.length === 1 && c[0] === known.id)) {
+        throw new Error(`replay "${name}" is listed as ${known.id} (${DEFECT_NAMES[known.id]}) but ${v.failures.length ? `failed as ${c.join(' + ')}` : 'passed — if it is fixed, delete its line in known-defects.ts'}\n\n${report(v, name)}`);
       }
       return;
     }

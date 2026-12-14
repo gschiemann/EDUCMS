@@ -148,14 +148,31 @@ describe('pretend server — rules "agreed" (what the fixes are building)', () =
     expect(after).toHaveLength(MAX_VERSIONS);
   });
 
-  it('a save whose design equals the live design changes neither the versions nor the revision', () => {
+  it('a save whose design equals the newest version writes no version — but, as the API does, still advances the revision', () => {
     const s = fresh('agreed');
     tick(); s.saveDocument('me', 't1', body('same', s.currentRev('t1')));
     const r = s.currentRev('t1');
     const vs = s.versions('t1').map((v) => v.id);
     tick(); const out = s.saveDocument('me', 't1', body('same', r));
-    expect(out.updatedAt).toBe(r);
+    expect(out.updatedAt).not.toBe(r);
     expect(s.versions('t1').map((v) => v.id)).toEqual(vs);
+  });
+
+  it('versions compare zones as a set (order-free) and count the lock', () => {
+    const s = fresh('agreed');
+    const two = (locked: boolean, swap: boolean) => {
+      const zs = [
+        { name: 'A', widgetType: 'TEXT', x: 0, y: 0, width: 10, height: 10, defaultConfig: { text: 'a' }, locked },
+        { name: 'B', widgetType: 'TEXT', x: 20, y: 0, width: 10, height: 10, defaultConfig: { text: 'b' } },
+      ];
+      return { ...design('x'), zones: swap ? [zs[1], zs[0]] : zs };
+    };
+    tick(); s.saveDocument('me', 't1', { ...two(false, false), expectedUpdatedAt: s.currentRev('t1') });
+    const n = s.versions('t1').length;
+    tick(); s.saveDocument('me', 't1', { ...two(false, true), expectedUpdatedAt: s.currentRev('t1') });
+    expect(s.versions('t1')).toHaveLength(n);
+    tick(); s.saveDocument('me', 't1', { ...two(true, true), expectedUpdatedAt: s.currentRev('t1') });
+    expect(s.versions('t1')).toHaveLength(n + 1);
   });
 
   it('a save back to the newest version (after a restore) appends no version', () => {
@@ -168,13 +185,17 @@ describe('pretend server — rules "agreed" (what the fixes are building)', () =
     expect(s.versions('t1').map((v) => v.id)).toEqual(vs);
   });
 
-  it('a restore\'s own safety snapshot keeps today\'s rule (only the save\'s keepVersionId is agreed)', () => {
+  it('a restore writes its safety copy sparing the version it restores', () => {
     const s = fresh('agreed');
     for (let i = 0; i < 5; i++) { tick(); s.saveDocument('me', 't1', body(`s${i}`, s.currentRev('t1'))); }
-    tick(); s.restore('me', 't1', s.versions('t1')[2].id, s.currentRev('t1'));
-    const oldest = s.versions('t1')[4].id;
+    tick(); s.restore('me', 't1', s.versions('t1')[2].id, s.currentRev('t1')); // live now differs from the newest version
+    const before = s.versions('t1').map((v) => v.id);
+    const oldest = before[4];
     tick(); s.restore('me', 't1', oldest, s.currentRev('t1'));
-    expect(s.versions('t1').map((v) => v.id)).not.toContain(oldest);
+    const after = s.versions('t1').map((v) => v.id);
+    expect(after).toContain(oldest);
+    expect(after).not.toContain(before[3]);
+    expect(after).toHaveLength(5);
   });
 });
 

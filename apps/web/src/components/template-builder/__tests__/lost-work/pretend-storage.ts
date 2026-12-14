@@ -62,13 +62,13 @@ export class PretendStorage implements Storage {
   }
 
   /** Which product function removed each key (read from the call stack), for
-   *  the hunt's report: `evictOldest`, `pruneDrafts`, `clearSessionDraft`… */
+   *  the hunt's report: `evictOldest`, `removeDraftRubbish`, `pruneDrafts`, `clearSessionDraft`… */
   removedBy = new Map<string, string>();
 
   removeItem(key: string): void {
     if (this.map.has(key)) {
       const stack = new Error().stack || '';
-      const by = ['evictOldestDraft', 'evictOldest', 'pruneDrafts', 'clearSessionDraft', 'clearDraft', 'removeDraftByKey'].find((fn) => new RegExp(`\\b${fn}\\b`).test(stack));
+      const by = ['evictOldestDraft', 'evictOldest', 'removeDraftRubbish', 'pruneDrafts', 'clearSessionDraft', 'clearDraft', 'removeDraftByKey'].find((fn) => new RegExp(`\\b${fn}\\b`).test(stack));
       this.removedBy.set(key, by ?? 'unknown');
     }
     this.map.delete(key);

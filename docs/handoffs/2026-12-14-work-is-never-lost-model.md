@@ -1,5 +1,213 @@
 # 2026-12-14 — Work is never lost: a standing hunt
 
+## Update (later on 2026-12-14): the hunt against the fixed editor
+
+Second commit on the same branch. **Test code only** again: the four test files
+under `__tests__/lost-work*` and this handoff. No product code.
+
+### The workbench (scratch, never pushed)
+
+A scratch worktree of `origin/master` (`e5206fd`) with the three fix branches merged
+in this order: `origin/claude/recovery-copy-before-replace`,
+`origin/claude/copy-retry-keeps-newer-work`,
+`origin/claude/history-keeps-the-version-asked-for`. Two hands needed, resolved as the
+Lead did on the integration tree: the en/es/zh message files (both sets of
+`builderRecovery` keys kept) and `BuilderShell.tsx` (`handleSaveAsRef` declared twice
+and set by two effects: one of each kept). The test files were developed and run
+there, then copied to this branch. **This branch's own tree does not have the fixes:
+with rules `agreed` and the six out of the list, the hunt is red here by design. Run
+it on the integration tree.**
+
+Where my scratch base differs from the Lead's tree (the four review changes I do not have):
+
+| Lead's change | Effect on the hunt |
+|---|---|
+| a. drafts leave by count only when passed over | N6 is closed on the Lead's tree, open on mine. It stays in the list as "closed on the Lead's tree": its two seeds and its replay will report "listed but passed — delete the line" there. |
+| b. rows of another OPEN tab's drafts have no buttons | Not exercised: the driver's second tab does not speak `BroadcastChannel`. A row with no buttons counts as on screen for F; the driver notes "no button" if it lands on one. |
+| c. a widget adopted onto the auto-made Home page marks the design unsaved | Pages are not modelled. |
+| d. a "separate copy" is named "<name> (2)" | No effect: "the same work under another name" compares designs without their names. |
+
+### What changed in the hunt
+
+- **Rules `agreed` = the API as built** (`writeVersionRow`, `snapshotVersion`,
+  `restoreVersion`, `versionIdsToEvict`, `snapshotMatchesLiveState`): `keepVersionId`
+  on the design save; **no version when the design equals the newest version** (zones
+  compared as a set, the lock counts); the restore's safety copy written in the same
+  step and never displacing the version being restored. Read from the real code:
+  **an accepted save of an unchanged design still writes the design and advances the
+  revision** (`commitDesign` runs before the version check), so the pretend server
+  does that too. Not modelled: a restore refused because its safety copy cannot be
+  written (the pretend database never fails inside a transaction).
+- **`known-defects.ts`**: `SERVER_RULES = 'agreed'`; the six are gone; what still
+  fails is listed with one line saying why (below).
+- **New operator actions, through the real controls**: "Kept on this device" opened
+  from the recovery bar's "Show everything kept on this device (n)" and from History's
+  "Kept on this device (n)", Restore or Discard on any row (including the "Delete
+  changes you have not looked at?" confirm); the "not being backed up" notice's Save and
+  Save as copy. New answers recognised: the "could not be kept on this device" question
+  in its restore / reload / draft cases with all three answers, and the copy question
+  ("Save my work as a separate copy" / "Replace that copy with my work" / "Keep
+  editing"). The toolbar's Save is now found by its title (the notice has a Save too).
+- **A clean Save or Ctrl+S must send nothing** (C, new tag `clean-save-sent`).
+- **Answers that say "lose"** ("Restore anyway and lose my changes", "Load the saved
+  copy and lose my changes", "Show the restored version and lose my newest changes")
+  are the operator's word: A does not count the replaced work as lost after one, and B
+  lets that session's own draft go.
+- **"Replace that copy with my work"** counts as the operator's answer for D, like
+  Overwrite.
+- **D, new exception:** a write over a revision that the editor's OWN earlier write
+  produced, whose answer was lost, is not "someone's work overwritten unseen" (the fix
+  recognises its own last write field for field, and nobody else's work is under it).
+- **D, second new exception:** "Replace that copy with my work" is honoured for the
+  revision it was asked about in later steps too (a retry after the replace write itself
+  failed): the product carries that answer to the retries of the same copy.
+- **C:** a first version of a design that had none is the same decision as the
+  revision (class `C-rev`, below), not a defect-2 regression.
+- **The removing function is read from the call stack** for B: now also
+  `removeDraftRubbish` (the fix's age clean-up, allowed by age).
+
+### Check F — what I decided, and why
+
+A stored draft of the open design that is not an offer on screen counts as **not
+hidden** only when one of these is true at that moment:
+
+1. the "Kept on this device" list is open and lists it; or
+2. the editor **shows a count** of what this device keeps — the recovery bar's "Show
+   everything kept on this device (n)", or History's "Kept on this device (n)" while
+   History is open — and that count covers every entry this device holds for the
+   design.
+
+Why: a list behind a control is not a promise kept unless the screen says there is
+something in it. History's entry is always reachable, but it says nothing until the
+operator opens History for another reason; counting it while History is closed would
+make every stored draft "not hidden" for ever and F could never fail. The count must
+cover all entries, so a wrong count is a failure too. N2 is the test: after a version
+restore the bar is gone, History closes, and nothing on screen says a draft is kept —
+F fails, as it should.
+
+### Results on the scratch base (rules `agreed`)
+
+600-seed probe (40 steps; 20 486 steps): **409 pass, N2 120, C-rev 37, N6 23, N5 11.**
+**None of the six; no N1, N3 or N4.** The replays of all six pass, and so do the
+replays of N1, N3 and N4.
+
+| Class | Verdict | Shortest sequence (replay in `lost-work-replays.test.tsx`) |
+|---|---|---|
+| 1–6 | **closed** | the six replays pass; 0 of 600 seeds |
+| N1 restore an offer over newer work | **closed** | replay passes: the work replaced is kept first ("Changes you had before restoring other kept changes") |
+| N3 Reload theirs, storage refusing | **closed** | replay passes: "could not be kept on this device" is asked; "Keep editing" changes nothing |
+| N4 a restore's own safety copy displaces its version | **closed** | replay passes: the copy spares the version being restored |
+| N2 a restore takes offers off the screen | **open** (seeds 2, 3) | edit · close the tab and reopen (the draft is offered) · History → restore a version ⇒ F: the draft is stored, not passed over, and nothing on screen says so |
+| N5 a tab open past 14 days | **open** (seeds 18, 251) | edit · wait 15 days with the tab open · close and reopen ⇒ A: the draft is pruned by age on the open |
+| N6 seven unanswered drafts | **open here, closed on the Lead's tree** (seeds 69, 78) | edit · earlier sessions left 5 drafts, open · 1 more, open ⇒ B (`removed-by: pruneDrafts`) |
+| C-rev a save of an unchanged design | **decision for the Lead** (seeds 22, 25) | edit · Ctrl+Z (back to the saved state, still "unsaved") · Save ⇒ C: the revision advances (and a design with no version gets one) |
+| N8 (new) a kept copy never offered | **open, new** (soak only: 60-step seeds 1073, 1161, 1213, 1363) | "Restore and keep a copy" whose restore does not complete (refused as stale, or its answer lost) while this session's draft cannot be rewritten (storage limited): the kept copy stays stored and is never offered; after the next edit F fails. The work itself is still on the canvas — the hidden copy is the older state |
+| N7 (new) a restored version saved back unchanged | **open, new** (replay only) | History → restore version 3 · edit · Ctrl+Z · Save ⇒ C: History gets a second copy of version 3 and the oldest version goes |
+
+N7 was found by the hunt once N2 and N5 were patched in scratch (the probe below) —
+and is reachable directly, as the replay shows. `writeVersionRow` compares with the
+**newest** version only; after a restore the live design is an older one.
+
+**C-rev is a disagreement between check C and the real API**, not bent either way:
+C says a save that changes nothing changes neither History nor the revision; the API
+writes every accepted save (`commitDesign`) and only skips the version. The client no
+longer sends a save when nothing is unsaved, but Undo back to the saved state leaves
+the design marked unsaved, and that Save goes. Your call: (i) accept it — write it as
+an exception in C; (ii) client: after Undo/Redo lands exactly on the saved copy, mark
+it clean (the store would keep the saved snapshot); (iii) server: skip the write and
+the revision when the design equals the live one. (ii) also closes N7's common path.
+
+### The smallest product changes I would make (tried in scratch only)
+
+- **N2** — `BuilderShell.tsx`, `handleRestoreVersion`, the two lines after the restore
+  that set the offers:
+  `if (offer) setDraftOffers((prev) => [{ ...offer, standing: 'diverged' as const }, ...prev.filter((o) => o.draft.kind === 'replaced' && o.key !== offer.key)]);`
+  `else setDraftOffers((prev) => prev.filter((o) => o.draft.kind === 'replaced'));`
+  → one line that keeps every offer and marks the autosave ones `diverged` (as
+  `handleSave` already does):
+  `setDraftOffers((prev) => [...(offer ? [{ ...offer, standing: 'diverged' as const }] : []), ...prev.filter((o) => !offer || o.key !== offer.key).map((o) => (o.draft.kind === 'replaced' ? o : { ...o, standing: 'diverged' as const }))]);`
+- **N5** — `autosave-draft.ts`, `createAutosaveScheduler`, `flushPending`:
+  `if (debounceHandle || maxIntervalHandle) flush();` → `flush();` (closing a tab with
+  unsaved work always writes its draft now; `flush` writes nothing when nothing is
+  unsaved). A crash past 14 days with no close still ages out — that is the age rule.
+- **N8** — `BuilderShell.tsx`, `handleRestoreVersion`, the `catch`: when
+  `writeSessionDraft` fails (`!back.ok`) the kept copy stays — put it on the bar then:
+  `if (back.ok) removeDraftByKey(kept.key);` →
+  `if (back.ok) removeDraftByKey(kept.key); else setDraftOffers((prev) => [{ ...kept, standing: 'diverged' as const }, ...prev]);`
+  (not tried in scratch).
+- **N7** — server `version-snapshot.ts` / `writeVersionRow`: skip the version when the
+  state equals the newest version **or** the version the live design was restored
+  from; or the client change (ii) above.
+
+With the N2 and N5 lines applied in scratch, a 300-seed probe: **264 pass, C-rev 22,
+N6 13, and one "2" (seed 224) — the N7 sequence** (a version restore · restore an
+offer · Ctrl+Z · Save, reduced from 17 steps to 5; that run predates the N7 class,
+which now takes it). The N2 and N5 replays then
+report "listed but passed — delete the line", as designed.
+
+### Proof the checks still fail (mutations on the scratch base)
+
+| Check | Product line removed | Result |
+|---|---|---|
+| A | `handleRestoreVersion`: the "could not be kept" question (`const answer = await askWhenCopyFails(tRecovery, 'restore', copy.reason);` and its `if (answer !== 'alternate') { … }`) | ✕ A in the control and in all three "could not keep a copy (restore)" exercises |
+| B | `pruneDrafts`: `if (at === null \|\| now - at > DRAFT_MAX_AGE_MS) {` and its brace | ✕ B (`removed-by: pruneDrafts`) and A |
+| C | `handleSave`: the early return `if (!saveHasWork(…)) { … return; }` | ✕ C `clean-save-sent` and `noop-save-rev` |
+| C (old line) | `BuilderToolbar.tsx`: `disabled={… \|\| !isDirty}` | **no longer fails on its own** — `handleSave` now sends nothing when nothing is unsaved; two guards, either suffices |
+| D | `handleSave`: `expectedUpdatedAt` in the document save | ✕ D, and the three reload exercises |
+| D (copy) | `handleSaveAs`: `if (verdict.kind === 'changed') throw new CopyChangedElsewhere(…)` | ✕ D in the control and all three "copy changed elsewhere" exercises |
+| D (copy, second guard) | `handleSaveAs`: `expectedUpdatedAt: op.ownedRevision` on the copy's write | **does not fail**: the retry checks the copy first; reaching the write's own guard needs someone to write between the check and the write (a late answer), which the driver's atomic steps cannot place |
+| E | `handleSave`: `setServerUpdatedAt((result as any).updatedAt);` | ✕ E in six tests |
+| E (save half) | `handleSave`: `markClean(revAtStart);` | ✕ E "still unsaved, 1 save write" |
+| F | `handleRestoreVersion`: the two `setDraftOffers` lines | ✕ F (the kept copy never shown) |
+| F (new) | `handleRestoreDraft`: `...(keptOffer ? [keptOffer] : []),` | ✕ F (the changes a recovery restore replaced, never shown) |
+
+### A correction to the first section
+
+The two CI seeds first given for defect 4 (195, 421) reached D through the copy's
+**own** write whose answer was lost — the case the fix (rightly) recognises as its own
+and the new D exception allows. The reported path itself (503 on the copy's design
+write, someone else saves into the copy, "Try again") was found by the random hunt in
+the first soak without any lost answer: seeds 1537, 2247, 2671, 2870. The replay
+`defect 4` has always been the reported path.
+
+### Runs (on the scratch merge)
+
+- Default hunt, three times: **56/56 pass each, 29.5 s, 30.4 s, 33.3 s, peak heap 514,
+  506, 543 MB**; byte-identical reports (sha256
+  `a14cdfc058542a6b6ce868ab32a166cfff9d12f6c5a000e98d244b20735df33a`).
+- Replays, exercises, controls and route proof (44) and the pretend world (27): **71 pass**.
+- Whole web Jest suite (`--ci --maxWorkers=2`): **890 suites, 13 492 tests, all
+  passed** (392.7 s; the soak ran on the same machine at the time).
+- Soak: **1 000 seeds** (1001–2000), 60 steps each: 47 001 steps in 68.3 min (11.5
+  steps/s; part of it shared the machine; peak heap 1 069 MB — the soak keeps every
+  report for its summary). **598 pass · N2 196 · C-rev 117 · N6 62 · N5 14 · N7 8**, and
+  five that were not yet classes: seeds 1161, 1213, 1363 and 1073 are a new class, **N8**
+  (below), and seed 1890 was D on a second "Save as copy" after an earlier "Replace that
+  copy with my work" whose write had failed — the operator's answer about that very
+  revision, now honoured by D across steps (exception below); replayed at 60 steps,
+  1890 then runs on to C-rev and the other four classify as N8. **None of the six, no
+  N1, N3 or N4.** A 2 000-seed soak was started first and was killed at 69 minutes by my
+  own clean-up command (its command line matched the pattern I meant for a wait loop);
+  its summary was never written, so the 1 000-seed run above is the soak of record.
+- `tsc --noEmit` (web): the only error is in `apps/api` resolving `@cms/api-types`, an
+  artefact of the scratch worktree's linked `node_modules`; on this branch's tree
+  `tsc --noEmit` exits 0. eslint on every changed file: 0 problems.
+- Not run: Playwright, the API suites.
+
+### What is listed now (`known-defects.ts`)
+
+`N2` (seeds 2, 3) · `N5` (18, 251) · `C-rev` (22, 25) · `N7` (replay only) · `N8`
+(soak only, no replay yet) · `N6` (69, 78; closed on the Lead's tree). Everything else — all six, N1, N3, N4 — must pass.
+
+### Not modelled (still)
+
+The "late" case of "could not be kept" (an edit between the restore request and its
+answer), the copy write's second guard (same reason), a restore refused for a safety
+copy that cannot be written, pages, another tab's presence.
+
+---
+
+
 Branch `claude/work-is-never-lost-model`, cut from `claude/newest-choice-through-save`
 (`9488ad8`). **Test code only**: nothing outside
 `apps/web/src/components/template-builder/__tests__/` and this handoff. No product,

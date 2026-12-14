@@ -13,11 +13,16 @@
  *              keeps the five newest (the oldest is always the one displaced);
  *              `restoreVersion` appends a safety snapshot first when the live
  *              design differs from the newest version, with the same cap.
- *   `agreed` — what the fixes are building: a save may carry `keepVersionId`
- *              and the version it names is never the one displaced (the
- *              oldest OTHER goes); a save whose design equals the live design
- *              changes nothing (no version, no new revision); a save whose
- *              design equals the newest version appends no version.
+ *   `agreed` — the API as built by the fixes (`templates.controller.ts`
+ *              `writeVersionRow`, `snapshotVersion`, `restoreVersion`;
+ *              `version-snapshot.ts` `snapshotMatchesLiveState`,
+ *              `versionIdsToEvict`): a design save may carry `keepVersionId`,
+ *              and that version is never the one displaced (the oldest OTHER
+ *              goes); no version is written when the design equals the newest
+ *              version (zones compared as a set, the lock counts) — but the
+ *              save itself still writes the design and advances the revision;
+ *              a restore writes its safety copy in the same step, sparing the
+ *              version being restored.
  */
 
 export type Rules = 'today' | 'agreed';
@@ -105,6 +110,25 @@ export function stableJson(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(stableJson).join(',')}]`;
   const o = v as Record<string, unknown>;
   return `{${Object.keys(o).filter((k) => o[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${stableJson(o[k])}`).join(',')}}`;
+}
+
+/**
+ * `snapshotMatchesLiveState` as the fixes built it: zones compared as a SET
+ * (order-free), the lock flag counted, the recorded settings compared.
+ */
+export function versionKey(d: Pick<Design, 'name' | 'description' | 'screenWidth' | 'screenHeight' | 'bgColor' | 'bgGradient' | 'bgImage'> & { zones: ZoneRow[] }): string {
+  return stableJson({
+    name: d.name ?? '',
+    description: d.description ?? '',
+    screenWidth: d.screenWidth,
+    screenHeight: d.screenHeight,
+    bg: [d.bgColor || '', d.bgGradient || '', d.bgImage || ''],
+    zones: d.zones.map((z) => stableJson([
+      z.name ?? '', z.widgetType, Math.round(z.x * 100) / 100, Math.round(z.y * 100) / 100,
+      Math.round(z.width * 100) / 100, Math.round(z.height * 100) / 100, z.zIndex ?? 0,
+      z.defaultConfig ?? null, !!z.locked,
+    ])).sort(),
+  });
 }
 
 /** What "the same design" means everywhere in the hunt. Ids are not part of it
@@ -254,14 +278,13 @@ export class PretendServer {
     };
     const sameAsLive = designKey(design) === designKey(r.design);
     const prevRev = r.updatedAt;
-    if (this.rules === 'agreed' && sameAsLive) {
-      this.log({ actor, op: 'save', templateId: id, prevRev, newRev: null, expectedUpdatedAt: body.expectedUpdatedAt ?? null, design: clone(r.design), sameAsLive, versionsBefore, versionsAfter: versionsBefore });
-      return this.get(id);
-    }
+    // `commitDesign`: the design is written and the revision advances on every
+    // accepted save, identical or not (under both rule sets).
     r.design = { ...design, zones: this.stampZones(design.zones) };
     r.updatedAt = this.nextRev(prevRev);
     r.history.set(r.updatedAt, clone(r.design));
-    const sameAsNewest = r.versions[0] && designKey(r.versions[0].design) === designKey(r.design);
+    // `writeVersionRow` (agreed): nothing when the design equals the newest version.
+    const sameAsNewest = !!r.versions[0] && versionKey(r.versions[0].design) === versionKey(r.design);
     if (!(this.rules === 'agreed' && sameAsNewest)) this.snapshot(r, r.design, typeof body.keepVersionId === 'string' ? body.keepVersionId : undefined);
     this.log({ actor, op: 'save', templateId: id, prevRev, newRev: r.updatedAt, expectedUpdatedAt: body.expectedUpdatedAt ?? null, design: clone(r.design), sameAsLive, versionsBefore, versionsAfter: r.versions.map((v) => v.id) });
     return this.get(id);
@@ -280,10 +303,13 @@ export class PretendServer {
     const version = r.versions.find((v) => v.id === versionId);
     if (!version) throw new ApiError(404, 'TEMPLATE_VERSION_NOT_FOUND', 'Version not found');
     const versionsBefore = r.versions.map((v) => v.id);
-    const drifted = !r.versions[0] || designKey(r.versions[0].design) !== designKey(r.design);
-    // The agreed rules name only the SAVE's `keepVersionId`; the restore's own
-    // safety snapshot keeps today's rule (the oldest goes) under both sets.
-    if (drifted) this.snapshot(r, r.design);
+    // M0-6: a safety copy only when the live design differs from the newest
+    // version. Agreed: compared as a set, written in the restore's own step,
+    // sparing the version being restored (`writeVersionRow(…, versionId)`).
+    const drifted = this.rules === 'agreed'
+      ? !r.versions[0] || versionKey(r.versions[0].design) !== versionKey(r.design)
+      : !r.versions[0] || designKey(r.versions[0].design) !== designKey(r.design);
+    if (drifted) this.snapshot(r, r.design, this.rules === 'agreed' ? versionId : undefined);
     const prevRev = r.updatedAt;
     r.design = { ...clone(version.design), zones: this.stampZones(version.design.zones) };
     r.updatedAt = this.nextRev(prevRev);

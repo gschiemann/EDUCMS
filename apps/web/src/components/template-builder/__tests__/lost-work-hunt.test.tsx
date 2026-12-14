@@ -20,8 +20,9 @@
  *
  * The driver, the checks and their exceptions: lost-work/driver.tsx. The
  * pretend server and its mapping to the API: lost-work/pretend-server.ts.
- * Defects the hunt is expected to find on this base: lost-work/known-defects.ts
- * (the one list to delete when the fixes land).
+ * What the hunt still finds on the fixed editor (rules `agreed`) is listed in
+ * lost-work/known-defects.ts, one line each with why; delete a line when its
+ * fix lands.
  *
  * Default run (CI): the fixed seeds below, 40 steps each, deterministic.
  * Soak:   LOST_WORK_SEEDS=2000 LOST_WORK_STEPS=60 [LOST_WORK_FROM=1]
@@ -35,11 +36,11 @@ import { SERVER_RULES, knownForSeed, KNOWN_DEFECTS } from './lost-work/known-def
 
 /** The seeds CI plays. Fixed: changing it is a reviewed change. */
 const DEFAULT_SEEDS: number[] = [
-  // Seeds that find one of the six on this base (known-defects.ts names which).
-  121, 123, 6, 18, 67, 96, 195, 421, 50, 63, 10, 11,
-  // Seeds that keep every promise on this base (and with the six fixed).
-  1, 33, 41, 45, 51, 52, 56, 60, 66, 70, 75, 79, 81, 83, 84, 95, 105, 108, 119, 140, 144, 146, 151, 155, 173, 179, 193, 197,
-  202, 204, 207, 210, 221, 227, 233, 239, 254, 264, 273, 277, 289, 295, 296, 298, 300, 318, 329, 335,
+  // Seeds that find what is still listed in known-defects.ts (it names which).
+  2, 3, 22, 25, 18, 251, 69, 78,
+  // Seeds that keep every promise on the fixed editor.
+  1, 6, 9, 10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 23, 24, 26, 27, 28, 29, 30, 32, 33, 34, 35,
+  36, 37, 38, 39, 40, 41, 42, 43, 45, 46, 48, 49, 50, 52, 53, 54, 56, 58, 59, 60, 61, 62, 63, 64,
 ];
 const DEFAULT_STEPS = 40;
 
@@ -67,9 +68,9 @@ async function explain(seed: number, v: Verdict): Promise<string> {
   return text;
 }
 
-function verdictMatches(v: Verdict, defect: number): boolean {
+function verdictMatches(v: Verdict, id: string): boolean {
   const c = classify(v);
-  return c.length === 1 && c[0] === defect;
+  return c.length === 1 && c[0] === id;
 }
 
 if (soakCount > 0) {
@@ -85,9 +86,9 @@ if (soakCount > 0) {
       const v = await run({ rules: SERVER_RULES, seed, steps });
       played += v.steps.length;
       const c = classify(v);
-      const key = c.length ? c.map((x) => (typeof x === 'number' ? `defect ${x}` : `NEW: ${x}`)).join(' + ') : 'pass';
+      const key = c.length ? c.map((x) => (KNOWN_DEFECTS.some((k) => k.id === x) ? `listed ${x}` : x.startsWith('new:') ? `NEW ${x}` : `UNLISTED ${x}`)).join(' + ') : 'pass';
       byClass.set(key, [...(byClass.get(key) ?? []), seed]);
-      if (c.some((x) => typeof x !== 'number' || !KNOWN_DEFECTS.some((k) => k.defect === x))) unknown.push(seed);
+      if (c.some((x) => !KNOWN_DEFECTS.some((k) => k.id === x))) unknown.push(seed);
       if (process.env.LOST_WORK_REPORT) reports.push(report(v));
     }
     const secs = (performance.now() - t0) / 1000;
@@ -113,9 +114,9 @@ if (soakCount > 0) {
       reports.push(report(v));
       const known = knownForSeed(seed);
       if (known) {
-        if (!verdictMatches(v, known.defect)) {
+        if (!verdictMatches(v, known.id)) {
           throw new Error(
-            `seed ${seed} is listed in known-defects.ts as defect ${known.defect} (${DEFECT_NAMES[known.defect]}), but the hunt ${v.failures.length === 0 ? 'no longer finds it — if it is fixed, delete the line' : `found ${classify(v).join(' + ')} instead`}.\n\n${await explain(seed, v)}`,
+            `seed ${seed} is listed in known-defects.ts as ${known.id} (${DEFECT_NAMES[known.id]}), but the hunt ${v.failures.length === 0 ? 'no longer finds it — if it is fixed, delete the line' : `found ${classify(v).join(' + ')} instead`}.\n\n${await explain(seed, v)}`,
           );
         }
         return;
