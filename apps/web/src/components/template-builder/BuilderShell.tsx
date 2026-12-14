@@ -35,7 +35,7 @@ import { configWithPageLinksRemapped, copyPagesToTemplate, defaultTapActionFor, 
 import { BuilderToolbar } from './BuilderToolbar';
 import { BuilderCanvas } from './BuilderCanvas';
 import { ExternalBoardFieldBridge, deleteSelectedBoardField, nudgeSelectedBoardField } from './ExternalBoardFieldBridge';
-import { designEditingLocked, isTypingTarget, overlayLocksDesignEditing, topmostOverlay } from './builder-shortcuts';
+import { BUILDER_SHORTCUTS, designEditingLocked, isSaveShortcut, isTypingTarget, overlayLocksDesignEditing, topmostOverlay } from './builder-shortcuts';
 import { textWidgetAlignment, textWidgetAlignmentPatch } from '@/components/widgets/text-alignment';
 import { nextToggleValue, supportsTextFormatShortcut, textFormatShortcut } from './text-format-shortcuts';
 import { groupNudgeDelta } from './group-nudge';
@@ -1592,28 +1592,19 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       const inInput = isTypingTarget(e.target);
       const mod = e.metaKey || e.ctrlKey;
 
-      if (mod && e.key.toLowerCase() === 's') {
-        // Always swallow it: the browser's own "Save page" dialog is never
-        // what the operator means inside the editor.
-        e.preventDefault();
-        if (e.repeat) return;
-        commitPendingFieldEdits(); // also before Save As / Save to my templates
-        if (e.shiftKey) handleSaveAs();
-        // 2026-12-12 (owner-reported) — a starter (system) template has no
-        // in-place Save: the API refuses it (403 TEMPLATE_SYSTEM_READ_ONLY),
-        // so Ctrl+S used to fail and leave the edits unprotected. It now does
-        // what the toolbar's "Save to my templates" button does.
-        else if (template.isSystem) handleCustomize();
-        else handleSave();
-        return;
-      }
+      // Ctrl/Cmd+S and Ctrl/Cmd+Shift+S: always swallowed — the browser's own
+      // "Save page" dialog is never what the operator means inside the editor
+      // — but acted on only below the two locks, like every other shortcut.
+      const saveKey = isSaveShortcut(e);
+      if (saveKey) e.preventDefault();
 
-      // Owner-reported bug (2026-12-12): Delete in Preview removed design
-      // elements. While Preview is showing (the fullscreen modal or the
-      // store's previewMode) no shortcut may change the design — delete,
-      // nudge, duplicate, copy/paste, undo/redo — and a selection carried
-      // into Preview is never acted on. Read the store fresh so a stale
-      // closure cannot miss a just-flipped flag. The modal owns Escape.
+      // While Preview is showing (the fullscreen modal or the store's
+      // previewMode) no shortcut may change the design or send it — delete,
+      // nudge, duplicate, copy/paste, undo/redo, save, save as copy — and a
+      // selection carried into Preview is never acted on. Read the store
+      // fresh so a stale closure cannot miss a just-flipped flag. The modal
+      // owns Escape. After Preview closes the design is still unsaved and
+      // Save works.
       if (designEditingLocked({ previewMode: useBuilderStore.getState().previewMode, previewOpen })) return;
 
       // While a dialog, menu or popover owns the key — it was pressed inside
@@ -1634,6 +1625,18 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           e.preventDefault();
           setShowShortcuts(false);
         }
+        return;
+      }
+
+      if (saveKey) {
+        if (e.repeat) return;
+        commitPendingFieldEdits(); // also before Save As / Save to my templates
+        if (e.shiftKey) handleSaveAs();
+        // A starter (system) template has no in-place Save: the API refuses
+        // it (403 TEMPLATE_SYSTEM_READ_ONLY). Ctrl+S does what the toolbar's
+        // "Save to my templates" button does.
+        else if (template.isSystem) handleCustomize();
+        else handleSave();
         return;
       }
 
@@ -3402,22 +3405,8 @@ function BuilderBottomBar() {
 }
 
 function ShortcutsModal({ onClose }: { onClose: () => void }) {
-  const rows: Array<[string, string]> = [
-    ['Ctrl / \u2318 + S', 'Save template'],
-    ['Ctrl / \u2318 + Shift + S', 'Save as copy'],
-    ['Ctrl / \u2318 + Z', 'Undo'],
-    ['Ctrl / \u2318 + Y  (or Shift+Z)', 'Redo'],
-    ['Ctrl / \u2318 + D', 'Duplicate selected'],
-    ['Ctrl / \u2318 + C / V', 'Copy / paste zones'],
-    ['Ctrl / \u2318 + B / I / U', 'Bold / italic / underline (text widget)'],
-    ['Ctrl / \u2318 + Shift + X', 'Strikethrough (text widget)'],
-    ['Delete / Backspace', 'Remove selected'],
-    ['Arrow keys', 'Nudge 1% (Shift = 10%, Alt = 0.1%)'],
-    ['Shift-click / Ctrl-click zone', 'Multi-select'],
-    ['Drag empty canvas', 'Marquee select'],
-    ['Escape', 'Deselect · cancel a drag, resize or rotate in progress'],
-    ['?  or  Ctrl / ⌘ + /', 'Toggle this dialog'],
-  ];
+  // One list for the dialog and the key handler's tests (builder-shortcuts.ts).
+  const rows = BUILDER_SHORTCUTS.map((sc): [string, string] => [sc.keys, sc.label]);
 
   return (
     <div
