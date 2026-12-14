@@ -410,6 +410,24 @@
   border-radius: 2px;
   background: #6366f1;
 }
+/* Text inside the selected section keeps at least 4.5 : 1 at rest and through
+   the 1.4 s pulse. The tint and the pulse sit behind the section's own text:
+   the 10 px slate-500 label measured 4.29 : 1 on the tint and 3.4 : 1 at the
+   pulse's start, slate-400 hints 2.4 : 1, the indigo headings 4.0 : 1. Only
+   those text colours go one or two steps darker while the section is
+   selected; the tint, ring, bar and pulse are unchanged. Measured for every
+   widget type's sections, both engines, paused at the pulse's start, middle
+   and end (tests/e2e/properties-active-section-contrast.spec.ts). */
+[data-field-section].is-active-section .text-slate-400,
+[data-field-section].is-active-section .text-slate-500 {
+  color: var(--color-slate-600, #45556c);
+  transition: none; /* a colour transition would show the paler colour for its first 150 ms */
+}
+[data-field-section].is-active-section .text-indigo-500,
+[data-field-section].is-active-section .text-indigo-600 {
+  color: var(--color-indigo-700, #4338ca);
+  transition: none;
+}
 
 /* 2026-05-04 — debug pill REMOVED.
    Operator confirmed the @layer-flat + color-mix fallback fixes

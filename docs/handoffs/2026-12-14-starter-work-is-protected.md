@@ -1,0 +1,240 @@
+# 2026-12-14 — A starter's edits are protected; Ctrl+S in Preview sends nothing; the selected Properties section stays readable
+
+Branch `claude/starter-work-is-protected`, cut from `master` at `e5206fd`, with
+`claude/history-recovery-copies-keep-work` (pull request #478) merged in at
+`3ba1984` before item A was built. Web only: no schema, migration, API, CI
+workflow, dependency, emergency, player or `apps/player` change. No baseline
+file touched (`.a11y-baseline`, `apps/web/scripts/a11y-warning-baseline.json`
+unchanged). No new user-facing string.
+
+Each item has a test written from the reported steps that fails on the code as
+it was for the stated reason; the red and green numbers are below.
+
+---
+
+## A — edits to a starter disappear when its copy fails
+
+### Root cause
+
+A starter (`template.isSystem`) cannot be saved in place; Ctrl+S and "Save to
+my templates" run `handleCustomize` → `handleSaveAs`. Every protection for
+unsaved work returned early for a starter, on the old reasoning that "system
+presets aren't editable": the drafts effect (no offer on reopen, no other-tab
+detection), the autosave scheduler (nothing written to the device), the
+`beforeunload` effect (no "Leave site?"), `handleBack` (left silently, both
+Back buttons), `handleDiscard` and the toolbar's Discard (hidden), the
+other-tab notice and the backup-failed notice (hidden). While the copy
+succeeded nobody noticed; when it failed, the edit lived only on the canvas.
+
+The `beforeunload` effect also returned while `previewMode` was on ("no edits
+happen there"), so edits made before Preview were unprotected while it showed.
+
+### What changed
+
+| File | Change |
+|---|---|
+| `apps/web/src/components/template-builder/BuilderShell.tsx` | The early returns above are gone. Drafts are read and written under `draftsId` (below) everywhere the shell used `template.id` for a draft. The leave prompt reads the store's `isDirty` and nothing else. Discard is offered for a starter (asks, then puts the starter back as published; no write). The backup-failed notice's Save is "Save to my templates" for a starter. After a successful copy of a starter, the starter's draft is removed only when the copy holds every edit (the edit revision written equals the current one); edits that landed after the last write still go over as unsaved work and the starter's draft stays. |
+| `apps/web/src/components/template-builder/draft-sessions.ts` | New `draftsIdFor(templateId, { isSystem, userId })`. |
+| `apps/web/CLAUDE.md` | Invariant 8 now says a starter is no exception, names `draftsIdFor`, and that the leave prompt depends on unsaved work alone. |
+
+### How drafts are keyed, and the shared computer
+
+Drafts live in this browser's localStorage under
+`educms_builder_draft_<id>::<writing session>` (plus `::kept-<ms>` for kept
+copies). Before this change `<id>` was the template id and no user was named.
+
+- A tenant's own template: unchanged. A second person signed in to the same
+  browser profile, with access to the same template, could be offered the
+  first person's unsaved draft of it. That was so before this branch and is
+  not made worse; it is a decision for the owner (see below).
+- A starter: its id is the SAME for every account on every tenant, so keying a
+  starter draft by template id alone would have offered user A's starter work
+  to user B of another school on a shared computer. Starter drafts are kept
+  under `<starterId>~user-<signed-in user id>` (`draftsIdFor`); with no user in
+  the auth store the key says `unknown` (the builder is behind sign-in, so that
+  is not expected). Proved by a test that fails with the per-user part removed.
+
+### Red, then green
+
+Unit — `apps/web/src/components/template-builder/__tests__/starter-unsaved-work.test.tsx`
+(real BuilderShell, store and draft storage; API hooks record every write):
+
+- On `master` code: **7 failed, 2 passed** of the first 9 — no draft written,
+  no leave prompt, Back did not ask, no offer after reopening, no prompt after
+  a failed copy, no prompt in Preview (a custom template and a starter).
+- On this branch: **12 passed** (the 9, plus: another person on the same
+  browser is not offered the draft and its maker is; a tenant's own template
+  keeps its old key; Discard on a starter asks and writes nothing to it).
+- "Try again" after a 503 (one create operation, one idempotency key, the
+  copy holds 13 %, no write to the starter) passed before and after: the retry
+  itself was already right. Its test needs the create answer to carry
+  `createdAt === updatedAt`, as the API's does, since the merged copy-revision
+  rule (invariant 10) only trusts a repeated create that nobody has written.
+
+Browser — `apps/web/tests/e2e/builder-starter-unsaved-work.spec.ts` (the copy
+request answers 503 because the test says so; no delays):
+
+- On the code before the fix (BuilderShell and draft-sessions from `3ba1984`):
+  **6 failed, 2 passed** across Chromium and WebKit — refresh showed no
+  `beforeunload` dialog (`[]` instead of `['beforeunload']`), Back by the arrow
+  and by Close asked nothing. "Try again" passed in both.
+- On this branch: **4 passed in Chromium, 4 passed in WebKit** — refresh asks,
+  the reopened starter offers the work, Restore puts the heading back at 13 %;
+  both Back buttons ask and "Keep editing" stays; "Try again" makes ONE
+  template (two POSTs of one operation) holding 13 %, and the server log has no
+  request to the starter's id.
+
+### Sibling table — every `isSystem` branch in the builder
+
+| Where | What it skips | Now |
+|---|---|---|
+| `BuilderShell` drafts effect | offers on open, other-tab presence | **changed**: runs for a starter (test: "reopening the starter … offers") |
+| `BuilderShell` autosave effect | the device copy | **changed** (test: "written to this device") |
+| `BuilderShell` `beforeunload` | the leave prompt | **changed**, and no longer skipped in Preview (tests: "a refresh …", the three Preview tests; e2e refresh) |
+| `BuilderShell` `handleBack` | the Back question | **changed** (unit "Back asks"; e2e arrow and Close) |
+| `BuilderShell` `handleDiscard` + toolbar `onDiscard` | Discard | **changed** (unit "Discard on a starter") |
+| `BuilderShell` other-tab notice | "open in another tab" | **changed**: shown for a starter (same presence code; not separately tested) |
+| `BuilderShell` backup-failed notice | "could not keep a copy" | **changed**: shown; its Save is "Save to my templates" (not separately tested) |
+| `BuilderShell` Ctrl+S | in-place Save | still `handleCustomize` — right |
+| `BuilderShell` `useTemplateVersions` / usage summary | version history, "used on N screens" | unchanged — a starter has no versions or screens of the operator's; right |
+| `BuilderShell` History panel's "Kept on this device" button | — | unchanged: the History button is hidden for a starter, so this list is not reachable for one. Kept copies of a starter still appear on the recovery bar. Named for the owner below |
+| `BuilderShell` starter banner | — | unchanged — right |
+| `BuilderToolbar` (`isSystem`) | Save, Save as copy, History, Put on screen; shows "Save to my templates" | unchanged — right; "Save to my templates" is `handleCustomize`, the same path as Ctrl+S (covered by the "Try again" tests) |
+| `BrandKitPanel` (`isSystem`) | brand scrape, logo placing (with a note) | unchanged — it refuses those edits on a starter; not a protection issue |
+| `PropertiesPanel` (`!t.isSystem`) | lists only own templates as link targets | unchanged — right |
+| Mobile/touch builder | — | not affected: there is no separate shell; `apps/web/src/app/[schoolId]/templates/builder/[id]/page.tsx` mounts the one `BuilderShell` (search: `grep -rln "BuilderShell" apps/web/src/app`) |
+| The Back question's "Save to my templates" | — | the Back question is a plain confirm (Leave / Keep editing) with no save choice, on a starter as on any template |
+
+---
+
+## B — Ctrl+S still saved while Preview was open
+
+### Root cause
+
+In BuilderShell's window key handler the `mod && key === 's'` branch sat
+above the Preview lock (`designEditingLocked`) and the overlay lock, so it
+saved (and Ctrl+Shift+S opened "Save as copy", and on a starter made a copy)
+behind the fullscreen Preview and behind any dialog, menu or popover.
+
+### What changed
+
+| File | Change |
+|---|---|
+| `builder-shortcuts.ts` | `BUILDER_SHORTCUTS` — every shortcut the builder knows, with the key presses that reach the handler and a kind; `isSaveShortcut`. |
+| `BuilderShell.tsx` | Ctrl/Cmd+S and Ctrl/Cmd+Shift+S are still prevented at once (the browser's "save page" never opens) and acted on only below both locks. The Keyboard shortcuts dialog renders `BUILDER_SHORTCUTS` (same rows and text as before). |
+
+Delete protection and focus return are as they were. After Preview closes the
+design is still unsaved and Ctrl+S saves it (tested in unit and browser).
+
+### Red, then green
+
+- Unit — `__tests__/BuilderShell.preview-keyboard.test.tsx`: a table of every
+  press in `BUILDER_SHORTCUTS` (30 presses) × {fullscreen Preview, store
+  preview mode, behind a blocking dialog}; each asserts no change to zones,
+  meta, dirty flag, edit revision or history, no write of any kind, no name
+  dialog, no shortcuts dialog, and `defaultPrevented` for the save keys. A
+  last test reads the handler's source and fails on a key it reads that the
+  list does not carry. On `master` code: **17 failed, 85 passed** (every save
+  row in all three settings, the starter case, "after Preview closes …").
+  On this branch: **116 passed** together with `BuilderShell.overlay-keyboard.test.tsx`.
+- Browser — `tests/e2e/builder-overlay-shortcuts.spec.ts`, new test: heading
+  12 → 13 %, focus the Preview button, open it with Enter, Ctrl+S and
+  Ctrl+Shift+S (both prevented), Escape → focus is back on the Preview button,
+  the design is unsaved, Ctrl+S makes exactly one document PUT, after Preview,
+  holding 13 %. On `master` code: **failed in Chromium and WebKit** (the "Save
+  as copy" dialog opened in Preview). On this branch: that spec and
+  `builder-preview-rotation.spec.ts`, **14 passed** (both engines).
+
+### Ctrl+S with focus inside a board's iframe (report only, not changed)
+
+The key never reaches the builder: a board is a sandboxed, null-origin
+iframe, its keydown is dispatched in the frame's own window, and no shim
+forwards keys (`grep -n keydown apps/web/scripts/inject-shim-v2.cjs
+apps/web/scripts/inject-click-shim.cjs apps/web/scripts/inject-media-controls.cjs`
+finds nothing). So nothing is saved, and the browser's own "Save page as"
+opens (in Preview and in editing alike). Forwarding the key from the shim is a
+board change (re-run injectors, posters, `POSTER_VERSION`), left for a
+decision.
+
+---
+
+## C — the selected section's small label was below 4.5 : 1
+
+### Root cause
+
+The selected section (`[data-field-section].is-active-section` in
+`apps/web/src/app/globals.css`) gets an indigo tint, and for 1.4 s the pink
+pulse (`.aw-section-flash`: a gradient plus an animated background colour)
+under its text; the text kept its colour. Measured on `master` code by the new
+sweep, 950 sections of 96 widget types, the same in Chromium and WebKit:
+slate-500 labels 4.29 : 1 at rest (axe 4.27) and 3.38 : 1 at the pulse's start;
+slate-400 hints 2.37 : 1 at rest; the indigo headings 4.02 : 1 at rest
+(3.27 at the start); one indigo-600 link 4.49 : 1 at the start. 6,578 findings
+in Chromium, 6,552 in WebKit (axe and computed together), none unmeasured.
+
+### What changed
+
+`apps/web/src/app/globals.css` only: inside a selected section, slate-400 and
+slate-500 text is drawn in slate-600, indigo-500 and indigo-600 text in
+indigo-700, with no colour transition (a link's 150 ms transition showed the
+paler colour at the moment of selection). Tint, ring, side bar and pulse are
+unchanged, so the selected state looks the same apart from that text being one
+or two steps darker.
+
+### The test
+
+`apps/web/tests/e2e/properties-active-section-contrast.spec.ts` — one variant
+of every widget type (`tests/e2e/fixtures/properties-widget-types.json`, kept
+equal to the widget registry by
+`src/components/template-builder/__tests__/properties-widget-types-fixture.test.ts`,
+the selection rule of `properties-focus-blur-sweep.test.tsx`), in 8 shards.
+Each `[data-field-section]` is selected through the app's own
+`template-edit-field` event; the pulse animation is paused at 0, half and end,
+then the pulse class is removed (what the app's 1.4 s timer does) for "at
+rest". Each moment is measured by axe-core's color-contrast rule AND computed
+from the painted colours (any CSS colour normalised through a canvas; every
+background layer composited from the page down; a gradient at its most opaque
+stop; element opacity). Sections that re-render before they are measured are
+listed as failures, never skipped (none were). Ten widget types render no
+`[data-field-section]` (BACKGROUND, CELEBRATION, CHART, CORPORATE, EMPTY,
+HEALTHCARE, HOSPITALITY, LIVE_DATA, RETAIL, WORSHIP) — nothing of theirs can
+be selected.
+
+Green: see "Run numbers".
+
+---
+
+## Run numbers (this branch, this machine)
+
+RUN_NUMBERS_PLACEHOLDER
+
+---
+
+## Decisions for the owner
+
+1. **A starter now asks before you leave it with changes** (Back, Close,
+   refresh, closing the tab), shows Discard, and offers its unsaved changes
+   back when it is opened again on the same device by the same person. Before,
+   a starter left silently.
+2. **Ctrl+S does nothing while Preview is open or a dialog, menu or popover
+   has the keyboard** — including a key pressed inside a bottom-bar popover or
+   the AI "Review" card, where it used to save. The browser's own save dialog
+   still never opens.
+3. **The selected section's grey and indigo text is one or two shades darker**
+   while it is selected.
+4. **A tenant's own template: drafts are still per browser, not per person.**
+   A second person on the same browser profile who can open the same template
+   can be offered the first person's unsaved draft. Keying those by user as
+   well would change what existing drafts are found on upgrade; not done.
+5. **"Kept on this device" is not reachable for a starter** (it sits in the
+   History panel, which a starter does not show). Kept copies of a starter
+   still appear on the recovery bar.
+6. **Ctrl+S inside a board's frame opens the browser's "Save page as".**
+   Forwarding it is a board-shim change.
+7. **Brand colours:** the darker indigo comes from `--color-indigo-700`. A
+   tenant brand sets indigo-500, -600 and -700 all to `--brand-primary-strong`,
+   so under a custom brand the darkening does nothing for indigo text; its
+   contrast then depends on the brand colour. The sweep runs on the default
+   brand.
+
+Screenshots: SCREENSHOTS_PLACEHOLDER
