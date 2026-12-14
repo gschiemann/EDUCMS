@@ -72,6 +72,10 @@ export interface SessionDraft extends BuilderDraft {
    *  moment — passing it over is not deleting it. A draft never shown is
    *  never marked, and so never leaves by age or count (2026-12-14). */
   passedOverAt?: number;
+  /** Whose work this is on this device: `<tenant>/<user>` (draftOwner). A
+   *  draft written before this field existed has none, and cannot be
+   *  attributed: it stays visible to whoever opens the design, as it was. */
+  owner?: string;
 }
 
 export interface StoredDraft {
@@ -123,9 +127,22 @@ export function newSessionId(): string {
  * the person who made it: another person signed in on the same browser is
  * never offered it. A design of the tenant's own keeps its id as it is.
  */
-export function draftsIdFor(templateId: string, opts: { isSystem: boolean; userId: string | null | undefined }): string {
+export function draftsIdFor(templateId: string, opts: { isSystem: boolean; tenantId: string | null | undefined; userId: string | null | undefined }): string {
   if (!opts.isSystem) return templateId;
-  return `${templateId}~user-${opts.userId || 'unknown'}`;
+  return `${templateId}~tenant-${opts.tenantId || 'unknown'}~user-${opts.userId || 'unknown'}`;
+}
+
+/** The person whose drafts these are on this device: tenant and user (one
+ *  browser can hold two tenants, and two people of one tenant). */
+export function draftOwner(tenantId: string | null | undefined, userId: string | null | undefined): string {
+  return `${tenantId || 'unknown'}/${userId || 'unknown'}`;
+}
+
+/** A draft another person on this device made is not theirs to see. A draft
+ *  with no owner (written before owners were recorded), or a reader that
+ *  names none, sees it as before. */
+function visibleTo(draft: SessionDraft, owner: string | null | undefined): boolean {
+  return !owner || !draft.owner || draft.owner === owner;
 }
 
 export const sessionDraftKey = (templateId: string, sessionId: string) =>
@@ -155,13 +172,13 @@ function keysOf(storage: Storage, templateId: string): string[] {
 }
 
 /** Newest first. Unreadable entries are skipped (pruneDrafts removes them). */
-export function listDrafts(templateId: string): StoredDraft[] {
+export function listDrafts(templateId: string, owner?: string | null): StoredDraft[] {
   const storage = getStorage();
   if (!storage) return [];
   const out: StoredDraft[] = [];
   for (const key of keysOf(storage, templateId)) {
     const draft = parse(storage.getItem(key));
-    if (!draft) continue;
+    if (!draft || !visibleTo(draft, owner)) continue;
     // A draft from before sessions existed has no owner: any open may offer it.
     out.push({ key, draft: { ...draft, sessionId: draft.sessionId || 'legacy', kind: draft.kind || 'autosave' } });
   }
@@ -170,11 +187,14 @@ export function listDrafts(templateId: string): StoredDraft[] {
 
 /** How many entries this device holds for one template — a key count, no
  *  parsing (the recovery bar and History show it on every render). */
-export function countDrafts(templateId: string): number {
+export function countDrafts(templateId: string, owner?: string | null): number {
   const storage = getStorage();
   if (!storage) return 0;
   try {
-    return keysOf(storage, templateId).length;
+    const keys = keysOf(storage, templateId);
+    if (!owner) return keys.length;
+    // Another person's entries are not counted (nor listed) for this one.
+    return keys.filter((key) => { const d = parse(storage.getItem(key)); return !d || visibleTo(d, owner); }).length;
   } catch {
     return 0;
   }
@@ -309,11 +329,11 @@ export interface DraftOffer extends StoredDraft {
 export function offerableDrafts(
   templateId: string,
   serverUpdatedAt: string | null | undefined,
-  opts: { ownSessionId: string; liveSessionIds?: Iterable<string> },
+  opts: { ownSessionId: string; liveSessionIds?: Iterable<string>; owner?: string | null },
 ): DraftOffer[] {
   const live = new Set(opts.liveSessionIds ?? []);
   const out: DraftOffer[] = [];
-  for (const stored of listDrafts(templateId)) {
+  for (const stored of listDrafts(templateId, opts.owner)) {
     const { draft } = stored;
     if (draft.sessionId === opts.ownSessionId && draft.kind !== 'replaced') continue;
     if (draft.sessionId !== opts.ownSessionId && live.has(draft.sessionId)) continue;
@@ -369,7 +389,9 @@ export function pruneDrafts(now: number = Date.now()): number {
     }
     const draft = parse(raw);
     if (!draft || draft.kind === 'replaced') continue; // never counted, never removed by count
-    const templateId = key.slice(KEY_PREFIX.length).split(SEP)[0];
+    // Counted per design AND per person: one person's drafts never push
+    // another's out of the per-design count.
+    const templateId = `${key.slice(KEY_PREFIX.length).split(SEP)[0]}|${draft.owner ?? ''}`;
     const list = byTemplate.get(templateId) ?? [];
     list.push({ key, at, passedOver: !!draft.passedOverAt });
     byTemplate.set(templateId, list);

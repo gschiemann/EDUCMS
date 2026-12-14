@@ -34,25 +34,43 @@ happen there"), so edits made before Preview were unprotected while it showed.
 | File | Change |
 |---|---|
 | `apps/web/src/components/template-builder/BuilderShell.tsx` | The early returns above are gone. Drafts are read and written under `draftsId` (below) everywhere the shell used `template.id` for a draft. The leave prompt reads the store's `isDirty` and nothing else. Discard is offered for a starter (asks, then puts the starter back as published; no write). The backup-failed notice's Save is "Save to my templates" for a starter. After a successful copy of a starter, the starter's draft is removed only when the copy holds every edit (the edit revision written equals the current one); edits that landed after the last write still go over as unsaved work and the starter's draft stays. |
-| `apps/web/src/components/template-builder/draft-sessions.ts` | New `draftsIdFor(templateId, { isSystem, userId })`. |
+| `apps/web/src/components/template-builder/draft-sessions.ts` | New `draftsIdFor(templateId, { isSystem, tenantId, userId })`, `draftOwner`; `owner` on a draft; `listDrafts` / `countDrafts` / `offerableDrafts` take the reader's owner; `pruneDrafts` counts per design and owner. |
+| `apps/web/src/components/template-builder/KeptOnDevice.tsx` | Lists and counts only the reader's own entries (and un-owned old ones). |
 | `apps/web/CLAUDE.md` | Invariant 8 now says a starter is no exception, names `draftsIdFor`, and that the leave prompt depends on unsaved work alone. |
 
 ### How drafts are keyed, and the shared computer
 
 Drafts live in this browser's localStorage under
 `educms_builder_draft_<id>::<writing session>` (plus `::kept-<ms>` for kept
-copies). Before this change `<id>` was the template id and no user was named.
+copies). Before this change `<id>` was the template id and nothing in a draft
+said whose it was.
 
-- A tenant's own template: unchanged. A second person signed in to the same
-  browser profile, with access to the same template, could be offered the
-  first person's unsaved draft of it. That was so before this branch and is
-  not made worse; it is a decision for the owner (see below).
-- A starter: its id is the SAME for every account on every tenant, so keying a
-  starter draft by template id alone would have offered user A's starter work
-  to user B of another school on a shared computer. Starter drafts are kept
-  under `<starterId>~user-<signed-in user id>` (`draftsIdFor`); with no user in
-  the auth store the key says `unknown` (the builder is behind sign-in, so that
-  is not expected). Proved by a test that fails with the per-user part removed.
+- **A starter:** its id is the SAME for every account on every tenant, so a
+  starter draft keyed by template id alone would offer one school's work to a
+  person of another school on a shared computer. Starter drafts are kept under
+  `<starterId>~tenant-<tenant>~user-<user>` (`draftsIdFor`; the tenant is the
+  builder's own route `schoolId`, so one browser holding two tenants keeps
+  them apart).
+- **A tenant's own template: the same leak applied, and is closed without
+  re-keying.** Two people of one school on one browser profile who can both
+  open a template were each offered the other's unsaved draft of it (proof:
+  the test "a template of the tenant's own: user A's work … is not offered,
+  listed or counted for user B" fails when the owner check is removed — the
+  behaviour on `master`). Every draft now records `owner` = `<tenant>/<user>`
+  (`draftOwner`), and the recovery bar (`offerableDrafts`), "Kept on this
+  device" (`listDrafts`, `countDrafts`) skip a draft whose owner is another
+  person. Keys are unchanged, so every draft already on a device is still
+  found; a draft written before owners existed cannot be attributed and stays
+  visible to whoever opens the design, as before.
+- **Prune and the room-making write:** `removeDraftRubbish`
+  (`draft-storage.ts`) and the age rule remove only unreadable entries and
+  drafts their owner was shown and saved past — nothing anyone else does
+  changes that. The per-design count in `pruneDrafts` now counts per design
+  AND per owner, so one person's drafts never push another's out (the test
+  "B filling the store does not push A's passed-over draft out" fails without
+  it).
+- Unsaved work nobody answered still has no age and no count, for a starter as
+  for any design (invariants 7 and 8).
 
 ### Red, then green
 
@@ -62,9 +80,18 @@ Unit — `apps/web/src/components/template-builder/__tests__/starter-unsaved-wor
 - On `master` code: **7 failed, 2 passed** of the first 9 — no draft written,
   no leave prompt, Back did not ask, no offer after reopening, no prompt after
   a failed copy, no prompt in Preview (a custom template and a starter).
-- On this branch: **12 passed** (the 9, plus: another person on the same
-  browser is not offered the draft and its maker is; a tenant's own template
-  keeps its old key; Discard on a starter asks and writes nothing to it).
+- On this branch: **16 passed** — the 9, plus, for a starter AND for a
+  tenant's own template: user A's work on a shared browser is not offered,
+  listed or counted for user B, survives B's prune, and is offered to A again;
+  the same person in another tenant is not offered a starter's work; B's
+  drafts do not push A's passed-over draft out of the count; a draft from
+  before owners stays visible; a tenant's own template keeps its old key;
+  Discard on a starter asks and writes nothing to it.
+- Each sharing rule is shown to bite by removing it: no owner check (the
+  `master` behaviour for a tenant's own template) → the tenant's-own case
+  fails; prune counted per design only → the count case fails. Removing the
+  tenant from the starter key alone leaves the tests green, because the owner
+  check (which names the tenant) closes the same gap: either rule is enough.
 - "Try again" after a 503 (one create operation, one idempotency key, the
   copy holds 13 %, no write to the starter) passed before and after: the retry
   itself was already right. Its test needs the create answer to carry
@@ -213,6 +240,8 @@ Green: see "Run numbers".
 | Every `tests/e2e/builder-*.spec.ts` (33 files), Chromium + WebKit | 427 passed, 2 skipped, 1 failed: `builder-text-fixes.spec.ts` B09 in Chromium (a colour input over the Align button). It fails the same way on `master` at `e5206fd` and on `3ba1984`, so it predates this branch; not changed here. |
 | `properties-active-section-contrast.spec.ts`, Chromium + WebKit | 18 passed: 950 sections per engine, 0 findings (axe and computed), 0 unmeasured |
 | `builder-starter-unsaved-work.spec.ts` | 4 passed in Chromium, 4 passed in WebKit |
+| After per-owner drafts (merged with `master` at `5dd06e9`): every Jest suite in `src/components/template-builder/__tests__/` | 149 suites, 1,782 tests passed; `tsc --noEmit` exit 0 |
+| After per-owner drafts: `builder-starter-unsaved-work`, `builder-recovery-copy-before-replace`, `builder-recovery-safety`, Chromium + WebKit | 30 passed |
 | `properties-widget-types-fixture.test.ts` | passed (fixture equals the registry: 96 widget types) |
 | `node apps/web/tools/check-i18n-parity.cjs` | OK (9,116 keys in en, es, zh) |
 | `node apps/web/tools/check-mobile-perf.cjs` | OK |
@@ -236,10 +265,10 @@ The browser runs used `playwright.sandbox.config.ts` against `next dev` on
    still never opens.
 3. **The selected section's grey and indigo text is one or two shades darker**
    while it is selected.
-4. **A tenant's own template: drafts are still per browser, not per person.**
-   A second person on the same browser profile who can open the same template
-   can be offered the first person's unsaved draft. Keying those by user as
-   well would change what existing drafts are found on upgrade; not done.
+4. **A tenant's own template: drafts are now per person on a shared
+   browser** (owner recorded in the draft, keys unchanged). Drafts written
+   before this change name no owner and stay visible to anyone who opens the
+   design, as before; they go when answered.
 5. **"Kept on this device" is not reachable for a starter** (it sits in the
    History panel, which a starter does not show). Kept copies of a starter
    still appear on the recovery bar.

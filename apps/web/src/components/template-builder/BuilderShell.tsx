@@ -88,7 +88,7 @@ import {
   newSessionId, writeSessionDraft, writeKeptCopy, clearSessionDraft, offerableDrafts, readDraftByKey,
   removeDraftByKey, pruneDrafts, markDraftPassedOver, restampSessionDraft, createTabPresence, saveBaselineFor, type SessionDraft, type DraftOffer, type TabPresence,
   draftStanding, type StoredDraft, type DraftStoreProblem,
-  draftsIdFor,
+  draftsIdFor, draftOwner,
 } from './draft-sessions';
 import { useAppStore } from '@/lib/store';
 // 2026-12-14 — a copy kept on this device is verified before anything is
@@ -291,8 +291,15 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   const draftsTemplateIdRef = useRef<string | null>(null);
   // Where this design's drafts are kept on this device: its id, and for a
   // starter (one id for every account) also the person signed in.
+  // A starter's id is the same for every account, so its drafts are kept
+  // under the tenant and the person too; every draft says whose it is, and
+  // another person's is never offered, listed or counted here.
+  const routeParams = useParams<{ schoolId: string }>();
   const draftUserId = useAppStore((s) => s.user?.id ?? null);
-  const draftsId = draftsIdFor(template.id, { isSystem: !!template.isSystem, userId: draftUserId });
+  const draftUserTenantId = useAppStore((s) => s.user?.tenantId ?? null);
+  const draftTenantId = routeParams?.schoolId || draftUserTenantId;
+  const draftsId = draftsIdFor(template.id, { isSystem: !!template.isSystem, tenantId: draftTenantId, userId: draftUserId });
+  const draftOwnerId = draftOwner(draftTenantId, draftUserId);
   // The same template open in another tab of this browser (BroadcastChannel).
   const [otherTabs, setOtherTabs] = useState(0);
   // The writing sessions behind that count: the "Kept on this device" list
@@ -321,7 +328,6 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   const [reloadFailed, setReloadFailed] = useState(false);
 
   const router = useRouter();
-  const routeParams = useParams<{ schoolId: string }>();
 
   // Every save failure is reported by the editor's own bar (or the conflict
   // bar), so these never also raise the global error toast: one message.
@@ -509,7 +515,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     const refresh = (live: string[]) => {
       const serverUpdatedAt = useBuilderStore.getState().serverUpdatedAt ?? template.updatedAt ?? null;
       setDraftOffers((prev) => {
-        const next = offerableDrafts(draftsId, serverUpdatedAt, { ownSessionId: sessionId, liveSessionIds: live });
+        const next = offerableDrafts(draftsId, serverUpdatedAt, { ownSessionId: sessionId, liveSessionIds: live, owner: draftOwnerId });
         // Once shown, an offer only ever goes away (answered, or its tab turned
         // out to be alive): nothing new appears under the operator's pointer.
         return prev === INITIAL_OFFERS ? next : prev.filter((o) => next.some((n) => n.key === o.key));
@@ -537,7 +543,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       setSavedElsewhere(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [template.id, draftsId]);
+  }, [template.id, draftsId, draftOwnerId]);
 
   // C1 — the autosave scheduler: a debounced (~3s idle) + max-interval
   // (~30s under continuous activity) local-only mirror of the dirty
@@ -562,7 +568,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // part of the draft, so a reload or a crash offers it back.
       const typing = s.textInProgress?.zoneId && s.textInProgress.config ? s.textInProgress : null;
       return {
-        templateId: draftsId,
+        templateId: draftsId, owner: draftOwnerId,
         savedAt: Date.now(),
         zones: typing ? s.zones.map((z) => (z.id === typing.zoneId ? { ...z, defaultConfig: typing.config as Record<string, unknown> } : z)) : s.zones,
         meta: s.meta,
@@ -617,7 +623,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       scheduler.dispose();
       setBackupProblem(null);
     };
-  }, [template.id, draftsId]);
+  }, [template.id, draftsId, draftOwnerId]);
 
   // 2026-12-13 (owner-reported bug) — the edits made while a copy was being
   // opened go onto the copy as UNSAVED work: dirty (the next Save writes them,
@@ -1010,7 +1016,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     let keptCurrent: StoredDraft | null = null;
     if (current.isDirty) {
       const copy = writeKeptCopy({
-        templateId: draftsId, savedAt: Date.now(), zones: current.zones, meta: current.meta,
+        templateId: draftsId, owner: draftOwnerId, savedAt: Date.now(), zones: current.zones, meta: current.meta,
         isTouchEnabled: current.isTouchEnabled, idleResetMs: current.idleResetMs,
         sessionId: sessionIdRef.current, baseUpdatedAt: current.serverUpdatedAt, replacedBy: 'draft',
         pages: draftPages(current.scenes),
@@ -1032,7 +1038,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     // session's key FIRST, then the old entry goes — never a moment with neither.
     const now = useBuilderStore.getState();
     const adopted = writeSessionDraft({
-      templateId: draftsId,
+      templateId: draftsId, owner: draftOwnerId,
       savedAt: Date.now(),
       zones: now.zones,
       meta: now.meta,
@@ -1046,7 +1052,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     offersRevRef.current = now.editRev;
     const keptOffer = keptCurrent ? { ...keptCurrent, standing: draftStanding(keptCurrent.draft, before.serverUpdatedAt) } : null;
     setDraftOffers((prev) => [...(keptOffer ? [keptOffer] : []), ...prev.filter((o) => o.key !== offer.key)]);
-  }, [template.id, draftsId, tRecovery]);
+  }, [template.id, draftsId, draftOwnerId, tRecovery]);
 
   const handleDiscardDraft = useCallback((offer: DraftOffer) => {
     removeDraftByKey(offer.key);
@@ -1073,7 +1079,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // How many entries this device keeps for the design (a key count): shown on
   // the bar's "Show everything" and in History. Re-counted when either opens
   // and when the offers change.
-  const keptCount = useKeptCount(draftsId, draftOffers, historyOpen, keptListOpen);
+  const keptCount = useKeptCount(draftsId, draftOffers, historyOpen, keptListOpen, draftOwnerId);
 
   // C2 — "Reload theirs": pull the current server row and adopt it,
   // replacing the operator's local edits (they explicitly chose this over
@@ -1121,7 +1127,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       let discarded = !!opts?.discard;
       if (!opts?.discard && store.isDirty) {
         const copy = writeKeptCopy({
-          templateId: draftsId, savedAt: Date.now(), zones: store.zones, meta: store.meta,
+          templateId: draftsId, owner: draftOwnerId, savedAt: Date.now(), zones: store.zones, meta: store.meta,
           isTouchEnabled: store.isTouchEnabled, idleResetMs: store.idleResetMs,
           sessionId: sessionIdRef.current, baseUpdatedAt: store.serverUpdatedAt, replacedBy: 'saved-copy',
           pages: draftPages(store.scenes),
@@ -1162,7 +1168,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       reloadingSavedRef.current = false;
       setReloadingSaved(false);
     }
-  }, [template.id, draftsId, tRecovery]);
+  }, [template.id, draftsId, draftOwnerId, tRecovery]);
 
   // C3 — restore one of the last 5 saved versions. The server snapshots
   // the CURRENT state first (never destructive — see the controller's
@@ -1227,7 +1233,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     let discarded = false;
     if (before.isDirty) {
       const copy = writeKeptCopy({
-        templateId: draftsId,
+        templateId: draftsId, owner: draftOwnerId,
         savedAt: Date.now(),
         zones: before.zones,
         meta: before.meta,
@@ -1277,7 +1283,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       let keptNow = kept;
       if (store.isDirty && !discarded) {
         const again = writeKeptCopy({
-          templateId: draftsId, savedAt: kept?.draft.savedAt ?? Date.now(), zones: store.zones, meta: store.meta,
+          templateId: draftsId, owner: draftOwnerId, savedAt: kept?.draft.savedAt ?? Date.now(), zones: store.zones, meta: store.meta,
           isTouchEnabled: store.isTouchEnabled, idleResetMs: store.idleResetMs, sessionId: sessionIdRef.current,
           baseUpdatedAt: opts?.overwrite ? before.serverUpdatedAt : (fresh.updatedAt ?? before.serverUpdatedAt),
           pages: draftPages(store.scenes),
@@ -1347,7 +1353,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       if (kept) {
         const now = useBuilderStore.getState();
         const back = writeSessionDraft({
-          templateId: draftsId, savedAt: Date.now(), zones: now.zones, meta: now.meta,
+          templateId: draftsId, owner: draftOwnerId, savedAt: Date.now(), zones: now.zones, meta: now.meta,
           isTouchEnabled: now.isTouchEnabled, idleResetMs: now.idleResetMs,
           sessionId: sessionIdRef.current, baseUpdatedAt: now.serverUpdatedAt, pages: draftPages(now.scenes),
         });
@@ -1416,7 +1422,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     } finally {
       setRestoringVersionId(null);
     }
-  }, [template.id, draftsId, restoreVersion, onSaved, saveErrorText, tRecovery, handleSave, tPagesCopy, routeParams, router, versionsQuery]);
+  }, [template.id, draftsId, draftOwnerId, restoreVersion, onSaved, saveErrorText, tRecovery, handleSave, tPagesCopy, routeParams, router, versionsQuery]);
 
   // C2 — "Overwrite": the operator has seen the conflict and explicitly
   // chooses to blind-write their version anyway. Retries handleSave
@@ -2467,6 +2473,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       {keptListOpen && (
         <KeptOnDeviceDialog
           templateId={draftsId}
+          owner={draftOwnerId}
           serverUpdatedAt={savedCopyAt ?? template.updatedAt ?? null}
           isOwnSession={(id) => id === sessionIdRef.current}
           liveElsewhere={liveElsewhere}

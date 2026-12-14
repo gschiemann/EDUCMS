@@ -275,8 +275,11 @@ merge (see Deploy Reliability).
         a copy holding them — drafted, prompted on refresh and close, asked
         on Back, offered back on reopen; a failed copy changes none of that
         and the starter itself is never written. A starter's id is the same
-        for every account, so its drafts are kept under the starter AND the
-        person signed in (`draft-sessions.ts` `draftsIdFor`). The page-leave
+        for every account, so its drafts are kept under the starter, the
+        tenant AND the person signed in (`draft-sessions.ts` `draftsIdFor`),
+        and every draft records whose it is (`draftOwner`): another person on
+        the same browser is never offered, listed or counted one, and never
+        pushes one out of the per-design count. The page-leave
         prompt depends on unsaved work alone — never on Preview, never on the
         kind of template
         (`apps/web/src/components/template-builder/__tests__/starter-unsaved-work.test.tsx`,
