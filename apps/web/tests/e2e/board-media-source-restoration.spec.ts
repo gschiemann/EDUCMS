@@ -22,12 +22,16 @@ for (const source of [
     const send = (payload: Record<string, unknown>) => page.evaluate(payload => document.querySelector('iframe')!.contentWindow!.postMessage({ type: 'educms-overrides', ...payload }, '*'), payload);
     if (!saved) await send({ img: { [key]: replacement }, mediaStyles: { [key]: { fit: 'contain', rotation: 35 } } });
     await expect(slot).toHaveCSS('background-size', 'contain');
-    await expect.poll(() => slot.evaluate(el => el.style.transform)).toContain('rotate(35deg)');
+    // The picture is turned inside the frame (an inner layer for this
+    // background-painted slot); the slot itself is not.
+    await expect.poll(() => slot.evaluate(el => (el.querySelector(':scope > [data-educms-turned-picture] > div') as HTMLElement | null)?.style.transform || '')).toContain('rotate(35deg)');
+    await expect.poll(() => slot.evaluate(el => el.style.transform)).toBe('');
     await send({ img: {}, mediaStyles: {} });
     await expect(slot).toHaveCSS('background-size', 'cover');
     await expect(slot).toHaveCSS('background-position', source.position);
     await expect.poll(() => slot.evaluate(el => getComputedStyle(el).backgroundImage)).toContain(source.image);
     await expect.poll(() => slot.evaluate(el => el.style.transform)).toBe('');
+    await expect.poll(() => slot.evaluate(el => el.querySelectorAll('[data-educms-turned-picture]').length)).toBe(0);
     // Keep the default crop after the deferred legacy painter reapplication.
     await page.waitForTimeout(100);
     await expect(slot).toHaveCSS('background-position', source.position);

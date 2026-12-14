@@ -107,7 +107,10 @@ async function measure(page: Page, iframe: ReturnType<Page['locator']>, frame: F
   const reading = readPicture(png, toShot(g.frame), null);
   const toDesign = (x: number) => (x + clip.x - stageLeft) / scale;
   const rightmost = reading.colours ? Math.max(...Object.values(reading.colours).filter(c => c.box).map(c => c.box!.right)) : 0;
-  return { g, reading, pictureRight: toDesign(rightmost), devicePixel: 1 / scale };
+  const toDesignY = (y: number) => (y + clip.y - stageTop) / scale;
+  const p = reading.picture;
+  const picture = p && { left: toDesign(p.left), right: toDesign(p.right), top: toDesignY(p.top), bottom: toDesignY(p.bottom) };
+  return { g, reading, picture, pictureRight: toDesign(rightmost), devicePixel: 1 / scale };
 }
 
 test('a quarter turn on the Tour Takeaway photo stays inside its frame after save and reopen', async ({ page }, testInfo) => {
@@ -145,6 +148,124 @@ test('a quarter turn on the Tour Takeaway photo stays inside its frame after sav
   expect(m.pictureRight).toBeLessThanOrEqual(f.right + m.devicePixel);
   // The photo is drawn: all four coloured edges and the centre are visible (Contain shows the whole picture).
   for (const colour of ['red', 'lime', 'blue', 'yellow', 'cyan'] as const) expect(m.reading.colours[colour].count, `${colour} edge of the photo is drawn`).toBeGreaterThan(0);
+  // Contain, turned: the 400 × 800 photo is drawn 1520 wide and 760 tall, centred
+  // in the frame — and it is the ONLY picture drawn there (no unturned copy behind it).
+  const tolerance = 2 * m.devicePixel;
+  expect(m.picture, 'the picture is drawn inside the frame').not.toBeNull();
+  expect(Math.abs(m.picture!.left - 0)).toBeLessThanOrEqual(tolerance);
+  expect(Math.abs(m.picture!.right - 1520)).toBeLessThanOrEqual(tolerance);
+  expect(Math.abs(m.picture!.top - 700)).toBeLessThanOrEqual(tolerance);
+  expect(Math.abs(m.picture!.bottom - 1460)).toBeLessThanOrEqual(tolerance);
   // Turned right: the picture's top (red) edge is now on the right of its centre.
   expect(m.reading.colours.red.cx).toBeGreaterThan(m.reading.colours.cyan.cx);
 });
+
+/** The shared check: the photo is drawn turned, whole, centred, inside its frame, and nowhere else. */
+function expectInsideFrame(m: Awaited<ReturnType<typeof measure>>, where: string) {
+  const { frame: f, titleLeft } = m.g;
+  expect(Math.round(f.left), `${where}: the frame starts where the board draws it`).toBe(0);
+  expect(Math.round(f.right), `${where}: the frame ends where the board draws it`).toBe(1520);
+  const overlap = Math.max(0, m.pictureRight - titleLeft);
+  expect(m.reading.outside, `${where}: photo pixels outside its frame (picture right edge x=${Math.round(m.pictureRight)}, title column x=${Math.round(titleLeft)}, overlap ${Math.round(overlap)} design px)`).toBe(0);
+  const tolerance = 2 * m.devicePixel;
+  expect(m.picture, `${where}: the picture is drawn inside the frame`).not.toBeNull();
+  expect(Math.abs(m.picture!.left - 0), `${where}: left edge`).toBeLessThanOrEqual(tolerance);
+  expect(Math.abs(m.picture!.right - 1520), `${where}: right edge`).toBeLessThanOrEqual(tolerance);
+  expect(Math.abs(m.picture!.top - 700), `${where}: top edge`).toBeLessThanOrEqual(tolerance);
+  expect(Math.abs(m.picture!.bottom - 1460), `${where}: bottom edge`).toBeLessThanOrEqual(tolerance);
+  for (const colour of ['red', 'lime', 'blue', 'yellow', 'cyan'] as const) expect(m.reading.colours[colour].count, `${where}: ${colour} edge of the photo is drawn`).toBeGreaterThan(0);
+  expect(m.reading.colours.red.cx, `${where}: turned right`).toBeGreaterThan(m.reading.colours.cyan.cx);
+}
+
+/** The saved design: what the editor stores for the steps above. */
+const SAVED_BOARD = { url: BOARD, imageOverrides: { [KEY]: portraitPhoto.fileUrl }, mediaStyles: { [KEY]: { fit: 'contain', rotation: 90 } } };
+
+test('the saved quarter turn stays inside its frame in Preview', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  await openBoardEditor(page);
+  // Reopen the saved design straight from its stored form.
+  await page.route(/\/templates\/rotation-frame$/, route => route.request().method() === 'GET'
+    ? route.fulfill({ contentType: 'application/json', headers: CORS, body: JSON.stringify({ id: 'rotation-frame', name: 'Tour takeaway', tenantId: 'e2e-school', isSystem: false, screenWidth: 3840, screenHeight: 2160, bgColor: '#ffffff', scenes: [],
+      zones: [{ id: 'board', name: 'Standard template', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: SAVED_BOARD }] }) })
+    : route.fallback());
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('tab', { name: /^Widgets$/i })).toBeVisible({ timeout: 60_000 });
+  await page.getByRole('button', { name: /fullscreen preview/i }).click();
+  const dialog = page.locator('[role="dialog"][aria-label^="Preview:"]');
+  await expect(dialog).toBeVisible();
+  const iframe = dialog.locator('iframe').first();
+  const frame = iframe.contentFrame();
+  await expect(frame.locator(`[data-imgslot="${KEY}"] img[src*="rotation-portrait"]`).first()).toBeAttached({ timeout: 30_000 });
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: testInfo.outputPath('tour-takeaway-preview.png') });
+  expectInsideFrame(await measure(page, iframe, frame), 'Preview');
+});
+
+// ── the screen: the player page, on both of its paths (apps/web/CLAUDE.md, invariant 6) ──
+const SCREEN_ID = '00000000-0000-4000-8000-0000000000e1';
+const TENANT_ID = '00000000-0000-4000-8000-0000000000e2';
+const BOOT_TOKEN = `test.${Buffer.from(JSON.stringify({ kind: 'device', sub: SCREEN_ID, tenantId: TENANT_ID, exp: 4_102_444_800 })).toString('base64url')}.not-a-real-signature`;
+
+async function bootPlayer(page: Page, kind: 'template' | 'slide') {
+  const ok = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.route(url => !/^(localhost|127\.0\.0\.1|api\.invalid)$/.test(url.hostname), route => route.abort());
+  await page.route('**/test-media/**', route => route.fulfill({ contentType: 'image/png', body: fs.readFileSync(path.join(__dirname, 'fixtures', new URL(route.request().url()).pathname.split('/').pop()!)) }));
+  await page.addInitScript(({ token }) => {
+    try { localStorage.setItem('edu_device_token', token); } catch { /* ignore */ }
+    const RealWS = window.WebSocket;
+    function StubOrReal(url: string, protocols?: string | string[]) {
+      if (!String(url).includes('/realtime')) return new RealWS(url, protocols);
+      const inst = { url, readyState: RealWS.CONNECTING as number, onopen: null as null | ((e: unknown) => void), onmessage: null as null | ((e: { data: string }) => void), onerror: null, onclose: null,
+        send() { /* swallow */ }, close() { inst.readyState = RealWS.CLOSED; }, addEventListener() { /* none */ }, removeEventListener() { /* none */ } };
+      setTimeout(() => { inst.readyState = RealWS.OPEN; inst.onopen?.({});
+        setTimeout(() => inst.onmessage?.({ data: JSON.stringify({ type: 'AUTH_OK', payload: { serverTime: Date.now() }, idempotencyKey: 'auth-ok-rot', timestamp: Date.now() }) }), 10); }, 5);
+      return inst;
+    }
+    Object.assign(StubOrReal, { CONNECTING: RealWS.CONNECTING, OPEN: RealWS.OPEN, CLOSING: RealWS.CLOSING, CLOSED: RealWS.CLOSED });
+    (window as unknown as { WebSocket: unknown }).WebSocket = StubOrReal;
+  }, { token: BOOT_TOKEN });
+  const template = { id: 'rotation-frame', name: 'Tour takeaway', isTouchEnabled: false, scenes: [], bgColor: '#ffffff', bgImage: null, bgGradient: null, screenWidth: 3840, screenHeight: 2160,
+    zones: [{ id: 'board', name: 'Standard template', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sceneId: null, defaultConfig: SAVED_BOARD }] };
+  await page.route('**/api/v1/screens/register', route => ok(route, { screenId: SCREEN_ID, deviceToken: BOOT_TOKEN, paired: true, tenantId: TENANT_ID, tenantName: 'T', status: 'ONLINE' }));
+  await page.route(`**/api/v1/screens/${SCREEN_ID}/manifest*`, route => ok(route, {
+    screenId: SCREEN_ID, screenName: 'Rotation', tenantId: TENANT_ID, tenantName: 'T', orientation: 'LANDSCAPE', isEmergency: false,
+    playlists: [kind === 'template'
+      ? { id: 'pl-rot', name: 'Rotation', contentRev: 'r1', template, items: [] }
+      : { id: 'pl-rot-mixed', name: 'Rotation, mixed', contentRev: 'r1', items: [{ item_id: 'item-rot', asset_id: null, kind: 'template', template_id: 'rotation-frame', template_rev: 'r1',
+        url: '', duration_ms: 3_600_000, sequence: 0, mime_type: 'application/x-venueos-template', transition_type: 'NONE', template }] }],
+  }));
+  await page.route(`**/api/v1/screens/${SCREEN_ID}/status`, route => ok(route, { ok: true }));
+  await page.route(`**/api/v1/screens/${SCREEN_ID}/cache-status`, route => route.fulfill({ status: 204, body: '' }));
+  await page.route(`**/api/v1/screens/${SCREEN_ID}/render-proof`, route => ok(route, { ok: true }, 201));
+  await page.route(`**/api/v1/screens/${SCREEN_ID}/telemetry`, route => ok(route, { ok: true }));
+  await page.route(`**/api/v1/screens/${SCREEN_ID}/emergency-rev*`, route => ok(route, { rev: 'rot' }));
+  await page.route('**/api/v1/emergency/status*', route => ok(route, { active: [] }));
+  await page.route('**/api/v1/emergency/messages*', route => ok(route, { active: [] }));
+  await page.route('**/api/v1/analytics/**', route => route.fulfill({ status: 204, body: '' }));
+  await page.route('**/api/v1/notifications/**', route => route.fulfill({ status: 204, body: '' }));
+  await page.route('**/api/v1/player/latest-version-public', route => ok(route, {}));
+  await page.route('**/api/v1/player/update-check', route => ok(route, { available: false }));
+  await page.route('**/api/v1/realtime/time*', route => ok(route, { serverTime: Date.now() }));
+  await page.goto('/player?fp=test-fp-rotation-frame&client=android&w=1920&h=1080');
+  const root = kind === 'template' ? '[data-edu-player-root="template"]' : '[data-slide-kind="template"]';
+  await expect(page.locator(root)).toBeVisible({ timeout: 90_000 });
+  return page.locator(`${root} iframe`).first();
+}
+
+for (const [kind, title] of [['template', 'the screen'], ['slide', 'the screen, the template as a slide of a mixed playlist']] as const) {
+  test(`the saved quarter turn stays inside its frame on ${title}`, async ({ browser }, testInfo) => {
+    test.setTimeout(180_000);
+    const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, serviceWorkers: 'block' });
+    const page = await ctx.newPage();
+    try {
+      const iframe = await bootPlayer(page, kind);
+      const frame = iframe.contentFrame();
+      await expect(frame.locator(`[data-imgslot="${KEY}"] img[src*="rotation-portrait"]`).first()).toBeAttached({ timeout: 30_000 });
+      await page.waitForTimeout(1500);
+      await page.screenshot({ path: testInfo.outputPath(`tour-takeaway-${kind}.png`) });
+      expectInsideFrame(await measure(page, iframe, frame), title);
+    } finally {
+      await ctx.close();
+    }
+  });
+}
