@@ -5,7 +5,9 @@
  * background on the composition's own rectangle. This suite asks the same
  * question of the OBJECTS on it: one saved template is opened in the builder
  * (the canvas, then Preview from the same page) and on the web player at four
- * display shapes, and for every object it compares
+ * display shapes — twice, because a screen draws a template through two
+ * copies of the zone box: as the playlist itself (page.tsx) and as a slide of
+ * a mixed playlist (TemplateSlide.tsx) — and for every object it compares
  *
  *   - its rectangle (the zone's box, or the box around it when rotated),
  *     normalised to the composition's own rectangle, with the saved geometry
@@ -27,7 +29,7 @@
  * asserted), so the suite cannot pass by comparing nothing.
  *
  * Lean by design (it runs in CI's browser shards): one builder load for the
- * canvas and Preview, one player load per display shape.
+ * canvas and Preview, one player load per display shape and path.
  *
  * Harness: the builder route with the API mocked (background-truth.spec.ts),
  * the /player route with the device API mocked (apps/web/src/app/player/CLAUDE.md
@@ -155,7 +157,7 @@ const NOT_DRAWN: Record<string, string> = {
   // Zone fields that are not drawing.
   id: 'identity', name: 'the editor label', widgetType: 'picks the widget; each widget type here is its own object',
   sortOrder: 'list order in the Layers panel; stacking is zIndex', defaultConfig: 'the container of the per-widget properties below',
-  locked: 'editor-only (stops dragging)', touchAction: 'what a tap does, not what is drawn', sceneId: 'which page the zone is on (Preview and the player share pageRotation.ts)',
+  locked: 'editor-only (stops dragging)', touchAction: 'what a tap does, not what is drawn (a slide dispatches none)', sceneId: 'which page the zone is on, not how it is drawn (Preview and the full-screen path share pageRotation.ts; a slide shows the start page, templateSlideRules.ts)',
   // Image controls that are not drawn.
   alt: 'text for assistive technology; nothing is painted', altDecorative: 'text for assistive technology; nothing is painted',
   // Text controls that are not drawn on these objects.
@@ -497,7 +499,23 @@ const SCREEN_ID = '00000000-0000-4000-8000-0000000000f1';
 const TENANT_ID = '00000000-0000-4000-8000-0000000000f2';
 const BOOT_TOKEN = `test.${Buffer.from(JSON.stringify({ kind: 'device', sub: SCREEN_ID, tenantId: TENANT_ID, exp: 4_102_444_800 })).toString('base64url')}.not-a-real-signature`;
 
-async function bootPlayer(page: Page, panel: { w: number; h: number }) {
+/**
+ * The two ways a screen draws a template, each its own copy of the zone box:
+ *  - `template`: the playlist IS the template (page.tsx, the full-screen
+ *    template path; zones `[data-zone-id]` under `[data-edu-player-root="template"]`);
+ *  - `slide`: the template is an item of a mixed playlist (TemplateSlide.tsx;
+ *    zones `[data-slide-zone-id]` under `[data-slide-kind="template"]`). The
+ *    item is the shape the API's `templateManifestItem` sends
+ *    (apps/api/src/screens/manifest-template.ts) and the only one in the
+ *    playlist, so it stays on the glass while it is measured.
+ */
+type PlayerPath = 'template' | 'slide';
+const PLAYER_PATHS: Record<PlayerPath, { label: string; root: string; zoneAttr: string }> = {
+  template: { label: 'screen', root: '[data-edu-player-root="template"]', zoneAttr: 'data-zone-id' },
+  slide: { label: 'slide', root: '[data-slide-kind="template"]', zoneAttr: 'data-slide-zone-id' },
+};
+
+async function bootPlayer(page: Page, panel: { w: number; h: number }, kind: PlayerPath) {
   const ok = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   await localOnly(page);
   await page.addInitScript(({ token }) => {
@@ -521,19 +539,26 @@ async function bootPlayer(page: Page, panel: { w: number; h: number }) {
     (window as unknown as { WebSocket: unknown }).WebSocket = StubOrReal;
   }, { token: BOOT_TOKEN });
   const row = templateRow();
+  // One serializer for both (manifest-template.ts `serializeManifestTemplate`).
+  const template = {
+    id: TEMPLATE_ID, name: row.name, isTouchEnabled: false, scenes: [],
+    bgColor: row.bgColor, bgImage: null, bgGradient: null, screenWidth: DESIGN_W, screenHeight: DESIGN_H,
+    zones: row.zones.map((z) => ({ id: z.id, name: z.name, widgetType: z.widgetType, x: z.x, y: z.y, width: z.width, height: z.height, zIndex: z.zIndex, sceneId: null, defaultConfig: z.defaultConfig })),
+  };
   await page.route('**/api/v1/screens/register', (route) => ok(route, { screenId: SCREEN_ID, deviceToken: BOOT_TOKEN, paired: true, tenantId: TENANT_ID, tenantName: 'T', status: 'ONLINE' }));
   await page.route(`**/api/v1/screens/${SCREEN_ID}/manifest*`, (route) => ok(route, {
     screenId: SCREEN_ID, screenName: 'Three surfaces', tenantId: TENANT_ID, tenantName: 'T',
     orientation: panel.h > panel.w ? 'PORTRAIT' : 'LANDSCAPE', isEmergency: false,
-    playlists: [{
-      id: 'pl-3s', name: 'Three surfaces', contentRev: 'r1',
-      template: {
-        id: TEMPLATE_ID, name: row.name, isTouchEnabled: false, scenes: [],
-        bgColor: row.bgColor, bgImage: null, bgGradient: null, screenWidth: DESIGN_W, screenHeight: DESIGN_H,
-        zones: row.zones.map((z) => ({ id: z.id, name: z.name, widgetType: z.widgetType, x: z.x, y: z.y, width: z.width, height: z.height, zIndex: z.zIndex, sceneId: null, defaultConfig: z.defaultConfig })),
-      },
-      items: [],
-    }],
+    playlists: [kind === 'template'
+      ? { id: 'pl-3s', name: 'Three surfaces', contentRev: 'r1', template, items: [] }
+      : {
+        id: 'pl-3s-mixed', name: 'Three surfaces, mixed', contentRev: 'r1',
+        items: [{
+          item_id: 'item-3s-slide', asset_id: null, kind: 'template', template_id: TEMPLATE_ID, template_rev: 'r1',
+          url: '', duration_ms: 3_600_000, sequence: 0, mime_type: 'application/x-venueos-template', transition_type: 'NONE',
+          template,
+        }],
+      }],
   }));
   await page.route(`**/api/v1/screens/${SCREEN_ID}/status`, (route) => ok(route, { ok: true }));
   await page.route(`**/api/v1/screens/${SCREEN_ID}/cache-status`, (route) => route.fulfill({ status: 204, body: '' }));
@@ -548,9 +573,9 @@ async function bootPlayer(page: Page, panel: { w: number; h: number }) {
   await page.route('**/api/v1/player/update-check', (route) => ok(route, { available: false }));
   await page.route('**/api/v1/realtime/time*', (route) => ok(route, { serverTime: Date.now() }));
   await page.goto(`/player?fp=test-fp-three-surfaces&client=android&w=${panel.w}&h=${panel.h}`);
-  const root = '[data-edu-player-root="template"]';
+  const { root, zoneAttr } = PLAYER_PATHS[kind];
   await expect(page.locator(root)).toBeVisible({ timeout: 90_000 });
-  for (const o of OBJECTS) await expect(page.locator(`${root} [data-zone-id="${o.id}"]`)).toBeAttached({ timeout: 30_000 });
+  for (const o of OBJECTS) await expect(page.locator(`${root} [${zoneAttr}="${o.id}"]`)).toBeAttached({ timeout: 30_000 });
   await settled(page, root);
 }
 
@@ -575,7 +600,7 @@ test('every property the editor sets on an image, a text or a rich text is drawn
   expect([...covered].filter((k) => !known.has(k)), 'an object claims a property the editor does not have').toEqual([]);
 });
 
-test.describe.serial('one saved template: every object agrees on the canvas, in Preview and on the screen', () => {
+test.describe.serial('one saved template: every object agrees on the canvas, in Preview and on the screen (as the template, and as a slide)', () => {
   test.setTimeout(240_000);
   let canvas: Measured | null = null;
 
@@ -607,29 +632,31 @@ test.describe.serial('one saved template: every object agrees on the canvas, in 
     expect([...rc.findings, ...rp.findings]).toEqual([]);
   });
 
-  for (const [name, w, h] of [
+  for (const [kind, title] of [['template', 'the screen'], ['slide', 'the screen, the template as a slide of a mixed playlist']] as const) for (const [name, w, h] of [
     ['the design\'s shape, 1920×1080', 1920, 1080],
     ['portrait, 1080×1920', 1080, 1920],
     ['square, 1080×1080', 1080, 1080],
     ['ultra-wide, 3840×1080', 3840, 1080],
   ] as const) {
-    test(`the screen, ${name}`, async ({ browser }) => {
+    test(`${title}, ${name}`, async ({ browser }) => {
+      const path = PLAYER_PATHS[kind];
+      const label = `${path.label} ${w}×${h}`;
       expect(canvas, 'the canvas was measured first').not.toBeNull();
       const t0 = Date.now();
       const ctx = await browser.newContext({ viewport: { width: w, height: h }, serviceWorkers: 'block' });
       const page = await ctx.newPage();
       try {
-        await bootPlayer(page, { w, h });
-        const m = await measure(page, `screen ${w}×${h}`, { root: '[data-edu-player-root="template"]', zoneAttr: 'data-zone-id', comp: 'zone-parent' });
-        // Clipping is left out on the screen: the player paints the part of
-        // an object past the design's edge into the bars of a letterboxed
-        // display (portrait, square, ultra-wide), where the canvas and
-        // Preview clip it. Found, not fixed — a screen's picture changes
+        await bootPlayer(page, { w, h }, kind);
+        const m = await measure(page, label, { root: path.root, zoneAttr: path.zoneAttr, comp: 'zone-parent' });
+        // Clipping is left out on the screen, on both paths: the player paints
+        // the part of an object past the design's edge into the bars of a
+        // letterboxed display (portrait, square, ultra-wide), where the canvas
+        // and Preview clip it. Found, not fixed — a screen's picture changes
         // only on the owner's decision; measurements and the check to run:
         // docs/handoffs/2026-12-14-three-surfaces-object-truth.md.
         const r = compare(m, await shoot(page), canvas, { clipping: false });
-        report(`screen ${w}×${h}`, r);
-        console.log(`[three-surfaces] screen ${w}×${h}: ${Date.now() - t0} ms`);
+        report(label, r);
+        console.log(`[three-surfaces] ${label}: ${Date.now() - t0} ms`);
         expect(r.objects).toBe(OBJECTS.length);
         expect(r.samples).toBeGreaterThan(OBJECTS.length * 3);
         expect(r.findings).toEqual([]);
