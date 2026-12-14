@@ -307,6 +307,21 @@ merge (see Deploy Reliability).
      board handler that reads a missing key as "empty" erases what another
      message set: the photo boards put every moved text back on each picture
      message (`apps/web/src/components/template-builder/__tests__/board-text-offset-messages.test.ts`).
+   - **A board click waits for the row that answers it; no timer decides.**
+     The row lives in an editor that is loaded on demand and lists a board's
+     texts only after it has read the board's file, so it is often not there
+     when the click's message arrives. The newest unanswered click waits in
+     `apps/web/src/components/template-builder/board-click-handoff.ts`: an
+     editor answers it when its rows exist, a newer click replaces it, a
+     press or a key elsewhere in the builder ends the wait, and after ten
+     seconds it is forgotten. The click also selects its board, because the
+     row is in that board's editor. A fixed delay before a replay ("the
+     panel will have mounted by then") was the defect: it held on a fast
+     machine and lost the first click on a slow one
+     (`apps/web/src/components/template-builder/__tests__/board-click-waits-for-its-row.test.tsx`,
+     `apps/web/tests/e2e/board-text-click-target.spec.ts`). A spec that
+     proves a wait HOLDS the thing waited for until the test lets it go; a
+     delay that is only long proves nothing on a faster machine.
    - **A test that falls back says so, or fails.** The board text sweep
      judged a click by a point measured before the press whenever its
      recorder had not heard the click. In WebKit the recorder was never

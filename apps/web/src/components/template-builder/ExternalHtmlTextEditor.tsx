@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { isFromDocumentFrame } from '@/lib/board-message-source';
+import { boardClickAnswered, holdBoardClick, waitingBoardClick, type BoardFieldClick } from './board-click-handoff';
 import { isBindingToken, parseMenuBindings, slotOfField, type BoundField, type FieldBinding } from '@/lib/menu/resolve-menu-bindings';
 import { PosSlotFieldChip, inlineBoardSlots } from './PosBoundBoardPanel';
 import { useBuilderStore } from './useBuilderStore';
@@ -20,6 +21,57 @@ import { AssetLibraryModal, AssetListPickerField, AssetPickerField, BOARD_TIMEZO
  *  checkboxes and sliders are inputs too, but typing into them does nothing. */
 const BOARD_ROW_TEXT_ENTRY =
   'input:not([type=color]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),textarea,[contenteditable]:not([contenteditable="false"])';
+
+/**
+ * Put the caret in the panel row of the board part the operator clicked.
+ * False when that row is not rendered (yet): the click then waits for it
+ * (board-click-handoff.ts).
+ */
+function openBoardClickRow(key: string, kind: string | undefined): boolean {
+  const safeKey = key.replace(/"/g, '');
+  // kind:'media' is a value that can only come from a connected
+  // source — a now-playing track, a provider, an audio zone. There
+  // is no text row to jump to, and inventing one is the bug. Send
+  // the operator to the integration picker instead: the fix has to
+  // be reachable from the thing that is wrong.
+  // The board reports `kind` from the attribute it found, and an
+  // element marked BOTH `data-field` and `data-imgslot` reports
+  // 'text' — but that photo is edited in the Images block, so its
+  // text row does not exist. Try every lane for the key rather than
+  // dropping the click on the floor (the "I clicked the photo and
+  // nothing happened" half of the 2026-08-25 report).
+  const lanes = kind === 'media'
+    ? ['[data-edit-media]']
+    : kind === 'action'
+    ? [`[data-edit-action="${safeKey}"]`]
+    : kind === 'video'
+    ? [`[data-edit-video="${safeKey}"]`, `[data-edit-img="${safeKey}"]`, `[data-edit-field="${safeKey}"]`]
+    : kind === 'img'
+    ? [`[data-edit-img="${safeKey}"]`, `[data-edit-video="${safeKey}"]`, `[data-edit-field="${safeKey}"]`]
+    : [`[data-edit-field="${safeKey}"]`, `[data-edit-img="${safeKey}"]`, `[data-edit-video="${safeKey}"]`];
+  let row: HTMLElement | null = null;
+  for (const sel of lanes) {
+    try { row = document.querySelector(sel); } catch { row = null; }
+    if (row) break;
+  }
+  if (!row) return false;
+  row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  // Prefer the control you type into. A text row renders its Hide
+  // toggle before the input, so "first focusable in the row" put the
+  // focus on Hide and the first Space or Enter removed the text from
+  // the board. Rows with no text box (photo, video, action, media)
+  // keep the old order.
+  const input = (row.querySelector(BOARD_ROW_TEXT_ENTRY)
+    ?? row.querySelector('input,textarea,select,button')) as HTMLElement | null;
+  if (input) { try { input.focus({ preventScroll: true }); } catch { input.focus(); } }
+  const el = row;
+  const prev = el.style.outline;
+  el.style.outline = '2px solid #06b6d4';
+  el.style.outlineOffset = '2px';
+  el.style.borderRadius = '8px';
+  window.setTimeout(() => { el.style.outline = prev; el.style.outlineOffset = ''; }, 1500);
+  return true;
+}
 
 /**
  * ── Is this packaged-board `data-field` really a PHOTO SLOT? ──────────
@@ -399,48 +451,10 @@ export function ExternalHtmlTextEditor({
         return;
       }
       if (d.type === 'educms-field-click' && typeof d.key === 'string') {
-        const safeKey = d.key.replace(/"/g, '');
-        // kind:'media' is a value that can only come from a connected
-        // source — a now-playing track, a provider, an audio zone. There
-        // is no text row to jump to, and inventing one is the bug. Send
-        // the operator to the integration picker instead: the fix has to
-        // be reachable from the thing that is wrong.
-        // The board reports `kind` from the attribute it found, and an
-        // element marked BOTH `data-field` and `data-imgslot` reports
-        // 'text' — but that photo is edited in the Images block, so its
-        // text row does not exist. Try every lane for the key rather than
-        // dropping the click on the floor (the "I clicked the photo and
-        // nothing happened" half of the 2026-08-25 report).
-        const lanes = d.kind === 'media'
-          ? ['[data-edit-media]']
-          : d.kind === 'action'
-          ? [`[data-edit-action="${safeKey}"]`]
-          : d.kind === 'video'
-          ? [`[data-edit-video="${safeKey}"]`, `[data-edit-img="${safeKey}"]`, `[data-edit-field="${safeKey}"]`]
-          : d.kind === 'img'
-          ? [`[data-edit-img="${safeKey}"]`, `[data-edit-video="${safeKey}"]`, `[data-edit-field="${safeKey}"]`]
-          : [`[data-edit-field="${safeKey}"]`, `[data-edit-img="${safeKey}"]`, `[data-edit-video="${safeKey}"]`];
-        let row: HTMLElement | null = null;
-        for (const sel of lanes) {
-          try { row = document.querySelector(sel); } catch { row = null; }
-          if (row) break;
-        }
-        if (!row) return;
-        row.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        // Prefer the control you type into. A text row renders its Hide
-        // toggle before the input, so "first focusable in the row" put the
-        // focus on Hide and the first Space or Enter removed the text from
-        // the board. Rows with no text box (photo, video, action, media)
-        // keep the old order.
-        const input = (row.querySelector(BOARD_ROW_TEXT_ENTRY)
-          ?? row.querySelector('input,textarea,select,button')) as HTMLElement | null;
-        if (input) { try { input.focus({ preventScroll: true }); } catch { input.focus(); } }
-        const el = row;
-        const prev = el.style.outline;
-        el.style.outline = '2px solid #06b6d4';
-        el.style.outlineOffset = '2px';
-        el.style.borderRadius = '8px';
-        window.setTimeout(() => { el.style.outline = prev; el.style.outlineOffset = ''; }, 1500);
+        // Its row may not be rendered yet (this editor is still reading the
+        // board): then the click waits, and the effect below answers it.
+        if (openBoardClickRow(d.key, d.kind)) boardClickAnswered(d);
+        else holdBoardClick(d as BoardFieldClick);
       }
     };
     window.addEventListener('message', onMsg);
@@ -449,6 +463,16 @@ export function ExternalHtmlTextEditor({
     const t2 = window.setTimeout(sendEditMode, 1200);
     return () => { window.removeEventListener('message', onMsg); window.clearTimeout(t1); window.clearTimeout(t2); };
   }, [url]);
+
+  // The rows are rendered (or changed): answer the click that was waiting for
+  // one of them — made while this editor was still reading the board, or
+  // before it was mounted at all. Runs after the commit, so a row the lists
+  // below produce is in the document. (Above the early returns, like the
+  // effect before it.)
+  useEffect(() => {
+    const click = waitingBoardClick();
+    if (click && openBoardClickRow(click.data.key, click.data.kind)) boardClickAnswered(click.data);
+  }, [discoveredFields, discoveredImages, discoveredVideos, discoveredActions]);
 
   // Pull current overrides + styles map. textOverrides is the canonical
   // per-key string map (what the V2 shim applies); _styles is the

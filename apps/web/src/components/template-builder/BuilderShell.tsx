@@ -106,6 +106,7 @@ import {
 } from '@/components/widgets/holiday-style-contract';
 import type { Template, Zone } from './types';
 import { isFromDocumentFrame } from '@/lib/board-message-source';
+import { dropBoardClick, holdBoardClick, type BoardFieldClick } from './board-click-handoff';
 import { registerUnsavedWork } from '@/lib/unsaved-work';
 import { commitPendingFieldEdits } from './pending-field-commit';
 import { saveHasWork, saveRequestBody, type SaveRequest } from './save-request';
@@ -2250,24 +2251,54 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // while the PROPERTIES tab is open. So an operator sitting on Widgets,
   // Apps or Brand could click straight at the thing they wanted to change
   // and nothing whatsoever would happen; the affordance existed one tab
-  // away from where they were looking. Switch to Properties and replay the
-  // message once that panel has mounted.
+  // away from where they were looking. Switch to Properties and HOLD the
+  // click for the editor that will answer it (board-click-handoff.ts).
+  //
+  // No timer guesses when that editor is ready. Until 2026-12-14 the click
+  // was replayed once, 60 ms after the switch: the panel, its on-demand
+  // editor chunk and that editor's read of the board all had to finish
+  // inside those 60 ms, and when they did not the first click did nothing.
+  // The click is held whatever tab is open — Properties may be showing
+  // another object, or an editor that has not listed its rows yet — and
+  // anything else the operator does in the builder ends the wait, so a late
+  // answer never takes the caret from where they have gone on to type.
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
       // H-9 (2026-10-11): a board click comes from a board iframe in this
       // document — never from another window.
       if (!isFromDocumentFrame(e)) return;
-      const d = e.data as { type?: string; __replayed?: boolean } | null;
+      const d = e.data as { type?: string; key?: unknown } | null;
       if (!d || typeof d !== 'object') return;
-      if (d.type !== 'educms-field-click' || d.__replayed) return;
-      if (panel === 'properties') return; // already mounted; it handles its own
-      setPanel('properties');
-      window.setTimeout(() => {
-        try { window.postMessage({ ...d, __replayed: true }, '*'); } catch { /* ignore */ }
-      }, 60);
+      if (d.type !== 'educms-field-click' || typeof d.key !== 'string') return;
+      const frames = document.querySelectorAll<HTMLIFrameElement>('[data-zone-id] iframe');
+      let zoneId: string | null = null;
+      for (let i = 0; i < frames.length; i++) {
+        if (frames[i].contentWindow === e.source) { zoneId = frames[i].closest<HTMLElement>('[data-zone-id]')?.dataset.zoneId ?? null; break; }
+      }
+      holdBoardClick(d as BoardFieldClick, zoneId);
+      // The row lives in the editor of the board that was clicked, so that
+      // board has to be the selection. A board with movable texts and a click
+      // on a photo already select their zone (ExternalBoardFieldBridge); a
+      // menu board's text did not, and with another object or nothing
+      // selected the click opened Properties on something else.
+      // (Not a locked board: a lock keeps an object out of the selection on
+      // the canvas, and two zones showing the same board can both be armed.)
+      const store = useBuilderStore.getState();
+      const clicked = zoneId ? store.zones.find((z) => z.id === zoneId) : undefined;
+      if (clicked && !clicked.locked && !store.previewMode && !store.selectedIds.includes(clicked.id)) store.select(clicked.id);
+      if (panel !== 'properties') setPanel('properties');
     };
+    // A press or a key in the builder itself (a board's own events stay in
+    // its frame) is the operator going on to something else.
+    const onOtherGesture = () => dropBoardClick();
     window.addEventListener('message', onMsg);
-    return () => window.removeEventListener('message', onMsg);
+    window.addEventListener('pointerdown', onOtherGesture, true);
+    window.addEventListener('keydown', onOtherGesture, true);
+    return () => {
+      window.removeEventListener('message', onMsg);
+      window.removeEventListener('pointerdown', onOtherGesture, true);
+      window.removeEventListener('keydown', onOtherGesture, true);
+    };
   }, [panel]);
 
 
