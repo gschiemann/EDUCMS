@@ -13,6 +13,7 @@ import {
   pagesUnchanged,
   revisionOf,
   sameRevision,
+  separateCopyName,
   staleRefusal,
   unwrittenSinceMade,
   type CopyOp,
@@ -179,9 +180,19 @@ describe('the three answers', () => {
     expect(answerFromChoice('cancel')).toBe('keep');
   });
 
-  it('separate: a NEW operation — new key, no copy, no revision, same name', () => {
+  it('separate: a NEW operation — new key, no copy, no revision, and a name of its own', () => {
     const next = afterAnswer(pendingWrite(), 'separate', { revision: T1 }, () => 'key-2')!;
-    expect(next).toEqual({ kind: 'saveAs', name: 'Lobby copy', key: 'key-2' });
+    expect(next).toEqual({ kind: 'saveAs', name: 'Lobby copy (2)', key: 'key-2' });
+  });
+
+  it('a separate copy is never named like the copy it stands beside', () => {
+    expect(separateCopyName('Lobby copy')).toBe('Lobby copy (2)');
+    expect(separateCopyName('Lobby copy (2)')).toBe('Lobby copy (3)');
+    expect(separateCopyName('Menu (lunch)')).toBe('Menu (lunch) (2)');
+    expect(separateCopyName('Room (2026)')).toBe('Room (2026) (2)'); // a year is not a counter
+    const long = separateCopyName('x'.repeat(200));
+    expect(long).toHaveLength(200);
+    expect(long.endsWith(' (2)')).toBe(true);
   });
 
   it('replace: the same copy, guarded on the revision the question was asked about, with its pages as they are now', () => {

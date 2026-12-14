@@ -195,10 +195,26 @@ export function answerFromChoice(choice: 'confirm' | 'alternate' | 'cancel'): Ch
   return choice === 'confirm' ? 'separate' : choice === 'alternate' ? 'replace' : 'keep';
 }
 
+/** The longest name a design may have (the API's limit). */
+const MAX_NAME = 200;
+
+/**
+ * The name of a separate copy (found in review): never the name of the copy
+ * it now stands beside in the list — two designs called "Lobby copy", one
+ * holding this tab's work and one the other tab's, cannot be told apart.
+ * "Lobby copy" becomes "Lobby copy (2)"; "Lobby copy (2)" becomes "(3)".
+ */
+export function separateCopyName(name: string): string {
+  const numbered = /^(.*) \((\d{1,3})\)$/.exec(name);
+  const base = numbered ? numbered[1] : name;
+  const suffix = ` (${numbered ? Number(numbered[2]) + 1 : 2})`;
+  return `${base.slice(0, MAX_NAME - suffix.length)}${suffix}`;
+}
+
 /**
  * The operation after the operator answered the question.
- *   - separate: a NEW operation (new key, so a new record); the changed copy
- *     is left exactly as it is.
+ *   - separate: a NEW operation (new key, so a new record) under its own
+ *     name (`separateCopyName`); the changed copy is left exactly as it is.
  *   - replace: the same copy, written on the revision the question was asked
  *     about — still guarded, so a third change in the meantime asks again.
  *     Its pages, as they are now, are what the operation knows.
@@ -212,7 +228,7 @@ export function afterAnswer(
   newKey: () => string,
 ): CopyOp | null {
   if (answer === 'keep') return null;
-  if (answer === 'separate') return newCopyOp(op.name, newKey());
+  if (answer === 'separate') return newCopyOp(separateCopyName(op.name), newKey());
   // Replace without a revision to name would be a blind write: ask again instead.
   if (!asked.revision) return null;
   return {

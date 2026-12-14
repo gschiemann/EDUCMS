@@ -245,6 +245,55 @@ merge (see Deploy Reliability).
         slide of a mixed playlist, in `apps/web/src/app/player/TemplateSlide.tsx`:
         a change to one is made to both, and both are measured, so a defect
         in one cannot hide behind the other.
+     7. *Nothing replaces unsaved work without a copy that was read back.*
+        Before a version restore, "Reload theirs", or kept changes restored
+        over newer work puts other content on the canvas, the unsaved design
+        is written to this device and read back (`draft-storage.ts`,
+        `storeDraftEntry`). When that write fails nothing has been replaced
+        and nothing sent: the editor says why and asks (`recovery-copy.ts`),
+        and goes on only by a save or by an explicit "lose my changes",
+        never by default
+        (`apps/web/src/components/template-builder/__tests__/recovery-copy-before-replace.test.tsx`,
+        `apps/web/tests/e2e/builder-recovery-copy-before-replace.spec.ts`).
+     8. *A failed write destroys nothing readable.* A draft or kept copy is
+        replaced only by a write that was read back; a full or refusing
+        store leaves the earlier copy where it was and never removes another
+        design's copy to make room. A draft the operator has not answered
+        leaves only by the operator's own choice or by age (14 days); the
+        per-design count removes only drafts the operator saw and saved past
+        (`draft-sessions.ts`, `pruneDrafts`). Every copy on the device is
+        reachable from "Kept on this device" (`KeptOnDevice.tsx`), and a row
+        that belongs to another open tab of the same design has no buttons
+        (`apps/web/src/components/template-builder/__tests__/recovery-storage-failures.test.ts`,
+        `apps/web/src/components/template-builder/__tests__/draft-sessions.test.ts`).
+     9. *History is not spent on nothing, and never deletes what it is about
+        to use.* A save with nothing unsaved sends no request
+        (`save-request.ts`), and the API writes no version equal to the
+        newest one. "Save, then restore" names the version it is about to
+        restore (`keepVersionId`), so the five-version limit removes the
+        oldest OTHER one; a restore and its safety copy are one transaction,
+        and a version write locks the template row first
+        (`apps/api/src/templates/version-snapshot.ts`,
+        `apps/api/src/templates/version-history-keeps-asked-for.postgres.spec.ts`).
+        The other half of this rule: the unsaved flag is true whenever the
+        canvas differs from the saved copy. A store write that changes the
+        design without marking it unsaved used to be harmless and is now a
+        save that never leaves the device
+        (`apps/web/src/components/template-builder/__tests__/blank-touch-opens-clean.test.tsx`,
+        `apps/web/src/components/template-builder/__tests__/history-keeps-the-version-asked-for.test.tsx`).
+    10. *A write over saved work carries the revision the writer was given.*
+        "Save as copy" may write over its copy only on a revision the server
+        gave THIS operation in answer to its own write
+        (`apps/web/src/lib/copy-operation.ts`); a retry that finds the copy
+        changed since asks, and a "separate copy" gets a name of its own
+        (`apps/web/src/components/template-builder/__tests__/save-as-copy-retry-keeps-newer-work.test.tsx`,
+        `apps/api/src/templates/template-copy-revision.postgres.spec.ts`).
+   - **The real-database specs run only where you run them.**
+     `apps/api/src/templates/` holds specs named `*.postgres.spec.ts`; the
+     required CI job has no PostgreSQL service, so there they skip. A change
+     to the save, copy, restore or version path is run against a local
+     PostgreSQL with `TEMPLATE_COPY_TEST_DATABASE_URL` set before it counts,
+     and the run's totals are read for "skipped".
    - **A board message speaks only for what it carries.** `educms-overrides`
      is one message type for text styles, pictures, menus and live data. A
      board handler that reads a missing key as "empty" erases what another
