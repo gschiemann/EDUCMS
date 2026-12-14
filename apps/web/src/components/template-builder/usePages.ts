@@ -110,6 +110,10 @@ export function usePages() {
     const clean = name.trim();
     if (!clean) { setError(t('emptyName')); return false; }
     setError(null);
+    // Confirming the name that is already there (Enter or the check button
+    // without typing) closes the editor and sends nothing: looking at a name
+    // is not renaming it.
+    if (useBuilderStore.getState().scenes.find((s) => s.id === sceneId)?.name === clean) return true;
     try {
       await updateScene.mutateAsync({ sceneId, patch: { name: clean } });
       return true;
