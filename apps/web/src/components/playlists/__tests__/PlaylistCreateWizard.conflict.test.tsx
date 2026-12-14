@@ -73,6 +73,7 @@ jest.mock('@/store/ui-store', () => ({
 }));
 
 import { PlaylistCreateWizard } from '../PlaylistCreateWizard';
+import { readyKnown } from '@/components/playlists/v1/replacingRules';
 
 /** p2 already holds Cafeteria, in the given window. */
 const occupying = (daysOfWeek: string | null, timeStart: string | null, timeEnd: string | null) => [
@@ -97,8 +98,8 @@ async function createTakingCafeteria(
       open
       onClose={() => {}}
       onCreated={opts.onCreated ?? (() => {})}
-      playlists={PLAYLISTS}
-      allSchedules={schedules}
+      playlists={readyKnown(PLAYLISTS)}
+      allSchedules={readyKnown(schedules)}
     />,
   );
 
@@ -203,8 +204,8 @@ describe('new-playlist wizard — the fourth door', () => {
         open
         onClose={() => {}}
         onCreated={() => {}}
-        playlists={PLAYLISTS}
-        allSchedules={occupying(null, null, null)}
+        playlists={readyKnown(PLAYLISTS)}
+        allSchedules={readyKnown(occupying(null, null, null))}
       />,
     );
     fireEvent.change(rtl.getByPlaceholderText(/e\.g\.|name/i), { target: { value: 'Dinner Board' } });
@@ -221,20 +222,32 @@ describe('new-playlist wizard — the fourth door', () => {
     expect(appConfirmMock).not.toHaveBeenCalled();
   });
 
-  it('without the playlist lists it creates silently rather than warning wrongly', async () => {
-    render(<PlaylistCreateWizard open onClose={() => {}} onCreated={() => {}} />);
-    fireEvent.change(rtl.getByPlaceholderText(/e\.g\.|name/i), { target: { value: 'Dinner Board' } });
-    fireEvent.click(rtl.getByText('Media Playlist'));
-    fireEvent.click(rtl.getByRole('button', { name: /^Next/ }));
-    fireEvent.click(rtl.getByText('Welcome.png'));
-    fireEvent.click(rtl.getByRole('button', { name: /Next/ }));
-    fireEvent.click(rtl.getByText('Cafeteria'));
-    fireEvent.click(rtl.getByRole('button', { name: /^Next/ }));
-    fireEvent.click(rtl.getByRole('button', { name: /^Next/ }));
-    fireEvent.click(rtl.getByRole('button', { name: /Create Playlist|Create \(won't display yet\)/ }));
-
-    await waitFor(() => expect(createScheduleSpy).toHaveBeenCalled());
-    expect(appConfirmMock).not.toHaveBeenCalled();
+  it('while the schedules are unknown nothing is published, nothing is created, and it says why', async () => {
+    const appAlertMock = jest.requireMock('@/components/ui/app-dialog').appAlert as jest.Mock;
+    appAlertMock.mockClear();
+    for (const unknown of [{ state: 'loading' as const }, { state: 'failed' as const, retry: jest.fn() }]) {
+      createScheduleSpy.mockClear();
+      createPlaylistSpy.mockClear();
+      const { unmount } = render(
+        <PlaylistCreateWizard open onClose={() => {}} onCreated={() => {}} playlists={readyKnown(PLAYLISTS)} allSchedules={unknown} />,
+      );
+      fireEvent.change(rtl.getByPlaceholderText(/e\.g\.|name/i), { target: { value: 'Dinner Board' } });
+      fireEvent.click(rtl.getByText('Media Playlist'));
+      fireEvent.click(rtl.getByRole('button', { name: /^Next/ }));
+      fireEvent.click(rtl.getByText('Welcome.png'));
+      fireEvent.click(rtl.getByRole('button', { name: /Next/ }));
+      fireEvent.click(rtl.getByText('Cafeteria'));
+      fireEvent.click(rtl.getByRole('button', { name: /^Next/ }));
+      fireEvent.click(rtl.getByRole('button', { name: /^Next/ }));
+      fireEvent.click(rtl.getByRole('button', { name: /Create Playlist|Create \(won't display yet\)/ }));
+      await waitFor(() => expect(appAlertMock).toHaveBeenCalled());
+      if (unknown.state === 'failed') expect(unknown.retry).toHaveBeenCalled();
+      expect(createPlaylistSpy).not.toHaveBeenCalled();
+      expect(createScheduleSpy).not.toHaveBeenCalled();
+      expect(appConfirmMock).not.toHaveBeenCalled();
+      appAlertMock.mockClear();
+      unmount();
+    }
   });
 });
 
@@ -309,7 +322,7 @@ describe('a failed publish never invites a duplicate', () => {
     createScheduleSpy.mockRejectedValueOnce(new Error('These files can\'t be prepared for 1080p screens'));
     const onCreated = jest.fn();
     render(
-      <PlaylistCreateWizard open onClose={() => {}} onCreated={onCreated} playlists={PLAYLISTS} allSchedules={[]} />,
+      <PlaylistCreateWizard open onClose={() => {}} onCreated={onCreated} playlists={readyKnown(PLAYLISTS)} allSchedules={readyKnown([])} />,
     );
     fireEvent.change(rtl.getByPlaceholderText(/e\.g\.|name/i), { target: { value: 'Dinner Board' } });
     fireEvent.click(rtl.getByText('Media Playlist'));

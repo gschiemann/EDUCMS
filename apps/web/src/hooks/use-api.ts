@@ -1472,8 +1472,27 @@ export function useCreateSchedule() {
       // switch off an always-on playlist on these screens instead of keeping
       // it as the fallback outside this rule's hours (the default).
       replaceAlwaysOn?: boolean;
-    }) =>
-      apiFetch('/schedules', { method: 'POST', body: JSON.stringify(data) }).then((res: unknown) => {
+      /**
+       * The ids of the active rules the operator was SHOWN and agreed to switch
+       * off; `[]` means "I was shown that nothing is displaced". The server
+       * refuses (409 SCHEDULE_DISPLACEMENT_UNCONFIRMED, nothing written) a
+       * create that would switch off a rule not in this list.
+       */
+      confirmedDisplacedScheduleIds?: string[];
+    }) => {
+      // A rule that can replace (not append, not a draft) is never sent
+      // without the list: a caller that skipped the "who plays there now"
+      // question — or could not ask it because the schedules were unknown —
+      // must not switch another playlist off in silence. Fails closed, before
+      // the network. Standing test: __tests__/replacing-rule-callers.test.ts.
+      if (data.mode !== 'append' && data.isActive !== false && !Array.isArray(data.confirmedDisplacedScheduleIds)) {
+        const err: Error & { code?: string } = new Error(
+          'This publish was stopped before it was sent: the screens it would replace were not checked first. Reopen it and try again.',
+        );
+        err.code = 'DISPLACEMENT_NOT_CHECKED';
+        return Promise.reject(err);
+      }
+      return apiFetch('/schedules', { method: 'POST', body: JSON.stringify(data) }).then((res: unknown) => {
         // The video gate (2026-10-12): the publish went through; say which
         // screen(s) a video may stutter on, in plain words.
         return res;
@@ -1481,7 +1500,8 @@ export function useCreateSchedule() {
         // A refused publish names the files it could not prepare (2026-10-05);
         // every caller shows err.message, so the words change here once.
         throw withPlaybackGateText(tGate, withPlaybackCopyText(tCopy, e));
-      }),
+      });
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['schedules'] });
       qc.invalidateQueries({ queryKey: ['playlists'] });

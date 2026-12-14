@@ -9,10 +9,12 @@ import { AddTemplateSlideButton, TemplateSlidePicker, TemplateSlidePreview, isTe
 import { PlaylistCreateWizard, ScheduleWindowFields } from '@/components/playlists/PlaylistCreateWizard';
 import { PublishToLocationsModal } from '@/components/playlists/PublishToLocationsModal';
 import {
-  describeDays, describeScreenConflicts, findScreenConflicts, formatClock, isTimeLimited, retryPublishPayload,
+  describeDays, describeScreenConflicts, findScreenConflicts, formatClock, retryPublishPayload,
+  type OpsGroupRef, type OpsPlaylistRef, type OpsScheduleRef, type OpsScreenRef,
 } from '@/components/playlists/v1/playlistOps';
 import { ScheduleDialog } from '@/components/playlists/v1/PlaylistDialogs';
-import { askScreenConflicts } from '@/components/playlists/v1/conflictPrompt';
+import { askAgain, confirmReplacement, type ReplacementLists } from '@/components/playlists/v1/confirmReplacement';
+import { allKnown, knownFromQuery, sendReplacingRules, type Known } from '@/components/playlists/v1/replacingRules';
 import { useUsbExport, UsbExportToast } from '@/components/playlists/UsbExport';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -961,12 +963,37 @@ export default function ClassicPlaylistsPage({
 }: ClassicPlaylistsPageProps = {}) {
   const t = useTranslations();
   const embedded = !!embedPlaylistId;
-  const { data: playlists, isLoading, isError, refetch } = usePlaylists();
+  const playlistsQuery = usePlaylists();
+  const { data: playlists, isLoading, isError, refetch } = playlistsQuery;
   const { data: assets } = useAssets();
   const { data: folders } = useAssetFolders();
-  const { data: screenGroups } = useScreenGroups();
-  const { data: schedules } = useSchedules();
-  const { data: screens } = useScreens();
+  const screenGroupsQuery = useScreenGroups();
+  const { data: screenGroups } = screenGroupsQuery;
+  const schedulesQuery = useSchedules();
+  const { data: schedules } = schedulesQuery;
+  const screensQuery = useScreens();
+  const { data: screens } = screensQuery;
+  /**
+   * The lists the "one screen, two playlists" question reads, as values that
+   * can say "not known yet". A list that has not loaded, or failed to, is
+   * never treated as empty: no replacing rule is sent until all four arrived.
+   */
+  const replacementLists: Known<ReplacementLists> = allKnown({
+    playlists: knownFromQuery(playlistsQuery, (d) => d as OpsPlaylistRef[]),
+    schedules: knownFromQuery(schedulesQuery, (d) => d as OpsScheduleRef[]),
+    screens: knownFromQuery(screensQuery, (d) => d as OpsScreenRef[]),
+    groups: knownFromQuery(screenGroupsQuery, (d) => d as OpsGroupRef[]),
+  });
+  const conflictT = (key: string, values?: Record<string, string | number>) => t(`playlistConflict.${key}`, values as never);
+  /** Say why nothing was sent, and refetch what failed. */
+  const refuseUnchecked = async (retry?: () => void) => {
+    retry?.();
+    await appAlert({
+      title: t('playlistDialogs.wizardUncheckedTitle'),
+      message: retry ? t('playlistDialogs.checkFailed') : t('playlistDialogs.checking'),
+      tone: 'warn',
+    });
+  };
   const { data: templates } = useTemplates();
   const createPlaylist = useCreatePlaylist();
   const deletePlaylist = useDeletePlaylist();
@@ -1839,6 +1866,11 @@ export default function ClassicPlaylistsPage({
     // Launch QA U15 — set only when the operator answers "Replace everything"
     // below; the default keeps an always-on playlist as the fallback.
     let replaceAlwaysOn = false;
+    /** The active rules the operator was shown and agreed to switch off. */
+    let confirmedDisplaced: string[] | null = null;
+    const targetOf = (target: string) => target.startsWith('group-')
+      ? { screenGroupId: target.slice('group-'.length) }
+      : { screenId: target.replace(/^screen-/, '') };
     const scheduleParamsFor = (target: string) => {
       const isGroup = target.startsWith('group-');
       const targetId = target.replace(/^(group-|screen-)/, '');
@@ -1872,6 +1904,7 @@ export default function ClassicPlaylistsPage({
         mutedOverride: schedMuted,
         isActive: activate,
         ...(replaceAlwaysOn ? { replaceAlwaysOn: true } : {}),
+        ...(confirmedDisplaced ? { confirmedDisplacedScheduleIds: confirmedDisplaced } : {}),
       } as const;
     };
 
@@ -1895,55 +1928,31 @@ export default function ClassicPlaylistsPage({
     // return to. publishSubmitting is still false here, so an early return
     // cannot strand the button.
     if (activate && publishMode !== 'append' && playlistId) {
-      const groupById = new Map<string, any>((screenGroups || []).map((g: any) => [g.id, g]));
-      const wanted = new Set<string>();
-      for (const t of targets) {
-        if (t.startsWith('group-')) {
-          const g = groupById.get(t.slice('group-'.length));
-          for (const s of (g?.screens || [])) if (s?.id) wanted.add(s.id);
-        } else if (t.startsWith('screen-')) {
-          wanted.add(t.slice('screen-'.length));
-        }
-      }
       // Every target carries the same window and dates; read them from the
       // rule the publish will actually write.
       const probe = scheduleParamsFor(targets[0] ?? 'screen-');
-      const conflicts = findScreenConflicts({
-        // The window this publish will carry. Non-overlapping hours on one
-        // screen are the supported setup (breakfast/lunch/dinner), so only a
-        // real time collision is a conflict.
-        windows: [
-          schedMode === 'scheduled'
-            ? { daysOfWeek: schedDays.join(','), timeStart: schedTimeStart, timeEnd: schedTimeEnd }
-            : {},
-        ],
-        // Launch QA U15 — a time-limited publish keeps an always-on playlist
-        // there as the fallback outside its hours (the server's default).
-        limited: isTimeLimited({
+      const answer = await confirmReplacement({
+        lists: replacementLists,
+        targets: targets.map(targetOf),
+        window: {
           daysOfWeek: probe.daysOfWeek ?? null,
           timeStart: probe.timeStart ?? null,
           timeEnd: probe.timeEnd ?? null,
           startTime: probe.startTime,
           endTime: probe.endTime ?? null,
-        }),
-        targetScreenIds: wanted,
+        },
         excludePlaylistId: playlistId,
-        playlists: (playlists || []) as any,
-        schedules: (schedules || []) as any,
-        screens: (screens || []) as any,
-        groups: (screenGroups || []) as any,
+        playlistName: selectedPlaylist?.name || t('playlistDialogs.thisPlaylist'),
+        t: conflictT,
+        cancelLabel: t('playlistConflict.cancel'),
       });
-      const prompt = describeScreenConflicts(
-        conflicts,
-        selectedPlaylist?.name || 'this playlist',
-        'add-screens',
-        { t: (key: string, values?: Record<string, string | number>) => t(`playlistConflict.${key}`, values as never) },
-      );
-      const answer = await askScreenConflicts(prompt, { cancelLabel: t('playlistConflict.cancel') });
+      // Unknown: nothing is sent, and the sheet stays open with its picks.
+      if (answer.state === 'unknown') { await refuseUnchecked(answer.retry); return; }
       // Refusing leaves the sheet open with the picks intact, so the operator
       // can deselect the screens they did not mean to take over.
-      if (!answer.proceed) return;
+      if (answer.state === 'cancelled') return;
       replaceAlwaysOn = answer.replaceAlwaysOn;
+      confirmedDisplaced = answer.confirmed;
     }
 
     // OPTIMISTIC CLOSE: operator's modal disappears within the React
@@ -1986,14 +1995,43 @@ export default function ClassicPlaylistsPage({
           // delete is awaited first because the parallel creates
           // would otherwise race with it on dedupeKey.
           await deleteSchedule.mutateAsync(editId);
-          await Promise.all(
-            targets.map((t) => createSchedule.mutateAsync(scheduleParamsFor(t))),
-          );
-        } else {
-          if (!playlistId) return;
-          await Promise.all(
-            targets.map((t) => createSchedule.mutateAsync(scheduleParamsFor(t))),
-          );
+        } else if (!playlistId) {
+          return;
+        }
+        // Each target its own result. A rule the server finds would switch
+        // off something the operator was not shown comes back as a 409 and
+        // is put to them with the server's list; nothing is resent otherwise.
+        const outcome = await sendReplacingRules({
+          targets,
+          confirmed: confirmedDisplaced ?? [],
+          create: (body) => createSchedule.mutateAsync(body as never),
+          bodyFor: (target, ids) => ({
+            ...scheduleParamsFor(target),
+            ...(confirmedDisplaced ? { confirmedDisplacedScheduleIds: ids } : {}),
+          }),
+          askAgain: (displaced) => askAgain(displaced, {
+            screens: (screens || []) as OpsScreenRef[],
+            groups: (screenGroups || []) as OpsGroupRef[],
+            playlistName: selectedPlaylist?.name || t('playlistDialogs.thisPlaylist'),
+            t: conflictT,
+            cancelLabel: t('playlistConflict.cancel'),
+          }),
+        });
+        if (outcome.failed.length > 0 || outcome.declined.length > 0) {
+          const nameOf = (target: string) => {
+            const { screenId, screenGroupId } = targetOf(target) as { screenId?: string; screenGroupId?: string };
+            return screenGroupId
+              ? (screenGroups || []).find((g: any) => g.id === screenGroupId)?.name || screenGroupId
+              : (screens || []).find((sc: any) => sc.id === screenId)?.name || screenId || '';
+          };
+          throw new Error(t('playlistDialogs.wizardPartial', {
+            added: outcome.added.length,
+            total: targets.length,
+            names: [
+              ...outcome.failed.map((f) => `${nameOf(f.target)} (${(f.error as any)?.message || t('playlistDialogs.genericError')})`),
+              ...outcome.declined.map((d) => `${nameOf(d)} (${t('playlistDialogs.rowDeclined')})`),
+            ].join('; '),
+          }));
         }
       } catch (err: any) {
         console.error('[playlists] publish failed:', err);
@@ -2681,8 +2719,27 @@ export default function ClassicPlaylistsPage({
                                 type="button"
                                 onClick={async () => {
                                   try {
+                                    // A retry is a fresh replacing publish: asked
+                                    // again, from lists that really arrived —
+                                    // what plays there may have changed since.
                                     for (const rule of win.failedRules) {
-                                      await createSchedule.mutateAsync(retryPublishPayload(rule) as any);
+                                      const payload = retryPublishPayload(rule);
+                                      const answer = await confirmReplacement({
+                                        lists: replacementLists,
+                                        targets: [rule.screenGroupId ? { screenGroupId: rule.screenGroupId } : { screenId: rule.screenId ?? undefined }],
+                                        window: payload as never,
+                                        excludePlaylistId: rule.playlistId,
+                                        playlistName: selectedPlaylist?.name || t('playlistDialogs.thisPlaylist'),
+                                        t: conflictT,
+                                        cancelLabel: t('playlistConflict.cancel'),
+                                      });
+                                      if (answer.state === 'unknown') { await refuseUnchecked(answer.retry); return; }
+                                      if (answer.state === 'cancelled') return;
+                                      await createSchedule.mutateAsync({
+                                        ...payload,
+                                        ...(answer.replaceAlwaysOn ? { replaceAlwaysOn: true } : {}),
+                                        confirmedDisplacedScheduleIds: answer.confirmed,
+                                      } as any);
                                     }
                                   } catch (err: any) {
                                     await appAlert({
@@ -3466,6 +3523,8 @@ export default function ClassicPlaylistsPage({
           schedule={scheduleDialog.schedule}
           applyToIds={scheduleDialog.applyToIds}
           existingSchedules={playlistSchedules}
+          replacementLists={replacementLists}
+          playlistName={selectedPlaylist?.name ?? null}
           targetCount={playlistScreenMap[selectedId || '']?.screens?.length ?? 0}
           addTargets={{
             screenIds: Array.from(new Set(
@@ -3657,6 +3716,8 @@ export default function ClassicPlaylistsPage({
         schedule={scheduleDialog.schedule}
         applyToIds={scheduleDialog.applyToIds}
           existingSchedules={playlistSchedules}
+          replacementLists={replacementLists}
+          playlistName={selectedPlaylist?.name ?? null}
         targetCount={playlistScreenMap[selectedId || '']?.screens?.length ?? 0}
         addTargets={{
           screenIds: Array.from(new Set(
@@ -3672,8 +3733,9 @@ export default function ClassicPlaylistsPage({
         open={showCreate}
         initialAssetIds={pendingAssetIds}
         // Same warning as the other three doors — see playlistOps.
-        playlists={(playlists || []) as any}
-        allSchedules={(schedules || []) as any}
+        // KNOWN values: not loaded is not "nothing plays there".
+        playlists={knownFromQuery(playlistsQuery, (d) => d as never)}
+        allSchedules={knownFromQuery(schedulesQuery, (d) => d as never)}
         onClose={() => { setShowCreate(false); setPendingAssetIds(undefined); }}
         onCreated={(created) => {
           setShowCreate(false);

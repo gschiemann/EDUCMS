@@ -55,6 +55,7 @@ import {
   removePlaylistsCopy,
   type OpsGroupRef, type OpsScheduleRef, type OpsScreenRef, type PlaylistSummaryRow,
 } from '@/components/playlists/v1/playlistOps';
+import { knownFromQuery } from '@/components/playlists/v1/replacingRules';
 
 /**
  * "USB moved here" note. An old /settings/usb or /settings/player/offline
@@ -549,8 +550,9 @@ export default function PlaylistsPage() {
         initialAssetIds={pendingAssetIds}
         // So Step 3 can warn before a new playlist takes a screen another one
         // is already on at the same time.
-        playlists={playlists}
-        allSchedules={schedules}
+        // KNOWN values: not loaded is not "nothing plays there".
+        playlists={knownFromQuery(playlistsQuery, (d) => d as never)}
+        allSchedules={knownFromQuery(schedulesQuery, (d) => d as never)}
       />
 
       {/* Keyed by playlist: the modal returns null AFTER its hooks, so it stays

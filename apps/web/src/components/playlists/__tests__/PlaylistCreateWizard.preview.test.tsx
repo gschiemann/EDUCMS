@@ -49,12 +49,13 @@ jest.mock('@/store/ui-store', () => ({
 }));
 
 import { PlaylistCreateWizard } from '../PlaylistCreateWizard';
+import { readyKnown } from '@/components/playlists/v1/replacingRules';
 
 const onCloseWizard = jest.fn();
 
 /** Walk to Step 2 and select all three assets, in the order (5), (4), (1). */
 function toStepTwoWithThreeSelected() {
-  render(<PlaylistCreateWizard open onClose={onCloseWizard} onCreated={() => {}} />);
+  render(<PlaylistCreateWizard open onClose={onCloseWizard} onCreated={() => {}} playlists={readyKnown([])} allSchedules={readyKnown([])} />);
   fireEvent.change(rtl.getByPlaceholderText(/e\.g\.|name/i), { target: { value: 'Lobby loop' } });
   fireEvent.click(rtl.getByText('Media Playlist'));
   fireEvent.click(rtl.getByRole('button', { name: /^Next/ }));
@@ -121,7 +122,7 @@ describe('new-playlist wizard — preview a selected item', () => {
 // slide was cropped to a landscape-shaped slice.
 describe('new-playlist wizard — picker tiles show the whole image and its shape', () => {
   function toStepTwo() {
-    render(<PlaylistCreateWizard open onClose={() => {}} onCreated={() => {}} />);
+    render(<PlaylistCreateWizard open onClose={() => {}} onCreated={() => {}} playlists={readyKnown([])} allSchedules={readyKnown([])} />);
     fireEvent.change(rtl.getByPlaceholderText(/e\.g\.|name/i), { target: { value: 'Lobby loop' } });
     fireEvent.click(rtl.getByText('Media Playlist'));
     fireEvent.click(rtl.getByRole('button', { name: /^Next/ }));
