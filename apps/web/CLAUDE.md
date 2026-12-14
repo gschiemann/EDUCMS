@@ -322,6 +322,21 @@ merge (see Deploy Reliability).
      `apps/web/tests/e2e/board-text-click-target.spec.ts`). A spec that
      proves a wait HOLDS the thing waited for until the test lets it go; a
      delay that is only long proves nothing on a faster machine.
+   - **A reported defect is fixed where it was reported, by the rule it
+     asks for.** Before a fix counts, the report's own steps are run on the
+     report's own example and fail; the rule the report asks for, not only
+     the symptom, becomes the test — on the failure path as well as the
+     success path; and the same defect is looked for on the sibling
+     surfaces, each named as covered or as not affected with the search that
+     proved it. Three first-report items came back for lack of this: a photo
+     inside a BOARD that turns out of its frame was "fixed" in the canvas's
+     rotated objects (`apps/web/src/components/template-builder/rotated-bounds.ts`;
+     the board's own code is `apps/web/scripts/board-media-controls.ts`),
+     Ctrl+S on a starter was proven only where the copy succeeds, and the
+     Preview key lock was proven for Delete and not for the save shortcut.
+     A list that arrives as a file is entered in
+     `docs/handoffs/OWNER-REQUESTS.md` row by row the moment the file can be
+     read: two items of that first list never had a row.
    - **A test that falls back says so, or fails.** The board text sweep
      judged a click by a point measured before the press whenever its
      recorder had not heard the click. In WebKit the recorder was never
