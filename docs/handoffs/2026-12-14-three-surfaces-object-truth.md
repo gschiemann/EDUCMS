@@ -109,6 +109,25 @@ These runs also prove that the components are mounted (`apps/web/CLAUDE.md` rule
 
 It finds zones only through attributes that the mounted components render: `[data-template-canvas]` comes from BuilderCanvas and `data-zone-id` from BuilderZone; `data-preview-zone` appears only in TemplatePreviewModal; `data-edu-player-root="template"` comes from `player/page.tsx`, with zones inside TemplateScaler; `data-slide-kind="template"` is rendered by `player/page.tsx` around `<TemplateSlide>`, and `data-slide-zone-id` only by `TemplateSlide.tsx`. An edit to `BuilderZone.tsx`, `TemplatePreviewModal.tsx` or `TemplateSlide.tsx` changed what the suite measured, which is a runtime proof that all three are on the rendered path. No UI file was edited in the committed change.
 
+## The background on the slide path
+
+`apps/web/tests/e2e/background-truth.spec.ts` held the canvas, Preview and the full-screen player to one background, but it never booted the slide path, even though `TemplateSlide.tsx` paints the background itself (`templateBackground` → `TemplateScaler`'s backdrop). Its screen tests now run on both paths, using the same slide item as the object suite. The template-path tests keep their titles; each slide copy adds " — as a slide of a mixed playlist". That is ten slide tests:
+
+- **Transparent picture over a base colour** (bug 1 forms), at 1920×1080: white base, where the label stays black on white; and no base colour, where black shows through the transparency and blue under the opaque part.
+- **Marker on the picture's colour boundary** (bug 2), at 1920×1080, 1080×1080, 1080×1920 and 3840×1080: the slide's marker and boundary coincide at every shape. Measured marker / boundary in CSS px: 480 / 480, 270 / 270, 270 / 270, 480 / 480.
+- **Matching aspect, every pixel** (the hard constraint), at 1920×1080, 3840×2160, 1080×1920 and 2160×3840: the slide's paint equals the full-screen `cover` reference, with 0 differing pixels.
+
+**Result:** the slide's background does not differ from the full-screen path's, in either engine.
+
+| Engine | Player tests (both paths) | Time |
+|---|---|---|
+| chromium | 20/20 passed | 40.3 s |
+| webkit | 20/20 passed | 1.3 min |
+
+The ten slide tests add roughly half of each figure. The builder tests of that spec were not re-run; they are unchanged.
+
+**Proof of failure** (local, reverted). I reintroduced the old defect in `TemplateSlide.tsx`: the picture painted `cover` over the whole slide box instead of on the composition (no backdrop). The slide's bug 2 test then failed at square, with the boundary at 60 px against the marker at 270; at portrait, where no boundary was found in the row; and at ultra-wide, with the boundary at 960 against 480. The design's shape and the matching-aspect tests still passed, which is correct: on a matching shape the two paints are identical.
+
 ## What the operator sees
 
 Nothing changes: this branch adds a test and this note. The canvas and Preview agree with the saved template on every object and property covered, in both engines, to well under a device pixel.
@@ -164,7 +183,7 @@ Nothing changes: this branch adds a test and this note. The canvas and Preview a
 2. **Lead:** whether to add this suite to the editor invariants in `apps/web/CLAUDE.md`. Proposed text, as a new item 6 under "Editor invariants":
 
    > 6. *One composition, three surfaces — the objects too.* For every object, the canvas, Preview and the player (the full-screen template and a template slide of a mixed playlist) agree on its rectangle normalised to the composition's own rectangle (one device pixel), on the drawn text's box, and on colours sampled inside it, at four display shapes; the property list is read from `types.ts` and `PropertiesPanel.tsx`, so a new Image / Text / Rich text / Position control is either drawn by an object or named as not drawn (`apps/web/tests/e2e/three-surfaces-object-truth.spec.ts`, both engines).
-3. **Lead:** the CI shard budget. The suite adds about 21 s in chromium and about 38 s in WebKit on a warm dev server.
+3. **Lead:** the CI shard budget. The suite adds about 21 s in chromium and about 38 s in WebKit on a warm dev server. The slide copies in `background-truth.spec.ts` add about 20 s in chromium and about 40 s in WebKit.
 
 ## Proposals (not built)
 
