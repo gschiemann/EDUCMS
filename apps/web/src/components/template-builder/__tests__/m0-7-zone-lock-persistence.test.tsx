@@ -138,7 +138,11 @@ describe('M0-7 — the lock round-trips through load → Save → reload', () =>
   it('an unlocked zone saves locked:false EXPLICITLY (never undefined — the replace-all would read that as erased)', async () => {
     render(<BuilderShell template={makeTemplate({ locked: false })} onBack={noop} onSaved={noop} />);
 
-    act(() => { useBuilderStore.getState().updateZone('zone-1', { x: 5 }, true); }); // dirty it
+    // Dirty it. (This was `{ x: 5 }`, which a 100 %-wide zone cannot take: the
+    // bounds clamp put it back at 0, nothing changed, and the test passed only
+    // because a save with nothing unsaved used to be sent anyway — 2026-12-14.)
+    act(() => { useBuilderStore.getState().updateZone('zone-1', { y: 70 }, true); });
+    expect(useBuilderStore.getState().isDirty).toBe(true);
 
     await act(async () => { fireEvent.keyDown(window, { key: 's', metaKey: true }); });
 

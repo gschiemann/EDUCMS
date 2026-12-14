@@ -140,24 +140,66 @@ describe('B16 — what a restore replaced is kept, and no save clears it', () =>
   });
 });
 
-describe('old drafts age out', () => {
-  it('removes drafts older than the limit and unreadable entries, keeps the rest', () => {
-    const now = serverMs + DRAFT_MAX_AGE_MS + 10 * 60_000;
-    writeSessionDraft(draft({ sessionId: 'ancient', savedAt: serverMs }));
-    writeSessionDraft(draft({ sessionId: 'recent', savedAt: now - 60_000 }));
+/**
+ * 2026-12-14 (found by the seeded lost-work hunt) — this used to read "removes
+ * drafts older than the limit". Age was counted from a draft's last write and
+ * every open pruned first, so unsaved work in a tab left open over a school
+ * break was deleted at the next open without ever being offered. Unsaved work
+ * nobody has answered has no age: only a draft the operator was shown and
+ * saved past leaves by itself, two weeks after the later of its last write and
+ * that save.
+ */
+describe('what leaves by age', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+
+  it('unsaved work nobody answered does not: after ten weeks it is still stored and still offered', () => {
+    const now = serverMs + 70 * DAY;
+    writeSessionDraft(draft({ sessionId: 'before-the-break', savedAt: serverMs + 60_000 }));
+    const kept = writeKeptCopy(draft({ sessionId: 'restorer', savedAt: serverMs + 120_000 }));
+    window.localStorage.setItem('educms_builder_draft_tpl-1', JSON.stringify({ templateId: 'tpl-1', savedAt: serverMs + 30_000, zones: [], meta: {} }));
+    expect(pruneDrafts(now)).toBe(0);
+    expect(listDrafts('tpl-1').map((d) => d.draft.sessionId).sort()).toEqual(['before-the-break', 'legacy', 'restorer']);
+    const offers = offerableDrafts('tpl-1', SERVER_AT, { ownSessionId: 'tab-now' }).map((o) => o.key);
+    expect(offers).toContain(sessionDraftKey('tpl-1', 'before-the-break'));
+    expect(kept.ok && offers.includes(kept.key)).toBe(true);
+  });
+
+  it('an entry that cannot be read goes; another app\'s setting is not touched', () => {
+    writeSessionDraft(draft({ sessionId: 'recent', savedAt: serverMs + 60_000 }));
     window.localStorage.setItem('educms_builder_draft_tpl-9::x', '{broken');
     window.localStorage.setItem('unrelated', 'kept');
-    expect(pruneDrafts(now)).toBe(2);
+    expect(pruneDrafts(serverMs + 120_000)).toBe(1);
     expect(listDrafts('tpl-1').map((d) => d.draft.sessionId)).toEqual(['recent']);
     expect(window.localStorage.getItem('unrelated')).toBe('kept');
   });
 
-  it('keeps only the newest few per template', () => {
+  it('a draft the operator saw and saved past goes two weeks after that save — not two weeks after it was written', () => {
+    const written = serverMs + 60_000;
+    const passedOver = written + 20 * DAY; // shown and saved past twenty days after it was written
+    writeSessionDraft(draft({ sessionId: 'seen', savedAt: written }));
+    markDraftPassedOver(sessionDraftKey('tpl-1', 'seen'), passedOver);
+    expect(pruneDrafts(passedOver + 1000)).toBe(0); // the next open, a second later: still in the full list
+    expect(pruneDrafts(passedOver + DRAFT_MAX_AGE_MS - 1000)).toBe(0);
+    expect(listDrafts('tpl-1').map((d) => d.draft.sessionId)).toEqual(['seen']);
+    expect(pruneDrafts(passedOver + DRAFT_MAX_AGE_MS + 1000)).toBe(1);
+    expect(listDrafts('tpl-1')).toEqual([]);
+  });
+
+  // 2026-12-14 — this used to read "keeps only the newest few per template":
+  // the count removed the oldest drafts whether or not the operator had ever
+  // been shown them. Unsaved work nobody has answered now leaves only by the
+  // operator's hand or by age; the count applies to drafts they saw and saved
+  // past (recovery-storage-failures.test.ts holds the rest of the rule).
+  it('past the per-template limit, only drafts the operator saw and saved past leave', () => {
     for (let i = 0; i < MAX_DRAFTS_PER_TEMPLATE + 3; i++) writeSessionDraft(draft({ sessionId: `s${i}`, savedAt: serverMs + i }));
-    pruneDrafts(serverMs + 100);
+    expect(pruneDrafts(serverMs + 100)).toBe(0);
+    expect(listDrafts('tpl-1')).toHaveLength(MAX_DRAFTS_PER_TEMPLATE + 3);
+    for (const id of ['s0', 's1', 's2']) markDraftPassedOver(sessionDraftKey('tpl-1', id), serverMs + 50);
+    expect(pruneDrafts(serverMs + 100)).toBe(3);
     const left = listDrafts('tpl-1');
     expect(left).toHaveLength(MAX_DRAFTS_PER_TEMPLATE);
     expect(left[0].draft.sessionId).toBe(`s${MAX_DRAFTS_PER_TEMPLATE + 2}`);
+    expect(left.map((d) => d.draft.sessionId)).not.toContain('s0');
   });
 });
 

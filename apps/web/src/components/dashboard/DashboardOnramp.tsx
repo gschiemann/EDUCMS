@@ -83,12 +83,15 @@ export function DashboardOnramp({ steps, onDismiss }: { steps: OnrampStep[]; onD
         </div>
       </div>
 
-      <div id="dashboard-setup-steps" className={`${open ? 'block' : 'hidden'} sm:block mt-3 sm:mt-5`}>
+      {/* Phone spacing is tight on purpose (2026-12-14): five steps fit the
+          expanded card under 330 px (local-dashboard-layout.spec.ts) with every
+          row still a 44 px tap target. From `sm` up nothing changed. */}
+      <div id="dashboard-setup-steps" className={`${open ? 'block' : 'hidden'} sm:block mt-1.5 sm:mt-5`}>
         <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
           <div className="w-full lg:w-[44%] lg:shrink-0 empty:hidden">
             <StarterBoardPreview />
           </div>
-          <ol className="min-w-0 flex-1 space-y-2">
+          <ol className="min-w-0 flex-1 space-y-1 sm:space-y-2">
             {steps.map((step, i) => {
               const key = stepKey(step);
               const isNext = progress.next === step;
@@ -98,7 +101,7 @@ export function DashboardOnramp({ steps, onDismiss }: { steps: OnrampStep[]; onD
                     href={step.href}
                     data-testid={`onramp-step-${step.id}`}
                     data-done={step.done ? '1' : '0'}
-                    className={`group flex items-start gap-3 rounded-xl border p-2.5 sm:p-4 transition-colors ${
+                    className={`group flex min-h-[44px] items-center sm:items-start gap-3 rounded-xl border px-2.5 py-1.5 sm:p-4 transition-colors ${
                       isNext
                         ? 'bg-white border-indigo-300 shadow-sm hover:border-indigo-400'
                         : 'bg-white/70 border-slate-200 hover:border-slate-300'
@@ -106,7 +109,7 @@ export function DashboardOnramp({ steps, onDismiss }: { steps: OnrampStep[]; onD
                   >
                     <span
                       aria-hidden
-                      className={`mt-0.5 flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                      className={`sm:mt-0.5 flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
                         step.done ? 'bg-emerald-500 text-white' : isNext ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-500'
                       }`}
                     >
