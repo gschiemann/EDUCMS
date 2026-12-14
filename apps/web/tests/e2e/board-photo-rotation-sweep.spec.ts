@@ -85,6 +85,8 @@ const NOT_JUDGED: Record<string, string> = {
   '/templates/school/elem-lunch-v5-fresh-counter.html#entree.carousel.0.photo': 'one display element shows three slides in turn and changes its slot key as it advances, which the sweep cannot hold still; the same kind (a background-painted div) is judged on every other board',
   '/templates/school/elem-lunch-v5-fresh-counter.html#entree.carousel.1.photo': 'shown only when the slide carousel above advances',
   '/templates/school/elem-lunch-v5-fresh-counter.html#entree.carousel.2.photo': 'shown only when the slide carousel above advances',
+  'webkit:/templates/signage/corporate/homebuilder/01-welcome-cinematic.html#brand.logo': 'the board draws this logo as a white silhouette (`filter: brightness(0) invert(1)` over its photo); in WebKit the sweep cannot lift that filter, so no test colour reads. Judged in Chromium; checked by eye in WebKit (turned, inside its frame)',
+  'webkit:/templates/signage/corporate/homebuilder/portrait/01-welcome-cinematic.html#brand.logo': 'as the landscape board: a white-silhouette logo; judged in Chromium',
   'webkit:/templates/hs/morning-news.html#story.video': 'the Linux WebKit test browser never loads this <video> (readyState stays 0 for the board\'s own file and for a replacement, webm or mp4); the same slot kind — a <video> that is the slot — is judged in WebKit on elem-news-storybook and ms-news-studio-switcher, and this one in Chromium',
 };
 const skipped = (engine: string, board: string, key: string) => NOT_JUDGED[`${board}#${key}`] || NOT_JUDGED[`${engine}:${board}#${key}`];
@@ -262,7 +264,7 @@ async function show(page: Page, slot: Slot, source: SourceName, angle: number, f
   await page.waitForTimeout(80);
 }
 
-function judge(reading: PictureReading, slot: Slot, clip: { x: number; y: number }, source: SourceName, angle: number, fit: MediaFit, plain: boolean, partial = false, notes: string[] = []): string[] {
+function judge(reading: PictureReading, slot: Slot, clip: { x: number; y: number }, source: SourceName, angle: number, fit: MediaFit, plain: boolean, partial = false, notes: string[] = [], whole?: (box: Box) => boolean): string[] {
   const problems: string[] = [];
   const at = (b: Box) => `${Math.round(b.left + clip.x)},${Math.round(b.top + clip.y)}–${Math.round(b.right + clip.x)},${Math.round(b.bottom + clip.y)}`;
   if (reading.outsideShape) problems.push(`${reading.outsideShape} picture pixels outside the shape the frame paints (at ${at(reading.outsideShapeBox!)})`);
@@ -305,7 +307,8 @@ function judge(reading: PictureReading, slot: Slot, clip: { x: number; y: number
   // In a tilted frame the centre square is turned with it: still as wide as tall.
   const aspect = () => {
     const box = c.cyan.box;
-    if (!box) { problems.push(`${fit}: the centre square is not in view in this shaped frame, distortion not judged`); return; }
+    // Judged only where the square is whole: not out of view, not cut by the frame's own shape.
+    if (!box || (whole && !whole(box))) { notes.push(`${fit}: the centre square is not whole in this shaped frame, distortion judged by the other fits`); return; }
     const w = box.right - box.left; const h = box.bottom - box.top;
     if (Math.abs(w - h) > 2 + 0.06 * Math.max(w, h)) problems.push(`the centre square is drawn ${w}×${h}: the picture is distorted`);
   };
@@ -496,7 +499,9 @@ for (const board of SWEEP) {
               if (Object.values(reading.colours).some(c => c.count > 0)) break;
             }
             const comboNotes: string[] = [];
-            const problems = judge(reading!, slot, clip, source, angle, fit, plain, partial, comboNotes);
+            const interior = ref.shape.interior; const iw = ref.fill.width; const ih = ref.fill.height;
+          const whole = (b: Box) => { for (let y = Math.max(0, b.top - 1); y < Math.min(ih, b.bottom + 1); y++) for (let x = Math.max(0, b.left - 1); x < Math.min(iw, b.right + 1); x++) if (!interior[y * iw + x]) return false; return true; };
+          const problems = judge(reading!, slot, clip, source, angle, fit, plain, partial, comboNotes, whole);
             comboNotes.forEach(n => notes.push(`${board}#${slot.key}[${slot.index}] ${source} ${angle}° ${n}`));
             judged++;
             if (problems.length && process.env.BOARD_ROTATION_SHOTS) fs.writeFileSync(path.join(process.env.BOARD_ROTATION_SHOTS, `${browserName}-${board.replace(/\W+/g, '_')}-${slot.index}-reference.png`), refPng);
