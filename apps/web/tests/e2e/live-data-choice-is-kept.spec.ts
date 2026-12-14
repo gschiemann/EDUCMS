@@ -272,6 +272,25 @@ test.describe('builder — the live-data choice is kept and reads the widgets', 
   });
 });
 
+test.describe('builder — disconnecting a packaged menu board', () => {
+  test.describe.configure({ timeout: 240_000 });
+
+  test('POS → Not connected on a packaged menu board: saved off, and the picker says so after a reload', async ({ page }) => {
+    const api = new FakeApi();
+    api.add('e2e-live-menu', [{ ...MENU, defaultConfig: { ...MENU.defaultConfig, posSync: true, dataSource: 'POS' } }]);
+    await mockBuilderApi(page, api);
+    await openBuilder(page, 'e2e-live-menu');
+    const section = await templateProperties(page);
+    await expect(picker(section)).toHaveValue('POS');
+    await picker(section).selectOption('NONE');
+    await save(page, api);
+    expect(api.rows.get('e2e-live-menu')!.zones[0].defaultConfig).toMatchObject({ posSync: false, dataSource: 'NONE' });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await openBuilderReady(page);
+    await expect(picker(await templateProperties(page))).toHaveValue('NONE');
+  });
+});
+
 async function openBuilderReady(page: Page) {
   await page.getByRole('tab', { name: /^widgets$/i }).waitFor({ state: 'visible', timeout: 90_000 });
   await expect(page.locator('[data-zone-id]').first()).toBeVisible({ timeout: 30_000 });

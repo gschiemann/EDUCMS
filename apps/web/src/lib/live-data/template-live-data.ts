@@ -56,10 +56,14 @@ const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
  * Does a packaged HTML board ask for the menu? The renderer
  * (`ExternalHtmlWidget`) starts its menu poll exactly when this is true, so the
  * editor's "POS" claim and the screen's requests cannot disagree. A board
- * reads it when it carries its own menu runtime or explicit bindings.
+ * reads it when it carries its own menu runtime or explicit bindings, unless
+ * the operator turned it off.
  */
 export function packagedBoardReadsMenu(config: Cfg): boolean {
   const cfg = (config || {}) as Record<string, unknown>;
+  // An operator's explicit "Not connected" (posSync: false) stops the board
+  // asking for the menu. A board with no posSync key reads as it always has.
+  if (cfg.posSync === false) return false;
   const inlineHtml = str(cfg.html);
   const bindings = parseMenuBindings(cfg.posItemBindings, cfg.textOverrides);
   const resolvable = inlineHtml ? bindings : { slots: {}, fields: bindings.fields };

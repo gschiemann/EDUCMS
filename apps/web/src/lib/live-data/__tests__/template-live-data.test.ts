@@ -68,6 +68,12 @@ describe('deriveTemplateLiveData — the widgets are the one store', () => {
     expect(deriveTemplateLiveData([{ widgetType: 'EXTERNAL_HTML', defaultConfig: { url: MENU_BOARD } }]).pos).toBe(true);
   });
 
+  it('POS: a packaged menu board the operator set to Not connected (posSync: false) reads nothing', () => {
+    expect(packagedBoardReadsMenu({ url: MENU_BOARD, posSync: false })).toBe(false);
+    expect(packagedBoardReadsMenu({ url: MENU_BOARD, posSync: false, posItemBindings: { slots: { a: 'x' } } })).toBe(false);
+    expect(deriveTemplateLiveData([{ widgetType: 'EXTERNAL_HTML', defaultConfig: { url: MENU_BOARD, posSync: false } }]).pos).toBe(false);
+  });
+
   it('POS: a redesign board has no runtime and no bindings, so it reads nothing', () => {
     expect(packagedBoardReadsMenu({ url: '/templates/signage/qsr/redesign-01.html' })).toBe(false);
   });
