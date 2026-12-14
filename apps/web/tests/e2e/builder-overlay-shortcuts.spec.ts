@@ -158,6 +158,62 @@ test.describe('builder — no design shortcut acts behind an overlay; Escape can
     await expect(chrome(page, 'zone-original')).toBeVisible();
   });
 
+  test('Ctrl+S and Ctrl+Shift+S in Preview send nothing; after Preview closes the edit is still unsaved and Ctrl+S saves it', async ({ page }) => {
+    const writes: Array<{ method: string; url: string; body: string | null; afterPreview: boolean }> = [];
+    let previewClosed = false;
+    page.on('request', (req) => {
+      const m = req.method();
+      if (m !== 'GET' && m !== 'OPTIONS' && /\/templates/.test(req.url())) {
+        writes.push({ method: m, url: req.url(), body: req.postData(), afterPreview: previewClosed });
+      }
+    });
+    await selectOriginal(page);
+    // Move the heading right: 12 % → 13 %.
+    await page.keyboard.press('ArrowRight');
+    const saveButton = page.getByTitle('Save (Ctrl+S)');
+    await expect(saveButton).toBeVisible();
+    // Each Ctrl/Cmd+S that reaches the window: was the browser's own "save
+    // page" prevented? Read once the event has finished dispatching — the
+    // shell re-adds its listener on each render, so it may run after this one.
+    await page.evaluate(() => {
+      (window as any).__saveKeys = [];
+      window.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+          setTimeout(() => (window as any).__saveKeys.push(e.defaultPrevented), 0);
+        }
+      });
+    });
+
+    // Open Preview from the keyboard.
+    const previewButton = page.getByRole('button', { name: /fullscreen preview/i });
+    await previewButton.focus();
+    await page.keyboard.press('Enter');
+    const preview = page.getByRole('dialog', { name: /^Preview:/ });
+    await expect(preview).toBeVisible();
+    await page.keyboard.press('Control+s');
+    await page.keyboard.press('Control+Shift+S');
+    await expect.poll(() => page.evaluate(() => (window as any).__saveKeys.length)).toBe(2);
+    expect(await page.evaluate(() => (window as any).__saveKeys)).toEqual([true, true]);
+    await expect(page.getByRole('dialog', { name: /save as copy/i })).toHaveCount(0);
+
+    // Close Preview: focus goes back to the Preview button, the edit is still unsaved.
+    await page.keyboard.press('Escape');
+    await expect(preview).toHaveCount(0);
+    previewClosed = true;
+    await expect(page.locator('[data-template-canvas] [data-zone-id="zone-original"]')).toHaveCount(1);
+    await expect(previewButton).toBeFocused();
+    await expect(saveButton).toBeVisible();
+
+    // Save works: exactly one write, after Preview, holding 13 %.
+    const saved = page.waitForRequest((r) => r.method() === 'PUT' && r.url().includes(`/templates/${TEMPLATE_ID}/document`));
+    await page.keyboard.press('Control+s');
+    await saved;
+    expect(writes.map((w) => `${w.method} ${new URL(w.url).pathname} ${w.afterPreview ? 'after' : 'DURING'}`))
+      .toEqual([`PUT /api/v1/templates/${TEMPLATE_ID}/document after`]);
+    const zones = (JSON.parse(writes[0].body || '{}').zones || []) as Array<{ name: string; x: number }>;
+    expect(zones.find((z) => z.name === 'Original')?.x).toBe(13);
+  });
+
   test('B20: Escape while dragging puts the widget back; the release does nothing', async ({ page }) => {
     await selectOriginal(page);
     const zone = canvasZone(page, 'zone-original');

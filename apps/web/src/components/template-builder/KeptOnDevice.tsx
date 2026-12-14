@@ -55,9 +55,9 @@ export function BackupFailedNotice({ reason, onSave, onSaveAs }: { reason: Draft
  * How many entries this device keeps for a design (a key count, no parsing),
  * counted again when the offers change or History or the list opens.
  */
-export function useKeptCount(templateId: string, offers: unknown, historyOpen: boolean, listOpen: boolean): number {
+export function useKeptCount(templateId: string | readonly string[], offers: unknown, historyOpen: boolean, listOpen: boolean, owner?: string | null): number {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the others say when to count again
-  return useMemo(() => countDrafts(templateId), [templateId, offers, historyOpen, listOpen]);
+  return useMemo(() => countDrafts(templateId, owner), [templateId, owner, offers, historyOpen, listOpen]);
 }
 
 function rowLabelKey(stored: StoredDraft, onScreen: boolean): string {
@@ -69,9 +69,11 @@ function rowLabelKey(stored: StoredDraft, onScreen: boolean): string {
 }
 
 export function KeptOnDeviceDialog({
-  templateId, serverUpdatedAt, isOwnSession, liveElsewhere, shownKeys, ageText, onRestore, onDiscard, onClose,
+  templateId, owner, serverUpdatedAt, isOwnSession, liveElsewhere, shownKeys, ageText, onRestore, onDiscard, onClose,
 }: {
-  templateId: string;
+  templateId: string | readonly string[];
+  /** Whose entries to list (draftOwner): another person's are not shown. */
+  owner?: string | null;
   serverUpdatedAt: string | null;
   /** True for this editor's own writing session (its draft is the canvas). */
   isOwnSession: (sessionId: string) => boolean;
@@ -89,7 +91,7 @@ export function KeptOnDeviceDialog({
   const [rev, setRev] = useState(0);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `rev` re-reads after a discard
-  const items = useMemo(() => listDrafts(templateId), [templateId, rev]);
+  const items = useMemo(() => listDrafts(templateId, owner), [templateId, owner, rev]);
   const onCloseRef = useRef(onClose);
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
   // On open: focus goes to Close; on close it goes back where it was.
