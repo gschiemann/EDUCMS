@@ -241,4 +241,87 @@ test.describe('builder — canvas fit, zoom scroll, Shift-click', () => {
     await expect(two).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('[data-template-canvas] [data-marquee]')).toHaveCount(0);
   });
+
+  test('a rubber-band whose pointer is cancelled closes and selects nothing', async ({ page }) => {
+    // A browser that takes a touch for its own gesture sends `pointercancel`
+    // and no release. The band used to stay open on the canvas until some
+    // later release closed it — and that one selected whatever it then covered.
+    await openBuilder(page, { w: 1920, h: 1080, vw: 1440, vh: 900 });
+    const one = page.locator('[data-template-canvas] [data-zone-id="img-1"]');
+    const two = page.locator('[data-template-canvas] [data-zone-id="img-2"]');
+    const band = page.locator('[data-template-canvas] [data-marquee]');
+    const from = await canvasPoint(page, 0.04, 0.08);
+    const to = await canvasPoint(page, 0.96, 0.9);
+    const init = { bubbles: true, cancelable: true, composed: true, pointerId: 1, pointerType: 'touch', isPrimary: true };
+    await page.evaluate(({ x, y, init }) => {
+      document.elementFromPoint(x, y)!.dispatchEvent(new PointerEvent('pointerdown', { ...init, clientX: x, clientY: y, button: 0, buttons: 1 }));
+    }, { ...from, init });
+    await expect(band).toHaveCount(1);
+    await page.evaluate(({ x, y, init }) => {
+      window.dispatchEvent(new PointerEvent('pointermove', { ...init, clientX: x, clientY: y, button: -1, buttons: 1 }));
+    }, { ...to, init });
+    await page.evaluate((init) => {
+      window.dispatchEvent(new PointerEvent('pointercancel', { ...init, button: 0, buttons: 0 }));
+    }, init);
+    await expect(band).toHaveCount(0);
+    await expect(one).toHaveAttribute('aria-pressed', 'false');
+    await expect(two).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('a right-button drag on empty canvas draws no band and keeps the selection', async ({ page }) => {
+    // The right button belongs to the browser's menu. It used to clear the
+    // selection and draw a band like the left one.
+    await openBuilder(page, { w: 1920, h: 1080, vw: 1440, vh: 900 });
+    const one = page.locator('[data-template-canvas] [data-zone-id="img-1"]');
+    const two = page.locator('[data-template-canvas] [data-zone-id="img-2"]');
+    const band = page.locator('[data-template-canvas] [data-marquee]');
+    await one.click();
+    await expect(one).toHaveAttribute('aria-pressed', 'true');
+    const from = await canvasPoint(page, 0.04, 0.08);
+    const to = await canvasPoint(page, 0.96, 0.9);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(to.x, to.y, { steps: 4 });
+    await expect(band).toHaveCount(0);
+    await page.mouse.up({ button: 'right' });
+    await expect(one).toHaveAttribute('aria-pressed', 'true');
+    await expect(two).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('a second finger neither restarts nor steers a rubber-band', async ({ page }) => {
+    // Two fingers on the canvas are a pinch, not two selections: the second
+    // press used to restart the band where it landed, its moves dragged the
+    // band's corner and its release closed the band and selected.
+    await openBuilder(page, { w: 1920, h: 1080, vw: 1440, vh: 900 });
+    const one = page.locator('[data-template-canvas] [data-zone-id="img-1"]');
+    const two = page.locator('[data-template-canvas] [data-zone-id="img-2"]');
+    const band = page.locator('[data-template-canvas] [data-marquee]');
+    const from = await canvasPoint(page, 0.04, 0.08);
+    const left = await canvasPoint(page, 0.45, 0.9);
+    const gap = await canvasPoint(page, 0.5, 0.2);
+    const far = await canvasPoint(page, 0.96, 0.9);
+    const touch = { bubbles: true, cancelable: true, composed: true, pointerType: 'touch' };
+    const first = { ...touch, pointerId: 11, isPrimary: true };
+    const second = { ...touch, pointerId: 12, isPrimary: false };
+    const press = (at: { x: number; y: number }, init: typeof first) => page.evaluate(({ x, y, init }) => {
+      document.elementFromPoint(x, y)!.dispatchEvent(new PointerEvent('pointerdown', { ...init, clientX: x, clientY: y, button: 0, buttons: 1 }));
+    }, { ...at, init });
+    const send = (type: 'pointermove' | 'pointerup', at: { x: number; y: number }, init: typeof first) => page.evaluate(({ type, x, y, init }) => {
+      const held = type === 'pointermove';
+      window.dispatchEvent(new PointerEvent(type, { ...init, clientX: x, clientY: y, button: held ? -1 : 0, buttons: held ? 1 : 0 }));
+    }, { type, ...at, init });
+    await press(from, first);
+    await expect(band).toHaveCount(1);
+    await send('pointermove', left, first);
+    await press(gap, second);
+    await send('pointermove', far, second);
+    await send('pointerup', far, second);
+    // The first finger is still down: its band is still open, nothing chosen.
+    await expect(band).toHaveCount(1);
+    await expect(two).toHaveAttribute('aria-pressed', 'false');
+    await send('pointerup', left, first);
+    await expect(band).toHaveCount(0);
+    await expect(one).toHaveAttribute('aria-pressed', 'true');
+    await expect(two).toHaveAttribute('aria-pressed', 'false');
+  });
 });

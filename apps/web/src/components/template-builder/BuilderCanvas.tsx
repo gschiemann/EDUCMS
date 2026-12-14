@@ -27,6 +27,8 @@ import { scaleZoneInVisualBox } from './visual-bounds';
 import { edgeResize, fitsCanvas, limitDrag, minZoneSize, snapRespectsMinimum } from './resize-math';
 
 interface Rect { x: number; y: number; width: number; height: number }
+// A rubber-band selection in progress, in canvas percent, and the pointer that drew it.
+interface Marquee { pointerId: number; startX: number; startY: number; currX: number; currY: number }
 
 /**
  * A3 — bounding box of a set of zones, in template-percentage space. With
@@ -684,7 +686,7 @@ export function BuilderCanvas() {
     | { mode: 'group-resize'; handle: ResizeHandle; startX: number; startY: number; box: Rect; origs: Record<string, Zone> }
     | null
   >(null);
-  const [marqueeState, setMarqueeState] = useState<{ startX: number; startY: number; currX: number; currY: number } | null>(null);
+  const [marqueeState, setMarqueeState] = useState<Marquee | null>(null);
   const [activeSnapLines, setActiveSnapLines] = useState<SnapLine[]>([]);
   const [hoverFromDrag, setHoverFromDrag] = useState(false);
 
@@ -1134,9 +1136,20 @@ export function BuilderCanvas() {
     return () => observer.disconnect();
   }, [meta.screenWidth, meta.screenHeight, zoom]);
 
-  // Marquee selection
+  // Marquee (rubber-band) selection. The band's live rectangle is kept in a
+  // ref, written in the same turn as the event that changes it; the state copy
+  // only paints the band. React renders a `pointermove` in a later task, so a
+  // release handled before that render used to read the band from its closure
+  // as it was one move earlier — released right after its only move, an empty
+  // band that selected nothing (2026-12-14).
+  const marqueeRef = useRef<Marquee | null>(null);
+  const marqueeActive = marqueeState !== null;
   const onCanvasPointerDown = useCallback((e: React.PointerEvent) => {
     if (previewMode) return;
+    // Only the primary button of the primary pointer draws a band. The right
+    // button is the browser's menu and a second finger is a pinch: either used
+    // to clear the selection and start, or restart, a band of its own.
+    if (e.button !== 0 || e.isPrimary === false) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
@@ -1145,41 +1158,69 @@ export function BuilderCanvas() {
     if (!(e.shiftKey || e.metaKey || e.ctrlKey)) {
       select(null);
     }
-    setMarqueeState({ startX: sx, startY: sy, currX: sx, currY: sy });
+    const band: Marquee = { pointerId: e.pointerId, startX: sx, startY: sy, currX: sx, currY: sy };
+    marqueeRef.current = band;
+    setMarqueeState(band);
   }, [select, previewMode]);
 
   useEffect(() => {
-    if (!marqueeState) return;
-    const onMove = (e: PointerEvent) => {
+    if (!marqueeActive) return;
+    // The band follows the pointer that drew it and no other.
+    const mine = (e: PointerEvent) => marqueeRef.current?.pointerId === e.pointerId;
+    // Moves the band's far corner to where this event is, and returns the band.
+    const track = (e: PointerEvent) => {
       const canvas = canvasRef.current;
-      if (!canvas) return;
+      const band = marqueeRef.current;
+      if (!canvas || !band) return band;
       const rect = canvas.getBoundingClientRect();
-      const cx = Math.max(0, Math.min(100, (e.clientX - rect.left) / rect.width * 100));
-      const cy = Math.max(0, Math.min(100, (e.clientY - rect.top) / rect.height * 100));
-      setMarqueeState(m => m ? { ...m, currX: cx, currY: cy } : null);
+      if (!(rect.width > 0 && rect.height > 0)) return band;
+      const next = {
+        ...band,
+        currX: Math.max(0, Math.min(100, (e.clientX - rect.left) / rect.width * 100)),
+        currY: Math.max(0, Math.min(100, (e.clientY - rect.top) / rect.height * 100)),
+      };
+      marqueeRef.current = next;
+      return next;
     };
-    const onUp = () => {
-      if (!marqueeState) return;
-      const x1 = Math.min(marqueeState.startX, marqueeState.currX);
-      const y1 = Math.min(marqueeState.startY, marqueeState.currY);
-      const x2 = Math.max(marqueeState.startX, marqueeState.currX);
-      const y2 = Math.max(marqueeState.startY, marqueeState.currY);
-      const width = x2 - x1, height = y2 - y1;
-      if (width > 0.5 && height > 0.5) {
-        const hit = zones.filter(z =>
-          z.x < x2 && z.x + z.width > x1 && z.y < y2 && z.y + z.height > y1,
-        ).map(z => z.id);
-        select(hit);
-      }
+    const close = () => {
+      marqueeRef.current = null;
       setMarqueeState(null);
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!mine(e)) return;
+      const band = track(e);
+      if (band) setMarqueeState(band);
+    };
+    const onUp = (e: PointerEvent) => {
+      if (!mine(e)) return;
+      // The release point is the band's last corner, whether or not a move
+      // reported it first.
+      const band = track(e);
+      if (band) {
+        const x1 = Math.min(band.startX, band.currX);
+        const y1 = Math.min(band.startY, band.currY);
+        const x2 = Math.max(band.startX, band.currX);
+        const y2 = Math.max(band.startY, band.currY);
+        if (x2 - x1 > 0.5 && y2 - y1 > 0.5) {
+          select(zones.filter(z =>
+            z.x < x2 && z.x + z.width > x1 && z.y < y2 && z.y + z.height > y1,
+          ).map(z => z.id));
+        }
+      }
+      close();
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    // A cancelled pointer (the browser takes a touch for its own gesture) never
+    // sends a release: close the band rather than leave it open on the canvas.
+    const onCancel = (e: PointerEvent) => { if (mine(e)) close(); };
+    window.addEventListener('pointercancel', onCancel);
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
     };
-  }, [marqueeState, zones, select]);
+  }, [marqueeActive, zones, select]);
 
   // BONUS (Wave A) — while the builder is mounted, a stray file drop
   // must NEVER navigate the tab to the file (which unmounts the whole
