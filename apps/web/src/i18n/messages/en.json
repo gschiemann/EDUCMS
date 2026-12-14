@@ -9929,6 +9929,8 @@
     "keptRowCurrent": "Made on the current saved copy.",
     "keptRowOlder": "Made before the current saved copy: if you restore it, your next Save will ask before it replaces that copy.",
     "keptRowHidden": "No longer shown above the canvas, because you saved after seeing it.",
+    "keptRowOtherTab": "Unsaved changes in another tab that has this design open, from {age}",
+    "keptRowOtherTabNote": "This design is open in another tab, and that tab is still using this copy. Restore or discard it there.",
     "restoreItem": "Restore: {what}",
     "discardItem": "Discard: {what}",
     "discardUnseenTitle": "Delete changes you have not looked at?",

@@ -13,6 +13,10 @@
  *   and Restore / Discard. Reachable from the recovery bar and from History,
  *   so nothing kept on this device is ever out of reach. Opening and closing
  *   it only READS storage: it writes nothing and marks nothing unsaved.
+ *   An entry that belongs to this design open in ANOTHER tab is listed and
+ *   named as such, with no buttons: that tab is still writing it, so Discard
+ *   here would delete the other tab's only recovery copy, and Restore here
+ *   would fork work that is still being done there (found in review).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -65,12 +69,14 @@ function rowLabelKey(stored: StoredDraft, onScreen: boolean): string {
 }
 
 export function KeptOnDeviceDialog({
-  templateId, serverUpdatedAt, isOwnSession, shownKeys, ageText, onRestore, onDiscard, onClose,
+  templateId, serverUpdatedAt, isOwnSession, liveElsewhere, shownKeys, ageText, onRestore, onDiscard, onClose,
 }: {
   templateId: string;
   serverUpdatedAt: string | null;
   /** True for this editor's own writing session (its draft is the canvas). */
   isOwnSession: (sessionId: string) => boolean;
+  /** Writing sessions of this design that are open in other tabs right now. */
+  liveElsewhere: ReadonlySet<string>;
   /** Offers on the recovery bar with buttons right now. */
   shownKeys: ReadonlySet<string>;
   ageText: (ts: number) => string;
@@ -131,12 +137,15 @@ export function KeptOnDeviceDialog({
           {items.length === 0 && <li className="text-xs text-slate-400 px-2 py-3 text-center">{t('keptListEmpty')}</li>}
           {items.map((stored) => {
             const onScreen = isOwnSession(stored.draft.sessionId) && stored.draft.kind !== 'replaced';
+            // The same test offerableDrafts applies to the bar: whatever a
+            // live session in another tab wrote is that tab's to answer.
+            const otherTab = !isOwnSession(stored.draft.sessionId) && liveElsewhere.has(stored.draft.sessionId);
             const standing = draftStanding(stored.draft, serverUpdatedAt);
             const offer: DraftOffer = { ...stored, standing };
-            const what = t(rowLabelKey(stored, onScreen), { age: ageText(stored.draft.savedAt) });
+            const what = t(otherTab && stored.draft.kind !== 'replaced' ? 'keptRowOtherTab' : rowLabelKey(stored, onScreen), { age: ageText(stored.draft.savedAt) });
             const neverShown = stored.draft.kind !== 'replaced' && !stored.draft.passedOverAt && !shownKeys.has(stored.key);
             return (
-              <li key={stored.key} data-testid="kept-item" data-draft-key={stored.key} className="px-2 py-2 rounded-lg hover:bg-slate-50">
+              <li key={stored.key} data-testid="kept-item" data-draft-key={stored.key} data-other-tab={otherTab ? 'true' : undefined} className="px-2 py-2 rounded-lg hover:bg-slate-50">
                 <p className="text-xs font-semibold text-slate-700" title={new Date(stored.draft.savedAt).toLocaleString()}>
                   {what}{' '}
                   <span className="font-normal text-slate-500">({t('keptRowElements', { count: stored.draft.zones.length })})</span>
@@ -145,7 +154,8 @@ export function KeptOnDeviceDialog({
                   {standing === 'current' ? t('keptRowCurrent') : t('keptRowOlder')}
                   {stored.draft.passedOverAt && stored.draft.kind !== 'replaced' ? <>{' '}{t('keptRowHidden')}</> : null}
                 </p>
-                {!onScreen && (
+                {otherTab && <p className="mt-1 text-[11px] font-medium text-amber-700">{t('keptRowOtherTabNote')}</p>}
+                {!onScreen && !otherTab && (
                   <div className="mt-1.5 flex justify-end">
                     <button
                       type="button"

@@ -268,8 +268,8 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   const [keptListOpen, setKeptListOpen] = useState(false);
   // "Save as copy" and the restore's own "Save, then restore", offered from the
   // questions asked when no copy could be kept: those callbacks are declared
-  // further down, so the questions reach them through these.
-  const handleSaveAsRef = useRef<(() => Promise<void>) | null>(null);
+  // further down, so the questions reach them through `handleSaveAsRef`
+  // (declared above, with the copy operation) and this one.
   const restoreVersionRef = useRef<((versionId: string, opts?: { overwrite?: boolean; confirmed?: boolean; answer?: 'confirm' }) => Promise<void>) | null>(null);
   // This mount's writing session: the key its own draft is stored under. A
   // reload is a new session, so it never writes over what the last one left.
@@ -286,6 +286,9 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   const draftsTemplateIdRef = useRef<string | null>(null);
   // The same template open in another tab of this browser (BroadcastChannel).
   const [otherTabs, setOtherTabs] = useState(0);
+  // The writing sessions behind that count: the "Kept on this device" list
+  // names their entries and gives them no buttons (found in review).
+  const [liveElsewhere, setLiveElsewhere] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [savedElsewhere, setSavedElsewhere] = useState(false);
   const [otherTabNoticeDismissed, setOtherTabNoticeDismissed] = useState(false);
   // C2 — set when a Save 409s (someone else saved since we loaded).
@@ -506,7 +509,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     offersRevRef.current = useBuilderStore.getState().editRev;
     setDraftOffers(INITIAL_OFFERS);
     const presence = createTabPresence(template.id, sessionId, {
-      change: (others) => { setOtherTabs(others.length); refresh(others); },
+      change: (others) => { setOtherTabs(others.length); setLiveElsewhere(new Set(others)); refresh(others); },
       savedElsewhere: () => setSavedElsewhere(true),
     });
     presenceRef.current = presence;
@@ -521,6 +524,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       presence.close();
       presenceRef.current = null;
       setOtherTabs(0);
+      setLiveElsewhere(new Set<string>());
       setSavedElsewhere(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1178,10 +1182,6 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         if (useBuilderStore.getState().isDirty) return;
       }
     }
-    setRestoringVersionId(versionId);
-    setSaveConflict(null);
-    setRestoreError(null);
-    setRestorePagesNotice(null);
     // Still dirty here = "restore and keep a copy" (or the conflict bar's
     // Overwrite): the unsaved state goes to this device first.
     //
@@ -1211,13 +1211,19 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       else {
         const answer = await askWhenCopyFails(tRecovery, 'restore', copy.reason);
         if (answer !== 'alternate') {
-          setRestoringVersionId(null);
           if (answer === 'confirm') return restoreVersionRef.current?.(versionId, { overwrite: opts?.overwrite, answer: 'confirm' });
           return;
         }
         discarded = true;
       }
     }
+    // Only now does anything on screen change (found in review): a restore
+    // that stopped above because no copy could be kept leaves the conflict bar,
+    // an earlier restore's error and the pages notice exactly as they were.
+    setRestoringVersionId(versionId);
+    setSaveConflict(null);
+    setRestoreError(null);
+    setRestorePagesNotice(null);
     try {
       const expectedUpdatedAt = opts?.overwrite ? undefined : (before.serverUpdatedAt ?? undefined);
       const restored = await restoreVersion.mutateAsync({ id: template.id, versionId, expectedUpdatedAt });
@@ -1362,11 +1368,14 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // always assuming Save.
   const handleOverwrite = useCallback(() => {
     const restoreVersionId = saveConflict?.restoreVersionId;
-    setSaveConflict(null);
     if (restoreVersionId) {
       // They answered the conflict bar; the unsaved edits are still kept.
+      // The bar is taken down by the restore itself, at the moment it goes
+      // ahead (found in review): when no copy of the unsaved work can be kept
+      // and the operator keeps editing, the conflict is still there to answer.
       void handleRestoreVersion(restoreVersionId, { overwrite: true, confirmed: true });
     } else {
+      setSaveConflict(null);
       void handleSave({ overwrite: true });
     }
   }, [handleSave, saveConflict, handleRestoreVersion]);
@@ -1737,8 +1746,8 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   const saveStatusRef = useRef(saveStatus);
   useEffect(() => { handleSaveRef.current = handleSave; }, [handleSave]);
   useEffect(() => { saveStatusRef.current = saveStatus; }, [saveStatus]);
-  // 2026-12-14 — kept current for the questions asked when no copy could be kept.
-  useEffect(() => { handleSaveAsRef.current = handleSaveAs; }, [handleSaveAs]);
+  // 2026-12-14 — kept current for the questions asked when no copy could be
+  // kept (`handleSaveAsRef` is kept current right after `handleSaveAs`).
   useEffect(() => { restoreVersionRef.current = handleRestoreVersion; }, [handleRestoreVersion]);
 
   // Auto-save was making changes "stick" without an explicit Save action — confusing
@@ -2357,6 +2366,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           templateId={template.id}
           serverUpdatedAt={savedCopyAt ?? template.updatedAt ?? null}
           isOwnSession={(id) => id === sessionIdRef.current}
+          liveElsewhere={liveElsewhere}
           shownKeys={new Set(draftOffers.slice(0, MAX_OFFERS_SHOWN).map((o) => o.key))}
           ageText={ageText}
           onRestore={(offer) => void handleRestoreDraft(offer)}

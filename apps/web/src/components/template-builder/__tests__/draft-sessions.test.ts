@@ -152,12 +152,21 @@ describe('old drafts age out', () => {
     expect(window.localStorage.getItem('unrelated')).toBe('kept');
   });
 
-  it('keeps only the newest few per template', () => {
+  // 2026-12-14 — this used to read "keeps only the newest few per template":
+  // the count removed the oldest drafts whether or not the operator had ever
+  // been shown them. Unsaved work nobody has answered now leaves only by the
+  // operator's hand or by age; the count applies to drafts they saw and saved
+  // past (recovery-storage-failures.test.ts holds the rest of the rule).
+  it('past the per-template limit, only drafts the operator saw and saved past leave', () => {
     for (let i = 0; i < MAX_DRAFTS_PER_TEMPLATE + 3; i++) writeSessionDraft(draft({ sessionId: `s${i}`, savedAt: serverMs + i }));
-    pruneDrafts(serverMs + 100);
+    expect(pruneDrafts(serverMs + 100)).toBe(0);
+    expect(listDrafts('tpl-1')).toHaveLength(MAX_DRAFTS_PER_TEMPLATE + 3);
+    for (const id of ['s0', 's1', 's2']) markDraftPassedOver(sessionDraftKey('tpl-1', id), serverMs + 50);
+    expect(pruneDrafts(serverMs + 100)).toBe(3);
     const left = listDrafts('tpl-1');
     expect(left).toHaveLength(MAX_DRAFTS_PER_TEMPLATE);
     expect(left[0].draft.sessionId).toBe(`s${MAX_DRAFTS_PER_TEMPLATE + 2}`);
+    expect(left.map((d) => d.draft.sessionId)).not.toContain('s0');
   });
 });
 

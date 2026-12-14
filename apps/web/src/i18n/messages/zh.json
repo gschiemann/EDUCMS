@@ -9929,6 +9929,8 @@
     "keptRowCurrent": "基于当前已保存的副本。",
     "keptRowOlder": "早于当前已保存的副本：如果恢复它，下次保存时会先询问您，再替换那份副本。",
     "keptRowHidden": "因为您在看到它之后进行了保存，它不再显示在画布上方。",
+    "keptRowOtherTab": "另一个打开了此设计的标签页中的未保存更改，来自{age}",
+    "keptRowOtherTabNote": "此设计正在另一个标签页中打开，那个标签页仍在使用这份副本。请在那里恢复或放弃它。",
     "restoreItem": "恢复：{what}",
     "discardItem": "放弃：{what}",
     "discardUnseenTitle": "要删除您尚未查看过的更改吗？",

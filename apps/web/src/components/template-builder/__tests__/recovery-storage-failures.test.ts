@@ -184,7 +184,7 @@ describe('pruneDrafts — what leaves when a design has too many', () => {
     expect(listDrafts('design-a').filter((d) => d.draft.kind !== 'replaced')).toHaveLength(MAX_DRAFTS_PER_TEMPLATE);
   });
 
-  it('ordinary drafts the operator already passed over leave first; one nobody has seen is the last to go', () => {
+  it('ordinary drafts the operator already passed over are the ones that leave; one nobody has seen stays', () => {
     // The oldest is the one nobody was shown; the two newest were on screen
     // when the operator saved instead (passed over).
     writeSessionDraft(draft({ sessionId: 'never-shown', savedAt: NOW - 9_000 }));
@@ -201,9 +201,36 @@ describe('pruneDrafts — what leaves when a design has too many', () => {
     expect(left).not.toContain('seen-2');
   });
 
-  it('among drafts nobody passed over, the oldest leaves first', () => {
-    for (let i = 0; i < MAX_DRAFTS_PER_TEMPLATE + 1; i++) writeSessionDraft(draft({ sessionId: `s${i}`, savedAt: NOW - 10_000 + i }));
-    pruneDrafts(NOW);
-    expect(listDrafts('design-a').map((d) => d.draft.sessionId)).not.toContain('s0');
+  it('a draft nobody passed over is never removed for being one too many, however many there are', () => {
+    for (let i = 0; i < MAX_DRAFTS_PER_TEMPLATE + 4; i++) writeSessionDraft(draft({ sessionId: `s${i}`, savedAt: NOW - 10_000 + i }));
+    expect(pruneDrafts(NOW)).toBe(0);
+    expect(listDrafts('design-a')).toHaveLength(MAX_DRAFTS_PER_TEMPLATE + 4);
+    expect(listDrafts('design-a').map((d) => d.draft.sessionId)).toContain('s0');
+  });
+
+  it('passed-over drafts leave oldest first, and only as many as it takes to get back to the limit', () => {
+    for (let i = 0; i < MAX_DRAFTS_PER_TEMPLATE - 1; i++) writeSessionDraft(draft({ sessionId: `plain${i}`, savedAt: NOW - 8_000 + i }));
+    for (const [id, at] of [['seen-old', 9_000], ['seen-mid', 500], ['seen-new', 100]] as const) {
+      writeSessionDraft(draft({ sessionId: id, savedAt: NOW - at }));
+      markDraftPassedOver(sessionDraftKey('design-a', id), NOW);
+    }
+    // 5 not passed over + 3 passed over = 8: two too many, so the two oldest
+    // passed-over drafts go and the newest one stays.
+    expect(pruneDrafts(NOW)).toBe(2);
+    const left = listDrafts('design-a').map((d) => d.draft.sessionId);
+    expect(left).toHaveLength(MAX_DRAFTS_PER_TEMPLATE);
+    expect(left).toContain('seen-new');
+    expect(left).not.toContain('seen-old');
+    expect(left).not.toContain('seen-mid');
+  });
+
+  it('an aged-out draft goes whatever it is: a kept copy, one never shown', () => {
+    const old = NOW - DRAFT_MAX_AGE_MS - 1;
+    writeSessionDraft(draft({ sessionId: 'never-shown', savedAt: old }));
+    const kept = writeKeptCopy(draft({ sessionId: 'restorer', savedAt: old }));
+    writeSessionDraft(draft({ sessionId: 'recent', savedAt: NOW - 1000 }));
+    expect(pruneDrafts(NOW)).toBe(2);
+    expect(kept.ok && listDrafts('design-a').some((d) => d.key === kept.key)).toBe(false);
+    expect(listDrafts('design-a').map((d) => d.draft.sessionId)).toEqual(['recent']);
   });
 });

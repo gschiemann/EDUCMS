@@ -9929,6 +9929,8 @@
     "keptRowCurrent": "Hecho sobre la copia guardada actual.",
     "keptRowOlder": "Hecho antes de la copia guardada actual: si lo restauras, la próxima vez que guardes se te preguntará antes de reemplazar esa copia.",
     "keptRowHidden": "Ya no se muestra encima del lienzo, porque guardaste después de verlo.",
+    "keptRowOtherTab": "Cambios sin guardar de otra pestaña que tiene abierto este diseño, de {age}",
+    "keptRowOtherTabNote": "Este diseño está abierto en otra pestaña, y esa pestaña sigue usando esta copia. Restáurala o descártala allí.",
     "restoreItem": "Restaurar: {what}",
     "discardItem": "Descartar: {what}",
     "discardUnseenTitle": "¿Eliminar cambios que no has revisado?",

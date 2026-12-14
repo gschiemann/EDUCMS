@@ -467,3 +467,137 @@ describe('a save withdraws only the offers the operator had in front of them', (
     expect(st().serverUpdatedAt).toBe(T0);
   });
 });
+
+describe('Overwrite on a restore conflict, when the copy cannot be kept (found in review)', () => {
+  /** A restore that kept its copy and met a conflict; then storage refuses. */
+  async function restoreMeetsConflictThenStorageRefuses() {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    restoreMutate.mockRejectedValueOnce(Object.assign(new Error('stale'), { status: 409, code: 'TEMPLATE_STALE', body: { serverUpdatedAt: '2026-12-14T09:30:00.000Z' } }));
+    appChooseMock.mockResolvedValueOnce('alternate'); // "Restore and keep a copy"
+    openWithUnsavedClock();
+    await clickHistoryRestore();
+    expect(screen.getByTestId('save-conflict-bar')).toHaveTextContent(/your restore was blocked/i);
+    store.refuse = 'quota'; store.refusePrefix = PREFIX;
+    return { drafts: draftEntries(store), past: st().past.length };
+  }
+  const overwrite = async () => {
+    await act(async () => { fireEvent.click(within(screen.getByTestId('save-conflict-bar')).getByRole('button', { name: /^overwrite$/i })); });
+    await flush();
+  };
+
+  it('"Keep editing": the conflict is still there to answer, and nothing was sent or changed', async () => {
+    const before = await restoreMeetsConflictThenStorageRefuses();
+    appChooseMock.mockResolvedValueOnce('cancel');
+    await overwrite();
+    expect(restoreMutate).toHaveBeenCalledTimes(1); // only the restore that met the conflict
+    expect(screen.getByTestId('save-conflict-bar')).toHaveTextContent(/your restore was blocked/i);
+    expect(clockAt()).toBe(15);
+    expect(st().isDirty).toBe(true);
+    expect(st().past.length).toBe(before.past);
+    expect(draftEntries(store)).toEqual(before.drafts);
+    expect(appChooseMock.mock.calls[1][0].message).toMatch(/storage for this site is full/i);
+    // The bar still works: with room again, Overwrite restores and keeps the copy.
+    store.refuse = 'none';
+    restoreMutate.mockResolvedValueOnce(version(false));
+    await overwrite();
+    expect(restoreMutate).toHaveBeenCalledTimes(2);
+    expect(restoreMutate.mock.calls[1][0]).toEqual(expect.objectContaining({ versionId: 'v-earlier', expectedUpdatedAt: undefined }));
+    expect(clockAt()).toBe(60);
+    expect(screen.queryByTestId('save-conflict-bar')).toBeNull();
+    expect(keptCopies(store).map(([, v]) => JSON.parse(v).zones[0].x)).toEqual([15]);
+  });
+
+  it('"Restore anyway and lose my changes": the restore goes ahead and the bar goes with it', async () => {
+    await restoreMeetsConflictThenStorageRefuses();
+    appChooseMock.mockResolvedValueOnce('alternate');
+    restoreMutate.mockResolvedValueOnce(version(false));
+    await overwrite();
+    expect(restoreMutate).toHaveBeenCalledTimes(2);
+    expect(clockAt()).toBe(60);
+    expect(screen.queryByTestId('save-conflict-bar')).toBeNull();
+  });
+});
+
+describe('the full list, with this design open in another tab (found in review)', () => {
+  // A same-thread stand-in for BroadcastChannel (jsdom has none): a message
+  // reaches every OTHER channel of the same name.
+  class FakeChannel {
+    static all = new Set<FakeChannel>();
+    onmessage: ((ev: MessageEvent) => void) | null = null;
+    constructor(public name: string) { FakeChannel.all.add(this); }
+    postMessage(data: unknown) {
+      for (const c of FakeChannel.all) if (c !== this && c.name === this.name) c.onmessage?.({ data } as MessageEvent);
+    }
+    close() { FakeChannel.all.delete(this); }
+  }
+  type G = { BroadcastChannel?: unknown };
+  beforeEach(() => { FakeChannel.all.clear(); (globalThis as G).BroadcastChannel = FakeChannel; });
+  afterEach(() => { delete (globalThis as G).BroadcastChannel; });
+
+  /** The other tab: it answers the roll-call the way createTabPresence does. */
+  function openOtherTab(sessionId: string) {
+    const ch = new FakeChannel('educms_builder_presence');
+    const say = (t: string) => ch.postMessage({ t, templateId: 'tpl-1', sessionId });
+    ch.onmessage = (ev) => { if ((ev.data as { t?: string })?.t === 'hello') say('here'); };
+    return { close: () => act(() => { say('bye'); ch.close(); }) };
+  }
+  const seed = (sessionId: string, pct: number, extra: Record<string, unknown> = {}) => store.setItem(`${PREFIX}tpl-1::${sessionId}`, JSON.stringify({
+    templateId: 'tpl-1', sessionId, savedAt: Date.now() - 60_000, baseUpdatedAt: T0, zones: [clock(pct)], meta: META, kind: 'autosave', ...extra,
+  }));
+  const openList = () => {
+    act(() => { toolbar().onOpenHistory(); });
+    fireEvent.click(within(screen.getByRole('dialog', { name: /version history/i })).getByRole('button', { name: /kept on this device/i }));
+    return screen.getByRole('dialog', { name: /kept on this device/i });
+  };
+  const row = (list: HTMLElement, sessionId: string) => within(list).getAllByTestId('kept-item').find((el) => el.getAttribute('data-draft-key') === `${PREFIX}tpl-1::${sessionId}`) as HTMLElement;
+
+  it('what the other tab is writing is listed and named, with no Restore and no Discard; a closed session keeps both', () => {
+    seed('other-tab', 33);
+    seed('closed-tab', 44);
+    const other = openOtherTab('other-tab');
+    render(<BuilderShell template={design(10)} onBack={() => {}} onSaved={() => {}} />);
+    const before = store.snapshot();
+    const list = openList();
+    expect(within(list).getAllByTestId('kept-item')).toHaveLength(2);
+    const theirs = row(list, 'other-tab');
+    expect(theirs).toHaveTextContent(/another tab that has this design open/i);
+    expect(theirs).toHaveTextContent(/restore or discard it there/i);
+    expect(within(theirs).queryAllByRole('button')).toHaveLength(0);
+    const closed = row(list, 'closed-tab');
+    expect(closed).not.toHaveTextContent(/another tab/i);
+    expect(within(closed).getByRole('button', { name: /^restore/i })).toBeInTheDocument();
+    expect(within(closed).getByRole('button', { name: /^discard/i })).toBeInTheDocument();
+    expect(store.snapshot()).toEqual(before);
+    other.close();
+  });
+
+  it('when that tab closes, its entry gets its buttons back', () => {
+    seed('other-tab', 33);
+    const other = openOtherTab('other-tab');
+    render(<BuilderShell template={design(10)} onBack={() => {}} onSaved={() => {}} />);
+    const list = openList();
+    expect(within(row(list, 'other-tab')).queryAllByRole('button')).toHaveLength(0);
+    other.close();
+    const after = row(screen.getByRole('dialog', { name: /kept on this device/i }), 'other-tab');
+    expect(after).not.toHaveTextContent(/another tab/i);
+    expect(within(after).getByRole('button', { name: /^restore/i })).toBeInTheDocument();
+    expect(within(after).getByRole('button', { name: /^discard/i })).toBeInTheDocument();
+  });
+
+  it('a copy the other tab kept before a restore is its to answer too', () => {
+    // A kept copy's key: <design>::<session>::kept-<when>.
+    const savedAt = Date.now() - 60_000;
+    store.setItem(`${PREFIX}tpl-1::other-tab::kept-${savedAt}`, JSON.stringify({
+      templateId: 'tpl-1', sessionId: 'other-tab', savedAt, baseUpdatedAt: T0, zones: [clock(33)], meta: META, kind: 'replaced',
+    }));
+    const other = openOtherTab('other-tab');
+    render(<BuilderShell template={design(10)} onBack={() => {}} onSaved={() => {}} />);
+    const list = openList();
+    const items = within(list).getAllByTestId('kept-item');
+    expect(items).toHaveLength(1);
+    expect(items[0]).toHaveTextContent(/before restoring a version/i);
+    expect(items[0]).toHaveTextContent(/restore or discard it there/i);
+    expect(within(items[0]).queryAllByRole('button')).toHaveLength(0);
+    other.close();
+  });
+});

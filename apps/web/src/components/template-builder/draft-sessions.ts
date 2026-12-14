@@ -36,8 +36,10 @@ export { DRAFT_MAX_AGE_MS };
 export type { DraftStoreProblem, DraftStoreResult };
 
 const SEP = '::';
-/** Per template, at most this many ordinary drafts are kept (kept copies are
- *  not counted: a restore's copy never leaves for being one too many). */
+/** Per template, drafts the operator was shown and saved past leave, oldest
+ *  first, while more than this many ordinary drafts are stored. A kept copy is
+ *  not counted, and a draft the operator has not passed over never leaves for
+ *  being one too many (see pruneDrafts). */
 export const MAX_DRAFTS_PER_TEMPLATE = 6;
 
 /**
@@ -313,14 +315,19 @@ export function offerableDrafts(
 
 /**
  * Housekeeping on open, across every template: unreadable entries and drafts
- * older than DRAFT_MAX_AGE_MS go. Per template at most MAX_DRAFTS_PER_TEMPLATE
- * ORDINARY drafts stay (2026-12-14, an owner-reported defect):
+ * older than DRAFT_MAX_AGE_MS go. Beyond that (2026-12-14, an owner-reported
+ * defect) a stored copy of unsaved work leaves only by the operator's hand —
+ * restored or discarded — with ONE exception by count:
  *   - a kept copy (`kind: 'replaced'`) is never removed for being one too
- *     many — it goes when restored, discarded or aged out;
- *   - of the ordinary drafts, the first to leave are those the operator was
- *     shown and passed over by saving (`passedOverAt`), oldest first; then the
- *     rest, oldest first. A draft nobody was shown is never passed over, so it
- *     is the last kind to go.
+ *     many;
+ *   - a draft the operator has not passed over (never shown with buttons, or
+ *     shown and not yet answered) is never removed for being one too many
+ *     either: nobody has decided anything about it;
+ *   - a draft the operator WAS shown and passed over by saving
+ *     (`passedOverAt`) leaves, oldest first, while the design holds more than
+ *     MAX_DRAFTS_PER_TEMPLATE ordinary drafts.
+ * So what one design can hold is bounded by age and by the operator, not by a
+ * silent count; a full store is said in the editor (BackupFailedNotice).
  * Returns how many were removed.
  */
 export function pruneDrafts(now: number = Date.now()): number {
@@ -357,6 +364,7 @@ export function pruneDrafts(now: number = Date.now()): number {
     // Most worth keeping first: not passed over before passed over, newer before older.
     list.sort((a, b) => (a.passedOver === b.passedOver ? b.at - a.at : a.passedOver ? 1 : -1));
     for (const extra of list.slice(MAX_DRAFTS_PER_TEMPLATE)) {
+      if (!extra.passedOver) continue;
       removeDraftByKey(extra.key);
       removed += 1;
     }
