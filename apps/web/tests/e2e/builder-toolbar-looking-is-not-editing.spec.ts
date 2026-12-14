@@ -141,16 +141,23 @@ test.describe('builder — looking at the toolbars writes nothing', () => {
       await select(page, 'w');
 
       // Popovers: open by their button, close by Escape and by the button.
-      const openers = bar(page).locator('button[aria-haspopup]');
+      // A popover button is a disclosure: aria-expanded, and aria-controls
+      // naming the popover it shows (not aria-haspopup, which announces a
+      // menu or a dialog these popovers are not).
+      const openers = bar(page).locator('button[aria-expanded]');
       const nOpeners = await openers.count();
       // Found by role, never assumed: a popover button without
-      // aria-haspopup would otherwise be skipped silently.
+      // aria-expanded would otherwise be skipped silently.
       expect(await openers.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))).toEqual(popovers);
+      expect(await bar(page).locator('button[aria-haspopup]').count(), 'no popover button claims a menu or dialog').toBe(0);
       for (let i = 0; i < nOpeners; i++) {
         const opener = openers.nth(i);
         const name = await opener.getAttribute('aria-label');
         await opener.click();
         await expect(opener, `${name} opens`).toHaveAttribute('aria-expanded', 'true');
+        const controls = await opener.getAttribute('aria-controls');
+        expect(controls, `${name} names the popover it shows`).toBeTruthy();
+        await expect(page.locator(`[id="${controls}"]`), `${name}: the popover it names is shown`).toBeVisible();
         await page.keyboard.press('Escape');
         await expect(opener, `${name} closes on Escape`).toHaveAttribute('aria-expanded', 'false');
         await expectClean(page, saves, `${name} opened, Escape`);
@@ -263,4 +270,24 @@ test.describe('builder — looking at the toolbars writes nothing', () => {
     const zones = (saves[0].zones as Array<{ defaultConfig: Record<string, unknown> }>);
     expect(zones[0].defaultConfig.targetDate).toBe('2027-03-04');
   });
+
+  // Records today's behaviour (unchanged by this work; a decision for the
+  // owner, see the handoff): Escape closes the popover and discards what was
+  // typed in it — nothing is written and the design is clean again.
+  test('Escape in the web page address popover discards the typed address', async ({ page }) => {
+    const { saves } = await openBuilder(page, [zone('w', 'WEBPAGE', 8, 10, {}), zone('clock-1', 'CLOCK', 60, 50)]);
+    await select(page, 'w');
+    const opener = bar(page).getByRole('button', { name: 'Edit URL' });
+    await opener.click();
+    const url = page.getByLabel('Page URL');
+    await url.click();
+    await page.keyboard.type('https://typed.example/page');
+    await expect(page.getByText('Unsaved', { exact: true })).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(opener).toHaveAttribute('aria-expanded', 'false');
+    await expectClean(page, saves, 'after Escape');
+    await opener.click();
+    await expect(page.getByLabel('Page URL')).toHaveValue('');
+  });
 });
+

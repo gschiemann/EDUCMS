@@ -1,5 +1,6 @@
 /**
- * Editor invariant 1, "looking is not editing", for every control OUTSIDE the
+ * The harness of the sweep (not itself a test: the toolbar-sweep-<group>
+ * test files call `runSweep`). Editor invariant 1, "looking is not editing", for every control OUTSIDE the
  * Properties panel (the Properties fields have their own sweep,
  * properties-focus-blur-sweep.test.tsx). A defect of this class found in
  * review — an unchanged canvas-size field that resized a design when it was
@@ -43,7 +44,8 @@ import { BuilderShell } from '../BuilderShell';
 import { useBuilderStore } from '../useBuilderStore';
 import { AppDialogHost } from '@/components/ui/app-dialog';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { Template, TemplateScene, Zone } from '../types';
+import type { Template } from '../types';
+import { SCENARIOS, SCENARIO_GROUPS, FEEDS_A_BUTTON, type Scenario } from './toolbar-sweep-scenarios';
 
 // ── Server: every write is recorded; a save answers with a new revision. ──
 const serverWrites: Array<{ hook: string; args: unknown[] }> = [];
@@ -104,74 +106,6 @@ beforeAll(() => {
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
   jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
-
-// ── Fixtures ──────────────────────────────────────────────────────────────
-function zone(id: string, widgetType: string, defaultConfig: Record<string, unknown> = {}, over: Partial<Zone> = {}): Zone {
-  return { id, name: id, widgetType, x: 10, y: 10, width: 30, height: 20, zIndex: 1, sortOrder: 0, defaultConfig, sceneId: null, ...over } as Zone;
-}
-function template(zones: Zone[], over: Partial<Template> & { isTouchEnabled?: boolean } = {}): Template {
-  return {
-    id: 'sweep-t', name: 'Sweep', description: 'desc', screenWidth: 1920, screenHeight: 1080,
-    bgColor: '#123456', bgGradient: '', bgImage: '', isSystem: false,
-    // A second zone, so a single selected zone is never the only one (the
-    // editor selects a sole zone by itself when the design opens).
-    zones: [...zones, zone('other', 'CLOCK', {}, { x: 60, y: 60, width: 20, height: 20, zIndex: 0 })],
-    scenes: [], updatedAt: '2026-12-13T00:00:00.000Z', ...over,
-  } as Template;
-}
-const PAGES: TemplateScene[] = [
-  { id: 'p-home', templateId: 'sweep-t', name: 'Home', sortOrder: 0, isDefault: true },
-  { id: 'p-two', templateId: 'sweep-t', name: 'Events', sortOrder: 1, isDefault: false },
-] as TemplateScene[];
-
-type Scenario = {
-  name: string;
-  template: Template;
-  select?: string[];
-  /** The left panel to show (never Properties: its own sweep covers it). */
-  panel: 'Widgets' | 'Apps' | 'Background' | 'Layers' | 'Brand' | 'Review' | 'Pages';
-  /** A text field of a board selected for styling (as a canvas click does). */
-  activeField?: string;
-  activeMedia?: { kind: 'image' | 'video'; key: string };
-  /** Also open the canvas right-click menu and close it without choosing. */
-  contextMenu?: boolean;
-  /**
-   * The panel is a catalog of things to add (Widgets, Apps): every tile's
-   * click is a choice. Its controls get the looking probes and the Tab walk,
-   * its fields the typing probes; its buttons are not clicked.
-   */
-  catalog?: boolean;
-};
-
-const SCENARIOS: Scenario[] = [
-  { name: 'nothing selected · Layers', template: template([zone('t', 'TEXT', { content: 'Hi' })]), panel: 'Layers', contextMenu: true },
-  { name: 'nothing selected · Background', template: template([zone('t', 'TEXT', { content: 'Hi' })]), panel: 'Background' },
-  { name: 'nothing selected · Review', template: template([zone('t', 'TEXT', { content: 'Hi', fontSize: 6 }, { x: 95, width: 30 })]), panel: 'Review' },
-  { name: 'nothing selected · Brand', template: template([zone('t', 'TEXT', { content: 'Hi' })]), panel: 'Brand' },
-  { name: 'nothing selected · Widgets', template: template([zone('t', 'TEXT', { content: 'Hi' })]), panel: 'Widgets', catalog: true },
-  { name: 'nothing selected · Apps', template: template([zone('t', 'TEXT', { content: 'Hi' })]), panel: 'Apps', catalog: true },
-  { name: 'a starter template', template: template([zone('t', 'TEXT', { content: 'Hi' })], { isSystem: true }), panel: 'Layers' },
-  { name: 'pages (interactive) · Pages', template: template([zone('t', 'TEXT', { content: 'Hi' }, { sceneId: 'p-home' })], { isTouchEnabled: true, scenes: PAGES } as Partial<Template>), panel: 'Pages' },
-  { name: 'TEXT selected', template: template([zone('t', 'TEXT', { content: 'Hi', fontSize: 40 })]), select: ['t'], panel: 'Layers', contextMenu: true },
-  { name: 'RICH_TEXT selected', template: template([zone('t', 'RICH_TEXT', { content: '<p>Hi</p>' })]), select: ['t'], panel: 'Layers' },
-  { name: 'TICKER selected', template: template([zone('t', 'TICKER', { messages: ['One'] })]), select: ['t'], panel: 'Layers' },
-  { name: 'scoreboard element selected', template: template([zone('t', 'GAME_CLOCK', {})]), select: ['t'], panel: 'Layers' },
-  { name: 'IMAGE selected', template: template([zone('t', 'IMAGE', { assetUrl: 'https://example.com/a.png' })]), select: ['t'], panel: 'Layers' },
-  { name: 'VIDEO selected', template: template([zone('t', 'VIDEO', { assetUrl: 'https://example.com/a.mp4' })]), select: ['t'], panel: 'Layers' },
-  { name: 'LOGO selected', template: template([zone('t', 'LOGO', {})]), select: ['t'], panel: 'Layers' },
-  { name: 'IMAGE_CAROUSEL selected', template: template([zone('t', 'IMAGE_CAROUSEL', { images: ['https://example.com/a.png'] })]), select: ['t'], panel: 'Layers' },
-  { name: 'CLOCK selected', template: template([zone('t', 'CLOCK', {})]), select: ['t'], panel: 'Layers' },
-  { name: 'WEATHER selected', template: template([zone('t', 'WEATHER', {})]), select: ['t'], panel: 'Layers' },
-  { name: 'COUNTDOWN selected', template: template([zone('t', 'COUNTDOWN', { targetDate: '2027-01-01' })]), select: ['t'], panel: 'Layers' },
-  { name: 'COUNTDOWN selected, no date yet', template: template([zone('t', 'COUNTDOWN', {})]), select: ['t'], panel: 'Layers' },
-  { name: 'WEBPAGE selected', template: template([zone('t', 'WEBPAGE', { url: 'https://example.com' })]), select: ['t'], panel: 'Layers' },
-  { name: 'WEBPAGE selected, no address yet', template: template([zone('t', 'WEBPAGE', {})]), select: ['t'], panel: 'Layers' },
-  { name: 'a board text field selected', template: template([zone('t', 'ANNOUNCEMENT', { title: 'Hello' })]), select: ['t'], panel: 'Layers', activeField: 'title' },
-  { name: 'a styled board text field selected', template: template([zone('t', 'ANNOUNCEMENT', { title: 'Hello', _styles: { title: { fontSize: 30, color: '#ff0000', lineHeight: 1.2 } } })]), select: ['t'], panel: 'Layers', activeField: 'title' },
-  { name: 'a board picture selected', template: template([zone('t', 'EXTERNAL_HTML', { html: '<div></div>' })]), select: ['t'], panel: 'Layers', activeMedia: { kind: 'image', key: 'hero' } },
-  { name: 'a locked zone selected', template: template([zone('t', 'TEXT', { content: 'Hi' }, { locked: true })]), select: ['t'], panel: 'Layers' },
-  { name: 'two zones selected', template: template([zone('t', 'TEXT', { content: 'Hi' })]), select: ['t', 'other'], panel: 'Layers' },
-];
 
 // ── The design as a save carries it ───────────────────────────────────────
 const dataOf = () => {
@@ -267,18 +201,24 @@ let current: { scenario: Scenario; unmount: () => void; keys: string; qc: QueryC
 /**
  * Controls that do not depend on the selection — the top toolbar, the left
  * panels, the dialogs — are the same in every scenario, so each is swept
- * fully once (per kind of template). The bar that appears for a selection is
+ * fully once (per kind of template): by the FIRST scenario, in the global
+ * order of SCENARIOS, that shows it. The bar that appears for a selection is
  * swept fully in every scenario.
+ *
+ * The scenarios run in several files, each in its own worker, in any order.
+ * So before a file runs a scenario it OBSERVES every earlier scenario of the
+ * global order that it does not run itself: mounts it and records its shared
+ * controls without probing them (`observeShared`). The set is then exactly
+ * what one run of every scenario in order would have built, whatever file
+ * and worker a scenario lands in: each shared control is swept once across
+ * all files.
  */
 const sweptShared = new Set<string>();
-/**
- * Text fields whose typing only prepares a button and never writes the
- * design by itself. Each entry says why; an entry the sweep no longer meets
- * fails the suite, so the list cannot go stale.
- */
-const FEEDS_A_BUTTON: Record<string, string> = {
-  'input[text] "Paste any link"': 'Apps: recognises a pasted link and offers "Set up", which opens that app\'s own form',
-};
+const sharedKey = (sc: Scenario, id: string) => `${sc.template.isSystem ? 'starter' : 'own'}|${id}`;
+async function observeShared(sc: Scenario) {
+  await mount(sc);
+  for (const c of discover()) if (!c.inBar) sweptShared.add(sharedKey(sc, `>${c.key}`));
+}
 const feedsSeen = new Set<string>();
 /** A surface revealing more controls than this is a catalog (see clickProbe). */
 const MAX_SURFACE = 40;
@@ -434,7 +374,7 @@ async function sweepScenario(sc: Scenario, report: Report) {
 
   /** Typed values are written once, as one Undo step, and saved mid-typing. */
   const typeInto = async (c: Control, path: string[]) => {
-    if (FEEDS_A_BUTTON[c.label]) { feedsSeen.add(c.label); report.typed.push(`${ctx} · ${c.label}: prepares a button (${FEEDS_A_BUTTON[c.label]})`); return; }
+    if (FEEDS_A_BUTTON[c.label]) { feedsSeen.add(`${ctx}|${c.label}`); report.typed.push(`${ctx} · ${c.label}: prepares a button (${FEEDS_A_BUTTON[c.label].why})`); return; }
     const pick = (el: HTMLElement) => {
       if (c.kind === 'number') {
         const min = Number((el as HTMLInputElement).min || -Infinity);
@@ -583,7 +523,7 @@ async function sweepScenario(sc: Scenario, report: Report) {
     if (swept.has(id)) return;
     swept.add(id);
     if (!path.length && !c.inBar) {
-      const shared = `${sc.template.isSystem ? 'starter' : 'own'}|${id}`;
+      const shared = sharedKey(sc, id);
       if (sweptShared.has(shared)) return;
       sweptShared.add(shared);
     }
@@ -633,32 +573,57 @@ async function sweepScenario(sc: Scenario, report: Report) {
   for (const c of top) await sweepControl(c, [], 0);
 }
 
-describe('Editor controls outside Properties: looking is not editing', () => {
-  jest.setTimeout(1_800_000);
-  const report: Report = { caught: [], classified: [], typed: [] };
-  afterAll(() => {
-    if (current) { current.unmount(); current.qc.clear(); }
-    if (process.env.SWEEP_REPORT) {
-      writeFileSync(process.env.SWEEP_REPORT, [
-        `CAUGHT ${report.caught.length}`, ...report.caught, '',
-        `CLASSIFIED ${report.classified.length}`, ...report.classified, '',
-        `TYPED ${report.typed.length}`, ...report.typed,
-      ].join('\n'));
+/** For other checks on the same mounted editor (bar-popover-disclosure). */
+export const sweepTools = { mount, discover, flush, dataOf, unmount: () => { if (current) { current.unmount(); cleanup(); current.qc.clear(); current = null; } } };
+
+/** Declares the tests of one group (see SCENARIO_GROUPS). */
+export function runSweep(group: string) {
+  const names = SCENARIO_GROUPS[group];
+  if (!names) throw new Error(`no sweep group "${group}"`);
+  const mine = SCENARIOS.filter((s) => names.includes(s.name));
+  describe(`Editor controls outside Properties: looking is not editing (${group})`, () => {
+    jest.setTimeout(900_000);
+    const report: Report = { caught: [], classified: [], typed: [] };
+    let observedUpTo = 0;
+    afterAll(() => {
+      if (current) { current.unmount(); cleanup(); current.qc.clear(); current = null; }
+      if (process.env.SWEEP_REPORT) {
+        writeFileSync(`${process.env.SWEEP_REPORT}.${group}.txt`, [
+          `CAUGHT ${report.caught.length}`, ...report.caught, '',
+          `CLASSIFIED ${report.classified.length}`, ...report.classified, '',
+          `TYPED ${report.typed.length}`, ...report.typed,
+        ].join('\n'));
+      }
+    });
+
+    for (const sc of mine) {
+      it(sc.name, async () => {
+        // Every earlier scenario this file does not run: record its shared
+        // controls, so dedupe is what the global order gives (see sweptShared).
+        const at = SCENARIOS.indexOf(sc);
+        for (; observedUpTo < at; observedUpTo++) {
+          const earlier = SCENARIOS[observedUpTo];
+          if (!names.includes(earlier.name)) await observeShared(earlier);
+        }
+        observedUpTo = at + 1;
+        const before = report.caught.length;
+        const t0 = Date.now();
+        await sweepScenario(sc, report);
+        if (process.env.SWEEP_DEBUG) {
+          // With node --expose-gc, the heap after a collection: what is retained.
+          (globalThis as { gc?: () => void }).gc?.();
+          process.stdout.write(`SCENARIO ${sc.name} ${Date.now() - t0}ms heap ${Math.round(process.memoryUsage().heapUsed / 1e6)}MB\n`);
+        }
+        const caught = report.caught.slice(before);
+        expect(caught).toEqual([]);
+      });
+    }
+    const listed = Object.entries(FEEDS_A_BUTTON).filter(([, v]) => names.includes(v.scenario));
+    if (listed.length) {
+      // Runs after the scenarios (Jest keeps declaration order).
+      it('every field on the "prepares a button" list for these scenarios was met', () => {
+        expect(listed.filter(([label, v]) => !feedsSeen.has(`${v.scenario}|${label}`)).map(([label]) => label)).toEqual([]);
+      });
     }
   });
-
-  for (const sc of SCENARIOS) {
-    it(sc.name, async () => {
-      const before = report.caught.length;
-      const t0 = Date.now();
-      await sweepScenario(sc, report);
-      if (process.env.SWEEP_DEBUG) process.stdout.write(`SCENARIO ${sc.name} ${Date.now() - t0}ms heap ${Math.round(process.memoryUsage().heapUsed / 1e6)}MB\n`);
-      const caught = report.caught.slice(before);
-      expect(caught).toEqual([]);
-    });
-  }
-  // Runs after the scenarios (Jest keeps declaration order).
-  it('every field on the "prepares a button" list was met', () => {
-    expect(Object.keys(FEEDS_A_BUTTON).filter((k) => !feedsSeen.has(k))).toEqual([]);
-  });
-});
+}
