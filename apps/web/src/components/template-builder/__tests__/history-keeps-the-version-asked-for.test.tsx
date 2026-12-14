@@ -229,6 +229,22 @@ describe('a version that is no longer in the history', () => {
     expect(useBuilderStore.getState().serverUpdatedAt).toBe(T0);
   });
 
+  it('gone by the time "restore as a separate copy" is answered: the same words, not "the copy could not be made" (found in review)', async () => {
+    const pagesMissing = Object.assign(new Error('pages'), { status: 409, code: 'TEMPLATE_VERSION_PAGES_MISSING', body: { impact: { missingPages: 1, widgetsOnMissingPages: 2, linksToMissingPages: 0 } } });
+    restoreMutate.mockRejectedValueOnce(pagesMissing).mockRejectedValueOnce(gone());
+    appConfirmMock.mockResolvedValue(true);
+    render(<BuilderShell template={makeTemplate()} onBack={() => {}} onSaved={() => {}} />);
+    await openHistoryAndRestore();
+    expect(restoreMutate).toHaveBeenCalledTimes(2);
+    expect((restoreMutate.mock.calls[1][0] as { asCopy?: boolean }).asCopy).toBe(true);
+    const history = screen.getByRole('dialog', { name: /version history/i });
+    expect(within(history).getByText(/no longer in the history/i)).toBeInTheDocument();
+    expect(within(history).getByText(/your work is saved/i)).toBeInTheDocument();
+    expect(versionsRefetch).toHaveBeenCalled();
+    expect(routerPush).not.toHaveBeenCalled();
+    expect(canvasText()).toBe('Original');
+  });
+
   it('with unsaved work kept on the canvas ("restore and keep a copy"), it says the changes are still there and not saved yet', async () => {
     appChooseMock.mockResolvedValue('alternate');
     restoreMutate.mockRejectedValue(gone());

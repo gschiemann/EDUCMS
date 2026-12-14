@@ -1359,8 +1359,15 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           setHistoryOpen(false);
           const schoolId = routeParams?.schoolId;
           if (copy?.id && schoolId) router.push(`/${schoolId}/templates/builder/${copy.id}`);
-        } catch {
-          setRestoreError(tPagesCopy('restoreCopyFailed'));
+        } catch (copyErr: any) {
+          // The version left the history while the question was open: say
+          // that (the lines below), not "the copy could not be made".
+          if (copyErr?.status === 404 && copyErr?.code === 'TEMPLATE_VERSION_NOT_FOUND') {
+            setRestoreError(tRecovery(useBuilderStore.getState().isDirty ? 'restoreVersionGoneUnsaved' : 'restoreVersionGone'));
+            void versionsQuery.refetch();
+          } else {
+            setRestoreError(tPagesCopy('restoreCopyFailed'));
+          }
         }
         return;
       }
