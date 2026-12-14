@@ -42,7 +42,7 @@
  *
  * The obvious "correct" move is to route the edit into the existing
  * submit-for-review queue (`submissions.controller.ts`) the way
- * `schedules.controller.routeScheduleThroughReview()` does. It was
+ * `schedules.controller.stageScheduleForReview()` does. It was
  * evaluated in full and does not work here, for reasons that are about
  * the data model, not effort:
  *
