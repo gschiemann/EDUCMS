@@ -20,6 +20,10 @@
  * for pixel, with the plain full-screen `cover` paint it has always been, at
  * 1920×1080 and 3840×2160 in both orientations.
  *
+ * Every screen test runs twice: on the template as the playlist (page.tsx) and
+ * on the template as a slide of a mixed playlist (TemplateSlide.tsx), which
+ * paints the background itself through the same TemplateScaler backdrop.
+ *
  * Harness: the real builder route and the real /player route, API mocked
  * (builder-save-integrity / builder-media-editing; player-page-rotation and
  * apps/web/src/app/player/CLAUDE.md rule 14). Images are `data:` URLs built
@@ -280,7 +284,22 @@ const BOOT_TOKEN = `test.${Buffer.from(JSON.stringify({ kind: 'device', sub: FAK
 type PlayerZone = { id: string; widgetType: string; x: number; y: number; width: number; height: number; defaultConfig: Record<string, unknown> };
 type PlayerTemplate = Row & { screenWidth: number; screenHeight: number; zones: PlayerZone[] };
 
-async function bootPlayer(page: Page, tpl: PlayerTemplate, panel: { w: number; h: number }) {
+/**
+ * A screen draws a template two ways, each painting the background itself
+ * through TemplateScaler's backdrop: as the playlist (`template`, page.tsx)
+ * and as a slide of a mixed playlist (`slide`, TemplateSlide.tsx — the item
+ * in the shape the API's `templateManifestItem` sends, the playlist's only
+ * item so it stays on the glass). Every screen test runs on both.
+ */
+type PlayerKind = 'template' | 'slide';
+const PLAYER_KINDS: PlayerKind[] = ['template', 'slide'];
+const PLAYER: Record<PlayerKind, { root: string; zoneAttr: string; suffix: string }> = {
+  template: { root: '[data-edu-player-root="template"]', zoneAttr: 'data-zone-id', suffix: '' },
+  slide: { root: '[data-slide-kind="template"]', zoneAttr: 'data-slide-zone-id', suffix: ' — as a slide of a mixed playlist' },
+};
+const zoneOnGlass = (page: Page, kind: PlayerKind, id: string) => page.locator(`${PLAYER[kind].root} [${PLAYER[kind].zoneAttr}="${id}"]`);
+
+async function bootPlayer(page: Page, tpl: PlayerTemplate, panel: { w: number; h: number }, kind: PlayerKind) {
   const ok = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   await page.addInitScript(({ token }) => {
     try { localStorage.setItem('edu_device_token', token); } catch { /* ignore */ }
@@ -308,20 +327,26 @@ async function bootPlayer(page: Page, tpl: PlayerTemplate, panel: { w: number; h
     Object.assign(StubOrReal, { CONNECTING: RealWS.CONNECTING, OPEN: RealWS.OPEN, CLOSING: RealWS.CLOSING, CLOSED: RealWS.CLOSED });
     (window as unknown as { WebSocket: unknown }).WebSocket = StubOrReal;
   }, { token: BOOT_TOKEN });
+  const template = {
+    id: 'tpl-bg', name: 'BG probe', isTouchEnabled: false, scenes: [],
+    bgColor: tpl.bgColor, bgImage: tpl.bgImage, bgGradient: tpl.bgGradient,
+    screenWidth: tpl.screenWidth, screenHeight: tpl.screenHeight,
+    zones: tpl.zones.map((z, i) => ({ ...z, sceneId: null, zIndex: i + 1 })),
+  };
   await page.route('**/api/v1/screens/register', (route) => ok(route, { screenId: FAKE_SCREEN_ID, deviceToken: BOOT_TOKEN, paired: true, tenantId: FAKE_TENANT_ID, tenantName: 'BG Tenant', status: 'ONLINE' }));
   await page.route(`**/api/v1/screens/${FAKE_SCREEN_ID}/manifest*`, (route) => ok(route, {
     screenId: FAKE_SCREEN_ID, screenName: 'BG Screen', tenantId: FAKE_TENANT_ID, tenantName: 'BG Tenant',
     orientation: panel.h > panel.w ? 'PORTRAIT' : 'LANDSCAPE', isEmergency: false,
-    playlists: [{
-      id: 'pl-bg', name: 'BG probe', contentRev: 'r1',
-      template: {
-        id: 'tpl-bg', name: 'BG probe', isTouchEnabled: false, scenes: [],
-        bgColor: tpl.bgColor, bgImage: tpl.bgImage, bgGradient: tpl.bgGradient,
-        screenWidth: tpl.screenWidth, screenHeight: tpl.screenHeight,
-        zones: tpl.zones.map((z, i) => ({ ...z, sceneId: null, zIndex: i + 1 })),
-      },
-      items: [],
-    }],
+    playlists: [kind === 'template'
+      ? { id: 'pl-bg', name: 'BG probe', contentRev: 'r1', template, items: [] }
+      : {
+        id: 'pl-bg-mixed', name: 'BG probe, mixed', contentRev: 'r1',
+        items: [{
+          item_id: 'item-bg-slide', asset_id: null, kind: 'template', template_id: 'tpl-bg', template_rev: 'r1',
+          url: '', duration_ms: 3_600_000, sequence: 0, mime_type: 'application/x-venueos-template', transition_type: 'NONE',
+          template,
+        }],
+      }],
   }));
   await page.route(`**/api/v1/screens/${FAKE_SCREEN_ID}/status`, (route) => ok(route, { ok: true }));
   await page.route(`**/api/v1/screens/${FAKE_SCREEN_ID}/cache-status`, (route) => route.fulfill({ status: 204, body: '' }));
@@ -336,7 +361,7 @@ async function bootPlayer(page: Page, tpl: PlayerTemplate, panel: { w: number; h
   await page.route('**/api/v1/player/update-check', (route) => ok(route, { available: false }));
   await page.route('**/api/v1/realtime/time*', (route) => ok(route, { serverTime: Date.now() }));
   await page.goto(`/player?fp=${FAKE_FINGERPRINT}&client=android&w=${panel.w}&h=${panel.h}`);
-  await expect(page.locator('[data-edu-player-root="template"]')).toBeVisible({ timeout: 90_000 });
+  await expect(page.locator(PLAYER[kind].root)).toBeVisible({ timeout: 90_000 });
   // Let the scaler measure (two RAFs) and the background image decode.
   await page.waitForTimeout(1200);
 }
@@ -347,27 +372,27 @@ const LABEL_ZONE: PlayerZone = {
 };
 
 /** Lit pixels (luminance > 128) inside the label zone's on-glass rect. */
-async function litPixelsOverLabel(page: Page): Promise<{ lit: number; total: number }> {
+async function litPixelsOverLabel(page: Page, kind: PlayerKind): Promise<{ lit: number; total: number }> {
   await expect(page.getByText('READABLE')).toBeVisible({ timeout: 30_000 });
-  const r = (await page.locator('[data-edu-player-root="template"] [data-zone-id="zone-label"]').boundingBox())!;
+  const r = (await zoneOnGlass(page, kind, 'zone-label').boundingBox())!;
   const s = await shoot(page, { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) });
   let lit = 0;
   for (let i = 0; i < s.data.length; i += 4) if (0.299 * s.data[i] + 0.587 * s.data[i + 1] + 0.114 * s.data[i + 2] > 128) lit++;
   return { lit, total: s.width * s.height };
 }
 
-test.describe('bug 1 on the screen', () => {
+for (const kind of PLAYER_KINDS) test.describe(`bug 1 on the screen${PLAYER[kind].suffix}`, () => {
   test.setTimeout(180_000);
   test.use({ viewport: { width: 1920, height: 1080 } });
 
   test('white base + transparent PNG: the label is black on white on the glass', async ({ page }) => {
-    await bootPlayer(page, { bgColor: '#ffffff', bgImage: HALF_PNG, bgGradient: null, screenWidth: 1920, screenHeight: 1080, zones: [LABEL_ZONE] }, { w: 1920, h: 1080 });
-    const { lit, total } = await litPixelsOverLabel(page);
+    await bootPlayer(page, { bgColor: '#ffffff', bgImage: HALF_PNG, bgGradient: null, screenWidth: 1920, screenHeight: 1080, zones: [LABEL_ZONE] }, { w: 1920, h: 1080 }, kind);
+    const { lit, total } = await litPixelsOverLabel(page, kind);
     expect(lit / total).toBeGreaterThan(0.4);
   });
 
   test('no base colour (a row saved before the fix): the screen keeps painting black under the picture', async ({ page }) => {
-    await bootPlayer(page, { bgColor: null, bgImage: HALF_PNG, bgGradient: null, screenWidth: 1920, screenHeight: 1080, zones: [] }, { w: 1920, h: 1080 });
+    await bootPlayer(page, { bgColor: null, bgImage: HALF_PNG, bgGradient: null, screenWidth: 1920, screenHeight: 1080, zones: [] }, { w: 1920, h: 1080 }, kind);
     await expectColour(page, [1440, 160], BLACK, 'screen, transparent part, no base colour', 2);
     await expectColour(page, [200, 160], [BLUE[0], BLUE[1], BLUE[2]], 'screen, opaque part');
   });
@@ -391,7 +416,7 @@ function boundaryX(s: Shot, y: number): number | null {
   return null;
 }
 
-test.describe('bug 2 — background and foreground are ONE composition on every display shape', () => {
+for (const kind of PLAYER_KINDS) test.describe(`bug 2 — background and foreground are ONE composition on every display shape${PLAYER[kind].suffix}`, () => {
   test.setTimeout(180_000);
   for (const [name, w, h] of [
     ['native 1920×1080', 1920, 1080],
@@ -402,8 +427,8 @@ test.describe('bug 2 — background and foreground are ONE composition on every 
     test.describe(name, () => {
       test.use({ viewport: { width: w, height: h } });
       test('the marker and the colour boundary coincide within 1 px', async ({ page }) => {
-        await bootPlayer(page, { bgColor: '#000000', bgImage: BOUNDARY_PNG, bgGradient: null, screenWidth: 1920, screenHeight: 1080, zones: [MARKER_ZONE] }, { w, h });
-        const marker = (await page.locator('[data-edu-player-root="template"] [data-zone-id="zone-marker"]').boundingBox())!;
+        await bootPlayer(page, { bgColor: '#000000', bgImage: BOUNDARY_PNG, bgGradient: null, screenWidth: 1920, screenHeight: 1080, zones: [MARKER_ZONE] }, { w, h }, kind);
+        const marker = (await zoneOnGlass(page, kind, 'zone-marker').boundingBox())!;
         // Sample a row ABOVE the marker, inside the composition (the marker covers the boundary).
         const row = Math.round(marker.y - marker.height * 0.5);
         const s = await shoot(page);
@@ -412,7 +437,7 @@ test.describe('bug 2 — background and foreground are ONE composition on every 
         const found = boundaryX(s, Math.round(row * dpr));
         const bx = found === null ? null : found / dpr;
         test.info().annotations.push({ type: 'geometry', description: `${name}: marker left ${marker.x.toFixed(1)}, boundary ${bx}` });
-        console.log(`[geometry] ${name}: marker left ${marker.x.toFixed(1)} top ${marker.y.toFixed(1)}, boundary at row ${row}: ${bx}`);
+        console.log(`[geometry] ${kind} ${name}: marker left ${marker.x.toFixed(1)} top ${marker.y.toFixed(1)}, boundary at row ${row}: ${bx}`);
         expect(bx).not.toBeNull();
         expect(Math.abs((bx as number) - marker.x)).toBeLessThanOrEqual(1);
       });
@@ -434,7 +459,7 @@ async function referencePaint(page: Page, w: number, h: number, bgColor: string,
   return shoot(page);
 }
 
-test.describe('matching aspect: the screen paints exactly what it painted before', () => {
+for (const kind of PLAYER_KINDS) test.describe(`matching aspect: the screen paints exactly what it painted before${PLAYER[kind].suffix}`, () => {
   test.setTimeout(240_000);
   for (const [name, w, h, dw, dh] of [
     ['landscape 1920×1080', 1920, 1080, 1920, 1080],
@@ -445,7 +470,7 @@ test.describe('matching aspect: the screen paints exactly what it painted before
     test.describe(name, () => {
       test.use({ viewport: { width: w, height: h } });
       test('background pixels equal the full-screen cover paint, every pixel', async ({ page, browser }) => {
-        await bootPlayer(page, { bgColor: '#123456', bgImage: DETAIL_PNG, bgGradient: null, screenWidth: dw, screenHeight: dh, zones: [] }, { w, h });
+        await bootPlayer(page, { bgColor: '#123456', bgImage: DETAIL_PNG, bgGradient: null, screenWidth: dw, screenHeight: dh, zones: [] }, { w, h }, kind);
         const got = await shoot(page);
         const refPage = await browser.newPage({ viewport: { width: w, height: h } });
         const want = await referencePaint(refPage, w, h, '#123456', DETAIL_PNG);
@@ -460,7 +485,7 @@ test.describe('matching aspect: the screen paints exactly what it painted before
             bbox.x0 = Math.min(bbox.x0, x); bbox.y0 = Math.min(bbox.y0, y); bbox.x1 = Math.max(bbox.x1, x); bbox.y1 = Math.max(bbox.y1, y);
           }
         }
-        test.info().annotations.push({ type: 'pixels', description: `${name}: ${diff} differing pixels of ${got.width * got.height}${diff ? ` in ${JSON.stringify(bbox)}` : ''}` });
+        test.info().annotations.push({ type: 'pixels', description: `${kind} ${name}: ${diff} differing pixels of ${got.width * got.height}${diff ? ` in ${JSON.stringify(bbox)}` : ''}` });
         expect(diff).toBe(0);
       });
     });

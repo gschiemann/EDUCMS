@@ -19,6 +19,8 @@
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MediaSourcePicker, dispositionOf } from '../MediaSourcePicker';
+import { useBuilderStore } from '../useBuilderStore';
+import type { Zone } from '../types';
 
 const apiFetch = jest.fn();
 jest.mock('@/lib/api-client', () => ({ apiFetch: (...a: unknown[]) => apiFetch(...a) }));
@@ -46,16 +48,28 @@ const CONNECTIONS = [
     status: 'PENDING', mediaRole: 'PENDING_ADAPTER', isMusic: true },
 ];
 
+// The board the picker binds, open in the builder: a connect finishes later
+// than it starts, so its result is written to the board by id.
+const BOARD = 'board-1';
+type Meta = ReturnType<typeof useBuilderStore.getState>['meta'];
 function mountPicker(cfg: Record<string, unknown> = {}) {
   const setField = jest.fn();
+  useBuilderStore.getState().init({
+    id: 't1', isSystem: false,
+    zones: [{ id: BOARD, name: 'Gym board', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0,
+      defaultConfig: { url: '/templates/fitness/gym-media-pulsecast.html', ...cfg } } as Zone],
+    meta: { name: 't1', description: '', screenWidth: 1920, screenHeight: 1080, bgColor: '#000000', bgGradient: '', bgImage: '' } as Meta,
+    isTouchEnabled: false, idleResetMs: 60000, scenes: [],
+  });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <MediaSourcePicker cfg={cfg} setField={setField} />
+      <MediaSourcePicker cfg={cfg} setField={setField} zoneId={BOARD} />
     </QueryClientProvider>,
   );
   return { setField };
 }
+const boundSource = () => (useBuilderStore.getState().zones.find((z) => z.id === BOARD)?.defaultConfig as Record<string, unknown>)?.mediaSource;
 
 beforeEach(() => {
   apiFetch.mockReset();
@@ -173,7 +187,17 @@ it('connecting binds the board, and a music service binds to the music slot even
   fireEvent.change(screen.getByPlaceholderText(/API key/), { target: { value: 'k' } });
   fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
 
-  await waitFor(() => expect(setField).toHaveBeenCalled());
+  await waitFor(() => expect(boundSource()).toBeDefined());
   // Bound as MUSIC, because that is what the source is.
-  expect(setField).toHaveBeenCalledWith({ mediaSource: { musicConnectionId: 'c-new' } });
+  expect(boundSource()).toEqual({ musicConnectionId: 'c-new' });
+  // Written to the board by id (the late-writer cases are in
+  // async-writers-zone-pictures.test.tsx), not through the panel's callback.
+  expect(setField).not.toHaveBeenCalled();
+});
+
+it('choosing a listed source binds at once, through the panel, and keeps the other slot', async () => {
+  const { setField } = mountPicker({ mediaSource: { musicConnectionId: 'c-music' } });
+  await waitFor(() => expect(screen.getByText('Program video')).toBeInTheDocument());
+  fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'c-video' } });
+  expect(setField).toHaveBeenCalledWith({ mediaSource: { musicConnectionId: 'c-music', programConnectionId: 'c-video' } });
 });

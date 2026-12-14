@@ -25,6 +25,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import { Sparkles, Loader2, X, AlertCircle, ImagePlus, Settings2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { toast } from 'sonner';
 import { aiStatusPlanRequired, getAiStatusSource } from './AiGenerateButton';
 import { AiPlanUpsell } from './AiPlanUpsell';
 import { AiImagesLeft } from './AiBoardsLeft';
@@ -112,6 +113,14 @@ export function AiImageGenerateButton({
 }) {
   const [open, setOpen] = useState(false);
   const available = useAiImageAvailable();
+  const tPanel = useTranslations('builderPanel');
+  // An image takes a while to make. It is handed to the picker that asked for
+  // it only while that picker is still on screen; closed meanwhile (the
+  // library dismissed, the widget deselected, the design left), the image is
+  // in the library and the operator is told so — the newest choice wins
+  // (template-builder/upload-intent.ts; this button's own lifetime is its token).
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   // Loading or no AI at all → render nothing (HIDE the affordance).
   if (!available) return null;
@@ -132,6 +141,7 @@ export function AiImageGenerateButton({
         <AiImageModal
           onClose={() => setOpen(false)}
           onGenerated={(asset) => {
+            if (!mounted.current) { toast(tPanel('aiImageKeptInLibrary')); return; }
             onGenerated?.(asset);
             setOpen(false);
           }}

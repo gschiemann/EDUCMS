@@ -8,6 +8,7 @@ import { uploadAssetDirect } from '@/lib/direct-upload';
 import { isLibraryImageFile } from '@/lib/upload-accept';
 import { useDroppable } from '@dnd-kit/core';
 import { useBuilderStore } from './useBuilderStore';
+import { beginDesignWork, designWorkPage } from './upload-intent';
 import { zoneVisibleInEditor } from './pages';
 import { useTemplate } from '@/hooks/use-api';
 import { TEMPLATE_DEFAULT_BG } from '@cms/api-types';
@@ -80,12 +81,12 @@ export async function placeDroppedImageFiles(
   onKeptInLibrary?: () => void,
 ): Promise<string[]> {
   const newIds: string[] = [];
-  const started = useBuilderStore.getState();
-  const templateId = started.templateId;
   // Owner-reported bug (2026-12-13): a drop lands on the design AND page it
-  // was dropped on — never on another page opened (or a reload) meanwhile.
-  const sceneId = started.activeSceneId;
-  const loadEpoch = started.loadEpoch;
+  // was dropped on — never on another page opened, another design, a reload
+  // or a design the builder has left (upload-intent.ts). A drop ADDS a
+  // picture, so it does not follow "Save as copy" onto the copy either: the
+  // file is in the library and the operator is told.
+  const design = beginDesignWork();
   for (let i = 0; i < files.length; i++) {
     try {
       // 2026-09-23 — direct to storage; the created asset's `fileUrl` (the old
@@ -93,8 +94,7 @@ export async function placeDroppedImageFiles(
       const { fileUrl: url } = await uploadAssetDirect(files[i]);
       const dimensions = await readMediaDimensions(url, 'image');
       const st = useBuilderStore.getState();
-      if (st.templateId !== templateId) return newIds;
-      if (st.activeSceneId !== sceneId || st.loadEpoch !== loadEpoch) {
+      if (designWorkPage(design) === undefined) {
         // The picture is in the library; say so rather than drop it silently.
         onKeptInLibrary?.();
         return newIds;

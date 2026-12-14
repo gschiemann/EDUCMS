@@ -42,9 +42,11 @@
  * inference is how a board ends up claiming a live feed it does not have.
  */
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
+import { useBuilderStore } from './useBuilderStore';
+import { beginZoneUpload, zoneUploadTarget, type ZoneUploadToken } from './upload-intent';
 import { Loader2, Plus, X, CheckCircle2, AlertCircle, Clock, Tv, Music } from 'lucide-react';
 
 interface ProviderLite {
@@ -197,10 +199,12 @@ function Slot({
 
 /** Inline connect sheet — the whole point of this component. */
 function ConnectSheet({
-  providers, onClose, onConnected,
+  providers, onClose, onConnecting, onConnected,
 }: {
   providers: ProviderLite[];
   onClose: () => void;
+  /** Connect was pressed: the slow part starts now. */
+  onConnecting: () => void;
   onConnected: (id: string) => void;
 }) {
   const [picked, setPicked] = useState<ProviderLite | null>(null);
@@ -315,7 +319,7 @@ function ConnectSheet({
           <button
             type="button"
             disabled={save.isPending || (picked.requiresVenueLicense && !attested)}
-            onClick={() => { setErr(null); save.mutate(); }}
+            onClick={() => { setErr(null); onConnecting(); save.mutate(); }}
             className="w-full rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
           >
             {save.isPending ? <><Loader2 className="inline w-3 h-3 animate-spin mr-1" />Checking the source…</> : 'Connect'}
@@ -326,15 +330,24 @@ function ConnectSheet({
   );
 }
 
+const bindingOf = (cfg: Record<string, unknown> | null | undefined): MediaSourceBinding =>
+  (cfg?.mediaSource && typeof cfg.mediaSource === 'object' ? cfg.mediaSource : {}) as MediaSourceBinding;
+
 export function MediaSourcePicker({
-  cfg, setField,
+  cfg, setField, zoneId,
 }: {
   cfg: Record<string, unknown>;
   setField: (patch: Record<string, unknown>) => void;
+  /** The board this picker binds. A connect finishes later than it starts, so
+   *  its result is written to this board by id, not through `setField`. */
+  zoneId: string;
 }) {
   const qc = useQueryClient();
   const [connecting, setConnecting] = useState<null | 'program' | 'music'>(null);
   const [testing, setTesting] = useState<string | null>(null);
+  // What both slots held when Connect was pressed, and a token for the board
+  // and the design that asked (see onConnected).
+  const asked = useRef<{ intent: ZoneUploadToken; program: string; music: string } | null>(null);
 
   const providersQ = useQuery<ProviderLite[]>({
     queryKey: ['stream-providers'],
@@ -347,8 +360,7 @@ export function MediaSourcePicker({
     staleTime: 30_000, retry: false,
   });
 
-  const binding = (cfg.mediaSource && typeof cfg.mediaSource === 'object'
-    ? cfg.mediaSource : {}) as MediaSourceBinding;
+  const binding = bindingOf(cfg);
   const conns = useMemo(() => connsQ.data || [], [connsQ.data]);
   const videoConns = useMemo(() => conns.filter((c) => !c.isMusic), [conns]);
   const musicConns = useMemo(() => conns.filter((c) => c.isMusic), [conns]);
@@ -366,7 +378,25 @@ export function MediaSourcePicker({
     finally { setTesting(null); }
   };
 
+  // A connect is slow — the provider checks the source, then the list is read
+  // again — and only then is the slot bound. The newest choice wins
+  // (upload-intent.ts): the bind is the operator's choice as of the press on
+  // Connect, so it loses to a source chosen for that slot since (picked,
+  // cleared, Undo) and to a board that is gone or a design that was reloaded,
+  // replaced or closed. It is written into the board as it stands now, so the
+  // other slot and anything else changed meanwhile are kept. A connect that
+  // loses is not lost: the connection is saved and is in the list.
+  const onConnecting = () => {
+    const now = bindingOf(useBuilderStore.getState().zones.find((z) => z.id === zoneId)?.defaultConfig);
+    asked.current = {
+      intent: beginZoneUpload(zoneId, 'add'),
+      program: now.programConnectionId ?? '',
+      music: now.musicConnectionId ?? '',
+    };
+  };
+
   const onConnected = async (slot: 'program' | 'music', id: string) => {
+    const from = asked.current;
     const fresh = await qc.fetchQuery<ConnectionLite[]>({
       queryKey: ['stream-connections'],
       queryFn: () => apiFetch<ConnectionLite[]>('/streaming/connections'),
@@ -376,8 +406,15 @@ export function MediaSourcePicker({
     // source actually is: connecting a music service from the video slot
     // binds it as music rather than silently mis-slotting it.
     const isMusic = row?.isMusic ?? (slot === 'music');
-    bind(isMusic ? { musicConnectionId: id } : { programConnectionId: id });
     setConnecting(null);
+    const target = from ? zoneUploadTarget(from.intent) : null;
+    const st = useBuilderStore.getState();
+    const live = target ? st.zones.find((z) => z.id === target) : undefined;
+    if (!from || !target || !live) return;
+    const now = bindingOf(live.defaultConfig);
+    const key = isMusic ? 'musicConnectionId' : 'programConnectionId';
+    if ((now[key] ?? '') !== (isMusic ? from.music : from.program)) return;
+    st.updateZone(target, { defaultConfig: { ...(live.defaultConfig || {}), mediaSource: { ...now, [key]: id } } }, true);
   };
 
   if (connsQ.isLoading || providersQ.isLoading) {
@@ -419,6 +456,7 @@ export function MediaSourcePicker({
         <ConnectSheet
           providers={providers}
           onClose={() => setConnecting(null)}
+          onConnecting={onConnecting}
           onConnected={(id) => onConnected(connecting, id)}
         />
       )}

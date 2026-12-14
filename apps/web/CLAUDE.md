@@ -193,12 +193,28 @@ merge (see Deploy Reliability).
         `apps/web/src/lib/template-background.ts`, on the composition's own
         rectangle (the `backdrop` of `TemplateScaler`) — never a surface's
         private rule (`apps/web/tests/e2e/background-truth.spec.ts` compares
-        pixels in both engines).
+        pixels in both engines, the player on both of its paths: the
+        full-screen template and a template slide of a mixed playlist).
      4. *The newest choice wins.* Work that finishes later than it started
-        (an upload) takes a token from `upload-intent.ts` and writes only if
-        its place has not been given another picture since — an unrelated
-        edit must not cancel it
-        (`apps/web/src/components/template-builder/__tests__/upload-newest-choice-wins.test.tsx`).
+        (an upload, a size being read, a fetched board, a drawn QR, a file
+        read from disk, a source being connected, an AI design, a page made
+        on the server, a save) takes a token from `upload-intent.ts` and
+        writes only if its place has not been given another choice since,
+        and only into the design it started in — never one the builder left
+        or another one opened. An unrelated edit must not cancel it. Work
+        that fills an existing place (the background, a picture) follows
+        "Save as copy" onto the copy; work that adds something does not.
+        `apps/web/src/components/template-builder/__tests__/async-writers-registry.test.ts`
+        scans the builder for every store write made after an `await`, in a
+        `.then`, a timer, an animation frame or a load handler, and fails
+        when one is neither a token writer nor a listed equivalent with a
+        named proof (the suites beside it, and in a browser
+        `apps/web/tests/e2e/builder-newest-choice-through-save.spec.ts`).
+        The scan cannot follow a write made through a ref. A flag lowered in
+        an effect cleanup is raised again in the effect body: Strict Mode
+        (`next dev`) runs the cleanup once before the component is ever
+        used, and a "gone" flag left down killed the board QR field in
+        development.
      5. *A gesture is listening before the event that starts it returns.*
         A drag that starts inside a `pointermove` (the 4 px threshold) sets
         its state with `flushSync`, so the effect that listens for the
@@ -215,6 +231,20 @@ merge (see Deploy Reliability).
         primary button, primary pointer — and ends on `pointercancel` as on
         release (`apps/web/tests/e2e/builder-canvas-selection.spec.ts`, the
         rubber-band cases, both engines).
+     6. *One composition, three surfaces — the objects too.* For every
+        object, the canvas, Preview and the player (on both of its paths)
+        agree on its rectangle normalised to the composition's own rectangle
+        (one device pixel), on
+        the drawn text's box, and on colours sampled inside it, at four
+        display shapes. The property list is read from `types.ts` and
+        `PropertiesPanel.tsx`, so a new Image / Text / Rich text / Position
+        control is either drawn by an object or named as not drawn
+        (`apps/web/tests/e2e/three-surfaces-object-truth.spec.ts`, both
+        engines). The screen draws a template through TWO copies of the zone
+        box — full-screen in `apps/web/src/app/player/page.tsx` and, as a
+        slide of a mixed playlist, in `apps/web/src/app/player/TemplateSlide.tsx`:
+        a change to one is made to both, and both are measured, so a defect
+        in one cannot hide behind the other.
    - **A board message speaks only for what it carries.** `educms-overrides`
      is one message type for text styles, pictures, menus and live data. A
      board handler that reads a missing key as "empty" erases what another

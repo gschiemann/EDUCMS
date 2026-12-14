@@ -156,6 +156,15 @@ gh run list --commit "$sha" --json workflowName,status,conclusion -q '.[]|"\(.st
 curl -s https://<railway-api>/api/v1/health   # "commit" must equal $sha  (or: node scripts/venueos.cjs status)
 ```
 
+**A merge that changes nothing the API ships does not move that `commit`.** Railway builds a
+service only when the push touches its `watchPatterns` (`.railway/railway.ts`). A web-only or
+docs-only merge is recorded there as SKIPPED for both services and `/api/v1/health` keeps
+reporting the previous build — that is the platform working, not a stuck deploy (seen on
+2026-12-14: a web-and-docs merge, both services SKIPPED, the web deployment READY). For such a
+merge the proof is the Vercel production deployment for `$sha` being READY; a docs-only merge
+deploys nothing at all (`apps/web/scripts/vercel-ignore-build.sh` skips the web build too) and
+its proof is the commit on `master` with CI green. Say which of the three it was.
+
 "Pushed, CI watch running" is honest. "Done / shipped" before CI is green is
 the exact over-claim the operator has banned repeatedly.
 
