@@ -16,7 +16,7 @@ export const DESIGNER_EXEMPLARS: readonly DesignerExemplar[] = [
   {
     id: "menu-hero-cards",
     title: "Menu board — hero panel + dish cards",
-    sourceSha256: "84db6b0b21421c7c",
+    sourceSha256: "65dbfac9425272f4",
     approval: "Greg, 2026-09-22: the qsr 24-27 menu wall Codex built on GPT-6 Sol is the bar the AI Designer must meet (\"learn from this and make our AI generation this good\") — docs/research/2026-09-22-ai-designer-rework/README.md",
     vertical: "qsr",
     verticals: ["food"],
@@ -34,7 +34,7 @@ export const DESIGNER_EXEMPLARS: readonly DesignerExemplar[] = [
   {
     id: "menu-hero-cards-portrait",
     title: "Menu board — hero panel + dish cards",
-    sourceSha256: "84db6b0b21421c7c",
+    sourceSha256: "65dbfac9425272f4",
     approval: "Greg, 2026-09-22: the qsr 24-27 menu wall Codex built on GPT-6 Sol is the bar the AI Designer must meet (\"learn from this and make our AI generation this good\") — docs/research/2026-09-22-ai-designer-rework/README.md",
     vertical: "qsr",
     verticals: ["food"],
@@ -52,7 +52,7 @@ export const DESIGNER_EXEMPLARS: readonly DesignerExemplar[] = [
   {
     id: "menu-rail-cards",
     title: "Menu board — photo rail + dish cards (one screen of a three-screen wall)",
-    sourceSha256: "976c97f2ab22102f",
+    sourceSha256: "5fdcb3b4b6718485",
     approval: "Greg, 2026-09-22: the qsr 24-27 menu wall Codex built on GPT-6 Sol is the bar the AI Designer must meet (\"learn from this and make our AI generation this good\") — docs/research/2026-09-22-ai-designer-rework/README.md",
     vertical: "qsr",
     verticals: ["food"],
@@ -70,7 +70,7 @@ export const DESIGNER_EXEMPLARS: readonly DesignerExemplar[] = [
   {
     id: "menu-rail-cards-portrait",
     title: "Menu board — photo rail + dish cards (one screen of a three-screen wall)",
-    sourceSha256: "976c97f2ab22102f",
+    sourceSha256: "5fdcb3b4b6718485",
     approval: "Greg, 2026-09-22: the qsr 24-27 menu wall Codex built on GPT-6 Sol is the bar the AI Designer must meet (\"learn from this and make our AI generation this good\") — docs/research/2026-09-22-ai-designer-rework/README.md",
     vertical: "qsr",
     verticals: ["food"],
@@ -88,7 +88,7 @@ export const DESIGNER_EXEMPLARS: readonly DesignerExemplar[] = [
   {
     id: "offer-split",
     title: "Offer board — photo + one featured offer (one screen of a three-screen wall)",
-    sourceSha256: "f20d5c4b6796bb59",
+    sourceSha256: "19cf1533909e1af3",
     approval: "Greg, 2026-09-22: the qsr 24-27 menu wall Codex built on GPT-6 Sol is the bar the AI Designer must meet (\"learn from this and make our AI generation this good\") — docs/research/2026-09-22-ai-designer-rework/README.md",
     vertical: "qsr",
     verticals: ["food"],
@@ -106,7 +106,7 @@ export const DESIGNER_EXEMPLARS: readonly DesignerExemplar[] = [
   {
     id: "offer-split-portrait",
     title: "Offer board — photo + one featured offer (one screen of a three-screen wall)",
-    sourceSha256: "f20d5c4b6796bb59",
+    sourceSha256: "19cf1533909e1af3",
     approval: "Greg, 2026-09-22: the qsr 24-27 menu wall Codex built on GPT-6 Sol is the bar the AI Designer must meet (\"learn from this and make our AI generation this good\") — docs/research/2026-09-22-ai-designer-rework/README.md",
     vertical: "qsr",
     verticals: ["food"],
@@ -124,7 +124,7 @@ export const DESIGNER_EXEMPLARS: readonly DesignerExemplar[] = [
   {
     id: "welcome-name-hero",
     title: "Welcome board — giant two-line greeting + a column of working cards",
-    sourceSha256: "e071a1695dde690c",
+    sourceSha256: "823095c882f83713",
     approval: "APPROVED 2026-07-02 by Greg (\"i like them all, keep them\") — docs/design/approved/2026-07-02-gym-welcome/README.md",
     vertical: "fitness",
     verticals: ["fitness"],
@@ -142,7 +142,7 @@ export const DESIGNER_EXEMPLARS: readonly DesignerExemplar[] = [
   {
     id: "welcome-name-hero-portrait",
     title: "Welcome board — giant two-line greeting + a column of working cards",
-    sourceSha256: "e071a1695dde690c",
+    sourceSha256: "823095c882f83713",
     approval: "APPROVED 2026-07-02 by Greg (\"i like them all, keep them\") — docs/design/approved/2026-07-02-gym-welcome/README.md",
     vertical: "fitness",
     verticals: ["fitness"],
@@ -160,7 +160,7 @@ export const DESIGNER_EXEMPLARS: readonly DesignerExemplar[] = [
   {
     id: "welcome-split",
     title: "Welcome board — two halves across a diagonal seam",
-    sourceSha256: "a49610b9b21fcd95",
+    sourceSha256: "3be47328b26ebd52",
     approval: "APPROVED 2026-07-02 by Greg (\"i like them all, keep them\") — docs/design/approved/2026-07-02-gym-welcome/README.md",
     vertical: "fitness",
     verticals: ["fitness"],
@@ -178,7 +178,7 @@ export const DESIGNER_EXEMPLARS: readonly DesignerExemplar[] = [
   {
     id: "welcome-scene",
     title: "Welcome board — a photo scene, the welcome on a solid panel over it, and an info footer band",
-    sourceSha256: "de741bb23d78f211",
+    sourceSha256: "9750d7be5ce15df2",
     approval: "APPROVED 2026-07-23 — marker in the board: local HTML concept approved by the user",
     vertical: "retail",
     verticals: ["retail"],
@@ -196,7 +196,7 @@ export const DESIGNER_EXEMPLARS: readonly DesignerExemplar[] = [
   {
     id: "welcome-scene-portrait",
     title: "Welcome board — a photo scene, the welcome on a solid panel over it, and an info footer band",
-    sourceSha256: "de741bb23d78f211",
+    sourceSha256: "9750d7be5ce15df2",
     approval: "APPROVED 2026-07-23 — marker in the board: local HTML concept approved by the user",
     vertical: "retail",
     verticals: ["retail"],

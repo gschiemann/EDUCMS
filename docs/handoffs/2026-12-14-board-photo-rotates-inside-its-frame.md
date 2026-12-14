@@ -98,7 +98,78 @@ That one line (`safeMediaSource` returns `raw`) is the only change outside rotat
 
 ## Evidence (numbers filled from the runs listed)
 
-RESULTS_PLACEHOLDER
+Environment: this container, Playwright 1.59.1, Chromium (headless shell 1243) and WebKit 2272
+(installed here with its system libraries), the app built and served by `tests/e2e-webserver.cjs`,
+4 CPUs.
+
+**Red, then green — the reported steps** (`board-photo-rotation-frame.spec.ts`):
+- master (`9870843`, the first commit): fails in both engines — picture right edge x = 1838,
+  title column x = 1690, overlap 148 design px; 26,698 (Chromium) / 20,022 (WebKit) photo pixels
+  outside the frame.
+- this branch: the photo is drawn 1520 × 760, centred (x 0–1520, y 700–1460, within two device
+  pixels), the only picture in the frame, turned right — in the editor after save and reopen, in
+  Preview, on the player full-screen and as a slide of a mixed playlist; both engines.
+
+**The corpus sweep** (`board-photo-rotation-sweep.spec.ts`, `BOARD_ROTATION_SWEEP=all`). Every
+board × every slot × 90/180/270° × Contain/Cover/Fill × a portrait and a landscape source
+(images, videos and posters), judged by pixels with the rest of the board hidden; each slot's
+own unturned picture is captured first to learn the frame's real shape (a chevron, an arch, a
+pentagon clip, a tilted polaroid, a round badge). Latest result per board:
+
+| engine | boards | slots | captures judged | failures | picture pixels outside a frame | not judged |
+|---|---|---|---|---|---|---|
+| Chromium | 388 | 828 | 14,850 | 0 | 0 | 0 |
+| WebKit | 388 | 828 | 14,796 | 0 | 0 | 2 → named in `NOT_JUDGED` (white-silhouette logos) |
+
+Named, not silent: `NOT_JUDGED` lists 8 slot entries with reasons (a board CSS that never shows a
+picture in its crests, a slide carousel that changes its slot key as it advances, two logos WebKit
+draws through a filter the sweep cannot lift, a video Linux WebKit never loads); the last test of
+the file fails on an entry naming a board or key that no longer exists. Per-board reports also
+name slots judged on their visible part only (a full-bleed frame past the screen: 7 Chromium /
+8 WebKit), shaped frames (judged by their shape and the centre square, not by size),
+references retaken when a board moved the frame, and fits whose distortion was judged by the
+other fits (3 / 9 captures).
+
+Cost: full corpus ≈ 22 min (Chromium) and ≈ 36 min (WebKit, two halves) on 4 workers here.
+Standing subset (12 boards, the rule for choosing them is in the spec): about 1.5 min per engine
+on 4 workers.
+
+**Every way back** (`board-photo-rotation-restore.spec.ts`, 8 boards, one per kind: background
+with text, background whose board hides child divs, round background with a border, background
+with its own animation, `<img>` with its own clip-path, `<img>` with its own transform, native
+carousel layers, `<video>`): Undo; fit, picture, hide and show while turned then all removed;
+removing only the turn — each end identical (inline declarations sorted, and computed styles of the
+slot and everything inside it) to the same message sequence played without a turn. Both engines.
+
+**No saved rotation — unchanged.** (a) Style snapshots of every slot of every board (pristine,
+fit-only, `rotation: 0`, cleared) with the board clock frozen: after-vs-before differences 16
+slot-states on 5 boards, the same kind and size as before-vs-before (18 on 5 boards): CSS
+animations on real time (a spinning record, a clock, slow zooms). Without the frozen clock the
+remaining differences are the native-carousel load race (finding 2 below) and appear between two
+runs of master too. (b) Posters: 39 posters from a 1-in-10 sample of boards rendered with master's
+boards and with these: 33 byte-identical; the 6 that differ differ as much between two renders of
+the same version (clocks, a spotlight) and match across versions in another pair. Posters were
+not regenerated.
+
+**Required runs** (this container):
+- `pnpm --filter web exec tsc --noEmit`: clean.
+- Web Jest, whole suite: 883 suites, 13,564 tests, all pass (301 of them the geometry).
+- Every `board-*.spec.ts`, `homebuilder-image-controls`, `builder-media-editing`,
+  `builder-carousel-media`, `three-surfaces-object-truth`, the three new specs — Chromium and
+  WebKit, 3 workers: **1,116 passed, 0 failed** (21.6 min).
+- `node apps/web/tools/check-board-editability.cjs`: OK, 332 boards.
+- `node apps/web/tools/check-inset-serialization.cjs`: clean (0 landmines).
+- Taurus greps (`apps/web/CLAUDE.md`): 21 hits, the same 21 as master. The shipped companion bundle
+  contains no `inset`, `gap`, `aspect-ratio`, `:is(`, `:where(`, `object-view-box`, optional
+  chaining or `??` (esbuild target chrome83/safari12); `clip-path` is written with its
+  `-webkit-` twin for Safari 12; ResizeObserver only where present.
+- `node scripts/check-rulebook.cjs`: PASS. `build-designer-exemplars.cjs --check`: up to date.
+- `pnpm --filter web run test:cross-browser`: passes (exit 0, 7.8 min; port fidelity 36/36 boards, homebuilder CMS 60 cases, directory photo 64 variants).
+- **`node apps/web/tools/check-poster-freshness.cjs`: FAILS** — every board's HTML changed (the
+  baked companion) and no poster was regenerated, as the brief asked (measured unchanged, above).
+  The guard is not a required check. Lead's call: regenerate all posters and their provenance
+  (pixels are the same; it records fresh hashes), or accept the red report on this PR.
+
 
 ## What did not change, and why
 
