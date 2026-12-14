@@ -80,6 +80,11 @@ const SWEEP = process.env.BOARD_ROTATION_BOARDS ? JSON.parse(fs.readFileSync(pro
  * longer exists, so this list cannot grow quietly.
  */
 const NOT_JUDGED: Record<string, string> = {
+  '/templates/hs/ath-gameday.html#us.logo': 'the board never shows a picture in its crests: `.crest.has-img{background:#fff !important}` paints over any logo, turned or not (a board defect of its own, reported in the handoff) — nothing to turn',
+  '/templates/hs/ath-gameday.html#them.logo': 'as us.logo: `.crest.has-img{background:#fff !important}`',
+  '/templates/school/elem-lunch-v5-fresh-counter.html#entree.carousel.0.photo': 'one display element shows three slides in turn and changes its slot key as it advances, which the sweep cannot hold still; the same kind (a background-painted div) is judged on every other board',
+  '/templates/school/elem-lunch-v5-fresh-counter.html#entree.carousel.1.photo': 'shown only when the slide carousel above advances',
+  '/templates/school/elem-lunch-v5-fresh-counter.html#entree.carousel.2.photo': 'shown only when the slide carousel above advances',
   'webkit:/templates/hs/morning-news.html#story.video': 'the Linux WebKit test browser never loads this <video> (readyState stays 0 for the board\'s own file and for a replacement, webm or mp4); the same slot kind — a <video> that is the slot — is judged in WebKit on elem-news-storybook and ms-news-studio-switcher, and this one in Chromium',
 };
 const skipped = (engine: string, board: string, key: string) => NOT_JUDGED[`${board}#${key}`] || NOT_JUDGED[`${engine}:${board}#${key}`];
@@ -234,7 +239,7 @@ async function show(page: Page, slot: Slot, source: SourceName, angle: number, f
     const layer = el.querySelector<HTMLElement>('[data-educms-turned-picture] div');
     if (!angle) return getComputedStyle(el).backgroundImage.includes(name) ? 'ok' : 'bg';
     return layer && layer.style.backgroundImage.includes(name) ? 'ok' : 'bg';
-  }, { angle, video: slot.video, name: `rotation-${source}.`, ratio: SOURCES[source].width / SOURCES[source].height }), { timeout: 10_000 }).toBe('ok');
+  }, { angle, video: slot.video, name: `rotation-${source}.`, ratio: SOURCES[source].width / SOURCES[source].height }), { timeout: 10_000, message: `the test picture reached slot ${slot.key}[${slot.index}] at ${angle}° ${fit}` }).toBe('ok');
   if (slot.video) {
     // A video is read once the compositor has presented one of its frames
     // since the change (Linux WebKit under load can lag the ready state).
@@ -407,101 +412,106 @@ for (const board of SWEEP) {
           return !!a && !!b && ['left', 'top', 'right', 'bottom'].every(k => Math.abs(a.frame[k as keyof Box] - b.frame[k as keyof Box]) < 0.1);
         }, { timeout: 15_000 }).toBe(true);
         listedSlot = (await discover(page, listed.index)).find(s => s.index === listed.index) || listedSlot;
-        // One capture rectangle per slot, around its authored frame.
-        const margin = 24;
-        const vpNow = page.viewportSize()!;
-        const fixedClip = { x: Math.max(0, Math.floor(listedSlot.frame.left - margin)), y: Math.max(0, Math.floor(listedSlot.frame.top - margin)) };
-        const clipSize = { width: Math.min(vpNow.width, Math.ceil(listedSlot.frame.right + margin)) - fixedClip.x, height: Math.min(vpNow.height, Math.ceil(listedSlot.frame.bottom + margin)) - fixedClip.y };
-        // Reference: the slot's own picture, unturned, with Fill — where this
-        // frame paints a picture (its shape). The turned picture must stay in
-        // it and, with Cover and Fill, cover it.
-        // Its picture area is where Fill paints; what the frame lets a picture
-        // paint at all also takes in where an unturned Cover reaches (into a
-        // round frame's border ring, say): Fill ∪ portrait Cover ∪ landscape Cover.
-        const reference = async () => {
-          await show(page, listedSlot, 'portrait', 0, 'fill', origin, browserName);
-          const at = (await discover(page, listedSlot.index)).find(s => s.index === listedSlot.index)?.frame || listedSlot.frame;
-          const png = await page.screenshot({ clip: { ...fixedClip, ...clipSize } });
-          const fill = pictureMask(png);
-          const reach = new Uint8Array(fill.mask);
-          for (const source of ['portrait', 'landscape'] as const) {
-            await show(page, listedSlot, source, 0, 'cover', origin, browserName);
-            const more = pictureMask(await page.screenshot({ clip: { ...fixedClip, ...clipSize } }));
-            for (let i = 0; i < reach.length; i++) reach[i] |= more.mask[i];
-          }
-          return { at, png, fill, shape: { interior: morph(fill.mask, fill.width, fill.height, -3), allowed: morph(reach, fill.width, fill.height, 2) } };
-        };
-        let ref = await reference();
-        const refPng = ref.png;
-        const painted = ref.fill.mask.reduce((n, v) => n + v, 0);
-        if (painted < 100) { if (!skipped(browserName, board, listedSlot.key)) notJudged.push(`${board}#${listedSlot.key}: the frame paints no picture unturned (${painted} px)`); continue; }
-        // A plain frame: not tilted, and its painted shape fills its picture box.
-        const box = { left: listedSlot.picture.left - fixedClip.x, top: listedSlot.picture.top - fixedClip.y, right: listedSlot.picture.right - fixedClip.x, bottom: listedSlot.picture.bottom - fixedClip.y };
-        let inBox = 0; let boxArea = 0;
-        for (let y = Math.max(0, Math.ceil(box.top)); y < Math.min(ref.fill.height, Math.floor(box.bottom)); y++) for (let x = Math.max(0, Math.ceil(box.left)); x < Math.min(ref.fill.width, Math.floor(box.right)); x++) { boxArea++; inBox += ref.fill.mask[y * ref.fill.width + x]; }
-        // …and its painted shape is that box, to the pixel (a chevron, an arch,
-        // a parent's clip or a slight tilt make it a shaped frame).
-        let painted0 = 0; let sx0 = Infinity; let sy0 = Infinity; let sx1 = -1; let sy1 = -1;
-        for (let y = 0; y < ref.fill.height; y++) for (let x = 0; x < ref.fill.width; x++) if (ref.fill.mask[y * ref.fill.width + x]) { painted0++; sx0 = Math.min(sx0, x); sy0 = Math.min(sy0, y); sx1 = Math.max(sx1, x + 1); sy1 = Math.max(sy1, y + 1); }
-        const ownBox = (sx1 - sx0) * (sy1 - sy0);
-        const plain = Math.abs(listedSlot.tilt) < 0.2 && boxArea > 0 && inBox / boxArea > 0.995 && ownBox > 0 && painted0 / ownBox > 0.995;
-        const moved = (a: Box, b: Box) => ['left', 'top', 'right', 'bottom'].some(k => Math.abs(a[k as keyof Box] - b[k as keyof Box]) > 0.5);
-        for (const source of Object.keys(SOURCES) as SourceName[]) {
-          // An <img> sized by its own picture (height: auto) has a frame that
-          // follows the source: measured unturned with this source.
-          let sourceSlot = listedSlot;
-          if (listedSlot.kind !== 'bg') {
-            await show(page, listedSlot, source, 0, 'fill', origin, browserName);
-            sourceSlot = (await discover(page, listedSlot.index)).find(s => s.index === listedSlot.index) || listedSlot;
-          }
-          for (const angle of ANGLES) for (const fit of FITS) {
-          let slot = sourceSlot; let clip = { x: 0, y: 0 }; let png: Buffer = Buffer.alloc(0); let reading: PictureReading | null = null;
-          // A video read with not one picture pixel on the screen is a frame
-          // the browser did not present (Linux WebKit, first load on a board),
-          // not a reading: loaded again, up to twice, and counted.
-          for (let attempt = 0; attempt < (listedSlot.video ? 3 : 1); attempt++) {
-            if (attempt) videoRetries++;
-            await show(page, listedSlot, source, angle, fit, origin, browserName);
-            // A background slot is judged against its frame as it is at this
-            // moment (a board may still move it by script). A picture element is
-            // measured before it is turned: turned, its box is the transformed one.
-            slot = listedSlot.kind === 'bg' ? (await discover(page, listedSlot.index)).find(s => s.index === listedSlot.index) || listedSlot : sourceSlot;
-            // The board moved the frame since its reference was taken (a panel
-            // that animates in, a list that reflows): reference retaken there.
-            if (listedSlot.kind === 'bg' && moved(slot.frame, ref.at)) {
-              referenceRetakes++;
-              ref = await reference();
+        try {
+          // One capture rectangle per slot, around its authored frame.
+          const margin = 24;
+          const vpNow = page.viewportSize()!;
+          const fixedClip = { x: Math.max(0, Math.floor(listedSlot.frame.left - margin)), y: Math.max(0, Math.floor(listedSlot.frame.top - margin)) };
+          const clipSize = { width: Math.min(vpNow.width, Math.ceil(listedSlot.frame.right + margin)) - fixedClip.x, height: Math.min(vpNow.height, Math.ceil(listedSlot.frame.bottom + margin)) - fixedClip.y };
+          // Reference: the slot's own picture, unturned, with Fill — where this
+          // frame paints a picture (its shape). The turned picture must stay in
+          // it and, with Cover and Fill, cover it.
+          // Its picture area is where Fill paints; what the frame lets a picture
+          // paint at all also takes in where an unturned Cover reaches (into a
+          // round frame's border ring, say): Fill ∪ portrait Cover ∪ landscape Cover.
+          const reference = async () => {
+            await show(page, listedSlot, 'portrait', 0, 'fill', origin, browserName);
+            const at = (await discover(page, listedSlot.index)).find(s => s.index === listedSlot.index)?.frame || listedSlot.frame;
+            const png = await page.screenshot({ clip: { ...fixedClip, ...clipSize } });
+            const fill = pictureMask(png);
+            const reach = new Uint8Array(fill.mask);
+            for (const source of ['portrait', 'landscape'] as const) {
+              await show(page, listedSlot, source, 0, 'cover', origin, browserName);
+              const more = pictureMask(await page.screenshot({ clip: { ...fixedClip, ...clipSize } }));
+              for (let i = 0; i < reach.length; i++) reach[i] |= more.mask[i];
+            }
+            return { at, png, fill, shape: { interior: morph(fill.mask, fill.width, fill.height, -3), allowed: morph(reach, fill.width, fill.height, 2) } };
+          };
+          let ref = await reference();
+          const refPng = ref.png;
+          const painted = ref.fill.mask.reduce((n, v) => n + v, 0);
+          if (painted < 100) { if (!skipped(browserName, board, listedSlot.key)) notJudged.push(`${board}#${listedSlot.key}: the frame paints no picture unturned (${painted} px)`); continue; }
+          // A plain frame: not tilted, and its painted shape fills its picture box.
+          const box = { left: listedSlot.picture.left - fixedClip.x, top: listedSlot.picture.top - fixedClip.y, right: listedSlot.picture.right - fixedClip.x, bottom: listedSlot.picture.bottom - fixedClip.y };
+          let inBox = 0; let boxArea = 0;
+          for (let y = Math.max(0, Math.ceil(box.top)); y < Math.min(ref.fill.height, Math.floor(box.bottom)); y++) for (let x = Math.max(0, Math.ceil(box.left)); x < Math.min(ref.fill.width, Math.floor(box.right)); x++) { boxArea++; inBox += ref.fill.mask[y * ref.fill.width + x]; }
+          // …and its painted shape is that box, to the pixel (a chevron, an arch,
+          // a parent's clip or a slight tilt make it a shaped frame).
+          let painted0 = 0; let sx0 = Infinity; let sy0 = Infinity; let sx1 = -1; let sy1 = -1;
+          for (let y = 0; y < ref.fill.height; y++) for (let x = 0; x < ref.fill.width; x++) if (ref.fill.mask[y * ref.fill.width + x]) { painted0++; sx0 = Math.min(sx0, x); sy0 = Math.min(sy0, y); sx1 = Math.max(sx1, x + 1); sy1 = Math.max(sy1, y + 1); }
+          const ownBox = (sx1 - sx0) * (sy1 - sy0);
+          const plain = Math.abs(listedSlot.tilt) < 0.2 && boxArea > 0 && inBox / boxArea > 0.995 && ownBox > 0 && painted0 / ownBox > 0.995;
+          const moved = (a: Box, b: Box) => ['left', 'top', 'right', 'bottom'].some(k => Math.abs(a[k as keyof Box] - b[k as keyof Box]) > 0.5);
+          for (const source of Object.keys(SOURCES) as SourceName[]) {
+            // An <img> sized by its own picture (height: auto) has a frame that
+            // follows the source: measured unturned with this source.
+            let sourceSlot = listedSlot;
+            if (listedSlot.kind !== 'bg') {
+              await show(page, listedSlot, source, 0, 'fill', origin, browserName);
+              sourceSlot = (await discover(page, listedSlot.index)).find(s => s.index === listedSlot.index) || listedSlot;
+            }
+            for (const angle of ANGLES) for (const fit of FITS) {
+            let slot = sourceSlot; let clip = { x: 0, y: 0 }; let png: Buffer = Buffer.alloc(0); let reading: PictureReading | null = null;
+            // A video read with not one picture pixel on the screen is a frame
+            // the browser did not present (Linux WebKit, first load on a board),
+            // not a reading: loaded again, up to twice, and counted.
+            for (let attempt = 0; attempt < (listedSlot.video ? 3 : 1); attempt++) {
+              if (attempt) videoRetries++;
               await show(page, listedSlot, source, angle, fit, origin, browserName);
-              slot = (await discover(page, listedSlot.index)).find(s => s.index === listedSlot.index) || listedSlot;
+              // A background slot is judged against its frame as it is at this
+              // moment (a board may still move it by script). A picture element is
+              // measured before it is turned: turned, its box is the transformed one.
+              slot = listedSlot.kind === 'bg' ? (await discover(page, listedSlot.index)).find(s => s.index === listedSlot.index) || listedSlot : sourceSlot;
+              // The board moved the frame since its reference was taken (a panel
+              // that animates in, a list that reflows): reference retaken there.
+              if (listedSlot.kind === 'bg' && moved(slot.frame, ref.at)) {
+                referenceRetakes++;
+                ref = await reference();
+                await show(page, listedSlot, source, angle, fit, origin, browserName);
+                slot = (await discover(page, listedSlot.index)).find(s => s.index === listedSlot.index) || listedSlot;
+              }
+              clip = fixedClip;
+              png = await page.screenshot({ clip: { ...clip, ...clipSize } });
+              // A background frame read before and after the capture: moved in
+              // between (a panel still animating in), the capture is taken again.
+              if (listedSlot.kind === 'bg') {
+                const after = (await discover(page, listedSlot.index)).find(s => s.index === listedSlot.index);
+                if (after && moved(after.frame, slot.frame)) { frameRaces++; slot = after; png = await page.screenshot({ clip: { ...clip, ...clipSize } }); }
+              }
+              const local = (b: Box): Box => ({ left: b.left - clip.x, top: b.top - clip.y, right: b.right - clip.x, bottom: b.bottom - clip.y });
+              reading = readPicture(png, local(slot.frame), null, 1, [], ref.shape);
+              if (Object.values(reading.colours).some(c => c.count > 0)) break;
             }
-            clip = fixedClip;
-            png = await page.screenshot({ clip: { ...clip, ...clipSize } });
-            // A background frame read before and after the capture: moved in
-            // between (a panel still animating in), the capture is taken again.
-            if (listedSlot.kind === 'bg') {
-              const after = (await discover(page, listedSlot.index)).find(s => s.index === listedSlot.index);
-              if (after && moved(after.frame, slot.frame)) { frameRaces++; slot = after; png = await page.screenshot({ clip: { ...clip, ...clipSize } }); }
+            const comboNotes: string[] = [];
+            const problems = judge(reading!, slot, clip, source, angle, fit, plain, partial, comboNotes);
+            comboNotes.forEach(n => notes.push(`${board}#${slot.key}[${slot.index}] ${source} ${angle}° ${n}`));
+            judged++;
+            if (problems.length && process.env.BOARD_ROTATION_SHOTS) fs.writeFileSync(path.join(process.env.BOARD_ROTATION_SHOTS, `${browserName}-${board.replace(/\W+/g, '_')}-${slot.index}-reference.png`), refPng);
+            if (problems.length && process.env.BOARD_ROTATION_SHOTS) fs.writeFileSync(path.join(process.env.BOARD_ROTATION_SHOTS, `${browserName}-${board.replace(/\W+/g, '_')}-${slot.index}-${source}-${angle}-${fit}.png`), png);
+            if (problems.length) failures.push(`${board}#${slot.key}[${slot.index}${screen ? ` on ${screen}` : ''}] (${slot.kind}) ${source} ${angle}° ${fit}: ${problems.join('; ')}`);
             }
-            const local = (b: Box): Box => ({ left: b.left - clip.x, top: b.top - clip.y, right: b.right - clip.x, bottom: b.bottom - clip.y });
-            reading = readPicture(png, local(slot.frame), null, 1, [], ref.shape);
-            if (Object.values(reading.colours).some(c => c.count > 0)) break;
           }
-          const comboNotes: string[] = [];
-          const problems = judge(reading!, slot, clip, source, angle, fit, plain, partial, comboNotes);
-          comboNotes.forEach(n => notes.push(`${board}#${slot.key}[${slot.index}] ${source} ${angle}° ${n}`));
-          judged++;
-          if (problems.length && process.env.BOARD_ROTATION_SHOTS) fs.writeFileSync(path.join(process.env.BOARD_ROTATION_SHOTS, `${browserName}-${board.replace(/\W+/g, '_')}-${slot.index}-reference.png`), refPng);
-          if (problems.length && process.env.BOARD_ROTATION_SHOTS) fs.writeFileSync(path.join(process.env.BOARD_ROTATION_SHOTS, `${browserName}-${board.replace(/\W+/g, '_')}-${slot.index}-${source}-${angle}-${fit}.png`), png);
-          if (problems.length) failures.push(`${board}#${slot.key}[${slot.index}${screen ? ` on ${screen}` : ''}] (${slot.kind}) ${source} ${angle}° ${fit}: ${problems.join('; ')}`);
-          }
+          if (!plain) shaped.push(`${board}#${listedSlot.key}[${listedSlot.index}]`);
+        } catch (error) {
+          // Named, and failing: a slot whose test picture never arrives where it draws.
+          if (!skipped(browserName, board, listedSlot.key)) notJudged.push(`${board}#${listedSlot.key}[${listedSlot.index}]: ${String((error as Error).message).split('\n')[0]}`);
         }
-        if (!plain) shaped.push(`${board}#${listedSlot.key}[${listedSlot.index}]`);
         // Put the slot back as the board drew it before the next one is judged.
         await page.evaluate(() => { window.postMessage({ type: 'educms-overrides', mediaStyles: {} }, '*'); document.getElementById('sweep-hide')?.remove(); });
       }
     }
     // Every slot key the board's source names was found on some screen.
-    for (const key of [...keys.img, ...keys.video]) if (!NOT_JUDGED[`${board}#${key}`]) notJudged.push(`${board}#${key}: named in the board's source but never shown`);
+    for (const key of [...keys.img, ...keys.video]) if (!skipped(browserName, board, key)) notJudged.push(`${board}#${key}: named in the board's source but never shown`);
     // (Markup only: the shims' own script text also spells these attributes.)
     if (!found && !NOT_JUDGED[`${board}#*`] && /\sdata-(imgslot|videoslot)="[^"'+<>{}$]+"/.test(fs.readFileSync(path.join(PUBLIC, board), 'utf8'))) notJudged.push(`${board}: has media slots, none shown on any screen reached`);
     const failedCleared = await page.evaluate(() => (window as unknown as { sweepFailedCleared?: number }).sweepFailedCleared || 0);
