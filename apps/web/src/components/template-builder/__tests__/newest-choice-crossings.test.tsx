@@ -123,6 +123,8 @@ function deferred<T = unknown>() {
 }
 const flush = async () => { for (let i = 0; i < 20; i++) await act(async () => { await Promise.resolve(); }); };
 const st = () => useBuilderStore.getState();
+/** An edit no upload touches: the design's name. */
+const unrelatedEdit = () => act(() => { st().setMeta({ name: `${st().meta.name} (edited)` }); expect(st().isDirty).toBe(true); });
 const cfg = (id: string) => st().zones.find((z) => z.id === id)?.defaultConfig as Record<string, unknown>;
 const saves = (id = 'tpl-1') => documentMutate.mock.calls.map((c) => c[0] as SaveBody).filter((b) => b?.id === id);
 const lastSave = (id = 'tpl-1') => saves(id)[saves(id).length - 1];
@@ -171,6 +173,7 @@ async function dropOn(zoneId: string) {
   return up;
 }
 
+const COPY_CREATED = { id: 'copy', createdAt: '2026-12-14T00:00:01.000Z', updatedAt: '2026-12-14T00:00:01.000Z' };
 beforeEach(() => {
   try { window.localStorage.clear(); } catch { /* not available */ }
   toast.mockReset();
@@ -178,7 +181,8 @@ beforeEach(() => {
   metaMutate.mockReset().mockResolvedValue({ updatedAt: '2026-12-14T00:00:04.000Z' });
   zonesMutate.mockReset().mockImplementation(async (b: SaveBody) => ({ id: b.id, updatedAt: '2026-12-14T00:00:05.000Z' }));
   documentMutate.mockReset().mockImplementation(async (b: SaveBody) => ({ id: b.id, updatedAt: `${b.id}-saved-${documentMutate.mock.calls.length}` }));
-  createMutate.mockReset().mockResolvedValue({ id: 'copy' });
+  // As the API answers a create: the copy, with its revision (created = updated).
+  createMutate.mockReset().mockResolvedValue(COPY_CREATED);
   deleteMutate.mockReset().mockResolvedValue({});
   restoreMutate.mockReset();
   routerPush.mockReset();
@@ -202,6 +206,9 @@ describe.each([
     await open(lobby());
     const before = onScreen();
     const up = await start();
+    // Something to save: since 2026-12-14 a save with nothing unsaved sends
+    // nothing. An unrelated edit, which must not cancel the upload either.
+    unrelatedEdit();
     await save();
     expect(inSave(lastSave())).toBe(before);
     expect(st().isDirty).toBe(false);
@@ -222,6 +229,7 @@ describe.each([
     const up = await start();
     const answer = deferred<{ id: string; updatedAt: string }>();
     documentMutate.mockImplementationOnce(() => answer.promise);
+    unrelatedEdit(); // something to save (see above)
     await save();
     expect(saves()).toHaveLength(1);
     await up.finish();
@@ -450,7 +458,8 @@ describe('Save as copy while an upload is in flight', () => {
     await saveAsCopy();
     await up.finish();
     await flush();
-    await act(async () => { first.resolve({ id: 'copy', updatedAt: 'c1' }); });
+    // A revision as the API states it (a date): the copy's next write is guarded on it.
+    await act(async () => { first.resolve({ id: 'copy', updatedAt: '2026-12-14T00:00:06.000Z' }); });
     await flush();
     expect(lastSave('copy').bgImage).toBe(NEW_IMG);
   });
@@ -480,7 +489,7 @@ describe('a save, a reload or a copy that finishes after another design was open
     await saveAsCopy();
     await show(other());
     act(() => { st().updateZone('zi', { defaultConfig: { assetUrl: 'https://x/gym-only.jpg' } }, true); });
-    await act(async () => { create.resolve({ id: 'copy' }); });
+    await act(async () => { create.resolve(COPY_CREATED); });
     await flush();
     expect(saves('copy').length).toBeGreaterThan(0);
     for (const b of saves('copy')) expect(JSON.stringify(b)).not.toContain('gym-only');

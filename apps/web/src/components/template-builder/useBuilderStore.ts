@@ -339,9 +339,11 @@ interface BuilderState {
   assignZonesToScene(zoneIds: string[], sceneId: string | null, commit?: boolean): void;
   /**
    * Put zones on a page the builder just made for them (the Home page of a
-   * blank touch board). Not an edit: no history entry, and the dirty flag is
-   * left as it was — opening a blank board must not ask "Leave without
-   * saving?", and the first Ctrl+Z must not take the placeholder off Home.
+   * blank touch board). Not an edit: no history entry, and for a blank board
+   * the dirty flag is left as it was — opening one must not ask "Leave
+   * without saving?", and the first Ctrl+Z must not take the placeholder off
+   * Home. A real widget moved this way makes the design unsaved (the saved
+   * copy has it on every page).
    */
   adoptZonesIntoPage(zoneIds: string[], sceneId: string): void;
   /** Clear the dirty flag — only if `rev` (from editRev at save start) is still current. */
@@ -1031,11 +1033,22 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
   adoptZonesIntoPage: (zoneIds, sceneId) => {
     if (zoneIds.length === 0) return;
     const ids = new Set(zoneIds);
-    const zones = get().zones.map((z) => (ids.has(z.id) ? { ...z, sceneId } : z));
+    const prev = get();
+    const zones = prev.zones.map((z) => (ids.has(z.id) ? { ...z, sceneId } : z));
     // Also re-home the same zones in the undo history, so undoing a later
     // edit never drops them back off the page (pages cannot be undone).
     const rehome = (e: HistoryEntry): HistoryEntry => ({ ...e, zones: e.zones.map((z) => (ids.has(z.id) ? { ...z, sceneId } : z)) });
-    set({ zones, past: get().past.map(rehome), future: get().future.map(rehome) });
+    // 2026-12-14 (found in review) — a blank board's placeholder is nothing
+    // to save, and the board stays "saved". A REAL widget that moves onto the
+    // page is different: the saved copy still has it on every page, so the
+    // design is unsaved, and a save already on its way must not call it saved
+    // (the edit revision advances with the flag). This matters since a save
+    // with nothing unsaved sends nothing: touch switched on, Save pressed
+    // while Home was still being made, and the widgets' page was never sent.
+    // `txnOpened` is passed as it is, so a gesture open at that moment keeps
+    // its own undo step (stageDirtyingWrite leaves it alone).
+    const real = prev.zones.some((z) => ids.has(z.id) && z.widgetType !== 'EMPTY' && z.sceneId !== sceneId);
+    set({ zones, past: prev.past.map(rehome), future: prev.future.map(rehome), ...(real ? { isDirty: true, txnOpened: prev.txnOpened } : {}) });
   },
 
   markClean: (rev) => {

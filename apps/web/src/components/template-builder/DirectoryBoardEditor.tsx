@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { isFromDocumentFrame } from '@/lib/board-message-source';
+import { boardClickAnswered, waitingBoardClick } from './board-click-handoff';
 import { useBuilderStore } from './useBuilderStore';
 
 export type DirectoryLocation = { id: string; name: string; suite: string; [key: string]: unknown };
@@ -125,6 +126,9 @@ export function DirectoryBoardEditor({ cfg, setField, controls, zoneId }: {
         const frame = Array.from(document.querySelectorAll<HTMLIFrameElement>('[data-zone-id] iframe')).find(frame => frame.contentWindow === event.source);
         if (frame?.closest<HTMLElement>('[data-zone-id]')?.dataset.zoneId !== latest.current.zoneId) return;
       }
+      // This editor is mounted and answers its own board's click here: the
+      // builder need not keep it for a later mount (board-click-handoff.ts).
+      if (message.type === 'educms-field-click') boardClickAnswered(message);
       if (['educms-media-select', 'educms-field-click'].includes(message.type) && message.key === 'property.hero') {
         document.querySelector<HTMLElement>('[data-edit-img="property.hero"]')?.scrollIntoView({ block: 'nearest' });
         return;
@@ -161,6 +165,14 @@ export function DirectoryBoardEditor({ cfg, setField, controls, zoneId }: {
       }
     }
     window.addEventListener('message', select);
+    // A click on this board made before this editor was mounted (from another
+    // tab, or with another object selected) is waiting: hand it to the
+    // listener above, now that it is attached.
+    const click = waitingBoardClick();
+    if (click && (!click.zoneId || !latest.current.zoneId || click.zoneId === latest.current.zoneId)) {
+      boardClickAnswered(click.data);
+      select(new MessageEvent('message', { data: click.data, source: window }));
+    }
     document.querySelectorAll<HTMLIFrameElement>('iframe[src*="/templates/signage/corporate/directory/"]').forEach(frame => frame.contentWindow?.postMessage({ type: 'arc-directory-request-status' }, '*'));
     return () => window.removeEventListener('message', select);
   }, []);

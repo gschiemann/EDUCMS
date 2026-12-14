@@ -113,11 +113,16 @@ async function makeTemplatesController(rows: FakeSchedule[]) {
         findMany: jest.fn().mockResolvedValue([]),
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
+      // A version records the template's pages (2026-12-12); since 2026-12-14
+      // a restore's safety copy is written inside the restore, so it is read.
+      templateScene: { findMany: jest.fn().mockResolvedValue([]) },
       schedule: { findFirst: scheduleFindFirstMock },
       // The emergency-binding lookup: "is any PROTECTED playlist in this
       // tenant rendering this template?" Default: no.
       playlist: { findFirst: jest.fn().mockResolvedValue(null) },
       auditLog: { create: jest.fn().mockResolvedValue({}) },
+      // The row lock a version write takes first (SELECT … FOR UPDATE, 2026-12-14).
+      $queryRaw: jest.fn().mockResolvedValue([]),
       $transaction: jest.fn().mockImplementation((opsOrFn: any) =>
         typeof opsOrFn === 'function' ? opsOrFn(prismaService.client) : Promise.all(opsOrFn),
       ),

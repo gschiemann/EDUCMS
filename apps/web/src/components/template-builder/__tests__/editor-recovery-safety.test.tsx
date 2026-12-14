@@ -400,8 +400,12 @@ describe('B18 — two tabs, one template', () => {
 describe('B21 — "Try again" after a failed Save as copy', () => {
   const lockedTemplate = () => makeTemplate({}, 'Welcome', { locked: true });
   const unavailable = () => Object.assign(new Error('Service unavailable'), { status: 503 });
+  // The copy as the API states it: made, and not written since (created =
+  // updated), so a retry knows it is still as this operation left it.
+  const COPY_MADE = '2026-12-12T09:00:00.000Z';
+  const copyAsMade = (id: string) => ({ id, createdAt: COPY_MADE, updatedAt: COPY_MADE });
   function mockApi() {
-    apiFetchMock.mockImplementation(async (path: string) => (path === '/templates/copy-1' ? { id: 'copy-1' } : []));
+    apiFetchMock.mockImplementation(async (path: string) => (path === '/templates/copy-1' ? copyAsMade('copy-1') : []));
   }
   async function saveAsCopy() {
     await act(async () => { toolbar().onSaveAs(); });
@@ -415,7 +419,7 @@ describe('B21 — "Try again" after a failed Save as copy', () => {
   it('the zone write fails once: the retry finishes the SAME copy — one template, with its lock', async () => {
     mockApi();
     appPromptMock.mockResolvedValue('Lobby board copy');
-    createMutate.mockResolvedValue({ id: 'copy-1' });
+    createMutate.mockResolvedValue(copyAsMade('copy-1'));
     metaMutate.mockResolvedValue({ id: 'copy-1' });
     zonesMutate.mockRejectedValueOnce(unavailable()).mockResolvedValue({ id: 'copy-1' });
     render(<BuilderShell template={lockedTemplate()} onBack={() => {}} onSaved={() => {}} />);
@@ -437,7 +441,7 @@ describe('B21 — "Try again" after a failed Save as copy', () => {
   it('the create response never arrives: the retry sends the SAME idempotency key', async () => {
     mockApi();
     appPromptMock.mockResolvedValue('Lobby board copy');
-    createMutate.mockRejectedValueOnce(new Error('Failed to fetch')).mockResolvedValue({ id: 'copy-1' });
+    createMutate.mockRejectedValueOnce(new Error('Failed to fetch')).mockResolvedValue(copyAsMade('copy-1'));
     metaMutate.mockResolvedValue({ id: 'copy-1' });
     zonesMutate.mockResolvedValue({ id: 'copy-1' });
     render(<BuilderShell template={lockedTemplate()} onBack={() => {}} onSaved={() => {}} />);
@@ -452,7 +456,7 @@ describe('B21 — "Try again" after a failed Save as copy', () => {
   it('asking for the same copy again after dismissing the error continues it; a new copy afterwards is a new one', async () => {
     mockApi();
     appPromptMock.mockResolvedValue('Lobby board copy');
-    createMutate.mockResolvedValue({ id: 'copy-1' });
+    createMutate.mockResolvedValue(copyAsMade('copy-1'));
     metaMutate.mockResolvedValue({ id: 'copy-1' });
     zonesMutate.mockRejectedValueOnce(unavailable()).mockResolvedValue({ id: 'copy-1' });
     render(<BuilderShell template={lockedTemplate()} onBack={() => {}} onSaved={() => {}} />);
@@ -462,7 +466,7 @@ describe('B21 — "Try again" after a failed Save as copy', () => {
     expect(createMutate).toHaveBeenCalledTimes(1);
     expect(routerPush).toHaveBeenCalledWith('/s1/templates/builder/copy-1');
 
-    createMutate.mockResolvedValue({ id: 'copy-2' });
+    createMutate.mockResolvedValue(copyAsMade('copy-2'));
     await saveAsCopy(); // a deliberate second copy
     expect(createMutate).toHaveBeenCalledTimes(2);
     expect((createMutate.mock.calls[1][0] as any).idempotencyKey).not.toBe((createMutate.mock.calls[0][0] as any).idempotencyKey);
@@ -472,7 +476,7 @@ describe('B21 — "Try again" after a failed Save as copy', () => {
     const pages: Array<{ id: string; name: string; isDefault: boolean }> = [];
     const posts: string[] = [];
     apiFetchMock.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
-      if (path === '/templates/copy-1') return { id: 'copy-1' };
+      if (path === '/templates/copy-1') return copyAsMade('copy-1');
       if (path === '/templates/copy-1/scenes' && init?.method === 'POST') {
         const name = JSON.parse(init.body || '{}').name as string;
         posts.push(name);
@@ -484,7 +488,7 @@ describe('B21 — "Try again" after a failed Save as copy', () => {
       return {};
     });
     appPromptMock.mockResolvedValue('Kiosk copy');
-    createMutate.mockResolvedValue({ id: 'copy-1' });
+    createMutate.mockResolvedValue(copyAsMade('copy-1'));
     metaMutate.mockResolvedValue({ id: 'copy-1' });
     zonesMutate.mockRejectedValueOnce(unavailable()).mockResolvedValue({ id: 'copy-1' });
     const kiosk = makeTemplate({
@@ -505,7 +509,7 @@ describe('B21 — "Try again" after a failed Save as copy', () => {
   it('a failed save is reported once: the bar, not the bar and the chip and a toast', async () => {
     mockApi();
     appPromptMock.mockResolvedValue('Lobby board copy');
-    createMutate.mockResolvedValue({ id: 'copy-1' });
+    createMutate.mockResolvedValue(copyAsMade('copy-1'));
     metaMutate.mockResolvedValue({ id: 'copy-1' });
     zonesMutate.mockRejectedValue(unavailable());
     render(<BuilderShell template={lockedTemplate()} onBack={() => {}} onSaved={() => {}} />);

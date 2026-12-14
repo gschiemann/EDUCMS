@@ -70,6 +70,8 @@ describe('M0-7 — TemplateZone.locked persists through the zones replace-all', 
           }),
         },
         auditLog: { create: jest.fn().mockResolvedValue({}) },
+        // The row lock a version write takes first (SELECT … FOR UPDATE, 2026-12-14).
+        $queryRaw: jest.fn().mockResolvedValue([]),
         $transaction: jest.fn().mockImplementation((opsOrFn: any) =>
           typeof opsOrFn === 'function' ? opsOrFn(prismaService.client) : Promise.all(opsOrFn),
         ),
