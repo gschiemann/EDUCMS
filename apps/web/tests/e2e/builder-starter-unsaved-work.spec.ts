@@ -133,7 +133,11 @@ const headingX = (page: Page) => heading(page).evaluate((el) => {
 
 /** Move the heading right, 12 % → 13 %, then Ctrl+S while the copy request answers 503. */
 async function editThenFailCopy(page: Page, server: Server) {
-  await heading(page).click({ position: { x: 4, y: 4 } });
+  // The only object opens selected, its resize handles on its corners: select
+  // it from the keyboard (focus, Enter) and move it with an arrow key.
+  await heading(page).focus();
+  if ((await heading(page).getAttribute('aria-pressed')) !== 'true') await page.keyboard.press('Enter');
+  await expect(heading(page)).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => headingX(page)).toBe(12);
   await page.keyboard.press('ArrowRight');
   await expect.poll(() => headingX(page)).toBe(13);
