@@ -421,13 +421,8 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         bgColor: template.bgColor || '',
         bgGradient: template.bgGradient || '',
         bgImage: template.bgImage || '',
-        // Phase 1 field-mapping: dataSource persisted in template defaultConfig
-        // (no schema migration required — stored in existing JSONB column).
-        dataSource: ((template as any).dataSource || 'NONE') as 'NONE' | 'CTS' | 'POS' | 'CUSTOM',
-        // Phase 3 — generic "Custom data" feed config, threaded the same way
-        // as dataSource (additive, no migration; the API cast allows extras).
-        dataUrl: (template as any).dataUrl || '',
-        dataFormat: (((template as any).dataFormat as 'json' | 'csv') || 'json'),
+        // Live data is not a template setting: it lives on the widgets
+        // (lib/live-data/template-live-data.ts derives the picker from them).
       },
       // Phase D — thread the touch toggle + idle timer through init so
       // AI-generated templates (which ship isTouchEnabled=true) open
@@ -783,14 +778,6 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         // was silently discarded (Functional audit #2).
         isTouchEnabled: state.isTouchEnabled,
         idleResetMs: state.idleResetMs,
-        // Phase 1 field-mapping — persist the template-level data source.
-        // Stored in the template's top-level dataSource column (additive,
-        // no migration; the API cast already allows extra fields via (as any)).
-        dataSource: state.meta.dataSource || 'NONE',
-        // Phase 3 — persist the generic Custom-data feed config alongside it
-        // (same additive path; only meaningful when dataSource === 'CUSTOM').
-        dataUrl: state.meta.dataUrl || null,
-        dataFormat: state.meta.dataFormat || 'json',
       };
       const zones = state.zones.map((z, i) => ({
         name: z.name,

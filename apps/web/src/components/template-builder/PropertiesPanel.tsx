@@ -81,6 +81,8 @@ import {
   deriveCtsField,
 } from '@/components/widgets/sports/cts-fields';
 import { useAssets, usePlaylists, useTemplates, useTemplateBackdrops, useGames } from '@/hooks/use-api';
+import { DATA_CONSUMER_TYPES, POS_LIVE_TYPES, zoneGameId, zoneReadsPos, zoneUsesCustomFeed } from '@/lib/live-data/template-live-data';
+import { TemplateLiveData } from './TemplateLiveData';
 import { apiFetch } from '@/lib/api-client';
 import { filterRelevantTemplates } from '@/lib/template-relevance';
 import { useCustomData } from '@/lib/data/use-custom-data';
@@ -1088,60 +1090,7 @@ export function PropertiesPanel() {
   );
 }
 
-/**
- * Phase 2 — menu/drink widget types that GENUINELY read a live POS feed
- * (config.posSync → usePosMenuItems). The "Driven by: POS" picker only
- * appears on templates containing one of these, and the per-element POS
- * mapping card only renders for these — so the picker is never a costume
- * on a widget that can't actually sync. (RESTAURANT_MENU_BOARD has synced
- * since the menu-management work; BAR_TAP_LIST + BAR_COCKTAIL_MENU were
- * wired to the same shared hook in this phase.) Extend this set as more
- * boards gain live POS sync.
- */
-const POS_LIVE_TYPES = new Set<string>([
-  'RESTAURANT_MENU_BOARD',
-  'BAR_TAP_LIST',
-  'BAR_COCKTAIL_MENU',
-  // 2026-05-30 — wired to the same shared usePosMenuItems hook: the
-  // specials callout (drives its featured item from posItems[0]) and the
-  // combo carousel (maps each POS item → a combo card).
-  'RESTAURANT_SPECIALS_CALLOUT',
-  'RESTAURANT_COMBO_CAROUSEL',
-]);
-
-/**
- * An EXTERNAL_HTML signage board that reads the live POS menu feed — the
- * QSR / menus-pos / bar packs (e.g. the Domino's pizza board). These aren't a
- * fixed widget TYPE (every packaged signage template is EXTERNAL_HTML), so we
- * detect them by an already-set posSync / dataSource flag OR a menu-board url.
- * This lets the SAME top-level "Driven by: POS" picker + auto-map that drives
- * the native RESTAURANT_* widgets also drive the packaged HTML menu boards —
- * no separate per-field wiring (operator 2026-06-01: "use the same UI we
- * built, stop reinventing the wheel").
- */
-function isPosCapableZone(z: { widgetType: string; defaultConfig?: Record<string, unknown> | null }): boolean {
-  if (POS_LIVE_TYPES.has(z.widgetType)) return true;
-  if (z.widgetType === 'EXTERNAL_HTML') {
-    const cfg = (z.defaultConfig || {}) as Record<string, unknown>;
-    const url = typeof cfg.url === 'string' ? cfg.url : '';
-    return cfg.posSync === true || cfg.dataSource === 'POS' || /\/signage\/(qsr|menus-pos|bar)\//.test(url);
-  }
-  return false;
-}
-
-/**
- * Phase 3 — generic widget types that can render rows from an external
- * REST/JSON or Google-Sheet-CSV feed (config.customSync → useCustomData).
- * The "Driven by: Custom data" picker only appears on templates that
- * contain one of these, and the per-element Custom-data mapping card only
- * renders for these — so the picker is never a costume on a widget that
- * can't consume external rows. v1 ships the TICKER widget as the live
- * consumer (it renders a feed column as scrolling items). Extend this set
- * as more generic widgets gain external-row rendering.
- */
-const DATA_CONSUMER_TYPES = new Set<string>([
-  'TICKER',
-]);
+// POS_LIVE_TYPES, isPosCapableZone, DATA_CONSUMER_TYPES: lib/live-data/template-live-data.ts.
 
 function TemplateProperties() {
   // Atomic selectors — see PropertiesPanel above.
@@ -1159,37 +1108,10 @@ function TemplateProperties() {
   const tTouchTpl = useTranslations('touchBuild');
   const tPanel = useTranslations('builderPanel');
   const tPagesTpl = useTranslations('builderPages');
-  const zones = useBuilderStore((s) => s.zones);
-  const updateZones = useBuilderStore((s) => s.updateZones);
   const nameId = useId();
   const descId = useId();
   const widthId = useId();
   const heightId = useId();
-  const posDrivenId = useId();
-  const customDrivenId = useId();
-  const customUrlId = useId();
-  const customFormatId = useId();
-  const dataSource = meta.dataSource ?? 'NONE';
-  const dataUrl = meta.dataUrl ?? '';
-  const dataFormat = meta.dataFormat ?? 'json';
-  // The "Driven by" live-data picker (CTS) only belongs on templates that
-  // actually contain scoreboard / sport elements — a restaurant or signage
-  // template should NOT show a sports CTS picker (operator: "did you add it
-  // to all templates or just certain ones?"). Gate on the template content.
-  // (Phase 2 adds a POS option, gated on menu elements.)
-  const hasSportElements = zones.some((z) => /^(SCOREBOARD|SCORE_|GAME_)/.test(z.widgetType));
-  // Phase 2: menu/drink templates get a POS picker instead (gated on the
-  // presence of a board that genuinely reads a live POS feed).
-  const hasMenuElements = zones.some(isPosCapableZone);
-  // POS is "connected" when the template picker says POS OR any POS-capable
-  // board already has live sync on. The packaged menu boards ship
-  // posSync:true, so the panel reads CONNECTED out of the box instead of
-  // depending on meta.dataSource (which a preset may never set).
-  const posConnected = dataSource === 'POS'
-    || zones.some((z) => isPosCapableZone(z) && !!((z.defaultConfig as Record<string, unknown> | null)?.posSync));
-  // Phase 3: generic templates (e.g. a TICKER) get a "Custom data" picker —
-  // gated on a widget that can actually render external REST/CSV rows.
-  const hasDataConsumers = zones.some((z) => DATA_CONSUMER_TYPES.has(z.widgetType));
 
   return (
     <div className="p-5 space-y-6 text-xs">
@@ -1297,361 +1219,8 @@ function TemplateProperties() {
         )}
       </section>
 
-      {/* ── Phase 1: Field-mapping — template-level "Driven by" picker ──
-          Operator model (2026-05-29): "pick the MAIN integration for the
-          entire template — default to standard mapping fields — user can
-          update per-element if they want a different field."
-          Scope: Sports + CTS only. POS/generic (Phase 2/3) not shown here.
-          The value lives in meta.dataSource (persisted via BuilderShell
-          handleSave → template API). No new DB columns needed — stored as
-          part of the existing template payload via (as any) cast. */}
-      {hasSportElements && (
-      <section className="space-y-2">
-        <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest pl-1">Live data</h3>
-        <div style={{
-          borderRadius: 10,
-          border: '1px solid',
-          borderColor: dataSource === 'CTS' ? '#166534' : '#e2e8f0',
-          background: dataSource === 'CTS' ? '#052e16' : '#f8fafc',
-          padding: '10px 12px',
-        }}>
-          {/* Status dot + label row */}
-          <div style={{ display: 'flex', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{
-              display: 'inline-block',
-              width: 8,
-              height: 8,
-              borderRadius: '50%',
-              background: dataSource === 'CTS' ? '#22c55e' : '#94a3b8',
-              marginRight: 8,
-              flexShrink: 0,
-            }} />
-            <span style={{
-              fontSize: 11,
-              fontWeight: 700,
-              color: dataSource === 'CTS' ? '#86efac' : '#64748b',
-              letterSpacing: 1,
-            }}>
-              {dataSource === 'CTS' ? 'CTS — LIVE SCORE & CLOCK FEED' : 'NOT CONNECTED'}
-            </span>
-          </div>
-
-          {/* The picker: "Driven by: [  ]" */}
-          <div style={{ marginBottom: dataSource === 'CTS' ? 10 : 0 }}>
-            {/* a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control */}
-            <label htmlFor="pp-datasource-picker" style={{
-              display: 'block',
-              fontSize: 10,
-              fontWeight: 600,
-              color: dataSource === 'CTS' ? '#86efac' : '#64748b',
-              marginBottom: 4,
-            }}>
-              Driven by
-            </label>
-            <select
-              id="pp-datasource-picker"
-              value={dataSource}
-              onChange={(e) => setMeta({ dataSource: e.target.value as 'NONE' | 'CTS' | 'POS' | 'CUSTOM' })}
-              style={{
-                width: '100%',
-                padding: '6px 8px',
-                borderRadius: 6,
-                border: '1px solid',
-                borderColor: dataSource === 'CTS' ? '#166534' : '#cbd5e1',
-                background: dataSource === 'CTS' ? '#14532d' : '#ffffff',
-                color: dataSource === 'CTS' ? '#bbf7d0' : '#334155',
-                fontSize: 11,
-                fontWeight: 600,
-                cursor: 'pointer',
-                appearance: 'auto',
-              }}
-            >
-              <option value="NONE">Not connected</option>
-              <option value="CTS">CTS — live score &amp; clock feed</option>
-            </select>
-          </div>
-
-          {/* CTS-active: describe what is auto-mapped */}
-          {dataSource === 'CTS' && (
-            <div style={{
-              fontSize: 10,
-              color: '#86efac',
-              lineHeight: 1.6,
-              borderTop: '1px solid #166534',
-              paddingTop: 8,
-            }}>
-              <div style={{ fontWeight: 700, marginBottom: 4, color: '#4ade80' }}>Auto-mapped defaults:</div>
-              <div>Score elements → home / away score</div>
-              <div>Clock element → game clock</div>
-              <div>Period element → segment (Q1–Q4, etc.)</div>
-              <div>Shot clock → shot clock timer</div>
-              <div>Fouls → team foul count</div>
-              <div style={{ marginTop: 6, color: '#6ee7b7', fontStyle: 'italic' }}>
-                Click any scoreboard element to review or override its mapping.
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
-      )}
-
-      {/* ── Phase 2: Field-mapping — POS "Driven by" picker ──
-          Same operator model as Phase 1 (CTS), pointed at the connected
-          point-of-sale instead. Only shown on templates with a board that
-          GENUINELY reads a live POS feed (POS_LIVE_TYPES). Picking POS
-          auto-flips posSync on every such board (the "standard mapping we
-          think is correct"); the operator overrides per-board below. */}
-      {hasMenuElements && !hasSportElements && (
-      <section className="space-y-2">
-        <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest pl-1">Live data</h3>
-        <div style={{
-          borderRadius: 10,
-          border: '1px solid',
-          borderColor: posConnected ? '#b45309' : '#e2e8f0',
-          background: posConnected ? '#431407' : '#f8fafc',
-          padding: '10px 12px',
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{
-              display: 'inline-block', width: 8, height: 8, borderRadius: '50%',
-              background: posConnected ? '#f59e0b' : '#94a3b8',
-              marginRight: 8, flexShrink: 0,
-            }} />
-            <span style={{
-              fontSize: 11, fontWeight: 700,
-              color: posConnected ? '#fcd34d' : '#64748b',
-              letterSpacing: 1,
-            }}>
-              {posConnected ? 'POS — LIVE MENU & PRICES' : 'NOT CONNECTED'}
-            </span>
-          </div>
-
-          <div style={{ marginBottom: posConnected ? 10 : 0 }}>
-            <label htmlFor={posDrivenId} style={{
-              display: 'block', fontSize: 10, fontWeight: 600,
-              color: posConnected ? '#fcd34d' : '#64748b', marginBottom: 4,
-            }}>
-              Driven by
-            </label>
-            <select
-              id={posDrivenId}
-              value={posConnected ? 'POS' : 'NONE'}
-              onChange={(e) => {
-                const next = e.target.value === 'POS' ? 'POS' : 'NONE';
-                setMeta({ dataSource: next });
-                // Auto-map: flip live sync on every POS-capable menu board so
-                // the boards immediately read the connected POS. NONE → off.
-                // Covers BOTH the native RESTAURANT_* widgets AND the packaged
-                // EXTERNAL_HTML menu boards (Domino's etc.) via isPosCapableZone.
-                const menuIds = zones.filter(isPosCapableZone).map((z) => z.id);
-                if (menuIds.length > 0) {
-                  updateZones(
-                    menuIds,
-                    (z) => ({ defaultConfig: { ...(z.defaultConfig || {}), posSync: next === 'POS' } }),
-                    true,
-                  );
-                }
-              }}
-              style={{
-                width: '100%', padding: '6px 8px', borderRadius: 6,
-                border: '1px solid',
-                borderColor: posConnected ? '#b45309' : '#cbd5e1',
-                background: posConnected ? '#7c2d12' : '#ffffff',
-                color: posConnected ? '#fde68a' : '#334155',
-                fontSize: 11, fontWeight: 600, cursor: 'pointer', appearance: 'auto',
-              }}
-            >
-              <option value="NONE">Not connected</option>
-              <option value="POS">POS — live menu &amp; prices</option>
-            </select>
-          </div>
-
-          {posConnected && (
-            <div style={{
-              fontSize: 10, color: '#fcd34d', lineHeight: 1.6,
-              borderTop: '1px solid #b45309', paddingTop: 8,
-            }}>
-              <div style={{ fontWeight: 700, marginBottom: 4, color: '#fbbf24' }}>Auto-mapped defaults:</div>
-              <div>Menu &amp; drink boards → live items from your POS</div>
-              <div>Item name / price / description / photo → POS fields</div>
-              <div>Prices &amp; sold-out items update automatically</div>
-              <div style={{ marginTop: 6, color: '#fde68a', fontStyle: 'italic' }}>
-                Click any menu board to set its category or override the mapping.
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
-      )}
-
-      {/* ── Phase 3: Field-mapping — "Custom data" (REST/JSON + Google Sheet CSV) ──
-          Same operator model as Phase 1 (CTS) + Phase 2 (POS), pointed at a
-          generic feed the operator pastes a URL for. Indigo to distinguish
-          from CTS (green) + POS (amber). Only shown on templates that contain
-          a widget which can actually render external rows (DATA_CONSUMER_TYPES
-          — TICKER in v1). Picking "Custom data" + a URL flips customSync on
-          every such widget so they immediately read the feed; the operator
-          picks which column each one shows below.
-          The URL never leaves the browser to a third party directly — the
-          widget hook posts it to our SSRF-gated /data-source/fetch proxy. */}
-      {hasDataConsumers && !hasSportElements && !hasMenuElements && (
-      <section className="space-y-2">
-        <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest pl-1">Live data</h3>
-        <div style={{
-          borderRadius: 10,
-          border: '1px solid',
-          borderColor: dataSource === 'CUSTOM' ? '#4338ca' : '#e2e8f0',
-          background: dataSource === 'CUSTOM' ? '#1e1b4b' : '#f8fafc',
-          padding: '10px 12px',
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{
-              display: 'inline-block', width: 8, height: 8, borderRadius: '50%',
-              background: dataSource === 'CUSTOM' ? '#818cf8' : '#94a3b8',
-              marginRight: 8, flexShrink: 0,
-            }} />
-            <span style={{
-              fontSize: 11, fontWeight: 700,
-              color: dataSource === 'CUSTOM' ? '#c7d2fe' : '#64748b',
-              letterSpacing: 1,
-            }}>
-              {dataSource === 'CUSTOM' ? 'CUSTOM DATA — LIVE FEED' : 'NOT CONNECTED'}
-            </span>
-          </div>
-
-          <div style={{ marginBottom: dataSource === 'CUSTOM' ? 10 : 0 }}>
-            <label htmlFor={customDrivenId} style={{
-              display: 'block', fontSize: 10, fontWeight: 600,
-              color: dataSource === 'CUSTOM' ? '#c7d2fe' : '#64748b', marginBottom: 4,
-            }}>
-              Driven by
-            </label>
-            <select
-              id={customDrivenId}
-              value={dataSource === 'CUSTOM' ? 'CUSTOM' : 'NONE'}
-              onChange={(e) => {
-                const next = e.target.value === 'CUSTOM' ? 'CUSTOM' : 'NONE';
-                setMeta({ dataSource: next });
-                // Auto-map: flip live sync on every data-consumer widget so
-                // they immediately read the custom feed, AND stamp the feed
-                // URL + format onto each zone's config. The zone config is
-                // what travels to the PLAYER (template meta does not), so the
-                // widget must be self-contained — same reason POS lives on
-                // the zone (config.posSync), just with a URL too. NONE → off.
-                const ids = zones.filter((z) => DATA_CONSUMER_TYPES.has(z.widgetType)).map((z) => z.id);
-                if (ids.length > 0) {
-                  updateZones(
-                    ids,
-                    (z) => ({ defaultConfig: {
-                      ...(z.defaultConfig || {}),
-                      customSync: next === 'CUSTOM',
-                      ...(next === 'CUSTOM' ? { customUrl: dataUrl, customFormat: dataFormat } : {}),
-                    } }),
-                    true,
-                  );
-                }
-              }}
-              style={{
-                width: '100%', padding: '6px 8px', borderRadius: 6,
-                border: '1px solid',
-                borderColor: dataSource === 'CUSTOM' ? '#4338ca' : '#cbd5e1',
-                background: dataSource === 'CUSTOM' ? '#312e81' : '#ffffff',
-                color: dataSource === 'CUSTOM' ? '#e0e7ff' : '#334155',
-                fontSize: 11, fontWeight: 600, cursor: 'pointer', appearance: 'auto',
-              }}
-            >
-              <option value="NONE">Not connected</option>
-              <option value="CUSTOM">Custom data — REST / Google Sheet</option>
-            </select>
-          </div>
-
-          {dataSource === 'CUSTOM' && (
-            <>
-              <div style={{ marginBottom: 10 }}>
-                <label htmlFor={customUrlId} style={{
-                  display: 'block', fontSize: 10, fontWeight: 600, color: '#c7d2fe', marginBottom: 4,
-                }}>
-                  Feed URL
-                </label>
-                <input
-                  id={customUrlId}
-                  type="url"
-                  value={dataUrl}
-                  placeholder="https://example.com/feed.json"
-                  onChange={(e) => {
-                    const url = e.target.value;
-                    setMeta({ dataUrl: url });
-                    // Keep every consumer zone's stamped URL in sync so the
-                    // player render stays self-contained (see picker above).
-                    const ids = zones.filter((z) => DATA_CONSUMER_TYPES.has(z.widgetType)).map((z) => z.id);
-                    if (ids.length > 0) {
-                      updateZones(
-                        ids,
-                        (z) => ({ defaultConfig: { ...(z.defaultConfig || {}), customUrl: url } }),
-                        false,
-                      );
-                    }
-                  }}
-                  style={{
-                    width: '100%', padding: '6px 8px', boxSizing: 'border-box', borderRadius: 6,
-                    border: '1px solid #4338ca', background: '#312e81', color: '#e0e7ff',
-                    fontSize: 11, fontWeight: 500,
-                  }}
-                />
-                <span style={{ fontSize: 9, color: '#a5b4fc', display: 'block', marginTop: 3 }}>
-                  A public REST/JSON endpoint or a Google Sheet &quot;Publish to web&quot; CSV link.
-                </span>
-              </div>
-
-              <div style={{ marginBottom: 10 }}>
-                <label htmlFor={customFormatId} style={{
-                  display: 'block', fontSize: 10, fontWeight: 600, color: '#c7d2fe', marginBottom: 4,
-                }}>
-                  Format
-                </label>
-                <select
-                  id={customFormatId}
-                  value={dataFormat}
-                  onChange={(e) => {
-                    const fmt = e.target.value === 'csv' ? 'csv' : 'json';
-                    setMeta({ dataFormat: fmt });
-                    const ids = zones.filter((z) => DATA_CONSUMER_TYPES.has(z.widgetType)).map((z) => z.id);
-                    if (ids.length > 0) {
-                      updateZones(
-                        ids,
-                        (z) => ({ defaultConfig: { ...(z.defaultConfig || {}), customFormat: fmt } }),
-                        false,
-                      );
-                    }
-                  }}
-                  style={{
-                    width: '100%', padding: '6px 8px', borderRadius: 6,
-                    border: '1px solid #4338ca', background: '#312e81', color: '#e0e7ff',
-                    fontSize: 11, fontWeight: 600, cursor: 'pointer', appearance: 'auto',
-                  }}
-                >
-                  <option value="json">JSON (REST API)</option>
-                  <option value="csv">CSV (Google Sheet)</option>
-                </select>
-              </div>
-
-              <div style={{
-                fontSize: 10, color: '#c7d2fe', lineHeight: 1.6,
-                borderTop: '1px solid #4338ca', paddingTop: 8,
-              }}>
-                <div style={{ fontWeight: 700, marginBottom: 4, color: '#a5b4fc' }}>Auto-mapped defaults:</div>
-                <div>Ticker &amp; list widgets → rows from your feed</div>
-                <div>First text column shown unless you pick another</div>
-                <div>Refreshes automatically every minute</div>
-                <div style={{ marginTop: 6, color: '#a5b4fc', fontStyle: 'italic' }}>
-                  Click a ticker to choose which column it shows.
-                </div>
-              </div>
-            </>
-          )}
-        </div>
-      </section>
-      )}
+      {/* Live data — a view of the widgets' own settings (TemplateLiveData.tsx). */}
+      <TemplateLiveData />
     </div>
   );
 }
@@ -2552,7 +2121,7 @@ function CtsFieldPicker({
   );
 }
 
-/** The full green "LIVE DATA — CTS FEED" card wrapping a CtsFieldPicker —
+/** The green "reads the bound game" card wrapping a CtsFieldPicker —
  *  used by the standalone SCORE_HOME / GAME_CLOCK / GAME_SEGMENT /
  *  GAME_STAT cases (which aren't sb-* variants). */
 function CtsLiveCard({
@@ -2564,6 +2133,7 @@ function CtsLiveCard({
   cfg: Record<string, any>;
   setField: (patch: Record<string, any>) => void;
 }) {
+  const tLive = useTranslations('builderLiveData');
   return (
     <div style={{
       marginBottom: 12, padding: '10px 12px', borderRadius: 8,
@@ -2575,7 +2145,7 @@ function CtsLiveCard({
           background: '#22c55e', marginRight: 8, flexShrink: 0,
         }} />
         <span style={{ fontSize: 10, fontWeight: 700, color: '#4ade80', letterSpacing: 1 }}>
-          LIVE DATA — CTS FEED
+          {tLive('cardCtsGame')}
         </span>
       </div>
       <CtsFieldPicker variantOrType={variantOrType} cfg={cfg} setField={setField} />
@@ -2607,12 +2177,14 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
     const current = useBuilderStore.getState().zones.find(z => z.id === zone.id)?.defaultConfig || cfg;
     updateZone(zone.id, { defaultConfig: { ...current, ...patch } }, true);
   };
-  // Phase 1 field-mapping: read template-level data source so the SCOREBOARD
-  // isSportEl branch can render the LIVE DATA mapping chip vs the plain
-  // "not connected" note. Atomic selector — won't re-render ContentFields
-  // on unrelated meta changes (name / bg / resolution).
-  const templateDataSource = useBuilderStore((s) => s.meta.dataSource ?? 'NONE');
-  const setTemplateMeta = useBuilderStore((s) => s.setMeta);
+  // Live data is read from the widgets themselves (template-live-data.ts):
+  // a scoreboard element is live when IT reads a game; the POS and Custom
+  // cards follow whether any board / ticker of the template reads one.
+  // Boolean selectors, so unrelated edits do not re-render these fields.
+  const elementReadsGame = !!zoneGameId(zone);
+  const templatePosLive = useBuilderStore((s) => s.zones.some(zoneReadsPos));
+  const templateCustomOn = useBuilderStore((s) => s.zones.some(zoneUsesCustomFeed));
+  const tLive = useTranslations('builderLiveData');
   const tSports = useTranslations('sportsTemplates');
   // Canvas dims for the inline-rewrite "Fit to zone" chip (Slice 1d) — the
   // rewrite endpoint needs the zone's rendered px box to target a length.
@@ -2666,7 +2238,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
   // (config.posSync — exactly what the widget reads) so it never lies.
   if (POS_LIVE_TYPES.has(zone.widgetType)) {
     const posLive = !!cfg.posSync;
-    if (templateDataSource === 'POS') {
+    if (templatePosLive) {
       fields.push(
         <div key="pos-mapping" style={{
           marginBottom: 12, padding: '10px 12px', borderRadius: 8,
@@ -2678,7 +2250,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
               background: posLive ? '#f59e0b' : '#94a3b8', marginRight: 8, flexShrink: 0,
             }} />
             <span style={{ fontSize: 10, fontWeight: 700, color: '#fbbf24', letterSpacing: 1 }}>
-              {posLive ? 'LIVE DATA — POS FEED' : 'POS — THIS BOARD IS STATIC'}
+              {posLive ? tLive('cardPosLive') : tLive('cardPosStatic')}
             </span>
           </div>
           <div style={{
@@ -2718,18 +2290,18 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
           display: 'flex', alignItems: 'center',
         }}>
           <span style={{ flex: 1, fontSize: 10, color: '#64748b' }}>
-            Not connected to your POS — items below are static.
+            {tLive('posNotConnected')}
           </span>
           <button
             type="button"
-            onClick={() => { setTemplateMeta({ dataSource: 'POS' }); setField({ posSync: true }); }}
+            onClick={() => setField({ posSync: true })}
             style={{
               marginLeft: 8, padding: '4px 8px', borderRadius: 5,
               border: '1px solid #f59e0b', background: '#fff7ed', color: '#b45309',
               fontSize: 10, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap',
             }}
           >
-            Connect POS
+            {tLive('connectPos')}
           </button>
         </div>,
       );
@@ -2744,7 +2316,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
   // template-level Custom-data picker.
   if (DATA_CONSUMER_TYPES.has(zone.widgetType)) {
     const customLive = !!cfg.customSync;
-    if (templateDataSource === 'CUSTOM') {
+    if (templateCustomOn) {
       fields.push(
         <div key="custom-mapping" style={{
           marginBottom: 12, padding: '10px 12px', borderRadius: 8,
@@ -2756,7 +2328,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
               background: customLive ? '#818cf8' : '#94a3b8', marginRight: 8, flexShrink: 0,
             }} />
             <span style={{ fontSize: 10, fontWeight: 700, color: '#a5b4fc', letterSpacing: 1 }}>
-              {customLive ? 'LIVE DATA — CUSTOM FEED' : 'CUSTOM — THIS WIDGET IS STATIC'}
+              {customLive ? tLive('cardCustomOn') : tLive('cardCustomStatic')}
             </span>
           </div>
           <div style={{
@@ -2794,18 +2366,18 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
           display: 'flex', alignItems: 'center',
         }}>
           <span style={{ flex: 1, fontSize: 10, color: '#64748b' }}>
-            Not connected to a feed — messages below are static.
+            {tLive('customNotConnected')}
           </span>
           <button
             type="button"
-            onClick={() => { setTemplateMeta({ dataSource: 'CUSTOM' }); setField({ customSync: true }); }}
+            onClick={() => setField({ customSync: true })}
             style={{
               marginLeft: 8, padding: '4px 8px', borderRadius: 5,
               border: '1px solid #6366f1', background: '#eef2ff', color: '#4338ca',
               fontSize: 10, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap',
             }}
           >
-            Connect feed
+            {tLive('connectFeed')}
           </button>
         </div>,
       );
@@ -3839,7 +3411,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
         // which CTS field this element reads + "Reads from feed" side picker
         // (replaces the old bare "Team side" dropdown — same cfg.team key,
         // relabeled so it reads as a mapping, not a mystery control).
-        // When NONE: subtle "static" note + one-click "Connect CTS" button.
+        // When the element reads no game: a "static" note + the game to bind.
         {
           const CTS_VARIANT_MAP: Record<string, string> = {
             'sb-team-name-home': 'Home team name',
@@ -3890,8 +3462,8 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
           const showCtsPicker = ctsFieldEligible(sbVariant);
           const hasTeam = cfg.team !== undefined;
 
-          if (templateDataSource === 'CTS' && showCtsPicker) {
-            // Render the green "LIVE DATA — CTS FEED" mapping card. The
+          if (elementReadsGame && showCtsPicker) {
+            // Render the green "reads the bound game" mapping card. The
             // picker options are the REAL CTS feed fields (cts-fields.ts),
             // not a generic Home/Away side selector — so the dropdown label
             // IS the field coming off the console. (Operator, 2026-05-30.)
@@ -3906,13 +3478,13 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
                     background: '#22c55e', marginRight: 8, flexShrink: 0,
                   }} />
                   <span style={{ fontSize: 10, fontWeight: 700, color: '#4ade80', letterSpacing: 1 }}>
-                    LIVE DATA — CTS FEED
+                    {tLive('cardCtsGame')}
                   </span>
                 </div>
                 <CtsFieldPicker variantOrType={sbVariant} cfg={cfg} setField={setField} />
               </div>,
             );
-          } else if (templateDataSource === 'CTS') {
+          } else if (elementReadsGame) {
             // CTS is on, but THIS element is not something the CTS console
             // transmits (down/distance, fouls, possession, cards, sets,
             // riding time, …). Be honest — it stays operator-set. Don't
@@ -3933,28 +3505,17 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
               fields.push(<SelectField key="team" label="Team side" value={String(cfg.team || 'home')} options={[['home', 'Home'], ['away', 'Away']]} onChange={(v) => setField({ team: v })} />);
             }
           } else {
-            // NONE path — subtle "static value" note + one-click Connect CTS.
+            // Not reading a game — say so, and offer the game to read here
+            // (the same binding the template-level CTS choice writes).
             fields.push(
               <div key="live-data-not-connected" style={{
                 marginBottom: 12, padding: '8px 12px', borderRadius: 8,
                 background: '#f8fafc', border: '1px solid #e2e8f0',
-                display: 'flex', alignItems: 'center',
               }}>
-                <span style={{ flex: 1, fontSize: 10, color: '#64748b' }}>
-                  Not connected to a live feed — value below is static.
+                <span style={{ display: 'block', fontSize: 10, color: '#64748b', marginBottom: 8 }}>
+                  {tLive('ctsElementNotConnected')}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setTemplateMeta({ dataSource: 'CTS' })}
-                  style={{
-                    marginLeft: 8, padding: '4px 8px', borderRadius: 5,
-                    border: '1px solid #22c55e', background: '#f0fdf4',
-                    color: '#15803d', fontSize: 10, fontWeight: 700,
-                    cursor: 'pointer', whiteSpace: 'nowrap',
-                  }}
-                >
-                  Connect CTS
-                </button>
+                <GameBindField value={cfg.gameId || ''} onChange={(v) => setField({ gameId: v || undefined })} />
               </div>,
             );
             // NONE path: bare "Team side" picker for the static fallback —
@@ -3979,7 +3540,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
         if (cfg.placeholder !== undefined) {
           fields.push(<TextField key="placeholder" label="Sample / fallback text" value={cfg.placeholder || ''} placeholder="—" onChange={(v) => setField({ placeholder: v })} />);
         }
-        if (cfg.statKey !== undefined && templateDataSource !== 'CTS') {
+        if (cfg.statKey !== undefined && !elementReadsGame) {
           fields.push(<TextField key="statKey" label="Stat key (advanced)" value={cfg.statKey || ''} placeholder="down" onChange={(v) => setField({ statKey: v })} />);
         }
         if (sbVariant === 'sb-sponsor') {
@@ -6034,7 +5595,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
     case 'SCORE_HOME':
     case 'SCORE_AWAY': {
       const team = zone.widgetType === 'SCORE_HOME' ? 'home' : 'away';
-      if (templateDataSource === 'CTS') fields.push(<CtsLiveCard key="cts" variantOrType={zone.widgetType} cfg={cfg} setField={setField} />);
+      if (elementReadsGame) fields.push(<CtsLiveCard key="cts" variantOrType={zone.widgetType} cfg={cfg} setField={setField} />);
       fields.push(<TextField key="placeholder" label={`Sample / fallback ${team} score`} value={cfg.placeholder || ''} placeholder="24" onChange={(v) => setField({ placeholder: v })} />);
       fields.push(<ColorField key="color" label="Text color" value={cfg.color || '#ffffff'} onChange={(v) => setField({ color: v })} />);
       fields.push(<ColorField key="accentColor" label="Accent color (glow / underline)" value={cfg.accentColor || ''} onChange={(v) => setField({ accentColor: v })} allowTransparent />);
@@ -6045,7 +5606,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       break;
     }
     case 'GAME_CLOCK': {
-      if (templateDataSource === 'CTS') fields.push(<CtsLiveCard key="cts" variantOrType={zone.widgetType} cfg={cfg} setField={setField} />);
+      if (elementReadsGame) fields.push(<CtsLiveCard key="cts" variantOrType={zone.widgetType} cfg={cfg} setField={setField} />);
       fields.push(<TextField key="placeholder" label="Sample / fallback clock (no live game)" value={cfg.placeholder || ''} placeholder="07:42" onChange={(v) => setField({ placeholder: v })} />);
       fields.push(<ColorField key="color" label="Text color" value={cfg.color || '#ffffff'} onChange={(v) => setField({ color: v })} />);
       fields.push(<ColorField key="accentColor" label="Accent color (low-time flash)" value={cfg.accentColor || ''} onChange={(v) => setField({ accentColor: v })} allowTransparent />);
@@ -6056,7 +5617,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       break;
     }
     case 'GAME_SEGMENT': {
-      if (templateDataSource === 'CTS') fields.push(<CtsLiveCard key="cts" variantOrType={zone.widgetType} cfg={cfg} setField={setField} />);
+      if (elementReadsGame) fields.push(<CtsLiveCard key="cts" variantOrType={zone.widgetType} cfg={cfg} setField={setField} />);
       fields.push(<TextField key="placeholder" label="Sample / fallback period" value={cfg.placeholder || ''} placeholder="Q3" onChange={(v) => setField({ placeholder: v })} />);
       fields.push(<TextField key="label" label="Label prefix (optional)" value={cfg.label || ''} placeholder="Period" onChange={(v) => setField({ label: v })} />);
       fields.push(<ColorField key="color" label="Text color" value={cfg.color || '#ffffff'} onChange={(v) => setField({ color: v })} />);
@@ -6070,7 +5631,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
     case 'GAME_STAT': {
       fields.push(<TextField key="label" label="Label" value={cfg.label || ''} placeholder="Down" onChange={(v) => setField({ label: v })} />);
       fields.push(<TextField key="placeholder" label="Sample / fallback value" value={cfg.placeholder || ''} placeholder="2" onChange={(v) => setField({ placeholder: v })} />);
-      if (templateDataSource === 'CTS') {
+      if (elementReadsGame) {
         // CTS on → bind to a REAL CTS feed field via the catalog picker
         // (cfg.ctsField). The old free-list of sport keys (sets/serve/
         // fouls/…) named values CTS doesn't transmit — gone for the live

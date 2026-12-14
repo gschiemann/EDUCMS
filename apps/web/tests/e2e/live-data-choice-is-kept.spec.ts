@@ -96,6 +96,7 @@ async function mockBuilderApi(page: Page, api: FakeApi) {
     if (endpoint === '/auth/csrf') return json(route, { token: 'e2e-csrf' });
     if (endpoint === '/tenants' || endpoint === '/tenants/accessible') return json(route, [{ id: SCHOOL_ID, name: 'E2E School', slug: SCHOOL_ID, vertical: 'K12' }]);
     if (endpoint === '/branding/me') return json(route, {});
+    if (endpoint === '/sports/games') return json(route, [{ id: GAME, homeTeam: 'Eagles', awayTeam: 'Hawks', status: 'SCHEDULED', createdAt: '2026-12-14T08:00:00.000Z' }]);
     if (endpoint === '/templates' && req.method() === 'POST') return json(route, api.create(req.postDataJSON()), 201);
     if (endpoint === '/templates') return json(route, [...api.rows.keys()].map((id) => api.row(id)));
     const m = /^\/templates\/([^/]+)(?:\/(document|zones|scenes|versions))?$/.exec(endpoint);
@@ -120,10 +121,12 @@ async function openBuilder(page: Page, id: string) {
 
 /** Properties → the template's own settings (nothing selected). */
 async function templateProperties(page: Page) {
-  const box = (await page.locator('[data-template-canvas]').boundingBox())!;
-  await page.mouse.click(box.x + box.width * 0.02, box.y + box.height * 0.02);
-  await page.keyboard.press('Escape');
+  // Escape from the editor's own document clears the selection. (A press on
+  // the canvas would land in a full-canvas board's frame, and in WebKit the
+  // key would then go to the frame.)
   await page.getByRole('tab', { name: /^properties$/i }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-zone-id][aria-pressed="true"]')).toHaveCount(0);
   const section = page.locator('section', { has: page.getByRole('heading', { name: /^live data$/i }) });
   await expect(section).toBeVisible({ timeout: 15_000 });
   return section;
@@ -220,10 +223,34 @@ test.describe('builder — the live-data choice is kept and reads the widgets', 
     // No zone names a game, so a screen shows no live score: "live" would be untrue.
     const before = await statusLine(section);
     expect(before).not.toMatch(/live/i);
-    await save(page, api);
+    // Choosing CTS without a game changes no widget, so there is nothing to save.
+    await expect(page.getByRole('button', { name: /^save$/i })).toBeDisabled();
+    expect(api.saves).toHaveLength(0);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await openBuilderReady(page);
     expect(await statusLine(await templateProperties(page))).toBe(before);
+  });
+
+  test('CTS with a game: every scoreboard element reads it, saved, and a reload shows it; Not connected unbinds them', async ({ page }) => {
+    const CLOCK: Zone = { name: 'Clock', widgetType: 'GAME_CLOCK', x: 30, y: 65, width: 40, height: 20, defaultConfig: {} };
+    const api = new FakeApi();
+    api.add('e2e-live-score', [SCORE, CLOCK]);
+    await mockBuilderApi(page, api);
+    await openBuilder(page, 'e2e-live-score');
+    let section = await templateProperties(page);
+    await picker(section).selectOption('CTS');
+    await section.getByLabel(/^game$/i).selectOption(GAME);
+    await expect.poll(() => statusLine(section)).toBe('CTS — READS EAGLES VS HAWKS');
+    await save(page, api);
+    expect(api.rows.get('e2e-live-score')!.zones.map((z) => z.defaultConfig.gameId)).toEqual([GAME, GAME]);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await openBuilderReady(page);
+    section = await templateProperties(page);
+    await expect(picker(section)).toHaveValue('CTS');
+    await expect(section.getByLabel(/^game$/i)).toHaveValue(GAME);
+    await picker(section).selectOption('NONE');
+    await save(page, api);
+    expect(api.rows.get('e2e-live-score')!.zones.map((z) => z.defaultConfig.gameId)).toEqual([undefined, undefined]);
   });
 
   test('a scoreboard bound to a game opens showing CTS as its source', async ({ page }) => {
