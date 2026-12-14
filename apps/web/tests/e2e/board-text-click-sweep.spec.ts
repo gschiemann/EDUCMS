@@ -73,24 +73,34 @@ function sample(all: string[]): string[] {
 const ALL = discoverBoards();
 const BOARDS = sample(ALL);
 
-type Click = { key: string; expected: string; reported: string | null; obscured: boolean };
+type Click = { key: string; expected: string; reported: string | null; obscured: boolean; judgedBy?: 'target' | 'point' };
 
 async function sweepBoard(page: Page, board: string, baseURL: string): Promise<Click[]> {
   // Judge each click by the element the browser ACTUALLY dispatched it to,
-  // read by a capture listener on the board's window. It is installed as an
-  // init script so it is the FIRST listener in the board frame — before any
-  // board or shim listener that might stop the event. A point measured
+  // read by a capture listener on the board's window. A point measured
   // beforehand can go stale: kiosks re-lay out under the pointer and boards
   // animate — WebKit then targets the click at the common ancestor of the press
-  // and the release. When the real target is no longer inside the field, the
-  // press is re-measured and repeated; a field that never holds still is
-  // recorded as obscured rather than asserted on a click that did not land on it.
-  await page.addInitScript(() => {
-    if (window === window.top) return;
+  // and the release — and a real mouse press lands on whole pixels, so on the
+  // line between a field and a field nested in it the measured point and the
+  // press can name different elements. When the real target is no longer
+  // inside the field, the press is re-measured and repeated; a field that
+  // never holds still is recorded as obscured rather than asserted on a click
+  // that did not land on it.
+  //
+  // The recorder is installed twice. As an init script it is the first
+  // listener in the board frame. WebKit does not run init scripts in a
+  // sandboxed frame (2026-12-14: `__sweepLast` was undefined there, every
+  // click was judged by the stale point, and each one waited a second for a
+  // recorder that was not there), so it is installed again in the loaded
+  // frame; a capture listener on `window` still runs before any listener on
+  // the document or an element, whenever it was added.
+  const installRecorder = () => {
+    const w = window as unknown as { __sweepId: string; __sweepLast: { inside: boolean; expected: string } | null; __sweepRecorder?: boolean };
+    if (window === window.top || w.__sweepRecorder) return;
+    w.__sweepRecorder = true;
     const SEL = '[data-field],[data-mediafield],[data-imgslot],[data-img],[data-slot],[data-action],[data-videoslot],[data-posterslot]';
     const keyOf = (t: Element) => t.getAttribute('data-action') || t.getAttribute('data-mediafield') || t.getAttribute('data-field') ||
       t.getAttribute('data-imgslot') || t.getAttribute('data-slot') || t.getAttribute('data-img') || '';
-    const w = window as unknown as { __sweepId: string; __sweepLast: { inside: boolean; expected: string } | null };
     w.__sweepLast = null;
     window.addEventListener('click', (ev) => {
       const field = document.querySelector(`[data-text-sweep="${w.__sweepId}"]`);
@@ -99,7 +109,8 @@ async function sweepBoard(page: Page, board: string, baseURL: string): Promise<C
       const inner = inside ? t!.closest(SEL) : null;
       w.__sweepLast = { inside, expected: inner ? keyOf(inner) : '' };
     }, true);
-  });
+  };
+  await page.addInitScript(installRecorder);
   // The parent page is served from the board's own origin, as the builder is.
   // The web server sends every board with `X-Frame-Options: SAMEORIGIN` and
   // `frame-ancestors 'self'`, so an about:blank parent (page.setContent) gets a
@@ -117,6 +128,11 @@ async function sweepBoard(page: Page, board: string, baseURL: string): Promise<C
   const handle = await page.waitForSelector('iframe');
   const frame = (await handle.contentFrame())!;
   await frame.waitForLoadState('load');
+  await frame.evaluate(installRecorder);
+  expect(
+    await frame.evaluate(() => (window as unknown as { __sweepRecorder?: boolean }).__sweepRecorder === true),
+    `${board}: the click recorder is not installed in the board frame — every click would be judged by a point measured before the press`,
+  ).toBe(true);
   const arm = () => page.evaluate(() => document.querySelector('iframe')!.contentWindow!.postMessage({ type: 'educms-edit-mode', on: true }, '*'));
   await arm();
   // Every shim marks an armed hot zone with a pointer cursor; wait for that
@@ -180,7 +196,7 @@ async function sweepBoard(page: Page, board: string, baseURL: string): Promise<C
         reported = await page.evaluate((n) => (window as unknown as { __clicks: string[] }).__clicks.slice(n).pop() ?? null, before);
         if (reported === null) await page.waitForTimeout(25);
       }
-      click = { key: probe.key, expected, reported, obscured: false };
+      click = { key: probe.key, expected, reported, obscured: false, judgedBy: landed ? 'target' : 'point' };
       break;
     }
     if (click) clicks.push(click);
@@ -216,6 +232,13 @@ test.describe('a click on a board text field targets that field', () => {
       // with no fields, and an unconditional zero would pass every test above.
       expect(clicks.length, `${board}: no text field was found to click — did the board load in the frame?`).toBeGreaterThan(0);
       expect(asserted.length, `${board}: every text field was obscured`).toBeGreaterThan(0);
+      // The recorder is in the frame, so a click it never saw did not reach the
+      // board at all. Judging those by the measured point is what hid a broken
+      // recorder in WebKit; name them instead.
+      expect(
+        asserted.filter((c) => c.judgedBy === 'point').map((c) => c.key),
+        `${board}: these clicks never reached the board's window and were judged by a point measured before the press`,
+      ).toEqual([]);
     });
   }
 
