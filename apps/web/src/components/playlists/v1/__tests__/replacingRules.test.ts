@@ -201,6 +201,61 @@ describe('sendReplacingRules — the server has the last word, and nothing is se
     expect(out.failed.map((f) => f.target)).toEqual(['b']);
   });
 
+  it('a screen another change is holding (503) comes back as failed, sent once, with the server\'s words', async () => {
+    const busy = Object.assign(new Error('Another change to these screens is being saved. Try again in a moment.'), {
+      status: 503, code: 'SCHEDULE_TARGET_BUSY', body: { code: 'SCHEDULE_TARGET_BUSY' },
+    });
+    const create = jest.fn(async (body: Record<string, unknown>) => {
+      if (body.screenId === 'b') throw busy;
+      return { id: `new-${body.screenId}` };
+    });
+    const askAgain = jest.fn(async () => true);
+    const { sendReplacingRules } = await import('../replacingRules');
+    const out = await sendReplacingRules({
+      targets: ['a', 'b'], confirmed: [], create, askAgain,
+      bodyFor: (t, c) => ({ screenId: t, confirmedDisplacedScheduleIds: c }),
+    });
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(askAgain).not.toHaveBeenCalled();
+    expect(out.added.map((a) => a.target)).toEqual(['a']);
+    expect(out.failed).toEqual([{ target: 'b', error: busy }]);
+  });
+
+  it('never has more than SEND_AT_ONCE requests in flight, sends every target once, and keeps each result with its target', async () => {
+    const { sendReplacingRules, SEND_AT_ONCE } = await import('../replacingRules');
+    const targets = Array.from({ length: 40 }, (_, i) => `s${i}`);
+    let inFlight = 0;
+    let peak = 0;
+    const release: Array<() => void> = [];
+    const create = jest.fn(async (body: Record<string, unknown>) => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      // Held until the test lets it go: a limit that only "usually" holds
+      // would pass a test that lets every request finish at once.
+      await new Promise<void>((r) => release.push(r));
+      inFlight--;
+      if (body.screenId === 's7') throw new Error('refused');
+      return { id: `new-${body.screenId}` };
+    });
+    const done = sendReplacingRules({
+      targets, confirmed: [], create, askAgain: async () => true,
+      bodyFor: (t, c) => ({ screenId: t, confirmedDisplacedScheduleIds: c }),
+    });
+    for (let sent = 0; sent < targets.length; ) {
+      await new Promise((r) => setTimeout(r, 0));
+      expect(inFlight).toBeLessThanOrEqual(SEND_AT_ONCE);
+      const batch = release.splice(0);
+      sent += batch.length;
+      batch.forEach((r) => r());
+    }
+    const out = await done;
+    expect(peak).toBe(SEND_AT_ONCE);
+    expect(create).toHaveBeenCalledTimes(40);
+    expect(out.added.map((a) => a.target)).toEqual(targets.filter((t) => t !== 's7'));
+    expect(out.added.every((a) => (a.result as { id: string }).id === `new-${a.target}`)).toBe(true);
+    expect(out.failed.map((f) => f.target)).toEqual(['s7']);
+  });
+
   it('a server that keeps refusing stops after three sends and gives up with a failure', async () => {
     const create = jest.fn(async () => { throw refusal([{ id: `x${Math.random()}`, playlistId: 'p' }]); });
     const { sendReplacingRules } = await import('../replacingRules');

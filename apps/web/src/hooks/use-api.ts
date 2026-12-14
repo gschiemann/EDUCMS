@@ -1443,6 +1443,9 @@ export function useSchedules(opts?: { enabled?: boolean }) {
   });
 }
 
+/** The body of a schedule create, exactly as `useCreateSchedule` sends it. */
+export type ScheduleCreateBody = Parameters<ReturnType<typeof useCreateSchedule>['mutateAsync']>[0];
+
 export function useCreateSchedule() {
   const qc = useQueryClient();
   const tCopy = useTranslations('playbackCopy');

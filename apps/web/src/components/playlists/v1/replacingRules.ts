@@ -281,12 +281,45 @@ export interface SendOutcome<T> {
  *
  * At most `maxRounds` sends per target (the first, plus one per new list), so
  * a server that keeps finding something new cannot loop forever.
+ *
+ * At most `SEND_AT_ONCE` requests are in flight at a time. Each create is one
+ * database transaction on the server, and the API has a small connection pool:
+ * a whole building picked screen by screen, sent all at once, made the last
+ * requests wait for a connection until some gave up.
+ *
+ * `B` is the request body. Callers name it (`ScheduleCreateBody`), so a body
+ * the API would refuse — a `mode` it does not know — is a type error here and
+ * never a 400 in front of the operator. No caller casts the body.
  */
-export async function sendReplacingRules<T>(opts: {
+export const SEND_AT_ONCE = 6;
+
+/** `Promise.allSettled` over `items`, with at most `limit` running at a time; results in input order. */
+export async function settleLimited<I, R>(
+  items: I[],
+  limit: number,
+  run: (item: I) => Promise<R>,
+): Promise<Array<PromiseSettledResult<R>>> {
+  const results: Array<PromiseSettledResult<R>> = new Array(items.length);
+  let nextIndex = 0;
+  const worker = async () => {
+    while (nextIndex < items.length) {
+      const i = nextIndex++;
+      try {
+        results[i] = { status: 'fulfilled', value: await run(items[i]) };
+      } catch (reason) {
+        results[i] = { status: 'rejected', reason };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
+  return results;
+}
+
+export async function sendReplacingRules<T, B = Record<string, unknown>>(opts: {
   targets: T[];
   confirmed: string[];
-  bodyFor: (target: T, confirmed: string[]) => Record<string, unknown>;
-  create: (body: Record<string, unknown>) => Promise<unknown>;
+  bodyFor: (target: T, confirmed: string[]) => B;
+  create: (body: B) => Promise<unknown>;
   askAgain: (displaced: DisplacedRule[]) => Promise<boolean>;
   /** Called before each round with the targets about to be sent. */
   onSending?: (targets: T[]) => void;
@@ -300,7 +333,8 @@ export async function sendReplacingRules<T>(opts: {
   const maxRounds = opts.maxRounds ?? 3;
   for (let round = 0; round < maxRounds && queue.length > 0; round++) {
     opts.onSending?.(queue);
-    const settled = await Promise.allSettled(queue.map((t) => opts.create(opts.bodyFor(t, confirmed))));
+    const roundConfirmed = confirmed;
+    const settled = await settleLimited(queue, SEND_AT_ONCE, (t) => opts.create(opts.bodyFor(t, roundConfirmed)));
     const refused: Array<{ target: T; displaced: DisplacedRule[] }> = [];
     settled.forEach((r, i) => {
       const target = queue[i];

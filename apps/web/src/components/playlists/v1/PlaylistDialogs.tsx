@@ -30,7 +30,7 @@ import { createPortal } from 'react-dom';
 import { Check, Loader2, X } from 'lucide-react';
 import { Step3Screens, Step4Publish } from '@/components/playlists/PlaylistCreateWizard';
 import { publicationOptimizationNotice } from '@/components/playlists/publish-media-notice';
-import { useCreateSchedule, useUpdateSchedule, useSetScreenFaceMode } from '@/hooks/use-api';
+import { useCreateSchedule, useUpdateSchedule, useSetScreenFaceMode, type ScheduleCreateBody } from '@/hooks/use-api';
 import { askScreenConflicts } from './conflictPrompt';
 import { askAgain as askAgainFromServer, confirmReplacement, type ReplacementLists } from './confirmReplacement';
 import { addScreensReturnPath, pairThenReturnHref } from '@/lib/pair-return';
@@ -461,10 +461,10 @@ function AddScreensBody({
     const fields = windowRequestFields(window_);
     setPhase('sending');
     announce('');
-    const outcome = await sendReplacingRules<PlannedTarget>({
+    const outcome = await sendReplacingRules<PlannedTarget, ScheduleCreateBody>({
       targets: batch,
       confirmed,
-      create: (body) => createSchedule.mutateAsync(body as never),
+      create: (body) => createSchedule.mutateAsync(body),
       bodyFor: (tg, ids) => ({
         playlistId,
         ...fields,
@@ -935,10 +935,10 @@ export function ScheduleDialog({
           return;
         }
         if (answer.state === 'cancelled') return;
-        const outcome = await sendReplacingRules({
+        const outcome = await sendReplacingRules<(typeof targets)[number], ScheduleCreateBody>({
           targets,
           confirmed: answer.confirmed,
-          create: (body) => createSchedule.mutateAsync(body as never),
+          create: (body) => createSchedule.mutateAsync(body),
           bodyFor: (target, ids) => ({
             ...base,
             ...target,

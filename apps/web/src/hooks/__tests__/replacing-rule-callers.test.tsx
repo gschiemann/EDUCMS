@@ -138,6 +138,35 @@ describe('every caller that creates a schedule', () => {
     expect(raw).toEqual([]);
   });
 
+  it('never casts a schedule body past its type', () => {
+    // An Editor's "send for review" once sent `mode: 'ADD'` behind `as any`;
+    // the API has never known that value and refused every such request.
+    // The body type is checked by the compiler only where nothing casts it.
+    const argumentOf = (text: string, from: number): string => {
+      let depth = 0;
+      for (let i = from; i < text.length; i++) {
+        if (text[i] === '(') depth++;
+        else if (text[i] === ')' && --depth === 0) return text.slice(from, i + 1);
+      }
+      return text.slice(from);
+    };
+    const casts: Array<{ file: string; call: string }> = [];
+    let calls = 0;
+    for (const f of files) {
+      const text = fs.readFileSync(f, 'utf8');
+      if (!/\buseCreateSchedule\s*\(/.test(text) || rel(f) === 'hooks/use-api.ts') continue;
+      const marker = 'createSchedule.mutateAsync';
+      for (let at = text.indexOf(marker); at !== -1; at = text.indexOf(marker, at + 1)) {
+        calls++;
+        const call = argumentOf(text, at + marker.length);
+        if (/\bas\s+(any|never|unknown)\b/.test(call)) casts.push({ file: rel(f), call: call.slice(0, 80) });
+      }
+    }
+    // A negative control: the scan must have found the calls it judges.
+    expect(calls).toBeGreaterThanOrEqual(5);
+    expect(casts).toEqual([]);
+  });
+
   it('the listed files still exist (a stale entry hides a moved caller)', () => {
     for (const c of Object.keys(CALLERS)) expect({ c, exists: fs.existsSync(path.join(SRC, c)) }).toEqual({ c, exists: true });
   });

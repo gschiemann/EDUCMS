@@ -107,6 +107,7 @@ import {
   useCreatePlaylist,
   useReorderPlaylistItems,
   useCreateSchedule,
+  type ScheduleCreateBody,
   useCreateSubmission,
   useSetPlaylistSync,
   useSetScreenFaceMode,
@@ -1455,10 +1456,10 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
         // Each rule carries the ids the operator agreed to; a rule the server
         // finds would switch off something else is put back to them with the
         // server's own list, and is not sent unless they agree.
-        const outcome = await sendReplacingRules({
+        const outcome = await sendReplacingRules<(typeof schedules)[number], ScheduleCreateBody>({
           targets: schedules,
           confirmed: confirmedDisplaced,
-          create: (body) => createSchedule.mutateAsync(body as never),
+          create: (body) => createSchedule.mutateAsync(body),
           bodyFor: (rule, ids) => ({ ...rule, confirmedDisplacedScheduleIds: ids }),
           askAgain: async (displaced) => (await ask(
             describeScreenConflicts(

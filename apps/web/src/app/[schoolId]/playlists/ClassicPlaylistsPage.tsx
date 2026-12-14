@@ -28,7 +28,7 @@ import { restrictToVerticalAxis } from '@dnd-kit/modifiers';
 
 import {
   usePlaylists, useCreatePlaylist, useDeletePlaylist, useAssets,
-  useReorderPlaylistItems, useScreenGroups, useCreateSchedule,
+  useReorderPlaylistItems, useScreenGroups, useCreateSchedule, type ScheduleCreateBody,
   useSchedules, useDeleteSchedule, useToggleSchedule, useUpdateSchedule, useScreens,
   useTemplates, useAssetFolders, useSetPlaylistActive,
   useUsers, useCreateSubmission, useFleet,
@@ -1173,7 +1173,7 @@ export default function ClassicPlaylistsPage({
       // schedule was attached when it wasn't.
       const draftScheduleIds: string[] = [];
       if (selectedId && submitTargets.length > 0) {
-        const draftScheduleParamsFor = (target: string) => {
+        const draftScheduleParamsFor = (target: string): ScheduleCreateBody => {
           const isGroup = target.startsWith('group-');
           const targetId = target.replace(/^(group-|screen-)/, '');
           return {
@@ -1185,7 +1185,11 @@ export default function ClassicPlaylistsPage({
             timeStart: submitSchedMode === 'scheduled' ? submitSchedTimeStart : undefined,
             timeEnd: submitSchedMode === 'scheduled' ? submitSchedTimeEnd : undefined,
             priority: 0,
-            mode: 'ADD' as const,
+            // 'replace' is what the API accepts and what an approval acts on:
+            // approving the draft stands down what plays there, as a direct
+            // publish does. This line said 'ADD', a value the API has never
+            // known, so an Editor who picked screens here was refused (400).
+            mode: 'replace',
             // CRITICAL: draft state. Backend's submissions.approve handler
             // (apps/api/src/submissions/submissions.controller.ts:271-273)
             // flips this to true on approval. CONTRIBUTOR can't accidentally
@@ -1194,7 +1198,7 @@ export default function ClassicPlaylistsPage({
           };
         };
         const results = await Promise.all(
-          submitTargets.map((t) => createSchedule.mutateAsync(draftScheduleParamsFor(t) as any)),
+          submitTargets.map((t) => createSchedule.mutateAsync(draftScheduleParamsFor(t))),
         );
         for (const r of results) {
           const id = (r as any)?.id;
@@ -2001,10 +2005,10 @@ export default function ClassicPlaylistsPage({
         // Each target its own result. A rule the server finds would switch
         // off something the operator was not shown comes back as a 409 and
         // is put to them with the server's list; nothing is resent otherwise.
-        const outcome = await sendReplacingRules({
+        const outcome = await sendReplacingRules<string, ScheduleCreateBody>({
           targets,
           confirmed: confirmedDisplaced ?? [],
-          create: (body) => createSchedule.mutateAsync(body as never),
+          create: (body) => createSchedule.mutateAsync(body),
           bodyFor: (target, ids) => ({
             ...scheduleParamsFor(target),
             ...(confirmedDisplaced ? { confirmedDisplacedScheduleIds: ids } : {}),
@@ -2727,7 +2731,7 @@ export default function ClassicPlaylistsPage({
                                       const answer = await confirmReplacement({
                                         lists: replacementLists,
                                         targets: [rule.screenGroupId ? { screenGroupId: rule.screenGroupId } : { screenId: rule.screenId ?? undefined }],
-                                        window: payload as never,
+                                        window: payload,
                                         excludePlaylistId: rule.playlistId,
                                         playlistName: selectedPlaylist?.name || t('playlistDialogs.thisPlaylist'),
                                         t: conflictT,
@@ -2739,7 +2743,7 @@ export default function ClassicPlaylistsPage({
                                         ...payload,
                                         ...(answer.replaceAlwaysOn ? { replaceAlwaysOn: true } : {}),
                                         confirmedDisplacedScheduleIds: answer.confirmed,
-                                      } as any);
+                                      });
                                     }
                                   } catch (err: any) {
                                     await appAlert({
