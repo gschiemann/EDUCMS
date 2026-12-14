@@ -80,13 +80,15 @@ Unit — `apps/web/src/components/template-builder/__tests__/starter-unsaved-wor
 - On `master` code: **7 failed, 2 passed** of the first 9 — no draft written,
   no leave prompt, Back did not ask, no offer after reopening, no prompt after
   a failed copy, no prompt in Preview (a custom template and a starter).
-- On this branch: **16 passed** — the 9, plus, for a starter AND for a
+- On this branch: **18 passed** — the 9, plus, for a starter AND for a
   tenant's own template: user A's work on a shared browser is not offered,
   listed or counted for user B, survives B's prune, and is offered to A again;
   the same person in another tenant is not offered a starter's work; B's
   drafts do not push A's passed-over draft out of the count; a draft from
   before owners stays visible; a tenant's own template keeps its old key;
-  Discard on a starter asks and writes nothing to it.
+  Discard on a starter asks and writes nothing to it; "Kept on this device"
+  opens from the starter notice with a passed-over copy and no offers (and
+  there is no link with nothing kept).
 - Each sharing rule is shown to bite by removing it: no owner check (the
   `master` behaviour for a tenant's own template) → the tenant's-own case
   fails; prune counted per design only → the count case fails. Removing the
@@ -124,7 +126,7 @@ request answers 503 because the test says so; no delays):
 | `BuilderShell` backup-failed notice | "could not keep a copy" | **changed**: shown; its Save is "Save to my templates" (not separately tested) |
 | `BuilderShell` Ctrl+S | in-place Save | still `handleCustomize` — right |
 | `BuilderShell` `useTemplateVersions` / usage summary | version history, "used on N screens" | unchanged — a starter has no versions or screens of the operator's; right |
-| `BuilderShell` History panel's "Kept on this device" button | — | unchanged: the History button is hidden for a starter, so this list is not reachable for one. Kept copies of a starter still appear on the recovery bar. Named for the owner below |
+| `BuilderShell` History panel's "Kept on this device" button | — | the History button stays hidden for a starter (it has no versions of the operator's); **changed**: the starter notice now carries "Kept on this device (N)" whenever the device keeps anything for that starter and person, so a passed-over or replaced starter copy is always reachable (invariant 8). Reuses the `historyKept` string; the list itself takes focus and closes on Escape as before. Test: "a starter with one passed-over copy and no offers: the list opens from the starter notice and shows it" — fails on `5be366e`, passes now |
 | `BuilderShell` starter banner | — | unchanged — right |
 | `BuilderToolbar` (`isSystem`) | Save, Save as copy, History, Put on screen; shows "Save to my templates" | unchanged — right; "Save to my templates" is `handleCustomize`, the same path as Ctrl+S (covered by the "Try again" tests) |
 | `BrandKitPanel` (`isSystem`) | brand scrape, logo placing (with a note) | unchanged — it refuses those edits on a starter; not a protection issue |
@@ -269,9 +271,11 @@ The browser runs used `playwright.sandbox.config.ts` against `next dev` on
    browser** (owner recorded in the draft, keys unchanged). Drafts written
    before this change name no owner and stay visible to anyone who opens the
    design, as before; they go when answered.
-5. **"Kept on this device" is not reachable for a starter** (it sits in the
-   History panel, which a starter does not show). Kept copies of a starter
-   still appear on the recovery bar.
+5. **A starter's notice shows "Kept on this device (N)"** whenever this
+   device keeps something for that starter and the person signed in — the
+   History panel, where the list lives for other designs, does not exist for
+   a starter. N counts this session's own draft too, so it appears after the
+   first edit.
 6. **Ctrl+S inside a board's frame opens the browser's "Save page as".**
    Forwarding it is a board-shim change.
 7. **Brand colours:** the darker indigo comes from `--color-indigo-700`. A

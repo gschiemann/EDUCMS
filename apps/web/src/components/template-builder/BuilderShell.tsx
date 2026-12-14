@@ -2661,6 +2661,20 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
             This is a <strong>starter template</strong>. Edit anything you like — then click{' '}
             <strong>Save to my templates</strong> in the top bar to keep your changes as your own editable copy.
           </p>
+          {/* A starter has no History panel, where "Kept on this device" lives
+              for other designs: everything this device keeps for the starter
+              (its maker's drafts, passed over or kept before a restore) is
+              reachable here whenever there is any (invariant 8). */}
+          {keptCount > 0 && (
+            <button
+              type="button"
+              data-testid="starter-kept-on-device"
+              onClick={() => setKeptListOpen(true)}
+              className="shrink-0 text-[11px] font-bold text-amber-900 underline hover:text-amber-950 rounded focus:outline-none focus:ring-2 focus:ring-amber-400"
+            >
+              {tRecovery('historyKept', { count: keptCount })}
+            </button>
+          )}
         </div>
       )}
 

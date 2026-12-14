@@ -345,3 +345,37 @@ describe('Discard on a starter puts the starter back as published, only when ask
     expect(writesTo(STARTER_ID)).toEqual([]);
   });
 });
+
+describe('"Kept on this device" is reachable for a starter', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { useAppStore } = require('@/lib/store') as typeof import('@/lib/store');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const sessions = require('../draft-sessions') as typeof import('../draft-sessions');
+  beforeEach(() => act(() => {
+    useAppStore.setState({ user: { id: 'user-a', email: 'a@example.test', role: 'SCHOOL_ADMIN', tenantId: 's1' } as never });
+  }));
+  afterEach(() => act(() => { useAppStore.setState({ user: null } as never); }));
+
+  it('a starter with one passed-over copy and no offers: the list opens from the starter notice and shows it', () => {
+    const id = sessions.draftsIdFor(STARTER_ID, { isSystem: true, tenantId: 's1', userId: 'user-a' });
+    const now = Date.now();
+    window.localStorage.setItem(`educms_builder_draft_${id}::s-earlier`, JSON.stringify({
+      templateId: id, owner: sessions.draftOwner('s1', 'user-a'), sessionId: 's-earlier', kind: 'autosave',
+      savedAt: now - 60_000, passedOverAt: now - 30_000, baseUpdatedAt: T0,
+      zones: [{ id: 'zone-heading', name: 'Heading', widgetType: 'TEXT', x: 13, y: 10, width: 40, height: 15 }], meta: {},
+    }));
+    render(<BuilderShell template={starter()} onBack={() => {}} onSaved={() => {}} />);
+    expect(document.querySelectorAll('[data-testid="draft-offer"]').length).toBe(0); // passed over: not offered
+    const link = document.querySelector<HTMLButtonElement>('[data-testid="starter-kept-on-device"]');
+    expect(link).not.toBeNull();
+    act(() => { link!.click(); });
+    const list = document.querySelector('[role="dialog"][aria-labelledby="kept-on-device-title"]');
+    expect(list).not.toBeNull();
+    expect(list!.querySelectorAll('[data-testid="kept-item"]').length).toBe(1);
+  });
+
+  it('nothing kept: no link', () => {
+    render(<BuilderShell template={starter()} onBack={() => {}} onSaved={() => {}} />);
+    expect(document.querySelector('[data-testid="starter-kept-on-device"]')).toBeNull();
+  });
+});
