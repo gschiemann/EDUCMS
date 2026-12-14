@@ -306,9 +306,12 @@ export async function lockScheduleTargets(
   }
   if (!keys.size) return;
   // The sorted sub-select fixes the acquisition order inside one round trip.
+  // The order is that of the lock numbers themselves, each taken once: two
+  // names that hash to one number are one lock, and ordering by the names
+  // could then have two requests take the same pair in opposite orders.
   await tx.$executeRawUnsafe(
-    `SELECT pg_advisory_xact_lock($1::int, hashtext(k))
-       FROM (SELECT k FROM unnest($2::text[]) AS k ORDER BY k) AS ordered`,
+    `SELECT pg_advisory_xact_lock($1::int, h)
+       FROM (SELECT DISTINCT hashtext(k) AS h FROM unnest($2::text[]) AS k ORDER BY h) AS ordered`,
     SCHEDULE_TARGET_LOCK_NAMESPACE,
     [...keys],
   );

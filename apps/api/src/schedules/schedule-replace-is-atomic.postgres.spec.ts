@@ -27,6 +27,7 @@ import { randomUUID } from 'crypto';
 import { HttpException } from '@nestjs/common';
 import { PrismaClient, AppRole } from '@cms/database';
 import { SchedulesController } from './schedules.controller';
+import { lockScheduleTargets } from './schedule-displacement';
 import { FALLBACK_PRIORITY } from './schedule-window-overlap';
 import { ZodValidationPipe } from '../security/zod-validation.pipe';
 import { ScheduleCreateSchema } from '@cms/api-types';
@@ -288,6 +289,53 @@ suite('POST /schedules is one transaction — real Postgres', () => {
         expect(pinActive).toBeLessThanOrEqual(1);
       }
     });
+  });
+
+  describe('a screen another change is holding', () => {
+    it('answers 503 SCHEDULE_TARGET_BUSY after the wait, writes nothing, and goes through once the screen is free', async () => {
+      const a = await makePlaylist('A');
+      const b = await makePlaylist('B');
+      const playing = await makeRule(a);
+      const before = await rulesOn();
+
+      // A second connection holds this screen's lock, as a publish that is
+      // still being saved would.
+      const holder = new PrismaClient({ datasources: { db: { url } } });
+      let release!: () => void;
+      const held = new Promise<void>((r) => (release = r));
+      let taken!: () => void;
+      const locked = new Promise<void>((r) => (taken = r));
+      const holding = holder.$transaction(
+        async (tx) => {
+          await lockScheduleTargets(tx, { tenantId, screenId });
+          taken();
+          await held;
+        },
+        { timeout: 30_000 },
+      );
+      try {
+        await locked;
+        const started = Date.now();
+        const e = await refusal(ctrl.create(req(), body(b)));
+        expect(e.getStatus()).toBe(503);
+        expect((e.getResponse() as any).code).toBe('SCHEDULE_TARGET_BUSY');
+        // It waited for the lock; it did not give up at once.
+        expect(Date.now() - started).toBeGreaterThanOrEqual(4_000);
+        expect(await rulesOn()).toEqual(before);
+        expect(await auditRows()).toEqual([]);
+        expect(publish).not.toHaveBeenCalled();
+      } finally {
+        release();
+        await holding;
+        await holder.$disconnect();
+      }
+
+      // Free again: the same request now replaces what was playing.
+      await ctrl.create(req(), body(b));
+      const after = await rulesOn();
+      expect(after.find((r) => r.id === playing)?.isActive).toBe(false);
+      expect(after.filter((r) => r.isActive).map((r) => r.playlistId)).toEqual([b]);
+    }, 30_000);
   });
 
   describe('confirmedDisplacedScheduleIds — the server half of "asks before replacing"', () => {
