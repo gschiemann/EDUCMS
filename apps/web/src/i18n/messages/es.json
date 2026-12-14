@@ -9936,7 +9936,9 @@
     "discardUnseenTitle": "¿Eliminar cambios que no has revisado?",
     "discardUnseenBody": "Estos cambios sin guardar de {age} no se te habían mostrado antes. Descartarlos los elimina de este dispositivo para siempre.",
     "discardUnseenConfirm": "Eliminarlos",
-    "close": "Cerrar"
+    "close": "Cerrar",
+    "restoreVersionGone": "Ya no está en el historial: solo se guardan las cinco versiones más recientes y otras más nuevas ocuparon su lugar. No se cambió nada y tu trabajo está guardado.",
+    "restoreVersionGoneUnsaved": "Ya no está en el historial: solo se guardan las cinco versiones más recientes y otras más nuevas ocuparon su lugar. No se cambió nada. Tus cambios siguen en el lienzo y aún no están guardados; guárdalos cuando quieras."
   },
   "touchBuild": {
     "buttonHint": "Elige qué abre este botón en «Al tocar», arriba.",

@@ -162,17 +162,49 @@ export function snapshotMatchesLiveState(
   // grade as "not equal" (→ take the safety snapshot), never as a match.
   if (!Array.isArray(snapZones) || !Array.isArray(liveZones)) return false;
   if (snapZones.length !== liveZones.length) return false;
-  for (let i = 0; i < snapZones.length; i++) {
-    if (
-      normalizeZoneForCompare(snapZones[i]) !==
-      normalizeZoneForCompare(liveZones[i])
-    )
-      return false;
+  // 2026-12-14 — compared as a set, not position by position: each zone
+  // carries its own sortOrder and zIndex, and two zones that share a sortOrder
+  // come back from the database in no defined order. Position-by-position
+  // read such a design as "changed" on every save.
+  const snapKeys = snapZones.map(normalizeZoneForCompare).sort();
+  const liveKeys = liveZones.map(normalizeZoneForCompare).sort();
+  for (let i = 0; i < snapKeys.length; i++) {
+    if (snapKeys[i] !== liveKeys[i]) return false;
   }
   return (
     normalizeMetaForCompare(candidate.meta) ===
     normalizeMetaForCompare(liveMeta)
   );
+}
+
+/** How many versions a template keeps. */
+export const VERSION_HISTORY_LIMIT = 5;
+
+/**
+ * 2026-12-14 (owner-reported defect) — which versions leave when the history
+ * is over its limit.
+ *
+ * `newestFirst` is every version id of ONE template (the caller has already
+ * scoped the read to that template and tenant), newest first. The newest
+ * `limit` stay — except that `keepId`, when it is one of them, is never the
+ * one that leaves: the oldest OTHER version goes in its place. That is how
+ * "Save, then restore" on the oldest of five versions keeps the version it is
+ * about to restore. A `keepId` that is not in the list changes nothing (it is
+ * never an error, never a way to keep more than `limit`, never a way to reach
+ * another template's rows: only ids from `newestFirst` are ever returned).
+ */
+export function versionIdsToEvict(
+  newestFirst: readonly string[],
+  keepId?: string | null,
+  limit: number = VERSION_HISTORY_LIMIT,
+): string[] {
+  if (newestFirst.length <= limit) return [];
+  const kept = newestFirst.slice(0, limit);
+  if (keepId && limit > 0 && !kept.includes(keepId) && newestFirst.includes(keepId)) {
+    kept[limit - 1] = keepId;
+  }
+  const keep = new Set(kept);
+  return newestFirst.filter((id) => !keep.has(id));
 }
 
 /** Stable, order-independent JSON for the zone fields a snapshot carries. */
@@ -191,6 +223,11 @@ function normalizeZoneForCompare(z: unknown): string {
     touchAction: zone.touchAction ?? null,
     sceneId:
       typeof zone.sceneId === 'string' && zone.sceneId ? zone.sceneId : null,
+    // 2026-12-14 — the lock is saved with the zone and restored from the
+    // version (restoreVersion reads `locked` off each snapshot zone), so a
+    // save that only locks a widget is a change. Absent (a version written
+    // before the column existed) reads as unlocked, as the column defaults.
+    locked: (zone as { locked?: unknown }).locked === true,
   });
 }
 

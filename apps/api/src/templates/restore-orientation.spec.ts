@@ -96,6 +96,8 @@ describe('restore in place — orientation follows the restored size (owner-repo
         },
         templateScene: { findMany: jest.fn().mockResolvedValue([]) },
         auditLog: { create: jest.fn().mockResolvedValue({}) },
+        // The row lock a version write takes first (SELECT … FOR UPDATE, 2026-12-14).
+        $queryRaw: jest.fn().mockResolvedValue([]),
         $transaction: jest.fn().mockImplementation((opsOrFn: any) =>
           typeof opsOrFn === 'function' ? opsOrFn(prismaService.client) : Promise.all(opsOrFn),
         ),

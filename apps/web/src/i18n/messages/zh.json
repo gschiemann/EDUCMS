@@ -9936,7 +9936,9 @@
     "discardUnseenTitle": "要删除您尚未查看过的更改吗？",
     "discardUnseenBody": "这些来自{age}的未保存更改之前从未向您显示过。放弃后，它们将从此设备上永久删除。",
     "discardUnseenConfirm": "删除",
-    "close": "关闭"
+    "close": "关闭",
+    "restoreVersionGone": "它已不在历史记录中：只保留最新的五个版本，较新的保存已取代了它。没有任何更改，你的作品已保存。",
+    "restoreVersionGoneUnsaved": "它已不在历史记录中：只保留最新的五个版本，较新的保存已取代了它。没有任何更改。你的修改仍在画布上，尚未保存；准备好后再保存即可。"
   },
   "touchBuild": {
     "buttonHint": "在上方的“点击时”中选择此按钮打开什么。",

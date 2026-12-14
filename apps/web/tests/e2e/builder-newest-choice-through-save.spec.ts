@@ -158,8 +158,12 @@ test.describe('builder — the newest choice wins through a save and a copy', ()
     await startBackgroundUpload(page, server);
 
     // Something unsaved, so Save has work to do, then Save while the file uploads.
+    // (2026-12-14: this was an ArrowRight, but the click puts the caret in the
+    // headline's text, so it only moved the caret: nothing was unsaved, and the
+    // save went out only because a save with nothing to save used to be sent.)
     await page.locator(`[data-zone-id="${SOURCE_ID}-text"]`).first().click();
-    await page.keyboard.press('ArrowRight');
+    await page.keyboard.type('!');
+    await expect(unsaved(page)).toHaveCount(1);
     await saveNow(page);
     await expect.poll(() => savesOf(server, SOURCE_ID).length).toBe(1);
     expect(savesOf(server, SOURCE_ID)[0].bgImage ?? null).toBeNull();

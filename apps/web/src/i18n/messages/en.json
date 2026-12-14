@@ -9936,7 +9936,9 @@
     "discardUnseenTitle": "Delete changes you have not looked at?",
     "discardUnseenBody": "These unsaved changes from {age} have not been shown to you before. Discarding deletes them from this device for good.",
     "discardUnseenConfirm": "Delete them",
-    "close": "Close"
+    "close": "Close",
+    "restoreVersionGone": "It is no longer in the history: only the five newest versions are kept, and newer saves have taken its place. Nothing was changed, and your work is saved.",
+    "restoreVersionGoneUnsaved": "It is no longer in the history: only the five newest versions are kept, and newer saves have taken its place. Nothing was changed. Your changes are still on the canvas and not saved yet; save them when you are ready."
   },
   "touchBuild": {
     "buttonHint": "Choose what this button opens under “When tapped”, above.",
