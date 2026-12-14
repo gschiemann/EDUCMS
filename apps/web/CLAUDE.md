@@ -279,7 +279,12 @@ merge (see Deploy Reliability).
         tenant AND the person signed in (`draft-sessions.ts` `draftsIdFor`),
         and every draft records whose it is (`draftOwner`): another person on
         the same browser is never offered, listed or counted one, and never
-        pushes one out of the per-design count. The page-leave
+        pushes one out of the per-design count. The tenant is the account's
+        own id, never the route's spelling of it. No known person (a
+        remembered sign-in still restoring, a failed `/me`) means no owner:
+        such work is visible as before, a starter's is found by whoever of
+        that tenant opens it (`draftsIdsToRead`), and the session's draft
+        moves to the person, read back first, once they are known. The page-leave
         prompt depends on unsaved work alone — never on Preview, never on the
         kind of template
         (`apps/web/src/components/template-builder/__tests__/starter-unsaved-work.test.tsx`,

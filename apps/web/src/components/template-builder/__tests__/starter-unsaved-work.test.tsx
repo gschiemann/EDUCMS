@@ -330,6 +330,88 @@ describe('a draft belongs to the person who made it on this device', () => {
   });
 });
 
+describe('work made before the person is known is never hidden from them', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { useAppStore } = require('@/lib/store') as typeof import('@/lib/store');
+  const signIn = (id: string | null, tenant = 's1', slug?: string) => act(() => {
+    useAppStore.setState({ user: id ? { id, email: `${id}@example.test`, role: 'SCHOOL_ADMIN', tenantId: tenant, tenantSlug: slug } as never : null } as never);
+  });
+  afterEach(() => act(() => { routeSchool = 's1'; useAppStore.setState({ user: null } as never); }));
+  const offers = () => document.querySelectorAll('[data-testid="draft-offer"]').length;
+  function offeredOnOpen(template: Template): number {
+    const view = render(<BuilderShell template={template} onBack={() => {}} onSaved={() => {}} />);
+    const n = offers();
+    view.unmount();
+    return n;
+  }
+
+  it.each([
+    ['a starter', starter],
+    ['a template of the tenant\'s own', custom],
+  ] as const)('%s: edited while nobody is signed in yet, the page goes away; then user A signs in and is offered it', (_n, make) => {
+    signIn(null);
+    const view = render(<BuilderShell template={make()} onBack={() => {}} onSaved={() => {}} />);
+    moveHeadingRight();
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    view.unmount();
+    expect(storedHeadingXs(make().id)).toContain(13);
+    signIn('user-a');
+    expect(offeredOnOpen(make())).toBe(1);
+  });
+
+  it.each([
+    ['written before', true],
+    ['still pending', false],
+  ] as const)('a starter: the person becomes known mid-session (the draft %s), and the work is theirs — offered on the next open, nothing left under no one', (_n, writtenFirst) => {
+    signIn(null);
+    const view = render(<BuilderShell template={starter()} onBack={() => {}} onSaved={() => {}} />);
+    moveHeadingRight();
+    if (writtenFirst) act(() => { jest.advanceTimersByTime(3100); });
+    signIn('user-a'); // the remembered session's account arrives
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    view.unmount();
+    const keys = Array.from({ length: window.localStorage.length }, (_, i) => window.localStorage.key(i) || '').filter((k) => k.includes(STARTER_ID));
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toContain('~user-user-a');
+    expect(offeredOnOpen(starter())).toBe(1);
+  });
+
+  it('a starter: one tenant, two spellings — work made under the slug is found under the id, and the reverse', () => {
+    signIn('user-a', 's1', 'lincoln');
+    routeSchool = 'lincoln';
+    const first = render(<BuilderShell template={starter()} onBack={() => {}} onSaved={() => {}} />);
+    moveHeadingRight();
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    first.unmount();
+    routeSchool = 's1';
+    expect(offeredOnOpen(starter())).toBe(1);
+  });
+
+  it('a starter: no-person work filed under the slug is found by a person of that tenant opening it under its id', () => {
+    signIn(null);
+    routeSchool = 'lincoln';
+    const first = render(<BuilderShell template={starter()} onBack={() => {}} onSaved={() => {}} />);
+    moveHeadingRight();
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    first.unmount();
+    signIn('user-a', 's1', 'lincoln');
+    routeSchool = 's1';
+    expect(offeredOnOpen(starter())).toBe(1);
+  });
+
+  it('a starter: no-person work in one tenant is not offered to a person of another tenant', () => {
+    signIn(null);
+    routeSchool = 'lincoln';
+    const first = render(<BuilderShell template={starter()} onBack={() => {}} onSaved={() => {}} />);
+    moveHeadingRight();
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    first.unmount();
+    signIn('user-b', 's2', 'roosevelt');
+    routeSchool = 'roosevelt';
+    expect(offeredOnOpen(starter())).toBe(0);
+  });
+});
+
 describe('Discard on a starter puts the starter back as published, only when asked', () => {
   it('asks first; on yes the edit is gone and nothing is written to the starter', async () => {
     apiFetchMock.mockImplementation(async (url: string) => (url === `/templates/${STARTER_ID}` ? starter() : []));

@@ -71,6 +71,25 @@ said whose it was.
   it).
 - Unsaved work nobody answered still has no age and no count, for a starter as
   for any design (invariants 7 and 8).
+- **Nobody known yet is not "unknown somebody".** The account can arrive after
+  the first render: a remembered session restored from the HttpOnly cookie
+  sets the token first and the user later, and a failed `/me` leaves it
+  empty. Drafts made in that window record NO owner (visible to whoever opens
+  the design, like drafts from before owners), and a starter's are filed
+  under the starter and the route's spelling of the tenant,
+  `<starter>~tenant-<label>`. A known person also reads that id under every
+  spelling of their own tenant (`draftsIdsToRead`: their tenant id, their
+  tenant slug, the route segment), so the work is offered to them and never
+  to a person of another tenant. When the person becomes known in the middle
+  of a session, the session's draft is rewritten under their id and owner,
+  read back, and only then is the old one removed; the autosave scheduler is
+  no longer re-made on that change (a pending write used to be dropped with
+  it) — it reads where to write at the moment it writes.
+- **One tenant, two spellings.** The builder's route segment can be the
+  tenant's slug, an old slug (until `TenantUrlCanonicalizer` re-labels it) or
+  an id (`canonicalTenantPath` accepts `other.id === segment`). A known
+  person's key and owner therefore use the account's own `tenantId`, never
+  the route; the route's spelling is used only to find no-person drafts.
 
 ### Red, then green
 
@@ -80,7 +99,7 @@ Unit — `apps/web/src/components/template-builder/__tests__/starter-unsaved-wor
 - On `master` code: **7 failed, 2 passed** of the first 9 — no draft written,
   no leave prompt, Back did not ask, no offer after reopening, no prompt after
   a failed copy, no prompt in Preview (a custom template and a starter).
-- On this branch: **18 passed** — the 9, plus, for a starter AND for a
+- On this branch: **25 passed** — the 9, plus, for a starter AND for a
   tenant's own template: user A's work on a shared browser is not offered,
   listed or counted for user B, survives B's prune, and is offered to A again;
   the same person in another tenant is not offered a starter's work; B's
@@ -88,7 +107,16 @@ Unit — `apps/web/src/components/template-builder/__tests__/starter-unsaved-wor
   before owners stays visible; a tenant's own template keeps its old key;
   Discard on a starter asks and writes nothing to it; "Kept on this device"
   opens from the starter notice with a passed-over copy and no offers (and
-  there is no link with nothing kept).
+  there is no link with nothing kept); work edited while nobody was signed in
+  is offered to user A once A signs in (a starter and a tenant's own
+  template); a person becoming known mid-session takes the session's work
+  with them, whether its draft was written or still pending, and nothing is
+  left under no one; one tenant under its slug and its id finds the same
+  starter work (known person, and no-person work); no-person work of one
+  tenant is not offered to a person of another.
+- On `1ce6ad3` (before these two rules) 6 of those 7 fail; the seventh, the
+  other-tenant guard, held already. Re-making the autosave scheduler on the
+  change fails the "still pending" case alone.
 - Each sharing rule is shown to bite by removing it: no owner check (the
   `master` behaviour for a tenant's own template) → the tenant's-own case
   fails; prune counted per design only → the count case fails. Removing the

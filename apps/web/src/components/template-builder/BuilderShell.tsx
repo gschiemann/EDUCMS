@@ -1,7 +1,7 @@
 "use client";
 
 import { isAutomaticPublicData } from '../widgets/widget-data-capabilities';
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
@@ -88,7 +88,7 @@ import {
   newSessionId, writeSessionDraft, writeKeptCopy, clearSessionDraft, offerableDrafts, readDraftByKey,
   removeDraftByKey, pruneDrafts, markDraftPassedOver, restampSessionDraft, createTabPresence, saveBaselineFor, type SessionDraft, type DraftOffer, type TabPresence,
   draftStanding, type StoredDraft, type DraftStoreProblem,
-  draftsIdFor, draftOwner,
+  draftsIdFor, draftsIdsToRead, draftOwner, sessionDraftKey,
 } from './draft-sessions';
 import { useAppStore } from '@/lib/store';
 // 2026-12-14 — a copy kept on this device is verified before anything is
@@ -289,17 +289,28 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // dismissed; `kept` = unsaved edits were kept in a copy on this device.
   const [restorePagesNotice, setRestorePagesNotice] = useState<{ kept: boolean } | null>(null);
   const draftsTemplateIdRef = useRef<string | null>(null);
+  // Where this session's own draft was last written: its id and owner.
+  const draftsWrittenUnderRef = useRef<{ templateId?: string; id: string; owner: string | null } | null>(null);
   // Where this design's drafts are kept on this device: its id, and for a
   // starter (one id for every account) also the person signed in.
   // A starter's id is the same for every account, so its drafts are kept
   // under the tenant and the person too; every draft says whose it is, and
-  // another person's is never offered, listed or counted here.
+  // another person's is never offered, listed or counted here. The tenant is
+  // the signed-in account's own id (one spelling); the route's first segment
+  // may be a slug, an old slug or an id, so it is used only to find drafts
+  // made before the person was known (draftsIdsToRead).
   const routeParams = useParams<{ schoolId: string }>();
   const draftUserId = useAppStore((s) => s.user?.id ?? null);
-  const draftUserTenantId = useAppStore((s) => s.user?.tenantId ?? null);
-  const draftTenantId = routeParams?.schoolId || draftUserTenantId;
-  const draftsId = draftsIdFor(template.id, { isSystem: !!template.isSystem, tenantId: draftTenantId, userId: draftUserId });
+  const draftTenantId = useAppStore((s) => s.user?.tenantId ?? null);
+  const draftTenantSlug = useAppStore((s) => s.user?.tenantSlug ?? null);
+  const draftReader = { tenantId: draftTenantId, userId: draftUserId, tenantLabels: [routeParams?.schoolId, draftTenantSlug] };
+  const draftsId = draftsIdFor(template.id, { isSystem: !!template.isSystem, ...draftReader });
+  const draftsReadKey = draftsIdsToRead(template.id, { isSystem: !!template.isSystem, ...draftReader }).join('\n');
+  const draftsReadIds = useMemo(() => draftsReadKey.split('\n'), [draftsReadKey]);
   const draftOwnerId = draftOwner(draftTenantId, draftUserId);
+  // The same, for work that runs later than this render (the autosave timer).
+  const draftsTargetRef = useRef({ id: draftsId, owner: draftOwnerId });
+  draftsTargetRef.current = { id: draftsId, owner: draftOwnerId };
   // The same template open in another tab of this browser (BroadcastChannel).
   const [otherTabs, setOtherTabs] = useState(0);
   // The writing sessions behind that count: the "Kept on this device" list
@@ -508,14 +519,30 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     // new writing session: otherwise the draft left on the FIRST template
     // would count as this session's own when it is reopened, and never be
     // offered back.
-    if (draftsTemplateIdRef.current !== null && draftsTemplateIdRef.current !== draftsId) sessionIdRef.current = newSessionId();
-    draftsTemplateIdRef.current = draftsId;
+    if (draftsTemplateIdRef.current !== null && draftsTemplateIdRef.current !== template.id) sessionIdRef.current = newSessionId();
+    draftsTemplateIdRef.current = template.id;
     const sessionId = sessionIdRef.current;
+    // The person became known during this session (a remembered sign-in
+    // restores the account after the first render): this session's draft so
+    // far was written under no person. It moves to the person's own id and
+    // owner — written and read back first, the old copy removed only then —
+    // so the work is theirs and is never left where nobody is offered it.
+    const writtenUnder = draftsWrittenUnderRef.current;
+    draftsWrittenUnderRef.current = { id: draftsId, owner: draftOwnerId };
+    if (writtenUnder && writtenUnder.templateId === template.id && draftOwnerId && (writtenUnder.id !== draftsId || !writtenUnder.owner)) {
+      const fromKey = sessionDraftKey(writtenUnder.id, sessionId);
+      const earlier = readDraftByKey(fromKey);
+      if (earlier && !earlier.owner) {
+        const moved = writeSessionDraft({ ...earlier, templateId: draftsId, owner: draftOwnerId, sessionId });
+        if (moved.ok && fromKey !== sessionDraftKey(draftsId, sessionId)) removeDraftByKey(fromKey);
+      }
+    }
+    if (draftsWrittenUnderRef.current) draftsWrittenUnderRef.current = { ...draftsWrittenUnderRef.current, templateId: template.id };
     pruneDrafts();
     const refresh = (live: string[]) => {
       const serverUpdatedAt = useBuilderStore.getState().serverUpdatedAt ?? template.updatedAt ?? null;
       setDraftOffers((prev) => {
-        const next = offerableDrafts(draftsId, serverUpdatedAt, { ownSessionId: sessionId, liveSessionIds: live, owner: draftOwnerId });
+        const next = offerableDrafts(draftsReadIds, serverUpdatedAt, { ownSessionId: sessionId, liveSessionIds: live, owner: draftOwnerId });
         // Once shown, an offer only ever goes away (answered, or its tab turned
         // out to be alive): nothing new appears under the operator's pointer.
         return prev === INITIAL_OFFERS ? next : prev.filter((o) => next.some((n) => n.key === o.key));
@@ -543,7 +570,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       setSavedElsewhere(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [template.id, draftsId, draftOwnerId]);
+  }, [template.id, draftsId, draftOwnerId, draftsReadKey]);
 
   // C1 — the autosave scheduler: a debounced (~3s idle) + max-interval
   // (~30s under continuous activity) local-only mirror of the dirty
@@ -568,7 +595,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // part of the draft, so a reload or a crash offers it back.
       const typing = s.textInProgress?.zoneId && s.textInProgress.config ? s.textInProgress : null;
       return {
-        templateId: draftsId, owner: draftOwnerId,
+        templateId: draftsTargetRef.current.id, owner: draftsTargetRef.current.owner ?? undefined,
         savedAt: Date.now(),
         zones: typing ? s.zones.map((z) => (z.id === typing.zoneId ? { ...z, defaultConfig: typing.config as Record<string, unknown> } : z)) : s.zones,
         meta: s.meta,
@@ -597,7 +624,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // Typing that was cancelled (Escape) and was the only unsaved thing:
       // its draft goes too, so a reopen does not offer text that was undone.
       if (prev.textInProgress && !state.textInProgress && prev.isDirty && !state.isDirty) {
-        clearSessionDraft(draftsId, sessionIdRef.current);
+        clearSessionDraft(draftsTargetRef.current.id, sessionIdRef.current);
       }
       // Nothing unsaved any more (saved, or the last change undone): nothing
       // is waiting to be backed up.
@@ -623,7 +650,10 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       scheduler.dispose();
       setBackupProblem(null);
     };
-  }, [template.id, draftsId, draftOwnerId]);
+    // Not re-made when the person becomes known: a write already pending
+    // would be dropped with the old scheduler. It reads where to write, and
+    // whose it is, at the moment it writes (draftsTargetRef).
+  }, [template.id]);
 
   // 2026-12-13 (owner-reported bug) — the edits made while a copy was being
   // opened go onto the copy as UNSAVED work: dirty (the next Save writes them,
@@ -1016,7 +1046,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     let keptCurrent: StoredDraft | null = null;
     if (current.isDirty) {
       const copy = writeKeptCopy({
-        templateId: draftsId, owner: draftOwnerId, savedAt: Date.now(), zones: current.zones, meta: current.meta,
+        templateId: draftsId, owner: draftOwnerId ?? undefined, savedAt: Date.now(), zones: current.zones, meta: current.meta,
         isTouchEnabled: current.isTouchEnabled, idleResetMs: current.idleResetMs,
         sessionId: sessionIdRef.current, baseUpdatedAt: current.serverUpdatedAt, replacedBy: 'draft',
         pages: draftPages(current.scenes),
@@ -1038,7 +1068,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     // session's key FIRST, then the old entry goes — never a moment with neither.
     const now = useBuilderStore.getState();
     const adopted = writeSessionDraft({
-      templateId: draftsId, owner: draftOwnerId,
+      templateId: draftsId, owner: draftOwnerId ?? undefined,
       savedAt: Date.now(),
       zones: now.zones,
       meta: now.meta,
@@ -1079,7 +1109,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // How many entries this device keeps for the design (a key count): shown on
   // the bar's "Show everything" and in History. Re-counted when either opens
   // and when the offers change.
-  const keptCount = useKeptCount(draftsId, draftOffers, historyOpen, keptListOpen, draftOwnerId);
+  const keptCount = useKeptCount(draftsReadIds, draftOffers, historyOpen, keptListOpen, draftOwnerId);
 
   // C2 — "Reload theirs": pull the current server row and adopt it,
   // replacing the operator's local edits (they explicitly chose this over
@@ -1127,7 +1157,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       let discarded = !!opts?.discard;
       if (!opts?.discard && store.isDirty) {
         const copy = writeKeptCopy({
-          templateId: draftsId, owner: draftOwnerId, savedAt: Date.now(), zones: store.zones, meta: store.meta,
+          templateId: draftsId, owner: draftOwnerId ?? undefined, savedAt: Date.now(), zones: store.zones, meta: store.meta,
           isTouchEnabled: store.isTouchEnabled, idleResetMs: store.idleResetMs,
           sessionId: sessionIdRef.current, baseUpdatedAt: store.serverUpdatedAt, replacedBy: 'saved-copy',
           pages: draftPages(store.scenes),
@@ -1233,7 +1263,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     let discarded = false;
     if (before.isDirty) {
       const copy = writeKeptCopy({
-        templateId: draftsId, owner: draftOwnerId,
+        templateId: draftsId, owner: draftOwnerId ?? undefined,
         savedAt: Date.now(),
         zones: before.zones,
         meta: before.meta,
@@ -1283,7 +1313,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       let keptNow = kept;
       if (store.isDirty && !discarded) {
         const again = writeKeptCopy({
-          templateId: draftsId, owner: draftOwnerId, savedAt: kept?.draft.savedAt ?? Date.now(), zones: store.zones, meta: store.meta,
+          templateId: draftsId, owner: draftOwnerId ?? undefined, savedAt: kept?.draft.savedAt ?? Date.now(), zones: store.zones, meta: store.meta,
           isTouchEnabled: store.isTouchEnabled, idleResetMs: store.idleResetMs, sessionId: sessionIdRef.current,
           baseUpdatedAt: opts?.overwrite ? before.serverUpdatedAt : (fresh.updatedAt ?? before.serverUpdatedAt),
           pages: draftPages(store.scenes),
@@ -1353,7 +1383,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       if (kept) {
         const now = useBuilderStore.getState();
         const back = writeSessionDraft({
-          templateId: draftsId, owner: draftOwnerId, savedAt: Date.now(), zones: now.zones, meta: now.meta,
+          templateId: draftsId, owner: draftOwnerId ?? undefined, savedAt: Date.now(), zones: now.zones, meta: now.meta,
           isTouchEnabled: now.isTouchEnabled, idleResetMs: now.idleResetMs,
           sessionId: sessionIdRef.current, baseUpdatedAt: now.serverUpdatedAt, pages: draftPages(now.scenes),
         });
@@ -2472,7 +2502,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
 
       {keptListOpen && (
         <KeptOnDeviceDialog
-          templateId={draftsId}
+          templateId={draftsReadIds}
           owner={draftOwnerId}
           serverUpdatedAt={savedCopyAt ?? template.updatedAt ?? null}
           isOwnSession={(id) => id === sessionIdRef.current}

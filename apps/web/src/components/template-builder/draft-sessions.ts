@@ -122,20 +122,52 @@ export function newSessionId(): string {
 }
 
 /**
- * The id a design's drafts are kept under. A starter (system template) has
- * ONE id for every account on every tenant, so a draft of a starter also names
- * the person who made it: another person signed in on the same browser is
- * never offered it. A design of the tenant's own keeps its id as it is.
+ * Who is signed in, as far as the drafts need to know. `tenantId` and `userId`
+ * are the signed-in account's own (one spelling each); `tenantLabels` are the
+ * other ways the same tenant may be spelled (its slug, the builder route's
+ * first segment) — only used to FIND drafts made before the person was known.
  */
-export function draftsIdFor(templateId: string, opts: { isSystem: boolean; tenantId: string | null | undefined; userId: string | null | undefined }): string {
-  if (!opts.isSystem) return templateId;
-  return `${templateId}~tenant-${opts.tenantId || 'unknown'}~user-${opts.userId || 'unknown'}`;
+export interface DraftReader {
+  tenantId: string | null | undefined;
+  userId: string | null | undefined;
+  tenantLabels?: ReadonlyArray<string | null | undefined>;
 }
 
-/** The person whose drafts these are on this device: tenant and user (one
- *  browser can hold two tenants, and two people of one tenant). */
-export function draftOwner(tenantId: string | null | undefined, userId: string | null | undefined): string {
-  return `${tenantId || 'unknown'}/${userId || 'unknown'}`;
+const known = (r: DraftReader) => !!(r.tenantId && r.userId);
+
+/**
+ * The id a design's drafts are WRITTEN under. A starter (system template) has
+ * ONE id for every account on every tenant, so a starter draft also names the
+ * tenant and the person: `<starter>~tenant-<tenantId>~user-<userId>`. With no
+ * known person yet (a remembered session restoring, a failed /me) it is filed
+ * under the tenant as the route spells it, `<starter>~tenant-<label>`, and
+ * whoever of that tenant opens the starter finds it (draftsIdsToRead). A
+ * design of the tenant's own keeps its id as it is.
+ */
+export function draftsIdFor(templateId: string, opts: { isSystem: boolean } & DraftReader): string {
+  if (!opts.isSystem) return templateId;
+  if (known(opts)) return `${templateId}~tenant-${opts.tenantId}~user-${opts.userId}`;
+  const label = (opts.tenantLabels ?? []).find((l) => !!l) || opts.tenantId || 'unknown';
+  return `${templateId}~tenant-${label}`;
+}
+
+/**
+ * Every id a design's drafts are READ from for this person: their own, and for
+ * a starter the drafts made in their tenant before anyone was known, under any
+ * spelling of the tenant they are signed in to.
+ */
+export function draftsIdsToRead(templateId: string, opts: { isSystem: boolean } & DraftReader): string[] {
+  const own = draftsIdFor(templateId, opts);
+  if (!opts.isSystem) return [own];
+  const labels = [opts.tenantId, ...(opts.tenantLabels ?? [])].filter((l): l is string => !!l);
+  return Array.from(new Set([own, ...labels.map((l) => `${templateId}~tenant-${l}`)]));
+}
+
+/** The person whose drafts these are on this device: `<tenantId>/<userId>`,
+ *  or null while nobody is known — a draft then records no owner, and is
+ *  visible to whoever opens the design, as drafts were before owners. */
+export function draftOwner(tenantId: string | null | undefined, userId: string | null | undefined): string | null {
+  return tenantId && userId ? `${tenantId}/${userId}` : null;
 }
 
 /** A draft another person on this device made is not theirs to see. A draft
@@ -161,18 +193,18 @@ function parse(raw: string | null): SessionDraft | null {
 
 /** Every stored draft key of one template (its own keys only: `abc` never
  *  matches `abcd`'s). */
-function keysOf(storage: Storage, templateId: string): string[] {
-  const exact = `${KEY_PREFIX}${templateId}`;
+function keysOf(storage: Storage, templateIds: string | readonly string[]): string[] {
+  const exacts = (typeof templateIds === 'string' ? [templateIds] : templateIds).map((id) => `${KEY_PREFIX}${id}`);
   const out: string[] = [];
   for (let i = 0; i < storage.length; i++) {
     const key = storage.key(i);
-    if (key && (key === exact || key.startsWith(exact + SEP))) out.push(key);
+    if (key && exacts.some((exact) => key === exact || key.startsWith(exact + SEP))) out.push(key);
   }
   return out;
 }
 
 /** Newest first. Unreadable entries are skipped (pruneDrafts removes them). */
-export function listDrafts(templateId: string, owner?: string | null): StoredDraft[] {
+export function listDrafts(templateId: string | readonly string[], owner?: string | null): StoredDraft[] {
   const storage = getStorage();
   if (!storage) return [];
   const out: StoredDraft[] = [];
@@ -187,7 +219,7 @@ export function listDrafts(templateId: string, owner?: string | null): StoredDra
 
 /** How many entries this device holds for one template — a key count, no
  *  parsing (the recovery bar and History show it on every render). */
-export function countDrafts(templateId: string, owner?: string | null): number {
+export function countDrafts(templateId: string | readonly string[], owner?: string | null): number {
   const storage = getStorage();
   if (!storage) return 0;
   try {
@@ -327,7 +359,7 @@ export interface DraftOffer extends StoredDraft {
  * Newest first.
  */
 export function offerableDrafts(
-  templateId: string,
+  templateId: string | readonly string[],
   serverUpdatedAt: string | null | undefined,
   opts: { ownSessionId: string; liveSessionIds?: Iterable<string>; owner?: string | null },
 ): DraftOffer[] {
