@@ -26,6 +26,19 @@ There is no 16.4 → 16.5 upgrade guide and the release lists no breaking change
 
 Not adopted, all opt-in: `experimental.requestInsights`, `experimental.goRoutes`, `experimental.imgOptSafeMode`, `<Link prefetch="navigation">`, `next build --analyze`.
 
+### One thing the docs do not say, found by the local gate
+
+**The build's client-reference manifest changed form.** Up to 16.4, `.next/server/app/<route>/page_client-reference-manifest.js` was one assignment of a JSON literal. From 16.5 it is a small program — a string table and two helpers — that rebuilds the same object and assigns it with `??=`. `apps/web/tools/check-client-sentry.cjs` (the check that the browser Sentry init is in the bundle and that the chunks `/player` loads first parse at ES2020, the Chromium 83 floor) read the old form with a regular expression and stopped with "cannot read the /player client-reference manifest (format changed?)". It runs inside the required "Web typecheck + build" job, so the upgrade would have failed CI there. It failed closed, which is what a gate that cannot measure should do.
+
+The check now runs the manifest in an empty `vm` context and reads what it leaves on `__RSC_MANIFEST` — it depends on the result, not on how the file spells it. Measured:
+
+- On the 16.4.5 build the new reader gives the same answer as the old one (25 first-load chunks, 3163 KiB, the init in one root chunk).
+- On the 16.5.1 build: 26 first-load chunks, 3162 KiB, all parse at ES2020, the init in one root chunk.
+- Negative controls on a copy of the 16.5.1 build: `??=` appended to a first-load chunk → exit 1; the init string removed from the root chunks → exit 1; a manifest that is not a script → exit 2; a manifest that leaves nothing → exit 2.
+- The whole build, not only the first-load chunks (a one-off measurement, not a gate): every client chunk parsed at the lowest edition that accepts it. 16.4.5: 2,223 chunks — 1,851 at ES2017, 372 at ES2018. 16.5.1: 2,237 chunks — 1,875 at ES2017, 362 at ES2018. None needs more than ES2018 in either build, so the app's own browser list (`Chrome >= 60` in `apps/web/package.json`) is still what the build compiles for.
+
+Anything else that reads a file under `.next/` is exposed to the same kind of change on a minor release. The other readers (`git grep` over `apps/web/tools`, `apps/web/scripts`, `apps/web/tests`, `scripts` and the workflows) are `check-bundle-budget.cjs` (chunk sizes), `check-csp-prerender.cjs` (`prerender-manifest.json`), `check-help-prerender.cjs` (the prerendered help pages) and `tests/e2e-webserver.cjs` (`BUILD_ID` and the static folder). All four pass on the 16.5.1 build.
+
 ## The upgrade reminder — know this before 2026-12-15
 
 Next ships a reminder (`experimental.agentUpgrade`, default `security`; it is already in 16.4.5, so this is not new behaviour). When `next dev` or `next build` is started **by a coding agent** it asks the npm registry whether the installed version has a known security advisory with a ready fix. If so, the command **stops once with exit code 1** and prints the recommendation; running the same command again within five minutes continues with a warning. A `next build` that no agent started returns before any network call (`build/index.js` passes no prompt signal; `nudge.js` returns on that), and `next dev` skips the lookup when it detects CI (`router-server.js`), so GitHub Actions and Vercel builds are not affected. A developer's own `next dev` does make the registry lookup, to show the notice in the dev tools.
