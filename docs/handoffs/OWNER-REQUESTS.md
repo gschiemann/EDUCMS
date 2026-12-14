@@ -14,6 +14,7 @@ Status words: **open** (nobody on it) · **building** (an agent is on it; branch
 | 2026-12-11 | Folders: most recently opened/touched first by default | merged — #437, deployed (health commit e9cb765) |
 | 2026-12-11 | Assets filters: landscape / portrait, images / video | merged — #437, deployed (health commit e9cb765) |
 | 2026-12-11 | URL content refresh: Never / 30 min / 2 h / 24 h (a solo URL never reloads today) | merged — #439, deployed (health commit e9cb765) |
+| 2026-12-14 | **A Google Sheets link on a screen is "giant" and scrolls off to the right; Google's "Get the app / No thanks" prompt shows, and the remote's OK on "No thanks" does nothing.** Fit it to the screen by default; make OK press what it is on; "we want to be like the best at all these different things, like Google Sheets, iCloud … anything that people want to be able to display." (Seen live on a customer's 55-inch Android panel, WebView Chrome 95, native web overlay.) | building — branch `claude/web-pages-fit-and-remote-ok`. Lead's findings so far: the link is Google's editor link, which Google redirects to its mobile page for an Android browser (the page with the prompt); the read-only `/htmlview` and `/preview` forms load signed-out and may be framed; `/pubhtml` answers 401 unless the sheet is published. OK on web pages calls `el.click()` and cancels the real Enter in both the APK's injected script and the proxy shim; no fit or zoom exists for web content. Measurement on the live page under way |
 
 ## Playlists
 
