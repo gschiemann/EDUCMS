@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useBuilderStore } from './useBuilderStore';
+import { beginDesignWork, designStillOpen } from './upload-intent';
 import { useTemplateScenes, useCreateScene, useUpdateScene, useDeleteScene } from '@/hooks/use-api';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { isInteractiveTemplate, nextPageName, reorderPages, sortPages, startPage, configPageLinks, zonesLinkingTo, zonesOnPage } from './pages';
@@ -61,11 +62,12 @@ export function usePages() {
     homeRequested.add(templateId);
     void (async () => {
       try {
+        const design = beginDesignWork();
         const made = await createScene.mutateAsync({ name: tTouch('homePage') });
         if (!made?.id) { homeRequested.delete(templateId); return; }
         try { await updateScene.mutateAsync({ sceneId: made.id, patch: { isDefault: true } }); } catch { /* shown as the start page anyway: it is the only page */ }
         const st = useBuilderStore.getState();
-        if (st.templateId !== templateId) return;
+        if (!designStillOpen(design)) return;
         if (!st.scenes.some((s) => s.id === made.id)) st.setScenes([...st.scenes, { ...made, isDefault: true }]);
         const loose = st.zones.filter((z) => !z.sceneId).map((z) => z.id);
         // Not an edit (2026-12-11): no undo step, and a blank board stays
@@ -89,9 +91,15 @@ export function usePages() {
   const addPage = useCallback(async (opts?: { open?: boolean }): Promise<string | null> => {
     setError(null);
     if (!templateId) { setError(t('saveFirst')); return null; }
+    // The page is made on the server first. It is shown (and opened) only in
+    // the design that asked for it — never another design opened meanwhile, a
+    // reload, or one the builder left (upload-intent.ts); there it simply
+    // arrives with that design's own page list when it is next opened.
+    const design = beginDesignWork();
     try {
       const current = useBuilderStore.getState().scenes || [];
       const made = await createScene.mutateAsync({ name: nextPageName(current, (n) => t('pageN', { n })) });
+      if (!designStillOpen(design)) return null;
       if (made?.id) {
         // Show it at once — the refetch will confirm it.
         const now = useBuilderStore.getState().scenes || [];
@@ -182,8 +190,13 @@ export function usePages() {
       confirmLabel: t('delete'),
     });
     if (!ok) return;
+    const design = beginDesignWork();
     try {
       const res = await deleteScene.mutateAsync({ sceneId, expectZones: count, expectedUpdatedAt: st.serverUpdatedAt });
+      // Another design (or a reload) is open now: its pages and its save
+      // baseline are its own. The delete is in the server's copy, which that
+      // design gets when it is next opened.
+      if (!designStillOpen(design)) return;
       // Same change the API just made, before the refetch lands — otherwise
       // the store's own reconciliation would re-home the widgets instead.
       const store = useBuilderStore.getState();

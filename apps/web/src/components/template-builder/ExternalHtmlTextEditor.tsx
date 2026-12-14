@@ -1280,24 +1280,33 @@ function RepeatCountField({ group, authored, value, onChange }: {
  * (Greg 2026-07-24: "you should be able to dump in your website link and it
  * updates the QR code.")
  */
-function QrUrlField({ label, value, onChange }: { label: string; value: string; onChange: (dataUrl: string) => void }) {
+export function QrUrlField({ label, value, onChange }: { label: string; value: string; onChange: (dataUrl: string) => void }) {
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The code is drawn after a pause and lands later: only the drawing for the
+  // link as it was LAST typed may write, and nothing writes once the field is
+  // gone (the zone deselected, the design closed). Clearing the link while a
+  // code is being drawn is the newest choice: the old code must not come back.
+  // (The equivalent of upload-intent.ts for a value that lives in this field.)
+  const drawing = useRef(0);
+  useEffect(() => () => { drawing.current = -1; if (timer.current) clearTimeout(timer.current); }, []);
   const gen = (raw: string) => {
     setUrl(raw);
     setErr('');
     if (timer.current) clearTimeout(timer.current);
+    const mine = drawing.current < 0 ? -1 : ++drawing.current;
     const clean = raw.trim();
-    if (!clean) { onChange(''); return; }
+    if (!clean) { setBusy(false); onChange(''); return; }
     timer.current = setTimeout(() => {
       setBusy(true);
+      const current = () => mine >= 0 && drawing.current === mine;
       import('qrcode')
         .then((m) => ((m as any).default || m).toDataURL(clean, { width: 512, margin: 1, errorCorrectionLevel: 'M' }))
-        .then((dataUrl: string) => onChange(dataUrl))
-        .catch(() => setErr('Could not generate a QR for that link.'))
-        .finally(() => setBusy(false));
+        .then((dataUrl: string) => { if (current()) onChange(dataUrl); })
+        .catch(() => { if (current()) setErr('Could not generate a QR for that link.'); })
+        .finally(() => { if (current()) setBusy(false); });
     }, 400);
   };
   return (

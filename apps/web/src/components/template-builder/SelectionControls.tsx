@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Maximize2, RotateCcw, RotateCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { useBuilderStore } from './useBuilderStore';
+import { beginDesignWork, designStillOpen } from './upload-intent';
 import { mediaFrameGeometry, openMediaPicker, readMediaDimensions } from './media-sizing';
 import type { BoardMediaField, Zone } from './types';
 import { mediaRecord, patchBoardMedia } from './board-media';
@@ -50,15 +51,23 @@ export function MediaQuickControls({ zone }: { zone: Zone }) {
   const fitFrame = async () => {
     if (fitting || zone.locked || !source) return;
     setFitting(true);
-    const templateId = useBuilderStore.getState().templateId;
+    // The size may have to be read first. The fit writes the zone's FRAME, so
+    // it applies only to the design it was asked in (upload-intent.ts), to the
+    // same picture, and to a frame nobody moved or resized meanwhile — a move
+    // made while the size was being read is the newer choice and is kept.
+    const design = beginDesignWork();
+    const before = useBuilderStore.getState().zones.find(z => z.id === zone.id);
+    const frameAt = before ? [before.x, before.y, before.width, before.height].join() : '';
     const dimensions = typeof cfg._mediaWidth === 'number' && cfg._mediaWidth > 0 && typeof cfg._mediaHeight === 'number' && cfg._mediaHeight > 0
       ? { width: cfg._mediaWidth, height: cfg._mediaHeight } : await readMediaDimensions(source, kind);
+    const open = designStillOpen(design);
     const st = useBuilderStore.getState();
-    const current = st.zones.find(z => z.id === zone.id);
+    const current = open ? st.zones.find(z => z.id === zone.id) : undefined;
     const currentCfg = current?.defaultConfig || {};
-    if (dimensions && current && !current.locked && st.templateId === templateId && source === String(currentCfg.assetUrl || currentCfg.imageUrl || currentCfg.logoUrl || currentCfg.url || '')) {
+    const frameKept = !!current && [current.x, current.y, current.width, current.height].join() === frameAt;
+    if (dimensions && current && !current.locked && frameKept && source === String(currentCfg.assetUrl || currentCfg.imageUrl || currentCfg.logoUrl || currentCfg.url || '')) {
       st.updateZone(zone.id, { ...mediaFrameGeometry(current, dimensions, { width: st.meta.screenWidth, height: st.meta.screenHeight }), defaultConfig: { ...currentCfg, fit: 'contain', fitMode: 'contain' } }, true);
-    } else if (!dimensions && current && st.templateId === templateId) {
+    } else if (!dimensions && current) {
       toast.error(`Couldn't read this ${kind}'s size. Check that the file loads, then try again.`);
     }
     setFitting(false);

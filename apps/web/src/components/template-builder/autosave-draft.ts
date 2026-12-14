@@ -207,6 +207,9 @@ export interface AutosaveScheduler {
   /** Stop all pending timers. Call on unmount / after a successful Save
    *  (immediately followed by clearDraft so nothing stale reappears). */
   dispose(): void;
+  /** Write NOW the draft a pending timer would write (the page is going
+   *  away: a reload, a closed tab). Nothing pending → nothing written. */
+  flushPending(): void;
 }
 
 export function createAutosaveScheduler<D extends BuilderDraft = BuilderDraft>(
@@ -244,6 +247,9 @@ export function createAutosaveScheduler<D extends BuilderDraft = BuilderDraft>(
       if (!maxIntervalHandle) {
         maxIntervalHandle = setTimeout(flush, MAX_INTERVAL_MS);
       }
+    },
+    flushPending() {
+      if (debounceHandle || maxIntervalHandle) flush();
     },
     dispose() {
       disposed = true;

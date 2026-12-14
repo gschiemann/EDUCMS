@@ -26,6 +26,7 @@ import { DndContext, DragOverlay, DragEndEvent, pointerWithin, PointerSensor, Ke
 import { getZoneColor, MIN_ZONE_SIZE } from './constants';
 import { pastedZoneGeometry } from './zone-geometry';
 import { useBuilderStore, seedDefaultConfig } from './useBuilderStore';
+import { beginDesignWork, designStillOpen, noteCarriedToCopy, noteDesignClosed, type CopyCarry } from './upload-intent';
 import { OPEN_WIDGET_LIBRARY_EVENT, type OpenWidgetLibraryDetail } from './make-it-live';
 // Wave B / editor-crush B6a (2026-07-02) — smart drop sizes for palette
 // drags (shared with VariantPicker.handlePick's click-add path).
@@ -141,7 +142,15 @@ function zoneOnCopy<T extends Pick<Zone, 'defaultConfig' | 'sceneId'> & { touchA
  * over as unsaved work instead. Module scope: the builder can remount on the
  * way. Consumed once, by the copy it names.
  */
-let copyHandoff: { sourceId: string; copyId: string; rev: number; name: string; pageIds: ReadonlyMap<string, string> } | null = null;
+let copyHandoff: {
+  sourceId: string; copyId: string; rev: number; name: string; pageIds: ReadonlyMap<string, string>;
+  /** What the opening builder took from the source, kept so a second run of
+   *  its effect (React Strict Mode runs each effect twice as it mounts) takes
+   *  the same — by then the store already shows the copy. */
+  taken?: { edits: CopyEdits | null; pending: PendingCarry | null };
+} | null = null;
+type CopyEdits = { zones: Zone[]; meta: ReturnType<typeof useBuilderStore.getState>['meta']; isTouchEnabled: boolean; idleResetMs: number | undefined };
+type PendingCarry = { from: CopyCarry['from']; sourceZoneIds: string[] };
 
 /** "Not looked yet" — told apart from "looked, nothing to offer" by identity. */
 /** What a draft records about the design's pages (draft-sessions.ts `pages`). */
@@ -292,8 +301,11 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // exist, this session saves with the two requests above instead.
   const saveDocumentApi = useSaveTemplateDocument({ suppressGlobalError: true });
   const documentRouteMissingRef = useRef(false);
+  // Work still running on the source, to be carried onto the copy once it has
+  // opened (see the carry effect and upload-intent.ts CopyCarry).
+  const pendingCarryRef = useRef<PendingCarry | null>(null);
   // Edits carried onto a copy that is being opened (see copyHandoff).
-  const copyCarryRef = useRef<{ zones: Zone[]; meta: ReturnType<typeof useBuilderStore.getState>['meta']; isTouchEnabled: boolean; idleResetMs: number | undefined } | null>(null);
+  const copyCarryRef = useRef<CopyEdits | null>(null);
   const createTemplate = useCreateTemplate({ suppressGlobalError: true });
   // Removes a half-made "Save as copy" (a page it could not get); the save
   // reports the failure itself, so no global toast.
@@ -326,14 +338,30 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     const handoff = copyHandoff && copyHandoff.copyId === template.id ? copyHandoff : null;
     if (handoff) copyHandoff = null;
     const before = useBuilderStore.getState();
-    copyCarryRef.current = handoff && before.templateId === handoff.sourceId && before.editRev !== handoff.rev
-      ? {
-          zones: before.zones.map((z) => zoneOnCopy(z, handoff.pageIds)),
-          meta: { ...before.meta, name: handoff.name },
-          isTouchEnabled: before.isTouchEnabled,
-          idleResetMs: before.idleResetMs,
-        }
-      : null;
+    if (handoff && !handoff.taken) {
+      const fromSource = before.templateId === handoff.sourceId;
+      handoff.taken = {
+        edits: fromSource && before.editRev !== handoff.rev
+          ? {
+              zones: before.zones.map((z) => zoneOnCopy(z, handoff.pageIds)),
+              meta: { ...before.meta, name: handoff.name },
+              isTouchEnabled: before.isTouchEnabled,
+              idleResetMs: before.idleResetMs,
+            }
+          : null,
+        // 2026-12-14 — work still running on the source (an upload) follows
+        // the unsaved work onto the copy (upload-intent.ts, CopyCarry): the
+        // source's counters as it is left, recorded once the copy has opened.
+        pending: fromSource
+          ? {
+              from: { templateId: before.templateId, loadEpoch: before.loadEpoch, bgIntent: before.bgIntent, zoneIntent: { ...before.zoneIntent } },
+              sourceZoneIds: before.zones.map((z) => z.id),
+            }
+          : null,
+      };
+    }
+    copyCarryRef.current = handoff?.taken?.edits ?? null;
+    pendingCarryRef.current = handoff?.taken?.pending ?? null;
     init({
       id: template.id,
       isSystem: !!template.isSystem,
@@ -412,6 +440,14 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     // save/reload-theirs (setServerUpdatedAt) — a concurrent edit from
     // another device is still caught at Save time regardless of whether
     // this effect re-fires on a same-id refetch.
+    // React Strict Mode runs this effect a second time at once: the hand-off
+    // is offered to that run, and dropped on the next tick otherwise (a real
+    // unmount — leaving the copy — must not carry anything onto a later open).
+    return () => {
+      if (!handoff) return;
+      copyHandoff = handoff;
+      setTimeout(() => { if (copyHandoff === handoff) copyHandoff = null; }, 0);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [template.id, init]);
 
@@ -519,7 +555,14 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         clearSessionDraft(template.id, sessionIdRef.current);
       }
     });
+    // 2026-12-14 — the page going away (a reload, a closed tab) writes the
+    // draft a pending timer was about to write: work that landed in the last
+    // three seconds (a late upload included) is what a reload offers back,
+    // never the older draft before it.
+    const onPageHide = () => scheduler.flushPending();
+    window.addEventListener('pagehide', onPageHide);
     return () => {
+      window.removeEventListener('pagehide', onPageHide);
       unsub();
       scheduler.dispose();
     };
@@ -533,9 +576,34 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   useEffect(() => {
     const carry = copyCarryRef.current;
     copyCarryRef.current = null;
-    if (!carry) return;
-    useBuilderStore.getState().replaceDocument(carry);
+    if (carry) useBuilderStore.getState().replaceDocument(carry);
+    const pending = pendingCarryRef.current;
+    pendingCarryRef.current = null;
+    if (pending) {
+      // The copy's widgets: the source's own ids when the edits were carried
+      // over (replaceDocument above keeps them), else the copy as saved — the
+      // same widgets in the same order (the copy was written in that order).
+      const now = useBuilderStore.getState();
+      const saved = carry ? null : [...(template.zones || [])].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)).map((z) => z.id);
+      const zoneIds = new Map<string, string>();
+      if (carry) {
+        for (const id of pending.sourceZoneIds) if (now.zones.some((z) => z.id === id)) zoneIds.set(id, id);
+      } else if (saved && saved.length === pending.sourceZoneIds.length) {
+        pending.sourceZoneIds.forEach((id, i) => { if (saved[i]) zoneIds.set(id, saved[i] as string); });
+      }
+      noteCarriedToCopy({
+        from: pending.from,
+        to: { templateId: now.templateId, loadEpoch: now.loadEpoch, bgIntent: now.bgIntent, zoneIntent: { ...now.zoneIntent } },
+        zoneIds,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [template.id]);
+
+  // 2026-12-14 — the builder stops showing this design (it left the builder,
+  // or opened another design): nothing still running may write into it
+  // (upload-intent.ts). A copy opened by "Save as copy" takes its share above.
+  useEffect(() => () => noteDesignClosed(template.id), [template.id]);
 
   // "Browse all widgets instead" on the Properties panel's Make-it-live control
   // (template-import Package D, 2026-09-15). The curated six live widgets must
@@ -627,6 +695,10 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     setSaveStatus('saving');
     setSaveError(undefined);
     setSaveConflict(null);
+    // The design this save is for. If another design is open by the time it
+    // answers (or the builder left it), the answer is not written into that
+    // one: neither its clean state nor its save baseline (upload-intent.ts).
+    const design = beginDesignWork();
     try {
       const state = useBuilderStore.getState();
       // The revision this save is a snapshot OF. Edits that land while the save
@@ -712,7 +784,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         // The two-request save, for an API without the document route.
         const metaResult: any = await updateTemplate.mutateAsync({ ...settings, expectedUpdatedAt } as any);
         const settingsAt = typeof metaResult?.updatedAt === 'string' ? metaResult.updatedAt : undefined;
-        if (settingsAt) {
+        if (settingsAt && designStillOpen(design)) {
           // The server now holds THIS session's settings: that revision is the
           // baseline from here on, so a "Try again" after a failed layout write
           // is not a conflict with ourselves (owner-reported), and this
@@ -724,6 +796,14 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         // self-409, and another tab's write landing in between is a 409
         // instead of a silent interleave (Codex T10, 2026-09-13).
         result = await updateZonesApi.mutateAsync({ id: template.id, zones, expectedUpdatedAt: settingsAt });
+      }
+      if (!designStillOpen(design)) {
+        // Saved — for a design no longer on screen: nothing is written into
+        // the one open now. (Its draft, if any, is left: reopening it offers
+        // the same work, never less.)
+        setSaveStatus('idle');
+        onSaved(result);
+        return;
       }
       const editsDuringSave = useBuilderStore.getState().editRev !== revAtStart;
       if (editsDuringSave) {
@@ -907,8 +987,12 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     setReloadingSaved(true);
     setReloadFailed(false);
     const revAtClick = useBuilderStore.getState().editRev;
+    // The saved copy replaces THIS design only — never another design opened
+    // while it was being fetched, or one the builder left (upload-intent.ts).
+    const design = beginDesignWork();
     try {
       const fresh = await apiFetch<Template>(`/templates/${template.id}`);
+      if (!designStillOpen(design)) return;
       if (useBuilderStore.getState().editRev !== revAtClick) {
         const ok = await appConfirm({
           title: tRecovery('reloadEditedTitle'),
@@ -917,7 +1001,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           confirmLabel: tRecovery('reloadReplace'),
           cancelLabel: tRecovery('keepEditing'),
         });
-        if (!ok) return;
+        if (!ok || !designStillOpen(design)) return;
       }
       const store = useBuilderStore.getState();
       const kept = !opts?.discard && store.isDirty
@@ -981,6 +1065,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // exactly what was on the canvas. A failed or blocked restore changes
   // nothing: the canvas, the dirty flag and the draft all stay.
   const handleRestoreVersion = useCallback(async (versionId: string, opts?: { overwrite?: boolean; confirmed?: boolean }) => {
+    const design = beginDesignWork();
     if (useBuilderStore.getState().isDirty && !opts?.confirmed) {
       const choice = await appChoose({
         title: tRecovery('restoreDirtyTitle'),
@@ -1021,6 +1106,9 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     try {
       const expectedUpdatedAt = opts?.overwrite ? undefined : (before.serverUpdatedAt ?? undefined);
       const restored = await restoreVersion.mutateAsync({ id: template.id, versionId, expectedUpdatedAt });
+      // Restored on the server; adopted here only if this design is still the
+      // one open (upload-intent.ts) — another design is never replaced by it.
+      if (!designStillOpen(design)) return;
       const fresh = restored as unknown as Template;
       const store = useBuilderStore.getState();
       // 2026-12-12 (owner-reported) — what is kept is what is on the canvas
@@ -1149,6 +1237,10 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
 
   const handleSaveAs = useCallback(async (autoName?: string, resume?: { kind: 'saveAs'; name: string; key: string; copyId?: string }) => {
     const state = useBuilderStore.getState();
+    // The design being copied. Edits made to it while the copy is written go
+    // into the copy (below); a DIFFERENT design opened meanwhile never does
+    // (upload-intent.ts) — the copy then holds this design as it was asked for.
+    const design = beginDesignWork();
     const defaultName = `${state.meta.name || 'Untitled template'} copy`;
     // `autoName` skips the prompt — used by the one-click "Save to my
     // templates" fork on starter/system templates.
@@ -1319,11 +1411,12 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           await updateTemplate.mutateAsync(settings as any);
           return updateZonesApi.mutateAsync({ id: newId, zones });
         };
-        let snap = useBuilderStore.getState();
+        let snap = designStillOpen(design) ? useBuilderStore.getState() : state;
         for (let round = 0; ; round += 1) {
           const revAtWrite = snap.editRev;
           await writeCopyDesign(snap);
           writtenRev = revAtWrite;
+          if (!designStillOpen(design)) break;
           const now = useBuilderStore.getState();
           // Nothing new, or edits keep coming (the rest go over as unsaved work).
           if (now.editRev === revAtWrite || round >= 4) break;

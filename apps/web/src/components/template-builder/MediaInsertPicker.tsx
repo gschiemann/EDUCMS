@@ -9,6 +9,9 @@ import { mediaFrameGeometry, OPEN_MEDIA_PICKER_EVENT, readMediaDimensions, type 
 import { mediaSourcePatch } from './media-source';
 import { replaceBoardMedia } from './board-media';
 import { carouselPhotos, replaceCarouselPhoto } from './carousel-photos';
+import { beginDesignWork, beginZoneUpload, designStillOpen, zoneUploadTarget } from './upload-intent';
+import { toast } from 'sonner';
+import { useTranslations } from 'next-intl';
 
 // Its own chunk: this module sits in the builder's largest chunk, and the
 // "which photo" step is only needed for a carousel with two or more photos.
@@ -25,6 +28,7 @@ const CarouselPhotoChooser = dynamic(() => import('./CarouselPhotoChooser').then
  * closes, focus goes back to the control that opened it.
  */
 export function MediaInsertPicker() {
+  const tPanel = useTranslations('builderPanel');
   const [request, setRequest] = useState<MediaPickerRequest | null>(null);
   const [busy, setBusy] = useState(false);
   const revision = useRef(0);
@@ -63,19 +67,37 @@ export function MediaInsertPicker() {
     picking.current = true;
     setBusy(true);
     const version = revision.current;
-    const templateId = useBuilderStore.getState().templateId;
+    // The newest choice wins (upload-intent.ts). Choosing a picture for a zone
+    // is a choice of that zone's picture: it supersedes an older drop still
+    // uploading, and loses to a newer one that lands while this pick's size is
+    // read. A carousel photo or a board's own picture slot is checked against
+    // that slot below; a new picture needs only its design to be open.
+    const slot = typeof request.carouselPhoto === 'number' ? request.carouselPhoto : null;
+    const intent = request.zoneId ? beginZoneUpload(request.zoneId, slot !== null || request.fieldKey ? 'add' : 'replace') : null;
+    const design = beginDesignWork();
+    const slotBefore = slot !== null && request.zoneId
+      ? carouselPhotos(useBuilderStore.getState().zones.find(z => z.id === request.zoneId)?.defaultConfig)[slot]
+      : undefined;
     // Known size first (the library's server-measured metadata, or the local
     // file before upload); only otherwise read the file itself.
     const dimensions = known ?? await readMediaDimensions(url, request.kind);
+    if (version !== revision.current) return;
+    if (!designStillOpen(design)) { close(); return; }
     const st = useBuilderStore.getState();
-    if (version !== revision.current || st.templateId !== templateId) return;
-    if (request.zoneId) {
-      const zone = st.zones.find(z => z.id === request.zoneId);
-      if (zone && !zone.locked) {
-        if (typeof request.carouselPhoto === 'number' && zone.widgetType === 'IMAGE_CAROUSEL') {
+    if (intent) {
+      const target = zoneUploadTarget(intent);
+      const zone = target ? st.zones.find(z => z.id === target) : undefined;
+      const slotMoved = slot !== null && zone ? carouselPhotos(zone.defaultConfig)[slot] !== slotBefore : false;
+      if (!zone || slotMoved) {
+        toast(tPanel('mediaPickNotApplied'));
+        close();
+        return;
+      }
+      if (!zone.locked) {
+        if (slot !== null && zone.widgetType === 'IMAGE_CAROUSEL') {
           // The intended photo of the list the carousel plays — never assetUrl.
           const cfg = zone.defaultConfig || {};
-          st.updateZone(zone.id, { defaultConfig: { ...cfg, ...replaceCarouselPhoto(cfg, request.carouselPhoto, url) } }, true);
+          st.updateZone(zone.id, { defaultConfig: { ...cfg, ...replaceCarouselPhoto(cfg, slot, url) } }, true);
           close();
           return;
         }
@@ -131,8 +153,9 @@ function resolveCarouselRequest(request: MediaPickerRequest): MediaPickerRequest
 export async function tightenWhenKnown(zoneId: string, url: string, kind: MediaKind, timeoutMs = 20000): Promise<boolean> {
   const start = useBuilderStore.getState().zones.find(z => z.id === zoneId);
   if (!start) return false;
+  const design = beginDesignWork();
   const dimensions = await readMediaDimensions(url, kind, timeoutMs);
-  if (!dimensions) return false;
+  if (!dimensions || !designStillOpen(design)) return false;
   const st = useBuilderStore.getState();
   const zone = st.zones.find(z => z.id === zoneId);
   if (!zone || zone.locked || (zone.defaultConfig || {}).assetUrl !== url) return false;

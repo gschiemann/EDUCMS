@@ -49,6 +49,7 @@ const WidgetPreview = dynamic(
 );
 import { apiFetch } from '@/lib/api-client';
 import { useBuilderStore } from '@/components/template-builder/useBuilderStore';
+import { beginDesignWork, beginZoneUpload, designStillOpen, zoneUploadTarget } from '@/components/template-builder/upload-intent';
 import { useTenant, useGenerateDesignerCandidates } from '@/hooks/use-api';
 import { useTenantCopy } from '@/hooks/use-tenant-copy';
 import { getAiStatusSource } from '@/components/ai/AiGenerateButton';
@@ -291,6 +292,12 @@ export function AppConfigForm({
   const handleDesignWithAi = async () => {
     if (!buildApp(app, values).ok) { setTouched(true); return; }
     setAiDesignError(null);
+    // The design takes a while: it lands only in the design it was asked for
+    // (upload-intent.ts). Setting up an app zone, it replaces that zone only
+    // if the zone is still there as it was (not removed, not turned into
+    // another widget, not replaced by a layout meanwhile).
+    const design = beginDesignWork();
+    const intent = zoneId ? beginZoneUpload(zoneId, 'add') : null;
     try {
       const res = await generateDesigner.mutateAsync({
         prompt: `A finished, on-brand signage board featuring ${app.name}: ${app.blurb}`,
@@ -304,7 +311,12 @@ export function AppConfigForm({
         setAiDesignError('The AI returned no design. Try again in a moment.');
         return;
       }
-      if (zoneId) removeAppZone(zoneId);
+      if (!designStillOpen(design)) return;
+      const target = intent ? zoneUploadTarget(intent) : null;
+      // The zone it was asked for is gone (or became something else): the
+      // board it would have replaced is not dropped on top of whatever is there.
+      if (intent && !target) return;
+      if (target) removeAppZone(target);
       const id = addZone('EXTERNAL_HTML', undefined, { w: 100, h: 100 });
       updateZone(id, { x: 0, y: 0, width: 100, height: 100, zIndex: 1, defaultConfig: { html: board.html } });
       select(id);

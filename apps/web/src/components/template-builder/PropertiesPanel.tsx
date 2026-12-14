@@ -99,7 +99,7 @@ import { StockPhotoSearch } from '@/components/assets/StockPhotoSearch';
 import { uploadAssetDirect } from '@/lib/direct-upload';
 import { resolveCarouselFit } from '../widgets/carousel-fit';
 import { CANVAS_SIZE_MIN, CANVAS_SIZE_MAX } from '@/lib/canvas-size';
-import { beginBackgroundUpload, backgroundUploadStillWanted } from './upload-intent';
+import { beginBackgroundUpload, backgroundUploadStillWanted, beginZoneUpload, zoneUploadTarget, designStillOpen } from './upload-intent';
 import { toast } from 'sonner';
 import { useUploadErrorText, useUploadTooLargeText } from '@/lib/use-upload-error-text';
 import { uploadFormatForType } from '@cms/api-types';
@@ -2618,14 +2618,23 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
   // rewrite endpoint needs the zone's rendered px box to target a length.
   const canvasW = useBuilderStore((s) => s.meta.screenWidth);
   const canvasH = useBuilderStore((s) => s.meta.screenHeight);
-  const mediaChoice = useRef(0);
+  // The picture is measured before it is applied. The newest choice wins
+  // (upload-intent.ts): the pick is a choice of picture for this zone, so it
+  // loses to a later one (another pick, a drop, Undo, removing it) and to a
+  // reloaded or closed design — but changing anything else about the zone
+  // meanwhile (fit, radius, position) is kept and does not cancel it.
   const setMediaField = async (url: string, kind: MediaKind) => {
-    const choice = ++mediaChoice.current;
+    const intent = beginZoneUpload(zone.id);
     const dimensions = url ? await readMediaDimensions(url, kind) : null;
-    if (choice !== mediaChoice.current) return;
-    const live = useBuilderStore.getState().zones.find(z => z.id === zone.id);
-    if (live && live.defaultConfig !== zone.defaultConfig) return;
-    updateZone(zone.id, mediaSourcePatch(live || zone, url, kind, dimensions, { width: canvasW, height: canvasH }), true);
+    const target = zoneUploadTarget(intent);
+    const live = target ? useBuilderStore.getState().zones.find(z => z.id === target) : undefined;
+    if (!target || !live) {
+      // Only a pick that lost to a newer choice is worth a word: the design
+      // that asked for it is still open, and shows that newer choice.
+      if (url && designStillOpen(intent)) toast(tPanel('mediaPickNotApplied'));
+      return;
+    }
+    updateZone(target, mediaSourcePatch(live, url, kind, dimensions, { width: canvasW, height: canvasH }), true);
   };
   const zonePx = {
     w: Math.round(((Number(zone.width) || 0) / 100) * (canvasW || 1920)),
@@ -2909,24 +2918,36 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
             value={cfg.url || ''}
             onChange={async (e) => {
               const url = e.target.value;
+              // A board whose content is fetched first is a choice for this
+              // zone that lands later: it applies only if no other board was
+              // chosen for the zone meanwhile, and only to the design it was
+              // chosen in (upload-intent.ts). Anything else changed about the
+              // zone meanwhile is kept (the zone is read as it is now).
+              const applyFetched = (intent: ReturnType<typeof beginZoneUpload>, patch: Record<string, unknown>) => {
+                const target = zoneUploadTarget(intent);
+                const live = target ? useBuilderStore.getState().zones.find((z) => z.id === target) : undefined;
+                if (target && live) updateZone(target, { defaultConfig: { ...(live.defaultConfig || {}), ...patch } }, true);
+              };
               if (url.startsWith('/templates/signage/corporate/directory/')) {
+                const intent = beginZoneUpload(zone.id);
                 try {
                   const response = await fetch(url);
                   if (!response.ok) throw new Error('Directory template could not load');
                   const source = new DOMParser().parseFromString(await response.text(), 'text/html');
                   const document = JSON.parse(source.getElementById('arc-directory-document')?.textContent || 'null');
                   if (document?.format !== 'arc-riot.directory') throw new Error('Directory content is missing');
-                  setField({ url, html: '', directoryDocument: document, touchDocument: null, contentChanged: false });
+                  applyFetched(intent, { url, html: '', directoryDocument: document, touchDocument: null, contentChanged: false });
                 } catch {
                   // Keep the current choice when its replacement cannot be read.
                 }
               } else if (url.startsWith('/templates/signage/corporate/commercial-touch/')) {
+                const intent = beginZoneUpload(zone.id);
                 try {
                   const response = await fetch('/templates/signage/corporate/commercial-touch/data/property.json');
                   if (!response.ok) throw new Error('Property content could not load');
                   const document = await response.json();
                   if (document?.format !== 'arc-riot.touch-property') throw new Error('Property content is missing');
-                  setField({ url, html: '', directoryDocument: null, touchDocument: document, contentChanged: false });
+                  applyFetched(intent, { url, html: '', directoryDocument: null, touchDocument: document, contentChanged: false });
                 } catch {
                   // Keep the current choice when its replacement cannot be read.
                 }

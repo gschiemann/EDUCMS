@@ -26,7 +26,7 @@ import { appAlert } from '@/components/ui/app-dialog';
 import { useBuilderStore } from './useBuilderStore';
 import { registerPendingFieldCommit } from './pending-field-commit';
 import { assignMediaSource } from './media-source';
-import { beginZoneUpload, zoneUploadStillWanted } from './upload-intent';
+import { beginZoneUpload, zoneUploadTarget } from './upload-intent';
 import { toast } from 'sonner';
 import { useTranslations } from 'next-intl';
 import { cssStringValue } from './css-string-value';
@@ -219,20 +219,22 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
       // to POST multipart and read `{ url }` off a response that only ever
       // carried `fileUrl`, so a dropped image left the zone's URL undefined.
       const { fileUrl: url } = await uploadAssetDirect(file);
-      if (!zoneUploadStillWanted(intent)) {
+      // The zone to write to now: this one, or — when "Save as copy" opened
+      // the copy meanwhile — its copy there (upload-intent.ts).
+      const target = zoneUploadTarget(intent);
+      const live = target ? useBuilderStore.getState().zones.find((z) => z.id === target) : undefined;
+      if (!target || !live) {
         toast(tPanelUpload('mediaUploadKeptInLibrary'));
         return;
       }
-      // Read the zone as it is NOW, never the render-time copy: anything else
-      // changed about it while the file uploaded is kept.
-      const live = useBuilderStore.getState().zones.find((z) => z.id === zone.id) ?? zone;
-
+      // `live` is the zone as it is NOW, never the render-time copy: anything
+      // else changed about it while the file uploaded is kept.
       if (live.widgetType === 'IMAGE_CAROUSEL') {
         const existing = Array.isArray(live.defaultConfig?.urls) ? live.defaultConfig.urls : [];
-        onConfigChange(zone.id, { urls: [...existing, url] });
+        onConfigChange(target, { urls: [...existing, url] });
       } else if (live.widgetType === 'STAFF_SPOTLIGHT') {
-        onConfigChange(zone.id, { photoUrl: url });
-      } else if (!(await assignMediaSource(zone.id, url, 'image'))) {
+        onConfigChange(target, { photoUrl: url });
+      } else if (!(await assignMediaSource(target, url, 'image'))) {
         // Another picture was chosen while this one was being measured.
         toast(tPanelUpload('mediaUploadKeptInLibrary'));
       }
