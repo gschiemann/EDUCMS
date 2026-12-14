@@ -4,7 +4,9 @@
  *
  * `async-writers-scan.ts` finds each place in the builder that writes into the
  * template (or the builder's record of it) after waiting for something: an
- * `await`, or a `.then` / `.catch` / `.finally` callback. Each one must either
+ * `await`; a `.then` / `.catch` / `.finally` callback; a callback handed to a
+ * timer or an animation frame; a `load` / `error` handler of a file read, a
+ * picture or a video. Each one must either
  *  - take a token from `upload-intent.ts` and check it before writing
  *    (`how: 'token'`; the scan sees the check), or
  *  - be listed here as an EQUIVALENT, with the reason its own check is as good
@@ -75,6 +77,11 @@ export const ASYNC_WRITERS: Record<string, Entry> = {
     how: 'equivalent', place: "a board's QR field",
     why: 'The value lives in this one field: only the drawing for the link as it was last typed may write (a sequence number), clearing the link supersedes a drawing in progress, and nothing writes once the field has unmounted — which it does when the zone is deselected or the design is reloaded, replaced or left.',
     proof: 'async-writers-zone-pictures',
+  },
+  [`${rel('template-builder/WeekMenuEditor.tsx')}::LunchEmojiPicker>onChange`]: {
+    how: 'equivalent', place: "a lunch menu item's icon (an uploaded picture, read from disk first)",
+    why: 'The value lives in this one picker: only the latest choice may write (a sequence number — an emoji picked or a second file chosen meanwhile supersedes the read), it is written through the callback of the current render so anything typed meanwhile is kept, only while the picker still stands for the same item showing the same icon (rows are keyed by position: a row removed or another day opened is not written into), and nothing writes once the picker has unmounted.',
+    proof: 'week-menu-icon-late-read',
   },
   [`${rel('template-builder/MediaSourcePicker.tsx')}::MediaSourcePicker>onConnected`]: {
     how: 'equivalent', place: "a board's streaming source (the slot just connected)",
@@ -253,6 +260,37 @@ describe('the scan, on deliberate examples', () => {
       'example.tsx::Panel>a:updateZone:false',
       'example.tsx::Panel>b:applyImage:false',
     ]);
+  });
+
+  // Lateness is not only promises. The first version of this scan saw only
+  // `await` and `.then`; a file read that applied its result in `onload` was
+  // found by hand, not by the scan.
+  it('flags a write in a file-read or picture `onload` handler, a `load` listener, a timer and an animation frame', () => {
+    const out = scan(`
+      export function Panel() {
+        const a = (file) => { const reader = new FileReader(); reader.onload = () => { onChange(reader.result); }; reader.readAsDataURL(file); };
+        const b = (url) => { const img = new Image(); img.onload = img.onerror = () => updateZone('z', { defaultConfig: { url } }, true); img.src = url; };
+        const c = (video) => { video.addEventListener('loadedmetadata', () => setMeta({ bgImage: video.src })); };
+        const d = () => { setTimeout(() => setField({ url: 'x' }), 400); };
+        const e = () => { requestAnimationFrame(() => { addZone('IMAGE'); }); };
+      }`);
+    expect(out.map((w) => `${w.key}:${w.writer}:${w.guarded}`).sort()).toEqual([
+      'example.tsx::Panel>a:onChange:false',
+      'example.tsx::Panel>b:updateZone:false',
+      'example.tsx::Panel>c:setMeta:false',
+      'example.tsx::Panel>d:setField:false',
+      'example.tsx::Panel>e:addZone:false',
+    ]);
+  });
+
+  it('a listener for something a person does (a click, a board message) is a new choice, not late work', () => {
+    const out = scan(`
+      export function Panel() {
+        const a = (el) => { el.addEventListener('click', () => updateZone('z', {}, true)); };
+        const b = () => { window.addEventListener('message', (e) => { setField({ url: e.data.url }); }); };
+        const c = (el) => { el.onclick = () => setMeta({ bgColor: '#000' }); };
+      }`);
+    expect(out).toEqual([]);
   });
 
   it('a write BEFORE the await, a component\'s own React state and a Map.set are not writers', () => {

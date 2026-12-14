@@ -1,7 +1,9 @@
 /**
  * Finds the template builder's ASYNCHRONOUS WRITERS: code that writes into the
  * template, or the builder's record of it, after it has waited for something
- * (an `await`, or a `.then` / `.catch` / `.finally` callback). Used by
+ * (an `await`; a `.then` / `.catch` / `.finally` callback; a callback handed
+ * to a timer or an animation frame; a `load` / `error` handler of a file
+ * read, a picture or a video). Used by
  * `async-writers-registry.test.ts`, which requires every one of them to take
  * a token from `upload-intent.ts` or be listed there with its equivalent.
  *
@@ -35,6 +37,38 @@ export interface LateWrite {
 }
 
 const LATE_CALLBACKS = new Set(['then', 'catch', 'finally']);
+/** A callback handed to one of these runs later too. */
+const LATE_SCHEDULERS = new Set(['setTimeout', 'setInterval', 'requestAnimationFrame', 'requestIdleCallback']);
+/** `x.onload = () => …`: a file read, a picture or a video finishing. */
+const LATE_HANDLERS = new Set(['onload', 'onloadend', 'onerror', 'onabort', 'onloadedmetadata', 'onloadeddata', 'onreadystatechange']);
+/** `x.addEventListener('load', () => …)`: the same, as a listener. Not `message`, `click` or any event a person causes — that is a new choice, not late work. */
+const LATE_EVENTS = new Set(['load', 'loadend', 'error', 'abort', 'loadedmetadata', 'loadeddata', 'readystatechange']);
+
+/** True when `fn` is handed to something that runs it LATER (see the three sets above and LATE_CALLBACKS). */
+function runsLater(fn: ts.Node): boolean {
+  const p = fn.parent;
+  if (!p) return false;
+  if (ts.isCallExpression(p) && p.arguments.includes(fn as ts.Expression)) {
+    const callee = p.expression;
+    const name = ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : null;
+    if (!name) return false;
+    if (ts.isPropertyAccessExpression(callee) && LATE_CALLBACKS.has(name)) return true;
+    if (LATE_SCHEDULERS.has(name)) return p.arguments[0] === fn;
+    if (name === 'addEventListener') {
+      const type = p.arguments[0];
+      return !!type && ts.isStringLiteralLike(type) && LATE_EVENTS.has(type.text) && p.arguments[1] === fn;
+    }
+    return false;
+  }
+  if (ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.EqualsToken && p.right === fn) {
+    // `a.onload = b.onerror = () => …` nests the assignments.
+    for (let a: ts.Node = p; ts.isBinaryExpression(a) && a.operatorToken.kind === ts.SyntaxKind.EqualsToken; a = a.parent) {
+      if (ts.isPropertyAccessExpression(a.left) && LATE_HANDLERS.has(a.left.name.text)) return true;
+      if (!a.parent || !ts.isBinaryExpression(a.parent) || a.parent.right !== a) break;
+    }
+  }
+  return false;
+}
 
 function nameOf(node: ts.Node): string | null {
   if (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) return node.name ? node.name.getText() : null;
@@ -155,16 +189,13 @@ export function scanSource(file: string, text: string): LateWrite[] {
   /**
    * Walk a function body in source order. `late` turns true after the first
    * `await` of THIS function; a nested function starts its own walk, but a
-   * callback handed to `.then` / `.catch` / `.finally` starts late.
+   * callback that runs later (`runsLater`) starts late.
    */
   const walkFn = (fn: ts.FunctionLikeDeclaration, startLate: boolean) => {
     let late = startLate;
     const visit = (n: ts.Node) => {
       if (n !== fn && isFn(n)) {
-        const p = n.parent;
-        const handedToLater = p && ts.isCallExpression(p) && p.arguments.includes(n as ts.Expression)
-          && ts.isPropertyAccessExpression(p.expression) && LATE_CALLBACKS.has(p.expression.name.text);
-        walkFn(n, late || !!handedToLater);
+        walkFn(n, late || runsLater(n));
         return;
       }
       // Children first: in `x = await f()` the await is inside; in
