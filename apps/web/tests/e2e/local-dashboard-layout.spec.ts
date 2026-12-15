@@ -78,7 +78,9 @@ for (const child of [false, true]) {
       // (PR #417); it shows for every admin, ticked once a name is on file.
       await expect(setup.getByRole('link')).toHaveCount(5);
       await expect(setup.getByTestId('onramp-step-profile')).toHaveAttribute('href', '/local-layout-test/account');
-      expect((await setup.boundingBox())!.height).toBeLessThan(330);
+      // Five single-line rows measure 370 px at 390 and 320 px wide; a row that
+      // wraps to two lines crosses the cap.
+      expect((await setup.boundingBox())!.height).toBeLessThan(390);
       await expand.click();
       const main = page.locator('#main-content');
       expect(await main.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
