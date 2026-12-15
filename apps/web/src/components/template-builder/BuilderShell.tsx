@@ -1,7 +1,7 @@
 "use client";
 
 import { isAutomaticPublicData } from '../widgets/widget-data-capabilities';
-import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { useEffect, useState, useCallback, useRef, useMemo, useId } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
@@ -113,6 +113,8 @@ import { dropBoardClick, holdBoardClick, type BoardFieldClick } from './board-cl
 import { registerUnsavedWork } from '@/lib/unsaved-work';
 import { commitPendingFieldEdits } from './pending-field-commit';
 import { saveHasWork, saveRequestBody, type SaveRequest } from './save-request';
+import { BurstInput } from './edit-burst';
+import { useHeldTextField } from './held-text-field';
 
 interface Props {
   template: Template;
@@ -2936,6 +2938,9 @@ function BuilderBottomBar() {
   // …and the brand colors, line height and reset of that field sit behind
   // one "Brand colors, line height and reset" button for the same reason.
   const [textOpen,     setTextOpen]     = useState(false);
+  // Each popover's id, named by its button's aria-controls (a disclosure).
+  const popoverIdBase = useId();
+  const popoverId = (name: 'text' | 'arrange' | 'view' | 'date' | 'url') => `${popoverIdBase}-${name}`;
   // Which control the COUNTDOWN target-date popover draws. Coarse pointer
   // (phone / tablet) keeps the NATIVE input — the OS wheel is the right
   // control there. Read once, lazily; the builder mounts client-side only.
@@ -3177,12 +3182,18 @@ function BuilderBottomBar() {
   // ── Small btn (32px) for zone-context controls ───────────────────
   // `disabled` added 2026-09-12 (M0-7) so the Delete button can say "locked"
   // instead of firing a removeSelected() the store correctly refuses.
-  const smallBtn = (label: string, onClick: () => void, icon: React.ReactNode, danger = false, active = false, disabled = false) => (
+  // `opens`: the button shows a popover. It is a disclosure — aria-expanded
+  // says whether the popover is open and aria-controls names it. Not
+  // aria-haspopup: that announces a menu (or a dialog), and these popovers
+  // are plain groups of controls with neither one's keyboard behaviour.
+  const smallBtn = (label: string, onClick: () => void, icon: React.ReactNode, danger = false, active = false, disabled = false, opens?: { open: boolean; id: string }) => (
     <button
       type="button"
       aria-label={label}
       title={label}
       disabled={disabled}
+      aria-expanded={opens ? opens.open : undefined}
+      aria-controls={opens?.open ? opens.id : undefined}
       onClick={(e) => { e.stopPropagation(); onClick(); }}
       className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors ${
         disabled
@@ -3199,11 +3210,13 @@ function BuilderBottomBar() {
   );
 
   // ── Larger btn (36px) for canvas controls ────────────────────────
-  const groupBtn = (on: boolean, label: string, onClick: () => void, icon: React.ReactNode, disabled = false) => (
+  const groupBtn = (on: boolean, label: string, onClick: () => void, icon: React.ReactNode, disabled = false, opens?: { open: boolean; id: string }) => (
     <button
       type="button"
       aria-label={label}
-      aria-pressed={on || undefined}
+      aria-pressed={opens ? undefined : (on || undefined)}
+      aria-expanded={opens ? opens.open : undefined}
+      aria-controls={opens?.open ? opens.id : undefined}
       title={label}
       onClick={onClick}
       disabled={disabled}
@@ -3331,7 +3344,8 @@ function BuilderBottomBar() {
                   const cur = (typeof curFieldStyle.fontSize === 'number' ? curFieldStyle.fontSize : fieldMeasured) || 16;
                   setFieldStyleProp('fontSize', Math.max(8, cur - 2));
                 }, <span className="text-base leading-none font-semibold">−</span>)}
-                <input
+                {/* One visit = one Undo step (edit-burst.tsx). */}
+                <BurstInput
                   type="number"
                   aria-label="Font size"
                   title="Font size in pixels"
@@ -3451,13 +3465,14 @@ function BuilderBottomBar() {
                   it wrapped for every widget whose text is styled field by
                   field — measured in touch-template-from-scratch.spec.ts). */}
               <div className="relative">
-                {smallBtn(tB('textOptions'), () => { setTextOpen((v) => !v); setArrangeOpen(false); setViewOpen(false); }, <TypeIcon className="w-3.5 h-3.5" />, false, textOpen)}
+                {smallBtn(tB('textOptions'), () => { setTextOpen((v) => !v); setArrangeOpen(false); setViewOpen(false); }, <TypeIcon className="w-3.5 h-3.5" />, false, textOpen, false, { open: textOpen, id: popoverId('text') })}
                 {textOpen && (
                   <div
                     role="group"
                     aria-label={tB('textOptions')}
                     data-builder-overlay="popover"
                     data-builder-text-options
+                    id={popoverId('text')}
                     className="absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-xl shadow-xl px-2 py-1.5 flex items-center gap-1 whitespace-nowrap"
                   >
                     {/* Brand-color presets — resolve to the per-template brand kit
@@ -3553,7 +3568,8 @@ function BuilderBottomBar() {
                   const cur = (typeof cfg.fontSize === 'number' ? cfg.fontSize : measured) || 16;
                   setCfg({ fontSize: Math.max(8, cur - 2) });
                 }, <span className="text-base leading-none font-semibold">−</span>)}
-                <input
+                {/* One visit = one Undo step (edit-burst.tsx). */}
+                <BurstInput
                   type="number"
                   aria-label="Font size"
                   title="Font size in pixels"
@@ -3717,6 +3733,8 @@ function BuilderBottomBar() {
                   type="button"
                   aria-label="Set target date"
                   title="Set target date"
+                  aria-expanded={dateOpen}
+                  aria-controls={dateOpen ? popoverId('date') : undefined}
                   onClick={(e) => { e.stopPropagation(); setDateOpen((v) => !v); setUrlOpen(false); }}
                   className="w-8 h-8 rounded-md flex items-center justify-center transition-colors text-slate-600 hover:bg-slate-100"
                 >
@@ -3728,7 +3746,7 @@ function BuilderBottomBar() {
                   // the 176px the bare native input sat in. Its CALENDAR is
                   // portaled to <body> at fixed coordinates, so this popover's
                   // own box and z-index never clip it.
-                  <div data-builder-overlay="popover" className={`absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-lg shadow-xl p-2 ${coarsePointer ? 'w-44' : 'w-60'}`}>
+                  <div id={popoverId('date')} data-builder-overlay="popover" className={`absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-lg shadow-xl p-2 ${coarsePointer ? 'w-44' : 'w-60'}`}>
                     {/* a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control */}
                     <label htmlFor="bs-target-date-popover" className="block text-[10px] font-semibold text-slate-500 mb-1">Target date</label>
                     {coarsePointer ? (
@@ -3746,6 +3764,7 @@ function BuilderBottomBar() {
                         onChange={(v) => setCfg({ targetDate: v })}
                         ariaLabel="Target date"
                         placeholder="Target date"
+                        useHeldDraft={useHeldTextField}
                       />
                     )}
                   </div>
@@ -3763,22 +3782,21 @@ function BuilderBottomBar() {
                   type="button"
                   aria-label="Edit URL"
                   title="Edit URL"
+                  aria-expanded={urlOpen}
+                  aria-controls={urlOpen ? popoverId('url') : undefined}
                   onClick={(e) => { e.stopPropagation(); setUrlOpen((v) => !v); setDateOpen(false); }}
                   className="w-8 h-8 rounded-md flex items-center justify-center transition-colors text-slate-600 hover:bg-slate-100"
                 >
                   <Globe className="w-3.5 h-3.5" />
                 </button>
                 {urlOpen && (
-                  <div data-builder-overlay="popover" className="absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-lg shadow-xl p-2 w-56">
+                  <div id={popoverId('url')} data-builder-overlay="popover" className="absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-lg shadow-xl p-2 w-56">
                     {/* a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control */}
                     <label htmlFor="bs-page-url-popover" className="block text-[10px] font-semibold text-slate-500 mb-1">Page URL</label>
-                    <input
+                    <PageUrlField
                       id="bs-page-url-popover"
-                      type="url"
-                      defaultValue={cfg.url || ''}
-                      placeholder="https://…"
-                      onBlur={(e) => setCfg({ url: e.target.value })}
-                      className="w-full h-7 px-2 text-xs rounded border border-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-400"
+                      value={String(cfg.url || '')}
+                      onCommit={(url) => setCfg({ url })}
                     />
                   </div>
                 )}
@@ -3796,13 +3814,14 @@ function BuilderBottomBar() {
 
           {isPerFieldText ? (
             <div className="relative">
-              {smallBtn(tB('arrangeOptions'), () => { setArrangeOpen((v) => !v); setViewOpen(false); setTextOpen(false); }, <MoreHorizontal className="w-3.5 h-3.5" />, false, arrangeOpen)}
+              {smallBtn(tB('arrangeOptions'), () => { setArrangeOpen((v) => !v); setViewOpen(false); setTextOpen(false); }, <MoreHorizontal className="w-3.5 h-3.5" />, false, arrangeOpen, false, { open: arrangeOpen, id: popoverId('arrange') })}
               {arrangeOpen && (
                 <div
                   role="group"
                   aria-label={tB('arrangeOptions')}
                   data-builder-overlay="popover"
                   data-builder-arrange-options
+                  id={popoverId('arrange')}
                   className="absolute z-40 bottom-full mb-2 right-0 bg-white border border-slate-200 rounded-xl shadow-xl px-2 py-1.5 flex items-center gap-1 whitespace-nowrap"
                 >
                   {wt !== 'EMPTY' && wt !== 'EXTERNAL_HTML' && !activeMediaField && <RotationControls zone={selectedZone} />}
@@ -3841,13 +3860,14 @@ function BuilderBottomBar() {
           an image stays on the bar: it is content, not a view setting. */}
       {selectedZone ? (
         <div className="relative">
-          {groupBtn(viewOpen, tB('viewOptions'), () => { setViewOpen((v) => !v); setArrangeOpen(false); setTextOpen(false); setUrlOpen(false); setDateOpen(false); }, <Settings2 className="w-4 h-4" />)}
+          {groupBtn(viewOpen, tB('viewOptions'), () => { setViewOpen((v) => !v); setArrangeOpen(false); setTextOpen(false); setUrlOpen(false); setDateOpen(false); }, <Settings2 className="w-4 h-4" />, false, { open: viewOpen, id: popoverId('view') })}
           {viewOpen && (
             <div
               role="group"
               aria-label={tB('viewOptions')}
               data-builder-overlay="popover"
               data-builder-view-options
+              id={popoverId('view')}
               className="absolute z-40 bottom-full mb-2 right-0 bg-white border border-slate-200 rounded-xl shadow-xl px-2 py-1.5 flex items-center gap-1 whitespace-nowrap"
             >
               {viewControls}
@@ -3865,6 +3885,38 @@ function BuilderBottomBar() {
           Image tile uses (library or upload), sized to the picture. */}
       {groupBtn(false, tB('addImage'), () => openMediaPicker({ kind: 'image' }), <ImageIcon className="w-4 h-4" />)}
     </div>
+  );
+}
+
+/**
+ * The web page address in the bottom bar's popover. It writes only what was
+ * typed, and only if it differs: leaving it untouched used to write the empty
+ * address of a page that had none (unsaved, one Undo step, for a look). While
+ * a typed address differs from the stored one the design counts as unsaved,
+ * and a save started with the caret still here carries it
+ * (held-text-field.ts).
+ */
+function PageUrlField({ id, value, onCommit }: { id: string; value: string; onCommit: (url: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const draftRef = useRef<string | null>(null);
+  const set = (v: string | null) => { draftRef.current = v; setDraft(v); };
+  const commit = () => {
+    const typed = draftRef.current;
+    set(null);
+    if (typed !== null && typed !== value) onCommit(typed);
+  };
+  useHeldTextField(draft !== null && draft !== value, commit);
+  return (
+    <input
+      id={id}
+      type="url"
+      value={draft ?? value}
+      placeholder="https://…"
+      onChange={(e) => set(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => { if (e.key === 'Enter') commit(); }}
+      className="w-full h-7 px-2 text-xs rounded border border-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-400"
+    />
   );
 }
 
