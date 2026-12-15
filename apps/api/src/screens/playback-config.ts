@@ -71,25 +71,11 @@ export interface PlaybackConfig {
    * otherwise, so the default adds nothing to the hashed manifest.
    */
   bannerRestore?: 'off';
-  /**
-   * The Google display-forms kill switch (2026-12-15):
-   * `WEB_DISPLAY_FORMS_DISABLED` set → `'off'`, and the web player shows a
-   * Google Sheets / Docs / Drive / Slides link exactly as typed, through the
-   * proxy or the APK's native viewer, as before — no display-form mapping, no
-   * direct fitted frame (apps/web/src/lib/web-content/display-url.ts). ABSENT
-   * otherwise, so the default adds nothing to the hashed manifest.
-   */
-  webDisplayForms?: 'off';
 }
 
 /** `EMERGENCY_BANNER_RESTORE_DISABLED` = 1 / true / yes (any case) turns the transition off; anything else leaves it on. */
 export function bannerRestoreDisabled(env: Record<string, string | undefined> = process.env): boolean {
   return /^(1|true|yes)$/i.test((env.EMERGENCY_BANNER_RESTORE_DISABLED ?? '').trim());
-}
-
-/** `WEB_DISPLAY_FORMS_DISABLED` = 1 / true / yes (any case) turns the display forms off; anything else leaves them on. */
-export function webDisplayFormsDisabled(env: Record<string, string | undefined> = process.env): boolean {
-  return /^(1|true|yes)$/i.test((env.WEB_DISPLAY_FORMS_DISABLED ?? '').trim());
 }
 
 /** `PLAYLIST_FALLBACK_DISABLED` = 1 / true / yes (any case) turns the fallback off; anything else leaves it on. */
@@ -135,6 +121,5 @@ export function resolvePlaybackConfig(
     mediaFit: 'fill',
     ...(playlistFallbackDisabled(env) ? { playlistFallback: 'off' as const } : {}),
     ...(bannerRestoreDisabled(env) ? { bannerRestore: 'off' as const } : {}),
-    ...(webDisplayFormsDisabled(env) ? { webDisplayForms: 'off' as const } : {}),
   };
 }

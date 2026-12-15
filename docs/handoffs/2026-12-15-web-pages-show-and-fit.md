@@ -1,5 +1,7 @@
 # Web pages show and fit — Google display forms (2026-12-15)
 
+> **Reverted on 2026-12-15 at the owner's request.** The owner reported that Google Sheets on screens was worse after this change than before it. The code described below (`display-url.ts`, `FitWebFrame.tsx`, the `WEB_DISPLAY_FORMS_DISABLED` switch) is no longer on master. This record is kept for the next attempt, which starts from what the owner saw on the glass.
+
 Branch `claude/web-pages-show-and-fit`, cut from `origin/master` at `5dd06e9`. Model: Claude Opus 5.5, Claude Code (cloud session).
 
 ## Situation
