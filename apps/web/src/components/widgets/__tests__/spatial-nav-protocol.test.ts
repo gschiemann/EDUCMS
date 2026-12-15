@@ -8,6 +8,7 @@ import {
   attachSpatialNavBridge,
   detachSpatialNavBridge,
   commandForKey,
+  commandForKeyEvent,
   isVosNavFrameMessage,
   postSpatialNavCommand,
   VOSNAV_NS,
@@ -208,6 +209,17 @@ describe('parent side (the bridge)', () => {
     expect(commandForKey('a')).toBeNull();
     expect(commandForKey('Tab')).toBeNull();
     expect(commandForKey('F12')).toBeNull();
+  });
+
+  it('forwards the remote OK in every form the player itself accepts', () => {
+    for (const key of ['Enter', 'NumpadEnter', 'Select', 'Accept', ' ', 'Spacebar']) {
+      expect(commandForKeyEvent({ key })).toBe('activate');
+    }
+    expect(commandForKeyEvent({ key: 'Unidentified', keyCode: 23 })).toBe('activate');
+    expect(commandForKeyEvent({ keyCode: 13 })).toBe('activate');
+    expect(commandForKeyEvent({ key: 'ArrowDown' })).toBe('down');
+    expect(commandForKeyEvent({ key: 'Tab' })).toBeNull();
+    expect(commandForKeyEvent({ key: 'Unidentified', keyCode: 4 })).toBeNull();
   });
 
   it('refuses to post anything outside the command enum', () => {
