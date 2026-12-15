@@ -182,6 +182,34 @@ describe('buildDisplayManifestBlock', () => {
     });
   });
 
+  // ── the native web overlay's fit-to-width kill switch ─────────────────
+  describe('webpageFit (PLAYER_WEBPAGE_FIT, lead-only kill switch)', () => {
+    const ONE = { ...SCREEN, id: '7d0c4a3e-1b2f-4c5d-8e9f-0a1b2c3d4e5f' };
+    const OTHER = { ...SCREEN, id: '11111111-2222-4333-8444-555555555555' };
+    const saved = process.env.PLAYER_WEBPAGE_FIT;
+    afterEach(() => {
+      if (saved === undefined) delete process.env.PLAYER_WEBPAGE_FIT;
+      else process.env.PLAYER_WEBPAGE_FIT = saved;
+    });
+
+    it('carries NO key by default, so nobody\'s ETag moves', async () => {
+      delete process.env.PLAYER_WEBPAGE_FIT;
+      expect(await buildDisplayManifestBlock(makePrisma(), ONE, 1)).not.toHaveProperty('webpageFit');
+    });
+
+    it('carries exactly `false` for a screen the env names, and nothing for its neighbour', async () => {
+      process.env.PLAYER_WEBPAGE_FIT = `-${ONE.id}`;
+      expect((await buildDisplayManifestBlock(makePrisma(), ONE, 1))!.webpageFit).toBe(false);
+      clearDisplayManifestCache();
+      expect(await buildDisplayManifestBlock(makePrisma(), OTHER, 1)).not.toHaveProperty('webpageFit');
+    });
+
+    it('`off` switches the whole fleet off', async () => {
+      process.env.PLAYER_WEBPAGE_FIT = 'off';
+      expect((await buildDisplayManifestBlock(makePrisma(), OTHER, 1))!.webpageFit).toBe(false);
+    });
+  });
+
   it('sorts daysOfWeek so click order cannot flip the ETag', async () => {
     const block = await buildDisplayManifestBlock(makePrisma(), SCREEN, 1);
     expect(allWindows(block)[0].daysOfWeek).toEqual([1, 3, 5]);

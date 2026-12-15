@@ -1,5 +1,6 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { E2E_ORIGIN } from './helpers/e2e-origin';
+import { slotFit, slotPicture, slotTurn } from './helpers/rotation-pixels';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -297,14 +298,15 @@ for (const [board, key, portrait = false] of [
     await bar.getByRole('combobox', { name: 'Media fit' }).selectOption('contain');
     await bar.getByRole('button', { name: 'Rotate right 90°', exact: true }).click();
     await expect(bar.getByRole('spinbutton', { name: 'Rotation in degrees' })).toHaveValue('90');
-    await expect(slot).toHaveCSS('transform', /matrix\(0, 1, -1, 0,/);
+    // The picture turns inside its frame; the frame itself does not turn.
+    await expect.poll(() => slotTurn(slot)).toEqual({ frame: 0, picture: 90 });
     await bar.getByRole('button', { name: /Undo/ }).click();
     await expect(bar.getByRole('spinbutton', { name: 'Rotation in degrees' })).toHaveValue('0');
     await bar.getByRole('button', { name: /Redo/ }).click();
     await bar.getByRole('button', { name: 'Replace image', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'portrait.png', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    const source = () => slot.evaluate(el => (el.matches('img') ? el : el.querySelector('img'))?.getAttribute('src') || getComputedStyle(el).backgroundImage);
+    const source = () => slotPicture(slot);
     await expect.poll(source).toContain('/portrait.png');
     await bar.getByRole('button', { name: /Undo/ }).click();
     await expect.poll(source).toContain('/landscape.png');
@@ -323,18 +325,17 @@ for (const [board, key, portrait = false] of [
     const savedFrame = page.locator('[data-zone-id] iframe').contentFrame();
     if (board.includes('/kiosk/')) await savedFrame.getByText('Directory', { exact: true }).click();
     const savedSlot = savedFrame.locator(`[data-imgslot="${key}"]:visible,[data-slot="${key}"]:visible,[data-img="${key}"]:visible,[data-posterslot="${key}"]:visible`).first();
-    await expect.poll(() => savedSlot.evaluate(el => (el.matches('img') ? el : el.querySelector('img'))?.getAttribute('src') || getComputedStyle(el).backgroundImage)).toContain('/portrait.png');
-    await expect(savedSlot).toHaveCSS('transform', /matrix\(0, 1, -1, 0,/);
-    await expect.poll(() => savedSlot.evaluate(el => {
-      const image = el.matches('img') ? el : el.querySelector('img');
-      return (image ? getComputedStyle(image).objectFit : getComputedStyle(el).backgroundSize).split(',')[0].trim();
-    })).toBe('contain');
+    await expect.poll(() => slotPicture(savedSlot)).toContain('/portrait.png');
+    // The picture turns inside its frame; the frame itself does not turn.
+    await expect.poll(() => slotTurn(savedSlot)).toEqual({ frame: 0, picture: 90 });
+    await expect.poll(() => slotFit(savedSlot)).toBe('contain');
     await savedSlot.click();
     await expect(bar.getByRole('button', { name: 'Replace image', exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('built-in-media-edited.png') });
     await addImage(page, 'square');
     await expect(page.locator('[data-zone-id]')).toHaveCount(2);
-    await expect(savedSlot).toHaveCSS('transform', /matrix\(0, 1, -1, 0,/);
+    // The picture turns inside its frame; the frame itself does not turn.
+    await expect.poll(() => slotTurn(savedSlot)).toEqual({ frame: 0, picture: 90 });
   });
 }
 
@@ -397,7 +398,7 @@ for (const portrait of [false, true]) {
         fields: { 'school.name': 'Our own school' }, imageOverrides: { [key]: media[0].fileUrl } } }]);
     const frame = page.locator('[data-zone-id="holiday"] iframe').contentFrame();
     const slot = frame.locator(`[data-imgslot="${key}"]`);
-    const source = () => slot.evaluate(el => el.querySelector('img')?.getAttribute('src') || getComputedStyle(el).backgroundImage);
+    const source = () => slotPicture(slot);
     await expect.poll(source).toContain('/landscape.png');
     await slot.click();
     const bar = page.locator('[data-builder-bottom-bar]');
@@ -405,7 +406,8 @@ for (const portrait of [false, true]) {
     await expect(page.locator(`[data-edit-img="${key}"]`)).toHaveCount(1);
     await bar.getByRole('combobox', { name: 'Media fit' }).selectOption('contain');
     await bar.getByRole('button', { name: 'Rotate right 90°', exact: true }).click();
-    await expect(slot).toHaveCSS('transform', /matrix\(0, 1, -1, 0,/);
+    // The picture turns inside its frame; the frame itself does not turn.
+    await expect.poll(() => slotTurn(slot)).toEqual({ frame: 0, picture: 90 });
     await bar.getByRole('button', { name: 'Replace image', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'portrait.png', exact: true }).click();
     await expect.poll(source).toContain('/portrait.png');
@@ -422,8 +424,9 @@ for (const portrait of [false, true]) {
     expect(state.saved().zones[0].defaultConfig.fields).toEqual({ 'school.name': 'Our own school' });
     await reloadEditor(page);
     const savedSlot = page.locator('[data-zone-id] iframe').contentFrame().locator(`[data-imgslot="${key}"]`);
-    await expect.poll(() => savedSlot.evaluate(el => el.querySelector('img')?.getAttribute('src') || getComputedStyle(el).backgroundImage)).toContain('/portrait.png');
-    await expect(savedSlot).toHaveCSS('transform', /matrix\(0, 1, -1, 0,/);
+    await expect.poll(() => slotPicture(savedSlot)).toContain('/portrait.png');
+    // The picture turns inside its frame; the frame itself does not turn.
+    await expect.poll(() => slotTurn(savedSlot)).toEqual({ frame: 0, picture: 90 });
     await savedSlot.click();
     await expect(bar.getByRole('combobox', { name: 'Media fit' })).toHaveValue('contain');
     await page.screenshot({ path: testInfo.outputPath('holiday-media-edited.png') });
@@ -434,7 +437,7 @@ for (const portrait of [false, true]) {
 
 test('holiday saved media applies when its companion initializes after the field bridge', async ({ page }) => {
   const html = fs.readFileSync(path.join(__dirname, '../../public/holiday-templates/es-halloween-storybook.html'), 'utf8');
-  const delayed = html.replace(/<script>\/\*EDUCMS-MEDIA-CONTROLS-V2\*\/([\s\S]*?)<\/script>/,
+  const delayed = html.replace(/<script>\/\*EDUCMS-MEDIA-CONTROLS-V3\*\/([\s\S]*?)<\/script>/,
     '<script>setTimeout(function(){$1},800);</script>');
   expect(delayed).not.toBe(html);
   await page.route('**/holiday-templates/es-halloween-storybook.html*', route => route.fulfill({ contentType: 'text/html', body: delayed }));

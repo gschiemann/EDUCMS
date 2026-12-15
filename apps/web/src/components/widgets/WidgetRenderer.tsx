@@ -13,7 +13,7 @@ import { WebsiteTabsWidget } from './WebsiteTabsWidget';
 import { buildQrPayload } from './qr-payload';
 import { GoogleReviewsWidget, type GoogleReviewsConfig } from './GoogleReviewsWidget';
 import { withMeasuredHeight } from './v2/_shared/measured';
-import { useState, useEffect, useRef, useMemo, useCallback, type ReactElement } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, useSyncExternalStore, type ReactElement } from 'react';
 import { useTranslations } from 'next-intl';
 import { textWidgetAlignment } from './text-alignment';
 import { OnScreenKeyboard, TouchPressable, TOUCH_MIN_PX } from './OnScreenKeyboard';
@@ -45,9 +45,9 @@ import { formatTime12 } from '@/lib/format-time';
 import { activeWindowIndex, formatInZone, readClock, SCHOOL_DAYS } from '@/lib/time-truth';
 import { useNowTick } from './v2/_shared/useNowTick';
 import { useCustomData } from '@/lib/data/use-custom-data';
+import { GAME_STATE_WIDGET_TYPES as LIVE_GAME_STATE_WIDGET_TYPES, packagedBoardReadsMenu } from '@/lib/live-data/template-live-data';
 import { usePosMenuItems } from '@/lib/menu/use-pos-menu-items';
 import { menuSourceConfigured } from '@/lib/menu/device-menu';
-import { boardHasMenuRuntime } from '@/lib/menu/menu-matching';
 import {
   boardLangOf,
   countMenuBindings,
@@ -732,13 +732,9 @@ function mergeCalendarEvents(
 // explicit allowlist (not "any widget with a gameId key") so a
 // non-sports widget that happens to have a `gameId` field for some
 // other reason never gets wrapped by mistake.
-const GAME_STATE_WIDGET_TYPES = new Set([
-  'SCORE_HOME', 'SCORE_AWAY', 'GAME_CLOCK', 'GAME_SEGMENT', 'GAME_STAT',
-  'SCOREBOARD', // MainScoreboardWidget + the sb-* element variants + RibbonScoreboardWidget/ScorebugWidget all dispatch through here
-  'SWIM_LANE_GRID', 'DIVE_LEADERBOARD', 'SWIM_RELAY_EXCHANGE',
-  'SWIM_SPLITS_PANEL', 'SWIM_RECORD_LINE', 'DIVE_JUDGES_PANEL',
-  'STADIUM_MEET_BOARD', // S6 #288 (2026-07-03) — Stadium Lane broadcast board
-]);
+// The list lives with the live-data reader so the editor's "CTS" claim and
+// this wrap use one definition (lib/live-data/template-live-data.ts).
+const GAME_STATE_WIDGET_TYPES = LIVE_GAME_STATE_WIDGET_TYPES;
 
 export function WidgetPreview(props: {
   widgetType: string;
@@ -1540,6 +1536,8 @@ import { SampleStamp } from './v2/_shared/live-data-truth';
 import { readTextDirection } from '@/lib/board-text-direction';
 import { editorChromeBadgeStyle, editorChromeLayerStyle, editorChromeShare } from './editor-chrome';
 import { resolveImageAlt } from './image-alt';
+import { googleFitSource, subscribeWebDisplayForms, webDisplayFormsEnabled } from '@/lib/web-content/display-url';
+import { FitWebFrame } from './FitWebFrame';
 export { getWMO, fetchWeather } from './weather-api';
 
 function WeatherWidget({ config, compact }: { config: any; compact: boolean }) {
@@ -4517,8 +4515,8 @@ function ExternalHtmlWidget({ config, freeze }: { config: any; freeze?: boolean 
   // explicit binding. A "Driven by POS" flag alone no longer starts a 30-s
   // poll that nothing on the board reads; and a frozen gallery thumbnail
   // never polls (a grid of menu boards was one poller per card).
-  const hasMenuRuntime = !inlineHtml && boardHasMenuRuntime(url);
-  const menuDriven = !freeze && (hasMenuRuntime || hasResolvableBindings);
+  // The editor's POS claim reads the same function (template-live-data.ts).
+  const menuDriven = !freeze && packagedBoardReadsMenu(config);
   const isSuperTacoWall = ['25-super-taco-', '26-super-taco-', '27-super-taco-'].some((part) => url.includes(part));
   // A category narrows what a board's own runtime name-matches; explicit
   // bindings resolve against the WHOLE menu (a bound item in another section
@@ -4813,6 +4811,17 @@ function WebpageWidget({ config, live }: { config: any; live?: boolean }) {
   const refreshInterval = config.refreshIntervalMs || 0;
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
+  // Google display forms (2026-12-15, lib/web-content/display-url.ts): a
+  // Sheets/Docs/Drive/Slides link plays as Google's display form in a DIRECT
+  // sandboxed frame fitted to the zone (FitWebFrame) — not through the proxy,
+  // and never the SSR renderer. The zone config keeps what was typed. Null =
+  // today's path (not Google, or the manifest's kill switch is off).
+  const displayFormsOn = useSyncExternalStore(subscribeWebDisplayForms, webDisplayFormsEnabled, () => true);
+  const fitSrc = useMemo(
+    () => (live && url && !directMode && displayFormsOn ? googleFitSource(url) : null),
+    [live, url, directMode, displayFormsOn],
+  );
+
   // In live mode, route through our API proxy to bypass X-Frame-Options / CSP
   // so any website can be embedded in digital signage screens.
   //
@@ -4846,7 +4855,7 @@ function WebpageWidget({ config, live }: { config: any; live?: boolean }) {
   // Chromium crashes. Nothing here can blank a screen.
   const [renderCap, setRenderCap] = useState('');
   useEffect(() => {
-    if (!live || !url || interactiveMode) {
+    if (!live || !url || interactiveMode || fitSrc) {
       setRenderCap('');
       return;
     }
@@ -4864,7 +4873,7 @@ function WebpageWidget({ config, live }: { config: any; live?: boolean }) {
     // of silently degrading at the first expiry.
     const t = setInterval(acquire, 15 * 60_000);
     return () => { cancelled = true; clearInterval(t); };
-  }, [live, url, interactiveMode]);
+  }, [live, url, interactiveMode, fitSrc]);
 
   const proxyUrl = useMemo(() => {
     if (!live || !url) return '';
@@ -4872,16 +4881,18 @@ function WebpageWidget({ config, live }: { config: any; live?: boolean }) {
     return `${API_BASE}/api/v1/proxy/web?url=${encodeURIComponent(url)}&v=3${interactiveQs}${renderCap}`;
   }, [live, url, interactiveMode, renderCap]);
 
-  // Auto-refresh the iframe at the configured interval
+  // Auto-refresh the iframe at the configured interval (the fitted Google
+  // frame too: same interval, its own source).
+  const frameSrc = fitSrc || proxyUrl;
   useEffect(() => {
-    if (!live || !proxyUrl || !refreshInterval || refreshInterval < 5000) return;
+    if (!live || !frameSrc || !refreshInterval || refreshInterval < 5000) return;
     const t = setInterval(() => {
       if (iframeRef.current) {
-        iframeRef.current.src = proxyUrl;
+        iframeRef.current.src = frameSrc;
       }
     }, refreshInterval);
     return () => clearInterval(t);
-  }, [live, proxyUrl, refreshInterval]);
+  }, [live, frameSrc, refreshInterval]);
 
   // Live mode — render an actual iframe routed through proxy.
   //
@@ -4940,6 +4951,10 @@ function WebpageWidget({ config, live }: { config: any; live?: boolean }) {
         />
       </div>
     );
+  }
+
+  if (fitSrc) {
+    return <FitWebFrame ref={iframeRef} src={fitSrc} title="Web content" />;
   }
 
   if (live && proxyUrl) {

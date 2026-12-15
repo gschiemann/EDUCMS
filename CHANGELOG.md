@@ -4,6 +4,10 @@ History of `CLAUDE.md`, newest first, one entry per stamp. It moved here on 2026
 
 **Keep it current.** When you change `CLAUDE.md`, a nested `CLAUDE.md` or one of the rulebook documents, add an entry here — `CLAUDE.md` carries no footer stamp since 2026-11-01; the entry is the stamp. A stale footer is not cosmetic: `AGENTS.md` carried the IDENTICAL `2026-05-30` stamp while drifting 361 lines from `CLAUDE.md`, which is exactly why nobody noticed it was telling agents to use a forbidden `DATABASE_URL` for three months.
 
+## 2026-12-14
+
+`apps/web/public/templates/CLAUDE.md` (shared media controls): the companion marker is `EDUCMS-MEDIA-CONTROLS-V3`; the full injector walk skips `_`-prefixed paths, so the two `_editor` pages the editability gate reads are injected by path; and "a saved rotation turns the picture inside its frame, never the slot" (branch `claude/board-photo-rotates-inside-its-frame`, unmerged; changes what a screen draws for a slot with a saved turn). Handoff: `docs/handoffs/2026-12-14-board-photo-rotates-inside-its-frame.md`.
+
 ## 2026-12-02
 
 `apps/api/src/emergency/CLAUDE.md` gains "A screen that changes organisation starts clean" (branch `claude/screen-repair-tenant-reset`; life-safety CHANGE class and tenant isolation: unmerged until a different vendor's review, the owner's go and an on-glass drill). A screen's row survives an unpair, and the next organisation to claim it inherited the row's per-screen alert boards, any per-screen alert row, its name, its placement, its device inventory report and a pointer to the previous organisation's game. The claim now resets those in its own transaction (an alert row is removed only when another organisation raised it; the claimer's own live alert stays) and writes `SCREEN_OWNER_STATE_RESET`; the manifest serves a per-screen alert row or board only when it belongs to the screen's organisation or one above it and otherwise shows that organisation's own alert; screen history and the game console's labels are read by organisation. No schema change, no new variable. Record: `docs/handoffs/2026-12-02-repair-moved-screen.md`.

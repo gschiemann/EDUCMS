@@ -382,6 +382,8 @@ import { itemContentSigInput } from './contentSig';
 import { isTemplateBoard, persistStagedBoards, readPersistedStagedBoards, readStagedBoardsResponse, selectStagedBoard, stagedBoardImageUrls, type PushBoardFacts, type StagedBoards } from './emergencyBoards';
 import { systemEmergencyBoardColor, systemEmergencyBoardText } from '@cms/api-types';
 import { nativeWebsiteTarget, publishDisplayBlank } from './displayBlankSignal';
+import { googleFitSource, setWebDisplayFormsEnabled, subscribeWebDisplayForms, webDisplayFormsEnabled } from '@/lib/web-content/display-url';
+import { FitWebFrame } from '@/components/widgets/FitWebFrame';
 import { loopBoundaryTracker, NativeWrapDetector, type FrameMeta, type RvfcVideoElement } from './loopBoundary';
 // Seamless file swaps under the same items (2026-10-12, video guarantee):
 // a demotion to the 1080p copy, or "Try full quality again", never shows.
@@ -8193,6 +8195,10 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
         const fallbackOff = (manifest.playback as { playlistFallback?: unknown }).playlistFallback === 'off';
         if (fallbackOff && !fallbackDisabledRef.current) playlistFallbackRef.current.clearAll();
         fallbackDisabledRef.current = fallbackOff;
+        // Web display forms kill switch (2026-12-15; `WEB_DISPLAY_FORMS_DISABLED`
+        // on the API): a Google link plays exactly as typed, through the proxy
+        // or the native viewer, as before (lib/web-content/display-url.ts).
+        setWebDisplayFormsEnabled((manifest.playback as { webDisplayForms?: unknown }).webDisplayForms !== 'off');
       }
       // ── DISPLAY CONTROL — install the on/off schedule + vendor recipe ──
       //
@@ -12901,6 +12907,11 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     webRefreshPaused,
   );
   const nativeUrlShownRef = useRef<{ id: string; epoch: number } | null>(null);
+  // Google display forms (Sheets/Docs/Drive preview, a Slides embed) play in a
+  // direct, fitted frame in THIS page — on an APK too, instead of the native
+  // viewer, which cannot be fitted from here (display-url.ts, FitWebFrame).
+  // Re-renders when the manifest's kill switch moves.
+  const webDisplayForms = useSyncExternalStore(subscribeWebDisplayForms, webDisplayFormsEnabled, () => true);
 
   // Native Android URL overlay. For asset playlists containing URL
   // items, a modern APK renders the upstream site in a second top-level
@@ -12930,6 +12941,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       item: current,
       itemValid: !!current && isItemValid(current),
       apiRoot: getApiRoot(),
+      inPage: (u) => googleFitSource(u) !== null,
     });
     if (!url) {
       nativeUrlShownRef.current = null;
@@ -12955,7 +12967,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     // load back yet, so this is "requested", exactly as `pl:` was before the
     // readiness flag existed.
     if (nativeFire('showUrlOverlay', url)) setMediaReady(true);
-  }, [nativeFirstHoldRaised, currentIndex, isItemValid, phase, playbackStopped, softBlank, sorted, webRefreshEpoch, webRefreshPaused]);
+  }, [nativeFirstHoldRaised, currentIndex, isItemValid, phase, playbackStopped, softBlank, sorted, webRefreshEpoch, webRefreshPaused, webDisplayForms]);
 
   // Device play log (2026-11-09): one entry per item on glass; never in preview, never an alert. Rules: playLog.ts.
   const playLogRef = useRef<PlayLogHandle | null>(null);
@@ -15514,6 +15526,33 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
               // inline natively; X-Frame-Options doesn't apply to
               // file/PDF responses the same way.
               const isPdf = mime === 'application/pdf';
+              // Google display forms (2026-12-15, lib/web-content/display-url.ts):
+              // a Sheets/Docs/Drive/Slides link plays as Google's display form
+              // in a DIRECT sandboxed frame laid out at max(1280, slide width)
+              // and scaled down to fit — on an APK as well, ahead of the native
+              // viewer (which cannot be fitted from this page). The stored URL
+              // stays what the operator typed. Null = today's path below
+              // (kill switch `WEB_DISPLAY_FORMS_DISABLED`, or not Google).
+              const fitSrc = isPdf ? null : googleFitSource(resUrl);
+              if (fitSrc) {
+                const fitKey = slideKey(item) + (isActive && item === webRefreshItem
+                  ? webRefreshKeySuffix(webRefreshMinutes, webRefreshEpoch)
+                  : '');
+                return (
+                  <FitWebFrame
+                    key={fitKey}
+                    src={fitSrc}
+                    className={classes}
+                    title={item.id}
+                    onLoad={() => markItemSucceeded()}
+                    onError={() => {
+                      console.warn('[Player] iframe error, skipping:', fitSrc);
+                      markItemFailed(item.id);
+                      advanceSlide();
+                    }}
+                  />
+                );
+              }
               // AND-002 — this is a RENDER gate, so the capability check
               // must stay synchronous (nativeHas). Awaiting a round trip
               // here would flash the iframe fallback for a frame before
