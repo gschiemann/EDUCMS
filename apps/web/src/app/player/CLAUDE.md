@@ -336,6 +336,23 @@ Incident: `docs/incidents/2026-08-28-player-1-1-6-fleet-failure.md`
     card (constant stalls) stays on the glass; a playlist whose large file never finishes
     downloading shows the download splash, not the card, so it never falls back.
 
+21. **A Google Sheets / Docs / Drive / Slides link plays as Google's DISPLAY form, direct and fitted
+    (2026-12-15)** (`apps/web/src/lib/web-content/display-url.ts`, pure;
+    `apps/web/src/components/widgets/FitWebFrame.tsx`; `apps/web/tests/e2e/web-display-forms.spec.ts`).
+    `webDisplayUrl` maps a typed link at PLAY time (the stored URL stays what was typed): Sheets →
+    `/preview` keeping `gid`, Docs → `/preview`, Drive `/file/d/<id>` → `/preview`, Slides →
+    `/embed?start=true&loop=true&delayms=N`; exact hosts `docs.google.com` / `drive.google.com`,
+    `https:` only — anything else, every lookalike, and every published (`/d/e/…`, `/pub…`) link comes
+    back byte-identical. Those display forms render in a DIRECT iframe, never the proxy, sandbox
+    exactly `allow-scripts allow-popups-to-escape-sandbox` (never `allow-same-origin`), laid out at
+    max(1280, zone width) CSS px and scaled DOWN to the zone, never up, filling its height. On an APK
+    they take this frame instead of the native URL viewer (the owner's call: display needs no
+    on-screen interaction, and the native viewer cannot be fitted from the page). URL assets, WEBPAGE
+    zones (template slides too), Website Tabs (mapped, not fitted) and the dashboard's asset preview
+    all go through it. **Kill switch:** `WEB_DISPLAY_FORMS_DISABLED` → `playback.webDisplayForms: 'off'`
+    in the manifest (absent by default, so no ETag moves): today's path exactly, proxy or native viewer.
+    Report: `docs/handoffs/2026-12-15-web-pages-show-and-fit.md`.
+
 ## Frame-Locked Multi-Screen Sync (2026-07-28)
 
 Screens whose playlist has **Sync playback** on (`Playlist.syncPlayback` — the ONLY

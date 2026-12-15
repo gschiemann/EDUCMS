@@ -1,4 +1,4 @@
-import { bannerRestoreDisabled, playlistFallbackDisabled, resolveLoopMode, resolvePlaybackConfig } from './playback-config';
+import { bannerRestoreDisabled, playlistFallbackDisabled, resolveLoopMode, resolvePlaybackConfig, webDisplayFormsDisabled } from './playback-config';
 
 describe('resolveLoopMode', () => {
   it('pins only named screens to the same-file native backend without changing default enrollment', () => {
@@ -177,5 +177,24 @@ describe('EMERGENCY_BANNER_RESTORE_DISABLED — the takeover → banner transiti
   it('is independent of the playlist-fallback switch', () => {
     expect(resolvePlaybackConfig('s1', { EMERGENCY_BANNER_RESTORE_DISABLED: '1', PLAYLIST_FALLBACK_DISABLED: '1' }))
       .toEqual({ loopMode: 'continuous', mediaFit: 'fill', playlistFallback: 'off', bannerRestore: 'off' });
+  });
+});
+
+describe('WEB_DISPLAY_FORMS_DISABLED — the Google display-forms kill switch (2026-12-15)', () => {
+  it('unset → absent from the manifest (no screen\'s ETag moves) and the feature is on', () => {
+    expect(webDisplayFormsDisabled({})).toBe(false);
+    expect(resolvePlaybackConfig('s1', {})).not.toHaveProperty('webDisplayForms');
+  });
+  it.each(['1', 'true', 'TRUE', 'yes', ' Yes '])('%p → webDisplayForms: off', (v) => {
+    expect(webDisplayFormsDisabled({ WEB_DISPLAY_FORMS_DISABLED: v })).toBe(true);
+    expect(resolvePlaybackConfig('s1', { WEB_DISPLAY_FORMS_DISABLED: v })).toEqual({ loopMode: 'continuous', mediaFit: 'fill', webDisplayForms: 'off' });
+  });
+  it.each(['', '0', 'false', 'no', 'off', 'disabled'])('%p leaves it on', (v) => {
+    expect(webDisplayFormsDisabled({ WEB_DISPLAY_FORMS_DISABLED: v })).toBe(false);
+    expect(resolvePlaybackConfig('s1', { WEB_DISPLAY_FORMS_DISABLED: v })).not.toHaveProperty('webDisplayForms');
+  });
+  it('is independent of the other switches', () => {
+    expect(resolvePlaybackConfig('s1', { WEB_DISPLAY_FORMS_DISABLED: '1', PLAYLIST_FALLBACK_DISABLED: '1', EMERGENCY_BANNER_RESTORE_DISABLED: '1' }))
+      .toEqual({ loopMode: 'continuous', mediaFit: 'fill', playlistFallback: 'off', bannerRestore: 'off', webDisplayForms: 'off' });
   });
 });
