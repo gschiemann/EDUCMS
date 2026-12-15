@@ -295,17 +295,23 @@ merge (see Deploy Reliability).
      9. *History is not spent on nothing, and never deletes what it is about
         to use.* A save with nothing unsaved sends no request
         (`save-request.ts`), and the API writes no version equal to the
-        newest one. "Save, then restore" names the version it is about to
+        newest one or to the version the live design was restored from
+        (`stateHeldByHistory`). "Save, then restore" names the version it is about to
         restore (`keepVersionId`), so the five-version limit removes the
         oldest OTHER one; a restore and its safety copy are one transaction,
         and a version write locks the template row first
         (`apps/api/src/templates/version-snapshot.ts`,
         `apps/api/src/templates/version-history-keeps-asked-for.postgres.spec.ts`).
-        The other half of this rule: the unsaved flag is true whenever the
-        canvas differs from the saved copy. A store write that changes the
-        design without marking it unsaved used to be harmless and is now a
-        save that never leaves the device
-        (`apps/web/src/components/template-builder/__tests__/blank-touch-opens-clean.test.tsx`,
+        The other half of this rule: the unsaved flag is true exactly when the
+        canvas differs from the saved copy, compared on what a save sends
+        (`savedCopyKey`, settings outside zones and meta included) — Undo or
+        Redo that lands on the saved copy is clean (Save disabled, no
+        page-leave prompt, no draft kept), and a store write that changes the
+        design without marking it unsaved is a save that never leaves the
+        device
+        (`apps/web/src/components/template-builder/__tests__/undo-to-saved-copy-is-clean.test.ts`,
+        `apps/web/tests/e2e/builder-undo-to-saved-copy.spec.ts`,
+        `apps/web/src/components/template-builder/__tests__/blank-touch-opens-clean.test.tsx`,
         `apps/web/src/components/template-builder/__tests__/history-keeps-the-version-asked-for.test.tsx`).
     10. *A write over saved work carries the revision the writer was given.*
         "Save as copy" may write over its copy only on a revision the server
