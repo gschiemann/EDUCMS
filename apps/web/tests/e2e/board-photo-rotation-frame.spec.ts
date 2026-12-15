@@ -94,6 +94,11 @@ async function geometry(frame: FrameLocator) {
 }
 
 async function measure(page: Page, iframe: ReturnType<Page['locator']>, frame: FrameLocator) {
+  // Under `next dev` the framework's issue badge is drawn at the bottom-left of
+  // the page: on the full-screen player that is inside this photo's frame, and
+  // its red pill reads as photo pixels (the production server CI uses has no
+  // badge). Hidden as the other pixel-truth specs hide it.
+  await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' }).catch(() => undefined);
   const g = await geometry(frame);
   const offset = (await iframe.boundingBox())!;
   // The canvas may scale the iframe itself: its page box over its own width.
