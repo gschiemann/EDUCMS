@@ -85,7 +85,8 @@ jest.mock('@/hooks/use-api', () => {
     },
   });
 });
-jest.mock('@/lib/put-on-screen', () => ({ usePutOnScreen: () => ({ putOnScreen: (...a: unknown[]) => { serverWrites.push({ hook: 'putOnScreen', args: a }); }, puttingOnScreenId: null }) }));
+// Answers like the real hook (`PutOnScreenOutcome`): the editor reads `outcome.kind`.
+jest.mock('@/lib/put-on-screen', () => ({ usePutOnScreen: () => ({ putOnScreen: async (...a: unknown[]) => { serverWrites.push({ hook: 'putOnScreen', args: a }); return { kind: 'leaving', playlistId: 'sweep-playlist' }; }, puttingOnScreenId: null }) }));
 jest.mock('@/lib/api-client', () => ({
   ...jest.requireActual('@/lib/api-client'),
   apiFetch: jest.fn((url: string, init?: { method?: string }) => {

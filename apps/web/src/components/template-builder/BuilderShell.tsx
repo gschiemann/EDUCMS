@@ -35,7 +35,7 @@ import { configWithPageLinksRemapped, copyPagesToTemplate, defaultTapActionFor, 
 import { BuilderToolbar } from './BuilderToolbar';
 import { BuilderCanvas } from './BuilderCanvas';
 import { ExternalBoardFieldBridge, deleteSelectedBoardField, nudgeSelectedBoardField } from './ExternalBoardFieldBridge';
-import { BUILDER_SHORTCUTS, designEditingLocked, isSaveShortcut, isTypingTarget, overlayLocksDesignEditing, topmostOverlay } from './builder-shortcuts';
+import { BUILDER_SHORTCUTS, designEditingLocked, isSaveShortcut, isTypingTarget, overlayLocksDesignEditing, overlayLocksSave, topmostOverlay } from './builder-shortcuts';
 import { textWidgetAlignment, textWidgetAlignmentPatch } from '@/components/widgets/text-alignment';
 import { nextToggleValue, supportsTextFormatShortcut, textFormatShortcut } from './text-format-shortcuts';
 import { groupNudgeDelta } from './group-nudge';
@@ -1951,10 +1951,10 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // DOM by the time this bubble handler runs in a real browser — React flushes
   // the close between listeners — and the Escape would then ALSO deselect.
   // Registered once, at mount, so it precedes every overlay's listener.
-  const keyOverlaySnapshot = useRef<{ event: KeyboardEvent | null; locked: boolean; top: Element | null }>({ event: null, locked: false, top: null });
+  const keyOverlaySnapshot = useRef<{ event: KeyboardEvent | null; locked: boolean; saveLocked: boolean; top: Element | null }>({ event: null, locked: false, saveLocked: false, top: null });
   useEffect(() => {
     const snap = (e: KeyboardEvent) => {
-      keyOverlaySnapshot.current = { event: e, locked: overlayLocksDesignEditing(e), top: topmostOverlay() };
+      keyOverlaySnapshot.current = { event: e, locked: overlayLocksDesignEditing(e), saveLocked: overlayLocksSave(), top: topmostOverlay() };
     };
     window.addEventListener('keydown', snap, true);
     return () => window.removeEventListener('keydown', snap, true);
@@ -1988,8 +1988,13 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // shortcuts, Version history); it never also deselects behind it.
       const snapshot = keyOverlaySnapshot.current.event === e
         ? keyOverlaySnapshot.current
-        : { locked: overlayLocksDesignEditing(e), top: topmostOverlay() };
-      if (snapshot.locked || (e.key === 'Escape' && snapshot.top)) {
+        : { locked: overlayLocksDesignEditing(e), saveLocked: overlayLocksSave(), top: topmostOverlay() };
+      // 2026-12-15 (defect found in review) — the save keys are held only by a
+      // MODAL overlay. Pressed while typing in an editing tool that floats over
+      // the design (a popover, a colour picker, the right-click menu's fields)
+      // they save, and what is typed there is committed first.
+      const saveHeld = saveKey && snapshot.saveLocked;
+      if (saveHeld || (!saveKey && snapshot.locked) || (e.key === 'Escape' && snapshot.top)) {
         const own = snapshot.top?.getAttribute('data-builder-overlay-id') ?? null;
         if (e.key === 'Escape' && !e.defaultPrevented) {
           if (own === 'shortcuts') { e.preventDefault(); setShowShortcuts(false); }
