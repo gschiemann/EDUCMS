@@ -270,8 +270,26 @@ merge (see Deploy Reliability).
         (`visibilitychange`: a phone sends no `pagehide`). Every copy on the
         device is reachable from "Kept on this device" (`KeptOnDevice.tsx`),
         and a row that belongs to another open tab of the same design has no
-        buttons
-        (`apps/web/src/components/template-builder/__tests__/recovery-storage-failures.test.ts`,
+        buttons. A starter (system template) is no exception: its edits are
+        unsaved work from the first one until "Save to my templates" has made
+        a copy holding them — drafted, prompted on refresh and close, asked
+        on Back, offered back on reopen; a failed copy changes none of that
+        and the starter itself is never written. A starter's id is the same
+        for every account, so its drafts are kept under the starter, the
+        tenant AND the person signed in (`draft-sessions.ts` `draftsIdFor`),
+        and every draft records whose it is (`draftOwner`): another person on
+        the same browser is never offered, listed or counted one, and never
+        pushes one out of the per-design count. The tenant is the account's
+        own id, never the route's spelling of it. No known person (a
+        remembered sign-in still restoring, a failed `/me`) means no owner:
+        such work is visible as before, a starter's is found by whoever of
+        that tenant opens it (`draftsIdsToRead`), and the session's draft
+        moves to the person, read back first, once they are known. The page-leave
+        prompt depends on unsaved work alone — never on Preview, never on the
+        kind of template
+        (`apps/web/src/components/template-builder/__tests__/starter-unsaved-work.test.tsx`,
+        `apps/web/tests/e2e/builder-starter-unsaved-work.spec.ts`,
+        `apps/web/src/components/template-builder/__tests__/recovery-storage-failures.test.ts`,
         `apps/web/src/components/template-builder/__tests__/draft-sessions.test.ts`,
         `apps/web/src/components/template-builder/__tests__/recovery-copy-before-replace.test.tsx`).
      9. *History is not spent on nothing, and never deletes what it is about
