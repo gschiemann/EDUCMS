@@ -19,9 +19,21 @@
  *   - adding or renaming a page does NOT move the revision — so the copy's
  *     pages are compared separately, against what this operation knows of them.
  *
+ * 2026-12-15 (a defect found in review: a copy write that COMMITTED but whose
+ * answer was lost was sent again with the old revision, refused as stale, and
+ * the editor said someone else had changed the copy) — an unanswered write is
+ * read back and judged before anything is written again or asked
+ * (`lib/guarded-write.ts`): the copy still at the revision this operation
+ * owns → the write did not land; moved and holding exactly what it sent → it
+ * landed (`landed`, nothing is written again); anything else → ask. The
+ * comparison is made on what the API STORES for what was sent
+ * (`designMatches`), so the server's own normalising does not read as
+ * somebody else's change.
+ *
  * Everything here is pure: BuilderShell's handleSaveAs does the requests and
  * asks the question.
  */
+import { backgroundToPersist } from '@cms/api-types';
 
 export type PageRef = { id: string; name: string };
 
@@ -42,6 +54,18 @@ export type CopyOp = {
   ownedRevision?: string;
   /** The design this operation last sent to the copy, whether or not the answer arrived. */
   lastSent?: SentDesign;
+  /**
+   * The design the copy is known to hold at `ownedRevision`: what this
+   * operation sent, once that write was answered or recognised on a read
+   * back. A write of exactly this design again is not sent.
+   */
+  holds?: SentDesign;
+  /**
+   * A design write of this operation got no answer and no later write was
+   * answered: it may still land, so a stale refusal is judged against what
+   * was sent rather than taken for somebody else's change.
+   */
+  unanswered?: boolean;
   /** The copy's pages as this operation knows them: those it found, and those it made. */
   knownPages?: PageRef[];
   /** Pages this operation asked the copy for and heard no answer about: they may exist. */
@@ -80,6 +104,8 @@ export function unwrittenSinceMade(answer: unknown): boolean {
 export type Verdict =
   /** The copy is as this operation left it: carry on, guarded on `revision`. */
   | { kind: 'continue'; revision: string }
+  /** This operation's last write landed (its answer was lost): the copy holds it at `revision`. Nothing is written again. */
+  | { kind: 'landed'; revision: string }
   /** Changed elsewhere (or cannot be shown to be unchanged): write nothing, ask. `revision` is what the server holds now. */
   | { kind: 'changed'; revision?: string };
 
@@ -123,14 +149,17 @@ export function pagesUnchanged(serverPages: ReadonlyArray<{ id?: string; name?: 
 
 const SETTINGS_COMPARED = ['name', 'description', 'orientation', 'screenWidth', 'screenHeight', 'bgColor', 'bgGradient', 'bgImage', 'isTouchEnabled', 'idleResetMs'] as const;
 const ZONE_COMPARED = ['name', 'widgetType', 'x', 'y', 'width', 'height', 'zIndex', 'sortOrder', 'defaultConfig', 'touchAction', 'locked', 'sceneId'] as const;
+const BACKGROUND = ['bgColor', 'bgGradient', 'bgImage'] as const;
 
 /** A value as stored: missing, null and '' all read back as "nothing". */
 const stored = (v: unknown): unknown => (v === undefined || v === '' ? null : v);
+/** The API's text fields are trimmed on the way in (`BoundedText`). */
+const text = (v: unknown): unknown => (typeof v === 'string' ? v.trim() : v);
 
 /** JSON with sorted keys and undefined dropped, as the API stores JSON. */
 function canonical(v: unknown): string {
   if (v === undefined) return 'null';
-  if (v === null || typeof v !== 'object') return JSON.stringify(v);
+  if (v === null || typeof v !== 'object') return JSON.stringify(v) ?? 'null';
   if (Array.isArray(v)) return `[${v.map((x) => (x === undefined ? 'null' : canonical(x))).join(',')}]`;
   const o = v as Record<string, unknown>;
   return `{${Object.keys(o).filter((k) => o[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`).join(',')}}`;
@@ -138,26 +167,81 @@ function canonical(v: unknown): string {
 const same = (a: unknown, b: unknown) => canonical(stored(a)) === canonical(stored(b));
 
 /**
- * The copy on the server is, field for field, the design this operation last
- * sent. Every setting and every zone field the operation writes is compared;
- * a value the server normalised (a clamped idle reset, a filled-in
- * background) does not match, so the comparison can only err towards asking.
+ * The settings the API stores for a design write that sent `sent`
+ * (templates.controller.ts `settingsData`): text trimmed, a template that
+ * states no background of any kind given the default colour, the idle reset
+ * clamped to 5 s – 10 min. A setting the write did not send is left as
+ * `undefined` and compared with "nothing" — the comparison can only err
+ * towards asking.
+ */
+export function storedSettings(sent: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of SETTINGS_COMPARED) out[k] = text(sent[k]);
+  if (BACKGROUND.every((k) => sent[k] !== undefined)) {
+    const filled = backgroundToPersist({ bgColor: out.bgColor as string | null, bgGradient: out.bgGradient as string | null, bgImage: out.bgImage as string | null });
+    if (filled !== undefined) out.bgColor = filled;
+  }
+  const idle = sent.idleResetMs;
+  if (typeof idle === 'number' && Number.isFinite(idle)) out.idleResetMs = Math.max(5_000, Math.min(600_000, idle));
+  return out;
+}
+
+/**
+ * A zone as the API stores it from a design write (`commitDesign`): a
+ * missing stacking or order is 0 / its place, an empty config or touch
+ * action is none, the lock is `=== true`, names and page ids are trimmed.
+ */
+export function storedZone(z: Record<string, unknown>, i: number): Record<string, unknown> {
+  return {
+    ...z,
+    name: text(z.name),
+    widgetType: text(z.widgetType),
+    zIndex: z.zIndex ?? 0,
+    sortOrder: z.sortOrder ?? i,
+    defaultConfig: z.defaultConfig ? z.defaultConfig : null,
+    touchAction: z.touchAction == null ? null : z.touchAction,
+    sceneId: z.sceneId ? text(z.sceneId) : null,
+    locked: z.locked === true,
+  };
+}
+
+/** The template's settings are what the API stores for `sent`. */
+export function settingsMatch(server: unknown, sent: Record<string, unknown> | undefined): boolean {
+  if (!sent) return false;
+  const s = server as Record<string, unknown> | null | undefined;
+  if (!s) return false;
+  const want = storedSettings(sent);
+  for (const k of SETTINGS_COMPARED) if (!same(s[k], want[k])) return false;
+  return true;
+}
+
+/**
+ * The copy on the server is, field for field, what the API stores for the
+ * design this operation last sent. Every setting and every zone field the
+ * operation writes is compared; a value the server holds that the write
+ * could not have produced does not match, so the comparison can only err
+ * towards asking.
  */
 export function designMatches(server: unknown, sent: SentDesign | undefined): boolean {
   if (!sent) return false;
   const s = server as Record<string, unknown> | null | undefined;
   if (!s || !Array.isArray(s.zones)) return false;
-  for (const k of SETTINGS_COMPARED) if (!same(s[k], sent.settings[k])) return false;
+  if (!settingsMatch(s, sent.settings)) return false;
   const zones = s.zones as Array<Record<string, unknown>>;
   if (zones.length !== sent.zones.length) return false;
   const bySort = [...zones].sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0));
+  const want = sent.zones.map(storedZone).sort((a, b) => Number(a.sortOrder) - Number(b.sortOrder));
   for (let i = 0; i < bySort.length; i += 1) {
     for (const k of ZONE_COMPARED) {
-      // A zone flag the operation sends as false is stored as false.
-      if (!same(bySort[i][k], sent.zones[i][k])) return false;
+      if (!same(bySort[i][k], want[i][k])) return false;
     }
   }
   return true;
+}
+
+/** Two designs as this client sends them are the same, exactly. */
+export function sameSentDesign(a: SentDesign | undefined, b: SentDesign | undefined): boolean {
+  return !!a && !!b && canonical(a) === canonical(b);
 }
 
 /**
@@ -165,10 +249,13 @@ export function designMatches(server: unknown, sent: SentDesign | undefined): bo
  * is written to the copy (pages included, and above all before a half-made
  * copy is removed), compare what the server holds with what this operation
  * last wrote.
- *   - Same revision as this operation's own, same pages: carry on.
+ *   - Same revision as this operation's own, same pages: carry on. (A copy
+ *     still at the revision its create was given is the copy as made: the
+ *     design write has NOT landed, however much the create carried.)
  *   - A revision this operation was never told about, but the copy is field
  *     for field what it last sent and the pages are as it knows them: its own
- *     write landed and the answer was lost — carry on, on that revision.
+ *     write landed and the answer was lost — `landed`, on that revision; the
+ *     same design is not written again.
  *   - Anything else: changed elsewhere — write nothing, ask.
  */
 export function judgeRetry(op: CopyOp, server: unknown, serverPages: ReadonlyArray<{ id?: string; name?: string }>): Verdict {
@@ -176,7 +263,7 @@ export function judgeRetry(op: CopyOp, server: unknown, serverPages: ReadonlyArr
   if (!revision || !op.ownedRevision) return { kind: 'changed', revision };
   if (!pagesUnchanged(serverPages, op)) return { kind: 'changed', revision };
   if (sameRevision(revision, op.ownedRevision)) return { kind: 'continue', revision: op.ownedRevision };
-  if (designMatches(server, op.lastSent)) return { kind: 'continue', revision };
+  if (designMatches(server, op.lastSent)) return { kind: 'landed', revision };
   return { kind: 'changed', revision };
 }
 
@@ -217,7 +304,8 @@ export function separateCopyName(name: string): string {
  *     name (`separateCopyName`); the changed copy is left exactly as it is.
  *   - replace: the same copy, written on the revision the question was asked
  *     about — still guarded, so a third change in the meantime asks again.
- *     Its pages, as they are now, are what the operation knows.
+ *     Its pages, as they are now, are what the operation knows; what it held
+ *     of this operation's is forgotten, so the replace is always sent.
  *   - keep: nothing is written; the operation is left as it was.
  * Returns null when nothing is to be written.
  */
@@ -234,6 +322,9 @@ export function afterAnswer(
   return {
     ...op,
     ownedRevision: asked.revision,
+    // The copy holds the other work now, not this operation's: the replace is written.
+    holds: undefined,
+    unanswered: false,
     ...(asked.pages
       ? {
           knownPages: asked.pages.filter((p): p is PageRef => !!p.id).map((p) => ({ id: p.id, name: p.name ?? '' })),

@@ -13,7 +13,9 @@ import {
   pagesUnchanged,
   revisionOf,
   sameRevision,
+  sameSentDesign,
   separateCopyName,
+  settingsMatch,
   staleRefusal,
   unwrittenSinceMade,
   type CopyOp,
@@ -104,9 +106,16 @@ describe('"Try again": unchanged → continue; changed → ask', () => {
     expect(judgeRetry(op, noRev, []).kind).toBe('changed');
   });
 
-  it('the lost answer: a revision never told, but field for field what this operation last sent — its own, on that revision', () => {
+  it('the lost answer: a revision never told, but field for field what this operation last sent — its own: landed, on that revision (nothing is written again)', () => {
     const op = pendingWrite();
-    expect(judgeRetry(op, server(T1, sent(10)), [])).toEqual({ kind: 'continue', revision: T1 });
+    expect(judgeRetry(op, server(T1, sent(10)), [])).toEqual({ kind: 'landed', revision: T1 });
+  });
+
+  it('the copy as made is never taken for a finished copy: at the revision its create was given it has NOT had the write, however much the create carried', () => {
+    const op = pendingWrite();
+    // The create carried the same zones and settings: field for field it matches.
+    expect(designMatches(server(T0, sent(10)), op.lastSent)).toBe(true);
+    expect(judgeRetry(op, server(T0, sent(10)), [])).toEqual({ kind: 'continue', revision: T0 });
   });
 
   it('the lost answer, but one field differs: ask (the comparison only errs towards asking)', () => {
@@ -162,6 +171,57 @@ describe('the field-for-field comparison', () => {
   it('no zones in the read: no match', () => {
     expect(designMatches({ ...server(T1, sent(10)), zones: undefined }, sent(10))).toBe(false);
   });
+
+  // 2026-12-15 (a defect found in review) — the comparison is made on what the
+  // API STORES for what was sent (templates.controller.ts settingsData /
+  // commitDesign), so the server's own normalising never reads as somebody
+  // else's change after a lost answer.
+  it('what the API stores: a template that states no background gets the default colour', () => {
+    const s: SentDesign = { settings: { ...settings, bgColor: null, bgGradient: null, bgImage: null }, zones: [zone(10)] };
+    expect(designMatches(server(T1, s, { bgColor: '#ffffff' }), s)).toBe(true);
+    expect(designMatches(server(T1, s, { bgColor: '#000000' }), s)).toBe(false);
+    // A gradient states a background: no colour is filled in.
+    const g: SentDesign = { settings: { ...settings, bgColor: null, bgGradient: 'linear-gradient(#000, #fff)', bgImage: null }, zones: [zone(10)] };
+    expect(designMatches(server(T1, g, { bgColor: null }), g)).toBe(true);
+    expect(designMatches(server(T1, g, { bgColor: '#ffffff' }), g)).toBe(false);
+  });
+  it('what the API stores: the idle reset clamped to 5 s – 10 min, text trimmed', () => {
+    const s: SentDesign = { settings: { ...settings, idleResetMs: 1000, name: '  Lobby copy  ' }, zones: [{ ...zone(10), name: ' Clock ' }] };
+    const srv = server(T1, sent(10), { idleResetMs: 5000, name: 'Lobby copy' });
+    expect(designMatches(srv, s)).toBe(true);
+    expect(designMatches(server(T1, sent(10), { idleResetMs: 1000 }), s)).toBe(false);
+  });
+  it('what the API stores for a zone: no stacking or order → 0 / its place, an empty config or tap → none, a lock only when true', () => {
+    const z = { ...zone(10), zIndex: undefined, sortOrder: undefined, defaultConfig: undefined, touchAction: undefined, locked: undefined, sceneId: '' };
+    const s: SentDesign = { settings: { ...settings }, zones: [z] };
+    const srv = server(T1, sent(10));
+    srv.zones[0] = { ...srv.zones[0], zIndex: 0, sortOrder: 0, defaultConfig: null, touchAction: null, locked: false, sceneId: null };
+    expect(designMatches(srv, s)).toBe(true);
+    srv.zones[0] = { ...srv.zones[0], locked: true };
+    expect(designMatches(srv, s)).toBe(false);
+  });
+  it('pages, page links, locks and live feeds are compared like any field', () => {
+    const linked = (target: string, locked: boolean, feed: string) => ({
+      ...zone(10), sceneId: 'home', locked, touchAction: { type: 'goto-scene', target },
+      defaultConfig: { customSync: true, customUrl: feed, customFormat: 'json' },
+    });
+    const s: SentDesign = { settings: { ...settings }, zones: [linked('map', true, 'https://feed.example/a.json')] };
+    expect(designMatches(server(T1, s), s)).toBe(true);
+    expect(designMatches(server(T1, { ...s, zones: [linked('menu', true, 'https://feed.example/a.json')] }), s)).toBe(false);
+    expect(designMatches(server(T1, { ...s, zones: [linked('map', false, 'https://feed.example/a.json')] }), s)).toBe(false);
+    expect(designMatches(server(T1, { ...s, zones: [linked('map', true, 'https://feed.example/b.json')] }), s)).toBe(false);
+    expect(designMatches(server(T1, { ...s, zones: [{ ...linked('map', true, 'https://feed.example/a.json'), sceneId: 'map' }] }), s)).toBe(false);
+  });
+  it('settingsMatch compares the settings alone (the first half of the two-request write)', () => {
+    expect(settingsMatch(server(T1, sent(10)), sent(10).settings)).toBe(true);
+    expect(settingsMatch(server(T1, sent(10), { bgColor: '#000000' }), sent(10).settings)).toBe(false);
+    expect(settingsMatch(null, sent(10).settings)).toBe(false);
+  });
+  it('two designs as sent are the same exactly when every field is', () => {
+    expect(sameSentDesign(sent(10), sent(10))).toBe(true);
+    expect(sameSentDesign(sent(10), sent(11))).toBe(false);
+    expect(sameSentDesign(undefined, sent(10))).toBe(false);
+  });
 });
 
 describe('a refused guarded write', () => {
@@ -203,6 +263,13 @@ describe('the three answers', () => {
     expect(next.knownPages).toEqual([{ id: 'p', name: 'Menu' }]);
     // …so after a THIRD change the retry asks again rather than writing.
     expect(judgeRetry(next, server(T2, sent(30)), [{ id: 'p', name: 'Menu' }]).kind).toBe('changed');
+  });
+
+  it('replace forgets what the copy held of this operation\'s, so the replace is always sent', () => {
+    const op: CopyOp = { ...pendingWrite(), holds: sent(10), unanswered: true };
+    const next = afterAnswer(op, 'replace', { revision: T1 }, () => 'unused')!;
+    expect(next.holds).toBeUndefined();
+    expect(next.unanswered).toBe(false);
   });
 
   it('replace without a revision to name would be a blind write: nothing is written', () => {

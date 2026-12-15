@@ -96,7 +96,8 @@ import { useAppStore } from '@/lib/store';
 import { askWhenCopyFails } from './recovery-copy';
 import { BackupFailedNotice, KeptOnDeviceDialog, useKeptCount } from './KeptOnDevice';
 import { newIdempotencyKey } from '@/lib/copy-idempotency';
-import { afterAnswer, afterCreate, answerFromChoice, CopyChangedElsewhere, judgeRetry, newCopyOp, pagesUnchanged, revisionOf, sameRevision, staleRefusal, type CopyOp, type PageRef } from '@/lib/copy-operation';
+import { afterAnswer, afterCreate, answerFromChoice, CopyChangedElsewhere, designMatches, judgeRetry, newCopyOp, pagesUnchanged, revisionOf, sameRevision, sameSentDesign, settingsMatch, staleRefusal, type CopyOp, type PageRef, type SentDesign } from '@/lib/copy-operation';
+import { judgeUnanswered, staleError, writeGuarded, WriteUnconfirmed } from '@/lib/guarded-write';
 // E3 (CRUSH Wave E, 2026-07-03) — "Put on a screen" express lane, shared
 // with the gallery's GalleryCard action (see lib/put-on-screen.ts).
 import { usePutOnScreen } from '@/lib/put-on-screen';
@@ -224,6 +225,15 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // else" starts the operation again (a separate copy, or the replace).
   const handleSaveAsRef = useRef<((autoName?: string, resume?: CopyOp) => Promise<void>) | null>(null);
   const [saveError, setSaveError] = useState<string>();
+  // 2026-12-15 (a defect found in review) — a save whose write got no answer
+  // and could not be read back: the editor cannot tell whether it landed, so
+  // it says exactly that (never "changed somewhere else") and offers to check
+  // again. `unconfirmedSaveRef` is the plain Save in question; the next Save
+  // (or "Check again") reads the template back and judges it first.
+  // Both name the design they were for: another design opened in this
+  // builder never shows or judges them.
+  const [saveUnconfirmed, setSaveUnconfirmed] = useState<null | { templateId: string; kind: 'save' } | { templateId: string; kind: 'copy'; copyId: string; name: string }>(null);
+  const unconfirmedSaveRef = useRef<{ templateId: string; named: string; sent: SentDesign; sentKey: string; revAtStart: number } | null>(null);
   // K-12 launch, lane B3 — a refused save names what to fix, in the
   // operator's language, when the API says why (the Fan Cam's words where
   // students are on screen; templates/fan-cam-guard.ts). Anything else keeps
@@ -785,11 +795,17 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   const handleSave = useCallback(async (opts?: SaveRequest) => {
     commitPendingFieldEdits(); // a focused field's typed value is part of this save
     if (saveInFlightRef.current) { saveRequestedRef.current = opts ?? {}; return; }
+    // 2026-12-15 (a defect found in review) — a save whose write got no answer
+    // and could not be read back is judged before anything else is sent:
+    // "Check again", or the next Save, reads the template back first (below).
+    // The conflict bar's "Overwrite" is the operator's informed choice: it goes.
+    if (opts?.overwrite) { unconfirmedSaveRef.current = null; setSaveUnconfirmed(null); }
+    const unconfirmed = unconfirmedSaveRef.current?.templateId === template.id ? unconfirmedSaveRef.current : null;
     // 2026-12-14 (owner-reported defect) — nothing unsaved, nothing sent: a
     // save of an unchanged design used to cost a version every time, and five
     // Ctrl+S replaced the whole history with copies (save-request.ts). The key
     // press still gets its answer: the same "Saved" a save that went shows.
-    if (!saveHasWork(useBuilderStore.getState(), opts)) {
+    if (!unconfirmed && !saveHasWork(useBuilderStore.getState(), opts)) {
       setSaveStatus('saved');
       setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 2500);
       return;
@@ -799,61 +815,110 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     setSaveStatus('saving');
     setSaveError(undefined);
     setSaveConflict(null);
+    setSaveUnconfirmed(null);
     // The design this save is for. If another design is open by the time it
     // answers (or the builder left it), the answer is not written into that
     // one: neither its clean state nor its save baseline (upload-intent.ts).
     const design = beginDesignWork();
+    // The revision this save is a snapshot OF, and exactly what it sent (set
+    // below, by the write or by the unconfirmed save it turns out to be).
+    let revAtStart = 0;
+    let sentKey = '';
+    // This save's guarded write, for "could not confirm" if it gets no answer.
+    let pending: { templateId: string; named: string; sent: SentDesign; sentKey: string; revAtStart: number } | null = null;
     try {
-      const state = useBuilderStore.getState();
-      // The revision this save is a snapshot OF. Edits that land while the save
-      // is in flight advance it, and then this save must not mark the
-      // template clean or throw away the draft (see markClean(rev)).
-      const revAtStart = state.editRev;
-      // C2 — the guard the client sends back. "Overwrite" (the explicit
-      // choice on the conflict bar) omits it entirely so the retry
-      // behaves exactly like a pre-C2 client: a deliberate, informed
-      // blind write, not a silent one.
-      const expectedUpdatedAt = opts?.overwrite ? undefined : (state.serverUpdatedAt ?? undefined);
-      // Exactly what is sent is what the saved copy records (save-request.ts):
-      // Undo or Redo that lands back on it is "nothing unsaved".
-      const body = designSaveBody(state);
-      const sentKey = savedCopyKey(state);
-      const settings = { id: template.id, ...body.settings };
-      const zones = body.zones;
-      // 2026-12-12 (owner-reported) — settings and layout in ONE request, one
-      // transaction, one revision, guarded at commit. A failure writes nothing,
-      // so "Try again" re-sends the same baseline safely, and there is no
-      // half-saved template for a second editor to open into.
       let result: any;
       let saved = false;
-      if (!documentRouteMissingRef.current) {
+      if (unconfirmed) {
+        // 2026-12-15 — the earlier save got no answer and could not be read
+        // back. Read now and judge it before anything is sent (guarded-write.ts):
+        // still at the revision it named → it did not land, this save goes as
+        // usual; moved and holding exactly what it sent → it landed, the read is
+        // its answer; moved and different → the conflict bar; unreadable → still
+        // cannot tell.
+        let now: unknown;
         try {
-          result = await saveDocumentApi.mutateAsync({ ...settings, zones, expectedUpdatedAt, ...saveRequestBody(opts) } as any);
+          now = await apiFetch(`/templates/${template.id}`);
+        } catch {
+          throw new WriteUnconfirmed();
+        }
+        const verdict = judgeUnanswered(unconfirmed.named, now, (n) => designMatches(n, unconfirmed.sent));
+        if (verdict.kind === 'unknown') throw new WriteUnconfirmed();
+        unconfirmedSaveRef.current = null;
+        if (verdict.kind === 'changed') throw staleError(verdict.revision);
+        if (verdict.kind === 'landed') {
+          result = now;
           saved = true;
-        } catch (err: any) {
-          // An API older than the route (deploy skew): a 404/405 that is not
-          // the template's own "not found". Anything else is this save's answer.
-          const missingRoute = (err?.status === 404 || err?.status === 405) && err?.code !== 'TEMPLATE_NOT_FOUND';
-          if (!missingRoute) throw err;
-          documentRouteMissingRef.current = true;
+          revAtStart = unconfirmed.revAtStart;
+          sentKey = unconfirmed.sentKey;
+        } else if (!saveHasWork(useBuilderStore.getState(), opts)) {
+          // It did not land, and nothing is unsaved now: nothing to send.
+          setSaveStatus('idle');
+          return;
         }
       }
       if (!saved) {
-        // The two-request save, for an API without the document route.
-        const metaResult: any = await updateTemplate.mutateAsync({ ...settings, expectedUpdatedAt } as any);
-        const settingsAt = typeof metaResult?.updatedAt === 'string' ? metaResult.updatedAt : undefined;
-        if (settingsAt && designStillOpen(design)) {
-          // The server now holds THIS session's settings: that revision is the
-          // baseline from here on, so a "Try again" after a failed layout write
-          // is not a conflict with ourselves (owner-reported), and this
-          // session's draft sits on it (a reopen offers it as unsaved work).
-          setServerUpdatedAt(settingsAt);
-          restampSessionDraft(draftsId, sessionIdRef.current, settingsAt);
+        const state = useBuilderStore.getState();
+        // The revision this save is a snapshot OF. Edits that land while the save
+        // is in flight advance it, and then this save must not mark the
+        // template clean or throw away the draft (see markClean(rev)).
+        revAtStart = state.editRev;
+        // C2 — the guard the client sends back. "Overwrite" (the explicit
+        // choice on the conflict bar) omits it entirely so the retry
+        // behaves exactly like a pre-C2 client: a deliberate, informed
+        // blind write, not a silent one.
+        const expectedUpdatedAt = opts?.overwrite ? undefined : (state.serverUpdatedAt ?? undefined);
+        // Exactly what is sent is what the saved copy records (save-request.ts):
+        // Undo or Redo that lands back on it is "nothing unsaved".
+        const body = designSaveBody(state);
+        sentKey = savedCopyKey(state);
+        const settings = { id: template.id, ...body.settings };
+        const zones = body.zones;
+        const sent: SentDesign = { settings, zones };
+        if (expectedUpdatedAt) pending = { templateId: template.id, named: expectedUpdatedAt, sent, sentKey, revAtStart };
+        // 2026-12-15 (a defect found in review) — a write that names the
+        // revision is never sent again blind: when it gets no answer, the
+        // template is read back and judged (guarded-write.ts). It used to be
+        // resent with the old revision; when the first had landed the server
+        // refused it as stale and the conflict bar said somebody else had saved.
+        const readBack = () => apiFetch(`/templates/${template.id}`);
+        const write = <T,>(named: string | undefined, send: () => Promise<T>, holds: (now: unknown) => boolean): Promise<T | unknown> => (named
+          ? writeGuarded({ named, send, readBack, holds, unansweredBefore: !!unconfirmed }).then((r) => r.answer)
+          : send());
+        // 2026-12-12 (owner-reported) — settings and layout in ONE request, one
+        // transaction, one revision, guarded at commit. A failure writes nothing,
+        // so "Try again" re-sends the same baseline safely, and there is no
+        // half-saved template for a second editor to open into.
+        if (!documentRouteMissingRef.current) {
+          try {
+            result = await write(expectedUpdatedAt, () => saveDocumentApi.mutateAsync({ ...settings, zones, expectedUpdatedAt, ...saveRequestBody(opts) } as any), (n) => designMatches(n, sent));
+            saved = true;
+          } catch (err: any) {
+            // An API older than the route (deploy skew): a 404/405 that is not
+            // the template's own "not found". Anything else is this save's answer.
+            const missingRoute = (err?.status === 404 || err?.status === 405) && err?.code !== 'TEMPLATE_NOT_FOUND';
+            if (!missingRoute) throw err;
+            documentRouteMissingRef.current = true;
+          }
         }
-        // Guarded with the revision the settings write returned: it cannot
-        // self-409, and another tab's write landing in between is a 409
-        // instead of a silent interleave (Codex T10, 2026-09-13).
-        result = await updateZonesApi.mutateAsync({ id: template.id, zones, expectedUpdatedAt: settingsAt });
+        if (!saved) {
+          // The two-request save, for an API without the document route.
+          const metaResult: any = await write(expectedUpdatedAt, () => updateTemplate.mutateAsync({ ...settings, expectedUpdatedAt } as any), (n) => settingsMatch(n, settings));
+          const settingsAt = typeof metaResult?.updatedAt === 'string' ? metaResult.updatedAt : undefined;
+          if (settingsAt && designStillOpen(design)) {
+            // The server now holds THIS session's settings: that revision is the
+            // baseline from here on, so a "Try again" after a failed layout write
+            // is not a conflict with ourselves (owner-reported), and this
+            // session's draft sits on it (a reopen offers it as unsaved work).
+            setServerUpdatedAt(settingsAt);
+            restampSessionDraft(draftsId, sessionIdRef.current, settingsAt);
+          }
+          if (settingsAt) pending = { templateId: template.id, named: settingsAt, sent, sentKey, revAtStart };
+          // Guarded with the revision the settings write returned: it cannot
+          // self-409, and another tab's write landing in between is a 409
+          // instead of a silent interleave (Codex T10, 2026-09-13).
+          result = await write(settingsAt, () => updateZonesApi.mutateAsync({ id: template.id, zones, expectedUpdatedAt: settingsAt }), (n) => designMatches(n, sent));
+        }
       }
       if (!designStillOpen(design)) {
         // Saved — for a design no longer on screen: nothing is written into
@@ -909,6 +974,16 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       onSaved(result);
       if (!editsDuringSave) setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 2500);
     } catch (err: any) {
+      // 2026-12-15 — no answer, and the template could not be read back: the
+      // editor cannot tell whether this save landed. It says so (never that
+      // somebody else saved), sends nothing more, and the next Save or "Check
+      // again" judges it first.
+      if (err instanceof WriteUnconfirmed) {
+        unconfirmedSaveRef.current = unconfirmed ?? pending;
+        setSaveStatus('idle');
+        setSaveUnconfirmed(unconfirmedSaveRef.current ? { templateId: template.id, kind: 'save' } : null);
+        return;
+      }
       // C2 — a 409 from either PUT means someone else saved since we
       // loaded/last-saved. Surface the conflict bar instead of the
       // generic error chip so the operator gets an actionable choice
@@ -1493,6 +1568,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
 
     setSaveStatus('saving');
     setSaveError(undefined);
+    setSaveUnconfirmed(null);
     try {
       const orientation = state.meta.screenHeight > state.meta.screenWidth ? 'PORTRAIT' : 'LANDSCAPE';
       // Save-as creates a fresh template via POST /templates which
@@ -1512,7 +1588,12 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         try {
           resumed = await apiFetch<{ id?: string; name?: string }>(`/templates/${op.copyId}`);
         } catch (err) {
-          if ((err as { status?: number } | null)?.status !== 404) throw err; // not known to be gone: "Try again" checks again later
+          if ((err as { status?: number } | null)?.status !== 404) {
+            // Not known to be gone: "Try again" checks again later. A write of
+            // this operation that got no answer is still unconfirmed, not failed.
+            if (op.unanswered) throw new WriteUnconfirmed();
+            throw err;
+          }
           resumed = null;
         }
         if (!resumed?.id) {
@@ -1521,6 +1602,8 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           op.copyId = undefined;
           op.ownedRevision = undefined;
           op.lastSent = undefined;
+          op.holds = undefined;
+          op.unanswered = false;
           op.knownPages = undefined;
           op.unansweredPages = undefined;
         } else {
@@ -1528,6 +1611,12 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           const verdict = judgeRetry(op, resumed, pages);
           if (verdict.kind === 'changed') throw new CopyChangedElsewhere(verdict.revision, pages, resumed.name);
           op.ownedRevision = verdict.revision;
+          // 2026-12-15 — its last write landed (the answer was lost): the copy
+          // holds it, and the same design is not written again (below).
+          if (verdict.kind === 'landed') {
+            op.holds = op.lastSent;
+            op.unanswered = false;
+          }
         }
       }
       // A create this operation already sent (its answer lost, or its copy
@@ -1637,6 +1726,8 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
               op.copyId = undefined; // gone: a retry makes the copy again (same key, same id)
               op.ownedRevision = undefined;
               op.lastSent = undefined;
+              op.holds = undefined;
+              op.unanswered = false;
               op.knownPages = undefined;
               op.unansweredPages = undefined;
             }
@@ -1695,15 +1786,32 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
               sceneId: onCopy.sceneId ?? null,
             };
           });
+          const sent: SentDesign = { settings, zones };
+          // The copy already holds exactly this design (this operation's own
+          // write, recognised after its answer was lost): nothing to send.
+          if (op.ownedRevision && sameSentDesign(op.holds, sent)) return null;
           // Remembered BEFORE it is sent: if the answer is lost, a retry can
           // still recognise this design as the operation's own (judgeRetry).
-          op.lastSent = { settings, zones };
+          op.lastSent = sent;
+          // 2026-12-15 (a defect found in review) — a write that gets no answer
+          // is never sent again blind: the copy is read back and judged
+          // (guarded-write.ts). It used to be resent with the old revision;
+          // the first had landed, the server refused the second as stale, and
+          // the operator was told somebody else had changed the copy.
+          const readCopy = async () => {
+            const now = await apiFetch<{ scenes?: unknown } & Record<string, unknown>>(`/templates/${newId}`);
+            return now && !Array.isArray(now.scenes) ? { ...now, scenes: await pagesOf(newId) } : now;
+          };
+          const holdsAll = (now: unknown) => pagesUnchanged(((now as { scenes?: Array<{ id?: string; name?: string }> })?.scenes) ?? [], op) && designMatches(now, sent);
+          const guarded = { readBack: readCopy, unansweredBefore: !!op.unanswered, onUnanswered: () => { op.unanswered = true; } };
           // Every design write is guarded on the revision this operation owns,
           // and owns the revision its answer gives.
           if (!documentRouteMissingRef.current) {
             try {
-              const result = await saveDocumentApi.mutateAsync({ ...settings, zones, expectedUpdatedAt: op.ownedRevision } as any);
+              const { answer: result } = await writeGuarded({ ...guarded, named: op.ownedRevision, holds: holdsAll, send: () => saveDocumentApi.mutateAsync({ ...settings, zones, expectedUpdatedAt: op.ownedRevision } as any) });
               op.ownedRevision = revisionOf(result);
+              op.holds = sent;
+              op.unanswered = false;
               return result;
             } catch (err: any) {
               const missingRoute = (err?.status === 404 || err?.status === 405) && err?.code !== 'TEMPLATE_NOT_FOUND';
@@ -1714,10 +1822,13 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           // The two-request write: the layout on the revision the settings
           // write returned (without one, on the revision before it — which the
           // API then refuses, and the operator is asked).
-          const settingsResult = await updateTemplate.mutateAsync({ ...settings, expectedUpdatedAt: op.ownedRevision } as any);
+          const { answer: settingsResult } = await writeGuarded({ ...guarded, named: op.ownedRevision, holds: (now) => settingsMatch(now, settings), send: () => updateTemplate.mutateAsync({ ...settings, expectedUpdatedAt: op.ownedRevision } as any) });
           op.ownedRevision = revisionOf(settingsResult) ?? op.ownedRevision;
-          const result = await updateZonesApi.mutateAsync({ id: newId, zones, expectedUpdatedAt: op.ownedRevision });
+          op.unanswered = false;
+          const { answer: result } = await writeGuarded({ ...guarded, unansweredBefore: false, named: op.ownedRevision, holds: holdsAll, send: () => updateZonesApi.mutateAsync({ id: newId, zones, expectedUpdatedAt: op.ownedRevision }) });
           op.ownedRevision = revisionOf(result);
+          op.holds = sent;
+          op.unanswered = false;
           return result;
         };
         let snap = designStillOpen(design) ? useBuilderStore.getState() : state;
@@ -1768,6 +1879,13 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     } catch (err) {
       if (err instanceof CopyChangedElsewhere) {
         changedElsewhere = err;
+      } else if (err instanceof WriteUnconfirmed && op.copyId) {
+        // 2026-12-15 — no answer, and the copy could not be read back: the
+        // editor cannot tell whether the copy holds this work. It says so
+        // (never "changed somewhere else"), sends nothing more, and offers to
+        // check again or to open the copy. The operation stays unfinished.
+        setSaveStatus('idle');
+        setSaveUnconfirmed({ templateId: template.id, kind: 'copy', copyId: op.copyId, name: op.name });
       } else {
         setSaveStatus('error');
         setSaveError(saveErrorText(err));
@@ -2559,6 +2677,43 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
             type="button"
             onClick={() => setSaveStatus('idle')}
             className="shrink-0 px-3 py-1.5 bg-white border border-rose-200 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-rose-400"
+          >
+            {tSave('dismiss')}
+          </button>
+        </div>
+      )}
+
+      {/* 2026-12-15 (a defect found in review) — a save whose write got no
+          answer and could not be read back. The editor cannot tell whether it
+          landed, so it says exactly that — never "changed somewhere else" —
+          and nothing is sent until the operator checks again (which reads the
+          template back and judges it first) or opens the copy to look. */}
+      {saveUnconfirmed && saveUnconfirmed.templateId === template.id && !saveConflict && (
+        <div data-testid="save-unconfirmed-bar" role="alert" className="shrink-0 flex items-center gap-3 px-4 py-2.5 bg-amber-50 border-b border-amber-200">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" aria-hidden />
+          <p className="text-xs font-medium text-amber-900 flex-1 min-w-0">
+            {saveUnconfirmed.kind === 'copy' ? tSave('copyUnconfirmed', { name: saveUnconfirmed.name }) : tSave('saveUnconfirmed')}
+          </p>
+          <button
+            type="button"
+            onClick={handleRetrySave}
+            className="shrink-0 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-amber-400"
+          >
+            {tSave('checkAgain')}
+          </button>
+          {saveUnconfirmed.kind === 'copy' && routeParams?.schoolId && (
+            <button
+              type="button"
+              onClick={() => router.push(`/${routeParams.schoolId}/templates/builder/${saveUnconfirmed.copyId}`)}
+              className="shrink-0 px-3 py-1.5 bg-white border border-amber-200 hover:bg-amber-100 text-amber-800 text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-amber-400"
+            >
+              {tSave('openCopy')}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setSaveUnconfirmed(null)}
+            className="shrink-0 px-3 py-1.5 bg-white border border-amber-200 hover:bg-amber-100 text-amber-800 text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-amber-400"
           >
             {tSave('dismiss')}
           </button>

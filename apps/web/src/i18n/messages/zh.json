@@ -9857,7 +9857,11 @@
     "copyChangedSeparate": "将我的内容另存为一个新副本",
     "copyChangedReplace": "用我的内容替换那个副本",
     "copyChangedKeep": "继续编辑",
-    "copyMissingPagesChanged": "副本未能获得{count, plural, one {页面} other {# 个页面}} {pages}。在此期间，副本“{name}”已在别处被更改，因此保持原样未动。你的内容仍在此处打开。"
+    "copyMissingPagesChanged": "副本未能获得{count, plural, one {页面} other {# 个页面}} {pages}。在此期间，副本“{name}”已在别处被更改，因此保持原样未动。你的内容仍在此处打开。",
+    "saveUnconfirmed": "无法确认您的更改已保存：服务器回应之前连接已中断。没有重新发送任何内容。请再次检查，查看服务器上保存的内容。",
+    "copyUnconfirmed": "无法确认副本“{name}”已保存：服务器回应之前连接已中断。没有重新发送任何内容。请再次检查，或打开副本查看其中的内容。",
+    "checkAgain": "再次检查",
+    "openCopy": "打开副本"
   },
   "builderRecovery": {
     "ageJustNow": "刚才",
