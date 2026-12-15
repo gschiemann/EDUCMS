@@ -13,8 +13,8 @@
  * this browser can do passkeys AND either this device remembers a passkey for
  * the address (`passkeyOnDevice`, `lib/passkey-on-device.ts`) or — since
  * 2026-12-15, the owner's decision — the lookup answered that the ACCOUNT has
- * one (`passkeyAccount`, from the answer's `passkey: true`). The page passes
- * both with the lookup's answer. Single sign-on wins over either — the
+ * one (`passkeyAccount`, from the answer's `passkey: true`). The page hands
+ * over both with the lookup's answer. Single sign-on wins over either — the
  * domain's answer is unchanged.
  *
  * What is here is everything about that which is a plain decision rather than
@@ -110,7 +110,7 @@ export type SignInEvent =
    * passkey step, when this device remembers one).
    * `passkeyOnDevice`: this device's own note, read by the page.
    * `passkeyAccount`: the page's reading of the answer's `passkey: true` —
-   * passed only where this browser can do passkeys.
+   * sent only where this browser can do passkeys.
    */
   | {
       type: 'OPTIONS';
