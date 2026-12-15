@@ -467,6 +467,7 @@
     "stepSsoAnnounce": "El inicio de sesión único está disponible para {email}.",
     "stepPasskeyAnnounce": "Usa tu clave de acceso para iniciar sesión como {email}.",
     "passkeyStepExplain": "Este dispositivo tiene una clave de acceso para esta cuenta. Cuando tu dispositivo te lo pida, elige la clave de acceso de {email}.",
+    "passkeyStepExplainAccount": "Esta cuenta tiene una clave de acceso. Cuando tu dispositivo te lo pida, elige la clave de acceso de {email}.",
     "usePasswordInsteadOfPasskey": "Usar tu contraseña",
     "passkeyStepMissed": "No se usó ninguna clave de acceso. Vuelve a intentarlo o usa tu contraseña.",
     "passkeyDifferentAccount": "Esa clave de acceso pertenece a otra cuenta. Elige la de {email} o cambia el correo.",
