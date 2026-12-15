@@ -16,8 +16,10 @@
 # NODE 22, NOT 20 — deliberately. Node 20 reached end of life on 2026-04-30
 # (the API's Dockerfile moved for the same reason on 2026-09-08). This is the
 # SAME pinned multi-arch index digest the API uses, so both services roll
-# forward together (docker buildx imagetools inspect node:22-alpine).
-ARG NODE_IMAGE=node:22.23.5-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
+# forward together (docker buildx imagetools inspect node:22.X.Y-alpine3.24 —
+# the Alpine release is named so a Node roll changes only Node; see the API's
+# Dockerfile).
+ARG NODE_IMAGE=node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75
 
 # ═══════════════════════════════════════════════════════════════════════
 # Stage 1 — builder: compile TypeScript. Nothing from here but dist/ ships.
