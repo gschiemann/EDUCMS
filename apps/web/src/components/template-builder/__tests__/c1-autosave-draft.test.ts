@@ -27,6 +27,7 @@ import {
   type BuilderDraft,
 } from '../autosave-draft';
 import { useBuilderStore } from '../useBuilderStore';
+import type { DraftStoreResult } from '../draft-storage';
 import type { Zone } from '../types';
 
 function makeDraft(over: Partial<BuilderDraft> = {}): BuilderDraft {
@@ -234,6 +235,40 @@ describe('C1 — autosave scheduler timing (debounce ~3s, max-interval ~30s)', (
     scheduler.notifyChange();
     jest.advanceTimersByTime(3000);
     expect(readDraft('scheduled-t')).not.toBeNull();
+    scheduler.dispose();
+  });
+
+  // 2026-12-15 (defect found in review) — a timed write that was not kept
+  // leaves no timer behind; the page going away must still write.
+  it('a write that was not kept is written again on page-leave; one that was kept is not', () => {
+    jest.useFakeTimers();
+    let dirty = true;
+    const results: DraftStoreResult[] = [{ ok: false, reason: 'full' }, { ok: true }];
+    const attempts: number[] = [];
+    const scheduler = createAutosaveScheduler(
+      () => (dirty ? makeDraft() : null),
+      () => { attempts.push(Date.now()); return results.shift() ?? { ok: true }; },
+    );
+    scheduler.notifyChange();
+    jest.advanceTimersByTime(3000);
+    expect(attempts.length).toBe(1); // the timed write, refused
+    scheduler.flushPending();
+    expect(attempts.length).toBe(2); // owed: written again with no timer pending
+    scheduler.flushPending();
+    expect(attempts.length).toBe(2); // that one was kept: nothing more is owed
+
+    // Owed, then saved: a clean design is owed nothing.
+    results.push({ ok: false, reason: 'full' });
+    scheduler.notifyChange();
+    jest.advanceTimersByTime(3000);
+    expect(attempts.length).toBe(3);
+    dirty = false;
+    scheduler.flushPending();
+    scheduler.flushPending();
+    expect(attempts.length).toBe(3);
+    dirty = true;
+    scheduler.flushPending();
+    expect(attempts.length).toBe(3); // the clean flush settled the debt
     scheduler.dispose();
   });
 });
