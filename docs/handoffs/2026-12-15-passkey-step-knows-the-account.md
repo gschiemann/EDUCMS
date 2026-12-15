@@ -71,7 +71,9 @@ Unchanged: single sign-on still comes first, whatever the server says about a pa
 |---|---|---|
 | `PASSKEY_FIRST_ON_KNOWN_DEVICE` | `true` | the passkey step at all |
 | `PASSKEY_STEP_OPENS_ITSELF` | `true` | whether the step opens its prompt by itself |
-| `PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS` | `true` | the autofill and the button |
+| `PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS` | `true` — `false` since later on 2026-12-15 (below) | the autofill and the button |
+
+**Later on 2026-12-15:** asked whether to keep the autofill and the button, the owner chose the recommendation ("what u recommend"): off. Sign-in is the email, then the passkey step (or the password where the account has none). Branch `claude/passkey-email-then-passkey`. The tests of both positions stay: `passkey-account-step.test.tsx` pins the shipped value and runs groups 1 and 2 with the switch on; the browser spec `sign-in-steps.spec.ts` now proves that a passkey on the device does not sign in from step 1.
 
 The file's comment records that the owner's 2026-12-11 instruction ("you enter email / password and then passkey") is superseded by 2026-12-15.
 

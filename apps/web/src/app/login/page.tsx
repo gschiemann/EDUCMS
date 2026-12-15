@@ -1841,8 +1841,9 @@ function LoginContent() {
   // starting on this page load — a diagnostic switch for a Safari passkey
   // set-up that hung on the required 2-step screen (2026-10-05).
   const autofillOff = searchParams.get('autofill') === 'off';
-  // Switched by PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS (on since 2026-12-15,
-  // lib/passkey-sign-in-mode.ts): the autofill request and the passkey button.
+  // Switched by PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS (off as shipped — the
+  // owner's choice, 2026-12-15 — lib/passkey-sign-in-mode.ts): the autofill
+  // request and the passkey button.
   const conditionalArmed = PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS && onEmailStep && conditionalAvailable === true && eulaOnDevice && !autofillOff;
   useEffect(() => { conditionalArmedRef.current = conditionalArmed; });
   /** The password form of step 2 is on screen (not the single-sign-on choice). */

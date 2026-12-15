@@ -13,8 +13,9 @@
  *   • keyboard only, start to finish
  *   • the browser's Back returns to step 1; "Forgot password?" carries the address
  *   • no horizontal scroll at phone width or at 200 % zoom
- *   • passkeys (2026-12-15): the email field's autofill, "Sign in with a passkey", and the
- *     passkey step that opens its prompt by itself — for a device note or the server's answer
+ *   • passkeys (2026-12-15): the passkey step after the email, which opens its prompt by
+ *     itself — for a device note or the server's answer. As shipped (the owner's choice,
+ *     2026-12-15) step 1 offers no passkey autofill and no "Sign in with a passkey" button
  *
  * Every API call is intercepted on the API origin (`http://api.invalid/api/v1`, the value the
  * e2e build inlines). Nothing here needs a database.
@@ -132,8 +133,9 @@ async function installApiMocks(page: Page, a: Api) {
       return json(route, SESSION);
     }),
   );
-  // The passkey-autofill request the page arms on step 1 where the browser supports it. Refused
-  // by default: most tests are about the typed path, and a refusal must be silent.
+  // The discoverable request the passkey step asks for (and, with the autofill switched on, the
+  // one step 1 arms). Refused by default: most tests are about the typed path, and a refusal must
+  // be silent.
   await page.route(at('/auth/passkeys/login/options'), (route) =>
     cors(route, () => {
       a.passkeyOptionCalls += 1;
@@ -330,10 +332,10 @@ test.describe('step 1 — one field', () => {
 
     const email = page.locator('#login-email');
     await expect(email).toBeFocused();
-    // The `webauthn` token asks the browser to offer saved passkeys in the field's autofill — on
-    // again since 2026-12-15 (PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS, lib/passkey-sign-in-mode.ts;
-    // it was off from 2026-12-11 and this line asserted `username` then).
-    await expect(email).toHaveAttribute('autocomplete', 'username webauthn');
+    // No `webauthn` token: the field does not ask the browser to offer saved passkeys
+    // (PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS = false, lib/passkey-sign-in-mode.ts — off since
+    // 2026-12-11, on for some hours on 2026-12-15, off again that day by the owner's choice).
+    await expect(email).toHaveAttribute('autocomplete', 'username');
     await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Request info' })).toBeVisible();
 
@@ -345,47 +347,55 @@ test.describe('step 1 — one field', () => {
     await expect(page.getByRole('link', { name: /Forgot password/i })).toHaveCount(0);
   });
 
-  // 2026-12-15 — the owner: "It should be like every other passkey site in the world." Step 1
-  // offers a passkey again: the email field's autofill and a "Sign in with a passkey" button
-  // (PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS = true). From 2026-12-11 (PR #427) to 2026-12-15 this
-  // test asserted the opposite — no button, no options request; it changed with the owner's
-  // instruction, not with a regression. A refused options request is still silent.
-  test('passkeys: step 1 offers "Sign in with a passkey" beside Continue; a refused options request is silent, never a box', async ({ page, browserName }) => {
+  // 2026-12-15 — the owner chose "email, then passkey": step 1 offers no passkey of its own
+  // (PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS = false). For some hours that day this test asserted
+  // the opposite — a "Sign in with a passkey" button beside Continue and a discoverable options
+  // request on load; it changed with the owner's choice, not with a regression. The switch's
+  // other position is proven in jsdom (passkey-account-step.test.tsx, groups 1 and 2).
+  test('passkeys as shipped: a passkey-capable browser sees only the email and Continue on step 1, and no passkey request starts', async ({ page, browserName }) => {
     // Playwright's Linux WebKit has no usable WebAuthn: there, the Safari-like stand-in.
     if (browserName === 'webkit') await installSafariLikeWebAuthn(page);
     const a = api();
     await open(page, a);
-    await expect(page.getByRole('button', { name: 'Sign in with a passkey' })).toBeVisible();
-    // Continue stays the one submit button on the card; the passkey button is the only other.
-    await expect(card(page).locator('button[type="submit"]')).toHaveCount(1);
-    await expect(card(page).getByRole('button')).toHaveCount(2);
-    // The discoverable options request (no email in it) was refused here: nothing says so.
-    await expect.poll(() => a.passkeyOptionCalls).toBeGreaterThan(0);
+    await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in with a passkey' })).toHaveCount(0);
+    // Continue is the one button on the card.
+    await expect(card(page).getByRole('button')).toHaveCount(1);
     await page.waitForLoadState('networkidle');
+    expect(a.passkeyOptionCalls).toBe(0);
     // (Scoped to the card: Next's own route announcer is a page-level role="alert".)
     await expect(card(page).getByRole('alert')).toHaveCount(0);
-    await expect(page.getByText(/No passkey on this device/)).toHaveCount(0);
     expect(a.passkeyVerifyCalls).toHaveLength(0);
   });
 
-  // 2026-12-15 — the three ways in, each with the REAL ceremony against a CDP virtual
+  // 2026-12-15 — the passkey ways in, each with the REAL ceremony against a CDP virtual
   // authenticator (Chromium only). The authenticator holds ONE discoverable credential for this
-  // site and account and answers at once (automatic presence) — for the email field's waiting
-  // request too, where it stands in for the person picking the passkey from the autofill. The
-  // two step-2 cases therefore open the page with `?autofill=off` (the page's diagnostic switch)
-  // so the step, not the autofill, is what signs in. Until 2026-12-15 one test here walked the
-  // passkey step by tapping "Use your passkey"; the step now opens its prompt by itself.
+  // site and account and answers at once (automatic presence) — so a request step 1 started by
+  // itself would sign in with nothing typed. The first test proves none does; the step-2 cases
+  // open the page with `?autofill=off` (the page's diagnostic switch), which changes nothing as
+  // shipped and keeps them about the step if the autofill is switched back on. For some hours on
+  // 2026-12-15 the first test here proved the opposite — the email field's autofill signing in
+  // from step 1 (`git log -S"passkey autofill signs in from step 1"` finds it, for when the
+  // switch goes back on). Until 2026-12-15 one test walked the passkey step by tapping "Use your
+  // passkey"; the step now opens its prompt by itself.
 
-  test('chromium: the email field\'s passkey autofill signs in from step 1 — no email typed, no password', async ({ page, browserName }) => {
+  test('chromium: a passkey on this device does NOT sign in from step 1 — the email first, then the passkey step signs in, no password', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'the virtual authenticator is a CDP (Chromium) feature');
-    const a = api({ passkeyOptions: 'serve' });
+    const a = api({ options: 'passkey', passkeyOptions: 'serve' });
     const userHandle = await addVirtualPasskey(page);
     await open(page, a);
+    // An authenticator that answers at once, and nothing asked it: step 1 stays.
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(1_000);
+    await expect(page.locator('#login-email')).toBeVisible();
+    expect(a.passkeyOptionCalls).toBe(0);
+    expect(a.passkeyVerifyCalls).toHaveLength(0);
+
+    await continueWith(page, EMAIL);
     await page.waitForURL(new RegExp(`/${SLUG}/dashboard`), { timeout: 30_000 });
     expect(a.passkeyVerifyCalls).toHaveLength(1);
     expectVerifiedWith(a, userHandle);
-    // Nothing was typed: no lookup, no password.
-    expect(a.optionsCalls).toHaveLength(0);
+    expect(a.optionsCalls).toEqual([{ email: EMAIL }]);
     expect(a.loginCalls).toHaveLength(0);
   });
 
