@@ -188,6 +188,31 @@ with a 5-step replay**, not fixed (outside this branch's brief):
 3. **The N8 replay uses a 2 000-byte store.** The generator's own limit is
    4 000 bytes. The replay is hand-written, like the other replays.
 
+## The Lead's rulings (2026-12-15)
+
+0. **N5b: fixed** on the integration branch. The scheduler now remembers
+   that the last write was not kept (`owed` in `createAutosaveScheduler`;
+   the writer returns its `{ ok }`), and `flushPending` writes when a timer is
+   pending **or** a write is owed. It does not write every time the design is
+   unsaved: "nothing new since the last write that was kept, hiding the tab
+   writes nothing" (`recovery-copy-before-replace.test.tsx`) stays true. The
+   N5 line is gone from `known-defects.ts`, so the N5b replay must pass; it
+   failed on the tree before the fix and passes after. A scheduler unit test
+   (`c1-autosave-draft.test.ts`, "a write that was not kept…") failed on the
+   old scheduler and passes on the new one.
+   **C-rev by a lost answer: an exception until after launch.** No work is
+   lost: the server already holds the design, and the only cost is one extra
+   revision (or a copy's first version) after a network answer went missing.
+   It stays listed in `known-defects.ts`. The fix, option iii (the API skips a
+   write equal to the live design), is server work on the save path and goes
+   after launch with its own real-database spec.
+1. **Accepted.** An Undo that lands on the saved copy removes the session
+   draft. A reopen must not offer undone work as unsaved. The work stays in
+   Redo for as long as the tab is open.
+2. **Accepted.** Reading restored-from by state is safe in every case the
+   handoff names: the version it matches already holds the state.
+3. **Accepted.** The N8 replay keeps its 2 000-byte store.
+
 ## What I could not verify
 
 - Firefox: not run (the brief names Chromium and WebKit).

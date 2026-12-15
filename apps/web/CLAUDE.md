@@ -267,7 +267,9 @@ merge (see Deploy Reliability).
         `draft-sessions.ts` `pruneDrafts`). A version restore and "Reload
         theirs" take no offer off the recovery bar; only a save passes one
         over. The tab going to the background writes a pending draft at once
-        (`visibilitychange`: a phone sends no `pagehide`). Every copy on the
+        (`visibilitychange`: a phone sends no `pagehide`), and so does
+        `pagehide`; when the last timed write was not kept (a full store),
+        each of them writes again although no timer is pending. Every copy on the
         device is reachable from "Kept on this device" (`KeptOnDevice.tsx`),
         and a row that belongs to another open tab of the same design has no
         buttons. A starter (system template) is no exception: its edits are

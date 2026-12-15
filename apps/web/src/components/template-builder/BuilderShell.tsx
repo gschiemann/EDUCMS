@@ -608,6 +608,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // lands takes the notice away.
       const result = writeSessionDraft(draft);
       setBackupProblem(result.ok ? null : result.reason);
+      return result; // a write that was not kept is written again on page-leave
     });
     // Fire on every store change, but only actually schedule a write
     // when there are real unsaved edits (isDirty) — a clean template
@@ -634,16 +635,18 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       if (prev.isDirty && !state.isDirty) setBackupProblem(null);
     });
     // 2026-12-14 — the page going away (a reload, a closed tab) writes the
-    // draft a pending timer was about to write: work that landed in the last
-    // three seconds (a late upload included) is what a reload offers back,
-    // never the older draft before it.
+    // unsaved design at once: work that landed in the last three seconds (a
+    // late upload included) is what a reload offers back, never the older
+    // draft before it. 2026-12-15 — and when the last timed write failed (a
+    // full store), written again even though no timer is pending.
     const onPageHide = () => scheduler.flushPending();
     window.addEventListener('pagehide', onPageHide);
     // 2026-12-14 (found by the seeded lost-work hunt) — and so does the tab
     // going to the background. A phone that switches apps sends no `pagehide`,
     // and the system may close the tab later without any event at all: this
-    // is the last moment the page is sure to run. Nothing pending, nothing
-    // written — coming back and going away again costs no write.
+    // is the last moment the page is sure to run. Nothing pending and the last
+    // write kept, nothing written — coming back and going away again costs no
+    // write.
     const onHidden = () => { if (document.visibilityState === 'hidden') scheduler.flushPending(); };
     document.addEventListener('visibilitychange', onHidden);
     return () => {

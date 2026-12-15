@@ -139,8 +139,11 @@ export interface AutosaveScheduler {
   /** Stop all pending timers. Call on unmount / after a successful Save
    *  (immediately followed by clearDraft so nothing stale reappears). */
   dispose(): void;
-  /** Write NOW the draft a pending timer would write (the page is going
-   *  away: a reload, a closed tab). Nothing pending → nothing written. */
+  /** Write NOW what a pending timer would write, or what the last write
+   *  could not keep (the page is going away: a reload, a closed tab, the tab
+   *  sent to the background). Nothing pending and the last write landed →
+   *  nothing written; nothing unsaved (`getSnapshot()` → null) → nothing
+   *  written. */
   flushPending(): void;
 }
 
@@ -149,11 +152,18 @@ export function createAutosaveScheduler<D extends BuilderDraft = BuilderDraft>(
   // 2026-12-12 — where a flush writes. The editor passes the per-session
   // writer (draft-sessions.ts) so one tab's draft is never another tab's;
   // the default is this module's original one-key-per-template write.
-  write: (draft: D) => unknown = writeDraft,
+  // Returns whether the write was kept: `{ ok: false }` (or `false`) means it
+  // was not, and the next page-leave writes again.
+  write: (draft: D) => DraftStoreResult | boolean | void = writeDraft,
 ): AutosaveScheduler {
   let debounceHandle: ReturnType<typeof setTimeout> | null = null;
   let maxIntervalHandle: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
+  // 2026-12-15 (defect found in review) — the unsaved design is owed a write:
+  // the last one failed (the store was full). A failed write leaves no timer
+  // behind, so without this the page closing afterwards wrote nothing and
+  // the work was gone.
+  let owed = false;
 
   const flush = () => {
     if (disposed) return;
@@ -163,7 +173,9 @@ export function createAutosaveScheduler<D extends BuilderDraft = BuilderDraft>(
     // armed this timer and the timer firing): writing now would leave a draft
     // NEWER than the save and a false "restore your changes" on the next open.
     const snapshot = getSnapshot();
-    if (snapshot) write(snapshot);
+    if (!snapshot) { owed = false; return; }
+    const result = write(snapshot);
+    owed = result === false || (typeof result === 'object' && result !== null && result.ok === false);
   };
 
   return {
@@ -181,7 +193,7 @@ export function createAutosaveScheduler<D extends BuilderDraft = BuilderDraft>(
       }
     },
     flushPending() {
-      if (debounceHandle || maxIntervalHandle) flush();
+      if (debounceHandle || maxIntervalHandle || owed) flush();
     },
     dispose() {
       disposed = true;

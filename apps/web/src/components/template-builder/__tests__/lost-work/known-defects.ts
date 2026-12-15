@@ -25,8 +25,7 @@ export interface KnownDefect {
 }
 
 export const KNOWN_DEFECTS: KnownDefect[] = [
-  { id: 'N5', what: 'an autosave refused by the browser, then storage recovers and the tab closes: the unsaved work is not written and is lost', why: 'found by a fresh-seed probe on the fixed editor (40-step seeds 3039, 3154, 3252, 3299); the failed write leaves no timer pending, and `pagehide` / `visibilitychange` write only a pending draft (`createAutosaveScheduler` `flushPending`). Not one of the classes this branch was asked to fix', seeds: [], replay: 'N5b a failed autosave, then the tab closes' },
-  { id: 'C-rev', what: 'a Save whose answer is lost, "Try again" refused as a conflict with that save, then Overwrite sends the identical design: the revision advances', why: 'found by a fresh-seed probe on the fixed editor; the client cannot know the server already holds its design, and Overwrite always sends (`saveHasWork`). Closing it needs the API to skip a write equal to the live design, or the client to read the copy first — a decision for the Lead', seeds: [], replay: 'C-rev Overwrite after a lost answer' },
+  { id: 'C-rev', what: 'a Save whose answer is lost, "Try again" refused as a conflict with that save, then Overwrite sends the identical design: the revision advances', why: 'found by a fresh-seed probe on the fixed editor; the client cannot know the server already holds its design, and Overwrite always sends (`saveHasWork`). Closing it needs the API to skip a write equal to the live design, or the client to read the copy first. Ruled an exception until after launch: no work is lost, only one extra revision (handoff 2026-12-15-work-is-never-lost-fixes.md)', seeds: [], replay: 'C-rev Overwrite after a lost answer' },
 ];
 
 export function knownForSeed(seed: number): KnownDefect | undefined {
