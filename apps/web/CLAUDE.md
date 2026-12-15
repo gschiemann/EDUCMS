@@ -389,7 +389,19 @@ merge (see Deploy Reliability).
      moved-text check kept such a reading as its baseline and failed by
      exactly the drag whenever the machine was busy
      (`apps/web/tests/e2e/homebuilder-image-controls.spec.ts`). Saved text
-     positions are placed by the board's last script, after the first paint.
+     positions on the 28 photo boards are placed before the first paint by
+     an inline script (`apps/web/scripts/inject-text-first-paint.cjs`, from
+     `apps/web/scripts/homebuilder-text-first-paint.ts`) — until 2026-12-14 only the
+     board's last script placed them, so a moved text was drawn at its
+     original place and then jumped. A moved text is held unpainted from the
+     top of `<head>` until placed, released after 1.5 s if placement never
+     runs (`apps/web/tests/e2e/moved-text-first-paint.spec.ts` records every
+     frame on each surface, both engines). After importing or editing a photo
+     board, re-run that injector. Engine fact found there: WebKit lets a CSS
+     animation of `transform` beat an `!important` inline transform that was
+     set before the animation started (Chromium does not), so placing a moved
+     text takes `transform` out of that text's own animations
+     (`placeText` in `apps/web/scripts/homebuilder-text-place.ts`).
    - **A spec's API mock follows the current save route.** Save is one
      request, `PUT /templates/:id/document`, with the settings and `zones`
      at the top level of the body; a mock that only answers the older
