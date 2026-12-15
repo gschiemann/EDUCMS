@@ -27,6 +27,7 @@ import {
   type BuilderDraft,
 } from '../autosave-draft';
 import { useBuilderStore } from '../useBuilderStore';
+import type { DraftStoreResult } from '../draft-storage';
 import type { Zone } from '../types';
 
 function makeDraft(over: Partial<BuilderDraft> = {}): BuilderDraft {
@@ -242,7 +243,7 @@ describe('C1 — autosave scheduler timing (debounce ~3s, max-interval ~30s)', (
   it('a write that was not kept is written again on page-leave; one that was kept is not', () => {
     jest.useFakeTimers();
     let dirty = true;
-    const results: Array<{ ok: boolean }> = [{ ok: false }, { ok: true }];
+    const results: DraftStoreResult[] = [{ ok: false, reason: 'full' }, { ok: true }];
     const attempts: number[] = [];
     const scheduler = createAutosaveScheduler(
       () => (dirty ? makeDraft() : null),
@@ -257,7 +258,7 @@ describe('C1 — autosave scheduler timing (debounce ~3s, max-interval ~30s)', (
     expect(attempts.length).toBe(2); // that one was kept: nothing more is owed
 
     // Owed, then saved: a clean design is owed nothing.
-    results.push({ ok: false });
+    results.push({ ok: false, reason: 'full' });
     scheduler.notifyChange();
     jest.advanceTimersByTime(3000);
     expect(attempts.length).toBe(3);
