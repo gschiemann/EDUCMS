@@ -1,46 +1,31 @@
+import { isPlaced, movableTextFields, placeText, rereadBase, styleEntries, textOffset } from "./homebuilder-text-place";
+
 // Individual text editing inside the same opaque-origin iframe as the board.
 // Only the builder can arm gestures; saved offsets render on signs as well.
+// A saved offset is first placed before the board paints, by the inline
+// first-paint script (homebuilder-text-first-paint.ts). Both share placeText;
+// here the base transform is read again (rereadBase) where this script always
+// read it, and the text placed again, so the final transform is unchanged.
 export function initTextLayout(initialStyles: Record<string, unknown>) {
   const stage = document.querySelector<HTMLElement>(".stage");
   if (!stage) return;
-  const fields = Array.from(stage.querySelectorAll<HTMLElement>("[data-field]"))
-    .filter(el => !el.closest("[hidden],[data-controls]") && !el.hasAttribute("data-imgslot"));
+  const fields = movableTextFields(stage);
   const keys = [...new Set(fields.map(el => el.dataset.field!))];
-  const authored = new Map<HTMLElement, { value: string; priority: string; base: string }>();
   let styles: Record<string, Record<string, unknown>> = {};
   let editing = false;
   let selected: HTMLElement | null = null;
   let drag: { el: HTMLElement; id: number; x: number; y: number; startX: number; startY: number; scale: number; moved: boolean; minX: number; maxX: number; minY: number; maxY: number } | null = null;
   let suppressClick = false;
   const post = (data: object) => parent.postMessage(data, "*");
-  const offset = (v: unknown) => typeof v === "number" && Number.isFinite(v) ? Math.max(-16000, Math.min(16000, v)) : 0;
+  const offset = textOffset;
   const clamp = (v: number, min: number, max: number) => offset(Math.max(min, Math.min(Math.max(min, max), v)));
   const point = (el: HTMLElement) => ({ x: offset(styles[el.dataset.field!]?.offsetX), y: offset(styles[el.dataset.field!]?.offsetY) });
-  function transform(el: HTMLElement, x: number, y: number) {
-    if (!authored.has(el)) {
-      const value = el.style.getPropertyValue("transform");
-      const priority = el.style.getPropertyPriority("transform");
-      const animation = el.style.getPropertyValue("animation");
-      const animationPriority = el.style.getPropertyPriority("animation");
-      el.style.setProperty("animation", "none", "important");
-      const base = getComputedStyle(el).transform;
-      if (animation) el.style.setProperty("animation", animation, animationPriority);
-      else el.style.removeProperty("animation");
-      authored.set(el, { value, priority, base: base === "none" ? "" : base });
-    }
-    const original = authored.get(el)!;
-    if (x || y) el.style.setProperty("transform", "translate(" + x + "px," + y + "px) " + original.base, "important");
-    else if (original.value) el.style.setProperty("transform", original.value, original.priority);
-    else el.style.removeProperty("transform");
-  }
+  const transform = placeText;
   function apply(next: Record<string, unknown>) {
-    styles = {};
-    for (const [key, value] of Object.entries(next || {})) {
-      if (value && typeof value === "object" && !Array.isArray(value)) styles[key] = value as Record<string, unknown>;
-    }
+    styles = styleEntries(next);
     fields.forEach(el => {
       const p = point(el);
-      if (p.x || p.y || authored.has(el)) transform(el, p.x, p.y);
+      if (p.x || p.y || isPlaced(el)) transform(el, p.x, p.y);
     });
   }
   function select(el: HTMLElement | null) {
@@ -142,6 +127,7 @@ export function initTextLayout(initialStyles: Record<string, unknown>) {
         offsetY: offset(p.y + (event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0)) });
     }
   }, true);
+  fields.forEach(rereadBase);
   apply(initialStyles);
   announce();
 }
