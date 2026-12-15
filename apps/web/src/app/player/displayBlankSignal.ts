@@ -49,6 +49,12 @@ export interface NativeWebsiteInput {
   /** Its daypart window is open. */
   itemValid: boolean;
   apiRoot: string;
+  /**
+   * Does THIS page show the URL itself (2026-12-15: a Google display form in a
+   * direct fitted frame, `googleFitSource`)? Then the native viewer stays down.
+   * Absent = never (today's behaviour).
+   */
+  inPage?: (url: string) => boolean;
 }
 
 /** The URL the native website view should show for the playlist item on glass, or null to hide it. */
@@ -57,5 +63,6 @@ export function nativeWebsiteTarget(i: NativeWebsiteInput): string | null {
   if (!i.item || !i.itemValid || i.item.asset?.mimeType !== 'text/html') return null;
   const fileUrl = i.item.asset?.fileUrl || '';
   const url = fileUrl.startsWith('http') ? fileUrl : `${i.apiRoot}${fileUrl}`;
-  return /^https?:\/\//i.test(url) ? url : null;
+  if (!/^https?:\/\//i.test(url)) return null;
+  return i.inPage?.(url) ? null : url;
 }

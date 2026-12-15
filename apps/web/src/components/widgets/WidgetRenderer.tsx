@@ -13,7 +13,7 @@ import { WebsiteTabsWidget } from './WebsiteTabsWidget';
 import { buildQrPayload } from './qr-payload';
 import { GoogleReviewsWidget, type GoogleReviewsConfig } from './GoogleReviewsWidget';
 import { withMeasuredHeight } from './v2/_shared/measured';
-import { useState, useEffect, useRef, useMemo, useCallback, type ReactElement } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, useSyncExternalStore, type ReactElement } from 'react';
 import { useTranslations } from 'next-intl';
 import { textWidgetAlignment } from './text-alignment';
 import { OnScreenKeyboard, TouchPressable, TOUCH_MIN_PX } from './OnScreenKeyboard';
@@ -1540,6 +1540,8 @@ import { SampleStamp } from './v2/_shared/live-data-truth';
 import { readTextDirection } from '@/lib/board-text-direction';
 import { editorChromeBadgeStyle, editorChromeLayerStyle, editorChromeShare } from './editor-chrome';
 import { resolveImageAlt } from './image-alt';
+import { googleFitSource, subscribeWebDisplayForms, webDisplayFormsEnabled } from '@/lib/web-content/display-url';
+import { FitWebFrame } from './FitWebFrame';
 export { getWMO, fetchWeather } from './weather-api';
 
 function WeatherWidget({ config, compact }: { config: any; compact: boolean }) {
@@ -4813,6 +4815,17 @@ function WebpageWidget({ config, live }: { config: any; live?: boolean }) {
   const refreshInterval = config.refreshIntervalMs || 0;
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
+  // Google display forms (2026-12-15, lib/web-content/display-url.ts): a
+  // Sheets/Docs/Drive/Slides link plays as Google's display form in a DIRECT
+  // sandboxed frame fitted to the zone (FitWebFrame) — not through the proxy,
+  // and never the SSR renderer. The zone config keeps what was typed. Null =
+  // today's path (not Google, or the manifest's kill switch is off).
+  const displayFormsOn = useSyncExternalStore(subscribeWebDisplayForms, webDisplayFormsEnabled, () => true);
+  const fitSrc = useMemo(
+    () => (live && url && !directMode && displayFormsOn ? googleFitSource(url) : null),
+    [live, url, directMode, displayFormsOn],
+  );
+
   // In live mode, route through our API proxy to bypass X-Frame-Options / CSP
   // so any website can be embedded in digital signage screens.
   //
@@ -4846,7 +4859,7 @@ function WebpageWidget({ config, live }: { config: any; live?: boolean }) {
   // Chromium crashes. Nothing here can blank a screen.
   const [renderCap, setRenderCap] = useState('');
   useEffect(() => {
-    if (!live || !url || interactiveMode) {
+    if (!live || !url || interactiveMode || fitSrc) {
       setRenderCap('');
       return;
     }
@@ -4864,7 +4877,7 @@ function WebpageWidget({ config, live }: { config: any; live?: boolean }) {
     // of silently degrading at the first expiry.
     const t = setInterval(acquire, 15 * 60_000);
     return () => { cancelled = true; clearInterval(t); };
-  }, [live, url, interactiveMode]);
+  }, [live, url, interactiveMode, fitSrc]);
 
   const proxyUrl = useMemo(() => {
     if (!live || !url) return '';
@@ -4872,16 +4885,18 @@ function WebpageWidget({ config, live }: { config: any; live?: boolean }) {
     return `${API_BASE}/api/v1/proxy/web?url=${encodeURIComponent(url)}&v=3${interactiveQs}${renderCap}`;
   }, [live, url, interactiveMode, renderCap]);
 
-  // Auto-refresh the iframe at the configured interval
+  // Auto-refresh the iframe at the configured interval (the fitted Google
+  // frame too: same interval, its own source).
+  const frameSrc = fitSrc || proxyUrl;
   useEffect(() => {
-    if (!live || !proxyUrl || !refreshInterval || refreshInterval < 5000) return;
+    if (!live || !frameSrc || !refreshInterval || refreshInterval < 5000) return;
     const t = setInterval(() => {
       if (iframeRef.current) {
-        iframeRef.current.src = proxyUrl;
+        iframeRef.current.src = frameSrc;
       }
     }, refreshInterval);
     return () => clearInterval(t);
-  }, [live, proxyUrl, refreshInterval]);
+  }, [live, frameSrc, refreshInterval]);
 
   // Live mode — render an actual iframe routed through proxy.
   //
@@ -4940,6 +4955,10 @@ function WebpageWidget({ config, live }: { config: any; live?: boolean }) {
         />
       </div>
     );
+  }
+
+  if (fitSrc) {
+    return <FitWebFrame ref={iframeRef} src={fitSrc} title="Web content" />;
   }
 
   if (live && proxyUrl) {
