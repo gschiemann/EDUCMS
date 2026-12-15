@@ -340,3 +340,65 @@ describe('the passkey step — this device remembers a passkey for the address',
     }
   });
 });
+
+// ───────────────────────────────────────────────────────────────────────
+// 2026-12-15 — the owner: "if you had a passkey it skipped password and just
+// asked for passkey". The lookup now says whether the ACCOUNT has a passkey.
+describe('the passkey step — or the server says the account has a passkey', () => {
+  it('reads `passkey` only when it is exactly a boolean; absent stays absent', () => {
+    expect(parseSignInOptions({ password: true, sso: null, passkey: true })).toStrictEqual({ ...NO_SSO, passkey: true });
+    expect(parseSignInOptions({ password: true, sso: null, passkey: false })).toStrictEqual({ ...NO_SSO, passkey: false });
+    for (const passkey of [undefined, null, 'true', 1, {}]) {
+      expect(parseSignInOptions({ password: true, sso: null, passkey })).toStrictEqual(NO_SSO);
+    }
+    // Carried beside single sign-on too (the step machine lets SSO win).
+    expect(parseSignInOptions({ password: true, sso: { tenantSlug: 'northfield', provider: 'oidc', label: 'Google' }, passkey: true }))
+      .toStrictEqual({ ...WITH_SSO, passkey: true });
+  });
+
+  it('the account has a passkey and this device has no note → the passkey step, marked as known from the account', () => {
+    const step = run([
+      { type: 'CONTINUE', email: 'pat@elsewhere.example' },
+      { type: 'OPTIONS', email: 'pat@elsewhere.example', options: { ...NO_SSO, passkey: true }, passkeyAccount: true },
+    ]);
+    expect(step).toStrictEqual({
+      name: 'method',
+      email: 'pat@elsewhere.example',
+      sso: null,
+      passwordAllowed: true,
+      passwordOpen: false,
+      passkey: true,
+      passkeyFrom: 'account',
+    });
+    expect(signInStepReducer(step, { type: 'USE_PASSWORD' })).toStrictEqual({ ...step, passwordOpen: true });
+  });
+
+  it('both the note and the account → the device step exactly as before (the note is the stronger claim)', () => {
+    expect(
+      run([
+        { type: 'CONTINUE', email: 'pat@elsewhere.example' },
+        { type: 'OPTIONS', email: 'pat@elsewhere.example', options: NO_SSO, passkeyOnDevice: true, passkeyAccount: true },
+      ]),
+    ).toStrictEqual({ name: 'method', email: 'pat@elsewhere.example', sso: null, passwordAllowed: true, passwordOpen: false, passkey: true });
+  });
+
+  it('single sign-on still wins over the account answer', () => {
+    expect(
+      run([
+        { type: 'CONTINUE', email: 'pat@northfield.example' },
+        { type: 'OPTIONS', email: 'pat@northfield.example', options: { ...WITH_SSO, passkey: true }, passkeyAccount: true },
+      ]),
+    ).toStrictEqual({ name: 'method', email: 'pat@northfield.example', sso: SSO, passwordAllowed: true, passwordOpen: false });
+  });
+
+  it('no note and no account answer → the password form, the shape there was before', () => {
+    for (const passkeyAccount of [false, undefined]) {
+      expect(
+        run([
+          { type: 'CONTINUE', email: 'pat@elsewhere.example' },
+          { type: 'OPTIONS', email: 'pat@elsewhere.example', options: NO_SSO, passkeyAccount },
+        ]),
+      ).toStrictEqual({ name: 'method', email: 'pat@elsewhere.example', sso: null, passwordAllowed: true, passwordOpen: true });
+    }
+  });
+});
