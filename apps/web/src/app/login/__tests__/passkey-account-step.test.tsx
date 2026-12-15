@@ -396,6 +396,23 @@ describe('1 — the email field offers the saved passkey (autofill)', () => {
     expect(await passkeyRememberedOnDevice(EMAIL)).toBe(true);
   });
 
+  it('a sign-in the autofill already finished is never followed by a prompt the step opens by itself', async () => {
+    browserSupportsWebAuthnAutofill.mockResolvedValue(true);
+    const autofill = pendingAutofill();
+    mockFetchByPath(ROUTES());
+    await act(async () => { render(<LoginPage />); });
+    await waitFor(() => { expect(startAuthentication).toHaveBeenCalledTimes(1); });
+    await act(async () => { autofill.pick(ASSERTION); });
+    await waitFor(() => { expect(useUIStore.getState().token).toBe('tok-passkey'); });
+
+    // The page has not gone yet (a slow navigation); the person goes on typing.
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: EMAIL } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Continue$/ })); });
+    await screen.findByTestId('sign-in-step-passkey');
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(modalCalls()).toHaveLength(0);
+  });
+
   it('Continue ends the waiting request BEFORE the passkey step opens its prompt — one request at a time — and reuses its options', async () => {
     browserSupportsWebAuthnAutofill.mockResolvedValue(true);
     pendingAutofill();

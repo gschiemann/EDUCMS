@@ -1881,12 +1881,14 @@ function LoginContent() {
   //    again; only the person's tap does.
   //  • Not before this browser has accepted the agreement (the tick comes
   //    first), not while the options request is throttled, not while the
-  //    "signed in as someone else" choice is on screen.
+  //    "signed in as someone else" choice is on screen, and never once a
+  //    sign-in on this page has already finished (the email field's autofill
+  //    can finish one while the person is still typing).
   const openedItselfForEpochRef = useRef<number | null>(null);
   const passkeyStepOpensNow =
     PASSKEY_STEP_OPENS_ITSELF && onPasskeyStep && passkeyCapable && eulaOnDevice && !passkeyThrottled && !otherAccount;
   useEffect(() => {
-    if (!passkeyStepOpensNow) return;
+    if (!passkeyStepOpensNow || sessionStartedRef.current) return;
     const epoch = passkeyStepEpochRef.current;
     if (openedItselfForEpochRef.current === epoch) return;
     openedItselfForEpochRef.current = epoch;
