@@ -1,7 +1,14 @@
 /**
  * "It should be like every other passkey site in the world" (owner,
  * 2026-12-15) — the three ways a passkey signs in, with the switches AS
- * SHIPPED (`lib/passkey-sign-in-mode.ts` is NOT mocked here).
+ * SHIPPED (`lib/passkey-sign-in-mode.ts` is the real module here; one switch
+ * can be overridden by a describe, below).
+ *
+ * As shipped since later on 2026-12-15 (the owner's choice: "email, then
+ * passkey"), only the third way is on — the autofill and the button are off
+ * (`PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS = false`); the describe "as shipped"
+ * pins that. Groups 1 and 2 switch them on for their own tests, so the
+ * switch's other position stays proven and can be turned back on.
  *
  * The owner's report: "I just went to login and the passkey workflow still
  * asks for a password... I thought we fixed that so that if you had a passkey
@@ -60,7 +67,27 @@ jest.mock('@simplewebauthn/browser', () => ({
   WebAuthnAbortService: { cancelCeremony: (...a: unknown[]) => cancelCeremony(...a) },
 }));
 
+// The real switches, as shipped — except that a describe may turn the autofill
+// and the button on for its own tests (`withAutofillAndButtonsOn`). Undefined
+// means "as shipped".
+let mockAutofillAndButtons: boolean | undefined;
+jest.mock('@/lib/passkey-sign-in-mode', () => {
+  const actual = jest.requireActual('@/lib/passkey-sign-in-mode');
+  return {
+    PASSKEY_FIRST_ON_KNOWN_DEVICE: actual.PASSKEY_FIRST_ON_KNOWN_DEVICE,
+    PASSKEY_STEP_OPENS_ITSELF: actual.PASSKEY_STEP_OPENS_ITSELF,
+    get PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS() {
+      return mockAutofillAndButtons ?? actual.PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS;
+    },
+  };
+});
+const withAutofillAndButtonsOn = () => {
+  beforeEach(() => { mockAutofillAndButtons = true; });
+  afterEach(() => { mockAutofillAndButtons = undefined; });
+};
+
 import LoginPage from '../page';
+import * as shippedSwitches from '@/lib/passkey-sign-in-mode';
 import { useUIStore } from '@/store/ui-store';
 import { API_URL } from '@/lib/api-url';
 import { passkeyRememberedOnDevice, rememberPasskeyOnDevice } from '@/lib/passkey-on-device';
@@ -407,7 +434,55 @@ describe('3 — the passkey prompt opens by itself on arrival', () => {
 });
 
 // ───────────────────────────────────────────────────────────────────────
-describe('1 — the email field offers the saved passkey (autofill)', () => {
+describe('as shipped (owner, 2026-12-15: email, then passkey) — no autofill, no passkey button', () => {
+  it('the switches are what the owner chose: the passkey step on and opening by itself; the autofill and the button off', () => {
+    const actual = jest.requireActual('@/lib/passkey-sign-in-mode') as typeof shippedSwitches;
+    expect(actual.PASSKEY_FIRST_ON_KNOWN_DEVICE).toBe(true);
+    expect(actual.PASSKEY_STEP_OPENS_ITSELF).toBe(true);
+    expect(actual.PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS).toBe(false);
+    // And this file reads them unchanged unless a describe says otherwise.
+    expect(shippedSwitches.PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS).toBe(false);
+  });
+
+  it('a passkey-capable browser with autofill: the field asks for no passkey, no request waits on it, no button on the email step', async () => {
+    browserSupportsWebAuthnAutofill.mockResolvedValue(true);
+    const calls = mockFetchByPath(ROUTES());
+    await act(async () => { render(<LoginPage />); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(screen.getByLabelText('Email')).toHaveAttribute('autocomplete', 'username');
+    expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).not.toBeInTheDocument();
+    expect(startAuthentication).not.toHaveBeenCalled();
+    expect(callsTo(calls, '/auth/passkeys/login/options')).toHaveLength(0);
+  });
+
+  it('the account has a passkey: email, Continue, and the passkey step opens its prompt by itself and signs in — no password', async () => {
+    browserSupportsWebAuthnAutofill.mockResolvedValue(true);
+    startAuthentication.mockResolvedValue(ASSERTION);
+    const calls = mockFetchByPath(ROUTES(HAS_PASSKEY));
+    await continueWith();
+    await screen.findByTestId('sign-in-step-passkey');
+    await waitFor(() => { expect(useUIStore.getState().token).toBe('tok-passkey'); });
+    // One prompt, the step's own — never the autofill's.
+    expect(startAuthentication).toHaveBeenCalledTimes(1);
+    expect(startAuthentication.mock.calls[0][0]).toEqual({ optionsJSON: GET_OPTIONS });
+    expect(callsTo(calls, '/auth/sign-in-options')).toHaveLength(1);
+    expect(callsTo(calls, '/auth/login')).toHaveLength(0);
+  });
+
+  it('the account has no passkey: the password step, with no "Sign in with a passkey" button on it', async () => {
+    browserSupportsWebAuthnAutofill.mockResolvedValue(true);
+    const calls = mockFetchByPath(ROUTES(NO_PASSKEY));
+    await continueWith();
+    expect(await screen.findByLabelText('Password')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).not.toBeInTheDocument();
+    expect(startAuthentication).not.toHaveBeenCalled();
+    expect(callsTo(calls, '/auth/passkeys/login/options')).toHaveLength(0);
+  });
+});
+
+// ───────────────────────────────────────────────────────────────────────
+describe('1 — the email field offers the saved passkey (autofill) — switch on', () => {
+  withAutofillAndButtonsOn();
   /** A conditional request that stays pending until the test settles it; modal requests stay open. */
   function pendingAutofill() {
     let pick!: (v: unknown) => void;
@@ -482,7 +557,8 @@ describe('1 — the email field offers the saved passkey (autofill)', () => {
 });
 
 // ───────────────────────────────────────────────────────────────────────
-describe('2 — "Sign in with a passkey" on the email step', () => {
+describe('2 — "Sign in with a passkey" on the email step — switch on', () => {
+  withAutofillAndButtonsOn();
   it('shown where the browser can do passkeys; the tap opens the prompt at once and signs in with no email typed', async () => {
     startAuthentication.mockResolvedValue(ASSERTION);
     const calls = mockFetchByPath(ROUTES());
