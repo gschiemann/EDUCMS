@@ -65,8 +65,11 @@ export type PictureReading = {
 /**
  * `frame` and `interior` are in the screenshot's own pixels. `slack` is the
  * allowance for antialiasing at the frame's edge: one device pixel.
+ * `tolerance` is how far (per channel) a pixel may be from a test colour and
+ * still count as one; a board whose own artwork is close to a test colour
+ * passes a tighter value.
  */
-export function readPicture(png: Buffer, frame: Box, interior: Box | null, slack = 1, ignore: Box[] = [], shape?: { interior: Uint8Array; allowed: Uint8Array }): PictureReading {
+export function readPicture(png: Buffer, frame: Box, interior: Box | null, slack = 1, ignore: Box[] = [], shape?: { interior: Uint8Array; allowed: Uint8Array }, tolerance = 70): PictureReading {
   const image = PNG.sync.read(png);
   let outsideShape = 0; let outsideShapeBox: Box | null = null;
   const colours = Object.fromEntries(Object.keys(TEST_COLOURS).map(k => [k, { count: 0, box: null, cx: 0, cy: 0 }])) as unknown as Record<TestColour, ColourStats>;
@@ -80,7 +83,7 @@ export function readPicture(png: Buffer, frame: Box, interior: Box | null, slack
   for (let y = 0; y < image.height; y++) {
     for (let x = 0; x < image.width; x++) {
       const i = (y * image.width + x) * 4;
-      const colour = classify(image.data[i], image.data[i + 1], image.data[i + 2]);
+      const colour = classify(image.data[i], image.data[i + 1], image.data[i + 2], tolerance);
       const inInterior = shape ? shape.interior[y * image.width + x] === 1 : interior && inBox(interior, x + 0.5, y + 0.5);
       if (inInterior) { interiorTotal++; if (colour || isPicture(image.data[i], image.data[i + 1], image.data[i + 2])) interiorHits++; }
       if (!colour) continue;

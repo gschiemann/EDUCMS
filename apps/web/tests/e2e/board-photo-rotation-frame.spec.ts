@@ -109,7 +109,13 @@ async function measure(page: Page, iframe: ReturnType<Page['locator']>, frame: F
   const clip = { x: Math.max(0, Math.floor(stageLeft)), y: Math.max(0, Math.floor(stageTop)), width: Math.floor(g.stage.width * zoom), height: Math.floor(g.stage.height * zoom) };
   const png = await page.screenshot({ clip });
   const toShot = (b: Box): Box => ({ left: stageLeft - clip.x + b.left * scale, top: stageTop - clip.y + b.top * scale, right: stageLeft - clip.x + b.right * scale, bottom: stageTop - clip.y + b.bottom * scale });
-  const reading = readPicture(png, toShot(g.frame), null);
+  // This board's step numbers ("01", "02", "03", at x 1690-1757 in the title
+  // column) are drawn in a blue that comes within 78 of the test cyan here and
+  // within the default 70 on CI's renderer: four of their pixels read as photo
+  // and put the picture's right edge at 1753. The test colours are pure, so a
+  // drawn photo is still read in full at 40, and the photo that turned out of
+  // its frame (into 1520-1840) still fails.
+  const reading = readPicture(png, toShot(g.frame), null, 1, [], undefined, 40);
   const toDesign = (x: number) => (x + clip.x - stageLeft) / scale;
   const rightmost = reading.colours ? Math.max(...Object.values(reading.colours).filter(c => c.box).map(c => c.box!.right)) : 0;
   const toDesignY = (y: number) => (y + clip.y - stageTop) / scale;
