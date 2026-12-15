@@ -16,7 +16,6 @@
  */
 
 import { isSocialWallHost } from './social-wall-hosts';
-import { webDisplayUrl } from '@/lib/web-content/display-url';
 import {
   parseYoutubeUrl,
   parseVimeoUrl,
@@ -83,21 +82,18 @@ export function toGoogleSlidesEmbedUrl(input: string, opts?: { loop?: boolean; d
 }
 
 /**
- * Google Sheets link -> what a screen shows (2026-12-15).
- *   - An ordinary share link (`/edit`, `/htmlview`, …) -> the sheet's display
- *     form `/spreadsheets/d/<id>/preview`, keeping the tab (`gid`). A
- *     link-shared sheet needs NO publishing for this, and the old rewrite to
- *     `/pubhtml` answered 401 for every unpublished sheet (and dropped `gid`).
- *   - A published link (`/d/e/<pubid>/…`, `/pubhtml`, `output=html`) stays
- *     published: publishing can reach people a link-share does not.
- * One rule set with the player (`webDisplayUrl`), so add-time and play-time
- * agree. Anything unrecognised passes through untouched.
+ * Google Sheets "share" link -> published HTML embed. Same publish-to-web
+ * caveat as Slides. Accepts a /edit or /pubhtml URL; passes through anything
+ * else unrecognized (operator may already have the raw /pubhtml?widget=...
+ * URL from File -> Share -> Publish to web).
  */
 export function toGoogleSheetsEmbedUrl(input: string): string {
   const u = (input || '').trim();
   if (!u) return '';
   if (u.includes('/pubhtml') || u.includes('output=html')) return u;
-  return webDisplayUrl(u);
+  const idMatch = u.match(/\/spreadsheets\/d\/([\w-]+)/);
+  if (!idMatch) return u;
+  return `https://docs.google.com/spreadsheets/d/${idMatch[1]}/pubhtml?widget=true&headers=false`;
 }
 
 /**

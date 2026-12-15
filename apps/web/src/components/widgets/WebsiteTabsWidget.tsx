@@ -42,8 +42,7 @@
  */
 
 import { editorChromeLayerStyle } from './editor-chrome';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from 'react';
-import { subscribeWebDisplayForms, webDisplayFormsEnabled, webDisplayUrl } from '@/lib/web-content/display-url';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { sceneCss } from './scene-css';
 import { hasNativeBridge, nativeFire, nativeHas } from '@/app/player/nativeBridge';
 import { DISPLAY_BLANK_EVENT, isDisplayBlanked } from '@/app/player/displayBlankSignal';
@@ -230,13 +229,6 @@ export function WebsiteTabsWidget({ config, live }: { config: unknown; live?: bo
   useEffect(() => {
     if (active && active.id !== activeId) setActiveId(active.id);
   }, [active, activeId]);
-  // What the site area loads (2026-12-15, lib/web-content/display-url.ts): a
-  // Google Sheets/Docs/Drive/Slides tab opens Google's display form (no "Get
-  // the app" prompt, no app bar); every other site, and everything with the
-  // manifest's kill switch off, loads exactly as typed. The config keeps the
-  // typed URL, and the allowlist is built from it (same hosts).
-  const displayFormsOn = useSyncExternalStore(subscribeWebDisplayForms, webDisplayFormsEnabled, () => true);
-  const activeSrc = useMemo(() => (active ? (displayFormsOn ? webDisplayUrl(active.url) : active.url) : ''), [active, displayFormsOn]);
 
   // ── The native path: our app, with an APK that implements the pair. ─────
   // `nativeHas` is synchronous and the channel's method manifest is injected
@@ -291,7 +283,7 @@ export function WebsiteTabsWidget({ config, live }: { config: unknown; live?: bo
       const bounds = measureBounds();
       if (!bounds) return;
       const payload = buildShowPayload({
-        url: activeSrc,
+        url: active.url,
         bounds,
         tabs,
         incognito: signOut,
@@ -304,7 +296,7 @@ export function WebsiteTabsWidget({ config, live }: { config: unknown; live?: bo
       lastSentRef.current = json;
       nativeFire('webTabsShow', json);
     },
-    [native, active, activeSrc, tabs, signOut, copy, measureBounds],
+    [native, active, tabs, signOut, copy, measureBounds],
   );
 
   const sendHide = useCallback(
@@ -860,7 +852,7 @@ export function WebsiteTabsWidget({ config, live }: { config: unknown; live?: bo
           key={`${active.id}-${frameKey}`}
           data-testid="website-tabs-frame"
           title={active.name}
-          src={activeSrc}
+          src={active.url}
           // Its own origin (so it can sign in), forms, scripts — and NOTHING
           // that could leave the kiosk: no top navigation, no popups, no
           // downloads. This is the browser-player half of "lock those sites

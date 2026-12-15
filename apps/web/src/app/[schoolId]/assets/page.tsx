@@ -34,7 +34,6 @@
  * off a generated thumbnail.
  */
 
-import { playDisplayUrl } from '@/lib/web-content/display-url';
 import { WebsitePreviewThumb } from '@/components/assets/WebsitePreviewThumb';
 import { websitePreviewUrl } from '@/lib/website-preview';
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
@@ -2350,11 +2349,8 @@ export default function AssetsPage() {
                 // origin and can read the operator's session storage /
                 // cookies. `allow-scripts` keeps interactive previews; no
                 // `allow-same-origin` blocks document.cookie / localStorage.
-                // A Google Sheets/Docs/Drive/Slides link previews as the same
-                // display form the screens show (lib/web-content/display-url.ts);
-                // anything else loads exactly as stored.
                 <iframe
-                  src={playDisplayUrl(selectedAsset.fileUrl)}
+                  src={selectedAsset.fileUrl}
                   title={t('assetsLib.previewOf', { name: assetName(selectedAsset) })}
                   sandbox="allow-scripts"
                   className="w-full h-full border-0 bg-white"
