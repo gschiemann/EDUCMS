@@ -183,3 +183,9 @@ All of these changed with the owner's instruction, not because of a regression.
 - The `passkey` field is also sent alongside a single-sign-on answer. The page ignores it there, because single sign-on wins.
 - The throttle stays at 20 per minute per IP now that the endpoint says one thing about an account. A school signing in at 8 a.m. shares one address, and a 429 only falls back to the device note.
 - The "Sign in with a passkey" button also shows on the password step (the same switch), as before PR #427.
+
+## Found in the Lead's review (2026-12-15)
+
+- **"Keep me signed in"** — see the owner's case under "Test assertions that changed": fixed, with a red-first unit test and the Chromium ceremony test corrected (it had asserted the short session).
+- **Change, then Back, could leave the page.** "Change" drops step 2's history entry with `history.back()`, whose popstate arrives later. A Continue that reached step 2 first had its new entry undone, so the browser's Back left the sign-in page. The e2e "Change and Back" test lost this race on the branch (WebKit about 2 runs in 3, Chromium now and then) and never on master's code (4 of 4): the branch's Continue is fast enough to win it. Fixed in `page.tsx` (`stepHistoryDropPendingRef`): step 2 adds no entry while that traversal is pending and adds it when the traversal lands; one page-long listener tells the drop from the person's Back. Unit test in `sign-in-steps.test.tsx` (red on the page before, green after); the e2e test then passed 12 of 12 in WebKit and 10 of 10 in Chromium.
+- **WebKit failures on this machine, branch against master's login code:** the same seven first-time-browser and layout tests fail on both (EULA ×3, keyboard first-time, layout ×3); master's code also fails the single-sign-on axe test, which passes on the branch.

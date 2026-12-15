@@ -181,6 +181,16 @@ interface PasskeyOfferState {
 /** The history entry pushed on entering step 2, so the browser's Back returns to step 1. */
 const STEP_HISTORY_STATE = { venueosSignInStep: 2 };
 
+/** Step 2's own history entry; false where the history API refuses. */
+function pushStepHistoryEntry(): boolean {
+  try {
+    window.history.pushState(STEP_HISTORY_STATE, '');
+    return true;
+  } catch {
+    return false; // no history API — "Change" still gets back
+  }
+}
+
 /** A history entry we push while the offer is up, so Back can be answered. */
 const OFFER_HISTORY_STATE = { venueosPasskeyOffer: true };
 
@@ -2359,6 +2369,16 @@ function LoginContent() {
   // page: one synthetic history entry per visit to step 2 (the same device the
   // passkey offer uses).
   const stepHistoryPushedRef = useRef(false);
+  /**
+   * "Change" dropped step 2's entry with `history.back()`, and the popstate of
+   * that traversal has not arrived yet. Until it does, step 2 adds no entry:
+   * a Continue that reached step 2 first had its new entry undone by the late
+   * traversal, so the browser's Back then left the page instead of returning
+   * to the email (a race the e2e "Change and Back" test lost in both engines).
+   * When the traversal lands on step 2, step 2 adds its entry then.
+   */
+  const stepHistoryDropPendingRef = useRef(false);
+  const onMethodStepRef = useRef(false);
   const stepBackRef = useRef<() => void>(() => {});
   useEffect(() => {
     stepBackRef.current = () => {
@@ -2373,27 +2393,38 @@ function LoginContent() {
   });
   const onMethodStep = step.name === 'method';
   useEffect(() => {
+    onMethodStepRef.current = onMethodStep;
     if (!onMethodStep) return;
-    if (!stepHistoryPushedRef.current) {
-      try {
-        window.history.pushState(STEP_HISTORY_STATE, '');
-        stepHistoryPushedRef.current = true;
-      } catch {
-        /* no history API — "Change" still gets back */
-      }
+    if (!stepHistoryPushedRef.current && !stepHistoryDropPendingRef.current) {
+      stepHistoryPushedRef.current = pushStepHistoryEntry();
     }
-    const onPop = () => stepBackRef.current();
+  }, [onMethodStep]);
+  // One listener for the page's life: it tells "Change" dropping its own entry
+  // apart from the person's Back, whichever step is showing when it lands.
+  useEffect(() => {
+    const onPop = () => {
+      if (stepHistoryDropPendingRef.current) {
+        stepHistoryDropPendingRef.current = false;
+        if (onMethodStepRef.current && !stepHistoryPushedRef.current) {
+          stepHistoryPushedRef.current = pushStepHistoryEntry();
+        }
+        return;
+      }
+      if (onMethodStepRef.current) stepBackRef.current();
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
-  }, [onMethodStep]);
+  }, []);
 
   /** "Change" next to the address on step 2. */
   const handleChangeEmail = () => {
     if (stepHistoryPushedRef.current) {
       // Drop our own history entry so Back from step 1 leaves the page, as it
-      // always has. The popstate it raises finds step 1 already showing.
+      // always has. Its popstate arrives later and is not the person's Back
+      // (`stepHistoryDropPendingRef`).
       stepHistoryPushedRef.current = false;
-      try { window.history.back(); } catch { /* nothing to drop */ }
+      stepHistoryDropPendingRef.current = true;
+      try { window.history.back(); } catch { stepHistoryDropPendingRef.current = false; }
     }
     backToEmailStep();
   };

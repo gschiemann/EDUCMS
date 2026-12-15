@@ -373,6 +373,42 @@ describe('STEP 2 — password', () => {
       pushState.mockRestore();
     }
   });
+
+  // "Change" drops step 2's entry with history.back(), whose popstate arrives
+  // LATER. A Continue that reached step 2 first had its new entry undone by
+  // that traversal, and the next Back left the page (the e2e "Change and Back"
+  // test lost this race in both engines).
+  it("Change, then a Continue faster than Change's own Back: step 2 keeps its entry and Back still returns to step 1", async () => {
+    mockFetchByPath({ '/auth/sign-in-options': NO_SSO });
+    const pushState = jest.spyOn(window.history, 'pushState');
+    const back = jest.spyOn(window.history, 'back').mockImplementation(() => undefined);
+    try {
+      await renderPage();
+      await continueWith('pat@elsewhere.example');
+      await screen.findByLabelText('Password');
+      expect(pushState).toHaveBeenCalledTimes(1);
+
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Change email address' })); });
+      expect(back).toHaveBeenCalledTimes(1);
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Continue$/ })); });
+      await screen.findByLabelText('Password');
+      // Change's traversal has not landed: no entry yet, so it cannot be undone.
+      expect(pushState).toHaveBeenCalledTimes(1);
+
+      // It lands now — not the person's Back: step 2 stays and takes its entry.
+      act(() => { window.dispatchEvent(new PopStateEvent('popstate', { state: null })); });
+      expect(screen.getByLabelText('Password')).toBeInTheDocument();
+      expect(pushState).toHaveBeenCalledTimes(2);
+
+      // The person's Back returns to step 1 with the address kept.
+      act(() => { window.dispatchEvent(new PopStateEvent('popstate', { state: null })); });
+      expect(screen.getByLabelText('Email')).toHaveValue('pat@elsewhere.example');
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    } finally {
+      pushState.mockRestore();
+      back.mockRestore();
+    }
+  });
 });
 
 // ───────────────────────────────────────────────────────────────────────
