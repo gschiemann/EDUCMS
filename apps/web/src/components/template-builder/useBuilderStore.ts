@@ -11,6 +11,7 @@ import { naturalMediaSize, type MediaDimensions } from './media-sizing';
 import { nameAfterEdit, nameFollowsLabel, nameForNewZone } from './zone-naming';
 import { withCanonicalCarouselFit } from './carousel-photos';
 import { CAROUSEL_DEFAULT_FIT } from '../widgets/carousel-fit';
+import { savedCopyKey } from './save-request';
 
 const HISTORY_LIMIT = 50;
 
@@ -274,6 +275,22 @@ interface BuilderState {
    */
   serverUpdatedAt: string | null;
   /**
+   * 2026-12-15 (defect found in review) — the saved copy: the design exactly
+   * as the server holds it (`savedCopyKey`, what a save sends) and the
+   * revision it holds it at. Set when a design opens, when a save answers
+   * (`noteSavedCopy`) and when the document is replaced by a server copy
+   * (`replaceDocument` with `clean`). Undo and Redo compare with it: landing
+   * on it is "nothing unsaved". `null` = not known, and then nothing is ever
+   * declared clean by that comparison (fails toward "unsaved").
+   */
+  savedCopy: { key: string; rev: string | null } | null;
+  /**
+   * Advances each time Undo or Redo lands on the saved copy and the design
+   * becomes clean by it — the shell then drops this session's draft (it holds
+   * work that is no longer on the canvas, and is in the redo stack only).
+   */
+  cleanByHistory: number;
+  /**
    * 2026-12-13 (owner-reported: a slow background upload overwrote a newer
    * choice) — intent tokens for upload-then-apply handlers. Monotonic, never
    * reset, never part of a history snapshot; read only by `upload-intent.ts`.
@@ -303,6 +320,12 @@ interface BuilderState {
    *  a staleness-conflict "Reload theirs"). Pure metadata write: no
    *  history push, no isDirty change. */
   setServerUpdatedAt(updatedAt: string | null): void;
+  /**
+   * A save answered: the server holds `key` (what it sent) at `rev`. When the
+   * canvas is no longer that design (an Undo landed while the save was out),
+   * the design is unsaved again.
+   */
+  noteSavedCopy(key: string, rev: string | null): void;
   /** Phase D2.8 — add a TOUCH_POINT hotspot. Unlike addZone (which
    *  creates a content-bearing zone), this is a small, transparent
    *  tap target the operator drops on TOP of existing content. Starts
@@ -460,6 +483,24 @@ function stepBaseline(top: HistoryEntry, prev: BuilderState): { patch: Partial<B
   const back = snapshot(prev);
   if (top.baseline === undefined || prev.serverUpdatedAt !== top.after) return { patch: {}, back };
   return { patch: { serverUpdatedAt: top.baseline }, back: { ...back, baseline: top.after, after: top.baseline } };
+}
+
+/**
+ * 2026-12-15 (defect found in review) — the unsaved flag after an Undo or a
+ * Redo: true exactly when what it landed on differs from the saved copy (what
+ * a save would send, at the revision the server holds it). Landing on the
+ * saved copy is clean: Save is disabled, the page leaves without asking and
+ * the session's draft goes. The revision still advances either way, so a save
+ * in flight never takes the landed state for the one it sent.
+ */
+function historyStepDirt(
+  prev: BuilderState,
+  landed: Pick<BuilderState, 'zones' | 'meta' | 'isTouchEnabled' | 'idleResetMs'> & { serverUpdatedAt?: string | null },
+): Partial<BuilderState> {
+  const rev = landed.serverUpdatedAt !== undefined ? landed.serverUpdatedAt : prev.serverUpdatedAt;
+  const clean = !!prev.savedCopy && !prev.textInProgress && prev.savedCopy.rev === rev && savedCopyKey(landed) === prev.savedCopy.key;
+  if (!clean) return { isDirty: true };
+  return { isDirty: false, editRev: (prev.editRev ?? 0) + 1, cleanByHistory: (prev.cleanByHistory ?? 0) + 1 };
 }
 
 function snapshot(state: Pick<BuilderState, 'zones' | 'meta' | 'isTouchEnabled' | 'idleResetMs'>): HistoryEntry {
@@ -739,6 +780,8 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
   textInProgress: null,
   textInProgressBase: null,
   serverUpdatedAt: null,
+  savedCopy: null,
+  cleanByHistory: 0,
   bgIntent: 0,
   zoneIntent: {},
   loadEpoch: 0,
@@ -751,12 +794,19 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     // canvas if the include() ever changes server-side.
     const sceneList = scenes ?? [];
     const defaultScene = sceneList.find((s) => s.isDefault) || sceneList[0] || null;
+    // A carousel's fit is read through the one shared reader as the design
+    // opens, so Properties (which shows `fitMode`) reports what is drawn.
+    const openedZones = zones.map(z => withCanonicalCarouselFit({ ...z }));
     set({
       templateId: id,
       isSystem,
-      // A carousel's fit is read through the one shared reader as the design
-      // opens, so Properties (which shows `fitMode`) reports what is drawn.
-      zones: zones.map(z => withCanonicalCarouselFit({ ...z })),
+      zones: openedZones,
+      // What was opened is the saved copy, as the canvas holds it (a canonical
+      // carousel fit is not an edit: the design opens clean, as before).
+      savedCopy: {
+        key: savedCopyKey({ zones: openedZones, meta, isTouchEnabled: isTouchEnabled ?? false, idleResetMs: idleResetMs ?? 60000 }),
+        rev: updatedAt ?? null,
+      },
       meta,
       isTouchEnabled: isTouchEnabled ?? false,
       touchOnAtOpen: isTouchEnabled ?? false,
@@ -1083,6 +1133,20 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
       // the document was replaced must not mark THIS document saved.
       ...(clean ? { editRev: (prev.editRev ?? 0) + 1 } : {}),
       ...(opts.serverUpdatedAt !== undefined ? { serverUpdatedAt: opts.serverUpdatedAt } : {}),
+      // A clean replacement IS the server's copy (a restore, Reload theirs).
+      ...(clean
+        ? {
+          savedCopy: {
+            key: savedCopyKey({
+              zones,
+              meta: { ...prev.meta, ...(doc.meta ?? {}) },
+              isTouchEnabled: doc.isTouchEnabled ?? prev.isTouchEnabled,
+              idleResetMs: doc.idleResetMs ?? prev.idleResetMs,
+            }),
+            rev: after,
+          },
+        }
+        : {}),
     } as Partial<BuilderState> as BuilderState);
     return { undoable };
   },
@@ -1547,7 +1611,7 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     const top = prev.past[prev.past.length - 1];
     if (!top) return;
     const step = stepBaseline(top, prev);
-    set({
+    const landed = {
       ...step.patch,
       zones: top.zones.map(z => ({ ...z })),
       meta: { ...top.meta },
@@ -1557,9 +1621,12 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
       // these two keys rather than silently resetting them.
       isTouchEnabled: top.isTouchEnabled ?? prev.isTouchEnabled,
       idleResetMs: top.idleResetMs ?? prev.idleResetMs,
+    };
+    set({
+      ...landed,
       past: prev.past.slice(0, -1),
       future: [step.back, ...prev.future].slice(0, HISTORY_LIMIT),
-      isDirty: true,
+      ...historyStepDirt(prev, landed),
       txnOpened: prev.txnOpened, // history navigation is not a transaction's first edit
     });
   },
@@ -1569,15 +1636,18 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     const top = prev.future[0];
     if (!top) return;
     const step = stepBaseline(top, prev);
-    set({
+    const landed = {
       ...step.patch,
       zones: top.zones.map(z => ({ ...z })),
       meta: { ...top.meta },
       isTouchEnabled: top.isTouchEnabled ?? prev.isTouchEnabled,
       idleResetMs: top.idleResetMs ?? prev.idleResetMs,
+    };
+    set({
+      ...landed,
       past: [...prev.past, step.back].slice(-HISTORY_LIMIT),
       future: prev.future.slice(1),
-      isDirty: true,
+      ...historyStepDirt(prev, landed),
       txnOpened: prev.txnOpened,
     });
   },
@@ -1634,6 +1704,12 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
   },
 
   setServerUpdatedAt: (updatedAt) => set({ serverUpdatedAt: updatedAt }),
+
+  noteSavedCopy: (key, rev) => {
+    const prev = get();
+    const differs = !!prev.textInProgress || savedCopyKey(prev) !== key;
+    set({ savedCopy: { key, rev }, ...(differs && !prev.isDirty ? { isDirty: true } : {}) });
+  },
 });
 });
 

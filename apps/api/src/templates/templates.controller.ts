@@ -64,7 +64,7 @@ import { assertFanCamTextSchoolSafe } from './fan-cam-guard';
 // M0-6 — version-restore fidelity: a snapshot zone carries every persisted
 // column (sceneId included, defaultConfig as the stored JSON string). See
 // version-snapshot.ts for why restoring used to lose both.
-import { planVersionRestore, readSnapshotPages, serializeSnapshotConfig, snapshotMatchesLiveState, versionIdsToEvict, VERSION_HISTORY_LIMIT } from './version-snapshot';
+import { planVersionRestore, readSnapshotPages, serializeSnapshotConfig, snapshotMatchesLiveState, stateHeldByHistory, versionIdsToEvict, VERSION_HISTORY_LIMIT, type VersionState } from './version-snapshot';
 // INJ-003 — the live-bound content gate (an Editor may not rewrite content
 // that is already on a screen). Shared with playlists.controller.
 import {
@@ -419,7 +419,7 @@ export class TemplatesController {
     tenantId: string,
     zones: unknown,
     meta: Record<string, unknown>,
-    opts: { keepVersionId?: string | null } = {},
+    opts: { keepVersionId?: string | null; liveBefore?: VersionState | null } = {},
   ): Promise<void> {
     try {
       // Doc/impl mismatch fix (2026-07-03, overnight adversarial review) —
@@ -435,7 +435,7 @@ export class TemplatesController {
       // failure anywhere inside the transaction still only logs (same
       // best-effort discipline as audit()) and never fails the caller's save.
       await (this.prisma.client as any).$transaction((tx: any) =>
-        this.writeVersionRow(tx, req, templateId, tenantId, zones, meta, opts.keepVersionId),
+        this.writeVersionRow(tx, req, templateId, tenantId, zones, meta, opts.keepVersionId, opts.liveBefore),
       );
     } catch (e: any) {
       this.auditLogger.warn(`snapshotVersion(${templateId}) failed: ${e?.message ?? e}`);
@@ -463,6 +463,12 @@ export class TemplatesController {
    *    the one that leaves when the history is over its limit — the oldest
    *    other version goes instead (`versionIdsToEvict`). "Save, then restore"
    *    on the oldest of five used to delete the very version it then restored.
+   *
+   * 2026-12-15 (defect found in review) — nor when the state equals the
+   * version the live design was restored from (`liveBefore`: the design as it
+   * was before this write; `stateHeldByHistory`). History → restore version 3
+   * · edit · Undo · Save used to write a second copy of version 3 and push the
+   * oldest out.
    */
   private async writeVersionRow(
     tx: any,
@@ -472,6 +478,7 @@ export class TemplatesController {
     zones: unknown,
     meta: Record<string, unknown>,
     keepVersionId?: string | null,
+    liveBefore?: VersionState | null,
   ): Promise<{ written: boolean }> {
     await tx.$queryRaw`SELECT id FROM templates WHERE id = ${templateId} AND tenant_id = ${tenantId} FOR UPDATE`;
     // 2026-12-12 (owner-reported bug) — the version records the template's
@@ -488,8 +495,19 @@ export class TemplatesController {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: { zones: true, meta: true },
     });
-    if (Array.isArray(zones) && snapshotMatchesLiveState(newest, zones as any, { ...meta, pages })) {
+    const state: VersionState = { zones: zones as any, meta: { ...meta, pages } };
+    if (Array.isArray(zones) && snapshotMatchesLiveState(newest, zones as any, state.meta)) {
       return { written: false };
+    }
+    if (liveBefore && Array.isArray(zones)) {
+      // Read after the lock, in this transaction: every version of this
+      // template, newest first, the same order retention uses.
+      const listed: Array<{ zones: unknown; meta: unknown }> = await tx.templateVersion.findMany({
+        where: { templateId, tenantId },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { zones: true, meta: true },
+      });
+      if (stateHeldByHistory(listed, state, liveBefore)) return { written: false };
     }
     await tx.templateVersion.create({
       data: {
@@ -3621,6 +3639,27 @@ export class TemplatesController {
     }
   }
 
+  /**
+   * The design as it is before a save writes it (raw zone rows and the
+   * recorded settings, pages included) — what `writeVersionRow` reads the
+   * restored-from version by. Best-effort: a failed read is `null`, which
+   * only means a version may be written as before.
+   */
+  private async liveDesignBefore(template: any): Promise<VersionState | null> {
+    try {
+      // The settings are the row the save already read; only its zones and
+      // pages are read here (the save's own guard proves nobody wrote between).
+      const [zones, scenes] = await Promise.all([
+        (this.prisma.client as any).templateZone.findMany({ where: { templateId: template.id }, orderBy: { sortOrder: 'asc' } }),
+        (this.prisma.client as any).templateScene.findMany({ where: { templateId: template.id }, orderBy: { sortOrder: 'asc' } }),
+      ]);
+      if (!Array.isArray(zones) || !Array.isArray(scenes)) return null;
+      return { zones, meta: this.versionMeta({ ...template, scenes }) };
+    } catch {
+      return null;
+    }
+  }
+
   /** The builder-edited scalars a version row keeps (see TemplateVersion's schema comment). */
   private versionMeta(t: any): Record<string, unknown> {
     return {
@@ -3711,6 +3750,7 @@ export class TemplatesController {
     this.assertNotStale(template, body.expectedUpdatedAt);
     await this.assertLayoutWritable(req, id, body.zones);
 
+    const liveBefore = await this.liveDesignBefore(template);
     const freshTemplate = await this.commitDesign(req, template, body.expectedUpdatedAt, {}, body.zones);
     await this.audit(req, 'TEMPLATE_UPDATED', id, {
       via: 'replace-zones',
@@ -3720,7 +3760,7 @@ export class TemplatesController {
     // freshTemplate's scalars are the complete post-save state. One version
     // row per logical builder Save. Best-effort — see snapshotVersion.
     if (freshTemplate) {
-      await this.snapshotVersion(req, id, req.user.tenantId, freshTemplate.zones, this.versionMeta(freshTemplate));
+      await this.snapshotVersion(req, id, req.user.tenantId, freshTemplate.zones, this.versionMeta(freshTemplate), { liveBefore });
     }
     return mapTemplate(freshTemplate);
   }
@@ -3749,6 +3789,9 @@ export class TemplatesController {
     this.assertNotStale(template, expectedUpdatedAt);
     await this.assertLayoutWritable(req, id, zones);
 
+    // The design before this save: a save that puts back exactly the version
+    // the live design was restored from writes no second copy of it.
+    const liveBefore = await this.liveDesignBefore(template);
     const fresh = await this.commitDesign(req, template, expectedUpdatedAt, this.settingsData(template, settings), zones);
     await this.audit(req, 'TEMPLATE_UPDATED', id, {
       via: 'document',
@@ -3759,7 +3802,7 @@ export class TemplatesController {
     if (fresh) {
       // "Save, then restore" names the version about to be restored, so this
       // save's version never pushes it out of the five kept (see writeVersionRow).
-      await this.snapshotVersion(req, id, req.user.tenantId, fresh.zones, this.versionMeta(fresh), { keepVersionId });
+      await this.snapshotVersion(req, id, req.user.tenantId, fresh.zones, this.versionMeta(fresh), { keepVersionId, liveBefore });
     }
     return mapTemplate(fresh);
   }
@@ -4057,7 +4100,9 @@ export class TemplatesController {
             // Before any page or zone changes (it reads the pages as they are),
             // and sparing the version being restored: restoring the oldest of
             // five never deletes it from the list the operator is looking at.
-            safetySnapshot = (await this.writeVersionRow(tx, req, id, req.user.tenantId, template.zones, currentMeta, versionId)).written;
+            // The live design is also `liveBefore`: equal to the version it was
+            // restored from, that version is already its way back.
+            safetySnapshot = (await this.writeVersionRow(tx, req, id, req.user.tenantId, template.zones, currentMeta, versionId, { zones: template.zones as any, meta: currentMeta })).written;
           }
           let last: any;
           for (const step of restoreSteps) last = await step(tx);

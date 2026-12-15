@@ -26,6 +26,8 @@ import { RedisService } from '../realtime/redis.service';
 import {
   versionIdsToEvict,
   snapshotMatchesLiveState,
+  stateHeldByHistory,
+  versionRestoredFrom,
 } from './version-snapshot';
 
 type Row = {
@@ -495,5 +497,45 @@ describe('the rules, as pure functions', () => {
     expect(
       snapshotMatchesLiveState({ zones: [old], meta }, [clockZone(10)], meta),
     ).toBe(true);
+  });
+});
+
+describe('a design restored from a version and saved back unchanged adds no copy (2026-12-15)', () => {
+  const z = (x: number) => [
+    {
+      name: 'Clock',
+      widgetType: 'CLOCK',
+      x,
+      y: 0,
+      width: 10,
+      height: 10,
+      zIndex: 0,
+      sortOrder: 0,
+      defaultConfig: null,
+      touchAction: null,
+      sceneId: null,
+    },
+  ];
+  const meta = { name: 'Lobby', pages: [] };
+  const v = (x: number) => ({ zones: z(x), meta });
+  const state = (x: number) => ({ zones: z(x), meta });
+  const newestFirst = [v(10), v(20), v(30), v(40), v(50)];
+
+  it('the restored-from version is read by state: the version the live design equals', () => {
+    expect(versionRestoredFrom(newestFirst, state(30))).toBe(newestFirst[2]);
+    expect(versionRestoredFrom(newestFirst, state(33))).toBeNull();
+    expect(versionRestoredFrom(newestFirst, null)).toBeNull();
+  });
+
+  it('held: equal to the newest; equal to the version the live design was restored from', () => {
+    expect(stateHeldByHistory(newestFirst, state(10))).toBe(true);
+    expect(stateHeldByHistory(newestFirst, state(30), state(30))).toBe(true);
+  });
+
+  it('not held: a real change after a restore; an older version the live design was not restored from (A, B, A); no live design to read', () => {
+    expect(stateHeldByHistory(newestFirst, state(33), state(30))).toBe(false);
+    expect(stateHeldByHistory(newestFirst, state(30), state(10))).toBe(false);
+    expect(stateHeldByHistory(newestFirst, state(30), state(33))).toBe(false);
+    expect(stateHeldByHistory(newestFirst, state(30))).toBe(false);
   });
 });
