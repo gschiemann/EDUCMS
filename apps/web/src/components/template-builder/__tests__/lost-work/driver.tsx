@@ -26,7 +26,7 @@ import TemplateBuilderV2Page from '@/app/[schoolId]/templates/builder/[id]/page'
 import { AppDialogHost } from '@/components/ui/app-dialog';
 import { useBuilderStore } from '../../useBuilderStore';
 import { writeSessionDraft, clearSessionDraft, DRAFT_MAX_AGE_MS } from '../../draft-sessions';
-import { overlayLocksDesignEditing } from '../../builder-shortcuts';
+import { overlayLocksSave } from '../../builder-shortcuts';
 import { PretendServer, ApiError, designKey, versionKey, stableJson, type Design, type Rules, type WriteRecord, type ZoneRow } from './pretend-server';
 import { PretendStorage, installPretendStorage, type StorageMode } from './pretend-storage';
 
@@ -992,9 +992,12 @@ interface Before {
   editorRevAtServer: boolean;
   dialogOrBar: boolean;
   /**
-   * An overlay owns the keyboard (History open, a menu, a dialog): the
-   * product's rule is that Ctrl+S then does nothing (`builder-shortcuts.ts`,
-   * `overlayLocksDesignEditing`). The toolbar's Save button still works.
+   * A modal overlay is open (a confirm, the "Save as copy" name, "Kept on
+   * this device"): the product's rule is that Ctrl+S then does nothing
+   * (`builder-shortcuts.ts`, `overlayLocksSave`). A non-modal one (Version
+   * history, a popover, the right-click menu) does not hold the save keys:
+   * Ctrl+S there is a save like any other. The toolbar's Save button always
+   * works. Preview, which also holds them, is not driven here.
    */
   keysLocked: boolean;
   storageOk: boolean;
@@ -1012,7 +1015,7 @@ function snapshotWorld(world: World): Before {
     now: Date.now(),
     editorRevAtServer: !!c.templateId && world.server.currentRev(c.templateId) === c.rev,
     dialogOrBar: !!appDialog(),
-    keysLocked: overlayLocksDesignEditing({ target: document.body }),
+    keysLocked: overlayLocksSave(),
     storageOk: world.storage.mode.kind === 'ok',
   };
 }
@@ -1177,12 +1180,12 @@ function check(world: World, before: Before, writes: WriteRecord[], action: Acti
         out.push({ check: 'E', message: `the editor says nothing is unsaved on ${after.templateId}, but the canvas is not the server's design at the revision it holds (${after.rev})`, tags: [`action:${action.t}`] });
       }
     }
-    // Ctrl+S while an overlay owns the keyboard is not a save: it must send
+    // Ctrl+S while a modal overlay is open is not a save: it must send
     // nothing and leave the work exactly as unsaved as it was.
     if (action.t === 'ctrlS' && before.keysLocked && before.canvas.templateId === after.templateId) {
       const sent = writes.filter((w) => w.actor === 'editor');
       if (sent.length || after.fp !== before.canvas.fp || after.dirty !== before.canvas.dirty) {
-        out.push({ check: 'E', message: `Ctrl+S behind an open overlay was not inert (${sent.length} write(s), ${after.dirty ? 'unsaved' : 'clean'})`, tags: ['locked-ctrl-s-acted', `action:${action.t}`] });
+        out.push({ check: 'E', message: `Ctrl+S behind an open modal overlay was not inert (${sent.length} write(s), ${after.dirty ? 'unsaved' : 'clean'})`, tags: ['locked-ctrl-s-acted', `action:${action.t}`] });
       }
     }
     const plainSave = (action.t === 'saveButton' || (action.t === 'ctrlS' && !before.keysLocked)) && before.canvas.dirty && before.editorRevAtServer && !world.faultFired && !before.dialogOrBar && before.canvas.templateId === after.templateId;

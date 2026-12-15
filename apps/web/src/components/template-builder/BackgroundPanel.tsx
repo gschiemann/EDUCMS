@@ -12,6 +12,7 @@ import { useTranslations } from 'next-intl';
 import { TEMPLATE_UNDERLAY, templateBackgroundImageCss } from '@/lib/template-background';
 import { useTemplate } from '@/hooks/use-api';
 import { ColorPickerBody } from '@/components/ui/color-picker';
+import { BurstInput, useEditBurst } from './edit-burst';
 import { TemplateBackdropPicker } from './PropertiesPanel';
 // Wave B / editor-crush B6c (2026-07-02) — shared "search stock photos" tab,
 // also mounted in AssetLibraryModal's image picker (PropertiesPanel.tsx).
@@ -516,7 +517,8 @@ export function BackgroundPanel() {
               <label htmlFor="bg-panel-custom-gradient" className="block text-[10px] font-semibold text-slate-500 mb-1">
                 Custom CSS gradient
               </label>
-              <input
+              {/* One visit = one Undo step (edit-burst.tsx). */}
+              <BurstInput
                 spellCheck={false}
                 id="bg-panel-custom-gradient"
                 type="text"
@@ -530,7 +532,7 @@ export function BackgroundPanel() {
               <label htmlFor="bg-panel-solid-color" className="block text-[10px] font-semibold text-slate-500 mb-1">
                 Solid color (hex)
               </label>
-              <input
+              <BurstInput
                 spellCheck={false}
                 id="bg-panel-solid-color"
                 type="text"
@@ -564,6 +566,13 @@ function ColorPickerSection({ currentColor, onPick }: { currentColor: string; on
   const [popPos, setPopPos] = useState<{ top: number; left: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
+  // One visit to the picker — dragging the square, the hue bar, typing a hex
+  // code — is ONE Undo step: the picker writes on every move, and each write
+  // used to be a step of its own. The edit opens at the first pick and closes
+  // with the picker, so opening and closing it without a pick holds nothing.
+  const burst = useEditBurst();
+  useEffect(() => (open ? burst.onBlur : undefined), [open, burst.onBlur]);
+  const pick = (hex: string) => { burst.onFocus(); onPick(hex); };
 
   // Compute popover position from trigger bounding rect — same
   // pattern ColorPickerField uses to escape clipping ancestors.
@@ -660,7 +669,7 @@ function ColorPickerSection({ currentColor, onPick }: { currentColor: string; on
         >
           <ColorPickerBody
             value={isUnset ? '#3b82f6' : display}
-            onChange={onPick}
+            onChange={pick}
           />
           <div className="flex items-center justify-end pt-1">
             <button
