@@ -85,8 +85,19 @@ There are **three** template-editing architectures; do not confuse them:
 
 **Shared media controls (2026-10-10).** `apps/web/scripts/board-media-controls.ts` is an
 additive companion, baked into all packaged boards by
-`node apps/web/scripts/inject-media-controls.cjs` (`EDUCMS-MEDIA-CONTROLS-V2`). Run it
+`node apps/web/scripts/inject-media-controls.cjs` (`EDUCMS-MEDIA-CONTROLS-V3`). Run it
 after adding a board or changing the companion; never hand-edit its generated script.
+The full walk skips `_`-prefixed paths, so also pass the two editor pages the editability
+gate reads: `node apps/web/scripts/inject-media-controls.cjs templates/signage/corporate/commercial-touch/_editor/index.html templates/signage/corporate/directory/_editor/EDITOR.html`.
+**A saved rotation turns the picture inside its frame, never the slot (2026-12-14).** The
+slot is the frame the designer drew; turning it made a non-square frame stand out of its
+place by half the difference of its sides (Brookfield Tour Takeaway: 150 px over the title).
+An `<img>`/`<video>` picture is turned by its own transform and clipped to its own box; a
+background-painted slot gets one inner layer (`[data-educms-turned-picture]`) in its
+background-clip box. The geometry is `apps/web/src/lib/board-media-rotation.ts` (Jest);
+`board-photo-rotation-frame.spec.ts` and `board-photo-rotation-sweep.spec.ts`
+(`BOARD_ROTATION_SWEEP=all` for the corpus) measure it by pixels in both engines. Handoff:
+`docs/handoffs/2026-12-14-board-photo-rotates-inside-its-frame.md`.
 It preserves the existing generic, menu/POS and kiosk shims. The injector also
 walks all 58 holiday boards; their media overrides use the same saved controls. Advertised
 `educms-media-ready` slots use the editor's shared Replace / Fit / Rotate toolbar;
@@ -148,7 +159,7 @@ Both alternations in that `grep` are load-bearing: 311 boards carry a **baked** 
 `_edit-shim.js` (311 + 19 = 330), so dropping either branch reports a whole class of boards as a
 false failure. As of 2026-11-01 it reports **zero** violations. **The old sweep
 (`grep -qE "educms-field-click|…"`) can no longer fail:** the shared media-controls companion
-(`EDUCMS-MEDIA-CONTROLS-V2`, `board-media-controls.ts`) is baked into every board and itself posts
+(`EDUCMS-MEDIA-CONTROLS-V3`, `board-media-controls.ts`) is baked into every board and itself posts
 `educms-field-click`, so that string is on all 330 boards whether or not they carry a click shim.
 The quick grep above is also weaker than the gate — it cannot tell an apply-only V2–V4 shim from a
 V5+ one, and it does not resolve the kiosk `src` on disk. The real gate is
