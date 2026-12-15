@@ -422,8 +422,22 @@ test.describe('step 1 — one field', () => {
     await continueWith(page, EMAIL);
     await page.waitForURL(new RegExp(`/${SLUG}/dashboard`), { timeout: 30_000 });
     expect(a.passkeyVerifyCalls).toHaveLength(1);
-    // No note names this account on this browser, so its remembered "Keep me signed in" is
-    // not known before the ceremony: the box starts unticked, and the verify says so.
+    // No note names this account on this browser, so the box starts unticked; but this account
+    // chose "Keep me signed in" here before (`addVirtualPasskey` records it), and an untouched
+    // box on a step the server alone chose leaves the choice to the account's own: kept.
+    expectVerifiedWith(a, userHandle);
+    expect(a.loginCalls).toHaveLength(0);
+  });
+
+  test('chromium: NO note, the account has a passkey and chose no "Keep me signed in" here — a normal session', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'the virtual authenticator is a CDP (Chromium) feature');
+    const a = api({ options: 'passkey', passkeyOptions: 'serve' });
+    const userHandle = await addVirtualPasskey(page);
+    // Runs after the helper's own init script: this browser holds no "keep" choice.
+    await page.addInitScript((key: string) => { try { localStorage.removeItem(key); } catch { /* ignore */ } }, KEEP_KEY);
+    await open(page, a, { returning: true, search: '?autofill=off' });
+    await continueWith(page, EMAIL);
+    await page.waitForURL(new RegExp(`/${SLUG}/dashboard`), { timeout: 30_000 });
     expectVerifiedWith(a, userHandle, false);
     expect(a.loginCalls).toHaveLength(0);
   });
