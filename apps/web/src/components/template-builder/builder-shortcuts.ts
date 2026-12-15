@@ -137,6 +137,30 @@ export function overlayLocksDesignEditing(event: { target: EventTarget | null },
   return blockingOverlayOpen(doc);
 }
 
+/**
+ * Overlays that hold the SAVE keys: modal ones, which take the page over or
+ * ask a question (a confirm, the "Save as copy" name, Keyboard shortcuts,
+ * the asset library, "Kept on this device").
+ */
+const MODAL_SELECTOR = [
+  '[aria-modal="true"]', 'dialog[open]', '[role="alertdialog"]', '[data-builder-overlay="modal"]',
+].join(', ');
+
+/**
+ * 2026-12-15 (defect found in review) — True when an overlay must hold the
+ * SAVE keys (Ctrl/Cmd+S, Ctrl/Cmd+Shift+S): only while a MODAL overlay is
+ * open. An editing tool that floats over the design — the toolbar's
+ * web-address and date popovers, the bottom bar's popovers, a colour picker,
+ * the right-click menu with its size and rotation fields, Version history —
+ * does not: a save key pressed there saves, and what is typed is committed
+ * first, as everywhere else (what is typed is what is saved). Holding it
+ * there too made Ctrl+S do nothing while the operator typed a value. Preview
+ * holds every shortcut, the save keys included (`designEditingLocked`).
+ */
+export function overlayLocksSave(doc: Document | null = typeof document !== 'undefined' ? document : null): boolean {
+  return !!doc && liveOverlays(doc, MODAL_SELECTOR).length > 0;
+}
+
 /** One key press, in the shape a test or a KeyboardEvent init takes. */
 export interface ShortcutPress {
   key: string;
@@ -153,7 +177,9 @@ export interface ShortcutPress {
  * presses that reach the handler for it (empty for a pointer gesture the
  * dialog only describes); `kind` says what it would do when nothing holds the
  * keyboard. While Preview is showing, or a dialog, menu or popover owns the
- * keyboard, every one of them does nothing to the design and sends nothing
+ * keyboard, every one of them does nothing to the design and sends nothing —
+ * except that a save key pressed in an editing tool that is not modal saves
+ * (`overlayLocksSave`)
  * (`__tests__/builder-shortcuts-locked.test.tsx` walks this list, and fails
  * on a key the handler reads that no entry here carries).
  */
