@@ -92,3 +92,35 @@ Either way it changes either product behaviour or a test's assertion, so this br
 - The full `BOARD_TEXT_SWEEP=all` corpus, and the click branch's played-board comparison (`compare-played-boards.cjs`), were not repeated on the merged tree.
 - No real builder session on a bench screen or an LED controller.
 - CI was not run (nothing is a pull request); local preflight is not proof CI passes.
+
+## The Lead's ruling and integration (2026-12-15)
+
+**Option 1, with the line drawn at modal overlays.** The save keys are held
+by Preview and by a modal overlay (`aria-modal`, an open `<dialog>`, an alert
+dialog, `data-builder-overlay="modal"`): a confirm, the "Save as copy" name,
+Keyboard shortcuts, the asset library, "Kept on this device". In an editing
+tool that floats over the design they commit what is typed and save. That
+covers the toolbar popovers, the colour pickers (non-modal `role="dialog"`),
+the right-click menu with its size and rotation fields, and Version history.
+"Blocking" was not the right line. With the save key let through only in
+non-blocking popovers, two sweep tests stayed red: the colour picker and the
+right-click menu are blocking overlays but editing tools. Every other
+shortcut keeps the overlay lock as it was (`overlayLocksSave` in
+`builder-shortcuts.ts`; `BuilderShell.tsx` key handler). This is what the
+recorded rule for the Preview fix said: Preview or a blocking dialog, never
+a popover.
+
+The sweep's put-on-screen mock now answers like the real hook.
+
+Red/green, run by the Lead: `toolbar-sweep-inputs`, `-panels` and `-boards`
+on the product code before the fix (with the corrected mock): **8 failed**,
+3 passed. After the fix all pass, and so do `BuilderShell.overlay-keyboard`
+and `BuilderShell.preview-keyboard` (Preview and a modal dialog still hold
+Ctrl+S): 120/120.
+
+Integration: `origin/master` (with #481) and the lost-work branch
+(`lead/lost-work`, PR #482) are merged in. The only conflict was the
+`save-request` import line in `BuilderShell.tsx`, and both sides were kept.
+The first-paint branch (F) is not part of this pull request: it changes what
+screens draw and waits for the owner's go.
+

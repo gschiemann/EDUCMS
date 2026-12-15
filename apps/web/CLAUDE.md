@@ -188,6 +188,12 @@ merge (see Deploy Reliability).
         edit revision is the one its own typing produced — comparing zones
         and meta alone loses a setting stored outside them
         (`apps/web/src/components/template-builder/__tests__/number-field-unsaved.test.tsx`).
+        Ctrl/Cmd+S pressed while typing in an editing tool that floats over
+        the design (a toolbar popover, a colour picker, the right-click
+        menu's fields) commits what is typed and saves; only Preview and a
+        modal overlay hold the save keys (`builder-shortcuts.ts`
+        `overlayLocksSave`; the toolbar sweep, `toolbar-sweep-harness.tsx`,
+        types into every such field and expects one save).
      3. *One background, three surfaces.* The canvas, Preview and the player
         paint a template's background only through
         `apps/web/src/lib/template-background.ts`, on the composition's own
