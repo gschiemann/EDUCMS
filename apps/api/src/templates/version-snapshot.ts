@@ -177,6 +177,55 @@ export function snapshotMatchesLiveState(
   );
 }
 
+/** A design as a version records it: raw zone rows and the recorded settings (with `pages`). */
+export interface VersionState {
+  zones: readonly SnapshotZone[];
+  meta: Record<string, unknown>;
+}
+
+/**
+ * 2026-12-15 (defect found in review) — the version the live design was
+ * restored from, read by state: the first of `newestFirst` that equals the
+ * live design as it was BEFORE this write. After "restore version 3" the live
+ * design is version 3, which is not the newest; nothing else in the schema
+ * records the restore, and none is needed — a live design equal to a listed
+ * version has that version as its way back. `null` when the live design
+ * equals none of them (or could not be read: fails toward writing).
+ */
+export function versionRestoredFrom<
+  T extends { zones?: unknown; meta?: unknown },
+>(
+  newestFirst: readonly T[],
+  liveBefore: VersionState | null | undefined,
+): T | null {
+  if (!liveBefore || !Array.isArray(liveBefore.zones)) return null;
+  return (
+    newestFirst.find((v) =>
+      snapshotMatchesLiveState(v, liveBefore.zones, liveBefore.meta),
+    ) ?? null
+  );
+}
+
+/**
+ * Is `state` already held by History, so a version write would only spend a
+ * place on a copy? True when it equals the newest version, or the version the
+ * live design was restored from (`versionRestoredFrom`). History → restore
+ * version 3 · edit · Undo · Save used to write a second copy of version 3 and
+ * push the oldest out. Equal to an OLDER version the live design was not
+ * restored from is a real save (A, B, A are three).
+ */
+export function stateHeldByHistory(
+  newestFirst: readonly { zones?: unknown; meta?: unknown }[],
+  state: VersionState,
+  liveBefore?: VersionState | null,
+): boolean {
+  if (!Array.isArray(state.zones)) return false;
+  if (snapshotMatchesLiveState(newestFirst[0], state.zones, state.meta))
+    return true;
+  const from = versionRestoredFrom(newestFirst, liveBefore);
+  return !!from && snapshotMatchesLiveState(from, state.zones, state.meta);
+}
+
 /** How many versions a template keeps. */
 export const VERSION_HISTORY_LIMIT = 5;
 
