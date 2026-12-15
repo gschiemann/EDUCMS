@@ -267,7 +267,7 @@ Green: see "Run numbers".
 |---|---|
 | `pnpm --filter web exec tsc --noEmit` | exit 0 |
 | Whole web Jest suite (`pnpm exec jest --silent --maxWorkers=3`) | 889 of 890 suites passed, 13,342 tests passed, 0 failed. The 890th (`celebration-real-screen.test.tsx`) was killed by the kernel for memory (the dev server shares this container) before it ran; run alone it passes. Earlier full runs lost other suites the same way (`BuilderShell.preview-keyboard`, a 5 s timeout in `LanePadSection`); run alone, those four suites pass: 286 tests. |
-| Every `tests/e2e/builder-*.spec.ts` (33 files), Chromium + WebKit | 427 passed, 2 skipped, 1 failed: `builder-text-fixes.spec.ts` B09 in Chromium (a colour input over the Align button). It fails the same way on `master` at `e5206fd` and on `3ba1984`, so it predates this branch; not changed here. |
+| Every `tests/e2e/builder-*.spec.ts` (33 files), Chromium + WebKit | 427 passed, 2 skipped, 1 failed: the alignment-agreement test in `builder-text-fixes.spec.ts`, in Chromium (a colour input over the Align button). It fails the same way on `master` at `e5206fd` and on `3ba1984`, so it predates this branch; not changed here. |
 | `properties-active-section-contrast.spec.ts`, Chromium + WebKit | 18 passed: 950 sections per engine, 0 findings (axe and computed), 0 unmeasured |
 | `builder-starter-unsaved-work.spec.ts` | 4 passed in Chromium, 4 passed in WebKit |
 | After per-owner drafts (merged with `master` at `5dd06e9`): every Jest suite in `src/components/template-builder/__tests__/` | 149 suites, 1,782 tests passed; `tsc --noEmit` exit 0 |
