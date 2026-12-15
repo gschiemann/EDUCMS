@@ -92,3 +92,42 @@ Either way it changes either product behaviour or a test's assertion, so this br
 - The full `BOARD_TEXT_SWEEP=all` corpus, and the click branch's played-board comparison (`compare-played-boards.cjs`), were not repeated on the merged tree.
 - No real builder session on a bench screen or an LED controller.
 - CI was not run (nothing is a pull request); local preflight is not proof CI passes.
+
+---
+
+# The stacked branch: `claude/editor-batch-7-first-paint`
+
+`claude/editor-batch-7` plus `claude/moved-text-first-paint` @ `27b2d6e` (cut from `65dc04b`). On the 28 homebuilder and brookfield photo boards, a moved text is drawn at its saved place from the first frame (handoff `docs/handoffs/2026-12-14-moved-text-first-paint.md`). **This changes what a played board draws when it has a moved text, so it needs the owner's go.** It is kept on its own branch for that reason.
+
+Commits on top of `claude/editor-batch-7`: `79d3758` (merge of the first-paint branch), then a merge of `claude/editor-batch-7` that brings this handoff, then this section.
+
+## Merge
+
+- No textual conflict. `apps/web/CLAUDE.md` merged cleanly; both sides' text is present (the base's rules and the first-paint rule under "An edit that changes a board's address reloads its frame").
+- Board files were **not** taken from git's merge. All 28 boards were taken from `claude/editor-batch-7` (the base's V3 files; the click branch touches none of them). Then, from the repository root:
+  1. `node apps/web/scripts/build-homebuilder-carousel.cjs`. Its output `_native-image-carousel.js` is byte-identical to the bundle committed on the first-paint branch.
+  2. `node apps/web/scripts/inject-text-first-paint.cjs`: 28 updated; a second run updated 0; `--check`: 28 boards current.
+  3. `node apps/web/tools/check-board-editability.cjs`: OK, 332 boards.
+- **Board-diff proof** (a script run against `claude/editor-batch-7`): 391 boards; exactly the 28 listed boards changed; removing the two `EDUCMS-TEXT-FIRST-PAINT-*` blocks from each gives the batch-7 file byte for byte; each board's two blocks equal the ones on the first-paint branch; companion V3 byte-identical on all 390 boards that carry it; the click resolver byte-identical on its 26 boards; 0 problems.
+- `inject-shim-v2.cjs` and `inject-media-controls.cjs` were not re-run on these boards, for the reasons in the first part.
+
+## Posters: measured, none regenerated
+
+`gen-template-posters.cjs` for the 28 boards, in this container, from a static copy with the batch-7 HTML and from one with this branch's HTML: **both runs wrote PNGs byte-identical to the committed posters** (git saw no PNG change). The change draws nothing different on a poster (a poster has no moved text), and this container reproduces these posters exactly. Only the 28 provenance entries in `poster-manifest.json` change; the file equals the one the poster tool wrote from this branch's HTML. `check-poster-freshness.cjs 8725f7c98`: OK, 54 boards changed (26 + 28), every poster updated. `build-designer-exemplars.cjs --check`: up to date (no exemplar among the 28).
+
+## Checks
+
+- `pnpm --filter web exec tsc --noEmit`: **0 errors**. No `apps/web/src` file changes on this branch over batch-7, so ESLint is as in the first part. The new `apps/web/scripts/*.ts` and `.cjs` files are not in the web lint set.
+- `node scripts/venueos.cjs verify`: 37 gates, **3 failed**: `doc-age`, `node-security`, `player-test-execution`, the same local reds as above. The four build-dependent gates read the production build made on `claude/editor-batch-7`; this branch changes no source the build compiles, so it was not rebuilt.
+- **Jest, whole web suite once:** 907 suites, 13,955 tests: **13,947 passed, 8 failed** (the same Ctrl+S-in-popover 8). `sw-playlist-quota.test.ts` and `properties-focus-blur-sweep.test.tsx` were killed by the container out of memory (SIGKILL) in the full run. Re-run alone with `toolbar-sweep-text`: 3 suites, 14 of 14 passed.
+- **Browser**, same setup as above, the seven specs plus `moved-text-first-paint`: 314 tests, **310 passed, 4 failed** (the same two Ctrl+S-in-popover tests in each engine). All 38 `moved-text-first-paint` results passed (19 per engine).
+
+## Red/green
+
+`moved-text-first-paint.spec.ts`, both engines, with `_native-image-carousel.js` and the 28 boards checked out from `claude/editor-batch-7` (the spec kept): **26 of 38 failed**. Chromium: every top-level, builder canvas, Preview and player frame recording, and "the hold is released after the bound". WebKit: the same surfaces where WebKit paints before the delayed script arrives, plus "final placement" on `portrait/06-community-story` `community.caption` (no `!important` inline transform when read). The first-paint branch's handoff says final placement passed on master in both engines; this one WebKit failure was seen only on that red run and was not looked into. On this branch: **38 of 38 passed**.
+
+## Still owed (from the first-paint handoff, unchanged)
+
+- A look on a real bench screen and on an LED controller (Chromium 83–87).
+- The homebuilder install manifest `docs/templates/homebuilder-install-manifest.json` matched none of the 28 boards before this change either; not changed.
+- The owner's go to ship a change to what a played board draws.
