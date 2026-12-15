@@ -1,22 +1,28 @@
 /**
- * Step 2 knows whether you have a passkey — decided by THIS DEVICE
- * (2026-12-11).
+ * Step 2 knows whether you have a passkey — this device's note (2026-12-11).
  *
  * Owner: "login should start with just email and then next page knows if u
  * got passkey or needs password".
  *
- *   STEP 1   the email and Continue. Nothing else (no autofill, no passkey
- *            button — `PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS` stays off).
+ *   STEP 1   the email and Continue.
  *   STEP 2   single sign-on when the DOMAIN has it (unchanged); otherwise
  *            • this browser can do passkeys AND this device remembers a
  *              passkey for that email → "Use your passkey" (passwordless),
  *              with "Use your password instead" under it;
  *            • otherwise → the password form, exactly as before.
  *
- * The rule that must never move: the sign-in-options lookup is not an account
- * oracle. Its request is `{ email }` and its answer is read the same way
- * whatever this device remembers; the passkey options request sends nothing
- * about the person at all.
+ * WHAT THIS FILE PINS: the passkey step chosen by the DEVICE NOTE, and its
+ * TAP. Its two neighbours are switched OFF here (mocked below): the email
+ * field's autofill + "Sign in with a passkey" button
+ * (`PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS`), and the step's prompt opening by
+ * itself (`PASSKEY_STEP_OPENS_ITSELF`) — so every test here is also the path a
+ * browser takes when it refuses a prompt nobody tapped for. Since 2026-12-15
+ * all three are on as shipped, and the server's `passkey: true` chooses the
+ * step too; `passkey-account-step.test.tsx` covers that with the real
+ * switches.
+ *
+ * The rules that must never move: the sign-in-options request is exactly
+ * `{ email }`; the passkey options request sends nothing about the person.
  *
  * `fetch` is mocked by URL; `@simplewebauthn/browser` is mocked (jsdom has no
  * authenticator); WebCrypto is installed so the device memory is the real one.
@@ -57,13 +63,16 @@ jest.mock('@simplewebauthn/browser', () => ({
   WebAuthnAbortService: { cancelCeremony: (...a: unknown[]) => cancelCeremony(...a) },
 }));
 
-// The two switches (lib/passkey-sign-in-mode.ts), as shipped unless a test
-// says otherwise.
+// The three switches (lib/passkey-sign-in-mode.ts). The passkey step is on as
+// shipped; the autofill/button and the prompt opening by itself are OFF in
+// this file (see the header) unless a test says otherwise.
 let mockPasskeyFirst = true;
 let mockOldEntry = false;
+let mockOpensItself = false;
 jest.mock('@/lib/passkey-sign-in-mode', () => ({
   get PASSKEY_FIRST_ON_KNOWN_DEVICE() { return mockPasskeyFirst; },
   get PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS() { return mockOldEntry; },
+  get PASSKEY_STEP_OPENS_ITSELF() { return mockOpensItself; },
 }));
 
 import LoginPage from '../page';
@@ -139,6 +148,7 @@ beforeAll(() => {
 beforeEach(() => {
   mockPasskeyFirst = true;
   mockOldEntry = false;
+  mockOpensItself = false;
   push.mockReset();
   replace.mockReset();
   clogInfo.mockReset();
@@ -156,7 +166,7 @@ beforeEach(() => {
 });
 
 // ───────────────────────────────────────────────────────────────────────
-describe('step 1 is the email and Continue only', () => {
+describe('PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS = false (its kill switch): step 1 is the email and Continue only', () => {
   it('no passkey autofill and no passkey button, even on a device that remembers a passkey', async () => {
     await rememberPasskeyOnDevice(EMAIL);
     const calls = mockFetchByPath(ROUTES());
@@ -386,7 +396,7 @@ describe('the switch off gives the old behaviour', () => {
 });
 
 // ───────────────────────────────────────────────────────────────────────
-describe('no server lookup gains an account-dependent field', () => {
+describe('the lookup request carries nothing but the address', () => {
   it('the sign-in-options request is exactly { email }, and identical whether or not this device remembers a passkey', async () => {
     const known = mockFetchByPath(ROUTES());
     await rememberPasskeyOnDevice(EMAIL);
@@ -406,10 +416,18 @@ describe('no server lookup gains an account-dependent field', () => {
     expect(unknownLookup).toEqual(knownLookup);
   });
 
-  it('the answer is read for its domain fields only: an extra account-ish field in the reply changes nothing', async () => {
-    mockFetchByPath({ ...ROUTES(), '/auth/sign-in-options': { body: { password: true, sso: null, passkey: true, hasPasskey: true } } });
+  it('only the exact `passkey: true` counts (2026-12-15): another account-ish field, or a string, changes nothing', async () => {
+    mockFetchByPath({ ...ROUTES(), '/auth/sign-in-options': { body: { password: true, sso: null, passkey: 'yes', hasPasskey: true } } });
     await continueWith();
-    // Nothing remembered on this device → the password form, whatever the reply claimed.
+    // Nothing remembered on this device and no `passkey: true` → the password form.
+    expect(await screen.findByLabelText('Password')).toBeInTheDocument();
+    expect(screen.queryByTestId('sign-in-step-passkey')).not.toBeInTheDocument();
+  });
+
+  it('PASSKEY_FIRST_ON_KNOWN_DEVICE = false: the server\'s `passkey: true` is ignored too — the password form', async () => {
+    mockPasskeyFirst = false;
+    mockFetchByPath({ ...ROUTES(), '/auth/sign-in-options': { body: { password: true, sso: null, passkey: true } } });
+    await continueWith();
     expect(await screen.findByLabelText('Password')).toBeInTheDocument();
     expect(screen.queryByTestId('sign-in-step-passkey')).not.toBeInTheDocument();
   });
@@ -705,6 +723,20 @@ describe('"Keep me signed in" is on the passkey step', () => {
     mockFetchByPath(ROUTES());
     await continueWith();
     expect(await screen.findByRole('checkbox', { name: 'Keep me signed in' })).toBeChecked();
+  });
+});
+
+describe('PASSKEY_STEP_OPENS_ITSELF = false (its kill switch): the step waits for the tap', () => {
+  it('arrival opens no prompt; the tap does', async () => {
+    await rememberPasskeyOnDevice(EMAIL);
+    mockFetchByPath(ROUTES());
+    startAuthentication.mockResolvedValue(ASSERTION);
+    await continueWith();
+    await screen.findByTestId('sign-in-step-passkey');
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(startAuthentication).not.toHaveBeenCalled();
+    await tap('Use your passkey');
+    await waitFor(() => { expect(useUIStore.getState().token).toBe('tok-passkey'); });
   });
 });
 

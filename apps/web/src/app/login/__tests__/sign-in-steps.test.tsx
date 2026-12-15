@@ -66,9 +66,12 @@ import LoginPage from '../page';
 import { useUIStore } from '@/store/ui-store';
 import { API_URL } from '@/lib/api-url';
 
-// Passwordless passkey sign-in is off by default (lib/passkey-sign-in-mode.ts:
-// the passkey is the step after the password). The describes that cover the
-// passwordless path it still keeps switch it on for their own tests.
+// The email field's passkey autofill and the "Sign in with a passkey" button
+// (PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS, lib/passkey-sign-in-mode.ts) are ON as
+// shipped since 2026-12-15. This file keeps them OFF by default — the switch's
+// kill-switch state — and the describes that cover them switch them on for
+// their own tests; passkey-account-step.test.tsx runs them as shipped. The
+// passkey step's prompt opening by itself is off here (not mocked = undefined).
 let mockPasswordlessPasskey = false;
 jest.mock('@/lib/passkey-sign-in-mode', () => ({
   get PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS() { return mockPasswordlessPasskey; },
@@ -1070,7 +1073,7 @@ describe('reason=panic — the sign-in says it is for the emergency button', () 
 });
 
 // ─── "Sign in with a passkey" is a button you can see (2026-11-11) ─────────
-describe('a passkey is the step after the password, never a way round it', () => {
+describe('PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS = false (its kill switch): no autofill, no passkey button', () => {
   it('a returning, passkey-capable browser: no passkey autofill, no passkey button on step 1 or on the password step', async () => {
     browserSupportsWebAuthnAutofill.mockResolvedValue(true);
     const calls = mockFetchByPath({ '/auth/sign-in-options': NO_SSO });

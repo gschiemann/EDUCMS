@@ -45,8 +45,13 @@ import {
   passkeyRememberedOnDevice,
   rememberPasskeyOnDevice,
 } from '@/lib/passkey-on-device';
-import { PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS, PASSKEY_FIRST_ON_KNOWN_DEVICE } from '@/lib/passkey-sign-in-mode';
 import {
+  PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS,
+  PASSKEY_FIRST_ON_KNOWN_DEVICE,
+  PASSKEY_STEP_OPENS_ITSELF,
+} from '@/lib/passkey-sign-in-mode';
+import {
+  EXPIRED_ACTIVATION_MAX_MS,
   PASSKEY_OPTIONS_MAX_AGE_MS,
   createPasskeyOptionsCache,
   isLikelyExpiredActivation,
@@ -1620,8 +1625,14 @@ function LoginContent() {
    *
    * `keepChoice`: the "Keep me signed in" checkbox when the button is pressed
    * on the password step; undefined on step 1 (the account's remembered choice).
+   *
+   * `opensItself` (2026-12-15, `PASSKEY_STEP_OPENS_ITSELF`): the passkey step
+   * started this prompt on arrival, with no tap. A browser that refuses a
+   * prompt nobody tapped for (Safari, after the awaited lookup) answers
+   * `NotAllowedError` at once; that refusal shows nothing — "Use your
+   * passkey" is the one tap, with options back in hand for it.
    */
-  const handlePasswordlessPasskey = async (keepChoice?: boolean, fromPasskeyStep = false) => {
+  const handlePasswordlessPasskey = async (keepChoice?: boolean, fromPasskeyStep = false, opensItself = false) => {
     // The passkey step's button is never `disabled` (that drops focus), so a
     // tap while a ceremony runs is refused here instead.
     if (fromPasskeyStep && passkeyBusy) return;
@@ -1666,7 +1677,7 @@ function LoginContent() {
     setPasskeyHint(null);
     setPasskeyBusy(true);
     warnIfMisconfigured();
-    clog.info('auth', 'Passwordless passkey attempt', { redirectTarget, usedPrefetched });
+    clog.info('auth', 'Passwordless passkey attempt', { redirectTarget, usedPrefetched, opensItself });
     try {
       if (!ceremony) {
         const opt = await passwordlessPasskeyOpts.acquire(PASSWORDLESS_KEY);
@@ -1691,6 +1702,17 @@ function LoginContent() {
         logCeremonyFailure('passwordless', ceremonyErr, usedPrefetched, Date.now() - ceremonyAt);
         // Left the step (the sheet was abandoned): nothing to say here.
         if (left()) return;
+        // The step opened this prompt by itself and the browser refused it at
+        // once — no person saw a sheet, so there is nothing to tell them. The
+        // button stays the one tap; `finally` below fetches its options.
+        if (
+          opensItself &&
+          passkeyErrorName(ceremonyErr) === 'NotAllowedError' &&
+          Date.now() - ceremonyAt < EXPIRED_ACTIVATION_MAX_MS
+        ) {
+          clog.info('auth', 'Passkey prompt not opened without a tap', { usedPrefetched });
+          return;
+        }
         if (isLikelyExpiredActivation(passkeyErrorName(ceremonyErr), usedPrefetched, Date.now() - ceremonyAt)) {
           // Safari refused a ceremony that had to wait for the network; the
           // next tap has options in hand (re-fetched in finally below).
@@ -1807,8 +1829,8 @@ function LoginContent() {
   // starting on this page load — a diagnostic switch for a Safari passkey
   // set-up that hung on the required 2-step screen (2026-10-05).
   const autofillOff = searchParams.get('autofill') === 'off';
-  // A passkey is the step after the password, not a way round it
-  // (lib/passkey-sign-in-mode.ts): no autofill request, no passwordless button.
+  // Switched by PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS (on since 2026-12-15,
+  // lib/passkey-sign-in-mode.ts): the autofill request and the passkey button.
   const conditionalArmed = PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS && onEmailStep && conditionalAvailable === true && eulaOnDevice && !autofillOff;
   useEffect(() => { conditionalArmedRef.current = conditionalArmed; });
   /** The password form of step 2 is on screen (not the single-sign-on choice). */
@@ -1844,6 +1866,33 @@ function LoginContent() {
       ? PASSWORDLESS_KEY
       : null,
   );
+
+  // ── THE PASSKEY STEP OPENS ITS PROMPT BY ITSELF (2026-12-15) ────────────
+  // Owner: "It should be like every other passkey site in the world." When
+  // the passkey step arrives, its prompt starts once without a tap
+  // (`PASSKEY_STEP_OPENS_ITSELF`, lib/passkey-sign-in-mode.ts). Declared
+  // after the prefetch hook above, so on arrival the options request is
+  // already in flight and the handler waits for it instead of sending a
+  // second one; where the email field's autofill request had options, the
+  // handler uses those and starts at once (that request was ended by
+  // Continue — one WebAuthn request at a time).
+  //  • Once per arrival: keyed by the step's epoch, which Continue raises.
+  //    A cancel, a quick refusal, a refused verify — none of them opens it
+  //    again; only the person's tap does.
+  //  • Not before this browser has accepted the agreement (the tick comes
+  //    first), not while the options request is throttled, not while the
+  //    "signed in as someone else" choice is on screen.
+  const openedItselfForEpochRef = useRef<number | null>(null);
+  const passkeyStepOpensNow =
+    PASSKEY_STEP_OPENS_ITSELF && onPasskeyStep && passkeyCapable && eulaOnDevice && !passkeyThrottled && !otherAccount;
+  useEffect(() => {
+    if (!passkeyStepOpensNow) return;
+    const epoch = passkeyStepEpochRef.current;
+    if (openedItselfForEpochRef.current === epoch) return;
+    openedItselfForEpochRef.current = epoch;
+    void handlePasswordlessPasskey(rememberMe, true, true);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [passkeyStepOpensNow]);
 
   useEffect(() => {
     if (!conditionalArmed) return;
@@ -2211,11 +2260,12 @@ function LoginContent() {
 
   // ── Step 1 → step 2 ─────────────────────────────────────────────────────
   /**
-   * "Continue". Asks the API what applies to this email's DOMAIN (single
-   * sign-on or not — never anything about an account) and opens step 2.
-   * `fetchSignInOptions` resolves `null` on any failure or after 3 s, which
-   * the step machine reads as "password form": this lookup can never stand
-   * between a person and signing in.
+   * "Continue". Asks the API what applies to this email — single sign-on for
+   * its DOMAIN, and (2026-12-15) whether the account has a passkey — and
+   * opens step 2. `fetchSignInOptions` resolves `null` on any failure or
+   * after 3 s, which the step machine reads as "password form" (or the
+   * passkey step, when this device remembers one): this lookup can never
+   * stand between a person and signing in.
    */
   const handleContinue = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -2232,10 +2282,12 @@ function LoginContent() {
       dispatchStep({ type: 'OPTIONS', email: value, options });
       return;
     }
-    // THE PASSKEY STEP is decided HERE, on this device, from this device's own
-    // memory (lib/passkey-on-device.ts) — the lookup above is the same domain
-    // request as always and says nothing about an account. Run side by side:
-    // the memory is a local hash and adds no wait.
+    // THE PASSKEY STEP is decided HERE, from this device's own memory
+    // (lib/passkey-on-device.ts) OR the lookup's `passkey: true` (the account
+    // holds one — the owner's 2026-12-15 decision). Run side by side: the
+    // memory is a local hash and adds no wait. The answer never writes or
+    // clears the memory; an answer without the field leaves the memory to
+    // decide, as before.
     passkeyStepEpochRef.current += 1;
     const [options, record] = await Promise.all([
       fetchSignInOptions(API_URL, value),
@@ -2248,7 +2300,13 @@ function LoginContent() {
     if (record.remembered && !options?.sso && record.userHandle) {
       setRememberMe(keepSignedInForPasskey({ response: { userHandle: record.userHandle } }));
     }
-    dispatchStep({ type: 'OPTIONS', email: value, options, passkeyOnDevice: record.remembered });
+    dispatchStep({
+      type: 'OPTIONS',
+      email: value,
+      options,
+      passkeyOnDevice: record.remembered,
+      passkeyAccount: passkeyCapable && options?.passkey === true,
+    });
   };
 
   /** Back to step 1 with the address still in the field. */
@@ -3495,13 +3553,15 @@ function LoginContent() {
               {eulaNote}
             </form>
           ) : step.passkey && !step.passwordOpen ? (
-            /* ── STEP 2 — this device has a passkey for this address ─────
-               Decided by THIS DEVICE (lib/passkey-on-device.ts), never by
-               the server (lib/passkey-sign-in-mode.ts). One primary action,
-               the passwordless ceremony; the password form one tap below,
-               never behind it. A dismissed sheet or a refused passkey stays
-               here with both choices. A form, so the EULA checkbox (when this
-               browser has not accepted) blocks it exactly like Sign in. */
+            /* ── STEP 2 — this address has a passkey ─────────────────────
+               Decided by THIS DEVICE's note (lib/passkey-on-device.ts) or the
+               server's `passkey: true` (lib/passkey-sign-in-mode.ts). One
+               primary action, the passwordless ceremony — started by itself
+               on arrival where the browser allows it; the password form one
+               tap below, never behind it. A dismissed sheet or a refused
+               passkey stays here with both choices. A form, so the EULA
+               checkbox (when this browser has not accepted) blocks it
+               exactly like Sign in. */
             <form
               key="step-passkey"
               onSubmit={(e) => { e.preventDefault(); void handlePasswordlessPasskey(rememberMe, true); }}
@@ -3538,7 +3598,11 @@ function LoginContent() {
                 </div>
               ) : (
                 <>
-                  <p className="text-xs text-slate-600 leading-relaxed">{t('passkeyStepExplain', { email })}</p>
+                  {/* Claims only what is known: chosen by the server alone,
+                      the passkey may be on another device. */}
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {t(step.passkeyFrom === 'account' ? 'passkeyStepExplainAccount' : 'passkeyStepExplain', { email })}
+                  </p>
 
                   {/* Shown, not silently decided: it starts as this account
                       last chose on this browser, and the verify sends what
@@ -3681,8 +3745,8 @@ function LoginContent() {
               {/* No password needed: the same passkey button as step 1, for
                   the person who typed their email and pressed Continue. It
                   follows the "Keep me signed in" box above and the EULA box
-                  (the handler refuses without it). Off while a passkey is
-                  only the step after the password (lib/passkey-sign-in-mode.ts). */}
+                  (the handler refuses without it). Switched with the autofill
+                  (lib/passkey-sign-in-mode.ts). */}
               {passkeyButtonOnPasswordStep && (
                 <>
                   <button
