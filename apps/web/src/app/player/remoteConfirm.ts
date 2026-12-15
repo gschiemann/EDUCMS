@@ -163,8 +163,11 @@ export function remoteSurfaceStillUp(state: RemoteDialogState, playbackStopped: 
 export function isRemoteOkKey(e: { key?: string; keyCode?: number }): boolean {
   const k = e.key;
   if (k === 'Enter' || k === 'NumpadEnter' || k === 'Select' || k === 'Accept' || k === ' ' || k === 'Spacebar') return true;
-  // Legacy remotes report no `key` (or "Unidentified"): 13 = Enter, 23 = DPAD_CENTER.
-  if (!k || k === 'Unidentified') return e.keyCode === 13 || e.keyCode === 23;
+  // Legacy remotes report no `key` (or "Unidentified"): 13 = Enter, 23 = DPAD_CENTER,
+  // 66 = Android KEYCODE_ENTER leaked by some OEM WebViews. The web-page shims'
+  // OK core (`vosOk.okCode`, apps/api/src/proxy/spatial-nav-shim.ts) accepts
+  // exactly this set; spatial-nav-shim.spec.ts pins it.
+  if (!k || k === 'Unidentified') return e.keyCode === 13 || e.keyCode === 23 || e.keyCode === 66;
   return false;
 }
 

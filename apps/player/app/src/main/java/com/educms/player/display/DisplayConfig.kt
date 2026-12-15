@@ -154,6 +154,14 @@ data class DisplayConfig(
      * drops the key.
      */
     val alertWatchWatchdogMode: String? = null,
+    /**
+     * The lead's KILL SWITCH for the URL overlay's fit-to-width
+     * (`PLAYER_WEBPAGE_FIT` on the API → `display.webpageFit: false` in the
+     * manifest; `SpatialNavigation.script`). Exactly a JSON `false` stops the
+     * shim from ever running the fit on this screen; absent, `true` or
+     * anything else changes nothing. An older APK drops the key.
+     */
+    val webpageFitDisabled: Boolean = false,
 ) {
     /**
      * The highest-priority recipe whose `match` block fits this box, or
@@ -223,6 +231,8 @@ object DisplayConfigParser {
             // Exactly "on" or "observe" (a string); anything else is off.
             alertWatchWatchdogMode = (root.opt("alertWatchWatchdog") as? String)?.trim()?.lowercase()
                 ?.takeIf { it == "on" || it == "observe" },
+            // Exactly `false`, as vendorBacklight.
+            webpageFitDisabled = root.opt("webpageFit") == false,
         )
     }
 
