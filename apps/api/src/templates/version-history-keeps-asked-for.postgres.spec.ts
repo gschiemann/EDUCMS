@@ -396,6 +396,51 @@ suite('version history keeps the version asked for — real Postgres', () => {
     expect((await history()).map((v) => v.id)).toEqual(after);
   });
 
+  // 2026-12-15 (defect found in review) — History → restore version 3 · edit ·
+  // Undo · Save sent version 3's design back, and the API kept a second copy
+  // of it, pushing the oldest real save out.
+  it('restore version 3 then save that same design back: no second copy, nothing pushed out', async () => {
+    const ids = await fiveVersions();
+    await ctrl.restoreVersion(req, templateId, ids[2], {
+      expectedUpdatedAt: await revision(),
+    });
+    expect(await liveX()).toEqual([30]);
+    await save(30);
+    expect((await history()).map((v) => v.id)).toEqual(ids);
+    expect(await liveX()).toEqual([30]);
+  });
+
+  it('after restoring version 3, a real change is a real version (the oldest goes)', async () => {
+    const ids = await fiveVersions();
+    await ctrl.restoreVersion(req, templateId, ids[2], {
+      expectedUpdatedAt: await revision(),
+    });
+    await save(33);
+    expect(await xsOf()).toEqual([40, 30, 20, 10, 33]);
+    // …and saving 30 % again now is a real save too: the live design is 33 %,
+    // not restored from anything.
+    await save(30);
+    expect(await xsOf()).toEqual([30, 20, 10, 33, 30]);
+  });
+
+  it('a save equal to an OLDER version the live design was not restored from is a real save (A, B, A)', async () => {
+    await fiveVersions();
+    await save(30);
+    expect(await xsOf()).toEqual([40, 30, 20, 10, 30]);
+  });
+
+  it("a restore's safety copy is not written when the live design is the version it was restored from", async () => {
+    const ids = await fiveVersions();
+    await ctrl.restoreVersion(req, templateId, ids[2], {
+      expectedUpdatedAt: await revision(),
+    });
+    await ctrl.restoreVersion(req, templateId, ids[0], {
+      expectedUpdatedAt: await revision(),
+    });
+    expect(await liveX()).toEqual([50]);
+    expect((await history()).map((v) => v.id)).toEqual(ids);
+  });
+
   it('two saves racing at the limit (both naming the oldest) end with at most five rows and the oldest present — fifteen repetitions', async () => {
     await fiveVersions();
     // Repeated, because a race is timing: without the row lock a single

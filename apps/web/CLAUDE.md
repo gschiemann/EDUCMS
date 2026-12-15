@@ -188,6 +188,12 @@ merge (see Deploy Reliability).
         edit revision is the one its own typing produced — comparing zones
         and meta alone loses a setting stored outside them
         (`apps/web/src/components/template-builder/__tests__/number-field-unsaved.test.tsx`).
+        Ctrl/Cmd+S pressed while typing in an editing tool that floats over
+        the design (a toolbar popover, a colour picker, the right-click
+        menu's fields) commits what is typed and saves; only Preview and a
+        modal overlay hold the save keys (`builder-shortcuts.ts`
+        `overlayLocksSave`; the toolbar sweep, `toolbar-sweep-harness.tsx`,
+        types into every such field and expects one save).
      3. *One background, three surfaces.* The canvas, Preview and the player
         paint a template's background only through
         `apps/web/src/lib/template-background.ts`, on the composition's own
@@ -267,7 +273,9 @@ merge (see Deploy Reliability).
         `draft-sessions.ts` `pruneDrafts`). A version restore and "Reload
         theirs" take no offer off the recovery bar; only a save passes one
         over. The tab going to the background writes a pending draft at once
-        (`visibilitychange`: a phone sends no `pagehide`). Every copy on the
+        (`visibilitychange`: a phone sends no `pagehide`), and so does
+        `pagehide`; when the last timed write was not kept (a full store),
+        each of them writes again although no timer is pending. Every copy on the
         device is reachable from "Kept on this device" (`KeptOnDevice.tsx`),
         and a row that belongs to another open tab of the same design has no
         buttons. A starter (system template) is no exception: its edits are
@@ -295,17 +303,23 @@ merge (see Deploy Reliability).
      9. *History is not spent on nothing, and never deletes what it is about
         to use.* A save with nothing unsaved sends no request
         (`save-request.ts`), and the API writes no version equal to the
-        newest one. "Save, then restore" names the version it is about to
+        newest one or to the version the live design was restored from
+        (`stateHeldByHistory`). "Save, then restore" names the version it is about to
         restore (`keepVersionId`), so the five-version limit removes the
         oldest OTHER one; a restore and its safety copy are one transaction,
         and a version write locks the template row first
         (`apps/api/src/templates/version-snapshot.ts`,
         `apps/api/src/templates/version-history-keeps-asked-for.postgres.spec.ts`).
-        The other half of this rule: the unsaved flag is true whenever the
-        canvas differs from the saved copy. A store write that changes the
-        design without marking it unsaved used to be harmless and is now a
-        save that never leaves the device
-        (`apps/web/src/components/template-builder/__tests__/blank-touch-opens-clean.test.tsx`,
+        The other half of this rule: the unsaved flag is true exactly when the
+        canvas differs from the saved copy, compared on what a save sends
+        (`savedCopyKey`, settings outside zones and meta included) — Undo or
+        Redo that lands on the saved copy is clean (Save disabled, no
+        page-leave prompt, no draft kept), and a store write that changes the
+        design without marking it unsaved is a save that never leaves the
+        device
+        (`apps/web/src/components/template-builder/__tests__/undo-to-saved-copy-is-clean.test.ts`,
+        `apps/web/tests/e2e/builder-undo-to-saved-copy.spec.ts`,
+        `apps/web/src/components/template-builder/__tests__/blank-touch-opens-clean.test.tsx`,
         `apps/web/src/components/template-builder/__tests__/history-keeps-the-version-asked-for.test.tsx`).
     10. *A write over saved work carries the revision the writer was given.*
         "Save as copy" may write over its copy only on a revision the server

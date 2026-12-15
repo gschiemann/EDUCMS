@@ -9,11 +9,13 @@
  *                                ├─▶ method (single sign-on, password behind a link)
  *                                └─▶ method (passkey, password behind a button)
  *
- * The passkey step (2026-12-11, `PASSKEY_FIRST_ON_KNOWN_DEVICE`) is chosen by
- * THIS DEVICE, never by the server: the page passes `passkeyOnDevice` with the
- * lookup's answer when this browser can do passkeys and this device remembers
- * one for the address (`lib/passkey-on-device.ts`). Single sign-on wins over
- * it — the domain's answer is unchanged.
+ * The passkey step (2026-12-11, `PASSKEY_FIRST_ON_KNOWN_DEVICE`) is chosen when
+ * this browser can do passkeys AND either this device remembers a passkey for
+ * the address (`passkeyOnDevice`, `lib/passkey-on-device.ts`) or — since
+ * 2026-12-15, the owner's decision — the lookup answered that the ACCOUNT has
+ * one (`passkeyAccount`, from the answer's `passkey: true`). The page hands
+ * over both with the lookup's answer. Single sign-on wins over either — the
+ * domain's answer is unchanged.
  *
  * What is here is everything about that which is a plain decision rather than
  * UI: the step machine, the bounded lookup, and reading the lookup's answer
@@ -27,11 +29,13 @@
  *    the password form", which is exactly what the page did before any of
  *    this existed.
  *
- * 2. STEP 2 IS A FUNCTION OF THE EMAIL'S DOMAIN, NEVER OF AN ACCOUNT. The
- *    server answers from the domain only; nothing here adds a branch that
- *    could tell a known address from an unknown one. The passkey step reads
- *    only this device's own memory — nothing about an account ever comes
- *    back from the server before a credential proves out.
+ * 2. SINGLE SIGN-ON IS A FUNCTION OF THE EMAIL'S DOMAIN, AND THE ONE ACCOUNT
+ *    BIT IS `passkey`. The server's `sso` comes from the domain only. Its
+ *    `passkey` (2026-12-15, owner decision) says whether the address belongs
+ *    to an account that may sign in and holds a passkey — the only thing the
+ *    lookup ever says about an account, and the server answers the same
+ *    `false` for every other case. Anything else about an account comes back
+ *    only after a credential proves out.
  *
  * 3. THE EMAIL LIVES IN MEMORY. Not in the URL, not in localStorage. The only
  *    hand-off is the explicit "Forgot password?" click, which passes it to the
@@ -55,6 +59,13 @@ export interface SignInOptions {
    * form is the only way in and is always shown.
    */
   passwordAllowed: boolean;
+  /**
+   * The address belongs to an account that may sign in and holds a passkey
+   * (2026-12-15). ABSENT when the answer did not carry exactly a boolean — an
+   * older API, the server's switch set, its lookup failed — and absent means
+   * "no answer": the page decides from this device's note as before.
+   */
+  passkey?: boolean;
 }
 
 export type SignInStep =
@@ -75,22 +86,39 @@ export type SignInStep =
       passwordAllowed: boolean;
       passwordOpen: boolean;
       /**
-       * Present (and `true`) only when THIS DEVICE remembers a passkey for the
-       * address and there is no single sign-on: "Use your passkey" is the
-       * step and the password form is behind "Use your password instead"
-       * (`passwordOpen`). Absent otherwise, so the step is exactly the shape
-       * it was before the passkey step existed.
+       * Present (and `true`) only when there is no single sign-on and THIS
+       * DEVICE remembers a passkey for the address or the server said the
+       * account has one: "Use your passkey" is the step and the password form
+       * is behind "Use your password instead" (`passwordOpen`). Absent
+       * otherwise, so the step is exactly the shape it was before the passkey
+       * step existed.
        */
       passkey?: true;
+      /**
+       * `'account'` when only the server's answer chose the passkey step (no
+       * note on this device): the passkey may be on another device, so the
+       * page must not say "this device has a passkey". Absent when this
+       * device's note chose it — the step is then exactly the 2026-12-11 shape.
+       */
+      passkeyFrom?: 'account';
     };
 
 export type SignInEvent =
   | { type: 'CONTINUE'; email: string }
   /**
-   * `options: null` = the lookup failed or timed out → password form.
-   * `passkeyOnDevice`: decided on THIS device by the page, never by the server.
+   * `options: null` = the lookup failed or timed out → password form (or the
+   * passkey step, when this device remembers one).
+   * `passkeyOnDevice`: this device's own note, read by the page.
+   * `passkeyAccount`: the page's reading of the answer's `passkey: true` —
+   * sent only where this browser can do passkeys.
    */
-  | { type: 'OPTIONS'; email: string; options: SignInOptions | null; passkeyOnDevice?: boolean }
+  | {
+      type: 'OPTIONS';
+      email: string;
+      options: SignInOptions | null;
+      passkeyOnDevice?: boolean;
+      passkeyAccount?: boolean;
+    }
   | { type: 'USE_PASSWORD' }
   | { type: 'CHANGE' };
 
@@ -123,7 +151,8 @@ export function signInStepReducer(step: SignInStep, event: SignInEvent): SignInS
       const passwordAllowed = sso === null || event.options?.passwordAllowed !== false;
       // The passkey step only where there is no single sign-on (whose answer
       // is unchanged) — and the password stays one tap away (USE_PASSWORD).
-      const passkey = sso === null && event.passkeyOnDevice === true;
+      const onDevice = event.passkeyOnDevice === true;
+      const passkey = sso === null && (onDevice || event.passkeyAccount === true);
       return {
         name: 'method',
         email: step.email,
@@ -131,6 +160,7 @@ export function signInStepReducer(step: SignInStep, event: SignInEvent): SignInS
         passwordAllowed,
         passwordOpen: sso === null && !passkey,
         ...(passkey ? { passkey: true as const } : {}),
+        ...(passkey && !onDevice ? { passkeyFrom: 'account' as const } : {}),
       };
     }
     case 'USE_PASSWORD':
@@ -151,7 +181,10 @@ const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/i;
  * value that ends up in a URL (`tenantSlug` and `provider` do).
  */
 export function parseSignInOptions(data: unknown): SignInOptions {
-  const NO_SSO: SignInOptions = { sso: null, passwordAllowed: true };
+  // `passkey` only when it is exactly a boolean — anything else is "no answer".
+  const rawPasskey = (data as { passkey?: unknown } | null)?.passkey;
+  const passkeyField = typeof rawPasskey === 'boolean' ? { passkey: rawPasskey } : {};
+  const NO_SSO: SignInOptions = { sso: null, passwordAllowed: true, ...passkeyField };
   const sso = (data as { sso?: unknown } | null)?.sso as
     | { tenantSlug?: unknown; provider?: unknown; label?: unknown }
     | null
@@ -169,6 +202,7 @@ export function parseSignInOptions(data: unknown): SignInOptions {
     // Only an explicit `false` removes the password form. The API answers
     // `true` for every organization today (there is no "SSO only" switch).
     passwordAllowed: (data as { password?: unknown }).password !== false,
+    ...passkeyField,
   };
 }
 

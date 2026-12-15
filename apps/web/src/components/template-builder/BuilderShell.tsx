@@ -35,7 +35,7 @@ import { configWithPageLinksRemapped, copyPagesToTemplate, defaultTapActionFor, 
 import { BuilderToolbar } from './BuilderToolbar';
 import { BuilderCanvas } from './BuilderCanvas';
 import { ExternalBoardFieldBridge, deleteSelectedBoardField, nudgeSelectedBoardField } from './ExternalBoardFieldBridge';
-import { BUILDER_SHORTCUTS, designEditingLocked, isSaveShortcut, isTypingTarget, overlayLocksDesignEditing, topmostOverlay } from './builder-shortcuts';
+import { BUILDER_SHORTCUTS, designEditingLocked, isSaveShortcut, isTypingTarget, overlayLocksDesignEditing, overlayLocksSave, topmostOverlay } from './builder-shortcuts';
 import { textWidgetAlignment, textWidgetAlignmentPatch } from '@/components/widgets/text-alignment';
 import { nextToggleValue, supportsTextFormatShortcut, textFormatShortcut } from './text-format-shortcuts';
 import { groupNudgeDelta } from './group-nudge';
@@ -112,7 +112,7 @@ import { isFromDocumentFrame } from '@/lib/board-message-source';
 import { dropBoardClick, holdBoardClick, type BoardFieldClick } from './board-click-handoff';
 import { registerUnsavedWork } from '@/lib/unsaved-work';
 import { commitPendingFieldEdits } from './pending-field-commit';
-import { saveHasWork, saveRequestBody, type SaveRequest } from './save-request';
+import { saveHasWork, saveRequestBody, designSaveBody, savedCopyKey, type SaveRequest } from './save-request';
 import { BurstInput } from './edit-burst';
 import { useHeldTextField } from './held-text-field';
 
@@ -610,6 +610,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // lands takes the notice away.
       const result = writeSessionDraft(draft);
       setBackupProblem(result.ok ? null : result.reason);
+      return result; // a write that was not kept is written again on page-leave
     });
     // Fire on every store change, but only actually schedule a write
     // when there are real unsaved edits (isDirty) — a clean template
@@ -624,21 +625,30 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       if (prev.textInProgress && !state.textInProgress && prev.isDirty && !state.isDirty) {
         clearSessionDraft(draftsTargetRef.current.id, sessionIdRef.current);
       }
+      // 2026-12-15 (defect found in review) — Undo or Redo landed on the saved
+      // copy: nothing is unsaved, so this session keeps no draft of it (the
+      // work it held is in the redo stack; a reopen must not offer it as
+      // unsaved). A pending timer writes nothing for a clean design.
+      if (state.cleanByHistory !== prev.cleanByHistory && !state.isDirty) {
+        clearSessionDraft(draftsTargetRef.current.id, sessionIdRef.current);
+      }
       // Nothing unsaved any more (saved, or the last change undone): nothing
       // is waiting to be backed up.
       if (prev.isDirty && !state.isDirty) setBackupProblem(null);
     });
     // 2026-12-14 — the page going away (a reload, a closed tab) writes the
-    // draft a pending timer was about to write: work that landed in the last
-    // three seconds (a late upload included) is what a reload offers back,
-    // never the older draft before it.
+    // unsaved design at once: work that landed in the last three seconds (a
+    // late upload included) is what a reload offers back, never the older
+    // draft before it. 2026-12-15 — and when the last timed write failed (a
+    // full store), written again even though no timer is pending.
     const onPageHide = () => scheduler.flushPending();
     window.addEventListener('pagehide', onPageHide);
     // 2026-12-14 (found by the seeded lost-work hunt) — and so does the tab
     // going to the background. A phone that switches apps sends no `pagehide`,
     // and the system may close the tab later without any event at all: this
-    // is the last moment the page is sure to run. Nothing pending, nothing
-    // written — coming back and going away again costs no write.
+    // is the last moment the page is sure to run. Nothing pending and the last
+    // write kept, nothing written — coming back and going away again costs no
+    // write.
     const onHidden = () => { if (document.visibilityState === 'hidden') scheduler.flushPending(); };
     document.addEventListener('visibilitychange', onHidden);
     return () => {
@@ -799,55 +809,17 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // is in flight advance it, and then this save must not mark the
       // template clean or throw away the draft (see markClean(rev)).
       const revAtStart = state.editRev;
-      const orientation = state.meta.screenHeight > state.meta.screenWidth ? 'PORTRAIT' : 'LANDSCAPE';
       // C2 — the guard the client sends back. "Overwrite" (the explicit
       // choice on the conflict bar) omits it entirely so the retry
       // behaves exactly like a pre-C2 client: a deliberate, informed
       // blind write, not a silent one.
       const expectedUpdatedAt = opts?.overwrite ? undefined : (state.serverUpdatedAt ?? undefined);
-      const settings = {
-        id: template.id,
-        name: state.meta.name,
-        // 2026-12-12 (owner-reported) — an emptied description is sent as ''
-        // (clear). `|| undefined` sent nothing, which the API rightly reads as
-        // "leave it as it is", so a cleared description came back on reopen.
-        description: state.meta.description ?? '',
-        orientation,
-        screenWidth: state.meta.screenWidth,
-        screenHeight: state.meta.screenHeight,
-        bgColor: state.meta.bgColor || null,
-        bgGradient: state.meta.bgGradient || null,
-        bgImage: state.meta.bgImage || null,
-        // Phase D — persist the touch toggle + idle-reset. Without
-        // these, toggling touch mode in the builder was purely local;
-        // refresh restored the DB value and the operator's change
-        // was silently discarded (Functional audit #2).
-        isTouchEnabled: state.isTouchEnabled,
-        idleResetMs: state.idleResetMs,
-      };
-      const zones = state.zones.map((z, i) => ({
-        name: z.name,
-        widgetType: z.widgetType,
-        x: Math.round(z.x * 100) / 100,
-        y: Math.round(z.y * 100) / 100,
-        width: Math.round(z.width * 100) / 100,
-        height: Math.round(z.height * 100) / 100,
-        zIndex: z.zIndex,
-        sortOrder: i,
-        defaultConfig: z.defaultConfig,
-        // Phase D1 + D2.5 — persist the touch action + scene
-        // assignment along with the zone geometry. Without these
-        // fields in the body the API atomic-replace silently
-        // wiped them on every save — a regression that pre-shipped
-        // the multi-scene model.
-        touchAction: z.touchAction ?? null,
-        sceneId: z.sceneId ?? null,
-        // M0-7 (2026-09-12) — persist the lock. Same class of omission as
-        // touchAction/sceneId above: the layout write is a delete-all-and-
-        // recreate, so a field missing from the body is a field ERASED on every
-        // save. That is why locking a zone never survived a reload.
-        locked: !!z.locked,
-      }));
+      // Exactly what is sent is what the saved copy records (save-request.ts):
+      // Undo or Redo that lands back on it is "nothing unsaved".
+      const body = designSaveBody(state);
+      const sentKey = savedCopyKey(state);
+      const settings = { id: template.id, ...body.settings };
+      const zones = body.zones;
       // 2026-12-12 (owner-reported) — settings and layout in ONE request, one
       // transaction, one revision, guarded at commit. A failure writes nothing,
       // so "Try again" re-sends the same baseline safely, and there is no
@@ -931,6 +903,9 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       if (result && typeof (result as any).updatedAt === 'string') {
         setServerUpdatedAt((result as any).updatedAt);
       }
+      // The server now holds what this save sent. If the canvas is no longer
+      // that (an Undo landed while the save was out), it is unsaved again.
+      useBuilderStore.getState().noteSavedCopy(sentKey, useBuilderStore.getState().serverUpdatedAt);
       onSaved(result);
       if (!editsDuringSave) setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 2500);
     } catch (err: any) {
@@ -1377,6 +1352,14 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           sessionId: sessionIdRef.current, baseUpdatedAt: now.serverUpdatedAt, pages: draftPages(now.scenes),
         });
         if (back.ok) removeDraftByKey(kept.key);
+        // 2026-12-15 (found by the seeded lost-work hunt) — the session's draft
+        // could not take the work back, so the kept copy stays on this device:
+        // it goes on the recovery bar, never stored and unmentioned. (Its work
+        // is also still on the canvas; after more edits it is the older state.)
+        else {
+          const offer = { ...kept, standing: draftStanding(kept.draft, now.serverUpdatedAt) };
+          setDraftOffers((prev) => [offer, ...prev.filter((o) => o.key !== offer.key)]);
+        }
       }
       // Same 409 handling as handleSave: surface the shared conflict bar
       // (Reload theirs / Overwrite) instead of a bare error chip.
@@ -1951,10 +1934,10 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // DOM by the time this bubble handler runs in a real browser — React flushes
   // the close between listeners — and the Escape would then ALSO deselect.
   // Registered once, at mount, so it precedes every overlay's listener.
-  const keyOverlaySnapshot = useRef<{ event: KeyboardEvent | null; locked: boolean; top: Element | null }>({ event: null, locked: false, top: null });
+  const keyOverlaySnapshot = useRef<{ event: KeyboardEvent | null; locked: boolean; saveLocked: boolean; top: Element | null }>({ event: null, locked: false, saveLocked: false, top: null });
   useEffect(() => {
     const snap = (e: KeyboardEvent) => {
-      keyOverlaySnapshot.current = { event: e, locked: overlayLocksDesignEditing(e), top: topmostOverlay() };
+      keyOverlaySnapshot.current = { event: e, locked: overlayLocksDesignEditing(e), saveLocked: overlayLocksSave(), top: topmostOverlay() };
     };
     window.addEventListener('keydown', snap, true);
     return () => window.removeEventListener('keydown', snap, true);
@@ -1988,8 +1971,13 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // shortcuts, Version history); it never also deselects behind it.
       const snapshot = keyOverlaySnapshot.current.event === e
         ? keyOverlaySnapshot.current
-        : { locked: overlayLocksDesignEditing(e), top: topmostOverlay() };
-      if (snapshot.locked || (e.key === 'Escape' && snapshot.top)) {
+        : { locked: overlayLocksDesignEditing(e), saveLocked: overlayLocksSave(), top: topmostOverlay() };
+      // 2026-12-15 (defect found in review) — the save keys are held only by a
+      // MODAL overlay. Pressed while typing in an editing tool that floats over
+      // the design (a popover, a colour picker, the right-click menu's fields)
+      // they save, and what is typed there is committed first.
+      const saveHeld = saveKey && snapshot.saveLocked;
+      if (saveHeld || (!saveKey && snapshot.locked) || (e.key === 'Escape' && snapshot.top)) {
         const own = snapshot.top?.getAttribute('data-builder-overlay-id') ?? null;
         if (e.key === 'Escape' && !e.defaultPrevented) {
           if (own === 'shortcuts') { e.preventDefault(); setShowShortcuts(false); }

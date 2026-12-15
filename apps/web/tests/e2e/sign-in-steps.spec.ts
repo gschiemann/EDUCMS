@@ -13,6 +13,8 @@
  *   • keyboard only, start to finish
  *   • the browser's Back returns to step 1; "Forgot password?" carries the address
  *   • no horizontal scroll at phone width or at 200 % zoom
+ *   • passkeys (2026-12-15): the email field's autofill, "Sign in with a passkey", and the
+ *     passkey step that opens its prompt by itself — for a device note or the server's answer
  *
  * Every API call is intercepted on the API origin (`http://api.invalid/api/v1`, the value the
  * e2e build inlines). Nothing here needs a database.
@@ -48,7 +50,7 @@ const FAKE_TOKEN = `${b64url('{"alg":"HS256","typ":"JWT"}')}.${b64url(JSON.strin
 const FAKE_USER = { id: 'u1', email: EMAIL, role: 'SCHOOL_ADMIN', tenantId: SLUG, tenantSlug: SLUG, canTriggerPanic: false };
 const SESSION = { access_token: FAKE_TOKEN, user: FAKE_USER };
 
-type OptionsMode = 'password' | 'sso' | 'sso-unnamed' | 'fail' | 'hang' | 'error-500';
+type OptionsMode = 'password' | 'passkey' | 'sso' | 'sso-unnamed' | 'fail' | 'hang' | 'error-500';
 interface Api {
   options: OptionsMode;
   /** What POST /auth/login answers. */
@@ -105,6 +107,9 @@ async function installApiMocks(page: Page, a: Api) {
           return json(route, { message: 'boom' }, 500);
         case 'hang':
           return undefined; // never answered — the page's own 3 s bound has to end it
+        case 'passkey':
+          // 2026-12-15: the account holds a passkey (the server's one account bit).
+          return json(route, { password: true, sso: null, passkey: true });
         default:
           return json(route, { password: true, sso: null });
       }
@@ -202,6 +207,122 @@ async function continueWith(page: Page, email: string) {
 
 const card = (page: Page) => page.locator('.rounded-2xl').first();
 
+/**
+ * A platform authenticator (CDP, Chromium only) holding ONE discoverable credential for this
+ * site and account, answering at once. This account also chose "Keep me signed in" on this
+ * browser before. Returns the account's user handle, exactly as the API mints it: sha256(id).
+ */
+async function addVirtualPasskey(page: Page): Promise<Buffer> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('WebAuthn.enable');
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const userHandle = createHash('sha256').update(FAKE_USER.id).digest();
+  await cdp.send('WebAuthn.addCredential', {
+    authenticatorId,
+    credential: {
+      credentialId: Buffer.from('e2e-credential-0001').toString('base64'),
+      isResidentCredential: true,
+      rpId: 'localhost',
+      privateKey: privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64'),
+      userHandle: userHandle.toString('base64'),
+      signCount: 1,
+    },
+  });
+  await page.addInitScript(
+    ({ key, handle }: { key: string; handle: string }) => {
+      try { localStorage.setItem(key, JSON.stringify([handle])); } catch { /* ignore */ }
+    },
+    { key: KEEP_KEY, handle: userHandle.toString('base64url') },
+  );
+  return userHandle;
+}
+
+/**
+ * A SAFARI-LIKE WebAuthn (both engines), as in passkey-tap-activation.spec.ts: a modal get()
+ * more than a second after the last pointer press — or with none — is refused at once
+ * (NotAllowedError); inside it, the sheet opens and stays open. The email field's waiting
+ * (conditional) request stays pending until it is aborted. Playwright's Linux WebKit has no
+ * usable WebAuthn constructor (the page would offer no passkey at all), so where one is missing
+ * a minimal stand-in is installed — with no autofill, as Safari on a Mac without a saved
+ * passkey. Records every get() in `window.__gets`.
+ */
+async function installSafariLikeWebAuthn(page: Page) {
+  await page.addInitScript(() => {
+    type Get = { mediation: string | null; sinceTapMs: number | null; outcome: 'refused' | 'open' | 'waiting' };
+    const w = window as unknown as { __gets: Get[]; __lastTapAt: number | null };
+    w.__gets = [];
+    w.__lastTapAt = null;
+    window.addEventListener('pointerdown', () => { w.__lastTapAt = performance.now(); }, true);
+    const fakeGet = function (opts?: CredentialRequestOptions) {
+      const mediation = ((opts as { mediation?: string } | undefined)?.mediation) ?? null;
+      const sinceTapMs = w.__lastTapAt === null ? null : performance.now() - w.__lastTapAt;
+      if (mediation === 'conditional') {
+        w.__gets.push({ mediation, sinceTapMs, outcome: 'waiting' });
+        return new Promise((_resolve, reject) => {
+          opts?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        });
+      }
+      if (sinceTapMs === null || sinceTapMs > 1_000) {
+        w.__gets.push({ mediation, sinceTapMs, outcome: 'refused' });
+        return Promise.reject(new DOMException('The request is not allowed by the user agent.', 'NotAllowedError'));
+      }
+      w.__gets.push({ mediation, sinceTapMs, outcome: 'open' });
+      return new Promise((_resolve, reject) => {
+        opts?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      });
+    };
+    const pkcHost = window as unknown as { PublicKeyCredential?: unknown };
+    if (typeof pkcHost.PublicKeyCredential !== 'function') {
+      const PKC = function PublicKeyCredential() {} as unknown as Record<string, unknown>;
+      PKC.isUserVerifyingPlatformAuthenticatorAvailable = () => Promise.resolve(true);
+      PKC.isConditionalMediationAvailable = () => Promise.resolve(false);
+      pkcHost.PublicKeyCredential = PKC;
+    }
+    if (typeof CredentialsContainer === 'function') {
+      // On the PROTOTYPE: WebKit ignores an assignment to the instance property.
+      Object.defineProperty(CredentialsContainer.prototype, 'get', { value: fakeGet, configurable: true, writable: true });
+    } else {
+      Object.defineProperty(navigator, 'credentials', { configurable: true, value: { get: fakeGet } });
+    }
+  });
+}
+
+const modalGets = (page: Page) =>
+  page.evaluate(() =>
+    (window as unknown as { __gets: Array<{ mediation: string | null; sinceTapMs: number | null; outcome: string }> }).__gets.filter(
+      (g) => g.mediation !== 'conditional',
+    ),
+  );
+
+/**
+ * The one verify carried the real assertion for this account, and "Keep me signed in" as the
+ * step showed it: the account's remembered choice where the device note names the account,
+ * unticked where nothing on this browser does yet.
+ */
+function expectVerifiedWith(a: Api, userHandle: Buffer, rememberMe = true) {
+  const verify = a.passkeyVerifyCalls[0] as {
+    challengeId?: string;
+    rememberMe?: boolean;
+    response?: { id?: string; type?: string; response?: { userHandle?: string } };
+  };
+  expect(verify.challengeId).toBe('ch-e2e');
+  expect(verify.response?.type).toBe('public-key');
+  expect(verify.response?.id).toBe(Buffer.from('e2e-credential-0001').toString('base64url'));
+  // The assertion names the account by its opaque handle.
+  expect(verify.response?.response?.userHandle).toBe(userHandle.toString('base64url'));
+  expect(verify.rememberMe).toBe(rememberMe);
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 test.describe('step 1 — one field', () => {
   test('the email and Continue; nothing else to decide', async ({ page }) => {
@@ -209,10 +330,10 @@ test.describe('step 1 — one field', () => {
 
     const email = page.locator('#login-email');
     await expect(email).toBeFocused();
-    // A plain `username` field: the `webauthn` token asks the browser for passkey autofill — the
-    // passwordless step-1 entry switched off on 2026-12-11 (PR #427,
-    // PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS in lib/passkey-sign-in-mode.ts).
-    await expect(email).toHaveAttribute('autocomplete', 'username');
+    // The `webauthn` token asks the browser to offer saved passkeys in the field's autofill — on
+    // again since 2026-12-15 (PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS, lib/passkey-sign-in-mode.ts;
+    // it was off from 2026-12-11 and this line asserted `username` then).
+    await expect(email).toHaveAttribute('autocomplete', 'username webauthn');
     await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Request info' })).toBeVisible();
 
@@ -224,69 +345,54 @@ test.describe('step 1 — one field', () => {
     await expect(page.getByRole('link', { name: /Forgot password/i })).toHaveCount(0);
   });
 
-  // 2026-12-11 (PR #427, then #432) — the owner: "you enter email / password and then passkey",
-  // then "login should start with just email and then next page knows if u got passkey or needs
-  // password". Step 1 offers no passwordless way in: no "Sign in with a passkey" button, no
-  // autofill request, no options prefetch (PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS = false). A
-  // passkey comes in on step 2, for a device that remembers one (the test after this one). This
-  // test asserted the button rule of PR #306 and went red with #427.
-  test('passkeys: step 1 offers no passwordless way in — no "Sign in with a passkey" button, no options request, never a box', async ({ page }) => {
+  // 2026-12-15 — the owner: "It should be like every other passkey site in the world." Step 1
+  // offers a passkey again: the email field's autofill and a "Sign in with a passkey" button
+  // (PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS = true). From 2026-12-11 (PR #427) to 2026-12-15 this
+  // test asserted the opposite — no button, no options request; it changed with the owner's
+  // instruction, not with a regression. A refused options request is still silent.
+  test('passkeys: step 1 offers "Sign in with a passkey" beside Continue; a refused options request is silent, never a box', async ({ page, browserName }) => {
+    // Playwright's Linux WebKit has no usable WebAuthn: there, the Safari-like stand-in.
+    if (browserName === 'webkit') await installSafariLikeWebAuthn(page);
     const a = api();
     await open(page, a);
-    await expect(page.getByRole('button', { name: 'Sign in with a passkey' })).toHaveCount(0);
-    // Continue stays the one submit button on the card, and the only button.
+    await expect(page.getByRole('button', { name: 'Sign in with a passkey' })).toBeVisible();
+    // Continue stays the one submit button on the card; the passkey button is the only other.
     await expect(card(page).locator('button[type="submit"]')).toHaveCount(1);
-    await expect(card(page).getByRole('button')).toHaveCount(1);
-    // Nothing was asked of the server for a passkey, and nothing is pending.
+    await expect(card(page).getByRole('button')).toHaveCount(2);
+    // The discoverable options request (no email in it) was refused here: nothing says so.
+    await expect.poll(() => a.passkeyOptionCalls).toBeGreaterThan(0);
     await page.waitForLoadState('networkidle');
-    expect(a.passkeyOptionCalls).toBe(0);
     // (Scoped to the card: Next's own route announcer is a page-level role="alert".)
     await expect(card(page).getByRole('alert')).toHaveCount(0);
     await expect(page.getByText(/No passkey on this device/)).toHaveCount(0);
+    expect(a.passkeyVerifyCalls).toHaveLength(0);
   });
 
-  // 2026-12-11 (PR #432) — a passkey now comes in on step 2: after Continue, a browser that
-  // remembers a passkey for this email (lib/passkey-on-device.ts, a hashed tag in localStorage)
-  // gets the passkey step. This test signed in from step 1's autofill until #427 switched that
-  // entry off; it now walks the passkey step with the same real ceremony and the same proofs.
-  test('chromium: a passkey remembered on this device signs in from step 2 — the real ceremony, with a virtual authenticator', async ({ page, browserName }) => {
+  // 2026-12-15 — the three ways in, each with the REAL ceremony against a CDP virtual
+  // authenticator (Chromium only). The authenticator holds ONE discoverable credential for this
+  // site and account and answers at once (automatic presence) — for the email field's waiting
+  // request too, where it stands in for the person picking the passkey from the autofill. The
+  // two step-2 cases therefore open the page with `?autofill=off` (the page's diagnostic switch)
+  // so the step, not the autofill, is what signs in. Until 2026-12-15 one test here walked the
+  // passkey step by tapping "Use your passkey"; the step now opens its prompt by itself.
+
+  test('chromium: the email field\'s passkey autofill signs in from step 1 — no email typed, no password', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'the virtual authenticator is a CDP (Chromium) feature');
     const a = api({ passkeyOptions: 'serve' });
-    // A platform authenticator holding ONE discoverable credential for this site and account.
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('WebAuthn.enable');
-    const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
-      options: {
-        protocol: 'ctap2',
-        transport: 'internal',
-        hasResidentKey: true,
-        hasUserVerification: true,
-        isUserVerified: true,
-        automaticPresenceSimulation: true,
-      },
-    });
-    const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-    // The account's user handle, exactly as the API mints it: sha256(user id).
-    const userHandle = createHash('sha256').update(FAKE_USER.id).digest();
-    await cdp.send('WebAuthn.addCredential', {
-      authenticatorId,
-      credential: {
-        credentialId: Buffer.from('e2e-credential-0001').toString('base64'),
-        isResidentCredential: true,
-        rpId: 'localhost',
-        privateKey: privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64'),
-        userHandle: userHandle.toString('base64'),
-        signCount: 1,
-      },
-    });
-    // This account chose "Keep me signed in" on this browser before.
-    await page.addInitScript(
-      ({ key, handle }: { key: string; handle: string }) => {
-        try { localStorage.setItem(key, JSON.stringify([handle])); } catch { /* ignore */ }
-      },
-      { key: KEEP_KEY, handle: userHandle.toString('base64url') },
-    );
+    const userHandle = await addVirtualPasskey(page);
+    await open(page, a);
+    await page.waitForURL(new RegExp(`/${SLUG}/dashboard`), { timeout: 30_000 });
+    expect(a.passkeyVerifyCalls).toHaveLength(1);
+    expectVerifiedWith(a, userHandle);
+    // Nothing was typed: no lookup, no password.
+    expect(a.optionsCalls).toHaveLength(0);
+    expect(a.loginCalls).toHaveLength(0);
+  });
 
+  test('chromium: a passkey remembered on this device — the passkey step opens its prompt by itself and signs in', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'the virtual authenticator is a CDP (Chromium) feature');
+    const a = api({ passkeyOptions: 'serve' });
+    const userHandle = await addVirtualPasskey(page);
     // This device remembers a passkey for this email: the tag the page computes —
     // base64url(sha256("venueos-passkey-on-device:" + email)) — with the account's user handle.
     const tag = createHash('sha256').update(`venueos-passkey-on-device:${EMAIL.toLowerCase()}`).digest('base64url');
@@ -296,36 +402,89 @@ test.describe('step 1 — one field', () => {
       },
       { key: 'venueos_passkey_on_device.v1', entry: { t: tag, h: userHandle.toString('base64url') } },
     );
-
-    await open(page, a);
-    // Step 1 asks the server nothing about passkeys.
-    expect(a.passkeyOptionCalls).toBe(0);
+    await open(page, a, { returning: true, search: '?autofill=off' });
     await continueWith(page, EMAIL);
-    // Step 2 is the passkey step, with the password one tap away.
-    const usePasskey = page.getByRole('button', { name: 'Use your passkey', exact: true });
-    await expect(usePasskey).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole('button', { name: 'Use your password instead', exact: true })).toBeVisible();
-    await expect(page.locator('#login-password')).toHaveCount(0);
-    await usePasskey.click();
+    // No tap: Chromium lets the step open its prompt on arrival.
     await page.waitForURL(new RegExp(`/${SLUG}/dashboard`), { timeout: 30_000 });
-
-    expect(a.passkeyOptionCalls).toBeGreaterThan(0);
     expect(a.passkeyVerifyCalls).toHaveLength(1);
-    const verify = a.passkeyVerifyCalls[0] as {
-      challengeId?: string;
-      rememberMe?: boolean;
-      response?: { id?: string; type?: string; response?: { userHandle?: string } };
-    };
-    expect(verify.challengeId).toBe('ch-e2e');
-    expect(verify.response?.type).toBe('public-key');
-    expect(verify.response?.id).toBe(Buffer.from('e2e-credential-0001').toString('base64url'));
-    // The assertion names the account by its opaque handle, and that account's remembered
-    // choice travelled with the request.
-    expect(verify.response?.response?.userHandle).toBe(userHandle.toString('base64url'));
-    expect(verify.rememberMe).toBe(true);
+    expectVerifiedWith(a, userHandle);
     // One domain lookup for the typed address; no password was sent.
-    expect(a.optionsCalls).toHaveLength(1);
+    expect(a.optionsCalls).toEqual([{ email: EMAIL }]);
     expect(a.loginCalls).toHaveLength(0);
+  });
+
+  test('chromium: NO note on this device, the account has a passkey (synced from another device) — the passkey step, never the password form', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'the virtual authenticator is a CDP (Chromium) feature');
+    // The owner's report of 2026-12-15: "the passkey workflow still asks for a password".
+    const a = api({ options: 'passkey', passkeyOptions: 'serve' });
+    const userHandle = await addVirtualPasskey(page);
+    await open(page, a, { returning: true, search: '?autofill=off' });
+    await continueWith(page, EMAIL);
+    await page.waitForURL(new RegExp(`/${SLUG}/dashboard`), { timeout: 30_000 });
+    expect(a.passkeyVerifyCalls).toHaveLength(1);
+    // No note names this account on this browser, so the box starts unticked; but this account
+    // chose "Keep me signed in" here before (`addVirtualPasskey` records it), and an untouched
+    // box on a step the server alone chose leaves the choice to the account's own: kept.
+    expectVerifiedWith(a, userHandle);
+    expect(a.loginCalls).toHaveLength(0);
+  });
+
+  test('chromium: NO note, the account has a passkey and chose no "Keep me signed in" here — a normal session', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'the virtual authenticator is a CDP (Chromium) feature');
+    const a = api({ options: 'passkey', passkeyOptions: 'serve' });
+    const userHandle = await addVirtualPasskey(page);
+    // Runs after the helper's own init script: this browser holds no "keep" choice.
+    await page.addInitScript((key: string) => { try { localStorage.removeItem(key); } catch { /* ignore */ } }, KEEP_KEY);
+    await open(page, a, { returning: true, search: '?autofill=off' });
+    await continueWith(page, EMAIL);
+    await page.waitForURL(new RegExp(`/${SLUG}/dashboard`), { timeout: 30_000 });
+    expectVerifiedWith(a, userHandle, false);
+    expect(a.loginCalls).toHaveLength(0);
+  });
+
+  test('the account has a passkey and the browser refuses a prompt nobody tapped for: no error — "Use your passkey" opens it in one tap, the password one tap away', async ({ page }) => {
+    // Safari refuses a passkey prompt that no tap started. Continue is pressed with the Enter
+    // key here, so the prompt the step opens by itself on arrival has no tap behind it and the
+    // Safari-like WebAuthn refuses it — in both engines.
+    await installSafariLikeWebAuthn(page);
+    const a = api({ options: 'passkey', passkeyOptions: 'serve' });
+    await open(page, a);
+    const field = page.locator('#login-email');
+    await expect(async () => {
+      await field.fill(EMAIL);
+      await page.waitForTimeout(150);
+      expect(await field.inputValue()).toBe(EMAIL);
+    }).toPass({ timeout: 15_000 });
+    await field.press('Enter');
+
+    const step = page.getByTestId('sign-in-step-passkey');
+    await expect(step).toBeVisible({ timeout: 30_000 });
+    await expect(step.getByText(`This account has a passkey. When your device asks, choose the passkey for ${EMAIL}.`)).toBeVisible();
+    await expect(page.locator('#login-password')).toHaveCount(0);
+    // The step tried its prompt by itself, and it was refused — quietly: no error, no note.
+    await expect.poll(async () => (await modalGets(page)).map((g) => g.outcome)).toEqual(['refused']);
+    await page.waitForTimeout(750);
+    await expect(card(page).getByRole('alert')).toHaveCount(0);
+    await expect(page.getByTestId('passkey-step-missed')).toHaveCount(0);
+    // Never a loop: one prompt by itself, no more.
+    expect((await modalGets(page)).length).toBe(1);
+
+    // One tap opens it — inside the tap, with no request in front of it.
+    const optionCallsBeforeTap = a.passkeyOptionCalls;
+    await step.getByRole('button', { name: 'Use your passkey', exact: true }).click();
+    await expect.poll(async () => (await modalGets(page)).map((g) => g.outcome)).toEqual(['refused', 'open']);
+    const [, opened] = await modalGets(page);
+    expect(opened.sinceTapMs!).toBeLessThan(500);
+    expect(a.passkeyOptionCalls).toBe(optionCallsBeforeTap);
+
+    // The person picks the password instead — it abandons the open sheet and signs in.
+    await step.getByRole('button', { name: 'Use your password instead', exact: true }).click();
+    await page.locator('#login-password').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.waitForURL(new RegExp(`/${SLUG}/dashboard`), { timeout: 30_000 });
+    expect(a.passkeyVerifyCalls).toHaveLength(0);
+    expect(a.loginCalls).toHaveLength(1);
+    expect(a.loginCalls[0]).toMatchObject({ email: EMAIL, password: PASSWORD });
   });
 
   test('a first-time browser sees the same step 1 — and no passkey way in before the EULA', async ({ page }) => {
