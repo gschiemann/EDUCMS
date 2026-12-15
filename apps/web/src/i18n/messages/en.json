@@ -9857,7 +9857,11 @@
     "copyChangedSeparate": "Save my work as a separate copy",
     "copyChangedReplace": "Replace that copy with my work",
     "copyChangedKeep": "Keep editing",
-    "copyMissingPagesChanged": "The copy could not get {count, plural, one {the page} other {# pages}} {pages}. The copy “{name}” was changed somewhere else meanwhile, so it was left exactly as it is. Your work is still open here."
+    "copyMissingPagesChanged": "The copy could not get {count, plural, one {the page} other {# pages}} {pages}. The copy “{name}” was changed somewhere else meanwhile, so it was left exactly as it is. Your work is still open here.",
+    "saveUnconfirmed": "We could not confirm that your changes were saved: the connection dropped before the server answered. Nothing has been sent again. Check again to see what the server holds.",
+    "copyUnconfirmed": "We could not confirm that the copy “{name}” was saved: the connection dropped before the server answered. Nothing has been sent again. Check again, or open the copy to see what it holds.",
+    "checkAgain": "Check again",
+    "openCopy": "Open the copy"
   },
   "builderRecovery": {
     "ageJustNow": "a moment ago",

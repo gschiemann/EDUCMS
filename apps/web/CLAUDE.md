@@ -328,6 +328,18 @@ merge (see Deploy Reliability).
         changed since asks, and a "separate copy" gets a name of its own
         (`apps/web/src/components/template-builder/__tests__/save-as-copy-retry-keeps-newer-work.test.tsx`,
         `apps/api/src/templates/template-copy-revision.postgres.spec.ts`).
+        Such a write is never sent again blind: when it gets no answer, the
+        record is read back and judged before anything is written again or
+        asked — still at the revision named means it did not land (send once
+        more), moved and holding what was sent (compared on what the API
+        stores) means it landed (adopt that revision, write nothing), moved
+        and different means someone else's change (ask), unreadable means
+        "could not confirm" with Check again / Open the copy
+        (`apps/web/src/lib/guarded-write.ts`; Save as copy and the plain Save
+        alike: `apps/web/src/lib/__tests__/guarded-write.test.ts`,
+        `apps/web/src/lib/__tests__/copy-operation.test.ts`, the test file
+        above, `apps/web/tests/e2e/builder-copy-retry-keeps-newer-work.spec.ts`,
+        both engines).
    - **The real-database specs run only where you run them.**
      `apps/api/src/templates/` holds specs named `*.postgres.spec.ts`; the
      required CI job has no PostgreSQL service, so there they skip. A change

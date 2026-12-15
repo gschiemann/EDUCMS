@@ -9857,7 +9857,11 @@
     "copyChangedSeparate": "Guardar mi trabajo como otra copia",
     "copyChangedReplace": "Reemplazar esa copia con mi trabajo",
     "copyChangedKeep": "Seguir editando",
-    "copyMissingPagesChanged": "La copia no pudo recibir {count, plural, one {la página} other {# páginas}} {pages}. La copia “{name}” se cambió en otro lugar mientras tanto, así que se dejó tal como está. Tu trabajo sigue abierto aquí."
+    "copyMissingPagesChanged": "La copia no pudo recibir {count, plural, one {la página} other {# páginas}} {pages}. La copia “{name}” se cambió en otro lugar mientras tanto, así que se dejó tal como está. Tu trabajo sigue abierto aquí.",
+    "saveUnconfirmed": "No pudimos confirmar que tus cambios se guardaron: la conexión se cortó antes de que el servidor respondiera. No se ha vuelto a enviar nada. Comprueba de nuevo para ver lo que tiene el servidor.",
+    "copyUnconfirmed": "No pudimos confirmar que la copia “{name}” se guardó: la conexión se cortó antes de que el servidor respondiera. No se ha vuelto a enviar nada. Comprueba de nuevo o abre la copia para ver lo que contiene.",
+    "checkAgain": "Comprobar de nuevo",
+    "openCopy": "Abrir la copia"
   },
   "builderRecovery": {
     "ageJustNow": "hace un momento",

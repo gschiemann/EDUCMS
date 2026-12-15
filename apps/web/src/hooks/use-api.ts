@@ -2320,6 +2320,17 @@ export function useDuplicateTemplate() {
   });
 }
 
+/**
+ * A design write that names the revision it was given is never sent again by
+ * apiFetch itself (a defect found in review, 2026-12-15): when it gets no
+ * answer, the caller reads the template back and judges whether it landed
+ * (lib/guarded-write.ts). An unguarded write (the explicit "Overwrite")
+ * keeps apiFetch's network retry.
+ */
+function guardedWrite(expectedUpdatedAt: string | null | undefined): { _noRetry?: true } {
+  return expectedUpdatedAt ? { _noRetry: true } : {};
+}
+
 export function useUpdateTemplate(opts: { suppressGlobalError?: boolean } = {}) {
   const qc = useQueryClient();
   return useMutation({
@@ -2352,7 +2363,7 @@ export function useUpdateTemplate(opts: { suppressGlobalError?: boolean } = {}) 
        * unchanged unless they opt in.
        */
       expectedUpdatedAt?: string | null;
-    }) => apiFetch(`/templates/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    }) => apiFetch(`/templates/${id}`, { method: 'PUT', body: JSON.stringify(data), ...guardedWrite(data.expectedUpdatedAt) }),
     onSuccess: (_, vars) => {
       qc.invalidateQueries({ queryKey: ['templates', vars.id] });
       qc.invalidateQueries({ queryKey: ['templates'] });
@@ -2416,7 +2427,7 @@ export function useUpdateTemplateZones(opts: { suppressGlobalError?: boolean } =
        *  not the zones write (BuilderShell's handleSave sends it to
        *  both — see its comment for why). */
       expectedUpdatedAt?: string | null;
-    }) => apiFetch(`/templates/${id}/zones`, { method: 'PUT', body: JSON.stringify({ zones, expectedUpdatedAt }) }),
+    }) => apiFetch(`/templates/${id}/zones`, { method: 'PUT', body: JSON.stringify({ zones, expectedUpdatedAt }), ...guardedWrite(expectedUpdatedAt) }),
     onSuccess: (_, vars) => {
       qc.invalidateQueries({ queryKey: ['templates', vars.id] });
       qc.invalidateQueries({ queryKey: ['templates'] });
@@ -2437,7 +2448,7 @@ export function useSaveTemplateDocument(opts: { suppressGlobalError?: boolean } 
     meta: opts.suppressGlobalError ? { suppressGlobalError: true } : undefined,
     mutationFn: ({ id, ...doc }: Parameters<ReturnType<typeof useUpdateTemplate>['mutateAsync']>[0] & {
       zones: Parameters<ReturnType<typeof useUpdateTemplateZones>['mutateAsync']>[0]['zones'];
-    }) => apiFetch(`/templates/${id}/document`, { method: 'PUT', body: JSON.stringify(doc) }),
+    }) => apiFetch(`/templates/${id}/document`, { method: 'PUT', body: JSON.stringify(doc), ...guardedWrite(doc.expectedUpdatedAt) }),
     onSuccess: (_, vars) => {
       qc.invalidateQueries({ queryKey: ['templates', vars.id] });
       qc.invalidateQueries({ queryKey: ['templates'] });

@@ -8,6 +8,13 @@
  * → carries on, guarded; changed → writes nothing and asks (save my work as a
  * separate copy / replace that copy with my work / keep editing).
  *
+ * 2026-12-15 (a defect found in review) — a write that gets NO answer (the
+ * network, not the server) may have landed: it is read back and judged before
+ * anything is written again or asked (src/lib/guarded-write.ts). Its own
+ * committed write → finished once, no question; not landed → written once
+ * more; somebody else's change → ask; unreadable → "could not confirm". The
+ * plain Save of a template follows the same rule (the last describe blocks).
+ *
  * The real BuilderShell and store; the network hooks are a small fake server
  * that keeps the copy and enforces `expectedUpdatedAt` the way the API does.
  * Browser proof: tests/e2e/builder-copy-retry-keeps-newer-work.spec.ts.
@@ -84,6 +91,8 @@ const answer = (r: Row) => ({
 });
 const stale = (r: Row) => Object.assign(new Error('stale'), { status: 409, code: 'TEMPLATE_STALE', body: { serverUpdatedAt: iso(r.rev) } });
 const unavailable = () => Object.assign(new Error('Service unavailable'), { status: 503 });
+/** What apiFetch throws when a request gets no answer at all. */
+const noAnswer = () => Object.assign(new Error("Can't reach the server — check your connection and try again."), { unanswered: true });
 /** What the API does with a design write: refuse a stale named revision, else store it and move the revision on. */
 function write(id: string, body: Body) {
   const r = rows.get(id);
@@ -102,8 +111,22 @@ function otherTabSaves(id: string, x: number) {
   const r = rows.get(id)!;
   write(id, { expectedUpdatedAt: iso(r.rev), zones: [{ ...r.zones[0], x }] });
 }
-/** Answers queued for the copy's design writes, used once each, in order. */
-let designPlan: Array<'fail' | 'lose-answer'> = [];
+/**
+ * Answers queued for the copy's design writes, used once each, in order:
+ *   fail          — refused with 503 before anything is stored;
+ *   lose-answer   — stored, then a 503 (a gateway that answered after the commit);
+ *   commit-silent — stored, then NO answer (the network lost the response);
+ *   never-arrives — NO answer, nothing stored (lost on the way out);
+ *   commit-then-other — stored, another tab saves 18 %, then NO answer;
+ *   lands-late    — NO answer now; it is stored just before the next write arrives.
+ */
+type Plan = 'fail' | 'lose-answer' | 'commit-silent' | 'never-arrives' | 'commit-then-other' | 'lands-late';
+let designPlan: Plan[] = [];
+/** The same, for the template's own Save (tpl-1). */
+let sourcePlan: Plan[] = [];
+/** Reads of these templates get no answer. */
+let unreadable: Set<string>;
+let landLate: (() => void) | null = null;
 
 const flush = async () => { for (let i = 0; i < 25; i++) await act(async () => { await Promise.resolve(); }); };
 async function open() {
@@ -141,15 +164,24 @@ beforeEach(() => {
     rows.set(id, { id, name: b.name ?? '', description: b.description ?? null, bgColor: '#ffffff', idleResetMs: null, zones: b.zones ?? [], createdAt: at, rev: at, scenes: [] });
     return answer(rows.get(id)!);
   });
+  sourcePlan = [];
+  unreadable = new Set();
+  landLate = null;
   documentMutate.mockReset().mockImplementation(async (b: Body) => {
-    const plan = b.id === 'tpl-1' ? undefined : designPlan.shift();
+    const plan = b.id === 'tpl-1' ? sourcePlan.shift() : designPlan.shift();
+    if (landLate) { const late = landLate; landLate = null; late(); }
     if (plan === 'fail') throw unavailable();
+    if (plan === 'never-arrives') throw noAnswer();
+    if (plan === 'lands-late') { landLate = () => { write(String(b.id), b); }; throw noAnswer(); }
     const res = write(String(b.id), b);
     if (plan === 'lose-answer') throw unavailable(); // stored, but the answer never arrives
+    if (plan === 'commit-silent') throw noAnswer();
+    if (plan === 'commit-then-other') { otherTabSaves(String(b.id), 18); throw noAnswer(); }
     return res;
   });
   apiFetch.mockReset().mockImplementation(async (url: string, init?: { method?: string; body?: string }) => {
     const m = /^\/templates\/([^/]+)(\/scenes)?$/.exec(url);
+    if (m && !m[2] && (!init?.method || init.method === 'GET') && unreadable.has(m[1])) throw noAnswer();
     const r = m ? rows.get(m[1]) : undefined;
     if (m && !r) throw Object.assign(new Error('Not found'), { status: 404, code: 'TEMPLATE_NOT_FOUND' });
     if (m && m[2] && init?.method === 'POST') {
@@ -238,17 +270,20 @@ describe('ordinary retries keep working', () => {
 });
 
 describe('the lost answer: this operation\'s own write landed, its answer did not', () => {
-  it('the copy is field for field what it last sent: its own — no question, the next write on the revision found', async () => {
+  it('the copy is field for field what it last sent: its own — no question, no second write of the same design, the copy opens', async () => {
     await open();
     designPlan = ['lose-answer'];
     await saveAsCopy();
     const copy = onlyCopy();
     const landed = iso(copy.rev);
     expect(landed).not.toBe(iso(copy.createdAt));
+    const writes = copyWrites().length;
     await tryAgain();
     expect(appChoose).not.toHaveBeenCalled();
-    expect(copyWrites().at(-1)!.expectedUpdatedAt).toBe(landed);
+    expect(copyWrites()).toHaveLength(writes);
+    expect(iso(onlyCopy().rev)).toBe(landed); // no extra revision
     expect(rows.size).toBe(1);
+    expect(routerPush).toHaveBeenCalledWith(`/s1/templates/builder/${copy.id}`);
   });
 
   it('…but one field differs from what it sent: ask', async () => {
@@ -382,5 +417,193 @@ describe('a retry never deletes a changed copy', () => {
     await saveAsCopy();
     expect(deleteMutate).toHaveBeenCalledTimes(1);
     expect(rows.size).toBe(0);
+  });
+});
+
+// ── No answer at all: read back and judged, never resent blind ─────────────
+const unconfirmedBar = () => screen.queryByTestId('save-unconfirmed-bar');
+const conflictBar = () => screen.queryByTestId('save-conflict-bar');
+
+describe('a copy write that got no answer (the network lost it)', () => {
+  it('it committed: recognised as its own — no question, no second write, no extra revision, the copy opens', async () => {
+    await open();
+    designPlan = ['commit-silent'];
+    await saveAsCopy();
+    const copy = onlyCopy();
+    expect(copyWrites()).toHaveLength(1);
+    expect(copy.rev).toBeGreaterThan(copy.createdAt);
+    expect(appChoose).not.toHaveBeenCalled();
+    expect(unconfirmedBar()).toBeNull();
+    expect(screen.queryByTestId('toolbar-save-error')).toBeNull();
+    expect(routerPush).toHaveBeenCalledWith(`/s1/templates/builder/${copy.id}`);
+    expect(createMutate).toHaveBeenCalledTimes(1);
+    expect(deleteMutate).not.toHaveBeenCalled();
+  });
+
+  it('it never arrived: the copy is still as made, so it is written once more, on the revision its create was given', async () => {
+    await open();
+    designPlan = ['never-arrives'];
+    await saveAsCopy();
+    const copy = onlyCopy();
+    const w = copyWrites();
+    expect(w).toHaveLength(2);
+    expect(w[1].expectedUpdatedAt).toBe(iso(copy.createdAt));
+    expect(copy.rev).toBeGreaterThan(copy.createdAt);
+    expect(appChoose).not.toHaveBeenCalled();
+    expect(routerPush).toHaveBeenCalledWith(`/s1/templates/builder/${copy.id}`);
+  });
+
+  it('it committed and another tab saved over it before the read: their work is kept and the operator is asked', async () => {
+    await open();
+    designPlan = ['commit-then-other'];
+    appChoose.mockResolvedValue('cancel');
+    await saveAsCopy();
+    expect(appChoose).toHaveBeenCalledTimes(1);
+    expect(appChoose.mock.calls[0][0].title).toMatch(/changed somewhere else/i);
+    expect(copyWrites()).toHaveLength(1);
+    expect(onlyCopy().zones[0].x).toBe(18);
+    expect(routerPush).not.toHaveBeenCalled();
+  });
+
+  it('it lands late, after the read said it had not: the stale refusal of the second send is judged, not taken for another tab', async () => {
+    await open();
+    designPlan = ['lands-late'];
+    await saveAsCopy();
+    expect(appChoose).not.toHaveBeenCalled();
+    expect(onlyCopy().zones[0].x).toBe(10);
+    expect(routerPush).toHaveBeenCalledWith(`/s1/templates/builder/${onlyCopy().id}`);
+  });
+
+  it('the copy cannot be read back: "could not confirm" — never "changed somewhere else" — nothing sent again; checking again finishes it', async () => {
+    await open();
+    designPlan = ['commit-silent'];
+    unreadable.add('copy-1');
+    await saveAsCopy();
+    expect(appChoose).not.toHaveBeenCalled();
+    expect(unconfirmedBar()).not.toBeNull();
+    expect(unconfirmedBar()!.textContent).toMatch(/could not confirm/i);
+    expect(unconfirmedBar()!.textContent).toContain('“Lobby copy”');
+    expect(screen.queryByTestId('toolbar-save-error')).toBeNull();
+    expect(copyWrites()).toHaveLength(1);
+    expect(routerPush).not.toHaveBeenCalled();
+
+    // Still unreadable: still "could not confirm", still nothing sent.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /check again/i })); });
+    await flush();
+    expect(unconfirmedBar()).not.toBeNull();
+    expect(copyWrites()).toHaveLength(1);
+    expect(appChoose).not.toHaveBeenCalled();
+
+    unreadable.clear();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /check again/i })); });
+    await flush();
+    expect(appChoose).not.toHaveBeenCalled();
+    expect(copyWrites()).toHaveLength(1);
+    expect(routerPush).toHaveBeenCalledWith(`/s1/templates/builder/${onlyCopy().id}`);
+    expect(unconfirmedBar()).toBeNull();
+  });
+
+  it('"Open the copy" goes to the copy without writing anything', async () => {
+    await open();
+    designPlan = ['commit-silent'];
+    unreadable.add('copy-1');
+    await saveAsCopy();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /open the copy/i })); });
+    expect(routerPush).toHaveBeenCalledWith('/s1/templates/builder/copy-1');
+    expect(copyWrites()).toHaveLength(1);
+  });
+});
+
+describe('the template\'s own Save: the same lost answer', () => {
+  function withSource() {
+    const at = Date.parse('2026-12-14T00:00:00.000Z');
+    rows.set('tpl-1', { id: 'tpl-1', name: 'Lobby', description: '', bgColor: '#ffffff', idleResetMs: 60000, zones: [clockZone(10) as unknown as ZoneBody], createdAt: at, rev: at, scenes: [] });
+  }
+  async function moveAndSave(x: number) {
+    act(() => { useBuilderStore.getState().updateZone('clock', { x }, true); });
+    await act(async () => { fireEvent.keyDown(window, { key: 's', metaKey: true }); });
+    await flush();
+  }
+  const sourceWrites = () => documentMutate.mock.calls.map((c) => c[0] as Body).filter((b) => b.id === 'tpl-1');
+
+  it('it committed: no conflict bar, the template is clean, and the next Save goes on the revision found', async () => {
+    withSource();
+    await open();
+    sourcePlan = ['commit-silent'];
+    await moveAndSave(12);
+    const landed = iso(rows.get('tpl-1')!.rev);
+    expect(sourceWrites()).toHaveLength(1);
+    expect(conflictBar()).toBeNull();
+    expect(unconfirmedBar()).toBeNull();
+    expect(useBuilderStore.getState().isDirty).toBe(false);
+    expect(useBuilderStore.getState().serverUpdatedAt).toBe(landed);
+    await moveAndSave(14);
+    expect(sourceWrites()).toHaveLength(2);
+    expect(sourceWrites()[1].expectedUpdatedAt).toBe(landed);
+    expect(rows.get('tpl-1')!.zones[0].x).toBe(14);
+    expect(conflictBar()).toBeNull();
+  });
+
+  it('it never arrived: sent once more on the same revision', async () => {
+    withSource();
+    await open();
+    sourcePlan = ['never-arrives'];
+    await moveAndSave(12);
+    const w = sourceWrites();
+    expect(w).toHaveLength(2);
+    expect(w[1].expectedUpdatedAt).toBe(w[0].expectedUpdatedAt);
+    expect(rows.get('tpl-1')!.zones[0].x).toBe(12);
+    expect(conflictBar()).toBeNull();
+    expect(useBuilderStore.getState().isDirty).toBe(false);
+  });
+
+  it('it committed and another tab saved over it: the conflict bar, as for any newer save', async () => {
+    withSource();
+    await open();
+    sourcePlan = ['commit-then-other'];
+    await moveAndSave(12);
+    expect(conflictBar()).not.toBeNull();
+    expect(rows.get('tpl-1')!.zones[0].x).toBe(18);
+    expect(sourceWrites()).toHaveLength(1);
+  });
+
+  it('it cannot be read back: "could not confirm", nothing sent again; checking again finds it landed and sends nothing', async () => {
+    withSource();
+    await open();
+    sourcePlan = ['commit-silent'];
+    unreadable.add('tpl-1');
+    await moveAndSave(12);
+    expect(unconfirmedBar()).not.toBeNull();
+    expect(unconfirmedBar()!.textContent).toMatch(/could not confirm/i);
+    expect(conflictBar()).toBeNull();
+    expect(screen.queryByRole('button', { name: /open the copy/i })).toBeNull();
+    expect(sourceWrites()).toHaveLength(1);
+    unreadable.clear();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /check again/i })); });
+    await flush();
+    expect(sourceWrites()).toHaveLength(1);
+    expect(conflictBar()).toBeNull();
+    expect(unconfirmedBar()).toBeNull();
+    expect(useBuilderStore.getState().isDirty).toBe(false);
+    expect(useBuilderStore.getState().serverUpdatedAt).toBe(iso(rows.get('tpl-1')!.rev));
+  });
+
+  it('it cannot be read back and the operator saves again: the earlier save is judged first, never resent blind', async () => {
+    withSource();
+    await open();
+    sourcePlan = ['commit-silent'];
+    unreadable.add('tpl-1');
+    await moveAndSave(12);
+    const landed = iso(rows.get('tpl-1')!.rev);
+    expect(unconfirmedBar()).not.toBeNull();
+    unreadable.clear();
+    await moveAndSave(13);
+    const w = sourceWrites();
+    expect(w).toHaveLength(2);
+    // On the revision the first save landed at — not the old one (which the
+    // server would refuse, and the conflict bar would blame another tab).
+    expect(w[1].expectedUpdatedAt).toBe(landed);
+    expect(conflictBar()).toBeNull();
+    expect(rows.get('tpl-1')!.zones[0].x).toBe(13);
   });
 });
