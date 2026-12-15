@@ -56,7 +56,7 @@ function inject(file) {
   let afterScripts = clean.slice(firstScript);
   for (let prev = ''; prev !== afterScripts;) {
     prev = afterScripts;
-    afterScripts = afterScripts.replace(/<script\b[\s\S]*?<\/script\s*>/gi, '');
+    afterScripts = afterScripts.replace(/<script\b[\s\S]*?<\/script\b[^>]*>/gi, '');
   }
   afterScripts = afterScripts.replace(/<\/body\s*>[\s\S]*$/i, '').trim();
   if (afterScripts) throw new Error(`${path.relative(root, file)}: markup after the first body script — placement there would miss it`);
