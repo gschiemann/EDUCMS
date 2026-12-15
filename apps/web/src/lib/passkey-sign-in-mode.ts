@@ -3,10 +3,9 @@
  *
  * Owner, 2026-12-15: "I thought we fixed that so that if you had a passkey it
  * skipped password and just asked for passkey" and "It should be like every
- * other passkey site in the world." That SUPERSEDES his 2026-12-11
- * instruction ("you enter email / password and then passkey"), which had
- * turned the autofill and the passkey button off. Sign-in now offers a
- * passkey the three usual ways at once:
+ * other passkey site in the world." That SUPERSEDES the owner's 2026-12-11
+ * instruction ("you enter email / password and then passkey"). Sign-in can
+ * offer a passkey three ways:
  *
  *   1. the email field's passkey AUTOFILL (conditional mediation);
  *   2. a visible "Sign in with a passkey" BUTTON on the email step;
@@ -14,6 +13,10 @@
  *      can do passkeys and either this device remembers a passkey for the
  *      address or the server says the account has one — and its prompt opens
  *      by itself where the browser allows it.
+ *
+ * Since later on 2026-12-15 only the third is on (the owner chose the
+ * recommendation "email, then passkey"): 1 and 2 were on for some hours that
+ * day and are off again (`PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS`).
  *
  * Each switch is a lead's subtractive kill switch: turning it off leaves the
  * sign-in as it was before that way existed. None of them touches the
@@ -62,7 +65,7 @@
  * refusal or a refused verify. `false`: the step waits for the tap, as on
  * 2026-12-11.
  *
- * ── PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS (on) — autofill and the button ───
+ * ── PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS (off) — autofill and the button ──
  *  • the email field's passkey autofill (conditional mediation, and the
  *    `webauthn` autocomplete token that asks the browser for it). The
  *    waiting request is ended before any other passkey prompt starts — one
@@ -70,11 +73,14 @@
  *  • the "Sign in with a passkey" button on the email step and on the
  *    password step.
  * Both are the same discoverable request for every visitor (no email is
- * sent). Off since 2026-12-11, on again 2026-12-15. `false` takes them away
- * and leaves the passkey step. This was `PASSWORDLESS_PASSKEY_SIGN_IN`.
+ * sent). Off since 2026-12-11, on for some hours on 2026-12-15, off again the
+ * same day by the owner's choice: sign-in is the email, then the passkey step
+ * (or the password where the account has no passkey). `false` takes them away
+ * and leaves the passkey step; `true` brings both back, and the tests of both
+ * modes stay. This was `PASSWORDLESS_PASSKEY_SIGN_IN`.
  */
 export const PASSKEY_FIRST_ON_KNOWN_DEVICE = true;
 
 export const PASSKEY_STEP_OPENS_ITSELF = true;
 
-export const PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS = true;
+export const PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS = false;
