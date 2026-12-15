@@ -53,7 +53,7 @@ const REPLAYS: Record<string, Action[]> = {
   // storage full; an edit, and the autosave fires.
   'defect 6': [edit(), { t: 'historyRestore', r: 0.5, answers: ['alternate'] }, close(0.99), { t: 'storage', mode: { kind: 'quota' } }, edit(), wait()],
 
-  // Found by the hunt (handoff, N1–N6), each in an operator's steps.
+  // Found by the hunt (handoffs 2026-12-14 and 2026-12-15, N1–N8), each in an operator's steps.
   // Earlier sessions left two drafts; the operator edits, then restores an
   // offer over that newer work ("Replace what you are working on?" → Restore).
   'N1 restore an offer over newer work': [{ t: 'earlierDrafts', n: 2 }, edit(), { t: 'offerRestore', r: 0.1, answers: ['confirm'] }],
@@ -73,6 +73,16 @@ const REPLAYS: Record<string, Action[]> = {
   // Restore a version; edit; undo back to it; Save.
   'N7 restore, edit, undo, Save': [{ t: 'historyRestore', r: 0.5, answers: [] }, edit(), { t: 'undo' }, { t: 'saveButton' }],
   'N6 seven unanswered drafts': [edit(), { t: 'earlierDrafts', n: 5 }, { t: 'earlierDrafts', n: 1 }],
+  // Unsaved edits; the browser has room for one more copy of the design, not
+  // two; the restore is answered 503 after "Restore and keep a copy" kept the
+  // work; the operator edits on. The kept copy must be offered.
+  // Found by a 400-seed probe on the fixed editor (2026-12-15), not fixed here.
+  // The browser refuses the autosave; it accepts writes again; the tab closes.
+  'N5b a failed autosave, then the tab closes': [edit(), { t: 'storage', mode: { kind: 'quota' } }, wait(), { t: 'storage', mode: { kind: 'ok' } }, close()],
+  // A Save whose answer is lost; "Try again" is refused as a conflict with that
+  // very save; "Overwrite" sends the same design again.
+  'C-rev Overwrite after a lost answer': [edit(), { t: 'netFault', kind: 'lost', target: 'document' }, { t: 'saveButton' }, { t: 'retry', answers: [] }, { t: 'conflictOverwrite' }],
+  'N8 a kept copy whose restore did not complete': [edit(), { t: 'storage', mode: { kind: 'total', bytes: 2_000 } }, { t: 'netFault', kind: '503', target: 'restore' }, { t: 'historyRestore', r: 0.5, answers: ['alternate'] }, edit(0.5)],
 };
 
 /** Sequences that keep work safe today; the named line's removal breaks each. */

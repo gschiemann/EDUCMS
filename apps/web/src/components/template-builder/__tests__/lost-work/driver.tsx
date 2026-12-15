@@ -26,6 +26,7 @@ import TemplateBuilderV2Page from '@/app/[schoolId]/templates/builder/[id]/page'
 import { AppDialogHost } from '@/components/ui/app-dialog';
 import { useBuilderStore } from '../../useBuilderStore';
 import { writeSessionDraft, clearSessionDraft, DRAFT_MAX_AGE_MS } from '../../draft-sessions';
+import { overlayLocksDesignEditing } from '../../builder-shortcuts';
 import { PretendServer, ApiError, designKey, versionKey, stableJson, type Design, type Rules, type WriteRecord, type ZoneRow } from './pretend-server';
 import { PretendStorage, installPretendStorage, type StorageMode } from './pretend-storage';
 
@@ -990,6 +991,12 @@ interface Before {
   now: number;
   editorRevAtServer: boolean;
   dialogOrBar: boolean;
+  /**
+   * An overlay owns the keyboard (History open, a menu, a dialog): the
+   * product's rule is that Ctrl+S then does nothing (`builder-shortcuts.ts`,
+   * `overlayLocksDesignEditing`). The toolbar's Save button still works.
+   */
+  keysLocked: boolean;
   storageOk: boolean;
 }
 
@@ -1005,6 +1012,7 @@ function snapshotWorld(world: World): Before {
     now: Date.now(),
     editorRevAtServer: !!c.templateId && world.server.currentRev(c.templateId) === c.rev,
     dialogOrBar: !!appDialog(),
+    keysLocked: overlayLocksDesignEditing({ target: document.body }),
     storageOk: world.storage.mode.kind === 'ok',
   };
 }
@@ -1070,6 +1078,10 @@ function check(world: World, before: Before, writes: WriteRecord[], action: Acti
     if (now2 && now2.fp === d.fp) continue;
     if (world.handledKeys.has(d.key)) continue;
     if (agedOut(d, now)) continue;
+    // Editor invariant 8 (`apps/web/CLAUDE.md`): a draft the operator was shown
+    // with its buttons and saved past may also leave by the per-design count
+    // (`pruneDrafts`). Unanswered work never does (N6).
+    if (!now2 && d.kind !== 'replaced' && d.passedOverAt && world.passedBySave.has(d.key) && world.storage.removedBy.get(d.key) === 'pruneDrafts') continue;
     const ownAutosave = d.kind === 'autosave' && d.sessionId === before.ownSession;
     const tab2Own = d.kind === 'autosave' && d.sessionId.startsWith('tab2-');
     if (ownAutosave || tab2Own) {
@@ -1086,6 +1098,12 @@ function check(world: World, before: Before, writes: WriteRecord[], action: Acti
         draftsAfter.some((x) => x.templateId === d.templateId && x.fp === before.canvas.fp && eligibleDraft(x, now)))) continue;
       if (after.templateId === d.templateId && after.fp === d.fp) continue;
       if (draftsAfter.some((x) => x.fp === d.fp && x.templateId === d.templateId && eligibleDraft(x, now))) continue;
+      // An Undo or Redo that lands on the saved copy leaves nothing unsaved:
+      // the mirror goes (editor invariant 9). Before that rule the same draft
+      // was rewritten with the saved copy three seconds later — the same
+      // content left the device either way; what it held is in Redo.
+      if (ownAutosave && (action.t === 'undo' || action.t === 'redo') && after.templateId === d.templateId && !after.dirty &&
+        heldOnServer(world, d.templateId, after.fp, after.body)) continue;
     }
     out.push({
       check: 'B',
@@ -1159,7 +1177,15 @@ function check(world: World, before: Before, writes: WriteRecord[], action: Acti
         out.push({ check: 'E', message: `the editor says nothing is unsaved on ${after.templateId}, but the canvas is not the server's design at the revision it holds (${after.rev})`, tags: [`action:${action.t}`] });
       }
     }
-    const plainSave = (action.t === 'saveButton' || action.t === 'ctrlS') && before.canvas.dirty && before.editorRevAtServer && !world.faultFired && !before.dialogOrBar && before.canvas.templateId === after.templateId;
+    // Ctrl+S while an overlay owns the keyboard is not a save: it must send
+    // nothing and leave the work exactly as unsaved as it was.
+    if (action.t === 'ctrlS' && before.keysLocked && before.canvas.templateId === after.templateId) {
+      const sent = writes.filter((w) => w.actor === 'editor');
+      if (sent.length || after.fp !== before.canvas.fp || after.dirty !== before.canvas.dirty) {
+        out.push({ check: 'E', message: `Ctrl+S behind an open overlay was not inert (${sent.length} write(s), ${after.dirty ? 'unsaved' : 'clean'})`, tags: ['locked-ctrl-s-acted', `action:${action.t}`] });
+      }
+    }
+    const plainSave = (action.t === 'saveButton' || (action.t === 'ctrlS' && !before.keysLocked)) && before.canvas.dirty && before.editorRevAtServer && !world.faultFired && !before.dialogOrBar && before.canvas.templateId === after.templateId;
     if (plainSave) {
       const mine = writes.filter((w) => w.actor === 'editor' && w.op === 'save');
       const last = mine[mine.length - 1];

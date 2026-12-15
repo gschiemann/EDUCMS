@@ -22,7 +22,10 @@
  *              version (zones compared as a set, the lock counts) — but the
  *              save itself still writes the design and advances the revision;
  *              a restore writes its safety copy in the same step, sparing the
- *              version being restored.
+ *              version being restored. Nor is a version written (by a save or
+ *              a restore's safety copy) when the design equals the version the
+ *              live design was restored from — the listed version equal to the
+ *              live design before the write (`stateHeldByHistory`).
  */
 
 export type Rules = 'today' | 'agreed';
@@ -260,6 +263,18 @@ export class PretendServer {
     return new Date(Math.max(this.now(), newest ? Date.parse(newest) + 1 : 0)).toISOString();
   }
 
+  /**
+   * `version-snapshot.ts` `stateHeldByHistory`: the state equals the newest
+   * version, or the version the live design was restored from (the first
+   * listed version equal to `liveBefore`).
+   */
+  private heldByHistory(r: Row, state: Design, liveBefore: Design): boolean {
+    const key = versionKey(state);
+    if (r.versions[0] && versionKey(r.versions[0].design) === key) return true;
+    const from = r.versions.find((v) => versionKey(v.design) === versionKey(liveBefore));
+    return !!from && versionKey(from.design) === key;
+  }
+
   /** `saveDocument` (PUT /templates/:id/document): guard, write, one version. */
   saveDocument(actor: string, id: string, input: Record<string, unknown>): Record<string, unknown> {
     const body = input as Partial<Design> & { expectedUpdatedAt?: string | null; keepVersionId?: unknown; zones?: ZoneRow[] };
@@ -277,15 +292,17 @@ export class PretendServer {
       zones: Array.isArray(body.zones) ? body.zones : r.design.zones,
     };
     const sameAsLive = designKey(design) === designKey(r.design);
+    const liveBefore = clone(r.design);
     const prevRev = r.updatedAt;
     // `commitDesign`: the design is written and the revision advances on every
     // accepted save, identical or not (under both rule sets).
     r.design = { ...design, zones: this.stampZones(design.zones) };
     r.updatedAt = this.nextRev(prevRev);
     r.history.set(r.updatedAt, clone(r.design));
-    // `writeVersionRow` (agreed): nothing when the design equals the newest version.
-    const sameAsNewest = !!r.versions[0] && versionKey(r.versions[0].design) === versionKey(r.design);
-    if (!(this.rules === 'agreed' && sameAsNewest)) this.snapshot(r, r.design, typeof body.keepVersionId === 'string' ? body.keepVersionId : undefined);
+    // `writeVersionRow` (agreed): nothing when the design equals the newest
+    // version, or the version the live design was restored from.
+    const held = this.heldByHistory(r, r.design, liveBefore);
+    if (!(this.rules === 'agreed' && held)) this.snapshot(r, r.design, typeof body.keepVersionId === 'string' ? body.keepVersionId : undefined);
     this.log({ actor, op: 'save', templateId: id, prevRev, newRev: r.updatedAt, expectedUpdatedAt: body.expectedUpdatedAt ?? null, design: clone(r.design), sameAsLive, versionsBefore, versionsAfter: r.versions.map((v) => v.id) });
     return this.get(id);
   }
@@ -307,7 +324,7 @@ export class PretendServer {
     // version. Agreed: compared as a set, written in the restore's own step,
     // sparing the version being restored (`writeVersionRow(…, versionId)`).
     const drifted = this.rules === 'agreed'
-      ? !r.versions[0] || versionKey(r.versions[0].design) !== versionKey(r.design)
+      ? !this.heldByHistory(r, r.design, r.design)
       : !r.versions[0] || designKey(r.versions[0].design) !== designKey(r.design);
     if (drifted) this.snapshot(r, r.design, this.rules === 'agreed' ? versionId : undefined);
     const prevRev = r.updatedAt;

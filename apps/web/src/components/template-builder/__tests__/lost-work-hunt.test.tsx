@@ -36,7 +36,8 @@ import { SERVER_RULES, knownForSeed, KNOWN_DEFECTS } from './lost-work/known-def
 
 /** The seeds CI plays. Fixed: changing it is a reviewed change. */
 const DEFAULT_SEEDS: number[] = [
-  // Seeds that find what is still listed in known-defects.ts (it names which).
+  // Seeds that found N2 (2, 3), C-rev (22, 25), N5 (18, 251) and N6 (69, 78)
+  // before those were fixed; they keep every promise now.
   2, 3, 22, 25, 18, 251, 69, 78,
   // Seeds that keep every promise on the fixed editor.
   6, 9, 10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 23, 24, 27, 28, 29, 30, 32, 33, 35, 36, 37, 38,

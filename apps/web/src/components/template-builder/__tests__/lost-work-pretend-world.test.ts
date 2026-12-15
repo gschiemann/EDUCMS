@@ -185,17 +185,40 @@ describe('pretend server — rules "agreed" (what the fixes are building)', () =
     expect(s.versions('t1').map((v) => v.id)).toEqual(vs);
   });
 
-  it('a restore writes its safety copy sparing the version it restores', () => {
+  // 2026-12-15 — `stateHeldByHistory`: the version the live design was
+  // restored from holds it, so neither a restore's safety copy nor a save of
+  // that same design spends a place. (The safety copy sparing the version
+  // being restored needs a live design no version holds — a write that writes
+  // no version, which the pretend world does not have; it is proven on a real
+  // database: version-history-keeps-asked-for.postgres.spec.ts.)
+  it('a restore over a design restored from a version writes no safety copy and removes nothing', () => {
     const s = fresh('agreed');
     for (let i = 0; i < 5; i++) { tick(); s.saveDocument('me', 't1', body(`s${i}`, s.currentRev('t1'))); }
-    tick(); s.restore('me', 't1', s.versions('t1')[2].id, s.currentRev('t1')); // live now differs from the newest version
+    tick(); s.restore('me', 't1', s.versions('t1')[2].id, s.currentRev('t1')); // live = version 3, not the newest
     const before = s.versions('t1').map((v) => v.id);
-    const oldest = before[4];
-    tick(); s.restore('me', 't1', oldest, s.currentRev('t1'));
-    const after = s.versions('t1').map((v) => v.id);
-    expect(after).toContain(oldest);
-    expect(after).not.toContain(before[3]);
-    expect(after).toHaveLength(5);
+    tick(); s.restore('me', 't1', before[4], s.currentRev('t1'));
+    expect(s.versions('t1').map((v) => v.id)).toEqual(before);
+  });
+
+  it('restore version 3, then save that same design back: no second copy, nothing pushed out', () => {
+    const s = fresh('agreed');
+    for (let i = 0; i < 5; i++) { tick(); s.saveDocument('me', 't1', body(`s${i}`, s.currentRev('t1'))); }
+    const before = s.versions('t1').map((v) => v.id);
+    tick(); s.restore('me', 't1', before[2], s.currentRev('t1')); // live = s2
+    tick(); s.saveDocument('me', 't1', body('s2', s.currentRev('t1')));
+    expect(s.versions('t1').map((v) => v.id)).toEqual(before);
+    // A real change after the restore is a real version.
+    tick(); s.saveDocument('me', 't1', body('s2b', s.currentRev('t1')));
+    expect(s.versions('t1').map((v) => v.id)).not.toEqual(before);
+  });
+
+  it('a save equal to an older version the live design was not restored from is a real save (A, B, A)', () => {
+    const s = fresh('agreed');
+    tick(); s.saveDocument('me', 't1', body('a', s.currentRev('t1')));
+    tick(); s.saveDocument('me', 't1', body('b', s.currentRev('t1')));
+    const n = s.versions('t1').map((v) => v.id);
+    tick(); s.saveDocument('me', 't1', body('a', s.currentRev('t1')));
+    expect(s.versions('t1').map((v) => v.id)).not.toEqual(n);
   });
 });
 
