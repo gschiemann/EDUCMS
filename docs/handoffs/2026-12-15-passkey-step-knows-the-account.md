@@ -157,7 +157,10 @@ All of these changed with the owner's instruction, not because of a regression.
   - It makes exactly one attempt by itself.
   - The tap opens the prompt within the tap, with no request in front of it.
   - The password signs in.
-- In the owner's case, "Keep me signed in" starts unticked. No note names the account on this browser, so its remembered choice is unknown before the ceremony. The verify sends `rememberMe: false`, and the test says so.
+- In the owner's case, "Keep me signed in" starts unticked: no note names the account on this browser, so its remembered choice is unknown before the ceremony.
+  - As built, the step then sent that untouched `false`. A person who keeps sessions on that browser got a short one, and the finished sign-in recorded "not kept", so every later passkey sign-in there was short too. Found in the Lead's review.
+  - Fixed (`passkeyStepKeepChoice` in `page.tsx`): on a step the server alone chose, an untouched, unticked box sends nothing, and the assertion's user handle finds the account's own choice on this browser, as the email field's autofill does. A ticked box, a box touched on the step, or a step chosen by this device's note sends what the box says.
+  - Tests in `passkey-account-step.test.tsx`: the owner's case (failed before the fix), another account on the same browser, and a box unticked on the step.
 
 **Jest**
 - `passkey-first-step.test.tsx`: the old "an extra account-ish field changes nothing" became "only an exact `passkey: true` counts". It also gained two kill-switch tests.

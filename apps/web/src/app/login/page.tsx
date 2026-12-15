@@ -390,6 +390,8 @@ function LoginContent() {
   const passkeyStepEpochRef = useRef(0);
   /** The account's user handle this device stored with the address (the passkey step), if any. */
   const knownPasskeyHandleRef = useRef<string | null>(null);
+  /** The person ticked or unticked "Keep me signed in" on THIS passkey step. */
+  const keepTouchedOnStepRef = useRef(false);
   /** The account a finished sign-in belongs to — the server's answer, not the address typed. */
   const signedInAccountRef = useRef<{ email: string; id: string | null } | null>(null);
   /**
@@ -1884,6 +1886,22 @@ function LoginContent() {
   //    "signed in as someone else" choice is on screen, and never once a
   //    sign-in on this page has already finished (the email field's autofill
   //    can finish one while the person is still typing).
+  /**
+   * The "Keep me signed in" the passkey STEP sends with its verify.
+   *  • This device's note named the account: the box started as that account
+   *    last chose on this browser, so it is sent as shown.
+   *  • The server alone chose the step: the account is not known until the
+   *    passkey answers. A ticked box is sent as ticked; an unticked box the
+   *    person has not touched sends nothing, and the assertion's own user
+   *    handle finds the choice that account last made on this browser
+   *    (`keepSignedInForPasskey`), exactly as the email field's autofill does.
+   *    Sending that untouched `false` signed a person who keeps sessions in
+   *    for a short one AND overwrote their choice, so every later passkey
+   *    sign-in on that browser was short too.
+   *  • The person ticked or unticked it on this step: sent as they left it.
+   */
+  const passkeyStepKeepChoice = (): boolean | undefined =>
+    rememberMe || knownPasskeyHandleRef.current || keepTouchedOnStepRef.current ? rememberMe : undefined;
   const openedItselfForEpochRef = useRef<number | null>(null);
   const passkeyStepOpensNow =
     PASSKEY_STEP_OPENS_ITSELF && onPasskeyStep && passkeyCapable && eulaOnDevice && !passkeyThrottled && !otherAccount;
@@ -1892,7 +1910,7 @@ function LoginContent() {
     const epoch = passkeyStepEpochRef.current;
     if (openedItselfForEpochRef.current === epoch) return;
     openedItselfForEpochRef.current = epoch;
-    void handlePasswordlessPasskey(rememberMe, true, true);
+    void handlePasswordlessPasskey(passkeyStepKeepChoice(), true, true);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [passkeyStepOpensNow]);
 
@@ -2297,6 +2315,7 @@ function LoginContent() {
     ]);
     // The handle that binds this address to its passkey on this device.
     knownPasskeyHandleRef.current = record.userHandle;
+    keepTouchedOnStepRef.current = false;
     // The passkey step shows "Keep me signed in": it starts as this account
     // last chose on this browser — visible, never silent.
     if (record.remembered && !options?.sso && record.userHandle) {
@@ -3566,7 +3585,7 @@ function LoginContent() {
                exactly like Sign in. */
             <form
               key="step-passkey"
-              onSubmit={(e) => { e.preventDefault(); void handlePasswordlessPasskey(rememberMe, true); }}
+              onSubmit={(e) => { e.preventDefault(); void handlePasswordlessPasskey(passkeyStepKeepChoice(), true); }}
               className="space-y-4"
               data-testid="sign-in-step-passkey"
             >
@@ -3608,12 +3627,14 @@ function LoginContent() {
 
                   {/* Shown, not silently decided: it starts as this account
                       last chose on this browser, and the verify sends what
-                      it says. */}
+                      it says — except an untouched, unticked box on a step
+                      the server alone chose, which leaves the choice to the
+                      account's own (`passkeyStepKeepChoice`). */}
                   <label className="flex items-center gap-2 cursor-pointer select-none">
                     <input
                       type="checkbox"
                       checked={rememberMe}
-                      onChange={e => setRememberMe(e.target.checked)}
+                      onChange={e => { keepTouchedOnStepRef.current = true; setRememberMe(e.target.checked); }}
                       className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
                     />
                     <span className="text-xs font-medium text-slate-600">{t('keepSignedIn')}</span>

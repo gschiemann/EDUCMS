@@ -64,6 +64,7 @@ import LoginPage from '../page';
 import { useUIStore } from '@/store/ui-store';
 import { API_URL } from '@/lib/api-url';
 import { passkeyRememberedOnDevice, rememberPasskeyOnDevice } from '@/lib/passkey-on-device';
+import { KEEP_SIGNED_IN_KEY, passkeyUserHandleFor } from '@/lib/keep-signed-in';
 
 type Reply = { ok?: boolean; status?: number; body?: unknown };
 type Call = { url: string; body: Record<string, unknown> | undefined };
@@ -331,6 +332,52 @@ describe('3 — the passkey prompt opens by itself on arrival', () => {
     expect(modalCalls()).toHaveLength(2);
     expect(calls.length).toBe(before);
     await waitFor(() => { expect(useUIStore.getState().token).toBe('tok-passkey'); });
+  });
+
+  // The owner's own case: a browser with no passkey note where this account
+  // signs in with "Keep me signed in" ticked. Before the fix the step sent its
+  // untouched, unticked box — a short session — and the finished sign-in
+  // recorded "not kept", so every later passkey sign-in there was short too.
+  it('the server alone chose the step: an account that keeps sessions on this browser stays signed in, and its choice is kept', async () => {
+    const handle = await passkeyUserHandleFor(USER.id);
+    localStorage.setItem(KEEP_SIGNED_IN_KEY, JSON.stringify([handle]));
+    startAuthentication.mockResolvedValue({ ...ASSERTION, response: { userHandle: handle } });
+    const calls = mockFetchByPath(ROUTES());
+    await continueWith();
+    await waitFor(() => { expect(useUIStore.getState().token).toBe('tok-passkey'); });
+    expect(callsTo(calls, '/auth/passkeys/login/verify')[0].body).toMatchObject({ rememberMe: true });
+    await waitFor(() => { expect(JSON.parse(localStorage.getItem(KEEP_SIGNED_IN_KEY) ?? '[]')).toContain(handle); });
+  });
+
+  it('the server alone chose the step: another account on the same browser is not kept signed in by someone else\'s choice', async () => {
+    const someoneElse = await passkeyUserHandleFor('someone-else');
+    localStorage.setItem(KEEP_SIGNED_IN_KEY, JSON.stringify([someoneElse]));
+    const handle = await passkeyUserHandleFor(USER.id);
+    startAuthentication.mockResolvedValue({ ...ASSERTION, response: { userHandle: handle } });
+    const calls = mockFetchByPath(ROUTES());
+    await continueWith();
+    await waitFor(() => { expect(useUIStore.getState().token).toBe('tok-passkey'); });
+    expect(callsTo(calls, '/auth/passkeys/login/verify')[0].body).toMatchObject({ rememberMe: false });
+  });
+
+  it('a box the person ticks or unticks on the step is sent as they left it', async () => {
+    const handle = await passkeyUserHandleFor(USER.id);
+    localStorage.setItem(KEEP_SIGNED_IN_KEY, JSON.stringify([handle]));
+    startAuthentication
+      .mockImplementationOnce(() => Promise.reject(domError('NotAllowedError')))
+      .mockResolvedValueOnce({ ...ASSERTION, response: { userHandle: handle } });
+    const calls = mockFetchByPath(ROUTES());
+    await continueWith();
+    await screen.findByTestId('sign-in-step-passkey');
+    await waitFor(() => { expect(modalCalls()).toHaveLength(1); });
+    const keep = screen.getByRole('checkbox', { name: /keep me signed in/i });
+    expect(keep).not.toBeChecked();
+    fireEvent.click(keep);
+    fireEvent.click(keep);
+    expect(keep).not.toBeChecked();
+    await tap('Use your passkey');
+    await waitFor(() => { expect(useUIStore.getState().token).toBe('tok-passkey'); });
+    expect(callsTo(calls, '/auth/passkeys/login/verify')[0].body).toMatchObject({ rememberMe: false });
   });
 
   it('never before this browser has accepted the agreement: the tick and the tap come first', async () => {
