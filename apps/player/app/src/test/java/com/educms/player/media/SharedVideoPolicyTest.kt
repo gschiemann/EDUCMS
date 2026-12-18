@@ -46,6 +46,28 @@ class SharedVideoPolicyTest {
             assertFalse(url,SharedVideoSourcePolicy.allowed(url))
         }
     }
+    @Test fun ourOwnStorageNameIsTheOnlyOtherMediaHost() {
+        assertEquals(setOf("bhdaxzfalaycfopvcopm.supabase.co","storage.venue-os.app"),SharedVideoSourcePolicy.MEDIA_HOSTS)
+        val origin="https://storage.venue-os.app"
+        assertTrue(SharedVideoSourcePolicy.allowed("$origin/storage/v1/object/public/assets/tenant/file.mp4"))
+        assertTrue(SharedVideoSourcePolicy.allowed("$origin/storage/v1/object/sign/assets/tenant/file.mp4?token=abc"))
+        assertTrue(SharedVideoSourcePolicy.allowed("$origin:443/storage/v1/object/public/assets/tenant/file.mp4"))
+        for (url in listOf("http://storage.venue-os.app/storage/v1/object/public/assets/x",
+            "$origin.evil.com/storage/v1/object/public/assets/x", "$origin:8443/storage/v1/object/public/assets/x",
+            "$origin/storage/v1/object/public/assets/../x", "$origin/storage/v1/object/public/assets/%2e%2e/x",
+            "$origin/storage/v1/object/public/other/x", "https://user:pass@storage.venue-os.app/storage/v1/object/public/assets/x",
+            "$origin/storage/v1/object/public/assets/x#frag",
+            // Exact names only: the apex, a sibling, a deeper name and a look-alike are all refused.
+            "https://venue-os.app/storage/v1/object/public/assets/x",
+            "https://api.venue-os.app/storage/v1/object/public/assets/x",
+            "https://evil.storage.venue-os.app/storage/v1/object/public/assets/x",
+            "https://xstorage.venue-os.app/storage/v1/object/public/assets/x",
+            "https://storage.venue-os.app.evil.com/storage/v1/object/public/assets/x",
+            "https://storage.venue-os.app@evil.com/storage/v1/object/public/assets/x",
+            "https://other.supabase.co/storage/v1/object/public/assets/x")) {
+            assertFalse(url,SharedVideoSourcePolicy.allowed(url))
+        }
+    }
     @org.junit.Test fun eosRenderNotificationsCannotProveAdvancingPictures() {
         org.junit.Assert.assertFalse(SharedVideoCodecPolicy.validRenderStamp(1,Long.MAX_VALUE))
         org.junit.Assert.assertFalse(SharedVideoCodecPolicy.validRenderStamp(1,-1))
