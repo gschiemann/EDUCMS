@@ -46,9 +46,20 @@ describe('dormant — old news, never red', () => {
     expect(dormantReason(test1, NOW)).toBe('not-seen-30-days');
     expect(classifyOfflineScreen(test1, facts(), NOW)).toEqual({ bucket: 'dormant', reason: 'not-seen-30-days' });
   });
-  it('any screen silent for more than 30 days', () => {
-    expect(dormantReason({ ...android, lastPingAt: new Date(NOW - 31 * DAY) }, NOW)).toBe('not-seen-30-days');
-    expect(dormantReason({ ...android, lastPingAt: new Date(NOW - 29 * DAY) }, NOW)).toBeNull();
+  it('a screen that never ran the player app, silent for more than 30 days', () => {
+    const browser = { hardwareModel: null, osInfo: 'Windows', playerVersion: null };
+    expect(dormantReason({ ...browser, lastPingAt: new Date(NOW - 31 * DAY) }, NOW)).toBe('not-seen-30-days');
+    expect(dormantReason({ ...browser, lastPingAt: new Date(NOW - 29 * DAY) }, NOW)).toBeNull();
+  });
+  it('a media player running the player app stays DOWN however long it is silent (owner-reported: silent 35 days, card said none down)', () => {
+    const player = { hardwareModel: 'generic-android', osInfo: 'Android', playerVersion: '1.1.66-field.1' };
+    for (const days of [29, 31, 35, 365]) {
+      expect(dormantReason({ ...player, lastPingAt: new Date(NOW - days * DAY) }, NOW)).toBeNull();
+      expect(classifyOfflineScreen({ ...player, lastPingAt: new Date(NOW - days * DAY) }, null, NOW)).toEqual({ bucket: 'down' });
+    }
+    // Off on purpose still wins over down.
+    const f = facts({ lastPingAt: new Date(NOW - 35 * DAY), lastPowerCommand: { state: 'off', at: new Date(NOW - 36 * DAY) } });
+    expect(classifyOfflineScreen({ ...player, lastPingAt: new Date(NOW - 35 * DAY) }, f, NOW)).toEqual({ bucket: 'resting', reason: 'remote-power-off' });
   });
   it('a screen that never connected', () => {
     expect(dormantReason({ ...android, lastPingAt: null }, NOW)).toBe('never-connected');

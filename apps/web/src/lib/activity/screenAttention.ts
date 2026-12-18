@@ -7,7 +7,8 @@
  * intended-downtime facts the alert emails use: on/off schedule, remote
  * power-off, standby, update window, restarting). Until it answers — or if it
  * cannot — the screen row alone still decides the one thing it can: a screen
- * silent 30+ days, never connected, or a phone-browser test screen is quiet.
+ * that never ran the player app silent 30+ days, never connected, or a
+ * phone-browser test screen is quiet. A player-app screen is never quiet.
  * Everything else offline is DOWN: a missing verdict never hides an outage.
  */
 
@@ -61,7 +62,8 @@ export function dormantFromRow(s: ScreenRowLike, nowMs: number): string | null {
   const last = s.lastPingAt ? Date.parse(s.lastPingAt) : NaN;
   if (!Number.isFinite(last)) return 'never-connected';
   const silent = nowMs - last;
-  if (silent > DORMANT_MS) return 'not-seen-30-days';
+  // Same rule as the API: a screen running the player app stays down however long it is silent.
+  if (silent > DORMANT_MS && !s.playerVersion) return 'not-seen-30-days';
   if (isBrowserTestScreen(s) && silent > TEST_SCREEN_DORMANT_MS) return 'test-screen';
   return null;
 }

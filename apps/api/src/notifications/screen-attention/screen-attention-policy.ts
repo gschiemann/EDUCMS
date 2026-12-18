@@ -18,9 +18,15 @@
  *             schedule that says off (plus the 30-minute grace after it says
  *             on), a remote power-off, the panel's standby, the update window,
  *             a reboot / update in the last 30 minutes.
- *   dormant — old news: not seen in 30+ days, never connected at all, or a
- *             test screen (a phone, tablet or Mac browser that never ran the
- *             player app) silent for a day. A collapsed line, never red.
+ *   dormant — old news: never connected at all, a test screen (a phone,
+ *             tablet or Mac browser that never ran the player app) silent for
+ *             a day, or a screen that never ran the player app silent 30+
+ *             days. A collapsed line, never red.
+ *
+ * A screen that runs the player app is a real installation and stays DOWN
+ * however long it is silent (2026-12-18, owner-reported: a media player dark
+ * for 35 days slid into "dormant" on day 30 and the card said no screens were
+ * down). It leaves the red card when it answers again or is removed.
  *
  * The one deliberate difference from the email policy: that policy asks
  * "was it meant to be off when THIS problem started?" (it judges new
@@ -37,7 +43,7 @@ const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
 
 export const ATTENTION_RULES = {
-  /** Silent longer than this = "not seen in 30+ days" (dormant, never red). */
+  /** A screen that never ran the player app, silent longer than this, is dormant. A player-app screen never is. */
   DORMANT_MS: 30 * DAY,
   /** A phone / tablet / Mac browser test screen silent this long is dormant. */
   TEST_SCREEN_DORMANT_MS: DAY,
@@ -88,7 +94,7 @@ export function isBrowserTestScreen(s: DormantFacts): boolean {
 export function dormantReason(s: DormantFacts, nowMs: number): DormantReason | null {
   if (!s.lastPingAt) return 'never-connected';
   const silentMs = nowMs - s.lastPingAt.getTime();
-  if (silentMs > ATTENTION_RULES.DORMANT_MS) return 'not-seen-30-days';
+  if (silentMs > ATTENTION_RULES.DORMANT_MS && !s.playerVersion) return 'not-seen-30-days';
   if (isBrowserTestScreen(s) && silentMs > ATTENTION_RULES.TEST_SCREEN_DORMANT_MS) return 'test-screen';
   return null;
 }
