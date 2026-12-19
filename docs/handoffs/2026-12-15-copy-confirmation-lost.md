@@ -118,9 +118,9 @@ All browser runs used a production build (`NEXT_PUBLIC_API_URL=http://api.invali
 | Save, the older two-request path (`useUpdateTemplate` + `useUpdateTemplateZones`) | **covered** by `writeGuarded` and the hook test. Residual: if the settings half lands and the zones half does not, Check again can judge it "changed". This only happens against an API without the document route (deploy skew) |
 | Save as copy, the document write and the older two-request path | **covered** |
 | Save as copy, the create (`POST /templates`) | **not affected**: it carries `idempotencyKey`, so a resend returns the same copy, which `afterCreate` judges |
-| Version restore (`POST /templates/:id/versions/:vid/restore` with `expectedUpdatedAt`; `BuilderShell` restore, `use-api.ts` `useRestoreTemplateVersion`) | **affected, open.** `apiFetch` still resends it after a lost answer. The restore moved the revision, so the resend gets 409 TEMPLATE_STALE and the editor shows the conflict bar. Judging it needs the version's content to compare the read against. Next step: mark it `_noRetry` and judge it against the version's own design |
-| Page delete (`DELETE /templates/:id/scenes/:sid?expectedUpdatedAt=…`; `usePages.ts` `deleteScene`) | **affected, open.** The API checks staleness before it looks for the page, so a resend after a landed delete gets 409 TEMPLATE_STALE. Next step: `_noRetry`, then on no answer read the pages and treat "page gone, revision moved" as landed |
-| Restore as a copy (`POST …/restore-copy`) | not a guarded writer, but **open** for a different defect: no idempotency key, so a lost answer plus a resend could make two copies |
+| Version restore (`POST /templates/:id/versions/:vid/restore` with `expectedUpdatedAt`; `BuilderShell` `handleRestoreVersion`, `use-api.ts` `useRestoreTemplateVersion`) | **covered (2026-12-19, see below)**. `_noRetry`; judged against `GET /templates/:id/versions/:vid/held` |
+| Page delete (`DELETE /templates/:id/scenes/:sid?expectedUpdatedAt=…`; `usePages.ts` `deletePage`) | **covered (2026-12-19, see below)**. `_noRetry`; judged on `GET /templates/:id`: page gone and revision moved = landed |
+| Restore as a copy (`POST …/restore-copy`) | **covered (2026-12-19, see below)**: carries an `idempotencyKey`, the copy's id is derived from it (no new column) |
 
 ## Not run
 
@@ -129,3 +129,65 @@ All browser runs used a production build (`NEXT_PUBLIC_API_URL=http://api.invali
   only `apps/web/` and this note).
 - Firefox: not part of this spec's projects.
 - No on-glass or player check: this is the editor only.
+
+## 2026-12-19 — the three open siblings, closed
+
+Branch `claude/editor-restore-delete-confirmed`. Web and API; no schema, no
+migration, no CI workflow, no baseline, no emergency-path change.
+
+**Version restore.**
+- `useRestoreTemplateVersion` sets `_noRetry` when the restore names a revision
+  (the explicit Overwrite keeps the network retry).
+- New read-only route `GET /templates/:id/versions/:versionId/held`
+  (`templates.controller.ts` `versionHeld`, tenant-scoped, the roles of
+  `GET :id/versions`). It answers the template as `GET :id` does plus
+  `holdsVersion`: whether the template holds exactly what restoring that
+  version writes (`version-snapshot.ts` `liveHoldsVersion`). It mirrors the
+  restore: the settings the version records, its pages (a page made again
+  under a new id is matched by name), every zone through `remapSnapshotZone`,
+  compared as a set. Anything it cannot line up is "does not hold".
+- `BuilderShell` `handleRestoreVersion` sends through `writeGuarded`, reading
+  that route: still at the revision named, sent once more; moved and holding
+  the version, the read is the answer and is adopted; moved and different, the
+  conflict bar; unreadable (or the route missing on an older API), the
+  `save-unconfirmed-bar` with the new `builderSave.restoreUnconfirmed` text.
+  Its Check again reads first and sends only when the restore did not land.
+
+**Page delete.**
+- `useDeleteScene` sets `_noRetry` when the delete names a revision.
+- `usePages` `deletePage` sends through `writeGuarded`, reading
+  `GET /templates/:id`: page gone and revision moved, landed (the page is
+  removed here); still at the revision, sent once more; moved with the page
+  still there, `deleteStale`; unreadable, the new `builderPages.deleteUnconfirmed`.
+  A landed delete's revision is adopted only when the template holds exactly
+  this editor's design without the page (`designMatches` against
+  `zonesAfterPageDelete`); otherwise the page is removed but the old revision
+  is kept, so the next Save asks rather than writing over somebody else's work.
+  A later delete of the same page after an unanswered one judges a stale
+  refusal the same way.
+
+**Restore as a separate copy.**
+- `useRestoreTemplateVersion({ asCopy })` sends an `idempotencyKey` from its
+  own key ring (one per template and version until it succeeds, as Duplicate).
+- The API derives the copy's id from it (`idempotentTemplateId`, operation
+  `restore-copy:<template>:<version>`), returns the copy already made for a
+  repeated key, and returns the winner's copy on a racing insert (P2002). No
+  key: a new copy every time, as before.
+
+**Residuals.**
+- Delete: when the template's stored widget order is not the editor's order
+  (a template never saved by this builder), or the server cleared a link in a
+  widget's settings in a different shape than `configWithoutPageLinks`, a
+  landed delete keeps the old revision and the next Save shows the conflict
+  bar. It never adopts a revision it has not matched.
+- Restore: an API one deploy behind (no `held` route) gives "could not
+  confirm", never a guess.
+- Not run: the PostgreSQL specs (`*.postgres.spec.ts` skip without
+  `TEMPLATE_COPY_TEST_DATABASE_URL`), browsers (no e2e spec was added for these
+  three), on-glass.
+
+**Evidence** (red is the new test on the unfixed file, green on the branch):
+- `apps/web/src/hooks/__tests__/use-api.guarded-write-no-blind-resend.test.tsx`: red 4 of 11 fail; green 11 of 11.
+- `apps/web/src/components/template-builder/__tests__/restore-version-unanswered.test.tsx`: red 6 of 6 fail; green 6 of 6.
+- `apps/web/src/components/template-builder/__tests__/delete-page-unanswered.test.tsx`: red 7 of 7 fail; green 7 of 7.
+- `apps/api/src/templates/restore-confirmation.spec.ts`: red 14 of 15 fail; green 15 of 15.

@@ -553,3 +553,96 @@ export function planVersionRestore(
     pagesRestored: true,
   };
 }
+
+/** A live page, as the template holds it now. */
+export interface LivePage {
+  id: string;
+  name: string;
+  sortOrder: number;
+  isDefault?: boolean | null;
+}
+
+/** The template settings a restore writes, each only when the version records it. */
+const RESTORED_SETTINGS: ReadonlyArray<[string, (v: unknown) => boolean]> = [
+  ['name', (v) => typeof v === 'string'],
+  ['description', (v) => v !== undefined],
+  ['screenWidth', (v) => typeof v === 'number'],
+  ['screenHeight', (v) => typeof v === 'number'],
+  ['bgColor', (v) => v !== undefined],
+  ['bgGradient', (v) => v !== undefined],
+  ['bgImage', (v) => v !== undefined],
+  ['isTouchEnabled', (v) => typeof v === 'boolean'],
+  ['idleResetMs', (v) => typeof v === 'number'],
+];
+
+/**
+ * 2026-12-19 (the sibling of the 2026-12-15 defect found in review) — does
+ * the template hold exactly what restoring `version` writes?
+ *
+ * The builder asks this after a restore whose answer was lost: the template
+ * moved and holds the version → the restore landed (its answer is the read);
+ * moved and holds something else → changed elsewhere (it asks). It mirrors
+ * `restoreVersion`: the settings the version records, the pages it records
+ * (a page made again by the restore has a NEW id, so a recorded page is
+ * matched by its id, else by its name among pages the version did not know),
+ * and every zone materialised with its page and links pointed at those pages
+ * (`remapSnapshotZone`, the restore's own materialiser), compared as a set
+ * (`normalizeZoneForCompare`). Anything it cannot line up reads as "does not
+ * hold": the builder then asks, it never adopts a guess.
+ */
+export function liveHoldsVersion(
+  version: { zones?: unknown; meta?: unknown } | null | undefined,
+  live: {
+    zones: readonly SnapshotZone[];
+    scenes: readonly LivePage[];
+    meta: Record<string, unknown>;
+  },
+): boolean {
+  if (!version || !Array.isArray(version.zones)) return false;
+  if (!Array.isArray(live.zones) || !Array.isArray(live.scenes)) return false;
+  const snapZones = version.zones as SnapshotZone[];
+  const meta = (version.meta ?? {}) as Record<string, unknown>;
+
+  for (const [key, recorded] of RESTORED_SETTINGS) {
+    if (!recorded(meta[key])) continue;
+    if ((live.meta[key] ?? null) !== (meta[key] ?? null)) return false;
+  }
+
+  const recordedPages = readSnapshotPages(meta);
+  const pageIds = new Map<string, string>();
+  let fallback: string | null = null;
+  if (recordedPages === null) {
+    for (const p of live.scenes) pageIds.set(p.id, p.id);
+  } else {
+    if (recordedPages.length !== live.scenes.length) return false;
+    const recordedIds = new Set(recordedPages.map((p) => p.id));
+    const startId =
+      recordedPages.find((p) => p.isDefault)?.id ?? recordedPages[0]?.id;
+    const taken = new Set<string>();
+    for (const p of recordedPages) {
+      const match =
+        live.scenes.find((s) => s.id === p.id) ??
+        live.scenes.find(
+          (s) => s.name === p.name && !recordedIds.has(s.id) && !taken.has(s.id),
+        );
+      if (!match || taken.has(match.id)) return false;
+      if (match.name !== p.name || match.sortOrder !== p.sortOrder) return false;
+      if ((match.isDefault === true) !== (p.id === startId)) return false;
+      taken.add(match.id);
+      pageIds.set(p.id, match.id);
+    }
+    fallback = startId ? (pageIds.get(startId) ?? null) : null;
+  }
+
+  if (snapZones.length !== live.zones.length) return false;
+  const want = snapZones
+    .map((z, i) =>
+      normalizeZoneForCompare({
+        ...remapSnapshotZone(z, i, pageIds, fallback),
+        locked: (z as { locked?: unknown }).locked === true,
+      }),
+    )
+    .sort();
+  const have = live.zones.map(normalizeZoneForCompare).sort();
+  return want.every((k, i) => k === have[i]);
+}

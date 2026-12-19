@@ -2488,6 +2488,9 @@ export function useTemplateVersions(id: string | undefined, opts?: { enabled?: b
  * same backward-compat contract: omit it and the server behaves
  * exactly like before this fix.
  */
+/** Pending "restore as a separate copy" actions → their idempotency key. */
+const restoreCopyKeys = createCopyKeyRing();
+
 export function useRestoreTemplateVersion(opts: { suppressGlobalError?: boolean } = {}) {
   const qc = useQueryClient();
   return useMutation({
@@ -2496,11 +2499,22 @@ export function useRestoreTemplateVersion(opts: { suppressGlobalError?: boolean 
     // template and leave this one untouched — offered when a plain restore is
     // refused with TEMPLATE_VERSION_PAGES_MISSING (a version saved before
     // versions kept their pages, whose widgets or links need a deleted page).
+    //
+    // 2026-12-19 (the siblings of the 2026-12-15 defect found in review):
+    //  - the copy carries one idempotency key per user action, like
+    //    "Duplicate": a resend after a lost answer (apiFetch's own, or the
+    //    operator asking again) gets the copy already made, never a second.
+    //  - the in-place restore names the revision, so apiFetch never resends
+    //    it by itself (`guardedWrite`): BuilderShell reads back and judges.
     mutationFn: ({ id, versionId, expectedUpdatedAt, asCopy }: { id: string; versionId: string; expectedUpdatedAt?: string | null; asCopy?: boolean }) =>
       asCopy
-        ? apiFetch(`/templates/${id}/versions/${versionId}/restore-copy`, { method: 'POST', body: '{}' })
-        : apiFetch(`/templates/${id}/versions/${versionId}/restore`, { method: 'POST', body: JSON.stringify({ expectedUpdatedAt }) }),
+        ? apiFetch(`/templates/${id}/versions/${versionId}/restore-copy`, {
+          method: 'POST',
+          body: JSON.stringify({ idempotencyKey: restoreCopyKeys.keyFor(JSON.stringify([id, versionId])) }),
+        })
+        : apiFetch(`/templates/${id}/versions/${versionId}/restore`, { method: 'POST', body: JSON.stringify({ expectedUpdatedAt }), ...guardedWrite(expectedUpdatedAt) }),
     onSuccess: (_, vars) => {
+      if (vars.asCopy) restoreCopyKeys.settle(JSON.stringify([vars.id, vars.versionId]));
       qc.invalidateQueries({ queryKey: ['templates', vars.id] });
       qc.invalidateQueries({ queryKey: ['templates', vars.id, 'versions'] });
       qc.invalidateQueries({ queryKey: ['templates'] });
@@ -3098,8 +3112,13 @@ export function useDeleteScene(templateId: string) {
       const rev = typeof vars !== 'string' && vars.expectedUpdatedAt
         ? `&expectedUpdatedAt=${encodeURIComponent(vars.expectedUpdatedAt)}`
         : '';
+      // 2026-12-19 — a delete that names the revision is never resent by
+      // apiFetch (`guardedWrite`): the API checks the revision before it
+      // looks for the page, so a resend after a delete that landed was
+      // refused as stale. usePages reads back and judges instead.
       return apiFetch<{ ok?: boolean; success?: boolean; updatedAt?: string }>(`/templates/${templateId}/scenes/${sceneId}?zones=delete${expect}${rev}`, {
         method: 'DELETE',
+        ...guardedWrite(typeof vars === 'string' ? undefined : vars.expectedUpdatedAt),
       });
     },
     onSuccess: () => {

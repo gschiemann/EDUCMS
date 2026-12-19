@@ -232,7 +232,9 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // (or "Check again") reads the template back and judges it first.
   // Both name the design they were for: another design opened in this
   // builder never shows or judges them.
-  const [saveUnconfirmed, setSaveUnconfirmed] = useState<null | { templateId: string; kind: 'save' } | { templateId: string; kind: 'copy'; copyId: string; name: string }>(null);
+  // 2026-12-19 — `restore`: a version restore that got no answer and could
+  // not be judged (see handleRestoreVersion). `named` is the revision it named.
+  const [saveUnconfirmed, setSaveUnconfirmed] = useState<null | { templateId: string; kind: 'save' } | { templateId: string; kind: 'copy'; copyId: string; name: string } | { templateId: string; kind: 'restore'; versionId: string; named: string }>(null);
   const unconfirmedSaveRef = useRef<{ templateId: string; named: string; sent: SentDesign; sentKey: string; revAtStart: number } | null>(null);
   // K-12 launch, lane B3 — a refused save names what to fix, in the
   // operator's language, when the API says why (the Fan Cam's words where
@@ -288,7 +290,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // questions asked when no copy could be kept: those callbacks are declared
   // further down, so the questions reach them through `handleSaveAsRef`
   // (declared above, with the copy operation) and this one.
-  const restoreVersionRef = useRef<((versionId: string, opts?: { overwrite?: boolean; confirmed?: boolean; answer?: 'confirm' }) => Promise<void>) | null>(null);
+  const restoreVersionRef = useRef<((versionId: string, opts?: { overwrite?: boolean; confirmed?: boolean; answer?: 'confirm'; checkAgain?: string }) => Promise<void>) | null>(null);
   // This mount's writing session: the key its own draft is stored under. A
   // reload is a new session, so it never writes over what the last one left.
   const [writingSessionId] = useState(newSessionId);
@@ -1262,7 +1264,17 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // one undoable step (replaceDocument, not init), so Ctrl+Z brings back
   // exactly what was on the canvas. A failed or blocked restore changes
   // nothing: the canvas, the dirty flag and the draft all stay.
-  const handleRestoreVersion = useCallback(async (versionId: string, opts?: { overwrite?: boolean; confirmed?: boolean; answer?: 'confirm' }): Promise<void> => {
+  //
+  // 2026-12-19 (the sibling of the 2026-12-15 defect found in review) — a
+  // restore that names the revision is never sent again blind (use-api.ts
+  // `guardedWrite`). When it gets no answer, the template is read back with
+  // whether it holds the version (`GET …/versions/:vid/held`) and judged
+  // (guarded-write.ts): still at the revision it named → sent once more;
+  // moved and holding the version → it landed, and the read is its answer;
+  // moved and holding something else → the conflict bar; unreadable → "We
+  // could not confirm…" with Check again (`checkAgain`: the revision the
+  // unconfirmed restore named), which reads and judges before it sends.
+  const handleRestoreVersion = useCallback(async (versionId: string, opts?: { overwrite?: boolean; confirmed?: boolean; answer?: 'confirm'; checkAgain?: string }): Promise<void> => {
     const design = beginDesignWork();
     if (useBuilderStore.getState().isDirty && !opts?.confirmed) {
       // `answer` — the operator already chose "Save, then restore" in the
@@ -1327,11 +1339,36 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     // an earlier restore's error and the pages notice exactly as they were.
     setRestoringVersionId(versionId);
     setSaveConflict(null);
+    setSaveUnconfirmed(null);
     setRestoreError(null);
     setRestorePagesNotice(null);
+    const expectedUpdatedAt = opts?.overwrite ? undefined : (opts?.checkAgain ?? before.serverUpdatedAt ?? undefined);
     try {
-      const expectedUpdatedAt = opts?.overwrite ? undefined : (before.serverUpdatedAt ?? undefined);
-      const restored = await restoreVersion.mutateAsync({ id: template.id, versionId, expectedUpdatedAt });
+      const send = () => restoreVersion.mutateAsync({ id: template.id, versionId, expectedUpdatedAt });
+      const readBack = () => apiFetch(`/templates/${template.id}/versions/${versionId}/held`);
+      const holds = (now: unknown) => (now as { holdsVersion?: unknown } | null | undefined)?.holdsVersion === true;
+      let restored: unknown;
+      if (!expectedUpdatedAt) {
+        // The explicit Overwrite names no revision: it goes, as before.
+        restored = await send();
+      } else if (opts?.checkAgain) {
+        // An earlier restore got no answer and could not be judged: read
+        // first, and send only when it is proven not to have landed.
+        let now: unknown;
+        try {
+          now = await readBack();
+        } catch {
+          throw new WriteUnconfirmed();
+        }
+        const verdict = judgeUnanswered(expectedUpdatedAt, now, holds);
+        if (verdict.kind === 'unknown') throw new WriteUnconfirmed();
+        if (verdict.kind === 'changed') throw staleError(verdict.revision);
+        restored = verdict.kind === 'landed'
+          ? now
+          : (await writeGuarded({ named: expectedUpdatedAt, send, readBack, holds, unansweredBefore: true })).answer;
+      } else {
+        restored = (await writeGuarded({ named: expectedUpdatedAt, send, readBack, holds })).answer;
+      }
       // Restored on the server; adopted here only if this design is still the
       // one open (upload-intent.ts) — another design is never replaced by it.
       if (!designStillOpen(design)) return;
@@ -1435,6 +1472,15 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           const offer = { ...kept, standing: draftStanding(kept.draft, now.serverUpdatedAt) };
           setDraftOffers((prev) => [offer, ...prev.filter((o) => o.key !== offer.key)]);
         }
+      }
+      // 2026-12-19 — no answer, and the template could not be judged: the
+      // editor cannot tell whether the version was restored. It says so (never
+      // that somebody else saved), sends nothing more, and Check again reads
+      // and judges first. The canvas is left exactly as it was.
+      if (err instanceof WriteUnconfirmed && expectedUpdatedAt) {
+        setSaveUnconfirmed({ templateId: template.id, kind: 'restore', versionId, named: expectedUpdatedAt });
+        setHistoryOpen(false);
+        return;
       }
       // Same 409 handling as handleSave: surface the shared conflict bar
       // (Reload theirs / Overwrite) instead of a bare error chip.
@@ -1932,10 +1978,16 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
 
   // 2026-12-12 — the save-error bar's "Try again": the same operation again.
   const handleRetrySave = useCallback(() => {
+    // 2026-12-19 — "Check again" on an unconfirmed version restore judges
+    // that restore (it reads first), not a Save.
+    if (saveUnconfirmed?.kind === 'restore' && saveUnconfirmed.templateId === template.id) {
+      void handleRestoreVersion(saveUnconfirmed.versionId, { confirmed: true, checkAgain: saveUnconfirmed.named });
+      return;
+    }
     const op = lastSaveOpRef.current;
     if (op.kind === 'saveAs') void handleSaveAs(op.name, op);
     else void handleSave();
-  }, [handleSave, handleSaveAs]);
+  }, [handleSave, handleSaveAs, handleRestoreVersion, saveUnconfirmed, template.id]);
 
   const handleSaveRef = useRef(handleSave);
   const saveStatusRef = useRef(saveStatus);
@@ -2692,7 +2744,9 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         <div data-testid="save-unconfirmed-bar" role="alert" className="shrink-0 flex items-center gap-3 px-4 py-2.5 bg-amber-50 border-b border-amber-200">
           <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" aria-hidden />
           <p className="text-xs font-medium text-amber-900 flex-1 min-w-0">
-            {saveUnconfirmed.kind === 'copy' ? tSave('copyUnconfirmed', { name: saveUnconfirmed.name }) : tSave('saveUnconfirmed')}
+            {saveUnconfirmed.kind === 'copy'
+              ? tSave('copyUnconfirmed', { name: saveUnconfirmed.name })
+              : saveUnconfirmed.kind === 'restore' ? tSave('restoreUnconfirmed') : tSave('saveUnconfirmed')}
           </p>
           <button
             type="button"

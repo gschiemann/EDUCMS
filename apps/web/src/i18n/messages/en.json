@@ -7598,6 +7598,7 @@
     "deleteSaveFirst": "Save your changes first, then delete the page. Deleting acts on the saved template, so an unsaved move could delete a widget you took off this page.",
     "deleteCountChanged": "Nothing was deleted: the saved page holds {count, plural, one {# saved widget} other {# saved widgets}}, not what this editor shows. Save or discard your changes, then try again.",
     "deleteStale": "Nothing was deleted: someone else saved this template after you opened it. Reload to get their changes, then delete the page.",
+    "deleteUnconfirmed": "We could not confirm that the page was deleted: the connection dropped before the server answered. Nothing has been sent again. Reload the editor to see the pages the server holds.",
     "restoreMissingTitle": "This version needs pages that were deleted",
     "restoreMissingBody": "This version was saved before versions kept their pages, and {pages, plural, one {# page it uses was} other {# pages it uses were}} deleted since. Restoring it here would put {widgets, plural, =0 {no widgets} one {# widget} other {# widgets}} on the wrong page and leave {links, plural, =0 {no button links} one {# button link} other {# button links}} going nowhere, so nothing was changed. Restore it as a separate copy instead? The copy gets the missing pages back as “Recovered page” pages, and this template stays exactly as it is.",
     "restoreAsCopy": "Restore as a copy",
@@ -9860,6 +9861,7 @@
     "copyMissingPagesChanged": "The copy could not get {count, plural, one {the page} other {# pages}} {pages}. The copy “{name}” was changed somewhere else meanwhile, so it was left exactly as it is. Your work is still open here.",
     "saveUnconfirmed": "We could not confirm that your changes were saved: the connection dropped before the server answered. Nothing has been sent again. Check again to see what the server holds.",
     "copyUnconfirmed": "We could not confirm that the copy “{name}” was saved: the connection dropped before the server answered. Nothing has been sent again. Check again, or open the copy to see what it holds.",
+    "restoreUnconfirmed": "We could not confirm that the version was restored: the connection dropped before the server answered. Nothing has been sent again. Check again to see what the server holds.",
     "checkAgain": "Check again",
     "openCopy": "Open the copy"
   },
