@@ -64,7 +64,7 @@ import { assertFanCamTextSchoolSafe } from './fan-cam-guard';
 // M0-6 — version-restore fidelity: a snapshot zone carries every persisted
 // column (sceneId included, defaultConfig as the stored JSON string). See
 // version-snapshot.ts for why restoring used to lose both.
-import { planVersionRestore, readSnapshotPages, serializeSnapshotConfig, snapshotMatchesLiveState, stateHeldByHistory, versionIdsToEvict, VERSION_HISTORY_LIMIT, type VersionState } from './version-snapshot';
+import { liveHoldsVersion, planVersionRestore, readSnapshotPages, serializeSnapshotConfig, snapshotMatchesLiveState, stateHeldByHistory, versionIdsToEvict, VERSION_HISTORY_LIMIT, type VersionState } from './version-snapshot';
 // INJ-003 — the live-bound content gate (an Editor may not rewrite content
 // that is already on a screen). Shared with playlists.controller.
 import {
@@ -3845,6 +3845,42 @@ export class TemplatesController {
   }
 
   /**
+   * 2026-12-19 (the sibling of the 2026-12-15 defect found in review) — the
+   * template as `GET :id` answers it, plus whether it holds exactly what
+   * restoring this version writes (`liveHoldsVersion`). Read-only.
+   *
+   * The builder calls it after a restore whose answer was lost, instead of
+   * sending the restore again blind: a resend named the old revision and was
+   * refused as stale when the first had landed, and the editor then said
+   * somebody else had changed the template. With this answer it judges:
+   * still at the revision it named → not landed; moved and holding the
+   * version → landed (this read is the restore's answer); moved and holding
+   * something else → changed elsewhere (apps/web/src/lib/guarded-write.ts).
+   */
+  @Get(':id/versions/:versionId/held')
+  @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN, AppRole.CONTRIBUTOR)
+  async versionHeld(@Request() req: any, @Param('id') id: string, @Param('versionId') versionId: string) {
+    const template: any = await this.prisma.client.template.findFirst({
+      where: { id, tenantId: req.user.tenantId },
+      include: {
+        zones: { orderBy: { sortOrder: 'asc' } },
+        scenes: { orderBy: { sortOrder: 'asc' } } as any,
+      } as any,
+    });
+    if (!template) throw new HttpException({ code: 'TEMPLATE_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
+    const version = await (this.prisma.client as any).templateVersion.findFirst({
+      where: { id: versionId, templateId: id, tenantId: req.user.tenantId },
+    });
+    if (!version) throw new HttpException({ code: 'TEMPLATE_VERSION_NOT_FOUND', message: 'Version not found' }, HttpStatus.NOT_FOUND);
+    const holdsVersion = liveHoldsVersion(version, {
+      zones: Array.isArray(template.zones) ? template.zones : [],
+      scenes: Array.isArray(template.scenes) ? template.scenes : [],
+      meta: template,
+    });
+    return { ...mapTemplate(template), holdsVersion };
+  }
+
+  /**
    * Restore is NEVER destructive of the version history itself: it
    * snapshots the template's CURRENT state first (via the exact same
    * snapshotVersion helper every normal Save uses), THEN applies the
@@ -4148,6 +4184,12 @@ export class TemplatesController {
     @Request() req: any,
     @Param('id') id: string,
     @Param('versionId') versionId: string,
+    // 2026-12-19 (the sibling of the 2026-12-15 defect found in review) — one
+    // copy per user action, as "Duplicate" (copy-idempotency.ts). Without a
+    // key a lost answer plus a resend made two copies. Optional: a client
+    // that sends none gets a new copy every time, exactly as before.
+    @Body(new ZodValidationPipe(z.object({ idempotencyKey: z.unknown().optional() }).passthrough()))
+    body: { idempotencyKey?: unknown } = {},
   ) {
     const template: any = await this.prisma.client.template.findFirst({
       where: { id, tenantId: req.user.tenantId },
@@ -4161,6 +4203,17 @@ export class TemplatesController {
       where: { id: versionId, templateId: id, tenantId: req.user.tenantId },
     });
     if (!version) throw new HttpException({ code: 'TEMPLATE_VERSION_NOT_FOUND', message: 'Version not found' }, HttpStatus.NOT_FOUND);
+    // A resend of the same action finds the copy already made and returns it.
+    const copyId = idempotentTemplateId({
+      tenantId: req.user.tenantId,
+      userId: req.user.id,
+      operation: `restore-copy:${id}:${versionId}`,
+      key: body?.idempotencyKey,
+    });
+    if (copyId) {
+      const already = await this.findIdempotentCopy(req, copyId, true);
+      if (already) return mapTemplate(already);
+    }
     const meta = (version.meta || {}) as Record<string, any>;
     const zones: any[] = Array.isArray(version.zones) ? version.zones : [];
     // The same gates as a restore: bounds, URL schemes, school-safe text.
@@ -4208,25 +4261,33 @@ export class TemplatesController {
       touchAction: z.touchAction ?? null,
       locked: z.locked === true,
     }));
-    const plan = planTemplateCopy({ scenes: pages, zones: source });
+    const plan = planTemplateCopy({ scenes: pages, zones: source }, undefined, copyId);
     const screenWidth = typeof meta.screenWidth === 'number' ? meta.screenWidth : template.screenWidth;
     const screenHeight = typeof meta.screenHeight === 'number' ? meta.screenHeight : template.screenHeight;
     const baseName = typeof meta.name === 'string' && meta.name.trim() ? meta.name.trim() : template.name;
-    const created = await this.writeTemplateCopy(req, plan, {
-      name: `${baseName} (recovered)`.slice(0, 200),
-      description: meta.description !== undefined ? meta.description : template.description,
-      category: template.category,
-      orientation: screenHeight > screenWidth ? 'PORTRAIT' : 'LANDSCAPE',
-      screenWidth,
-      screenHeight,
-      bgColor: meta.bgColor !== undefined ? meta.bgColor : template.bgColor,
-      bgImage: meta.bgImage !== undefined ? meta.bgImage : template.bgImage,
-      bgGradient: meta.bgGradient !== undefined ? meta.bgGradient : template.bgGradient,
-      brandKit: template.brandKit ?? undefined,
-      isTouchEnabled: typeof meta.isTouchEnabled === 'boolean' ? meta.isTouchEnabled : template.isTouchEnabled === true,
-      ...(typeof meta.idleResetMs === 'number' ? { idleResetMs: meta.idleResetMs } : typeof template.idleResetMs === 'number' ? { idleResetMs: template.idleResetMs } : {}),
-      createdById: req.user.id,
-    });
+    let created: any;
+    try {
+      created = await this.writeTemplateCopy(req, plan, {
+        name: `${baseName} (recovered)`.slice(0, 200),
+        description: meta.description !== undefined ? meta.description : template.description,
+        category: template.category,
+        orientation: screenHeight > screenWidth ? 'PORTRAIT' : 'LANDSCAPE',
+        screenWidth,
+        screenHeight,
+        bgColor: meta.bgColor !== undefined ? meta.bgColor : template.bgColor,
+        bgImage: meta.bgImage !== undefined ? meta.bgImage : template.bgImage,
+        bgGradient: meta.bgGradient !== undefined ? meta.bgGradient : template.bgGradient,
+        brandKit: template.brandKit ?? undefined,
+        isTouchEnabled: typeof meta.isTouchEnabled === 'boolean' ? meta.isTouchEnabled : template.isTouchEnabled === true,
+        ...(typeof meta.idleResetMs === 'number' ? { idleResetMs: meta.idleResetMs } : typeof template.idleResetMs === 'number' ? { idleResetMs: template.idleResetMs } : {}),
+        createdById: req.user.id,
+      });
+    } catch (err) {
+      // The same key at the same moment: the other request's copy is the answer.
+      const winner = copyId && isUniqueViolation(err) ? await this.findIdempotentCopy(req, copyId, true) : null;
+      if (!winner) throw err;
+      return mapTemplate(winner);
+    }
     await this.audit(req, 'TEMPLATE_CREATED', created.id, {
       name: created.name,
       via: 'version-restore-copy',

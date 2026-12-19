@@ -7598,6 +7598,7 @@
     "deleteSaveFirst": "Primero guarda tus cambios y luego elimina la página. La eliminación actúa sobre la plantilla guardada, así que un movimiento sin guardar podría eliminar un widget que sacaste de esta página.",
     "deleteCountChanged": "No se eliminó nada: la página guardada tiene {count, plural, one {# widget guardado} other {# widgets guardados}}, no lo que muestra este editor. Guarda o descarta tus cambios y vuelve a intentarlo.",
     "deleteStale": "No se eliminó nada: otra persona guardó esta plantilla después de que la abriste. Recarga para ver sus cambios y luego elimina la página.",
+    "deleteUnconfirmed": "No pudimos confirmar que la página se eliminó: la conexión se cortó antes de que el servidor respondiera. No se ha vuelto a enviar nada. Recarga el editor para ver las páginas que tiene el servidor.",
     "restoreMissingTitle": "Esta versión necesita páginas que se eliminaron",
     "restoreMissingBody": "Esta versión se guardó antes de que las versiones conservaran sus páginas, y {pages, plural, one {# página que usa se eliminó} other {# páginas que usa se eliminaron}} desde entonces. Restaurarla aquí pondría {widgets, plural, =0 {ningún widget} one {# widget} other {# widgets}} en la página equivocada y dejaría {links, plural, =0 {ningún enlace de botón} one {# enlace de botón} other {# enlaces de botón}} sin destino, así que no se cambió nada. ¿Restaurarla como una copia aparte? La copia recupera las páginas que faltan como páginas “Página recuperada”, y esta plantilla queda exactamente como está.",
     "restoreAsCopy": "Restaurar como copia",
@@ -9860,6 +9861,7 @@
     "copyMissingPagesChanged": "La copia no pudo recibir {count, plural, one {la página} other {# páginas}} {pages}. La copia “{name}” se cambió en otro lugar mientras tanto, así que se dejó tal como está. Tu trabajo sigue abierto aquí.",
     "saveUnconfirmed": "No pudimos confirmar que tus cambios se guardaron: la conexión se cortó antes de que el servidor respondiera. No se ha vuelto a enviar nada. Comprueba de nuevo para ver lo que tiene el servidor.",
     "copyUnconfirmed": "No pudimos confirmar que la copia “{name}” se guardó: la conexión se cortó antes de que el servidor respondiera. No se ha vuelto a enviar nada. Comprueba de nuevo o abre la copia para ver lo que contiene.",
+    "restoreUnconfirmed": "No pudimos confirmar que la versión se restauró: la conexión se cortó antes de que el servidor respondiera. No se ha vuelto a enviar nada. Comprueba de nuevo para ver lo que tiene el servidor.",
     "checkAgain": "Comprobar de nuevo",
     "openCopy": "Abrir la copia"
   },
