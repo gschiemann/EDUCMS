@@ -773,8 +773,13 @@ jobs:
         #     test minutes 5.4 / 12.2 / 11.7 / 13.6, jobs 7-15 min; Chromium at
         #     two workers 3.6 / 13.7 (jobs 5 and 15).
         include:
-          - { browser: chromium, shard: 1, of: 2, workers: 2 }
-          - { browser: chromium, shard: 2, of: 2, workers: 2 }
+          # 2026-12-20 — Chromium went from 2 slices to 3. Slice 2/2 took 27.7
+          # minutes on one run and was cancelled at the 30-minute cap on the
+          # next, so the Chromium verdict went red for missing results. Same
+          # tests, same two workers, same cap, same totals check.
+          - { browser: chromium, shard: 1, of: 3, workers: 2 }
+          - { browser: chromium, shard: 2, of: 3, workers: 2 }
+          - { browser: chromium, shard: 3, of: 3, workers: 2 }
           # 2026-12-20 — WebKit went from 4 slices to 16 (10 was tried first:
           # slice 4/10, 176 builder tests at about 10 s each, reported 171 and
           # was cancelled at the cap; two more slices took 25 minutes). On the 4-slice split,
