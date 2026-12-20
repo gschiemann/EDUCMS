@@ -280,7 +280,7 @@ describe('TenantsController.setMfaEnforced', () => {
     expect(details.changedFields).toEqual(['mfaEnforced']);
     // Before/after BOTH raw and effective — "null → true" and "optional →
     // enforced" are different sentences and a reader needs both.
-    expect(details.previous).toEqual({ mfaEnforced: null, effective: false });
+    expect(details.previous).toEqual({ mfaEnforced: null, effective: true });
     expect(details.next).toEqual({ mfaEnforced: true, effective: true });
   });
 

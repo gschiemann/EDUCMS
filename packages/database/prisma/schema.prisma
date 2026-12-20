@@ -170,7 +170,7 @@ model Tenant {
   // NULLABLE TRI-STATE, same shape as `emergencyEnabled` above:
   //   true  → enforce (privileged role / panic-capable must hold TOTP)
   //   false → optional (only a per-user `mfaRequired` override still blocks)
-  //   null  → never stated → DEFAULT_MFA_ENFORCED (false = optional)
+  //   null  → never stated → DEFAULT_MFA_ENFORCED (true = enforce, 2026-12-20)
   //
   // ⚠️ UNLIKE `emergencyEnabled`, THIS COLUMN WAS BACKFILLED. The migration
   // 20260911120000_tenant_mfa_enforced writes `true` to every row that existed

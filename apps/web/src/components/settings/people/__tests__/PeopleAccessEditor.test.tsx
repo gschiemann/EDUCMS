@@ -442,9 +442,9 @@ it('shows OPTIONAL for a tenant that never stated a preference (the new-customer
 });
 
 it('never claims "optional" before the answer has arrived', async () => {
-  // `enforced` is false while the tenant query is in flight. Painting that as
-  // a posture would tell an operator their organization is not enforcing a
-  // second factor when we have not yet asked.
+  // While the tenant query is in flight the local resolver answers with the
+  // shared default (enforced since 2026-12-20). Painting either answer as a
+  // posture would state something we have not yet asked the server.
   apiFetch.mockImplementation(
     (path: string) =>
       path === '/tenants' ? new Promise(() => {}) : Promise.resolve(path === '/users' ? [JUNIOR] : {}),
@@ -453,7 +453,9 @@ it('never claims "optional" before the answer has arrived', async () => {
   await screen.findByText('jr@x.edu');
   expect(screen.getByTestId('mfa-enforce-state')).not.toHaveTextContent('Optional');
   expect(screen.getByTestId('mfa-enforce-state')).not.toHaveTextContent('Required');
-  expect(screen.getByRole('button', { name: 'Require two-factor' })).toBeDisabled();
+  // Whichever way the switch is labelled, it cannot be pressed yet.
+  const toggle = screen.getByRole('button', { name: /^(Require two-factor|Make two-factor optional)$/ });
+  expect(toggle).toBeDisabled();
 });
 
 it('resolves LOCALLY when an older API build omits the derived field', async () => {
