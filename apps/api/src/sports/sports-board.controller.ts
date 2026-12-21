@@ -21,6 +21,7 @@ import {
   type BeaconReplayRedis,
 } from './beacon-capability';
 import { makeBeaconScreenCheck } from './beacon-screen-liveness';
+import { SlidingWindowLimiter } from './sliding-window-limiter';
 
 /**
  * RFC 9110 §13.1.2 — If-None-Match carries one or more entity-tags (or `*`),
@@ -67,9 +68,16 @@ export class SportsBoardController {
   // ingest trio (see ingest-rate-limit.ts for those). A real feed pushes
   // ~1-10 updates/sec; 40/10s leaves headroom while stopping a flood from a
   // leaked token/link. Sliding 10s window.
-  private readonly feedHits = new Map<string, number[]>();
+  // 2026-12-21 — bounded (sliding-window-limiter.ts): the old Map kept every
+  // token or id an anonymous caller ever sent.
   private static readonly FEED_WINDOW_MS = 10_000;
   private static readonly FEED_MAX_PER_WINDOW = 40;
+  private readonly feedLimiter = new SlidingWindowLimiter({
+    windowMs: SportsBoardController.FEED_WINDOW_MS,
+    max: SportsBoardController.FEED_MAX_PER_WINDOW,
+    // Share and console tokens are longer than a UUID.
+    maxKeyLength: 600,
+  });
   /**
    * Invalid-token attempts, counted per client IP across every feed-ingest
    * endpoint. Kept separate from the per-game bucket so that requests with
@@ -258,15 +266,9 @@ export class SportsBoardController {
   async athleteProfile(@Param('token') token: string) {
     const now = Date.now();
     const key = `athlete:${token}`;
-    const recent = (this.feedHits.get(key) || []).filter(
-      (t) => t > now - SportsBoardController.FEED_WINDOW_MS,
-    );
-    if (recent.length >= SportsBoardController.FEED_MAX_PER_WINDOW) {
-      this.feedHits.set(key, recent);
+    if (!this.feedLimiter.hit(key, now)) {
       throw new HttpException({ code: 'SPORTS_ATHLETE_RATE_LIMITED', message: 'Rate limit exceeded' }, HttpStatus.TOO_MANY_REQUESTS);
     }
-    recent.push(now);
-    this.feedHits.set(key, recent);
 
     const profile = await this.sports.getPublicAthleteProfile(token);
     if (!profile) throw new HttpException({ code: 'SPORTS_ATHLETE_NOT_FOUND', message: 'Athlete not found' }, HttpStatus.NOT_FOUND);
@@ -314,15 +316,9 @@ export class SportsBoardController {
     },
   ) {
     const now = Date.now();
-    const recent = (this.feedHits.get(`cue:${id}`) || []).filter(
-      (t) => t > now - SportsBoardController.FEED_WINDOW_MS,
-    );
-    if (recent.length >= SportsBoardController.FEED_MAX_PER_WINDOW) {
-      this.feedHits.set(`cue:${id}`, recent);
+    if (!this.feedLimiter.hit(`cue:${id}`, now)) {
       throw new HttpException({ code: 'SPORTS_CUE_AUDIT_RATE_LIMITED', message: 'Cue audit rate limit exceeded' }, HttpStatus.TOO_MANY_REQUESTS);
     }
-    recent.push(now);
-    this.feedHits.set(`cue:${id}`, recent);
 
     if (!body || typeof body !== 'object' || !body.cueId || typeof body.cueId !== 'string') {
       throw new HttpException({ code: 'SPORTS_CUE_ID_REQUIRED', message: 'cueId is required' }, HttpStatus.BAD_REQUEST);
