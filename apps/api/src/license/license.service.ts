@@ -1,5 +1,5 @@
 import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
-import { assertPoolCapacity, customerTree, poolUsage } from './license-pool';
+import { assertPoolCapacity, customerTree, meteredTenantIds, poolUsage } from './license-pool';
 import { PrismaService } from '../prisma/prisma.service';
 import { billingStateOf, cardBillingReady, isFreeTrialTier } from '../billing/trial-policy';
 
@@ -231,7 +231,15 @@ export class LicenseService {
       assertPoolCapacity(tree, used, governing.seatLimit, tenantId);
       return;
     }
-    const eff = await this.getEffective(tenantId, tx);
+    // The limit belongs to the organization, not to each location (a defect
+    // found in review: a location with no License of its own was measured
+    // against the no-license ceiling and only its own screens, so a 3-screen
+    // trial could add locations and pair far past 3). The entitlement is the
+    // governing License - this tenant's own, else the nearest one above it,
+    // else the top organization's no-license ceiling - and the count is every
+    // paired screen that License meters: its holder and all locations below.
+    const holderId: string = org.governing?.tenantId ?? org.rootTenantId;
+    const eff = await this.getEffective(holderId, tx);
     if (eff.status !== 'ACTIVE') {
       throw new HttpException(
         {
@@ -258,7 +266,9 @@ export class LicenseService {
         HttpStatus.PAYMENT_REQUIRED,
       );
     }
-    const used = await this.usedSeats(tenantId, tx);
+    const used = await client.screen.count({
+      where: { tenantId: { in: await meteredTenantIds(client, holderId) }, pairedAt: { not: null } },
+    });
     if (used >= eff.seatLimit) {
       // 2026-10-11 — never a dead end. The payload says what ONE tap fixes it:
       //  - a card subscriber adds a screen to the plan (POST /billing/seats,
