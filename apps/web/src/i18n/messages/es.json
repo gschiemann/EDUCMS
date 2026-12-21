@@ -453,6 +453,8 @@
     "ssoSlugRequired": "Escribe el identificador de tu organización para continuar.",
     "ssoNotEnabled": "El inicio de sesión único no está configurado para «{slug}». Consulta a tu administrador o inicia sesión con tu contraseña.",
     "ssoUnreachable": "No se puede conectar con el servidor para iniciar el inicio de sesión único. Inténtalo de nuevo en un momento.",
+    "ssoNotStartedHere": "Este inicio de sesión no se inició en este navegador, así que no se utilizó. Vuelve a empezar desde la página de inicio de sesión.",
+    "ssoOtherAccountSignedIn": "Esta pestaña del navegador ya tiene iniciada la sesión con otra cuenta. Cierra esa sesión primero y vuelve a iniciar sesión.",
     "redirecting": "Redirigiendo…",
     "continue": "Continuar",
     "change": "Cambiar",
