@@ -91,6 +91,7 @@
 
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { AppRole } from '@cms/database';
+import { playlistEmergencyUse } from '../emergency/emergency-content-use';
 
 /** The three roles that ARE the approvers — they bypass the gate. */
 const APPROVER_ROLES: ReadonlySet<string> = new Set<string>([
@@ -168,6 +169,11 @@ function shapeBinding(row: any): LiveBinding | null {
  *
  * Note this is NOT window-scoped: emergency content is "live" the instant a
  * panic button is pressed, so it is always treated as live.
+ *
+ * The flag alone turned out not to be enough for PLAYLISTS: an ordinary
+ * playlist chosen as emergency content never carries it. So
+ * `findLivePlaylistBinding` also asks `playlistEmergencyUse`, which owns the
+ * column lists in one place.
  */
 const EMERGENCY_BINDING: LiveBinding = { reason: 'emergency', scheduleId: null, target: null };
 
@@ -191,6 +197,18 @@ export async function findLivePlaylistBinding(
   opts: { isProtected?: boolean; now?: Date } = {},
 ): Promise<LiveBinding | null> {
   if (opts.isProtected) return EMERGENCY_BINDING;
+  // A defect found in review: `isProtected` is set only on playlists the
+  // panic-content surface creates. An admin can also pick an ORDINARY
+  // playlist as emergency content — the organization's panic and drill
+  // defaults, one screen's emergency or drill playlist, a live override —
+  // and none of those set the flag, so a non-approver could still empty or
+  // rewrite what screens show during a real alert. Ask the one shared answer
+  // the deletion and re-mux guards already use (`emergency-content-use.ts`,
+  // the same column lists the never-evict tier is built from). It looks
+  // wider than this tenant on purpose and fails closed: a check that cannot
+  // run is a reason to leave the content alone. The caller has already
+  // loaded this playlist by id AND tenantId; nothing found here is returned.
+  if (await playlistEmergencyUse(prisma.client, [playlistId])) return EMERGENCY_BINDING;
   const row = await prisma.client.schedule.findFirst({
     where: { tenantId, playlistId, ...liveScheduleWindow(opts.now ?? new Date()) },
     select: BINDING_SELECT,

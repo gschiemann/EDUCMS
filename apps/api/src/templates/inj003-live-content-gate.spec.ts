@@ -155,7 +155,10 @@ function makePlaylistsController(rows: FakeSchedule[]) {
     ensurePlaylistMetadataColumns: jest.fn().mockResolvedValue(undefined),
     client: {
       playlist: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'pl1', tenantId: 't1', name: 'Lobby Loop' }),
+        // The ownership read finds the row; the emergency check's
+        // `isProtected: true` read finds nothing (an ordinary playlist).
+        findFirst: jest.fn().mockImplementation(async ({ where }: any) =>
+          where?.isProtected === true ? null : { id: 'pl1', tenantId: 't1', name: 'Lobby Loop' }),
         findUnique: jest.fn().mockResolvedValue({ id: 'pl1', items: [] }),
         update: jest.fn().mockResolvedValue({}),
       },
@@ -165,6 +168,11 @@ function makePlaylistsController(rows: FakeSchedule[]) {
       },
       asset: { count: jest.fn().mockResolvedValue(1) },
       schedule: { findFirst: scheduleFindFirstMock },
+      // Nothing in the alert pipeline references this playlist (the gate
+      // asks `playlistEmergencyUse`, which fails closed without these).
+      tenant: { findFirst: jest.fn().mockResolvedValue(null) },
+      screen: { findFirst: jest.fn().mockResolvedValue(null) },
+      screenEmergencyOverride: { findFirst: jest.fn().mockResolvedValue(null) },
       auditLog: { create: jest.fn().mockResolvedValue({}) },
       $transaction: jest.fn().mockImplementation((ops: any) => Promise.all(ops)),
     },
