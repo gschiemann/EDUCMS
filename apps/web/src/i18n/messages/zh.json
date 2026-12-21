@@ -453,6 +453,8 @@
     "ssoSlugRequired": "请输入组织标识以继续。",
     "ssoNotEnabled": "“{slug}”尚未设置单点登录。请联系管理员，或使用密码登录。",
     "ssoUnreachable": "无法连接服务器以开始单点登录，请稍后重试。",
+    "ssoNotStartedHere": "此次登录不是在这个浏览器中发起的，因此未被使用。请从登录页面重新开始。",
+    "ssoOtherAccountSignedIn": "此浏览器标签页已登录另一个账户。请先退出登录，然后重新登录。",
     "redirecting": "正在跳转…",
     "continue": "继续",
     "change": "更改",

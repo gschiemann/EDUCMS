@@ -453,6 +453,8 @@
     "ssoSlugRequired": "Enter your organization slug to continue.",
     "ssoNotEnabled": "Single sign-on is not set up for “{slug}”. Ask your admin, or sign in with your password.",
     "ssoUnreachable": "Can’t reach the server to start single sign-on. Try again in a moment.",
+    "ssoNotStartedHere": "This sign-in was not started in this browser, so it was not used. Start again from the sign-in page.",
+    "ssoOtherAccountSignedIn": "This browser tab is already signed in to a different account. Sign out first, then sign in again.",
     "redirecting": "Redirecting…",
     "continue": "Continue",
     "change": "Change",

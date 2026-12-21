@@ -42,6 +42,8 @@
  *    reset page through sessionStorage and is consumed on arrival.
  */
 
+import { markSsoFlowStarted } from './session-client';
+
 export type SsoProvider = 'oidc' | 'saml';
 
 export interface SsoOption {
@@ -267,9 +269,28 @@ export function ssoLoginUrl(apiUrl: string, sso: SsoOption): string {
 /**
  * Leave the page for the identity provider. Its own function so the page's
  * tests can observe the navigation (jsdom cannot navigate).
+ *
+ * First records, on this origin, that THIS browser started the sign-in — the
+ * landing page uses the token that comes back only when it did. The browser
+ * leaves once that has settled or after `SSO_FLOW_START_TIMEOUT_MS`, whichever
+ * is first and whichever way it went: a mark that could not be set means the
+ * landing refuses and asks the person to start again, never a stuck spinner.
  */
-export function leaveForSingleSignOn(url: string): void {
-  window.location.assign(url);
+export const SSO_FLOW_START_TIMEOUT_MS = 4000;
+
+export function leaveForSingleSignOn(
+  url: string,
+  navigate: (to: string) => void = (to) => window.location.assign(to),
+): void {
+  let left = false;
+  const leave = () => {
+    if (left) return;
+    left = true;
+    clearTimeout(timer);
+    navigate(url);
+  };
+  const timer = setTimeout(leave, SSO_FLOW_START_TIMEOUT_MS);
+  void markSsoFlowStarted().then(leave, leave);
 }
 
 // ── "Forgot password?" hand-off ─────────────────────────────────────────────

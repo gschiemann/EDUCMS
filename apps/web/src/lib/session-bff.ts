@@ -55,6 +55,22 @@ export const SESSION_COOKIE_PATH = '/api/session';
  */
 export const SESSION_MARKER_COOKIE_NAME = 'venueos_rm';
 
+/**
+ * "This browser started a single sign-on." Set by `POST /api/session/sso-start`
+ * just before the page leaves for the identity provider, read and cleared by
+ * `POST /api/session/sso-finish` when the browser lands on
+ * `/login/sso-complete`. The landing page uses the token in its address only
+ * when this cookie was present — a link someone else built arrives in a
+ * browser that never started a flow, and is refused.
+ *
+ * HttpOnly (page script can neither read nor forge it), `SameSite=Lax`,
+ * scoped to the session routes so it never rides a page load, and short-lived:
+ * the same ten minutes the API allows one visit to the identity provider. Not a
+ * credential — the constant `1`.
+ */
+export const SSO_FLOW_COOKIE_NAME = 'venueos_sso_flow';
+export const SSO_FLOW_COOKIE_MAX_AGE_SEC = 10 * 60;
+
 /** The custom header a cross-site HTML form provably cannot set. */
 export const SESSION_REQUEST_HEADER = 'x-venueos-session';
 export const SESSION_REQUEST_HEADER_VALUE = '1';
@@ -156,6 +172,16 @@ export function clearSessionCookies(jar: CookieJar, secure: boolean): void {
   jar.set(SESSION_MARKER_COOKIE_NAME, '', { httpOnly: false, secure, sameSite: 'lax', path: '/', maxAge: 0 });
 }
 
+/** Mark that this browser has started a single sign-on. */
+export function setSsoFlowCookie(jar: CookieJar, secure: boolean): void {
+  jar.set(SSO_FLOW_COOKIE_NAME, '1', { httpOnly: true, secure, sameSite: 'lax', path: SESSION_COOKIE_PATH, maxAge: SSO_FLOW_COOKIE_MAX_AGE_SEC });
+}
+
+/** Spend it — one started flow admits one landing. */
+export function clearSsoFlowCookie(jar: CookieJar, secure: boolean): void {
+  jar.set(SSO_FLOW_COOKIE_NAME, '', { httpOnly: true, secure, sameSite: 'lax', path: SESSION_COOKIE_PATH, maxAge: 0 });
+}
+
 /**
  * One line per outcome in the server log — the outcome word and the upstream
  * status only, never a token, a cookie value, an address or a user id. Without
@@ -163,7 +189,7 @@ export function clearSessionCookies(jar: CookieJar, secure: boolean): void {
  * (2026-11-10: five cookies minted for one phone, none ever presented, and no
  * log to say whether the phone asked).
  */
-export function logSessionOutcome(route: 'adopt' | 'refresh' | 'end', outcome: string, upstreamStatus?: number): void {
+export function logSessionOutcome(route: 'adopt' | 'refresh' | 'end' | 'sso-start' | 'sso-finish', outcome: string, upstreamStatus?: number): void {
   try {
     // eslint-disable-next-line no-console
     console.info(`[session] ${route} outcome=${outcome}${typeof upstreamStatus === 'number' ? ` upstream=${upstreamStatus}` : ''}`);

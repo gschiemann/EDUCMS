@@ -8,10 +8,12 @@
 import {
   fetchSignInOptions,
   INITIAL_SIGN_IN_STEP,
+  leaveForSingleSignOn,
   normalizeEmail,
   parseSignInOptions,
   RESET_EMAIL_HANDOFF_KEY,
   SIGN_IN_OPTIONS_TIMEOUT_MS,
+  SSO_FLOW_START_TIMEOUT_MS,
   signInStepReducer,
   ssoLoginUrl,
   stashEmailForReset,
@@ -251,6 +253,57 @@ describe('ssoLoginUrl', () => {
     expect(ssoLoginUrl('https://api.example/api/v1', SSO)).toBe(
       'https://api.example/api/v1/auth/sso/northfield/oidc/login',
     );
+  });
+});
+
+describe('leaveForSingleSignOn — the flow is marked before the browser leaves', () => {
+  const realFetch = global.fetch;
+  // jsdom cannot navigate, so the navigation is handed in.
+  const assign = jest.fn();
+  const URL_ = 'https://api.example/api/v1/auth/sso/northfield/oidc/login';
+
+  beforeEach(() => {
+    assign.mockReset();
+  });
+  afterEach(() => {
+    (global as unknown as { fetch: unknown }).fetch = realFetch;
+    jest.useRealTimers();
+  });
+
+  it('asks this origin to mark the flow, and leaves only once that has answered', async () => {
+    let answer: (v: unknown) => void = () => undefined;
+    const fetchMock = jest.fn(() => new Promise((resolve) => { answer = resolve; }));
+    (global as unknown as { fetch: unknown }).fetch = fetchMock;
+    leaveForSingleSignOn(URL_, assign);
+    await Promise.resolve();
+    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe('/api/session/sso-start');
+    expect(assign).not.toHaveBeenCalled();
+    answer({ ok: true, status: 200, json: async () => ({ started: true }) });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledWith(URL_);
+  });
+
+  it('still leaves when the mark fails — the landing refuses, the page never hangs', async () => {
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(() => Promise.reject(new TypeError('offline')));
+    leaveForSingleSignOn(URL_, assign);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(assign).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves after the bounded wait when the mark never answers, and only once', async () => {
+    jest.useFakeTimers();
+    let answer: (v: unknown) => void = () => undefined;
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(() => new Promise((resolve) => { answer = resolve; }));
+    leaveForSingleSignOn(URL_, assign);
+    jest.advanceTimersByTime(SSO_FLOW_START_TIMEOUT_MS - 1);
+    expect(assign).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    expect(assign).toHaveBeenCalledTimes(1);
+    answer({ ok: true, status: 200, json: async () => ({}) });
+    jest.useRealTimers();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(assign).toHaveBeenCalledTimes(1);
   });
 });
 

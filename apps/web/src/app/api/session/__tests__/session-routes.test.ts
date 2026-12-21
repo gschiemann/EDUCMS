@@ -15,6 +15,8 @@ import { NextRequest } from 'next/server';
 import { POST as adopt } from '../adopt/route';
 import { POST as refresh } from '../refresh/route';
 import { POST as end } from '../end/route';
+import { POST as ssoStart } from '../sso-start/route';
+import { POST as ssoFinish } from '../sso-finish/route';
 
 const ORIGIN = 'https://venue-os.app';
 const upstream = jest.fn();
@@ -142,5 +144,68 @@ describe('POST /api/session/end', () => {
     expect(await res.json()).toEqual({ ended: true });
     expect(cookieOf(res, 'venueos_rt')).toMatch(/Max-Age=0/i);
     expect(cookieOf(res, 'venueos_rm')).toMatch(/Max-Age=0/i);
+  });
+});
+
+/**
+ * The single sign-on flow mark. The landing page uses the token in its
+ * address only when this browser started the sign-in; these two routes are
+ * the whole of that proof, so what they set, read and refuse is pinned here.
+ */
+describe('POST /api/session/sso-start + /api/session/sso-finish', () => {
+  const flowReq = (path: string, opts: { flow?: string; header?: boolean; origin?: string } = {}) => {
+    const headers: Record<string, string> = { 'content-type': 'application/json', origin: opts.origin ?? ORIGIN, host: 'venue-os.app' };
+    if (opts.header !== false) headers['x-venueos-session'] = '1';
+    if (opts.flow !== undefined) headers.cookie = `venueos_sso_flow=${opts.flow}`;
+    return new NextRequest(`${ORIGIN}${path}`, { method: 'POST', headers, body: '{}' });
+  };
+
+  it('start sets a short-lived HttpOnly, Secure, SameSite=Lax cookie scoped to the session routes, and calls nothing upstream', async () => {
+    const res = await ssoStart(flowReq('/api/session/sso-start'));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ started: true });
+    const flow = cookieOf(res, 'venueos_sso_flow') as string;
+    expect(flow).toMatch(/^venueos_sso_flow=1; /);
+    expect(flow).toMatch(/Path=\/api\/session/);
+    expect(flow).toMatch(/HttpOnly/i);
+    expect(flow).toMatch(/Secure/i);
+    expect(flow).toMatch(/SameSite=lax/i);
+    expect(Number(/Max-Age=(\d+)/i.exec(flow)?.[1])).toBe(600);
+    expect(cookies(res)).toHaveLength(1);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it('another site cannot plant the mark: no custom header, or a foreign Origin, is refused and sets nothing', async () => {
+    let res = await ssoStart(flowReq('/api/session/sso-start', { header: false }));
+    expect(res.status).toBe(403);
+    expect(cookies(res)).toEqual([]);
+    res = await ssoStart(flowReq('/api/session/sso-start', { origin: 'https://elsewhere.example' }));
+    expect(res.status).toBe(403);
+    expect(cookies(res)).toEqual([]);
+  });
+
+  it('finish answers started:false for a browser that never started a flow', async () => {
+    const res = await ssoFinish(flowReq('/api/session/sso-finish'));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ started: false });
+  });
+
+  it('finish answers started:true once and clears the mark, so it admits one landing only', async () => {
+    const res = await ssoFinish(flowReq('/api/session/sso-finish', { flow: '1' }));
+    expect(await res.json()).toEqual({ started: true });
+    const cleared = cookieOf(res, 'venueos_sso_flow') as string;
+    expect(cleared).toMatch(/^venueos_sso_flow=; /);
+    expect(cleared).toMatch(/Max-Age=0/i);
+    expect(cleared).toMatch(/Path=\/api\/session/);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it('finish accepts only the value start sets, and is itself refused cross-origin', async () => {
+    let res = await ssoFinish(flowReq('/api/session/sso-finish', { flow: 'yes' }));
+    expect(await res.json()).toEqual({ started: false });
+    res = await ssoFinish(flowReq('/api/session/sso-finish', { flow: '1', header: false }));
+    expect(res.status).toBe(403);
+    res = await ssoFinish(flowReq('/api/session/sso-finish', { flow: '1', origin: 'https://elsewhere.example' }));
+    expect(res.status).toBe(403);
   });
 });
