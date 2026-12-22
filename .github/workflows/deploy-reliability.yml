@@ -270,7 +270,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: [changes]
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.code == 'true' }}
-    timeout-minutes: 10
+    # 20 since 2026-12-15 (was 10): the editor's toolbar sweep mounts the real
+    # builder and probes every control it can reach, about two minutes per
+    # suite on two workers. With it the job needs about 15 minutes; at 10 it
+    # was cancelled part way, and a cancelled run checks nothing.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4

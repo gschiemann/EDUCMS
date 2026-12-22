@@ -5,11 +5,18 @@
 // updateZone(id, patch, commit:true) so it lands as a normal, undoable edit —
 // this also proves the external-mutation→commit→undo contract that the
 // chat-to-edit agent (Slice 2) rides on. Zero network / zero AI cost.
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import { useTranslations } from 'next-intl';
 import { AlertTriangle, Lightbulb, Check, Wand2 } from 'lucide-react';
 import { useBuilderStore } from './useBuilderStore';
 import { computeSuggestions } from './suggestions';
+
+
+// "Text is cut off" (owner-reported bug, 2026-12-12): the cards and the
+// measuring code they run are loaded only when the Review tab opens (a plain
+// import(): `next/dynamic` here re-split the widget chunks and grew the total
+// bundle by about 32 KB; a static import grew the editor's largest chunk).
+type TextFitFindingsProps = import('./TextFitFindings').TextFitFindingsProps;
 
 export function SuggestionsPanel() {
   const zones = useBuilderStore((s) => s.zones);
@@ -33,20 +40,29 @@ export function SuggestionsPanel() {
     [zones, meta.screenWidth, meta.screenHeight, isTouchEnabled, scenes],
   );
 
-  const warnCount = suggestions.filter((s) => s.severity === 'warn').length;
+  // null while the first text-fit check is still running.
+  const [textFitCount, setTextFitCount] = useState<number | null>(null);
+  const [TextFitFindings, setTextFitFindings] = useState<ComponentType<TextFitFindingsProps> | null>(null);
+  useEffect(() => {
+    let live = true;
+    import('./TextFitFindings').then((m) => { if (live) setTextFitFindings(() => m.default); }).catch(() => { if (live) setTextFitCount(0); });
+    return () => { live = false; };
+  }, []);
+  const total = suggestions.length + (textFitCount ?? 0);
+  const warnCount = suggestions.filter((s) => s.severity === 'warn').length + (textFitCount ?? 0);
 
   return (
     <div className="p-3 space-y-2.5">
       <div className="flex items-center gap-2 px-1 pb-1">
         <Wand2 className="w-4 h-4 text-indigo-500" aria-hidden />
         <h2 className="text-sm font-bold text-slate-800">Review</h2>
-        {suggestions.length > 0 && (
+        {total > 0 && (
           <span
             className={`ml-auto inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold ${
               warnCount > 0 ? 'bg-amber-500 text-amber-950' : 'bg-slate-200 text-slate-600'
             }`}
           >
-            {suggestions.length}
+            {total}
           </span>
         )}
       </div>
@@ -56,7 +72,25 @@ export function SuggestionsPanel() {
         tap targets, and accidental tiny pieces. Every fix is one tap and fully undoable.
       </p>
 
-      {suggestions.length === 0 ? (
+      {TextFitFindings && (
+        <TextFitFindings
+          zones={zones}
+          screenWidth={meta.screenWidth}
+          screenHeight={meta.screenHeight}
+          onApply={(id, patch) => updateZone(id, patch, true)}
+          onReveal={(id) => {
+            const zone = zones.find((z) => z.id === id);
+            if (zone?.sceneId && scenes.some((p) => p.id === zone.sceneId)) setActiveSceneId(zone.sceneId);
+            select(id, false, { source: 'panel' });
+          }}
+          t={tTouch}
+          warnIcon={<AlertTriangle className="w-4 h-4 text-amber-500" aria-hidden />}
+          fixIcon={<Wand2 className="w-3 h-3" aria-hidden />}
+          onCount={setTextFitCount}
+        />
+      )}
+
+      {suggestions.length === 0 ? (textFitCount === 0 && (
         <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
           <div className="w-11 h-11 rounded-full bg-emerald-50 border border-emerald-100 flex items-center justify-center">
             <Check className="w-5 h-5 text-emerald-500" aria-hidden />
@@ -67,7 +101,7 @@ export function SuggestionsPanel() {
             Not checked: contrast, font size, brand palette, what the words say.
           </p>
         </div>
-      ) : (
+      )) : (
         <ul className="space-y-2">
           {suggestions.map((s) => {
             const isWarn = s.severity === 'warn';

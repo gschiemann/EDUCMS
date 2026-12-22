@@ -109,6 +109,49 @@ export function setRememberMarker(on: boolean): void {
 }
 
 /**
+ * Tell this origin that THIS browser is starting a single sign-on, so the
+ * landing page will accept the token that comes back (see
+ * `SSO_FLOW_COOKIE_NAME`). Never throws: a failure here means the landing
+ * refuses and the person starts again. The caller bounds the wait.
+ */
+export async function markSsoFlowStarted(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  try {
+    const res = await fetch('/api/session/sso-start', {
+      method: 'POST',
+      headers: headers(),
+      credentials: 'same-origin',
+      body: '{}',
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Did this browser start the single sign-on it has just landed from? Spends
+ * the mark either way. Only an explicit yes is a yes — an error, an
+ * unreachable server or an unreadable answer is a no.
+ */
+export async function finishSsoFlow(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  try {
+    const res = await fetch('/api/session/sso-finish', {
+      method: 'POST',
+      headers: headers(),
+      credentials: 'same-origin',
+      body: '{}',
+    });
+    if (!res.ok) return false;
+    const body = (await res.json().catch(() => null)) as { started?: unknown } | null;
+    return body?.started === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Trade the access token we just received for an HttpOnly refresh cookie.
  *
  * Failure is SILENT and non-fatal by design: the operator stays signed in on

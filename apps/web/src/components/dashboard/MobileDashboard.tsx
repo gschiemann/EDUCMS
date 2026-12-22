@@ -69,7 +69,7 @@ export function MobileDashboard({ schoolId }: { schoolId: string }) {
   const user = useAppStore((s) => s.user);
   const role = user?.role;
   const tenantCopy = useTenantCopy();
-  const { data: tenant } = useTenantStatus();
+  const { data: tenant } = useTenantStatus({ poll: false }); // shell-polled
 
   // Who may READ a fleet. Exactly the three roles on `GET /screens/fleet`'s
   // own @RequireRoles — and, verified route by route, the same three on
@@ -211,7 +211,7 @@ function ClassicMobileDashboard({ schoolId }: { schoolId: string }) {
   const { data: pendingSubmissions } = useSubmissions(
     isContributor ? { mine: true } : { status: 'PENDING' as const }
   );
-  const { data: tenant } = useTenantStatus();
+  const { data: tenant } = useTenantStatus({ poll: false }); // shell-polled
 
   // HQ fleet command center — Corporate sees every location's screens on one
   // map (same FleetRollup component + /screens/fleet data as desktop). Admin-

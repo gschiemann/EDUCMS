@@ -37,7 +37,7 @@ jest.mock('@tanstack/react-query', () => {
   };
 });
 
-import { AssetLibraryModal } from '../PropertiesPanel';
+import { AssetLibraryModal } from '../AssetLibraryModal';
 
 function seedCleanOverlayState() {
   act(() => {

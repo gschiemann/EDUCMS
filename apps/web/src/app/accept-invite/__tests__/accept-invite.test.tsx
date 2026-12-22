@@ -12,6 +12,8 @@ const login = jest.fn();
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 jest.mock('@/components/layout/LanguageMenu', () => ({ LanguageSwitcherInline: () => null }));
 jest.mock('@/lib/api-url', () => ({ API_URL: 'http://api.test/api/v1' }));
+const apiFetch = jest.fn();
+jest.mock('@/lib/api-client', () => ({ apiFetch: (...a: unknown[]) => apiFetch(...a) }));
 jest.mock('@/store/ui-store', () => ({
   useUIStore: (sel: (s: { login: typeof login }) => unknown) => sel({ login }),
 }));
@@ -26,7 +28,7 @@ function settled<T>(value: T): Promise<T> {
 const res = (ok: boolean, body: unknown) => Promise.resolve({ ok, json: () => Promise.resolve(body) }) as unknown as Promise<Response>;
 const PREVIEW = { email: 'pat@example.com', role: 'CONTRIBUTOR', tenantName: 'Lincoln High', expiresAt: '2030-01-01' };
 
-beforeEach(() => { push.mockClear(); login.mockClear(); });
+beforeEach(() => { push.mockClear(); login.mockClear(); apiFetch.mockReset(); });
 
 async function open(accept: unknown, acceptOk = true) {
   global.fetch = jest.fn((url: string) => (String(url).endsWith('/accept') ? res(acceptOk, accept) : res(true, PREVIEW))) as unknown as typeof fetch;
@@ -61,6 +63,37 @@ it('a successful accept signs in and lands on the workspace', async () => {
   fill('Abcdefgh1!', 'Abcdefgh1!');
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Join workspace' })); });
   expect(login).toHaveBeenCalledWith('jwt', { tenantSlug: 'lincoln-high' });
+  expect(push).toHaveBeenCalledWith('/lincoln-high/dashboard');
+});
+
+it('a name typed on the invitation is saved through the profile update after sign-in', async () => {
+  apiFetch.mockResolvedValue({ firstName: 'Pat', lastName: 'Lee' });
+  await open({ access_token: 'jwt', user: { tenantSlug: 'lincoln-high' } });
+  fireEvent.change(screen.getByLabelText('First name'), { target: { value: ' Pat ' } });
+  fireEvent.change(screen.getByLabelText('Last name'), { target: { value: 'Lee' } });
+  fill('Abcdefgh1!', 'Abcdefgh1!');
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Join workspace' })); });
+  expect(apiFetch).toHaveBeenCalledWith('/users/me', { method: 'PUT', body: JSON.stringify({ firstName: 'Pat', lastName: 'Lee' }) });
+  // The password-setting request itself is unchanged.
+  const accept = (global.fetch as jest.Mock).mock.calls.find((c) => String(c[0]).endsWith('/accept'))!;
+  expect(Object.keys(JSON.parse(accept[1].body)).sort()).toEqual(['password', 'termsVersion']);
+  expect(push).toHaveBeenCalledWith('/lincoln-high/dashboard');
+});
+
+it('a failed name save never blocks the accepted invitation', async () => {
+  apiFetch.mockRejectedValue(new Error('nope'));
+  await open({ access_token: 'jwt', user: { tenantSlug: 'lincoln-high' } });
+  fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Pat' } });
+  fill('Abcdefgh1!', 'Abcdefgh1!');
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Join workspace' })); });
+  expect(push).toHaveBeenCalledWith('/lincoln-high/dashboard');
+});
+
+it('with no name typed, no profile request is made', async () => {
+  await open({ access_token: 'jwt', user: { tenantSlug: 'lincoln-high' } });
+  fill('Abcdefgh1!', 'Abcdefgh1!');
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Join workspace' })); });
+  expect(apiFetch).not.toHaveBeenCalled();
   expect(push).toHaveBeenCalledWith('/lincoln-high/dashboard');
 });
 

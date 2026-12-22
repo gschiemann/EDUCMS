@@ -661,6 +661,12 @@ const MATRIX: Case[] = [
     invoke: (c, req) => c.updateAltText(req, 'asset-b', { altText: 'pwned' }),
   },
   {
+    name: 'assets: set the web refresh interval on another tenant\'s asset',
+    controller: AssetsController, handler: 'updateWebRefresh', op: 'write',
+    build: (p) => new AssetsController(p, stubStorage, {} as any, {} as any, {} as any, stubVideoPoster),
+    invoke: (c, req) => c.updateWebRefresh(req, 'asset-b', { webRefreshMinutes: 30 }),
+  },
+  {
     name: 'assets: approve another tenant\'s pending asset',
     controller: AssetsController, handler: 'approve', op: 'write',
     build: (p) => new AssetsController(p, stubStorage, {} as any, {} as any, {} as any, stubVideoPoster),
@@ -1476,7 +1482,7 @@ describe('SEC-009 — two-tenant × every-role isolation matrix', () => {
     'player-logs.controller.ts': 'Device-authenticated ingest. Cross-tenant cases live in player-logs.controller.spec.ts.',
     'player-ota.controller.ts': 'Unauthenticated fingerprint-keyed update check; writes only that screen\'s own OTA flag.',
     'devices.controller.ts': 'Pairing-code exchange only — the caller has no tenant yet; covered by devices/*.spec.ts.',
-    'sign-in-options.controller.ts': '2026-10-04: PRE-SESSION AND CROSS-TENANT BY DESIGN — the identifier-first sign-in lookup. Nobody has signed in yet, so there is no caller tenant to cross: the question it answers IS "does an organization claim this email DOMAIN for single sign-on?". Its one query reads ENABLED TenantSSOConfig rows of non-archived tenants by allowedEmailDomain and selects only provider, issuer host and the tenant slug — no secret, no user row, nothing account-shaped — and when more than one organization claims the domain it answers "no single sign-on" rather than pick one. Covered by sso/sign-in-options.controller.spec.ts: identical bytes and an identical query for any two addresses at a domain, the users table is never touched (every other Prisma model throws in the fixture), and the response key set is pinned.',
+    'sign-in-options.controller.ts': '2026-10-04: PRE-SESSION AND CROSS-TENANT BY DESIGN — the identifier-first sign-in lookup. Nobody has signed in yet, so there is no caller tenant to cross. Its SSO query reads ENABLED, domain-verified TenantSSOConfig rows of non-archived tenants by allowedEmailDomain and selects only provider, issuer host and the tenant slug — no secret — and when more than one organization claims the domain it answers "no single sign-on" rather than pick one. 2026-12-15 (owner decision): it also answers ONE account bit, `passkey` — the address belongs to an account the passkey sign-in would admit and that holds a passkey — from one user read by the globally unique email that selects only the eligibility columns and a passkey count, the same query for every address; nothing about any tenant is returned. Covered by sso/sign-in-options.controller.spec.ts: identical SSO query for any two addresses at a domain, the same bytes for every "no", the same user query shape for a known and an unknown address, every other Prisma model throws in the fixture, the response key set is pinned, and SIGN_IN_PASSKEY_LOOKUP_DISABLED removes the field and the read.',
     'sse.controller.ts': 'Device/JWT stream auth; re-verifies the screen->tenant binding on connect (see realtime specs).',
     'display.controller.ts': 'Device-facing display manifest surface; covered by the display + manifest specs.',
     'display-schedules.controller.ts': 'Device-facing schedule surface; covered by the display + schedule-publish specs.',

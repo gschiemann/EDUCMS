@@ -182,8 +182,15 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: path.join(dir, `${test.info().project.name}-phone-setup-${name}.png`), fullPage: true });
 }
 
-/** Email → Continue → password → Sign in, verified per keystroke (WebKit hydration race). */
-async function signInWithPassword(page: Page) {
+/**
+ * Email → Continue → password → Sign in, verified per keystroke (WebKit hydration race).
+ *
+ * `knownDevice`: this device remembers a passkey for the address, so step 2 is the PASSKEY
+ * step, not the password form (2026-12-11, d6a9b40, lib/passkey-sign-in-mode.ts
+ * `PASSKEY_FIRST_ON_KNOWN_DEVICE` — the owner: "next page knows if u got passkey or needs
+ * password"). The step is asserted, then "Use your password instead" leads to the password.
+ */
+async function signInWithPassword(page: Page, opts: { knownDevice?: boolean } = {}) {
   await page.goto('/login');
   const field = page.locator('#login-email');
   await expect(field).toBeVisible({ timeout: 60_000 });
@@ -194,6 +201,13 @@ async function signInWithPassword(page: Page) {
   }).toPass({ timeout: 15_000 });
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   const password = page.locator('#login-password');
+  if (opts.knownDevice) {
+    const passkeyStep = page.getByTestId('sign-in-step-passkey');
+    await expect(passkeyStep).toBeVisible({ timeout: 30_000 });
+    await expect(passkeyStep.getByRole('button', { name: 'Use your passkey', exact: true })).toBeVisible();
+    await expect(password).toHaveCount(0);
+    await passkeyStep.getByRole('button', { name: 'Use your password instead', exact: true }).click();
+  }
   await expect(password).toBeVisible({ timeout: 30_000 });
   await password.fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
@@ -333,7 +347,9 @@ test.describe('set up a passkey on this phone', () => {
       await page.goto('/login');
       await expect(page).toHaveURL(new RegExp(`/${SLUG}/dashboard`));
       await page.evaluate(() => sessionStorage.clear());
-      await signInWithPassword(page);
+      // Step 2 on this device is the passkey step; behind "Use your password instead", the
+      // second-factor step offers only "Use your passkey".
+      await signInWithPassword(page, { knownDevice: true });
       const usePasskey = page.getByRole('button', { name: 'Use your passkey' });
       await expect(usePasskey).toBeVisible({ timeout: 30_000 });
       await expect(page.getByText('Use your passkey to finish signing in.')).toBeVisible();

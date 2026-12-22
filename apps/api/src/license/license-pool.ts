@@ -63,6 +63,45 @@ export async function customerTree(
   return rows;
 }
 
+/**
+ * The organizations one non-pooled License meters: its holder and every
+ * location below it, stopping at a location that holds a License of its own
+ * (that one is metered against its own License, the same "nearest License"
+ * rule LicenseService.orgAccount uses to pick the governing License).
+ * Bounded and cycle-safe like customerTree.
+ */
+export async function meteredTenantIds(
+  client: Prisma.TransactionClient,
+  holderId: string,
+): Promise<string[]> {
+  const ids = [holderId];
+  const seen = new Set(ids);
+  let frontier = [holderId];
+  while (frontier.length) {
+    const children = await client.tenant.findMany({
+      where: { parentId: { in: frontier } },
+      select: { id: true, license: { select: { id: true } } },
+    });
+    frontier = [];
+    for (const child of children) {
+      if (seen.has(child.id) || ids.length >= 10_000)
+        throw new HttpException(
+          {
+            code: 'CUSTOMER_TREE_INVALID',
+            message:
+              'Organization hierarchy is cyclic or exceeds the supported size.',
+          },
+          409,
+        );
+      seen.add(child.id);
+      if (child.license) continue;
+      ids.push(child.id);
+      frontier.push(child.id);
+    }
+  }
+  return ids;
+}
+
 export async function poolUsage(
   client: Prisma.TransactionClient,
   tree: PoolTenant[],

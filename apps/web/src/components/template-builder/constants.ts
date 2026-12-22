@@ -395,8 +395,8 @@ WIDGET_GROUPS.forEach(g => g.types.forEach(t => {
 }));
 // Industry packs reuse these types; their "Hero image" labels must not
 // rename the universal building blocks in the editor and Layers panel.
-WIDGET_META['IMAGE'] = { label: 'Image', icon: ImageIcon, desc: 'An image from your files or media library' };
-WIDGET_META['VIDEO'] = { label: 'Video', icon: Play, desc: 'A video from your files or media library' };
+WIDGET_META['IMAGE'] = { label: 'Image', icon: ImageIcon, desc: 'An image from your files or Assets' };
+WIDGET_META['VIDEO'] = { label: 'Video', icon: Play, desc: 'A video from your files or Assets' };
 
 // Phase D2.9-D2.12 — the canonical interactive widget type. Every
 // touch palette tile (TOUCH_HOTSPOT, TOUCH_HELP, etc.) canonicalizes

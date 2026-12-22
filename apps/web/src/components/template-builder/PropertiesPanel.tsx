@@ -3,6 +3,8 @@
 import { PUBLIC_DATA_LAYOUTS, PUBLIC_DATA_TEXT_AREAS } from '../widgets/data-widget-meta';
 import { useGtfsAgencies, useGtfsStations, useTransitStations } from '../widgets/use-public-data';
 import { TextField, SelectField } from './field-controls';
+import { specialsCalloutText } from '../widgets/restaurant/specials-callout-text';
+import { authoredImageAlt } from '../widgets/image-alt';
 import { isAutomaticPublicData, widgetDataCapability, MANUAL_DATA_EDITOR_DEFAULTS } from '../widgets/widget-data-capabilities';
 import { FORECAST_LAYOUTS, FORECAST_TEXT_AREAS, forecastIsTransparent } from '../widgets/forecast-appearance';
 import { NEWS_SOURCES, newsSourceIds } from '../widgets/news-sources';
@@ -13,7 +15,11 @@ import { useParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { MediaSourcePicker } from './MediaSourcePicker';
 import { DirectoryBoardEditor } from './DirectoryBoardEditor';
+import { TouchDirectoryEditor, TOUCH_DIRECTORY_EDITOR_VARIANTS } from './TouchDirectoryEditors';
 import { TouchPropertyEditor } from './TouchPropertyEditor';
+import { TouchEngageEditor } from './TouchEngageEditors';
+import { ComingSoonNotice } from './ComingSoon';
+import { engageEditorFor, isComingSoonVariant } from '@/components/widgets/v2/touchEngageStatus';
 import { ToastItemBindingsPanel } from './ToastItemBindingsPanel';
 import { inlineBoardSlots, PosBoundBoardPanel, PosSlotFieldChip } from './PosBoundBoardPanel';
 import WALL_CLOCK_FIELDS from '@/lib/wall-clock-fields.json';
@@ -26,13 +32,15 @@ import {
   type BoundField,
   type FieldBinding,
 } from '@/lib/menu/resolve-menu-bindings';
-import { AlignLeft, AlignCenter, AlignRight, AlignStartVertical, AlignEndVertical, AlignVerticalJustifyCenter, ChevronDown, ChevronRight, X as XIcon, Tv, ExternalLink, RefreshCw, GripVertical, Hand, Globe, Play, Layers, ShieldAlert, Volume2, Webhook, Bell, Sparkles, Link2, Unlink, Eye, EyeOff, RotateCcw, Loader2, Plus} from 'lucide-react';
+import { AlignLeft, AlignCenter, AlignRight, AlignStartVertical, AlignEndVertical, AlignVerticalJustifyCenter, ChevronDown, ChevronRight, X as XIcon, Tv, ExternalLink, RefreshCw, GripVertical, Hand, Globe, Play, Layers, ShieldAlert, Volume2, Webhook, Bell, Sparkles, Link2, Unlink, Eye, EyeOff, RotateCcw, Loader2, Plus, Lock} from 'lucide-react';
 import type { TouchActionConfig } from './types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DndContext, PointerSensor, KeyboardSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy, sortableKeyboardCoordinates, useSortable, arrayMove } from '@dnd-kit/sortable';
 import { CSS as DndCSS } from '@dnd-kit/utilities';
 import { useBuilderStore } from './useBuilderStore';
+import { revealTargetOptions } from './reveal-targets';
+import { ArrowKeyHint } from './ArrowKeyHint';
 import { MakeItLive } from './MakeItLive';
 import { fitHeightGeometry } from './zone-geometry';
 import { mediaSourcePatch } from './media-source';
@@ -73,6 +81,8 @@ import {
   deriveCtsField,
 } from '@/components/widgets/sports/cts-fields';
 import { useAssets, usePlaylists, useTemplates, useTemplateBackdrops, useGames } from '@/hooks/use-api';
+import { DATA_CONSUMER_TYPES, POS_LIVE_TYPES, zoneGameId, zoneReadsPos, zoneUsesCustomFeed } from '@/lib/live-data/template-live-data';
+import { TemplateLiveData } from './TemplateLiveData';
 import { apiFetch } from '@/lib/api-client';
 import { filterRelevantTemplates } from '@/lib/template-relevance';
 import { useCustomData } from '@/lib/data/use-custom-data';
@@ -89,13 +99,17 @@ import { ChatToEditBox } from '@/components/ai/ChatToEditBox';
 // 05-EDITOR-CRUSH-LENSES.md elements-assets P0/P2).
 import { StockPhotoSearch } from '@/components/assets/StockPhotoSearch';
 import { uploadAssetDirect } from '@/lib/direct-upload';
+import { resolveCarouselFit } from '../widgets/carousel-fit';
+import { CANVAS_SIZE_MIN, CANVAS_SIZE_MAX } from '@/lib/canvas-size';
+import { beginBackgroundUpload, backgroundUploadStillWanted, beginZoneUpload, zoneUploadTarget, designStillOpen } from './upload-intent';
+import { toast } from 'sonner';
 import { useUploadErrorText, useUploadTooLargeText } from '@/lib/use-upload-error-text';
 import { uploadFormatForType } from '@cms/api-types';
 import { LIBRARY_IMAGE_ACCEPT, isConvertedAfterUpload, libraryAccept, uploadProblemFor, useUploadProblemText } from '@/lib/upload-accept';
 import { ScreenVersionError, waitForScreenVersion } from '@/lib/screen-version';
 import { AiImageGenerateButton } from '@/components/ai/AiImageGenerateButton';
 // Wave B / editor-crush B2/B5 (2026-07-02) — SHAPE + ICON element editors.
-import { SHAPE_KINDS } from '@/components/widgets/ShapeWidget';
+import { SHAPE_KINDS } from '@/components/widgets/ShapeWidget.kinds';
 import { searchIconNames, isValidIconName } from '@/components/widgets/IconWidget';
 import { DynamicIcon } from 'lucide-react/dynamic';
 // 2026-05-03 — Time formatting helpers. The BellScheduleEditor uses
@@ -114,43 +128,43 @@ import { to24Hour } from '@/lib/format-time';
 // editable form field per key, so all 16 MS templates (8 landscape +
 // 8 portrait) have a working editor without a 16-case-deep wall of
 // hand-written switch boilerplate.
-import { DEFAULTS as MS_ARCADE_DEFAULTS } from '@/components/widgets/ms/MsArcadeWidget';
-import { DEFAULTS as MS_ATLAS_DEFAULTS } from '@/components/widgets/ms/MsAtlasWidget';
-import { DEFAULTS as MS_FIELDNOTES_DEFAULTS } from '@/components/widgets/ms/MsFieldnotesWidget';
-import { DEFAULTS as MS_GREENHOUSE_DEFAULTS } from '@/components/widgets/ms/MsGreenhouseWidget';
-import { DEFAULTS as MS_HOMEROOM_DEFAULTS } from '@/components/widgets/ms/MsHomeroomWidget';
-import { DEFAULTS as MS_PAPER_DEFAULTS } from '@/components/widgets/ms/MsPaperWidget';
-import { DEFAULTS as MS_PLAYLIST_DEFAULTS } from '@/components/widgets/ms/MsPlaylistWidget';
-import { DEFAULTS as MS_STUDIO_DEFAULTS } from '@/components/widgets/ms/MsStudioWidget';
-import { DEFAULTS as MS_ARCADE_PORTRAIT_DEFAULTS } from '@/components/widgets/ms/MsArcadePortraitWidget';
-import { DEFAULTS as MS_ATLAS_PORTRAIT_DEFAULTS } from '@/components/widgets/ms/MsAtlasPortraitWidget';
-import { DEFAULTS as MS_FIELDNOTES_PORTRAIT_DEFAULTS } from '@/components/widgets/ms/MsFieldnotesPortraitWidget';
-import { DEFAULTS as MS_GREENHOUSE_PORTRAIT_DEFAULTS } from '@/components/widgets/ms/MsGreenhousePortraitWidget';
-import { DEFAULTS as MS_HOMEROOM_PORTRAIT_DEFAULTS } from '@/components/widgets/ms/MsHomeroomPortraitWidget';
-import { DEFAULTS as MS_PAPER_PORTRAIT_DEFAULTS } from '@/components/widgets/ms/MsPaperPortraitWidget';
-import { DEFAULTS as MS_PLAYLIST_PORTRAIT_DEFAULTS } from '@/components/widgets/ms/MsPlaylistPortraitWidget';
-import { DEFAULTS as MS_STUDIO_PORTRAIT_DEFAULTS } from '@/components/widgets/ms/MsStudioPortraitWidget';
+import { DEFAULTS as MS_ARCADE_DEFAULTS } from '@/components/widgets/ms/MsArcadeWidget.defaults';
+import { DEFAULTS as MS_ATLAS_DEFAULTS } from '@/components/widgets/ms/MsAtlasWidget.defaults';
+import { DEFAULTS as MS_FIELDNOTES_DEFAULTS } from '@/components/widgets/ms/MsFieldnotesWidget.defaults';
+import { DEFAULTS as MS_GREENHOUSE_DEFAULTS } from '@/components/widgets/ms/MsGreenhouseWidget.defaults';
+import { DEFAULTS as MS_HOMEROOM_DEFAULTS } from '@/components/widgets/ms/MsHomeroomWidget.defaults';
+import { DEFAULTS as MS_PAPER_DEFAULTS } from '@/components/widgets/ms/MsPaperWidget.defaults';
+import { DEFAULTS as MS_PLAYLIST_DEFAULTS } from '@/components/widgets/ms/MsPlaylistWidget.defaults';
+import { DEFAULTS as MS_STUDIO_DEFAULTS } from '@/components/widgets/ms/MsStudioWidget.defaults';
+import { DEFAULTS as MS_ARCADE_PORTRAIT_DEFAULTS } from '@/components/widgets/ms/MsArcadePortraitWidget.defaults';
+import { DEFAULTS as MS_ATLAS_PORTRAIT_DEFAULTS } from '@/components/widgets/ms/MsAtlasPortraitWidget.defaults';
+import { DEFAULTS as MS_FIELDNOTES_PORTRAIT_DEFAULTS } from '@/components/widgets/ms/MsFieldnotesPortraitWidget.defaults';
+import { DEFAULTS as MS_GREENHOUSE_PORTRAIT_DEFAULTS } from '@/components/widgets/ms/MsGreenhousePortraitWidget.defaults';
+import { DEFAULTS as MS_HOMEROOM_PORTRAIT_DEFAULTS } from '@/components/widgets/ms/MsHomeroomPortraitWidget.defaults';
+import { DEFAULTS as MS_PAPER_PORTRAIT_DEFAULTS } from '@/components/widgets/ms/MsPaperPortraitWidget.defaults';
+import { DEFAULTS as MS_PLAYLIST_PORTRAIT_DEFAULTS } from '@/components/widgets/ms/MsPlaylistPortraitWidget.defaults';
+import { DEFAULTS as MS_STUDIO_PORTRAIT_DEFAULTS } from '@/components/widgets/ms/MsStudioPortraitWidget.defaults';
 // Themed fitness scene DEFAULTS — same auto-form pattern as MS pack.
 // 14 themed scenes ported from scratch/design/fitness/01-15.html (one
 // drop-zone per template). The auto-form generator at the default-case
 // in `fields` reads these dot-keyed records and emits one editable
 // field per key, grouped by dot-prefix. Adding a new fitness scene =
 // new file + new import + new MS_DEFAULTS_BY_TYPE entry below.
-import { DEFAULTS as FITNESS_STADIUM_DEFAULTS } from '@/components/widgets/fitness/FitnessStadiumWidget';
-import { DEFAULTS as FITNESS_IRON_DEFAULTS } from '@/components/widgets/fitness/FitnessIronWidget';
-import { DEFAULTS as FITNESS_MARQUEE_DEFAULTS } from '@/components/widgets/fitness/FitnessMarqueeWidget';
-import { DEFAULTS as FITNESS_CHANNEL_GUIDE_DEFAULTS } from '@/components/widgets/fitness/FitnessChannelGuideWidget';
-import { DEFAULTS as FITNESS_DISCOTHEQUE_DEFAULTS } from '@/components/widgets/fitness/FitnessDiscothequeWidget';
-import { DEFAULTS as FITNESS_LOCKER_DEFAULTS } from '@/components/widgets/fitness/FitnessLockerWidget';
-import { DEFAULTS as FITNESS_SPLASH_DEFAULTS } from '@/components/widgets/fitness/FitnessSplashWidget';
-import { DEFAULTS as FITNESS_TELEMETRY_DEFAULTS } from '@/components/widgets/fitness/FitnessTelemetryWidget';
-import { DEFAULTS as FITNESS_CRAG_DEFAULTS } from '@/components/widgets/fitness/FitnessCragWidget';
-import { DEFAULTS as FITNESS_CORNERMAN_DEFAULTS } from '@/components/widgets/fitness/FitnessCornermanWidget';
-import { DEFAULTS as FITNESS_RECESS_DEFAULTS } from '@/components/widgets/fitness/FitnessRecessWidget';
-import { DEFAULTS as FITNESS_REFORMER_DEFAULTS } from '@/components/widgets/fitness/FitnessReformerWidget';
-import { DEFAULTS as FITNESS_TRAILHEAD_DEFAULTS } from '@/components/widgets/fitness/FitnessTrailheadWidget';
-import { DEFAULTS as FITNESS_VAULT_DEFAULTS } from '@/components/widgets/fitness/FitnessVaultWidget';
-import { DEFAULTS as FITNESS_LOBBY_DEFAULTS } from '@/components/widgets/fitness/FitnessLobbyWidget';
+import { DEFAULTS as FITNESS_STADIUM_DEFAULTS } from '@/components/widgets/fitness/FitnessStadiumWidget.defaults';
+import { DEFAULTS as FITNESS_IRON_DEFAULTS } from '@/components/widgets/fitness/FitnessIronWidget.defaults';
+import { DEFAULTS as FITNESS_MARQUEE_DEFAULTS } from '@/components/widgets/fitness/FitnessMarqueeWidget.defaults';
+import { DEFAULTS as FITNESS_CHANNEL_GUIDE_DEFAULTS } from '@/components/widgets/fitness/FitnessChannelGuideWidget.defaults';
+import { DEFAULTS as FITNESS_DISCOTHEQUE_DEFAULTS } from '@/components/widgets/fitness/FitnessDiscothequeWidget.defaults';
+import { DEFAULTS as FITNESS_LOCKER_DEFAULTS } from '@/components/widgets/fitness/FitnessLockerWidget.defaults';
+import { DEFAULTS as FITNESS_SPLASH_DEFAULTS } from '@/components/widgets/fitness/FitnessSplashWidget.defaults';
+import { DEFAULTS as FITNESS_TELEMETRY_DEFAULTS } from '@/components/widgets/fitness/FitnessTelemetryWidget.defaults';
+import { DEFAULTS as FITNESS_CRAG_DEFAULTS } from '@/components/widgets/fitness/FitnessCragWidget.defaults';
+import { DEFAULTS as FITNESS_CORNERMAN_DEFAULTS } from '@/components/widgets/fitness/FitnessCornermanWidget.defaults';
+import { DEFAULTS as FITNESS_RECESS_DEFAULTS } from '@/components/widgets/fitness/FitnessRecessWidget.defaults';
+import { DEFAULTS as FITNESS_REFORMER_DEFAULTS } from '@/components/widgets/fitness/FitnessReformerWidget.defaults';
+import { DEFAULTS as FITNESS_TRAILHEAD_DEFAULTS } from '@/components/widgets/fitness/FitnessTrailheadWidget.defaults';
+import { DEFAULTS as FITNESS_VAULT_DEFAULTS } from '@/components/widgets/fitness/FitnessVaultWidget.defaults';
+import { DEFAULTS as FITNESS_LOBBY_DEFAULTS } from '@/components/widgets/fitness/FitnessLobbyWidget.defaults';
 // 2026-05-07 — HS portrait DEFAULTS for the auto-form generator.
 // Demo audit (docs/research/HS_TEMPLATES_AUDIT_2026_05_07.md) found
 // that all 8 HS portrait widgets had NO PropertiesPanel coverage —
@@ -162,14 +176,14 @@ import { DEFAULTS as FITNESS_LOBBY_DEFAULTS } from '@/components/widgets/fitness
 // Landscape variants ship hand-written cases below (HS_VARSITY,
 // HS_BROADCAST, etc.) and don't need this map entry — but adding
 // them for completeness so duplicate clones land cleanly.
-import { DEFAULTS as HS_VARSITY_PORTRAIT_DEFAULTS } from '@/components/widgets/hs/HsVarsityPortraitWidget';
-import { DEFAULTS as HS_BROADCAST_PORTRAIT_DEFAULTS } from '@/components/widgets/hs/HsBroadcastPortraitWidget';
-import { DEFAULTS as HS_YEARBOOK_PORTRAIT_DEFAULTS } from '@/components/widgets/hs/HsYearbookPortraitWidget';
-import { DEFAULTS as HS_TERMINAL_PORTRAIT_DEFAULTS } from '@/components/widgets/hs/HsTerminalPortraitWidget';
-import { DEFAULTS as HS_TRANSIT_PORTRAIT_DEFAULTS } from '@/components/widgets/hs/HsTransitPortraitWidget';
-import { DEFAULTS as HS_GALLERY_PORTRAIT_DEFAULTS } from '@/components/widgets/hs/HsGalleryPortraitWidget';
-import { DEFAULTS as HS_BLUEPRINT_PORTRAIT_DEFAULTS } from '@/components/widgets/hs/HsBlueprintPortraitWidget';
-import { DEFAULTS as HS_ZINE_PORTRAIT_DEFAULTS } from '@/components/widgets/hs/HsZinePortraitWidget';
+import { DEFAULTS as HS_VARSITY_PORTRAIT_DEFAULTS } from '@/components/widgets/hs/HsVarsityPortraitWidget.defaults';
+import { DEFAULTS as HS_BROADCAST_PORTRAIT_DEFAULTS } from '@/components/widgets/hs/HsBroadcastPortraitWidget.defaults';
+import { DEFAULTS as HS_YEARBOOK_PORTRAIT_DEFAULTS } from '@/components/widgets/hs/HsYearbookPortraitWidget.defaults';
+import { DEFAULTS as HS_TERMINAL_PORTRAIT_DEFAULTS } from '@/components/widgets/hs/HsTerminalPortraitWidget.defaults';
+import { DEFAULTS as HS_TRANSIT_PORTRAIT_DEFAULTS } from '@/components/widgets/hs/HsTransitPortraitWidget.defaults';
+import { DEFAULTS as HS_GALLERY_PORTRAIT_DEFAULTS } from '@/components/widgets/hs/HsGalleryPortraitWidget.defaults';
+import { DEFAULTS as HS_BLUEPRINT_PORTRAIT_DEFAULTS } from '@/components/widgets/hs/HsBlueprintPortraitWidget.defaults';
+import { DEFAULTS as HS_ZINE_PORTRAIT_DEFAULTS } from '@/components/widgets/hs/HsZinePortraitWidget.defaults';
 // 2026-05-07 — Landscape DEFAULTS imports for placeholder text in
 // hand-written HS_* cases. Operator pointed out the side-panel
 // inputs are blank when no value is saved yet, so users can't tell
@@ -178,18 +192,18 @@ import { DEFAULTS as HS_ZINE_PORTRAIT_DEFAULTS } from '@/components/widgets/hs/H
 // "WHS" / "MORNING ASSEMBLY · DAILY BRIEF" / "8:57 PM" greyed out
 // and just types to override. Starting with HS_BLUEPRINT only;
 // other 7 landscape widgets follow in sibling commits.
-import { DEFAULTS as HS_BLUEPRINT_DEFAULTS } from '@/components/widgets/hs/HsBlueprintWidget';
-import { DEFAULTS as HS_VARSITY_DEFAULTS } from '@/components/widgets/hs/HsVarsityWidget';
-import { DEFAULTS as HS_BROADCAST_DEFAULTS } from '@/components/widgets/hs/HsBroadcastWidget';
-import { DEFAULTS as HS_YEARBOOK_DEFAULTS } from '@/components/widgets/hs/HsYearbookWidget';
-import { DEFAULTS as HS_TERMINAL_DEFAULTS } from '@/components/widgets/hs/HsTerminalWidget';
-import { DEFAULTS as HS_TRANSIT_DEFAULTS } from '@/components/widgets/hs/HsTransitWidget';
-import { DEFAULTS as HS_GALLERY_DEFAULTS } from '@/components/widgets/hs/HsGalleryWidget';
-import { DEFAULTS as HS_ZINE_DEFAULTS } from '@/components/widgets/hs/HsZineWidget';
+import { DEFAULTS as HS_BLUEPRINT_DEFAULTS } from '@/components/widgets/hs/HsBlueprintWidget.defaults';
+import { DEFAULTS as HS_VARSITY_DEFAULTS } from '@/components/widgets/hs/HsVarsityWidget.defaults';
+import { DEFAULTS as HS_BROADCAST_DEFAULTS } from '@/components/widgets/hs/HsBroadcastWidget.defaults';
+import { DEFAULTS as HS_YEARBOOK_DEFAULTS } from '@/components/widgets/hs/HsYearbookWidget.defaults';
+import { DEFAULTS as HS_TERMINAL_DEFAULTS } from '@/components/widgets/hs/HsTerminalWidget.defaults';
+import { DEFAULTS as HS_TRANSIT_DEFAULTS } from '@/components/widgets/hs/HsTransitWidget.defaults';
+import { DEFAULTS as HS_GALLERY_DEFAULTS } from '@/components/widgets/hs/HsGalleryWidget.defaults';
+import { DEFAULTS as HS_ZINE_DEFAULTS } from '@/components/widgets/hs/HsZineWidget.defaults';
 // 2026-05-07 — US timezone options for the clock-timezone SelectField.
 // Replaces the plain text 'Time' / 'Date' inputs in HS landscape
 // editors so operators get a dropdown instead of a free-text field.
-import { US_TIMEZONE_OPTIONS } from '@/components/widgets/hs/useHsLiveClock';
+import { US_TIMEZONE_OPTIONS } from '@/components/widgets/hs/useHsLiveClock.timezones';
 import { SIGNAGE_TEMPLATES, SELECTABLE_SIGNAGE_TEMPLATES } from '@/components/widgets/signage-templates';
 // 2026-05-07 — Holiday lobby pack static field schema. Each variant +
 // grade combo (18 total) has a hand-extracted [data-field] schema so
@@ -212,17 +226,19 @@ import { TimeField } from '@/components/ui/time-field';
 import { isFromDocumentFrame } from '@/lib/board-message-source';
 import { AppZoneSetup } from '@/components/apps/AppZoneSetup';
 import { appZoneInfo } from '@/components/apps/app-zone';
-import { resolveMusicDisplay } from '@/components/widgets/MusicPlayerWidget';
+import { resolveMusicDisplay } from '@/components/widgets/MusicPlayerWidget.display';
 import { GoToPageSelect, WhenTappedGoToPage } from './GoToPage';
 import { measureZoneFontSize } from './measure-font-size';
 export { measureZoneFontSize };
 import { configPageLinks, isInteractiveTemplate, isTapTargetZone, rowPageTarget, sortPages } from './pages';
 import { StreamingSourceField, StreamingVolumeField } from './StreamingSourceField';
-
-/** Controls in a board field row that take typed text. Colour swatches,
- *  checkboxes and sliders are inputs too, but typing into them does nothing. */
-const BOARD_ROW_TEXT_ENTRY =
-  'input:not([type=color]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),textarea,[contenteditable]:not([contenteditable="false"])';
+import { alignSelection, alignZone, visualBox, visualOffset, type AlignMode } from './visual-bounds';
+import { minZoneSize, minZoneSizePx } from './resize-math';
+import { textWidgetAlignment, textWidgetAlignmentPatch, type TextWidgetAlignment } from '@/components/widgets/text-alignment';
+import dynamic from 'next/dynamic';
+import { useHeldTextField } from './held-text-field';
+import { AssetLibraryModal, AssetListPickerField, AssetPickerField, BOARD_TIMEZONES, PhotoPlaybackFields, SettingNumber, SettingSelect, StyleableAreaField, StyleableField, TextAreaField, ToggleField, prettyFieldLabel, prettySectionLabel, prettyTitle, resolveAssetUrl, type FieldStyle, type FieldStyleMap } from './properties-panel-fields';
+export { AssetLibraryModal } from './properties-panel-fields';
 
 /* ── Date / time entry in this panel ──────────────────────────────────
  *
@@ -624,303 +640,6 @@ function tickerTextForEditor(cfg: any): string {
   return typeof cfg.text === 'string' ? cfg.text : '';
 }
 
-// Field-key → human-readable label. The MS-pack widgets use developer-
-// style dotted keys like `agenda.0.t` and `clock.time` because the
-// templates are auto-generated from HTML mockups; without a friendly
-// label the form reads like an API spec ("Agenda 0 T" / "Clock Time")
-// which is nonsense to a teacher. The map below covers every term that
-// shows up in the MS-pack DEFAULTS — "Period 1 · Subject" instead of
-// "Agenda 0 T", "Day of Week" instead of "Day Dow", "Bell Schedule"
-// instead of "Bell V". Add to this map when new templates land.
-const LEAF_LABELS: Record<string, string> = {
-  // Time / date
-  t: 'Subject', r: 'Room', xp: 'Reward / XP', p: 'Period', c: 'Class',
-  v: 'Value', k: 'Label', av: 'Avatar', x: 'Extra',
-  time: 'Time', date: 'Date', day: 'Day', dow: 'Day of Week',
-  letter: 'Cycle Day Letter', label: 'Label', sub: 'Subtitle',
-  // Common content fields
-  name: 'Name', title: 'Title', headline: 'Headline', subtitle: 'Subtitle',
-  message: 'Message', body: 'Message', tag: 'Tag', tagline: 'Tagline',
-  num: 'Number', emoji: 'Emoji', icon: 'Icon', image: 'Image',
-  // Weather
-  temp: 'Temperature', cond: 'Condition', sky: 'Sky', high: 'High',
-  low: 'Low', desc: 'Description',
-  // Logos / branding
-  logo: 'Logo', team: 'Team', house: 'House', year: 'Year',
-  // Counts / stats
-  pct: 'Percent', value: 'Value', volume: 'Volume',
-  // Misc widget-specific
-  hi: 'High', who: 'Who', note: 'Note', meta: 'Meta',
-  art: 'Cover Art', album: 'Album', artist: 'Artist',
-  next: 'Up Next', prev: 'Previous', stop: 'Stop', station: 'Station',
-  m: 'Time', st: 'Status', rt: 'Route',
-  big: 'Headline', top: 'Top', flag: 'Flag',
-  greeting: 'Greeting', school: 'School',
-};
-
-const SECTION_LABELS: Record<string, string> = {
-  brand: 'Brand & Identity',
-  school: 'School Identity',
-  greeting: 'Greeting',
-  hero: 'Hero',
-  agenda: 'Today\'s Schedule',
-  bell: 'Bell Schedule',
-  cycle: 'Cycle Day',
-  clock: 'Time & Date',
-  weather: 'Weather',
-  weather2: 'Weather (secondary)',
-  countdown: 'Countdown',
-  birthday: 'Birthdays',
-  birthdays: 'Birthdays',
-  shoutouts: 'Shout-outs',
-  shoutout: 'Shout-out',
-  leaderboard: 'Leaderboard',
-  loot: 'Side Quests',
-  newsbar: 'News Bar',
-  ticker: 'Ticker',
-  announcement: 'Announcement',
-  meta: 'Header Meta',
-  banner: 'Banner',
-  routes: 'Transit Routes',
-  lines: 'Transit Lines',
-  device: 'Display Device',
-  cover: 'Cover',
-  queue: 'Up-Next Queue',
-  charts: 'Top Charts',
-  stats: 'Stats',
-  alert: 'Alert',
-  lunch: 'Lunch',
-  buses: 'Buses',
-  clubs: 'Clubs',
-  edition: 'Edition',
-  day: 'Day',
-  date: 'Date',
-  profile: 'Profile',
-  segment: 'Segment',
-  segments: 'Segments',
-  studio: 'Studio',
-  fieldnotes: 'Field Notes',
-  greenhouse: 'Greenhouse',
-  homeroom: 'Homeroom',
-  paper: 'Paper',
-  playlist: 'Playlist',
-  arcade: 'Arcade',
-  atlas: 'Atlas',
-  general: 'General',
-  _root: 'General',
-  // CYCLE-5 editor-section-labels fix — fitness scenes (15 widgets) were
-  // exposing dot-prefixes like `lf`, `mq`, `header`, `tutorial`, etc. as
-  // raw uppercase tokens (LF / Mq) in the auto-form's section headers.
-  // Added the most-common prefixes from FitnessIron / FitnessReformer /
-  // FitnessLockerWidget / FitnessMarquee / FitnessChannelGuide /
-  // FitnessTelemetry / FitnessLobby / etc. Easy to extend when new
-  // fitness scenes ship. (Duplicates of existing entries above — hero,
-  // next, routes, stats, ticker, banner — intentionally omitted.)
-  head: 'Header',
-  header: 'Header',
-  body: 'Body',
-  foot: 'Footer',
-  lf: 'Live feed',
-  mq: 'Marquee',
-  marquee: 'Marquee',
-  tutorial: 'Tutorial',
-  timer: 'Timer',
-  deadlift: 'Deadlift',
-  reformers: 'Reformers',
-  scorebug: 'Scorebug',
-  roster: 'Roster',
-  zones: 'Zones',
-  lanes: 'Lanes',
-  flow: 'Flow',
-  promo: 'Promo',
-  log: 'Activity log',
-  rec: 'Recommendations',
-  feature: 'Feature',
-  greet: 'Greeting',
-  service: 'Service',
-  tv: 'TV channel',
-  live: 'Live',
-  nowplaying: 'Now playing',
-  play: 'Playback',
-  ch: 'Channel',
-  leader: 'Leaderboard',
-  lb: 'Leaderboard',
-  ksched: 'Class schedule',
-  sched: 'Schedule',
-  round: 'Round',
-  weigh: 'Weigh-in',
-  vs: 'Versus',
-  meet: 'Meet',
-  event: 'Event',
-  setter: 'Setter',
-  sign: 'Sign',
-  slot: 'Slot',
-  strap: 'Strap',
-  strip: 'Strip',
-  rules: 'Rules',
-  runs: 'Runs',
-  reset: 'Reset',
-  exit: 'Exit',
-  valet: 'Valet',
-  cond: 'Conditions',
-  cta: 'Call to action',
-  found: 'Lost & Found',
-  instr: 'Instructions',
-  news: 'News',
-  ath: 'Athlete',
-  left: 'Left',
-  right: 'Right',
-  top: 'Top',
-  in: 'Indoors',
-  screen: 'Screen',
-  mod: 'Module',
-};
-
-/**
- * ── Is this packaged-board `data-field` really a PHOTO SLOT? ──────────
- *
- * Operator, 2026-08-25: *"when i select the image background of this
- * template it takes me to a free text field and not a new background
- * picker option."* They were on the fitness Soundfloor board, section
- * PROGRAM, field "Program · Image" — an empty single-line input where a
- * photo belongs. Every `[data-field]` a board declares renders as text,
- * because only `data-imgslot`/`data-img`/`data-slot` reach the image lane.
- *
- * TWO SIGNALS, AND THEY MUST AGREE — key tokens ALONE are catastrophic
- * here. A sweep of all 273 packaged boards found 178 `data-field` keys
- * carrying an image-ish token; 110 of them are `hero.eyebrow` /
- * `hero.deck` / `hero.lede` … where "hero" names the SECTION, not a
- * photo, and 27 are `theme.bg` holding a hex colour. Firing on the key
- * would have turned a third of the copy on every board into a photo
- * picker.
- *
- * So:
- *   1. THE LEAF decides, not the whole key. `hero.photo_url` → leaf
- *      `photo_url` ✓; `hero.eyebrow` → leaf `eyebrow` ✗. That one rule
- *      kills the entire `hero.*` false-positive class.
- *   2. THE VALUE has to agree. Empty (a photo slot the board paints in
- *      CSS) or an actual image reference — a URL, a path, an image file
- *      extension, a `data:image/…` URI. Anything with whitespace is
- *      prose and stays a text box, which is what keeps `program.posterUrl`
- *      ("MOBILITY / 042" — a caption wearing a URL-shaped key) and
- *      `foot.cover` ("None tonight") editable as words.
- *
- * Against the shipped boards this fires on exactly 6 fields — the two
- * `program.image` photo panels and the four `*.photo_url` bindings on the
- * hospitality flagship — and on zero text fields.
- *
- * VIDEO IS DELIBERATELY NOT HANDLED. The same sweep found ZERO video-ish
- * orphan `data-field`s, so a `kind="video"` branch would be a costume: no
- * board would exercise it, and dropping a video URL into a text node
- * paints the URL on the glass. Real `<video>` sources already declare
- * `data-videoslot` and get a proper picker.
- */
-const IMAGEISH_LEAF_TOKENS = new Set([
-  'image', 'images', 'img', 'photo', 'photos', 'picture', 'pic',
-  'bg', 'background', 'logo', 'poster', 'hero',
-  'thumb', 'thumbnail', 'avatar', 'headshot', 'artwork',
-]);
-const IMAGE_FILE_RE = /\.(jpe?g|png|webp|avif|gif|svg)(\?|#|$)/i;
-
-/** Split a leaf into words: `photo_url` / `posterUrl` / `bg-image` → tokens. */
-function leafTokens(leaf: string): string[] {
-  return leaf
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .split(/[^A-Za-z0-9]+/)
-    .filter(Boolean)
-    .map((t) => t.toLowerCase());
-}
-
-/**
- * True when the field's CURRENT value reads as an image reference — or is
- * empty, which is how a board declares "the photo goes here" (the slot is
- * painted from CSS). A value containing whitespace is prose, full stop.
- */
-function valueLooksLikeImage(value: string): boolean {
-  const v = (value || '').trim();
-  if (!v) return true;                       // empty slot — nothing to lose
-  if (/^data:image\//i.test(v)) return true;
-  if (/\s/.test(v)) return false;            // prose can never be a URL
-  if (IMAGE_FILE_RE.test(v)) return true;
-  return /^(https?:\/\/|\/)/i.test(v);       // absolute URL or site-root path
-}
-
-/**
- * Should this `data-field` render an asset picker instead of a text box?
- * BOTH signals must agree — see the note above for why either alone is a
- * regression.
- */
-function isImageishField(key: string, currentValue: string): boolean {
-  const parts = key.split('.');
-  const leaf = parts[parts.length - 1] || '';
-  if (!leafTokens(leaf).some((t) => IMAGEISH_LEAF_TOKENS.has(t))) return false;
-  return valueLooksLikeImage(currentValue);
-}
-
-function prettyFieldLabel(key: string): string {
-  // Detect numbered list patterns like `agenda.0.t` → "Period 1 · Subject"
-  // so teachers see human language instead of array indexes.
-  const parts = key.split('.');
-  if (parts.length >= 2) {
-    // Find the first numeric segment — that's the list index
-    const numIdx = parts.findIndex((p) => /^\d+$/.test(p));
-    if (numIdx >= 0) {
-      const groupKey = parts.slice(0, numIdx).join('.');
-      const groupLabel = SECTION_LABELS[parts[0]] || prettyTitle(parts[0]);
-      const itemNumber = parseInt(parts[numIdx], 10) + 1;
-      const leafKey = parts.slice(numIdx + 1).join('.');
-      const leafLabel = LEAF_LABELS[leafKey] || (leafKey ? prettyTitle(leafKey) : '');
-      const itemNoun = guessItemNoun(parts[0]);
-      return leafLabel
-        ? `${itemNoun} ${itemNumber} · ${leafLabel}`
-        : `${itemNoun} ${itemNumber}`;
-    }
-  }
-  // Fall through to leaf-or-segment lookup. e.g. "weather.temp" → "Weather · Temperature"
-  const leaf = parts[parts.length - 1];
-  const sectionLabel = parts.length > 1 ? (SECTION_LABELS[parts[0]] || prettyTitle(parts[0])) : '';
-  const leafLabel = LEAF_LABELS[leaf] || prettyTitle(leaf);
-  return sectionLabel ? `${sectionLabel} · ${leafLabel}` : leafLabel;
-}
-
-function prettySectionLabel(prefix: string): string {
-  if (!prefix) return 'General';
-  return SECTION_LABELS[prefix] || prettyTitle(prefix);
-}
-
-function prettyTitle(s: string): string {
-  if (!s) return '';
-  if (s.length <= 2) return s.toUpperCase();
-  // camelCase / snake_case → Title Case
-  return s
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-function guessItemNoun(prefix: string): string {
-  const map: Record<string, string> = {
-    agenda: 'Period',
-    bell: 'Period',
-    cycle: 'Block',
-    leaderboard: 'Rank',
-    loot: 'Side Quest',
-    routes: 'Route',
-    lines: 'Line',
-    queue: 'Track',
-    charts: 'Chart',
-    shoutouts: 'Shout-out',
-    birthdays: 'Birthday',
-    buses: 'Bus',
-    clubs: 'Club',
-    segments: 'Segment',
-    stats: 'Stat',
-    alerts: 'Alert',
-    schedule: 'Period',
-  };
-  return map[prefix] || `${prettyTitle(prefix)}`;
-}
-
 export function PropertiesPanel() {
   // Atomic selectors — the old `const { zones, selectedIds, updateZone,
   // meta } = useBuilderStore()` subscribed this component (1000+ lines,
@@ -938,6 +657,7 @@ export function PropertiesPanel() {
   const scenesForPages = useBuilderStore((s) => s.scenes);
   const builderTouchState = { isTouchEnabled: isTouchEnabledForPages, scenes: scenesForPages, zones };
   const nameId = useId();
+  const tPanel = useTranslations('builderPanel');
 
   // 2026-05-15 — operator: "we dont have a way to resize template
   // content based on pixels, you just have other measurements".
@@ -1088,6 +808,8 @@ export function PropertiesPanel() {
   const canvasAspect = meta.screenWidth / meta.screenHeight;
   const pixelW = Math.round(zone.width / 100 * meta.screenWidth);
   const pixelH = Math.round(zone.height / 100 * meta.screenHeight);
+  const geometryLocked = !!zone.locked;
+  const lockedReason = tPanel('geometryLocked');
 
   function set(patch: Parameters<typeof updateZone>[1]) {
     updateZone(zone!.id, patch, true);
@@ -1193,6 +915,8 @@ export function PropertiesPanel() {
           `navigate / show / url` shapes. */}
       <TapActionEditor zone={zone} updateZone={updateZone} />
 
+      <ArrowKeyHint />
+
       {/* Geometry — collapsed by default. Operator can drag-resize on
           the canvas for 99% of cases; this section is for the rare
           "I need this exactly 50% wide" case + the Align buttons.
@@ -1200,6 +924,16 @@ export function PropertiesPanel() {
           unless they explicitly expand it. */}
       <CollapsibleSection title="Position & size (advanced)" defaultOpen={false}>
         <div className="bg-slate-50/50 rounded-xl p-3 border border-slate-100 shadow-sm space-y-4">
+          {/* 2026-12-12 (owner-reported) — a locked layer does not move,
+              resize or rotate. The store refuses the edit; these controls
+              say so instead of looking live and doing nothing. Opacity is
+              not geometry and stays editable. */}
+          {geometryLocked && (
+            <p role="note" data-testid="geometry-locked-note" className="flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[10px] font-semibold leading-snug text-amber-900">
+              <Lock className="mt-px h-3 w-3 shrink-0" aria-hidden />
+              <span>{lockedReason}</span>
+            </p>
+          )}
           <div className="flex justify-end">
             <div className="inline-flex bg-slate-100 rounded-md p-0.5" role="tablist" aria-label="Position & size unit">
               <button
@@ -1225,16 +959,18 @@ export function PropertiesPanel() {
 
           {posUnit === '%' ? (
             <div className="grid grid-cols-2 gap-3">
-              <NumField id={xId} label="X (%)" value={zone.x} onChange={(v) => set({ x: v })} min={0} max={100} />
-              <NumField id={yId} label="Y (%)" value={zone.y} onChange={(v) => set({ y: v })} min={0} max={100} />
-              <NumField id={wId} label="Width (%)" value={zone.width} onChange={(v) => set({ width: v })} min={3} max={100} />
-              <NumField id={hId} label="Height (%)" value={zone.height} onChange={(v) => set({ height: v })} min={3} max={100} />
+              <NumField id={xId} disabled={geometryLocked} disabledReason={lockedReason} label="X (%)" value={zone.x} onChange={(v) => set({ x: v })} min={0} max={100} />
+              <NumField id={yId} disabled={geometryLocked} disabledReason={lockedReason} label="Y (%)" value={zone.y} onChange={(v) => set({ y: v })} min={0} max={100} />
+              <NumField id={wId} disabled={geometryLocked} disabledReason={lockedReason} label="Width (%)" value={zone.width} onChange={(v) => set({ width: v })} min={minZoneSize(zone.widgetType)} max={100} />
+              <NumField id={hId} disabled={geometryLocked} disabledReason={lockedReason} label="Height (%)" value={zone.height} onChange={(v) => set({ height: v })} min={minZoneSize(zone.widgetType)} max={100} />
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3">
               <NumField
                 id={xId}
                 label="X (px)"
+                disabled={geometryLocked}
+                disabledReason={lockedReason}
                 value={Math.round((zone.x / 100) * meta.screenWidth)}
                 onChange={(v) => set({ x: meta.screenWidth > 0 ? (v / meta.screenWidth) * 100 : zone.x })}
                 min={0}
@@ -1243,6 +979,8 @@ export function PropertiesPanel() {
               <NumField
                 id={yId}
                 label="Y (px)"
+                disabled={geometryLocked}
+                disabledReason={lockedReason}
                 value={Math.round((zone.y / 100) * meta.screenHeight)}
                 onChange={(v) => set({ y: meta.screenHeight > 0 ? (v / meta.screenHeight) * 100 : zone.y })}
                 min={0}
@@ -1251,17 +989,21 @@ export function PropertiesPanel() {
               <NumField
                 id={wId}
                 label="Width (px)"
+                disabled={geometryLocked}
+                disabledReason={lockedReason}
                 value={Math.round((zone.width / 100) * meta.screenWidth)}
                 onChange={(v) => set({ width: meta.screenWidth > 0 ? (v / meta.screenWidth) * 100 : zone.width })}
-                min={Math.max(1, Math.round((3 / 100) * meta.screenWidth))}
+                min={minZoneSizePx(zone.widgetType, meta.screenWidth)}
                 max={meta.screenWidth}
               />
               <NumField
                 id={hId}
                 label="Height (px)"
+                disabled={geometryLocked}
+                disabledReason={lockedReason}
                 value={Math.round((zone.height / 100) * meta.screenHeight)}
                 onChange={(v) => set({ height: meta.screenHeight > 0 ? (v / meta.screenHeight) * 100 : zone.height })}
-                min={Math.max(1, Math.round((3 / 100) * meta.screenHeight))}
+                min={minZoneSizePx(zone.widgetType, meta.screenHeight)}
                 max={meta.screenHeight}
               />
             </div>
@@ -1274,25 +1016,29 @@ export function PropertiesPanel() {
           </div>
 
           <div className="pt-2 border-t border-slate-200/50 flex justify-center gap-1">
-            <IconBtn label="Align left" onClick={() => set({ x: 0 })}><AlignLeft className="w-4 h-4" aria-hidden /></IconBtn>
-            <IconBtn label="Center horz" onClick={() => set({ x: (100 - zone.width) / 2 })}><AlignCenter className="w-4 h-4" aria-hidden /></IconBtn>
-            <IconBtn label="Align right" onClick={() => set({ x: 100 - zone.width })}><AlignRight className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align left" onClick={() => set(alignZone(zone, 'left', meta))}><AlignLeft className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Center horz" onClick={() => set(alignZone(zone, 'centerX', meta))}><AlignCenter className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align right" onClick={() => set(alignZone(zone, 'right', meta))}><AlignRight className="w-4 h-4" aria-hidden /></IconBtn>
             <div className="w-px h-6 bg-slate-200/60 mx-1.5 self-center" />
-            <IconBtn label="Align top" onClick={() => set({ y: 0 })}><AlignStartVertical className="w-4 h-4" aria-hidden /></IconBtn>
-            <IconBtn label="Center vert" onClick={() => set({ y: (100 - zone.height) / 2 })}><AlignVerticalJustifyCenter className="w-4 h-4" aria-hidden /></IconBtn>
-            <IconBtn label="Align bottom" onClick={() => set({ y: 100 - zone.height })}><AlignEndVertical className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align top" onClick={() => set(alignZone(zone, 'top', meta))}><AlignStartVertical className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Center vert" onClick={() => set(alignZone(zone, 'centerY', meta))}><AlignVerticalJustifyCenter className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align bottom" onClick={() => set(alignZone(zone, 'bottom', meta))}><AlignEndVertical className="w-4 h-4" aria-hidden /></IconBtn>
           </div>
 
           <div className="flex gap-2">
             <button type="button"
+              disabled={geometryLocked}
+              title={geometryLocked ? lockedReason : undefined}
               onClick={() => set({ x: 0, y: 0, width: 100, height: 100 })}
-              className="flex-1 px-2 py-2 text-[10px] rounded-lg bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 font-semibold text-slate-600 transition-all shadow-sm active:scale-95"
+              className="flex-1 px-2 py-2 text-[10px] rounded-lg bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 font-semibold text-slate-600 transition-all shadow-sm active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
             >
               Fill Canvas
             </button>
             <button type="button"
+              disabled={geometryLocked}
+              title={geometryLocked ? lockedReason : undefined}
               onClick={() => set(fitHeightGeometry(zone))}
-              className="flex-1 px-2 py-2 text-[10px] rounded-lg bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 font-semibold text-slate-600 transition-all shadow-sm active:scale-95"
+              className="flex-1 px-2 py-2 text-[10px] rounded-lg bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 font-semibold text-slate-600 transition-all shadow-sm active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
             >
               Fit Height
             </button>
@@ -1312,6 +1058,8 @@ export function PropertiesPanel() {
             <NumField
               id={`${xId}-rot`}
               label="Rotation (°)"
+              disabled={geometryLocked}
+              disabledReason={lockedReason}
               value={typeof (zone.defaultConfig as Record<string, unknown> | null | undefined)?._zoneRotation === 'number' ? (zone.defaultConfig as Record<string, number>)._zoneRotation : 0}
               onChange={(v) => {
                 const next = ((Number(v) % 360) + 360) % 360; // normalize 0–359
@@ -1342,60 +1090,7 @@ export function PropertiesPanel() {
   );
 }
 
-/**
- * Phase 2 — menu/drink widget types that GENUINELY read a live POS feed
- * (config.posSync → usePosMenuItems). The "Driven by: POS" picker only
- * appears on templates containing one of these, and the per-element POS
- * mapping card only renders for these — so the picker is never a costume
- * on a widget that can't actually sync. (RESTAURANT_MENU_BOARD has synced
- * since the menu-management work; BAR_TAP_LIST + BAR_COCKTAIL_MENU were
- * wired to the same shared hook in this phase.) Extend this set as more
- * boards gain live POS sync.
- */
-const POS_LIVE_TYPES = new Set<string>([
-  'RESTAURANT_MENU_BOARD',
-  'BAR_TAP_LIST',
-  'BAR_COCKTAIL_MENU',
-  // 2026-05-30 — wired to the same shared usePosMenuItems hook: the
-  // specials callout (drives its featured item from posItems[0]) and the
-  // combo carousel (maps each POS item → a combo card).
-  'RESTAURANT_SPECIALS_CALLOUT',
-  'RESTAURANT_COMBO_CAROUSEL',
-]);
-
-/**
- * An EXTERNAL_HTML signage board that reads the live POS menu feed — the
- * QSR / menus-pos / bar packs (e.g. the Domino's pizza board). These aren't a
- * fixed widget TYPE (every packaged signage template is EXTERNAL_HTML), so we
- * detect them by an already-set posSync / dataSource flag OR a menu-board url.
- * This lets the SAME top-level "Driven by: POS" picker + auto-map that drives
- * the native RESTAURANT_* widgets also drive the packaged HTML menu boards —
- * no separate per-field wiring (operator 2026-06-01: "use the same UI we
- * built, stop reinventing the wheel").
- */
-function isPosCapableZone(z: { widgetType: string; defaultConfig?: Record<string, unknown> | null }): boolean {
-  if (POS_LIVE_TYPES.has(z.widgetType)) return true;
-  if (z.widgetType === 'EXTERNAL_HTML') {
-    const cfg = (z.defaultConfig || {}) as Record<string, unknown>;
-    const url = typeof cfg.url === 'string' ? cfg.url : '';
-    return cfg.posSync === true || cfg.dataSource === 'POS' || /\/signage\/(qsr|menus-pos|bar)\//.test(url);
-  }
-  return false;
-}
-
-/**
- * Phase 3 — generic widget types that can render rows from an external
- * REST/JSON or Google-Sheet-CSV feed (config.customSync → useCustomData).
- * The "Driven by: Custom data" picker only appears on templates that
- * contain one of these, and the per-element Custom-data mapping card only
- * renders for these — so the picker is never a costume on a widget that
- * can't consume external rows. v1 ships the TICKER widget as the live
- * consumer (it renders a feed column as scrolling items). Extend this set
- * as more generic widgets gain external-row rendering.
- */
-const DATA_CONSUMER_TYPES = new Set<string>([
-  'TICKER',
-]);
+// POS_LIVE_TYPES, isPosCapableZone, DATA_CONSUMER_TYPES: lib/live-data/template-live-data.ts.
 
 function TemplateProperties() {
   // Atomic selectors — see PropertiesPanel above.
@@ -1411,38 +1106,12 @@ function TemplateProperties() {
   const idleResetMs = useBuilderStore((s) => s.idleResetMs);
   const setIdleResetMs = useBuilderStore((s) => s.setIdleResetMs);
   const tTouchTpl = useTranslations('touchBuild');
+  const tPanel = useTranslations('builderPanel');
   const tPagesTpl = useTranslations('builderPages');
-  const zones = useBuilderStore((s) => s.zones);
-  const updateZones = useBuilderStore((s) => s.updateZones);
   const nameId = useId();
   const descId = useId();
   const widthId = useId();
   const heightId = useId();
-  const posDrivenId = useId();
-  const customDrivenId = useId();
-  const customUrlId = useId();
-  const customFormatId = useId();
-  const dataSource = meta.dataSource ?? 'NONE';
-  const dataUrl = meta.dataUrl ?? '';
-  const dataFormat = meta.dataFormat ?? 'json';
-  // The "Driven by" live-data picker (CTS) only belongs on templates that
-  // actually contain scoreboard / sport elements — a restaurant or signage
-  // template should NOT show a sports CTS picker (operator: "did you add it
-  // to all templates or just certain ones?"). Gate on the template content.
-  // (Phase 2 adds a POS option, gated on menu elements.)
-  const hasSportElements = zones.some((z) => /^(SCOREBOARD|SCORE_|GAME_)/.test(z.widgetType));
-  // Phase 2: menu/drink templates get a POS picker instead (gated on the
-  // presence of a board that genuinely reads a live POS feed).
-  const hasMenuElements = zones.some(isPosCapableZone);
-  // POS is "connected" when the template picker says POS OR any POS-capable
-  // board already has live sync on. The packaged menu boards ship
-  // posSync:true, so the panel reads CONNECTED out of the box instead of
-  // depending on meta.dataSource (which a preset may never set).
-  const posConnected = dataSource === 'POS'
-    || zones.some((z) => isPosCapableZone(z) && !!((z.defaultConfig as Record<string, unknown> | null)?.posSync));
-  // Phase 3: generic templates (e.g. a TICKER) get a "Custom data" picker —
-  // gated on a widget that can actually render external REST/CSV rows.
-  const hasDataConsumers = zones.some((z) => DATA_CONSUMER_TYPES.has(z.widgetType));
 
   return (
     <div className="p-5 space-y-6 text-xs">
@@ -1480,8 +1149,13 @@ function TemplateProperties() {
         <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest pl-1">Canvas Resolution</h3>
         <div className="bg-slate-50/50 rounded-xl p-3 border border-slate-100 shadow-sm">
           <div className="grid grid-cols-2 gap-3">
-            <NumField id={widthId} label="Width (px)" value={meta.screenWidth} onChange={(v) => setMeta({ screenWidth: Math.round(v) })} min={200} max={10000} step={10} />
-            <NumField id={heightId} label="Height (px)" value={meta.screenHeight} onChange={(v) => setMeta({ screenHeight: Math.round(v) })} min={200} max={10000} step={10} />
+            {/* One supported range (lib/canvas-size.ts), shared with create and
+                Adapt. A typed size outside it is refused, never clamped; a stored
+                one outside it is kept until the operator types a new value. */}
+            <NumField id={widthId} label="Width (px)" value={meta.screenWidth} onChange={(v) => setMeta({ screenWidth: Math.round(v) })} min={CANVAS_SIZE_MIN} max={CANVAS_SIZE_MAX} step={10}
+              outOfRangeMessage={tPanel('canvasSizeOutOfRange', { min: CANVAS_SIZE_MIN, max: CANVAS_SIZE_MAX, current: meta.screenWidth })} />
+            <NumField id={heightId} label="Height (px)" value={meta.screenHeight} onChange={(v) => setMeta({ screenHeight: Math.round(v) })} min={CANVAS_SIZE_MIN} max={CANVAS_SIZE_MAX} step={10}
+              outOfRangeMessage={tPanel('canvasSizeOutOfRange', { min: CANVAS_SIZE_MIN, max: CANVAS_SIZE_MAX, current: meta.screenHeight })} />
           </div>
         </div>
       </section>
@@ -1545,361 +1219,8 @@ function TemplateProperties() {
         )}
       </section>
 
-      {/* ── Phase 1: Field-mapping — template-level "Driven by" picker ──
-          Operator model (2026-05-29): "pick the MAIN integration for the
-          entire template — default to standard mapping fields — user can
-          update per-element if they want a different field."
-          Scope: Sports + CTS only. POS/generic (Phase 2/3) not shown here.
-          The value lives in meta.dataSource (persisted via BuilderShell
-          handleSave → template API). No new DB columns needed — stored as
-          part of the existing template payload via (as any) cast. */}
-      {hasSportElements && (
-      <section className="space-y-2">
-        <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest pl-1">Live data</h3>
-        <div style={{
-          borderRadius: 10,
-          border: '1px solid',
-          borderColor: dataSource === 'CTS' ? '#166534' : '#e2e8f0',
-          background: dataSource === 'CTS' ? '#052e16' : '#f8fafc',
-          padding: '10px 12px',
-        }}>
-          {/* Status dot + label row */}
-          <div style={{ display: 'flex', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{
-              display: 'inline-block',
-              width: 8,
-              height: 8,
-              borderRadius: '50%',
-              background: dataSource === 'CTS' ? '#22c55e' : '#94a3b8',
-              marginRight: 8,
-              flexShrink: 0,
-            }} />
-            <span style={{
-              fontSize: 11,
-              fontWeight: 700,
-              color: dataSource === 'CTS' ? '#86efac' : '#64748b',
-              letterSpacing: 1,
-            }}>
-              {dataSource === 'CTS' ? 'CTS — LIVE SCORE & CLOCK FEED' : 'NOT CONNECTED'}
-            </span>
-          </div>
-
-          {/* The picker: "Driven by: [  ]" */}
-          <div style={{ marginBottom: dataSource === 'CTS' ? 10 : 0 }}>
-            {/* a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control */}
-            <label htmlFor="pp-datasource-picker" style={{
-              display: 'block',
-              fontSize: 10,
-              fontWeight: 600,
-              color: dataSource === 'CTS' ? '#86efac' : '#64748b',
-              marginBottom: 4,
-            }}>
-              Driven by
-            </label>
-            <select
-              id="pp-datasource-picker"
-              value={dataSource}
-              onChange={(e) => setMeta({ dataSource: e.target.value as 'NONE' | 'CTS' | 'POS' | 'CUSTOM' })}
-              style={{
-                width: '100%',
-                padding: '6px 8px',
-                borderRadius: 6,
-                border: '1px solid',
-                borderColor: dataSource === 'CTS' ? '#166534' : '#cbd5e1',
-                background: dataSource === 'CTS' ? '#14532d' : '#ffffff',
-                color: dataSource === 'CTS' ? '#bbf7d0' : '#334155',
-                fontSize: 11,
-                fontWeight: 600,
-                cursor: 'pointer',
-                appearance: 'auto',
-              }}
-            >
-              <option value="NONE">Not connected</option>
-              <option value="CTS">CTS — live score &amp; clock feed</option>
-            </select>
-          </div>
-
-          {/* CTS-active: describe what is auto-mapped */}
-          {dataSource === 'CTS' && (
-            <div style={{
-              fontSize: 10,
-              color: '#86efac',
-              lineHeight: 1.6,
-              borderTop: '1px solid #166534',
-              paddingTop: 8,
-            }}>
-              <div style={{ fontWeight: 700, marginBottom: 4, color: '#4ade80' }}>Auto-mapped defaults:</div>
-              <div>Score elements → home / away score</div>
-              <div>Clock element → game clock</div>
-              <div>Period element → segment (Q1–Q4, etc.)</div>
-              <div>Shot clock → shot clock timer</div>
-              <div>Fouls → team foul count</div>
-              <div style={{ marginTop: 6, color: '#6ee7b7', fontStyle: 'italic' }}>
-                Click any scoreboard element to review or override its mapping.
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
-      )}
-
-      {/* ── Phase 2: Field-mapping — POS "Driven by" picker ──
-          Same operator model as Phase 1 (CTS), pointed at the connected
-          point-of-sale instead. Only shown on templates with a board that
-          GENUINELY reads a live POS feed (POS_LIVE_TYPES). Picking POS
-          auto-flips posSync on every such board (the "standard mapping we
-          think is correct"); the operator overrides per-board below. */}
-      {hasMenuElements && !hasSportElements && (
-      <section className="space-y-2">
-        <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest pl-1">Live data</h3>
-        <div style={{
-          borderRadius: 10,
-          border: '1px solid',
-          borderColor: posConnected ? '#b45309' : '#e2e8f0',
-          background: posConnected ? '#431407' : '#f8fafc',
-          padding: '10px 12px',
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{
-              display: 'inline-block', width: 8, height: 8, borderRadius: '50%',
-              background: posConnected ? '#f59e0b' : '#94a3b8',
-              marginRight: 8, flexShrink: 0,
-            }} />
-            <span style={{
-              fontSize: 11, fontWeight: 700,
-              color: posConnected ? '#fcd34d' : '#64748b',
-              letterSpacing: 1,
-            }}>
-              {posConnected ? 'POS — LIVE MENU & PRICES' : 'NOT CONNECTED'}
-            </span>
-          </div>
-
-          <div style={{ marginBottom: posConnected ? 10 : 0 }}>
-            <label htmlFor={posDrivenId} style={{
-              display: 'block', fontSize: 10, fontWeight: 600,
-              color: posConnected ? '#fcd34d' : '#64748b', marginBottom: 4,
-            }}>
-              Driven by
-            </label>
-            <select
-              id={posDrivenId}
-              value={posConnected ? 'POS' : 'NONE'}
-              onChange={(e) => {
-                const next = e.target.value === 'POS' ? 'POS' : 'NONE';
-                setMeta({ dataSource: next });
-                // Auto-map: flip live sync on every POS-capable menu board so
-                // the boards immediately read the connected POS. NONE → off.
-                // Covers BOTH the native RESTAURANT_* widgets AND the packaged
-                // EXTERNAL_HTML menu boards (Domino's etc.) via isPosCapableZone.
-                const menuIds = zones.filter(isPosCapableZone).map((z) => z.id);
-                if (menuIds.length > 0) {
-                  updateZones(
-                    menuIds,
-                    (z) => ({ defaultConfig: { ...(z.defaultConfig || {}), posSync: next === 'POS' } }),
-                    true,
-                  );
-                }
-              }}
-              style={{
-                width: '100%', padding: '6px 8px', borderRadius: 6,
-                border: '1px solid',
-                borderColor: posConnected ? '#b45309' : '#cbd5e1',
-                background: posConnected ? '#7c2d12' : '#ffffff',
-                color: posConnected ? '#fde68a' : '#334155',
-                fontSize: 11, fontWeight: 600, cursor: 'pointer', appearance: 'auto',
-              }}
-            >
-              <option value="NONE">Not connected</option>
-              <option value="POS">POS — live menu &amp; prices</option>
-            </select>
-          </div>
-
-          {posConnected && (
-            <div style={{
-              fontSize: 10, color: '#fcd34d', lineHeight: 1.6,
-              borderTop: '1px solid #b45309', paddingTop: 8,
-            }}>
-              <div style={{ fontWeight: 700, marginBottom: 4, color: '#fbbf24' }}>Auto-mapped defaults:</div>
-              <div>Menu &amp; drink boards → live items from your POS</div>
-              <div>Item name / price / description / photo → POS fields</div>
-              <div>Prices &amp; sold-out items update automatically</div>
-              <div style={{ marginTop: 6, color: '#fde68a', fontStyle: 'italic' }}>
-                Click any menu board to set its category or override the mapping.
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
-      )}
-
-      {/* ── Phase 3: Field-mapping — "Custom data" (REST/JSON + Google Sheet CSV) ──
-          Same operator model as Phase 1 (CTS) + Phase 2 (POS), pointed at a
-          generic feed the operator pastes a URL for. Indigo to distinguish
-          from CTS (green) + POS (amber). Only shown on templates that contain
-          a widget which can actually render external rows (DATA_CONSUMER_TYPES
-          — TICKER in v1). Picking "Custom data" + a URL flips customSync on
-          every such widget so they immediately read the feed; the operator
-          picks which column each one shows below.
-          The URL never leaves the browser to a third party directly — the
-          widget hook posts it to our SSRF-gated /data-source/fetch proxy. */}
-      {hasDataConsumers && !hasSportElements && !hasMenuElements && (
-      <section className="space-y-2">
-        <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest pl-1">Live data</h3>
-        <div style={{
-          borderRadius: 10,
-          border: '1px solid',
-          borderColor: dataSource === 'CUSTOM' ? '#4338ca' : '#e2e8f0',
-          background: dataSource === 'CUSTOM' ? '#1e1b4b' : '#f8fafc',
-          padding: '10px 12px',
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{
-              display: 'inline-block', width: 8, height: 8, borderRadius: '50%',
-              background: dataSource === 'CUSTOM' ? '#818cf8' : '#94a3b8',
-              marginRight: 8, flexShrink: 0,
-            }} />
-            <span style={{
-              fontSize: 11, fontWeight: 700,
-              color: dataSource === 'CUSTOM' ? '#c7d2fe' : '#64748b',
-              letterSpacing: 1,
-            }}>
-              {dataSource === 'CUSTOM' ? 'CUSTOM DATA — LIVE FEED' : 'NOT CONNECTED'}
-            </span>
-          </div>
-
-          <div style={{ marginBottom: dataSource === 'CUSTOM' ? 10 : 0 }}>
-            <label htmlFor={customDrivenId} style={{
-              display: 'block', fontSize: 10, fontWeight: 600,
-              color: dataSource === 'CUSTOM' ? '#c7d2fe' : '#64748b', marginBottom: 4,
-            }}>
-              Driven by
-            </label>
-            <select
-              id={customDrivenId}
-              value={dataSource === 'CUSTOM' ? 'CUSTOM' : 'NONE'}
-              onChange={(e) => {
-                const next = e.target.value === 'CUSTOM' ? 'CUSTOM' : 'NONE';
-                setMeta({ dataSource: next });
-                // Auto-map: flip live sync on every data-consumer widget so
-                // they immediately read the custom feed, AND stamp the feed
-                // URL + format onto each zone's config. The zone config is
-                // what travels to the PLAYER (template meta does not), so the
-                // widget must be self-contained — same reason POS lives on
-                // the zone (config.posSync), just with a URL too. NONE → off.
-                const ids = zones.filter((z) => DATA_CONSUMER_TYPES.has(z.widgetType)).map((z) => z.id);
-                if (ids.length > 0) {
-                  updateZones(
-                    ids,
-                    (z) => ({ defaultConfig: {
-                      ...(z.defaultConfig || {}),
-                      customSync: next === 'CUSTOM',
-                      ...(next === 'CUSTOM' ? { customUrl: dataUrl, customFormat: dataFormat } : {}),
-                    } }),
-                    true,
-                  );
-                }
-              }}
-              style={{
-                width: '100%', padding: '6px 8px', borderRadius: 6,
-                border: '1px solid',
-                borderColor: dataSource === 'CUSTOM' ? '#4338ca' : '#cbd5e1',
-                background: dataSource === 'CUSTOM' ? '#312e81' : '#ffffff',
-                color: dataSource === 'CUSTOM' ? '#e0e7ff' : '#334155',
-                fontSize: 11, fontWeight: 600, cursor: 'pointer', appearance: 'auto',
-              }}
-            >
-              <option value="NONE">Not connected</option>
-              <option value="CUSTOM">Custom data — REST / Google Sheet</option>
-            </select>
-          </div>
-
-          {dataSource === 'CUSTOM' && (
-            <>
-              <div style={{ marginBottom: 10 }}>
-                <label htmlFor={customUrlId} style={{
-                  display: 'block', fontSize: 10, fontWeight: 600, color: '#c7d2fe', marginBottom: 4,
-                }}>
-                  Feed URL
-                </label>
-                <input
-                  id={customUrlId}
-                  type="url"
-                  value={dataUrl}
-                  placeholder="https://example.com/feed.json"
-                  onChange={(e) => {
-                    const url = e.target.value;
-                    setMeta({ dataUrl: url });
-                    // Keep every consumer zone's stamped URL in sync so the
-                    // player render stays self-contained (see picker above).
-                    const ids = zones.filter((z) => DATA_CONSUMER_TYPES.has(z.widgetType)).map((z) => z.id);
-                    if (ids.length > 0) {
-                      updateZones(
-                        ids,
-                        (z) => ({ defaultConfig: { ...(z.defaultConfig || {}), customUrl: url } }),
-                        false,
-                      );
-                    }
-                  }}
-                  style={{
-                    width: '100%', padding: '6px 8px', boxSizing: 'border-box', borderRadius: 6,
-                    border: '1px solid #4338ca', background: '#312e81', color: '#e0e7ff',
-                    fontSize: 11, fontWeight: 500,
-                  }}
-                />
-                <span style={{ fontSize: 9, color: '#a5b4fc', display: 'block', marginTop: 3 }}>
-                  A public REST/JSON endpoint or a Google Sheet &quot;Publish to web&quot; CSV link.
-                </span>
-              </div>
-
-              <div style={{ marginBottom: 10 }}>
-                <label htmlFor={customFormatId} style={{
-                  display: 'block', fontSize: 10, fontWeight: 600, color: '#c7d2fe', marginBottom: 4,
-                }}>
-                  Format
-                </label>
-                <select
-                  id={customFormatId}
-                  value={dataFormat}
-                  onChange={(e) => {
-                    const fmt = e.target.value === 'csv' ? 'csv' : 'json';
-                    setMeta({ dataFormat: fmt });
-                    const ids = zones.filter((z) => DATA_CONSUMER_TYPES.has(z.widgetType)).map((z) => z.id);
-                    if (ids.length > 0) {
-                      updateZones(
-                        ids,
-                        (z) => ({ defaultConfig: { ...(z.defaultConfig || {}), customFormat: fmt } }),
-                        false,
-                      );
-                    }
-                  }}
-                  style={{
-                    width: '100%', padding: '6px 8px', borderRadius: 6,
-                    border: '1px solid #4338ca', background: '#312e81', color: '#e0e7ff',
-                    fontSize: 11, fontWeight: 600, cursor: 'pointer', appearance: 'auto',
-                  }}
-                >
-                  <option value="json">JSON (REST API)</option>
-                  <option value="csv">CSV (Google Sheet)</option>
-                </select>
-              </div>
-
-              <div style={{
-                fontSize: 10, color: '#c7d2fe', lineHeight: 1.6,
-                borderTop: '1px solid #4338ca', paddingTop: 8,
-              }}>
-                <div style={{ fontWeight: 700, marginBottom: 4, color: '#a5b4fc' }}>Auto-mapped defaults:</div>
-                <div>Ticker &amp; list widgets → rows from your feed</div>
-                <div>First text column shown unless you pick another</div>
-                <div>Refreshes automatically every minute</div>
-                <div style={{ marginTop: 6, color: '#a5b4fc', fontStyle: 'italic' }}>
-                  Click a ticker to choose which column it shows.
-                </div>
-              </div>
-            </>
-          )}
-        </div>
-      </section>
-      )}
+      {/* Live data — a view of the widgets' own settings (TemplateLiveData.tsx). */}
+      <TemplateLiveData />
     </div>
   );
 }
@@ -1940,9 +1261,17 @@ function CollapsibleSection({
   );
 }
 
-function NumField({ id, label, value, onChange, min, max, step = 1 }: {
+function NumField({ id, label, value, onChange, min, max, step = 1, disabled = false, disabledReason, outOfRangeMessage }: {
   id: string; label: string; value: number; onChange: (v: number) => void;
   min?: number; max?: number; step?: number;
+  /** The value cannot be changed right now; `disabledReason` says why (tooltip). */
+  disabled?: boolean; disabledReason?: string;
+  /**
+   * Refuse a typed value outside [min, max] instead of clamping it: the old
+   * value stays and this message is shown. Used where silently clamping would
+   * change something the operator did not ask for (the canvas size).
+   */
+  outOfRangeMessage?: string;
 }) {
   // 2026-05-15 — buffered string state so we don't clamp / propagate
   // mid-typing values. Operator reported "typing custom template
@@ -1956,28 +1285,58 @@ function NumField({ id, label, value, onChange, min, max, step = 1 }: {
   //
   // Fix: keep a local string while the field is focused, and only
   // propagate after blur OR after the user explicitly commits with
-  // Enter. On commit we clamp to [min, max] so the canvas never
-  // sees an out-of-range value.
-  const [draft, setDraft] = useState<string | null>(null);
-  const displayed = draft !== null
-    ? draft
-    : (Number.isFinite(value) ? String(Math.round(value * 100) / 100) : '0');
-  const commit = (raw: string) => {
-    setDraft(null);
+  // Enter.
+  //
+  // 2026-12-13 (owner-reported bug): leaving the field used to commit what
+  // it DISPLAYED, clamped — so focusing Width on a 15360-wide design and
+  // pressing Tab wrote 10000, and on any zone the 2-decimal display of X/Y/
+  // Width/Height overwrote the stored value. Now only a value the operator
+  // TYPED is committed; focus + Tab / Enter / Escape without typing writes
+  // nothing, whatever the stored value is. Escape discards what was typed.
+  const [draft, setDraftState] = useState<string | null>(null);
+  // A ref as well: Escape then blur arrive in one tick, before a re-render.
+  const draftRef = useRef<string | null>(null);
+  const setDraft = (v: string | null) => { draftRef.current = v; setDraftState(v); };
+  const [refused, setRefused] = useState(false);
+  const shown = Number.isFinite(value) ? String(Math.round(value * 100) / 100) : '0';
+  const displayed = draft !== null ? draft : shown;
+  const why = disabled ? disabledReason : undefined;
+  const errorId = `${id}-range`;
+  const apply = (raw: string) => {
+    if (disabled) return;
     const parsed = parseFloat(raw);
     if (!Number.isFinite(parsed)) return; // keep existing value
+    if (outOfRangeMessage && ((typeof min === 'number' && parsed < min) || (typeof max === 'number' && parsed > max))) {
+      setRefused(true);
+      return;
+    }
+    setRefused(false);
     let clamped = parsed;
     if (typeof min === 'number') clamped = Math.max(min, clamped);
     if (typeof max === 'number') clamped = Math.min(max, clamped);
     if (clamped !== value) onChange(clamped);
   };
+  /** Leaving the field (blur / Enter): commit only what was typed, if it differs from what was shown. */
+  const commitTyped = () => {
+    const typed = draftRef.current;
+    setDraft(null);
+    if (typed === null || typed.trim() === shown) return;
+    apply(typed);
+  };
+  // 2026-12-13 (owner-reported) — while a typed value differs from what was
+  // shown: the template counts as unsaved from the first keystroke, and a
+  // save that runs with the caret still here (Ctrl/Cmd+S) writes it first
+  // through the same path a blur takes — one write, same clamping, same
+  // refusal (./held-text-field.ts). Focus alone holds nothing.
+  useHeldTextField(draft !== null && draft.trim() !== shown, commitTyped);
   // 2026-05-29 — operator: "the up arrows for font size are tiny and barely
   // clickable." The native <input type=number> spinner is ~10px and unusable.
   // Replaced with explicit big −/+ buttons (full-height, 40px wide) flanking
   // the input; the native spinner is hidden via appearance:none.
   const bump = (delta: number) => {
     const base = Number.isFinite(value) ? value : (min ?? 0);
-    commit(String(base + delta));
+    setDraft(null);
+    apply(String(base + delta));
   };
   return (
     <div>
@@ -1986,8 +1345,10 @@ function NumField({ id, label, value, onChange, min, max, step = 1 }: {
         <button
           type="button"
           aria-label={`Decrease ${label}`}
+          disabled={disabled}
+          title={why}
           onClick={() => bump(-step)}
-          className="shrink-0 w-10 rounded-lg border border-slate-200/60 bg-white text-slate-600 hover:bg-slate-50 active:bg-slate-200 shadow-sm flex items-center justify-center text-xl font-bold leading-none select-none transition-colors"
+          className="shrink-0 w-10 rounded-lg border border-slate-200/60 bg-white text-slate-600 hover:bg-slate-50 active:bg-slate-200 shadow-sm flex items-center justify-center text-xl font-bold leading-none select-none disabled:opacity-40 disabled:pointer-events-none transition-colors"
         >
           −
         </button>
@@ -1995,40 +1356,56 @@ function NumField({ id, label, value, onChange, min, max, step = 1 }: {
           id={id}
           type="number"
           value={displayed}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={(e) => commit(e.target.value)}
+          onChange={(e) => { setRefused(false); setDraft(e.target.value); }}
+          onBlur={commitTyped}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
-              commit((e.target as HTMLInputElement).value);
+              commitTyped();
               (e.target as HTMLInputElement).blur();
+            } else if (e.key === 'Escape') {
+              // Discard the typing; the stored value shows again.
+              setDraft(null);
+              setRefused(false);
             }
           }}
           min={min}
           max={max}
           step={step}
-          className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-white border border-slate-200/60 text-[11px] font-mono text-slate-700 text-center focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 transition-all shadow-sm [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+          disabled={disabled}
+          title={why}
+          aria-invalid={refused || undefined}
+          aria-describedby={refused ? errorId : undefined}
+          className="disabled:opacity-50 disabled:bg-slate-50 flex-1 min-w-0 px-3 py-2 rounded-lg bg-white border border-slate-200/60 text-[11px] font-mono text-slate-700 text-center focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 transition-all shadow-sm [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
         />
         <button
           type="button"
           aria-label={`Increase ${label}`}
+          disabled={disabled}
+          title={why}
           onClick={() => bump(step)}
-          className="shrink-0 w-10 rounded-lg border border-slate-200/60 bg-white text-slate-600 hover:bg-slate-50 active:bg-slate-200 shadow-sm flex items-center justify-center text-xl font-bold leading-none select-none transition-colors"
+          className="shrink-0 w-10 rounded-lg border border-slate-200/60 bg-white text-slate-600 hover:bg-slate-50 active:bg-slate-200 shadow-sm flex items-center justify-center text-xl font-bold leading-none select-none disabled:opacity-40 disabled:pointer-events-none transition-colors"
         >
           +
         </button>
       </div>
+      {refused && outOfRangeMessage && (
+        <p id={errorId} role="alert" data-range-refused="true" className="mt-1.5 text-[10px] font-semibold text-rose-600">
+          {outOfRangeMessage}
+        </p>
+      )}
     </div>
   );
 }
 
-function IconBtn({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+function IconBtn({ label, onClick, children, disabled = false, disabledReason }: { label: string; onClick: () => void; children: React.ReactNode; disabled?: boolean; disabledReason?: string }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
       aria-label={label}
-      title={label}
-      className="p-2 rounded-lg hover:bg-white text-slate-500 hover:text-indigo-600 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-400 transition-all duration-200 active:scale-90"
+      title={disabled && disabledReason ? `${label} — ${disabledReason}` : label}
+      className="disabled:opacity-40 disabled:pointer-events-none p-2 rounded-lg hover:bg-white text-slate-500 hover:text-indigo-600 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-400 transition-all duration-200 active:scale-90"
     >
       {children}
     </button>
@@ -2523,13 +1900,28 @@ function MultiAlignButtons() {
   const zones = useBuilderStore((s) => s.zones);
   const selectedIds = useBuilderStore((s) => s.selectedIds);
   const updateZones = useBuilderStore((s) => s.updateZones);
+  const screenWidth = useBuilderStore((s) => s.meta.screenWidth);
+  const screenHeight = useBuilderStore((s) => s.meta.screenHeight);
+  const tPanel = useTranslations('builderPanel');
   const selected = zones.filter(z => selectedIds.includes(z.id));
   if (selected.length < 2) return null;
+  // 2026-12-12 (owner-reported) — locked layers never move. A mixed
+  // selection still aligns: the unlocked layers line up against the group and
+  // the locked ones stay put (the store enforces it). With every layer locked
+  // nothing can move, so the buttons say so instead of doing nothing.
+  const lockedCount = selected.filter((z) => z.locked).length;
+  const allLocked = lockedCount === selected.length;
+  const lockNote = allLocked ? tPanel('alignAllLocked') : lockedCount > 0 ? tPanel('alignSomeLocked') : null;
 
-  const leftMost = Math.min(...selected.map(z => z.x));
-  const rightMost = Math.max(...selected.map(z => z.x + z.width));
-  const topMost = Math.min(...selected.map(z => z.y));
-  const bottomMost = Math.max(...selected.map(z => z.y + z.height));
+  // 2026-12-12 (owner-reported bug: a rotated image could overlap the text
+  // beside it) — align and distribute line up what is on the glass: a rotated
+  // zone counts with its rotated bounds (rotated-bounds.ts). Unrotated zones
+  // get exactly the old positions.
+  const canvas = { width: screenWidth, height: screenHeight };
+  const runAlign = (mode: AlignMode) => {
+    const map = alignSelection(selected, mode, canvas);
+    updateZones(selectedIds, (z) => map[z.id] ?? {}, true);
+  };
 
   const btnClass = "flex-1 px-2 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 hover:text-indigo-600 text-[10px] font-bold text-slate-600 transition-all shadow-sm active:scale-95";
 
@@ -2537,28 +1929,40 @@ function MultiAlignButtons() {
   // zones (with 2 there's nothing to distribute — align handles that).
   const canDistribute = selected.length >= 3;
   const runDistribute = (axis: 'h' | 'v') => {
-    const map = distributeEvenly(selected, axis);
+    const onGlass = selected.map((z) => ({ id: z.id, ...visualBox(z, canvas) }));
+    const map = distributeEvenly(onGlass, axis);
     const key = axis === 'h' ? 'x' : 'y';
-    updateZones(selectedIds, (z) => (map[z.id] !== undefined ? { [key]: map[z.id] } : {}), true);
+    const offsets = new Map(selected.map((z) => [z.id, visualOffset(z, canvas)]));
+    updateZones(selectedIds, (z) => {
+      if (map[z.id] === undefined) return {};
+      const off = offsets.get(z.id) ?? { dx: 0, dy: 0 };
+      return { [key]: map[z.id] - (axis === 'h' ? off.dx : off.dy) };
+    }, true);
   };
 
   return (
     <div className="bg-slate-50/50 rounded-xl p-3 border border-slate-100 shadow-sm space-y-2">
+      {lockNote && (
+        <p role="note" data-testid="align-locked-note" className="flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[10px] font-semibold leading-snug text-amber-900">
+          <Lock className="mt-px h-3 w-3 shrink-0" aria-hidden />
+          <span>{lockNote}</span>
+        </p>
+      )}
       <div className="flex gap-2">
-        <button type="button" onClick={() => updateZones(selectedIds, () => ({ x: leftMost }), true)} className={btnClass}>Left</button>
-        <button type="button" onClick={() => updateZones(selectedIds, (z) => ({ x: (leftMost + rightMost) / 2 - z.width / 2 }), true)} className={btnClass}>Center X</button>
-        <button type="button" onClick={() => updateZones(selectedIds, (z) => ({ x: rightMost - z.width }), true)} className={btnClass}>Right</button>
+        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('left')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>Left</button>
+        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('centerX')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>Center X</button>
+        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('right')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>Right</button>
       </div>
       <div className="flex gap-2">
-        <button type="button" onClick={() => updateZones(selectedIds, () => ({ y: topMost }), true)} className={btnClass}>Top</button>
-        <button type="button" onClick={() => updateZones(selectedIds, (z) => ({ y: (topMost + bottomMost) / 2 - z.height / 2 }), true)} className={btnClass}>Center Y</button>
-        <button type="button" onClick={() => updateZones(selectedIds, (z) => ({ y: bottomMost - z.height }), true)} className={btnClass}>Bottom</button>
+        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('top')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>Top</button>
+        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('centerY')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>Center Y</button>
+        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('bottom')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>Bottom</button>
       </div>
       <div className="flex gap-2">
         <button
           type="button"
-          disabled={!canDistribute}
-          title={canDistribute ? 'Equalize horizontal gaps between the selected zones' : 'Select 3 or more zones to distribute'}
+          disabled={!canDistribute || allLocked}
+          title={allLocked ? lockNote ?? undefined : canDistribute ? 'Equalize horizontal gaps between the selected zones' : 'Select 3 or more zones to distribute'}
           onClick={() => runDistribute('h')}
           className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}
         >
@@ -2566,8 +1970,8 @@ function MultiAlignButtons() {
         </button>
         <button
           type="button"
-          disabled={!canDistribute}
-          title={canDistribute ? 'Equalize vertical gaps between the selected zones' : 'Select 3 or more zones to distribute'}
+          disabled={!canDistribute || allLocked}
+          title={allLocked ? lockNote ?? undefined : canDistribute ? 'Equalize vertical gaps between the selected zones' : 'Select 3 or more zones to distribute'}
           onClick={() => runDistribute('v')}
           className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}
         >
@@ -2717,7 +2121,7 @@ function CtsFieldPicker({
   );
 }
 
-/** The full green "LIVE DATA — CTS FEED" card wrapping a CtsFieldPicker —
+/** The green "reads the bound game" card wrapping a CtsFieldPicker —
  *  used by the standalone SCORE_HOME / GAME_CLOCK / GAME_SEGMENT /
  *  GAME_STAT cases (which aren't sb-* variants). */
 function CtsLiveCard({
@@ -2729,6 +2133,7 @@ function CtsLiveCard({
   cfg: Record<string, any>;
   setField: (patch: Record<string, any>) => void;
 }) {
+  const tLive = useTranslations('builderLiveData');
   return (
     <div style={{
       marginBottom: 12, padding: '10px 12px', borderRadius: 8,
@@ -2740,7 +2145,7 @@ function CtsLiveCard({
           background: '#22c55e', marginRight: 8, flexShrink: 0,
         }} />
         <span style={{ fontSize: 10, fontWeight: 700, color: '#4ade80', letterSpacing: 1 }}>
-          LIVE DATA — CTS FEED
+          {tLive('cardCtsGame')}
         </span>
       </div>
       <CtsFieldPicker variantOrType={variantOrType} cfg={cfg} setField={setField} />
@@ -2758,6 +2163,7 @@ function CtsLiveCard({
 // the converted list/schedule editors fire through to a config write.
 export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any }) {
   const tTouch = useTranslations('touchBuild');
+  const tPanel = useTranslations('builderPanel');
   // The template's pages, for a Button list row's "Opens page" (2026-12-02).
   const pagesForButtons = useBuilderStore((s) => s.scenes);
   const tMusic = useTranslations('musicPlayer');
@@ -2771,25 +2177,36 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
     const current = useBuilderStore.getState().zones.find(z => z.id === zone.id)?.defaultConfig || cfg;
     updateZone(zone.id, { defaultConfig: { ...current, ...patch } }, true);
   };
-  // Phase 1 field-mapping: read template-level data source so the SCOREBOARD
-  // isSportEl branch can render the LIVE DATA mapping chip vs the plain
-  // "not connected" note. Atomic selector — won't re-render ContentFields
-  // on unrelated meta changes (name / bg / resolution).
-  const templateDataSource = useBuilderStore((s) => s.meta.dataSource ?? 'NONE');
-  const setTemplateMeta = useBuilderStore((s) => s.setMeta);
+  // Live data is read from the widgets themselves (template-live-data.ts):
+  // a scoreboard element is live when IT reads a game; the POS and Custom
+  // cards follow whether any board / ticker of the template reads one.
+  // Boolean selectors, so unrelated edits do not re-render these fields.
+  const elementReadsGame = !!zoneGameId(zone);
+  const templatePosLive = useBuilderStore((s) => s.zones.some(zoneReadsPos));
+  const templateCustomOn = useBuilderStore((s) => s.zones.some(zoneUsesCustomFeed));
+  const tLive = useTranslations('builderLiveData');
   const tSports = useTranslations('sportsTemplates');
   // Canvas dims for the inline-rewrite "Fit to zone" chip (Slice 1d) — the
   // rewrite endpoint needs the zone's rendered px box to target a length.
   const canvasW = useBuilderStore((s) => s.meta.screenWidth);
   const canvasH = useBuilderStore((s) => s.meta.screenHeight);
-  const mediaChoice = useRef(0);
+  // The picture is measured before it is applied. The newest choice wins
+  // (upload-intent.ts): the pick is a choice of picture for this zone, so it
+  // loses to a later one (another pick, a drop, Undo, removing it) and to a
+  // reloaded or closed design — but changing anything else about the zone
+  // meanwhile (fit, radius, position) is kept and does not cancel it.
   const setMediaField = async (url: string, kind: MediaKind) => {
-    const choice = ++mediaChoice.current;
+    const intent = beginZoneUpload(zone.id);
     const dimensions = url ? await readMediaDimensions(url, kind) : null;
-    if (choice !== mediaChoice.current) return;
-    const live = useBuilderStore.getState().zones.find(z => z.id === zone.id);
-    if (live && live.defaultConfig !== zone.defaultConfig) return;
-    updateZone(zone.id, mediaSourcePatch(live || zone, url, kind, dimensions, { width: canvasW, height: canvasH }), true);
+    const target = zoneUploadTarget(intent);
+    const live = target ? useBuilderStore.getState().zones.find(z => z.id === target) : undefined;
+    if (!target || !live) {
+      // Only a pick that lost to a newer choice is worth a word: the design
+      // that asked for it is still open, and shows that newer choice.
+      if (url && designStillOpen(intent)) toast(tPanel('mediaPickNotApplied'));
+      return;
+    }
+    updateZone(target, mediaSourcePatch(live, url, kind, dimensions, { width: canvasW, height: canvasH }), true);
   };
   const zonePx = {
     w: Math.round(((Number(zone.width) || 0) / 100) * (canvasW || 1920)),
@@ -2821,7 +2238,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
   // (config.posSync — exactly what the widget reads) so it never lies.
   if (POS_LIVE_TYPES.has(zone.widgetType)) {
     const posLive = !!cfg.posSync;
-    if (templateDataSource === 'POS') {
+    if (templatePosLive) {
       fields.push(
         <div key="pos-mapping" style={{
           marginBottom: 12, padding: '10px 12px', borderRadius: 8,
@@ -2833,7 +2250,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
               background: posLive ? '#f59e0b' : '#94a3b8', marginRight: 8, flexShrink: 0,
             }} />
             <span style={{ fontSize: 10, fontWeight: 700, color: '#fbbf24', letterSpacing: 1 }}>
-              {posLive ? 'LIVE DATA — POS FEED' : 'POS — THIS BOARD IS STATIC'}
+              {posLive ? tLive('cardPosLive') : tLive('cardPosStatic')}
             </span>
           </div>
           <div style={{
@@ -2873,18 +2290,18 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
           display: 'flex', alignItems: 'center',
         }}>
           <span style={{ flex: 1, fontSize: 10, color: '#64748b' }}>
-            Not connected to your POS — items below are static.
+            {tLive('posNotConnected')}
           </span>
           <button
             type="button"
-            onClick={() => { setTemplateMeta({ dataSource: 'POS' }); setField({ posSync: true }); }}
+            onClick={() => setField({ posSync: true })}
             style={{
               marginLeft: 8, padding: '4px 8px', borderRadius: 5,
               border: '1px solid #f59e0b', background: '#fff7ed', color: '#b45309',
               fontSize: 10, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap',
             }}
           >
-            Connect POS
+            {tLive('connectPos')}
           </button>
         </div>,
       );
@@ -2899,7 +2316,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
   // template-level Custom-data picker.
   if (DATA_CONSUMER_TYPES.has(zone.widgetType)) {
     const customLive = !!cfg.customSync;
-    if (templateDataSource === 'CUSTOM') {
+    if (templateCustomOn) {
       fields.push(
         <div key="custom-mapping" style={{
           marginBottom: 12, padding: '10px 12px', borderRadius: 8,
@@ -2911,7 +2328,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
               background: customLive ? '#818cf8' : '#94a3b8', marginRight: 8, flexShrink: 0,
             }} />
             <span style={{ fontSize: 10, fontWeight: 700, color: '#a5b4fc', letterSpacing: 1 }}>
-              {customLive ? 'LIVE DATA — CUSTOM FEED' : 'CUSTOM — THIS WIDGET IS STATIC'}
+              {customLive ? tLive('cardCustomOn') : tLive('cardCustomStatic')}
             </span>
           </div>
           <div style={{
@@ -2949,18 +2366,18 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
           display: 'flex', alignItems: 'center',
         }}>
           <span style={{ flex: 1, fontSize: 10, color: '#64748b' }}>
-            Not connected to a feed — messages below are static.
+            {tLive('customNotConnected')}
           </span>
           <button
             type="button"
-            onClick={() => { setTemplateMeta({ dataSource: 'CUSTOM' }); setField({ customSync: true }); }}
+            onClick={() => setField({ customSync: true })}
             style={{
               marginLeft: 8, padding: '4px 8px', borderRadius: 5,
               border: '1px solid #6366f1', background: '#eef2ff', color: '#4338ca',
               fontSize: 10, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap',
             }}
           >
-            Connect feed
+            {tLive('connectFeed')}
           </button>
         </div>,
       );
@@ -3023,7 +2440,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
         const mediaUrl = typeof cfg.url === 'string' ? cfg.url : '';
         if (/\/templates\/fitness\/gym-media-/.test(mediaUrl)) {
           fields.push(SH('ext-media', 'Media source'));
-          fields.push(<MediaSourcePicker key="ext-media-picker" cfg={cfg} setField={setField} />);
+          fields.push(<MediaSourcePicker key="ext-media-picker" cfg={cfg} setField={setField} zoneId={zone.id} />);
         }
       }
 
@@ -3073,24 +2490,36 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
             value={cfg.url || ''}
             onChange={async (e) => {
               const url = e.target.value;
+              // A board whose content is fetched first is a choice for this
+              // zone that lands later: it applies only if no other board was
+              // chosen for the zone meanwhile, and only to the design it was
+              // chosen in (upload-intent.ts). Anything else changed about the
+              // zone meanwhile is kept (the zone is read as it is now).
+              const applyFetched = (intent: ReturnType<typeof beginZoneUpload>, patch: Record<string, unknown>) => {
+                const target = zoneUploadTarget(intent);
+                const live = target ? useBuilderStore.getState().zones.find((z) => z.id === target) : undefined;
+                if (target && live) updateZone(target, { defaultConfig: { ...(live.defaultConfig || {}), ...patch } }, true);
+              };
               if (url.startsWith('/templates/signage/corporate/directory/')) {
+                const intent = beginZoneUpload(zone.id);
                 try {
                   const response = await fetch(url);
                   if (!response.ok) throw new Error('Directory template could not load');
                   const source = new DOMParser().parseFromString(await response.text(), 'text/html');
                   const document = JSON.parse(source.getElementById('arc-directory-document')?.textContent || 'null');
                   if (document?.format !== 'arc-riot.directory') throw new Error('Directory content is missing');
-                  setField({ url, html: '', directoryDocument: document, touchDocument: null, contentChanged: false });
+                  applyFetched(intent, { url, html: '', directoryDocument: document, touchDocument: null, contentChanged: false });
                 } catch {
                   // Keep the current choice when its replacement cannot be read.
                 }
               } else if (url.startsWith('/templates/signage/corporate/commercial-touch/')) {
+                const intent = beginZoneUpload(zone.id);
                 try {
                   const response = await fetch('/templates/signage/corporate/commercial-touch/data/property.json');
                   if (!response.ok) throw new Error('Property content could not load');
                   const document = await response.json();
                   if (document?.format !== 'arc-riot.touch-property') throw new Error('Property content is missing');
-                  setField({ url, html: '', directoryDocument: null, touchDocument: document, contentChanged: false });
+                  applyFetched(intent, { url, html: '', directoryDocument: null, touchDocument: document, contentChanged: false });
                 } catch {
                   // Keep the current choice when its replacement cannot be read.
                 }
@@ -3282,7 +2711,10 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
         fields.push(<TextField key="date" label="Date (optional)" value={cfg.date || ''} placeholder="May 3, 2026" onChange={(v) => setField({ date: v })} />);
       }
       if (!isShapeTheme) {
-        fields.push(<SelectField key="alignment" label="Alignment" value={cfg.alignment || 'center'} options={[['left','Left'],['center','Center'],['right','Right']]} onChange={(v) => setField({ alignment: v })} />);
+        // Owner-reported bug (2026-12-12): this select wrote only `alignment`
+        // while the bottom bar wrote `textAlign` (which the canvas, Preview and
+        // screens draw with !important). Both read and write every alias now.
+        fields.push(<SelectField key="alignment" label="Alignment" value={textWidgetAlignment(cfg)} options={[['left','Left'],['center','Center'],['right','Right']]} onChange={(v) => setField(textWidgetAlignmentPatch(v as TextWidgetAlignment))} />);
         // Font family picker — Google Fonts catalog (curated to the
         // top design-tool fonts so the dropdown isn't 1000 entries).
         // Inherits from the template theme by default; override sets
@@ -3979,7 +3411,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
         // which CTS field this element reads + "Reads from feed" side picker
         // (replaces the old bare "Team side" dropdown — same cfg.team key,
         // relabeled so it reads as a mapping, not a mystery control).
-        // When NONE: subtle "static" note + one-click "Connect CTS" button.
+        // When the element reads no game: a "static" note + the game to bind.
         {
           const CTS_VARIANT_MAP: Record<string, string> = {
             'sb-team-name-home': 'Home team name',
@@ -4030,8 +3462,8 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
           const showCtsPicker = ctsFieldEligible(sbVariant);
           const hasTeam = cfg.team !== undefined;
 
-          if (templateDataSource === 'CTS' && showCtsPicker) {
-            // Render the green "LIVE DATA — CTS FEED" mapping card. The
+          if (elementReadsGame && showCtsPicker) {
+            // Render the green "reads the bound game" mapping card. The
             // picker options are the REAL CTS feed fields (cts-fields.ts),
             // not a generic Home/Away side selector — so the dropdown label
             // IS the field coming off the console. (Operator, 2026-05-30.)
@@ -4046,13 +3478,13 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
                     background: '#22c55e', marginRight: 8, flexShrink: 0,
                   }} />
                   <span style={{ fontSize: 10, fontWeight: 700, color: '#4ade80', letterSpacing: 1 }}>
-                    LIVE DATA — CTS FEED
+                    {tLive('cardCtsGame')}
                   </span>
                 </div>
                 <CtsFieldPicker variantOrType={sbVariant} cfg={cfg} setField={setField} />
               </div>,
             );
-          } else if (templateDataSource === 'CTS') {
+          } else if (elementReadsGame) {
             // CTS is on, but THIS element is not something the CTS console
             // transmits (down/distance, fouls, possession, cards, sets,
             // riding time, …). Be honest — it stays operator-set. Don't
@@ -4073,28 +3505,17 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
               fields.push(<SelectField key="team" label="Team side" value={String(cfg.team || 'home')} options={[['home', 'Home'], ['away', 'Away']]} onChange={(v) => setField({ team: v })} />);
             }
           } else {
-            // NONE path — subtle "static value" note + one-click Connect CTS.
+            // Not reading a game — say so, and offer the game to read here
+            // (the same binding the template-level CTS choice writes).
             fields.push(
               <div key="live-data-not-connected" style={{
                 marginBottom: 12, padding: '8px 12px', borderRadius: 8,
                 background: '#f8fafc', border: '1px solid #e2e8f0',
-                display: 'flex', alignItems: 'center',
               }}>
-                <span style={{ flex: 1, fontSize: 10, color: '#64748b' }}>
-                  Not connected to a live feed — value below is static.
+                <span style={{ display: 'block', fontSize: 10, color: '#64748b', marginBottom: 8 }}>
+                  {tLive('ctsElementNotConnected')}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setTemplateMeta({ dataSource: 'CTS' })}
-                  style={{
-                    marginLeft: 8, padding: '4px 8px', borderRadius: 5,
-                    border: '1px solid #22c55e', background: '#f0fdf4',
-                    color: '#15803d', fontSize: 10, fontWeight: 700,
-                    cursor: 'pointer', whiteSpace: 'nowrap',
-                  }}
-                >
-                  Connect CTS
-                </button>
+                <GameBindField value={cfg.gameId || ''} onChange={(v) => setField({ gameId: v || undefined })} />
               </div>,
             );
             // NONE path: bare "Team side" picker for the static fallback —
@@ -4119,7 +3540,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
         if (cfg.placeholder !== undefined) {
           fields.push(<TextField key="placeholder" label="Sample / fallback text" value={cfg.placeholder || ''} placeholder="—" onChange={(v) => setField({ placeholder: v })} />);
         }
-        if (cfg.statKey !== undefined && templateDataSource !== 'CTS') {
+        if (cfg.statKey !== undefined && !elementReadsGame) {
           fields.push(<TextField key="statKey" label="Stat key (advanced)" value={cfg.statKey || ''} placeholder="down" onChange={(v) => setField({ statKey: v })} />);
         }
         if (sbVariant === 'sb-sponsor') {
@@ -4564,7 +3985,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       const currentMs = cfg.intervalMs || cfg.rotateMs || (cfg.intervalSec ? cfg.intervalSec * 1000 : 5000);
       const currentSec = Math.max(1, Math.round(currentMs / 1000));
       fields.push(<TextField key="title" label="Caption" value={cfg.title || ''} placeholder="Photo Gallery" onChange={(v) => setField({ title: v })} />);
-      fields.push(<PhotoPlaybackFields key="playback" seconds={String(currentSec)} transition={cfg.transition || 'fade'} fit={cfg.fitMode || 'cover'}
+      fields.push(<PhotoPlaybackFields key="playback" seconds={String(currentSec)} transition={cfg.transition || 'fade'} fit={resolveCarouselFit(cfg)}
         onSeconds={(v) => { const seconds = Math.max(1, parseInt(v) || 5); setField({ intervalSec: seconds, intervalMs: seconds * 1000, rotateMs: seconds * 1000 }); }}
         onTransition={(transition) => setField({ transition })} onFit={(fitMode) => setField({ fitMode })} />);
       // v2 PHOTO_* widgets read `c.photos: { url, caption }[]` — mirror
@@ -4581,7 +4002,15 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // ImageWidget reads cfg.opacity + cfg.borderRadius).
       fields.push(<NumField key="opacity" id="img-opacity" label="Opacity (0–1)" value={typeof cfg.opacity === 'number' ? cfg.opacity : 1} onChange={(v) => setField({ opacity: v })} min={0} max={1} step={0.05} />);
       fields.push(<NumField key="borderRadius" id="img-radius" label="Corner radius (px)" value={typeof cfg.borderRadius === 'number' ? cfg.borderRadius : 0} onChange={(v) => setField({ borderRadius: v })} min={0} max={120} step={1} />);
-      fields.push(<TextField key="assetName" label="Alt text (for screen readers)" value={cfg.assetName || ''} placeholder="School logo" onChange={(v) => setField({ assetName: v })} />);
+      // Owner-reported bug (2026-12-12, B23): this field used to write
+      // `assetName` — the classic editor's FILE-name key — and the image never
+      // read it. The description is `alt`; "decorative" is its own switch
+      // (`altDecorative` → alt=""), so neither is ever confused with the file
+      // name. Text an older template saved into `assetName` is shown (and
+      // rendered) unless it looks like a file name — widgets/image-alt.ts.
+      fields.push(<TextField key="alt" label={tPanel('altText')} value={authoredImageAlt(cfg)} placeholder="School logo" disabled={cfg.altDecorative === true} onChange={(v) => setField({ alt: v })} />);
+      fields.push(<ToggleField key="altDecorative" label={tPanel('altDecorative')} value={cfg.altDecorative === true} onChange={(v) => setField({ altDecorative: v, alt: authoredImageAlt(cfg) })} />);
+      if (cfg.altDecorative === true) fields.push(<p key="altDecorativeHint" className="text-[10px] text-slate-400 leading-tight -mt-1">{tPanel('altDecorativeHint')}</p>);
       break;
     case 'VIDEO':
       fields.push(<AssetPickerField key="assetUrl" label="Video" value={cfg.assetUrl || cfg.url || ''} kind="video" onChange={(v) => { void setMediaField(v, 'video'); }} />);
@@ -4626,6 +4055,26 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // qr variants get text inputs.
       let normalizedVariant = String(cfg.variant || 'hotspot').toLowerCase();
       if (normalizedVariant.startsWith('touch-')) normalizedVariant = normalizedVariant.slice('touch-'.length);
+
+      // 2026-12-11 — the touch widgets that work on the glass (Directory
+      // search, Language picker, Accessibility tray, Floor map) have their
+      // own content editors; the icon / button colours below are not theirs.
+      if (TOUCH_DIRECTORY_EDITOR_VARIANTS.has(normalizedVariant)) {
+        fields.push(<TouchDirectoryEditor key="touch-directory" variant={normalizedVariant} cfg={cfg} setField={setField} pageOptions={sortPages(pagesForButtons || []).map((p) => [p.id, p.name] as [string, string])} controls={{ List: ListItemsEditor, Asset: AssetPickerField }} />);
+        break;
+      }
+      // 2026-12-11 — Touch & Engage widgets (v2 pack) share this type. The
+      // working ones get their own editor; Photo Booth / Visitor Sign-In are
+      // pictures only and say so. Neither wants the icon-colour knobs below.
+      const engageEditor = engageEditorFor(cfg.variant);
+      if (engageEditor) {
+        fields.push(<TouchEngageEditor key="engage-editor" variant={engageEditor} cfg={cfg} setField={setField} />);
+        break;
+      }
+      if (isComingSoonVariant(cfg.variant)) {
+        fields.push(<ComingSoonNotice key="coming-soon" />);
+        break;
+      }
 
       // Hotspot is invisible — no color/label knobs make sense.
       if (normalizedVariant === 'hotspot' || normalizedVariant === '') {
@@ -6146,7 +5595,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
     case 'SCORE_HOME':
     case 'SCORE_AWAY': {
       const team = zone.widgetType === 'SCORE_HOME' ? 'home' : 'away';
-      if (templateDataSource === 'CTS') fields.push(<CtsLiveCard key="cts" variantOrType={zone.widgetType} cfg={cfg} setField={setField} />);
+      if (elementReadsGame) fields.push(<CtsLiveCard key="cts" variantOrType={zone.widgetType} cfg={cfg} setField={setField} />);
       fields.push(<TextField key="placeholder" label={`Sample / fallback ${team} score`} value={cfg.placeholder || ''} placeholder="24" onChange={(v) => setField({ placeholder: v })} />);
       fields.push(<ColorField key="color" label="Text color" value={cfg.color || '#ffffff'} onChange={(v) => setField({ color: v })} />);
       fields.push(<ColorField key="accentColor" label="Accent color (glow / underline)" value={cfg.accentColor || ''} onChange={(v) => setField({ accentColor: v })} allowTransparent />);
@@ -6157,7 +5606,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       break;
     }
     case 'GAME_CLOCK': {
-      if (templateDataSource === 'CTS') fields.push(<CtsLiveCard key="cts" variantOrType={zone.widgetType} cfg={cfg} setField={setField} />);
+      if (elementReadsGame) fields.push(<CtsLiveCard key="cts" variantOrType={zone.widgetType} cfg={cfg} setField={setField} />);
       fields.push(<TextField key="placeholder" label="Sample / fallback clock (no live game)" value={cfg.placeholder || ''} placeholder="07:42" onChange={(v) => setField({ placeholder: v })} />);
       fields.push(<ColorField key="color" label="Text color" value={cfg.color || '#ffffff'} onChange={(v) => setField({ color: v })} />);
       fields.push(<ColorField key="accentColor" label="Accent color (low-time flash)" value={cfg.accentColor || ''} onChange={(v) => setField({ accentColor: v })} allowTransparent />);
@@ -6168,7 +5617,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       break;
     }
     case 'GAME_SEGMENT': {
-      if (templateDataSource === 'CTS') fields.push(<CtsLiveCard key="cts" variantOrType={zone.widgetType} cfg={cfg} setField={setField} />);
+      if (elementReadsGame) fields.push(<CtsLiveCard key="cts" variantOrType={zone.widgetType} cfg={cfg} setField={setField} />);
       fields.push(<TextField key="placeholder" label="Sample / fallback period" value={cfg.placeholder || ''} placeholder="Q3" onChange={(v) => setField({ placeholder: v })} />);
       fields.push(<TextField key="label" label="Label prefix (optional)" value={cfg.label || ''} placeholder="Period" onChange={(v) => setField({ label: v })} />);
       fields.push(<ColorField key="color" label="Text color" value={cfg.color || '#ffffff'} onChange={(v) => setField({ color: v })} />);
@@ -6182,7 +5631,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
     case 'GAME_STAT': {
       fields.push(<TextField key="label" label="Label" value={cfg.label || ''} placeholder="Down" onChange={(v) => setField({ label: v })} />);
       fields.push(<TextField key="placeholder" label="Sample / fallback value" value={cfg.placeholder || ''} placeholder="2" onChange={(v) => setField({ placeholder: v })} />);
-      if (templateDataSource === 'CTS') {
+      if (elementReadsGame) {
         // CTS on → bind to a REAL CTS feed field via the catalog picker
         // (cfg.ctsField). The old free-list of sport keys (sets/serve/
         // fouls/…) named values CTS doesn't transmit — gone for the live
@@ -6816,13 +6265,16 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       break;
     }
     case 'RESTAURANT_SPECIALS_CALLOUT': {
-      fields.push(<TextField key="headline" label="Top headline" value={cfg.headline || ''} placeholder="TODAY ONLY" onChange={(v) => setField({ headline: v })} />);
-      fields.push(<TextField key="subhead" label="Subhead" value={cfg.subhead || ''} placeholder="while supplies last" onChange={(v) => setField({ subhead: v })} />);
-      fields.push(<TextField key="itemName" label="Item name" value={cfg.itemName || ''} placeholder="Smash Burger Combo" onChange={(v) => setField({ itemName: v })} />);
-      fields.push(<TextField key="itemDesc" label="Item description" value={cfg.itemDesc || ''} placeholder="1/3 lb smash, fries & 22oz drink" onChange={(v) => setField({ itemDesc: v })} />);
-      fields.push(<TextField key="price" label="Sale price" value={cfg.price || ''} placeholder="$5.99" onChange={(v) => setField({ price: v })} />);
+      // Values come from the same function the widget renders with, so a new
+      // callout's sample item and price show in these fields, not as greyed
+      // placeholders while the canvas shows them.
+      fields.push(<TextField key="headline" label="Top headline" value={specialsCalloutText(cfg, 'headline')} placeholder="TODAY ONLY" onChange={(v) => setField({ headline: v })} />);
+      fields.push(<TextField key="subhead" label="Subhead" value={specialsCalloutText(cfg, 'subhead')} placeholder="while supplies last" onChange={(v) => setField({ subhead: v })} />);
+      fields.push(<TextField key="itemName" label="Item name" value={specialsCalloutText(cfg, 'itemName')} placeholder="Smash Burger Combo" onChange={(v) => setField({ itemName: v })} />);
+      fields.push(<TextField key="itemDesc" label="Item description" value={specialsCalloutText(cfg, 'itemDesc')} placeholder="1/3 lb smash, fries & 22oz drink" onChange={(v) => setField({ itemDesc: v })} />);
+      fields.push(<TextField key="price" label="Sale price" value={specialsCalloutText(cfg, 'price')} placeholder="$5.99" onChange={(v) => setField({ price: v })} />);
       fields.push(<TextField key="originalPrice" label="Strike-through price (optional)" value={cfg.originalPrice || ''} placeholder="$8.99" onChange={(v) => setField({ originalPrice: v })} />);
-      fields.push(<TextField key="emoji" label="Emoji" value={cfg.emoji || ''} placeholder="hamburger" onChange={(v) => setField({ emoji: v })} />);
+      fields.push(<TextField key="emoji" label="Emoji" value={specialsCalloutText(cfg, 'emoji')} placeholder="hamburger" onChange={(v) => setField({ emoji: v })} />);
       fields.push(<SelectField key="theme" label="Background theme" value={cfg.theme || 'red'} options={[['red','Red'],['charcoal','Charcoal'],['mustard','Mustard']]} onChange={(v) => setField({ theme: v })} />);
       // Schema also surfaces tag/accentColor on legacy presets — keep them editable.
       fields.push(<TextField key="tag" label="Tag (legacy alias for headline)" value={cfg.tag || ''} placeholder="TODAY ONLY" onChange={(v) => setField({ tag: v })} />);
@@ -6970,15 +6422,21 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       const menuRows = (Array.isArray(cfg.buttons) ? cfg.buttons : []).map((row: unknown) => {
         if (!row || typeof row !== 'object') return row;
         const target = rowPageTarget(row);
-        return target ? { ...(row as Record<string, unknown>), goToPage: target } : row;
+        // A row with a page is a button: "Just a label" never applies to it
+        // (the widget and Review follow the same rule), so it shows unticked.
+        return target ? { ...(row as Record<string, unknown>), goToPage: target, labelOnly: false } : row;
       });
       const deadTargets = Array.from(new Set<string>(configPageLinks({ buttons: menuRows }).map((l) => l.target).filter((id) => !knownPages.has(id))));
       // Choosing a page here is the row's one page link from now on.
       const saveRows = (rows: Record<string, unknown>[]) => setField({
         buttons: rows.map((row) => {
           const act = row?.action as { type?: unknown } | null | undefined;
-          if (!act || typeof act !== 'object' || act.type !== 'goto-scene') return row;
-          const { action: _legacy, ...rest } = row;
+          // A link always wins over "Just a label": a row with a page or any
+          // other action does not keep the flag.
+          const linked = (typeof row?.goToPage === 'string' && row.goToPage.trim() !== '') || !!(act && typeof act === 'object' && act.type);
+          const base = linked && 'labelOnly' in row ? (({ labelOnly: _label, ...r }) => r)(row) : row;
+          if (!act || typeof act !== 'object' || act.type !== 'goto-scene') return base;
+          const { action: _legacy, ...rest } = base;
           return rest;
         }),
       });
@@ -6987,6 +6445,8 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(<ListItemsEditor key="buttons" label={tTouch('menuButtons')} itemNoun={tTouch('menuButtonNoun')} help={tTouch('menuHelp')} value={menuRows} onChange={saveRows} newItem={{ label: '', icon: '', bgColor: '', color: '' }} fields={[
         { key: 'label', label: tTouch('rowLabel'), type: 'text', placeholder: tTouch('rowLabelPlaceholder') },
         { key: 'goToPage', label: tTouch('opensPage'), type: 'select', options: [['', tTouch('opensNothing')], ...pageOptions, ...deadTargets.map((id) => [id, tTouch('opensDeletedPage')] as [string, string])] },
+        // A row meant to do nothing (2026-12-12): Review flags a row that opens nothing unless it is marked.
+        { key: 'labelOnly', label: tTouch('rowLabelOnly'), type: 'toggle' },
         { key: 'icon', label: tTouch('fieldIcon'), type: 'select', options: touchIconOptions(tTouch) },
         { key: 'bgColor', label: tTouch('fieldButtonColor'), type: 'color' },
         { key: 'color', label: tTouch('fieldLabelColor'), type: 'color' },
@@ -7008,22 +6468,32 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       break;
     }
     case 'ROOM_FINDER': {
+      // 2026-12-11 — "Map zone id (optional)" was a free-text internal id; it
+      // is now a pick-list of this template's widgets by name (reveal-targets.ts).
+      const roomRows: Array<Record<string, unknown>> = Array.isArray(cfg.rooms) ? cfg.rooms : [];
+      const roomReveal = revealTargetOptions(useBuilderStore.getState().zones, zone.id, roomRows.map((r) => r?.mapZoneId), {
+        none: tTouch('revealNone'), missing: (id) => tTouch('revealMissing', { id }), unnamed: tTouch('revealUnnamed'),
+      });
       fields.push(<TextField key="title" label="Title" value={cfg.title || ''} placeholder="Find a room" onChange={(v) => setField({ title: v })} />);
-      fields.push(<ListItemsEditor key="rooms" label="Rooms" itemNoun="room" help="Each row is one searchable room. Location is the line shown beside the name." value={cfg.rooms} onChange={(v) => setField({ rooms: v })} newItem={{ name: '', location: '', mapZoneId: '' }} fields={[
+      fields.push(<ListItemsEditor key="rooms" label="Rooms" itemNoun="room" help={tTouch('roomsHelp')} value={cfg.rooms} onChange={(v) => setField({ rooms: v })} newItem={{ name: '', location: '', mapZoneId: '' }} fields={[
         { key: 'name', label: 'Room / teacher', type: 'text', placeholder: 'Room 204 — Ms. Chen' },
         { key: 'location', label: 'Location', type: 'text', placeholder: '2nd floor, B wing' },
-        { key: 'mapZoneId', label: 'Map zone id (optional)', type: 'text', placeholder: 'zone id to reveal on select' },
+        { key: 'mapZoneId', label: tTouch('revealLabel'), type: 'select', options: roomReveal },
       ]} />);
       break;
     }
     case 'WAYFINDING_MAP': {
+      const pinRows: Array<Record<string, unknown>> = Array.isArray(cfg.hotspots) ? cfg.hotspots : [];
+      const pinReveal = revealTargetOptions(useBuilderStore.getState().zones, zone.id, pinRows.map((r) => r?.roomId), {
+        none: tTouch('revealNone'), missing: (id) => tTouch('revealMissing', { id }), unnamed: tTouch('revealUnnamed'),
+      });
       fields.push(<AssetPickerField key="mapImageUrl" label="Map image" kind="image" value={cfg.mapImageUrl || ''} onChange={(v) => setField({ mapImageUrl: v })} />);
       fields.push(<TextField key="alt" label="Map alt text (for screen readers)" value={cfg.alt || ''} placeholder="Wayfinding map" onChange={(v) => setField({ alt: v })} />);
-      fields.push(<ListItemsEditor key="hotspots" label="Hotspots" itemNoun="hotspot" help="Each pin sits at an x / y position (0–100% of the map). Optional map zone id reveals a zone when tapped." value={cfg.hotspots} onChange={(v) => setField({ hotspots: v })} newItem={{ label: '', x: 50, y: 50, roomId: '' }} fields={[
+      fields.push(<ListItemsEditor key="hotspots" label="Hotspots" itemNoun="hotspot" help={tTouch('hotspotsHelp')} value={cfg.hotspots} onChange={(v) => setField({ hotspots: v })} newItem={{ label: '', x: 50, y: 50, roomId: '' }} fields={[
         { key: 'label', label: 'Label', type: 'text', placeholder: 'Main office' },
         { key: 'x', label: 'X (0–100%)', type: 'number', placeholder: '50' },
         { key: 'y', label: 'Y (0–100%)', type: 'number', placeholder: '50' },
-        { key: 'roomId', label: 'Map zone id (optional)', type: 'text' },
+        { key: 'roomId', label: tTouch('revealLabel'), type: 'select', options: pinReveal },
       ]} />);
       break;
     }
@@ -7707,27 +7177,6 @@ type FieldStyleProp =
   | 'italic'
   | 'underline'
   | 'strikethrough';
-type FieldStyle = {
-  fontSize?: number;
-  color?: string;
-  fontWeight?: number;
-  fontStyle?: 'italic' | 'normal';
-  textDecoration?: 'underline' | 'line-through' | 'underline line-through' | 'none';
-  fontFamily?: string;
-  lineHeight?: number;
-  textAlign?: 'left' | 'center' | 'right' | 'justify';
-  backgroundColor?: string;
-  visibility?: 'visible' | 'hidden';
-  bold?: boolean;
-  italic?: boolean;
-  underline?: boolean;
-  strikethrough?: boolean;
-  /** `true` hides the targeted field (`display:none`); false/absent shows it. */
-  hidden?: boolean;
-  offsetX?: number;
-  offsetY?: number;
-};
-type FieldStyleMap = Record<string, FieldStyle>;
 
 function readFieldStyle(styles: FieldStyleMap | undefined, fieldName: string): FieldStyle {
   return (styles && styles[fieldName]) || {};
@@ -7758,1756 +7207,14 @@ function updateFieldStyleMap(
   return next;
 }
 
-// NOTE (2026-06-26): the former in-panel `StyleDisclosure` rich editor was
-// removed. It had ZERO JSX call sites and duplicated the per-field styling
-// that BuilderShell's persistent BuilderBottomBar already provides on field
-// focus (writing cfg._styles, applied by BuilderZone). Two competing editors
-// targeting two different style maps (__styles vs _styles) was the bug. The
-// bottom bar now carries every dimension — font / size / B-I-U-S / color /
-// brand-color presets / alignment / line-height — see BuilderBottomBar.
+// Loads on demand; see ./PosDriverPicker.tsx.
+const PosDriverPicker = dynamic(() => import('./PosDriverPicker').then((m) => ({ default: m.PosDriverPicker })), { ssr: false, loading: () => null });
 
-/** Single-line TextField that lights up the BuilderBottomBar's per-field
- *  format toolbar on focus. The actual font / size / B-I-U-S / color
- *  controls live in the bottom bar (BuilderShell.tsx#BuilderBottomBar)
- *  so the property panel stays clean and the formatting UX is the same
- *  pattern operators already know from the TEXT widget.
- *
- *  `styles` / `onStylesChange` are still threaded through (the bottom
- *  bar reads them via the selected zone's defaultConfig), and the
- *  per-field active marker is the indigo ring you see when this field
- *  is the live target. */
-function StyleableField({
-  label,
-  value,
-  placeholder,
-  onChange,
-  fieldName,
-  styles,
-}: {
-  label: string;
-  value: string;
-  placeholder?: string;
-  onChange: (v: string) => void;
-  fieldName: string;
-  // styles + onStylesChange stay on the call-site signature so we don't
-  // have to touch all 200+ call sites — but the actual rendering of
-  // formatting controls happens in BuilderBottomBar (not here). The
-  // panel input is just an input + focus tracker.
-  styles?: FieldStyleMap | undefined;
-  onStylesChange?: (next: FieldStyleMap) => void;
-}) {
-  const setActiveFieldName = useBuilderStore((s) => s.setActiveFieldName);
-  const selectedIds = useBuilderStore((s) => s.selectedIds);
-  const activeFieldName = useBuilderStore((s) => s.activeFieldName);
-  const isActive = activeFieldName === fieldName;
-  // Read overrides from BOTH legacy `__styles` (for backwards-compat
-  // with templates saved during the brief two-system overlap) and the
-  // canonical `_styles` map that BuilderZone's CSS injection actually
-  // applies. Either path being set surfaces the indigo dot.
-  const hasOverride = !!(styles && styles[fieldName] && Object.keys(styles[fieldName]).length > 0);
-  // Notify both sources of truth on focus:
-  //  1. Builder store — drives BuilderBottomBar's per-field controls.
-  //  2. `template-edit-field` CustomEvent — drives TopContextToolbar's
-  //     "Editing: X" badge AND any other listeners (e.g. PropertiesPanel
-  //     scroll-to-section). This is the same event BuilderZone fires
-  //     when operator clicks `[data-field]` on the canvas, so panel
-  //     focus and canvas click are interchangeable activation gestures.
-  const handleFocus = () => {
-    setActiveFieldName(fieldName);
-    const zoneId = selectedIds[0];
-    if (zoneId && typeof window !== 'undefined') {
-      try {
-        window.dispatchEvent(new CustomEvent('template-edit-field', {
-          detail: { zoneId, fieldKey: fieldName },
-        }));
-      } catch { /* CustomEvent unsupported in older runtimes */ }
-    }
-  };
-  return (
-    // 2026-06-01 — single highlight only: the inner input already shows a
-    // focus ring, so the wrapper must NOT add a second ring-2 (operator:
-    // "double purple outline … just highlight the field i am editing"). The
-    // active state is still tracked (drives the bottom-bar styling controls +
-    // the override dot) — it just no longer paints a redundant outer ring.
-    <div className="relative rounded-lg transition-all">
-      {hasOverride && !isActive && (
-        <span
-          className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-indigo-500 z-10"
-          title="This field has custom text styling"
-        />
-      )}
-      <TextField
-        label={label}
-        value={value}
-        placeholder={placeholder}
-        onChange={onChange}
-        onFocus={handleFocus}
-      />
-    </div>
-  );
-}
+// Loads on demand; see ./ExternalHtmlTextEditor.tsx.
+const ExternalHtmlTextEditor = dynamic(() => import('./ExternalHtmlTextEditor').then((m) => ({ default: m.ExternalHtmlTextEditor })), { ssr: false, loading: () => null });
 
-/** Multi-line TextAreaField — same focus-driven model as StyleableField. */
-function StyleableAreaField({
-  label,
-  value,
-  placeholder,
-  onChange,
-  rows,
-  fieldName,
-  styles,
-}: {
-  label: string;
-  value: string;
-  placeholder?: string;
-  onChange: (v: string) => void;
-  rows?: number;
-  fieldName: string;
-  styles?: FieldStyleMap | undefined;
-  onStylesChange?: (next: FieldStyleMap) => void;
-}) {
-  const setActiveFieldName = useBuilderStore((s) => s.setActiveFieldName);
-  const selectedIds = useBuilderStore((s) => s.selectedIds);
-  const activeFieldName = useBuilderStore((s) => s.activeFieldName);
-  const isActive = activeFieldName === fieldName;
-  const hasOverride = !!(styles && styles[fieldName] && Object.keys(styles[fieldName]).length > 0);
-  const handleFocus = () => {
-    setActiveFieldName(fieldName);
-    const zoneId = selectedIds[0];
-    if (zoneId && typeof window !== 'undefined') {
-      try {
-        window.dispatchEvent(new CustomEvent('template-edit-field', {
-          detail: { zoneId, fieldKey: fieldName },
-        }));
-      } catch { /* swallow */ }
-    }
-  };
-  return (
-    // 2026-06-01 — single highlight only (see StyleableField): no wrapper ring;
-    // the inner textarea's own focus ring is the one highlight.
-    <div className="relative rounded-lg transition-all">
-      {hasOverride && !isActive && (
-        <span
-          className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-indigo-500 z-10"
-          title="This field has custom text styling"
-        />
-      )}
-      <TextAreaField
-        label={label}
-        value={value}
-        placeholder={placeholder}
-        onChange={onChange}
-        rows={rows}
-        onFocus={handleFocus}
-      />
-    </div>
-  );
-}
-
-/**
- * PosDriverPicker — the top-level "which POS system drives this menu board"
- * picker (operator 2026-06-01: "I should be able to pick which POS system I am
- * using and then it gets applied to the correct fields automatically but I can
- * still edit them"). Shown at the TOP of the EXTERNAL_HTML editor for menu
- * boards. Picking a system flips the board to live POS (config.posSync) and
- * records the intended provider (config.posProvider). The actual catalog comes
- * from whatever POS the tenant connected in Settings → POS — the live feed
- * (usePosMenuItems) name-matches it onto the board's items, and any field stays
- * editable below as an override. CLOSED-tier providers are hidden. Defensive:
- * falls back to the known provider list if the /pos/providers call hasn't
- * resolved, so the picker is never empty.
- */
-interface PosProviderLite { id: string; name: string; integrationTier: 'DIRECT' | 'PARTNER' | 'CLOSED'; iconEmoji?: string }
-interface PosConnectionLite { providerId: string; status: string }
-// 2026-06-06 — this fallback only renders when GET /pos/providers hasn't
-// resolved, so it MUST mirror the canonical registry (POS_PROVIDERS in
-// packages/api-types/src/pos.ts), minus CLOSED-tier rows the picker hides.
-// The previous list had drifted: Clover was re-tiered DIRECT, and Lightspeed
-// / Shopify use the ids `lightspeed-retail` / `shopify-pos` — so on an API
-// blip the picker showed the wrong tier badges + ids that don't match a
-// connection. Kept in sync by hand; if you add a provider in api-types,
-// add it here too (or this fallback lies).
-const POS_FALLBACK: PosProviderLite[] = [
-  { id: 'square', name: 'Square', integrationTier: 'DIRECT', iconEmoji: '◾' },
-  { id: 'toast', name: 'Toast', integrationTier: 'PARTNER', iconEmoji: '🍞' },
-  { id: 'clover', name: 'Clover', integrationTier: 'DIRECT', iconEmoji: '🍀' },
-  { id: 'lightspeed-retail', name: 'Lightspeed Retail', integrationTier: 'DIRECT', iconEmoji: '⚡' },
-  { id: 'shopify-pos', name: 'Shopify POS', integrationTier: 'DIRECT', iconEmoji: '🛍' },
-  { id: 'stripe-terminal', name: 'Stripe Terminal', integrationTier: 'PARTNER', iconEmoji: '💳' },
-  { id: 'mindbody', name: 'Mindbody', integrationTier: 'PARTNER', iconEmoji: '🧘' },
-  { id: 'custom-webhook', name: 'Custom Webhook', integrationTier: 'DIRECT', iconEmoji: '🔗' },
-];
-function PosDriverPicker({ cfg, setField }: { cfg: Record<string, unknown>; setField: (patch: Record<string, unknown>) => void }) {
-  const t = useTranslations('posPicker');
-  // a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control.
-  const posPickerId = useId();
-  const params = useParams<{ schoolId: string }>();
-  const schoolId = params?.schoolId || '';
-  const providersQ = useQuery<PosProviderLite[]>({ queryKey: ['pos-providers'], queryFn: () => apiFetch<PosProviderLite[]>('/pos/providers'), staleTime: 300_000, retry: false });
-  const connsQ = useQuery<PosConnectionLite[]>({ queryKey: ['pos-connections'], queryFn: () => apiFetch<PosConnectionLite[]>('/pos/connections'), staleTime: 60_000, retry: false });
-
-  const list = ((providersQ.data && providersQ.data.length ? providersQ.data : POS_FALLBACK)).filter((p) => p.integrationTier !== 'CLOSED');
-  const connectedIds = new Set((connsQ.data || []).filter((c) => c.status === 'ACTIVE').map((c) => c.providerId));
-  const posOn = cfg?.posSync === true || cfg?.dataSource === 'POS';
-  const selected = posOn ? (typeof cfg?.posProvider === 'string' ? (cfg.posProvider as string) : '__any') : '';
-  const chosen = list.find((p) => p.id === selected);
-  const chosenConnected = chosen ? connectedIds.has(chosen.id) : connectedIds.size > 0;
-  // 2026-09-23 (POS-A) — what can actually reach THIS board. Only a packaged
-  // board with its own menu runtime fills rows by name; any other board (the
-  // redesign-* boards, an AI board) reaches the POS only through a field bound
-  // to a specific item. "LIVE FROM YOUR POS" used to be claimed for all of them.
-  const readsByName = boardHasMenuRuntime(cfg?.url);
-  const boundFields = Object.keys(parseMenuBindings(cfg?.posItemBindings, cfg?.textOverrides).fields).length;
-  const reachesPos = readsByName || boundFields > 0;
-
-  const onPick = (val: string) => {
-    if (!val) { setField({ posSync: false, posProvider: undefined, dataSource: 'NONE' }); return; }
-    setField({ posSync: true, posProvider: val === '__any' ? undefined : val, dataSource: 'POS' });
-  };
-
-  const header = !posOn ? t('static') : !chosenConnected ? t('notConnected') : reachesPos ? t('live') : t('nothingBound');
-  return (
-    <div style={{ borderRadius: 10, border: '1px solid', borderColor: posOn ? '#b45309' : '#e2e8f0', background: posOn ? '#431407' : '#f8fafc', padding: '10px 12px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', marginBottom: 8 }}>
-        <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: posOn ? (chosenConnected && reachesPos ? '#22c55e' : '#f59e0b') : '#94a3b8', marginRight: 8, flexShrink: 0 }} />
-        <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: posOn ? '#fcd34d' : '#64748b' }}>
-          {header}
-        </span>
-      </div>
-      {/* a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control */}
-      <label htmlFor={posPickerId} className="block text-[10px] font-semibold uppercase tracking-wider" style={{ color: posOn ? '#fcd34d' : '#64748b', marginBottom: 4 }}>
-        {t('label')}
-      </label>
-      <select
-        id={posPickerId}
-        value={selected}
-        onChange={(e) => onPick(e.target.value)}
-        style={{ width: '100%', padding: '6px 8px', borderRadius: 6, border: '1px solid', borderColor: posOn ? '#b45309' : '#cbd5e1', background: posOn ? '#7c2d12' : '#ffffff', color: posOn ? '#fde68a' : '#334155', fontSize: 11, fontWeight: 600, cursor: 'pointer', appearance: 'auto' }}
-      >
-        <option value="">{t('optStatic')}</option>
-        <option value="__any">{t('optAny')}</option>
-        {list.map((p) => (
-          <option key={p.id} value={p.id}>{(p.iconEmoji ? `${p.iconEmoji} ` : '') + p.name}{connectedIds.has(p.id) ? ` ${t('connected')}` : ''}</option>
-        ))}
-      </select>
-      {posOn && (
-        <div className="text-[10px] mt-2 leading-relaxed" style={{ color: '#fde68a' }}>
-          {readsByName ? t('byName') : t('noRuntime')}
-          {boundFields > 0 && <>{' '}{t('boundFields', { count: boundFields })}</>}
-          {!chosenConnected && (
-            <>
-              {' '}<a href={`/${schoolId}/settings/pos`} className="underline font-semibold">{t('connect', { name: chosen ? chosen.name : t('yourPos') })}</a>
-            </>
-          )}
-        </div>
-      )}
-      <a href={`/${schoolId}/settings/pos`} className="text-[10px] underline mt-1 inline-block" style={{ color: posOn ? '#fbbf24' : '#6366f1' }}>
-        {t('manage')}
-      </a>
-    </div>
-  );
-}
-
-/**
- * ExternalHtmlTextEditor — make every data-field in a signage template
- * editable from the panel.
- *
- * The 80 signage / HS templates are self-contained HTML rendered in a
- * sandboxed iframe (no allow-same-origin), so we cannot reach into
- * them from React. Instead we fetch the template HTML (same-origin
- * static file in /public/templates), parse it with DOMParser, walk
- * every `[data-field]` to discover its key + default text, and render
- * an editable field per one. The operator's edits write to
- * cfg.textOverrides[fieldKey] — the ExternalHtmlWidget then encodes
- * that map into the `?text=` URL param, and the V2 brand shim inside
- * the iframe applies the overrides at first paint (both in the editor
- * preview and on every player at runtime).
- *
- * Style overrides flow through the same path: the StyleableField
- * wrapper threads `cfg._styles` (the shared schema HS widgets already
- * use; the editor's bottom-bar reads + writes this map). The widget's
- * URL-encoder picks up `_styles` and sends it as `?textStyles=`, so a
- * font-size or color change applied via the bottom bar is visible on
- * the iframe immediately AND propagates to every screen.
- *
- * Why fetch + parse instead of postMessage-bridge: the bridge approach
- * has a race condition (panel mounts before iframe → first message
- * lost). Static fetch + parse is deterministic — every data-field
- * shows up in the panel within ~50ms of the operator selecting the
- * EXTERNAL_HTML zone, regardless of iframe load order.
- */
-// Button-wiring catalog — the operator-facing "When tapped…" choices. Each
-// maps to a primitive the player's dispatchTouchAction already executes (with
-// its http-only / no-private-IP / no-javascript: security gates). 'open-url'
-// doubles as Phone (tel:) + Email (mailto:) since the dispatcher navigates
-// those schemes directly.
-const KIOSK_ACTION_TYPES: Array<{ value: string; label: string; targetPlaceholder?: string }> = [
-  { value: '', label: '— Not wired (button does its normal thing) —' },
-  { value: 'open-url', label: 'Open a web page / phone / email', targetPlaceholder: 'https://…  (or tel:+15551234567, mailto:hi@co.com)' },
-  { value: 'webhook', label: 'Send a webhook (POS / CRM / Zapier)', targetPlaceholder: 'https://hooks.example.com/…' },
-  { value: 'request-help', label: 'Notify staff (request help)', targetPlaceholder: 'Message title (optional)' },
-  { value: 'play-video', label: 'Play a video', targetPlaceholder: 'Asset ID' },
-  { value: 'show-overlay', label: 'Show an image / asset overlay', targetPlaceholder: 'Asset ID' },
-  { value: 'goto-template', label: 'Switch to another template', targetPlaceholder: 'Template ID' },
-  { value: 'reset-idle', label: 'Stay on screen (reset idle timer)' },
-  { value: 'sound-toggle', label: 'Toggle sound on / off' },
-];
-
-function KioskActionRow({
-  label,
-  fieldKey,
-  current,
-  onChange,
-  onFocus,
-}: {
-  label: string;
-  fieldKey: string;
-  current: { type: string; target?: string };
-  onChange: (type: string, target: string) => void;
-  onFocus?: () => void;
-}) {
-  const [target, setTarget] = useState(current.target || '');
-  useEffect(() => { setTarget(current.target || ''); }, [current.target]);
-  const meta = KIOSK_ACTION_TYPES.find((t) => t.value === current.type);
-  const needsTarget = !!current.type && current.type !== 'reset-idle' && current.type !== 'sound-toggle';
-  return (
-    <div className="space-y-1" data-edit-action={fieldKey} onFocusCapture={onFocus}>
-      <label className="block text-[10px] font-semibold text-slate-600">{label}</label>
-      <select
-        className="w-full text-[12px] rounded-md border border-slate-300 bg-white px-2 py-1.5"
-        value={current.type}
-        onChange={(e) => onChange(e.target.value, target)}
-      >
-        {KIOSK_ACTION_TYPES.map((t) => (
-          <option key={t.value || 'none'} value={t.value}>{t.label}</option>
-        ))}
-      </select>
-      {needsTarget && (
-        <input
-          // A URL, webhook or asset/template ID — except request-help's
-          // message title, which is words.
-          spellCheck={current.type === 'request-help' ? undefined : false}
-          type="text"
-          className="w-full text-[12px] rounded-md border border-slate-300 bg-white px-2 py-1.5"
-          placeholder={meta?.targetPlaceholder || ''}
-          value={target}
-          onChange={(e) => setTarget(e.target.value)}
-          onBlur={() => onChange(current.type, target)}
-        />
-      )}
-    </div>
-  );
-}
-
-function ExternalHtmlTextEditor({
-  cfg,
-  setField,
-}: {
-  cfg: any;
-  setField: (patch: Record<string, any>) => void;
-}) {
-  const tB = useTranslations('builderPanel');
-  const url = typeof cfg?.url === 'string' ? cfg.url.trim() : '';
-  // AI Designer boards carry their HTML INLINE (cfg.html, srcdoc) — no url to
-  // fetch. Discover fields from that string directly; static boards fetch url.
-  const inlineHtml = typeof cfg?.html === 'string' ? cfg.html.trim() : '';
-  const [nativeCarousels, setNativeCarousels] = useState(false);
-  const [addImageSlot, setAddImageSlot] = useState<string | null>(null);
-  // discoveredFields: ordered list of {key, defaultText, sectionKey}
-  // null = still loading, [] = no fields (or fetch failed gracefully).
-  const [discoveredFields, setDiscoveredFields] = useState<
-    Array<{ key: string; defaultText: string; sectionKey: string; isShortish: boolean }> | null
-  >(null);
-  // G3 (§19) — discoveredImages: ordered list of swappable image slots.
-  // Mirrors the text discovery but for images. Each entry is keyed by the
-  // template's `data-img` attr (preferred / forward-compat) OR the existing
-  // `data-widget="image-slot"` convention's `data-slot` value (38 such slots
-  // ship across 17 templates today — verified in public/templates). null =
-  // loading, [] = none.
-  const [discoveredImages, setDiscoveredImages] = useState<
-    Array<{ key: string; label: string; aspect: string }> | null
-  >(null);
-  // Video slots use a dedicated override map so the asset picker can enforce
-  // video MIME types instead of pretending a clip is an image URL. Posters
-  // remain image slots via data-posterslot and are edited independently.
-  const [discoveredVideos, setDiscoveredVideos] = useState<
-    Array<{ key: string; label: string; aspect: string }> | null
-  >(null);
-  // Button wiring (operator: "wire our touch content manager to each button").
-  // discoveredActions: leaf buttons marked [data-action] that can fire a
-  // PLATFORM touch-action (open-url, webhook, request-help, …). The shim posts
-  // educms-action on tap in the player; the player runs it via dispatchTouchAction.
-  const [discoveredActions, setDiscoveredActions] = useState<
-    Array<{ key: string; label: string }> | null
-  >(null);
-
-  useEffect(() => {
-    if (!url && !inlineHtml) {
-      setDiscoveredFields([]);
-      setDiscoveredImages([]); setDiscoveredVideos([]); setDiscoveredActions([]);
-      return;
-    }
-    let cancelled = false;
-    setDiscoveredFields(null);
-    setDiscoveredImages(null); setDiscoveredVideos(null); setDiscoveredActions(null);
-    // Inline (AI Designer) → parse cfg.html directly; url board → fetch it.
-    const htmlSource: Promise<string> = inlineHtml
-      ? Promise.resolve(inlineHtml)
-      : fetch(url, { credentials: 'omit' }).then((res) => (res.ok ? res.text() : ''));
-    htmlSource
-      .then((html) => {
-        if (cancelled) return;
-        if (!html) {
-          setDiscoveredFields([]);
-          setDiscoveredImages([]); setDiscoveredVideos([]); setDiscoveredActions([]);
-          return;
-        }
-        try {
-          const doc = new DOMParser().parseFromString(html, 'text/html');
-          setNativeCarousels(doc.documentElement.dataset.nativeCarousels === 'true');
-          const seen = new Set<string>();
-          const out: Array<{ key: string; defaultText: string; sectionKey: string; isShortish: boolean }> = [];
-          const nodes = doc.querySelectorAll('[data-field]');
-          nodes.forEach((el) => {
-            const key = (el as HTMLElement).getAttribute('data-field');
-            if (!key || seen.has(key)) return;
-            seen.add(key);
-            // Use the FIRST text node only — many fields wrap nested
-            // child elements (e.g. <small>) we don't want to flatten
-            // into the editable text. Falls back to textContent for
-            // simple leaf elements.
-            let defaultText = '';
-            for (let i = 0; i < el.childNodes.length; i++) {
-              const c = el.childNodes[i];
-              if (c.nodeType === 3) {
-                defaultText = (c.textContent || '').trim();
-                if (defaultText) break;
-              }
-            }
-            if (!defaultText) defaultText = (el.textContent || '').trim();
-            const dotIdx = key.indexOf('.');
-            const sectionKey = dotIdx > 0 ? key.slice(0, dotIdx) : key;
-            const isShortish = defaultText.length < 60;
-            out.push({ key, defaultText, sectionKey, isShortish });
-          });
-          setDiscoveredFields(out);
-
-          // G3 — image-slot discovery. The shipped templates mark a
-          // replaceable photo with `data-widget="image-slot"` + a unique
-          // `data-slot="<key>"`; we ALSO honor a literal `data-img="<key>"`
-          // (forward-compat). Key precedence: data-img → data-slot. The
-          // shim (inject-shim-v2.cjs) applies the override to the element
-          // with the matching key, so editor key === render key === shim key.
-          const imgSeen = new Set<string>();
-          const imgOut: Array<{ key: string; label: string; aspect: string }> = [];
-          // Flagship templates mark a photo slot with `data-imgslot="<key>"`
-          // and hold its URL in that element's own `data-img` attr (the
-          // template paints it). So data-imgslot wins as the KEY; for the older
-          // convention, data-slot / data-img IS the key. (V4 shim applies by
-          // the same precedence.)
-          const imgNodes = doc.querySelectorAll('[data-imgslot],[data-posterslot],[data-img],[data-widget="image-slot"]');
-          imgNodes.forEach((el) => {
-            const e = el as HTMLElement;
-            const key = e.getAttribute('data-imgslot') || e.getAttribute('data-posterslot') || e.getAttribute('data-slot') || e.getAttribute('data-img') || '';
-            if (!key || imgSeen.has(key)) return;
-            imgSeen.add(key);
-            // Friendly label: the slot's caption text (e.g. "Group portrait"),
-            // else the key humanized.
-            const lblNode = e.querySelector('.lbl, .label, figcaption');
-            const label = (lblNode?.textContent || '').trim() || prettyFieldLabel(key);
-            const aspect = e.getAttribute('data-aspect') || '';
-            imgOut.push({ key, label, aspect });
-          });
-          setDiscoveredImages(imgOut);
-
-          // First-class replaceable video sources. A template marks the
-          // playable <video> (or its <source>) with data-videoslot. The poster
-          // is intentionally a separate data-posterslot image hook so schools
-          // can replace either asset without coupling the two.
-          const videoSeen = new Set<string>();
-          const videoOut: Array<{ key: string; label: string; aspect: string }> = [];
-          doc.querySelectorAll('[data-videoslot]').forEach((el) => {
-            const e = el as HTMLElement;
-            const key = e.getAttribute('data-videoslot') || '';
-            if (!key || videoSeen.has(key)) return;
-            videoSeen.add(key);
-            const lblNode = e.querySelector('.lbl, .label, figcaption');
-            const label = (lblNode?.textContent || '').trim() || prettyFieldLabel(key);
-            const aspect = e.getAttribute('data-aspect') || '';
-            videoOut.push({ key, label, aspect });
-          });
-          setDiscoveredVideos(videoOut);
-
-          // Button wiring — discover [data-action] leaf buttons. Static parse,
-          // same as text/images. The button's own text is the friendly label.
-          const actSeen = new Set<string>();
-          const actOut: Array<{ key: string; label: string }> = [];
-          doc.querySelectorAll('[data-action]').forEach((el) => {
-            const e = el as HTMLElement;
-            const key = e.getAttribute('data-action') || '';
-            if (!key || actSeen.has(key) || e.closest('#venueos-fields')) return;
-            actSeen.add(key);
-            const label = (e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40) || prettyFieldLabel(key);
-            actOut.push({ key, label });
-          });
-          setDiscoveredActions(actOut);
-        } catch {
-          setDiscoveredFields([]);
-          setDiscoveredImages([]); setDiscoveredVideos([]); setDiscoveredActions([]);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) { setDiscoveredFields([]); setDiscoveredImages([]); setDiscoveredVideos([]); setDiscoveredActions([]); }
-      });
-    return () => { cancelled = true; };
-  }, [url, inlineHtml]);
-
-  // 2026-06-01 — board → panel "hot zones" (the operator's actual ask:
-  // "click a section and have it jump to the editable area"). The board
-  // lives in a sandboxed null-origin iframe, so clicks can't bubble to
-  // React — instead the in-board shim posts {type:'educms-field-click',
-  // key, kind} out when an editable element is clicked, and we scroll +
-  // focus the matching field row here. We also flip the iframe into edit
-  // mode (enables its hover hot-zones + click reporting) the moment this
-  // editor mounts, and re-arm it whenever the iframe announces it
-  // (re)loaded via {type:'educms-ready'} — covering the remount-on-edit
-  // race. Edit mode is NEVER sent on the player, so a live sign stays
-  // non-interactive.
-  //
-  // MUST stay ABOVE the early-returns below (loading / no-fields guards):
-  // a hook placed after a conditional return runs a different number of
-  // times across renders → "Rendered more hooks than during the previous
-  // render" → the whole builder route crashes the moment field discovery
-  // completes. (Regression fixed 2026-06-01 after the Domino's board
-  // crash on Customize.)
-  useEffect(() => {
-    const base = url.split('?')[0];
-    const sendEditMode = () => {
-      try {
-        document.querySelectorAll('iframe[title="Signage template"],iframe[title="AI-designed signage board"]').forEach((f) => {
-          const fr = f as HTMLIFrameElement;
-          try {
-            if (base && fr.src && !fr.src.includes(base)) return;
-            fr.contentWindow?.postMessage({ type: 'educms-edit-mode', on: true }, '*');
-          } catch { /* detached — ignore */ }
-        });
-      } catch { /* no-op */ }
-    };
-    const onMsg = (e: MessageEvent) => {
-      // H-9 (2026-10-11): only a frame in THIS document (or the builder's own
-      // replay) — never another window that holds a reference to ours.
-      if (!isFromDocumentFrame(e)) return;
-      const d = e.data as { type?: string; key?: string; kind?: string } | null;
-      if (!d || typeof d !== 'object') return;
-      if (d.type === 'educms-ready') {
-        try { (e.source as Window | null)?.postMessage({ type: 'educms-edit-mode', on: true }, '*'); } catch { /* ignore */ }
-        return;
-      }
-      if (d.type === 'educms-field-click' && typeof d.key === 'string') {
-        const safeKey = d.key.replace(/"/g, '');
-        // kind:'media' is a value that can only come from a connected
-        // source — a now-playing track, a provider, an audio zone. There
-        // is no text row to jump to, and inventing one is the bug. Send
-        // the operator to the integration picker instead: the fix has to
-        // be reachable from the thing that is wrong.
-        // The board reports `kind` from the attribute it found, and an
-        // element marked BOTH `data-field` and `data-imgslot` reports
-        // 'text' — but that photo is edited in the Images block, so its
-        // text row does not exist. Try every lane for the key rather than
-        // dropping the click on the floor (the "I clicked the photo and
-        // nothing happened" half of the 2026-08-25 report).
-        const lanes = d.kind === 'media'
-          ? ['[data-edit-media]']
-          : d.kind === 'action'
-          ? [`[data-edit-action="${safeKey}"]`]
-          : d.kind === 'video'
-          ? [`[data-edit-video="${safeKey}"]`, `[data-edit-img="${safeKey}"]`, `[data-edit-field="${safeKey}"]`]
-          : d.kind === 'img'
-          ? [`[data-edit-img="${safeKey}"]`, `[data-edit-video="${safeKey}"]`, `[data-edit-field="${safeKey}"]`]
-          : [`[data-edit-field="${safeKey}"]`, `[data-edit-img="${safeKey}"]`, `[data-edit-video="${safeKey}"]`];
-        let row: HTMLElement | null = null;
-        for (const sel of lanes) {
-          try { row = document.querySelector(sel); } catch { row = null; }
-          if (row) break;
-        }
-        if (!row) return;
-        row.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        // Prefer the control you type into. A text row renders its Hide
-        // toggle before the input, so "first focusable in the row" put the
-        // focus on Hide and the first Space or Enter removed the text from
-        // the board. Rows with no text box (photo, video, action, media)
-        // keep the old order.
-        const input = (row.querySelector(BOARD_ROW_TEXT_ENTRY)
-          ?? row.querySelector('input,textarea,select,button')) as HTMLElement | null;
-        if (input) { try { input.focus({ preventScroll: true }); } catch { input.focus(); } }
-        const el = row;
-        const prev = el.style.outline;
-        el.style.outline = '2px solid #06b6d4';
-        el.style.outlineOffset = '2px';
-        el.style.borderRadius = '8px';
-        window.setTimeout(() => { el.style.outline = prev; el.style.outlineOffset = ''; }, 1500);
-      }
-    };
-    window.addEventListener('message', onMsg);
-    sendEditMode();
-    const t1 = window.setTimeout(sendEditMode, 400);
-    const t2 = window.setTimeout(sendEditMode, 1200);
-    return () => { window.removeEventListener('message', onMsg); window.clearTimeout(t1); window.clearTimeout(t2); };
-  }, [url]);
-
-  // Pull current overrides + styles map. textOverrides is the canonical
-  // per-key string map (what the V2 shim applies); _styles is the
-  // canonical per-key inline-style map (HS schema, also applied by the
-  // V2 shim via the textStyles URL param).
-  const textOverrides: Record<string, string> =
-    (cfg?.textOverrides && typeof cfg.textOverrides === 'object') ? cfg.textOverrides : {};
-  const styles: FieldStyleMap =
-    (cfg?._styles && typeof cfg._styles === 'object') ? (cfg._styles as FieldStyleMap) : {};
-  // G3 — imageOverrides: per-slot URL map the V2 shim applies as
-  // background-image / src on the matching [data-img]/[data-slot] element.
-  // An image slot holds ONE url or a LIST — a list rotates on the board
-  // (EDUCMS-SHIM-V13). Legacy configs are all strings, so everything reads
-  // through `imageList` / writes through `setImageList`.
-  const imageOverrides: Record<string, string | string[]> =
-    (cfg?.imageOverrides && typeof cfg.imageOverrides === 'object') ? cfg.imageOverrides : {};
-  const imageList = (key: string): string[] => {
-    const v = imageOverrides[key];
-    if (typeof v === 'string') return v ? [v] : [];
-    if (Array.isArray(v)) return v.filter((x) => typeof x === 'string' && x.trim());
-    if (nativeCarousels) {
-      try {
-        const value = JSON.parse(textOverrides[`media.${key}.slides`] ?? discoveredFields?.find((f) => f.key === `media.${key}.slides`)?.defaultText ?? '[]');
-        return Array.isArray(value) ? value.filter((url): url is string => typeof url === 'string' && !!url.trim()) : [];
-      } catch { return []; }
-    }
-    return [];
-  };
-  const videoOverrides: Record<string, string> =
-    (cfg?.videoOverrides && typeof cfg.videoOverrides === 'object') ? cfg.videoOverrides : {};
-
-  // AI Designer boards have no url (inline srcdoc) — only show the "pick a
-  // template" placeholder when there's NEITHER a url NOR inline html. Without
-  // the inlineHtml escape, designer boards short-circuit here and the
-  // discovered fields below never render (the 2026-06-29 "0 editable rows" bug).
-  if (!url && !inlineHtml) {
-    return (
-      <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-500">
-        Pick a template above to expose its editable text.
-      </div>
-    );
-  }
-  if (discoveredFields === null || discoveredImages === null || discoveredVideos === null || discoveredActions === null) {
-    return (
-      <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-500">
-        Scanning template…
-      </div>
-    );
-  }
-  if (discoveredFields.length === 0 && discoveredImages.length === 0 && discoveredVideos.length === 0 && discoveredActions.length === 0) {
-    return (
-      <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-800">
-        This template has no editable text, image, or video hooks yet. Recolor / restyle via the controls below; we&apos;ll add inline editing to this template in a future update.
-      </div>
-    );
-  }
-
-  // ── Repeating groups (2026-08-25) ────────────────────────────────
-  // Operator: "if i want to add a 4th event i should be able to and the
-  // cards resize… they need to just work no matter what the user is
-  // trying to do."
-  //
-  // A board that ships `event.0.name` … `event.2.name` already declares
-  // a list; nothing extra has to be marked up. Count the contiguous
-  // indices per prefix and that is the authored length. The shim grows
-  // or shrinks the real DOM (see EDUCMS-SHIM-V11) and distributes the
-  // height across however many rows there are.
-  const repeatGroups: Array<{ group: string; authored: number; leaves: string[] }> = [];
-  {
-    const byGroup: Record<string, { idx: Set<number>; leaves: Set<string> }> = {};
-    for (const f of discoveredFields) {
-      const m = /^([A-Za-z][\w-]*)\.(\d+)\.(.+)$/.exec(f.key);
-      if (!m) continue;
-      const g = (byGroup[m[1]] ||= { idx: new Set(), leaves: new Set() });
-      g.idx.add(Number(m[2]));
-      g.leaves.add(m[3]);
-    }
-    for (const [group, g] of Object.entries(byGroup)) {
-      const idx = [...g.idx].sort((a, b) => a - b);
-      if (idx.length < 2) continue;
-      // Contiguous only — a gap means these are not one list.
-      if (idx.some((n, i) => i > 0 && n !== idx[i - 1] + 1)) continue;
-      repeatGroups.push({ group, authored: idx.length, leaves: [...g.leaves] });
-    }
-  }
-  const repeatCounts: Record<string, number> =
-    (cfg?.repeatCounts && typeof cfg.repeatCounts === 'object') ? cfg.repeatCounts as Record<string, number> : {};
-
-  // A row the operator just added has no fields in the board HTML — it is
-  // cloned at render time — so synthesize its keys here. Without this you
-  // can add a 4th event and have nothing to type into it.
-  const fieldsWithAddedRows = (() => {
-    const extra: typeof discoveredFields = [];
-    for (const rg of repeatGroups) {
-      const want = repeatCounts[rg.group];
-      if (typeof want !== 'number' || want <= rg.authored) continue;
-      const base = discoveredFields.find((f) => f.key.startsWith(`${rg.group}.`));
-      const firstIdx = base ? Number(/^[^.]+\.(\d+)\./.exec(base.key)?.[1] ?? 0) : 0;
-      for (let n = rg.authored; n < want; n += 1) {
-        for (const leaf of rg.leaves) {
-          const key = `${rg.group}.${firstIdx + n}.${leaf}`;
-          if (discoveredFields.some((f) => f.key === key)) continue;
-          extra.push({ key, defaultText: '', sectionKey: rg.group, isShortish: true });
-        }
-      }
-    }
-    return extra.length ? [...discoveredFields, ...extra] : discoveredFields;
-  })();
-
-  // A photo slot is edited ONCE, in the Images block above.
-  //
-  // 14 boards mark the same element with BOTH `data-field="hero.photo_url"`
-  // AND `data-widget="image-slot"`, so the operator got a real picker under
-  // Images *and* a bare text box for the same photo further down — two
-  // controls for one thing, one of which does nothing useful. The slot
-  // lanes own those keys; the text lane skips them.
-  const mediaSlotKeys = new Set<string>([
-    ...discoveredImages.map((i) => i.key),
-    ...discoveredVideos.map((v) => v.key),
-    ...(nativeCarousels ? discoveredImages.filter((img) => /\.qr$/.test(img.key)).map((img) => img.key.replace(/\.qr$/, '.url')) : []),
-  ]);
-
-  // Group by sectionKey so a 70-field template (QSR drive-thru) shows
-  // sections instead of a 70-row flat list.
-  const sections: Record<string, typeof discoveredFields> = {};
-  for (const f of fieldsWithAddedRows) {
-    if (mediaSlotKeys.has(f.key)) continue;
-    if (!sections[f.sectionKey]) sections[f.sectionKey] = [];
-    sections[f.sectionKey].push(f);
-  }
-  // ── Board settings (2026-08-21) — operator: "the time and date on these
-  // templates has way too many fields and the time zone is free text…"
-  // The boards' hidden config spans (clock / carousel / video / media /
-  // motion) are real data-fields, so they rendered as a wall of cryptic
-  // free-text inputs. They are CONFIGURATION, not copy: pull the exact keys
-  // out of the generic sections and render curated controls (dropdowns,
-  // checkboxes, numbers) below. Everything still writes the same
-  // textOverrides transport the boards already read — no new protocol.
-  // Unknown keys under those prefixes (e.g. a visible `video.status` label)
-  // stay in the generic list untouched.
-  const cfgDefaults: Record<string, string> = {};
-  for (const sec of Object.keys(sections)) {
-    const kept: typeof discoveredFields = [];
-    for (const f of sections[sec]) {
-      if (BOARD_CONFIG_KEYS.has(f.key) || (nativeCarousels && (/^media\..+\.(slides|mode|fit|position|alt)$/.test(f.key) || f.key === 'carousel.transition'))) cfgDefaults[f.key] = f.defaultText;
-      else kept.push(f);
-    }
-    if (kept.length) sections[sec] = kept;
-    else delete sections[sec];
-  }
-  const sectionOrder = Object.keys(sections);
-  const hasCfg = (k: string) => k in cfgDefaults;
-
-  const setOverride = (key: string, value: string, defaultText: string) => {
-    const next = { ...textOverrides };
-    // AN EMPTY FIELD IS A VALUE, NOT A RESET.
-    //
-    // This used to delete the override when the input went empty, on the
-    // theory that clearing a field is how you ask for the template's own
-    // copy back. In practice it made a field impossible to retype: the
-    // input renders `textOverrides[key] ?? defaultText`, so the instant
-    // you deleted the LAST character the override vanished and the
-    // original copy sprang back into both the input and the board. You
-    // could never get to an empty box to type your own name into.
-    // (Reported on the worship welcome board: deleting the church name
-    // one letter at a time, then watching the old name reappear.)
-    //
-    // Empty now means empty. Typing the template's own text back still
-    // clears the override — that genuinely IS the uncustomized state, and
-    // it keeps the config free of no-op entries — and the Reset control
-    // on each row restores the original copy for anyone who wants it.
-    if (value === defaultText) {
-      delete next[key];
-    } else {
-      next[key] = value;
-    }
-    setField({ textOverrides: Object.keys(next).length ? next : undefined });
-  };
-  /** Put a field back to the copy the template ships with. */
-  const resetOverride = (key: string) => {
-    const next = { ...textOverrides };
-    delete next[key];
-    setField({ textOverrides: Object.keys(next).length ? next : undefined });
-  };
-  // Board-settings writes. One PATCH → one setField commit: the naive
-  // "call setOverride twice" would build both `next` maps from the SAME
-  // stale textOverrides prop inside a single event handler, and the second
-  // write would silently drop the first (the time-style control writes
-  // clock.mode AND clock.hour12 together). Values equal to the board's own
-  // default are removed, so untouched settings never bloat the config.
-  const setCfgMany = (patch: Record<string, string>) => {
-    const next = { ...textOverrides };
-    const mediaStyles = { ...cfg.mediaStyles };
-    for (const [k, v] of Object.entries(patch)) {
-      const dflt = cfgDefaults[k] ?? '';
-      if (v === dflt || (!v && !(nativeCarousels && /^media\..+\.alt$/.test(k)))) delete next[k];
-      else next[k] = v;
-      const mediaFit = /^media\.(.+)\.fit$/.exec(k);
-      if (mediaFit && ['contain', 'cover', 'fill'].includes(v)) mediaStyles[mediaFit[1]] = { ...mediaStyles[mediaFit[1]], fit: v };
-    }
-    setField({ textOverrides: Object.keys(next).length ? next : undefined, ...(Object.keys(mediaStyles).length ? { mediaStyles } : {}) });
-  };
-  const cfgVal = (k: string, fb = ''): string => {
-    const mediaFit = /^media\.(.+)\.fit$/.exec(k);
-    return (mediaFit ? cfg.mediaStyles?.[mediaFit[1]]?.fit : undefined) ?? textOverrides[k] ?? cfgDefaults[k] ?? fb;
-  };
-  const cfgOn = (k: string, fb = 'yes'): boolean => !BOARD_OFFISH.test(cfgVal(k, fb) || fb);
-  const nativeImageRotates = (key: string): boolean => {
-    if (!cfgOn('carousel.autoplay')) return false;
-    const mode = textOverrides[`media.${key}.mode`];
-    if (mode !== undefined) return mode === 'carousel';
-    // The adapter automatically rotates an uploaded list unless the operator
-    // explicitly selected single-image mode. Reflect that same rule here.
-    if (key in imageOverrides) return imageList(key).length > 1;
-    return cfgVal(`media.${key}.mode`, 'carousel') === 'carousel';
-  };
-  const clockStyle: 'live12' | 'live24' | 'fixed' =
-    /^(manual|static)$/i.test(cfgVal('clock.mode', 'live')) ? 'fixed'
-      : BOARD_OFFISH.test(cfgVal('clock.hour12', 'yes')) ? 'live24' : 'live12';
-  const setStylesMap = (s: FieldStyleMap) => {
-    setField({ _styles: Object.keys(s).length ? s : undefined });
-  };
-  // E6 — hide/show a field on the rendered board (CRUSH Wave E, 2026-07-03).
-  // THE BUG: clearing a field's text via setOverride deletes its
-  // textOverrides entry, so the BOARD'S OWN DEFAULT COPY resurfaces — an
-  // operator had no way to actually blank an element. FIX: toggle
-  // `styles[key].hidden` in the SAME `_styles` override map the color/
-  // font-size controls already write. The packaged-board shim
-  // (inject-shim-v2.cjs EDUCMS-SHIM-V7) reads that key and sets
-  // `display:none` (or clears it back to the template's own CSS) — no new
-  // transport, no new postMessage type, reversible with one more click.
-  const toggleFieldHidden = (key: string) => {
-    const current = styles[key] || {};
-    const next: FieldStyleMap = { ...styles };
-    if (current.hidden) {
-      // Un-hide: drop the whole per-field entry if hidden was the only
-      // override set, else just clear the hidden flag.
-      const { hidden: _drop, ...rest } = current;
-      if (Object.keys(rest).length) next[key] = rest;
-      else delete next[key];
-    } else {
-      next[key] = { ...current, hidden: true };
-    }
-    setStylesMap(next);
-  };
-  // G3 — set / clear a per-slot image override. Empty value removes the
-  // key so the template's own placeholder shows through again.
-  const setImageOverride = (key: string, value: string) => {
-    const next = { ...imageOverrides };
-    if (!value || !value.trim()) delete next[key];
-    else next[key] = value.trim();
-    setField({ imageOverrides: Object.keys(next).length ? next : undefined });
-  };
-  /** Write a slot's whole list. One url is stored as a plain string so a
-   *  single-image slot's config is byte-identical to before this existed. */
-  const setImageList = (key: string, list: string[]) => {
-    const clean = list.map((x) => (x || '').trim()).filter(Boolean);
-    const next = { ...imageOverrides };
-    if (clean.length === 0 && !nativeCarousels) delete next[key];
-    else if (clean.length === 0) next[key] = [];
-    else if (clean.length === 1) next[key] = clean[0];
-    else next[key] = clean;
-    setField({ imageOverrides: Object.keys(next).length ? next : undefined, ...(nativeCarousels ? { textOverrides: { ...textOverrides, [`media.${key}.slides`]: JSON.stringify(clean) } } : {}) });
-  };
-  const setVideoOverride = (key: string, value: string) => {
-    const next = { ...videoOverrides };
-    if (!value || !value.trim()) delete next[key];
-    else next[key] = value.trim();
-    setField({ videoOverrides: Object.keys(next).length ? next : undefined });
-  };
-
-  // Button wiring — per-[data-action] platform action map. Stored as
-  // actionOverrides[key] = { type, target? }; WidgetRenderer encodes it as
-  // ?actions=, the shim posts educms-action on tap, the player runs it via
-  // dispatchTouchAction. Empty type clears the wiring (button reverts to its
-  // own kiosk behavior). 'open-url' with a tel:/mailto: target = phone/email.
-  const actionOverrides: Record<string, { type: string; target?: string }> =
-    (cfg?.actionOverrides && typeof cfg.actionOverrides === 'object') ? cfg.actionOverrides : {};
-  const setActionOverride = (key: string, type: string, target: string) => {
-    const next = { ...actionOverrides };
-    if (!type) {
-      delete next[key];
-    } else {
-      const needsTarget = !['reset-idle', 'sound-toggle'].includes(type);
-      next[key] = needsTarget && target.trim() ? { type, target: target.trim() } : { type };
-    }
-    setField({ actionOverrides: Object.keys(next).length ? next : undefined });
-  };
-
-  // ── 2026-05-29 — BYO field-binding to a live POS item ──────────────
-  // A BYO / signage template's text field can be BOUND to a specific
-  // catalog item so it auto-fills the live (per-location) value: its price,
-  // name, or an in-stock flag. The binding is stored in
-  // cfg.posItemBindings[fieldKey] = { externalId, field }, and the SCREEN
-  // resolves it against its own location's live menu
-  // (lib/menu/resolve-menu-bindings.ts, called from ExternalHtmlWidget).
-  //
-  // 2026-09-23 — this used to ALSO write a `{{pos.item:<id>.<field>}}` token
-  // into textOverrides "for the server to resolve". Nothing ever resolved it:
-  // with no menu the literal token reached the glass. No token is written any
-  // more; one saved by an older builder is still READ as a binding (so it
-  // shows as a chip, never as a text box holding the token), is stripped from
-  // everything a board is sent, and is removed the next time that field is
-  // bound or unbound here.
-  // POS "connected" for THIS board — the per-field bind control is an
-  // OVERRIDE that only appears once the top-level "Driven by: POS" toggle is on
-  // (cfg.posSync). Mirrors the CTS model (auto-map first; override only if the
-  // name-match is wrong) instead of cluttering every field with a bind control
-  // even when no POS is connected (operator: "stop reinventing the wheel").
-  const posSyncOn = (cfg as Record<string, unknown> | null)?.posSync === true
-    || (cfg as Record<string, unknown> | null)?.dataSource === 'POS';
-  const fieldBindings: Record<string, FieldBinding> = parseMenuBindings(cfg?.posItemBindings, textOverrides).fields;
-  // A kept POS-bound AI board's rows (`item.N` → POS id) — inline boards only;
-  // a packaged board with its own runtime resolves its slots itself.
-  const boundRowSlots: Record<string, string> = inlineBoardSlots(cfg);
-  const setPosBinding = (key: string, binding: FieldBinding | null) => {
-    // Every other entry — a row slot, another field — is kept as saved.
-    const nextBindings: Record<string, unknown> =
-      (cfg?.posItemBindings && typeof cfg.posItemBindings === 'object' && !Array.isArray(cfg.posItemBindings))
-        ? { ...(cfg.posItemBindings as Record<string, unknown>) }
-        : {};
-    const nextOverrides = { ...textOverrides };
-    // A legacy token for this field never survives a bind or an unbind.
-    if (isBindingToken(nextOverrides[key])) delete nextOverrides[key];
-    // Unbind: the field goes back to the template's copy (or whatever the
-    // operator types next). Bind: the screen fills it from the live menu.
-    if (!binding) delete nextBindings[key];
-    else nextBindings[key] = { externalId: binding.externalId, field: binding.field };
-    setField({
-      posItemBindings: Object.keys(nextBindings).length ? nextBindings : undefined,
-      textOverrides: Object.keys(nextOverrides).length ? nextOverrides : undefined,
-    });
-  };
-
-  // 2026-06-01 — click-to-locate ("hot zones"). Operator: "there are no hot
-  // zones on the template so it doesnt move to the area i click to edit."
-  // When a field/image row gets focus, postMessage the field key into the
-  // template iframe (matched by src) where the shim's highlightField()
-  // scrolls to + flashes that exact element. Sandboxed allow-scripts frames
-  // still receive postMessage (null origin), so this works in the editor
-  // preview AND on any player. No-op for templates whose shim predates the
-  // educms-highlight handler — safe to call unconditionally.
-  const pingHighlight = (key: string) => {
-    if (!key) return;
-    const st = useBuilderStore.getState();
-    const id = st.selectedIds.length === 1 ? st.selectedIds[0] : null;
-    const owner = Array.from(document.querySelectorAll<HTMLIFrameElement>('[data-canvas-media-fields]')).find(frame => frame.closest<HTMLElement>('[data-zone-id]')?.dataset.zoneId === id);
-    if (owner) {
-      try {
-        const field = (JSON.parse(owner.dataset.canvasMediaFields || '[]') as import('./types').BoardMediaField[]).find(field => field.key === key);
-        if (field) st.setActiveMediaField(field);
-      } catch { /* A detached frame cannot provide a media selection. */ }
-    }
-    const base = url.split('?')[0];
-    try {
-      document.querySelectorAll('iframe[title="Signage template"]').forEach((f) => {
-        const fr = f as HTMLIFrameElement;
-        try {
-          if (base && fr.src && !fr.src.includes(base)) return;
-          fr.contentWindow?.postMessage({ type: 'educms-highlight', key }, '*');
-        } catch { /* detached / cross-origin — ignore */ }
-      });
-    } catch { /* no-op */ }
-  };
-
-  return (
-    <div className="space-y-3">
-      {discoveredVideos.length > 0 && (
-        <div className="rounded-xl border border-slate-200 bg-white/70 p-3 space-y-2">
-          <div className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest border-b border-slate-200 pb-1">
-            Videos
-          </div>
-          {discoveredVideos.map((vid) => (
-            <div
-              key={`video:${vid.key}`}
-              data-edit-video={vid.key}
-              onFocusCapture={() => pingHighlight(vid.key)}
-              onClickCapture={() => pingHighlight(vid.key)}
-            >
-              <AssetPickerField
-                label={vid.aspect ? `${vid.label} (${vid.aspect})` : vid.label}
-                kind="video"
-                value={videoOverrides[vid.key] || ''}
-                onChange={(v) => setVideoOverride(vid.key, v)}
-              />
-            </div>
-          ))}
-        </div>
-      )}
-      {addImageSlot && <AssetLibraryModal kind="image" multi onPick={(url) => { setImageList(addImageSlot, [...imageList(addImageSlot), url]); setAddImageSlot(null); }} onPickMulti={(urls) => {
-        setImageList(addImageSlot, [...imageList(addImageSlot), ...urls]);
-        setAddImageSlot(null);
-      }} onClose={() => setAddImageSlot(null)} />}
-      {/* G3 — image slots. Rendered first so a hero photo is the operator's
-          top edit. AssetPickerField supports both the asset library AND a
-          pasted URL (its built-in URL input), satisfying the §19 "asset
-          picker OR URL paste" requirement. */}
-      {discoveredImages.length > 0 && (
-        <div className="rounded-xl border border-slate-200 bg-white/70 p-3 space-y-2">
-          <div className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest border-b border-slate-200 pb-1">
-            Images
-          </div>
-      {nativeCarousels && hasCfg('carousel.intervalSeconds') && (
-        <div className="space-y-2 pb-3 border-b border-slate-200">
-          <div className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest border-b border-slate-200 pb-1">{tB('photoPlayback')}</div>
-          <PhotoPlaybackFields seconds={cfgVal('carousel.intervalSeconds', '7')} transition={cfgVal('carousel.transition', 'fade')}
-            onSeconds={(value) => setCfgMany({ 'carousel.intervalSeconds': String(Math.max(1, parseInt(value) || 7)) })}
-            onTransition={(value) => setCfgMany({ 'carousel.transition': value })} />
-        </div>
-      )}
-          {discoveredImages.map((img) => {
-            // A QR slot (key contains "qr", e.g. scan.qr / product.qr) gets the
-            // paste-a-URL → auto-generate control, plus the normal picker as a
-            // manual fallback (upload your own QR image).
-            const isQr = /(^|[.\-_])qr([.\-_]|$)|qrcode/i.test(img.key);
-            return (
-              <div
-                key={`img:${img.key}`}
-                data-edit-img={img.key}
-                onFocusCapture={() => pingHighlight(img.key)}
-                onClickCapture={() => pingHighlight(img.key)}
-                className="space-y-2"
-              >
-                {isQr && !nativeCarousels && (
-                  <QrUrlField
-                    label={`${img.label} — from a link`}
-                    value={imageList(img.key)[0] || ''}
-                    onChange={(v) => setImageOverride(img.key, v)}
-                  />
-                )}
-                {nativeCarousels && isQr ? (
-                  <TextField label={tB('qrDestination')} value={textOverrides[img.key.replace(/\.qr$/, '.url')] ?? discoveredFields.find(field => field.key === img.key.replace(/\.qr$/, '.url'))?.defaultText ?? ''}
-                    onChange={(value) => { const key = img.key.replace(/\.qr$/, '.url'); setOverride(key, value, discoveredFields.find(field => field.key === key)?.defaultText ?? ''); }} />
-                ) : nativeCarousels && !/logo/i.test(img.key) ? (
-                  <>
-                    <AssetListPickerField label={img.label} kind="image" value={imageList(img.key)} onChange={(urls) => setImageList(img.key, urls)} />
-                    <SelectField label={tB('imageFit')} value={cfgVal(`media.${img.key}.fit`, '') || (img.key === 'home.plan' ? 'contain' : 'cover')}
-                      options={photoOptions(tB, PHOTO_FIT_OPTIONS)} onChange={(value) => setCfgMany({ [`media.${img.key}.fit`]: value })} />
-                    {imageList(img.key).length > 1 && <ToggleField label={tB('rotatePhotos')} value={nativeImageRotates(img.key)} onChange={(rotate) => setCfgMany({ [`media.${img.key}.mode`]: rotate ? 'carousel' : 'single', ...(rotate ? { 'carousel.autoplay': 'yes' } : {}) })} />}
-                  </>
-                ) : (
-                  <AssetPickerField
-                    label={isQr ? 'Or pick a QR image' : img.aspect ? `${img.label} (${img.aspect})` : img.label}
-                    kind="image" value={imageList(img.key)[0] || ''}
-                    onChange={(value) => setImageList(img.key, [value, ...imageList(img.key).slice(1)])} />
-                )}
-                {nativeCarousels && !isQr && <details className="text-[11px] text-slate-500">
-                  <summary className="cursor-pointer font-semibold">{tB('advancedImage')}</summary>
-                  <div className="mt-2 space-y-2">
-                    {/logo/i.test(img.key) && <SelectField label={tB('imageFit')} value={cfgVal(`media.${img.key}.fit`, '') || 'contain'} options={photoOptions(tB, PHOTO_FIT_OPTIONS)} onChange={(value) => setCfgMany({ [`media.${img.key}.fit`]: value })} />}
-                    <TextField label={tB('altText')} value={cfgVal(`media.${img.key}.alt`, '')} onChange={(value) => setCfgMany({ [`media.${img.key}.alt`]: value })} />
-                    <SelectField label={tB('imageFocus')} value={cfgVal(`media.${img.key}.position`, '')} options={[[ '', tB('focus.template') ], [ 'center', tB('focus.center') ], [ 'left center', tB('focus.left') ], [ 'right center', tB('focus.right') ], [ 'center top', tB('focus.top') ], [ 'center bottom', tB('focus.bottom') ]]} onChange={(value) => setCfgMany({ [`media.${img.key}.position`]: value })} />
-                  </div>
-                </details>}
-                {/* A slot takes a LIST if the operator wants one — the board
-                    rotates through it. QR codes are excluded: a rotating QR is
-                    a QR nobody can scan. */}
-                {!nativeCarousels && !isQr && imageList(img.key).slice(1).map((url, i) => (
-                  <div key={`${img.key}-extra-${i}`} className="flex items-end gap-1.5">
-                    <div className="flex-1 min-w-0">
-                      <AssetPickerField
-                        label={`Then show (${i + 2})`}
-                        kind="image"
-                        value={url}
-                        onChange={(v) => {
-                          const list = imageList(img.key).slice();
-                          list[i + 1] = v;
-                          setImageList(img.key, list);
-                        }}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      aria-label={`Remove image ${i + 2} from ${img.label}`}
-                      onClick={() => setImageList(img.key, imageList(img.key).filter((_, n) => n !== i + 1))}
-                      className="mb-1 w-7 h-7 shrink-0 rounded-md border border-slate-300 text-slate-500 hover:border-rose-300 hover:text-rose-600"
-                    >
-                      &times;
-                    </button>
-                  </div>
-                ))}
-                {!nativeCarousels && !isQr && imageList(img.key).length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setAddImageSlot(img.key)}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:underline"
-                  >
-                    <Plus className="w-3 h-3" /> Add another image
-                    {imageList(img.key).length > 1 && (
-                      <span className="font-normal text-slate-400">
-                        &nbsp;&middot; {imageList(img.key).length} rotating
-                      </span>
-                    )}
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-      {hasCfg('clock.timeZone') && (
-        <div className="rounded-xl border border-slate-200 bg-white/70 p-3 space-y-2" data-edit-field="clock.time">
-          <div className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest border-b border-slate-200 pb-1">
-            Clock
-          </div>
-          <SettingSelect
-            label="Time zone"
-            value={cfgVal('clock.timeZone', '')}
-            options={BOARD_TIMEZONES}
-            onChange={(v) => setCfgMany({ 'clock.timeZone': v })}
-          />
-          <SettingSelect
-            label="Time style"
-            value={clockStyle}
-            options={[
-              ['live12', '2:30 PM — live, 12-hour'],
-              ['live24', '14:30 — live, 24-hour'],
-              ['fixed', 'Fixed text — always show what I type'],
-            ]}
-            onChange={(v) =>
-              v === 'fixed'
-                ? setCfgMany({ 'clock.mode': 'manual' })
-                : setCfgMany({ 'clock.mode': 'live', 'clock.hour12': v === 'live24' ? 'no' : 'yes' })
-            }
-          />
-          {clockStyle === 'fixed' && (
-            <TextField
-              label="Clock text"
-              value={cfgVal('clock.time')}
-              placeholder="7:58 PM"
-              onChange={(v) => setCfgMany({ 'clock.time': v })}
-            />
-          )}
-        </div>
-      )}
-      {!nativeCarousels && hasCfg('carousel.intervalSeconds') && (
-        <div className="rounded-xl border border-slate-200 bg-white/70 p-3 space-y-2">
-          <div className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest border-b border-slate-200 pb-1">
-            Slideshow
-          </div>
-          <SettingCheck label="Rotate slides automatically" checked={cfgOn('carousel.autoplay')} onChange={(on) => setCfgMany({ 'carousel.autoplay': on ? 'yes' : 'no' })} />
-          <SettingNumber label="Seconds per slide" value={cfgVal('carousel.intervalSeconds', '6')} min={3} max={30} onChange={(v) => setCfgMany({ 'carousel.intervalSeconds': v })} />
-          <SettingSelect label="Start on slide" value={cfgVal('carousel.initialIndex', '1')} options={[['1', 'Slide 1'], ['2', 'Slide 2'], ['3', 'Slide 3']]} onChange={(v) => setCfgMany({ 'carousel.initialIndex': v })} />
-          <SettingCheck label="Show the slide buttons" checked={cfgOn('carousel.showProgress')} onChange={(on) => setCfgMany({ 'carousel.showProgress': on ? 'yes' : 'no' })} />
-          {hasCfg('media.fit') && (
-            <>
-              <SettingSelect label="Photo crop" value={cfgVal('media.fit', 'cover')} options={[['cover', 'Fill the frame (crops edges)'], ['contain', 'Show the whole photo (may letterbox)']]} onChange={(v) => setCfgMany({ 'media.fit': v })} />
-              <div className="grid grid-cols-2 gap-2">
-                <SettingSelect label="Focus — horizontal" value={cfgVal('media.positionX', '50%')} options={[['0%', 'Left'], ['50%', 'Center'], ['100%', 'Right']]} onChange={(v) => setCfgMany({ 'media.positionX': v })} />
-                <SettingSelect label="Focus — vertical" value={cfgVal('media.positionY', '50%')} options={[['0%', 'Top'], ['50%', 'Center'], ['100%', 'Bottom']]} onChange={(v) => setCfgMany({ 'media.positionY': v })} />
-              </div>
-            </>
-          )}
-        </div>
-      )}
-      {hasCfg('video.playbackRate') && (
-        <div className="rounded-xl border border-slate-200 bg-white/70 p-3 space-y-2">
-          <div className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest border-b border-slate-200 pb-1">
-            Video playback
-          </div>
-          <SettingCheck label="Play automatically" checked={cfgOn('video.autoplay')} onChange={(on) => setCfgMany({ 'video.autoplay': on ? 'yes' : 'no' })} />
-          <SettingCheck label="Loop" checked={cfgOn('video.loop')} onChange={(on) => setCfgMany({ 'video.loop': on ? 'yes' : 'no' })} />
-          <SettingCheck label="Muted (screens require this for autoplay)" checked={cfgOn('video.muted')} onChange={(on) => setCfgMany({ 'video.muted': on ? 'yes' : 'no' })} />
-          <SettingSelect label="Speed" value={cfgVal('video.playbackRate', '1')} options={[['0.5', '0.5× — half speed'], ['0.75', '0.75×'], ['1', 'Normal'], ['1.25', '1.25×'], ['1.5', '1.5×'], ['2', '2× — double speed']]} onChange={(v) => setCfgMany({ 'video.playbackRate': v })} />
-          <SettingNumber label="Start at (seconds in)" value={cfgVal('video.startSeconds', '0')} min={0} max={600} onChange={(v) => setCfgMany({ 'video.startSeconds': v })} />
-          <SettingSelect label="Video crop" value={cfgVal('video.fit', 'cover')} options={[['cover', 'Fill the frame (crops edges)'], ['contain', 'Show the whole video (may letterbox)']]} onChange={(v) => setCfgMany({ 'video.fit': v })} />
-          <div className="grid grid-cols-2 gap-2">
-            <SettingSelect label="Focus — horizontal" value={cfgVal('video.positionX', '50%')} options={[['0%', 'Left'], ['50%', 'Center'], ['100%', 'Right']]} onChange={(v) => setCfgMany({ 'video.positionX': v })} />
-            <SettingSelect label="Focus — vertical" value={cfgVal('video.positionY', '50%')} options={[['0%', 'Top'], ['50%', 'Center'], ['100%', 'Bottom']]} onChange={(v) => setCfgMany({ 'video.positionY': v })} />
-          </div>
-        </div>
-      )}
-      {sectionOrder.map((sec) => (
-        <div key={sec} className="rounded-xl border border-slate-200 bg-white/70 p-3 space-y-2">
-          <div className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest border-b border-slate-200 pb-1">
-            {prettySectionLabel(sec)}
-          </div>
-          {/* A repeating list gets a count control right above its rows. */}
-          {repeatGroups.filter((rg) => rg.group === sec).map((rg) => (
-            <RepeatCountField
-              key={`repeat-${rg.group}`}
-              group={rg.group}
-              authored={rg.authored}
-              value={repeatCounts[rg.group] ?? rg.authored}
-              onChange={(n) => {
-                const next = { ...repeatCounts };
-                if (n === rg.authored) delete next[rg.group];
-                else next[rg.group] = n;
-                setField({ repeatCounts: Object.keys(next).length ? next : undefined });
-              }}
-            />
-          ))}
-          {sections[sec].map((f) => {
-            const label = prettyFieldLabel(f.key);
-            const binding = fieldBindings[f.key];
-            // BOUND fields render a live-binding chip instead of an
-            // editable input — the value comes from the connected POS
-            // item per location, so a free-text box would be misleading.
-            if (binding) {
-              return (
-                <PosItemBindField
-                  key={f.key}
-                  label={label}
-                  binding={binding}
-                  onBind={(b) => setPosBinding(f.key, b)}
-                />
-              );
-            }
-            // 2026-09-23 (POS-A) — a field in a POS-bound ROW of an AI board
-            // (`item.N.name|price|desc`, row `item.N` bound by id): the same
-            // rule — what the screens show, not a text box whose words would
-            // never reach one. Its row can be unbound right here.
-            const slotRef = inlineHtml ? slotOfField(f.key) : null;
-            if (slotRef && boundRowSlots[slotRef.slot]) {
-              return (
-                <div key={f.key} data-edit-field={f.key} onFocusCapture={() => pingHighlight(f.key)}>
-                  <PosSlotFieldChip cfg={cfg} setField={setField} fieldKey={f.key} label={label} />
-                </div>
-              );
-            }
-            const current = textOverrides[f.key] ?? f.defaultText;
-            // A photo the board declared as a plain `data-field` gets the
-            // real picker — upload, pick from the library, or paste a URL —
-            // writing the SAME textOverrides[key] the board already reads.
-            // (See isImageishField: leaf token AND value must agree, so
-            // "Program · Image" becomes a picker while `theme.bg` = "#0a0806"
-            // and `hero.eyebrow` stay the text boxes they are.)
-            if (isImageishField(f.key, current)) {
-              return (
-                <div
-                  key={f.key}
-                  data-edit-field={f.key}
-                  onFocusCapture={() => pingHighlight(f.key)}
-                  onClickCapture={() => pingHighlight(f.key)}
-                >
-                  <AssetPickerField
-                    label={label}
-                    kind="image"
-                    value={current}
-                    onChange={(v) => setOverride(f.key, v, f.defaultText)}
-                  />
-                </div>
-              );
-            }
-            // E6 — is this field hidden on the board right now?
-            const isHidden = !!styles[f.key]?.hidden;
-            // Long text → textarea; short → single-line input. Heuristic
-            // is just len < 60 in the source default; works well across
-            // titles (short), descriptions (medium), and copy blocks
-            // (long, multi-line).
-            return (
-              <div
-                key={f.key}
-                className={`space-y-1 rounded-lg ${isHidden ? 'opacity-50' : ''}`}
-                data-edit-field={f.key}
-                onFocusCapture={() => pingHighlight(f.key)}
-              >
-                {/* E6 — hide/show toggle, own row above the field so it never
-                    overlaps the label or input. One click sets
-                    `_styles[key].hidden` (applied by the packaged-board shim
-                    as display:none); a second click clears it and the
-                    element reappears. Dims the whole row (opacity-50 above)
-                    so a hidden field reads as hidden in the panel too, not
-                    just on the board. */}
-                <div className="flex items-center justify-end gap-1 -mb-1">
-                  {/* Restores the template's own copy. This is the affordance
-                      that used to be "clear the input", which cost the
-                      operator the ability to empty a field at all. */}
-                  {f.key in textOverrides && (
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); resetOverride(f.key); }}
-                      className="flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors"
-                      title={`Put back the template's text: "${f.defaultText.slice(0, 60)}"`}
-                      aria-label={`Reset ${label} to the template text`}
-                    >
-                      <RotateCcw className="w-3 h-3" /> Reset
-                    </button>
-                  )}
-                  {(!nativeCarousels || !f.key.startsWith("theme.")) && (
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); toggleFieldHidden(f.key); }}
-                    className={`flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-md transition-colors ${
-                      isHidden
-                        ? 'text-amber-700 bg-amber-100 hover:bg-amber-200'
-                        : 'text-slate-400 hover:bg-slate-100 hover:text-slate-600'
-                    }`}
-                    title={isHidden ? tB('removedFromBoard') : tB('removeFromBoard')}
-                    aria-label={isHidden ? tB('restoreField', { label }) : nativeCarousels ? tB('deleteField', { label }) : tB('hideField', { label })}
-                    aria-pressed={isHidden}
-                  >
-                    {isHidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                    {isHidden ? tB('restore') : nativeCarousels ? tB('delete') : ''}
-                  </button>
-                  )}
-                  {nativeCarousels && (styles[f.key]?.offsetX || styles[f.key]?.offsetY) ? (
-                    <button type="button" onClick={() => setStylesMap({ ...styles, [f.key]: { ...styles[f.key], offsetX: 0, offsetY: 0 } })}
-                      className="text-[10px] font-medium px-1.5 py-0.5 rounded-md text-slate-500 hover:bg-slate-100" aria-label={tB('resetPositionOf', { label })}>{tB('resetPosition')}</button>
-                  ) : null}
-                </div>
-                {f.isShortish ? (
-                  <StyleableField
-                    fieldName={f.key}
-                    styles={styles}
-                    onStylesChange={setStylesMap}
-                    label={label}
-                    value={current}
-                    placeholder={f.defaultText}
-                    onChange={(v) => setOverride(f.key, v, f.defaultText)}
-                  />
-                ) : (
-                  <StyleableAreaField
-                    fieldName={f.key}
-                    styles={styles}
-                    onStylesChange={setStylesMap}
-                    label={label}
-                    value={current}
-                    placeholder={f.defaultText}
-                    rows={3}
-                    onChange={(v) => setOverride(f.key, v, f.defaultText)}
-                  />
-                )}
-                {isHidden && (
-                  <div className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">
-                    Hidden on the board — text edits above still save, they just won&apos;t show until you click the eye to restore it.
-                  </div>
-                )}
-                {/* BYO binding OVERRIDE — bind this field to a specific live
-                    POS item when the auto name-match is wrong. Only on short
-                    fields (price/name/availability) AND only once POS is
-                    connected at the top level, so it reads as an override of
-                    the auto-map, not a primary action. */}
-                {f.isShortish && posSyncOn && (
-                  <PosItemBindField
-                    label={label}
-                    binding={undefined}
-                    onBind={(b) => setPosBinding(f.key, b)}
-                  />
-                )}
-              </div>
-            );
-          })}
-        </div>
-      ))}
-      {/* Button wiring — "When tapped…" pickers for [data-action] leaf buttons.
-          Rendered last so the operator edits content first, then wires buttons. */}
-      {discoveredActions.length > 0 && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3 space-y-2">
-          <div className="text-[10px] font-bold text-amber-600 uppercase tracking-widest border-b border-amber-200 pb-1">
-            When tapped…
-          </div>
-          <div className="text-[10px] text-amber-700/80 -mt-1">
-            Wire a button to a real action (open a page, fire a POS webhook, notify staff). Leave “Not wired” to keep its normal behavior.
-          </div>
-          {discoveredActions.map((a) => (
-            <KioskActionRow
-              key={`act:${a.key}`}
-              fieldKey={a.key}
-              label={a.label}
-              current={actionOverrides[a.key] || { type: '', target: '' }}
-              onChange={(type, target) => setActionOverride(a.key, type, target)}
-              onFocus={() => pingHighlight(a.key)}
-            />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-
-
-/**
- * MenuMatchReport — what the live menu will and will not fill on THIS board.
- *
- * The join is a string: the board looks each row up in the catalog by the
- * name it is displaying (see lib/menu/menu-matching.ts, which mirrors the
- * board's own normalization and is tested against it). That is invisible
- * from both ends — the operator adds "burger" to the price book and no
- * surface anywhere says whether a board will ever show it.
- *
- * Both failure directions are worth naming, because they fail differently:
- * a row with no catalog item keeps its TYPED price, which is wrong on
- * screen and silent; a catalog item no row displays is an edit that
- * reaches nothing.
- */
-function MenuMatchReport({ cfg, setField, url }: {
-  cfg: Record<string, unknown>;
-  setField: (patch: Record<string, unknown>) => void;
-  url: string;
-}) {
-  const posOn = cfg?.posSync === true || cfg?.dataSource === 'POS';
-  // 2026-09-23 (POS-A) — the name join only happens on a board that carries its
-  // own menu runtime. The sixteen redesign-* boards do not: this report used to
-  // tell the operator "N of M rows pull a live price" over a board that pulls
-  // none. For those, the picker above says how to make a price live instead.
-  const readsByName = boardHasMenuRuntime(url);
-  const overrides = (cfg?.textOverrides && typeof cfg.textOverrides === 'object'
-    ? cfg.textOverrides : {}) as Record<string, string>;
-
-  const catalogQ = useQuery<Array<{ name: string }>>({
-    queryKey: ['menu-catalog'],
-    queryFn: () => apiFetch<Array<{ name: string }>>('/menu/catalog'),
-    enabled: posOn && !!url && readsByName, staleTime: 60_000, retry: false,
-  });
-
-  const [boardFields, setBoardFields] = useState<Array<{ key: string; defaultText: string }> | null>(null);
-  useEffect(() => {
-    if (!posOn || !url || !readsByName) { setBoardFields(null); return; }
-    let cancelled = false;
-    fetch(url, { credentials: 'omit' })
-      .then((r) => (r.ok ? r.text() : ''))
-      .then((html) => {
-        if (cancelled || !html) { if (!cancelled) setBoardFields([]); return; }
-        const doc = new DOMParser().parseFromString(html, 'text/html');
-        const out: Array<{ key: string; defaultText: string }> = [];
-        doc.querySelectorAll('[data-field]').forEach((el) => {
-          const key = (el as HTMLElement).getAttribute('data-field');
-          if (!key) return;
-          let text = '';
-          for (const c of Array.from(el.childNodes)) {
-            if (c.nodeType === 3) { text = (c.textContent || '').trim(); if (text) break; }
-          }
-          out.push({ key, defaultText: text || (el.textContent || '').trim() });
-        });
-        setBoardFields(out);
-      })
-      .catch(() => { if (!cancelled) setBoardFields([]); });
-    return () => { cancelled = true; };
-  }, [posOn, url, readsByName]);
-
-  if (!posOn) return null;
-  // An AI-made board is inline HTML with no board URL: there is nothing to fetch
-  // and read, so this report would wait forever (the "Checking which items…"
-  // spinner on every kept POS-bound AI board, 2026-09-23). Its rows are bound by
-  // POS item id (posItemBindings), not by the name join this report explains.
-  if (!url) return null;
-  // No menu runtime on this board → no name join to report (see readsByName).
-  if (!readsByName) return null;
-  if (catalogQ.isLoading || boardFields === null) {
-    return (
-      <div className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-[10px] text-slate-500">
-        <Loader2 className="inline w-3 h-3 animate-spin mr-1" /> Checking which items this board will pull&hellip;
-      </div>
-    );
-  }
-
-  const catalogNames = (catalogQ.data || []).map((c) => c.name).filter(Boolean);
-  // A binding token is not what the row displays — the board shows its own
-  // copy (the token is never sent to it), so the join runs on that.
-  const report = matchMenuToBoard(boardMenuRows(boardFields, stripBindingTokens(overrides)), catalogNames);
-  const rowCount = report.matched.length + report.boardOnly.length;
-  const fills = planRowFills(report.boardOnly, report.catalogOnly);
-
-  if (!catalogNames.length) {
-    return (
-      <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[10px] leading-relaxed text-amber-800">
-        Your price book is empty, so nothing on this board will change. Add items in <strong>Menu</strong> first —
-        this board has {rowCount} row{rowCount === 1 ? '' : 's'} waiting to be filled.
-      </div>
-    );
-  }
-
-  return (
-    <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 space-y-1.5">
-      <div className="text-[11px] font-semibold text-slate-700">
-        {report.matched.length} of {rowCount} rows pull a live price
-      </div>
-      {report.boardOnly.length > 0 && (
-        <div className="text-[10px] leading-relaxed text-amber-700">
-          <strong>Keeping the price you typed</strong> — not in your price book:{' '}
-          {report.boardOnly.slice(0, 6).map((b) => b.displayName).join(', ')}
-          {report.boardOnly.length > 6 ? ` +${report.boardOnly.length - 6} more` : ''}
-        </div>
-      )}
-      {report.catalogOnly.length > 0 && (
-        <div className="text-[10px] leading-relaxed text-slate-500">
-          <strong>Not shown on this board</strong> — in your price book but no row displays it:{' '}
-          {report.catalogOnly.slice(0, 6).join(', ')}
-          {report.catalogOnly.length > 6 ? ` +${report.catalogOnly.length - 6} more` : ''}
-        </div>
-      )}
-
-      {/* The fix, not the diagnosis. Nobody should have to learn that the
-          join is a string: press this and the rows showing a typed price
-          start showing the real one. It only writes text overrides, so
-          each row's Reset undoes it. */}
-      {fills.length > 0 && (
-        <div className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1.5 space-y-1">
-          <button
-            type="button"
-            onClick={() => {
-              const next = { ...overrides };
-              for (const f of fills) next[f.fieldKey] = f.to;
-              setField({ textOverrides: next });
-            }}
-            className="w-full rounded bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
-          >
-            Use my price book for {fills.length} row{fills.length === 1 ? '' : 's'}
-          </button>
-          <ul className="text-[10px] leading-relaxed text-emerald-900">
-            {fills.slice(0, 4).map((f) => (
-              <li key={f.fieldKey}>{f.from} <span className="text-emerald-600">→</span> {f.to}</li>
-            ))}
-            {fills.length > 4 && <li>+{fills.length - 4} more</li>}
-          </ul>
-        </div>
-      )}
-
-      <p className="text-[10px] leading-relaxed text-slate-400">
-        Items match by name. Rename a row below to point it at a different item.
-      </p>
-    </div>
-  );
-}
-
-/**
- * RepeatCountField — how many rows a repeating list shows.
- *
- * The board ships an authored count (three events, four menu rows). The
- * operator can go up or down from there and the board redistributes its
- * space; at the authored count nothing about the render changes at all,
- * which is what makes this safe to expose on every board that has an
- * indexed group.
- *
- * MAX is a real cap, not a suggestion: past some point the rows are too
- * small to read at viewing distance, and a board that silently accepts
- * "20" and renders unreadable slivers is worse than one that says no.
- */
-const REPEAT_MAX = 12;
-
-function RepeatCountField({ group, authored, value, onChange }: {
-  group: string;
-  authored: number;
-  value: number;
-  onChange: (n: number) => void;
-}) {
-  const noun = prettySectionLabel(group).toLowerCase();
-  const set = (n: number) => onChange(Math.max(1, Math.min(REPEAT_MAX, n)));
-  return (
-    <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2">
-      <div className="min-w-0">
-        <div className="text-[11px] font-semibold text-slate-700">How many {noun}s</div>
-        <div className="text-[10px] text-slate-500">
-          {value === authored ? `${authored} — as designed` : `${value} · they resize to fit (max ${REPEAT_MAX})`}
-        </div>
-      </div>
-      <div className="flex items-center gap-1 shrink-0">
-        <button
-          type="button" aria-label={`Remove one ${noun}`}
-          disabled={value <= 1}
-          onClick={() => set(value - 1)}
-          className="w-7 h-7 rounded-md border border-slate-300 bg-white text-slate-600 font-bold disabled:opacity-40 hover:border-indigo-400"
-        >−</button>
-        <span className="w-6 text-center text-xs font-bold text-slate-800 tabular-nums">{value}</span>
-        <button
-          type="button" aria-label={`Add one ${noun}`}
-          disabled={value >= REPEAT_MAX}
-          onClick={() => set(value + 1)}
-          className="w-7 h-7 rounded-md border border-slate-300 bg-white text-slate-600 font-bold disabled:opacity-40 hover:border-indigo-400"
-        >+</button>
-      </div>
-    </div>
-  );
-}
-
-/**
- * QrUrlField — for a QR image slot on an EXTERNAL_HTML board. Operator pastes
- * their website link; we generate a QR **client-side** with the `qrcode` pkg
- * (dynamic-import, keeps it out of the initial bundle) and store the resulting
- * PNG data-URL as the slot's image override. Baked as a data-URL, so the QR
- * displays offline on the player — no server/network at scan-display time.
- * (Greg 2026-07-24: "you should be able to dump in your website link and it
- * updates the QR code.")
- */
-function QrUrlField({ label, value, onChange }: { label: string; value: string; onChange: (dataUrl: string) => void }) {
-  const [url, setUrl] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const gen = (raw: string) => {
-    setUrl(raw);
-    setErr('');
-    if (timer.current) clearTimeout(timer.current);
-    const clean = raw.trim();
-    if (!clean) { onChange(''); return; }
-    timer.current = setTimeout(() => {
-      setBusy(true);
-      import('qrcode')
-        .then((m) => ((m as any).default || m).toDataURL(clean, { width: 512, margin: 1, errorCorrectionLevel: 'M' }))
-        .then((dataUrl: string) => onChange(dataUrl))
-        .catch(() => setErr('Could not generate a QR for that link.'))
-        .finally(() => setBusy(false));
-    }, 400);
-  };
-  return (
-    <div>
-      <label className="block text-[10px] font-semibold text-slate-500 mb-1.5">{label}</label>
-      <div className="flex items-center gap-2">
-        {value ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={value} alt="QR preview" className="w-14 h-14 rounded border border-slate-200 bg-white shrink-0 object-contain p-1" />
-        ) : (
-          <div className="w-14 h-14 rounded border border-dashed border-slate-300 shrink-0 grid place-items-center text-[9px] font-semibold text-slate-400">QR</div>
-        )}
-        <input
-          type="url"
-          inputMode="url"
-          value={url}
-          placeholder="https://yourstore.com/shop"
-          onChange={(e) => gen(e.target.value)}
-          className="flex-1 min-w-0 rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-indigo-400 focus:outline-none"
-        />
-      </div>
-      <p className="text-[10px] text-slate-500 mt-1 leading-snug">
-        {busy ? 'Generating QR…' : err ? <span className="text-rose-500">{err}</span> : 'Paste your link — the QR code regenerates automatically. It bakes into the board, so it scans even offline.'}
-      </p>
-    </div>
-  );
-}
-
-// ── Board-settings primitives (2026-08-21) ─────────────────────────────────
-// The exact hidden-config keys the packaged boards read (elem-lunch clock
-// spans; ms-lunch carousel/media; morning-news video). Only these keys are
-// lifted out of the generic free-text list — any OTHER key under the same
-// prefixes is real board copy and stays editable as text.
-const BOARD_CONFIG_KEYS = new Set([
-  'clock.mode', 'clock.timeZone', 'clock.locale', 'clock.hour12',
-  // Every key that holds a CURRENT time or date. Only `clock.time` was here,
-  // so the 76 boards that name their wall clock `clock.hhmm` showed a
-  // free-text box with a stale authored value ("10:42 PM") even while the
-  // board itself ticked correctly on screen. Shared with the shim so the two
-  // halves cannot drift apart again — see the file's own comment for why
-  // service.time / next.time / feat.time are deliberately NOT in it.
-  ...WALL_CLOCK_FIELDS.time, ...WALL_CLOCK_FIELDS.date,
-  'carousel.autoplay', 'carousel.intervalSeconds', 'carousel.initialIndex', 'carousel.showProgress',
-  'media.fit', 'media.positionX', 'media.positionY',
-  'video.autoplay', 'video.loop', 'video.muted', 'video.playbackRate', 'video.startSeconds',
-  'video.fit', 'video.positionX', 'video.positionY',
-  'motion.reduced', // honored automatically from the OS setting — never an operator knob
-]);
-// Same falsy vocabulary the boards' inline engines parse.
-const BOARD_OFFISH = /^(no|false|off|0)$/i;
-/** Curated zones — "pick the time zone and done". '' = the screen's own local
- *  time (the default every board ships with). An already-saved zone outside
- *  this list still shows (appended as "Custom: …") so nothing is clobbered. */
-const BOARD_TIMEZONES: Array<[string, string]> = [
-  ['', "Screen's local time"],
-  ['America/New_York', 'Eastern — New York'],
-  ['America/Chicago', 'Central — Chicago'],
-  ['America/Denver', 'Mountain — Denver'],
-  ['America/Phoenix', 'Arizona — no DST'],
-  ['America/Los_Angeles', 'Pacific — Los Angeles'],
-  ['America/Anchorage', 'Alaska'],
-  ['Pacific/Honolulu', 'Hawaii'],
-  ['America/Toronto', 'Toronto'],
-  ['America/Mexico_City', 'Mexico City'],
-  ['Europe/London', 'London'],
-  ['Europe/Paris', 'Paris'],
-  ['Europe/Berlin', 'Berlin'],
-  ['Asia/Tokyo', 'Tokyo'],
-  ['Australia/Sydney', 'Sydney'],
-];
-
-function SettingSelect({ label, value, options, onChange }: {
-  label: string; value: string; options: Array<[string, string]>; onChange: (v: string) => void;
-}) {
-  const known = options.some(([v]) => v === value);
-  return (
-    <div>
-      <label className="block text-[10px] font-semibold text-slate-500 mb-1.5">{label}</label>
-      <select
-        aria-label={label}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 cursor-pointer"
-      >
-        {options.map(([v, text]) => (
-          <option key={v || '(default)'} value={v}>{text}</option>
-        ))}
-        {!known && value !== '' && <option value={value}>{`Custom: ${value}`}</option>}
-      </select>
-    </div>
-  );
-}
-
-function SettingCheck({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
-  return (
-    <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
-      <input
-        type="checkbox"
-        aria-label={label}
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        className="h-3.5 w-3.5 rounded border-slate-300 accent-indigo-600"
-      />
-      {label}
-    </label>
-  );
-}
-
-function SettingNumber({ label, value, min, max, onChange }: {
-  label: string; value: string; min: number; max: number; onChange: (v: string) => void;
-}) {
-  return (
-    <div>
-      <label className="block text-[10px] font-semibold text-slate-500 mb-1.5">{label}</label>
-      <input
-        type="number"
-        aria-label={label}
-        value={value}
-        min={min}
-        max={max}
-        onChange={(e) => {
-          const n = parseFloat(e.target.value);
-          if (!Number.isFinite(n)) { onChange(''); return; }
-          onChange(String(Math.min(max, Math.max(min, n))));
-        }}
-        className="w-24 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700"
-      />
-    </div>
-  );
-}
-
-
-function TextAreaField({ label, value, placeholder, onChange, rows = 3, onFocus }: { label: string; value: string; placeholder?: string; onChange: (v: string) => void; rows?: number; onFocus?: () => void }) {
-  // Controlled textarea — local state mirrors the incoming value so we
-  // can honor external updates (undo/redo, zone switch, preset load)
-  // while saving on every keystroke. Previous `defaultValue` +
-  // `onBlur`-only was eating keystrokes when users clicked away via
-  // keyboard shortcuts or window lost focus before blur fired, which
-  // is exactly why "add a 4th line" appeared to do nothing.
-  const [local, setLocal] = useState(value);
-  // Sync when the prop changes (e.g. user selected a different zone).
-  useEffect(() => { setLocal(value); }, [value]);
-  // A2 — same coalescing as TextField above.
-  const beginTransaction = useBuilderStore((s) => s.beginTransaction);
-  const endTransaction = useBuilderStore((s) => s.endTransaction);
-  return (
-    <div>
-      <label className="block text-[10px] font-semibold text-slate-500 mb-1.5">{label}</label>
-      <textarea
-        value={local}
-        placeholder={placeholder}
-        rows={rows}
-        onFocus={() => { beginTransaction(); onFocus?.(); }}
-        onBlur={endTransaction}
-        onChange={(e) => { setLocal(e.target.value); onChange(e.target.value); }}
-        className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200/60 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 transition-all shadow-sm resize-y"
-      />
-    </div>
-  );
-}
+// Loads on demand; see ./MenuMatchReport.tsx.
+const MenuMatchReport = dynamic(() => import('./MenuMatchReport').then((m) => ({ default: m.MenuMatchReport })), { ssr: false, loading: () => null });
 
 /** Discover real slots from the selected holiday board, including alternates. */
 function HolidayMediaFields({ config, onChange }: { config: HolidayConfig; onChange: (patch: Partial<HolidayConfig>) => void }) {
@@ -9555,188 +7262,8 @@ function HolidayMediaFields({ config, onChange }: { config: HolidayConfig; onCha
   </div>;
 }
 
-/**
- * HolidayPanelExtras — renders the editable text fields for a HOLIDAY
- * widget. Schema is the static map exported by HolidayWidget
- * (HOLIDAY_FIELD_SCHEMA), keyed by `${gradeLevel}-${variant}`.
- *
- * Why static and not iframe-bridge-driven: the iframe-bridge approach
- * had a race — when the iframe loaded BEFORE the panel mounted (the
- * common case the moment an operator clicks a HOLIDAY zone for the
- * first time), the holiday:ready postMessage already fired and the
- * panel's listener missed it, leaving "Loading editable fields…"
- * stuck forever. The user reported this as "this has no hot spot at
- * all" on the HS Thanksgiving template (2026-05-07).
- *
- * Sections are grouped by the dotted-key prefix (e.g. all keys
- * starting with `headline.` form the "Headline" section). Each
- * section carries `data-field-section="<sectionKey>"` AND each
- * TextField wrapper carries `data-field-section="<fullKey>"` so the
- * generic template-edit-field listener up top of this file can scroll
- * to whichever the bridge reports the operator clicked in the iframe.
- *
- * The iframe bridge still fires holiday:fieldClicked → translated to
- * template-edit-field by HolidayWidget — but it's no longer
- * load-bearing for rendering. Click-to-scroll-to-panel-section
- * continues to work via that path.
- */
-function HolidayPanelExtras({
-  variant,
-  gradeLevel,
-  design,
-  portrait = false,
-  values,
-  onFieldChange,
-  styles,
-  onStylesChange,
-}: {
-  variant: HolidayVariant;
-  gradeLevel: HolidayGradeLevel;
-  design?: string;
-  portrait?: boolean;
-  values: Record<string, string>;
-  onFieldChange: (key: string, value: string) => void;
-  /** Per-data-field style overrides (font size + color + weight),
-   *  mirrored into the iframe by HolidayWidget on every commit. Same
-   *  shape FieldStyleMap that the HS landscape cases use. */
-  styles?: FieldStyleMap;
-  onStylesChange: (next: FieldStyleMap) => void;
-}) {
-  // Prefer the board's LIVE fields (single source of truth) over the
-  // drift-prone static HOLIDAY_FIELD_SCHEMA. Read the cache
-  // synchronously on mount to beat the iframe race, then re-read on
-  // every holiday:fields-loaded so a board that finishes loading after
-  // the panel mounted swaps its real fields in. Static schema is the
-  // fallback for the first paint before any board has reported. This is
-  // the fix for "none of the new templates have hot zones" — the
-  // rebuilt clean boards use new [data-field] keys (masthead.* /
-  // headline.* / countdown.* / c0-2.*) that the hand-maintained static
-  // map no longer matched, so panel sections + click-to-edit targets
-  // were stale.
-  const [liveSchema, setLiveSchema] = useState<ReturnType<typeof getHolidayLiveFields>>(
-    () => getHolidayLiveFields(variant, gradeLevel, design, portrait),
-  );
-  useEffect(() => {
-    const refresh = () => setLiveSchema(getHolidayLiveFields(variant, gradeLevel, design, portrait));
-    refresh(); // sync re-read on variant / grade change
-    window.addEventListener('holiday:fields-loaded', refresh);
-    return () => window.removeEventListener('holiday:fields-loaded', refresh);
-  }, [variant, gradeLevel, design, portrait]);
-
-  // theme.* is the hidden brand-token block at the END of every board —
-  // edited via the brand palette, never as raw hex/font text fields, so
-  // strip it (the static schema never listed those keys either). The
-  // inline annotation collapses the live/static union to one shape so
-  // the grouping code below stays cleanly typed.
-  const sourceSchema: { key: string; defaultText: string; multiline: boolean }[] =
-    (liveSchema && liveSchema.length > 0)
-      ? liveSchema
-      : holidayFieldSchemaFor(variant, gradeLevel);
-  const schema = sourceSchema.filter((f) => !f.key.startsWith('theme.'));
-
-  if (schema.length === 0) {
-    return (
-      <div className="text-[10px] text-slate-400 italic px-1">
-        This holiday template has no editable text fields. Pick a different holiday or grade level above.
-      </div>
-    );
-  }
-
-  // Pretty-format keys: 'headline.kicker' → 'Headline › Kicker'.
-  // 'sked.0.d' → 'Sked › 0 › D'.
-  const labelFor = (key: string) => {
-    if (!key.includes('.')) return key.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
-    const parts = key.split('.');
-    return parts
-      .map((p) => p.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase()))
-      .join(' › ');
-  };
-
-  // Pretty-format section header: 'headline' → 'Headline'.
-  const sectionLabelFor = (sectionKey: string) =>
-    sectionKey.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
-
-  // Group fields by their first-segment prefix so the panel reads as
-  // "Masthead", "Headline", "Drive", etc. — same SH(...) pattern the
-  // ANIMATED_WELCOME case uses up above.
-  type Group = { sectionKey: string; fields: typeof schema };
-  const groups: Group[] = [];
-  const groupIndex: Record<string, number> = {};
-  for (const f of schema) {
-    const sectionKey = f.key.includes('.') ? f.key.split('.')[0] : '_root';
-    if (groupIndex[sectionKey] === undefined) {
-      groupIndex[sectionKey] = groups.length;
-      groups.push({ sectionKey, fields: [] });
-    }
-    groups[groupIndex[sectionKey]].fields.push(f);
-  }
-
-  return (
-    <>
-      <div className="text-[10px] font-bold text-slate-500 uppercase tracking-widest pl-1 pt-2">
-        Editable text <span className="font-normal lowercase">({schema.length})</span>
-      </div>
-      {groups.map((group) => (
-        <div
-          key={group.sectionKey}
-          // data-field-section here so a click on any hotspot whose
-          // dotted key starts with this section scrolls the whole
-          // group into view (template-edit-field handler tries
-          // sectionKey first, then fieldKey).
-          data-field-section={group.sectionKey}
-          className="space-y-2 pt-2 border-t border-slate-100 first:border-t-0"
-        >
-          {group.sectionKey !== '_root' && (
-            <div className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest px-1">
-              {sectionLabelFor(group.sectionKey)}
-            </div>
-          )}
-          {group.fields.map((f) => {
-            const current = values[f.key] ?? '';
-            // 2026-05-08 — swap plain TextField/TextAreaField for the
-            // Styleable* wrappers so each field is stylable via the
-            // BuilderBottomBar per-field controls (font / size / B-I-U-S /
-            // color / brand / align / line-height), same as the HS widgets.
-            // Operator's style values are forwarded by HolidayWidget into
-            // the iframe via postMessage and applied by _style-bridge.js as
-            // inline styles on the matching [data-field] element. fieldName
-            // is the data-field key (the dotted-string the bridge looks up).
-            return (
-              // Wrapping div carries data-field-section="<fullKey>"
-              // so the generic template-edit-field listener can scroll
-              // straight to this exact field (more precise than
-              // section-only). The handler tries fieldKey first, then
-              // sectionKey, so both work.
-              <div key={f.key} data-field-section={f.key}>
-                {f.multiline ? (
-                  <StyleableAreaField
-                    label={labelFor(f.key)}
-                    value={current}
-                    placeholder={f.defaultText}
-                    onChange={(v) => onFieldChange(f.key, v)}
-                    fieldName={f.key}
-                    styles={styles}
-                    onStylesChange={onStylesChange}
-                  />
-                ) : (
-                  <StyleableField
-                    label={labelFor(f.key)}
-                    value={current}
-                    placeholder={f.defaultText}
-                    onChange={(v) => onFieldChange(f.key, v)}
-                    fieldName={f.key}
-                    styles={styles}
-                    onStylesChange={onStylesChange}
-                  />
-                )}
-              </div>
-            );
-          })}
-        </div>
-      ))}
-    </>
-  );
-}
+// Loads on demand; see ./HolidayPanelExtras.tsx.
+const HolidayPanelExtras = dynamic(() => import('./HolidayPanelExtras').then((m) => ({ default: m.HolidayPanelExtras })), { ssr: false, loading: () => null });
 
 
 /**
@@ -10341,6 +7868,7 @@ export function CanvasBackdropSection({
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const backdropProblemText = useUploadProblemText();
+  const tPanelBg = useTranslations('builderPanel');
 
   /**
    * Upload a file from the operator's computer, straight to storage
@@ -10361,11 +7889,19 @@ export function CanvasBackdropSection({
       return;
     }
     setUploading(true);
+    // Owner-reported bug (2026-12-13): a background chosen while this uploads
+    // wins; the file stays in the library (upload-intent.ts).
+    const intent = beginBackgroundUpload();
     try {
       const done = await uploadAssetDirect(file);
-      // Setting bgImage clears bgColor/bgGradient — they all stack with
-      // image winning, but the operator picked image so be explicit.
-      onChange({ bgImage: done.fileUrl, bgColor: '', bgGradient: '' });
+      if (!backgroundUploadStillWanted(intent)) {
+        toast(tPanelBg('bgUploadKeptInLibrary'));
+        return;
+      }
+      // The image replaces a gradient but keeps the base colour under it
+      // (owner-reported 2026-12-13): a PNG's transparent areas show that
+      // colour on the canvas, in Preview and on the screen alike.
+      onChange({ bgImage: done.fileUrl, bgGradient: '' });
     } catch (err: any) {
       setUploadError(err?.message || 'Could not upload image. Try a smaller file.');
     } finally {
@@ -10969,26 +8505,6 @@ function BusinessHoursField({
   );
 }
 
-// ─────────────────────────────────────────────────────────
-// Toggle / Color / Asset / Playlist / BellSchedule field types
-// ─────────────────────────────────────────────────────────
-function ToggleField({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <label className="flex items-center justify-between gap-2 cursor-pointer">
-      <span className="text-[10px] font-semibold text-slate-500">{label}</span>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={value}
-        onClick={() => onChange(!value)}
-        className={`relative w-9 h-5 rounded-full transition-colors ${value ? 'bg-indigo-600' : 'bg-slate-200'}`}
-      >
-        <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${value ? 'translate-x-4' : ''}`} />
-      </button>
-    </label>
-  );
-}
-
 /** Inline B / I / U / S format toggles. Mirrors Canva's universal
  *  text-formatting bar — bold / italic / underline / strikethrough.
  *  Operator pushes any combination; widget render in WidgetRenderer
@@ -11084,36 +8600,6 @@ export function ColorField({ label, value, onChange, allowTransparent }: { label
   );
 }
 
-// CYCLE-5 asset-picker-uncontrolled fix — small controlled-but-deferred
-// wrapper. Mirrors `value` from props into local state so external picker
-// updates flow back into the input (the bug), but defers parent onChange
-// to onBlur / Enter so per-keystroke typing doesn't thrash the widget
-// config. Empty deps + value-sync effect handles the picker case.
-function ControlledUrlInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => {
-    setDraft(value);
-  }, [value]);
-  return (
-    <input
-      spellCheck={false}
-      type="text"
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={(e) => {
-        if (e.target.value !== value) onChange(e.target.value);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          e.currentTarget.blur();
-        }
-      }}
-      placeholder="https://… or pick from library"
-      className="w-full px-2 py-1 text-xs rounded border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400"
-    />
-  );
-}
-
 // Wave B / editor-crush B5 (2026-07-02) — searchable lucide icon picker for
 // the ICON widget. Type-to-filter across ~1500 icon names; the grid renders
 // the real icons (DynamicIcon lazy-loads each glyph's module, so showing 48
@@ -11158,255 +8644,6 @@ function IconPickerField({ value, onChange }: { value: string; onChange: (v: str
           ))
         )}
       </div>
-    </div>
-  );
-}
-
-/**
- * A video thumbnail that shows a real frame instead of a grey box.
- *
- * 2026-09-11 — operator, opening the video picker: "added a video widget and
- * every sample content is blank". Nothing was broken; `preload="none"` (a
- * deliberate 2026-05-30 Supabase-egress fix) means the browser fetches ZERO
- * bytes of the file, so a `<video>` tile paints its poster attribute and, with
- * no poster, nothing at all. Every video in the library was an identical grey
- * square — unpickable by sight.
- *
- * `Asset.posterUrl` is a ≤640px JPEG extracted server-side at upload (see
- * apps/api/src/storage/video-poster.ts), so this costs a few KB per tile and
- * keeps the egress win that `preload="none"` bought. NULL is a permanent,
- * first-class value here — external-URL assets and undecodable containers
- * never get a poster — so the `<video>` path stays exactly as it was rather
- * than becoming a dead branch.
- */
-function VideoThumb({ posterUrl, url, className }: { posterUrl?: string | null; url: string; className: string }) {
-  if (typeof posterUrl === 'string' && posterUrl.trim()) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={resolveAssetUrl(posterUrl)} alt="" className={className} loading="lazy" decoding="async" />;
-  }
-  return <video src={resolveAssetUrl(url)} className={className} muted preload="none" />;
-}
-
-// Single-asset picker — opens an inline modal of uploaded assets
-function AssetPickerField({ label, value, onChange, kind, emptyLabel = 'None', clearLabel }: { label: string; value: string; onChange: (v: string) => void; kind: 'image' | 'video'; emptyLabel?: string; clearLabel?: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div>
-      <label className="block text-[10px] font-semibold text-slate-500 mb-1.5">{label}</label>
-      <div className="flex items-center gap-2">
-        {value ? (
-          <div className="relative w-14 h-14 rounded border border-slate-200 overflow-hidden bg-slate-100 shrink-0">
-            {kind === 'image' ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              // 2026-05-30 — EGRESS FIX: 56px preview → 112px transform
-              <img src={transformedImageUrl(resolveAssetUrl(value), { width: 112, quality: 60 })} alt="" className="w-full h-full object-cover" />
-            ) : (
-              // 2026-05-30 EGRESS FIX: preload="none" for 56px video preview.
-              // No poster here on purpose: this field is handed a bare URL, and
-              // resolving it to an Asset row would mean calling useAssets() in a
-              // component the panel deliberately keeps provider-free (see the
-              // "own leaf" note above). This preview is also POST-choice — the
-              // operator already knows which clip it is. The grey tile that
-              // actually blocked picking is the library grid, which is fixed.
-              <VideoThumb posterUrl={null} url={value} className="w-full h-full object-cover" />
-            )}
-            <button
-              type="button"
-              onClick={() => onChange('')}
-              className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center hover:bg-rose-600"
-              aria-label="Clear"
-            >×</button>
-          </div>
-        ) : (
-          <div className="w-14 h-14 rounded border-2 border-dashed border-slate-200 bg-slate-50 flex items-center justify-center text-[10px] text-slate-600 shrink-0">
-            {emptyLabel}
-          </div>
-        )}
-        <div className="flex-1 flex flex-col gap-1.5">
-          {/* CYCLE-5 asset-picker-uncontrolled fix — was uncontrolled
-              (defaultValue), so when "Browse library" picked a new URL
-              the input didn't refresh, only the thumbnail did. Now
-              controlled (value + onChange), with a local commit-on-blur
-              shadow so per-keystroke onChange doesn't thrash the parent
-              widget config. */}
-          <ControlledUrlInput value={value} onChange={onChange} />
-          <div className="flex gap-1.5">
-            <button
-              type="button"
-              onClick={() => setOpen(true)}
-              className="px-2 py-1 text-[10px] font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded border border-indigo-100"
-            >
-              Browse library
-            </button>
-            {/* Clear — reverts the widget to its default illustrated
-                placeholder. Teachers kept getting stuck with a photo
-                they couldn't remove; the tiny × corner badge wasn't
-                discoverable enough, so this is the explicit escape. */}
-            {value && (
-              <button
-                type="button"
-                onClick={() => onChange('')}
-                className="px-2 py-1 text-[10px] font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded border border-rose-100"
-              >
-                {clearLabel || `Remove ${kind === 'image' ? 'photo' : 'video'}`}
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-      {open && (
-        <AssetLibraryModal kind={kind} onPick={(url) => { onChange(url); setOpen(false); }} onClose={() => setOpen(false)} />
-      )}
-    </div>
-  );
-}
-
-/** [value, builderPanel message key] — labels resolve at render. */
-const PHOTO_TRANSITION_OPTIONS: [string, string][] = [['fade', 'transition.fade'], ['slide-left', 'transition.slideLeft'], ['slide-right', 'transition.slideRight'], ['slide-up', 'transition.slideUp'], ['zoom', 'transition.zoom'], ['cut', 'transition.cut']];
-const PHOTO_FIT_OPTIONS: [string, string][] = [['cover', 'fit.cover'], ['contain', 'fit.contain']];
-const photoOptions = (tB: (key: string) => string, options: [string, string][]): [string, string][] =>
-  options.map(([value, key]) => [value, tB(key)]);
-
-/** The same playback controls for native widgets and packaged template galleries. */
-function PhotoPlaybackFields({ seconds, transition, fit, onSeconds, onTransition, onFit }: {
-  seconds: string; transition: string; fit?: string;
-  onSeconds: (value: string) => void; onTransition: (value: string) => void; onFit?: (value: string) => void;
-}) {
-  const tB = useTranslations('builderPanel');
-  return <div className="space-y-2">
-    <TextField label={tB('photoSeconds')} value={seconds} placeholder="5" onChange={onSeconds} />
-    <SelectField label={tB('photoTransition')} value={transition} options={photoOptions(tB, PHOTO_TRANSITION_OPTIONS)} onChange={onTransition} />
-    {fit !== undefined && onFit && <SelectField label={tB('imageFit')} value={fit} options={photoOptions(tB, PHOTO_FIT_OPTIONS)} onChange={onFit} />}
-  </div>;
-}
-
-// Multi-asset list — used by IMAGE_CAROUSEL and VIDEO_CAROUSEL.
-// 2026-05-09 — operator: "for the carousel, i should be able to select
-// multiple videos or images at once". Modal now opens in multi-pick
-// mode; selecting N tiles + "Add N selected" appends them all in one
-// call instead of one-at-a-time picks.
-// 2026-05-09 (later) — operator: "the tiny little up arrows are too
-// hard to see and use, let me drag and drop the content in different
-// orders". Replaced ↑ buttons with full dnd-kit sortable rows. Each
-// row has a visible grip handle on the left; the row body and the
-// remove button stay clickable. Dnd uses PointerSensor with a 4px
-// activation distance so a normal click doesn't accidentally start a
-// drag.
-function AssetListPickerField({ label, value, onChange, kind }: { label: string; value: string[]; onChange: (v: string[]) => void; kind: 'image' | 'video' }) {
-  const [open, setOpen] = useState(false);
-  const remove = (idx: number) => onChange(value.filter((_, i) => i !== idx));
-  const noun = kind === 'image' ? 'photo' : 'video';
-  const nounPlural = kind === 'image' ? 'photos' : 'videos';
-
-  // Use idx-based ids — duplicate URLs in the playlist would otherwise
-  // collide with each other (dnd-kit requires unique ids). We append
-  // the url so the same idx position with a different file remounts.
-  const items = value.map((url, idx) => ({ id: `${idx}:${url}`, url, idx }));
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  );
-
-  const handleDragEnd = (e: DragEndEvent) => {
-    const { active, over } = e;
-    if (!over || active.id === over.id) return;
-    const oldIdx = items.findIndex(it => it.id === active.id);
-    const newIdx = items.findIndex(it => it.id === over.id);
-    if (oldIdx < 0 || newIdx < 0) return;
-    onChange(arrayMove(value, oldIdx, newIdx));
-  };
-
-  return (
-    <div>
-      <label className="block text-[10px] font-semibold text-slate-500 mb-1.5">
-        {label}
-        {value.length > 1 && (
-          <span className="ml-1.5 font-normal text-slate-400">— drag to reorder</span>
-        )}
-      </label>
-      <div className="space-y-1.5">
-        {value.length === 0 && <p className="text-[11px] text-slate-400 italic">No {nounPlural} yet — add some below.</p>}
-        {value.length > 0 && (
-          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-            <SortableContext items={items.map(it => it.id)} strategy={verticalListSortingStrategy}>
-              <div className="space-y-1.5">
-                {items.map((it) => (
-                  <SortableAssetRow
-                    key={it.id}
-                    id={it.id}
-                    url={it.url}
-                    kind={kind}
-                    onRemove={() => remove(it.idx)}
-                  />
-                ))}
-              </div>
-            </SortableContext>
-          </DndContext>
-        )}
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="w-full py-1.5 text-[10px] font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded border border-dashed border-indigo-200"
-        >
-          + Add {nounPlural} from library
-        </button>
-      </div>
-      {open && (
-        <AssetLibraryModal
-          kind={kind}
-          multi
-          onPick={(url) => { onChange([...value, url]); setOpen(false); }}
-          onPickMulti={(urls) => { onChange([...value, ...urls]); setOpen(false); }}
-          onClose={() => setOpen(false)}
-        />
-      )}
-    </div>
-  );
-}
-
-function SortableAssetRow({
-  id,
-  url,
-  kind,
-  onRemove,
-}: {
-  id: string;
-  url: string;
-  kind: 'image' | 'video';
-  onRemove: () => void;
-}) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
-  const style: React.CSSProperties = {
-    transform: DndCSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging ? 0.6 : 1,
-    zIndex: isDragging ? 10 : 'auto',
-  };
-  return (
-    <div ref={setNodeRef} style={style} className="flex items-center gap-2 p-1.5 bg-white border border-slate-200 rounded shadow-sm">
-      {/* Drag handle — only this element starts the drag, so clicking the
-          remove button or the row body doesn't accidentally pick it up. */}
-      <button
-        type="button"
-        {...attributes}
-        {...listeners}
-        aria-label="Drag to reorder"
-        className="cursor-grab active:cursor-grabbing text-slate-400 hover:text-slate-700 p-1 -ml-1 touch-none"
-      >
-        <GripVertical className="w-4 h-4" aria-hidden />
-      </button>
-      {kind === 'image' ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        // 2026-05-30 — EGRESS FIX: 40px thumbnail → 80px transform
-        <img src={transformedImageUrl(resolveAssetUrl(url), { width: 80, quality: 60 })} alt="" className="w-10 h-10 object-cover rounded shrink-0 bg-slate-100" />
-      ) : (
-        // 2026-05-30 EGRESS FIX: preload="none" for 40px video thumbnail.
-        // URL-only row — same reasoning as AssetPickerField above.
-        <VideoThumb posterUrl={null} url={url} className="w-10 h-10 object-cover rounded shrink-0 bg-slate-100" />
-      )}
-      <span className="flex-1 text-[10px] text-slate-500 truncate font-mono">{url.split('/').pop()}</span>
-      <button type="button" onClick={onRemove} className="text-[12px] text-rose-500 hover:text-rose-700 px-1.5" aria-label="Remove">×</button>
     </div>
   );
 }
@@ -11506,440 +8743,6 @@ function PhotosArrayField({ value, onChange }: { value: Array<{ url?: string; ca
       )}
     </div>
   );
-}
-
-export function AssetLibraryModal({
-  kind,
-  onPick,
-  onClose,
-  multi = false,
-  onPickMulti,
-}: {
-  kind: 'image' | 'video';
-  /** `dimensions`: the picked file's own size when it is already known (the
-   *  library's server-measured `processingMeta`, or the local file read
-   *  before an upload) — lets the caller frame it tightly without a fetch. */
-  onPick: (url: string, dimensions?: MediaDimensions | null) => void;
-  onClose: () => void;
-  /** When true, library tiles become checkboxes instead of single-pick.
-   *  Operator selects N, hits "Add N selected", and the parent receives
-   *  the array via onPickMulti. Falls back to onPick(first) if onPickMulti
-   *  is not supplied so existing single-pick callers don't break. */
-  multi?: boolean;
-  onPickMulti?: (urls: string[]) => void;
-}) {
-  // MOBILE BUG #215 (2026-07-01) — this modal never called useOverlayLock(),
-  // so the fixed MobileTabBar (z-[60]) and TopToolbar (sticky z-20) could
-  // paint over its own Upload/Cancel toolbar on a phone even though the
-  // modal itself is z-[10001]. Sibling picker AssetPicker.tsx already had
-  // this fix (2026-06-27); this modal — the one PropertiesPanel + AddSidebar
-  // actually mount — was missed. See use-overlay-lock.ts for why a body-level
-  // z-index alone isn't sufficient (transformed/blurred DashboardLayout
-  // ancestors create their own stacking contexts).
-  useOverlayLock();
-  const { data: assets, isLoading } = useAssets();
-  const queryClient = useQueryClient();
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const [mediaSearch, setMediaSearch] = useState('');
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    dialogRef.current?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.focus();
-    return () => { if (previous?.isConnected) previous.focus(); };
-  }, []);
-  // Wave B / editor-crush B1 (2026-07-02) — "Your library" vs "Stock photos"
-  // tab. Image-only; video kind never shows the tab bar so stays 'library'.
-  const [libraryTab, setLibraryTab] = useState<'library' | 'stock'>('library');
-  // 2026-05-09 — operator: "for the carousel, i should be able to select
-  // multiple videos or images at once". In multi mode tiles toggle into
-  // a Set of picked URLs; the footer button confirms the batch.
-  const [picked, setPicked] = useState<Set<string>>(new Set());
-  // 2026-05-04 — operator: "none of the photo or images tabs upload
-  // anything" + "dont make me only pick from assets i should be able
-  // to browse and upload a photo from my PC without adding it as an
-  // asset". The library modal previously was list-only ("Upload
-  // from Assets first"), forcing operators to leave the editor.
-  // Now: an Upload button at the top fires the same presign →
-  // signed-PUT → complete-upload flow the /assets page uses, then
-  // invalidates the assets query AND auto-picks the new file in
-  // one motion. Asset still ends up in the library (operator's ask:
-  // they don't want to MANAGE it as an asset, but the system needs
-  // SOME storage backing — the library being shared is the cheap
-  // way to deliver "upload anywhere, available everywhere").
-  const [uploading, setUploading] = useState(false);
-  const [uploadPct, setUploadPct] = useState<number | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const tu = useTranslations('directUpload');
-  const tf = useTranslations('uploadFormats');
-  const tl = useTranslations('assetsLib');
-  const uploadErrorText = useUploadErrorText();
-  const tooLargeText = useUploadTooLargeText();
-  const problemText = useUploadProblemText();
-  // 2026-10-05 — a MOV / AVI / … just uploaded, waiting for its MP4 (undefined = not waiting).
-  const [convertPct, setConvertPct] = useState<number | null | undefined>(undefined);
-  const waitAbort = useRef<AbortController | null>(null);
-  useEffect(() => () => waitAbort.current?.abort(), []);
-  const filtered = (assets || []).filter((a: any) => {
-    const mt = (a.mimeType || '').toLowerCase();
-    const matchesKind = kind === 'image' ? mt.startsWith('image/') : mt.startsWith('video/');
-    return matchesKind && (!mediaSearch.trim() || String(a.originalName || '').toLowerCase().includes(mediaSearch.trim().toLowerCase()));
-  });
-  // What this picker takes, from the shared upload-formats table
-  // (lib/upload-accept.ts) — the same answer as the Media Library. 2026-05-13
-  // dropped video/quicktime here (a .mov broke Android players); 2026-10-05 put
-  // MOV, AVI, MKV, WMV, MPG, 3GP and TS back because the server converts them to
-  // MP4 — and this picker WAITS for that MP4 before it hands the widget a URL
-  // (below). SVG and AVIF, which this list offered and the server always
-  // refused, are gone.
-  const acceptAttr = libraryAccept([kind]);
-
-  /**
-   * An asset still stored as a MOV / AVI / … has not been converted yet (or
-   * could not be): a widget keeps the URL it is handed BY VALUE, so picking it
-   * now would put the original on every screen. Pickable once its MP4 is in.
-   */
-  const awaitingConversion = (a: { mimeType?: unknown } | null | undefined) =>
-    uploadFormatForType(String(a?.mimeType || ''))?.handling === 'convert-after-upload';
-
-  const handleUpload = async (file: File) => {
-    setUploadError(null);
-    // Fail fast on what this picker cannot take (an SVG, a file of another
-    // kind, an unknown type) — the shared rule, the same words as everywhere.
-    const problem = uploadProblemFor(file, { kinds: [kind] });
-    if (problem) {
-      setUploadError(problemText(problem, file));
-      return;
-    }
-    const tooBig = tooLargeText(file);
-    if (tooBig) {
-      setUploadError(tooBig);
-      return;
-    }
-    setUploading(true);
-    setUploadPct(0);
-    try {
-      // 2026-09-23 — straight to storage (src/lib/direct-upload.ts): resumable
-      // for large files (a 4K video survives a dropped connection), up to the
-      // storage limit (500 MB today — direct-upload.ts videoUploadLimitBytes),
-      // with real progress; the API never holds the bytes.
-      // The picture's own size, read from the LOCAL file while it uploads
-      // (no network) — so the new zone hugs it the moment it lands.
-      const localUrl = typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : null;
-      const localDims = localUrl
-        ? readMediaDimensions(localUrl, kind).finally(() => URL.revokeObjectURL(localUrl))
-        : Promise.resolve(null);
-      const completed = await uploadAssetDirect(file, {
-        folderId: null,
-        onProgress: (p) => setUploadPct(Math.round(p.fraction * 100)),
-      });
-
-      // Refresh the list so the new asset appears. In single-pick mode
-      // we auto-confirm (operator's flow: "click Upload → file dialog
-      // → done, widget shows their photo"). In multi mode we just add
-      // the new URL to the selected set so the operator can keep
-      // picking more before hitting "Add N selected".
-      await queryClient.invalidateQueries({ queryKey: ['assets'] });
-      let finalUrl = completed.fileUrl;
-      if (!finalUrl) throw new Error('Upload completed but server did not return a file URL.');
-      if (isConvertedAfterUpload(file)) {
-        // A MOV / AVI / …: the widget must keep the MP4's URL, not the
-        // original's (lib/screen-version.ts) — wait for the conversion.
-        setUploadPct(null);
-        setConvertPct(null);
-        waitAbort.current?.abort();
-        const ctl = new AbortController();
-        waitAbort.current = ctl;
-        try {
-          const ready = await waitForScreenVersion(completed.id, {
-            signal: ctl.signal,
-            onProgress: (pct) => setConvertPct(pct),
-          });
-          finalUrl = ready.fileUrl;
-          await queryClient.invalidateQueries({ queryKey: ['assets'] });
-        } catch (e) {
-          if (e instanceof ScreenVersionError) {
-            if (e.code === 'failed') setUploadError(tf('conversionFailed', { name: file.name }));
-            else if (e.code === 'timeout') setUploadError(tf('conversionSlow', { name: file.name }));
-            return;
-          }
-          throw e;
-        }
-      }
-      if (multi) {
-        setPicked((prev) => new Set(prev).add(finalUrl));
-      } else {
-        onPick(finalUrl, assetMetaDimensions(completed) ?? await localDims);
-      }
-    } catch (e: any) {
-      // Console too — Vercel/Sentry won't capture these errors otherwise.
-      // eslint-disable-next-line no-console
-      console.error('[asset-upload] failed', e);
-      setUploadError(uploadErrorText(e, file));
-    } finally {
-      setUploading(false);
-      setUploadPct(null);
-      setConvertPct(undefined);
-    }
-  };
-
-  const onFilePicked = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      void handleUpload(file);
-    }
-    // Reset so picking the same file twice still fires onChange.
-    e.target.value = '';
-  };
-
-  return (
-    // Dialog-level handling traps descendant Tab/Escape and blocks canvas shortcuts.
-    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
-    <div
-      // top/right/bottom/left longhand (NOT inset-0) — matches AssetPicker.tsx
-      // and the apps/web/CLAUDE.md #10 convention. z-[10001] paints over the mobile
-      // TopToolbar (z-20) and MobileTabBar (z-[60] — hidden via useOverlayLock
-      // above anyway). Safe-area padding keeps the modal clear of the notch /
-      // home indicator on short viewports.
-      className="fixed top-0 right-0 bottom-0 left-0 z-[10001] flex items-center justify-center p-4"
-      style={{
-        paddingTop: 'max(16px, env(safe-area-inset-top, 0px))',
-        paddingBottom: 'max(16px, env(safe-area-inset-bottom, 0px))',
-      }}
-      role="dialog"
-      aria-modal="true"
-      aria-label={kind === 'image' ? 'Choose images' : 'Choose videos'}
-      ref={dialogRef}
-      onKeyDown={e => {
-        e.stopPropagation();
-        if (e.key === 'Escape') { e.preventDefault(); onClose(); }
-        if (e.key === 'Tab') {
-          const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not([type="file"]), [role="tab"]')).filter(el => el.getClientRects().length > 0);
-          const first = controls[0], last = controls[controls.length - 1];
-          if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
-          else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
-        }
-      }}
-    >
-      {/* a11y wave (2026-08-24) — jsx-a11y/click-events-have-key-events +
-          no-static-element-interactions. This is a modal backdrop: a
-          mouse-only "click outside to close" convenience layered on top of
-          the real, fully keyboard/AT-accessible dismissal path — the
-          labeled <button aria-label="Close"> a few lines below. Giving the
-          backdrop role="button"+tabIndex+onKeyDown would insert an
-          invisible full-viewport tab stop ahead of the actual dialog
-          content, which is worse for keyboard users than leaving it
-          non-interactive to assistive tech. Same pattern as
-          AppDialogHost's backdrop in app-dialog.tsx. */}
-      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
-      <div
-        className="absolute top-0 right-0 bottom-0 left-0 bg-slate-900/40 backdrop-blur-sm"
-        onClick={onClose}
-      />
-      <div className="relative bg-white rounded-2xl shadow-2xl ring-1 ring-slate-200 max-w-2xl w-full max-h-[80vh] flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
-          <h2 className="text-sm font-bold text-slate-800">
-            {multi
-              ? (kind === 'image' ? 'Pick photos' : 'Pick videos')
-              : (kind === 'image' ? 'Pick an image' : 'Pick a video')}
-            {multi && picked.size > 0 && (
-              <span className="ml-2 text-[11px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded">
-                {picked.size} selected
-              </span>
-            )}
-          </h2>
-          <button onClick={onClose} aria-label="Close" className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100">
-            <XIcon className="w-4 h-4" aria-hidden />
-          </button>
-        </div>
-
-        {/* Wave B / editor-crush B1 (2026-07-02) — "Stock photos" tab next to
-            "Your library". Image-only (Pexels has no video search); video
-            pickers never render the tab bar so nothing changes for them.
-            AiImageGenerateButton (B6b) rides the same tab bar — mounted only
-            when the tenant has an image-capable AI provider configured. */}
-        {kind === 'image' && (
-          <div className="flex gap-1 px-4 pt-3 border-b border-slate-100" role="tablist" aria-label="Image source">
-            <TabButton label="Your library" active={libraryTab === 'library'} onClick={() => setLibraryTab('library')} />
-            <TabButton label="Stock photos" active={libraryTab === 'stock'} onClick={() => setLibraryTab('stock')} />
-          </div>
-        )}
-
-        {libraryTab === 'stock' && kind === 'image' ? (
-          <div className="flex-1 overflow-y-auto p-3">
-            <StockPhotoSearch onPick={(url) => { onPick(url); }} />
-            <div className="mt-3 pt-3 border-t border-slate-100">
-              <AiImageGenerateButton onGenerated={(asset) => onPick(asset.fileUrl)} />
-            </div>
-          </div>
-        ) : (
-        <>
-        {/* Upload section — operator's primary path now. Hidden file
-            input + a big visible button + drag-drop helper text. */}
-        <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/50">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept={acceptAttr}
-            onChange={onFilePicked}
-            className="hidden"
-            aria-label={`Upload a ${kind} from your computer`}
-          />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={uploading}
-            className="w-full py-3 rounded-lg bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-sm font-bold inline-flex items-center justify-center gap-2 hover:from-indigo-700 hover:to-violet-700 disabled:opacity-60 disabled:cursor-not-allowed shadow-sm"
-          >
-            {uploading ? (
-              <>
-                <svg className="w-4 h-4 animate-spin" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="8" cy="8" r="6" strokeOpacity="0.25" /><path d="M14 8a6 6 0 0 0-6-6" /></svg>
-                {convertPct !== undefined
-                  ? convertPct === null
-                    ? tf('converting')
-                    : tf('convertingPct', { pct: convertPct })
-                  : uploadPct !== null
-                    ? tu('uploadingPct', { pct: uploadPct })
-                    : 'Uploading…'}
-              </>
-            ) : (
-              <>📤 Upload {kind === 'image' ? 'image' : 'video'} from your computer</>
-            )}
-          </button>
-          {uploadError && (
-            <div className="mt-2 text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded px-2 py-1.5">
-              {uploadError}
-            </div>
-          )}
-          <div className="mt-2 text-[10px] text-slate-500">
-            Or pick from {kind === 'image' ? 'images' : 'videos'} you&apos;ve already added below.
-          </div>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-3">
-          <input type="search" aria-label="Search media library" placeholder="Search your files…" value={mediaSearch} onChange={e => setMediaSearch(e.target.value)} className="mb-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus-visible:outline-indigo-500" />
-          {isLoading ? (
-            <div className="text-center text-xs text-slate-400 py-12">Loading library…</div>
-          ) : filtered.length === 0 ? (
-            <div className="text-center text-xs text-slate-400 py-12">
-              {mediaSearch.trim() ? 'No files match your search.' : `Library is empty — upload a ${kind === 'image' ? 'photo' : 'video'} above to get started.`}
-            </div>
-          ) : (
-            <div className="grid grid-cols-3 gap-2">
-              {filtered.map((a: any) => {
-                const url = a.fileUrl || a.url;
-                const isPicked = picked.has(url);
-                const notYet = awaitingConversion(a);
-                const handleClick = () => {
-                  if (notYet) return;
-                  if (multi) {
-                    setPicked((prev) => {
-                      const next = new Set(prev);
-                      if (next.has(url)) next.delete(url);
-                      else next.add(url);
-                      return next;
-                    });
-                  } else {
-                    onPick(url, assetMetaDimensions(a));
-                  }
-                };
-                return (
-                  <button
-                    key={a.id}
-                    type="button"
-                    onClick={handleClick}
-                    aria-label={a.originalName || url}
-                    disabled={notYet || uploading}
-                    title={notYet ? tl('optimizing') : undefined}
-                    aria-pressed={multi ? isPicked : undefined}
-                    className={`group relative aspect-square rounded-lg overflow-hidden bg-slate-100 border transition-all disabled:cursor-not-allowed disabled:opacity-60 ${isPicked ? 'border-indigo-500 ring-2 ring-indigo-400' : 'border-slate-200 hover:border-indigo-400 hover:ring-2 hover:ring-indigo-200'}`}
-                  >
-                    {notYet && (
-                      <span className="absolute top-1 left-1 right-1 z-10 rounded bg-white/90 px-1 py-0.5 text-[9px] font-semibold text-slate-600 text-left">
-                        {tl('optimizing')}
-                      </span>
-                    )}
-                    {kind === 'image' ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      // 2026-05-30 — EGRESS FIX: asset picker grid tiles → 320px transform
-                      <img src={transformedImageUrl(resolveAssetUrl(url), { width: 320, quality: 60 })} alt={a.originalName || ''} className="w-full h-full object-cover" />
-                    ) : (
-                      // 2026-05-30 EGRESS FIX (preload="none") + 2026-09-11 poster
-                      // frame. This grid is the surface the operator called
-                      // blank: with preload="none" every video tile painted an
-                      // identical grey square.
-                      <VideoThumb posterUrl={a.posterUrl} url={url} className="w-full h-full object-cover" />
-                    )}
-                    {multi && (
-                      <div className={`absolute top-1.5 left-1.5 w-5 h-5 rounded-md border-2 flex items-center justify-center text-[12px] font-bold ${isPicked ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white/80 border-white text-transparent'}`}>
-                        ✓
-                      </div>
-                    )}
-                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent text-white text-[9px] font-bold px-1.5 py-1 truncate">
-                      {a.originalName || url}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {multi && (
-          <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="text-[11px] text-slate-500 hover:text-slate-700 px-3 py-1.5"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (picked.size === 0) return;
-                const arr = Array.from(picked);
-                if (onPickMulti) onPickMulti(arr);
-                else onPick(arr[0]);
-              }}
-              disabled={picked.size === 0}
-              className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              Add {picked.size > 0 ? picked.size : ''} {kind === 'image' ? 'photo' : 'video'}{picked.size === 1 ? '' : 's'}
-            </button>
-          </div>
-        )}
-        </>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function TabButton({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      onClick={onClick}
-      className={`px-3 py-1.5 text-[11px] font-bold rounded-t-lg border-b-2 transition-colors ${
-        active
-          ? 'text-indigo-600 border-indigo-600 bg-indigo-50/50'
-          : 'text-slate-500 border-transparent hover:text-slate-700 hover:bg-slate-50'
-      }`}
-    >
-      {label}
-    </button>
-  );
-}
-
-function resolveAssetUrl(url: string): string {
-  if (!url) return '';
-  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:') || url.startsWith('/templates/')) return url;
-  const base = (typeof window !== 'undefined' && process.env.NEXT_PUBLIC_API_URL)
-    ? process.env.NEXT_PUBLIC_API_URL.replace('/api/v1', '')
-    : 'http://localhost:8080';
-  return `${base}${url}`;
 }
 
 function PlaylistPickerField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
@@ -12094,16 +8897,6 @@ interface PosCategoryDto {
   itemCount: number;
 }
 
-// Shape of one row from GET /pos/items (subset we need for the per-item
-// binding picker). Mirrors PosMenuItem in @cms/api-types.
-interface PosMenuItemDto {
-  id: string;
-  externalId: string;
-  name: string;
-  priceCents: number;
-  category?: string;
-}
-
 function PosCategoryPickerField({
   label,
   value,
@@ -12171,174 +8964,6 @@ function PosCategoryPickerField({
 }
 
 // ─────────────────────────────────────────────────────────
-// PosItemBindField — bind ONE template text field to a live POS item.
-//
-// 2026-05-29 — BYO field-binding (docs/research/2026-05-29-menu-mgmt-
-// scale §"Tier 3"). The per-CATEGORY posSync above fills a whole menu
-// board. This binds a SINGLE field on a customer's OWN designed
-// (EXTERNAL_HTML) template to a specific catalog item's live value, so
-// e.g. their hand-built hero "$8.99" tracks the real Square price per
-// location. The binding is stored as cfg.posItemBindings[fieldKey] =
-// { externalId, field } and each SCREEN resolves it against its own
-// location's live menu (lib/menu/resolve-menu-bindings.ts). No
-// `{{pos.item:…}}` token is written any more (2026-09-23 — nothing ever
-// resolved one, so with no menu it reached the glass literally).
-//
-// Two states:
-//   • bound → a chip showing the item + which value, with an unbind.
-//   • unbound → a collapsed "Bind to a menu item" link that expands to
-//     an item picker + value selector (price / name / availability).
-function PosItemBindField({
-  label,
-  binding,
-  onBind,
-}: {
-  label: string;
-  binding: FieldBinding | undefined;
-  onBind: (b: FieldBinding | null) => void;
-}) {
-  const t = useTranslations('posBind');
-  const params = useParams<{ schoolId?: string | string[] }>();
-  const schoolId = Array.isArray(params?.schoolId) ? params.schoolId[0] : params?.schoolId;
-  const [open, setOpen] = useState(false);
-
-  // Only fetch the catalog once the operator opens the picker (or a
-  // binding already exists, so we can resolve the item's name to show).
-  const enabled = open || !!binding;
-  const { data: items, isLoading, isError } = useQuery<PosMenuItemDto[]>({
-    queryKey: ['pos-items-bind-picker'],
-    queryFn: () => apiFetch<PosMenuItemDto[]>('/pos/items'),
-    staleTime: 60_000,
-    enabled,
-  });
-
-  // `desc` is never offered by the picker below, but a binding saved with it
-  // (a legacy `{{pos.item:<id>.desc}}` token) must still render its chip.
-  const FIELD_LABEL: Record<BoundField, string> = {
-    price: t('fieldPrice'),
-    name: t('fieldName'),
-    desc: t('fieldDesc'),
-    available: t('fieldAvailable'),
-  };
-
-  if (binding) {
-    const item = (items || []).find((i) => i.externalId === binding.externalId);
-    return (
-      <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5">
-        <div className="min-w-0">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 flex items-center gap-1">
-            <Link2 className="w-3 h-3" /> {label}
-          </div>
-          <div className="text-[11px] text-emerald-800 truncate">
-            {t('liveFrom', { field: (FIELD_LABEL[binding.field] || binding.field).toLowerCase() })}{' '}
-            <span className="font-semibold">{item?.name || binding.externalId}</span>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => onBind(null)}
-          title={t('unbindTitle')}
-          aria-label={t('unbindAria')}
-          className="inline-flex items-center justify-center w-6 h-6 rounded text-emerald-600 hover:text-rose-600 hover:bg-white transition-colors shrink-0"
-        >
-          <Unlink className="w-3.5 h-3.5" />
-        </button>
-      </div>
-    );
-  }
-
-  if (!open) {
-    return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-600 hover:text-indigo-700"
-      >
-        <Link2 className="w-3 h-3" /> {t('bindLink')}
-      </button>
-    );
-  }
-
-  return (
-    <div className="rounded-lg border border-indigo-200 bg-indigo-50/60 p-2.5 space-y-2">
-      <div className="flex items-center justify-between">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">{t('bindTitle', { label })}</span>
-        <button type="button" onClick={() => setOpen(false)} className="text-indigo-400 hover:text-indigo-600" aria-label={t('cancelAria')}>
-          <XIcon className="w-3.5 h-3.5" />
-        </button>
-      </div>
-      {isLoading ? (
-        <p className="text-[10px] text-slate-400">{t('loading')}</p>
-      ) : isError ? (
-        <p className="text-[10px] text-rose-600">{t('loadFailed')}</p>
-      ) : !items || items.length === 0 ? (
-        <p className="text-[10px] text-slate-500">
-          {t('noPos')}{' '}
-          <a href={schoolId ? `/${schoolId}/settings/pos` : '/settings/pos'} className="underline text-indigo-600 inline-flex items-center gap-0.5">
-            {t('connectPos')} <ExternalLink className="w-2.5 h-2.5" />
-          </a>
-        </p>
-      ) : (
-        <PosItemBindControls items={items} fieldLabels={FIELD_LABEL} onConfirm={(b) => { onBind(b); setOpen(false); }} />
-      )}
-    </div>
-  );
-}
-
-function PosItemBindControls({
-  items,
-  fieldLabels,
-  onConfirm,
-}: {
-  items: PosMenuItemDto[];
-  fieldLabels: Record<BoundField, string>;
-  onConfirm: (b: FieldBinding) => void;
-}) {
-  const t = useTranslations('posBind');
-  const [externalId, setExternalId] = useState('');
-  const [field, setField] = useState<'price' | 'name' | 'available'>('price');
-  return (
-    <div className="space-y-2">
-      <select
-        value={externalId}
-        onChange={(e) => setExternalId(e.target.value)}
-        className="w-full px-2.5 py-2 rounded-md bg-white border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400 cursor-pointer"
-      >
-        <option value="">{t('pickItem')}</option>
-        {items.map((i) => (
-          <option key={i.externalId} value={i.externalId}>
-            {i.name} (${(i.priceCents / 100).toFixed(2)})
-          </option>
-        ))}
-      </select>
-      <div className="flex items-center gap-1.5">
-        {(['price', 'name', 'available'] as const).map((f) => (
-          <button
-            key={f}
-            type="button"
-            onClick={() => setField(f)}
-            className={[
-              'flex-1 px-2 py-1.5 rounded-md text-[10px] font-bold uppercase tracking-wide transition-colors',
-              field === f ? 'bg-indigo-600 text-white' : 'bg-white text-slate-500 border border-slate-200 hover:border-indigo-300',
-            ].join(' ')}
-          >
-            {fieldLabels[f]}
-          </button>
-        ))}
-      </div>
-      <button
-        type="button"
-        disabled={!externalId}
-        onClick={() => externalId && onConfirm({ externalId, field })}
-        className="w-full px-3 py-2 rounded-md bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors"
-      >
-        {t('confirm')}
-      </button>
-    </div>
-  );
-}
-
-// ─────────────────────────────────────────────────────────
 // SmartLocationField — single input for the WEATHER widget that
 // accepts a 5-digit US zip, a city name, OR "lat,lng" coordinates.
 // Includes a "Use my current location" button that calls the
@@ -12356,6 +8981,8 @@ function SmartLocationField({ value, onChange, helpText }: { value: string; onCh
   const [geolocating, setGeolocating] = useState(false);
   const [geoError, setGeoError] = useState<string | null>(null);
   useEffect(() => { setDraft(value); }, [value]);
+  // Text still being typed here is unsaved work, and a save writes it first.
+  useHeldTextField(draft !== value, () => { if (draft !== value) onChange(draft); });
 
   const useCurrentLocation = () => {
     setGeoError(null);
@@ -12513,320 +9140,8 @@ function TickerSpeedField({ value, onChange }: { value: 'slow' | 'normal' | 'fas
   );
 }
 
-// ─────────────────────────────────────────────────────────
-// Weekly cafeteria menu editor — 5 day tabs, unlimited items per day.
-// Data shape: { monday: [{emoji,name,meta,price}], tuesday: [...], ... }
-// The rendered cafeteria widget picks today's day via new Date().getDay()
-// and shows that day's menu automatically.
-// ─────────────────────────────────────────────────────────
-type CafeItem = { emoji?: string; name?: string; meta?: string; price?: string };
-type CafeWeek = Record<'monday'|'tuesday'|'wednesday'|'thursday'|'friday', CafeItem[]>;
-const CAFE_DAYS: Array<{ key: keyof CafeWeek; label: string }> = [
-  { key: 'monday',    label: 'MON' },
-  { key: 'tuesday',   label: 'TUE' },
-  { key: 'wednesday', label: 'WED' },
-  { key: 'thursday',  label: 'THU' },
-  { key: 'friday',    label: 'FRI' },
-];
-
-// Standard lunch-item emoji picker — one-click replacement for typing
-// in an emoji by hand. Grouped by rough category so admins scan fast.
-// Keep this list flat + readable; we can grow it by user request.
-const LUNCH_EMOJI_GROUPS: Array<{ label: string; items: string[] }> = [
-  { label: 'Mains',    items: ['🍕','🍔','🌮','🌯','🥪','🥙','🌭','🍝','🍜','🍣','🍱','🍗','🍖','🥘','🍲','🍛','🍳','🥚','🍞','🥖','🥐'] },
-  { label: 'Sides',    items: ['🍟','🥗','🥙','🥣','🍚','🍜','🌽','🥔','🥦','🥕','🥒','🍅','🌶️','🌰','🧅','🫘','🥜','🫑'] },
-  { label: 'Fruit',    items: ['🍎','🍏','🍌','🍓','🍇','🍉','🍊','🍋','🍑','🍒','🥝','🍍','🥭','🫐','🍈','🫒'] },
-  { label: 'Drinks',   items: ['🥛','🧃','🧋','☕','🍵','🥤','💧'] },
-  { label: 'Desserts', items: ['🍪','🧁','🎂','🍰','🍩','🍦','🍨','🍫','🍬','🍭','🥧','🍮','🍯'] },
-];
-
-// Small popover emoji+upload picker for a single item's emoji slot.
-// Renders a button showing the current emoji (or a plate icon if unset)
-// that toggles a 2-tab pop: pick from common lunch emojis, or upload an
-// image. The cafeteria widget renders an <img> when the "emoji" field is
-// a URL (starts with http or /), otherwise renders it as text — so both
-// paths just write to the same `emoji` string on the item.
-function LunchEmojiPicker({ value, onChange }: { value: string | undefined; onChange: (v: string) => void }) {
-  // a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control.
-  const emojiInputId = useId();
-  const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<'emoji' | 'upload'>('emoji');
-  const pickerRef = useRef<HTMLDivElement | null>(null);
-  // Close on outside click so admins can click into the name field
-  // without the picker sitting there eating focus.
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: MouseEvent) => {
-      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [open]);
-
-  const current = value || '';
-  const isUrl = /^(https?:|\/)/i.test(current);
-
-  return (
-    <div className="relative" ref={pickerRef}>
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        className="w-14 h-10 px-2 rounded border border-slate-200 bg-white text-center text-lg hover:border-indigo-300 hover:bg-indigo-50 transition flex items-center justify-center overflow-hidden"
-        aria-label={isUrl ? 'Change uploaded image' : 'Pick food emoji or upload image'}
-        title="Pick emoji / upload"
-      >
-        {isUrl
-          // 2026-05-30 — EGRESS FIX: 56px food icon preview → 112px transform
-          ? <img src={transformedImageUrl(current, { width: 112, quality: 60 })} alt="" className="w-full h-full object-contain" />
-          : <span>{current || '🍽️'}</span>}
-      </button>
-      {open && (
-        <div
-          className="absolute z-50 mt-1 left-0 w-[320px] bg-white border border-slate-200 rounded-xl shadow-xl p-2"
-          role="dialog"
-          aria-label="Food emoji / image picker"
-        >
-          <div className="flex gap-1 mb-2 p-1 bg-slate-100 rounded-lg">
-            <button
-              type="button"
-              onClick={() => setTab('emoji')}
-              className={`flex-1 py-1.5 text-[11px] font-bold rounded-md transition ${
-                tab === 'emoji' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600 hover:text-slate-800'
-              }`}
-            >
-              😀 Emoji
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('upload')}
-              className={`flex-1 py-1.5 text-[11px] font-bold rounded-md transition ${
-                tab === 'upload' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600 hover:text-slate-800'
-              }`}
-            >
-              🖼️ Upload image
-            </button>
-          </div>
-
-          {tab === 'emoji' && (
-            <div className="max-h-[320px] overflow-y-auto pr-1">
-              {LUNCH_EMOJI_GROUPS.map((group) => (
-                <div key={group.label} className="mb-3">
-                  <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400 px-1 mb-1.5">
-                    {group.label}
-                  </div>
-                  <div className="grid grid-cols-7 gap-1">
-                    {group.items.map((e) => (
-                      <button
-                        key={e}
-                        type="button"
-                        onClick={() => { onChange(e); setOpen(false); }}
-                        className={`text-2xl p-1 rounded-md transition ${
-                          current === e ? 'bg-indigo-100 ring-2 ring-indigo-400' : 'hover:bg-slate-100'
-                        }`}
-                        aria-label={`Pick ${e}`}
-                        title={e}
-                      >
-                        {e}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-              <div className="border-t border-slate-100 pt-2 mt-1">
-                <label htmlFor={emojiInputId} className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Or type any emoji / text</label>
-                <input
-                  id={emojiInputId}
-                  type="text"
-                  defaultValue={isUrl ? '' : current}
-                  placeholder="🍱 or any emoji"
-                  onBlur={(e) => onChange(e.target.value)}
-                  className="w-full px-2 py-1.5 rounded border border-slate-200 text-sm text-center"
-                />
-              </div>
-            </div>
-          )}
-
-          {tab === 'upload' && (
-            <div className="space-y-2 p-1">
-              <p className="text-[11px] text-slate-500 leading-relaxed">
-                Upload a PNG, JPG, or SVG. Keep it square — it'll render at ~80px in the widget. Emojis still work; uploading replaces the emoji for this item only.
-              </p>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  // Read as data URL so the preview updates instantly. In
-                  // the production editor flow this would hand off to the
-                  // existing AssetPickerField / presigned-upload endpoint;
-                  // kept inline here so it works without an extra round-trip.
-                  const reader = new FileReader();
-                  reader.onload = () => {
-                    const result = reader.result;
-                    if (typeof result === 'string') {
-                      onChange(result);
-                      setOpen(false);
-                    }
-                  };
-                  reader.readAsDataURL(file);
-                }}
-                className="w-full text-xs"
-              />
-              {isUrl && (
-                <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
-                  {/* 2026-05-30 — EGRESS FIX: 40px food icon current → 80px transform */}
-                  <img src={transformedImageUrl(current, { width: 80, quality: 60 })} alt="" className="w-10 h-10 object-contain rounded border border-slate-200" />
-                  <button
-                    type="button"
-                    onClick={() => { onChange('🍽️'); setOpen(false); }}
-                    className="text-[11px] text-rose-600 hover:text-rose-700 font-semibold"
-                  >
-                    Remove image · back to emoji
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function WeekMenuEditor({ value, onChange }: { value: Partial<CafeWeek> | undefined; onChange: (next: CafeWeek) => void }) {
-  const [activeDay, setActiveDay] = useState<keyof CafeWeek>('monday');
-  // Normalize to a full 5-day structure so we never fight undefineds.
-  const week: CafeWeek = {
-    monday:    value?.monday    || [],
-    tuesday:   value?.tuesday   || [],
-    wednesday: value?.wednesday || [],
-    thursday:  value?.thursday  || [],
-    friday:    value?.friday    || [],
-  };
-  const items = week[activeDay];
-
-  const update = (idx: number, patch: Partial<CafeItem>) => {
-    const next = { ...week, [activeDay]: week[activeDay].map((it, i) => i === idx ? { ...it, ...patch } : it) };
-    onChange(next);
-  };
-  const add = () => {
-    const next = { ...week, [activeDay]: [...week[activeDay], { emoji: '🍽️', name: '', meta: '', price: '' }] };
-    onChange(next);
-  };
-  const remove = (idx: number) => {
-    const next = { ...week, [activeDay]: week[activeDay].filter((_, i) => i !== idx) };
-    onChange(next);
-  };
-  const copyMondayToWeek = () => {
-    onChange({
-      monday:    week.monday,
-      tuesday:   week.monday.map(it => ({ ...it })),
-      wednesday: week.monday.map(it => ({ ...it })),
-      thursday:  week.monday.map(it => ({ ...it })),
-      friday:    week.monday.map(it => ({ ...it })),
-    });
-  };
-
-  return (
-    <div className="space-y-2">
-      {/* Day tabs */}
-      <div className="flex gap-1">
-        {CAFE_DAYS.map((d) => (
-          <button
-            key={d.key}
-            type="button"
-            onClick={() => setActiveDay(d.key)}
-            className={`flex-1 px-2 py-1.5 rounded-md text-[11px] font-bold tracking-wider transition ${
-              activeDay === d.key
-                ? 'bg-indigo-600 text-white shadow-sm'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            {d.label}
-            <span className={`ml-1 text-[9px] opacity-70`}>({week[d.key].length})</span>
-          </button>
-        ))}
-      </div>
-
-      {items.length === 0 && (
-        <div className="text-[11px] text-slate-400 italic px-1 py-3 text-center border border-dashed border-slate-200 rounded-md">
-          No items yet. Click + Add below to start the {activeDay} menu.
-        </div>
-      )}
-
-      {items.map((it, idx) => (
-        <div key={idx} className="bg-white border border-slate-200 rounded-lg p-2 space-y-1.5 shadow-sm">
-          <div className="flex items-start gap-1.5">
-            {/* Emoji picker: click to open a 2-tab popover (common lunch
-                emojis grouped by category, or upload an image) — no more
-                typing emoji by hand. The `emoji` field accepts a string
-                OR a URL / data URL; the widget renders img if URL. */}
-            <LunchEmojiPicker
-              value={it.emoji}
-              onChange={(emoji) => update(idx, { emoji })}
-            />
-            <input
-              type="text"
-              value={it.name || ''}
-              placeholder="Dish name"
-              onChange={(e) => update(idx, { name: e.target.value })}
-              className="flex-1 px-2 py-1.5 rounded border border-slate-200 text-xs font-semibold"
-              aria-label="Dish name"
-            />
-            <button
-              type="button"
-              onClick={() => remove(idx)}
-              className="px-2 py-1.5 rounded text-rose-500 hover:bg-rose-50 text-sm"
-              aria-label={`Remove ${it.name || 'item'}`}
-              title="Remove"
-            >
-              ×
-            </button>
-          </div>
-          <div className="flex gap-1.5">
-            <input
-              type="text"
-              value={it.meta || ''}
-              placeholder="🌾 🧀 or veg · gf"
-              onChange={(e) => update(idx, { meta: e.target.value })}
-              className="flex-1 px-2 py-1.5 rounded border border-slate-200 text-[11px]"
-              aria-label="Allergens or dietary tag"
-            />
-            <input
-              type="text"
-              value={it.price || ''}
-              placeholder="$3.25"
-              onChange={(e) => update(idx, { price: e.target.value })}
-              className="w-20 px-2 py-1.5 rounded border border-slate-200 text-[11px] text-right font-semibold"
-              aria-label="Price"
-            />
-          </div>
-        </div>
-      ))}
-
-      <div className="flex gap-1.5">
-        <button
-          type="button"
-          onClick={add}
-          className="flex-1 px-2 py-1.5 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold transition"
-        >
-          + Add item
-        </button>
-        {activeDay === 'monday' && week.monday.length > 0 && (
-          <button
-            type="button"
-            onClick={copyMondayToWeek}
-            className="px-2 py-1.5 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-700 text-[11px] font-semibold transition"
-            title="Copy Monday's items to Tuesday through Friday"
-          >
-            Copy Mon → all week
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
+// Loads on demand; see ./WeekMenuEditor.tsx.
+const WeekMenuEditor = dynamic(() => import('./WeekMenuEditor').then((m) => ({ default: m.WeekMenuEditor })), { ssr: false, loading: () => null });
 
 function BellScheduleEditor({ value, onChange }: { value: Array<{ label: string; start: string; end?: string }>; onChange: (next: Array<{ label: string; start: string; end?: string }>) => void }) {
   // 2026-05-03 — operator complaint: "you dumped the AM/PM selection

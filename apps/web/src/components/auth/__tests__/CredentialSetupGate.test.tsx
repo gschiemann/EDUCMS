@@ -33,6 +33,15 @@ it('refuses two different email addresses before anything is sent', async () => 
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
+it('offers the three languages on the first screen, and choosing one sends no request', async () => {
+  render(<CredentialSetupGate />);
+  for (const name of ['English', 'Español', '中文']) {
+    expect(screen.getByRole('button', { name })).toBeInTheDocument();
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Español' }));
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
 it('accepts the same address typed twice (case does not matter)', async () => {
   fetchMock.mockResolvedValue({ ok: false, status: 400, json: async () => ({ code: 'SETUP_EMAIL_IN_USE' }) });
   render(<CredentialSetupGate />);

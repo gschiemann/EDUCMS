@@ -74,6 +74,7 @@ jest.mock('@/hooks/use-api', () => {
     useMoveAsset: mutation,
     useGenerateAltText: mutation,
     useUpdateAltText: mutation,
+    useUpdateWebRefresh: mutation,
     useCheckAssetPlayback: mutation,
     useAssetStorageSummary: () => ({ data: { totalBytes: 1, totalFiles: 60, videos: { bytes: 0, files: 0 }, images: { bytes: 1, files: 60 }, other: { bytes: 0, files: 0 } }, isLoading: false }),
     useAssetStorageUsage: () => ({ data: undefined, isLoading: false, isError: false }),
@@ -333,7 +334,7 @@ describe('Media Library — the 2026-10-04 safety rule survives', () => {
     asPhone();
     render(<AssetsPage />);
     await selectEverything();
-    fireEvent.change(rtl.getByLabelText('Search the media library'), { target: { value: 'file-0' } });
+    fireEvent.change(rtl.getByLabelText('Search assets'), { target: { value: 'file-0' } });
     expect(bar()).not.toBeInTheDocument();
   });
 
@@ -385,7 +386,7 @@ describe('Media Library — the 2026-10-04 safety rule survives', () => {
 describe('Media Library — the box covers only the rows SHOWN', () => {
   it('with a search narrowing the list, it selects the matches and offers nothing more', () => {
     render(<AssetsPage />);
-    fireEvent.change(rtl.getByLabelText('Search the media library'), { target: { value: 'file-01' } });
+    fireEvent.change(rtl.getByLabelText('Search assets'), { target: { value: 'file-01' } });
     expect(rtl.getByRole('heading', { name: /Search results/ })).toHaveTextContent('Search results 1');
     fireEvent.click(headerBox());
     expect(bar()).toHaveTextContent('1 selected');

@@ -20,6 +20,9 @@ jest.mock('next/navigation', () => ({ useParams: () => ({ schoolId: 'demo' }) })
 jest.mock('qrcode', () => ({ toDataURL: jest.fn(async () => 'data:image/png;base64,') }));
 jest.mock('@/lib/branding-context', () => ({ useBranding: () => ({ logoUrl: 'https://cdn.example/brookfield.png' }) }));
 jest.mock('@/lib/api-client', () => ({ apiFetch: jest.fn(async () => ({})) }));
+// 2026-12-11 — "pair, then come back": watch the navigation back.
+const mockGoBack = jest.fn();
+jest.mock('@/lib/pair-return', () => ({ ...jest.requireActual('@/lib/pair-return'), goBackAfterPair: (p: string) => mockGoBack(p) }));
 let mockRole = 'SCHOOL_ADMIN';
 let mockFleet: any = undefined;
 let mockCompany: any = undefined;
@@ -179,4 +182,47 @@ it('corporate selects named locations without changing session and returns to it
   fireEvent.click(rtl.getByRole('button', { name: 'Local screens' }));
   expect(mockV3Props.at(-1).screens.map((s: { id: string }) => s.id)).toEqual(['local']);
   expect(mockV3Props.at(-1).canControl).toBe(true);
+});
+
+/**
+ * Arriving from "Put on a screen" with no screen paired (2026-12-11): the pair
+ * dialog is open, a banner says why, and pairing goes back to finish.
+ */
+describe('pair, then come back', () => {
+  it('opens the pair dialog, says why, and goes back once a screen is paired', async () => {
+    installStorage('v3');
+    mockGoBack.mockClear();
+    window.history.replaceState(null, '', `/demo/screens?pair=1&returnTo=${encodeURIComponent('/demo/playlists/p1?addScreens=1')}`);
+    render(<ScreensPage />);
+    const dialog = rtl.getByRole('dialog');
+    expect(rtl.getByText(/once it is paired, we take you back/i)).toBeInTheDocument();
+    expect(rtl.getByRole('link', { name: /back without pairing/i })).toHaveAttribute('href', '/demo/playlists/p1?addScreens=1');
+    fireEvent.change(dialog.querySelector('#pair-code-input') as HTMLInputElement, { target: { value: 'ABC123' } });
+    const pairBtn = Array.from(dialog.querySelectorAll('button')).find((b) => !b.getAttribute('data-testid') && !b.getAttribute('aria-label') && /pair/i.test(b.textContent || ''))!;
+    await act(async () => { fireEvent.click(pairBtn); });
+    expect(mockGoBack).toHaveBeenCalledWith('/demo/playlists/p1?addScreens=1');
+  });
+
+  it('does not open the pair dialog for a role that cannot pair; offers only the way back', () => {
+    installStorage('v3');
+    const was = mockRole;
+    mockRole = 'CONTRIBUTOR';
+    try {
+      window.history.replaceState(null, '', `/demo/screens?pair=1&returnTo=${encodeURIComponent('/demo/playlists/p1?addScreens=1')}`);
+      render(<ScreensPage />);
+      expect(rtl.queryByRole('dialog')).toBeNull();
+      expect(rtl.getByText(/only an admin can pair a screen/i)).toBeInTheDocument();
+      expect(rtl.getByRole('link', { name: /^go back$/i })).toHaveAttribute('href', '/demo/playlists/p1?addScreens=1');
+    } finally {
+      mockRole = was;
+    }
+  });
+
+  it('ignores a way back that leaves this location', () => {
+    installStorage('v3');
+    window.history.replaceState(null, '', `/demo/screens?pair=1&returnTo=${encodeURIComponent('https://evil.example/demo/')}`);
+    render(<ScreensPage />);
+    expect(rtl.getByRole('dialog')).toBeInTheDocument();
+    expect(rtl.queryByText(/once it is paired, we take you back/i)).toBeNull();
+  });
 });

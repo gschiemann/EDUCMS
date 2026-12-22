@@ -61,6 +61,24 @@ import {
   PASSKEY_OFFER_SNOOZE_KEY,
 } from '@/lib/passkey-offer';
 
+// The email field's passkey autofill and the "Sign in with a passkey" button
+// (PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS, lib/passkey-sign-in-mode.ts) are ON as
+// shipped since 2026-12-15. This file keeps them OFF by default — the switch's
+// kill-switch state — and the describes that cover them switch them on for
+// their own tests; passkey-account-step.test.tsx runs them as shipped. The
+// passkey step's prompt opening by itself is off here (not mocked = undefined).
+let mockPasswordlessPasskey = false;
+jest.mock('@/lib/passkey-sign-in-mode', () => ({
+  get PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS() { return mockPasswordlessPasskey; },
+  // As shipped. The passkey step it adds is covered by passkey-first-step.test.tsx.
+  PASSKEY_FIRST_ON_KNOWN_DEVICE: true,
+}));
+const withPasswordlessPasskey = () => {
+  beforeEach(() => { mockPasswordlessPasskey = true; });
+  afterEach(() => { mockPasswordlessPasskey = false; });
+};
+
+
 type Reply = { ok?: boolean; status?: number; body?: unknown; reject?: boolean };
 type Call = { url: string; body: unknown; headers: Record<string, string> };
 
@@ -465,6 +483,7 @@ describe('no offer — straight to the dashboard, exactly as before', () => {
 
 // ───────────────────────────────────────────────────────────────────────
 describe('"Sign in with a passkey" on a device that has none', () => {
+  withPasswordlessPasskey();
   const GET_OPTIONS = { challenge: 'Y2hhbGw', rpId: 'venue-os.app' };
 
   it('no red banner — a calm hint that points at the password and promises the walk-through', async () => {

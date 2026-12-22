@@ -124,7 +124,7 @@
       ]
     },
     "transformIgnorePatterns": [
-      "/node_modules/\\.pnpm/(?!(htmlparser2|domhandler|domutils|domelementtype|dom-serializer|entities)@)"
+      "/node_modules/\\.pnpm/(?!(htmlparser2|domhandler|domutils|domelementtype|dom-serializer|entities|parse5)@)"
     ],
     "collectCoverageFrom": [
       "**/*.(t|j)s"

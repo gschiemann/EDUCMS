@@ -25,6 +25,7 @@ import * as React from 'react';
 import { HsStage } from '../hs/HsStage';
 import { useLiveTemplateData, fmt } from '../lib/useLiveTemplateData';
 import { sceneCss } from '../scene-css';
+import { DEFAULTS } from './MsPlaylistPortraitWidget.defaults';
 
 export interface MsPlaylistPortraitConfig {
   // App bar — brand
@@ -136,115 +137,7 @@ export interface MsPlaylistPortraitConfig {
   'ticker.5'?: string;
 }
 
-export const DEFAULTS: Required<MsPlaylistPortraitConfig> = {
-  // Brand
-  'brand.logoUrl': '',
-  'brand.eyebrow': 'Westridge MS · Lobby Display',
-  'brand.suffix': 'FM',
-  'brand.day': 'DAY B',
-  'brand.date': 'TUE APR 21',
-  'brand.volume': 'VOL 147',
-  // Device chip
-  'device.label': 'Playing on',
-  'device.name': 'Westridge MS · Main Lobby',
-  // Meta tiles
-  'clock.label': 'Local time',
-  'clock.time': '7:53',
-  'weather.label': 'Outside',
-  'weather.temp': '46°',
-  'countdown.label': 'Field Day',
-  'countdown.value': '12d',
-  'profile.initials': 'WM',
-  // Hero — cover header
-  'cover.top': 'Now Playing · Period 2 · 31:12 in',
-  'hero.pidLabel': 'Day',
-  'hero.pidLetter': 'B',
-  'hero.pidDate': 'Tue Apr 21',
-  'cover.label': 'Period 2 · Live now',
-  'cover.big': 'P2',
-  'cover.album': 'Day B Rotation',
-  'cover.tracklen': '8 tracks · 4h 35m',
-  // Now playing
-  'now.eyebrow': 'Live now · Period 2 · 31:12 in',
-  'now.title-1': 'English',
-  'now.title-2': 'Poetry Unit',
-  'now.artist-name': 'Mr. Nguyen',
-  'now.artist-room': 'Room 108',
-  'now.artist-grade': '7th grade',
-  'now.chipE': 'E',
-  'now.chip1': 'Bring journal',
-  'now.chip2': 'Workshop day',
-  'now.meta': '50 min · repeats Thu',
-  'now.elapsed': '31:12',
-  'now.remaining': '-18:48',
-  // Queue header
-  'queue.dayLabel': 'DAY',
-  'queue.dayLetter': 'B',
-  'queue.date': 'TUE APR 21',
-  'queue.pill': '6 in queue',
-  // Queue rows
-  'queue.0.idx': '3',
-  'queue.0.art': 'SL',
-  'queue.0.title': 'Science — lab day',
-  'queue.0.artist': 'Ms. Okafor · 7th grade',
-  'queue.0.album': 'Rm 207 · closed-toe shoes',
-  'queue.0.dur': '9:55',
-  'queue.1.idx': '4',
-  'queue.1.art': 'PE',
-  'queue.1.title': 'PE — mile run',
-  'queue.1.artist': 'Coach Reyes · gymnasium A',
-  'queue.1.album': 'Lockers by 10:45 · sneakers',
-  'queue.1.dur': '10:50',
-  'queue.2.idx': '5',
-  'queue.2.art': 'LU',
-  'queue.2.title': 'Lunch — A period',
-  'queue.2.artist': 'Cafeteria · 7th grade only',
-  'queue.2.album': 'Chicken & rice bowl today',
-  'queue.2.dur': '11:45',
-  'queue.3.idx': '6',
-  'queue.3.art': 'SS',
-  'queue.3.title': 'Social Studies — map quiz',
-  'queue.3.artist': 'Mr. Alvarez · Rm 115',
-  'queue.3.album': '#2 pencil · closed book',
-  'queue.3.dur': '12:35',
-  // Featured
-  'featured.art': '🎺',
-  'featured.eyebrow': '★ Spotlight of the Week · Spring Band Concert',
-  'featured.name': '"Echoes" — 7th & 8th band',
-  'featured.desc': 'Wed night · auditorium · doors open 6:30',
-  'featured.tag': 'WED · 7PM',
-  // Charts
-  'charts.eyebrow': 'After School · Top 4',
-  'charts.title': 'Club Charts',
-  'charts.0.t': 'Robotics Club',
-  'charts.0.w': 'Rm 207 · 3:00–4:30',
-  'charts.1.t': 'Drama Auditions',
-  'charts.1.w': 'Aud · 3:15–4:30',
-  'charts.2.t': 'Garden Club',
-  'charts.2.w': 'Greenhouse · 3:00–4:00',
-  'charts.3.t': 'Yearbook Staff',
-  'charts.3.w': 'Comp B · 3:00–4:00',
-  // Stats
-  'stats.attendance.k': 'Attendance',
-  'stats.attendance.v': '96%',
-  'stats.lunch.k': 'Lunch',
-  'stats.lunch.v': 'A',
-  'stats.bus.k': 'Buses',
-  'stats.bus.v': '14↑10',
-  // Alert
-  'alert.ico': '!',
-  'alert.eyebrow': 'Pinned · Schedule Change',
-  'alert.message': 'Picture day moved to Thursday — full uniform, slips to office by Wed.',
-  'alert.when': 'THU · ALL DAY',
-  // Ticker
-  'ticker.tag': 'Otter Radio',
-  'ticker.0': 'Bus 14 running +10 minutes',
-  'ticker.1': 'Ms. Park out today, sub in B-12',
-  'ticker.2': 'Spelling bee sign-ups close Friday',
-  'ticker.3': '8th grade field trip forms due tomorrow',
-  'ticker.4': 'Library returns due this week',
-  'ticker.5': 'Lost blue water bottle → front office',
-};
+export { DEFAULTS };
 
 const pickStatic = <K extends keyof Required<MsPlaylistPortraitConfig>>(
   cfg: MsPlaylistPortraitConfig,

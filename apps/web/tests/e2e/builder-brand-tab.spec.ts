@@ -106,6 +106,9 @@ async function openBrandTab(page: Page) {
 }
 
 const canvas = (page: Page) => page.locator('[data-template-canvas]').first();
+// The template's background is painted on the canvas's own background layer (the same rule
+// Preview and the screen use), not on the canvas element — read it where it is painted.
+const backdrop = (page: Page) => canvas(page).locator('[data-template-backdrop]').first();
 const panel = (page: Page) => page.getByTestId('brand-panel');
 const shot = async (page: Page, name: string, browserName: string) => {
   await page.waitForTimeout(300);
@@ -153,11 +156,11 @@ test.describe('builder — Brand tab', () => {
 
     // BACKGROUND — a gradient tile sets the TEMPLATE background (logo stays selected).
     await page.getByRole('button', { name: 'Background: Brand gradient' }).click();
-    await expect.poll(() => canvas(page).evaluate((el) => getComputedStyle(el).backgroundImage), { timeout: 5_000 }).toContain('linear-gradient');
+    await expect.poll(() => backdrop(page).evaluate((el) => getComputedStyle(el).backgroundImage), { timeout: 5_000 }).toContain('linear-gradient');
     await shot(page, '04-background-gradient', browserName);
     await page.getByRole('button', { name: 'Background: Dark brand' }).click();
-    await expect.poll(() => canvas(page).evaluate((el) => getComputedStyle(el).backgroundImage)).toBe('none');
-    const darkBg = await canvas(page).evaluate((el) => getComputedStyle(el).backgroundColor);
+    await expect.poll(() => backdrop(page).evaluate((el) => getComputedStyle(el).backgroundImage)).toBe('none');
+    const darkBg = await backdrop(page).evaluate((el) => getComputedStyle(el).backgroundColor);
     expect(darkBg).not.toBe('rgb(255, 255, 255)');
 
     // TEXT — a Heading tile adds a centred box in the brand heading font, readable on dark.
@@ -199,10 +202,10 @@ test.describe('builder — Brand tab', () => {
     // BRAND THIS TEMPLATE — background becomes the brand gradient, Undo puts the dark one back.
     await page.getByRole('button', { name: 'Brand this template' }).click();
     await expect(page.getByText(/^Brand applied: /).first()).toBeVisible();
-    await expect.poll(() => canvas(page).evaluate((el) => getComputedStyle(el).backgroundImage)).toContain('linear-gradient');
+    await expect.poll(() => backdrop(page).evaluate((el) => getComputedStyle(el).backgroundImage)).toContain('linear-gradient');
     await shot(page, '07-brand-this-template', browserName);
     await panel(page).getByRole('button', { name: 'Undo' }).click();
-    await expect.poll(() => canvas(page).evaluate((el) => getComputedStyle(el).backgroundImage)).toBe('none');
+    await expect.poll(() => backdrop(page).evaluate((el) => getComputedStyle(el).backgroundImage)).toBe('none');
   });
 
   test('widget template: Brand this template restyles widgets; a selected Clock gets its own background', async ({ page, browserName }) => {
@@ -217,7 +220,7 @@ test.describe('builder — Brand tab', () => {
     await expect(page.locator('[data-zone-id="logo"] img').first()).toHaveAttribute('src', LOGO_URL, { timeout: 10_000 });
     const text = page.locator('[data-zone-id="text"] [data-field="content"]').first();
     await expect.poll(() => text.evaluate((el) => getComputedStyle(el).fontFamily)).toContain('Georgia');
-    await expect.poll(() => canvas(page).evaluate((el) => getComputedStyle(el).backgroundImage)).toContain('linear-gradient');
+    await expect.poll(() => backdrop(page).evaluate((el) => getComputedStyle(el).backgroundImage)).toContain('linear-gradient');
     await shot(page, '08-widgets-branded', browserName);
 
     // Select the clock on the canvas, come back to Brand: "Selected Clock: Background".

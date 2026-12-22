@@ -147,9 +147,11 @@ test.describe('playlists gallery — bulk select and remove', () => {
     await expect(rows).toHaveCount(3, { timeout: 1_200 });
     expect(deletes.length).toBeLessThan(3);
     await expect.poll(() => deletes.length, { timeout: 15_000 }).toBe(3);
-    expect(deletes.map((d) => d.id)).toEqual(['p1', 'p5', 'p3']); // Freese (playing), then Class Schedule, Fall Fundraiser — the gallery's own order
+    // The gallery's own order — newest first since PR #434 (2026-12-11): Freese, then Fall
+    // Fundraiser, then Class Schedule (each fixture row is an hour older than the one before).
+    expect(deletes.map((d) => d.id)).toEqual(['p1', 'p3', 'p5']);
     // Only the published one is sent with the server's in-use confirmation.
-    expect(deletes.map((d) => [d.id, d.confirm])).toEqual([['p1', 'in-use'], ['p5', null], ['p3', null]]);
+    expect(deletes.map((d) => [d.id, d.confirm])).toEqual([['p1', 'in-use'], ['p3', null], ['p5', null]]);
 
     await expect(page.getByTestId('playlists-selection')).toHaveCount(0);
     await expect(rows).toHaveCount(3);

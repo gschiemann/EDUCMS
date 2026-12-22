@@ -25,6 +25,10 @@ const SOURCE_CLAIMS: Array<[string, RegExp]> = [
   ['kitchen sync label', /synced w\/ kitchen/i],
   ['event system sync label', /Event system\s*(<br\s*\/?>)?\s*sync/i],
   ['auto schedule label', />\s*Auto schedule\s*</i],
+  // A live-status pill the operator cannot click to edit or hide (no
+  // data-field on it): nothing feeds it, so it is fixed product copy
+  // claiming a live state. A pill whose text is a data-field is fine.
+  ['uneditable live pill', /class="live"(?![^>]*data-field)[^>]*>\s*[^<\s]/i],
 ];
 
 function boards(dir: string): string[] {

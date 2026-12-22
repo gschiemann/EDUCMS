@@ -1,9 +1,17 @@
 import { create } from 'zustand';
 import type { Zone, HistoryEntry, TemplateScene, BoardMediaField } from './types';
-import { DEFAULT_GRID_SIZE, MIN_ZONE_SIZE, widgetLabel } from './constants';
-import { startPage, zonesAfterPageDelete } from './pages';
+import { zoneMediaChanged } from './zone-media-keys';
+import { DEFAULT_GRID_SIZE, widgetLabel } from './constants';
+import { samePageSet, startPage, zonesAfterPageDelete, zoneVisibleInEditor } from './pages';
+import { placeInFreeSpace } from './free-space';
+import { visualBox } from './rotated-bounds';
+import { minZoneSize } from './resize-math';
 import { resolveDropSize } from './drop-sizes';
 import { naturalMediaSize, type MediaDimensions } from './media-sizing';
+import { nameAfterEdit, nameFollowsLabel, nameForNewZone } from './zone-naming';
+import { withCanonicalCarouselFit } from './carousel-photos';
+import { CAROUSEL_DEFAULT_FIT } from '../widgets/carousel-fit';
+import { savedCopyKey } from './save-request';
 
 const HISTORY_LIMIT = 50;
 
@@ -36,6 +44,9 @@ export function seedDefaultConfig(type: string): Record<string, any> {
       case 'QUOTE':             return { quote: 'Click to edit quote', author: 'Author' };
       // 2026-10-12 (owner) — background music is audio only until the
       // operator asks for a badge or a now-playing card.
+      // A new carousel states the fit it draws (the shared default), so the
+      // bar and Properties agree with the canvas from the first click.
+      case 'IMAGE_CAROUSEL':    return { fitMode: CAROUSEL_DEFAULT_FIT };
       case 'MUSIC_PLAYER':      return { source: 'somafm', somafmStationId: 'groovesalad', defaultVolume: 70, autoResume: true, pauseDuringEmergency: true, display: 'hidden', hideOnScreen: true };
       // Phase D2.9 — Touch palette tiles. Each canonicalizes to
       // widgetType='TOUCH_POINT' (see below) with the variant in
@@ -137,20 +148,6 @@ interface BuilderState {
     bgColor: string;
     bgGradient: string;
     bgImage: string;
-    /** Field-mapping data source. 'NONE' = static/no feed;
-     *  'CTS' = Colorado Time Systems live score & clock feed (Phase 1, sports);
-     *  'POS' = connected point-of-sale live menu / prices (Phase 2, menu boards);
-     *  'CUSTOM' = generic REST/JSON or Google-Sheet-CSV feed (Phase 3, generic
-     *  widgets like TICKER). Persisted as part of the template meta so the
-     *  player knows which live feed to subscribe to. Stored in
-     *  template.defaultConfig.dataSource via the existing meta save path. */
-    dataSource?: 'NONE' | 'CTS' | 'POS' | 'CUSTOM';
-    /** Phase 3 — the external feed URL for dataSource === 'CUSTOM'. The
-     *  widget hook (useCustomData) posts this to the SSRF-gated
-     *  /data-source/fetch proxy; never fetched directly from the browser. */
-    dataUrl?: string;
-    /** Phase 3 — how to parse the custom feed: REST/JSON or Google-Sheet CSV. */
-    dataFormat?: 'json' | 'csv';
   };
   // Sprint 4 — touch-mode settings. Not part of HistoryEntry (toggle-only UX).
   isTouchEnabled: boolean;
@@ -213,7 +210,8 @@ interface BuilderState {
   isDirty: boolean;
   /**
    * Monotonic edit revision: bumped by EVERY change that dirties the template
-   * (the store's `set` wrapper does it). A save captures it at start and marks
+   * (the store's `set` wrapper does it, and so does the wrapped public
+   * `useBuilderStore.setState` — see the bottom of this file). A save captures it at start and marks
    * the template clean only if it is unchanged when the save completes, so an
    * edit made while a save was in flight can never be silently declared saved
    * (Codex T10, 2026-09-13).
@@ -233,6 +231,37 @@ interface BuilderState {
    */
   activeTransaction: boolean;
   /**
+   * 2026-12-12 (owner-reported: clicking a text field destroyed Redo) — a
+   * transaction no longer costs anything until something CHANGES inside it.
+   * `txnOpened` turns true on the first dirtying write of the open
+   * transaction: that write pushes the one opening snapshot and discards
+   * redo. `txnFuture` is the redo chain as it was just before, so a cancelled
+   * gesture — or a burst that ends exactly where it began — gets it back.
+   * Bookkeeping only: never part of a history snapshot.
+   */
+  txnOpened: boolean;
+  txnFuture: HistoryEntry[] | null;
+  /**
+   * 2026-12-13 (owner-reported) — text being typed on the canvas, not yet
+   * committed (the caret is still in it). The zone's config WITH that text;
+   * the autosave draft writes it so a reload offers what was typed. Never
+   * part of a history snapshot and never sent by a save (a save commits the
+   * text first). `textInProgressBase` is how the template stood when the
+   * typing began, so cancelling it (Escape) can give back a clean state.
+   * A Properties field that holds its text until you leave it reports its
+   * typing with no zone and no config: the template is unsaved, but there is
+   * no draftable value (the draft then carries the last written state).
+   */
+  textInProgress: { zoneId: string | null; config: Record<string, unknown> | null } | null;
+  /**
+   * `rev` is the edit revision as the latest keystroke left it. Any other
+   * write that makes the template unsaved moves the revision past it, so
+   * "the typing ended and nothing else was written" is decided by the
+   * revision — whatever that other write touched (the idle return and touch
+   * mode live outside `zones` and `meta`).
+   */
+  textInProgressBase: { wasDirty: boolean; zones: Zone[]; meta: BuilderState['meta']; rev: number } | null;
+  /**
    * Wave C (2026-07-02) — the `updatedAt` the client currently believes
    * the server has for this template. Set on init() from the loaded
    * template, refreshed after every successful save. Two consumers:
@@ -245,6 +274,43 @@ interface BuilderState {
    * Pure metadata — never part of HistoryEntry, never touched by undo.
    */
   serverUpdatedAt: string | null;
+  /**
+   * 2026-12-15 (defect found in review) — the saved copy: the design exactly
+   * as the server holds it (`savedCopyKey`, what a save sends) and the
+   * revision it holds it at. Set when a design opens, when a save answers
+   * (`noteSavedCopy`) and when the document is replaced by a server copy
+   * (`replaceDocument` with `clean`). Undo and Redo compare with it: landing
+   * on it is "nothing unsaved". `null` = not known, and then nothing is ever
+   * declared clean by that comparison (fails toward "unsaved").
+   */
+  savedCopy: { key: string; rev: string | null } | null;
+  /**
+   * Advances each time Undo or Redo lands on the saved copy and the design
+   * becomes clean by it — the shell then drops this session's draft (it holds
+   * work that is no longer on the canvas, and is in the redo stack only).
+   */
+  cleanByHistory: number;
+  /**
+   * 2026-12-13 (owner-reported: a slow background upload overwrote a newer
+   * choice) — intent tokens for upload-then-apply handlers. Monotonic, never
+   * reset, never part of a history snapshot; read only by `upload-intent.ts`.
+   *   - `bgIntent` advances on every explicit background choice (any setMeta
+   *     that names a background field, even with the value already there),
+   *     on any write that changes a background field (undo, redo, paste,
+   *     draft restore), on starting a background upload, and on init().
+   *   - `zoneIntent[id]` advances whenever that zone's picture/video changes
+   *     (the keys in zone-media-keys.ts — by a pick, a removal, undo, redo,
+   *     paste), when the zone appears, disappears or becomes another kind of
+   *     widget, and on starting a replacement upload for it. It does NOT
+   *     advance for anything else about the zone (fit, corner radius,
+   *     rotation, position): those are not a competing choice of picture.
+   *   - `loadEpoch` advances on every init() (opening a design, reloading it).
+   * An upload captures the counter when it starts and applies its result
+   * only if the counter has not moved: the newest explicit choice wins.
+   */
+  bgIntent: number;
+  zoneIntent: Record<string, number>;
+  loadEpoch: number;
 
   // actions
   init(payload: { id: string; isSystem: boolean; zones: Zone[]; meta: BuilderState['meta']; isTouchEnabled?: boolean; idleResetMs?: number; scenes?: TemplateScene[]; updatedAt?: string | null }): void;
@@ -254,6 +320,12 @@ interface BuilderState {
    *  a staleness-conflict "Reload theirs"). Pure metadata write: no
    *  history push, no isDirty change. */
   setServerUpdatedAt(updatedAt: string | null): void;
+  /**
+   * A save answered: the server holds `key` (what it sent) at `rev`. When the
+   * canvas is no longer that design (an Undo landed while the save was out),
+   * the design is unsaved again.
+   */
+  noteSavedCopy(key: string, rev: string | null): void;
   /** Phase D2.8 — add a TOUCH_POINT hotspot. Unlike addZone (which
    *  creates a content-bearing zone), this is a small, transparent
    *  tap target the operator drops on TOP of existing content. Starts
@@ -274,8 +346,44 @@ interface BuilderState {
    *  across every scene). Persists via the same updateZone path so the
    *  next zone-save flush picks it up. */
   assignZonesToScene(zoneIds: string[], sceneId: string | null, commit?: boolean): void;
+  /**
+   * Put zones on a page the builder just made for them (the Home page of a
+   * blank touch board). Not an edit: no history entry, and for a blank board
+   * the dirty flag is left as it was — opening one must not ask "Leave
+   * without saving?", and the first Ctrl+Z must not take the placeholder off
+   * Home. A real widget moved this way makes the design unsaved (the saved
+   * copy has it on every page).
+   */
+  adoptZonesIntoPage(zoneIds: string[], sceneId: string): void;
   /** Clear the dirty flag — only if `rev` (from editRev at save start) is still current. */
   markClean(rev?: number): void;
+  /**
+   * 2026-12-12 (owner-reported: a version restore and a draft recovery each
+   * replaced the whole design with no way back) — swap in a whole document as
+   * ONE undoable step. Whatever is on the canvas now becomes the top of the
+   * undo history, so Ctrl+Z after "Restore" returns exactly what was replaced,
+   * unsaved edits included. Nothing else may replace the document wholesale
+   * (init() is for opening a template: it starts a new history).
+   *
+   * `clean: true` — the new document IS the saved copy (a version restore the
+   * server just wrote); `serverUpdatedAt` records that copy's revision.
+   * Otherwise the document is unsaved work and the template is dirty.
+   *
+   * `scenes` (2026-12-13) — the pages that come WITH the document (a version
+   * restore removes pages the version did not have and makes the ones it did
+   * under new ids). They are adopted in the same step. Pages are saved the
+   * moment they change and Undo cannot bring one back, so when the set of
+   * page ids differs the replacement starts a FRESH undo history instead of
+   * adding a step: no entry is left that could put a widget on a page that
+   * no longer exists, or empty a page the restore just made. Returns whether
+   * the history was kept, so the caller can say so where the operator sees it.
+   * `undoBaseline` — the save baseline Undo puts back with the replaced
+   * document (see HistoryEntry.baseline); omitted, Undo leaves it alone.
+   */
+  replaceDocument(
+    doc: { zones: Zone[]; meta?: Partial<BuilderState['meta']>; isTouchEnabled?: boolean; idleResetMs?: number },
+    opts?: { clean?: boolean; serverUpdatedAt?: string | null; scenes?: TemplateScene[]; undoBaseline?: string | null },
+  ): { undoable: boolean };
   /**
    * `size` (percent-of-canvas w/h) — App Library smart-placement (world-class
    * build, 2026-07-01). Lets a caller (AppConfigForm) override the generic
@@ -315,6 +423,14 @@ interface BuilderState {
    */
   applyLayout(rects: Array<{ x: number; y: number; width: number; height: number }>, defaultWidgetType?: string): void;
   duplicateZone(id: string): string | null;
+  /**
+   * 2026-12-12 (owner-reported) — duplicate every zone in `ids` as ONE edit:
+   * one history entry (one Ctrl+Z restores the originals, one redo brings
+   * every copy back) and the copies become the selection. Ctrl+D used to call
+   * duplicateZone once per selected zone, which took one undo per copy and
+   * left only the last copy selected. Returns the copies' ids in `ids` order.
+   */
+  duplicateZones(ids: string[]): string[];
   removeSelected(): void;
   updateZone(id: string, patch: Partial<Zone>, commit?: boolean): void;
   updateZones(ids: string[], patcher: (z: Zone) => Partial<Zone>, commit?: boolean): void;
@@ -333,12 +449,58 @@ interface BuilderState {
   setPreviewMode(v: boolean): void;
   undo(): void;
   redo(): void;
+  /** Text is being typed on the canvas: the template is unsaved from the
+   *  first keystroke. No history entry; the commit makes the one undo step. */
+  noteTextInProgress(zoneId: string | null, config: Record<string, unknown> | null): void;
+  /** The typing ended. `cancelled` = nothing was committed (Escape, or the
+   *  text ended as it began): an edit that made the template unsaved on its
+   *  own gives the clean state back. */
+  endTextInProgress(cancelled: boolean): void;
   beginTransaction(): void;
   /** A2 — close an open transaction (e.g. field blur). No-op on history;
    *  just clears the `activeTransaction` flag so the NEXT commit=true
    *  call (a new edit session) pushes its own fresh snapshot again. */
   endTransaction(): void;
   cancelTransaction(): void;
+}
+
+/**
+ * A Button's name follows its label until the operator renames it
+ * (zone-naming.ts). Keeps object identity when nothing changes, which the
+ * no-op checks in updateZones rely on.
+ */
+function withFollowedName(before: Zone, after: Zone): Zone {
+  if (after === before) return after;
+  const name = nameAfterEdit(before, after);
+  return name === after.name ? after : { ...after, name };
+}
+
+/**
+ * Stepping (undo or redo) onto `top`: the save baseline it carries, and the
+ * entry that records the step back. See HistoryEntry.baseline.
+ */
+function stepBaseline(top: HistoryEntry, prev: BuilderState): { patch: Partial<BuilderState>; back: HistoryEntry } {
+  const back = snapshot(prev);
+  if (top.baseline === undefined || prev.serverUpdatedAt !== top.after) return { patch: {}, back };
+  return { patch: { serverUpdatedAt: top.baseline }, back: { ...back, baseline: top.after, after: top.baseline } };
+}
+
+/**
+ * 2026-12-15 (defect found in review) — the unsaved flag after an Undo or a
+ * Redo: true exactly when what it landed on differs from the saved copy (what
+ * a save would send, at the revision the server holds it). Landing on the
+ * saved copy is clean: Save is disabled, the page leaves without asking and
+ * the session's draft goes. The revision still advances either way, so a save
+ * in flight never takes the landed state for the one it sent.
+ */
+function historyStepDirt(
+  prev: BuilderState,
+  landed: Pick<BuilderState, 'zones' | 'meta' | 'isTouchEnabled' | 'idleResetMs'> & { serverUpdatedAt?: string | null },
+): Partial<BuilderState> {
+  const rev = landed.serverUpdatedAt !== undefined ? landed.serverUpdatedAt : prev.serverUpdatedAt;
+  const clean = !!prev.savedCopy && !prev.textInProgress && prev.savedCopy.rev === rev && savedCopyKey(landed) === prev.savedCopy.key;
+  if (!clean) return { isDirty: true };
+  return { isDirty: false, editRev: (prev.editRev ?? 0) + 1, cleanByHistory: (prev.cleanByHistory ?? 0) + 1 };
 }
 
 function snapshot(state: Pick<BuilderState, 'zones' | 'meta' | 'isTouchEnabled' | 'idleResetMs'>): HistoryEntry {
@@ -387,37 +549,103 @@ export function layoutReplacementTargets(
 }
 
 /**
- * M0-7 (2026-09-12) — the geometry keys a LOCKED zone refuses.
+ * The geometry a LOCKED zone refuses: its box, and its rotation (which lives
+ * in `defaultConfig._zoneRotation`).
  *
- * "Lock" means the zone cannot be MOVED, RESIZED or DELETED. It does NOT
- * mean the zone is frozen against every edit: the operator can still select
- * it to read its properties, retype its content, apply a brand kit, and —
- * crucially — UNLOCK it. So the filter below is surgical: it strips exactly
- * these four keys out of a bulk patch, and lets everything else (including
- * `locked` itself, which is what an unlock writes) straight through.
+ * "Lock" means the zone cannot be MOVED, RESIZED, ROTATED or DELETED. It does
+ * NOT mean the zone is frozen against every edit: the operator can still
+ * select it to read its properties, retype its content, apply a brand kit,
+ * and — crucially — UNLOCK it. So the guard below is surgical: it puts exactly
+ * this geometry back, and lets everything else (including `locked` itself,
+ * which is what an unlock writes) straight through.
  */
 const LOCKED_ZONE_FROZEN_KEYS = ['x', 'y', 'width', 'height'] as const;
 
+function zoneRotationOf(z: Zone): unknown {
+  const cfg = z.defaultConfig as Record<string, unknown> | null | undefined;
+  return cfg && typeof cfg === 'object' ? cfg._zoneRotation : undefined;
+}
+
+function withLockedGeometry(before: Zone, after: Zone): Zone {
+  let next = after;
+  for (const k of LOCKED_ZONE_FROZEN_KEYS) {
+    if (next[k] !== before[k]) next = { ...next, [k]: before[k] };
+  }
+  const was = zoneRotationOf(before);
+  if (zoneRotationOf(next) !== was) {
+    const cfg: Record<string, unknown> = { ...((next.defaultConfig as Record<string, unknown> | null | undefined) || {}) };
+    if (was === undefined) delete cfg._zoneRotation;
+    else cfg._zoneRotation = was;
+    next = { ...next, defaultConfig: cfg };
+  }
+  return next;
+}
+
+/** Structural equality for plain document data (zones, config, meta). */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  const aArr = Array.isArray(a);
+  if (aArr !== Array.isArray(b)) return false;
+  if (aArr) {
+    const x = a as unknown[];
+    const y = b as unknown[];
+    if (x.length !== y.length) return false;
+    for (let i = 0; i < x.length; i += 1) if (!sameValue(x[i], y[i])) return false;
+    return true;
+  }
+  const x = a as Record<string, unknown>;
+  const y = b as Record<string, unknown>;
+  const keys = Object.keys(x);
+  if (keys.length !== Object.keys(y).length) return false;
+  for (const k of keys) {
+    if (!Object.prototype.hasOwnProperty.call(y, k) || !sameValue(x[k], y[k])) return false;
+  }
+  return true;
+}
+
 /**
- * Apply a bulk patch to ONE zone, honouring its lock.
+ * THE ZONE MUTATION BOUNDARY (2026-12-12, owner-reported: a locked layer
+ * moved through "Align left"; a click in a text field destroyed Redo).
  *
- * Returns the SAME object identity when a locked zone's patch is entirely
- * geometry — not a re-clamped clone. That matters: `clampZone` would happily
- * "fix" a locked zone that sits slightly out of bounds, so re-clamping a zone
- * the operator asked us not to touch would be its own silent mutation.
+ * Every edit to an existing zone — one zone or many, from any surface —
+ * passes through here, once:
+ *   1. a locked zone keeps its geometry, whatever the patch asked for;
+ *   2. an unlocked zone is clamped to the canvas;
+ *   3. a Button's name follows its label (zone-naming.ts);
+ *   4. an edit that changed nothing returns the SAME object, which is how the
+ *      callers know not to spend a history entry, discard redo or mark the
+ *      template unsaved.
+ *
+ * `updateZone` used to skip (1) and (4): only the bulk path honoured the
+ * lock, so every single-zone control (the Position & size fields, the six
+ * aligns, Fill Canvas, Fit Height) moved a locked layer.
  */
-function applyBulkPatch(z: Zone, patch: Partial<Zone>): Zone {
-  if (!z.locked) return clampZone({ ...z, ...patch });
-  const rest: Partial<Zone> = { ...patch };
-  for (const k of LOCKED_ZONE_FROZEN_KEYS) delete rest[k];
-  if (Object.keys(rest).length === 0) return z;
-  return clampZone({ ...z, ...rest });
+function guardZoneEdit(before: Zone, after: Zone): Zone {
+  if (after === before) return before;
+  // A locked zone is not re-clamped either: "fixing" one that sits slightly
+  // out of bounds would be its own silent move.
+  let next = before.locked ? withLockedGeometry(before, after) : clampZone(after);
+  next = withFollowedName(before, next);
+  return sameValue(before, next) ? before : next;
+}
+
+/** Run every changed zone through the boundary. Same array back = no edit. */
+function guardZoneEdits(before: Zone[], after: Zone[]): Zone[] {
+  let changed = false;
+  const zones = after.map((z, i) => {
+    const guarded = guardZoneEdit(before[i], z);
+    if (guarded !== before[i]) changed = true;
+    return guarded;
+  });
+  return changed ? zones : before;
 }
 
 function clampZone(z: Zone): Zone {
   // A small logo or a thin banner must retain its source proportions. The
   // generic 3% minimum on each axis independently stretched their frames.
-  const minimum = ['IMAGE', 'VIDEO', 'LOGO'].includes(z.widgetType) ? 0.1 : MIN_ZONE_SIZE;
+  // One documented floor for every path (resize-math.ts `minZoneSize`).
+  const minimum = minZoneSize(z.widgetType);
   const width = Math.max(minimum, Math.min(100, z.width));
   const height = Math.max(minimum, Math.min(100, z.height));
   const x = Math.max(0, Math.min(100 - width, z.x));
@@ -425,17 +653,94 @@ function clampZone(z: Zone): Zone {
   return { ...z, x, y, width, height };
 }
 
+/**
+ * What every dirtying write gets, wherever it comes from (the store's own
+ * `set` and the public `setState` both run it):
+ *   - `editRev` advances, so a save in flight can never declare it saved;
+ *   - the FIRST dirtying write of an open transaction pushes the
+ *     transaction's one opening snapshot and discards redo. Until then the
+ *     transaction has cost nothing — focusing a field, or starting a drag
+ *     that never moves, leaves undo and redo exactly as they were.
+ * A write that carries its own `past` (an action that pushes its own entry)
+ * is taken as having supplied the opening snapshot. Undo / redo mark
+ * themselves with `txnOpened` and are left alone.
+ */
+function stageDirtyingWrite(prev: BuilderState, next: Partial<BuilderState>): Partial<BuilderState> {
+  if (!next || typeof next !== 'object' || next.isDirty !== true) return next;
+  const out: Partial<BuilderState> = { ...next, editRev: (prev.editRev ?? 0) + 1 };
+  if (prev.activeTransaction && !prev.txnOpened && !('txnOpened' in next)) {
+    out.txnOpened = true;
+    out.txnFuture = prev.future;
+    if (!('past' in next)) out.past = [...prev.past, snapshot(prev)].slice(-HISTORY_LIMIT);
+    out.future = [];
+  }
+  return out;
+}
+
+const BG_KEYS = ['bgColor', 'bgGradient', 'bgImage'] as const;
+
+/**
+ * Advance the upload intent counters for a write (see `bgIntent`). Runs in
+ * the store's own `set` and in the public `setState`, so undo, redo, paste and
+ * draft restore count as later choices exactly like a click does.
+ */
+function stageIntent(prev: BuilderState, next: Partial<BuilderState>): Partial<BuilderState> {
+  if (!next || typeof next !== 'object') return next;
+  let out = next;
+  const nm = next.meta;
+  if (nm && nm !== prev.meta && !('bgIntent' in next) && BG_KEYS.some((k) => (nm[k] ?? '') !== (prev.meta[k] ?? ''))) {
+    out = { ...out, bgIntent: (prev.bgIntent ?? 0) + 1 };
+  }
+  const nz = next.zones;
+  if (nz && nz !== prev.zones) {
+    const before = new Map<string, Zone>();
+    for (const z of prev.zones) before.set(z.id, z);
+    let bumped: Record<string, number> | null = null;
+    const seen = new Set<string>();
+    for (const z of nz) {
+      seen.add(z.id);
+      const was = before.get(z.id);
+      // A later choice of PICTURE for this zone (or the zone is new, or became
+      // another kind of widget). Fit, radius, rotation, position are not.
+      if (!was || was.widgetType !== z.widgetType || zoneMediaChanged(was.defaultConfig, z.defaultConfig)) {
+        bumped ??= { ...(prev.zoneIntent ?? {}) };
+        bumped[z.id] = (bumped[z.id] ?? 0) + 1;
+      }
+    }
+    for (const id of before.keys()) {
+      if (!seen.has(id)) {
+        bumped ??= { ...(prev.zoneIntent ?? {}) };
+        bumped[id] = (bumped[id] ?? 0) + 1;
+      }
+    }
+    if (bumped) out = { ...out, zoneIntent: bumped };
+  }
+  return out;
+}
+
 export const useBuilderStore = create<BuilderState>((rawSet, get) => {
   // Every patch that dirties the template also advances editRev (see the
   // interface). Wrapping `set` here means no mutation site can forget it.
   const set: typeof rawSet = ((partial: Parameters<typeof rawSet>[0], replace?: boolean) => {
     const next = (typeof partial === 'function' ? partial(get()) : partial) as Partial<BuilderState>;
-    if (next && typeof next === 'object' && next.isDirty === true) {
-      (rawSet as (p: Partial<BuilderState>, r?: boolean) => void)({ ...next, editRev: (get().editRev ?? 0) + 1 }, replace);
-    } else {
-      (rawSet as (p: Partial<BuilderState>, r?: boolean) => void)(next, replace);
-    }
+    (rawSet as (p: Partial<BuilderState>, r?: boolean) => void)(stageIntent(get(), stageDirtyingWrite(get(), next)), replace);
   }) as typeof rawSet;
+  /**
+   * Commit an edit to EXISTING zones (`zones` is `prev.zones` mapped, same
+   * order). The one place such an edit becomes state: the boundary above
+   * decides what survives, and an edit that leaves nothing changed is
+   * dropped whole — no history entry, redo intact, not unsaved.
+   */
+  const commitZoneEdits = (prev: BuilderState, zones: Zone[], commit: boolean): boolean => {
+    const guarded = guardZoneEdits(prev.zones, zones);
+    if (guarded === prev.zones) return false;
+    const base: Partial<BuilderState> = { zones: guarded, isDirty: true, future: [] };
+    // A commit inside an open transaction does not push a second snapshot:
+    // the transaction's opening snapshot covers the whole burst.
+    if (commit && !prev.activeTransaction) base.past = [...prev.past, snapshot(prev)].slice(-HISTORY_LIMIT);
+    set(base as BuilderState);
+    return true;
+  };
   return ({
   templateId: '',
   isSystem: false,
@@ -448,7 +753,6 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     bgColor: '',
     bgGradient: '',
     bgImage: '',
-    dataSource: 'NONE' as const,
   },
   isTouchEnabled: false,
   idleResetMs: 60000,
@@ -471,7 +775,16 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
   future: [],
   isDirty: false,
   activeTransaction: false,
+  txnOpened: false,
+  txnFuture: null,
+  textInProgress: null,
+  textInProgressBase: null,
   serverUpdatedAt: null,
+  savedCopy: null,
+  cleanByHistory: 0,
+  bgIntent: 0,
+  zoneIntent: {},
+  loadEpoch: 0,
 
   init: ({ id, isSystem, zones, meta, isTouchEnabled, idleResetMs, scenes, updatedAt }) => {
     // Pick the default scene (or first by sort order) so the canvas
@@ -481,10 +794,19 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     // canvas if the include() ever changes server-side.
     const sceneList = scenes ?? [];
     const defaultScene = sceneList.find((s) => s.isDefault) || sceneList[0] || null;
+    // A carousel's fit is read through the one shared reader as the design
+    // opens, so Properties (which shows `fitMode`) reports what is drawn.
+    const openedZones = zones.map(z => withCanonicalCarouselFit({ ...z }));
     set({
       templateId: id,
       isSystem,
-      zones: zones.map(z => ({ ...z })),
+      zones: openedZones,
+      // What was opened is the saved copy, as the canvas holds it (a canonical
+      // carousel fit is not an edit: the design opens clean, as before).
+      savedCopy: {
+        key: savedCopyKey({ zones: openedZones, meta, isTouchEnabled: isTouchEnabled ?? false, idleResetMs: idleResetMs ?? 60000 }),
+        rev: updatedAt ?? null,
+      },
       meta,
       isTouchEnabled: isTouchEnabled ?? false,
       touchOnAtOpen: isTouchEnabled ?? false,
@@ -498,8 +820,45 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
       future: [],
       isDirty: false,
       activeTransaction: false,
+      txnOpened: false,
+      txnFuture: null,
+      textInProgress: null,
+      textInProgressBase: null,
       serverUpdatedAt: updatedAt ?? null,
+      // A pending upload from before this load never applies to it.
+      bgIntent: get().bgIntent + 1,
+      loadEpoch: get().loadEpoch + 1,
     });
+  },
+
+  noteTextInProgress: (zoneId, config) => {
+    const prev = get();
+    // Written with the raw setter: typing is not a history event (the commit
+    // is), so no snapshot, no redo discard, no transaction bookkeeping. The
+    // revision still advances so a save in flight cannot mark this clean.
+    const rev = (prev.editRev ?? 0) + 1;
+    const base = prev.textInProgressBase ?? { wasDirty: prev.isDirty, zones: prev.zones, meta: prev.meta, rev };
+    (rawSet as (p: Partial<BuilderState>) => void)({
+      // A field with no draftable value never replaces canvas text's.
+      textInProgress: zoneId && config ? { zoneId, config } : (prev.textInProgress ?? { zoneId: null, config: null }),
+      // A write that landed between two keystrokes stays counted: the base
+      // follows the revision only while typing is the only thing moving it.
+      textInProgressBase: prev.textInProgressBase && prev.editRev !== prev.textInProgressBase.rev ? base : { ...base, rev },
+      isDirty: true,
+      editRev: rev,
+    });
+  },
+
+  endTextInProgress: (cancelled) => {
+    const prev = get();
+    if (!prev.textInProgress && !prev.textInProgressBase) return;
+    const base = prev.textInProgressBase;
+    const patch: Partial<BuilderState> = { textInProgress: null, textInProgressBase: null };
+    // Clean again only when the typing alone made it unsaved and nothing else
+    // was written meanwhile — to the zones, the canvas settings or anything
+    // else that a save carries (the revision moves on every such write).
+    if (cancelled && base && !base.wasDirty && prev.editRev === base.rev && prev.zones === base.zones && prev.meta === base.meta) patch.isDirty = false;
+    (rawSet as (p: Partial<BuilderState>) => void)(patch);
   },
 
   // C4 (Wave C, 2026-07-02) — "undo silently skips whole classes of
@@ -601,6 +960,7 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     const looksAuto =
       zone.widgetType === 'EMPTY' ||
       !zone.name ||
+      nameFollowsLabel(zone) ||
       new RegExp(`^${autoName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\d+$`).test(zone.name);
     const index = prev.zones.findIndex((z) => z.id === id) + 1;
     // 2026-12-02 — a button is not a full-screen thing. Filling the seeded
@@ -616,13 +976,15 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
       ? (resolveDropSize(widgetType, variantId) ?? { w: 15, h: sw > 0 && sh > sw ? Math.round((15 * sw / sh) * 10) / 10 : 15 })
       : null;
     const box = natural ? { x: (100 - natural.w) / 2, y: 12, width: natural.w, height: natural.h } : {};
-    const zones = prev.zones.map((z) =>
+    // Through the boundary: filling or replacing a LOCKED zone swaps its
+    // widget where it stands — it is not moved, resized or un-rotated.
+    const zones = guardZoneEdits(prev.zones, prev.zones.map((z) =>
       z.id === id
-        ? clampZone({
+        ? ({
             ...z,
             ...box,
             widgetType: canonical,
-            name: looksAuto ? `${widgetLabel(canonical)} ${index}` : z.name,
+            name: looksAuto ? nameForNewZone(canonical, { ...seedDefaultConfig(widgetType), ...(variantConfig || {}) }, index) : z.name,
             // The SAME seeds addZone uses, then the variant's own config, then
             // the variant id last so it can never be shadowed.
             defaultConfig: {
@@ -632,7 +994,7 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
             },
           })
         : z,
-    );
+    ));
     set({
       zones,
       past: [...prev.past, snapshot(prev)].slice(-HISTORY_LIMIT),
@@ -700,15 +1062,93 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     const prev = get();
     if (zoneIds.length === 0) return;
     const ids = new Set(zoneIds);
-    const zones = prev.zones.map((z) => (ids.has(z.id) ? { ...z, sceneId: sceneId ?? null } : z));
-    const base: Partial<BuilderState> = { zones, isDirty: true, future: [] };
-    if (commit) base.past = [...prev.past, snapshot(prev)].slice(-HISTORY_LIMIT);
-    set(base as BuilderState);
+    commitZoneEdits(prev, prev.zones.map((z) => (ids.has(z.id) ? { ...z, sceneId: sceneId ?? null } : z)), commit);
+  },
+
+  adoptZonesIntoPage: (zoneIds, sceneId) => {
+    if (zoneIds.length === 0) return;
+    const ids = new Set(zoneIds);
+    const prev = get();
+    const zones = prev.zones.map((z) => (ids.has(z.id) ? { ...z, sceneId } : z));
+    // Also re-home the same zones in the undo history, so undoing a later
+    // edit never drops them back off the page (pages cannot be undone).
+    const rehome = (e: HistoryEntry): HistoryEntry => ({ ...e, zones: e.zones.map((z) => (ids.has(z.id) ? { ...z, sceneId } : z)) });
+    // 2026-12-14 (found in review) — a blank board's placeholder is nothing
+    // to save, and the board stays "saved". A REAL widget that moves onto the
+    // page is different: the saved copy still has it on every page, so the
+    // design is unsaved, and a save already on its way must not call it saved
+    // (the edit revision advances with the flag). This matters since a save
+    // with nothing unsaved sends nothing: touch switched on, Save pressed
+    // while Home was still being made, and the widgets' page was never sent.
+    // `txnOpened` is passed as it is, so a gesture open at that moment keeps
+    // its own undo step (stageDirtyingWrite leaves it alone).
+    const real = prev.zones.some((z) => ids.has(z.id) && z.widgetType !== 'EMPTY' && z.sceneId !== sceneId);
+    set({ zones, past: prev.past.map(rehome), future: prev.future.map(rehome), ...(real ? { isDirty: true, txnOpened: prev.txnOpened } : {}) });
   },
 
   markClean: (rev) => {
     if (rev !== undefined && get().editRev !== rev) return; // edits landed after that save started
     set({ isDirty: false });
+  },
+
+  replaceDocument: (doc, opts = {}) => {
+    const prev = get();
+    const scenes = opts.scenes ?? prev.scenes;
+    const undoable = !opts.scenes || samePageSet(prev.scenes, scenes);
+    // Last line of defence only: a caller applying a stored document fits it
+    // to the pages first and tells the operator (pages.ts fitZonesToPages),
+    // and a restore brings its own pages. A page id that still slipped
+    // through must not be saved (the Save would be refused for it).
+    const pages = new Set(scenes.map((s) => s.id));
+    const zones = doc.zones.map((z) => ({
+      ...z,
+      sceneId: z.sceneId && pages.has(z.sceneId) ? z.sceneId : null,
+    }));
+    const clean = opts.clean === true;
+    const view = prev.activeSceneId;
+    const after = opts.serverUpdatedAt !== undefined ? opts.serverUpdatedAt : prev.serverUpdatedAt;
+    const replaced: HistoryEntry = opts.undoBaseline !== undefined
+      ? { ...snapshot(prev), baseline: opts.undoBaseline, after }
+      : snapshot(prev);
+    set({
+      zones,
+      ...(opts.scenes
+        ? { scenes, activeSceneId: view === null || scenes.some((s) => s.id === view) ? view : (startPage(scenes)?.id ?? null) }
+        : {}),
+      meta: { ...prev.meta, ...(doc.meta ?? {}) },
+      isTouchEnabled: doc.isTouchEnabled ?? prev.isTouchEnabled,
+      idleResetMs: doc.idleResetMs ?? prev.idleResetMs,
+      past: undoable ? [...prev.past, replaced].slice(-HISTORY_LIMIT) : [],
+      future: [],
+      selectedIds: [],
+      activeFieldName: null,
+      activeMediaField: null,
+      // Replacing the document ends any open edit burst; this write carries
+      // its own undo entry, so the burst's bookkeeping is closed with it.
+      activeTransaction: false,
+      txnOpened: false,
+      txnFuture: null,
+      isDirty: !clean,
+      // Always a new revision, clean or not: a save that was in flight when
+      // the document was replaced must not mark THIS document saved.
+      ...(clean ? { editRev: (prev.editRev ?? 0) + 1 } : {}),
+      ...(opts.serverUpdatedAt !== undefined ? { serverUpdatedAt: opts.serverUpdatedAt } : {}),
+      // A clean replacement IS the server's copy (a restore, Reload theirs).
+      ...(clean
+        ? {
+          savedCopy: {
+            key: savedCopyKey({
+              zones,
+              meta: { ...prev.meta, ...(doc.meta ?? {}) },
+              isTouchEnabled: doc.isTouchEnabled ?? prev.isTouchEnabled,
+              idleResetMs: doc.idleResetMs ?? prev.idleResetMs,
+            }),
+            rev: after,
+          },
+        }
+        : {}),
+    } as Partial<BuilderState> as BuilderState);
+    return { undoable };
   },
 
   addMediaZone: (kind, url, dimensions, dropAt) => {
@@ -854,10 +1294,30 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
       x = Math.max(0, Math.min(100 - finalW, dropAt.x - finalW / 2));
       y = Math.max(0, Math.min(100 - finalH, dropAt.y - finalH / 2));
     }
+    // 2026-12-11 — no drop point (a palette click): the widget goes into the
+    // largest free rectangle on the page being edited that fits it, so it
+    // does not land on top of one already there. The row-by-row placement
+    // above is kept for a page with no room left. The placeholder (EMPTY) is
+    // not an obstacle: it is a slot meant to be covered.
+    if (!dropAt) {
+      const onPage = activeSceneId
+        ? zones.filter((z) => !z.sceneId || z.sceneId === activeSceneId)
+        : zones;
+      // 2026-12-12 — a rotated zone is an obstacle with its ROTATED bounds
+      // (what is on the glass), so a new widget never lands on its corners.
+      const spot = placeInFreeSpace(
+        onPage.filter((z) => z.widgetType !== 'EMPTY').map((z) => visualBox(z, { width: sw, height: sh })),
+        finalW,
+        finalH,
+      );
+      if (spot) { x = spot.x; y = spot.y; }
+    }
 
     const next: Zone = clampZone({
       id,
-      name: `${widgetLabel(widgetType)} ${zones.length + 1}`,
+      // A Button is named after its label ("Lunch menu"), every other widget
+      // "<Type> <n>" as before — see zone-naming.ts.
+      name: nameForNewZone(canonical, seedDefaultConfig(widgetType), zones.length + 1),
       widgetType: canonical,
       x,
       y,
@@ -931,35 +1391,44 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
   },
 
   duplicateZone: (id) => {
+    const ids = get().duplicateZones([id]);
+    return ids[0] ?? null;
+  },
+
+  duplicateZones: (ids) => {
     const prev = get();
-    const original = prev.zones.find(z => z.id === id);
-    if (!original) return null;
-    const newId = crypto.randomUUID();
+    const originals = ids
+      .map((id) => prev.zones.find((z) => z.id === id))
+      .filter((z): z is Zone => !!z);
+    if (originals.length === 0) return [];
     // A4 — respect an open transaction: alt-drag-duplicate wraps N
     // duplicateZone calls (one per selected zone) in a single
     // beginTransaction so the whole gesture is ONE undo step. Outside a
     // transaction (Cmd-D, bottom-bar button, context menu) each call
     // pushes its own snapshot exactly as before.
-    const past = prev.activeTransaction
-      ? prev.past
-      : [...prev.past, snapshot(prev)].slice(-HISTORY_LIMIT);
-    const dup: Zone = clampZone({
+    // Inside a transaction (Alt-drag duplicate) the transaction's opening
+    // snapshot is the undo step; outside one this pushes its own.
+    const history: Partial<BuilderState> = prev.activeTransaction
+      ? {}
+      : { past: [...prev.past, snapshot(prev)].slice(-HISTORY_LIMIT) };
+    const copies: Zone[] = originals.map((original, i) => clampZone({
       ...original,
-      id: newId,
+      id: crypto.randomUUID(),
       name: `${original.name} copy`,
       x: original.x + 2,
       y: original.y + 2,
       zIndex: original.zIndex + 1,
-      sortOrder: get().zones.length,
+      sortOrder: prev.zones.length + i,
       // M0-7 (2026-09-12) — the COPY always lands unlocked, even when its
       // source was locked. `...original` used to carry the flag through, which
       // was harmless while the lock enforced nothing; now it would hand the
       // operator a brand-new zone at +2/+2 that refuses to move. Matches what
       // pasteClipboard already does for ⌘V, so ⌘D and ⌘V agree.
       locked: false,
-    });
-    set({ zones: [...get().zones, dup], past, future: [], selectedIds: [newId], isDirty: true });
-    return newId;
+    }));
+    const newIds = copies.map((c) => c.id);
+    set({ zones: [...prev.zones, ...copies], ...history, future: [], selectedIds: newIds, isDirty: true });
+    return newIds;
   },
 
   // M0-7 (2026-09-12) — a LOCKED zone is not deletable.
@@ -971,10 +1440,13 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
   // goes with everything else", and a per-call-site fix leaves the next
   // delete path someone adds unprotected.
   removeSelected: () => {
-    const { selectedIds, zones } = get();
+    const { selectedIds, zones, activeSceneId } = get();
     if (selectedIds.length === 0) return;
     const selected = new Set(selectedIds);
-    const doomed = new Set(zones.filter(z => selected.has(z.id) && !z.locked).map(z => z.id));
+    // 2026-12-12 (owner-reported) — never delete what the operator cannot
+    // see: a selected zone on another page (the Layers panel used to list,
+    // and select, every page's widgets) survives. Same filter as the canvas.
+    const doomed = new Set(zones.filter(z => selected.has(z.id) && !z.locked && zoneVisibleInEditor(z, activeSceneId)).map(z => z.id));
     const filtered = zones.filter(z => !doomed.has(z.id));
     // Nothing actually removed (empty selection of survivors, or every
     // selected zone is locked) — no history entry, no isDirty, no selection
@@ -993,49 +1465,34 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     });
   },
 
+  // Both go through commitZoneEdits — the zone mutation boundary. Every
+  // geometry path in the editor ends in one of these two calls: the
+  // Position & size fields, the single- and multi-select aligns, Distribute,
+  // Fill Canvas / Fit Height, canvas drag / resize / rotate, arrow-key nudge,
+  // the rotation inputs, Fit frame, Review auto-fixes and chat-to-edit. A
+  // locked zone keeps its geometry on all of them; CONTENT edits (retyping,
+  // brand-apply, paste-style, POS / custom-data auto-map) still land, because
+  // a lock is not a reason to leave one widget off-brand.
   updateZone: (id, patch, commit = false) => {
     const prev = get();
-    const zones = prev.zones.map(z => z.id === id ? clampZone({ ...z, ...patch }) : z);
-    const base: Partial<BuilderState> = { zones, isDirty: true, future: [] };
-    // A2 — a commit=true call inside an already-open transaction (e.g. a
-    // continuous typing burst — the field called beginTransaction() once
-    // on focus) does NOT push a second snapshot; the transaction's
-    // opening snapshot already covers the whole session. Only a
-    // commit=true call OUTSIDE any open transaction pushes its own
-    // one-off snapshot (unchanged behavior for every existing caller
-    // that doesn't wrap itself in begin/endTransaction).
-    if (commit && !prev.activeTransaction) base.past = [...prev.past, snapshot(prev)].slice(-HISTORY_LIMIT);
-    set(base as BuilderState);
+    commitZoneEdits(prev, prev.zones.map(z => (z.id === id ? { ...z, ...patch } : z)), commit);
   },
 
-  // M0-7 (2026-09-12) — a LOCKED zone is not movable or resizable.
-  //
-  // Every BULK geometry gesture routes through here: multi-selection drag
-  // and group resize (BuilderCanvas), arrow-key nudge (BuilderShell), the
-  // multi-select Align row and Distribute H/V (PropertiesPanel). Each one
-  // hands us a patch of x/y/width/height, and applyBulkPatch drops exactly
-  // those keys for a locked zone while letting CONTENT bulk ops through
-  // untouched — brand-apply, paste-style, chat-to-edit and the POS /
-  // custom-data auto-map all patch `defaultConfig`, and a lock is not a
-  // reason to leave one widget off-brand.
   updateZones: (ids, patcher, commit = false) => {
     const prev = get();
     const idSet = new Set(ids);
-    const zones = prev.zones.map(z => idSet.has(z.id) ? applyBulkPatch(z, patcher(z)) : z);
-    // M0-7 — a bulk edit that changed NOTHING (every targeted zone was
-    // locked and the patch was pure geometry) must not dirty the template,
-    // burn a history slot, or clear the redo stack. applyBulkPatch returns
-    // the same object identity in exactly that case; every real edit goes
-    // through clampZone and therefore yields a fresh object, so this can
-    // only ever short-circuit a true no-op.
-    if (zones.every((z, i) => z === prev.zones[i])) return;
-    const base: Partial<BuilderState> = { zones, isDirty: true, future: [] };
-    if (commit && !prev.activeTransaction) base.past = [...prev.past, snapshot(prev)].slice(-HISTORY_LIMIT);
-    set(base as BuilderState);
+    commitZoneEdits(prev, prev.zones.map(z => (idSet.has(z.id) ? { ...z, ...patcher(z) } : z)), commit);
   },
 
   setMeta: (patch) => {
     const prev = get();
+    // A write of the values already there is not an edit — but naming a
+    // background field is still an explicit background CHOICE: a pending
+    // upload must not overwrite it (see `bgIntent`).
+    if ((Object.keys(patch) as Array<keyof BuilderState['meta']>).every((k) => sameValue(prev.meta[k], patch[k]))) {
+      if (BG_KEYS.some((k) => k in patch)) set({ bgIntent: prev.bgIntent + 1 });
+      return;
+    }
     const meta = { ...prev.meta, ...patch };
     const base: Partial<BuilderState> = { meta, isDirty: true, future: [] };
     // A2 — same coalescing as updateZone/updateZones. setMeta previously
@@ -1098,14 +1555,29 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     // zIndex ascending, array order as the stable tie-breaker.
     const order = prev.zones.map((z, i) => ({ z, i })).sort((a, b) => (a.z.zIndex - b.z.zIndex) || (a.i - b.i));
     const pos = order.findIndex(o => o.z.id === id);
-    let target = pos;
-    if (dir === 'up') target = Math.min(order.length - 1, pos + 1);
-    else if (dir === 'down') target = Math.max(0, pos - 1);
-    else if (dir === 'top') target = order.length - 1;
-    else if (dir === 'bottom') target = 0;
-    if (target === pos) return; // already there: no history entry, nothing dirtied
+    // 2026-12-12 (owner-reported) — the stack is ONE list for every page, so
+    // stepping to the adjacent entry could swap with a widget on another page:
+    // the step was spent and nothing on the glass changed. A step now moves
+    // past the next layer the operator can SEE (this page + the shared layer,
+    // the canvas's filter); other pages' widgets keep their relative order.
+    // A zone that is not on the canvas (an API call, never the UI) is ordered
+    // among its own page's peers.
+    const active = prev.activeSceneId;
+    const self = prev.zones[idx];
+    const viewOf = zoneVisibleInEditor(self, active) ? active : (self.sceneId ?? null);
+    const peers = order.map((o, r) => (zoneVisibleInEditor(o.z, viewOf) ? r : -1)).filter(r => r >= 0);
+    const k = peers.indexOf(pos);
+    let anchor = -1;          // stack position of the visible layer to step past
+    let after = true;         // land just above (true) or just below (false) it
+    if (dir === 'up' && k < peers.length - 1) anchor = peers[k + 1];
+    else if (dir === 'down' && k > 0) { anchor = peers[k - 1]; after = false; }
+    else if (dir === 'top' && k < peers.length - 1) anchor = peers[peers.length - 1];
+    else if (dir === 'bottom' && k > 0) { anchor = peers[0]; after = false; }
+    if (anchor === -1) return; // already there: no history entry, nothing dirtied
+    const anchorId = order[anchor].z.id;
     const [moved] = order.splice(pos, 1);
-    order.splice(target, 0, moved);
+    const at = order.findIndex(o => o.z.id === anchorId);
+    order.splice(after ? at + 1 : at, 0, moved);
     const rank = new Map(order.map((o, r) => [o.z.id, r]));
     const past = [...prev.past, snapshot(prev)].slice(-HISTORY_LIMIT);
     const zones = prev.zones.map(z => (z.zIndex === rank.get(z.id) ? z : { ...z, zIndex: rank.get(z.id) as number }));
@@ -1114,6 +1586,10 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
 
   flipCanvas: () => {
     const prev = get();
+    // Owner-reported bug (2026-12-13): on a square canvas the swap changes
+    // nothing, yet it pushed an undo entry and marked the design changed. A
+    // true no-op now — the toolbar also disables the control for a square.
+    if (prev.meta.screenWidth === prev.meta.screenHeight) return;
     const past = [...prev.past, snapshot(prev)].slice(-HISTORY_LIMIT);
     set({
       meta: { ...prev.meta, screenWidth: prev.meta.screenHeight, screenHeight: prev.meta.screenWidth },
@@ -1134,7 +1610,9 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     const prev = get();
     const top = prev.past[prev.past.length - 1];
     if (!top) return;
-    set({
+    const step = stepBaseline(top, prev);
+    const landed = {
+      ...step.patch,
       zones: top.zones.map(z => ({ ...z })),
       meta: { ...top.meta },
       // C4 — restore the touch scalars from the snapshot. `??` falls
@@ -1143,9 +1621,13 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
       // these two keys rather than silently resetting them.
       isTouchEnabled: top.isTouchEnabled ?? prev.isTouchEnabled,
       idleResetMs: top.idleResetMs ?? prev.idleResetMs,
+    };
+    set({
+      ...landed,
       past: prev.past.slice(0, -1),
-      future: [snapshot(prev), ...prev.future].slice(0, HISTORY_LIMIT),
-      isDirty: true,
+      future: [step.back, ...prev.future].slice(0, HISTORY_LIMIT),
+      ...historyStepDirt(prev, landed),
+      txnOpened: prev.txnOpened, // history navigation is not a transaction's first edit
     });
   },
 
@@ -1153,52 +1635,101 @@ export const useBuilderStore = create<BuilderState>((rawSet, get) => {
     const prev = get();
     const top = prev.future[0];
     if (!top) return;
-    set({
+    const step = stepBaseline(top, prev);
+    const landed = {
+      ...step.patch,
       zones: top.zones.map(z => ({ ...z })),
       meta: { ...top.meta },
       isTouchEnabled: top.isTouchEnabled ?? prev.isTouchEnabled,
       idleResetMs: top.idleResetMs ?? prev.idleResetMs,
-      past: [...prev.past, snapshot(prev)].slice(-HISTORY_LIMIT),
+    };
+    set({
+      ...landed,
+      past: [...prev.past, step.back].slice(-HISTORY_LIMIT),
       future: prev.future.slice(1),
-      isDirty: true,
+      ...historyStepDirt(prev, landed),
+      txnOpened: prev.txnOpened,
     });
   },
 
   beginTransaction: () => {
     const prev = get();
-    // A2 — guard against a nested/re-entrant beginTransaction (e.g. a
-    // field re-focusing while `activeTransaction` is already true) from
-    // pushing a SECOND opening snapshot. The first begin already opened
-    // the session; a redundant call is a no-op history-wise.
+    // A2 — a nested / re-entrant beginTransaction (a field re-focusing while
+    // one is already open) is a no-op.
     if (prev.activeTransaction) return;
-    set({
-      past: [...prev.past, snapshot(prev)].slice(-HISTORY_LIMIT),
-      future: [],
-      activeTransaction: true,
-    });
+    // 2026-12-12 (owner-reported) — opening a transaction is NOT an edit.
+    // This used to push the snapshot and clear redo right here, so merely
+    // clicking into a text field (focus → beginTransaction) threw away the
+    // whole redo chain. The snapshot is now pushed, and redo discarded, by
+    // the first write that actually changes something (stageDirtyingWrite).
+    set({ activeTransaction: true, txnOpened: false, txnFuture: null });
   },
 
   endTransaction: () => {
-    set({ activeTransaction: false });
+    const prev = get();
+    if (!prev.activeTransaction && !prev.txnOpened) return;
+    const closed = { activeTransaction: false, txnOpened: false, txnFuture: null };
+    const top = prev.past[prev.past.length - 1];
+    // A burst that ends exactly where it began (typed a character and
+    // deleted it, dragged a zone back to its start) is not an undo step and
+    // must not cost the redo chain. `isDirty` is deliberately left alone: a
+    // save may have gone out mid-burst with the intermediate state.
+    if (prev.txnOpened && top && sameValue(top, snapshot(prev))) {
+      set({ ...closed, past: prev.past.slice(0, -1), future: prev.txnFuture ?? prev.future });
+      return;
+    }
+    set(closed);
   },
 
   cancelTransaction: () => {
     const prev = get();
+    const closed = { activeTransaction: false, txnOpened: false, txnFuture: null };
     const top = prev.past[prev.past.length - 1];
-    if (!top) {
-      set({ activeTransaction: false });
+    // Nothing changed inside it (or none is open): there is no snapshot of
+    // ours on the stack, so there is nothing to roll back.
+    if (!prev.txnOpened || !top) {
+      if (prev.activeTransaction || prev.txnOpened) set(closed);
       return;
     }
     set({
+      ...closed,
       zones: top.zones.map(z => ({ ...z })),
       meta: { ...top.meta },
       isTouchEnabled: top.isTouchEnabled ?? prev.isTouchEnabled,
       idleResetMs: top.idleResetMs ?? prev.idleResetMs,
       past: prev.past.slice(0, -1),
-      activeTransaction: false,
+      // A cancelled edit never happened: redo is what it was before it.
+      future: prev.txnFuture ?? prev.future,
     });
   },
 
   setServerUpdatedAt: (updatedAt) => set({ serverUpdatedAt: updatedAt }),
+
+  noteSavedCopy: (key, rev) => {
+    const prev = get();
+    const differs = !!prev.textInProgress || savedCopyKey(prev) !== key;
+    set({ savedCopy: { key, rev }, ...(differs && !prev.isDirty ? { isDirty: true } : {}) });
+  },
 });
 });
+
+// 2026-12-12 (owner-reported: "my edits disappeared after it said Saved") —
+// the `set` wrapper above only covers mutations made INSIDE the store. Paste
+// and draft-restore in BuilderShell wrote with `useBuilderStore.setState`,
+// which skipped the editRev bump, so a paste that landed while a save was in
+// flight looked like "nothing changed during the save": the save marked the
+// template clean, cleared the local draft and showed "Saved" for a state that
+// did not contain the paste. Wrapping the public setState the same way means
+// no caller, inside or outside the store, can dirty the template without
+// advancing editRev. (The store's own `set` calls the raw setter, so nothing
+// is bumped twice.)
+{
+  const rawPublicSetState = useBuilderStore.setState;
+  useBuilderStore.setState = ((partial: Parameters<typeof rawPublicSetState>[0], replace?: boolean) => {
+    const next = (typeof partial === 'function' ? partial(useBuilderStore.getState()) : partial) as Partial<BuilderState>;
+    // Same staging as the store's own `set`: an outside write that dirties the
+    // template inside an open transaction (paste) opens it too.
+    const cur = useBuilderStore.getState();
+    (rawPublicSetState as (p: Partial<BuilderState>, r?: boolean) => void)(stageIntent(cur, stageDirtyingWrite(cur, next)), replace);
+  }) as typeof rawPublicSetState;
+}

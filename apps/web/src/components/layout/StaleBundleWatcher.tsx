@@ -43,6 +43,7 @@ import { useAppStore } from '@/lib/store';
 import { hasUnsavedWork } from '@/lib/unsaved-work';
 import { useUploadActivityVisible } from '@/components/assets/UploadActivity';
 import { freshReload } from './fresh-reload';
+import { DEPLOYED_BUILD_EVENT } from '@/hooks/use-deployed-bundle';
 import {
   CHECK_INTERVAL_MS,
   FIRST_CHECK_DELAY_MS,
@@ -169,6 +170,11 @@ export function StaleBundleWatcher() {
         if (res.ok) {
           const data: BuildInfo = await res.json();
           const serverSha = typeof data?.sha === 'string' ? data.sha : null;
+          // Tell `useDeployedBundle` what this check saw, so a Screens tab
+          // re-reads the build after a deploy without a timer of its own.
+          if (!cancelled && serverSha) {
+            try { window.dispatchEvent(new CustomEvent(DEPLOYED_BUILD_EVENT, { detail: { sha: serverSha } })); } catch { /* best effort */ }
+          }
           if (!cancelled && serverSha) {
             if (serverSha === mySha) {
               setPending(null);

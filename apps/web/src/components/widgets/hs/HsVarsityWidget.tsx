@@ -33,6 +33,7 @@ import { useHsLiveWeather, describeWmo } from './useHsLiveWeather';
 import { useAutoFitText } from './useAutoFitText';
 import { useTextStyleOverrides } from './useTextStyleOverrides';
 import { sceneCss } from '../scene-css';
+import { DEFAULTS } from './HsVarsityWidget.defaults';
 
 export interface HsVarsityConfig {
   schoolInitials?: string;
@@ -110,58 +111,7 @@ export interface HsVarsityConfig {
   }>;
 }
 
-export const DEFAULTS: Required<HsVarsityConfig> = {
-  schoolInitials: 'WHS',
-  schoolEst: 'EST. 1956',
-  schoolName: 'WESTRIDGE WILDCATS',
-  department: 'ATHLETIC DEPARTMENT',
-  greetingEyebrow: 'GOOD MORNING, WILDCATS',
-  greetingHeadline: 'GAME DAY.',
-  greetingSubtitle: 'Pack the gym tonight. Wear red. Be loud.',
-  scoreboardTag: 'GAME OF THE WEEK',
-  scoreboardSport: 'BASKETBALL · VARSITY',
-  homeTeam: 'WILDCATS',
-  homeAbbr: 'WHS',
-  awayTeam: 'TIGERS',
-  awayAbbr: 'CEN',
-  scoreboardTime: 'TONIGHT · 7:00 PM',
-  scoreboardWhere: 'HOME · GYM A',
-  clockTime: '7:53',
-  clockCaption: 'Tuesday · 1st period @ 8:05',
-  weatherTemp: '46°',
-  weatherCondition: 'Clear skies · hi 62°',
-  weatherLocation: '',
-  weatherUnits: 'imperial',
-  clockTimezone: '',
-  recordValue: '14–2',
-  recordCaption: 'League leaders · 8-game streak',
-  attendanceValue: '1,217',
-  attendanceCaption: 'Enrolled · 98.2% present',
-  teacherLabel: 'COACH / TEACHER OF THE WEEK',
-  teacherName: 'COACH RIVERA',
-  teacherGrade: 'HEAD COACH · VARSITY BB · AP U.S. HISTORY',
-  teacherQuote: '"We don\'t chase perfect. We chase ready. Be ready today."',
-  teacherNumber: 14,
-  announcementTag: '★ HEADS UP',
-  announcementHeadline: 'PEP RALLY — 7TH PERIOD · GYM A',
-  announcementBody: 'Seniors front row. Marching band enters from the south doors. Return to 8th period when the bell rings.',
-  announcementDate: 'TODAY · 2:15 PM — 3:00 PM',
-  countdownValue: '03',
-  countdownLabel: 'DAYS TO HOMECOMING',
-  countdownSub: 'TICKETS AT THE STUDENT STORE',
-  event1Mark: 'MON',
-  event1When: '7:00 PM · FIELD',
-  event1Name: 'Boys Soccer vs. Central',
-  event2Mark: 'WED',
-  event2When: '3:30 PM · TRACK',
-  event2Name: 'Meet — 4 Schools Invite',
-  event3Mark: 'FRI',
-  event3When: '6:00 PM · GYM A',
-  event3Name: 'Senior Night — Volleyball',
-  tickerTag: 'PA SYSTEM',
-  tickerMessage: 'SENIORS — CAP & GOWN PICKUP THIS WEEK IN THE COUNSELING OFFICE  ●  BUS 14 RUNNING 10 MIN LATE  ●  MATHLETES PRACTICE MOVED TO ROOM 102  ●  SPRING SPORTS PHOTOS TOMORROW — WEAR YOUR JERSEY  ●  ',
-  __styles: {},
-};
+export { DEFAULTS };
 
 export function HsVarsityWidget({ config, live }: { config?: HsVarsityConfig; live?: boolean }) {
   const c = { ...DEFAULTS, ...(config || {}) } as Required<HsVarsityConfig>;

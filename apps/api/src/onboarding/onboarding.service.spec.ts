@@ -8,7 +8,21 @@ import { SampleDataService } from '../sample-data/sample-data.service';
 import { StarterBoardService } from './starter-board.service';
 import { RedisService } from '../realtime/redis.service';
 import { JwtService } from '@nestjs/jwt';
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { LOGIN_LOCK_AFTER, LoginAttemptLimiter, type LimiterRedis } from '../auth/login-attempt-limiter';
+
+/** A minimal in-memory stand-in for the Redis the sign-in limiter writes to
+ *  (no expiry: these tests never wait for a lock to lapse). */
+function memoryLimiterRedis(): LimiterRedis {
+  const store = new Map<string, string>();
+  return {
+    async incr(k) { const n = Number(store.get(k) ?? 0) + 1; store.set(k, String(n)); return n; },
+    async pexpire(k) { return store.has(k) ? 1 : 0; },
+    async set(k, v) { store.set(k, v); return 'OK'; },
+    async pttl(k) { return store.has(k) ? 60_000 : -2; },
+    async del(...keys) { let n = 0; for (const k of keys) if (store.delete(k)) n++; return n; },
+  };
+}
+import { BadRequestException, ConflictException, HttpException } from '@nestjs/common';
 import { SSO_PROVISIONED_NO_PASSWORD_HASH } from '../auth/sso-provisioned-account';
 
 type Row = Record<string, any>;
@@ -173,13 +187,13 @@ describe('OnboardingService', () => {
   let emailService: EmailService;
   let prisma: PrismaService;
   let state: ReturnType<typeof createInMemoryPrisma>['state'];
-  let redisMock: { markUserTokensInvalid: jest.Mock };
+  let redisMock: { markUserTokensInvalid: jest.Mock; publisher: LimiterRedis };
   let starterBoardMock: jest.Mock;
 
   beforeEach(async () => {
     const mem = createInMemoryPrisma();
     state = mem.state;
-    redisMock = { markUserTokensInvalid: jest.fn().mockResolvedValue(undefined) };
+    redisMock = { markUserTokensInvalid: jest.fn().mockResolvedValue(undefined), publisher: memoryLimiterRedis() };
     starterBoardMock = jest.fn().mockResolvedValue(undefined);
 
     const module: TestingModule = await Test.createTestingModule({
@@ -442,6 +456,53 @@ describe('OnboardingService', () => {
           service.completePasswordReset({ token: 'not-a-real-token', newPassword: 'abcdefgh1' }),
         ).rejects.toBeInstanceOf(BadRequestException);
         expect(redisMock.markUserTokensInvalid).not.toHaveBeenCalled();
+      });
+    });
+
+    // The sign-in lockout tells the user to "reset your password"; a reset
+    // that left the lock in place sent them straight back to the same refusal.
+    describe('a completed reset clears the sign-in lock for that address', () => {
+      async function lockThenReset(slug: string, opts: { complete: boolean }) {
+        const email = `locked@${slug}.edu`;
+        await service.signup({ districtName: 'Acme', slug, adminEmail: email, password: 'original-password-1' });
+        const limiter = new LoginAttemptLimiter(() => redisMock.publisher);
+        for (let i = 0; i < LOGIN_LOCK_AFTER; i++) await limiter.recordFailure(email);
+        await expect(limiter.check(email)).rejects.toBeInstanceOf(HttpException);
+        await service.requestPasswordReset(email);
+        if (opts.complete) {
+          await service.completePasswordReset({ token: sentToken('reset', email), newPassword: 'brand-new-password-7' });
+        }
+        return { email, limiter };
+      }
+
+      it('the account can sign in at once after the reset', async () => {
+        const { email, limiter } = await lockThenReset('acme-lock', { complete: true });
+        await expect(limiter.check(email)).resolves.toBeUndefined();
+      });
+
+      it('requesting a reset alone does not clear the lock', async () => {
+        const { email, limiter } = await lockThenReset('acme-lock-req', { complete: false });
+        await expect(limiter.check(email)).rejects.toBeInstanceOf(HttpException);
+      });
+
+      it('a refused reset (bad token) leaves the lock in place', async () => {
+        const { email, limiter } = await lockThenReset('acme-lock-bad', { complete: false });
+        await expect(
+          service.completePasswordReset({ token: 'not-a-real-token', newPassword: 'abcdefgh1' }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        await expect(limiter.check(email)).rejects.toBeInstanceOf(HttpException);
+      });
+
+      it('still completes the reset when the lock store is down', async () => {
+        const down = new Error('redis down');
+        redisMock.publisher = {
+          incr: async () => { throw down; }, pexpire: async () => { throw down; },
+          set: async () => { throw down; }, pttl: async () => { throw down; }, del: async () => { throw down; },
+        };
+        await service.signup({ districtName: 'Acme', slug: 'acme-lock-down', adminEmail: 'd@acme-lock-down.edu', password: 'original-password-1' });
+        await service.requestPasswordReset('d@acme-lock-down.edu');
+        const res = await service.completePasswordReset({ token: sentToken('reset', 'd@acme-lock-down.edu'), newPassword: 'brand-new-password-8' });
+        expect(res.ok).toBe(true);
       });
     });
 

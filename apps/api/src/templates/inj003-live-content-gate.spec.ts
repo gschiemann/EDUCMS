@@ -113,11 +113,16 @@ async function makeTemplatesController(rows: FakeSchedule[]) {
         findMany: jest.fn().mockResolvedValue([]),
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
+      // A version records the template's pages (2026-12-12); since 2026-12-14
+      // a restore's safety copy is written inside the restore, so it is read.
+      templateScene: { findMany: jest.fn().mockResolvedValue([]) },
       schedule: { findFirst: scheduleFindFirstMock },
       // The emergency-binding lookup: "is any PROTECTED playlist in this
       // tenant rendering this template?" Default: no.
       playlist: { findFirst: jest.fn().mockResolvedValue(null) },
       auditLog: { create: jest.fn().mockResolvedValue({}) },
+      // The row lock a version write takes first (SELECT … FOR UPDATE, 2026-12-14).
+      $queryRaw: jest.fn().mockResolvedValue([]),
       $transaction: jest.fn().mockImplementation((opsOrFn: any) =>
         typeof opsOrFn === 'function' ? opsOrFn(prismaService.client) : Promise.all(opsOrFn),
       ),
@@ -150,7 +155,10 @@ function makePlaylistsController(rows: FakeSchedule[]) {
     ensurePlaylistMetadataColumns: jest.fn().mockResolvedValue(undefined),
     client: {
       playlist: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'pl1', tenantId: 't1', name: 'Lobby Loop' }),
+        // The ownership read finds the row; the emergency check's
+        // `isProtected: true` read finds nothing (an ordinary playlist).
+        findFirst: jest.fn().mockImplementation(async ({ where }: any) =>
+          where?.isProtected === true ? null : { id: 'pl1', tenantId: 't1', name: 'Lobby Loop' }),
         findUnique: jest.fn().mockResolvedValue({ id: 'pl1', items: [] }),
         update: jest.fn().mockResolvedValue({}),
       },
@@ -160,6 +168,11 @@ function makePlaylistsController(rows: FakeSchedule[]) {
       },
       asset: { count: jest.fn().mockResolvedValue(1) },
       schedule: { findFirst: scheduleFindFirstMock },
+      // Nothing in the alert pipeline references this playlist (the gate
+      // asks `playlistEmergencyUse`, which fails closed without these).
+      tenant: { findFirst: jest.fn().mockResolvedValue(null) },
+      screen: { findFirst: jest.fn().mockResolvedValue(null) },
+      screenEmergencyOverride: { findFirst: jest.fn().mockResolvedValue(null) },
       auditLog: { create: jest.fn().mockResolvedValue({}) },
       $transaction: jest.fn().mockImplementation((ops: any) => Promise.all(ops)),
     },

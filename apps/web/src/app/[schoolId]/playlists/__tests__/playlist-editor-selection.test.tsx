@@ -130,8 +130,8 @@ describe('the editor\'s item list — one tri-state select-all box', () => {
 describe('the Add Media picker — the same box over the tiles, no "Select All" button', () => {
   const openPicker = () => {
     mountEditor();
-    fireEvent.click(rtl.getAllByRole('button', { name: /Add Media/i })[0]);
-    return rtl.getByRole('dialog', { name: /Choose Media/i });
+    fireEvent.click(rtl.getAllByRole('button', { name: /Add assets/i })[0]);
+    return rtl.getByRole('dialog', { name: /Choose assets/i });
   };
   const tileBox = (dialog: HTMLElement, name: string) => within(dialog).getByRole('checkbox', { name: `Select ${name}` }) as HTMLInputElement;
 
@@ -222,8 +222,8 @@ describe('the box explains itself on hover (Greg, 2026-10-04: "is a bare checkbo
 
   it('the Add Media picker\'s heading box says "Select all files shown", and "Clear selection" once every file shown is selected; its tiles say "Select <name>"', () => {
     mountEditor();
-    fireEvent.click(rtl.getAllByRole('button', { name: /Add Media/i })[0]);
-    const dialog = rtl.getByRole('dialog', { name: /Choose Media/i });
+    fireEvent.click(rtl.getAllByRole('button', { name: /Add assets/i })[0]);
+    const dialog = rtl.getByRole('dialog', { name: /Choose assets/i });
     const all = () => within(dialog).getByRole('checkbox', { name: 'Select all files shown' }) as HTMLInputElement;
     expect(titleOf(all())).toBe('Select all files shown');
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Select wide.png' })); // some

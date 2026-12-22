@@ -30,3 +30,27 @@ test.each([
   const res = await GET(new Request(url, { headers: { referer } }));
   expect(await res.json()).toMatchObject({ sha: '123456789abc', bundleId: 'fedcba987654' });
 });
+
+describe('bundle history (2026-12-11)', () => {
+  const savedHistory = process.env.NEXT_PUBLIC_BUNDLE_HISTORY;
+  beforeEach(() => { process.env.NEXT_PUBLIC_BUNDLE_HISTORY = 'v1;1795394656;be4f5a10eba5:1796999045'; });
+  afterEach(() => {
+    if (savedHistory === undefined) delete process.env.NEXT_PUBLIC_BUNDLE_HISTORY; else process.env.NEXT_PUBLIC_BUNDLE_HISTORY = savedHistory;
+  });
+
+  test('the dashboard asks with history=1 and gets the stamped line', async () => {
+    const res = await GET(new Request('https://signage.example/api/build-info?history=1', { headers: { referer: 'https://signage.example/screens' } }));
+    expect((await res.json()).bundleHistory).toBe('v1;1795394656;be4f5a10eba5:1796999045');
+  });
+
+  test("a screen's 15-minute check never carries it", async () => {
+    const res = await GET(new Request('https://signage.example/api/build-info?playerPolicy=idle', { headers: { referer: 'https://signage.example/player' } }));
+    expect(await res.json()).not.toHaveProperty('bundleHistory');
+  });
+
+  test('a build that stamped none answers null, never a guess', async () => {
+    delete process.env.NEXT_PUBLIC_BUNDLE_HISTORY;
+    const res = await GET(new Request('https://signage.example/api/build-info?history=1'));
+    expect((await res.json()).bundleHistory).toBeNull();
+  });
+});

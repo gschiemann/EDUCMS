@@ -226,8 +226,32 @@ function unwrap(node) {
  * "does this literal contain invented prose" question is good enough and errs
  * toward reporting.
  */
-function allConsts(sf) {
+function allConsts(sf, followDefaults = true) {
   const map = new Map();
+  // A renderer that keeps its sample content in a sibling `./Name.defaults`
+  // module still paints it. When the widgets' DEFAULTS moved out of the
+  // renderer files (2026-12-13), this map lost them and 17 known findings read
+  // as "fixed": the ratchet below deleted them from the baseline though no
+  // screen had changed. One hop, into the defaults module only; a name declared
+  // in the renderer itself still wins.
+  if (followDefaults) {
+    for (const st of sf.statements) {
+      if (!ts.isImportDeclaration(st) || !st.importClause || !ts.isStringLiteral(st.moduleSpecifier)) continue;
+      const spec = st.moduleSpecifier.text;
+      if (!spec.startsWith('.') || !/\.defaults$/.test(spec)) continue;
+      const target = resolveRel(sf.fileName, spec);
+      if (!target) continue;
+      const theirs = allConsts(parse(target), false);
+      for (const [name, init] of theirs) map.set(name, init);
+      const nb = st.importClause.namedBindings;
+      if (nb && ts.isNamedImports(nb)) {
+        for (const el of nb.elements) {
+          const init = theirs.get((el.propertyName || el.name).text);
+          if (init) map.set(el.name.text, init);
+        }
+      }
+    }
+  }
   (function walk(n) {
     if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer) {
       map.set(n.name.text, n.initializer);
@@ -769,4 +793,7 @@ function run() {
   console.log(`[widget-truth] OK — ${findings.length} finding(s), all baselined (${baseKeys.size} entries).`);
 }
 
-run();
+// Run as a script; `require` it (the test in scripts/__tests__ does) to get the
+// finder without touching the baseline.
+if (require.main === module) run();
+else module.exports = { findFabricatedFallbacks };

@@ -541,6 +541,7 @@ export function FleetCommandCenter({
         screens: scoped.fleet.screens as any,
         deployedSha,
         deployedBundleId,
+        history: deployed.history,
         now: gradedAt,
         rollupInput: {
           locations: scoped.fleet.locations,
@@ -550,7 +551,7 @@ export function FleetCommandCenter({
           approvals: scoped.approvals,
         },
       }),
-    [scoped, fleet.root?.id, deployedSha, deployedBundleId, gradedAt],
+    [scoped, fleet.root?.id, deployedSha, deployedBundleId, deployed.history, gradedAt],
   );
 
   const vertical = normalizeVertical((fleet.root as { vertical?: string | null } | null)?.vertical);
@@ -617,10 +618,10 @@ export function FleetCommandCenter({
   const mapScreenById = useMemo(() => {
     const m = new Map<string, MapAlertScreen>();
     for (const s of scoped.fleet.screens) {
-      m.set(s.id, toMapAlertScreen(s as unknown as FleetCommandScreen, deployedSha, deployedBundleId, gradedAt));
+      m.set(s.id, toMapAlertScreen(s as unknown as FleetCommandScreen, deployedSha, deployedBundleId, gradedAt, deployed.history));
     }
     return m;
-  }, [scoped.fleet.screens, deployedSha, deployedBundleId, gradedAt]);
+  }, [scoped.fleet.screens, deployedSha, deployedBundleId, deployed.history, gradedAt]);
   /** Screens that need someone — offline, no picture, update not confirmed. */
   const attentionCount = useMemo(() => {
     let n = 0;
@@ -1217,9 +1218,11 @@ export function FleetCommandCenter({
             </p>
             {live && (
               <span className="h-1.5 w-32 rounded-full bg-white/80 overflow-hidden shrink-0" aria-hidden>
+                {/* Push progress in the tenant accent (2026-12-11) — a brand cue,
+                    not a status: completion flips the whole card to fixed green. */}
                 <span
                   className="block h-full rounded-full"
-                  style={{ width: `${pct}%`, background: 'var(--brand-primary, #4f46e5)' }}
+                  style={{ width: `${pct}%`, background: 'var(--tenant-accent-line, #ec4899)' }}
                 />
               </span>
             )}

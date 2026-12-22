@@ -60,7 +60,8 @@ export function Sidebar() {
   // Emergency settings, so they always get the trigger (`showsAlertTrigger`).
   const sidebarParams = useParams();
   const sidebarSchoolId = sidebarParams?.schoolId as string | undefined;
-  const { data: tenantInfo } = useTenantStatus();
+  // Shell-polled (DashboardLayout); this observer only reads the cache.
+  const { data: tenantInfo } = useTenantStatus({ poll: false });
 
   // Tenant branding for sidebar header. Reads from the PER-TENANT LS
   // cache written by <BrandStyleInjector> + re-fires on the
@@ -522,9 +523,12 @@ export function Sidebar() {
                     : "sidebar-nav-item text-slate-500 hover:bg-slate-50"
                 )}
               >
-                {/* Active Indicator Bar */}
+                {/* Active Indicator Bar — the tenant ACCENT (2026-12-11, owner:
+                    "I don't see the accent color anywhere"). Primary stays on
+                    the icon, so the active row carries both brand colours.
+                    The line role is ≥3:1 on white (lib/branding.ts accentVars). */}
                 {isActive && (
-                  <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 rounded-r-full" style={{ background: 'var(--brand-primary, #6366f1)', boxShadow: '0 0 8px color-mix(in srgb, var(--brand-primary, #6366f1) 50%, transparent)' }} />
+                  <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 rounded-r-full" style={{ background: 'var(--tenant-accent-line, #ec4899)', boxShadow: '0 0 8px color-mix(in srgb, var(--tenant-accent-line, #ec4899) 50%, transparent)' }} />
                 )}
                 <item.icon
                   className={cn(

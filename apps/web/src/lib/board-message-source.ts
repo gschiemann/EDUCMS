@@ -7,8 +7,8 @@
  * SOURCE: a message is accepted only when it comes from
  *   - the window of an iframe that is in THIS document (a board on the canvas
  *     or in the properties preview), or
- *   - this window itself (the builder replays a click to the Properties panel
- *     after switching tabs — BuilderShell's `__replayed` message).
+ *   - this window itself (an editor that mounts hands itself the board click
+ *     that was waiting for it — `board-click-handoff.ts`).
  * A popup, an opener, a parent that framed the dashboard, or any other window
  * that can obtain a reference to ours is refused.
  *
