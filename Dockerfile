@@ -113,6 +113,8 @@ RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 
 # Copy configuration and package manifests
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
+# pnpm.patchedDependencies: the install fails without these files.
+COPY patches/ ./patches/
 COPY apps/api/package.json ./apps/api/package.json
 COPY apps/api/tsconfig.json ./apps/api/tsconfig.json
 COPY apps/api/tsconfig.build.json ./apps/api/tsconfig.build.json
@@ -184,6 +186,8 @@ RUN apk add --no-cache python3 make g++ openssl libc6-compat
 RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
+# pnpm.patchedDependencies: the install fails without these files.
+COPY patches/ ./patches/
 COPY apps/api/package.json ./apps/api/package.json
 COPY packages/database/package.json ./packages/database/package.json
 COPY packages/api-types/package.json ./packages/api-types/package.json
