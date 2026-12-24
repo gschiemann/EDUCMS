@@ -29,6 +29,8 @@ WORKDIR /repo
 RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# pnpm.patchedDependencies: the install fails without these files.
+COPY patches/ ./patches/
 COPY apps/renderer/package.json ./apps/renderer/package.json
 # `pnpm deploy` materialises ONE workspace package with its own dependency
 # closure from the lockfile — unlike `pnpm install --filter`, which also
@@ -59,6 +61,8 @@ FROM ${NODE_IMAGE} AS proddeps
 WORKDIR /repo
 RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# pnpm.patchedDependencies: the install fails without these files.
+COPY patches/ ./patches/
 COPY apps/renderer/package.json ./apps/renderer/package.json
 RUN pnpm --filter renderer deploy --legacy --prod --ignore-scripts /out \
     && rm -rf /root/.cache /root/.local/share/pnpm /tmp/* \
