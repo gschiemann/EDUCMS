@@ -11,7 +11,7 @@
 import fs from 'fs';
 import path from 'path';
 import { LEGAL_CONTACTS } from '@/lib/legal-entity';
-import { GITHUB_PRIVATE_REPORT_URL, SECURITY_TXT_PATH } from '../SecurityPolicy';
+import { SECURITY_TXT_PATH } from '../SecurityPolicy';
 
 const WEB_ROOT = path.resolve(__dirname, '../../../..');
 const FILE = path.join(WEB_ROOT, 'public', SECURITY_TXT_PATH);
@@ -39,11 +39,11 @@ describe('/.well-known/security.txt (RFC 9116)', () => {
     for (const [k] of fields) expect(KNOWN_FIELDS).toContain(k);
   });
 
-  it('names the security mailbox first, then GitHub private reporting', () => {
+  it('names the security mailbox and nothing that needs repository access', () => {
     const contacts = all('Contact');
     expect(contacts[0]).toBe(`mailto:${LEGAL_CONTACTS.security}`);
     expect(contacts[0]).toBe('mailto:security@venue-os.app');
-    expect(contacts).toContain(GITHUB_PRIVATE_REPORT_URL);
+    expect(RAW).not.toContain('github.com');
   });
 
   it('has exactly one Expires, a full UTC timestamp, at least 30 days and at most a year out', () => {
