@@ -178,6 +178,34 @@ describe('customer page', () => {
     await waitFor(() => expect(calls.find((c) => c.path === '/super/customers/c1/invoices/i1')?.body).toEqual({ status: 'PAID' }));
   });
 
+  it('marks 12 months paid after a confirm, settling the open invoice', async () => {
+    wrap(<CustomerView c={DETAIL} />);
+    expect(screen.getByText('Not paid yet.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Paid – 12 months' }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/super/customers/c1/paid-year')?.body).toEqual({ currentRenewalDate: null, invoiceId: 'i1' }));
+    expect(appConfirm).toHaveBeenCalled();
+  });
+
+  it('renews from the paid-through date, and the license form follows the new date', async () => {
+    const paid = (d: string) => ({ ...DETAIL, invoices: [], license: { ...DETAIL.license!, contractRenewalDate: d } });
+    const qc = new QueryClient();
+    const ui = (d: string) => <QueryClientProvider client={qc}><CustomerView c={paid(d)} /></QueryClientProvider>;
+    const view = render(ui('2098-03-01T00:00:00.000Z'));
+    expect(screen.getByText('Paid through Mar 1, 2098.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Renew 12 months' }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/super/customers/c1/paid-year')?.body).toEqual({ currentRenewalDate: '2098-03-01T00:00:00.000Z', invoiceId: null }));
+    view.rerender(ui('2099-03-01T00:00:00.000Z'));
+    expect(screen.getByLabelText('Renewal date')).toHaveValue('2099-03-01');
+  });
+
+  it('offers no 12-month button to a card subscriber or a complimentary customer', () => {
+    wrap(<CustomerView c={{ ...DETAIL, license: { ...DETAIL.license!, billingMode: 'CARD', stripeManaged: true } }} />);
+    expect(screen.queryByRole('button', { name: 'Paid – 12 months' })).toBeNull();
+    cleanup();
+    wrap(<CustomerView c={{ ...DETAIL, license: { ...DETAIL.license!, billingMode: 'COMP' } }} />);
+    expect(screen.queryByRole('button', { name: 'Paid – 12 months' })).toBeNull();
+  });
+
   it('a card customer gets no invoice form', () => {
     wrap(<CustomerView c={{ ...DETAIL, invoices: [], license: { ...DETAIL.license!, billingMode: 'CARD' } }} />);
     expect(screen.queryByText('Add invoice')).toBeNull();

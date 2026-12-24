@@ -102,6 +102,13 @@ export class SuperCustomersController {
     return this.customers.setSuspended(id, false, null, actorOf(req));
   }
 
+  /** The customer paid for 12 months: turn the account on, or renew it, for a year. */
+  @Post(':id/paid-year')
+  @HttpCode(HttpStatus.OK)
+  paidYear(@Param('id', new ParseUUIDPipe()) id: string, @Body() body: unknown, @Req() req: any) {
+    return this.customers.markPaidYear(id, body, actorOf(req));
+  }
+
   @Post(':id/invoices')
   createInvoice(@Param('id', new ParseUUIDPipe()) id: string, @Body() body: unknown, @Req() req: any) {
     return this.customers.createInvoice(id, body, actorOf(req));

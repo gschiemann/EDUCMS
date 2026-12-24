@@ -245,6 +245,17 @@ test('public pages and help content make no claim the product cannot back up', (
   assert.deepEqual(failures, []);
 });
 
+test('the pricing page, the landing page and the billing help publish no price, trial or service level', () => {
+  // Owner, 2026-12-24: customers are quoted and invoiced for 12 months; the website makes no promise.
+  const banned = /\$\d|cancel anytime|two months free|prorat|\bSLA\b|money[- ]back|\bguarantee/i;
+  for (const p of ['app/pricing/page.tsx', 'content/help/billing.md', 'content/help/generate-with-ai.md']) {
+    const text = normalize(fs.readFileSync(path.join(WEB, p), 'utf8'));
+    assert.doesNotMatch(text, banned, p);
+    assert.doesNotMatch(text, /free trial/i, p);
+  }
+  assert.doesNotMatch(normalize(fs.readFileSync(path.join(WEB, 'app/page.tsx'), 'utf8')), banned);
+});
+
 test('the public message catalogs (en, es, zh) make no such claim either', () => {
   const failures = [];
   for (const locale of LOCALES) {
