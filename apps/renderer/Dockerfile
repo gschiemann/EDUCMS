@@ -46,7 +46,10 @@ COPY apps/renderer/package.json ./apps/renderer/package.json
 # six top-level packages; the closure loses proxy-agent 6.5.0 and its 25 dependencies,
 # which pnpm 9 attached to @puppeteer/browsers as an optional peer it only uses to
 # DOWNLOAD a browser. This image launches the system Chromium and downloads none.
-RUN pnpm --filter renderer deploy --legacy --ignore-scripts /build
+# allowUnusedPatches (2026-12-24): the workspace patches domutils, which the renderer
+# does not use; without it pnpm stops with ERR_PNPM_UNUSED_PATCH. Set here only, so
+# the full workspace install still fails when a patch stops applying.
+RUN pnpm --filter renderer --config.allowUnusedPatches=true deploy --legacy --ignore-scripts /build
 
 WORKDIR /build
 COPY apps/renderer/tsconfig.json apps/renderer/tsconfig.build.json ./
@@ -64,7 +67,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # pnpm.patchedDependencies: the install fails without these files.
 COPY patches/ ./patches/
 COPY apps/renderer/package.json ./apps/renderer/package.json
-RUN pnpm --filter renderer deploy --legacy --prod --ignore-scripts /out \
+RUN pnpm --filter renderer --config.allowUnusedPatches=true deploy --legacy --prod --ignore-scripts /out \
     && rm -rf /root/.cache /root/.local/share/pnpm /tmp/* \
     # The bundle serves WOFF2 only; the WOFF twins fontsource ships for
     # older bundlers are dead weight here. (Licences stay.)
