@@ -5,7 +5,7 @@
  * page renders every language on the server and `LocaleVariant` shows the
  * reader's, so none of this text is in a JavaScript chunk (the English
  * catalog is inlined into the client bundle, which is under a ratcheted
- * budget). Tags: <mail>, <github>, <overview>, <network>, <dpa>, <txt> become
+ * budget). Tags: <mail>, <overview>, <network>, <dpa>, <txt> become
  * links. Keep the three languages shape-for-shape identical — same keys, same
  * list lengths, same tags and placeholders (security-text.test.ts).
  *
@@ -20,7 +20,6 @@ export interface SecurityPolicyText {
   lead: string;
   updated: string;
   sendVia: string;
-  githubCta: string;
   publicWarning: string;
   commitTitle: string;
   stats: ReadonlyArray<{ value: string; label: string }>;
@@ -55,7 +54,6 @@ const en: SecurityPolicyText = {
     'Found a weakness in VenueOS? Tell us privately. The same screens that show a lunch menu can show a lockdown alert, so a person on our team picks up every report quickly — and good-faith research that follows this page is welcome, never punished.',
   updated: 'Last updated {date}',
   sendVia: 'Send your report privately',
-  githubCta: 'Report privately on GitHub',
   publicWarning:
     'Please never post details in a public GitHub issue, pull request or discussion, or on social media. That tells attackers before a fix ships.',
   commitTitle: 'What we commit to',
@@ -107,7 +105,7 @@ const en: SecurityPolicyText = {
     'The dashboard and web player at venue-os.app',
     'The VenueOS API',
     'The VenueOS Android player and manager apps',
-    'The source code and build pipeline in our public GitHub repository',
+    'The source code and build pipeline behind them',
   ],
   priorityTitle: 'What matters most to us',
   priority: [
@@ -151,7 +149,6 @@ const es: SecurityPolicyText = {
     '¿Encontró una debilidad en VenueOS? Avísenos en privado. Las mismas pantallas que muestran el menú del almuerzo pueden mostrar una alerta de confinamiento, así que una persona de nuestro equipo atiende cada reporte con rapidez — y la investigación de buena fe que sigue esta página es bienvenida, nunca castigada.',
   updated: 'Última actualización: {date}',
   sendVia: 'Envíe su reporte en privado',
-  githubCta: 'Reportar en privado en GitHub',
   publicWarning:
     'Nunca publique detalles en un issue, una solicitud de cambios (pull request) o una discusión pública de GitHub, ni en redes sociales. Eso alerta a los atacantes antes de que exista una corrección.',
   commitTitle: 'Nuestros compromisos',
@@ -209,7 +206,7 @@ const es: SecurityPolicyText = {
     'El panel y el reproductor web en venue-os.app',
     'La API de VenueOS',
     'Las apps de VenueOS para Android (reproductor y administrador)',
-    'El código fuente y el proceso de compilación de nuestro repositorio público en GitHub',
+    'El código fuente y el proceso de compilación de todo lo anterior',
   ],
   priorityTitle: 'Lo que más nos importa',
   priority: [
@@ -253,7 +250,6 @@ const zh: SecurityPolicyText = {
     '发现了 VenueOS 的安全弱点？请私下告诉我们。显示午餐菜单的同一块屏幕也会显示封锁警报，因此每一份报告都会很快由我们团队的专人跟进；遵守本页规则的善意研究，我们欢迎，绝不追究。',
   updated: '最后更新：{date}',
   sendVia: '请私下发送您的报告',
-  githubCta: '在 GitHub 上私密报告',
   publicWarning: '请勿在 GitHub 的公开 issue、拉取请求或讨论中，或在社交媒体上发布任何细节——这会在修复发布之前提醒攻击者。',
   commitTitle: '我们的承诺',
   stats: [
@@ -295,7 +291,7 @@ const zh: SecurityPolicyText = {
     'venue-os.app 上的管理后台和网页播放器',
     'VenueOS API',
     'VenueOS Android 播放器和管理应用',
-    '我们 GitHub 公开代码库中的源代码和构建流程',
+    '以上各项的源代码和构建流程',
   ],
   priorityTitle: '我们最关心的问题',
   priority: [

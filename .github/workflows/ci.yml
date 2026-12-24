@@ -40,6 +40,14 @@ on:
   # group, so queue runs never cancel each other.
   merge_group:
     types: [checks_requested]
+  # CI_LEAN (2026-12-24, for a private repository): with the repository variable
+  # CI_LEAN = 1 the E2E matrix (about 145 billed minutes a run, over half of all CI)
+  # leaves pull requests and pushes and runs here instead: weekly, and on demand
+  # before a release. Every check the ruleset requires still runs on every pull
+  # request, the emergency-path browsers included. Variable unset = no change.
+  schedule:
+    - cron: '23 11 * * 0'
+  workflow_dispatch: {}
 
 permissions:
   contents: read
@@ -74,7 +82,8 @@ concurrency:
   # it as `cancel-in-progress: ${{ github.event_name == 'pull_request' }}` did
   # not work — master runs were still cancelled — so the GROUP was made unique
   # per push instead.
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # The weekly / on-demand run has its own group: a push must not cancel it, nor it a push.
+  group: ${{ github.workflow }}-${{ github.ref }}${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '-full' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -634,7 +643,7 @@ jobs:
     # the bundle is made on the OS that serves it.)
     runs-on: ubuntu-24.04
     needs: [changes]
-    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.code == 'true' }}
+    if: ${{ ((github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.code == 'true') && (vars.CI_LEAN != '1' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -742,7 +751,7 @@ jobs:
     # Skipped along with e2e-build on a docs-only PR / merge group; stated here too so
     # the rule reads the same on every job. (Not a required check: a matrix job skipped
     # by its own `if` is never expanded — see the note on e2e-report.)
-    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.code == 'true' }}
+    if: ${{ ((github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.code == 'true') && (vars.CI_LEAN != '1' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-24.04 # see e2e-build for why this is pinned
     # Sized so a shard finishes in ~20 minutes, setup included. The cap exists
     # so a hang fails legibly (2026-08-04: an uncapped job ran 49 minutes and
@@ -890,7 +899,7 @@ jobs:
     # (actions/runner#952). That is fine while they are not required checks. If the
     # ruleset ever requires them, give them the stub pattern of
     # `emergency-path-docs-only` in emergency-path.yml.
-    if: ${{ !cancelled() && ((github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.code == 'true') }}
+    if: ${{ !cancelled() && ((github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.code == 'true') && (vars.CI_LEAN != '1' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -779,7 +779,6 @@ export class IntegrationsHealthController {
         latencyMs: null,
         checkedAt,
         configurePath: '/templates/imports',
-        docsUrl: 'https://github.com/gschiemann/EDUCMS/blob/master/docs/CANVA_INTEGRATION.md',
       },
       {
         id: 'design-import-canva',
