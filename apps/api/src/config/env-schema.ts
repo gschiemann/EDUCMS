@@ -438,7 +438,7 @@ export const ENV_VARS: readonly EnvVarSpec[] = [
     note: '>= 1; anything else falls back to 1.' },
   { name: 'GH_TOKEN', type: 'secret', default: null, failureDirection: 'open',
     purpose: 'GitHub token: lets the bug reporter open a draft fix PR and lets OTA read GitHub Releases without the unauthenticated rate limit.',
-    note: 'Unset: no auto-PR; release lookups run unauthenticated (rate-limited). OTA falls back to GITHUB_TOKEN.' },
+    note: 'Unset: no auto-PR; release lookups run unauthenticated (rate-limited). REQUIRED while the repository is private: without it every release lookup is a 404 and no screen is offered an update. Read-only is enough for OTA (fine-grained: Contents read, Actions read). OTA falls back to GITHUB_TOKEN.' },
   { name: 'GITHUB_REPO', type: 'string', default: null, failureDirection: 'open',
     purpose: 'owner/repo the bug reporter opens draft fix PRs against.',
     note: 'Unset (or no GH_TOKEN): auto-PR creation is skipped.' },
