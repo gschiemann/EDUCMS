@@ -96,7 +96,7 @@ export function LoyaltyTickerWidget({
   const generated = useLinkQrDataUrl(qrPicture ? undefined : c.qrUrl);
   const qrSrc = qrPicture || generated;
   // Inline, so that the unit polyfill of older screens (lib/cq-unit-polyfill.ts) reads it.
-  const qrSize = c.qrCaption ? 'min(66cqh, 24cqw)' : 'min(84cqh, 24cqw)';
+  const qrSize = `min(${c.qrCaption ? 66 : 84}cqh, 24cqw)`;
 
   if (messages.length === 0) {
     return (
