@@ -28,8 +28,9 @@
  * Protocol.
  */
 import { Injectable, Logger } from '@nestjs/common';
-import { load as cheerioLoad } from 'cheerio';
+import type { CheerioAPI } from 'cheerio';
 import { safeFetch, SsrfError } from '../branding/safe-fetch';
+import { loadPageInTurns } from '../common/page-dom';
 import { POS_PROVIDERS } from '@cms/api-types';
 
 export type IntegrationCategory =
@@ -154,7 +155,21 @@ interface ProviderRule {
    * Patterns checked against the haystack (lowercased combined text).
    * Each match contributes `weight` to the rule's confidence.
    */
-  signals: Array<{ pattern: RegExp; weight: number; label: string }>;
+  signals: Array<{ pattern: Pick<RegExp, 'test'>; weight: number; label: string }>;
+}
+
+/**
+ * `first`, and `then` after it on the same line. Two searches of each line: the
+ * one pattern `first.*then` reads the rest of the line again from every `first`.
+ */
+function onOneLine(first: RegExp, then: RegExp): Pick<RegExp, 'test'> {
+  return {
+    test: (text) =>
+      text.split(/[\n\r\u2028\u2029]/).some((line) => {
+        const at = line.search(first);
+        return at >= 0 && then.test(line.slice(at));
+      }),
+  };
 }
 
 /**
@@ -314,7 +329,7 @@ const RULES: ProviderRule[] = [
     connectHref: '/templates',
     signals: [
       { pattern: /\byoutube\.com\b|youtu\.be/i, weight: 0.5, label: 'YouTube links present' },
-      { pattern: /\b(?:live|stream|broadcast)\b.*\byoutube\b/i, weight: 0.3, label: 'live-streaming context' },
+      { pattern: onOneLine(/\b(?:live|stream|broadcast)\b/i, /\byoutube\b/i), weight: 0.3, label: 'live-streaming context' },
     ],
   },
   {
@@ -652,8 +667,13 @@ const OWN_LINK_MATCHERS: OwnLinkMatcher[] = [
     key: 'calendar',
     pattern: /calendar\.google\.com\/calendar\/(?:embed|ical)[^\s"'<>]*/i,
   },
-  { key: 'news-rss', pattern: /[^\s"'<>]+\.(?:xml|rss)(?:\?[^\s"'<>]*)?/i },
+  { key: 'news-rss', pattern: /[^\s"'<>]\.(?:xml|rss)/i },
 ];
+
+/** What `name` holds on every element `selector` finds. (cheerio's own `.map` copies its result for each match.) */
+function valuesOf($: CheerioAPI, selector: string, name: string): string[] {
+  return $(selector).toArray().map((el) => $(el).attr(name) || '');
+}
 
 /**
  * Harvest the operator's OWN destination links from their homepage —
@@ -664,27 +684,21 @@ const OWN_LINK_MATCHERS: OwnLinkMatcher[] = [
  * (or zero) links, same honest-degrade posture as the rest of the
  * discovery pass.
  */
-function extractOwnLinks(html: string): Record<string, string> {
+function extractOwnLinks($: CheerioAPI): Record<string, string> {
   const out: Record<string, string> = {};
   try {
-    const $ = cheerioLoad(html);
-
     // 1) Every anchor href on the page (footer/nav are usually included in
     // a full-page fetch; we don't scope to <footer>/<nav> specifically
     // since many sites put social links in a header or a floating bar).
-    const hrefs: string[] = $('a[href]')
-      .map((_, el) => $(el).attr('href') || '')
-      .get()
-      .filter(Boolean);
+    const hrefs = valuesOf($, 'a[href]', 'href').filter(Boolean);
 
     // 2) RSS/Atom feed autodiscovery — the canonical way a site advertises
     // its feed, far more reliable than guessing a /feed.xml path.
-    const feedHrefs: string[] = $(
+    const feedHrefs = valuesOf(
+      $,
       'link[rel="alternate"][type*="rss"], link[rel="alternate"][type*="atom"]',
-    )
-      .map((_, el) => $(el).attr('href') || '')
-      .get()
-      .filter(Boolean);
+      'href',
+    ).filter(Boolean);
 
     // 3) JSON-LD `sameAs` arrays — schema.org Organization/LocalBusiness
     // markup commonly lists official social profile URLs here, often more
@@ -720,8 +734,8 @@ function extractOwnLinks(html: string): Record<string, string> {
       if (hit) out[matcher.key] = hit;
     }
   } catch {
-    // Cheerio parse failed entirely — return whatever we have (nothing),
-    // never throw. Mirrors buildHaystack's fallback posture.
+    // Return whatever we have, never throw. Mirrors buildHaystack's fallback
+    // posture.
   }
   return out;
 }
@@ -768,11 +782,13 @@ export class IntegrationDiscoveryService {
 
     // Build a single lowercased haystack: visible text + script-src
     // attrs + link hrefs + meta tags. Provider rules are written to
-    // match against any of these.
-    const haystack = this.buildHaystack(html);
+    // match against any of these. One read of the page serves this and the
+    // own links; a page that cannot be read is matched as it came.
+    const $ = await loadPageInTurns(html).catch(() => null);
+    const haystack = $ ? this.buildHaystack($, html) : html.toLowerCase();
 
     const candidates = this.scoreRules(haystack, /* boostByCategory */ {});
-    const ownLinks = extractOwnLinks(html);
+    const ownLinks = $ ? extractOwnLinks($) : {};
     // Thread the operator's own extracted link onto any candidate whose
     // rule id matches an own-link key (e.g. the 'youtube' integration
     // RULE gets `detectedValue` = the operator's actual channel URL, not
@@ -827,29 +843,19 @@ export class IntegrationDiscoveryService {
   }
 
   /** Lowercased, deduped pool of every signal site we might match against. */
-  private buildHaystack(html: string): string {
+  private buildHaystack($: CheerioAPI, html: string): string {
     try {
-      const $ = cheerioLoad(html);
       // Strip <script> bodies (we don't want the JS to dominate matches)
       // but KEEP src= attributes for CDN detection.
-      const scriptSrcs = $('script[src]')
-        .map((_, el) => $(el).attr('src') || '')
-        .get()
-        .join(' ');
-      const linkHrefs = $('a[href], link[href]')
-        .map((_, el) => $(el).attr('href') || '')
-        .get()
-        .join(' ');
-      const metaContents = $('meta[content]')
-        .map((_, el) => $(el).attr('content') || '')
-        .get()
-        .join(' ');
+      const scriptSrcs = valuesOf($, 'script[src]', 'src').join(' ');
+      const linkHrefs = valuesOf($, 'a[href], link[href]', 'href').join(' ');
+      const metaContents = valuesOf($, 'meta[content]', 'content').join(' ');
       const textBody = $('body').text().replace(/\s+/g, ' ').slice(0, 50_000);
       return [scriptSrcs, linkHrefs, metaContents, textBody, html.slice(0, 5_000)]
         .join(' ')
         .toLowerCase();
     } catch {
-      // Cheerio parse failed — fall back to raw lowercased HTML.
+      // Fall back to raw lowercased HTML.
       return html.toLowerCase();
     }
   }

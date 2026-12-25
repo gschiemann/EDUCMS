@@ -48,12 +48,31 @@ export const DESIGNER_EDIT_SHIM = "<script>/*EDUCMS-SHIM-V7*/(function(){try{\nv
 const EDIT_SHIM_MARKER = 'EDUCMS-SHIM-V7';
 
 /**
- * A V6 block as this module baked one before V7 (any <script> whose body opens
- * with the V6 marker). Only ever used through String#replace, which resets
- * lastIndex — never .test() on this global regex.
+ * How a V6 block begins, as this module baked one before V7 (any <script> whose
+ * body opens with the V6 marker).
  */
-const V6_SHIM_BLOCK =
-  /<script\b[^>]*>\/\*EDUCMS-SHIM-V6\*\/[\s\S]*?<\/script\s*>/gi;
+const V6_SHIM_OPENS = /<script\b[^<>]*>\/\*EDUCMS-SHIM-V6\*\//gi;
+
+/**
+ * Each script block that begins as `opens` says (its start tag and the marker
+ * its body opens with), through the next </script>, becomes what `by` returns.
+ * One that never ends stays. One pass, whatever the page holds. Written out
+ * here because this module imports nothing (the web and renderer tests load it
+ * from source).
+ */
+function replaceBakedScripts(html: string, opens: RegExp, by: () => string): string {
+  const closes = /<\/script\s*>/gi;
+  let out = "";
+  let from = 0;
+  for (const block of html.matchAll(opens)) {
+    if (block.index < from) continue; // inside the block before it
+    closes.lastIndex = block.index + block[0].length;
+    if (!closes.test(html)) break;
+    out += html.slice(from, block.index) + by();
+    from = closes.lastIndex;
+  }
+  return from ? out + html.slice(from) : html;
+}
 
 /**
  * Insert the edit shim into a board HTML document. Idempotent (skips if the
@@ -69,7 +88,7 @@ const V6_SHIM_BLOCK =
 export function injectDesignerEditShim(html: string): string {
   if (typeof html !== "string" || !html) return html;
   let placed = html.indexOf(EDIT_SHIM_MARKER) !== -1; // already on the current shim
-  const upgraded = html.replace(V6_SHIM_BLOCK, () => {
+  const upgraded = replaceBakedScripts(html, V6_SHIM_OPENS, () => {
     if (placed) return '';
     placed = true;
     return DESIGNER_EDIT_SHIM;
@@ -296,10 +315,10 @@ export const DESIGNER_LAYOUT_ENGINE =
  */
 export function stripInjectedRuntime(html: string): string {
   if (typeof html !== "string" || !html) return html;
-  return html
-    .replace(/<script>\/\*VOS-FIT-ENGINE\*\/[\s\S]*?<\/script>/g, "")
-    .replace(/<script>\/\*EDUCMS-SHIM-V\d+\*\/[\s\S]*?<\/script>/g, "")
-    .replace(/<script>\/\*VOS-CANVAS\*\/[\s\S]*?<\/script>/g, "");
+  const none = () => "";
+  const noEngine = replaceBakedScripts(html, /<script>\/\*VOS-FIT-ENGINE\*\//g, none);
+  const noShim = replaceBakedScripts(noEngine, /<script>\/\*EDUCMS-SHIM-V\d+\*\//g, none);
+  return replaceBakedScripts(noShim, /<script>\/\*VOS-CANVAS\*\//g, none);
 }
 
 export function injectDesignerLayoutEngine(

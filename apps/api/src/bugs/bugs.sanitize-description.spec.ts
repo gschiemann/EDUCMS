@@ -1,4 +1,5 @@
 import { sanitizeDescription } from './bugs.controller';
+import { expectLinear, HTML_SHAPES, repeatTo } from '../../test/linear-time';
 
 /**
  * The operator's bug description is shown to a SUPER_ADMIN (as React text) and
@@ -23,4 +24,15 @@ describe('sanitizeDescription', () => {
     expect(sanitizeDescription('<scr<b></b>ipt>evil()</script>ok')).not.toMatch(/<[a-z/]/i);
     expect(sanitizeDescription('<<b>img src=x onerror=1>') ?? '').not.toMatch(/<[a-z/]/i);
   });
+
+  it('leaves no tag however deep one sits in another', () => {
+    expect(sanitizeDescription(`${'<'.repeat(40)}${'b>'.repeat(40)}`)).not.toMatch(/<[a-z/]/i);
+  });
+
+  it.each([...HTML_SHAPES, ['tags in tags', (size: number) => repeatTo('<b<i></i>', size)] as const])(
+    'costs in proportion to its size: %s',
+    async (_name, make) => {
+      await expectLinear(make, sanitizeDescription);
+    },
+  );
 });

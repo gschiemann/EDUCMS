@@ -10,6 +10,7 @@ jest.mock('../screens/device-auth', () => ({
 import { HttpException } from '@nestjs/common';
 import { NotificationsPublicController, constrainHelpText } from './notifications.controller';
 import { verifyDeviceForScreen } from '../screens/device-auth';
+import { expectLinear, repeatTo } from '../../test/linear-time';
 
 const verify = verifyDeviceForScreen as jest.MockedFunction<typeof verifyDeviceForScreen>;
 
@@ -66,5 +67,23 @@ describe('V-6 POST /notifications/help', () => {
   it('constrainHelpText falls back to fixed copy when nothing is left', () => {
     expect(constrainHelpText('https://x.example', 80, 'Visitor needs assistance')).toBe('Visitor needs assistance');
     expect(constrainHelpText('Need a tour guide?', 80, 'd')).toBe('Need a tour guide?');
+  });
+
+  it.each([
+    ['write to it@evil.example now', 'write to now'],
+    ['(it@evil.example), please', 'please'],
+    ['a@b@c.d.e and @lobby, meet @ 5 p.m.', 'and @lobby, meet @ 5 p.m.'],
+    ['kiosk@lobby needs paper', 'kiosk@lobby needs paper'],
+  ])('takes out a whole word that holds an address, and only that: %s', (text, left) => {
+    expect(constrainHelpText(text, 300, 'd')).toBe(left);
+  });
+
+  it('reads the beginning of a very long text and cuts it as before', () => {
+    const text = `Need a tour guide? See evil.example/reset ${'please '.repeat(5000)}`;
+    expect(constrainHelpText(text, 80, 'd')).toBe(text.replace('evil.example/reset ', '').slice(0, 80));
+  });
+
+  it.each(['a@', '@', 'a-', 'a.', 'a', '://', '<'])('costs in proportion to its size: %j over and over', async (piece) => {
+    await expectLinear((size) => repeatTo(piece, size), (text) => constrainHelpText(text, 300, ''));
   });
 });

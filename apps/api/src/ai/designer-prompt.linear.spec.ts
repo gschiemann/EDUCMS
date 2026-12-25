@@ -1,4 +1,5 @@
 import * as cheerio from 'cheerio';
+import { injectDesignerEditShim, stripInjectedRuntime } from './designer-edit-shim';
 import { auditDesignerHtmlTaurus, sanitizeDesignerHtml, stripGuessedStockPhotos } from './designer-prompt';
 import { expectLinear, HTML_SHAPES, repeatTo } from '../../test/linear-time';
 
@@ -79,4 +80,11 @@ describe('designer HTML — linear time, bounded input', () => {
   ])('1 MB of %s in a stylesheet', async (_name, piece) => {
     await expectLinear((size) => `<style>${repeatTo(piece, size)}</style>`, (text) => auditDesignerHtmlTaurus(text));
   });
+
+  it.each(['<script>/*VOS-FIT-ENGINE*/', '<script>/*EDUCMS-SHIM-V7*/', '<script>/*EDUCMS-SHIM-V6*/', '<script>/*VOS-CANVAS*/', '<script'])(
+    '1 MB of %s, our own scripts left open',
+    async (piece) => {
+      await expectLinear((size) => repeatTo(piece, size), (text) => [stripInjectedRuntime(text), injectDesignerEditShim(text)]);
+    },
+  );
 });
