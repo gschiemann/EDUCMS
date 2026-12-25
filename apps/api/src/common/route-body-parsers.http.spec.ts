@@ -2,7 +2,7 @@
  * Every route-scoped body parser matches every spelling of its route the
  * router accepts, OVER REAL HTTP (2026-11-27).
  *
- * main.ts mounts a small parser for four device routes ahead of the global
+ * main.ts mounts a small parser for five device routes ahead of the global
  * 5 MB one. The parser paths are regular expressions; the router ignores case
  * and accepts one trailing slash. Three of the four patterns were
  * case-sensitive, so `/API/V1/SCREENS/<id>/TELEMETRY` reached the handler
@@ -10,7 +10,7 @@
  * no body at all).
  *
  * The app here is wired like the parser section of main.ts: the global filter,
- * the four route mounts (the same functions main.ts calls), the global
+ * the five route mounts (the same functions main.ts calls), the global
  * parsers, then the body-parser error handler (main.ts's other middleware,
  * such as compression and helmet, is not mounted here). That main.ts really
  * makes those calls, in that order, is read from its syntax tree at the end. The controllers are stand-ins declared with the
@@ -51,6 +51,11 @@ import { TELEMETRY_MAX_BODY_BYTES } from '../telemetry/telemetry.schema';
 import { PLAY_LOG_MAX_BODY_BYTES } from '../play-log/play-log.policy';
 import { GAME_STATE_MAX_BODY_BYTES } from '../screens/game-state';
 import {
+  REGISTER_MAX_BODY_BYTES,
+  SCREEN_REGISTER_ROUTE,
+  mountScreenRegisterBodyParser,
+} from '../screens/registration-limits';
+import {
   isPatternArgument,
   readMainBootstrap,
 } from '../../test/main-bootstrap';
@@ -84,6 +89,10 @@ class ScreensStandIn {
   @Post(':id/game-state')
   gameState(@Body() body: unknown) {
     return record('game-state', body);
+  }
+  @Post('register')
+  register(@Body() body: unknown) {
+    return record('register', body);
   }
 }
 
@@ -157,6 +166,22 @@ const ROUTES: RouteCase[] = [
       file: 'screens/screens.controller.ts',
       controller: "@Controller('api/v1/screens')",
       method: "@Post(':id/game-state')",
+    },
+  },
+  {
+    // No id in this path: the spellings of an id segment leave it as it is.
+    name: 'register',
+    template: '/api/v1/screens/register',
+    limit: REGISTER_MAX_BODY_BYTES,
+    contentType: 'application/json',
+    tooLargeCode: 'SCREEN_REGISTER_BODY_TOO_LARGE',
+    body: jsonBody,
+    parsedBodyType: 'object',
+    pattern: SCREEN_REGISTER_ROUTE,
+    source: {
+      file: 'screens/screens.controller.ts',
+      controller: "@Controller('api/v1/screens')",
+      method: "@Post('register')",
     },
   },
   {
@@ -244,6 +269,7 @@ beforeAll(async () => {
   mountTelemetryBodyParser(app);
   mountPlayLogBodyParser(app);
   mountGameStateBodyParser(app);
+  mountScreenRegisterBodyParser(app);
   mountPlayerLogsBodyParser(app);
   app.use(json({ limit: '5mb' }));
   app.use(urlencoded({ limit: '5mb', extended: true }));
@@ -654,6 +680,7 @@ describe('main.ts', () => {
     'mountTelemetryBodyParser',
     'mountPlayLogBodyParser',
     'mountGameStateBodyParser',
+    'mountScreenRegisterBodyParser',
     'mountPlayerLogsBodyParser',
   ];
   /** A call that puts a body parser on the app. */
@@ -731,6 +758,7 @@ describe('reading main.ts from its syntax tree', () => {
     'mountTelemetryBodyParser(app);',
     'mountPlayLogBodyParser(app);',
     'mountGameStateBodyParser(app);',
+    'mountScreenRegisterBodyParser(app);',
     'mountPlayerLogsBodyParser(app);',
     'app.use(bodyParserErrorHandler);',
   ])('does not find `%s` once it is commented out', (call) => {
@@ -783,6 +811,7 @@ describe('every route pattern', () => {
     ['telemetry', TELEMETRY_ROUTE],
     ['play-log', PLAY_LOG_ROUTE],
     ['game-state', GAME_STATE_ROUTE],
+    ['register', SCREEN_REGISTER_ROUTE],
     ['player-logs', PLAYER_LOGS_ROUTE],
   ])('%s ignores case, as the router does', (_name, pattern) => {
     expect(pattern.flags).toContain('i');

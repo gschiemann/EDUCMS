@@ -18,6 +18,7 @@ import { ensureUsbSigningKey } from '../usb-export/usb-signing-key';
 import { pdfPageBytes, pdfPageManifestItems, pdfScreenShape } from './pdf-page-items';
 import { selectVideoFile, usesPortraitAvcCompatibility, usesNoBFrameCompatibility } from './video-rendition';
 import { registeredResolution } from './registered-resolution';
+import { FINGERPRINT_MAX_LENGTH, RecentDowngrades, deviceText } from './registration-limits';
 import { loadDemotedSources } from './playback-demotions';
 import { NATIVE_PRESENTING_HEADER, NATIVE_RUNTIME_HEADER, nativePowerStateChanged, parseNativePresentingHeader, parseNativeRuntime, pendingNativePowerOn } from './native-runtime';
 import { ALERT_WATCH_WATCHDOG_HEADER, parseAlertWatchWatchdogHeader } from './alert-watch-watchdog';
@@ -608,6 +609,8 @@ export class ScreensController {
    *  become thousands of inserts. */
   private static readonly DEPLOYMENT_EVENT_FANOUT_CAP = 200;
 
+  private readonly recentDowngrades = new RecentDowngrades();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly redisService: RedisService,
@@ -852,9 +855,11 @@ export class ScreensController {
     // A device never sends one — but /register is unauthenticated, so this is
     // the shape any scanner hits, and a 500 on an unauthenticated route is
     // noise in the logs that looks exactly like a real fault.
-    if (!body?.deviceFingerprint) {
+    if (!body?.deviceFingerprint || typeof body.deviceFingerprint !== 'string') {
       throw new HttpException({ code: 'SCREEN_FINGERPRINT_REQUIRED', message: 'Device fingerprint is required' }, HttpStatus.BAD_REQUEST);
     }
+    // Cut to a length, never a reason to refuse a screen (registration-limits.ts).
+    body = { ...body, ...deviceText(body) };
 
     // Preview mode fingerprints (set by the dashboard's "Open in Browser" button)
     // must NEVER create a Screen row or update lastPingAt on an existing row.
@@ -877,6 +882,13 @@ export class ScreensController {
     const existing = await this.prisma.client.screen.findUnique({
       where: { deviceFingerprint: body.deviceFingerprint },
     });
+    // Only a NEW row: a screen that already has one is never turned away.
+    if (!existing && body.deviceFingerprint.length > FINGERPRINT_MAX_LENGTH) {
+      throw new HttpException(
+        { code: 'SCREEN_FINGERPRINT_TOO_LONG', message: `Device fingerprint is longer than ${FINGERPRINT_MAX_LENGTH} characters` },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
 
     // sec-fix(P0 #7) Defense 1: per-fingerprint cooldown — ONLY for
     // unpaired/unknown fingerprints. The cooldown defends against an
@@ -1265,6 +1277,7 @@ export class ScreensController {
           screenId: string; tenantId: string; kind: string;
           detail: { priorAuthState: string | null; authState: string; priorStatus: string };
         } | null = null;
+        let recordedDowngrade: string | null = null;
         const registration = await this.prisma.client.$transaction(async (tx) => {
           // Serialize the ENTIRE trust decision, not only the increment. A
           // concurrent register must see the first one's new epoch; a revoke
@@ -1520,34 +1533,43 @@ export class ScreensController {
           }
 
           // Commit the privileged decision and immutable audit together. Never
-          // issue a credential if either write fails.
-          await tx.auditLog.create({
-            data: {
-              tenantId: existing.tenantId,
-              userId: null,
-              action: renewed ? 'SCREEN_TOKEN_RENEWED' : 'SCREEN_TOKEN_DOWNGRADED',
-              targetType: 'Screen',
-              targetId: existing.id,
-              details: JSON.stringify({
-                priorTokenStatus: priorStatus,
-                issuedTtl,
-                credentialEpoch: issuedEpoch,
-                observedCredentialEpoch: Number(existing.credentialEpoch ?? 0) || 0,
-                // Only claims from a successfully verified, screen-bound JWT.
-                // No raw credential is retained, including on downgrade.
-                presentedCredentialEpoch: verifiedPriorClaims?.epoch ?? null,
-                presentedCredentialUnproven: verifiedPriorClaims?.unproven ?? null,
-                requiresRePair,
-                ...(rotationSkipped ? { rotationSkipped: 'rotated-within-window' } : {}),
-                // Which DEVICE_JWT_SECRET signed the token issued here (a
-                // non-secret id, never the key). The rotation `finish` guard
-                // reads it.
-                mintKeyId: deviceJwtKeyId,
-                ip: clientIpFromRequest(req),
-                fingerprint: body.deviceFingerprint.slice(0, 24),
-              }),
-            },
-          });
+          // issue a credential if either write fails. The one exception is a
+          // downgrade that repeats, word for word, a row committed less than
+          // ten minutes ago (`RecentDowngrades`); a renewal is always recorded.
+          const details = {
+            priorTokenStatus: priorStatus,
+            issuedTtl,
+            credentialEpoch: issuedEpoch,
+            observedCredentialEpoch: Number(existing.credentialEpoch ?? 0) || 0,
+            // Only claims from a successfully verified, screen-bound JWT.
+            // No raw credential is retained, including on downgrade.
+            presentedCredentialEpoch: verifiedPriorClaims?.epoch ?? null,
+            presentedCredentialUnproven: verifiedPriorClaims?.unproven ?? null,
+            requiresRePair,
+            ...(rotationSkipped ? { rotationSkipped: 'rotated-within-window' } : {}),
+            // Which DEVICE_JWT_SECRET signed the token issued here (a
+            // non-secret id, never the key). The rotation `finish` guard
+            // reads it.
+            mintKeyId: deviceJwtKeyId,
+            ip: clientIpFromRequest(req),
+            fingerprint: body.deviceFingerprint.slice(0, 24),
+          };
+          const downgrade = renewed ? null : `${existing.id} ${JSON.stringify(details)}`;
+          if (renewed) this.recentDowngrades.forget(existing.id);
+          if (!downgrade || !this.recentDowngrades.isRepeat(downgrade)) {
+            const repeats = downgrade ? this.recentDowngrades.repeatsOf(downgrade) : 0;
+            await tx.auditLog.create({
+              data: {
+                tenantId: existing.tenantId,
+                userId: null,
+                action: renewed ? 'SCREEN_TOKEN_RENEWED' : 'SCREEN_TOKEN_DOWNGRADED',
+                targetType: 'Screen',
+                targetId: existing.id,
+                details: JSON.stringify({ ...details, ...(repeats ? { repeatsNotRecorded: repeats } : {}) }),
+              },
+            });
+            recordedDowngrade = downgrade;
+          }
 
           // 2026-12-02 — the restore code of a temporary credential. A caller
           // that shows the temporary credential we issued it keeps its code,
@@ -1572,6 +1594,7 @@ export class ScreensController {
         // The helper also invalidates during rotation. Repeat AFTER COMMIT so
         // an in-flight reader cannot leave a pre-commit snapshot cached here.
         invalidateDeviceCredentialCache(registrationId);
+        if (recordedDowngrade) this.recentDowngrades.committed(recordedDowngrade);
         // Timeline remains best-effort. Keep it outside the transaction: a
         // caught SQL failure would otherwise abort the credential/audit commit.
         if (credentialTimelineEvent) {
