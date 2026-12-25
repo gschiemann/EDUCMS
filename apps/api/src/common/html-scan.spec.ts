@@ -1,0 +1,45 @@
+import { applyTextEdits, dropBlocks, dropTags, forEachTag, type ScannedTag } from './html-scan';
+import { expectLinear, HTML_SHAPES, repeatTo } from '../../test/linear-time';
+
+const tags = (html: string) => {
+  const out: string[] = [];
+  forEachTag(html, ({ name, closing, start, end }: ScannedTag) => {
+    out.push(`${closing ? '/' : ''}${name}:${html.slice(start, end)}`);
+  });
+  return out;
+};
+
+const SAMPLES = [
+  '', 'plain text', '<p>a</p>', 'a < b', 'a < b <i>c</i> d > e', '<', '>', '<>', '<<b>>', 'a<br/>b<hr>',
+  '<style>a>b{}</style>c<STYLE x=1>d</Style >e', '<style>never ends', '<script>a</script><script>b', '<style-x>a</style-x>',
+  '<!-- <b> -->x<!-- y', '<script>"</b>"</script foo><p title="a > b">z',
+];
+
+describe('html-scan', () => {
+  it.each(SAMPLES)('removes tags and blocks as the simple patterns say: %j', (html) => {
+    expect(dropTags(html)).toBe(html.replace(/<[^>]*>/g, ' '));
+    expect(dropBlocks(html, 'style')).toBe(html.replace(/<style\b[\s\S]*?<\/style\b[^>]*>/gi, ' '));
+    expect(dropBlocks(html, 'script', '')).toBe(html.replace(/<script\b[\s\S]*?<\/script\b[^>]*>/gi, ''));
+  });
+
+  it('visits every tag outside comments, styles and scripts', () => {
+    expect(tags('<Div class="a"><br/>x</DIV ><x-y></x-y>')).toEqual(['div:<Div class="a">', 'br:<br/>', '/div:</DIV >', 'x-y:<x-y>', '/x-y:</x-y>']);
+    expect(tags('<!-- <b> --><i><style>.a>b{}</style><script>"<b>"</script></i>')).toEqual(['i:<i>', '/i:</i>']);
+    expect(tags('<!-- <b><style><i></i>')).toEqual(['b:<b>', 'i:<i>', '/i:</i>']); // neither ever ends
+    expect(tags('1 < 2 <b')).toEqual([]);
+  });
+
+  it('applies edits by their place in the original, the outer one deciding its span', () => {
+    expect(applyTextEdits('abcdef', [{ start: 4, end: 5, text: 'E' }, { start: 0, end: 1, text: '' }, { start: 2, end: 2, text: '+' }])).toBe('b+cdEf');
+    expect(applyTextEdits('abcdef', [{ start: 2, end: 3, text: 'x' }, { start: 1, end: 4, text: '-' }])).toBe('a-ef');
+    expect(applyTextEdits('abc', [])).toBe('abc');
+  });
+
+  const shapes = [...HTML_SHAPES, ['styles', (n: number) => repeatTo('<style></style>', n)] as const, ['comments', (n: number) => repeatTo('<!---->', n)] as const];
+  it.each(shapes)('takes linear time: %s', async (_what, make) => {
+    await expectLinear(make, (html) => {
+      dropTags(dropBlocks(dropBlocks(html, 'style'), 'script'));
+      forEachTag(html, () => undefined);
+    });
+  });
+});
