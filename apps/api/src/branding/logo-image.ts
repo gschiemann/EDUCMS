@@ -26,7 +26,7 @@
  * Pure apart from `sharp` (already an API dependency); no network, no storage.
  */
 import { gunzipSync } from 'node:zlib';
-import sharp from 'sharp';
+import sharp from '../common/sharp';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import type * as SanitizeSvg from './sanitize-svg';
 

@@ -13,7 +13,7 @@
 
 import { Injectable, Logger } from '@nestjs/common';
 import type * as cheerio from 'cheerio';
-import sharp from 'sharp';
+import sharp from '../common/sharp';
 import postcss from 'postcss';
 import valueParser from 'postcss-value-parser';
 
