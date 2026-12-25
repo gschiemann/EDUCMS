@@ -66,7 +66,7 @@ function mockMintOk() {
 // The token / URL legitimately appear in TWO places (the Header line and
 // the curl example), so all credential-text queries use the *AllByText
 // variants.
-const tokenRe = (token: string) => new RegExp(token.replace(/\./g, '\\.'));
+const tokenRe = (token: string) => new RegExp(token.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'));
 
 /** The token is masked until asked for. */
 const revealToken = async () => fireEvent.click(await screen.findByRole('button', { name: 'Show token' }));

@@ -53,7 +53,7 @@ import { useTenantCopy } from '@/hooks/use-tenant-copy';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { EditorHead, EditorSection, StatusPill, ErrorSummary, HelpText } from '@/components/settings/shell/primitives';
 import { useApplyNow } from '@/components/settings/shell/apply-now';
-import { settingsButtonClass, IconButton } from '@/components/settings/shell/kit';
+import { settingsButtonClass, IconButton, SelectInput } from '@/components/settings/shell/kit';
 import { PersonAccessPanel } from '@/components/settings/people/PersonAccessPanel';
 // 2026-11-14 — panic phones: list and turn off a person's emergency phones.
 import { PanicPhonesPanel } from '@/components/settings/people/PanicPhonesPanel';
@@ -630,14 +630,14 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
               </div>
               <div>
                 <label htmlFor="people-role" className="block text-[12px] font-medium text-slate-700 mb-1">{t('settings.cc.people.role')}</label>
-                <select id="people-role" aria-describedby="people-role-help" value={newRole} onChange={(e) => setNewRole(e.target.value)}
-                  className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]">
+                <SelectInput id="people-role" aria-describedby="people-role-help" value={newRole} onChange={(e) => setNewRole(e.target.value)}
+                  className="md:min-h-[42px]">
                   {/* Only the roles the API lets this caller grant (strictly below
                       their own rank); SUPER_ADMIN is never among them. */}
                   {inviteRoleOptions(callerRole).map((r) => (
                     <option key={r} value={r}>{tenantCopy.roleLabel(r)}</option>
                   ))}
-                </select>
+                </SelectInput>
                 {/* What the chosen role can do, in one line (the same text as
                     the Roles list further down the page). */}
                 <p id="people-role-help" data-testid="people-role-help" className="mt-1 text-[12px] leading-[17px] text-slate-500">
@@ -692,21 +692,21 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
           </div>
           <div>
             <label htmlFor="people-filter-role" className="sr-only">{t('settings.cc.people.filterRole')}</label>
-            <select id="people-filter-role" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}
-              className="w-full sm:w-auto min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]">
+            <SelectInput id="people-filter-role" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}
+              className="sm:w-auto md:min-h-[42px]">
               <option value="ALL">{t('settings.cc.people.allRoles')}</option>
               {shownRoles.map((r) => <option key={r} value={r}>{tenantCopy.roleLabel(r)}</option>)}
-            </select>
+            </SelectInput>
           </div>
           <div>
             <label htmlFor="people-filter-status" className="sr-only">{t('settings.cc.people.filterStatus')}</label>
-            <select id="people-filter-status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
-              className="w-full sm:w-auto min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]">
+            <SelectInput id="people-filter-status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
+              className="sm:w-auto md:min-h-[42px]">
               <option value="ALL">{t('settings.cc.people.allStatuses')}</option>
               <option value="ACTIVE">{t('settings.cc.people.statusActive')}</option>
               <option value="INVITED">{t('settings.cc.people.statusInvited')}</option>
               <option value="DISABLED">{t('settings.cc.people.statusDisabled')}</option>
-            </select>
+            </SelectInput>
           </div>
         </div>
 
@@ -765,7 +765,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                         <label htmlFor={`people-role-${user.id}`} className="sr-only">
                           {t('settings.cc.people.roleForUser', { email: user.email })}
                         </label>
-                        <select
+                        <SelectInput
                           id={`people-role-${user.id}`}
                           value={user.role}
                           onChange={(e) => {
@@ -778,7 +778,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                           }}
                           disabled={!manageable}
                           title={manageable ? undefined : t('settings.team.cannotManageHint')}
-                          className={`w-auto max-w-full min-w-[104px] min-h-[44px] md:min-h-[34px] px-2 rounded-[8px] border text-[12px] font-medium ${manageable ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'} ${ROLE_TONE[user.role] || 'bg-slate-50 text-slate-600 border-slate-200'}`}
+                          className={`w-auto max-w-full min-w-[104px] md:min-h-[34px] pl-2 pr-8 rounded-[8px] md:text-[12px] font-medium ${manageable ? 'cursor-pointer' : 'opacity-60'} ${ROLE_TONE[user.role] || 'bg-slate-50 text-slate-600 border-slate-200'}`}
                         >
                           {/* The roles this caller may grant, plus the row's own value so
                               the select always renders it (a row the caller cannot
@@ -786,7 +786,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                           {rowRoleOptions(callerRole, user.role).map((r) => (
                             <option key={r} value={r}>{tenantCopy.roleLabel(r)}</option>
                           ))}
-                        </select>
+                        </SelectInput>
                         {isDisabled ? (
                           <StatusPill kind="blocked" label={t('settings.team.disabledBadge')} />
                         ) : isPending ? (

@@ -7,8 +7,8 @@
     "Mode \"native\" is the APK (Kotlin). Its floors are checked; it is not added to the two totals, which describe the web player."
   ],
   "ceilings": {
-    "healthyPerScreenDay": 20448,
-    "degradedPerScreenDay": 53568
+    "healthyPerScreenDay": 20472,
+    "degradedPerScreenDay": 53592
   },
   "timerBaseline": {
     "apps/web/src/app/player": 44,
@@ -93,6 +93,14 @@
       "file": "apps/web/src/app/player/webRefresh.ts",
       "pattern": "export const WEB_REFRESH_FLOOR_MS = ([^;]+);",
       "floorMs": 1800000,
+      "mode": "both"
+    },
+    {
+      "id": "Google Slides check (a Slides zone whose deck cannot play; every 5.5 hours for one that plays)",
+      "route": "POST /api/v1/proxy/site-check",
+      "file": "apps/web/src/lib/slides-deck.ts",
+      "pattern": "const LAST_RETRY_MS = ([^;]+);",
+      "floorMs": 3600000,
       "mode": "both"
     },
     {

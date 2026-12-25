@@ -4,48 +4,18 @@
  * ScreenLocationModal — address-autocomplete UI for setting a screen's
  * physical location on the fleet map.
  *
- * Provider strategy (learned the hard way across two pivots):
- *   • **Photon** is an autocomplete layer — good for "fire something
- *     as soon as 2 chars are typed" latency-wise, BUT its index has
- *     coverage gaps on specific US residential addresses (e.g.
- *     "2748 Emory Oak Ct" returned 0 matches while Nominatim with
- *     countrycodes=us had 3 exact hits).
- *   • **Nominatim** is a full geocoder — SLOWER to accept partials,
- *     BUT has way better coverage of specific US addresses when you
- *     pin it with `countrycodes=us`. Without the country filter it
- *     searches globally and returns nothing for informal queries.
- *
- * So we use BOTH in parallel on each keystroke and merge results:
- *   — Photon first for partial-street autocomplete ("main st" hits).
- *   — Nominatim second (US-only) so specific house-number addresses
- *     still resolve even when Photon's index misses them.
- *   — Dedupe on lat+lon so overlapping results don't show twice.
- *
- * Country defaults to US because every pilot today is US-based; if
- * we expand internationally we'll surface a country selector at the
- * top of the modal + pass the code through to Nominatim.
- *
- * Both APIs are free + no key. OSM attribution linked at the bottom.
+ * Our API answers (`GET /api/v1/geocode`: Google, then the US Census, then
+ * OpenStreetMap). When it cannot be asked or finds nothing, the browser asks
+ * OpenStreetMap's Nominatim itself, pinned to the US (`countrycodes=us`):
+ * without that filter it searches the world and finds nothing for an informal
+ * query. No other address service is called: every one that receives an
+ * address is named in the DPA's Annex B. OSM attribution linked at the bottom.
  */
 
 import { useState, useEffect, useRef } from 'react';
 import { Search, MapPin, X, Loader2, CheckCircle2 } from 'lucide-react';
 import { useOverlayLock } from '@/hooks/use-overlay-lock';
 import { geocodeViaApiFull, primeLocationBias } from '@/lib/geocode';
-
-interface PhotonFeature {
-  geometry: { coordinates: [number, number] };
-  properties: {
-    osm_id?: number;
-    name?: string;
-    housenumber?: string;
-    street?: string;
-    city?: string;
-    state?: string;
-    country?: string;
-    postcode?: string;
-  };
-}
 
 interface NominatimRaw {
   place_id?: number | string;
@@ -61,24 +31,6 @@ interface NominatimResult {
   lon: string;
 }
 
-function formatPhotonFeature(f: PhotonFeature, idx: number): NominatimResult | null {
-  const [lon, lat] = f.geometry?.coordinates || [];
-  if (typeof lat !== 'number' || typeof lon !== 'number') return null;
-  const p = f.properties || {};
-  const streetLine = [p.housenumber, p.street].filter(Boolean).join(' ') || p.name || '';
-  const cityState = [p.city, p.state].filter(Boolean).join(', ');
-  const tail = [cityState, p.postcode].filter(Boolean).join(' ');
-  const country = p.country && p.country !== 'United States' ? `, ${p.country}` : '';
-  const display_name = [streetLine, tail].filter(Boolean).join(', ') + country;
-  if (!display_name.trim()) return null;
-  return {
-    id: p.osm_id ? `photon-${p.osm_id}-${idx}` : `photon-${idx}-${lat}-${lon}`,
-    display_name,
-    lat: String(lat),
-    lon: String(lon),
-  };
-}
-
 function formatNominatim(n: NominatimRaw, idx: number): NominatimResult | null {
   const lat = parseFloat(n.lat || '');
   const lon = parseFloat(n.lon || '');
@@ -89,26 +41,6 @@ function formatNominatim(n: NominatimRaw, idx: number): NominatimResult | null {
     lat: String(lat),
     lon: String(lon),
   };
-}
-
-/**
- * Merge Photon + Nominatim results, dedupe by rounded coord. Photon
- * ordering is kept first because its results are ranked by partial-
- * match relevance; Nominatim fills the gaps with specific addresses.
- */
-function mergeResults(photon: NominatimResult[], nominatim: NominatimResult[]): NominatimResult[] {
-  const seen = new Set<string>();
-  const out: NominatimResult[] = [];
-  const key = (r: NominatimResult) =>
-    `${parseFloat(r.lat).toFixed(4)},${parseFloat(r.lon).toFixed(4)}`;
-  for (const r of [...photon, ...nominatim]) {
-    const k = key(r);
-    if (seen.has(k)) continue;
-    seen.add(k);
-    out.push(r);
-    if (out.length >= 6) break;
-  }
-  return out;
 }
 
 interface Props {
@@ -149,10 +81,9 @@ export function ScreenLocationModal({ screenName, currentAddress, onClose, onSav
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  // Debounced hybrid search (Photon + Nominatim US) on each keystroke.
-  // Fires both requests in parallel, merges results, dedupes on coord.
+  // Debounced search on each keystroke: our API first, then Nominatim (US).
   // 3-char threshold because Nominatim is brittle on shorter queries;
-  // 300ms debounce so normal typing doesn't hammer either provider.
+  // 300ms debounce so normal typing doesn't hammer the providers.
   useEffect(() => {
     const q = query.trim();
     if (q.length < 3) {
@@ -176,7 +107,7 @@ export function ScreenLocationModal({ screenName, currentAddress, onClose, onSav
       // US Census Bureau Geocoder (free, keyless, real house-number coverage,
       // added 2026-07-01 for mobile bug #216) → Nominatim. The Google key
       // stays server-side. If it returns nothing (all three tiers missed /
-      // error) we fall through to the client-side Photon/Nominatim merge below.
+      // error) we fall through to Nominatim from the browser.
       try {
         const apiRes = await geocodeViaApiFull(q);
         if (lastQueryRef.current !== q) return; // stale
@@ -195,26 +126,12 @@ export function ScreenLocationModal({ screenName, currentAddress, onClose, onSav
           return;
         }
       } catch {
-        /* fall through to client-side Photon/Nominatim */
+        /* fall through to Nominatim */
       }
 
-      // Photon (autocomplete-strong, US-biased via bbox) and Nominatim
-      // (whole-address strong, hard-pinned to US via countrycodes).
-      // Fire both in parallel; first to land populates; the second
-      // fills any gaps on dedupe merge. Either failing is fine —
-      // we just use whatever came back.
-      const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5&lang=en&bbox=-125,24,-66,49`;
       const nomUrl = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=0&countrycodes=us&limit=5&q=${encodeURIComponent(q)}`;
 
-      const photonP = fetch(photonUrl, { headers: { 'Accept': 'application/json' } })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d: { features?: PhotonFeature[] } | null) => {
-          const feats = Array.isArray(d?.features) ? d!.features! : [];
-          return feats.map((f, i) => formatPhotonFeature(f, i)).filter((x): x is NominatimResult => x !== null);
-        })
-        .catch(() => [] as NominatimResult[]);
-
-      const nomP = fetch(nomUrl, { headers: { 'Accept': 'application/json' } })
+      const nominatim = fetch(nomUrl, { headers: { 'Accept': 'application/json' } })
         .then((r) => (r.ok ? r.json() : null))
         .then((arr: NominatimRaw[] | null) => {
           const a = Array.isArray(arr) ? arr : [];
@@ -223,11 +140,10 @@ export function ScreenLocationModal({ screenName, currentAddress, onClose, onSav
         .catch(() => [] as NominatimResult[]);
 
       try {
-        const [photonHits, nomHits] = await Promise.all([photonP, nomP]);
+        const hits = await nominatim;
         if (lastQueryRef.current !== q) return; // stale
-        const merged = mergeResults(photonHits, nomHits);
-        setResults(merged);
-        setNoMatch(merged.length === 0);
+        setResults(hits);
+        setNoMatch(hits.length === 0);
       } finally {
         if (lastQueryRef.current === q) setSearching(false);
       }
@@ -260,9 +176,7 @@ export function ScreenLocationModal({ screenName, currentAddress, onClose, onSav
         return;
       }
       // User typed but didn't pick — one more Nominatim US attempt
-      // (it has better coverage of specific house-numbered addresses
-      // than Photon). Photon-only fallback dropped because it silently
-      // returned 0 for real addresses like "2748 Emory Oak Ct".
+      // (it covers specific house-numbered addresses).
       try {
         const r = await fetch(
           `https://nominatim.openstreetmap.org/search?format=json&countrycodes=us&limit=1&q=${encodeURIComponent(q)}`,

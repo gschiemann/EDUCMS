@@ -42,11 +42,11 @@ it.each(ALL)('%s — the URL rule matches what the file does', (rel) => {
   expect(boardHasMenuRuntime(`/templates/${rel}`)).toBe(reads);
 });
 
-it('the redesign-* menu boards are exactly the ones the old rule got wrong', () => {
+it('the redesign-* menu boards and the bar\'s hours are exactly the ones a rule by folder gets wrong', () => {
   const oldRule = (u: string) => /\/signage\/(qsr|menus-pos|bar)\//.test(u);
   const wrong = ALL.filter((rel) => oldRule(`/templates/${rel}`) !== boardHasMenuRuntime(`/templates/${rel}`));
-  expect(wrong.length).toBe(16);
-  for (const rel of wrong) expect(rel).toMatch(/\/redesign-[^/]+\.html$/);
+  expect(wrong.length).toBe(17);
+  for (const rel of wrong) expect(rel).toMatch(/\/redesign-[^/]+\.html$|^signage\/bar\/09-hours-location\.html$/);
 });
 
 it('a query string or a preview param does not change the answer', () => {

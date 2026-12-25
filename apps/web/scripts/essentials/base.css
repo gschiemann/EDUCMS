@@ -1,0 +1,28 @@
+/* What all fifteen boards share. Sizes are pixels of the 3840 x 2160 stage
+   (2160 x 3840 standing); only the stage scales. Flex rows use margins, grids
+   use grid-gap: Chrome 66 and 83 know no gap between flex children. */
+*,*:before,*:after{box-sizing:border-box}
+/* Decoration lies over words here and there; a click on the words is for the words. */
+*:before,*:after{pointer-events:none}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body),Arial,sans-serif;font-variant-numeric:lining-nums;-webkit-font-smoothing:antialiased}
+h1,h2,h3,p{margin:0;font:inherit}
+[hidden]{display:none!important}
+.stage{position:absolute;top:50%;left:50%;width:var(--stage-w);height:var(--stage-h);overflow:hidden;background:var(--bg);transform:translate(-50%,-50%) scale(var(--stage-scale))}
+.stage[data-wait] [data-fit]{visibility:hidden}
+[data-fit]{flex:none;min-width:0;white-space:pre-line}
+[data-fit]:empty{display:none}
+/* A list with rows added keeps its rhythm, and never cuts the tail of a letter: its text is fitted to the row. */
+[data-repeat-max]{--educms-repeat-gap:0px}
+.stage [data-repeat-max]>[data-educms-repeat-item]{overflow:visible}
+[data-imgslot]{position:relative;overflow:hidden;background-position:center;background-size:cover;background-repeat:no-repeat}
+
+/* Who is speaking: a logo in its own shape, or the monogram until there is one. */
+.id{display:flex;align-items:center;min-width:0}
+.logo{flex:none;width:var(--logo-w,var(--logo));height:var(--logo);margin-right:36px;border:5px solid currentColor;border-radius:50%;background-size:contain;display:flex;align-items:center;justify-content:center}
+.logo.has-img{border-color:transparent;border-radius:0}
+.logo.has-img [data-field]{display:none}
+.logo [data-field]{max-width:74%;white-space:nowrap;font-family:var(--f-display),serif;line-height:1}
+.id-text{flex:1 1 auto;min-width:0}
+.name{font-weight:750;line-height:1.16;letter-spacing:.05em}
+.role{font-family:var(--f-mono),Arial,sans-serif;font-weight:550;line-height:1.3;letter-spacing:.12em}

@@ -56,8 +56,10 @@
  *      emergency delivery, the Redis fan-out and the manifest hot cache.
  *   3. DNS-AWARE ADMISSION on the top URL and on EVERY sub-request, inside
  *      the child (`render-pipeline.ts`).
- *   4. CONNECTED-PEER VERIFICATION: any private peer poisons the render and
- *      nothing is returned.
+ *   4. ONE ROUTE OUT (`render-egress.ts`): the browser's every connection is
+ *      made by a proxy in the child, which checks the address it connects to.
+ *      CONNECTED-PEER VERIFICATION behind it: any other private peer poisons
+ *      the render and nothing is returned.
  *   5. EXPOSURE BOUNDS: whole-render wall clock, a container-metered MEMORY
  *      ceiling per render (2026-09-08 — the wall clock bounded how long a
  *      hostile page could allocate, nothing bounded how much, and one
@@ -72,10 +74,8 @@
  * RESIDUAL, stated plainly: Chromium still runs `--no-sandbox` because the
  * container grants no capabilities and Docker's default seccomp profile denies
  * `CLONE_NEW*` — measured, not assumed; see `buildChromiumLaunchArgs` in
- * `render-pipeline.ts` for the probe output. Request interception still cannot
- * pin Chromium's socket, so a DNS rebind can still put a packet on an internal
- * address (layer 4 stops the answer, not the packet). Both now sit behind a
- * process boundary that holds no secrets.
+ * `render-pipeline.ts` for the probe output. It sits behind a process boundary
+ * that holds no secrets.
  */
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { assertPublicUrl } from '../branding/safe-fetch';

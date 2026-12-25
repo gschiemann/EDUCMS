@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { spawn as nodeSpawn } from 'child_process';
 import { extname } from 'path';
-import sharp from 'sharp';
+import { openPicture } from '../common/draw-svg';
 import { SupabaseStorageService } from '../storage/supabase-storage.service';
 import {
   adoptsReencode,
@@ -219,7 +219,7 @@ export class UploadContentCheckService {
     // GIF / BMP / ICO are stored as uploaded (re-encoding a GIF drops its
     // animation): ask sharp what the bytes are — a header read, no decode.
     try {
-      const meta = await sharp(bytes, { failOn: 'none' }).metadata();
+      const { meta } = await openPicture(bytes);
       return {
         ...none,
         sharpFormat: meta.format ?? null,

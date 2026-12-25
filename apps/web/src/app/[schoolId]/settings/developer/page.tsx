@@ -36,7 +36,7 @@
  */
 
 import { cn } from '@/lib/utils';
-import { settingsButtonClass, settingsCheckRowClass, settingsControlClass } from '@/components/settings/shell/kit';
+import { SelectInput, settingsButtonClass, settingsCheckRowClass, settingsControlClass } from '@/components/settings/shell/kit';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -443,17 +443,16 @@ function ApiKeysSection() {
             </label>
             <label className="text-[12px] font-bold text-slate-600 flex flex-col gap-1">
               {t('settings.cc.developer.roleLabel')}
-              <select
+              <SelectInput
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
-                className={settingsControlClass}
               >
                 {ALLOWED_API_KEY_ROLES.map((r) => (
                   <option key={r} value={r}>
                     {tenantCopy.roleLabel(r)}
                   </option>
                 ))}
-              </select>
+              </SelectInput>
             </label>
           </div>
           {/* Scope grant. Default = narrowed with nothing ticked, so

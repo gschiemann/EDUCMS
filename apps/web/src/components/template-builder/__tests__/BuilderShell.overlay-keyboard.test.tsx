@@ -373,3 +373,23 @@ describe('BuilderShell — the save keys behind an overlay', () => {
     expect(body.zones.find((z) => z.name === 'Other')?.x).toBe(61);
   });
 });
+
+describe('Backspace and a browser that goes back a page on it', () => {
+  it('is held everywhere but in a field', () => {
+    mountWithOriginalSelected();
+    act(() => { useBuilderStore.getState().select([]); });
+    /** What the browser would do itself with the key pressed here. */
+    const browserActs = (at: Element) => {
+      let acts = false;
+      act(() => { acts = fireEvent.keyDown(at, { key: 'Backspace' }); });
+      return acts;
+    };
+    expect(browserActs(document.body)).toBe(false);
+    key('/', { ctrlKey: true });
+    expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeTruthy();
+    expect(browserActs(document.body)).toBe(false);
+    const field = document.body.appendChild(document.createElement('input'));
+    expect(browserActs(field)).toBe(true);
+    field.remove();
+  });
+});

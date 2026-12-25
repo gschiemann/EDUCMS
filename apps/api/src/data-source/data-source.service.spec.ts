@@ -17,6 +17,7 @@ jest.mock('../branding/safe-fetch', () => ({
 
 import { safeFetch } from '../branding/safe-fetch';
 import { DataSourceService } from './data-source.service';
+import { expectLinear, repeatTo } from '../../test/linear-time';
 
 const mockedFetch = safeFetch as unknown as jest.Mock;
 
@@ -120,4 +121,35 @@ describe('DataSourceService.fetchNormalized — CSV', () => {
       { a: '3', b: '4' },
     ]);
   });
+
+  const read = (text: string) => {
+    mockedFetch.mockResolvedValue(asResponse(text));
+    return new DataSourceService().fetchNormalized('https://example.com/x.csv', 'csv');
+  };
+
+  it('keeps 500 rows and 40 columns, and says how many rows there were', async () => {
+    const names = Array.from({ length: 45 }, (_, i) => `c${i + 1}`);
+    const out = await read(`${names.join(',')}\n${`${names.map((n) => `${n}!`).join(',')}\n`.repeat(600)}\n \n`);
+    expect(out.totalRows).toBe(600);
+    expect(out.rows).toHaveLength(500);
+    expect(out.columns).toEqual(names.slice(0, 40));
+    expect(out.rows[499]).toEqual(Object.fromEntries(names.slice(0, 40).map((n) => [n, `${n}!`])));
+  });
+
+  it('shows the last of two columns with one name, names a column without one, and puts years first', async () => {
+    const out = await read('City,2025, ,2024,City\nLinz,2,x,1,Wels\nGraz\n');
+    expect(out.columns).toEqual(['2024', '2025', 'City', 'col3']);
+    expect(out.rows).toEqual([
+      { 2024: '1', 2025: '2', City: 'Wels', col3: 'x' },
+      { 2024: '', 2025: '', City: '', col3: '' },
+    ]);
+  });
+
+  it.each<[string, (size: number) => string]>([
+    ['many columns and many short rows', (size) => `${repeatTo('a,', size / 2)}\n${repeatTo('x\n', size / 2)}`],
+    ['many columns and many rows of two', (size) => `${repeatTo('a,', size / 2)}\n${repeatTo(',\n', size / 2)}`],
+    ['nothing but commas', (size) => repeatTo(',', size)],
+    ['nothing but line ends', (size) => repeatTo('\n', size)],
+    ['one cell that never closes', (size) => `a\n"${repeatTo('x\n', size)}`],
+  ])('takes time in proportion to the sheet: %s', (_, make) => expectLinear(make, read));
 });

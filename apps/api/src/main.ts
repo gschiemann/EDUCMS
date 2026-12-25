@@ -24,6 +24,7 @@ import {
 import { assertKeyRingsAtBoot } from './security/key-ring';
 import { rejectBrotliRequestBody } from './security/reject-brotli-body';
 import { AllExceptionsFilter } from './common/all-exceptions.filter';
+import { AppLogger } from './common/app-logger';
 import { requestIdMiddleware } from './common/request-id.middleware';
 import { RedisService } from './realtime/redis.service';
 import {
@@ -94,7 +95,7 @@ async function bootstrap() {
   // rawBody: true exposes req.rawBody (a Buffer) alongside the parsed
   // body — required for Stripe webhook signature verification. Purely
   // additive; req.body is unchanged for every other route.
-  const app = await NestFactory.create(AppModule, { rawBody: true });
+  const app = await NestFactory.create(AppModule, { rawBody: true, logger: new AppLogger() });
   app.useWebSocketAdapter(new WsAdapter(app));
 
   // 2026-04-28 (Server audit P0) — trust the Railway edge proxy so

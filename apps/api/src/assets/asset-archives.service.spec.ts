@@ -19,6 +19,7 @@ import { RbacGuard } from '../auth/rbac.guard';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../realtime/redis.service';
 import { SupabaseStorageService } from '../storage/supabase-storage.service';
+import { expectLinear, repeatTo } from '../../test/linear-time';
 
 const TENANT = '28d09f9d-0a6c-4828-b46d-38712eb69f1f';
 const IDS = [1, 2, 3].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
@@ -363,6 +364,15 @@ it('makes portable, flat names and handles case-insensitive collisions', () => {
     archiveNames(['CON.txt', 'LOOP.mp4', 'loop.mp4', '/', 'name. ']),
   ).toEqual(['_CON.txt', 'LOOP.mp4', 'loop (2).mp4', '_', 'name']);
 });
+
+it.each(['.', ' ', 'a. ', '\u0315\u0300'])(
+  'names a file in time in proportion to its stored name: %j',
+  (piece) =>
+    expectLinear(
+      (size) => `${repeatTo(piece, size)}x`,
+      (name) => archiveNames([name]),
+    ),
+);
 
 // ── 2026-10-03 hardening ─────────────────────────────────────────────────────
 

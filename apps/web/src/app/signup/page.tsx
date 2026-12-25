@@ -140,7 +140,7 @@ function SignupForm({ onClosed }: { onClosed: () => void }) {
   // 2026-05-25 — optional address at signup. Sprint 8's fleet map
   // plots tenants by lat/lng. Operator: "this could auto build out
   // our map from the screen area if we collect it with every
-  // account setup." Address-autocomplete (Photon + Nominatim)
+  // account setup." Address-autocomplete (components/ui/AddressAutocomplete)
   // captures lat/lng client-side at pick time so the map plots
   // immediately, no follow-up geocoding pass needed for addresses
   // entered this way.

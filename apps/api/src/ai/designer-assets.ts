@@ -44,7 +44,8 @@
  * Every dependency is injected (fetch, storage, stock, clock). NEVER throws.
  */
 
-import sharp from 'sharp';
+import { drawSvg } from '../common/draw-svg';
+import sharp from '../common/sharp';
 import { createHash } from 'node:crypto';
 import { safeFetch } from '../branding/safe-fetch';
 import {
@@ -540,9 +541,8 @@ async function checkRasterLogo(
 /**
  * An SVG mark (a `.svg` URL or the page's inline <svg>), rasterised to a PNG
  * that fills the logo box. A PNG carries no script surface and sits in the
- * public assets bucket like every other board image; the librsvg renderer
- * ships inside sharp's prebuilt libvips. An SVG libvips cannot render is not
- * used — the next candidate is tried.
+ * public assets bucket like every other board image. An SVG that cannot be
+ * drawn (common/draw-svg.ts) is not used — the next candidate is tried.
  */
 async function checkSvgLogo(
   svg: string,
@@ -556,49 +556,24 @@ async function checkSvgLogo(
   }
   const colors = extractSvgColors(svg);
   const box = storedBox(ctx.slots.logo);
-  const input = Buffer.from(svg, 'utf-8');
-  let out: { data: Buffer; info: { width: number; height: number } };
-  try {
-    const meta = await sharp(input, {
-      failOn: 'error',
-      limitInputPixels: MAX_INPUT_PIXELS,
-    }).metadata();
-    const iw = meta.width || box.width;
-    const ih = meta.height || box.height;
-    // Render at the density that makes the vector FILL the box — a vector
-    // has no "original size" worth keeping, only the size it is shown at.
-    const scale = Math.min(box.width / iw, box.height / ih);
-    const density = Math.max(36, Math.min(2400, Math.round(72 * scale)));
-    out = await sharp(input, {
-      density,
-      failOn: 'error',
-      limitInputPixels: MAX_INPUT_PIXELS,
-    })
-      .resize({
-        width: box.width,
-        height: box.height,
-        fit: 'inside',
-        withoutEnlargement: true,
-      })
-      .png({ compressionLevel: 9 })
-      .toBuffer({ resolveWithObject: true });
-  } catch {
+  const out = await drawSvg(Buffer.from(svg, 'utf-8'), box);
+  if (!out) {
     reject(ctx, 'logo', sourceUrl, 'SVG could not be rendered');
     return 'retry';
   }
-  if (out.info.width < MIN_LOGO_WIDTH || out.info.height < MIN_LOGO_HEIGHT) {
+  if (out.width < MIN_LOGO_WIDTH || out.height < MIN_LOGO_HEIGHT) {
     reject(
       ctx,
       'logo',
       sourceUrl,
-      `SVG renders too small (${out.info.width}×${out.info.height})`,
+      `SVG renders too small (${out.width}×${out.height})`,
     );
     return 'skip';
   }
   const stored = await store(
     ctx,
     'logo',
-    out.data,
+    out.png,
     'png',
     'image/png',
     sourceUrl,
@@ -610,10 +585,10 @@ async function checkSvgLogo(
       url: stored,
       sourceUrl,
       source: opts.source ?? 'site',
-      width: out.info.width,
-      height: out.info.height,
-      storedWidth: out.info.width,
-      storedHeight: out.info.height,
+      width: out.width,
+      height: out.height,
+      storedWidth: out.width,
+      storedHeight: out.height,
       format: 'png',
     },
     colors,
@@ -948,24 +923,9 @@ export async function rasterizeUploadForVision(
     if (!Buffer.isBuffer(buffer) || !buffer.length) return input;
     if (!isSvgPayload(buffer, String(mimeType || ''), String(filename || ''))) return input;
     if (buffer.length > LOGO_SVG_MAX_BYTES || !/<svg[\s>]/i.test(buffer.toString('utf-8'))) return input;
-    const box = { width: 1600, height: 1600 };
-    const meta = await sharp(buffer, {
-      failOn: 'error',
-      limitInputPixels: MAX_INPUT_PIXELS,
-    }).metadata();
-    const scale = Math.min(box.width / (meta.width || box.width), box.height / (meta.height || box.height));
-    const density = Math.max(36, Math.min(2400, Math.round(72 * scale)));
-    const png = await sharp(buffer, {
-      density,
-      failOn: 'error',
-      limitInputPixels: MAX_INPUT_PIXELS,
-    })
-      .resize({ width: box.width, height: box.height, fit: 'inside', withoutEnlargement: true })
-      // A transparent mark can come back black-on-black from a vision pipeline.
-      .flatten({ background: '#ffffff' })
-      .png()
-      .toBuffer();
-    return { buffer: png, mimeType: 'image/png' };
+    // A transparent mark can come back black-on-black from a vision pipeline.
+    const drawn = await drawSvg(buffer, { width: 1600, height: 1600, background: '#ffffff' });
+    return drawn ? { buffer: drawn.png, mimeType: 'image/png' } : input;
   } catch {
     return input;
   }

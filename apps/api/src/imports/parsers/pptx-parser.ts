@@ -835,7 +835,8 @@ function walkShapes(
         emitPictureZone(child, transform, ctx, acc);
         break;
       case 'p:grpSp': {
-        const map = orderedToMap(child.children);
+        // Its own properties only: what it holds is read on the way down.
+        const map = orderedToMap(child.children.filter((c) => c.tag === 'p:grpSpPr'));
         const grpXfrm = readXfrmNode(map?.['p:grpSpPr']?.['a:xfrm']);
         const next = grpXfrm ? composeGroup(transform, grpXfrm) : transform;
         if (grpXfrm && Math.abs(grpXfrm.rot) > 0.5) {
@@ -1492,11 +1493,12 @@ async function orderedSlidePaths(zip: JSZip): Promise<string[]> {
       const sldIds = asArray(
         presDoc?.['p:presentation']?.['p:sldIdLst']?.['p:sldId'],
       );
+      const inArchive = new Set(allSlides);
       const ordered: string[] = [];
       for (const s of sldIds) {
         const rid = s?.['@_r:id'] ?? s?.['@_id'];
         const target = rid != null ? rIdToTarget.get(String(rid)) : undefined;
-        if (target && allSlides.includes(target)) ordered.push(target);
+        if (target && inArchive.has(target)) ordered.push(target);
       }
       if (ordered.length > 0) return ordered;
     } catch {

@@ -8,7 +8,8 @@ import { HttpException, HttpStatus, Injectable, Logger, OnModuleDestroy, OnModul
 import type { Asset, Prisma } from '@cms/database';
 import { createHash, randomUUID } from 'crypto';
 import { extname } from 'path';
-import sharp from 'sharp';
+import { openPicture } from '../common/draw-svg';
+import type sharp from '../common/sharp';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../realtime/redis.service';
 import { LEASE, LeaderLeaseService, leadThisTick } from '../realtime/leader-lease.service';
@@ -329,7 +330,7 @@ export class MediaPublicationService implements OnModuleInit, OnModuleDestroy {
     if (!source) throw new ImageCopyError('The image could not be downloaded for optimization. Publishing was not started.', true);
     let actual: sharp.Metadata;
     try {
-      actual = await sharp(source).metadata();
+      actual = (await openPicture(source)).meta;
     } catch (err) {
       // The bytes are not a picture sharp can read (text, HTML, a video under a
       // picture's name): the same bytes fail the same way on every retry.

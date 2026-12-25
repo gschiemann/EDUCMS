@@ -23,7 +23,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { settingsButtonClass, settingsControlClass, settingsLabelClass, IconButton, Tile } from '@/components/settings/shell/kit';
+import { settingsButtonClass, settingsControlClass, settingsLabelClass, IconButton, SelectInput, Tile } from '@/components/settings/shell/kit';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -321,18 +321,17 @@ export function AiKeyCard({
           {cfgProvider && cfgProvider.models.length > 0 && (
             <div>
               <label htmlFor="ai-model-current" className={settingsLabelClass}>{t('settings.ai.modelLabel')}</label>
-              <select
+              <SelectInput
                 id="ai-model-current"
                 value={status.model || ''}
                 disabled={switchingModel || saving}
                 onChange={(e) => handleModelChange(e.target.value)}
-                className={settingsControlClass}
               >
                 {!status.model && <option value="">{t('settings.ai.chooseModel')}</option>}
                 {cfgProvider.models.map((m) => (
                   <option key={m.id} value={m.id}>{m.label}</option>
                 ))}
-              </select>
+              </SelectInput>
               <div className="text-[12px] text-emerald-700/80 mt-1 inline-flex items-center gap-1">
                 {switchingModel ? (
                   <><Loader2 className="w-3 h-3 animate-spin" /> {t('settings.ai.switchingModel')}</>
@@ -476,18 +475,17 @@ export function AiKeyCard({
           {currentProviderInfo && (
             <div>
               <label htmlFor="ai-model-new" className={settingsLabelClass}>{t('settings.ai.modelLabel')}</label>
-              <select
+              <SelectInput
                 id="ai-model-new"
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
-                className={settingsControlClass}
               >
                 {currentProviderInfo.models.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.label} — {formatPerCallCost(t, m.estCostPerCallUsd)}
                   </option>
                 ))}
-              </select>
+              </SelectInput>
               {currentModelInfo && (
                 <p className="mt-1.5 text-[12px] text-slate-500">{currentModelInfo.tagline}</p>
               )}

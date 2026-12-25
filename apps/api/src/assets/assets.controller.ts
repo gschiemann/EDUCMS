@@ -153,6 +153,12 @@ const MULTIPART_TEXT_LIMITS = { fields: 20, fieldSize: 64 * 1024 };
 /** What an operator reads when storage refuses a save. The raw storage error goes to the log only. */
 export const UPLOAD_SAVE_FAILED_MESSAGE =
   "We couldn't save that file. Please try again, and contact support if it keeps happening.";
+export const UPLOAD_CONTINUE_FAILED_MESSAGE =
+  "We couldn't continue this upload just now. Please try again, and contact support if it keeps happening.";
+export const UPLOAD_INCOMPLETE_MESSAGE =
+  "This file didn't finish uploading. Please upload it again.";
+export const ALT_TEXT_FAILED_MESSAGE =
+  "We couldn't create or save the alt text. Please try again in a moment.";
 const MAX_ASSET_FILE_SIZE = MAX_MULTIPART_FILE_SIZE;
 // Per-type caps (Supabase egress hardening 2026-05-23). Signage content
 // has a sweet spot — 1080p H.264 at 5 Mbps is broadcast-tier on a wall
@@ -1307,8 +1313,9 @@ export class AssetsController {
           HttpStatus.CONFLICT,
         );
       }
+      this.logger.error(`continue upload storage failure (ASSET_PRESIGN_FAILED): ${err?.message ?? err}`);
       throw new HttpException(
-        { code: 'ASSET_PRESIGN_FAILED', message: `Unable to continue the upload: ${err?.message ?? err}` },
+        { code: 'ASSET_PRESIGN_FAILED', message: UPLOAD_CONTINUE_FAILED_MESSAGE },
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
@@ -1443,7 +1450,8 @@ export class AssetsController {
     try {
       await this.storage.assertObjectExists(storagePath);
     } catch (err: any) {
-      throw new HttpException({ code: 'ASSET_UPLOAD_INCOMPLETE', message: `Upload did not finish in storage: ${err.message}` }, HttpStatus.BAD_REQUEST);
+      this.logger.warn(`[assets] upload not found in storage (ASSET_UPLOAD_INCOMPLETE) ${storagePath}: ${err?.message ?? err}`);
+      throw new HttpException({ code: 'ASSET_UPLOAD_INCOMPLETE', message: UPLOAD_INCOMPLETE_MESSAGE }, HttpStatus.BAD_REQUEST);
     }
 
     // INTEG-01 (2026-08-04) — do NOT persist the client's claimed hash.
@@ -2216,7 +2224,8 @@ export class AssetsController {
         );
       }
       if (e instanceof HttpException) throw e;
-      throw new HttpException({ code: 'ASSET_ALT_TEXT_GENERATION_FAILED', message: `Alt-text generation failed: ${e?.message ?? 'unknown error'}` }, HttpStatus.SERVICE_UNAVAILABLE);
+      this.logger.error(`alt-text failure (ASSET_ALT_TEXT_GENERATION_FAILED) ${asset.id}: ${e?.message ?? e}`);
+      throw new HttpException({ code: 'ASSET_ALT_TEXT_GENERATION_FAILED', message: ALT_TEXT_FAILED_MESSAGE }, HttpStatus.SERVICE_UNAVAILABLE);
     }
   }
 

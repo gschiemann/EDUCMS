@@ -14,6 +14,7 @@ import {
   DEFAULT_FEED_TOKEN_TTL_SEC,
   MIN_FEED_TOKEN_TTL_SEC,
 } from './sports-feed-token';
+import { expectLinear, repeatTo } from '../../test/linear-time';
 
 // ── in-memory Prisma fake ──────────────────────────────────────
 
@@ -1003,6 +1004,31 @@ describe('SportsService — roster', () => {
     const mookie: any = roster.find((p: any) => p.name === 'Mookie Betts');
     expect(mookie.team).toBe('home');
     expect(mookie.stats).toEqual({ AVG: '.312', HR: '19' });
+  });
+
+  it('reads a stat only where the row has a cell for it', async () => {
+    const { service } = setup();
+    const g = await newGame(service);
+    const csv = ['number,name,avg,,HR,avg', '7,Short', '8,Gap,,x,3', '9,Full,.1,x,2,.3', '10,Long,.4,x,,,extra,more'].join('\n');
+    const roster: any[] = await service.importRosterCsv(TENANT, g.id, csv);
+    expect(roster.map((p) => [p.name, p.number, p.stats])).toEqual([
+      ['Short', '7', {}],
+      ['Gap', '8', { HR: '3' }],
+      ['Full', '9', { AVG: '.3', HR: '2' }],
+      ['Long', '10', { AVG: '.4' }],
+    ]);
+  });
+
+  it.each<[string, (size: number) => string]>([
+    ['many columns, 200 short rows', (size) => `name,${repeatTo('a,', size)}\n${'x\n'.repeat(200)}`],
+    ['one row with a cell in each of many columns', (size) => `name,${repeatTo('a,', size / 2)}\nx,${repeatTo('1,', size / 2)}`],
+    ['one long column name, 200 rows', (size) => `name,${repeatTo('a', size)}\n${'x,1\n'.repeat(200)}`],
+  ])('imports a roster in time proportional to its size: %s', async (_, make) => {
+    const { service } = setup();
+    const g = await newGame(service);
+    // Without the lookup of each imported player, which is not about the text.
+    jest.spyOn(service as any, 'autoLinkHomeRoster').mockResolvedValue(0);
+    await expectLinear(make, (csv) => service.importRosterCsv(TENANT, g.id, csv));
   });
 
   it('rejects a CSV with no name column', async () => {

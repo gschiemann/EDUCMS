@@ -2118,6 +2118,9 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       const inInput = isTypingTarget(e.target);
       const mod = e.metaKey || e.ctrlKey;
 
+      // Some browsers go back a page on Backspace: never out of the editor.
+      if (e.key === 'Backspace' && !inInput) e.preventDefault();
+
       // Ctrl/Cmd+S and Ctrl/Cmd+Shift+S: always swallowed — the browser's own
       // "Save page" dialog is never what the operator means inside the editor
       // — but acted on only below the two locks, like every other shortcut.

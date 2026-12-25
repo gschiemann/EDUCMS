@@ -312,6 +312,22 @@ function StreamStateCard({
   );
 }
 
+/** The same card in a zone that is not a stream (GoogleSlidesDeck). */
+export function StreamNotice({ icon, title, hint }: { icon: CardIcon; title: string; hint?: string }) {
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const scale = useContainerFontSize(rootRef);
+  return (
+    <div
+      ref={rootRef}
+      className="absolute top-0 right-0 bottom-0 left-0"
+      style={{ overflow: 'hidden', background: '#000', fontSize: scale, lineHeight: 1.25 }}
+    >
+      <style>{sceneCss(STREAM_CSS)}</style>
+      <StreamStateCard icon={icon} title={title} hint={hint} />
+    </div>
+  );
+}
+
 function RetryCountdown({ at }: { at: number }) {
   const t = useTranslations('streamingWidget');
   const [now, setNow] = useState(() => Date.now());

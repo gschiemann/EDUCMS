@@ -1,0 +1,117 @@
+<!--board {
+  "name": "Bar Hours",
+  "fonts": ["Cormorant Garamond", "Cormorant Garamond Italic", "Manrope"],
+  "theme": { "bg": "#0c0807", "ink": "#f1e3c8", "brand": "#914a2a", "brand2": "#1c1410", "accent": "#d8b35c", "accent2": "#c2b29a", "fDisplay": "Cormorant Garamond" },
+  "logo": "Bar logo",
+  "photos": { "venue.photo": { "src": "/templates/signage/bar/assets/old-fashioned.jpg", "alt": "An old fashioned being poured at the bar" } }
+} -->
+<style>
+/* Bar Hours: the gilt sign on the door. A double brass line with notched
+   corners, leaders from the day to the hour, and tonight picked out in gold. */
+.mast{position:absolute;top:0;left:128px;right:128px;height:262px;display:flex;align-items:center;justify-content:space-between}
+.id{--logo:140px;flex:1 1 auto}
+.logo{color:var(--accent-on-bg,var(--accent))}
+.logo [data-field]{font-size:104px;font-weight:700}
+.name{font-family:var(--f-display),Georgia,serif;font-style:italic;font-size:134px;font-weight:650;line-height:1;letter-spacing:-.015em}
+.role{margin-top:2px;font-size:50px;font-weight:600;color:var(--accent2-on-bg,var(--accent2));text-transform:uppercase}
+.mast-side{flex:none;display:flex;align-items:center;justify-content:flex-end;margin-left:70px}
+.sort{max-width:1000px;font-family:var(--f-display),Georgia,serif;font-style:italic;font-size:104px;font-weight:600;line-height:1.05;letter-spacing:-.01em;text-align:right;color:var(--accent-on-bg,var(--accent))}
+.clock{margin-left:64px;padding:4px 0 4px 64px;border-left:5px solid var(--accent-on-bg,var(--accent));font-family:var(--f-head),Georgia,serif;font-size:130px;font-weight:650;line-height:1.02;white-space:nowrap;font-variant-numeric:lining-nums tabular-nums}
+
+.sign{position:absolute;left:128px;top:290px;width:2062px;height:1502px;padding:92px 118px 84px;overflow:hidden;background:var(--brand2);color:var(--on-brand2,var(--ink));display:flex;flex-direction:column}
+.rim{position:absolute;top:0;left:0;width:100%;height:100%;border:9px solid var(--accent);pointer-events:none}
+.rim+.rim{top:24px;left:24px;width:calc(100% - 48px);height:calc(100% - 48px);border-width:4px}
+.notch{position:absolute;width:156px;height:156px;border-radius:50%;background:var(--bg);border:9px solid var(--accent);box-shadow:0 0 0 15px var(--brand2),0 0 0 19px var(--accent);pointer-events:none}
+.notch:nth-of-type(3){top:-78px;left:-78px}.notch:nth-of-type(4){top:-78px;right:-78px}.notch:nth-of-type(5){bottom:-78px;left:-78px}.notch:nth-of-type(6){bottom:-78px;right:-78px}
+.sign-title{flex:none;display:flex;align-items:center;justify-content:center;padding-bottom:30px;color:var(--accent-on-brand2,var(--accent))}
+.sign-title:before,.sign-title:after{content:"";flex:1 1 0;min-width:60px;height:22px;background:linear-gradient(currentColor,currentColor) 0 50%/100% 5px no-repeat}
+.sign-title h2{flex:0 1 auto;margin:0 52px;font-family:var(--f-display),Georgia,serif;font-style:italic;font-size:150px;font-weight:600;line-height:1.05;letter-spacing:-.02em;text-align:center}
+.week{flex:1 1 0;min-height:0;display:flex;flex-direction:column}
+.day{flex:1 1 0;min-height:0;padding:0 40px;display:flex;align-items:center}
+.day p:first-child{flex:0 1 auto;font-family:var(--f-head),Georgia,serif;font-size:120px;font-weight:650;line-height:1.02;letter-spacing:-.012em}
+.dots{flex:1 1 40px;height:12px;margin:34px 36px 0;background:radial-gradient(circle at 50% 50%,currentColor 5px,transparent 6px) 0 50%/34px 12px repeat-x;opacity:.55}
+.day p:last-child{flex:none;max-width:1000px;font-size:90px;font-weight:650;line-height:1.12;letter-spacing:-.02em;text-align:right}
+.day.is-today{background:var(--accent);color:var(--on-accent,var(--bg))}
+
+.photo{position:absolute;left:2270px;right:0;top:262px;height:930px;background-color:var(--brand2);background-position:60% 50%}
+.plaque{position:absolute;left:2270px;right:128px;top:1086px;height:412px;padding:46px 72px 48px;background:var(--brand);color:var(--on-brand,var(--ink));box-shadow:0 14px 0 rgba(0,0,0,.5);display:flex;flex-direction:column;justify-content:center}
+.plaque:before{content:"";position:absolute;top:18px;left:18px;right:18px;bottom:18px;border:4px solid currentColor;opacity:.4}
+.cap{font-family:var(--f-mono),Arial,sans-serif;font-size:50px;font-weight:700;line-height:1.3;letter-spacing:.11em;text-transform:uppercase}
+.place{margin-top:4px;font-family:var(--f-head),Georgia,serif;font-size:136px;font-weight:680;line-height:1.02;letter-spacing:-.015em}
+.street{margin-top:10px;font-size:66px;font-weight:600;line-height:1.28}
+.reach{position:absolute;left:2270px;right:128px;top:1552px;height:240px;display:flex}
+.reach section{flex:1 1 0;min-width:0;display:flex;flex-direction:column;justify-content:center}
+.reach section:first-child{padding-right:40px}
+.reach section+section{position:relative;padding-left:64px}
+.reach section+section:before{content:"";position:absolute;left:0;top:26px;bottom:26px;border-left:4px solid var(--accent-on-bg,var(--accent))}
+.reach .cap{color:var(--accent-on-bg,var(--accent))}
+.reach .say{margin-top:6px;font-family:var(--f-head),Georgia,serif;font-size:104px;font-weight:650;line-height:1.05;letter-spacing:-.01em}
+
+.strip{position:absolute;left:0;bottom:0;width:100%;height:300px;padding:0 128px;background:var(--brand2);color:var(--on-brand2,var(--ink));display:flex}
+.cell{position:relative;flex:1 1 0;min-width:0;padding:36px 44px 40px 64px;display:flex;flex-direction:column;justify-content:center}
+.cell:first-child{padding-left:0}
+.cell+.cell:before{content:"";position:absolute;left:0;top:62px;bottom:62px;border-left:4px solid var(--accent-on-brand2,var(--accent));opacity:.7}
+.cell .cap{color:var(--accent-on-brand2,var(--accent))}
+.cell .say{margin-top:6px;font-family:var(--f-head),Georgia,serif;font-size:98px;font-weight:650;line-height:1.05;letter-spacing:-.01em}
+
+[data-orient=portrait] .mast{left:108px;right:108px;height:284px}
+[data-orient=portrait] .mast-side{flex-direction:column;align-items:flex-end;margin-left:40px}
+[data-orient=portrait] .sort{max-width:900px;font-size:92px}
+[data-orient=portrait] .clock{margin:4px 0 0;padding:0;border:0;font-size:112px}
+[data-orient=portrait] .sign{left:108px;top:300px;width:1944px;height:1550px;padding:96px 100px 84px}
+[data-orient=portrait] .day{padding:0 36px}
+[data-orient=portrait] .day p:first-child{font-size:126px}
+[data-orient=portrait] .day p:last-child{font-size:94px}
+[data-orient=portrait] .photo{left:0;top:1906px;height:950px;background-position:50% 50%}
+[data-orient=portrait] .plaque{left:108px;right:108px;top:2690px;height:368px}
+[data-orient=portrait] .reach{left:108px;right:108px;top:3082px;height:236px}
+[data-orient=portrait] .strip{height:500px;padding:22px 108px;flex-wrap:wrap}
+[data-orient=portrait] .cell{flex:0 0 50%;height:228px;padding:0 40px 0 64px}
+[data-orient=portrait] .cell:nth-child(odd){padding-left:0}
+[data-orient=portrait] .cell:nth-child(3):before{display:none}
+[data-orient=portrait] .cell+.cell:before{top:34px;bottom:34px}
+[data-orient=portrait] .cell .say{font-size:102px}
+</style>
+<div class="stage bar-hours">
+  <header class="mast">
+    <div class="id">
+      <div class="logo" data-logo data-imgslot="brand.logo"><span data-field="brand.initial" data-fit data-fit-min="30" data-fit-lines="1">L</span></div>
+      <div class="id-text">
+        <p class="name" data-field="brand.name" data-fit data-fit-min="66" data-fit-lines="1">The Lantern Bar</p>
+        <p class="role" data-field="brand.tagline" data-fit data-fit-min="50" data-fit-lines="1">Cocktails · small plates</p>
+      </div>
+    </div>
+    <div class="mast-side">
+      <p class="sort" data-field="board.title" data-fit data-fit-min="60" data-fit-lines="1">Hours &amp; location</p>
+      <p class="clock" data-field="clock.hhmm" data-live="clock" data-fit data-fit-min="60" data-fit-lines="1">10:42 PM</p>
+    </div>
+  </header>
+  <main class="sign">
+    <i class="rim"></i><i class="rim"></i><i class="notch"></i><i class="notch"></i><i class="notch"></i><i class="notch"></i>
+    <div class="sign-title"><h2 data-field="hours.title" data-fit data-fit-min="80" data-fit-lines="1">Make an evening of it.</h2></div>
+    <div class="week" data-repeat-max="8">
+      <div class="day" data-day data-fit-box><p data-field="h.0.d" data-fit data-fit-min="66" data-fit-lines="1" data-fit-set="day">Monday</p><i class="dots"></i><p data-field="h.0.v" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="time">Closed</p></div>
+      <div class="day" data-day data-fit-box><p data-field="h.1.d" data-fit data-fit-min="66" data-fit-lines="1" data-fit-set="day">Tuesday – Thursday</p><i class="dots"></i><p data-field="h.1.v" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="time">5 PM – 12 AM</p></div>
+      <div class="day" data-day data-fit-box><p data-field="h.2.d" data-fit data-fit-min="66" data-fit-lines="1" data-fit-set="day">Friday</p><i class="dots"></i><p data-field="h.2.v" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="time">5 PM – 2 AM</p></div>
+      <div class="day" data-day data-fit-box><p data-field="h.3.d" data-fit data-fit-min="66" data-fit-lines="1" data-fit-set="day">Saturday</p><i class="dots"></i><p data-field="h.3.v" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="time">3 PM – 2 AM</p></div>
+      <div class="day" data-day data-fit-box><p data-field="h.4.d" data-fit data-fit-min="66" data-fit-lines="1" data-fit-set="day">Sunday</p><i class="dots"></i><p data-field="h.4.v" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="time">12 – 11 PM</p></div>
+      <div class="day" data-day data-fit-box><p data-field="h.5.d" data-fit data-fit-min="66" data-fit-lines="1" data-fit-set="day">Happy hour</p><i class="dots"></i><p data-field="h.5.v" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="time">5 – 7 PM</p></div>
+    </div>
+  </main>
+  <div class="photo" data-imgslot="venue.photo"></div>
+  <section class="plaque" data-fit-box data-with-text>
+    <h2 class="cap" data-field="addr.label" data-fit data-fit-min="50" data-fit-lines="1">Where</h2>
+    <p class="place" data-field="addr.name" data-fit data-fit-min="70" data-fit-lines="1">The Lantern Bar</p>
+    <p class="street" data-field="addr.line" data-fit data-fit-min="60" data-fit-lines="1">142 Harbor Street, ground floor</p>
+  </section>
+  <div class="reach">
+    <section data-fit-box data-with-text><h2 class="cap" data-field="contact.phoneLabel" data-fit data-fit-min="50" data-fit-lines="1">Phone</h2><p class="say" data-field="contact.phone" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="reach">555-0142</p></section>
+    <section data-fit-box data-with-text><h2 class="cap" data-field="contact.webLabel" data-fit data-fit-min="50" data-fit-lines="1">Reservations</h2><p class="say" data-field="contact.web" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="reach">Ask at the bar</p></section>
+  </div>
+  <footer class="strip">
+    <section class="cell" data-fit-box data-with-text><h2 class="cap" data-field="foot.idLabel" data-fit data-fit-min="50" data-fit-lines="1">ID</h2><p class="say" data-field="foot.id" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="foot">21+ after 9 PM</p></section>
+    <section class="cell" data-fit-box data-with-text><h2 class="cap" data-field="foot.dressLabel" data-fit data-fit-min="50" data-fit-lines="1">Dress</h2><p class="say" data-field="foot.dress" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="foot">Smart casual</p></section>
+    <section class="cell" data-fit-box data-with-text><h2 class="cap" data-field="foot.lastcallLabel" data-fit data-fit-min="50" data-fit-lines="1">Last call</h2><p class="say" data-field="foot.lastcall" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="foot">1:30 AM</p></section>
+    <section class="cell" data-fit-box data-with-text><h2 class="cap" data-field="foot.parkingLabel" data-fit data-fit-min="50" data-fit-lines="1">Parking</h2><p class="say" data-field="foot.parking" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="foot">Street and garage</p></section>
+  </footer>
+</div>

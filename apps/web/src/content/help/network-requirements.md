@@ -25,7 +25,6 @@ Screens only need **internet access**. They do not need to be on your internal n
 | `bhdaxzfalaycfopvcopm.supabase.co` | Your content files and player software updates |
 | `github.com`, `*.githubusercontent.com` | Android player software updates (backup download route) |
 | `fonts.googleapis.com`, `fonts.gstatic.com` | Web fonts used by many design templates |
-| `api.open-meteo.com`, `geocoding-api.open-meteo.com`, `ipapi.co` | Weather widgets only — the local forecast, and an approximate city when a weather widget has no location set |
 | `*.sentry.io` | Error reports. Optional: blocking it does not affect playback |
 | Your own content sources | Only if you add websites, video streams, social feeds or other online content to screens |
 
@@ -44,6 +43,8 @@ Exempt the destinations above from SSL/TLS inspection. Screens verify server cer
 ## Dashboard users
 
 Staff who manage screens only need a modern web browser with HTTPS access to `venue-os.app` and the VenueOS service host above. Nothing is installed on their computers.
+
+The address field (for example when setting a screen's location) normally asks the VenueOS service. If that finds nothing, or a screen location is saved without picking a suggestion, the browser asks `nominatim.openstreetmap.org` directly. Only dashboard computers need it; without it an address can still be typed by hand.
 
 ## Integrations
 

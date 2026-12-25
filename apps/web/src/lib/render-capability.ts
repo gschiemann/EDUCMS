@@ -12,7 +12,8 @@
  *   • an operator session (the builder's live preview) — the JWT the rest of
  *     the dashboard already sends;
  *   • a paired screen (the player) — that screen's device token.
- * The device token is read ONLY to authenticate the MINT request. It never
+ * The device token is read ONLY to authenticate a request to our own API: the
+ * MINT, and the check of a Google Slides deck (`slides-deck.ts`). It never
  * goes into the proxy URL: the proxied frame carries hostile third-party HTML,
  * and `player/page.tsx` + `WidgetRenderer.tsx` both carry standing comments
  * against ever putting a credential where that page can read it. The
@@ -82,27 +83,33 @@ function deviceToken(): string | null {
   }
 }
 
-function mintUrl(apiRoot: string): string {
-  const root = apiRoot.replace(/\/+$/, '');
-  const base = root.endsWith('/api/v1') ? root : `${root}/api/v1`;
-  return `${base}/proxy/render-capability`;
-}
-
-async function mint(url: string, apiRoot: string): Promise<Lease | null> {
+/**
+ * A `POST` to one of the proxy's own routes, with this page's credential: the
+ * operator's session, else the paired screen's. Null when it has neither.
+ */
+export function proxyRequest(route: string, body: unknown, apiRoot: string = API_URL): [string, RequestInit] | null {
   // Session first: in the builder both may be present (an operator previewing
   // on a paired screen's browser), and the operator identity is the more
   // meaningful attribution for a preview render.
   const token = sessionToken() || deviceToken();
   if (!token) return null;
+  const root = apiRoot.replace(/\/+$/, '');
+  const base = root.endsWith('/api/v1') ? root : `${root}/api/v1`;
+  return [`${base}${route}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(body),
+  }];
+}
+
+async function mint(url: string, apiRoot: string): Promise<Lease | null> {
+  const request = proxyRequest('/proxy/render-capability', { url }, apiRoot);
+  if (!request) return null;
   try {
-    const res = await fetch(mintUrl(apiRoot), {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ url }),
-    });
+    const res = await fetch(...request);
     if (!res.ok) return null;
     const body = (await res.json()) as { capability?: unknown; expiresAt?: unknown };
     if (typeof body?.capability !== 'string' || !body.capability) return null;

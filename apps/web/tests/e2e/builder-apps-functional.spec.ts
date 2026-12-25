@@ -13,13 +13,16 @@
  *   4. a sweep over EVERY app in the registry: click its tile, fill its
  *      setup, save, and the zone goes live — or, for an app whose server
  *      keys are missing, the form says so instead of offering a dead button;
- *   5. the configured app renders in the Preview modal too.
+ *   5. the configured app renders in the Preview modal too;
+ *   6. Google Slides: both previews play the deck, and say when it is not
+ *      shared (the screen: google-slides-deck.spec.ts).
  *
  * Screenshots land in docs/research/2026-10-12-apps-functional/ when
  * APPS_SHOTS=1 (the report's evidence), and are skipped otherwise.
  */
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
 import { E2E_ORIGIN } from './helpers/e2e-origin';
+import { expectDeckPlays, mockGoogle } from './helpers/google-deck';
 import path from 'path';
 
 const SCHOOL_ID = 'e2e-school';
@@ -86,6 +89,8 @@ async function installApiMocks(page: Page) {
     }),
   );
   await page.route('**/integrations/google-reviews/status', (route) => okJson(route, { enabled: false }));
+  // The Slides preview shows Google's own page; no test calls Google.
+  await page.route('https://docs.google.com/**', (route) => route.abort());
 }
 
 async function openBuilderOnApps(page: Page) {
@@ -193,6 +198,35 @@ test.describe('builder — apps are fully functional', () => {
     await expect(modal).toBeVisible();
     await expect(modal.locator('iframe[src*="player.vimeo.com"]').first()).toBeAttached();
     await shot(page, '07-preview-modal-vimeo-layout');
+  });
+
+  test('Google Slides: a deck that is not shared says so, plays once it is, and plays in the Preview modal', async ({ page }) => {
+    const middle = async (frame: Locator, up = 0.5): Promise<[number, number]> => {
+      const box = (await frame.boundingBox())!;
+      return [box.x + box.width / 2, box.y + box.height * up];
+    };
+    // Our server answers a signed-in operator only.
+    await page.addInitScript(() => sessionStorage.setItem('edu_cms_token', 'test-session'));
+    await openBuilderOnApps(page);
+    const google = await mockGoogle(page, 'private');
+    await clickAppTile(page, 'Google Slides');
+    await page.getByLabel(/Google Slides link/i).fill('https://docs.google.com/presentation/d/1StandInDeckForTests/edit');
+    await page.getByLabel(/Seconds per slide/i).fill('1');
+    const form = page.locator('[data-app-setup="google-slides"]');
+    await expect(form.getByText('This Google Slides deck can\'t be shown')).toBeVisible({ timeout: 15_000 });
+
+    // The operator shares the deck in Google's own tab and comes back to this one.
+    google.now = 'shared';
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    const preview = form.locator('iframe');
+    await expect(preview).toBeVisible({ timeout: 15_000 });
+    await expectDeckPlays(page, await middle(preview), 'the preview in the form');
+
+    await page.getByRole('button', { name: /Show it on the board/i }).click();
+    await page.getByRole('button', { name: /fullscreen preview/i }).first().click();
+    const shown = page.getByRole('dialog').locator('iframe').first();
+    await expect(shown).toBeVisible({ timeout: 15_000 });
+    await expectDeckPlays(page, await middle(shown), 'the Preview modal');
   });
 
   // ── The sweep ────────────────────────────────────────────────────────

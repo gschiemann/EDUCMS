@@ -104,8 +104,12 @@ const SENSITIVE_KEY =
  * — that anchor is what keeps it from eating ordinary dotted identifiers.
  * `JWT_WHOLE` catches a token whose header is not `eyJ`-shaped but which
  * occupies the entire value, where three base64url segments is signal enough.
+ *
+ * The first group is the rest of a token. Without one, `JWT_ANYWHERE` takes the
+ * whole run of characters, which stays as it is: no later part of a run is a
+ * token when its first `eyJ` does not start one, so nothing is read twice.
  */
-const JWT_ANYWHERE = /eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*/g;
+const JWT_ANYWHERE = /eyJ(?:([A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*)|[A-Za-z0-9_-]*)/g;
 const JWT_WHOLE = /^[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}$/;
 
 /**
@@ -172,12 +176,13 @@ function looksLikeHighEntropySecret(value: string): boolean {
  * is usually a sentence with a URL inside it ("GET https://api/x?token=… 401"),
  * not a bare URL, and `new URL()` cannot see those. The capture stops at the
  * first whitespace, quote or angle bracket, which is where a URL ends in every
- * message shape we emit.
+ * message shape we emit. A URL without a query is matched whole as well, so it
+ * is read once.
  */
 export function stripUrlSecrets(value: string): string {
   return value.replace(
-    /((?:https?|wss?):\/\/[^\s"'<>()[\]]*?)([?#][^\s"'<>()[\]]*)/gi,
-    (_match, base: string) => `${base}?[Filtered]`,
+    /((?:https?|wss?):\/\/[^\s"'<>()[\]?#]*)([?#][^\s"'<>()[\]]*)?/gi,
+    (url, base: string, rest?: string) => (rest === undefined ? url : `${base}?[Filtered]`),
   );
 }
 
@@ -191,7 +196,7 @@ export function stripUrlSecrets(value: string): string {
 export function redactString(value: string): string {
   let out = stripUrlSecrets(value);
   if (JWT_WHOLE.test(out)) return FILTERED;
-  out = out.replace(JWT_ANYWHERE, FILTERED);
+  out = out.replace(JWT_ANYWHERE, (run, token?: string) => (token === undefined ? run : FILTERED));
   out = out.replace(VENDOR_SECRET, FILTERED);
   if (looksLikeHighEntropySecret(out)) return FILTERED;
   return out;

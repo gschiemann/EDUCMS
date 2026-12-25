@@ -115,6 +115,12 @@ const BOARDS = [
   '/templates/signage/retail/01-storefront-gallery-threshold.html',
   '/templates/signage/veterinary/01-waiting-room-flagship.html',
   '/templates/signage/worship/giving-v1-measured-future.html',
+  // 2026-12-25: the Guest Essentials, one per design, and the bar's hours board drawn with them.
+  '/templates/signage/essentials/hospitality/the-guest-edit.html',
+  '/templates/signage/essentials/corporate/easy-days.html',
+  '/templates/signage/essentials/gym/easy-days.html',
+  '/templates/signage/essentials/healthcare/city-guide.html',
+  '/templates/signage/bar/09-hours-location.html',
 
   // ── 2026-09-11: school/ — 40 boards, previously ZERO covered, and invisible
   // to the CLAUDE.md sweep too. One representative per board FAMILY (bell /

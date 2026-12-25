@@ -300,30 +300,34 @@ interface Rule {
   /** `instant`: compare against the occurrence's instant; otherwise against
    *  its wall clock (a DATE or a local DATE-TIME). */
   until?: { at: number; instant: boolean };
-  /** ord 0 = every such weekday; 2 = the second; -1 = the last. */
-  byDay: { ord: number; wd: number }[];
-  byMonthDay: number[];
+  /** Weekdays, as `nthWeekday` writes them. A set, like the two below: naming
+   *  a day twice changes nothing. */
+  byDay: Set<number>;
+  byMonthDay: Set<number>;
   byMonth: number[];
-  bySetPos: number[];
+  bySetPos: Set<number>;
   wkst: number;
 }
+
+/** ord 0 = every such weekday (0 = Sunday to 6); 2 = the second; -1 = the last. */
+const nthWeekday = (ord: number, wd: number) => ord * 10 + wd;
 
 const dayOf = (ms: number) => Math.floor(ms / DAY_MS);
 const dayNumber = (y: number, m: number, d: number) => Math.floor(Date.UTC(y, m, d) / DAY_MS);
 /** 0 = Sunday. 1970-01-01 was a Thursday. */
 const weekdayOf = (day: number) => (((day + 4) % 7) + 7) % 7;
 const daysInMonth = (y: number, m: number) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
-const uniqueSorted = (xs: number[]) => Array.from(new Set(xs)).sort((a, b) => a - b);
+const uniqueSorted = (xs: Iterable<number>) => Array.from(new Set(xs)).sort((a, b) => a - b);
 
-function intList(value: string, maxAbs: number, allowNegative: boolean): number[] | null {
-  const out: number[] = [];
+function intList(value: string, maxAbs: number, allowNegative: boolean): Set<number> | null {
+  const out = new Set<number>();
   for (const raw of value.split(',')) {
     if (!/^[+-]?\d{1,3}$/.test(raw)) return null;
     const n = parseInt(raw, 10);
     if (n === 0 || Math.abs(n) > maxAbs || (n < 0 && !allowNegative)) return null;
-    out.push(n);
+    out.add(n);
   }
-  return out.length ? out : null;
+  return out;
 }
 
 /** Parse an RRULE (RFC 5545 §3.3.10). Returns null for any rule this parser
@@ -345,7 +349,8 @@ function parseRRule(value: string): Rule | null {
   const freq = parts['FREQ'] as Freq | undefined;
   if (!freq || !['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'].includes(freq)) return null;
 
-  const rule: Rule = { freq, interval: 1, byDay: [], byMonthDay: [], byMonth: [], bySetPos: [], wkst: 1 };
+  const rule: Rule = { freq, interval: 1, byDay: new Set(), byMonthDay: new Set(), byMonth: [], bySetPos: new Set(), wkst: 1 };
+  let hasOrdinal = false;
 
   if (parts['INTERVAL'] !== undefined) {
     if (!/^\d{1,4}$/.test(parts['INTERVAL'])) return null;
@@ -377,7 +382,8 @@ function parseRRule(value: string): Rule | null {
       if (!m) return null;
       const ord = m[1] ? parseInt(m[1], 10) : 0;
       if (m[1] && (ord === 0 || Math.abs(ord) > 5)) return null;
-      rule.byDay.push({ ord, wd: WEEKDAYS[m[2]] });
+      if (ord) hasOrdinal = true;
+      rule.byDay.add(nthWeekday(ord, WEEKDAYS[m[2]]));
     }
   }
   if (parts['BYMONTHDAY'] !== undefined) {
@@ -397,55 +403,45 @@ function parseRRule(value: string): Rule | null {
   }
 
   // Which combinations are honoured exactly. Anything else: null.
-  const hasOrdinal = rule.byDay.some((b) => b.ord !== 0);
   const monthScoped = freq === 'MONTHLY' || (freq === 'YEARLY' && rule.byMonth.length > 0);
-  if (hasOrdinal && (!monthScoped || rule.byMonthDay.length > 0)) return null;
-  if (rule.bySetPos.length && (!monthScoped || (!rule.byDay.length && !rule.byMonthDay.length))) return null;
-  if (freq === 'WEEKLY' && rule.byMonthDay.length) return null;
-  if (freq === 'YEARLY' && !rule.byMonth.length && (rule.byDay.length || rule.byMonthDay.length)) return null;
+  if (hasOrdinal && (!monthScoped || rule.byMonthDay.size > 0)) return null;
+  if (rule.bySetPos.size && (!monthScoped || (!rule.byDay.size && !rule.byMonthDay.size))) return null;
+  if (freq === 'WEEKLY' && rule.byMonthDay.size) return null;
+  if (freq === 'YEARLY' && !rule.byMonth.length && (rule.byDay.size || rule.byMonthDay.size)) return null;
 
   return rule;
 }
 
+/** Whether BYMONTHDAY names this day of a month of `dim` days: -1 is its last. */
+const namesMonthDay = (rule: Rule, dom: number, dim: number) =>
+  rule.byMonthDay.has(dom) || rule.byMonthDay.has(dom - dim - 1);
+
 /** The days of one month the rule selects, as day numbers, ascending. */
 function monthDays(y: number, m: number, rule: Rule, startDom: number): number[] {
+  const { byDay, byMonthDay } = rule;
   const dim = daysInMonth(y, m);
-  const listed = () =>
-    rule.byMonthDay.map((n) => (n > 0 ? n : dim + 1 + n)).filter((n) => n >= 1 && n <= dim);
-  let doms: number[];
-  if (rule.byDay.length && rule.byMonthDay.length) {
-    const wds = new Set(rule.byDay.map((b) => b.wd));
-    doms = listed().filter((dom) => wds.has(weekdayOf(dayNumber(y, m, dom))));
-  } else if (rule.byDay.length) {
-    doms = [];
-    const firstWd = weekdayOf(dayNumber(y, m, 1));
-    for (const { ord, wd } of rule.byDay) {
-      const all: number[] = [];
-      for (let d = 1 + ((wd - firstWd + 7) % 7); d <= dim; d += 7) all.push(d);
-      if (ord === 0) doms.push(...all);
-      else {
-        const pick = ord > 0 ? all[ord - 1] : all[all.length + ord];
-        if (pick !== undefined) doms.push(pick);
-      }
-    }
-  } else if (rule.byMonthDay.length) {
-    doms = listed();
-  } else {
-    // "Every month on the 31st" skips the months that have no 31st.
-    doms = startDom <= dim ? [startDom] : [];
+  const first = dayNumber(y, m, 1);
+  // "Every month on the 31st" skips the months that have no 31st.
+  if (!byDay.size && !byMonthDay.size) return startDom <= dim ? [first + startDom - 1] : [];
+  const days: number[] = [];
+  for (let dom = 1; dom <= dim; dom++) {
+    const day = first + dom - 1;
+    const wd = weekdayOf(day);
+    if (
+      (!byMonthDay.size || namesMonthDay(rule, dom, dim)) &&
+      (!byDay.size ||
+        byDay.has(wd) ||
+        byDay.has(nthWeekday(Math.ceil(dom / 7), wd)) ||
+        byDay.has(nthWeekday(-Math.ceil((dim - dom + 1) / 7), wd)))
+    )
+      days.push(day);
   }
-  return uniqueSorted(doms).map((dom) => dayNumber(y, m, dom));
+  return days;
 }
 
-function applySetPos(days: number[], positions: number[]): number[] {
-  if (!positions.length) return days;
-  const out: number[] = [];
-  for (const p of positions) {
-    const pick = p > 0 ? days[p - 1] : days[days.length + p];
-    if (pick !== undefined) out.push(pick);
-  }
-  return uniqueSorted(out);
-}
+/** The days at the listed positions: 1 is the first of them, -1 the last. */
+const applySetPos = (days: number[], positions: Set<number>): number[] =>
+  positions.size ? days.filter((_, i) => positions.has(i + 1) || positions.has(i - days.length)) : days;
 
 /** Period `k` of the rule (the k-th day / week / month / year at the rule's
  *  INTERVAL): its first calendar day and the days it selects. */
@@ -459,17 +455,16 @@ function period(k: number, rule: Rule, startDay: number): { first: number; days:
     case 'DAILY': {
       const day = startDay + k * rule.interval;
       let ok = inMonth(day);
-      if (ok && rule.byDay.length) ok = rule.byDay.some((b) => b.wd === weekdayOf(day));
-      if (ok && rule.byMonthDay.length) {
+      if (ok && rule.byDay.size) ok = rule.byDay.has(weekdayOf(day));
+      if (ok && rule.byMonthDay.size) {
         const d = new Date(day * DAY_MS);
-        const dim = daysInMonth(d.getUTCFullYear(), d.getUTCMonth());
-        ok = rule.byMonthDay.some((n) => (n > 0 ? n : dim + 1 + n) === d.getUTCDate());
+        ok = namesMonthDay(rule, d.getUTCDate(), daysInMonth(d.getUTCFullYear(), d.getUTCMonth()));
       }
       return { first: day, days: ok ? [day] : [] };
     }
     case 'WEEKLY': {
       const weekStart = startDay - ((weekdayOf(startDay) - rule.wkst + 7) % 7) + k * rule.interval * 7;
-      const wds = rule.byDay.length ? rule.byDay.map((b) => b.wd) : [weekdayOf(startDay)];
+      const wds = rule.byDay.size ? [...rule.byDay] : [weekdayOf(startDay)];
       const days = uniqueSorted(wds.map((wd) => weekStart + ((wd - rule.wkst + 7) % 7))).filter(inMonth);
       return { first: weekStart, days };
     }
@@ -485,13 +480,14 @@ function period(k: number, rule: Rule, startDay: number): { first: number; days:
       const y = sy + k * rule.interval;
       const months = rule.byMonth.length ? rule.byMonth.map((mo) => mo - 1) : [sm];
       const days = months.flatMap((m) => monthDays(y, m, rule, sd));
-      return { first: dayNumber(y, 0, 1), days: applySetPos(uniqueSorted(days), rule.bySetPos) };
+      return { first: dayNumber(y, 0, 1), days: applySetPos(days, rule.bySetPos) };
     }
   }
 }
 
 /** A hostile or enormous calendar must not be able to hold the event loop:
- *  one rule walks at most this many periods, one document this many in all. */
+ *  one rule walks at most this many periods, one document this many in all (a
+ *  year counts once for each month its rule looks through). */
 const MAX_PERIODS_PER_RULE = 4000;
 const MAX_PERIODS_PER_DOCUMENT = 200_000;
 
@@ -533,7 +529,7 @@ function expandRule(
   let produced = 0;
   for (let walked = 0; ; walked++, k++) {
     if (walked >= MAX_PERIODS_PER_RULE || budget.left <= 0) return { walls, complete: false };
-    budget.left--;
+    budget.left -= rule.freq === 'YEARLY' ? rule.byMonth.length || 1 : 1;
     const { first, days } = period(k, rule, startDay);
     if (first * DAY_MS > highWall) break;
     for (const day of days) {
@@ -569,12 +565,14 @@ interface Exclusions {
   days: Set<number>;
 }
 
-function addExclusion(into: Exclusions, prop: RawProperty, zones: ZoneContext): void {
+/** A time that is not `near` the days shown excludes none of them, and is not
+ *  worth working out the instant of: a long series lists years of these. */
+function addExclusion(into: Exclusions, prop: RawProperty, zones: ZoneContext, near: (wall: number) => boolean): void {
   for (const raw of prop.value.split(',')) {
     const parsed = parseIcsDate(raw, prop.params, zones);
     if (!parsed) continue;
     if (parsed.allDay) into.days.add(dayOf(parsed.wall));
-    else into.instants.add(toInstant(parsed.wall, parsed.basis));
+    else if (near(parsed.wall)) into.instants.add(toInstant(parsed.wall, parsed.basis));
   }
 }
 
@@ -608,6 +606,7 @@ export function parseIcs(text: string, now: Date = new Date()): IcsFeedResult {
   // A wall clock and its instant are never more than a day apart; the wall
   // bounds below are only a cheap pre-filter, the instant decides.
   const WALL_SLACK = 2 * DAY_MS;
+  const near = (wall: number) => wall >= windowStart - WALL_SLACK && wall <= oneOffHorizon + WALL_SLACK;
 
   // A VEVENT with a RECURRENCE-ID replaces one occurrence of the series that
   // shares its UID (moved, edited or cancelled). Collect those first so the
@@ -619,7 +618,7 @@ export function parseIcs(text: string, now: Date = new Date()): IcsFeedResult {
     if (!rid || !uid) continue;
     let set = overrides.get(uid);
     if (!set) overrides.set(uid, (set = { instants: new Set(), days: new Set() }));
-    addExclusion(set, rid, zones);
+    addExclusion(set, rid, zones, near);
   }
 
   for (const ev of vevents) {
@@ -675,7 +674,7 @@ export function parseIcs(text: string, now: Date = new Date()): IcsFeedResult {
     };
 
     const exclusions: Exclusions = { instants: new Set(), days: new Set() };
-    for (const ex of getProps(ev.props, 'EXDATE')) addExclusion(exclusions, ex, zones);
+    for (const ex of getProps(ev.props, 'EXDATE')) addExclusion(exclusions, ex, zones, near);
     const replaced = !isOverride && uid ? overrides.get(uid) : undefined;
     const isExcluded = (wall: number, instant: number) =>
       exclusions.instants.has(instant) ||
@@ -684,7 +683,7 @@ export function parseIcs(text: string, now: Date = new Date()): IcsFeedResult {
 
     /** One occurrence at its own start, when it is inside [yesterday, horizon]. */
     const pushOwnStart = () => {
-      if (start.wall < windowStart - WALL_SLACK || start.wall > oneOffHorizon + WALL_SLACK) return;
+      if (!near(start.wall)) return;
       const instant = toInstant(start.wall, start.basis);
       if (instant < earliest || instant > oneOffHorizon) return;
       if (isExcluded(start.wall, instant)) return;

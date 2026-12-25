@@ -21,6 +21,9 @@ import {
   AssetsController,
   COMPLETE_UPLOAD_REPLAY_WINDOW_MS,
   UPLOAD_SAVE_FAILED_MESSAGE,
+  UPLOAD_CONTINUE_FAILED_MESSAGE,
+  UPLOAD_INCOMPLETE_MESSAGE,
+  ALT_TEXT_FAILED_MESSAGE,
 } from './assets.controller';
 import {
   mintUploadRenewTicket,
@@ -681,5 +684,68 @@ describe('complete-upload — idempotent replay for the uploader’s own retry',
       () => controller.completeUpload(req() as any, { ...body }),
       HttpStatus.CONFLICT,
     );
+  });
+});
+
+describe('the storage service\u2019s own words stay in the server log', () => {
+  const RAW = 'bucket assets: internal-host-7 said no';
+  const fail = jest.fn(async () => {
+    throw new Error(RAW);
+  });
+
+  const refusal = async (run: () => Promise<unknown>) => {
+    const error: any = await run().then(
+      () => null,
+      (e) => e,
+    );
+    expect(error).toBeInstanceOf(HttpException);
+    expect(JSON.stringify(error.getResponse())).not.toContain('internal-host-7');
+    return { status: error.getStatus(), body: error.getResponse() };
+  };
+  const logged = (controller: AssetsController, level: 'warn' | 'error') =>
+    jest.spyOn((controller as any).logger, level).mockImplementation(() => undefined);
+
+  it('continuing an upload', async () => {
+    const { controller } = makeController(makeStorage({ createSignedUploadUrl: fail }));
+    const log = logged(controller, 'error');
+    const { ticket } = mintUploadRenewTicket({ tenantId: TENANT, userId: 'user-1', storagePath: PATH });
+    expect(
+      await refusal(() => controller.renewPresign(req() as any, { storagePath: PATH, renewTicket: ticket })),
+    ).toEqual({ status: 500, body: { code: 'ASSET_PRESIGN_FAILED', message: UPLOAD_CONTINUE_FAILED_MESSAGE } });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(RAW));
+  });
+
+  it('finishing an upload', async () => {
+    const { controller } = makeController(makeStorage({ assertObjectExists: fail }));
+    const log = logged(controller, 'warn');
+    expect(
+      await refusal(() =>
+        controller.completeUpload(req() as any, {
+          storagePath: PATH,
+          filename: 'gym.mp4',
+          contentType: 'video/mp4',
+          size: 2 * MB,
+        }),
+      ),
+    ).toEqual({ status: 400, body: { code: 'ASSET_UPLOAD_INCOMPLETE', message: UPLOAD_INCOMPLETE_MESSAGE } });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(RAW));
+  });
+
+  it('saving generated alt text', async () => {
+    const { controller, prisma } = makeController(makeStorage({ download: jest.fn(async () => Buffer.from('x')), extractPath: () => PATH }));
+    prisma.client.asset.findFirst = jest.fn(async () => ({
+      id: 'a-1',
+      tenantId: TENANT,
+      mimeType: 'image/jpeg',
+      fileUrl: publicUrl(PATH),
+    }));
+    prisma.client.asset.update = fail;
+    (controller as any).aiAltText.generateImageAltText = jest.fn(async () => ({ altText: 'A gym' }));
+    const log = logged(controller, 'error');
+    expect(await refusal(() => controller.generateAltText(req() as any, 'a-1'))).toEqual({
+      status: 503,
+      body: { code: 'ASSET_ALT_TEXT_GENERATION_FAILED', message: ALT_TEXT_FAILED_MESSAGE },
+    });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(RAW));
   });
 });
