@@ -1276,7 +1276,7 @@ window.CLINIC = {
     { who: "S. L.", provider: "Dr. Nguyen", status: "Waiting · ~15 min", state: "wait" },
     { who: "D. T.", provider: "Dr. Osei", status: "Waiting · ~20 min", state: "wait" }
   ],
-  waitNote: "On time · average wait under 12 minutes today",
+  waitNote: "Sample wait times",
 
   providers: [
     { id: "patel", name: "Dr. Anika Patel, MD", dept: "Family Medicine", focus: "Adult & preventive care", room: "Clinic A", accepting: true, img: "PORTRAIT" },
@@ -1438,9 +1438,9 @@ window.CLINIC = {
   function done() {
     var a = checkin.appt;
     return '<div class="cl-done"><div class="cl-done__ic">' + icon('check', { sw: 2.6 }) + '</div>' +
-      '<div class="eyebrow" style="color:var(--accent)">Checked in · ' + a.time + '</div>' +
-      '<h1 class="t-mega" style="margin:var(--s-2) 0">You\u2019re all set, ' + a.name.split(' ')[0] + '</h1>' +
-      '<p class="t-h3 dim" style="font-weight:400;max-width:38ch">Please have a seat. ' + a.provider + ' will call you shortly. Watch the waiting-room board for your initials.</p>' +
+      '<div class="eyebrow" style="color:var(--accent)">Sample check-in · ' + a.time + '</div>' +
+      '<h1 class="t-mega" style="margin:var(--s-2) 0">Please see the front desk</h1>' +
+      '<p class="t-h3 dim" style="font-weight:400;max-width:38ch">This screen did not check you in. Tell the front desk you have arrived.</p>' +
       '<div class="cl-ticket"><div><div class="t-sm dim">Your number</div><div class="cl-ticket__no">' + queueNo + '</div></div>' +
         '<div class="cl-ticket__div"></div>' +
         '<div><div class="t-sm dim">Go to</div><div class="t-h2">' + a.room + '</div><div class="t-body dim">Est. wait ~10 min</div></div></div>' +
@@ -1450,7 +1450,7 @@ window.CLINIC = {
   // ── WAIT BOARD ────────────────────────────────────────────────────────────
   function wait() {
     return bar(true) + '<div class="scroll"><div class="cl-list">' +
-      '<div class="cl-head"><div><div class="eyebrow">Live · updates automatically</div><h1 class="t-xl" data-field="wait.title">Waiting Room</h1></div>' +
+      '<div class="cl-head"><div><div class="eyebrow">Sample board</div><h1 class="t-xl" data-field="wait.title">Waiting Room</h1></div>' +
         '<span class="badge badge--good" style="font-size:var(--t-sm)"><span class="dot"></span><span data-field="wait.note">' + D.waitNote + '</span></span></div>' +
       '<div class="cl-board">' + D.waitboard.map(function (w) {
         return '<div class="cl-boardrow cl-wait--' + w.state + '"><div class="cl-boardrow__who">' + w.who + '</div>' +
@@ -1496,7 +1496,7 @@ window.CLINIC = {
     screens: { home: home, checkin: checkinScreen, wait: wait, providers: providers, departments: departments },
     attract: attract,
     onAction: function (name, el, data) {
-      if (name === 'help') { Kiosk.toast('A receptionist has been notified — someone will be right with you.', { icon: 'phone', ms: 3000 }); }
+      if (name === 'help') { Kiosk.toast('Please ask at the front desk for help.', { icon: 'phone', ms: 3000 }); }
       else if (name === 'pick') { checkin.appt = apptById(data.id); Kiosk.stack.push({ name: '_confirm', params: null }); Kiosk.cfg.screens._confirm = confirmScreen; Kiosk.refresh(); }
       else if (name === 'toCopay') { Kiosk.stack.push({ name: '_copay', params: null }); Kiosk.cfg.screens._copay = copayScreen; Kiosk.refresh(); }
       else if (name === 'finish') { queueNo = 20 + Math.floor(Math.random() * 60); Kiosk.stack.push({ name: '_done', params: null }); Kiosk.cfg.screens._done = done; Kiosk.refresh(); }
@@ -1527,7 +1527,7 @@ window.CLINIC = {
   <span data-field="home.tile.wait.name">Wait Times</span>
   <!-- wait board -->
   <span data-field="wait.title">Waiting Room</span>
-  <span data-field="wait.note">On time &middot; average wait under 12 minutes today</span>
+  <span data-field="wait.note">Sample wait times</span>
   <!-- providers screen -->
   <span data-field="providers.screen.title">Our Providers</span>
   <div data-img="provider.patel.photo"></div>
