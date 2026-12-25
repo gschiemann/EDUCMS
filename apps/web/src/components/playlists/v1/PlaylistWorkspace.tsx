@@ -514,7 +514,7 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
             gone from the face of the tab.
             The honesty they carried is NOT gone: every row still states what
             that screen reports about itself ("Not received", "No picture
-            confirmed", "Instant commands not arriving", "Re-pair required"),
+            confirmed", "Instant commands not arriving", "Needs verifying"),
             and a failed read still raises its own banner above. What is gone is
             the standing disclaimer that repeated the same caveat on every visit
             whether or not anything was wrong. */}
@@ -619,7 +619,7 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
                     <span className={`text-[11px] ${INK_3} shrink-0`}>Instant commands not arriving</span>
                   )}
                   {sc?.authState === 'REPAIR_REQUIRED' && (
-                    <span className="text-[11px] font-bold text-rose-700 shrink-0">Re-pair required</span>
+                    <span className="text-[11px] font-bold text-rose-700 shrink-0">{t('screens.status.repairRequired')}</span>
                   )}
                 </div>
                 <div className="flex items-center gap-1 shrink-0">

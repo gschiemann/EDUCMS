@@ -125,7 +125,7 @@ describe('the words (en / es / zh)', () => {
         expect(e.body).toContain(links.screensUrl);
       }
     const en = renderScreenAlertEmail('en', { kind: 'REPAIR_REQUIRED', locationName: 'Lincoln Elementary', items: [it1('REPAIR_REQUIRED')] }, links);
-    expect(en.subject).toBe('VenueOS: Lobby TV at Lincoln Elementary needs to be re-paired');
+    expect(en.subject).toBe('VenueOS: Lobby TV at Lincoln Elementary needs verifying');
     expect(en.body).toContain('still playing');
     expect(en.body).not.toMatch(/offline|outage|down/i);
   });

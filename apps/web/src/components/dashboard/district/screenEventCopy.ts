@@ -15,7 +15,7 @@ export const EVENT_COPY: Record<ScreenEventKind, string> = {
   'refresh-requested': 'Update sent to this screen',
   'auto-refresh-requested': 'VenueOS asked this screen to reload itself',
   'refresh-acked': 'Screen confirmed the update',
-  'repair-required': 'Screen needs re-pairing',
+  'repair-required': 'Screen needs verifying',
   'credential-restored': 'Screen’s trust restored',
   'app-relaunch': 'The player app restarted',
   'page-reload': 'The player reloaded its page',
