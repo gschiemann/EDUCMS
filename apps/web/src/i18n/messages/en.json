@@ -6482,6 +6482,8 @@
     "fieldsLabel": "Fields",
     "anySubset": "any subset",
     "testPacket": "Test packet:",
+    "showToken": "Show token",
+    "hideToken": "Hide token",
     "tokenExpires": "Token expires {date} — reopen this card any time for a current one.",
     "copied": "Copied setup details",
     "copy": "Copy URL + token",

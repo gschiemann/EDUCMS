@@ -6482,6 +6482,8 @@
     "fieldsLabel": "字段",
     "anySubset": "可任选其中部分",
     "testPacket": "测试数据包：",
+    "showToken": "显示令牌",
+    "hideToken": "隐藏令牌",
     "tokenExpires": "令牌于 {date} 过期——随时重新打开此卡片即可获取有效令牌。",
     "copied": "已复制设置信息",
     "copy": "复制网址和令牌",

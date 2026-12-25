@@ -68,9 +68,13 @@ function mockMintOk() {
 // variants.
 const tokenRe = (token: string) => new RegExp(token.replace(/\./g, '\\.'));
 
+/** The token is masked until asked for. */
+const revealToken = async () => fireEvent.click(await screen.findByRole('button', { name: 'Show token' }));
+
 it('mints on open and renders URL + token + waiting status (the 30s happy path)', async () => {
   mockMintOk();
   render(<ConnectScoreboardFeed gameId={GAME_ID} stats={{}} />);
+  await revealToken();
 
   await waitFor(() =>
     expect(apiFetch).toHaveBeenCalledWith(`/sports/games/${GAME_ID}/feed-credentials`, undefined),
@@ -86,6 +90,7 @@ it('mints on open and renders URL + token + waiting status (the 30s happy path)'
 it('K12-F33: says what it is — a generic feed whose sender is yours, no native vendor connection', async () => {
   mockMintOk();
   render(<ConnectScoreboardFeed gameId={GAME_ID} stats={{}} />);
+  await revealToken();
   await screen.findAllByText(tokenRe(CREDS.token));
   expect(screen.getByText('External score feed (generic)')).toBeInTheDocument();
   expect(screen.getByText(/your scoreboard vendor, a relay or a small script/)).toBeInTheDocument();
@@ -102,6 +107,7 @@ it('K12-F33: a console-sourced packet is named for what it is, not one brand', a
     feed: { lastPacketAt: new Date(Date.now() - 3_000).toISOString(), source: 'cts', accepted: true },
   };
   render(<ConnectScoreboardFeed gameId={GAME_ID} stats={stats} />);
+  await revealToken();
   await screen.findAllByText(tokenRe(CREDS.token));
   expect(screen.getByTestId('feed-status-row')).toHaveTextContent(/Receiving from a scoreboard console/);
   expect(screen.getByTestId('feed-status-row')).not.toHaveTextContent(/CTS/);
@@ -110,6 +116,7 @@ it('K12-F33: a console-sourced packet is named for what it is, not one brand', a
 it('vendor chips swap ONLY the instructions — the credential stays identical', async () => {
   mockMintOk();
   render(<ConnectScoreboardFeed gameId={GAME_ID} stats={{}} />);
+  await revealToken();
   await screen.findAllByText(tokenRe(CREDS.token));
 
   // Default chip: Sportzcast instructions.
@@ -138,6 +145,7 @@ it('shows Receiving when stats.feed carries a fresh stamp', async () => {
     },
   };
   render(<ConnectScoreboardFeed gameId={GAME_ID} stats={stats} />);
+  await revealToken();
   await screen.findAllByText(tokenRe(CREDS.token));
   expect(screen.getByTestId('feed-status-row')).toHaveTextContent(/Receiving/);
 });
@@ -158,6 +166,7 @@ it('K12-F40: judges the stamp on the SERVER clock — a laptop running 30 s fast
       },
     };
     render(<ConnectScoreboardFeed gameId={GAME_ID} stats={stats} />);
+  await revealToken();
     await screen.findAllByText(tokenRe(CREDS.token));
     expect(screen.getByTestId('feed-status-row')).toHaveTextContent(/Receiving/);
   } finally {
@@ -168,6 +177,7 @@ it('K12-F40: judges the stamp on the SERVER clock — a laptop running 30 s fast
 it('Regenerate revokes-and-replaces: hits the revoke endpoint, swaps in the fresh token, shows Rotated', async () => {
   mockMintOk();
   render(<ConnectScoreboardFeed gameId={GAME_ID} stats={{}} />);
+  await revealToken();
   await screen.findAllByText(tokenRe(CREDS.token));
 
   fireEvent.click(screen.getByRole('button', { name: /regenerate/i }));
@@ -201,6 +211,7 @@ it('holds at the revoked panel on remount while the sticky flag is set — no si
 
   // The explicit click re-arms.
   fireEvent.click(screen.getByRole('button', { name: /create new credentials/i }));
+  await revealToken();
   await screen.findAllByText(tokenRe(CREDS.token));
   expect(apiFetch).toHaveBeenCalledWith(`/sports/games/${GAME_ID}/feed-credentials`, undefined);
   expect(sessionStorage.getItem(`venueos_feed_revoked_${GAME_ID}`)).toBeNull();
@@ -213,5 +224,19 @@ it('surfaces a retryable error state when the mint fails', async () => {
 
   mockMintOk();
   fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+  await revealToken();
   expect((await screen.findAllByText(tokenRe(CREDS.token))).length).toBeGreaterThan(0);
+});
+
+it('hides the token until it is asked for, and still copies it', async () => {
+  mockMintOk();
+  const writeText = jest.fn().mockResolvedValue(undefined);
+  Object.assign(navigator, { clipboard: { writeText } });
+  const { container } = render(<ConnectScoreboardFeed gameId={GAME_ID} stats={{}} />);
+  await screen.findByRole('button', { name: 'Show token' });
+  expect(container.textContent).not.toContain(CREDS.token);
+  fireEvent.click(screen.getByRole('button', { name: /copy url \+ token/i }));
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining(CREDS.token)));
+  await revealToken();
+  expect(container.textContent).toContain(CREDS.token);
 });
