@@ -9219,7 +9219,10 @@
       "PASSWORD_RESET_COMPLETED": "{actor}重置了密码",
       "AUTH_LOGIN_SUCCESS": "密码登录：{subject}",
       "AUTH_LOGIN_FAILED": "{subject}的密码输入错误",
-      "AUTH_LOGIN_LOCKED": "{subject}因密码错误次数过多，登录已暂停15分钟",
+      "AUTH_LOGIN_LOCKED": {
+        "everywhere": "{subject}因密码错误次数过多，登录已暂停15分钟",
+        "network": "{subject}在一个网络上密码错误次数过多，从该网络登录已暂停15分钟"
+      },
       "mfa": {
         "enabled": "{actor}开启了两步登录",
         "disabled": "{actor}关闭了两步登录"

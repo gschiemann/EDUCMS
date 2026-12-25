@@ -174,7 +174,7 @@ export const CUSTOMER_ACTIVITY: Readonly<Record<string, CustomerActivityRule>> =
   AUTH_LOGIN_SUCCESS: signIn(),
   /** A wrong password for an account in this organisation. */
   AUTH_LOGIN_FAILED: signIn(),
-  /** Too many wrong passwords: sign-in to that address paused for 15 minutes. */
+  /** Too many wrong passwords: sign-in to that address paused for 15 minutes, on one network or on all. */
   AUTH_LOGIN_LOCKED: { category: 'security', actor: 'any' },
   PASSKEY_REGISTERED: person('security'),
   PASSKEY_REMOVED: person('security'),
@@ -337,7 +337,7 @@ export interface ActivityFacts {
   from?: string | null;
   /** A count the sentence carries (pages imported, locations published to). */
   count?: number | null;
-  /** The emergency scope: tenant (everywhere), group, device. */
+  /** The emergency scope: tenant (everywhere), group, device. A sign-in pause: network, or address (everywhere). */
   scope?: string | null;
 }
 

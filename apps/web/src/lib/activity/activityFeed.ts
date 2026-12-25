@@ -287,7 +287,7 @@ const RULES: Record<string, Rule> = {
   // Sign-in rows have no actor: `{subject}` is the account (its email, or "a team member").
   AUTH_LOGIN_SUCCESS: { icon: 'signIn', noun: 'person' },
   AUTH_LOGIN_FAILED: { icon: 'signIn', noun: 'person', tone: 'amber' },
-  AUTH_LOGIN_LOCKED: { icon: 'shield', noun: 'person', tone: 'rose' },
+  AUTH_LOGIN_LOCKED: { icon: 'shield', noun: 'person', tone: 'rose', variant: (g) => (g.head.facts?.scope === 'network' ? 'network' : 'everywhere') },
   'mfa.enabled': { icon: 'key' },
   'mfa.disabled': { icon: 'key' },
   TENANT_MFA_POLICY_CHANGED: { icon: 'key' },

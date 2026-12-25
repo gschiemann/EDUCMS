@@ -104,7 +104,7 @@ export class AuthController {
     @Optional() private emailService?: EmailService,
   ) {}
 
-  /** V-5 — per-account sign-in throttle (Redis; fails open to the per-IP limit). */
+  /** V-5 — sign-in throttle per address and network (Redis; fails open to the per-IP limit). */
   private readonly loginLimiter = new LoginAttemptLimiter(() => (this.redisService as any)?.publisher ?? null);
 
   @HttpCode(HttpStatus.OK)
@@ -125,17 +125,20 @@ export class AuthController {
     @Body(new ZodValidationPipe(LoginInputSchema)) body: LoginInput,
     @Req() req: Request,
   ) {
-    // V-5 (2026-10-11): per-ACCOUNT backoff / soft lock, checked BEFORE the
-    // password is verified so a correct guess during a lock is refused too.
-    // Keyed on the typed address whether or not an account exists.
-    await this.loginLimiter.check(body.email);
+    // V-5 (2026-10-11): backoff / soft lock, checked BEFORE the password is
+    // verified so a correct guess during a lock is refused too. Keyed on the
+    // typed address, whether or not an account exists, and the network the
+    // request came from (the client address the per-IP limits use).
+    const ip = clientIpFromRequest(req);
+    await this.loginLimiter.check(body.email, ip);
     const user = await this.authService.validateUser(body.email, body.password);
     if (!user) {
-      const outcome = await this.loginLimiter.recordFailure(body.email);
+      const outcome = await this.loginLimiter.recordFailure(body.email, ip);
       if (outcome?.locked) {
         await this.auditLoginAttempt(req, body.email, null, 'AUTH_LOGIN_LOCKED', {
           failures: outcome.failures,
           lockMinutes: 15,
+          scope: outcome.locked,
         });
       }
       // P0-4 (2026-05-28) — credential check failed. Audit it for
@@ -147,7 +150,7 @@ export class AuthController {
       });
       throw new UnauthorizedException({ code: 'AUTH_INVALID_CREDENTIALS', message: 'Invalid credentials' });
     }
-    await this.loginLimiter.recordSuccess(body.email);
+    await this.loginLimiter.recordSuccess(body.email, ip);
     const session = await this.authService.login(user, body.rememberMe);
     // THE POST-SIGN-IN PASSKEY OFFER (2026-09-22) — mint site 1 of exactly 3
     // (the others are MfaController.challenge and MfaEmailCodeController

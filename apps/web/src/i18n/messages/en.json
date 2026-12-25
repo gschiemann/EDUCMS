@@ -9219,7 +9219,10 @@
       "PASSWORD_RESET_COMPLETED": "{actor} reset their password",
       "AUTH_LOGIN_SUCCESS": "Sign-in with password: {subject}",
       "AUTH_LOGIN_FAILED": "Wrong password entered for {subject}",
-      "AUTH_LOGIN_LOCKED": "Sign-in for {subject} paused for 15 minutes after too many wrong passwords",
+      "AUTH_LOGIN_LOCKED": {
+        "everywhere": "Sign-in for {subject} paused for 15 minutes after too many wrong passwords",
+        "network": "Sign-in for {subject} from one network paused for 15 minutes after too many wrong passwords"
+      },
       "mfa": {
         "enabled": "{actor} turned on two-step sign-in",
         "disabled": "{actor} turned off two-step sign-in"

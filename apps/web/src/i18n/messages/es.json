@@ -9219,7 +9219,10 @@
       "PASSWORD_RESET_COMPLETED": "{actor} restableció su contraseña",
       "AUTH_LOGIN_SUCCESS": "Inicio de sesión con contraseña: {subject}",
       "AUTH_LOGIN_FAILED": "Contraseña incorrecta para {subject}",
-      "AUTH_LOGIN_LOCKED": "Inicio de sesión de {subject} en pausa durante 15 minutos tras demasiadas contraseñas incorrectas",
+      "AUTH_LOGIN_LOCKED": {
+        "everywhere": "Inicio de sesión de {subject} en pausa durante 15 minutos tras demasiadas contraseñas incorrectas",
+        "network": "Inicio de sesión de {subject} desde una red en pausa durante 15 minutos tras demasiadas contraseñas incorrectas"
+      },
       "mfa": {
         "enabled": "{actor} activó el inicio de sesión en dos pasos",
         "disabled": "{actor} desactivó el inicio de sesión en dos pasos"

@@ -124,8 +124,12 @@ overstates controls is false assurance to a district IT reviewer and the exact
   hold across replicas (`RedisThrottlerStorage`, `realtime/redis-throttler-storage.ts`,
   wired in `app.module.ts`); login 10/min/IP (`AuthController.login`); client IP
   derived behind Railway's proxy (`trust proxy` in `main.ts`; `security/client-ip.ts`).
-- **Per-account login backoff** — 15-minute soft lock at 20 failures, audited
-  (`LoginAttemptLimiter`, `auth/login-attempt-limiter.ts`).
+- **Login backoff per address and network** — wrong passwords for one email address
+  from one network (an IPv4 address, an IPv6 /64): backoff from the 5th, a 15-minute
+  soft lock on that network at 20 in 15 minutes; 100 in 15 minutes over all networks
+  lock the address everywhere for 15 minutes. Redis, both locks audited with their
+  scope, cleared by a completed password reset (`LoginAttemptLimiter`,
+  `auth/login-attempt-limiter.ts`) *(per network since 2026-12-25)*.
 - **MFA brute-force throttle** — per user (`MfaRateLimiter`, `auth/mfa-rate-limiter.ts`):
   5 wrong codes in a minute lock for 5 minutes — **in-process, per replica** (gap G5);
   20 wrong sign-in codes in 24 hours pause codes for that person until the 24 hours
@@ -267,7 +271,7 @@ overstates controls is false assurance to a district IT reviewer and the exact
 |---|---|
 | Argon2id params | `cryptoPlatformConfig` (`auth/crypto.config.ts`) |
 | Login timing equalizer | `AuthService.validateUser` (`auth/auth.service.ts`) |
-| Per-account login lock | `LoginAttemptLimiter` (`auth/login-attempt-limiter.ts`) |
+| Login lock per address and network, and per address | `LoginAttemptLimiter` (`auth/login-attempt-limiter.ts`) |
 | JWT verifier selection + alg pin | `JwtAuthGuard.canActivate` (`auth/jwt-auth.guard.ts`) |
 | Token revocation (fail-closed, all envs) | `JwtAuthGuard.canActivate`; `security/revocation-posture.ts` |
 | Rotating refresh token | `SessionRefreshService.rotate` (`auth/session-refresh.service.ts`) |
