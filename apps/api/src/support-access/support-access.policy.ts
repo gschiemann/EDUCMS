@@ -197,7 +197,7 @@ export function isMutatingMethod(method: string | undefined): boolean {
   return m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS';
 }
 
-/** What the customer's banner and lists show. */
+/** What the organisation's admins and the owner console read about a grant. */
 export function summarizeGrant(grant: GrantLike & Record<string, any>, now: Date) {
   return {
     id: grant.id,
@@ -217,5 +217,36 @@ export function summarizeGrant(grant: GrantLike & Record<string, any>, now: Date
     startsAt: grant.startsAt ?? null,
     expiresAt: grant.expiresAt ?? null,
     revokedAt: grant.revokedAt ?? null,
+  };
+}
+
+export type GrantSummary = ReturnType<typeof summarizeGrant>;
+
+/**
+ * The same grant for people who do not decide on it: that VenueOS has or asked
+ * for access, how, and until when, which is what the banner says. The reasons,
+ * the notes, the people who decided and the locations in scope stay with those
+ * who decide. The shape is the full one, with the rest empty, so one web build
+ * reads both answers.
+ */
+export function briefGrant(grant: GrantSummary): GrantSummary {
+  return {
+    id: grant.id,
+    tenantId: grant.tenantId,
+    kind: grant.kind,
+    status: grant.status,
+    active: grant.active,
+    requestedByEmail: grant.requestedByEmail,
+    expiresAt: grant.expiresAt,
+    reason: null,
+    note: null,
+    scopeTenantIds: [],
+    requestedDurationMinutes: null,
+    decidedByEmail: null,
+    revokedByEmail: null,
+    createdAt: null,
+    decidedAt: null,
+    startsAt: null,
+    revokedAt: null,
   };
 }

@@ -22,9 +22,11 @@
  * ordinary authoring is unaffected.
  *
  * These tests drive the REAL controller methods against a Prisma mock whose
- * `schedule.findFirst` re-implements Prisma's filter semantics over a small
- * in-memory table — so they assert the WHERE the controller actually builds,
- * not a hand-waved boolean.
+ * playlist, schedule, tenant and screen lookups EVALUATE the filter they are
+ * given over small in-memory tables (`tenant-isolation/two-tenant-prisma.ts`,
+ * which refuses a filter it does not know) — so they assert the WHERE the gate
+ * actually builds, not a hand-waved boolean. Every way a template can be live
+ * is covered one by one in `submissions/live-content-gate.spec.ts`.
  */
 
 import { Test, TestingModule } from '@nestjs/testing';
@@ -39,6 +41,11 @@ import { BrandingScraperService } from '../branding/branding-scraper.service';
 import { SupabaseStorageService } from '../storage/supabase-storage.service';
 import { RedisService } from '../realtime/redis.service';
 import { ROLES_KEY } from '../auth/roles.decorator';
+import { makeTwoTenantPrisma, type Row } from '../tenant-isolation/two-tenant-prisma';
+import {
+  SCREEN_EMERGENCY_PLAYLIST_FIELDS,
+  TENANT_EMERGENCY_PLAYLIST_FIELDS,
+} from '../emergency/emergency-content-use';
 
 const NOW = new Date('2026-08-02T12:00:00.000Z');
 const YESTERDAY = new Date('2026-08-01T12:00:00.000Z');
@@ -48,8 +55,10 @@ interface FakeSchedule {
   id: string;
   tenantId: string;
   playlistId: string;
-  /** The template the row's playlist points at (the join the gate walks). */
+  /** The template the row's playlist shows as its own. */
   templateId: string | null;
+  /** Templates the row's playlist shows as slides, among its files. */
+  slideTemplateIds?: string[];
   isActive: boolean;
   startTime: Date;
   endTime: Date | null;
@@ -57,39 +66,37 @@ interface FakeSchedule {
 }
 
 /**
- * Re-implements the subset of Prisma `findFirst` semantics the gate relies
- * on, so the assertions exercise the real WHERE clause.
+ * The tables the gate reads, answered by evaluating the filter it sends: the
+ * schedules, the playlists they point at (plus any in `playlists`), and one
+ * tenant and one screen with every emergency and drill column empty.
  */
-function scheduleFindFirst(rows: FakeSchedule[]) {
-  return jest.fn(async ({ where }: any) => {
-    const hit = rows.find((r) => {
-      if (where.tenantId !== undefined && where.tenantId !== r.tenantId) return false;
-      if (where.isActive !== undefined && where.isActive !== r.isActive) return false;
-      if (where.playlistId !== undefined && where.playlistId !== r.playlistId) return false;
-      const wantTemplate = where.playlist?.is?.templateId;
-      if (wantTemplate !== undefined && wantTemplate !== r.templateId) return false;
-      if (Array.isArray(where.OR)) {
-        // OR: [{endTime: null}, {endTime: {gte: now}}]
-        const gte = where.OR.map((o: any) => o?.endTime?.gte).find(Boolean);
-        const openEnded = where.OR.some((o: any) => o?.endTime === null);
-        const ok = (openEnded && r.endTime === null) || (gte && r.endTime !== null && r.endTime >= gte);
-        if (!ok) return false;
-      }
-      return true;
-    });
-    if (!hit) return null;
-    return {
-      id: hit.id,
-      screen: hit.screenName ? { name: hit.screenName } : null,
-      screenGroup: null,
-    };
+function gateTables(rows: FakeSchedule[], playlists: Row[] = []) {
+  const empty = (fields: readonly string[]) => Object.fromEntries(fields.map((f) => [f, null]));
+  const { client } = makeTwoTenantPrisma({
+    schedule: rows.map((r) => ({
+      id: r.id, tenantId: r.tenantId, playlistId: r.playlistId,
+      isActive: r.isActive, pendingMedia: false, pendingMediaError: null,
+      startTime: r.startTime, endTime: r.endTime,
+      screen: r.screenName ? { name: r.screenName } : null, screenGroup: null,
+    })),
+    playlist: [
+      ...rows.map((r) => ({
+        id: r.playlistId, tenantId: r.tenantId, templateId: r.templateId, isProtected: false,
+        items: [{ templateId: null }, ...(r.slideTemplateIds ?? []).map((templateId) => ({ templateId }))],
+      })),
+      ...playlists.map((p) => ({ tenantId: 't1', templateId: null, isProtected: false, items: [], ...p })),
+    ],
+    tenant: [{ id: 't1', ...empty(TENANT_EMERGENCY_PLAYLIST_FIELDS) }],
+    screen: [{ id: 's1', tenantId: 't1', ...empty(SCREEN_EMERGENCY_PLAYLIST_FIELDS) }],
   });
+  return client;
 }
 
 // ── Templates harness ────────────────────────────────────────────────
-async function makeTemplatesController(rows: FakeSchedule[]) {
+async function makeTemplatesController(rows: FakeSchedule[], playlists: Row[] = []) {
   const template = () => ({ id: 'tpl1', tenantId: 't1', isSystem: false, updatedAt: NOW, name: 'Lobby Board' });
-  const scheduleFindFirstMock = scheduleFindFirst(rows);
+  const tables = gateTables(rows, playlists);
+  const scheduleFindFirstMock = jest.fn(tables.schedule.findFirst);
   const prismaService: any = {
     client: {
       template: {
@@ -100,6 +107,8 @@ async function makeTemplatesController(rows: FakeSchedule[]) {
       templateZone: {
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
         create: jest.fn().mockResolvedValue({}),
+        // No widget has a button that opens another template.
+        findMany: jest.fn().mockResolvedValue([]),
       },
       templateVersion: {
         create: jest.fn().mockResolvedValue({ id: 'ver-new' }),
@@ -116,10 +125,12 @@ async function makeTemplatesController(rows: FakeSchedule[]) {
       // A version records the template's pages (2026-12-12); since 2026-12-14
       // a restore's safety copy is written inside the restore, so it is read.
       templateScene: { findMany: jest.fn().mockResolvedValue([]) },
+      // What the gate reads (see gateTables).
       schedule: { findFirst: scheduleFindFirstMock },
-      // The emergency-binding lookup: "is any PROTECTED playlist in this
-      // tenant rendering this template?" Default: no.
-      playlist: { findFirst: jest.fn().mockResolvedValue(null) },
+      playlist: tables.playlist,
+      tenant: tables.tenant,
+      screen: tables.screen,
+      screenEmergencyOverride: tables.screenEmergencyOverride,
       auditLog: { create: jest.fn().mockResolvedValue({}) },
       // The row lock a version write takes first (SELECT … FOR UPDATE, 2026-12-14).
       $queryRaw: jest.fn().mockResolvedValue([]),
@@ -150,7 +161,7 @@ async function makeTemplatesController(rows: FakeSchedule[]) {
 
 // ── Playlists harness ────────────────────────────────────────────────
 function makePlaylistsController(rows: FakeSchedule[]) {
-  const scheduleFindFirstMock = scheduleFindFirst(rows);
+  const scheduleFindFirstMock = jest.fn(gateTables(rows).schedule.findFirst);
   const prismaService: any = {
     ensurePlaylistMetadataColumns: jest.fn().mockResolvedValue(undefined),
     client: {
@@ -401,24 +412,68 @@ describe('INJ-003 — emergency (protected) content is live even with no schedul
   });
 
   it('CONTRIBUTOR cannot edit a TEMPLATE that renders emergency content, schedule or no schedule', async () => {
-    const { controller, prisma } = await makeTemplatesController([]); // no schedules
-    prisma.client.playlist = { findFirst: jest.fn().mockResolvedValue({ id: 'pl-lockdown' }) };
+    const { controller, prisma } = await makeTemplatesController(
+      [], // no schedules
+      [{ id: 'pl-lockdown', templateId: 'tpl1', isProtected: true }],
+    );
 
     await expect(controller.replaceZones(editor, 'tpl1', { zones: [zone] } as any)).rejects.toMatchObject({
       status: HttpStatus.FORBIDDEN,
       response: { code: 'REQUIRES_APPROVAL', reason: 'emergency' },
     });
-    // …and it looked for exactly the protected-playlist binding.
-    expect(prisma.client.playlist.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ tenantId: 't1', templateId: 'tpl1', isProtected: true }) }),
-    );
     expect(prisma.client.$transaction).not.toHaveBeenCalled();
   });
 
-  it('a template with NO protected playlist and no live schedule is still freely editable', async () => {
-    const { controller, prisma } = await makeTemplatesController([]);
-    prisma.client.playlist = { findFirst: jest.fn().mockResolvedValue(null) };
+  it.each<[string, Row[]]>([
+    ['no protected playlist', []],
+    ['a protected playlist that shows another template', [{ id: 'pl-lockdown', templateId: 'other-tpl', isProtected: true }]],
+    ['a protected playlist of another tenant', [{ id: 'pl-lockdown', tenantId: 't2', templateId: 'tpl1', isProtected: true }]],
+  ])('a template with no live schedule and %s is still freely editable', async (_name, playlists) => {
+    const { controller } = await makeTemplatesController([], playlists);
     await expect(controller.replaceZones(editor, 'tpl1', { zones: [zone] } as any)).resolves.toBeTruthy();
+  });
+});
+
+/**
+ * A playlist can mix files and templates. A template that is only a SLIDE is
+ * live exactly like the playlist's own template, on every route that writes an
+ * existing design: settings, layout, both in one request, and a restore.
+ */
+describe('a template used as a slide in a playlist', () => {
+  const slideRow: FakeSchedule = { ...liveRow, templateId: null, slideTemplateIds: ['other-tpl', 'tpl1'] };
+  type Controller = Awaited<ReturnType<typeof makeTemplatesController>>['controller'];
+  const ROUTES: Array<[string, (c: Controller, req: any) => Promise<unknown>]> = [
+    ['PUT /templates/:id', (c, req) => c.update(req, 'tpl1', { bgColor: '#112233' } as any)],
+    ['PUT /templates/:id/zones', (c, req) => c.replaceZones(req, 'tpl1', { zones: [zone] } as any)],
+    ['PUT /templates/:id/document', (c, req) => c.saveDocument(req, 'tpl1', { name: 'Lobby Board', zones: [zone] } as any)],
+    ['POST /templates/:id/versions/:vid/restore', (c, req) => c.restoreVersion(req, 'tpl1', 'ver-old', {})],
+  ];
+
+  it.each(ROUTES)('%s: an Editor is refused while the playlist is on a screen, and nothing is written', async (_route, save) => {
+    const { controller, prisma } = await makeTemplatesController([slideRow]);
+    await expect(save(controller, editor)).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN,
+      response: { code: 'REQUIRES_APPROVAL', kind: 'template', scheduleId: 'sched-live', target: 'Main Lobby' },
+    });
+    expect(prisma.client.$transaction).not.toHaveBeenCalled();
+    expect(prisma.client.template.update).not.toHaveBeenCalled();
+    expect(prisma.client.templateZone.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.client.auditLog.create.mock.calls.map((c: any) => c[0].data.action))
+      .toEqual(['CONTENT_EDIT_BLOCKED_REQUIRES_APPROVAL']);
+  });
+
+  it.each(ROUTES)('%s: a location admin still saves', async (_route, save) => {
+    const { controller, prisma } = await makeTemplatesController([slideRow]);
+    await expect(save(controller, admin)).resolves.toBeTruthy();
+    expect(prisma.client.template.update).toHaveBeenCalled();
+  });
+
+  it.each(ROUTES)('%s: an Editor still saves while the playlist is not scheduled', async (_route, save) => {
+    const { controller, prisma } = await makeTemplatesController(
+      [], [{ id: 'pl1', items: [{ templateId: null }, { templateId: 'tpl1' }] }],
+    );
+    await expect(save(controller, editor)).resolves.toBeTruthy();
+    expect(prisma.client.template.update).toHaveBeenCalled();
   });
 });
 

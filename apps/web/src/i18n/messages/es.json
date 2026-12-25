@@ -9174,6 +9174,12 @@
       "USER_MFA_REQUIRED_CHANGED": "{actor} cambió el inicio de sesión en dos pasos de {subject}",
       "USER_MFA_RESET": "{actor} restableció el inicio de sesión en dos pasos de {subject}",
       "USER_EMAIL_CHANGED": "{actor} cambió una dirección de correo",
+      "USER_NAME_CHANGED": "{actor} cambió el nombre de su perfil",
+      "USER_ALERT_EMAILS_CHANGED": {
+        "on": "{actor} activó sus correos de alerta",
+        "off": "{actor} desactivó sus correos de alerta",
+        "changed": "{actor} cambió el idioma de sus correos de alerta"
+      },
       "MFA_EMAIL_CODE_SUCCESS": {
         "device": "Nuevo inicio de sesión: {actor} en {device}",
         "plain": "Nuevo inicio de sesión: {actor}"
@@ -9193,6 +9199,7 @@
         "disabled": "{actor} desactivó el inicio de sesión en dos pasos"
       },
       "TENANT_MFA_POLICY_CHANGED": "{actor} cambió la regla de inicio de sesión en dos pasos del equipo",
+      "AUDIT_LOG_EXPORTED": "{actor} exportó el registro de actividad",
       "SUPPORT_ACCESS_INVITED": "{actor} dio acceso al soporte de VenueOS",
       "SUPPORT_ACCESS_REQUESTED": "El soporte de VenueOS solicitó acceso",
       "SUPPORT_ACCESS_APPROVED": "{actor} aprobó el acceso del soporte de VenueOS",

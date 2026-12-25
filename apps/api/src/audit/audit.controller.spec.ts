@@ -9,6 +9,7 @@ describe('AuditController', () => {
     auditLog = {
       findMany: jest.fn().mockResolvedValue([]),
       count: jest.fn().mockResolvedValue(0),
+      create: jest.fn().mockResolvedValue({}),
     };
     const prisma: any = { client: { auditLog } };
     controller = new AuditController(prisma);
@@ -109,7 +110,7 @@ describe('AuditController — customer activity vs the raw trail', () => {
   let screen: any;
 
   beforeEach(() => {
-    auditLog = { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) };
+    auditLog = { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0), create: jest.fn().mockResolvedValue({}) };
     playlist = { findMany: jest.fn().mockResolvedValue([]) };
     screen = { findMany: jest.fn().mockResolvedValue([]) };
     controller = new AuditController({ client: { auditLog, playlist, screen } } as any);
@@ -257,7 +258,7 @@ describe('AuditController — sign-in rows in customer activity', () => {
   let user: any;
 
   beforeEach(() => {
-    auditLog = { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) };
+    auditLog = { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0), create: jest.fn().mockResolvedValue({}) };
     user = { findMany: jest.fn().mockResolvedValue([]) };
     controller = new AuditController({ client: { auditLog, user } } as any);
   });

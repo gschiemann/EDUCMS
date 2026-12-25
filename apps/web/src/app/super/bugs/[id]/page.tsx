@@ -154,8 +154,9 @@ export default function SuperBugDetailPage() {
 
   // 2026-05-27 — The analyzer service writes an ERROR shape into
   // ai_analysis when the AI call can't run (ANTHROPIC_API_KEY unset,
-  // daily cap reached, transient API failure). That shape is
-  // `{ kind: 'unconfigured' | 'cap-reached' | 'failed', error: string }`
+  // the organisation's daily share or the daily cap used up, transient
+  // API failure). That shape is `{ kind: string, error: string }`
+  // (bug-analyzer.service.ts persistAnalysisError names the kinds)
   // and DOES NOT satisfy BugAiAnalysis (no rootCause / filesAffected /
   // confidence). Splitting them here so the render path can show the
   // notice without crashing on `ai.filesAffected.length`.
@@ -165,7 +166,7 @@ export default function SuperBugDetailPage() {
   const aiError =
     rawAnalysis && typeof rawAnalysis === 'object' && 'error' in rawAnalysis && rawAnalysis.error
       ? {
-          kind: (rawAnalysis.kind as 'unconfigured' | 'cap-reached' | 'failed' | undefined) ?? 'failed',
+          kind: rawAnalysis.kind ?? 'failed',
           error: String(rawAnalysis.error),
         }
       : null;
@@ -275,7 +276,7 @@ export default function SuperBugDetailPage() {
                   <p className="text-sm font-bold text-slate-700">
                     {aiError.kind === 'unconfigured'
                       ? 'AI analysis not configured'
-                      : aiError.kind === 'cap-reached'
+                      : aiError.kind === 'cap_reached' || aiError.kind === 'org_share_reached'
                         ? 'Daily AI budget reached'
                         : 'AI analysis failed'}
                   </p>
@@ -423,7 +424,8 @@ export default function SuperBugDetailPage() {
                     <button
                       type="button"
                       onClick={() => setActionUi('iterate')}
-                      disabled={!ai || approve.isPending || reject.isPending || iterate.isPending}
+                      // Also when no analysis ran (share or cap used up, a failed call): this is how it is re-run.
+                      disabled={(!ai && !aiError) || approve.isPending || reject.isPending || iterate.isPending}
                       className="px-4 py-2 text-xs font-bold rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-violet-50 hover:border-violet-200 hover:text-violet-700 disabled:opacity-50"
                     >
                       <RotateCcw className="inline w-3.5 h-3.5 mr-1.5 -mt-0.5" />
@@ -1106,9 +1108,8 @@ function buildBugBundleMarkdown(bug: BugDetail): string {
   if (reporterAudit.length > 0) {
     lines.push(`## Reporter's recent audit log (${reporterAudit.length})`);
     reporterAudit.slice(0, 20).forEach((a) => {
-      lines.push(
-        `- ${a.ts} — \`${a.action}\` on ${a.targetType ?? '?'}:${a.targetId ?? '?'}${a.details ? ` — ${a.details.slice(0, 200)}` : ''}`,
-      );
+      // Without its details: they hold people's names and addresses, and this text leaves us.
+      lines.push(`- ${a.ts} — \`${a.action}\` on ${a.targetType ?? '?'}:${a.targetId ?? '?'}`);
     });
     lines.push('');
   }

@@ -470,6 +470,19 @@ export class PlaylistsController {
     });
     if (rows.length === 0) return { latest: null, history: [] };
 
+    // Whose screens may be named here: the person's own location and, for an
+    // organisation, its live locations (the set GET /screens/deployments reads).
+    // `targetIds` is what the publish went to THEN; a screen keeps its id when
+    // it is paired somewhere else, so every read below asks who has it NOW. One
+    // that is no longer theirs is left out like a deleted one, and `targetCount`
+    // still says how many the publish went to.
+    const locations = await this.prisma.client.tenant.findMany({
+      where: { OR: [{ id: tenantId }, { parentId: tenantId, archivedAt: null }] },
+      select: { id: true, name: true },
+    });
+    const tenantNames = new Map(locations.map((t) => [t.id, t.name]));
+    const readable = locations.map((t) => t.id);
+
     // THE ack truth is the durable 'refresh-acked' ScreenEvent written on
     // the value-match clear ("the clear IS the ack" — there is no persisted
     // ack column on Screen; render-proof nulls pendingRefreshAt and records
@@ -480,7 +493,7 @@ export class PlaylistsController {
     ];
     const ackEvents = allTargetIds.length
       ? await this.prisma.client.screenEvent.findMany({
-          where: { kind: 'refresh-acked', screenId: { in: allTargetIds } },
+          where: { kind: 'refresh-acked', screenId: { in: allTargetIds }, tenantId: { in: readable } },
           select: { screenId: true, detail: true, createdAt: true },
         })
       : [];
@@ -504,19 +517,13 @@ export class PlaylistsController {
     const targetIds = (Array.isArray(latestRow.targetIds) ? latestRow.targetIds : []) as string[];
     const screens = targetIds.length
       ? await this.prisma.client.screen.findMany({
-          where: { id: { in: targetIds } },
+          where: { id: { in: targetIds }, tenantId: { in: readable } },
           select: {
             id: true, name: true, tenantId: true, lastPingAt: true,
             lastRenderedAt: true, lastPushConnectedAt: true, pendingRefreshAt: true,
           } as any,
         })
       : [];
-    const tenantNames = new Map(
-      (await this.prisma.client.tenant.findMany({
-        where: { id: { in: [...new Set(screens.map((s: any) => s.tenantId).filter(Boolean))] as string[] } },
-        select: { id: true, name: true },
-      })).map((t) => [t.id, t.name]),
-    );
 
     const nowMs = Date.now();
     const valueMs = latestRow.value.getTime();

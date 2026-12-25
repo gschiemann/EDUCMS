@@ -34,6 +34,10 @@ export interface SupportAccessLocation {
   slug: string;
 }
 
+/**
+ * Customer side: a person who does not decide gets this shape with the lists
+ * empty, and grants that say only what kind they are, who asked and until when.
+ */
 export interface SupportAccessState {
   tenantId: string;
   active: SupportGrant | null;

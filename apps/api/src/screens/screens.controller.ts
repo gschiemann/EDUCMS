@@ -6647,12 +6647,23 @@ export class ScreensController {
     ).map((f) => f.id);
     // One transaction (2026-12-14): if the screen delete fails, its rules
     // must still be there — the two writes used to be separate, so a failed
-    // delete left a live screen with nothing scheduled.
+    // delete left a live screen with nothing scheduled. The audit row that says
+    // who removed it is part of the same step.
     await this.prisma.client.$transaction(async (tx) => {
       await tx.schedule.deleteMany({
         where: { tenantId: req.user.tenantId, screenId: { in: [id, ...faceIds] } },
       });
       await tx.screen.delete({ where: { id, tenantId: req.user.tenantId } });
+      await tx.auditLog.create({
+        data: {
+          tenantId: req.user.tenantId,
+          userId: req.user?.id ?? null,
+          action: 'SCREEN_DELETED',
+          targetType: 'Screen',
+          targetId: id,
+          details: JSON.stringify({ name: screen.name, faces: faceIds.length }),
+        },
+      });
     });
     // Each face held its own device credential; drop the cached snapshots so
     // this replica stops honouring them inside the 5 s TTL (same reasoning as
@@ -6667,24 +6678,6 @@ export class ScreensController {
     this.notifySync(req.user.tenantId);
     // Deleting a paired screen frees a seat — re-sync Stripe quantity.
     this.stripe.syncSubscriptionQuantity(req.user.tenantId).catch(() => {});
-    // 2026-10-24 — removing a screen is a privileged change the audit trail
-    // never recorded (docs/governance/AUDIT-SURFACE.md §16), and the dashboard's Recent activity now
-    // says "Greg removed the screen “Lobby TV”". After the delete committed,
-    // best-effort: an audit failure never turns a finished delete into a 500.
-    try {
-      await this.prisma.client.auditLog.create({
-        data: {
-          tenantId: req.user.tenantId,
-          userId: req.user?.id ?? null,
-          action: 'SCREEN_DELETED',
-          targetType: 'Screen',
-          targetId: id,
-          details: JSON.stringify({ name: screen.name, faces: faceIds.length }),
-        },
-      });
-    } catch (e) {
-      console.warn(`[screens] SCREEN_DELETED audit row failed for ${id}: ${(e as Error)?.message ?? e}`);
-    }
     return { deleted: true };
   }
 

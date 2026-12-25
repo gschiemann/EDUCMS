@@ -380,6 +380,11 @@ export class TemplatesController {
    * "push content live directly" the draft gate exists to prevent, just
    * through the back door.
    *
+   * It stands in front of every write of an existing design that role can
+   * reach: settings, layout and the whole document through
+   * `loadTemplateForSave`, and `restoreVersion`. The other routes it can reach
+   * make a new template.
+   *
    * The live-bound definition, the fail-closed role test, the full
    * why-not-the-submission-queue analysis and the accepted residual risk
    * all live in ONE place — `submissions/live-content-gate.ts` — shared with
