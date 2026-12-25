@@ -249,7 +249,7 @@ const CSS = `
   font-family: 'Inter', sans-serif;
   font-weight: 600;
   font-size: 11px;
-  font-size: clamp(9px, 9cqh, 22px);
+  font-size: clamp(9px, 9cqh, 40px);
   line-height: 1.2;
   margin-top: 2px;
   letter-spacing: 0.08em;
