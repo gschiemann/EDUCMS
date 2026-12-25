@@ -1887,7 +1887,9 @@
         "ssoPillStored": "Stored",
         "rowTwoStepMissingHint": "Two-step sign-in is required for this person and is not set up yet.",
         "roleRankRefused": "You can only give a role below your own. Choose another role.",
-        "hasOtherLocations": "This person also has access to another location. Ask a Super Admin in your organization to do this."
+        "hasOtherLocations": "This person also has access to another location. Ask a Super Admin in your organization to do this.",
+        "inviteAddressLimit": "Several invitations went to this address in the last hour. Ask them to use the newest one, or try again in an hour.",
+        "inviteDailyLimit": "Your organization has sent as many invitations as it can in one day. Try again tomorrow, or contact VenueOS support."
       },
       "overview": {
         "readinessTitle": "Configuration readiness",

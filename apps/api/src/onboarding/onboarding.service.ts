@@ -17,6 +17,7 @@ import { assertSupportReach } from '../support-access/support-access.context';
 import { emailOwnershipProofRequired } from '../auth/setup-email-verification';
 import { isValidEmail } from '../common/is-valid-email';
 import { assertSignupOpen } from './signup-switch';
+import { assertInviteWithinLimits, assertPersonWithinInviteLimit } from './invite-limits';
 import { assertNoOtherLocations } from '../users/manageable-target';
 
 export const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;     // 1 hour
@@ -588,6 +589,10 @@ export class OnboardingService {
     if (existing) {
       await assertNoOtherLocations(this.prisma.client, { role: inviter.role, tenantId: input.tenantId }, existing.id);
     }
+    // Last, so a caller who may not invite this person never learns about a
+    // limit; and before the link is made, so a refusal leaves the one they
+    // already have working.
+    await assertInviteWithinLimits(this.prisma.client, { tenantId: input.tenantId, email });
 
     const token = generateToken();
     const tokenHash = hashToken(token);
@@ -632,6 +637,7 @@ export class OnboardingService {
           });
           if (written.count !== 1) throw new ConflictException('A user with that email already exists.');
         }
+        await assertPersonWithinInviteLimit(tx, { tenantId: input.tenantId, userId: placeholderUser.id });
       }
       // 2026-11-18 - SEND AGAIN. `user_invites.user_id` is unique, so a second
       // invitation for a person who had not accepted the first could never be

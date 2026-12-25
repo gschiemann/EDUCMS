@@ -27,6 +27,15 @@ import { SSO_PROVISIONED_NO_PASSWORD_HASH } from '../auth/sso-provisioned-accoun
 
 type Row = Record<string, any>;
 
+/** Does a row answer a `where` of plain values, `in`, `gt`? */
+const matches = (row: Row, where: Row): boolean =>
+  Object.entries(where).every(([k, v]) => {
+    if (v && typeof v === 'object' && !(v instanceof Date)) {
+      return ('in' in v ? v.in.includes(row[k]) : true) && ('gt' in v ? row[k] > v.gt : true);
+    }
+    return (row[k] ?? null) === v;
+  });
+
 function createInMemoryPrisma() {
   const tenants: Row[] = [];
   const users: Row[] = [];
@@ -53,6 +62,7 @@ function createInMemoryPrisma() {
     tenant: {
       findUnique: async ({ where }: any) =>
         tenants.find((t) => (where.id && t.id === where.id) || (where.slug && t.slug === where.slug)) || null,
+      findMany: async ({ where }: any) => tenants.filter((t) => matches(t, where)),
       create: async ({ data }: any) => {
         const row = { id: `tenant-${tenants.length + 1}`, createdAt: new Date(), ...data };
         tenants.push(row);
@@ -67,7 +77,7 @@ function createInMemoryPrisma() {
         return row ? { ...row } : null;
       },
       updateMany: async ({ where, data }: any) => {
-        const hits = users.filter((u) => Object.entries(where).every(([k, v]) => (u[k] ?? null) === v));
+        const hits = users.filter((u) => matches(u, where));
         hits.forEach((u) => Object.assign(u, data));
         return { count: hits.length };
       },
@@ -93,6 +103,7 @@ function createInMemoryPrisma() {
       count: async () => 0,
     },
     auditLog: {
+      count: async ({ where }: any) => auditLogs.filter((a) => matches(a, where)).length,
       create: async ({ data }: any) => {
         const row = { id: `audit-${auditLogs.length + 1}`, createdAt: new Date(), ...data };
         auditLogs.push(row);
@@ -177,6 +188,7 @@ function createInMemoryPrisma() {
       },
     },
     emailLog: {
+      count: async ({ where }: any) => emailLogs.filter((e) => matches(e, where)).length,
       create: async ({ data }: any) => {
         const row = { id: `email-${emailLogs.length + 1}`, createdAt: new Date(), ...data };
         emailLogs.push(row);
@@ -1489,6 +1501,104 @@ describe('OnboardingService', () => {
         state.grants.push({ userId: person.id, tenantId: admin.user.tenantId });
         await expect(mine('mine@corp.test')).resolves.toMatchObject({ email: 'mine@corp.test' });
         expect(sendSpy).toHaveBeenCalledTimes(3);
+      });
+    });
+
+    // 2026-12-25 — invite-limits.ts: an invitation is a mail in somebody's inbox.
+    describe('how many may go out', () => {
+      const HOUR = 60 * 60 * 1000;
+      const DAY = 24 * HOUR;
+      /** Move everything that has been sent so far into the past. */
+      const age = (ms: number) =>
+        [...state.emailLogs, ...state.auditLogs].forEach((r) => { r.createdAt = new Date(r.createdAt.getTime() - ms); });
+      const invite = (admin: any, email = 'new.person@corp.test', tenantId = admin.user.tenantId) =>
+        service.createInvite({ inviterId: admin.user.id, tenantId, email, role: 'CONTRIBUTOR' });
+      const addressLimit = { status: 429, response: { code: 'INVITE_ADDRESS_LIMIT' } };
+      const dailyLimit = { status: 429, response: { code: 'INVITE_ORG_DAILY_LIMIT' } };
+
+      it('the first mail and "Send again" twice go out; a fourth in the same hour is refused and the link they have keeps working', async () => {
+        const { admin, tokens, sendSpy } = await adminWithPendingInvite();
+        await expect(invite(admin)).resolves.toBeTruthy();
+        await expect(invite(admin)).resolves.toBeTruthy();
+        const row = { ...state.invites[0] };
+        const audits = state.auditLogs.length;
+
+        await expect(invite(admin)).rejects.toMatchObject(addressLimit);
+
+        expect(sendSpy).toHaveBeenCalledTimes(3);
+        expect(state.invites).toEqual([row]);
+        expect(state.auditLogs).toHaveLength(audits);
+        await expect(service.acceptInvite({ token: tokens()[2], password: 'a-long-enough-password-1' })).resolves.toBeTruthy();
+      });
+
+      it('an hour later it can be sent again', async () => {
+        const { admin } = await adminWithPendingInvite();
+        await invite(admin);
+        await invite(admin);
+        age(HOUR - 60_000);
+        await expect(invite(admin)).rejects.toMatchObject(addressLimit);
+        age(2 * 60_000);
+        await expect(invite(admin)).resolves.toBeTruthy();
+      });
+
+      it('somebody else can be invited meanwhile', async () => {
+        const { admin } = await adminWithPendingInvite();
+        await invite(admin);
+        await invite(admin);
+        await expect(invite(admin)).rejects.toMatchObject(addressLimit);
+        await expect(invite(admin, 'another@corp.test')).resolves.toMatchObject({ email: 'another@corp.test' });
+      });
+
+      it('the limit is the address\'s: removing the person does not start it again', async () => {
+        const { admin } = await adminWithPendingInvite();
+        for (let n = 0; n < 2; n++) {
+          const person = state.users.find((u) => u.email === 'new.person@corp.test')!;
+          Object.assign(person, { deletedAt: new Date(), email: `deleted+${person.id}@deleted.local` });
+          await expect(invite(admin)).resolves.toBeTruthy();
+        }
+        const person = state.users.find((u) => u.email === 'new.person@corp.test')!;
+        Object.assign(person, { deletedAt: new Date(), email: `deleted+${person.id}@deleted.local` });
+        await expect(invite(admin)).rejects.toMatchObject(addressLimit);
+        expect(state.users.some((u) => u.email === 'new.person@corp.test')).toBe(false);
+      });
+
+      it('requests that arrive together are counted one after the other', async () => {
+        const { admin, tokens, sendSpy } = await adminWithPendingInvite();
+        const answers = await Promise.allSettled(Array.from({ length: 8 }, () => invite(admin)));
+        expect(answers.filter((a) => a.status === 'fulfilled')).toHaveLength(2);
+        for (const a of answers) if (a.status === 'rejected') expect(a.reason).toMatchObject(addressLimit);
+        expect(sendSpy).toHaveBeenCalledTimes(3);
+        // The link that works is one that was mailed.
+        expect(tokens().map(hashToken)).toContain(state.invites[0].tokenHash);
+      });
+
+      it('an organisation has a daily limit, all its locations together, and another organisation has its own', async () => {
+        process.env.INVITES_PER_ORG_PER_DAY = '3';
+        try {
+          const { admin } = await adminWithPendingInvite();
+          state.tenants.push({ id: 'north', name: 'North', slug: 'north', parentId: admin.user.tenantId, archivedAt: null, createdAt: new Date() });
+          await invite(admin, 'a@corp.test', 'north');
+          await invite(admin, 'b@corp.test');
+          await expect(invite(admin, 'c@corp.test')).rejects.toMatchObject(dailyLimit);
+          await expect(invite(admin, 'c@corp.test', 'north')).rejects.toMatchObject(dailyLimit);
+          expect(state.users.some((u) => u.email === 'c@corp.test')).toBe(false);
+
+          const other = await service.signup({ districtName: 'Other', slug: 'other-org', adminEmail: 'admin@other.test', password: 'admin-password-123' });
+          await expect(invite(other, 'd@other.test')).resolves.toBeTruthy();
+
+          age(DAY);
+          await expect(invite(admin, 'c@corp.test')).resolves.toBeTruthy();
+        } finally {
+          delete process.env.INVITES_PER_ORG_PER_DAY;
+        }
+      });
+
+      it('a caller who may not invite this person gets the answer they always got', async () => {
+        const { admin } = await adminWithPendingInvite();
+        await invite(admin);
+        await invite(admin);
+        const other = await service.signup({ districtName: 'Other', slug: 'other-org', adminEmail: 'admin@other.test', password: 'admin-password-123' });
+        await expect(invite(other)).rejects.toThrow('A user with that email already exists.');
       });
     });
 

@@ -1887,7 +1887,9 @@
         "ssoPillStored": "Guardado",
         "rowTwoStepMissingHint": "Esta persona debe usar el inicio de sesión en dos pasos y aún no lo ha configurado.",
         "roleRankRefused": "Solo puedes asignar un rol inferior al tuyo. Elige otro rol.",
-        "hasOtherLocations": "Esta persona también tiene acceso a otra ubicación. Pide a un Superadministrador de tu organización que lo haga."
+        "hasOtherLocations": "Esta persona también tiene acceso a otra ubicación. Pide a un Superadministrador de tu organización que lo haga.",
+        "inviteAddressLimit": "En la última hora se enviaron varias invitaciones a esta dirección. Pide que usen la más reciente o inténtalo de nuevo en una hora.",
+        "inviteDailyLimit": "Tu organización ya envió todas las invitaciones que puede enviar en un día. Inténtalo de nuevo mañana o contacta con el soporte de VenueOS."
       },
       "overview": {
         "readinessTitle": "Preparación de la configuración",

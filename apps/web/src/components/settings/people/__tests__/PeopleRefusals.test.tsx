@@ -134,6 +134,33 @@ describe('a person who also has access to another location', () => {
   });
 });
 
+describe('an invitation that is one too many', () => {
+  const LIMITS: Array<[string, ApiError, string]> = [
+    ['for the address', { status: 429, code: 'INVITE_ADDRESS_LIMIT', message: 'This address was sent 3 invitations in the last hour.' }, 'inviteAddressLimit'],
+    ['for the organization that day', { status: 429, code: 'INVITE_ORG_DAILY_LIMIT', message: 'This organization has sent as many invitations as it can in one day.' }, 'inviteDailyLimit'],
+    ['for one minute', { status: 429, code: 'TOO_MANY_REQUESTS', message: 'ThrottlerException: Too Many Requests' }, 'adminTooMany'],
+  ];
+
+  it.each(LIMITS)('%s: "Send again" says so in the page\'s words, and can be pressed again', async (_name, error, key) => {
+    mockApi(WAITING, '/invites', error);
+    renderEditor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Send again' }));
+    expect(await screen.findAllByText(peopleCopy('en')[key])).toHaveLength(1);
+    expect(screen.queryByText(error.message)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Send again' })).toBeEnabled();
+  });
+
+  it.each(LIMITS)('%s: the invite form says so and keeps what was typed', async (_name, error, key) => {
+    mockApi(EDITOR, '/invites', error);
+    renderEditor();
+    fireEvent.click(await screen.findByRole('button', { name: peopleCopy('en').inviteUser }));
+    fireEvent.change(screen.getByLabelText(peopleCopy('en').emailAddress), { target: { value: 'new@x.edu' } });
+    fireEvent.click(screen.getByRole('button', { name: peopleCopy('en').addUserSubmit }));
+    expect(await screen.findAllByText(peopleCopy('en')[key])).toHaveLength(1);
+    expect(screen.getByLabelText(peopleCopy('en').emailAddress)).toHaveValue('new@x.edu');
+  });
+});
+
 describe('refusalKey', () => {
   it('names a sentence for the refusals the page knows, and only those', () => {
     expect(refusalKey(refusal({ status: 403, code: 'USER_HAS_OTHER_LOCATIONS', message: 'x' }))).toBe('hasOtherLocations');
@@ -144,7 +171,9 @@ describe('refusalKey', () => {
 
   it('every sentence it can name exists in all three languages', () => {
     for (const locale of ['en', 'es', 'zh']) {
-      for (const key of ['hasOtherLocations', 'roleRankRefused']) expect(peopleCopy(locale)[key]).toEqual(expect.any(String));
+      for (const key of ['hasOtherLocations', 'inviteAddressLimit', 'inviteDailyLimit', 'adminTooMany', 'roleRankRefused']) {
+        expect(peopleCopy(locale)[key]).toEqual(expect.any(String));
+      }
     }
   });
 });

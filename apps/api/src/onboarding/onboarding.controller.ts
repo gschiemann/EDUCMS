@@ -70,9 +70,12 @@ export class OnboardingController {
     return this.onboarding.listPendingInvites({ tenantId: req.user.tenantId });
   }
 
+  // Every call sends a mail. On top of this per-connection limit, an address and
+  // an organization each have their own (invite-limits.ts).
   @Post('invites')
   @UseGuards(JwtAuthGuard, RbacGuard)
   @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   async createInvite(@Request() req: any, @Body(new ZodValidationPipe(CreateInviteInputSchema)) body: CreateInviteInput) {
     return this.onboarding.createInvite({
       inviterId: req.user.id,

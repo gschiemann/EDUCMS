@@ -64,6 +64,11 @@ const REFUSAL_KEYS: Record<string, string> = {
   // A person with more than one location is an organization admin's to change
   // (`assertNoOtherLocations`, apps/api/src/users/manageable-target.ts).
   USER_HAS_OTHER_LOCATIONS: 'hasOtherLocations',
+  // How many invitations may go out (apps/api/src/onboarding/invite-limits.ts).
+  INVITE_ADDRESS_LIMIT: 'inviteAddressLimit',
+  INVITE_ORG_DAILY_LIMIT: 'inviteDailyLimit',
+  // A route's own limit per minute. The server names it in words meant for a log.
+  TOO_MANY_REQUESTS: 'adminTooMany',
 };
 
 /**
