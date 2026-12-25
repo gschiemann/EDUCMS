@@ -1,6 +1,6 @@
 "use client";
 
-import { ShieldAlert, Loader2, AlertTriangle, CheckCircle2, Flame, LogIn, Hand, Lock, HeartPulse, CloudLightning, ShieldOff, Volume2, VolumeX } from 'lucide-react';
+import { ShieldAlert, Loader2, AlertCircle, AlertTriangle, CheckCircle2, Flame, LogIn, Hand, Lock, HeartPulse, CloudLightning, ShieldOff, Volume2, VolumeX } from 'lucide-react';
 import { useState, useRef, useEffect } from 'react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
@@ -17,9 +17,11 @@ import { warnIfMisconfigured, isLikelyMisconfigured } from '@/lib/api-url';
 // session check is still the bounded /users/me read (6 s, LIFE-SAFETY
 // 2026-06-16) — it moved into the hook. See @/lib/panic-auth for the rules.
 import { usePanicAuth } from './usePanicAuth';
-import { failedStatusOf, type PanicCredential } from '@/lib/panic-auth';
+import { failedStatusOf, needsAccountSetup, type PanicCredential } from '@/lib/panic-auth';
 // 2026-12-25 — a 403 has several reasons; this page says the one it was.
 import { PANIC_PHONE_UNAVAILABLE, emergencyRefusalOf, type EmergencyRefusal } from '@/lib/emergency-refusal';
+// 2026-12-25 — first-login setup, the dashboard's own screen (see showSetup).
+import { CredentialSetupGate } from '@/components/auth/CredentialSetupGate';
 // 2026-11-14 — panic phones: this phone's own credential (HttpOnly cookie,
 // read only by /api/panic/*). It sends and reads; it never ends an alert.
 import { hasPanicMarker, panicActive, panicEnd, panicEnroll, panicTargets, panicTrigger } from '@/lib/panic-device-client';
@@ -83,6 +85,9 @@ const HOLD_DURATION_MS = 3000;
 // network turns into "NOT sent — notify security manually" while the person
 // can still act on it. Never a silent drop: the outcome is always shown.
 const PRESS_AUTH_WAIT_MS = 6000;
+
+/** For this long after it appears, the set-up step takes no touches (see showSetup). */
+const SETUP_SETTLE_MS = 500;
 
 /** Where every sign-in from this page goes — back here, with the reason shown. */
 const PANIC_SIGN_IN_URL = '/login?redirect=/panic&reason=panic';
@@ -213,6 +218,10 @@ export default function MobilePanicPage() {
   const credential: PanicCredential | null = authState.status === 'ready' ? authState.credential : null;
   const verifiedUser: any = credential?.user ?? null;
   const verifiedToken: string | null = credential?.token ?? null;
+  // 2026-12-25 — ACCOUNT SETUP NOT FINISHED. The API refuses every alert, and
+  // both reads below, from such an account until it is. The page used to show
+  // the buttons anyway and then blame the person's authority.
+  const setupNeeded = needsAccountSetup(authState);
   // LIFE-SAFETY (2026-05-23 launch audit P0 #1): on a forgotten-env
   // deploy the page would silently fall back to localhost; surface
   // it instead so the operator knows their alert path is broken.
@@ -337,7 +346,7 @@ export default function MobilePanicPage() {
     // Only poll once we have a session + only in states where an
     // emergency COULD be active.
     if (phase !== 'triggered' && phase !== 'idle') return;
-    if (!credential || !verifiedUser?.tenantId) return;
+    if (!credential || !verifiedUser?.tenantId || setupNeeded) return;
     const readWith = credential;
 
     let cancelled = false;
@@ -393,7 +402,7 @@ export default function MobilePanicPage() {
     // translator; adding it would tear down and restart the 5s all-clear poll
     // every time the operator switches language. Dep array unchanged.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, credential, verifiedUser?.tenantId]);
+  }, [phase, credential, verifiedUser?.tenantId, setupNeeded]);
 
   // The groups and screens behind "Choose screens" — read ONCE per signed-in
   // session (and on Retry), never polled.
@@ -410,10 +419,10 @@ export default function MobilePanicPage() {
   };
   const authorized = hasPanicAuthority(verifiedUser);
   useEffect(() => {
-    if (!credential || !verifiedUser?.tenantId || !authorized) return;
+    if (!credential || !verifiedUser?.tenantId || !authorized || setupNeeded) return;
     void loadTargets(credential);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [credential, verifiedUser?.tenantId, authorized]);
+  }, [credential, verifiedUser?.tenantId, authorized, setupNeeded]);
 
   /** Why the server refused, in the person's language or in the server's own words. */
   const refusalReason = (refusal: EmergencyRefusal) =>
@@ -588,13 +597,44 @@ export default function MobilePanicPage() {
   const announcedReadyRef = useRef(false);
   useEffect(() => {
     if (authState.status !== 'ready' || announcedReadyRef.current) return;
-    if (!hasPanicAuthority(authState.credential.user)) return;
+    if (!hasPanicAuthority(authState.credential.user) || needsAccountSetup(authState)) return;
     announcedReadyRef.current = true;
     announce(t('emergency.panic.annReady'));
     // `t` is deliberately NOT a dependency (i18n X7, 2026-08-25): it is only
     // read to build the "panel ready" announcement, once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authState]);
+
+  // The set-up step takes the place of the buttons only while nobody is using
+  // them: a button being pressed, or a confirmation a screen reader opened, is
+  // never pulled away. The server refuses that alert, and the page says why.
+  const showSetup = phase === 'idle' && setupNeeded && !lacksAuthority && !holdingId && !holdAlt.armed;
+  const [setupSettled, setSetupSettled] = useState(false);
+  const setupRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!showSetup) return;
+    setPickerOpen(false);
+    // From its top, however far the screen before it was scrolled.
+    setupRef.current?.scrollIntoView?.({ block: 'start' });
+    // A finger that went down on the buttons, or was on its way to one, meets
+    // this step instead, and lifting it clicks whatever is there by then
+    // (Chromium on a phone). That must not be "Sign out".
+    const settle = setTimeout(() => setSetupSettled(true), SETUP_SETTLE_MS);
+    // Setup may be finished on another device meanwhile. Coming back to the
+    // page asks once, so an out-of-date step never keeps the buttons away.
+    const onVisible = () => { if (document.visibilityState === 'visible') void auth.recheck(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearTimeout(settle);
+      setSetupSettled(false);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [showSetup, auth]);
+  // Said when the step appears, and again in the person's language when that
+  // loads after it: the first paint is always English (I18nProvider).
+  useEffect(() => {
+    if (showSetup) announce(t('emergency.panic.setupNotice'));
+  }, [showSetup, t]);
 
   const clearHold = () => {
     if (holdTimerRef.current) { clearTimeout(holdTimerRef.current); holdTimerRef.current = null; }
@@ -788,6 +828,8 @@ export default function MobilePanicPage() {
         }
         const refusal = emergencyRefusalOf(result);
         if (refusal) {
+          // From here the failure screen and the page lead to the set-up step.
+          if (refusal.kind === 'setup') auth.noteSetupRequired();
           throw new Error(t('emergency.panic.errRefused', { reason: refusalReason(refusal) }));
         }
         if (result.error.toLowerCase().includes('network') || result.error.toLowerCase().includes('fetch')) {
@@ -945,6 +987,27 @@ export default function MobilePanicPage() {
     );
   }
 
+  // 2026-12-25 — THE SET-UP STEP: the dashboard's own first-login screen, in
+  // place of buttons that cannot send. It says what to do in an emergency
+  // right now, and leads back here: in place, or through sign-in.
+  if (showSetup) {
+    return (
+      <div ref={setupRef} data-testid="panic-setup" className={setupSettled ? undefined : 'pointer-events-none'}>
+        {LiveRegion}
+        <CredentialSetupGate
+          returnTo="/panic"
+          onSettled={() => void auth.resolve()}
+          notice={
+            <div className="mb-5 flex items-start gap-2 px-3 py-2.5 bg-red-50 border border-red-200 rounded-lg" data-testid="setup-notice">
+              <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" aria-hidden />
+              <p className="text-xs text-red-800 font-medium">{t('emergency.panic.setupNotice')}</p>
+            </div>
+          }
+        />
+      </div>
+    );
+  }
+
   if (phase === 'error') {
     return (
       <div className={`${PAGE_CLS} items-center justify-center p-6`} style={PAGE_STYLE}>
@@ -973,14 +1036,18 @@ export default function MobilePanicPage() {
             className="px-8 py-3 rounded-2xl font-bold uppercase tracking-wider text-sm min-h-[48px] text-white transition-transform active:scale-[0.98]"
             style={{ background: 'linear-gradient(160deg, #ef4444, #b91c1c)', boxShadow: '0 0 32px rgba(239,68,68,0.35)' }}
           >
-            {t('emergency.panic.tryAgain')}
+            {/* Setup not finished: the panel now shows the set-up step. Signing
+                in again would only lead back here. */}
+            {setupNeeded ? t('emergency.panic.finishSetup') : t('emergency.panic.tryAgain')}
           </button>
-          <button
-            onClick={() => router.push(PANIC_SIGN_IN_URL)}
-            className="px-8 py-3 rounded-2xl font-bold uppercase tracking-wider text-sm flex items-center justify-center gap-2 min-h-[48px] bg-white/[0.04] border border-white/10 text-white/85 active:bg-white/[0.08] transition-colors"
-          >
-            <LogIn className="w-4 h-4" /> {t('emergency.panic.reLogin')}
-          </button>
+          {!setupNeeded && (
+            <button
+              onClick={() => router.push(PANIC_SIGN_IN_URL)}
+              className="px-8 py-3 rounded-2xl font-bold uppercase tracking-wider text-sm flex items-center justify-center gap-2 min-h-[48px] bg-white/[0.04] border border-white/10 text-white/85 active:bg-white/[0.08] transition-colors"
+            >
+              <LogIn className="w-4 h-4" /> {t('emergency.panic.reLogin')}
+            </button>
+          )}
         </div>
       </div>
     );

@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { E2E_ORIGIN } from './helpers/e2e-origin';
 
 /**
  * EMERGENCY-PATH E2E — P0-8 from the 2026-05-26 production audit.
@@ -65,6 +66,11 @@ import { test, expect, type Page, type Route } from '@playwright/test';
  *      emergency in localStorage shows the overlay on first render,
  *      BEFORE the first manifest poll lands. Breaking the
  *      hydrate-from-cache effect kills life-safety on reboot.
+ *
+ *  14-16. The SENDER's end (/panic, 2026-12-25): an account whose first-login
+ *      setup is not finished is refused by the API until it is. The page
+ *      leads that person through setup, in place or through two-step
+ *      sign-in, and back to buttons that send; a refused alert says why.
  *
  * EVERY API call is intercepted. No production traffic. Per CLAUDE.md
  * the repo is PUBLIC — there is no real token, fingerprint, or tenant id
@@ -2167,5 +2173,243 @@ test.describe('Emergency path — P0-8 regression suite', () => {
       await readEmergencyCache(page),
       'an unsigned envelope raised an alert — the rev path is not running the shared push gate',
     ).toBeNull();
+  });
+});
+
+// ─── The sender's end: an account still in first-login setup (2026-12-25) ───
+
+const STAFF = {
+  id: 'test-user-000000000000',
+  email: 'staff@school.example',
+  role: 'CONTRIBUTOR',
+  tenantId: FAKE_TENANT_ID,
+  tenantSlug: 'test-school',
+  canTriggerPanic: true,
+};
+const SETUP_OPEN = { ...STAFF, mustSetupCredentials: true, setupPasswordOnly: true };
+const SETUP_DONE = { ...STAFF, mustSetupCredentials: false, setupPasswordOnly: false };
+const TEMPORARY_SESSION = 'temporary.session.not.real';
+const OWN_SESSION = 'own.session.not.real';
+const OWN_PASSWORD = 'my-own-password-1';
+
+interface Account {
+  /** Setup was saved: the first session is over and only the new one works. */
+  saved: boolean;
+  /** What saving answers: a session, or two-step sign-in first. */
+  next: 'session' | 'two-step';
+  /** `/users/me` answers 503, as in a deploy overlap: the page cannot check. */
+  checkFails: boolean;
+  /** Every POST /emergency/trigger, and what it was answered. */
+  sends: Array<{ session: string; body: { scopeType?: string; overridePayload?: { type?: string } }; status: number }>;
+}
+
+interface ApiCall {
+  path: string;
+  /** The bearer it was sent with; empty without one. */
+  session: string;
+  body: Account['sends'][number]['body'];
+}
+
+/** Answer every call this page makes to the API: `reply` returns its status and body. */
+async function answerApi(page: Page, reply: (call: ApiCall) => [status: number, body: unknown]) {
+  const headers = {
+    'Access-Control-Allow-Origin': E2E_ORIGIN,
+    'Access-Control-Allow-Credentials': 'true',
+    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+    'Access-Control-Allow-Headers': 'authorization,content-type,x-csrf-token,x-requested-with',
+  };
+  await page.route(/^http:\/\/api\.invalid\//, (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers, body: '' });
+    const [status, body] = reply({
+      path: new URL(req.url()).pathname.replace('/api/v1', ''),
+      session: (req.headers()['authorization'] ?? '').replace(/^Bearer /, ''),
+      body: JSON.parse(req.postData() || '{}'),
+    });
+    return route.fulfill({ status, headers, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  // A browser that accepted the terms before.
+  await page.addInitScript(() => {
+    try { localStorage.setItem('edu_cms_eula_accepted_v1.0', 'yes'); } catch { /* ignore */ }
+  });
+}
+
+const ENDED: [number, unknown] = [401, { error: 'UNAUTHORIZED', code: 'UNAUTHORIZED', message: 'Invalid or expired authentication token' }];
+const NO_COOKIE = { refreshed: false, reason: 'no-cookie' };
+const TARGETS = { tenantId: FAKE_TENANT_ID, tenantName: 'Test School', allScreensCount: 24, groups: [], screens: [] };
+const LOCKDOWN_ON_ALL = { alertId: null, scopeType: 'tenant', scopeId: FAKE_TENANT_ID, targetName: 'Test School', tenantId: FAKE_TENANT_ID, tenantName: 'Test School', type: 'LOCKDOWN', severity: 'CRITICAL', screenCount: 24, showingCount: null, triggeredAt: null };
+
+/**
+ * The API as this account meets it (jwt-auth.guard.ts): until setup is saved,
+ * its session reaches `/users/me` and the set-up routes, and everything else
+ * is 403 `SETUP_REQUIRED`; saving ends that session and starts a new one.
+ */
+async function installAccountMocks(page: Page, over: Partial<Account> = {}): Promise<Account> {
+  const account: Account = { saved: false, next: 'session', checkFails: false, sends: [], ...over };
+  await answerApi(page, ({ path, session, body }) => {
+    switch (path) {
+      case '/security/csrf':
+        return [200, { token: 'csrf' }];
+      case '/auth/sign-in-options':
+        return [200, { password: true, sso: null }];
+      case '/auth/login':
+        return [200, { access_token: TEMPORARY_SESSION, user: SETUP_OPEN }];
+      case '/auth/mfa/required/enroll':
+        return [200, { secret: 'JBSWY3DPEHPK3PXP', otpauthUrl: 'otpauth://totp/x?secret=JBSWY3DPEHPK3PXP', label: STAFF.email }];
+      case '/auth/mfa/required/verify':
+        return [200, { access_token: OWN_SESSION, user: SETUP_DONE, backupCodes: ['code-one', 'code-two'] }];
+    }
+
+    const settingUp = session === TEMPORARY_SESSION && !account.saved;
+    const status = settingUp ? 403 : session === OWN_SESSION && account.saved ? 200 : 401;
+    if (path === '/users/me') {
+      if (account.checkFails) return [503, {}];
+      return status === 401 ? ENDED : [200, settingUp ? SETUP_OPEN : SETUP_DONE];
+    }
+    if (path === '/auth/complete-setup' && settingUp) {
+      account.saved = true;
+      return account.next === 'two-step'
+        ? [200, { success: true, sessionsRevoked: true, email: STAFF.email, mfaRequired: true, mfaEnrollmentRequired: true, mfaMethods: [], mfaToken: 'after-setup' }]
+        : [200, { success: true, access_token: OWN_SESSION, sessionsRevoked: true, user: SETUP_DONE }];
+    }
+    if (path === '/emergency/trigger') account.sends.push({ session, body, status });
+    if (status === 401) return ENDED;
+    if (status === 403) return [403, { error: 'SETUP_REQUIRED', code: 'SETUP_REQUIRED', message: 'Finish setting up your account before using VenueOS.' }];
+    if (path === '/emergency/trigger') return [200, { success: true, overrideId: 'ovr_e2e' }];
+    if (path === '/emergency/active') {
+      // The server has written the alert: the page's own poll sees it.
+      return [200, { alerts: account.sends.some((s) => s.status === 200) ? [LOCKDOWN_ON_ALL] : [] }];
+    }
+    if (path === '/emergency/targets') return [200, TARGETS];
+    return [200, {}];
+  });
+  // No remembered session in this browser, and none is given to an account in setup.
+  await page.route('**/api/session/**', (route) => route.fulfill({ status: 401, json: NO_COOKIE }));
+  return account;
+}
+
+/** Open /panic in a tab that holds `session` already, with `user` as it was cached. */
+async function openPanicAs(page: Page, user: Record<string, unknown>, session = TEMPORARY_SESSION) {
+  await page.addInitScript(
+    ([token, blob]) => {
+      // Once: the page itself ends or replaces this session later.
+      if (sessionStorage.getItem('e2e_seeded')) return;
+      sessionStorage.setItem('e2e_seeded', '1');
+      sessionStorage.setItem('edu_cms_token', token);
+      sessionStorage.setItem('edu_cms_user', blob);
+    },
+    [session, JSON.stringify(user)],
+  );
+  await page.goto('/panic');
+}
+
+/** Fill in the sign-in form. A page that leaves the form by itself fails here. */
+async function signInOnTheForm(page: Page) {
+  const email = page.locator('#login-email');
+  // A fill that lands before hydration is wiped by the first controlled render.
+  await expect(async () => {
+    await email.fill(STAFF.email, { timeout: 2_000 });
+    await page.waitForTimeout(150);
+    expect(await email.inputValue({ timeout: 100 })).toBe(STAFF.email);
+  }).toPass({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.locator('#login-password').fill('any-password-this-mock-takes');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+}
+
+async function chooseOwnPassword(page: Page) {
+  await page.getByLabel('New password', { exact: true }).fill(OWN_PASSWORD);
+  await page.getByLabel('Confirm new password', { exact: true }).fill(OWN_PASSWORD);
+  await page.getByRole('button', { name: 'Save and continue' }).click();
+}
+
+const lockdownButton = (page: Page) => page.getByRole('button', { name: /^Trigger Lockdown emergency/ });
+
+/** Press Lockdown for longer than the 3 seconds it takes to send. */
+async function holdLockdown(page: Page) {
+  const box = (await lockdownButton(page).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(3_400);
+  await page.mouse.up();
+}
+
+test.describe('Emergency page: an account that has not finished setup', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('14. signs in from /panic, is led through setup, and is back at buttons that send', async ({ page }) => {
+    const account = await installAccountMocks(page);
+    await page.goto('/panic');
+    await page.getByTestId('panic-sign-in-button').click();
+    await signInOnTheForm(page);
+
+    // The set-up step, on /panic itself, in place of buttons that cannot send.
+    await expect(page.getByTestId('panic-setup')).toBeVisible({ timeout: 15_000 });
+    await expect(page).toHaveURL(/\/panic$/);
+    await expect(lockdownButton(page)).toHaveCount(0);
+    await expect(page.getByTestId('setup-notice')).toContainText('NOTIFY SECURITY MANUALLY');
+    await expect(page.getByTestId('setup-notice')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('main')).toHaveCount(1);
+
+    await chooseOwnPassword(page);
+
+    await expect(lockdownButton(page)).toBeVisible();
+    await expect(page.getByTestId('panic-setup')).toHaveCount(0);
+    await expect(page.getByTestId('panic-identity')).toHaveText(STAFF.email);
+    await expect(page).toHaveURL(/\/panic$/);
+    await holdLockdown(page);
+    await expect(page.getByTestId('panic-sent-summary')).toHaveText('Lockdown on all 24 screens');
+    expect(account.sends).toEqual([
+      { session: OWN_SESSION, status: 200, body: expect.objectContaining({ scopeType: 'tenant', scopeId: FAKE_TENANT_ID }) },
+    ]);
+    expect(account.sends[0].body.overridePayload?.type).toBe('lockdown');
+  });
+
+  test('15. when two-step sign-in comes next, finishing it leads back to /panic', async ({ page }) => {
+    const account = await installAccountMocks(page, { next: 'two-step' });
+    await openPanicAs(page, SETUP_OPEN);
+    await expect(page.getByTestId('panic-setup')).toBeVisible({ timeout: 15_000 });
+    await chooseOwnPassword(page);
+
+    // The sign-in page takes over without asking for the password again.
+    await page.waitForURL(/\/login\?redirect=(\/|%2F)panic&reason=setup-two-step/);
+    const authenticator = page.getByRole('button', { name: /authenticator app/i });
+    const code = page.locator('#mfa-enroll-code');
+    await expect(authenticator.or(code).first()).toBeVisible({ timeout: 15_000 });
+    if (await authenticator.isVisible()) await authenticator.click();
+    await code.fill('123456');
+    await code.press('Enter');
+    await page.getByRole('button', { name: /saved/i }).click();
+
+    await page.waitForURL(/\/panic$/, { timeout: 15_000 });
+    await expect(lockdownButton(page)).toBeVisible();
+    await expect(page.getByTestId('panic-setup')).toHaveCount(0);
+    await expect(page.getByTestId('panic-identity')).toHaveText(STAFF.email);
+    expect(account.sends).toEqual([]);
+  });
+
+  test('16. a refused alert says setup is not finished, and leads to it', async ({ page }) => {
+    // The check at open fails, and the cached copy says nothing about setup:
+    // the buttons are there, and the API is the one that refuses.
+    const account = await installAccountMocks(page, { checkFails: true });
+    await openPanicAs(page, STAFF);
+    await expect(lockdownButton(page)).toBeVisible();
+    await expect(page.getByTestId('panic-identity')).toHaveText(STAFF.email);
+    account.checkFails = false;
+    await holdLockdown(page);
+
+    await expect(page.getByTestId('panic-error-reason')).toHaveText(
+      'Your account isn’t set up yet. NOTIFY SECURITY MANUALLY now — your alert was NOT broadcast.',
+    );
+    await expect(page.getByText(/no longer has emergency-trigger authority/)).toHaveCount(0);
+    expect(account.sends.map((s) => s.status)).toEqual([403]);
+
+    // With the phone held sideways the failure screen scrolls and the form does
+    // not fit; the step still opens at its notice.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.getByRole('button', { name: 'Finish setting up' }).click();
+    await expect(page.getByLabel('New password', { exact: true })).toBeFocused();
+    await expect(page.getByTestId('setup-notice')).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveURL(/\/panic$/);
   });
 });

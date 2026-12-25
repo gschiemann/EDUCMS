@@ -157,6 +157,8 @@
         "server": "The server refused it: “{reason}”",
         "unexplained": "The server refused it and gave no reason."
       },
+      "setupNotice": "In an emergency right now, NOTIFY SECURITY MANUALLY. You can’t send an alert until you finish this step.",
+      "finishSetup": "Finish setting up",
       "errNetwork": "Could not reach the server. NOTIFY SECURITY MANUALLY now — your alert was NOT broadcast. Retry once you have internet.",
       "errGeneric": "Could not reach the server. NOTIFY SECURITY MANUALLY now — your alert was NOT broadcast.",
       "annReady": "Emergency trigger panel ready. Press and hold any button for 3 seconds to broadcast.",

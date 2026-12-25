@@ -44,6 +44,10 @@
  * envelope (no session yet), the envelope is handed to the sign-in page
  * (`lib/setup-two-step-handoff.ts`), which owns the passkey / authenticator
  * flow — so the factor is registered under the person's REAL address.
+ *
+ * ON THE EMERGENCY PAGE TOO (2026-12-25): /panic shows this same screen, since
+ * the API refuses every alert until setup is done. The props below bring the
+ * person back there; without them this is the dashboard's step, as before.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -93,7 +97,24 @@ type FieldErrors = { email?: string; confirmEmail?: string; password?: string; c
 /** What this account's setup asks for: the email AND a password, or the password only (S1). */
 type SetupMode = 'full' | 'password' | 'unknown';
 
-export function CredentialSetupGate() {
+export interface CredentialSetupGateProps {
+  /**
+   * The page this step stands in for, when that is not the dashboard. The
+   * sign-in page is told to come back to it; `/panic` is the one such page it
+   * accepts (SAFE_GLOBAL_REDIRECTS there).
+   */
+  returnTo?: '/panic';
+  /** Shown above the form. */
+  notice?: React.ReactNode;
+  /**
+   * Nothing is left to do here: setup was finished, was finished already, or
+   * the session this opened with has ended. The dashboard follows the store
+   * instead and passes nothing.
+   */
+  onSettled?: () => void;
+}
+
+export function CredentialSetupGate({ returnTo, notice, onSettled }: CredentialSetupGateProps) {
   const t = useTranslations('credentialSetup');
   const brand = getClientBrand();
   const user = useUIStore((s) => s.user);
@@ -121,6 +142,13 @@ export function CredentialSetupGate() {
 
   const emailRef = useRef<HTMLInputElement | null>(null);
   const passwordRef = useRef<HTMLInputElement | null>(null);
+  const hasNotice = !!notice;
+
+  /** The sign-in page, saying why, and coming back to the page this stands in for. */
+  const signInUrl = (reason?: 'setup-two-step' | 'setup-done'): string => {
+    if (returnTo) return `/login?redirect=${returnTo}&reason=${reason ?? 'panic'}`;
+    return reason ? `/login?reason=${reason}` : '/login';
+  };
 
   // Which setup this is (launch QA S1). The sign-in answer says so; a session
   // cached before it did (or a store set by a 403 SETUP_REQUIRED) asks
@@ -167,9 +195,11 @@ export function CredentialSetupGate() {
     // an effect rather than `autoFocus` so it runs once the form is on screen,
     // after hydration, and never fights the browser's own restoration on a
     // back-navigation. Password-only setup starts on the password.
+    // A notice above the form stays on screen: on a small phone, focusing the
+    // field would scroll it away before anyone could read it.
     if (mode === 'unknown') return;
-    (mode === 'password' ? passwordRef : emailRef).current?.focus();
-  }, [mode]);
+    (mode === 'password' ? passwordRef : emailRef).current?.focus({ preventScroll: hasNotice });
+  }, [mode, hasNotice]);
 
   const placeholderEmail = user?.email ?? '';
   // Opened from a claim link: nothing was handed over, there is nothing to replace.
@@ -235,6 +265,11 @@ export function CredentialSetupGate() {
       setCodeStep(true);
       return 'sent';
     }
+    // The session this was opened with is over (see finishSetup).
+    if (res.status === 401 && onSettled) {
+      onSettled();
+      return 'failed';
+    }
     switch (data?.code) {
       case 'SETUP_EMAIL_IN_USE':
         setCodeStep(false);
@@ -246,6 +281,7 @@ export function CredentialSetupGate() {
         break;
       case 'SETUP_NOT_REQUIRED':
         setUser(user ? { ...user, mustSetupCredentials: false } : user);
+        onSettled?.();
         break;
       default:
         clog.warn('auth', 'Setup email code not sent', { status: res.status, code: data?.code });
@@ -285,12 +321,12 @@ export function CredentialSetupGate() {
         const address = (typeof saved === 'string' && saved) || email.trim().toLowerCase();
         const handedOff = stashSetupTwoStep(address, data);
         logout();
-        hardNavigate(handedOff ? '/login?reason=setup-two-step' : '/login?reason=setup-done');
+        hardNavigate(signInUrl(handedOff ? 'setup-two-step' : 'setup-done'));
         return;
       }
       if (res.ok && data?.signInAgain) {
         logout();
-        hardNavigate('/login?reason=setup-done');
+        hardNavigate(signInUrl('setup-done'));
         return;
       }
 
@@ -304,6 +340,14 @@ export function CredentialSetupGate() {
         // (every OTHER token for this account was just revoked).
         setToken(data.access_token);
         setUser(data.user);
+        onSettled?.();
+        return;
+      }
+
+      // The session this was opened with is over (setup finished on another
+      // device, or it ran out): nothing typed here can be saved with it.
+      if (res.status === 401 && onSettled) {
+        onSettled();
         return;
       }
 
@@ -345,6 +389,7 @@ export function CredentialSetupGate() {
           // The account was set up elsewhere (another tab, an admin). Nothing
           // to do here — drop the stale flag and let the dashboard render.
           setUser(user ? { ...user, mustSetupCredentials: false } : user);
+          onSettled?.();
           break;
         default:
           clog.warn('auth', 'Credential setup rejected', { status: res.status, code: data?.code });
@@ -421,8 +466,12 @@ export function CredentialSetupGate() {
   const describedBy = (field: keyof FieldErrors) =>
     fieldErrors[field] ? `setup-${field}-error` : undefined;
 
+  // One main landmark per page: the dashboard's layout leaves it to this
+  // screen, /panic already sits inside the root layout's (RootContentFrame).
+  const Root = returnTo ? 'div' : 'main';
+
   return (
-    <main className="min-h-screen flex items-center justify-center bg-[#fafbfc] px-4 py-10">
+    <Root className="min-h-screen flex items-center justify-center bg-[#fafbfc] px-4 py-10">
       <div className="w-full max-w-sm">
         {/* brand — same lockup as the login screen */}
         <div className="text-center mb-7">
@@ -439,6 +488,7 @@ export function CredentialSetupGate() {
         </div>
 
         <div className="bg-white border border-slate-200 rounded-2xl p-7">
+          {notice}
           <div className="flex justify-center mb-4">
             <div className="w-12 h-12 rounded-xl bg-indigo-50 flex items-center justify-center">
               <KeyRound className="w-6 h-6 text-indigo-600" aria-hidden />
@@ -660,7 +710,7 @@ export function CredentialSetupGate() {
             type="button"
             onClick={() => {
               logout();
-              window.location.replace('/login');
+              hardNavigate(signInUrl());
             }}
             className="text-xs font-semibold text-slate-500 hover:text-slate-700"
           >
@@ -672,6 +722,6 @@ export function CredentialSetupGate() {
             the setup-state allowlist refuses), as on /login. */}
         <LanguageSwitcherInline className="mt-4" />
       </div>
-    </main>
+    </Root>
   );
 }

@@ -157,6 +157,8 @@
         "server": "El servidor rechazó la solicitud: «{reason}»",
         "unexplained": "El servidor rechazó la solicitud sin indicar el motivo."
       },
+      "setupNotice": "Si hay una emergencia ahora mismo, AVISE A SEGURIDAD MANUALMENTE. No podrá enviar una alerta hasta que termine este paso.",
+      "finishSetup": "Terminar la configuración",
       "errNetwork": "No se pudo conectar con el servidor. AVISE A SEGURIDAD MANUALMENTE ahora: su alerta NO se transmitió. Reintente cuando tenga conexión.",
       "errGeneric": "No se pudo conectar con el servidor. AVISE A SEGURIDAD MANUALMENTE ahora: su alerta NO se transmitió.",
       "annReady": "Panel de activación de emergencias listo. Mantenga pulsado cualquier botón durante 3 segundos para transmitir.",

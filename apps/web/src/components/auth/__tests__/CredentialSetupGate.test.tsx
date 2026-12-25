@@ -307,3 +307,119 @@ describe('password-only setup (an admin-set temporary password)', () => {
     }
   });
 });
+
+// ───────────────────────────────────────────────────────────────────────
+// ON THE EMERGENCY PAGE (2026-12-25) — /panic shows this same step, because
+// the API refuses every alert until setup is done, and brings the person back
+// there. Without the props it is the dashboard's step, as before.
+// ───────────────────────────────────────────────────────────────────────
+describe('opened by the emergency page', () => {
+  const replace = (jest.requireMock('@/lib/hard-navigate') as any).hardNavigate as jest.Mock;
+  const NOT_SAVED = 'We could not save that. Please try again.';
+  let saved: any;
+  let onSettled: jest.Mock;
+  beforeEach(() => {
+    saved = store().user;
+    store().user = { email: 'pat@school.example', setupPasswordOnly: true };
+    onSettled = jest.fn();
+    replace.mockClear();
+    sessionStorage.clear();
+    store().setToken.mockClear();
+    store().setUser.mockClear();
+    store().logout.mockClear();
+  });
+  afterEach(() => { store().user = saved; });
+
+  const onPanic = () => render(<CredentialSetupGate returnTo="/panic" notice={<p>Notify security</p>} onSettled={onSettled} />);
+  const savePassword = async () => {
+    fill(/^New password/i, 'my-own-password-1');
+    fill(/Confirm (new )?password/i, 'my-own-password-1');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /save and continue/i })); });
+  };
+  const answers = (body: any, status = 200) => route({ '/auth/complete-setup': () => ({ ok: status === 200, status, body }) });
+
+  it('shows the notice above the form, and leaves the main landmark to the page around it', () => {
+    onPanic();
+    const firstField = screen.getByLabelText(/^New password/i);
+    expect(screen.getByText('Notify security').compareDocumentPosition(firstField)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.queryByRole('main')).toBeNull();
+  });
+
+  it('the first field takes focus without scrolling the notice away (a small phone)', () => {
+    const focus = jest.spyOn(HTMLElement.prototype, 'focus');
+    onPanic();
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+    expect(screen.getByLabelText(/^New password/i)).toBe(document.activeElement);
+    focus.mockRestore();
+  });
+
+  it('saved: the new session is in the store before the page is told', async () => {
+    onSettled.mockImplementation(() => {
+      expect(store().setToken).toHaveBeenCalledWith('tok-own');
+      expect(store().setUser).toHaveBeenCalledWith({ id: 'u1', mustSetupCredentials: false });
+    });
+    answers({ access_token: 'tok-own', user: { id: 'u1', mustSetupCredentials: false } });
+    onPanic();
+    await savePassword();
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['two-step sign-in comes next', { mfaRequired: true, mfaEnrollmentRequired: true, mfaMethods: [], mfaToken: 'after-setup' }, 'setup-two-step'],
+    ['sign in again', { success: true, signInAgain: true }, 'setup-done'],
+  ])('%s: the sign-in page is told to come back to /panic', async (_name, body, reason) => {
+    answers(body);
+    onPanic();
+    await savePassword();
+    expect(store().logout).toHaveBeenCalledTimes(1);
+    expect(replace).toHaveBeenCalledWith(`/login?redirect=/panic&reason=${reason}`);
+    expect(onSettled).not.toHaveBeenCalled();
+  });
+
+  it('"Not your account?" signs out, and the next person comes back to /panic', () => {
+    onPanic();
+    fireEvent.click(screen.getByRole('button', { name: /not your account/i }));
+    expect(store().logout).toHaveBeenCalledTimes(1);
+    expect(replace).toHaveBeenCalledWith('/login?redirect=/panic&reason=panic');
+  });
+
+  it.each([
+    ['set up already, elsewhere', 403, { code: 'SETUP_NOT_REQUIRED' }],
+    ['the session has ended', 401, { code: 'UNAUTHORIZED' }],
+  ])('%s: the page is told, with no error on the form', async (_name, status, body) => {
+    answers(body, status);
+    onPanic();
+    await savePassword();
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(NOT_SAVED)).toBeNull();
+  });
+
+  it.each([
+    ['set up already, elsewhere', 403, { code: 'SETUP_NOT_REQUIRED' }],
+    ['the session has ended', 401, { code: 'UNAUTHORIZED' }],
+  ])('%s, at the email code: the page is told', async (_name, status, body) => {
+    store().user = { email: 'temporary@setup.venueos.invalid', setupPasswordOnly: false };
+    route({ '/auth/complete-setup/email-code': () => ({ ok: false, status, body }) });
+    onPanic();
+    await fillAndSubmit();
+    expect(onSettled).toHaveBeenCalledTimes(1);
+  });
+
+  describe('without the props: the dashboard’s step', () => {
+    it('is the main landmark, and "Not your account?" goes to the plain sign-in page', () => {
+      render(<CredentialSetupGate />);
+      expect(screen.getByRole('main')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /not your account/i }));
+      expect(store().logout).toHaveBeenCalledTimes(1);
+      expect(replace).toHaveBeenCalledWith('/login');
+    });
+
+    it('a session that has ended is still shown on the form', async () => {
+      answers({ code: 'UNAUTHORIZED' }, 401);
+      render(<CredentialSetupGate />);
+      await savePassword();
+      expect(screen.getByText(NOT_SAVED)).toBeInTheDocument();
+    });
+  });
+});
