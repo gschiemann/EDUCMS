@@ -101,6 +101,8 @@ let listCalls: Array<{ url: string; signal: unknown }> = [];
 let calls: string[] = [];
 /** What GitHub answers when a file is asked for: a status, or 'network'. */
 let files: number | 'network' = 200;
+/** How long GitHub takes to answer. */
+let takesMs = 0;
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers });
@@ -109,6 +111,7 @@ function github(): typeof fetch {
   return jest.fn(async (input: unknown, init?: RequestInit) => {
     const url = String(input);
     calls.push(url);
+    if (takesMs) await new Promise((r) => setTimeout(r, takesMs));
     if (/\/releases\?/.test(url)) {
       if (url === LIST_URL) listCalls.push({ url, signal: init?.signal });
       switch (mode) {
@@ -257,6 +260,7 @@ beforeEach(() => {
   });
   mode = 'ok';
   files = 200;
+  takesMs = 0;
   listCalls = [];
   calls = [];
   global.fetch = github();
@@ -293,6 +297,16 @@ describe('a list that was read: every answer is byte for byte what it was', () =
     expect((await latestPublic()).text).toBe(BEFORE_HEALTHY.latestPublic);
     // One read of the list served all of it, the companion's lookup included.
     expect(listCalls).toHaveLength(1);
+  });
+
+  it('whatever the version text looks like: what is kept of it does not change the answer', async () => {
+    await start();
+    for (const text of ['1.1.60 (special build)', '', 'x'.repeat(5_000)]) {
+      expect((await check(text, 10160)).text).toBe(BEFORE_HEALTHY.behind);
+    }
+    for (const text of ['1.1.68 (special build)', `1.1.${'9'.repeat(5_000)}`]) {
+      expect((await check(text, 10168)).text).toBe(BEFORE_HEALTHY.current);
+    }
   });
 
   it.each(['empty', 'no-files'] as const)(
@@ -530,6 +544,7 @@ describe('the versioned downloads ask GitHub only for a version that is publishe
 
   it('many requests at once for one version share one download', async () => {
     await start();
+    takesMs = 200;
     const all = await Promise.all(Array.from({ length: 20 }, () => download('player', 10129)));
     expect(new Set(all.map((r) => r.text))).toEqual(new Set(['bytes of edu-cms-player-v1.1.29.apk']));
     expect(filesAsked()).toHaveLength(2);

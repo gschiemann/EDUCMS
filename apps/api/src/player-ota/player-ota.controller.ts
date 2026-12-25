@@ -107,6 +107,7 @@ import {
   type OtaEmergencyHoldScreenRow,
   type OtaEmergencyHoldVerdict,
 } from './ota-emergency-hold';
+import { reportedVersionName } from './update-check-body';
 
 /** The legacy Manager lane's reading of the OTA emergency hold (FLT-04). */
 type ManagerLaneHold = Pick<
@@ -147,6 +148,9 @@ export class PlayerOtaController {
   // authoritative "already audited?" answer is the audit table itself, so a
   // restart or a second replica never offers without a row.
   private readonly fieldOfferAudited = new Set<string>();
+  // Unproven install claims: one audit row per screen per 10 minutes
+  // (screenId → ms of the last row). The log line still names every claim.
+  private readonly claimAuditAt = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -263,7 +267,7 @@ export class PlayerOtaController {
     ctx: { deviceAuthenticated: boolean } = { deviceAuthenticated: false },
   ): Promise<void> {
     const fp = (body?.fingerprint || '').trim();
-    const vn = (body?.versionName || '').trim();
+    const vn = reportedVersionName(body?.versionName);
     if (!fp || !vn) return;
     const vc = Number.isFinite(body?.versionCode as number) ? Number(body?.versionCode) : null;
     // Security audit P0-SEC-3 (2026-04-28) — bootstrap calls have no
@@ -387,6 +391,8 @@ export class PlayerOtaController {
           `prev=${prior.playerVersionCode || 'null'} claimed=${vc} — pending push ` +
           `NOT cleared (OTA-01). Flag remains set until an authenticated report shows the offered build.`,
         );
+        if (Date.now() - (this.claimAuditAt.get(prior.id) ?? 0) < 10 * 60_000) return;
+        this.claimAuditAt.set(prior.id, Date.now());
         this.prisma.client.auditLog.create({
           data: {
             tenantId: (prior as any).tenantId || 'unknown',
@@ -401,7 +407,7 @@ export class PlayerOtaController {
               claimedVersionName: vn,
             }),
           },
-        }).catch(() => { /* audit best-effort */ });
+        }).catch(() => { this.claimAuditAt.delete(prior.id); /* best-effort: the next claim writes it */ });
       }
     } catch (e: any) {
       // Non-fatal — next poll will try again.
@@ -741,7 +747,10 @@ export class PlayerOtaController {
     // trouble shoot everything in our apps." Lots of these are
     // single-line so they're greppable; one decision per line.
     const fp = (body?.fingerprint || '').trim();
-    const callerVn = String(body?.versionName || '').trim() || '?';
+    // As sent, for the comparisons and the log (no real one is over 20
+    // characters); `reportedVn` is what may be stored.
+    const callerVn = String(body?.versionName || '').trim().slice(0, 64) || '?';
+    const reportedVn = reportedVersionName(body?.versionName) ?? '?';
     const callerVc = Number(body?.versionCode) || 0;
     const callerSource = String((body as any)?.source || '').trim();
     const fpShort = fp ? fp.slice(0, 10) : 'no-fp';
@@ -928,7 +937,7 @@ export class PlayerOtaController {
           // offer has had its chance to land and did not.
           const push = await this.evaluatePush(screen, {
             versionCode: callerVc,
-            versionName: callerVn,
+            versionName: reportedVn,
             authenticated: deviceAuthenticated,
             // Only a field-candidate screen gets here with source=user (the
             // panel-user-tap branch above takes every other one).
@@ -1103,7 +1112,7 @@ export class PlayerOtaController {
               details: JSON.stringify({
                 screenName: lookupScreenName,
                 source: 'panel-user-tap',
-                fromVersion: callerVn,
+                fromVersion: reportedVn,
               }),
             },
           })
@@ -1198,7 +1207,7 @@ export class PlayerOtaController {
         // per (screen, digest, push), not one per update check while the push
         // is pending (review P2, 2026-10-10). A failed lookup or write still
         // holds the screen (catch below).
-        await this.auditFieldOfferOnce(lookupScreenId, lookupTenantId, release, forcedPendingAt, callerVn);
+        await this.auditFieldOfferOnce(lookupScreenId, lookupTenantId, release, forcedPendingAt, reportedVn);
         if (trackOffer) {
           await this.recordPushOffer(lookupScreenId, lookupTenantId, forcedPendingAt,
             { versionName: release.versionName, versionCode: release.versionCode });
@@ -1604,7 +1613,7 @@ export class PlayerOtaController {
   @Post('manager-update-check')
   @Throttle({ default: { limit: 120, ttl: 60_000 } })
   async managerUpdateCheck(@Body() body: UpdateCheckBody, @Req() req?: ExpressReq) {
-    const callerVn = String(body?.versionName || '').trim() || '?';
+    const callerVn = String(body?.versionName || '').trim().slice(0, 64) || '?'; // as sent: comparisons and the log
     const callerVc = Number(body?.versionCode) || 0;
     const fp = (body?.fingerprint || '').trim();
     const fpShort = fp ? fp.slice(0, 10) : 'no-fp';
@@ -1612,12 +1621,13 @@ export class PlayerOtaController {
 
     // Persist the reported Manager version to the screen row so the
     // dashboard's chip stays in sync. Best-effort.
-    if (fp && callerVn) {
+    const managerVersion = reportedVersionName(body?.versionName);
+    if (fp && managerVersion) {
       this.prisma.client.screen
         .updateMany({
           where: { deviceFingerprint: fp },
           data: {
-            managerVersion: callerVn,
+            managerVersion,
             managerVersionAt: new Date(),
           } as any,
         })
