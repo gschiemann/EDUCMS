@@ -42,6 +42,7 @@
 | **Read or Decide on Bug Reports** | Yes | No | No | No | No |
 | **See That VenueOS Support Has or Asked for Access** | Yes | Yes | Yes | Yes | Yes |
 | **Decide on Support Access; Read Its Reasons, Scope and History** | Read only (cannot approve its own request) | Yes | Only an admin of the organization itself, not of one location | No | No |
+| **Read or Add to a Screen's USB Import History** (a screen reports its own, without a role) | Yes | Yes | Yes (School only) | No | No |
 
 ## Role Definitions
 

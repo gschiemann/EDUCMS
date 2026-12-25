@@ -38,6 +38,9 @@ const ORGANIZATION_RENAME_ATTEMPTS = 3;
 /** A USB ingest outcome: a short UPPER_SNAKE code (DETECTED, NEEDS_ACCESS, REJECTED_HASH …). */
 export const USB_INGEST_OUTCOME = /^[A-Z][A-Z_]{0,39}$/;
 
+/** The people who read a location's USB history, and may add to it; the screens themselves need no role. */
+export const USB_HISTORY_ROLES: readonly AppRole[] = [AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN];
+
 /** Device-supplied text for the USB ingest trail: a string, trimmed and capped, or null. */
 export function clipText(value: unknown, max: number): string | null {
   if (typeof value !== 'string') return null;
@@ -1993,8 +1996,11 @@ export class TenantsController {
     // IDOR". It closed the TENANT IDOR (the tenant is derived from the
     // screen row, not supplied) but not the SCREEN-TARGETING one. Bind it
     // to the token, exactly as every other device telemetry route does.
-    // Operators (dashboard-driven ingest review) keep their access via the
-    // tenant check below.
+    //
+    // A PERSON adds to this history only with one of the admin roles that read
+    // it, in their own location (the tenant check below). The role is checked
+    // here and not with @RequireRoles: a screen has no role, and its reports are
+    // what this route is for.
     const principal = req.user || {};
     if (principal.kind === 'device') {
       if (principal.sub !== screenId) {
@@ -2003,11 +2009,11 @@ export class TenantsController {
           HttpStatus.FORBIDDEN,
         );
       }
-    } else if (!principal.role) {
-      // Neither a device bound to this screen nor a roled user → no basis
-      // on which to write into anyone's forensic trail.
+    } else if (!USB_HISTORY_ROLES.includes(principal.role)) {
+      // Neither the screen itself nor an administrator → no basis on which to
+      // write into anyone's forensic trail.
       throw new HttpException(
-        { code: 'TENANT_USB_INGEST_FORBIDDEN', message: 'Device or operator authentication required' },
+        { code: 'TENANT_USB_INGEST_FORBIDDEN', message: 'Only the screen itself or an administrator can add to its USB history' },
         HttpStatus.FORBIDDEN,
       );
     }
