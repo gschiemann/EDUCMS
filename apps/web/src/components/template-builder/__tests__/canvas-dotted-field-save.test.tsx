@@ -8,6 +8,7 @@ import { BuilderShell } from '../BuilderShell';
 import { useBuilderStore } from '../useBuilderStore';
 import type { Template } from '../types';
 
+const zonesMutate = jest.fn();
 let field = 'school.name';
 jest.mock('next/dynamic', () => () => function WidgetPreviewStub() {
   return <div data-widget-content="stub"><p data-field={field}>Sample</p></div>;
