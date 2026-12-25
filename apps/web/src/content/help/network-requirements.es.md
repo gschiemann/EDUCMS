@@ -25,7 +25,6 @@ Las pantallas solo necesitan **acceso a internet**. No tienen que estar en su re
 | `bhdaxzfalaycfopvcopm.supabase.co` | Sus archivos de contenido y las actualizaciones del reproductor |
 | `github.com`, `*.githubusercontent.com` | Actualizaciones del reproductor Android (ruta de descarga de respaldo) |
 | `fonts.googleapis.com`, `fonts.gstatic.com` | Fuentes web que usan muchas plantillas de diseño |
-| `api.open-meteo.com`, `geocoding-api.open-meteo.com`, `ipapi.co` | Solo widgets del clima: el pronóstico local y una ciudad aproximada cuando el widget no tiene ubicación |
 | `*.sentry.io` | Informes de errores. Opcional: bloquearlo no afecta la reproducción |
 | Sus propias fuentes de contenido | Solo si agrega sitios web, transmisiones de video, redes sociales u otro contenido en línea a las pantallas |
 
@@ -44,6 +43,8 @@ Excluya los destinos anteriores de la inspección SSL/TLS. Las pantallas verific
 ## Usuarios del panel
 
 El personal que administra las pantallas solo necesita un navegador moderno con acceso HTTPS a `venue-os.app` y al servicio de VenueOS indicado arriba. No se instala nada en sus computadoras.
+
+El campo de dirección (por ejemplo, al indicar la ubicación de una pantalla) consulta normalmente al servicio de VenueOS. Si este no encuentra nada, el navegador consulta directamente a `photon.komoot.io` y `nominatim.openstreetmap.org`; también consulta a `nominatim.openstreetmap.org` cuando se guarda la ubicación de una pantalla sin elegir una sugerencia. Solo las computadoras del panel necesitan estos dos destinos; sin ellos, la dirección se puede seguir escribiendo a mano.
 
 ## Integraciones
 
