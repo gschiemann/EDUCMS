@@ -109,7 +109,7 @@ describe('sentry redaction — SEC-011 fixtures', () => {
     const headers = {
       authorization: `Bearer ${DEVICE_JWT}`,
       cookie: 'venueos_session=abc123; other=1',
-      'x-venueos-gw-secret': '39a50e9fa5668fc3221eb5cc6cb92e8f69aa2823ae46ea6bd666625b466b30c6',
+      'x-venueos-gw-secret': '0123456789abcdef'.repeat(4),
       'user-agent': 'Mozilla/5.0 (Linux; Android 9)',
       'content-type': 'application/json',
     };
@@ -178,7 +178,7 @@ describe('sentry redaction — SEC-011 fixtures', () => {
 
   it('redacts a 64-char hex signing secret with no key-name hint', () => {
     const out = redactValue({
-      deployNote: '901ad4360d78776c741d3f2a56bb88308f1bd18e6202e2be5868789636abac6a',
+      deployNote: '0123456789abcdef'.repeat(4),
     }) as { deployNote: string };
     expect(out.deployNote).toBe(FILTERED);
   });
