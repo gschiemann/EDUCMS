@@ -8525,6 +8525,8 @@
     "bindFailed": "已上传，但无法添加到此警报。请重试。",
     "badResponse": "服务器返回了无法读取的响应。请重试。",
     "uploadFailed": "上传失败（{status}）。",
+    "waiting": "正在等待另一个上传完成…",
+    "busy": "其他文件仍在保存，因此未添加此文件。请一分钟后重试。",
     "networkError": "没有网络连接。请检查网络后重试。",
     "removeTitle": "要从{label}中移除吗？",
     "removeMessage": "要从{label}中移除“{name}”吗？该文件仍会保留在您的媒体库中。",

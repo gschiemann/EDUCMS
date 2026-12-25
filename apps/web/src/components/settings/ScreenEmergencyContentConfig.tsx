@@ -41,6 +41,7 @@ import {
 } from '@/hooks/use-api';
 import { useTenantCopy } from '@/hooks/use-tenant-copy';
 import { ALERT_MEDIA_ACCEPT, uploadProblemFor, useUploadProblemText } from '@/lib/upload-accept';
+import { isUploadBusy, sendAlertUpload } from '@/lib/alert-upload';
 import { VERTICAL_EMERGENCY_TYPES } from '@cms/api-types';
 
 export interface EmergencyTypeRow {
@@ -212,27 +213,23 @@ export function ScreenEmergencyContentConfig({
       fd.append('file', file);
       const { useUIStore } = await import('@/store/ui-store');
       const { API_URL } = await import('@/lib/api-url');
-      const token = useUIStore.getState().token;
-      const res = await fetch(`${API_URL}/assets/emergency-upload`, {
-        method: 'POST',
-        body: fd,
-        credentials: 'include',
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      const answer = await sendAlertUpload(async () => {
+        const token = useUIStore.getState().token;
+        const res = await fetch(`${API_URL}/assets/emergency-upload`, {
+          method: 'POST',
+          body: fd,
+          credentials: 'include',
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        });
+        return { ok: res.ok, status: res.status, body: await res.json().catch(() => null) };
       });
-      if (!res.ok) {
-        // Pull the friendly error string out of the API response if it
-        // came back as JSON ({ message: "..." }) — the assertUploadIntent
-        // / multer fileFilter paths return actionable text we want to
-        // surface verbatim instead of a generic "Upload failed (415)".
-        let detail = `Upload failed (${res.status})`;
-        try {
-          const payload = await res.json();
-          if (payload?.message) detail = payload.message;
-          else if (payload?.error) detail = payload.error;
-        } catch { /* fall back to generic status */ }
-        throw new Error(detail);
+      if (isUploadBusy(answer)) throw new Error(tr('panicContent.busy'));
+      const uploaded = answer.body;
+      if (!answer.ok) {
+        // The API's own sentence when it sent one: assertUploadIntent and the
+        // multer fileFilter say what is wrong and what to do about it.
+        throw new Error(uploaded?.message || uploaded?.error || `Upload failed (${answer.status})`);
       }
-      const uploaded = await res.json();
       const url =
         uploaded?.url ||
         uploaded?.fileUrl ||

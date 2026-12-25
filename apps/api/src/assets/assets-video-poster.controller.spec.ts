@@ -252,6 +252,17 @@ describe('POST /assets/upload (multipart) — poster generation', () => {
     expect('posterUrl' in res).toBe(true);
   });
 
+  it('a video over 50 MB is read back from storage, so its bytes are not kept after the answer', async () => {
+    const { controller, videoPoster, storage } = makeController();
+    const big = { ...videoFile(), buffer: Buffer.alloc(50 * 1024 * 1024 + 1) };
+
+    await controller.upload(adminReq as any, big, {});
+
+    const job = videoPoster.kickOff.mock.calls[0][0];
+    expect(job.storagePath).toBe(storage.upload.mock.calls[0][0]);
+    expect(job.buffer).toBeUndefined();
+  });
+
   it('does NOT kick off poster generation for an image', async () => {
     const { controller, videoPoster } = makeController();
     await controller.upload(

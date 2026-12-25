@@ -17,6 +17,7 @@ jest.mock('@/store/ui-store', () => ({ useUIStore: { getState: () => ({ token: '
 jest.mock('@/lib/api-url', () => ({ API_URL: 'http://api.test/api/v1' }));
 
 import { ScreenEmergencyContentConfig, screenContentApiKeys } from '@/components/settings/ScreenEmergencyContentConfig';
+import { BUSY_PAUSES_MS } from '@/lib/alert-upload';
 
 const baseScreen = {
   id: 's-1',
@@ -121,5 +122,54 @@ describe('ScreenEmergencyContentConfig — Live | Drill', () => {
     expect(screen.getByTestId('screen-emergency-content')).toHaveAttribute('data-mode', 'drill');
     rerender(<ScreenEmergencyContentConfig screenId="s-2" screen={{ ...baseScreen, id: 's-2' } as any} />);
     expect(screen.getByTestId('screen-emergency-content')).toHaveAttribute('data-mode', 'live');
+  });
+});
+
+describe('an upload while the server is saving other files (2026-12-25)', () => {
+  const answers = (...list: Array<{ ok: boolean; status: number; body: unknown }>) => {
+    const f = jest.fn();
+    for (const { ok, status, body } of list) f.mockResolvedValueOnce({ ok, status, json: async () => body });
+    (global as any).fetch = f;
+    return f;
+  };
+  const busy = { ok: false, status: 503, body: { code: 'UPLOAD_BUSY', message: 'Other files are being saved.' } };
+  const upload = async () => {
+    render(<ScreenEmergencyContentConfig screenId="s-1" screen={baseScreen as any} />);
+    const input = document.querySelectorAll('input[type="file"]')[0] as HTMLInputElement;
+    await act(async () => pickFile(input));
+    // The two modules it loads on demand, then the first try.
+    await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+  };
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('is tried again by itself and lands', async () => {
+    const f = answers(busy, { ok: true, status: 201, body: { url: 'https://cdn.test/second-try.png' } });
+    await upload();
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(mutateAsync).not.toHaveBeenCalled();
+    await act(async () => { await jest.advanceTimersByTimeAsync(BUSY_PAUSES_MS[0]); });
+    expect(f).toHaveBeenCalledTimes(2);
+    expect(mutateAsync).toHaveBeenCalledWith({
+      screenId: 's-1',
+      patch: { lockdownAssetUrl: 'https://cdn.test/second-try.png', lockdownPlaylistId: null },
+    });
+  });
+
+  it('says so in plain words when it stays busy, and keeps what the screen had', async () => {
+    answers(...Array.from({ length: BUSY_PAUSES_MS.length + 1 }, () => busy));
+    await upload();
+    await act(async () => { await jest.advanceTimersByTimeAsync(180_000); });
+    expect(
+      screen.getByText('Other files are still being saved, so this one was not added. Try again in a minute.'),
+    ).toBeInTheDocument();
+    expect(mutateAsync).not.toHaveBeenCalled();
+    expect(screen.getByText(/live-lockdown\.png/)).toBeInTheDocument();
+  });
+
+  it('a refused file keeps the words of the API', async () => {
+    answers({ ok: false, status: 400, body: { message: 'Emergency media must be a picture or a video.' } });
+    await upload();
+    expect(screen.getByText('Emergency media must be a picture or a video.')).toBeInTheDocument();
   });
 });

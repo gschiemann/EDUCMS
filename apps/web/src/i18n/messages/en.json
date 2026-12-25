@@ -8525,6 +8525,8 @@
     "bindFailed": "Uploaded, but it could not be added to this alert. Try again.",
     "badResponse": "The server sent an answer we could not read. Try again.",
     "uploadFailed": "Upload failed ({status}).",
+    "waiting": "Waiting for another upload to finish…",
+    "busy": "Other files are still being saved, so this one was not added. Try again in a minute.",
     "networkError": "No connection. Check the network and try again.",
     "removeTitle": "Remove from {label}?",
     "removeMessage": "Remove “{name}” from {label}? The file stays in your Media Library.",

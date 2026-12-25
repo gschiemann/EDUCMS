@@ -8525,6 +8525,8 @@
     "bindFailed": "Se subió, pero no se pudo agregar a esta alerta. Inténtalo de nuevo.",
     "badResponse": "El servidor envió una respuesta que no pudimos leer. Inténtalo de nuevo.",
     "uploadFailed": "La subida falló ({status}).",
+    "waiting": "Esperando a que termine otra subida…",
+    "busy": "Todavía se están guardando otros archivos, así que este no se agregó. Inténtalo de nuevo en un minuto.",
     "networkError": "Sin conexión. Revisa la red e inténtalo de nuevo.",
     "removeTitle": "¿Quitar de {label}?",
     "removeMessage": "¿Quitar «{name}» de {label}? El archivo se queda en tu biblioteca de medios.",
