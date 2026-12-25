@@ -124,6 +124,26 @@ describe('SponsorsController — POST :sponsorId/impression (PUBLIC route)', () 
     expect(sponsorImpression.rows).toHaveLength(0);
   });
 
+  it('refuses an oversized gameId and keeps nothing in memory for it', async () => {
+    const { controller, sponsorImpression } = setup();
+    const huge = 'x'.repeat(5 * 1024 * 1024);
+    await expect(
+      controller.impression('sp1', undefined, undefined, { gameId: huge }),
+    ).rejects.toMatchObject({ status: HttpStatus.BAD_REQUEST });
+    expect((controller as any).impressionLimiter.size).toBe(0);
+    expect(sponsorImpression.rows).toHaveLength(0);
+  });
+
+  it('a flood of distinct game ids cannot grow the limiter without bound', async () => {
+    const { controller } = setup();
+    for (let i = 0; i < 6000; i++) {
+      await controller
+        .impression('sp1', undefined, undefined, { gameId: `flood-${i}` })
+        .catch(() => undefined);
+    }
+    expect((controller as any).impressionLimiter.size).toBeLessThanOrEqual(5000);
+  });
+
   it('per-game rate-limits the beacon: 80/10s pass, the 81st is 429 (Audit 37-infra R-1)', async () => {
     const { controller, sponsor, game } = setup();
     seedValidPair(sponsor, game);

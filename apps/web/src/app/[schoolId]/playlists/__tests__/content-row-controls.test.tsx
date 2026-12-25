@@ -281,7 +281,7 @@ describe('video thumbnails', () => {
 
   it('the Add Media picker gives its video tiles the same poster, with a measured orientation tag', () => {
     render(<PlaylistsPage embedPlaylistId="p1" embedSection="content" />);
-    fireEvent.click(rtl.getAllByRole('button', { name: /Add Media/i })[0]);
+    fireEvent.click(rtl.getAllByRole('button', { name: /Add assets/i })[0]);
     // A tile is its own box (the control a keyboard reaches) plus a picture that toggles it for the mouse.
     const tileOf = (name: string) => rtl.getByRole('checkbox', { name: `Select ${name}` }).closest('[data-selected]') as HTMLElement;
     const tile = tileOf('promo.mp4');

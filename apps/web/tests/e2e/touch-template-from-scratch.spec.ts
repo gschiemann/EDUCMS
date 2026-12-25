@@ -24,6 +24,10 @@
 import { test, expect, type Browser, type Page, type Route } from '@playwright/test';
 import { E2E_ORIGIN } from './helpers/e2e-origin';
 import { bootMockPlayer, playerIds, playerManifest } from './helpers/mock-player';
+// The palette's own catalog, read in Node, so the bottom-bar test below covers
+// every widget type a person can add without a hand-kept list.
+import '../../src/components/widgets/variants-register';
+import { listVariants } from '../../src/components/widgets/variants';
 
 const SCHOOL_ID = 'e2e-school';
 const TPL = 'tpl-touch-scratch';
@@ -128,7 +132,14 @@ async function mockApi(page: Page, s: Server) {
       Object.assign(s.template, patch, { updatedAt: new Date().toISOString() });
       return json(route, detail(s));
     }
-    if (path === `/templates/${TPL}/zones` && method === 'PUT') {
+    // Save is one request since 2026-12-12 (…/document: settings + layout); …/zones is the older-API fallback.
+    const isDocument = path === `/templates/${TPL}/document` && method === 'PUT';
+    if (isDocument) {
+      const { expectedUpdatedAt: _ignored, id: _id, zones: _zones, ...patch } = body();
+      s.calls.metaSaves.push(patch);
+      Object.assign(s.template, patch);
+    }
+    if ((path === `/templates/${TPL}/zones` && method === 'PUT') || isDocument) {
       // Delete-all-and-recreate, like the server: every save hands out new ids.
       s.calls.zoneSaves += 1;
       s.zones = (body().zones || []).map((z: any, i: number) => ({
@@ -1195,7 +1206,11 @@ test.describe('a basic user builds a touch template from scratch', () => {
     await dialog.getByRole('button', { name: /^Delete page$/i }).click();
 
     await expect(strip(page).locator('[data-page-id]')).toHaveCount(1);
-    expect(s.calls.sceneDeletes).toEqual(['scene-lunch?zones=delete']);
+    // #469: the delete names how many widgets the operator was told it removes,
+    // so the API refuses it if the page changed underneath.
+    // It also states the template revision this editor holds (2026-12-12): a
+    // page delete is a design revision, refused if someone saved since.
+    expect(s.calls.sceneDeletes).toEqual(['scene-lunch?zones=delete&expectZones=2&expectedUpdatedAt=2026-12-01T10%3A00%3A00.000Z']);
     // Home keeps exactly what it had: the deleted page's widgets did not pile onto it.
     await expect(canvas(page).locator('[data-zone-id]')).toHaveCount(1);
     await expect(canvas(page).getByText('Pizza', { exact: true })).toHaveCount(0);
@@ -1331,7 +1346,7 @@ test.describe('a basic user builds a touch template from scratch', () => {
     await mockApi(page, s);
     await openBuilder(page);
     await tab(page, /^review$/i).click();
-    await expect(page.getByText('No button opens: Visitor Info')).toBeVisible();
+    await expect(page.getByText('Visitors can’t reach: Visitor Info')).toBeVisible();
   });
 
   test('a saved template does not come back claiming unsaved changes', async ({ page }) => {
@@ -1374,4 +1389,140 @@ test.describe('a basic user builds a touch template from scratch', () => {
     await page.waitForTimeout(1_000);
     await expect(page.getByText(/You have unsaved changes/)).toHaveCount(0);
   });
+
+  test('at 1440 × 900 the bottom bar stays ONE row with a Text widget or a Button selected (2026-12-11)', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const s = newServer();
+    seed(s, {
+      touch: true,
+      scenes: [{ id: 'scene-home', name: 'Home' }],
+      zones: [
+        { id: 'z-title', widgetType: 'TEXT', sceneId: 'scene-home', x: 5, y: 5, width: 60, height: 15, defaultConfig: { content: 'Hello', fontSize: 48 } },
+        { id: 'z-btn', name: 'Lunch', widgetType: 'TOUCH_BUTTON', sceneId: 'scene-home', x: 5, y: 50, width: 40, height: 10, defaultConfig: { label: 'Lunch' } },
+      ],
+    });
+    await mockApi(page, s);
+    await openBuilder(page);
+    const bar = page.locator('[data-builder-bottom-bar]');
+    const rows = async () => bar.evaluate((el) => {
+      const tops = new Set<number>();
+      for (const c of Array.from(el.children) as HTMLElement[]) {
+        const r = c.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) tops.add(Math.round((r.top + r.bottom) / 2 / 8));
+      }
+      return tops.size;
+    });
+    // A Text box: its style controls, rotation and the layer actions, on one row.
+    await canvas(page).locator('[data-zone-id="z-title"]').click();
+    await expect(bar.getByRole('button', { name: /^Duplicate/ })).toBeVisible();
+    expect(await rows(), 'bar rows with a Text box selected').toBe(1);
+    // A Button's label: a dozen field controls, so rotation and the layer
+    // actions move behind "More" — still one row, and one click away.
+    await canvas(page).locator('[data-zone-id="z-btn"] [data-field="label"]').click();
+    await expect(bar.locator('[aria-label="Text background color"]')).toBeVisible();
+    expect(await rows(), 'bar rows with a Button label selected').toBe(1);
+    await bar.getByRole('button', { name: 'Rotate, order and delete' }).click();
+    await expect(page.locator('[data-builder-arrange-options]').getByRole('button', { name: /^Duplicate/ })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-builder-arrange-options]')).toHaveCount(0);
+    // The view controls are one click away, and Escape closes them.
+    await canvas(page).locator('[data-zone-id="z-title"]').click();
+    await bar.getByRole('button', { name: 'View and zoom' }).click();
+    await expect(page.locator('[data-builder-view-options]').getByRole('button', { name: 'Show grid' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-builder-view-options]')).toHaveCount(0);
+  });
+
+  test('at 1440 × 900 the "Brand colors, line height and reset" button holds what left the bar, opens from the keyboard and closes on Escape', async ({ page }) => {
+    const s = newServer();
+    seed(s, {
+      touch: true,
+      scenes: [{ id: 'scene-home', name: 'Home' }],
+      zones: [{ id: 'z-btn', name: 'Lunch', widgetType: 'TOUCH_BUTTON', sceneId: 'scene-home', x: 5, y: 50, width: 40, height: 10, defaultConfig: { label: 'Lunch', _styles: { label: { bold: true } } } }],
+    });
+    await mockApi(page, s);
+    await openBuilder(page);
+    const bar = page.locator('[data-builder-bottom-bar]');
+    await canvas(page).locator('[data-zone-id="z-btn"] [data-field="label"]').click();
+    const more = bar.getByRole('button', { name: 'Brand colors, line height and reset' });
+    await more.focus();
+    await page.keyboard.press('Enter');
+    const options = page.locator('[data-builder-text-options]');
+    for (const name of ['Brand primary color', 'Brand accent color', 'Tighter line height', 'Looser line height', 'Reset field overrides']) {
+      await expect(options.getByRole('button', { name })).toBeVisible();
+    }
+    await options.getByRole('button', { name: 'Looser line height' }).click();
+    await expect(options.getByLabel('Line height value')).toHaveText('1.5');
+    await page.keyboard.press('Escape');
+    await expect(options).toHaveCount(0);
+  });
+});
+
+// Every widget type a person can add from the palette, read from the palette's
+// own catalog (no hand-kept list), in four batches so no one board has to
+// draw all of them at once.
+const PALETTE_FIRST_OF_TYPE = (() => {
+  const first = new Map<string, { id: string; defaultConfig?: Record<string, unknown> }>();
+  for (const v of listVariants()) if (!first.has(String(v.widgetType))) first.set(String(v.widgetType), v);
+  return first;
+})();
+const PALETTE_TYPES = Array.from(PALETTE_FIRST_OF_TYPE.keys()).sort();
+const BAR_BATCHES = 4;
+
+test.describe('the builder bottom bar at 1440 × 900, for every widget type in the palette (2026-12-11)', () => {
+  test('the palette catalog is read', () => {
+    expect(PALETTE_TYPES.length, 'widget types in the palette catalog').toBeGreaterThan(50);
+  });
+
+  for (let batch = 0; batch < BAR_BATCHES; batch++) {
+    const types = PALETTE_TYPES.filter((_, i) => i % BAR_BATCHES === batch);
+    test(`stays ONE row with each widget selected, and with one of its text fields styled (batch ${batch + 1} of ${BAR_BATCHES}: ${types[0]}…)`, async ({ page }) => {
+      test.setTimeout(600_000);
+      const nameOf = (t: string) => `Probe ${t}`;
+      // A styled field with a long name, so the per-field bar is as wide as
+      // it gets (the name is shown, and the background-clear and reset
+      // buttons appear only once the field has a style).
+      const FIELD = 'announcementSubheadline';
+      const s = newServer();
+      seed(s, {
+        touch: false,
+        zones: types.map((t, i) => ({
+          id: `z-probe-${i}`, name: nameOf(t), widgetType: t,
+          x: (i % 5) * 20, y: Math.floor(i / 5) * 20, width: 18, height: 18,
+          defaultConfig: { ...(PALETTE_FIRST_OF_TYPE.get(t)!.defaultConfig ?? {}), variant: PALETTE_FIRST_OF_TYPE.get(t)!.id, _styles: { [FIELD]: { bold: true, backgroundColor: '#fde68a' } } },
+        })),
+      });
+      await mockApi(page, s);
+      await openBuilder(page);
+      const bar = page.locator('[data-builder-bottom-bar]');
+      const rows = async () => bar.evaluate((el) => {
+        const tops = new Set<number>();
+        for (const c of Array.from(el.children) as HTMLElement[]) {
+          const r = c.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) tops.add(Math.round((r.top + r.bottom) / 2 / 8));
+        }
+        return tops.size;
+      });
+      const layers = page.locator('ul[aria-label="Layers"]');
+      const wrapped: string[] = [];
+      for (const [i, t] of types.entries()) {
+        if ((await tab(page, /^layers$/i).getAttribute('aria-selected')) !== 'true') await tab(page, /^layers$/i).click();
+        const row = layers.locator('button[aria-pressed]').filter({ has: page.getByText(nameOf(t), { exact: true }) });
+        await row.click();
+        await expect(row).toHaveAttribute('aria-pressed', 'true');
+        // Every selection carries the zone actions (Duplicate on the bar or
+        // behind a "More" button), so the bar has drawn this zone's controls.
+        await expect(bar.getByRole('button', { name: /^(Duplicate|Rotate, order and delete)/ }).first()).toBeAttached();
+        if (await rows() !== 1) wrapped.push(t);
+        // A widget whose text is styled field by field: style one field, as a
+        // click on its text on the canvas does.
+        if (await bar.getByText('Click any text on the canvas to edit its style').isVisible()) {
+          await page.evaluate(([id, field]) => window.dispatchEvent(new CustomEvent('template-edit-field', { detail: { zoneId: id, fieldKey: field } })), [`z-probe-${i}`, FIELD]);
+          await expect(bar.getByRole('button', { name: 'Clear text background' })).toBeVisible();
+          if (await rows() !== 1) wrapped.push(`${t} (a text field styled)`);
+        }
+      }
+      expect(wrapped, 'selections whose bar wraps past one row at 1440 px').toEqual([]);
+    });
+  }
 });

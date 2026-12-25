@@ -1834,7 +1834,21 @@ export function derivePlaybackCopyStates(
  * (it is inert since bdb3f59a) and runs the gate again — held if the copy is
  * still missing, live at once if it has since landed.
  */
-export function retryPublishPayload(rule: OpsScheduleRef): Record<string, unknown> {
+export interface RetryPublishPayload {
+  playlistId: string;
+  screenId?: string;
+  screenGroupId?: string;
+  startTime: string;
+  endTime?: string;
+  daysOfWeek?: string;
+  timeStart?: string;
+  timeEnd?: string;
+  priority: number;
+  mode: 'append' | 'replace';
+  mutedOverride: boolean | null;
+}
+
+export function retryPublishPayload(rule: OpsScheduleRef): RetryPublishPayload {
   const start = rule.startTime ? new Date(rule.startTime) : new Date();
   return {
     playlistId: rule.playlistId,

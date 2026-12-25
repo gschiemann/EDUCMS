@@ -24,12 +24,17 @@ import { WidgetErrorBoundary } from '@/components/widgets/WidgetErrorBoundary';
 import { buildTextStyleRules, buildFieldOnlyStyleRules, textBoxRadius } from '@/components/widgets/text-style-contract';
 import { appAlert } from '@/components/ui/app-dialog';
 import { useBuilderStore } from './useBuilderStore';
+import { registerPendingFieldCommit } from './pending-field-commit';
 import { assignMediaSource } from './media-source';
+import { beginZoneUpload, zoneUploadTarget } from './upload-intent';
+import { toast } from 'sonner';
+import { useTranslations } from 'next-intl';
 import { cssStringValue } from './css-string-value';
 import { designSizeBodyStyle } from './canvas-scale';
 import { editorChromePx } from '@/components/widgets/editor-chrome';
 import { appZoneInfo } from '@/components/apps/app-zone';
 import { AppSetupCard } from '@/components/apps/AppSetupCard';
+import { zoneBackgroundFillsBox } from '@/components/widgets/zone-background';
 
 /**
  * setByPath — build a shallow-merge patch that updates a nested
@@ -82,7 +87,10 @@ interface Props {
   zone: Zone;
   selected: boolean;
   previewMode: boolean;
-  onPointerDown: (e: React.PointerEvent, zoneId: string, mode: 'move') => void;
+  /** `origin`: where the press went down, when the drag starts later (after
+   *  the 4 px threshold) — the drag is measured from there, not from the
+   *  event that crossed the threshold. */
+  onPointerDown: (e: React.PointerEvent, zoneId: string, mode: 'move', origin?: { x: number; y: number }) => void;
   onResizePointerDown: (e: React.PointerEvent, zoneId: string, handle: ResizeHandle) => void;
   onSelect: (e: React.MouseEvent, zoneId: string) => void;
   onConfigChange?: (zoneId: string, patch: Record<string, any>) => void;
@@ -122,6 +130,12 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
   // don't also enter edit mode on a drag-end click.
   const dragStartRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const wasJustDraggedRef = useRef(false);
+  // 2026-12-12 (owner-reported) — Shift/Ctrl/Cmd-click must toggle the zone's
+  // membership ONCE per press. Pointerdown already adds an unselected zone to
+  // the selection; the click that follows used to toggle it straight back
+  // out, so Shift-clicking a second image left only the first selected. This
+  // flag tells the click that the press already did the toggle.
+  const additiveHandledRef = useRef(false);
   const color = getZoneColor(zone.widgetType);
   const icon = widgetIcon(zone.widgetType);
   const label = widgetLabel(zone.widgetType);
@@ -132,6 +146,7 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
   const pendingApp = appInfo?.pending ? appInfo : null;
   // A hotspot linked to a page shows WHICH page ("→ Menu"), not "goto-scene".
   const linkedTarget = zone.touchAction?.type === 'goto-scene' ? String((zone.touchAction as { target?: string }).target || '') : '';
+  const tPanelUpload = useTranslations('builderPanel');
   const linkedPageName = useBuilderStore((s) => (linkedTarget ? s.scenes.find((sc) => sc.id === linkedTarget)?.name ?? '' : ''));
 
   // 2026-06-01 — a full-bleed EXTERNAL_HTML zone (a self-contained signage
@@ -193,19 +208,35 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
     if (!file || !isLibraryImageFile(file)) return;
 
     setIsUploading(true);
+    // Owner-reported bug (2026-12-13): the newest explicit choice wins
+    // (upload-intent.ts). A replacement applies only if no other picture was
+    // chosen for this zone since the upload began (another pick, removing it,
+    // Undo, a newer drop, another design opened); a photo for a carousel is
+    // added to the list as it stands. The file stays in the library either way.
+    const intent = beginZoneUpload(zone.id, zone.widgetType === 'IMAGE_CAROUSEL' ? 'add' : 'replace');
     try {
       // 2026-09-23 — straight to storage (src/lib/direct-upload.ts). This used
       // to POST multipart and read `{ url }` off a response that only ever
       // carried `fileUrl`, so a dropped image left the zone's URL undefined.
       const { fileUrl: url } = await uploadAssetDirect(file);
-      
-      if (zone.widgetType === 'IMAGE_CAROUSEL') {
-        const existing = Array.isArray(zone.defaultConfig?.urls) ? zone.defaultConfig.urls : [];
-        onConfigChange(zone.id, { urls: [...existing, url] });
-      } else if (zone.widgetType === 'STAFF_SPOTLIGHT') {
-        onConfigChange(zone.id, { photoUrl: url });
-      } else {
-        await assignMediaSource(zone.id, url, 'image');
+      // The zone to write to now: this one, or — when "Save as copy" opened
+      // the copy meanwhile — its copy there (upload-intent.ts).
+      const target = zoneUploadTarget(intent);
+      const live = target ? useBuilderStore.getState().zones.find((z) => z.id === target) : undefined;
+      if (!target || !live) {
+        toast(tPanelUpload('mediaUploadKeptInLibrary'));
+        return;
+      }
+      // `live` is the zone as it is NOW, never the render-time copy: anything
+      // else changed about it while the file uploaded is kept.
+      if (live.widgetType === 'IMAGE_CAROUSEL') {
+        const existing = Array.isArray(live.defaultConfig?.urls) ? live.defaultConfig.urls : [];
+        onConfigChange(target, { urls: [...existing, url] });
+      } else if (live.widgetType === 'STAFF_SPOTLIGHT') {
+        onConfigChange(target, { photoUrl: url });
+      } else if (!(await assignMediaSource(target, url, 'image'))) {
+        // Another picture was chosen while this one was being measured.
+        toast(tPanelUpload('mediaUploadKeptInLibrary'));
       }
     } catch (err) {
       console.error('Upload failed:', err);
@@ -273,9 +304,28 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
       }));
     } catch { /* CustomEvent unsupported in older runtimes */ }
 
+    // 2026-12-13 (owner-reported) — text being typed is unsaved work from the
+    // first keystroke: the store marks the template unsaved and keeps the
+    // in-progress config for the autosave draft, and a save commits it first
+    // (./pending-field-commit.ts). The commit itself is still the one undo step.
+    let commitNow: (() => void) | null = null;
+    let unregisterPending: (() => void) | null = null;
     beginInlineTextEdit(target, newValue => {
       const patch = setByPath((zone.defaultConfig || {}) as Record<string, any>, fieldKey, newValue);
       onConfigChange(zone.id, patch);
+    }, Infinity, {
+      onStart: (commit) => { commitNow = commit; },
+      onInput: (text) => {
+        // The whole config with the typed text in it (setByPath returns only the patch).
+        const config = (zone.defaultConfig || {}) as Record<string, unknown>;
+        useBuilderStore.getState().noteTextInProgress(zone.id, { ...config, ...setByPath(config, fieldKey, text) });
+        if (!unregisterPending && commitNow) unregisterPending = registerPendingFieldCommit(commitNow);
+      },
+      onFinish: (committed) => {
+        unregisterPending?.();
+        unregisterPending = null;
+        useBuilderStore.getState().endTextInProgress(!committed);
+      },
     });
   };
 
@@ -372,6 +422,12 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
         outline: selected && !previewMode && !isFullCanvasExternal ? '2px solid #6366f1' : 'none',
         outlineOffset: selected && !previewMode && !isFullCanvasExternal ? 2 : 0,
         cursor: zone.locked || previewMode ? 'default' : 'move',
+        // B27 (owner-reported 2026-12-12) — a movable zone claims touch and
+        // pen gestures, so a finger drag moves it instead of being taken by
+        // the browser as a pan (which fired pointercancel: no movement). Only
+        // zones — the canvas background, the scroll area around it and locked
+        // or Preview zones keep the browser's own scroll and pinch-zoom.
+        touchAction: zone.locked || previewMode ? undefined : 'none',
         userSelect: 'none',
         overflow: 'hidden',
       }}
@@ -433,8 +489,11 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
         // Always select the zone immediately (clicking SELECTS even
         // if no drag follows). For non-additive clicks on already-
         // selected zones, onSelect is a no-op.
+        const additivePress = e.shiftKey || e.metaKey || e.ctrlKey;
+        additiveHandledRef.current = false;
         if (!selected) {
           onSelect(e as any, zone.id);
+          additiveHandledRef.current = additivePress;
         }
 
         if (isContentClick) {
@@ -476,7 +535,10 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
               // shiftKey/metaKey/ctrlKey, all of which native
               // PointerEvent has. The React.PointerEvent typing is
               // overly strict here but the runtime shape works.
-              onPointerDown(ev as any, zone.id, 'move');
+              // 2026-12-13 (owner-reported bug: a one-event 160 px drag moved
+              // nothing, a two-event one half) — hand over the PRESS position
+              // so the movement up to the threshold is not dropped.
+              onPointerDown(ev as any, zone.id, 'move', { x: startX, y: startY });
             }
           };
           const onUp = () => {
@@ -509,6 +571,16 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
         // every drag would also enter edit mode at the end, which is
         // confusing.
         if (wasJustDraggedRef.current) return;
+        // A modifier click is a selection gesture, never an edit: toggle the
+        // zone's membership exactly once (pointerdown may already have added
+        // it — see additiveHandledRef), and do not arm a text field.
+        if (e.shiftKey || e.metaKey || e.ctrlKey) {
+          const handled = additiveHandledRef.current;
+          additiveHandledRef.current = false;
+          if (!handled) onSelect(e, zone.id);
+          return;
+        }
+        additiveHandledRef.current = false;
         const fieldEl = (e.target as HTMLElement | null)?.closest?.('[data-field],[data-field-jump]') as HTMLElement | null;
         const isTextZone = zone.widgetType === 'TEXT' || zone.widgetType === 'RICH_TEXT';
         const isContentClick = e.target !== e.currentTarget;
@@ -662,7 +734,8 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
         // is preserved (themed glows survive). The same rule applied
         // to descendant `*` wins specificity over each themed panel's
         // inline `style={{ background: ... }}` because of !important.
-        const bgRule = buildBgRule(cfg);
+        // A tap tile paints its own disc / pill (zone-background.ts).
+        const bgRule = zoneBackgroundFillsBox(zone.widgetType, cfg) ? buildBgRule(cfg) : null;
         if (bgRule) {
           cssChunks.push(`${contentSel}, ${contentSel} *:not(svg):not(svg *) { ${bgRule}; background-image: none !important }`);
         }

@@ -169,6 +169,9 @@ function makeController(rows: Row[], screens: ScreenRow[]) {
   const signer: any = { signMessage: jest.fn().mockReturnValue('signed') };
   const notify: any = { notify: jest.fn().mockResolvedValue({}) };
 
+  // create() runs its writes in one interactive transaction; the fake hands the
+  // same in-memory client to the callback.
+  prisma.client.$transaction = jest.fn(async (fn: any) => fn(prisma.client));
   const controller = new SchedulesController(prisma, redis, signer, notify);
   return { controller, rows, screens, scheduleClient, prisma };
 }

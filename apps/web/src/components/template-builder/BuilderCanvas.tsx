@@ -1,31 +1,47 @@
 ﻿"use client";
 
 import { useRef, useEffect, useState, useCallback } from 'react';
+import { flushSync } from 'react-dom';
+import { useTranslations } from 'next-intl';
+import { toast } from 'sonner';
 import { uploadAssetDirect } from '@/lib/direct-upload';
 import { isLibraryImageFile } from '@/lib/upload-accept';
 import { useDroppable } from '@dnd-kit/core';
 import { useBuilderStore } from './useBuilderStore';
+import { beginDesignWork, designWorkPage } from './upload-intent';
+import { zoneVisibleInEditor } from './pages';
 import { useTemplate } from '@/hooks/use-api';
 import { TEMPLATE_DEFAULT_BG } from '@cms/api-types';
 import { appAlert } from '@/components/ui/app-dialog';
 import { BuilderZone } from './BuilderZone';
 import { SelectionChrome } from './SelectionChrome';
-import { canvasFrameStyle } from './canvas-frame-style';
+import { canvasFrameStyle, type CanvasArea } from './canvas-frame-style';
 import { CANVAS_SCALE_VAR, canvasScale } from './canvas-scale';
-import { healPatternCss } from '@/lib/pattern-css';
-import { snapMove, snapResize } from './snap-engine';
+import { templateBackground } from '@/lib/template-background';
+import { snapResize } from './snap-engine';
+import { dragThresholdCrossed, groupMoveDelta, pointerDeltaPct } from './drag-math';
 import type { ResizeHandle, SnapLine, Zone } from './types';
 import { readMediaDimensions } from './media-sizing';
 import { rotateResizeFrame } from './zone-geometry';
+import { visualBox, type CanvasSize } from './rotated-bounds';
+import { scaleZoneInVisualBox } from './visual-bounds';
+import { edgeResize, fitsCanvas, limitDrag, minZoneSize, snapRespectsMinimum } from './resize-math';
 
 interface Rect { x: number; y: number; width: number; height: number }
+// A rubber-band selection in progress, in canvas percent, and the pointer that drew it.
+interface Marquee { pointerId: number; startX: number; startY: number; currX: number; currY: number }
 
-/** A3 — bounding box of a set of zones, in template-percentage space. */
-export function boundingBoxOf(zones: Zone[]): Rect {
-  const left = Math.min(...zones.map((z) => z.x));
-  const top = Math.min(...zones.map((z) => z.y));
-  const right = Math.max(...zones.map((z) => z.x + z.width));
-  const bottom = Math.max(...zones.map((z) => z.y + z.height));
+/**
+ * A3 — bounding box of a set of zones, in template-percentage space. With
+ * `canvas` (2026-12-12) a rotated zone counts with its rotated bounds, so the
+ * group box encloses what is on the glass; without it, the stored boxes.
+ */
+export function boundingBoxOf(zones: Zone[], canvas?: CanvasSize): Rect {
+  const boxes = canvas ? zones.map((z) => visualBox(z, canvas)) : zones;
+  const left = Math.min(...boxes.map((z) => z.x));
+  const top = Math.min(...boxes.map((z) => z.y));
+  const right = Math.max(...boxes.map((z) => z.x + z.width));
+  const bottom = Math.max(...boxes.map((z) => z.y + z.height));
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
@@ -61,9 +77,16 @@ export function scaleZoneInBox(orig: Rect, origBox: Rect, newBox: Rect): Rect {
 export async function placeDroppedImageFiles(
   files: File[],
   dropAt?: { x: number; y: number },
+  /** Told when a finished upload is not placed (page switched / reloaded); the file is in the library. */
+  onKeptInLibrary?: () => void,
 ): Promise<string[]> {
   const newIds: string[] = [];
-  const templateId = useBuilderStore.getState().templateId;
+  // Owner-reported bug (2026-12-13): a drop lands on the design AND page it
+  // was dropped on — never on another page opened, another design, a reload
+  // or a design the builder has left (upload-intent.ts). A drop ADDS a
+  // picture, so it does not follow "Save as copy" onto the copy either: the
+  // file is in the library and the operator is told.
+  const design = beginDesignWork();
   for (let i = 0; i < files.length; i++) {
     try {
       // 2026-09-23 — direct to storage; the created asset's `fileUrl` (the old
@@ -71,7 +94,11 @@ export async function placeDroppedImageFiles(
       const { fileUrl: url } = await uploadAssetDirect(files[i]);
       const dimensions = await readMediaDimensions(url, 'image');
       const st = useBuilderStore.getState();
-      if (st.templateId !== templateId) return newIds;
+      if (designWorkPage(design) === undefined) {
+        // The picture is in the library; say so rather than drop it silently.
+        onKeptInLibrary?.();
+        return newIds;
+      }
       const at = dropAt
         ? { x: Math.min(100, dropAt.x + i * 3), y: Math.min(100, dropAt.y + i * 3) }
         : undefined;
@@ -106,6 +133,32 @@ export const BOTTOM_BAR_CLEARANCE = 84;
  * canvas underneath the pointer at the end of a drag. A real container
  * resize starts a new measurement; taller controls still receive room.
  */
+/**
+ * 2026-12-12 (owner-reported) — the canvas area's free content box (client
+ * size minus padding), so the frame can be fitted on both axes in pixels
+ * (canvas-frame-style.ts `fitFrameSize`). Re-measured whenever the area
+ * resizes — window, side panels, the bottom bar's reserved padding.
+ */
+function useCanvasArea(ref: React.RefObject<HTMLDivElement | null>): CanvasArea | null {
+  const [area, setArea] = useState<CanvasArea | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const cs = window.getComputedStyle(el);
+      const width = el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      const height = el.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+      if (!(width > 0) || !(height > 0)) return;
+      setArea((prev) => (prev && prev.width === width && prev.height === height ? prev : { width, height }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return area;
+}
+
 function useBottomBarClearance(previewMode: boolean): number {
   const [clearance, setClearance] = useState(BOTTOM_BAR_CLEARANCE);
   useEffect(() => {
@@ -195,7 +248,8 @@ export function resizeWithModifiers(
   if (handle.includes('s')) rawH = orig.height + dy * f;
   if (handle.includes('n')) rawH = orig.height - dy * f;
 
-  const minimum = ASPECT_DEFAULT_TYPES.has(widgetType) ? 0.1 : 3;
+  // One documented floor: 0.1 % for media, 3 % otherwise (resize-math.ts).
+  const minimum = minZoneSize(widgetType);
   let nw = Math.max(minimum, rawW);
   let nh = Math.max(minimum, rawH);
   if (aspectLock) {
@@ -509,6 +563,51 @@ function mergeInlineConfigPatch(widgetType: string, current: Record<string, unkn
   return next;
 }
 
+/**
+ * B26 (owner-reported 2026-12-12) — the keyboard-focus ring for zones.
+ *
+ * A Tab-focused zone matched :focus-visible and drew nothing: the zone's
+ * inline `outline` (none, or the selection ring) beats any stylesheet rule.
+ * So the ring is its own layer — an `::after` drawn over the widget inside the
+ * zone — and it is deliberately NOT the selection ring:
+ *   selection = solid indigo, outside the zone (SelectionChrome / zone outline)
+ *   focus     = dashed amber with a dark inner line, inside the zone edge
+ * Both can show at once. Delete / arrows / Ctrl+D act on the SELECTION, never
+ * on focus (Shortcuts dialog: "Remove selected"); Enter on a focused zone
+ * selects it (Shift/Ctrl/Cmd+Enter adds it), so the two marks tell the
+ * operator exactly what a key will act on.
+ *
+ * `!important` throughout: the app's reset styles every `::after` with a
+ * specificity-boosted selector (`:not(#\#):not(#\#)::after { border: 0 solid }`)
+ * that outranks any plain attribute selector — measured in Chromium.
+ *
+ * A focused group-resize handle gets the same amber, as an outline.
+ *
+ * Sizes are CSS pixels of the canvas frame, which is sized in real pixels at
+ * every zoom (canvas-frame-style.ts), so the ring reads the same at 50 % and
+ * 200 %. Editor-only: the player never renders BuilderCanvas.
+ */
+export const ZONE_FOCUS_RING_CSS = `
+[data-template-canvas] [data-zone-id]:focus-visible::after {
+  content: '' !important;
+  position: absolute !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  box-sizing: border-box !important;
+  border: 3px dashed #f59e0b !important;
+  box-shadow: inset 0 0 0 2px #1e293b !important;
+  border-radius: 2px !important;
+  pointer-events: none !important;
+  z-index: 2147483000 !important;
+}
+[data-template-canvas] [data-group-selection-box] button:focus-visible {
+  outline: 3px solid #f59e0b !important;
+  outline-offset: 2px !important;
+}
+`;
+
 export function BuilderCanvas() {
   // dnd-kit drop target. BuilderShell.handleDragEnd checks
   // `over.id === 'builder-canvas'` to know whether to add a zone, but
@@ -532,12 +631,7 @@ export function BuilderCanvas() {
   // When activeSceneId is itself null (operator clicked the "Shared"
   // pseudo-scene at the bottom of the panel) we render ONLY shared
   // zones — that's how the operator audits "always-on" content.
-  const zones = (() => {
-    if (activeSceneId === null) {
-      return allZones.filter((z) => !z.sceneId);
-    }
-    return allZones.filter((z) => !z.sceneId || z.sceneId === activeSceneId);
-  })();
+  const zones = allZones.filter((z) => zoneVisibleInEditor(z, activeSceneId));
   /**
    * "This template is still blank" — 2026-09-11.
    *
@@ -592,7 +686,7 @@ export function BuilderCanvas() {
     | { mode: 'group-resize'; handle: ResizeHandle; startX: number; startY: number; box: Rect; origs: Record<string, Zone> }
     | null
   >(null);
-  const [marqueeState, setMarqueeState] = useState<{ startX: number; startY: number; currX: number; currY: number } | null>(null);
+  const [marqueeState, setMarqueeState] = useState<Marquee | null>(null);
   const [activeSnapLines, setActiveSnapLines] = useState<SnapLine[]>([]);
   const [hoverFromDrag, setHoverFromDrag] = useState(false);
 
@@ -605,12 +699,21 @@ export function BuilderCanvas() {
   // through Infinity / NaN. Guard here so the canvas always lays
   // out something sane while the operator is mid-edit.
   const bottomBarClearance = useBottomBarClearance(previewMode);
+  const tCanvas = useTranslations('builderCanvas');
+  const tUpload = useTranslations('builderPanel');
+  const canvasAreaRef = useRef<HTMLDivElement>(null);
+  const canvasArea = useCanvasArea(canvasAreaRef);
 
   const aspectRatio = meta.screenHeight > 0 && Number.isFinite(meta.screenWidth) && Number.isFinite(meta.screenHeight)
     ? meta.screenWidth / meta.screenHeight
     : 16 / 9;
 
   const gesturePointer = useRef<number | null>(null);
+  // Move drags (2026-12-13, owner-reported bugs): has the press travelled past
+  // the 4 px threshold yet, and the pointer position of the event that
+  // started the drag, applied as soon as the move listeners are attached.
+  const moveEngagedRef = useRef(false);
+  const pendingMovePointerRef = useRef<{ x: number; y: number } | null>(null);
   const captureGesture = useCallback((e: React.PointerEvent) => {
     // The move drag starts from BuilderZone's 4 px threshold with a POINTERMOVE
     // event, whose `button` is -1 (only `buttons` carries the held key). Refusing
@@ -623,10 +726,34 @@ export function BuilderCanvas() {
     return true;
   }, []);
 
-  const onZonePointerDown = useCallback((e: React.PointerEvent, zoneId: string) => {
+  const onZonePointerDown = useCallback((e: React.PointerEvent, zoneId: string, _mode?: 'move', origin?: { x: number; y: number }) => {
     if (!captureGesture(e)) return;
     e.preventDefault();
+    // A drag that BuilderZone starts after its 4 px threshold brings the press
+    // position: measure from there (the threshold is already crossed) and
+    // apply this event's position once the listeners are up. A press that
+    // starts the drag directly gets the same threshold below, in onMove.
+    const startX = origin ? origin.x : e.clientX;
+    const startY = origin ? origin.y : e.clientY;
+    moveEngagedRef.current = !!origin;
+    pendingMovePointerRef.current = origin ? { x: e.clientX, y: e.clientY } : null;
+    // A drag that BuilderZone starts from its threshold begins inside a
+    // POINTERMOVE, which React renders as low-urgency work: the effect below
+    // that listens for the release would attach in a later task. A busy page
+    // delivers the queued press, move and release in one burst, and the
+    // release then found nobody listening — the selection landed late and the
+    // drag stayed open, so the next Escape threw the move away. Rendering this
+    // one state change at once puts the listeners up before this returns.
+    const startMove = (next: NonNullable<typeof dragState>) => {
+      if (origin) flushSync(() => setDragState(next));
+      else setDragState(next);
+    };
     const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+    // 2026-12-12 (owner-reported) — read the selection FRESH. BuilderZone
+    // starts a body drag from its 4 px threshold listener, which holds the
+    // handler from before its own pointerdown selected the zone; with that
+    // stale list a Shift-drag toggled the just-added zone back out.
+    const selectedIds = useBuilderStore.getState().selectedIds;
     const alreadySelected = selectedIds.includes(zoneId);
 
     // A4 — alt/option-drag peels off a COPY and drags it, leaving the
@@ -650,17 +777,17 @@ export function BuilderCanvas() {
         // actually pressed; fall back to the first copy.
         const pressedIdx = sourceIds.indexOf(zoneId);
         const primaryId = (pressedIdx >= 0 && newIds[pressedIdx]) || newIds[0];
-        setDragState({ mode: 'move', zoneId: primaryId, startX: e.clientX, startY: e.clientY, origs });
+        startMove({ mode: 'move', zoneId: primaryId, startX, startY, origs });
         return;
       }
       // Nothing duplicable (all locked) — fall through to normal move.
     }
 
-    if (!alreadySelected && !additive) {
-      select([zoneId]);
-    } else if (additive) {
-      select([zoneId], true);
-    }
+    // A modifier press ADDS an unselected zone; it never removes one here —
+    // a press on a selected zone may be the start of a group drag, and the
+    // click that follows a press without a drag does the toggle-off
+    // (BuilderZone onClick). Toggling here as well removed the zone twice.
+    if (!alreadySelected) select([zoneId], additive);
     beginTransaction();
     const selectionForDrag = alreadySelected ? selectedIds : additive ? Array.from(new Set([...selectedIds, zoneId])) : [zoneId];
     const origs: Record<string, Zone> = {};
@@ -668,7 +795,7 @@ export function BuilderCanvas() {
       const z = zones.find(zz => zz.id === id);
       if (z && !z.locked) origs[id] = { ...z };
     }
-    setDragState({ mode: 'move', zoneId, startX: e.clientX, startY: e.clientY, origs });
+    startMove({ mode: 'move', zoneId, startX, startY, origs });
   }, [zones, selectedIds, select, beginTransaction, captureGesture]);
 
   const onResizePointerDown = useCallback((e: React.PointerEvent, zoneId: string, handle: ResizeHandle) => {
@@ -713,12 +840,43 @@ export function BuilderCanvas() {
     e.stopPropagation();
     const selected = zones.filter((z) => selectedIds.includes(z.id) && !z.locked);
     if (selected.length < 2) return;
-    const box = boundingBoxOf(selected);
+    // Rotated members count with their rotated bounds — the same box the
+    // group chrome draws.
+    const box = boundingBoxOf(selected, { width: meta.screenWidth, height: meta.screenHeight });
     const origs: Record<string, Zone> = {};
     for (const z of selected) origs[z.id] = { ...z };
     beginTransaction();
     setDragState({ mode: 'group-resize', handle, startX: e.clientX, startY: e.clientY, box, origs });
-  }, [zones, selectedIds, beginTransaction, captureGesture]);
+  }, [zones, selectedIds, beginTransaction, captureGesture, meta.screenWidth, meta.screenHeight]);
+
+  // Owner-reported bug (2026-12-12): the group handles were focusable buttons
+  // inside an aria-hidden box — Tab landed on controls a screen reader could
+  // not see. They are real controls now: arrow keys resize the group from the
+  // focused handle (1 %, Shift 10 %, Alt 0.1 %), one undo step per press,
+  // with the same edge rule, floor and rotated-footprint scaling as the
+  // pointer path (one shared set of helpers). The press
+  // is claimed so the shell's arrow-key nudge does not also move the group.
+  const onGroupResizeKeyDown = useCallback((e: React.KeyboardEvent, handle: ResizeHandle) => {
+    const dir = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[e.key];
+    if (!dir) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const st = useBuilderStore.getState();
+    const selected = st.zones.filter((z) => st.selectedIds.includes(z.id));
+    if (selected.length < 2 || selected.some((z) => z.locked)) return;
+    const step = e.shiftKey ? 10 : e.altKey ? 0.1 : 1;
+    // The pointer path's own math (resize-math.ts, visual-bounds.ts): the box
+    // is the union of the members' ROTATED footprints, each footprint is what
+    // scales, and the step is limited so no member leaves the canvas.
+    const design = { width: meta.screenWidth, height: meta.screenHeight };
+    const box = boundingBoxOf(selected, design);
+    const membersIn = (b: Rect) => selected.map((z) => ({ id: z.id, ...scaleZoneInVisualBox(z, box, b, design, minZoneSize(z.widgetType)) }));
+    const lim = limitDrag(dir[0] * step, dir[1] * step, (a, c) => membersIn(edgeResize(box, handle, a, c, 3)));
+    const next = edgeResize(box, handle, lim.dx, lim.dy, 3);
+    if (next.x === box.x && next.y === box.y && next.width === box.width && next.height === box.height) return;
+    const byId = new Map(membersIn(next).map(({ id, ...geo }) => [id, geo]));
+    updateZones(selected.map((z) => z.id), (z) => byId.get(z.id) ?? {}, true);
+  }, [meta.screenWidth, meta.screenHeight, updateZones]);
 
   const onZoneSelect = useCallback((e: React.MouseEvent, zoneId: string) => {
     const additive = e.shiftKey || e.metaKey || e.ctrlKey;
@@ -727,18 +885,80 @@ export function BuilderCanvas() {
 
   useEffect(() => {
     if (!dragState) return;
-    const finish = () => {
+    let done = false;
+    const finish = (cancel = false) => {
+      // Once per gesture: after a cancel, the release (and any move queued
+      // before React removes these listeners) must do nothing.
+      if (done) return;
+      done = true;
       const pointer = gesturePointer.current;
       gesturePointer.current = null;
       setDragState(null);
       setActiveSnapLines([]);
-      endTransaction();
+      // B20 (owner-requested 2026-12-12) — Escape CANCELS the gesture: the
+      // transaction's opening snapshot (taken at pointerdown, before the
+      // first change) comes back and is popped, so no undo entry is left.
+      // An alt-drag copy made inside the same transaction goes with it.
+      // Only while the gesture's own transaction is still open: otherwise the
+      // top history entry belongs to something else and must not be undone.
+      if (cancel && useBuilderStore.getState().activeTransaction) {
+        useBuilderStore.getState().cancelTransaction();
+        const st = useBuilderStore.getState();
+        const live = st.selectedIds.filter((id) => st.zones.some((z) => z.id === id));
+        if (live.length !== st.selectedIds.length) st.select(live);
+      } else {
+        endTransaction();
+      }
       try { if (pointer != null && canvasRef.current?.hasPointerCapture?.(pointer)) canvasRef.current.releasePointerCapture(pointer); } catch { /* browser already released */ }
     };
+    const end = () => finish(false);
+    // 2026-12-13 (owner-reported bugs) — a move drag is measured from the
+    // PRESS to the pointer, whatever the number of events in between; the
+    // whole selection moves by ONE delta, snapped on its visible union and
+    // clamped as a block (drag-math.ts), so spacing survives every edge and
+    // the grabbed member does not change where the selection lands. Nothing
+    // is written until the press travels past 4 px, nor when the delta
+    // would leave every zone where it already is — a click is not an edit.
+    const applyMove = (clientX: number, clientY: number) => {
+      if (dragState.mode !== 'move') return;
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const origin = { x: dragState.startX, y: dragState.startY };
+      const pointer = { x: clientX, y: clientY };
+      if (!moveEngagedRef.current) {
+        if (!dragThresholdCrossed(origin, pointer)) return;
+        moveEngagedRef.current = true;
+      }
+      const ids = Object.keys(dragState.origs);
+      if (ids.length === 0) return;
+      const rect = canvas.getBoundingClientRect();
+      const members = ids.map((id) => dragState.origs[id]);
+      const others = zones.filter((z) => !ids.includes(z.id));
+      const { dx, dy, lines } = groupMoveDelta(members, pointerDeltaPct(origin, pointer, rect), others, {
+        gridSize,
+        snapEnabled,
+        snapGrid: showGrid,
+        canvas: rect,
+      });
+      setActiveSnapLines(showGuides ? lines : []);
+      // One block delta: if the first member is already there, all are.
+      const first = dragState.origs[ids[0]];
+      const now = useBuilderStore.getState().zones.find((z) => z.id === ids[0]);
+      if (now && now.x === first.x + dx && now.y === first.y + dy) return;
+      updateZones(ids, (z) => {
+        const orig = dragState.origs[z.id];
+        return { x: orig.x + dx, y: orig.y + dy };
+      });
+    };
+    if (dragState.mode === 'move' && pendingMovePointerRef.current) {
+      const p = pendingMovePointerRef.current;
+      pendingMovePointerRef.current = null;
+      applyMove(p.x, p.y);
+    }
     const onMove = (e: PointerEvent) => {
-      if (e.pointerId !== gesturePointer.current) return;
+      if (done || e.pointerId !== gesturePointer.current) return;
       // A release outside the window (or inside an iframe) may never deliver pointerup.
-      if (e.pointerType !== 'touch' && !(e.buttons & 1)) { finish(); return; }
+      if (e.pointerType !== 'touch' && !(e.buttons & 1)) { end(); return; }
       const canvas = canvasRef.current;
       if (!canvas) return;
       const rect = canvas.getBoundingClientRect();
@@ -753,131 +973,149 @@ export function BuilderCanvas() {
         const zone = useBuilderStore.getState().zones.find(z => z.id === dragState.zoneId);
         if (zone && !zone.locked) updateZone(zone.id, { defaultConfig: { ...zone.defaultConfig, _zoneRotation: Math.round(degrees) } });
       } else if (dragState.mode === 'move') {
-        const ids = Object.keys(dragState.origs);
-        const primary = dragState.origs[dragState.zoneId];
-        if (!primary) return;
-        const proposed = {
-          x: primary.x + dx,
-          y: primary.y + dy,
-          width: primary.width,
-          height: primary.height,
-        };
-        const others = zones.filter(z => !ids.includes(z.id));
-        const snapped = snapMove(proposed, others, {
-          gridSize,
-          snapEnabled,
-          snapGrid: showGrid,
-        });
-        const actualDx = snapped.x - primary.x;
-        const actualDy = snapped.y - primary.y;
-        setActiveSnapLines(showGuides ? snapped.lines : []);
-        updateZones(ids, (z) => {
-          const orig = dragState.origs[z.id];
-          return { x: orig.x + actualDx, y: orig.y + actualDy };
-        });
+        applyMove(e.clientX, e.clientY);
       } else if (dragState.mode === 'resize') {
+        // 2026-12-13 (owner-reported bugs) — every path below:
+        //  - uses ONE minimum (resize-math.ts `minZoneSize`: 0.1 % for media,
+        //    3 % otherwise) — a 2 px drag on a 1 % banner used to jump to 3 %;
+        //  - limits the pointer travel against the canvas BEFORE the size is
+        //    applied (`limitDrag`) — the store's bounds clamp used to slide the
+        //    whole frame back, moving the opposite edge (or, with Alt, the
+        //    centre) when a handle was dragged past the canvas edge.
         const o = dragState.orig;
         const h = dragState.handle;
+        const minimum = minZoneSize(o.widgetType);
+        const mods = { shiftKey: e.shiftKey, altKey: e.altKey };
         const rotation = Number(o.defaultConfig?._zoneRotation) || 0;
         if (rotation % 360 !== 0) {
           const angle = rotation * Math.PI / 180;
-          const px = dx / 100 * rect.width, py = dy / 100 * rect.height;
-          const localDx = (px * Math.cos(angle) + py * Math.sin(angle)) / rect.width * 100;
-          const localDy = (-px * Math.sin(angle) + py * Math.cos(angle)) / rect.height * 100;
-          let resized = resizeWithModifiers(o, o.widgetType, h, localDx, localDy, { shiftKey: e.shiftKey, altKey: e.altKey });
-          if (!resized) {
-            let x = o.x, y = o.y, width = o.width, height = o.height;
-            const minimum = ASPECT_DEFAULT_TYPES.has(o.widgetType) ? 0.1 : 3;
-            if (h.includes('e')) width = Math.max(minimum, o.width + localDx);
-            if (h.includes('s')) height = Math.max(minimum, o.height + localDy);
-            if (h.includes('w')) { const delta = Math.min(localDx, o.width - minimum); x += delta; width -= delta; }
-            if (h.includes('n')) { const delta = Math.min(localDy, o.height - minimum); y += delta; height -= delta; }
-            resized = { x, y, width, height };
-          }
+          const rotatedFrame = (ddx: number, ddy: number) => {
+            const px = ddx / 100 * rect.width, py = ddy / 100 * rect.height;
+            const localDx = (px * Math.cos(angle) + py * Math.sin(angle)) / rect.width * 100;
+            const localDy = (-px * Math.sin(angle) + py * Math.cos(angle)) / rect.height * 100;
+            const resized = resizeWithModifiers(o, o.widgetType, h, localDx, localDy, mods)
+              ?? edgeResize(o, h, localDx, localDy, minimum);
+            return rotateResizeFrame(o, resized, rotation, rect);
+          };
+          const lim = limitDrag(dx, dy, (a, b) => [rotatedFrame(a, b)]);
           setActiveSnapLines([]);
-          updateZone(o.id, rotateResizeFrame(o, resized, rotation, rect));
+          updateZone(o.id, rotatedFrame(lim.dx, lim.dy));
           return;
         }
         // A5 — modifier-constrained resize (aspect-lock / from-center).
         // When a constraint is active it owns the geometry: no edge
         // snapping, no guide lines (matching how Canva relaxes snap
         // under modifier keys). Returns null when no modifier applies.
-        const constrained = resizeWithModifiers(
-          { x: o.x, y: o.y, width: o.width, height: o.height },
-          o.widgetType,
-          h,
-          dx,
-          dy,
-          { shiftKey: e.shiftKey, altKey: e.altKey },
-        );
-        if (constrained) {
+        const plain = { x: o.x, y: o.y, width: o.width, height: o.height };
+        const constrainedAt = (a: number, b: number) => resizeWithModifiers(plain, o.widgetType, h, a, b, mods);
+        if (constrainedAt(dx, dy)) {
+          const lim = limitDrag(dx, dy, (a, b) => [constrainedAt(a, b)!]);
           setActiveSnapLines([]);
-          updateZone(dragState.zoneId, constrained);
+          updateZone(dragState.zoneId, constrainedAt(lim.dx, lim.dy)!);
           return;
         }
-        let nx = o.x, ny = o.y, nw = o.width, nh = o.height;
-        if (h.includes('e')) nw = Math.max(3, o.width + dx);
-        if (h.includes('s')) nh = Math.max(3, o.height + dy);
-        if (h.includes('w')) { const s = Math.min(dx, o.width - 3); nx = o.x + s; nw = o.width - s; }
-        if (h.includes('n')) { const s = Math.min(dy, o.height - 3); ny = o.y + s; nh = o.height - s; }
+        const lim = limitDrag(dx, dy, (a, b) => [edgeResize(plain, h, a, b, minimum)]);
+        const proposed = edgeResize(plain, h, lim.dx, lim.dy, minimum);
         const others = zones.filter(z => z.id !== dragState.zoneId);
-        const snapped = snapResize({ x: nx, y: ny, width: nw, height: nh }, others, h, {
+        const snapResult = snapResize(proposed, others, h, {
           gridSize,
           snapEnabled,
           snapGrid: showGrid,
+          canvas: rect,
         });
-        setActiveSnapLines(showGuides ? snapped.lines : []);
-        updateZone(dragState.zoneId, snapped);
+        const snapped = snapRespectsMinimum(proposed, snapResult);
+        // A snap that would leave the canvas is dropped, not clamped (a clamp
+        // would move the opposite edge).
+        const useSnap = fitsCanvas(snapped);
+        setActiveSnapLines(showGuides && useSnap ? snapResult.lines : []);
+        updateZone(dragState.zoneId, useSnap ? { x: snapped.x, y: snapped.y, width: snapped.width, height: snapped.height } : proposed);
       } else {
         // A3 — group resize. Compute the new bounding-box rect using
         // the SAME per-handle edge math as single-zone resize (dragged
         // edge moves, opposite edge stays anchored), snap that box's
         // moving edge against sibling zones just like single resize
-        // does, then scale every selected zone's rect proportionally
-        // relative to the ORIGINAL box's origin — the classic
-        // "one corner-handle scales the whole group" gesture.
+        // does, then scale every selected zone relative to the ORIGINAL
+        // box — the classic "one corner-handle scales the whole group"
+        // gesture.
+        //
+        // 2026-12-13 (owner-reported bug) — the box is the union of the
+        // members' ROTATED footprints, so each member's footprint is what
+        // scales (visual-bounds.ts `scaleZoneInVisualBox`): with a member at
+        // 90°, a sideways drag used to scale its stored width — its visible
+        // HEIGHT — and the group grew taller. The drag is also limited so no
+        // member is pushed off the canvas (the clamp would shift it).
         const b = dragState.box;
         const h = dragState.handle;
-        let nx = b.x, ny = b.y, nw = b.width, nh = b.height;
-        if (h.includes('e')) nw = Math.max(3, b.width + dx);
-        if (h.includes('s')) nh = Math.max(3, b.height + dy);
-        if (h.includes('w')) { const s = Math.min(dx, b.width - 3); nx = b.x + s; nw = b.width - s; }
-        if (h.includes('n')) { const s = Math.min(dy, b.height - 3); ny = b.y + s; nh = b.height - s; }
         const ids = Object.keys(dragState.origs);
+        const design = { width: meta.screenWidth, height: meta.screenHeight };
+        const membersIn = (box: Rect) => ids.map((id) => {
+          const orig = dragState.origs[id];
+          return { id, ...scaleZoneInVisualBox(orig, b, box, design, minZoneSize(orig.widgetType)) };
+        });
+        const lim = limitDrag(dx, dy, (a, c) => membersIn(edgeResize(b, h, a, c, 3)));
+        const proposed = edgeResize(b, h, lim.dx, lim.dy, 3);
         const others = zones.filter(z => !ids.includes(z.id));
-        const snapped = snapResize({ x: nx, y: ny, width: nw, height: nh }, others, h, {
+        const snapped = snapResize(proposed, others, h, {
           gridSize,
           snapEnabled,
           snapGrid: showGrid,
+          canvas: rect,
         });
-        setActiveSnapLines(showGuides ? snapped.lines : []);
-        const newBox: Rect = { x: snapped.x, y: snapped.y, width: snapped.width, height: snapped.height };
-        updateZones(ids, (z) => {
-          const orig = dragState.origs[z.id];
-          return scaleZoneInBox(orig, b, newBox);
-        });
+        const snappedBox: Rect = { x: snapped.x, y: snapped.y, width: snapped.width, height: snapped.height };
+        const snappedMembers = membersIn(snappedBox);
+        const useSnap = snappedMembers.every(fitsCanvas);
+        setActiveSnapLines(showGuides && useSnap ? snapped.lines : []);
+        const members = useSnap ? snappedMembers : membersIn(proposed);
+        const byId = new Map(members.map(({ id, ...geo }) => [id, geo]));
+        updateZones(ids, (z) => byId.get(z.id) ?? {});
       }
     };
-    const onUp = (e: PointerEvent) => { if (e.pointerId === gesturePointer.current) finish(); };
-    const onHidden = () => { if (document.hidden) finish(); };
-    const onEscape = (e: KeyboardEvent) => { if (e.key === 'Escape') finish(); };
+    const onUp = (e: PointerEvent) => {
+      if (done || e.pointerId !== gesturePointer.current) return;
+      // The release position is where the selection lands, even when no move
+      // event reported it (a sparse event stream).
+      if (e.type === 'pointerup' && dragState.mode === 'move') applyMove(e.clientX, e.clientY);
+      end();
+    };
+    // B27 (owner-reported 2026-12-12) — a cancelled gesture (the OS or the
+    // browser took the pointer: a palm, a system swipe, a lost touch) must not
+    // COMMIT a half-made move as an undo step: it restores the pre-gesture
+    // geometry, exactly like Escape (B20).
+    const onCancel = (e: PointerEvent) => { if (e.pointerId === gesturePointer.current) finish(true); };
+    // Only the CANVAS losing its capture ends the gesture. A touch or pen
+    // pointer is implicitly captured by the element it went down on (the
+    // zone body, a resize handle); captureGesture moves that capture to the
+    // canvas, and the browser then fires `lostpointercapture` on the zone —
+    // it bubbles here. Ending on it stopped every touch drag before its first
+    // move (mouse has no implicit capture, which is why only tablets broke).
+    const onLostCapture = (e: PointerEvent) => {
+      if (e.pointerId === gesturePointer.current && e.target === canvasRef.current) end();
+    };
+    const onHidden = () => { if (document.hidden) end(); };
+    // Capture phase, and the key is claimed (default prevented), so the
+    // shell's Escape — deselect — does not also run for this press.
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || done) return;
+      e.preventDefault();
+      finish(true);
+    };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-    window.addEventListener('lostpointercapture', onUp);
-    window.addEventListener('blur', finish);
-    window.addEventListener('keydown', onEscape);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('lostpointercapture', onLostCapture);
+    window.addEventListener('blur', end);
+    window.addEventListener('keydown', onEscape, true);
     document.addEventListener('visibilitychange', onHidden);
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-      window.removeEventListener('lostpointercapture', onUp);
-      window.removeEventListener('blur', finish);
-      window.removeEventListener('keydown', onEscape);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('lostpointercapture', onLostCapture);
+      window.removeEventListener('blur', end);
+      window.removeEventListener('keydown', onEscape, true);
       document.removeEventListener('visibilitychange', onHidden);
     };
-  }, [dragState, zones, gridSize, snapEnabled, showGrid, showGuides, updateZone, updateZones, endTransaction]);
+  }, [dragState, zones, gridSize, snapEnabled, showGrid, showGuides, updateZone, updateZones, endTransaction, meta.screenWidth, meta.screenHeight]);
 
   // 2026-12-02 — the canvas is a scale model of the screen: publish
   // `canvas width ÷ design width`; each zone lays its widget out in screen
@@ -898,9 +1136,20 @@ export function BuilderCanvas() {
     return () => observer.disconnect();
   }, [meta.screenWidth, meta.screenHeight, zoom]);
 
-  // Marquee selection
+  // Marquee (rubber-band) selection. The band's live rectangle is kept in a
+  // ref, written in the same turn as the event that changes it; the state copy
+  // only paints the band. React renders a `pointermove` in a later task, so a
+  // release handled before that render used to read the band from its closure
+  // as it was one move earlier — released right after its only move, an empty
+  // band that selected nothing (2026-12-14).
+  const marqueeRef = useRef<Marquee | null>(null);
+  const marqueeActive = marqueeState !== null;
   const onCanvasPointerDown = useCallback((e: React.PointerEvent) => {
     if (previewMode) return;
+    // Only the primary button of the primary pointer draws a band. The right
+    // button is the browser's menu and a second finger is a pinch: either used
+    // to clear the selection and start, or restart, a band of its own.
+    if (e.button !== 0 || e.isPrimary === false) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
@@ -909,41 +1158,69 @@ export function BuilderCanvas() {
     if (!(e.shiftKey || e.metaKey || e.ctrlKey)) {
       select(null);
     }
-    setMarqueeState({ startX: sx, startY: sy, currX: sx, currY: sy });
+    const band: Marquee = { pointerId: e.pointerId, startX: sx, startY: sy, currX: sx, currY: sy };
+    marqueeRef.current = band;
+    setMarqueeState(band);
   }, [select, previewMode]);
 
   useEffect(() => {
-    if (!marqueeState) return;
-    const onMove = (e: PointerEvent) => {
+    if (!marqueeActive) return;
+    // The band follows the pointer that drew it and no other.
+    const mine = (e: PointerEvent) => marqueeRef.current?.pointerId === e.pointerId;
+    // Moves the band's far corner to where this event is, and returns the band.
+    const track = (e: PointerEvent) => {
       const canvas = canvasRef.current;
-      if (!canvas) return;
+      const band = marqueeRef.current;
+      if (!canvas || !band) return band;
       const rect = canvas.getBoundingClientRect();
-      const cx = Math.max(0, Math.min(100, (e.clientX - rect.left) / rect.width * 100));
-      const cy = Math.max(0, Math.min(100, (e.clientY - rect.top) / rect.height * 100));
-      setMarqueeState(m => m ? { ...m, currX: cx, currY: cy } : null);
+      if (!(rect.width > 0 && rect.height > 0)) return band;
+      const next = {
+        ...band,
+        currX: Math.max(0, Math.min(100, (e.clientX - rect.left) / rect.width * 100)),
+        currY: Math.max(0, Math.min(100, (e.clientY - rect.top) / rect.height * 100)),
+      };
+      marqueeRef.current = next;
+      return next;
     };
-    const onUp = () => {
-      if (!marqueeState) return;
-      const x1 = Math.min(marqueeState.startX, marqueeState.currX);
-      const y1 = Math.min(marqueeState.startY, marqueeState.currY);
-      const x2 = Math.max(marqueeState.startX, marqueeState.currX);
-      const y2 = Math.max(marqueeState.startY, marqueeState.currY);
-      const width = x2 - x1, height = y2 - y1;
-      if (width > 0.5 && height > 0.5) {
-        const hit = zones.filter(z =>
-          z.x < x2 && z.x + z.width > x1 && z.y < y2 && z.y + z.height > y1,
-        ).map(z => z.id);
-        select(hit);
-      }
+    const close = () => {
+      marqueeRef.current = null;
       setMarqueeState(null);
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!mine(e)) return;
+      const band = track(e);
+      if (band) setMarqueeState(band);
+    };
+    const onUp = (e: PointerEvent) => {
+      if (!mine(e)) return;
+      // The release point is the band's last corner, whether or not a move
+      // reported it first.
+      const band = track(e);
+      if (band) {
+        const x1 = Math.min(band.startX, band.currX);
+        const y1 = Math.min(band.startY, band.currY);
+        const x2 = Math.max(band.startX, band.currX);
+        const y2 = Math.max(band.startY, band.currY);
+        if (x2 - x1 > 0.5 && y2 - y1 > 0.5) {
+          select(zones.filter(z =>
+            z.x < x2 && z.x + z.width > x1 && z.y < y2 && z.y + z.height > y1,
+          ).map(z => z.id));
+        }
+      }
+      close();
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    // A cancelled pointer (the browser takes a touch for its own gesture) never
+    // sends a release: close the band rather than leave it open on the canvas.
+    const onCancel = (e: PointerEvent) => { if (mine(e)) close(); };
+    window.addEventListener('pointercancel', onCancel);
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
     };
-  }, [marqueeState, zones, select]);
+  }, [marqueeActive, zones, select]);
 
   // BONUS (Wave A) — while the builder is mounted, a stray file drop
   // must NEVER navigate the tab to the file (which unmounts the whole
@@ -990,21 +1267,20 @@ export function BuilderCanvas() {
       ? { x: ((e.clientX - rect.left) / rect.width) * 100, y: ((e.clientY - rect.top) / rect.height) * 100 }
       : undefined;
     setDroppingFiles(true);
-    void placeDroppedImageFiles(files, dropAt).finally(() => setDroppingFiles(false));
-  }, [previewMode]);
+    void placeDroppedImageFiles(files, dropAt, () => toast(tUpload('mediaUploadKeptInLibrary'))).finally(() => setDroppingFiles(false));
+  }, [previewMode, tUpload]);
 
-  const background = meta.bgImage
-    ? { backgroundImage: meta.bgImage.trim().startsWith('url(') ? meta.bgImage : `url(${meta.bgImage})`, backgroundSize: 'cover', backgroundPosition: 'center' }
-    : meta.bgGradient
-      ? { background: healPatternCss(meta.bgGradient) as string }
-      // The fallback is the LAST resort, not the design default: since
-      // 2026-09-15 the API writes an explicit colour on any row that would
-      // state no background, so a saved template answers this itself. Kept
-      // (and sourced from the shared constant) for a row written before
-      // that, and because an unsaved draft has no row at all. The player
-      // deliberately falls back to BLACK — see `template-background.ts`
-      // for why both are right and why the row must not leave it open.
-      : { background: meta.bgColor || TEMPLATE_DEFAULT_BG };
+  // The template's background — the SAME stack the screen and Preview paint
+  // (lib/template-background.ts; owner-reported 2026-12-13: an image with no
+  // base colour showed this editor's light workspace through its transparent
+  // areas while the screen showed black). The empty fallback is the LAST
+  // resort, not the design default: since 2026-09-15 the API writes an
+  // explicit colour on any row that would state no background, so a saved
+  // template answers this itself. Kept (and sourced from the shared constant)
+  // for a row written before that, and because an unsaved draft has no row at
+  // all. The player deliberately falls back to BLACK for that one case — see
+  // `template-background.ts` in api-types for why both are right.
+  const paint = templateBackground(meta, { emptyFallback: TEMPLATE_DEFAULT_BG });
 
   const gridStep = gridSize;
   const gridBg = showGrid && !previewMode ? {
@@ -1028,11 +1304,20 @@ export function BuilderCanvas() {
     // the toolbar the operator needs. Reserve the bar's footprint here so
     // the canvas is laid out in the space that is actually free.
     // Preview mode hides the bar, so it gets the height back.
+    //
+    // 2026-12-12 (owner-reported) — no `items-center justify-center` here.
+    // Centring an item that overflows (zoom 150 % on a 1920×1080 design)
+    // pushed its left edge 191 px into the negative overflow, which a scroll
+    // container cannot reach. The frame centres itself with `margin: auto`,
+    // which collapses to 0 when it overflows (canvas-frame-style.ts).
     <div
-      className="flex-1 overflow-auto bg-slate-200 p-4 flex items-center justify-center min-h-0"
+      ref={canvasAreaRef}
+      data-builder-canvas-area="true"
+      className="flex-1 overflow-auto bg-slate-200 p-4 flex min-h-0"
       style={{ paddingBottom: bottomBarClearance || undefined }}>
       <div
         className="shadow-2xl rounded-lg relative"
+        data-builder-canvas-frame="true"
         style={{
           // 2026-05-12 — operator: "the template builder should already
           // be a representation of the final product... when i hit TV
@@ -1060,7 +1345,8 @@ export function BuilderCanvas() {
           // width-driven sizing as before.
           // Sizing lives in canvas-frame-style.ts (unit-tested): fit clamps at
           // zoom ≤ 1, real overflow + scroll above it — "Zoom in" used to be a no-op.
-          ...canvasFrameStyle(aspectRatio, zoom),
+          // 2026-12-12 — fitted on BOTH axes in pixels once the area is measured.
+          ...canvasFrameStyle(aspectRatio, zoom, canvasArea),
         }}
       >
         {/* Per-template brand CSS vars. Widgets that use
@@ -1071,6 +1357,8 @@ export function BuilderCanvas() {
             brandKit → no <style> rendered → widgets fall back to
             the document-level :root vars from BrandStyleInjector. */}
         {brandVarsCss && <style>{brandVarsCss}</style>}
+        {/* B26 — the keyboard-focus ring (editor chrome; never on a player). */}
+        <style>{ZONE_FOCUS_RING_CSS}</style>
         <div
           // Compose refs: BuilderCanvas needs the DOM node for its own
           // pointer-drag math (canvasRef), and dnd-kit needs it as the
@@ -1080,7 +1368,7 @@ export function BuilderCanvas() {
             setDroppableRef(node);
           }}
           className="absolute inset-0 rounded-lg overflow-hidden"
-          style={{ ...background }}
+          style={{ backgroundColor: paint.base }}
           data-template-canvas="true"
           onPointerDown={onCanvasPointerDown}
           onDragEnter={() => setHoverFromDrag(true)}
@@ -1089,6 +1377,16 @@ export function BuilderCanvas() {
           role="application"
           aria-label="Template canvas"
         >
+          {/* The background layer, keyed by its form: the forms use different
+              CSS keys and React does not move one element between a shorthand
+              and its longhands reliably. */}
+          <div
+            key={paint.form}
+            data-template-backdrop={paint.form}
+            className="absolute inset-0 pointer-events-none"
+            style={paint.layer}
+            aria-hidden
+          />
           {showGrid && !previewMode && (
             <div className="absolute inset-0 pointer-events-none" style={gridBg} aria-hidden />
           )}
@@ -1195,8 +1493,14 @@ export function BuilderCanvas() {
           {!previewMode && selectedIds.length > 1 && (() => {
             const selectedZones = zones.filter((z) => selectedIds.includes(z.id));
             if (selectedZones.length < 2) return null;
-            const box = boundingBoxOf(selectedZones);
-            const GROUP_HANDLES: ResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+            const box = boundingBoxOf(selectedZones, { width: meta.screenWidth, height: meta.screenHeight });
+            // 2026-12-12 (owner-reported) — a selection that includes a LOCKED
+            // zone cannot be group-resized (the lock protects its geometry and
+            // the gesture refuses a mixed group), so it must not offer handles
+            // that do nothing. The dashed box stays to show the selection, and
+            // a short note says why there are no handles.
+            const anyLocked = selectedZones.some((z) => z.locked);
+            const GROUP_HANDLES: ResizeHandle[] = anyLocked ? [] : ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
             const HANDLE_POS: Record<ResizeHandle, React.CSSProperties> = {
               nw: { top: -6, left: -6, cursor: 'nwse-resize' },
               n:  { top: -6, left: '50%', marginLeft: -6, cursor: 'ns-resize' },
@@ -1207,9 +1511,28 @@ export function BuilderCanvas() {
               sw: { bottom: -6, left: -6, cursor: 'nesw-resize' },
               w:  { top: '50%', left: -6, marginTop: -6, cursor: 'ew-resize' },
             };
-            return (
+            const lockedNote = anyLocked ? (
               <div
-                aria-hidden
+                role="note"
+                data-testid="group-resize-locked"
+                className="absolute pointer-events-none px-2 py-1 rounded-md bg-slate-900/85 text-white text-[11px] font-semibold shadow-md"
+                style={{
+                  left: `${box.x}%`,
+                  ...(box.y > 8
+                    ? { bottom: `calc(${100 - box.y}% + 8px)` }
+                    : { top: `calc(${box.y + box.height}% + 8px)` }),
+                  maxWidth: 320,
+                  zIndex: 1002,
+                }}
+              >
+                {tCanvas('groupResizeLocked')}
+              </div>
+            ) : null;
+            return (
+              <>
+              {lockedNote}
+              <div
+                data-group-selection-box="true"
                 className="absolute pointer-events-none"
                 style={{
                   left: `${box.x}%`,
@@ -1226,12 +1549,16 @@ export function BuilderCanvas() {
                     key={h}
                     type="button"
                     aria-label={`Resize group ${h}`}
+                    title={tCanvas('groupResizeKeys')}
+                    aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight"
                     className="absolute w-3 h-3 rounded-sm bg-white border-2 border-indigo-500 shadow-sm hover:scale-125 transition-transform pointer-events-auto"
                     style={HANDLE_POS[h]}
                     onPointerDown={(e) => onGroupResizePointerDown(e, h)}
+                    onKeyDown={(e) => onGroupResizeKeyDown(e, h)}
                   />
                 ))}
               </div>
+              </>
             );
           })()}
 
@@ -1275,6 +1602,7 @@ export function BuilderCanvas() {
           {marqueeState && (
             <div
               aria-hidden
+              data-marquee
               className="absolute border-2 border-indigo-500 bg-indigo-500/10 pointer-events-none"
               style={{
                 left: `${Math.min(marqueeState.startX, marqueeState.currX)}%`,

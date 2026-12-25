@@ -100,3 +100,18 @@ describe('onrampSteps — the first-run branding wizard is reachable from the da
     expect(ids({ role: 'RESTRICTED_VIEWER', autoBrandingEnabled: true })).toEqual([]);
   });
 });
+
+describe('onrampSteps — your name and language', () => {
+  it('ends every role\'s steps with My account while the person has no name, done once they have one', () => {
+    const admin = onrampSteps({ ...base, hasName: false });
+    expect(admin.map((s) => s.id)).toEqual(['board', 'pair', 'publish', 'profile']);
+    expect(admin[3]).toMatchObject({ href: '/acme/account', done: false });
+    expect(ids({ role: 'CONTRIBUTOR', hasName: false })).toEqual(['board', 'submit', 'profile']);
+    expect(onrampSteps({ ...base, hasName: true })[3].done).toBe(true);
+  });
+
+  it('is not offered to a Viewer, and not at all when the caller does not say', () => {
+    expect(ids({ role: 'RESTRICTED_VIEWER', hasName: false })).toEqual([]);
+    expect(ids({})).not.toContain('profile');
+  });
+});

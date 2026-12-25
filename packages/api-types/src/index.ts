@@ -458,6 +458,11 @@ export const PlaylistCreateSchema = z
   .object({
     name: PlaylistName,
     templateId: OptionalIdString.optional(),
+    // The template revision (its `updatedAt`, ISO) the operator reviewed —
+    // the one on the editor's canvas or the gallery row. When present and the
+    // template has been saved since, the create answers 409
+    // PLAYLIST_TEMPLATE_CHANGED and creates nothing. Omitted: no check.
+    expectedTemplateUpdatedAt: BoundedText(64).optional(),
   })
   .passthrough();
 export type PlaylistCreateInput = z.infer<typeof PlaylistCreateSchema>;
@@ -469,9 +474,15 @@ export const PlaylistUpdateSchema = z
   .passthrough();
 export type PlaylistUpdateInput = z.infer<typeof PlaylistUpdateSchema>;
 
+/**
+ * One playlist item. Since 2026-12-11 an item is EITHER a file (`assetId`) OR
+ * a template slide (`templateId`) — exactly one of the two (templates mixed
+ * into playlists; the database holds the same rule with a CHECK constraint).
+ */
 export const PlaylistItemInputSchema = z
   .object({
-    assetId: Id,
+    assetId: Id.nullish(),
+    templateId: Id.nullish(),
     durationMs: z.number().int().nonnegative(),
     sequenceOrder: z.number().int().nonnegative(),
     daysOfWeek: DaysOfWeekString.nullish(),
@@ -480,7 +491,11 @@ export const PlaylistItemInputSchema = z
     transitionType: BoundedText(32).nullish(),
     muted: z.boolean().optional(),
   })
-  .passthrough();
+  .passthrough()
+  .refine((i) => !!i.assetId !== !!i.templateId, {
+    message: 'Each playlist item names exactly one of assetId or templateId',
+    path: ['assetId'],
+  });
 export type PlaylistItemInput = z.infer<typeof PlaylistItemInputSchema>;
 
 export const PlaylistReorderItemsSchema = z
@@ -532,9 +547,42 @@ export const ScheduleCreateSchema = z
      * instead. Omitted / false = keep it (the default).
      */
     replaceAlwaysOn: z.boolean().optional(),
+    /**
+     * The active rules the operator was SHOWN and agreed to switch off.
+     * An empty array means "I was shown that nothing is switched off".
+     *
+     * The server works out, inside the same transaction as the write, which
+     * active rules of OTHER playlists this publish switches off (or, for a
+     * publish held for a playback copy, will switch off when it goes live) —
+     * exactly what the displacement does after an always-on rule has been kept
+     * as the fallback (unless `replaceAlwaysOn`). Rules of the playlist being
+     * published, and always-on rules kept as the fallback, are not listed. If
+     * any such rule is not in this list the request writes NOTHING and answers
+     * 409 `{ code: 'SCHEDULE_DISPLACEMENT_UNCONFIRMED', displaced: [{ id,
+     * playlistId, playlistName, screenId, screenGroupId }] }`.
+     *
+     * Omitted = the behaviour before this field existed (no check), so older
+     * bundles keep working. Ids of another organisation are ignored and never
+     * named in the answer.
+     */
+    confirmedDisplacedScheduleIds: z.array(Id).max(1000).optional(),
   })
   .passthrough();
 export type ScheduleCreateInput = z.infer<typeof ScheduleCreateSchema>;
+
+/** One entry of a 409 SCHEDULE_DISPLACEMENT_UNCONFIRMED answer from POST /schedules. */
+export interface ScheduleDisplacedRule {
+  id: string;
+  playlistId: string;
+  playlistName: string | null;
+  screenId: string | null;
+  screenGroupId: string | null;
+}
+export interface ScheduleDisplacementUnconfirmedBody {
+  code: 'SCHEDULE_DISPLACEMENT_UNCONFIRMED';
+  message: string;
+  displaced: ScheduleDisplacedRule[];
+}
 
 export const ScheduleUpdateSchema = z
   .object({
@@ -705,6 +753,9 @@ export const TemplateCreateSchema = z
     bgImage: BoundedText(2048).optional(),
     bgGradient: BoundedText(1024).optional(),
     zones: z.array(TemplateZoneBodySchema).max(500).optional(),
+    // One copy per user action: minted by the client for one "Save as copy",
+    // re-sent on every retry of it (apps/api/src/templates/copy-idempotency.ts).
+    idempotencyKey: BoundedText(128).optional(),
   })
   .passthrough();
 export type TemplateCreateInput = z.infer<typeof TemplateCreateSchema>;
@@ -1000,6 +1051,8 @@ export const TemplateDuplicateSchema = z
     screenWidth: z.number().optional(),
     screenHeight: z.number().optional(),
     orientation: BoundedText(32).optional(),
+    // One copy per user action (see TemplateCreateSchema.idempotencyKey).
+    idempotencyKey: BoundedText(128).optional(),
   })
   .passthrough();
 export type TemplateDuplicateInput = z.infer<typeof TemplateDuplicateSchema>;
@@ -1041,6 +1094,24 @@ export const TemplateReplaceZonesSchema = z
   })
   .passthrough();
 export type TemplateReplaceZonesInput = z.infer<typeof TemplateReplaceZonesSchema>;
+
+// 2026-12-12 — PUT /templates/:id/document: the editor's whole Save in ONE
+// request — the settings of TemplateUpdateSchema plus the complete layout of
+// TemplateReplaceZonesSchema, written in one transaction under one new
+// revision. `expectedUpdatedAt` is checked at commit; omitted = the explicit
+// "Overwrite". A property left out of the settings keeps its stored value,
+// exactly as on PUT /templates/:id (send `description: ''` to clear it).
+export const TemplateDocumentSchema = TemplateUpdateSchema.extend({
+  zones: z.array(TemplateZoneBodySchema).max(500),
+  // 2026-12-14 (owner-reported defect) — "Save, then restore": the version
+  // about to be restored. This save's new version never pushes it out of the
+  // five kept; the oldest OTHER version leaves instead. Only a version of this
+  // template and tenant counts; anything else is ignored (ordinary retention).
+  // About the history, not the design: the API takes it out of the body
+  // before the settings write and the audit row. Omitted by every other save.
+  keepVersionId: BoundedText(64).nullish(),
+});
+export type TemplateDocumentInput = z.infer<typeof TemplateDocumentSchema>;
 
 
 // Broadcast banner colour + scroll options (2026-11-01).
@@ -1218,3 +1289,11 @@ export * from './emergency-paint-identity';
 // is absent. One list for the API's "Apply to templates" / clone paths and the
 // editor's "Brand this template" (no PARITY copy).
 export * from './brand-identity-keys';
+
+// LED canvas fold (2026-12-11) — the Foldable LED's "Folded — two faces"
+// mode: one value for the API, the dashboard control and the web player.
+export * from './led-canvas-fold';
+
+// "Show code on screen" acknowledged by value (2026-12-11) — the register
+// guard and the fleet-row fields ("Showing on the screen").
+export * from './restore-code-ack';

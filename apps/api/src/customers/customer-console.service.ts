@@ -23,11 +23,14 @@ import {
   invoiceIsOverdue,
   isInvoiceBilled,
   licenseDataFromPatch,
+  hasLiveCardSubscription,
   licenseSnapshot,
   normalizeInvoiceWrite,
   parseCreateCustomer,
   parseInvoice,
+  paidTerm,
   parseLicensePatch,
+  parsePaidYear,
   PolicyError,
   renewalDateOf,
   slugify,
@@ -374,6 +377,12 @@ export class CustomerConsoleService {
         asHttp(e);
       }
       const data = licenseDataFromPatch(patch);
+      // A paid term (markPaidYear) ends on its renewal date. Moving that date by hand moves the end
+      // with it, so an extension given here is not refused at the old date.
+      if (patch.renewalDate !== undefined && current?.expiresAt && current?.renewalDate &&
+          current.expiresAt.getTime() === current.renewalDate.getTime()) {
+        data.expiresAt = patch.renewalDate;
+      }
       const merged = { ...current, ...data };
       if (merged.pooledSeats) {
         if (!['INVOICE', 'PURCHASE_ORDER', 'COMP'].includes(merged.billingMode)) throw new HttpException({ code: 'CUSTOMER_POOL_BILLING_INVALID', message: 'Corporate pools require invoice, purchase order, or complimentary billing.' }, 409);
@@ -548,6 +557,93 @@ export class CustomerConsoleService {
     } catch (e: any) {
       throw duplicateInvoice(e);
     }
+  }
+
+  // ─── Paid 12 months ──────────────────────────────────────────────────────
+
+  /**
+   * The owner says a customer paid for 12 months: the license is turned on and runs to the new end
+   * date, and the invoice it settles (if any) is marked paid, in one transaction with the audit rows.
+   * After the end date no NEW screen pairs (LicenseService.assertSeatAvailable); screens already
+   * paired keep playing and emergency alerts are never gated by billing.
+   */
+  async markPaidYear(id: string, body: unknown, actorId: string | null, now = new Date()) {
+    let input;
+    try {
+      input = parsePaidYear(body);
+    } catch (e) {
+      asHttp(e);
+    }
+    const refuse = (code: string, message: string, status = HttpStatus.CONFLICT): never => {
+      throw new HttpException({ code, message }, status);
+    };
+    // Serializable: two clicks at once cannot both read the same end date and sell two years.
+    const result = await withDbRetry(() => this.prisma.client.$transaction(async (tx: any) => {
+      const org = await this.loadOrg(id, tx);
+      const current = org.license ?? null;
+      if (!current) return refuse('CUSTOMER_NO_LICENSE', 'Save this customer’s license (number of screens) first.');
+      if (hasLiveCardSubscription(current)) {
+        return refuse('CUSTOMER_CARD_SUBSCRIPTION_ACTIVE', 'This customer has a live card subscription in Stripe. Cancel it in Stripe before billing them by invoice.');
+      }
+      if (current.billingMode === 'COMP') return refuse('CUSTOMER_COMPLIMENTARY', 'This customer is complimentary. Change the billing method to Invoice first.');
+      const seen = input.currentRenewalDate?.getTime() ?? null;
+      if (seen !== (current.renewalDate?.getTime() ?? null)) {
+        return refuse('CUSTOMER_TERM_CHANGED', 'The renewal date changed since this page loaded. Check it, then try again.');
+      }
+
+      const { start, end } = paidTerm(current.renewalDate ?? null, now);
+      const before = licenseSnapshot(current);
+      const lic = await tx.license.update({
+        where: { tenantId: id },
+        data: {
+          status: 'ACTIVE',
+          suspendedAt: null,
+          suspendReason: null,
+          tier: 'ANNUAL',
+          billingMode: isInvoiceBilled(current.billingMode) ? current.billingMode : 'INVOICE',
+          renewalDate: end,
+          expiresAt: end,
+        },
+      });
+      const after = licenseSnapshot(lic);
+
+      let invoice: any = null;
+      if (input.invoiceId) {
+        // TENANT ISOLATION: the invoice must belong to the customer in the URL.
+        const open = await tx.customerInvoice.findFirst({ where: { id: input.invoiceId, tenantId: id } });
+        if (!open) return refuse('INVOICE_NOT_FOUND', 'Invoice not found.', HttpStatus.NOT_FOUND);
+        if (open.status === 'PAID' || open.status === 'VOID') return refuse('INVOICE_NOT_OPEN', 'That invoice is already paid or void.');
+        invoice = await tx.customerInvoice.update({
+          where: { id: open.id, tenantId: id },
+          data: { status: 'PAID', paidAt: now, periodStart: start, periodEnd: end },
+        });
+        const was = invoiceSnapshot(open);
+        const is = invoiceSnapshot(invoice);
+        await tx.auditLog.create({
+          data: {
+            tenantId: id,
+            userId: actorId,
+            action: 'CUSTOMER_INVOICE_UPDATED',
+            targetType: 'CustomerInvoice',
+            targetId: invoice.id,
+            details: JSON.stringify({ before: was, after: is, changed: changedFields(was, is) }),
+          },
+        });
+      }
+      await tx.auditLog.create({
+        data: {
+          tenantId: id,
+          userId: actorId,
+          action: 'CUSTOMER_PAID_YEAR',
+          targetType: 'License',
+          targetId: lic.id,
+          details: JSON.stringify({ before, after, changed: changedFields(before, after), termStart: iso(start), termEnd: iso(end), invoice: invoice?.number ?? null }),
+        },
+      });
+      return { ok: true, termStart: iso(start), termEnd: iso(end), license: after };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }), { label: 'customer-paid-year' });
+    this.gate.invalidate();
+    return result;
   }
 
   // ─── Create customer + starter owner login ───────────────────────────────

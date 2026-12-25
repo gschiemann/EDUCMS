@@ -1,15 +1,21 @@
 "use client";
 
 /**
- * The Settings home (`/[schoolId]/settings`) — Phase 1 simplification,
- * 2026-10-26. Replaces the Overview page, the desktop redirect to it and the
- * phone-only index: one page, every breakpoint.
+ * The Settings Overview (`/[schoolId]/settings`) — the first page of the
+ * Settings menu, drawn inside the same shell as every other page (one
+ * navigation, 2026-12-11). The shell owns the title, the search and the menu;
+ * this file is only the page's body:
  *
- *   Settings                                   (organization name)
- *   [ Search settings — try “logo” or “invite”                    ⌘K ]
+ *   (organization name)
  *   Needs attention   (at most three lines, each with its fix button)
- *   Organization · Emergency · Team · Connections · Plan & billing · Advanced
+ *   All settings      (phone only: the same list the desktop rail shows)
+ *   Status            (Emergency readiness, the plan — the server's words)
  *   More: Activity (who changed what) · My account
+ *
+ * Until 2026-12-11 this page drew its own header, its own search box and six
+ * area tiles, outside the shell: a second kind of menu, which the rail then
+ * replaced as soon as a tile was pressed. The tiles are gone — the rail (and
+ * on a phone the list below) is the one way to an area.
  *
  * Data budget (mobile-perf standard): the tenant the dashboard already has,
  * the emergency readiness report (60 s stale, never polled) and the billing
@@ -22,23 +28,15 @@ import { useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import {
-  AlertTriangle,
-  Building2,
-  ChevronRight,
-  History,
-  Loader2,
-  Search,
-  UserRound,
-  XCircle,
-} from 'lucide-react';
+import { AlertTriangle, Building2, ChevronRight, History, Loader2, UserRound, XCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useUIStore } from '@/store/ui-store';
 import { useTenant } from '@/hooks/use-api';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { useTenantCopy } from '@/hooks/use-tenant-copy';
 import { useEmergencyReadiness } from '@/hooks/use-settings-cc';
 import { useBillingSummary } from '@/components/billing/billing-summary';
-import { useSettingsShell } from '../shell/SettingsShellContext';
+import { SettingsIndex } from '../shell/SettingsIndex';
 import { areaHref, canSeeSettings, visibleAreas, type SettingsAreaDefinition } from '../shell/registry';
 import {
   billingStatus,
@@ -55,6 +53,8 @@ const TONE: Record<AreaStatusLine['tone'], { chip: string; dot: string }> = {
   muted: { chip: 'bg-slate-50 text-slate-600 border-slate-200', dot: 'bg-slate-400' },
 };
 
+const HEADING = 'mb-2 text-[12px] font-semibold tracking-[.06em] uppercase text-slate-500';
+
 export function SettingsHome() {
   const t = useTranslations();
   const router = useRouter();
@@ -62,8 +62,8 @@ export function SettingsHome() {
   const schoolId = params?.schoolId ?? '';
   const role = useUIStore((s) => s.user?.role as string | undefined);
   const admin = canSeeSettings(role);
+  const isMobile = useIsMobile();
   const { vertical } = useTenantCopy();
-  const { setPaletteOpen } = useSettingsShell();
 
   // Editors and Viewers do not see Settings (owner decision 1): everything
   // they can change is in My account.
@@ -91,48 +91,32 @@ export function SettingsHome() {
     );
   }
 
-  const areas = visibleAreas(role, vertical);
   const statusFor = (area: SettingsAreaDefinition): AreaStatusLine | null => {
     if (area.id === 'emergency') return emergencyStatus(readinessReport, readiness.isLoading);
     if (area.id === 'billing') return billingStatus(billing.data);
     return null;
   };
+  const statuses = visibleAreas(role, vertical)
+    .map((area) => ({ area, status: statusFor(area) }))
+    .filter((row): row is { area: SettingsAreaDefinition; status: AreaStatusLine } => !!row.status);
 
   return (
-    <div className="mx-auto w-full max-w-[1040px] px-4 py-5 md:px-6 md:py-8" data-testid="settings-home">
-      <header className="mb-5 md:mb-6">
-        <h1 className="text-[26px] leading-[32px] md:text-[30px] md:leading-[36px] font-semibold tracking-[-.03em] text-slate-900">
-          {t('nav.settings')}
-        </h1>
-        {/* Two lines on a phone, one from sm up. The "·" used to be its own
-            flex item, so when the subtitle wrapped it was left hanging after
-            the organization name. */}
-        <p className="mt-1 text-[13px] leading-[18px] text-slate-500 flex flex-col gap-y-0.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-1.5">
-          {tenantName && (
-            <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
-              <Building2 className="w-3.5 h-3.5 shrink-0" aria-hidden />
-              {tenantName}
-              <span aria-hidden className="hidden sm:inline font-normal text-slate-500">·</span>
-            </span>
-          )}
-          <span>{t('settings.shell.home.subtitle')}</span>
-        </p>
-      </header>
-
-      <button
-        type="button"
-        onClick={() => setPaletteOpen(true)}
-        data-testid="settings-home-search"
-        className="w-full flex items-center gap-3 min-h-[52px] px-4 rounded-2xl border border-slate-200 bg-white text-left text-[14px] text-slate-500 shadow-[0_1px_2px_rgba(15,23,42,.04)] hover:border-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
-      >
-        <Search className="w-[18px] h-[18px] shrink-0 text-slate-400" aria-hidden />
-        <span className="flex-1 truncate">{t('settings.shell.palettePlaceholder')}</span>
-        <kbd className="hidden md:inline text-[12px] px-1.5 py-0.5 rounded border border-slate-200 text-slate-500">⌘K</kbd>
-      </button>
+    <div data-testid="settings-home">
+      {/* Two lines on a phone, one from sm up. */}
+      <p className="text-[13px] leading-[18px] text-slate-500 flex flex-col gap-y-0.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-1.5">
+        {tenantName && (
+          <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+            <Building2 className="w-3.5 h-3.5 shrink-0" aria-hidden />
+            <span data-user-value>{tenantName}</span>
+            <span aria-hidden className="hidden sm:inline font-normal text-slate-500">·</span>
+          </span>
+        )}
+        <span>{t('settings.shell.home.subtitle')}</span>
+      </p>
 
       {attention.length > 0 && (
-        <section aria-labelledby="settings-home-attention" className="mt-6">
-          <h2 id="settings-home-attention" className="mb-2 text-[12px] font-semibold tracking-[.06em] uppercase text-slate-500">
+        <section aria-labelledby="settings-home-attention" className="mt-5">
+          <h2 id="settings-home-attention" className={HEADING}>
             {t('settings.shell.home.attentionTitle')}
           </h2>
           <ul className="grid gap-2 list-none m-0 p-0" data-testid="settings-home-attention">
@@ -156,7 +140,7 @@ export function SettingsHome() {
                   </p>
                   <Link
                     href={`/${schoolId}/${line.href}`}
-                    className="shrink-0 inline-flex items-center min-h-[44px] px-3.5 rounded-[10px] text-[13px] font-medium bg-[var(--settings-primary,var(--brand-primary))] text-[var(--settings-primary-ink,var(--brand-primary-ink))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+                    className="shrink-0 inline-flex items-center min-h-[44px] pointer-fine:min-h-[36px] px-3.5 rounded-[10px] text-[13px] font-medium bg-[var(--settings-primary,var(--brand-primary))] text-[var(--settings-primary-ink,var(--brand-primary-ink))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
                   >
                     {t(`settings.shell.home.attention.${line.actionKey}`)}
                   </Link>
@@ -167,53 +151,50 @@ export function SettingsHome() {
         </section>
       )}
 
-      <section aria-label={t('settings.shell.home.areasLabel')} className="mt-6">
-        <ul className="grid gap-3 sm:grid-cols-2 list-none m-0 p-0">
-          {areas.map((area) => {
-            const status = statusFor(area);
-            const Icon = area.icon;
-            return (
+      {/* On a phone there is no rail beside the page, so the same list is the
+          body of the Overview. One component, one set of rows. */}
+      {isMobile && (
+        <section aria-labelledby="settings-home-all" className="mt-6">
+          <h2 id="settings-home-all" className={HEADING}>
+            {t('settings.shell.allSettings')}
+          </h2>
+          <div className="-mx-2.5">
+            <SettingsIndex schoolId={schoolId} role={role} activeArea={null} inline />
+          </div>
+        </section>
+      )}
+
+      {statuses.length > 0 && (
+        <section aria-labelledby="settings-home-status" className="mt-6">
+          <h2 id="settings-home-status" className={HEADING}>
+            {t('settings.shell.home.statusTitle')}
+          </h2>
+          <ul className="list-none m-0 p-0 divide-y divide-slate-200 border-y border-slate-200">
+            {statuses.map(({ area, status }) => (
               <li key={area.id}>
                 <Link
                   href={areaHref(schoolId, area, role, vertical)}
                   data-testid={`settings-home-area-${area.id}`}
-                  className="group h-full flex items-start gap-3.5 min-h-[92px] rounded-2xl border border-slate-200 bg-white p-4 md:p-5 transition-[border-color,box-shadow] hover:border-slate-300 hover:shadow-[0_8px_24px_rgba(15,23,42,.06)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+                  className="group flex flex-wrap items-center gap-x-3 gap-y-1 min-h-[48px] py-2 text-[13px] focus-visible:outline-none focus-visible:bg-slate-50"
                 >
+                  <strong className="font-medium text-slate-900">{t(`settings.shell.areas.${area.id}.label`)}</strong>
                   <span
-                    className="w-11 h-11 shrink-0 grid place-items-center rounded-xl"
-                    style={{ background: 'var(--brand-primary-soft)', color: 'var(--brand-primary)' }}
+                    className={cn('inline-flex items-center gap-1.5 min-h-[22px] px-2 rounded-full border text-[12px] font-medium', TONE[status.tone].chip)}
+                    data-testid={`settings-home-status-${area.id}`}
                   >
-                    <Icon className="w-5 h-5" aria-hidden />
+                    <span className={cn('w-1.5 h-1.5 rounded-full', TONE[status.tone].dot)} aria-hidden />
+                    {t(`settings.shell.home.status.${status.key}`, status.values)}
                   </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <strong className="text-[15px] leading-[20px] font-semibold text-slate-900">
-                        {t(`settings.shell.areas.${area.id}.label`)}
-                      </strong>
-                      {status && (
-                        <span
-                          className={cn('inline-flex items-center gap-1.5 min-h-[22px] px-2 rounded-full border text-[12px] font-medium', TONE[status.tone].chip)}
-                          data-testid={`settings-home-status-${area.id}`}
-                        >
-                          <span className={cn('w-1.5 h-1.5 rounded-full', TONE[status.tone].dot)} aria-hidden />
-                          {t(`settings.shell.home.status.${status.key}`, status.values)}
-                        </span>
-                      )}
-                    </span>
-                    <span className="mt-1 block text-[13px] leading-[18px] text-slate-500">
-                      {t(`settings.shell.areas.${area.id}.description`)}
-                    </span>
-                  </span>
-                  <ChevronRight className="w-4 h-4 mt-1 shrink-0 text-slate-300 group-hover:text-slate-500 transition-colors" aria-hidden />
+                  <ChevronRight className="ml-auto w-4 h-4 shrink-0 text-slate-300 group-hover:text-slate-500 transition-colors" aria-hidden />
                 </Link>
               </li>
-            );
-          })}
-        </ul>
-      </section>
+            ))}
+          </ul>
+        </section>
+      )}
 
-      <section aria-labelledby="settings-home-more" className="mt-7">
-        <h2 id="settings-home-more" className="mb-2 text-[12px] font-semibold tracking-[.06em] uppercase text-slate-500">
+      <section aria-labelledby="settings-home-more" className="mt-6">
+        <h2 id="settings-home-more" className={HEADING}>
           {t('settings.shell.home.moreTitle')}
         </h2>
         <ul className="grid gap-3 sm:grid-cols-2 list-none m-0 p-0">
@@ -257,7 +238,7 @@ function MoreLink({
       <Link
         href={href}
         data-testid={testId}
-        className="group h-full flex items-center gap-3.5 min-h-[72px] rounded-2xl border border-slate-200 bg-white px-4 py-3.5 transition-[border-color,box-shadow] hover:border-slate-300 hover:shadow-[0_8px_24px_rgba(15,23,42,.06)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+        className="group h-full flex items-center gap-3.5 min-h-[64px] rounded-xl border border-slate-200 bg-white px-4 py-3.5 transition-[border-color,box-shadow] hover:border-slate-300 hover:shadow-[0_8px_24px_rgba(15,23,42,.06)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
       >
         <span className="w-10 h-10 shrink-0 grid place-items-center rounded-xl bg-slate-100 text-slate-600">
           <Icon className="w-[18px] h-[18px]" aria-hidden />

@@ -6,7 +6,15 @@
  */
 
 import { API_URL } from './api-url';
-import { contrastRatio, ensureReadableOnWhite } from './brand-contrast';
+import {
+  contrastRatio,
+  ensureReadableOnWhite,
+  ensureReadableOn,
+  readableInk,
+  deriveAccentFromPrimary,
+  isMathHex,
+  DARK_SURFACE,
+} from './brand-contrast';
 
 export interface BrandPalette {
   primary: string;
@@ -101,10 +109,9 @@ export function paletteToCssVars(b: TenantBranding | null | undefined): string {
   safe('--brand-primary-active', p.primaryActive);
   safe('--brand-primary-soft', p.primarySoft);
   safe('--brand-primary-ink', p.primaryInk);
-  safe('--brand-accent', p.accent);
-  safe('--brand-accent-hover', p.accentHover);
-  safe('--brand-accent-soft', p.accentSoft);
-  safe('--brand-accent-ink', p.accentInk);
+  // Accent — never empty: a palette without one gets a derived companion
+  // (see accentVars). Same contract as the client painter.
+  for (const [k, v] of Object.entries(accentVars(p))) safe(k, v);
   safe('--brand-ink', p.ink);
   safe('--brand-ink-muted', p.inkMuted);
   safe('--brand-surface', p.surface);
@@ -215,10 +222,9 @@ export function cssVarsFromPalette(p: BrandPalette | null | undefined, fontHeadi
   set('--brand-primary-active', p.primaryActive);
   set('--brand-primary-soft', p.primarySoft);
   set('--brand-primary-ink', p.primaryInk);
-  set('--brand-accent', p.accent);
-  set('--brand-accent-hover', p.accentHover);
-  set('--brand-accent-soft', p.accentSoft);
-  set('--brand-accent-ink', p.accentInk);
+  // The whole accent family, contrast-checked, derived from primary when the
+  // tenant stored no accent — see accentVars below.
+  for (const [k, v] of Object.entries(accentVars(p))) set(k, v);
   set('--brand-ink', p.ink);
   set('--brand-ink-muted', p.inkMuted);
   set('--brand-surface', p.surface);
@@ -229,21 +235,65 @@ export function cssVarsFromPalette(p: BrandPalette | null | undefined, fontHeadi
   // when absent so legacy/cached palettes heal too.
   const pAny = p as any;
   const pri = hex(p.primary);
-  const acc = hex(p.accent);
   if (pri) {
     set('--brand-primary-mid', hex(pAny.primaryMid) ?? ensureReadableOnWhite(pri, 2.5));
     set('--brand-primary-strong', hex(pAny.primaryStrong) ?? ensureReadableOnWhite(pri, 4.5));
     set('--brand-primary-strong-hover', hex(pAny.primaryStrongHover) ?? ensureReadableOnWhite(pri, 5.2));
     set('--brand-primary-stronger', hex(pAny.primaryStronger) ?? ensureReadableOnWhite(pri, 7));
   }
-  if (acc) {
-    set('--brand-accent-mid', hex(pAny.accentMid) ?? ensureReadableOnWhite(acc, 2.5));
-    set('--brand-accent-strong', hex(pAny.accentStrong) ?? ensureReadableOnWhite(acc, 4.5));
-    set('--brand-accent-strong-hover', hex(pAny.accentStrongHover) ?? ensureReadableOnWhite(acc, 5.2));
-    set('--brand-accent-stronger', hex(pAny.accentStronger) ?? ensureReadableOnWhite(acc, 7));
-  }
   const FONT_RE = /^[a-zA-Z0-9 \-_,'"]{1,80}$/;
   if (fontHeading && FONT_RE.test(fontHeading)) out['--brand-font-heading'] = `"${fontHeading}", ui-sans-serif, system-ui, sans-serif`;
   if (fontBody && FONT_RE.test(fontBody)) out['--brand-font-body'] = `"${fontBody}", ui-sans-serif, system-ui, sans-serif`;
   return out;
+}
+
+// ── Accent everywhere (2026-12-11, owner: "I don't see the accent color
+// anywhere in the whole site") ─────────────────────────────────────────────
+// The dashboard now spends the accent on the "this is OUR site" moments —
+// the sidebar's active bar, tab underlines, filter chips, secondary buttons,
+// links, focus rings, progress fills, the welcome hero (see globals.css, the
+// `--brand-accent-text / -line / -wash` semantic tokens). Primary keeps the
+// primary actions. Status (error / warning / success) and anything emergency
+// never read these tokens — pinned by brand-accent-scope.test.ts.
+//
+// A tenant's accent can be any colour (a gold like #F2A900 is 2.0:1 against
+// white), so every ROLE gets its own contrast-guaranteed derivative, and the
+// tenant's raw colour (`--brand-accent`) is kept for fills and decoration:
+//   --brand-accent-ink        text ON a solid accent fill, ≥4.5:1
+//   --brand-accent-text       accent-coloured text, ≥4.5:1 on the wash AND white
+//   --brand-accent-ui         bars, rings, underlines, ≥3:1 on white (WCAG 1.4.11)
+//   --brand-accent-on-dark    accent text in dark mode, ≥4.5:1 on the dark wash
+//   --brand-accent-ui-on-dark bars and rings in dark mode, ≥3:1 on the dark card
+//   --brand-accent-wash-dark  the chip / highlight wash in dark mode
+// A palette with no accent gets deriveAccentFromPrimary() — never empty.
+
+export function accentVars(p: Partial<BrandPalette> | null | undefined): Record<string, string> {
+  const pal = (p || {}) as BrandPalette & Record<string, unknown>;
+  const pick = (v: unknown): string | undefined => (isMathHex(v) ? v : undefined);
+  const accent = pick(pal.accent) ?? deriveAccentFromPrimary(pal.primary);
+  // A "soft" that is not actually soft (darker than a wash should be) would
+  // make chip text unreadable — derive a real wash instead.
+  const givenSoft = pick(pal.accentSoft);
+  // ≥15:1 against black ⇔ relative luminance ≥ 0.70 — a genuine near-white.
+  const soft = givenSoft && contrastRatio(givenSoft, '#000000') >= 15
+    ? givenSoft
+    : _mix(accent, _WHITE, 0.88);
+  const givenInk = pick(pal.accentInk);
+  const ink = givenInk && contrastRatio(givenInk, accent) >= 4.5 ? givenInk : readableInk(accent);
+  const washDark = _mix(DARK_SURFACE, _hexToRgb(accent), 0.18);
+  return {
+    '--brand-accent': accent,
+    '--brand-accent-hover': pick(pal.accentHover) ?? _mix(accent, _BLACK, 0.15),
+    '--brand-accent-soft': soft,
+    '--brand-accent-ink': ink,
+    '--brand-accent-mid': pick(pal.accentMid) ?? ensureReadableOnWhite(accent, 2.5),
+    '--brand-accent-strong': pick(pal.accentStrong) ?? ensureReadableOnWhite(accent, 4.5),
+    '--brand-accent-strong-hover': pick(pal.accentStrongHover) ?? ensureReadableOnWhite(accent, 5.2),
+    '--brand-accent-stronger': pick(pal.accentStronger) ?? ensureReadableOnWhite(accent, 7),
+    '--brand-accent-text': ensureReadableOn(accent, soft, 4.5),
+    '--brand-accent-ui': ensureReadableOnWhite(accent, 3),
+    '--brand-accent-on-dark': ensureReadableOn(accent, washDark, 4.5),
+    '--brand-accent-ui-on-dark': ensureReadableOn(accent, DARK_SURFACE, 3),
+    '--brand-accent-wash-dark': washDark,
+  };
 }

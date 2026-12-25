@@ -58,7 +58,10 @@ async function expectNoSidewaysScroll(page: Page, name: string) {
 
 async function openSearch(page: Page, schoolId: string) {
   await page.goto(`/${schoolId}/settings`);
-  await page.getByTestId('settings-home-search').click();
+  // 2026-12-11 (one navigation): the Overview has no search box of its own.
+  // Search is the shell's — in the rail on a desktop, in the header on a
+  // phone — and is the same control on every Settings address.
+  await page.getByTestId('settings-search-button').click();
   const input = page.getByRole('dialog').getByRole('combobox');
   await expect(input).toBeVisible();
   return input;
@@ -138,7 +141,7 @@ test.describe('Settings on a phone', () => {
     // Closing Help hands focus back to what opened the search.
     await page.keyboard.press('Escape');
     await expect(drawer).toBeHidden();
-    await expect(page.getByTestId('settings-home-search')).toBeFocused();
+    await expect(page.getByTestId('settings-search-button')).toBeFocused();
   });
 
   test('"Report a problem" is part of the page, not floating over its controls', async ({ page }) => {
@@ -182,7 +185,9 @@ test.describe('Settings on a phone', () => {
     await page.goto(`/${schoolId}/settings/integrations`);
     const select = page.getByTestId('settings-tab-select');
     await expectTapTarget(select, 'Page select');
-    await expect(select.locator('option')).toHaveText(['All', 'Staff sync (Clever)', 'AI', 'Point of sale', 'Live video']);
+    // 2026-12-11: the select lists every page, grouped by area; the area's
+    // own pages are the group under its name.
+    await expect(select.locator('optgroup[label="Connections"] option')).toHaveText(['All', 'Staff sync (Clever)', 'AI', 'Point of sale', 'Live video']);
     await expect(page.getByTestId('settings-tabs-wrap')).toHaveCount(0);
     const b = await box(select);
     expect(b.x).toBeGreaterThanOrEqual(0);
@@ -394,7 +399,8 @@ test.describe('Settings on a desktop', () => {
     const { schoolId } = await signIn(page, 'k12-org');
     await page.goto(`/${schoolId}/settings/integrations`);
     await expect(page.getByTestId('settings-tabs-wrap')).toHaveCount(0);
-    const pages = page.getByTestId('settings-rail-pages').getByRole('link');
+    // 2026-12-11: every area's pages are listed, so the area is named here.
+    const pages = page.locator('[data-testid="settings-rail-pages"][data-area="connections"]').getByRole('link');
     await expect(pages).toHaveText(['All', 'Staff sync (Clever)', 'AI', 'Point of sale', 'Live video']);
     for (const link of await pages.all()) await expect(link).toBeInViewport();
   });

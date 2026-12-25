@@ -20,8 +20,8 @@ describe('tenantMfaEnforced — a missing answer is never permission', () => {
     expect(tenantMfaEnforced({ mfaEnforced: false })).toBe(false);
   });
 
-  it('null ("never stated") rides the shared default: optional', () => {
-    expect(tenantMfaEnforced({ mfaEnforced: null })).toBe(false);
+  it('null ("never stated") rides the shared default: enforced', () => {
+    expect(tenantMfaEnforced({ mfaEnforced: null })).toBe(true);
   });
 
   it('a NULL tenant row fails CLOSED', () => {

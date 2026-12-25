@@ -12,6 +12,13 @@
  * never saw the End User License Agreement. The form now carries the same
  * required checkbox as the sign-in page, and the acceptance is recorded on
  * their account by the same request that sets their password.
+ *
+ * First and last name (optional): typed here, saved through the ordinary
+ * profile update (PUT /users/me) once the accept has signed the person in, so
+ * the dashboard greets them by name. Best effort: the accept has already
+ * succeeded, a failed name save never blocks it, and My account edits it.
+ * When the organization requires two-step sign-in there is no session yet;
+ * the name is then added later (the dashboard's first steps point there).
  */
 import { useState, useEffect, use } from 'react';
 import Link from 'next/link';
@@ -19,6 +26,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Loader2, AlertCircle } from 'lucide-react';
 import { API_URL } from '@/lib/api-url';
+import { apiFetch } from '@/lib/api-client';
 import { useUIStore } from '@/store/ui-store';
 import { useLocaleSwitch } from '@/i18n/I18nProvider';
 import { localizedRoleLabel } from '@/i18n/vertical-copy';
@@ -43,9 +51,12 @@ export default function AcceptInvitePage({
   const { locale } = useLocaleSwitch();
   const router = useRouter();
   const login = useUIStore((s) => s.login);
+  const setUser = useUIStore((s) => (s as { setUser?: (u: unknown) => void }).setUser);
 
   const [preview, setPreview] = useState<InvitePreview | null>(null);
   const [previewError, setPreviewError] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   /** The End User License Agreement — required, never pre-ticked (S2). */
@@ -89,6 +100,17 @@ export default function AcceptInvitePage({
       if (res.ok && preview?.email) recordEulaAcceptance(preview.email);
       if (res.ok && data.access_token) {
         login(data.access_token, data.user);
+        const first = firstName.trim();
+        const last = lastName.trim();
+        if (first || last) {
+          try {
+            const updated = await apiFetch<{ firstName?: string | null; lastName?: string | null }>('/users/me', {
+              method: 'PUT',
+              body: JSON.stringify({ firstName: first || null, lastName: last || null }),
+            });
+            setUser?.({ ...data.user, firstName: updated?.firstName ?? null, lastName: updated?.lastName ?? null });
+          } catch { /* the account is live; the name can be added in My account */ }
+        }
         router.push(`/${data.user.tenantSlug || data.user.tenantId}/dashboard`);
       } else if (res.ok && data.mfaRequired) {
         // 2026-09-11 — the invite SUCCEEDED and the password is set; this
@@ -129,6 +151,33 @@ export default function AcceptInvitePage({
             <dt className="text-slate-500">{t('role')}</dt>
             <dd>{localizedRoleLabel(locale, preview.role)}</dd>
           </dl>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="invite-first-name" className="block text-xs font-semibold text-slate-700 mb-1.5">{t('firstName')}</label>
+              <input
+                id="invite-first-name"
+                type="text"
+                maxLength={80}
+                autoComplete="given-name"
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                className={RESET_INPUT_CLS}
+              />
+            </div>
+            <div>
+              <label htmlFor="invite-last-name" className="block text-xs font-semibold text-slate-700 mb-1.5">{t('lastName')}</label>
+              <input
+                id="invite-last-name"
+                type="text"
+                maxLength={80}
+                autoComplete="family-name"
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                className={RESET_INPUT_CLS}
+              />
+            </div>
+          </div>
+          <p className="-mt-2 text-[11px] text-slate-500">{t('nameHint')}</p>
           <div>
             <label htmlFor="invite-password" className="block text-xs font-semibold text-slate-700 mb-1.5">{t('password')}</label>
             <input

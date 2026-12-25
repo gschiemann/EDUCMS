@@ -10,6 +10,9 @@ export interface MediaPickerRequest {
   replaceWidget?: boolean;
   fieldKey?: string;
   dropAt?: { x: number; y: number };
+  /** Image Carousel: which photo of its list the pick replaces. 'ask' — none
+   *  chosen yet: with two or more photos the picker asks which one first. */
+  carouselPhoto?: number | 'ask';
 }
 
 export function openMediaPicker(request: MediaPickerRequest) {

@@ -9,8 +9,8 @@ import { fetchDeviceMenu, MENU_POLL_INTERVAL_MS } from './device-menu';
  * board can render from a live POS feed (name + price, plus an optional
  * description / dietary tags / photo). Restaurant menu boards, bar tap
  * lists, and cocktail menus each map their richer static item shapes
- * onto this when "Driven by POS" is on (template meta.dataSource ===
- * 'POS' → widget config.posSync = true).
+ * onto this when "Driven by POS" is on (the Live data picker writes the
+ * widget's own config.posSync = true; lib/live-data/template-live-data.ts).
  */
 export interface PosMenuItem {
   externalId?: string;

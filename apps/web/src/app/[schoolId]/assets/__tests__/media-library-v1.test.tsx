@@ -105,6 +105,7 @@ jest.mock('@/hooks/use-api', () => {
     useMoveAsset: mutation,
     useGenerateAltText: mutation,
     useUpdateAltText: mutation,
+    useUpdateWebRefresh: mutation,
     useCheckAssetPlayback: mutation,
     useAssetStorageSummary: () => ({ data: { totalBytes: 309_900_000, totalFiles: 5, videos: { bytes: 306_400_000, files: 2 }, images: { bytes: 1_200_000, files: 1 }, other: { bytes: 2_300_000, files: 2 } }, isLoading: false }),
     useAssetStorageUsage: (enabled: boolean) => {
@@ -188,7 +189,7 @@ describe('Media Library v1 — the calm default view', () => {
     // …and once a search narrows it, the count is the matches.
     assetsResponse = { assets: ASSETS, total: 4 };
     mount();
-    fireEvent.change(rtl.getByLabelText('Search the media library'), { target: { value: 'trainer' } });
+    fireEvent.change(rtl.getByLabelText('Search assets'), { target: { value: 'trainer' } });
     expect(rtl.getByRole('heading', { name: /Search results/ })).toHaveTextContent('Search results 1');
   });
 
@@ -493,7 +494,7 @@ describe('Media Library v1 — states (§20)', () => {
   it('a search with no hits offers a way out', () => {
     assetsResponse = { assets: ASSETS, total: 4 };
     mount();
-    fireEvent.change(rtl.getByLabelText('Search the media library'), { target: { value: 'zzzz-nothing' } });
+    fireEvent.change(rtl.getByLabelText('Search assets'), { target: { value: 'zzzz-nothing' } });
     const empty = rtl.getByTestId('empty-search');
     expect(empty).toHaveTextContent('No assets match');
     expect(empty).toHaveTextContent('Try another search or clear the active filter.');
@@ -506,10 +507,10 @@ describe('Media Library v1 — states (§20)', () => {
     // library is empty of matches, and the copy must say exactly that.
     assetsResponse = { assets: Array.from({ length: 50 }, (_, i) => ASSET({ id: `y${i}`, originalName: `Other-${i}.jpg` })), total: 148 };
     mount();
-    fireEvent.change(rtl.getByLabelText('Search the media library'), { target: { value: 'zzzz-nothing' } });
+    fireEvent.change(rtl.getByLabelText('Search assets'), { target: { value: 'zzzz-nothing' } });
     const partial = rtl.getByTestId('empty-partial');
     expect(partial).toHaveTextContent('Nothing here in the 50 assets loaded so far');
-    expect(partial).toHaveTextContent('Load the rest of the library to be sure.');
+    expect(partial).toHaveTextContent('Load the rest of your assets to be sure.');
     expect(rtl.queryByTestId('empty-library')).not.toBeInTheDocument();
   });
 
@@ -519,7 +520,7 @@ describe('Media Library v1 — states (§20)', () => {
       total: 2,
     };
     mount();
-    const box = rtl.getByLabelText('Search the media library');
+    const box = rtl.getByLabelText('Search assets');
     fireEvent.change(box, { target: { value: 'kettlebell' } });
     expect(rtl.getByText('Mystery.png')).toBeInTheDocument();
     expect(rtl.queryByText('Recovery-Lounge-August.jpg')).not.toBeInTheDocument();
@@ -532,14 +533,14 @@ describe('Media Library v1 — states (§20)', () => {
     // Legacy list endpoint: a bare array, so nothing is ever echoed.
     assetsResponse = ASSETS;
     mount();
-    fireEvent.change(rtl.getByLabelText('Search the media library'), { target: { value: 'recovery' } });
+    fireEvent.change(rtl.getByLabelText('Search assets'), { target: { value: 'recovery' } });
     // The debounce fires, the query goes out once…
     await act(async () => { jest.advanceTimersByTime?.(400); await Promise.resolve(); });
     await new Promise((r) => setTimeout(r, 400));
     await act(async () => { await Promise.resolve(); });
     // …and after that unanswered attempt the page stops asking the server,
     // so a second term re-uses the window already in hand.
-    fireEvent.change(rtl.getByLabelText('Search the media library'), { target: { value: 'trainer' } });
+    fireEvent.change(rtl.getByLabelText('Search assets'), { target: { value: 'trainer' } });
     await new Promise((r) => setTimeout(r, 400));
     await act(async () => { await Promise.resolve(); });
     const queriesSent = assetRequests.filter((p) => p && p.q !== undefined).map((p) => p!.q);
@@ -553,11 +554,11 @@ describe('Media Library v1 — states (§20)', () => {
   it('keeps sending q to an API that DOES search server-side', async () => {
     assetsResponse = { assets: ASSETS, total: 4, q: 'recovery' };
     mount();
-    fireEvent.change(rtl.getByLabelText('Search the media library'), { target: { value: 'recovery' } });
+    fireEvent.change(rtl.getByLabelText('Search assets'), { target: { value: 'recovery' } });
     await new Promise((r) => setTimeout(r, 400));
     await act(async () => { await Promise.resolve(); });
     assetsResponse = { assets: ASSETS, total: 4, q: 'trainer' };
-    fireEvent.change(rtl.getByLabelText('Search the media library'), { target: { value: 'trainer' } });
+    fireEvent.change(rtl.getByLabelText('Search assets'), { target: { value: 'trainer' } });
     await new Promise((r) => setTimeout(r, 400));
     await act(async () => { await Promise.resolve(); });
     const queriesSent = assetRequests.filter((p) => p && p.q !== undefined).map((p) => p!.q);
@@ -567,7 +568,7 @@ describe('Media Library v1 — states (§20)', () => {
   it('Escape clears the search box', () => {
     assetsResponse = { assets: ASSETS, total: 4 };
     mount();
-    const box = rtl.getByLabelText('Search the media library') as HTMLInputElement;
+    const box = rtl.getByLabelText('Search assets') as HTMLInputElement;
     fireEvent.change(box, { target: { value: 'recovery' } });
     expect(box.value).toBe('recovery');
     fireEvent.keyDown(box, { key: 'Escape' });
@@ -1027,9 +1028,9 @@ describe('Media Library v1 — under the es catalogue', () => {
     expect(card).toHaveTextContent('Actualizada hace 2 días');
     expect(card).not.toHaveTextContent('Updated');
     expect(rtl.getByTestId('library-footer')).not.toHaveTextContent('assets loaded');
-    expect(rtl.getByLabelText('Buscar en la biblioteca de medios')).toBeInTheDocument();
+    expect(rtl.getByLabelText('Buscar en Medios')).toBeInTheDocument();
     const text = document.body.textContent ?? '';
-    for (const english of ['Folders', 'View all folders', 'Load more', 'Couldn’t load the Media Library']) {
+    for (const english of ['Folders', 'View all folders', 'Load more', 'Couldn’t load Assets']) {
       expect(text).not.toContain(english);
     }
   });

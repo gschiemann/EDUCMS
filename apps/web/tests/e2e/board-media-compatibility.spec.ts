@@ -43,14 +43,26 @@ for (const url of corpus) {
     const key = await page.evaluate(() => (window as unknown as { boardMediaSlots: { key: string }[] }).boardMediaSlots[0]?.key);
     if (!key) return; // A board with no media still advertises its empty capability list.
     const replacement = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="coral"/></svg>';
-    await page.evaluate(({ key, replacement }) => window.postMessage({ type: 'educms-overrides',
-      img: { [key]: replacement }, mediaStyles: { [key]: { rotation: 35, fit: 'contain' } } }, '*'), { key, replacement });
-    await expect.poll(() => page.evaluate(key => {
+    const read = () => page.evaluate(key => {
       const nodes = document.querySelectorAll<HTMLElement>('[data-imgslot],[data-posterslot],[data-img],[data-widget="image-slot"],[data-videoslot]');
       const slot = Array.from(nodes).find(el => (el.getAttribute('data-videoslot') || el.getAttribute('data-imgslot') || el.getAttribute('data-posterslot') || el.getAttribute('data-slot') || el.getAttribute('data-img')) === key);
       if (!slot) return null;
-      const image = slot.matches('img,video') ? slot : slot.querySelector('img,video');
-      return { rotated: slot.style.transform.includes('rotate(35deg)'), fit: (image ? getComputedStyle(image).objectFit : getComputedStyle(slot).backgroundSize).split(',')[0].trim() };
-    }, key)).toEqual({ rotated: true, fit: 'contain' });
+      const image = slot.matches('img,video') ? slot : slot.querySelector<HTMLElement>('img,video');
+      // A turn is drawn on the picture — the media element, or the layer that
+      // paints a background slot's picture — never on the slot (the frame).
+      const layer = slot.querySelector<HTMLElement>(':scope > [data-educms-turned-picture] > div');
+      const picture = layer || image;
+      // (An <img>/<video> that IS the slot carries the picture's turn; its frame is its own box, held by its clip-path.)
+      const self = slot.matches('img,video');
+      return { frameTurned: self ? !/polygon\(/.test(slot.style.getPropertyValue('clip-path')) && slot.style.transform.includes('rotate(') : slot.style.transform.includes('rotate('), turned: !!picture && /rotate\(35deg\)/.test(picture.style.transform),
+        fit: (image ? getComputedStyle(image).objectFit : getComputedStyle(slot).backgroundSize).split(',')[0].trim() };
+    }, key);
+    // The fit applies (read before a turn, which draws the media element stretched to the fitted box).
+    await page.evaluate(({ key, replacement }) => window.postMessage({ type: 'educms-overrides',
+      img: { [key]: replacement }, mediaStyles: { [key]: { fit: 'contain' } } }, '*'), { key, replacement });
+    await expect.poll(read).toEqual({ frameTurned: false, turned: false, fit: 'contain' });
+    await page.evaluate(({ key, replacement }) => window.postMessage({ type: 'educms-overrides',
+      img: { [key]: replacement }, mediaStyles: { [key]: { rotation: 35, fit: 'contain' } } }, '*'), { key, replacement });
+    await expect.poll(async () => { const r = await read(); return r && { frameTurned: r.frameTurned, turned: r.turned }; }).toEqual({ frameTurned: false, turned: true });
   });
 }

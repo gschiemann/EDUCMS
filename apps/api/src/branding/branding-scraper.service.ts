@@ -140,6 +140,28 @@ export interface HeroCandidate {
  * segment use it; else if there are brand-like segments return the SHORTEST;
  * otherwise return the input unchanged (single-segment names are untouched).
  */
+/**
+ * A page title that names no brand: "Homepage", "Home", "Welcome", "Index",
+ * "Untitled". Some sites ship exactly that as their <title> with no
+ * og:site_name (kodakalaris.com titles its home page "Homepage"), and the scan
+ * then offered "Homepage" as the organization's name. Such a title is skipped
+ * so the next candidate (another title, then the host name) is used.
+ */
+export function isGenericPageTitle(name: string | null | undefined): boolean {
+  if (!name) return false;
+  return /^(home\s*page|home|homepage|welcome|index|untitled|default|main|start|official site|official website|the official site|official)$/i
+    .test(name.trim().replace(/[.!]+$/, ''));
+}
+
+/** The first candidate that is present and names a brand. */
+export function firstBrandName(...candidates: Array<string | null | undefined>): string | null {
+  for (const c of candidates) {
+    const v = typeof c === 'string' ? c.trim() : '';
+    if (v && !isGenericPageTitle(v)) return v;
+  }
+  return null;
+}
+
 export function pickBrandSegment(name: string | null | undefined, ogSiteName?: string | null): string | null {
   if (!name) return name ?? null;
   // Bare-domain names (an og:site_name like "Nike.com") → drop the TLD → "Nike".
@@ -153,7 +175,7 @@ export function pickBrandSegment(name: string | null | undefined, ogSiteName?: s
   if (parts.length < 2) return name; // no separator → leave it alone
   const looksDomain = (s: string) => /^www\./i.test(s) || /\.(com|net|org|io|app|co|gov|edu|biz|us)\b/i.test(s);
   const isGeneric = (s: string) =>
-    /^(home|welcome|official site|official website|home page|menu|order online|the official site|official)$/i.test(s);
+    /^(home|homepage|welcome|official site|official website|home page|menu|order online|the official site|official)$/i.test(s);
   const wordCount = (s: string) => s.split(/\s+/).filter(Boolean).length;
   const brandLike = parts.filter(
     (p) => !p.includes(',') && wordCount(p) <= 4 && !looksDomain(p) && !isGeneric(p) && p.length >= 2 && p.length <= 30,
@@ -682,9 +704,10 @@ export class BrandingScraperService {
         return stripped.length > 0 && stripped !== '';
       } catch { return false; }
     })();
+    // A title that names no brand ("Homepage") is skipped — see isGenericPageTitle.
     const rawDisplayName = hasSubpath
-      ? (cleanedOgTitle || cleanedTwitterTitle || cleanedTitle || ogSiteName || hostDerivedName || null)
-      : (ogSiteName || cleanedOgTitle || cleanedTwitterTitle || cleanedTitle || hostDerivedName || null);
+      ? firstBrandName(cleanedOgTitle, cleanedTwitterTitle, cleanedTitle, ogSiteName, hostDerivedName)
+      : firstBrandName(ogSiteName, cleanedOgTitle, cleanedTwitterTitle, cleanedTitle, hostDerivedName);
     // 2026-06-01 — final pass: when the chosen name is still a multi-segment
     // SEO title (dominos.com has no og:site_name, so this lands as "Pizza
     // Delivery & Carryout, Pasta, Wings & More | Domino's"), pull out the

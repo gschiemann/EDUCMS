@@ -116,41 +116,31 @@ export default function TermsPage() {
         emergency features.
       </p>
 
-      <h2>7. Fees, billing and trials</h2>
+      <h2>7. Fees and billing</h2>
       <ul>
         <li>
-          Standard pricing is <strong>$20 per Screen per month</strong>, or{' '}
-          <strong>$200 per Screen per year</strong> billed annually; the plan with AI is{' '}
-          <strong>$25 per Screen per month</strong> or <strong>$250 per Screen per year</strong>. Current
-          prices are on our <Link href="/pricing">pricing page</Link>. Authorized User accounts are not
-          charged separately.
+          Fees are based on the number of Screens and are stated in the quote or invoice we send the
+          Customer. Unless that document says otherwise, each term is <strong>12 months</strong>,
+          invoiced in advance.
         </li>
         <li>
-          New accounts may start with a 14-day free trial for up to 3 Screens. When a trial ends
-          without a payment method, the account may move to a limited, view-only state until a plan
-          is chosen.
-        </li>
-        <li>Card payments are processed by Stripe on Stripe-hosted pages; we do not receive or store full card numbers.</li>
-        <li>
-          Purchase orders, invoicing, volume pricing and custom terms are available on{' '}
-          <strong>Enterprise</strong> plans by written agreement. Anything outside the standard
-          per-Screen pricing is quoted individually.
+          We turn the account on for the term once the invoice is paid. When a term ends without a
+          paid renewal, the Customer cannot connect new Screens until it renews. Billing status is
+          never checked before an emergency alert is sent, and Screens already connected continue to
+          show already-scheduled content unless the agreement ends under section 8.
         </li>
         <li>
-          If a payment fails, we will notify the Customer and allow time to update the payment
-          method. An unpaid or cancelled account may be limited to view-only use. Screens continue to
-          show already-scheduled content and the emergency alert features remain available while an
-          account is view-only.
+          If a Customer pays by card, card payments are processed by Stripe on Stripe-hosted pages;
+          we do not receive or store full card numbers.
         </li>
         <li>Fees are exclusive of taxes, which the Customer pays unless it provides a valid exemption certificate.</li>
-        <li>We may change prices with at least 30 days&apos; notice. Annual subscriptions keep their price for the current term.</li>
+        <li>The price for a term does not change during that term.</li>
       </ul>
 
       <h2>8. Term, termination and data export</h2>
       <p>
-        Subscriptions renew for successive periods of the same length unless cancelled. The Customer
-        may cancel at any time from the billing settings; cancellation takes effect at the end of the
-        current paid period. Either party may terminate for the other&apos;s material breach that is
+        A subscription runs for its paid term and continues when the Customer pays the invoice for the
+        next one. The Customer may choose not to renew by telling us in writing. Either party may terminate for the other&apos;s material breach that is
         not cured within 30 days of written notice. We may suspend access immediately where needed to
         prevent harm to the Service, other customers or the public, including misuse of the emergency
         features.

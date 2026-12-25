@@ -4,6 +4,7 @@
 /* eslint-disable jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions, jsx-a11y/label-has-associated-control, jsx-a11y/no-autofocus */
 "use client";
 
+import { CANVAS_SIZE_MAX, CANVAS_SIZE_MIN, clampCanvasSize } from '@/lib/canvas-size';
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import '@/components/widgets/variants-register'; // Boot-time registration for custom themes
@@ -132,7 +133,7 @@ import { isFeatureEnabled, FLAGS } from '@/lib/feature-flags';
 import { useUIStore } from '@/store/ui-store';
 import { useTenantCopy } from '@/hooks/use-tenant-copy';
 import { getAiTemplatePrompts } from '@cms/api-types';
-import { appAlert } from '@/components/ui/app-dialog';
+import { appAlert, appConfirm } from '@/components/ui/app-dialog';
 import { DateField } from '@/components/ui/date-field';
 import { getAiStatusSource, aiStatusPlanRequired, aiStatusAddonCents } from '@/components/ai/AiGenerateButton';
 import { AiPlanUpsellDialog, aiEntryAction } from '@/components/ai/AiPlanUpsellDialog';
@@ -1843,7 +1844,27 @@ export default function TemplatesPage() {
   // same handler (see usePutOnScreen above) from the in-editor toolbar too.
   // The AI generation flow itself no longer publishes-to-screen directly
   // (operators always tweak first, 2026-06-30).
-  const putOnScreen = putOnScreenShared;
+  //
+  // 2026-12-14 — the publish names the revision this row shows (its
+  // `updatedAt`). When the design was saved since (another tab, another
+  // operator), the API creates nothing; the row is refreshed and the operator
+  // is offered the CURRENT version to look at — publishing happens from that
+  // preview, with its revision. Neither answer here publishes.
+  const tPutOnScreen = useTranslations('putOnScreen');
+  const putOnScreen = useCallback(async (t: Template) => {
+    const outcome = await putOnScreenShared(t);
+    if (outcome.kind !== 'changed') return;
+    const refreshed = await refetchTemplates();
+    const fresh = ((refreshed.data as Template[] | undefined) ?? []).find((row) => row.id === t.id) ?? null;
+    const look = await appConfirm({
+      title: tPutOnScreen('changedTitle'),
+      message: tPutOnScreen('galleryChangedBody'),
+      tone: 'warn',
+      confirmLabel: tPutOnScreen('showCurrent'),
+      cancelLabel: tPutOnScreen('notNow'),
+    });
+    if (look && fresh) setPreviewTemplate(fresh);
+  }, [putOnScreenShared, refetchTemplates, tPutOnScreen]);
 
   // Phase 2 — persist ONE candidate as a real template WITHOUT discarding the
   // set (2026-06-30). The operator can save any/all of the 3; each saved board
@@ -2456,8 +2477,12 @@ export default function TemplatesPage() {
     if (tplBulkBusy) return;
     setTplBulkBusy(true);
     try {
-      for (const t of selectedTpls) await duplicateTemplate.mutateAsync({ id: t.id });
-      setTplSelected(new Set());
+      // 2026-12-12 — each template leaves the selection as its copy lands, so
+      // running this again after a failure part-way copies only the rest.
+      for (const t of selectedTpls) {
+        await duplicateTemplate.mutateAsync({ id: t.id });
+        setTplSelected((prev) => { const next = new Set(prev); next.delete(t.id); return next; });
+      }
     } finally { setTplBulkBusy(false); }
   }
   async function bulkExportTpls() {
@@ -4943,8 +4968,8 @@ function AdaptForLedModal({
   const resolveCanvas = (): { screenWidth: number; screenHeight: number; orientation: 'LANDSCAPE' | 'PORTRAIT' } => {
     if (mode === 'PORTRAIT') return { screenWidth: 1080, screenHeight: 1920, orientation: 'PORTRAIT' };
     if (mode === 'LANDSCAPE') return { screenWidth: 1920, screenHeight: 1080, orientation: 'LANDSCAPE' };
-    const w = Math.max(100, Math.min(15360, Math.round(numW)));
-    const h = Math.max(100, Math.min(15360, Math.round(numH)));
+    const w = clampCanvasSize(numW);
+    const h = clampCanvasSize(numH);
     return {
       screenWidth: w,
       screenHeight: h,
@@ -5016,8 +5041,8 @@ function AdaptForLedModal({
               <div className="flex items-center gap-3">
                 <input
                   type="number"
-                  min={100}
-                  max={15360}
+                  min={CANVAS_SIZE_MIN}
+                  max={CANVAS_SIZE_MAX}
                   value={customW}
                   onChange={(e) => setCustomW(e.target.value)}
                   className="flex-1 px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-300"
@@ -5026,8 +5051,8 @@ function AdaptForLedModal({
                 <span className="text-slate-400 text-xs font-bold">×</span>
                 <input
                   type="number"
-                  min={100}
-                  max={15360}
+                  min={CANVAS_SIZE_MIN}
+                  max={CANVAS_SIZE_MAX}
                   value={customH}
                   onChange={(e) => setCustomH(e.target.value)}
                   className="flex-1 px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-300"

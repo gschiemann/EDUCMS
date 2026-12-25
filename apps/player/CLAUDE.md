@@ -99,6 +99,14 @@ Code: `app/.../health/` (`MemoryPressurePolicy`, `MainThreadStallPolicy`, `ExitE
     silently burn ceremony steps, and touch-only affordances (corner-hold) never count as
     the re-entry path.
 
+## Web pages and the remote — the URL overlay shim (2026-12-15, unmerged, nothing hardware-qualified)
+
+`SpatialNavigation.kt` injects one ES5 shim into the website overlay after each page load (`SHIM_JS`, one raw string; the e2e spec runs it verbatim). Rules:
+- **The remote's OK is one behaviour in both shims** — the OK core `vosOk`, byte-identical in `SHIM_JS` and in `apps/api/src/proxy/spatial-nav-shim.ts` (`REMOTE_OK_CORE_JS`, drift test in `spatial-nav-shim.spec.ts` and `SpatialNavigationScriptTest`). A real OK keydown on a page control is **never cancelled** (a cancelled keydown means no keypress, and some controls listen to keypress only); when no trusted keypress follows, one synthetic keypress (Enter, 13) goes to the focused element; `el.click()` only when nothing shows the page handled the key. Native controls take the browser's own activation; checkbox / radio toggle once; select and text fields are the browser's. Only trusted key events count. The OK key set is `isRemoteOkKey` (`apps/web/src/app/player/remoteConfirm.ts`).
+- **D-pad with no focusable target in that direction scrolls** the focused element's scroller, else the largest scroller, same-origin iframes included.
+- **Fit to width**: a page wider than the screen is zoomed down per same-origin document (never up, never below 0.5, a scroller narrower than half the screen or needing more than 2x is left alone), measured at load and once 1.2 s later. Kill switch `PLAYER_WEBPAGE_FIT` → `display.webpageFit: false` (`DisplayConfig.webpageFitDisabled`); off = the fit code never runs.
+- Tests: `apps/web/tests/e2e/remote-ok-page-controls.spec.ts` (chromium + webkit), `SpatialNavigationScriptTest`, `DisplayConfigWebpageFitTest`. Design, the Chromium source findings and the bench checklist: `docs/handoffs/2026-12-15-remote-ok-presses-page-buttons.md`.
+
 ## Native video, display and vendor-backlight behaviour
 
 These descriptions used to sit inside rows of the environment table. The variables, tokens, defaults and kill switches stay in `docs/ENVIRONMENT.md`; the behaviour is here, once.

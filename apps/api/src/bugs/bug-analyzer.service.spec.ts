@@ -169,4 +169,35 @@ describe('BugAnalyzerService', () => {
       expect(emailMock.sendBugFixShipped).not.toHaveBeenCalled();
     });
   });
+
+  // The reporter's email address and user id stay in our own Bug row; the request to the
+  // AI vendor carries only what helps the analysis (role, organisation, vertical).
+  describe('what the AI vendor is sent about the reporter', () => {
+    it('omits the reporter email and user id but keeps the role', async () => {
+      const capturedContext = {
+        url: 'https://app.example/dashboard',
+        reporter: {
+          userId: 'user-7f3c9a',
+          email: 'teacher@district.example',
+          role: 'SCHOOL_ADMIN',
+          tenantId: 'tenant-1',
+          tenantSlug: 'lincoln-high',
+        },
+      };
+      const { service, state } = await buildService({
+        bugs: [{ id: 'bug-1', tenantId: 'tenant-1', userId: 'user-7f3c9a', status: 'NEW', description: 'x', capturedContext, serverContext: null }],
+      });
+      global.fetch = jest.fn().mockResolvedValue(fakeAnthropicResponse()) as any;
+
+      await service.analyze('bug-1');
+
+      const sent = (global.fetch as jest.Mock).mock.calls[0][1].body as string;
+      expect(sent).not.toContain('teacher@district.example');
+      expect(sent).not.toContain('user-7f3c9a');
+      expect(sent).toContain('SCHOOL_ADMIN');
+      // Our own row keeps the reporter link.
+      expect(state.bugs[0].userId).toBe('user-7f3c9a');
+      expect(state.bugs[0].capturedContext.reporter.email).toBe('teacher@district.example');
+    });
+  });
 });

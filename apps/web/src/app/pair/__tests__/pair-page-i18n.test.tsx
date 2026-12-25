@@ -16,7 +16,12 @@ jest.mock('@/components/billing/SeatLimitNotice', () => ({
 }));
 
 import PairPage from '../page';
+import { useUIStore } from '@/store/ui-store';
 
+// Signed in, so the page renders its form instead of going to sign-in.
+beforeEach(() => {
+  useUIStore.setState({ token: 't', user: { id: 'u1', tenantSlug: 'lincoln', tenantId: 't1' } as never, authRestoring: false });
+});
 afterEach(() => __setTestLocale('en'));
 
 it('renders in English by default', () => {

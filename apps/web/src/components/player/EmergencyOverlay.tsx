@@ -17,6 +17,7 @@
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { foldedCanvasHeight } from '@/app/player/ledFold';
 import { createPortal } from 'react-dom';
 import { ShieldAlert, Volume2 } from 'lucide-react';
 import { useEmergencyFaceStage } from './useEmergencyFaceStage';
@@ -158,7 +159,10 @@ function useLedCanvas(activeKey: string | null): { w: number | null; h: number |
         const lw = parseInt(localStorage.getItem('edu_canvasW') || '', 10);
         const lh = parseInt(localStorage.getItem('edu_canvasH') || '', 10);
         const w = uw > 0 ? uw : (lw > 0 ? lw : null);
-        const h = uh > 0 ? uh : (lh > 0 ? lh : null);
+        const physicalH = uh > 0 ? uh : (lh > 0 ? lh : null);
+        // 2026-12-11 — a folded LED (ledFold.ts): the takeover fits ONE face,
+        // the top one; the bottom face mirrors it. Only the size changes.
+        const h = physicalH !== null ? foldedCanvasHeight(physicalH, localStorage) : null;
         setDims((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
       } catch {
         /* ignore — fall back to viewport */

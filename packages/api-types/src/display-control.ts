@@ -1846,6 +1846,15 @@ export interface DisplayManifestBlock {
    * An older APK drops the key.
    */
   alertWatchWatchdog?: 'on' | 'observe';
+  /**
+   * The lead's KILL SWITCH for the native web overlay's fit-to-width
+   * (`PLAYER_WEBPAGE_FIT` on the API: `off` / `-all` for the fleet,
+   * `-<screen uuid>` per screen). PRESENT, and exactly `false`, only for a
+   * screen it names; omitted for everyone else so nobody else's ETag moves.
+   * The APK reads exactly `false` as "never run the fit"; an older APK drops
+   * the key. There is no `true` that forces it.
+   */
+  webpageFit?: false;
   /** Server-tunable safety policy, so the floor can move without an APK. */
   brightness: {
     minSafePercent: number;

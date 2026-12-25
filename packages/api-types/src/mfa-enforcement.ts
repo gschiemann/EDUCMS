@@ -1,25 +1,29 @@
 /**
  * MFA enforcement — does THIS tenant enforce the derived two-factor policy?
  *
- * THE DECISION THIS ENCODES (Greg, 2026-09-11): *"i want people to have the
- * options but for my riot accounts, leave it turned on, we will keep that
- * security so just new customers."* So:
+ * THE DECISION THIS ENCODES. Two owner decisions, in order:
  *
- *   - NEW tenants default to OPTIONAL — a brand-new customer is not met at
- *     their first sign-in with "enrol an authenticator or you're not getting
- *     in". They can turn it on whenever they like.
- *   - EVERY TENANT THAT EXISTED WHEN THIS SHIPPED STAYS ENFORCED. That is not
- *     done here, in the resolver — it is done ONCE, in the migration, which
- *     writes `true` to every existing row. A tenant that has MFA today must
- *     never lose it because a default moved, and a default is exactly the kind
- *     of thing a later edit moves.
+ *   - 2026-09-11: *"i want people to have the options but for my riot
+ *     accounts, leave it turned on"* — enforcement became a per-organization
+ *     setting, and every tenant that existed that day was written `true` by
+ *     the migration.
+ *   - 2026-12-20: after a signage vendor's screens were taken over through
+ *     its own backend, the owner asked for the secure setting to be the one
+ *     nobody has to choose. An organization that never stated a preference
+ *     now ENFORCES. The option is still the customer's: an admin can switch
+ *     it off in Settings, which writes an explicit `false` and an audit row.
+ *
+ *   So: `true` and "never stated" enforce; only an explicit `false` is
+ *   optional. A passkey or an authenticator app both satisfy it, and a
+ *   covered user without one is taken through enrollment at sign-in, never
+ *   locked out.
  *
  * The column is a NULLABLE TRI-STATE, the same shape as
  * `Tenant.emergencyEnabled`:
  *
  *   true   → this organization enforces the derived MFA policy
  *   false  → optional: only a per-user `mfaRequired` override still blocks
- *   null   → never stated; use {@link DEFAULT_MFA_ENFORCED}
+ *   null   → never stated; use {@link DEFAULT_MFA_ENFORCED} (enforced)
  *
  * WHAT "ENFORCED" COVERS, PRECISELY. This flag gates the DERIVED half of
  * `evaluateMfaPolicy` — the privileged-role and panic-capable requirements
@@ -52,15 +56,15 @@
  */
 
 /**
- * What a tenant that has never stated a preference gets: OPTIONAL.
+ * What a tenant that has never stated a preference gets: ENFORCED.
  *
- * ⚠️ Read the header before changing this. It is the NEW-CUSTOMER default
- * only. Existing tenants do not ride it — the migration wrote `true` on all
- * of them — so lowering it cannot silently disarm an organization that is
- * enforcing today, and raising it would force enrollment on every tenant
- * created since.
+ * ⚠️ Read the header before changing this. Lowering it makes the admin
+ * password of every organization that never chose a single factor for its
+ * screens. Raising it (2026-12-20) moved the two tenants created after the
+ * 2026-09-11 backfill, and every future signup, to enrollment at their
+ * admins' next sign-in; nothing with an explicit `false` moved.
  */
-export const DEFAULT_MFA_ENFORCED = false;
+export const DEFAULT_MFA_ENFORCED = true;
 
 /**
  * Resolve the EFFECTIVE enforcement from the stored tri-state column.

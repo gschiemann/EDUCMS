@@ -197,6 +197,9 @@ describe('a window whose copy FAILED', () => {
     expect(createSpy).toHaveBeenCalledWith({
       playlistId: 'p1', screenId: 's1', startTime: '2026-09-16T00:00:00.000Z',
       daysOfWeek: 'Mon,Tue', timeStart: '06:00', timeEnd: '10:00', priority: 2, mode: 'replace', mutedOverride: true,
+      // A retry is a fresh replacing publish: it carries what the operator was
+      // shown (nothing plays elsewhere on s1 in this fixture).
+      confirmedDisplacedScheduleIds: [],
     });
     expect(appConfirmMock).not.toHaveBeenCalled();
     expect(toggleSpy).not.toHaveBeenCalled();

@@ -16,7 +16,7 @@ import { WebsocketSignerService } from '../security/websocket-signer.service';
 import { VideoTranscodeService } from '../storage/video-transcode/video-transcode.service';
 import { SupabaseStorageService } from '../storage/supabase-storage.service';
 import { MediaOptimizationService } from '../storage/media-optimization.service';
-import { displaceCompetingActiveSchedules } from './schedule-displacement';
+import { displaceCompetingActiveSchedules, lockScheduleTargets } from './schedule-displacement';
 import { PlaybackGateService, type PlaybackGateWarning } from './playback-gate.service';
 import { ScreenEventsService } from '../screens/events/screen-events.service';
 
@@ -26,6 +26,15 @@ import { ScreenEventsService } from '../screens/events/screen-events.service';
  */
 export interface PrepareOptions {
   warnings?: PlaybackGateWarning[];
+}
+
+/**
+ * The FILES of a playlist's items. A template slide (templates mixed into
+ * playlists, 2026-12-11) has no asset and needs no screen-sized copy, so it is
+ * skipped here — it never holds a publish back.
+ */
+function fileAssetsOf<T>(items: ReadonlyArray<{ asset: T | null }>): T[] {
+  return items.flatMap((i) => (i.asset ? [i.asset] : []));
 }
 
 const RESOLUTION = /^\s*(\d+)\s*[x×X*]\s*(\d+)\s*$/;
@@ -408,7 +417,7 @@ export class MediaPublicationService implements OnModuleInit, OnModuleDestroy {
     const needsImage = (asset: Asset) => screens.some((screen) => needs1080ImageCopy(asset, screen.resolution));
     const needsVideo = (asset: Asset) => screens.some((screen) => needs1080VideoCopy(asset, screen.resolution));
     // Each asset once, however many times the playlist repeats it.
-    const assets = new Map(playlist.items.map((i) => [i.asset.id, i.asset] as const));
+    const assets = new Map(fileAssetsOf(playlist.items).map((a) => [a.id, a] as const));
     const waiting: Asset[] = [];
     // EVERY picture is examined (2026-10-05): the first failure used to end the
     // publish, unnamed, and the files after it were never looked at.
@@ -529,7 +538,7 @@ export class MediaPublicationService implements OnModuleInit, OnModuleDestroy {
       for (const rule of pending) {
         const targetResolutions = rule.screen
           ? [rule.screen.resolution] : rule.screenGroup?.screens.map((s) => s.resolution) ?? [];
-        const waiting = [...new Map(rule.playlist.items.map((i) => [i.asset.id, i.asset] as const)).values()]
+        const waiting = [...new Map(fileAssetsOf(rule.playlist.items).map((a) => [a.id, a] as const)).values()]
           .filter((asset) => targetResolutions.some((r) => needs1080VideoCopy(asset, r)));
         if (waiting.length) {
           const jobs = await this.prisma.client.videoTranscodeJob.findMany({
@@ -551,6 +560,9 @@ export class MediaPublicationService implements OnModuleInit, OnModuleDestroy {
           continue;
         }
         const activated = await this.prisma.client.$transaction(async (tx) => {
+          // Same per-screen lock as POST /schedules (2026-12-14): a publish
+          // racing this activation must not leave two active replacing rules.
+          await lockScheduleTargets(tx, { tenantId: rule.tenantId, screenId: rule.screenId, screenGroupId: rule.screenGroupId });
           const claim = await tx.schedule.updateMany({
             where: { id: rule.id, tenantId: rule.tenantId, pendingMedia: true, isActive: false },
             data: { pendingMedia: false, pendingMediaError: null },
@@ -605,7 +617,7 @@ export class MediaPublicationService implements OnModuleInit, OnModuleDestroy {
       for (const rule of active) {
         const targets = rule.screen ? [rule.screen] : rule.screenGroup?.screens ?? [];
         const targetResolutions = targets.map((s) => s.resolution);
-        for (const asset of rule.playlist.items.map((i) => i.asset)) {
+        for (const asset of fileAssetsOf(rule.playlist.items)) {
           if (targetResolutions.some((r) => needs1080VideoCopy(asset, r))) {
             const existing = await this.prisma.client.videoTranscodeJob.findFirst({
               where: { tenantId: rule.tenantId, assetId: asset.id },

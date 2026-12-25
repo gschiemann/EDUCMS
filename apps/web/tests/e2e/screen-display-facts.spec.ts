@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { openDeviceDetails } from './helpers/screen-drawer';
 import { emptyScreenDiagnostics, screenDiagnosticsScreenId } from '../fixtures/api-contract';
 
 /**
@@ -141,14 +142,14 @@ async function openDrawerFor(page: Page, screenId: string, firstName: string) {
               : bodies[path] ?? [];
     return route.fulfill({ contentType: 'application/json', headers, body: JSON.stringify(body) });
   });
-  // `?screen=` is the page's own deep link: it opens that screen's drawer — on the Settings tab, so ask for the Overview.
+  // `?screen=` is the page's own deep link: it opens that screen's drawer.
   await page.goto(`/e2e-facts/screens?screen=${screenId}`);
   const drawer = page.getByRole('dialog').first();
   await expect(drawer.getByText(firstName).first()).toBeVisible();
-  await drawer.getByRole('tab', { name: 'Overview', exact: true }).click();
-  await expect(drawer.getByRole('tabpanel')).toHaveAttribute('id', 'screen-panel-overview');
-  // Support material, one tap away (2026-10-22): Technical details.
-  await drawer.getByTestId('screen-technical-details').getByText('Technical details').click();
+  // Support material (PR #444, 2026-12-11): Settings → Support tools →
+  // Device details and measurements — the old Overview → Technical details.
+  await openDeviceDetails(drawer);
+  await expect(drawer.getByRole('tabpanel')).toHaveAttribute('id', 'screen-panel-actions');
   return drawer;
 }
 
@@ -255,8 +256,9 @@ test.describe('Panel and playback pacing', () => {
   test('a screen with no native report gets no box at all', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const drawer = await openDrawerFor(page, WITHOUT_REPORT.id, 'Hallway test B');
-    // The rest of the Overview is there…
-    await expect(drawer.getByTestId('screen-content-card')).toBeVisible();
+    // The rest of the device details is there (PR #444 moved them to Settings →
+    // Support tools; the device card is what this screen did report)…
+    await expect(drawer.getByTestId('screen-device-card')).toBeVisible();
     // …and this section is not, neither as a box nor as a heading.
     await expect(drawer.getByTestId('display-facts-section')).toHaveCount(0);
     await expect(drawer.getByText('Panel and playback pacing')).toHaveCount(0);

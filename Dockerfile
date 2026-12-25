@@ -80,6 +80,10 @@
 #
 # To roll it forward:
 #   docker buildx imagetools inspect node:22-alpine   # take "Digest:"
+# Since 2026-12-15 the tag names its Alpine release too (`-alpine3.24`), so a
+# Node security roll changes the Node binary and nothing else: inspect
+# node:22.X.Y-alpine3.24, not node:22-alpine, whose tag had moved on to Alpine
+# 3.25 by then. Moving Alpine is its own change, built and booted on its own.
 # Dependabot also opens a PR for this — see the `docker` block in
 # .github/dependabot.yml.
 #
@@ -89,7 +93,7 @@
 # pin, the pre-pull warms a different digest and this build pulls its own —
 # one extra pull, no failure, and it self-heals the next time the pin is
 # rolled.
-ARG NODE_IMAGE=node:22.23.5-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
+ARG NODE_IMAGE=node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75
 
 # ═══════════════════════════════════════════════════════════════════════
 # Stage 1 — builder. Full dev toolchain; compiles TypeScript to dist/.
@@ -109,6 +113,8 @@ RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 
 # Copy configuration and package manifests
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
+# pnpm.patchedDependencies: the install fails without these files.
+COPY patches/ ./patches/
 COPY apps/api/package.json ./apps/api/package.json
 COPY apps/api/tsconfig.json ./apps/api/tsconfig.json
 COPY apps/api/tsconfig.build.json ./apps/api/tsconfig.build.json
@@ -180,6 +186,8 @@ RUN apk add --no-cache python3 make g++ openssl libc6-compat
 RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
+# pnpm.patchedDependencies: the install fails without these files.
+COPY patches/ ./patches/
 COPY apps/api/package.json ./apps/api/package.json
 COPY packages/database/package.json ./packages/database/package.json
 COPY packages/api-types/package.json ./packages/api-types/package.json

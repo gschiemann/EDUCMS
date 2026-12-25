@@ -66,6 +66,24 @@ import LoginPage from '../page';
 import { useUIStore } from '@/store/ui-store';
 import { API_URL } from '@/lib/api-url';
 
+// The email field's passkey autofill and the "Sign in with a passkey" button
+// (PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS, lib/passkey-sign-in-mode.ts) are OFF as
+// shipped (the owner's choice, 2026-12-15: email, then passkey). This file keeps
+// them off by default and the describes that cover them switch them on for
+// their own tests; passkey-account-step.test.tsx pins the shipped value. The
+// passkey step's prompt opening by itself is off here (not mocked = undefined).
+let mockPasswordlessPasskey = false;
+jest.mock('@/lib/passkey-sign-in-mode', () => ({
+  get PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS() { return mockPasswordlessPasskey; },
+  // As shipped. The passkey step it adds is covered by passkey-first-step.test.tsx.
+  PASSKEY_FIRST_ON_KNOWN_DEVICE: true,
+}));
+const withPasswordlessPasskey = () => {
+  beforeEach(() => { mockPasswordlessPasskey = true; });
+  afterEach(() => { mockPasswordlessPasskey = false; });
+};
+
+
 type Reply = { ok?: boolean; status?: number; body?: unknown; reject?: boolean; hang?: boolean };
 type Call = { url: string; body: Record<string, unknown> };
 
@@ -120,6 +138,22 @@ async function continueWith(email: string) {
   });
 }
 
+// A finished sign-in records its "Keep me signed in" choice in the background
+// (`completeLogin` → `rememberKeepSignedInChoice`, a WebCrypto digest, not
+// awaited — the page is leaving). Under a loaded run that write could land in
+// the NEXT test, after it seeded KEEP_KEY, and remove the handle it seeded:
+// "…and keeps the account signed in when it last chose that" then saw
+// rememberMe: false (seen 2026-12-11, about one run in two under memory
+// pressure). Drain it before the next test starts.
+afterEach(async () => {
+  await act(async () => {
+    for (let i = 0; i < 3; i += 1) {
+      await webcrypto.subtle.digest('SHA-256', new Uint8Array(1));
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  });
+});
+
 beforeEach(() => {
   search = '';
   push.mockReset();
@@ -148,8 +182,9 @@ describe('STEP 1 — one field', () => {
 
     const email = screen.getByLabelText('Email');
     expect(email).toHaveAttribute('type', 'email');
-    // What makes the browser offer a passkey from this field's own autofill.
-    expect(email).toHaveAttribute('autocomplete', 'username webauthn');
+    // A plain username field: the browser is not asked to list passkeys here,
+    // because a passkey comes after the password (lib/passkey-sign-in-mode.ts).
+    expect(email).toHaveAttribute('autocomplete', 'username');
     expect(document.activeElement).toBe(email);
     expect(screen.getByRole('button', { name: /^Continue$/ })).toHaveAttribute('type', 'submit');
     expect(screen.getByRole('link', { name: 'Request info' })).toBeInTheDocument();
@@ -336,6 +371,42 @@ describe('STEP 2 — password', () => {
       expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
     } finally {
       pushState.mockRestore();
+    }
+  });
+
+  // "Change" drops step 2's entry with history.back(), whose popstate arrives
+  // LATER. A Continue that reached step 2 first had its new entry undone by
+  // that traversal, and the next Back left the page (the e2e "Change and Back"
+  // test lost this race in both engines).
+  it("Change, then a Continue faster than Change's own Back: step 2 keeps its entry and Back still returns to step 1", async () => {
+    mockFetchByPath({ '/auth/sign-in-options': NO_SSO });
+    const pushState = jest.spyOn(window.history, 'pushState');
+    const back = jest.spyOn(window.history, 'back').mockImplementation(() => undefined);
+    try {
+      await renderPage();
+      await continueWith('pat@elsewhere.example');
+      await screen.findByLabelText('Password');
+      expect(pushState).toHaveBeenCalledTimes(1);
+
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Change email address' })); });
+      expect(back).toHaveBeenCalledTimes(1);
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Continue$/ })); });
+      await screen.findByLabelText('Password');
+      // Change's traversal has not landed: no entry yet, so it cannot be undone.
+      expect(pushState).toHaveBeenCalledTimes(1);
+
+      // It lands now — not the person's Back: step 2 stays and takes its entry.
+      act(() => { window.dispatchEvent(new PopStateEvent('popstate', { state: null })); });
+      expect(screen.getByLabelText('Password')).toBeInTheDocument();
+      expect(pushState).toHaveBeenCalledTimes(2);
+
+      // The person's Back returns to step 1 with the address kept.
+      act(() => { window.dispatchEvent(new PopStateEvent('popstate', { state: null })); });
+      expect(screen.getByLabelText('Email')).toHaveValue('pat@elsewhere.example');
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    } finally {
+      pushState.mockRestore();
+      back.mockRestore();
     }
   });
 });
@@ -675,6 +746,7 @@ describe('EULA — as binding as before for a new browser, not repeated for a re
 
 // ───────────────────────────────────────────────────────────────────────
 describe('passkeys — from the email field, never in the way', () => {
+  withPasswordlessPasskey();
   const GET_OPTIONS = { challenge: 'Y2hhbGw', rpId: 'venue-os.app' };
   // A discoverable credential's assertion names its account by user handle.
   const ASSERTION = { id: 'cred-1', rawId: 'cred-1', type: 'public-key', response: { userHandle: userHandle('u1') } };
@@ -994,6 +1066,20 @@ describe('remember me survives leaving the browser', () => {
     await renderPage();
     await waitFor(() => { expect(replace).toHaveBeenCalledWith('/lincoln/dashboard'); });
   });
+
+  it('…and returns to the phone pairing page with its code (2026-12-09)', async () => {
+    search = 'redirect=%2Fpair%3Fcode%3DABC123';
+    useUIStore.setState({ token: 'restored-token', user: { id: 'u1', tenantSlug: 'lincoln', tenantId: 't1' } as never });
+    await renderPage();
+    await waitFor(() => { expect(replace).toHaveBeenCalledWith('/pair?code=ABC123'); });
+  });
+
+  it('…but not to a /pair link with anything extra on it', async () => {
+    search = 'redirect=%2Fpair%3Fcode%3DABC123%26next%3D%2F%2Fevil.com';
+    useUIStore.setState({ token: 'restored-token', user: { id: 'u1', tenantSlug: 'lincoln', tenantId: 't1' } as never });
+    await renderPage();
+    await waitFor(() => { expect(replace).toHaveBeenCalledWith('/lincoln/dashboard'); });
+  });
 });
 
 // ─── Sent here by the emergency button (2026-11-14) ────────────────────────
@@ -1023,7 +1109,27 @@ describe('reason=panic — the sign-in says it is for the emergency button', () 
 });
 
 // ─── "Sign in with a passkey" is a button you can see (2026-11-11) ─────────
+describe('PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS = false (its kill switch): no autofill, no passkey button', () => {
+  it('a returning, passkey-capable browser: no passkey autofill, no passkey button on step 1 or on the password step', async () => {
+    browserSupportsWebAuthnAutofill.mockResolvedValue(true);
+    const calls = mockFetchByPath({ '/auth/sign-in-options': NO_SSO });
+    await renderPage();
+
+    expect(screen.getByLabelText('Email')).toHaveAttribute('autocomplete', 'username');
+    expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).not.toBeInTheDocument();
+
+    await continueWith('ada@lincoln.edu');
+    expect(await screen.findByLabelText('Password')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).not.toBeInTheDocument();
+
+    // No passwordless ceremony was started or prepared.
+    expect(startAuthentication).not.toHaveBeenCalled();
+    expect(calls.some((c) => c.url.endsWith('/auth/passkeys/login/options'))).toBe(false);
+  });
+});
+
 describe('the passkey button — no password needed', () => {
+  withPasswordlessPasskey();
   const GET_OPTIONS = { challenge: 'Y2hhbGw', rpId: 'venue-os.app' };
   const ASSERTION = { id: 'cred-1', rawId: 'cred-1', type: 'public-key', response: { userHandle: userHandle('u1') } };
   const optionCalls = (calls: Call[]) => calls.filter((c) => c.url.endsWith('/auth/passkeys/login/options'));

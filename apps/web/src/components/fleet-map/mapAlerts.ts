@@ -23,6 +23,7 @@ import {
   type MapScreenGrade,
 } from '@/components/dashboard/district/fleetCommand';
 import type { OpsScreen } from '@/components/screens/v3/screenOps';
+import type { BundleHistory } from '@/components/screens/bundleSkew';
 
 export interface MapAlertScreen {
   id: string;
@@ -67,7 +68,7 @@ export interface PlaceCounts {
   offline: number;
   noPicture: number;
   unconfirmed: number;
-  /** Of the playing screens, those on the previous web player (self-healing). */
+  /** Of the playing screens, those that MISSED the last web player update (2026-12-11). */
   appUpdating: number;
 }
 
@@ -77,6 +78,8 @@ export function toMapAlertScreen(
   deployedSha: string | null,
   deployedBundleId: string | null | undefined,
   now: number,
+  /** When each recent build was replaced — only a MISSED update marks a tile. */
+  history?: BundleHistory | null,
 ): MapAlertScreen {
   return {
     id: s.id,
@@ -84,7 +87,7 @@ export function toMapAlertScreen(
     status: s.status,
     lastPingAt: s.lastPingAt ?? null,
     lastRenderedAt: s.lastRenderedAt ?? null,
-    grade: gradeMapScreen(s, deployedSha, deployedBundleId, now),
+    grade: gradeMapScreen(s, deployedSha, deployedBundleId, now, history),
   };
 }
 

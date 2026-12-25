@@ -85,7 +85,7 @@ function SelectAllLink({ offer }: { offer?: SelectAllOffer | null }) {
       disabled={offer.busy || offer.disabled}
       aria-busy={offer.busy}
       data-testid={offer.testId}
-      className="min-h-11 sm:min-h-0 px-1 text-xs font-semibold text-indigo-700 hover:text-indigo-900 hover:underline underline-offset-2 disabled:opacity-50 whitespace-nowrap"
+      className="min-h-11 sm:min-h-0 px-1 text-xs font-semibold text-tenant-accent-text hover:underline underline-offset-2 disabled:opacity-50 whitespace-nowrap"
     >
       {offer.label}
     </button>

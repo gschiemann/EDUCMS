@@ -8,6 +8,7 @@ import { Check, Copy, ImagePlus, Palette, Sparkles, Undo2 } from 'lucide-react';
 import { apiFetch } from '@/lib/api-client';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { useBuilderStore } from './useBuilderStore';
+import { beginDesignWork, designStillOpen } from './upload-intent';
 import { useTemplate, useAdoptTemplateBrandKit, useClearTemplateBrandKit, useRecordTemplateBrandStamp, useTenantBranding } from '@/hooks/use-api';
 import { cn } from '@/lib/utils';
 import { logoBackdrop, readLogoBackground } from '@/components/branding/logo-backdrop';
@@ -244,10 +245,14 @@ export function BrandKitPanel() {
     const url = kit?.logoUrl;
     if (!url || placingLogo) return;
     setPlacingLogo(true);
+    // The logo's size is read first: it is added only to the design it was
+    // asked for — not another one, a reload, or one the builder left
+    // (upload-intent.ts).
+    const design = beginDesignWork();
     try {
       const dims = await readMediaDimensions(url, 'image');
       const st = store();
-      if (st.templateId !== templateId) return;
+      if (!designStillOpen(design)) return;
       const c = { width: st.meta.screenWidth || 1920, height: st.meta.screenHeight || 1080 };
       const geo = placeBox(placement, logoSize(dims, c), c);
       // addZone pushes the ONE undo snapshot; the placement patch rides along.
@@ -391,6 +396,9 @@ export function BrandKitPanel() {
     const finalUrl = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
     setScrapeError(null);
     setScrapePhase('scanning');
+    // The kit is adopted for THIS template on the server whatever happens;
+    // the canvas is restyled only if this design is still the one open.
+    const design = beginDesignWork();
     try {
       const preview = await apiFetch<Record<string, unknown> & { palette?: unknown; colors?: unknown[]; logos?: unknown[] }>('/branding/scrape', {
         method: 'POST',
@@ -405,7 +413,7 @@ export function BrandKitPanel() {
       // The detected tagline rides along to the canvas even when the saved kit
       // does not carry it.
       const adopted: BrandKit = { ...saved, tagline: saved.tagline ?? (typeof preview.tagline === 'string' ? preview.tagline : null) };
-      if (hasBrand(adopted)) handleBrandTemplate(adopted);
+      if (hasBrand(adopted) && designStillOpen(design)) handleBrandTemplate(adopted);
       setScrapeUrl('');
     } catch (err) {
       setScrapeError(err instanceof Error && err.message ? err.message : t('detectFailed'));

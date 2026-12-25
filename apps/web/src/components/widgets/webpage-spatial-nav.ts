@@ -43,6 +43,8 @@
  *    `attachSpatialNavBridge` to real display surfaces.
  */
 
+import { isRemoteOkKey } from '@/app/player/remoteConfirm';
+
 /** Protocol namespace. Byte-identical to the API's `VOSNAV_NS`. */
 export const VOSNAV_NS = 'vosnav/1';
 
@@ -87,6 +89,17 @@ export function commandForKey(key: string): VosNavCommand | null {
     default:
       return null;
   }
+}
+
+/**
+ * The command for a key EVENT: the arrows as {@link commandForKey}, and the
+ * remote's OK as the player's own {@link isRemoteOkKey} reads it (Enter,
+ * NumpadEnter, Select, Accept, Space, and the key-less codes 13 / 23 / 66) —
+ * the same set the in-frame OK core accepts.
+ */
+export function commandForKeyEvent(e: { key?: string; keyCode?: number }): VosNavCommand | null {
+  if (isRemoteOkKey(e)) return 'activate';
+  return commandForKey(e.key ?? '');
 }
 
 /**
@@ -175,7 +188,7 @@ export function attachSpatialNavBridge(iframe: HTMLIFrameElement | null): boolea
     if (tag === 'input' || tag === 'textarea' || (ae as HTMLElement | null)?.isContentEditable) {
       return;
     }
-    const cmd = commandForKey(e.key);
+    const cmd = commandForKeyEvent(e);
     if (!cmd) return;
     if (postSpatialNavCommand(iframe, cmd)) {
       // Nothing else on the display surfaces binds arrows/Enter (verified by

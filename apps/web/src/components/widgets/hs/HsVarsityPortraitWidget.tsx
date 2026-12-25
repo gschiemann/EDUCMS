@@ -31,6 +31,7 @@ import { useHsLiveWeather, describeWmo } from './useHsLiveWeather';
 import { useAutoFitText } from './useAutoFitText';
 import { useTextStyleOverrides } from './useTextStyleOverrides';
 import { sceneCss } from '../scene-css';
+import { DEFAULTS } from './HsVarsityPortraitWidget.defaults';
 
 export interface HsVarsityConfig {
   schoolInitials?: string;
@@ -116,63 +117,7 @@ export interface HsVarsityConfig {
 
 type Cfg = HsVarsityConfig;
 
-export const DEFAULTS: Omit<Required<Cfg>, '__styles'> = {
-  schoolInitials: 'WHS',
-  schoolEst: 'EST. 1956',
-  schoolName: 'WILDCATS',
-  department: 'WESTRIDGE ATHLETICS',
-  greetingEyebrow: 'GOOD MORNING, WILDCATS',
-  greetingHeadline: 'GAME DAY.',
-  greetingSubtitle: 'Pack the gym tonight. Wear red. Be loud.',
-  scoreboardTag: 'GAME OF THE WEEK',
-  scoreboardSport: 'BASKETBALL · VARSITY',
-  homeTeam: 'WILDCATS',
-  homeAbbr: 'WHS',
-  awayTeam: 'TIGERS',
-  awayAbbr: 'CEN',
-  scoreboardTime: 'TONIGHT · 7:00 PM',
-  scoreboardWhere: 'HOME · GYM A',
-  clockTime: '7:53',
-  clockCaption: 'Tuesday · 1st period @ 8:05',
-  weatherTemp: '46°',
-  weatherCondition: 'Clear skies · hi 62°',
-  weatherLocation: '',
-  weatherUnits: 'imperial',
-  clockTimezone: '',
-  recordValue: '14–2',
-  recordCaption: 'League leaders · 8-game streak',
-  attendanceValue: '1,217',
-  attendanceCaption: 'Enrolled · 98.2% present',
-  teacherLabel: 'ATHLETE OF THE WEEK',
-  teacherName: 'JORDAN RIVERA',
-  teacherGrade: 'SR · GUARD · VARSITY BASKETBALL',
-  teacherQuote: '"28 pts, 9 rebounds, 6 assists at Central. Career night, league-best line."',
-  teacherNumber: 14,
-  announcementTag: '★ HEADS UP',
-  announcementHeadline: 'PEP RALLY — 7TH PERIOD · GYM A',
-  announcementBody: 'Seniors front row. Marching band enters from the south doors.',
-  announcementDate: 'TODAY · 2:15 PM — 3:00 PM',
-  countdownValue: '03',
-  countdownLabel: 'DAYS TO HOMECOMING',
-  countdownSub: 'TICKETS AT THE STUDENT STORE',
-  event1Mark: 'MON',
-  event1When: '7:00 PM · FIELD',
-  event1Name: 'Boys Soccer vs. Central',
-  event2Mark: 'TUE',
-  event2When: '6:30 PM · GYM B',
-  event2Name: 'Girls Volleyball vs. North',
-  event3Mark: 'WED',
-  event3When: '3:30 PM · TRACK',
-  event3Name: 'Track Meet — 4 Schools Invite',
-  event4Mark: 'THU',
-  event4When: '4:00 PM · POOL',
-  event4Name: 'Swim & Dive vs. Lakeside',
-  event5Mark: 'FRI',
-  event5When: '6:00 PM · GYM A',
-  event5Name: 'Senior Night — Varsity BB',
-  tickerTag: 'HIGHLIGHT REEL',
-  tickerMessage: '🏈 FOOTBALL W 21-14 vs LIONS  ●  🏀 BOYS HOOPS L 58-62 @ EAST  ●  ⚽ SOCCER W 3-1 vs ROOSEVELT  ●  🏐 VOLLEYBALL W 3-0 vs CENTRAL  ●  🏊 SWIM 2ND OF 6 @ INVITATIONAL  ●  🏃 TRACK MIRA SET 800m SCHOOL RECORD  ●  ',
-};
+export { DEFAULTS };
 
 export function HsVarsityPortraitWidget({ config, live }: { config?: Cfg; live?: boolean }) {
   const c = { ...DEFAULTS, ...(config || {}) } as Required<Cfg>;

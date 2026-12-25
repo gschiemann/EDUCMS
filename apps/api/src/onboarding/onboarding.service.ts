@@ -6,6 +6,7 @@ import { AuthService } from '../auth/auth.service';
 import { RedisService } from '../realtime/redis.service';
 import { assertCallerCanAssignRole } from '../auth/role-assignment';
 import { isSsoProvisionedNoPassword } from '../auth/sso-provisioned-account';
+import { LoginAttemptLimiter } from '../auth/login-attempt-limiter';
 import { EmailService } from '../email/email.service';
 import { SampleDataService } from '../sample-data/sample-data.service';
 import { StarterBoardService } from './starter-board.service';
@@ -492,6 +493,14 @@ export class OnboardingService {
     const sessionsRevoked = await this.revokeSessionsAfterCredentialChange(
       record.userId,
       'password reset',
+    );
+
+    // The sign-in lockout's own message offers the reset as the way out, so a
+    // completed reset ends that address's lock, backoff and failure count.
+    // Same key function and Redis as AuthController's limiter; best-effort
+    // (a Redis failure is logged there and the lock lapses on its own).
+    await new LoginAttemptLimiter(() => (this.redis as any)?.publisher ?? null).clearAfterPasswordReset(
+      record.user.email,
     );
 
     return { ok: true, sessionsRevoked };

@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import { sceneCss } from './scene-css';
+import { resolveCarouselFit } from './carousel-fit';
 
 /** The IMAGE_CAROUSEL media renderer, shared by native zones and HTML boards. */
 type NativeCarouselConfig = {
@@ -101,8 +102,9 @@ function ImageCarouselPlayback({ config }: { config: NativeCarouselConfig }) {
   const index = step % urls.length;
   const previous = frame.previous % urls.length;
   const transition = config.transition || "fade";
-  const fit =
-    config.fitMode === "stretch" ? "fill" : config.fitMode || "contain";
+  // The one shared reader (carousel-fit.ts): the same value and fallback
+  // the builder's bar and Properties show.
+  const fit = resolveCarouselFit(config);
   const imageStyle: CSSProperties = {
     position: "absolute",
     top: 0,
