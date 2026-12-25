@@ -6,16 +6,18 @@
  * again, and `deletedAt` takes the account out of every list and every sign-in.
  */
 import type { Prisma } from '@cms/database';
+import { expireResetLinks } from '../auth/password-reset-links';
 
 /**
  * Call it in the transaction that also writes the audit row. False = no such account any more, or it
- * no longer meets `still`; then nothing was written, and the caller refuses.
+ * no longer meets `still`; then the caller refuses, and its transaction leaves nothing behind.
  */
 export async function retireAccount(
   tx: Prisma.TransactionClient,
   account: { id: string; tenantId: string },
   still: Prisma.UserWhereInput = {},
 ): Promise<boolean> {
+  await expireResetLinks(tx, account.id);
   const written = await tx.user.updateMany({
     where: { ...still, id: account.id, tenantId: account.tenantId },
     data: { deletedAt: new Date(), email: `deleted+${account.id}@deleted.local` },

@@ -44,6 +44,7 @@ import {
   emailOwnershipProofRequired,
 } from '../auth/setup-email-verification';
 import { claimEmailCodeAttempt, spendEmailCode } from '../auth/email-code-claim';
+import { expireResetLinks } from '../auth/password-reset-links';
 import {
   SETUP_LINK_TTL_MS,
   generateSetupLinkToken,
@@ -386,6 +387,7 @@ export class AccountAdminController {
         if (codeRowId && !(await spendEmailCode(tx, codeRowId))) {
           throw new BadRequestException({ code: 'USER_EMAIL_CODE_INVALID', message: "That code isn't right." });
         }
+        await expireResetLinks(tx, target.id); // they went to the old address
         // Compare-and-set on the OLD address: two admins changing the same
         // account at once cannot both "win" with different stories.
         const cnt = await tx.user.updateMany({
@@ -478,6 +480,7 @@ export class AccountAdminController {
           expiresAt,
         },
       });
+      await expireResetLinks(tx, target.id);
       const retired = await tx.user.updateMany({
         where: { id: target.id, tenantId: target.tenantId, mustSetupCredentials: true },
         data: { passwordHash: retiredHash },

@@ -453,13 +453,14 @@ export class OnboardingService {
       const now = new Date();
       // A reset token is spent exactly once: the conditional update succeeds
       // for one caller only, so two concurrent submissions of the same link
-      // cannot both set a password.
+      // cannot both set a password. The expiry is asked once more here: the
+      // account may have changed since it was read (`expireResetLinks`).
       const spent = await tx.passwordResetToken.updateMany({
-        where: { id: record.id, usedAt: null },
+        where: { id: record.id, usedAt: null, expiresAt: { gt: now } },
         data: { usedAt: now },
       });
       if (spent.count !== 1) {
-        throw new BadRequestException('This reset link has already been used.');
+        throw new BadRequestException('This reset link has already been used or has expired.');
       }
       // ten-ok: unauthenticated password reset — there IS no caller tenant. `record.userId`
       // comes from a single-use reset token matched by its SHA hash, already checked for

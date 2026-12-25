@@ -24,6 +24,7 @@ function memoryLimiterRedis(): LimiterRedis {
 }
 import { BadRequestException, ConflictException, HttpException } from '@nestjs/common';
 import { SSO_PROVISIONED_NO_PASSWORD_HASH } from '../auth/sso-provisioned-account';
+import { expireResetLinks } from '../auth/password-reset-links';
 
 type Row = Record<string, any>;
 
@@ -138,12 +139,7 @@ function createInMemoryPrisma() {
         return row;
       },
       updateMany: async ({ where, data }: any) => {
-        const hits = resets.filter(
-          (r) =>
-            (where.id === undefined || r.id === where.id) &&
-            (where.userId === undefined || r.userId === where.userId) &&
-            (where.usedAt === undefined || r.usedAt === where.usedAt),
-        );
+        const hits = resets.filter((r) => matches(r, where));
         hits.forEach((r) => Object.assign(r, data));
         return { count: hits.length };
       },
@@ -597,6 +593,23 @@ describe('OnboardingService', () => {
         ).rejects.toBeInstanceOf(BadRequestException);
         expect(user.passwordHash).toBe(before);
         expect(redisMock.markUserTokensInvalid).not.toHaveBeenCalled();
+      });
+
+      it('a link that stops working while it is being used is refused, and no password is written', async () => {
+        const email = await seed('acme-late');
+        await requestReset(email);
+        const user = state.users.find((u) => u.email === email)!;
+        const before = user.passwordHash;
+        // Between the look at the link and the write, the account's address or password changes.
+        jest.spyOn((service as any).authService, 'hashPassword').mockImplementationOnce(async () => {
+          await expireResetLinks((prisma as any).client, user.id);
+          return 'somebody-elses-choice';
+        });
+        await expect(
+          service.completePasswordReset({ token: sentToken('reset', email), newPassword: 'a-late-password-1' }),
+        ).rejects.toThrow('This reset link has already been used or has expired.');
+        expect(user.passwordHash).toBe(before);
+        expect(state.resets[0].usedAt).toBeNull();
       });
 
       it('a successful reset retires every other outstanding reset link for the account', async () => {

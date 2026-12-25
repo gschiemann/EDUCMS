@@ -64,6 +64,7 @@ function makeDeps(rows: Row[], grants: Array<{ userId: string; tenantId: string 
       }),
     },
     auditLog: { create: jest.fn(async ({ data }: any) => { audits.push(data); return data; }) },
+    passwordResetToken: { updateMany: jest.fn(async () => ({ count: 0 })) },
   };
   const prisma: any = {
     client: {

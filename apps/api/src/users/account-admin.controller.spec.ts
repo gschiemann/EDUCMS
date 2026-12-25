@@ -146,7 +146,9 @@ function harness(opts: { users: Row[]; deliverable?: boolean; codes?: Row[]; gra
     }),
   };
   const auditStore = { create: jest.fn(async ({ data }: any) => { audits.push(data); return data; }) };
-  const tx = { user: userStore, accountSetupLink: linkStore, auditLog: auditStore, mfaEmailCode: codeStore };
+  // What happens to reset links is walked in onboarding/account-flows.spec.ts; nobody here has one.
+  const resetStore = { updateMany: jest.fn(async () => ({ count: 0 })) };
+  const tx = { user: userStore, accountSetupLink: linkStore, auditLog: auditStore, mfaEmailCode: codeStore, passwordResetToken: resetStore };
   const prisma: any = {
     client: {
       user: userStore,
@@ -173,7 +175,7 @@ function harness(opts: { users: Row[]; deliverable?: boolean; codes?: Row[]; gra
   };
   const auth: any = { hashPassword: jest.fn(async () => '$argon2id$retired-random') };
   const controller = new AccountAdminController(prisma, redis, sessions, email, auth);
-  return { controller, users, links, codes, audits, sent, redis, sessions, email };
+  return { controller, users, links, codes, audits, sent, redis, sessions, email, resetStore };
 }
 
 const superAdmin = (): Row => ({ id: 'sa', email: 'greg@venueos.test', role: AppRole.SUPER_ADMIN, tenantId: 'platform', status: 'ACTIVE', deletedAt: null, passwordHash: ACTOR_HASH, mustSetupCredentials: false });
@@ -412,6 +414,7 @@ describe('a person with access to another location is an organisation admin\'s t
     const change = { email: 'new@riot.test', password: PW };
     await expect(h.controller.sendEmailChangeCode(reqAs(actor), 'pat', change)).rejects.toMatchObject(refused);
     await expect(h.controller.changeEmail(reqAs(actor), 'pat', { ...change, code: '123456' })).rejects.toMatchObject(refused);
+    expect(h.resetStore.updateMany).not.toHaveBeenCalled();
     expect(h.sent).toHaveLength(0);
     expect(h.codes).toHaveLength(0);
     expect(h.users[1].email).toBe('pat@riot.test');
