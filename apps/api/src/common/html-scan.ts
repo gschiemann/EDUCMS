@@ -12,11 +12,17 @@
  * too, so it is looked for once. No dependencies.
  */
 
-/** Elements whose content is not markup. */
-export type RawElement = 'style' | 'script';
+/** Elements that are taken out, or passed over, with all they hold. */
+export type RawElement = 'style' | 'script' | 'iframe' | 'object' | 'embed';
 
-const RAW_START: Record<RawElement, RegExp> = { style: /<style\b/gi, script: /<script\b/gi };
-const RAW_END: Record<RawElement, RegExp> = { style: /<\/style\b/gi, script: /<\/script\b/gi };
+const startOf = (names: readonly RawElement[]) => new RegExp(`<(${names.join('|')})\\b`, 'gi');
+const RAW_END: Record<RawElement, RegExp> = {
+  style: /<\/style\b/gi,
+  script: /<\/script\b/gi,
+  iframe: /<\/iframe\b/gi,
+  object: /<\/object\b/gi,
+  embed: /<\/embed\b/gi,
+};
 
 /** Where `pattern` (a global one) is found from `from` on, and where that ends. */
 function search(pattern: RegExp, text: string, from: number): { start: number; end: number } | null {
@@ -45,15 +51,67 @@ export function dropTags(html: string, by = ' '): string {
 }
 
 /** Each `<name …>…</name>` becomes `by`, its content included. One that never ends stays. */
-export function dropBlocks(html: string, name: RawElement, by = ' '): string {
+export function dropBlocks(html: string, name: RawElement | readonly RawElement[], by = ' '): string {
+  return withoutBlocks(html, startOf(typeof name === 'string' ? [name] : name), false, () => by);
+}
+
+/**
+ * Each element of `names` becomes what `by` makes of it, `<name …>…</name …>`. Its
+ * start tag is read first, up to the ">", and its end looked for after that (for
+ * `dropBlocks` any `</name` after the name will do). One that never ends stays.
+ */
+export function replaceBlocks(html: string, names: readonly RawElement[], by: (block: string) => string): string {
+  return withoutBlocks(html, startOf(names), true, by);
+}
+
+function withoutBlocks(html: string, start: RegExp, startTagFirst: boolean, by: (block: string) => string): string {
+  const endless = new Set<RawElement>();
+  let out = '';
+  let from = 0;
+  let gt = 0;
+  for (let open = start.exec(html); open; open = start.exec(html)) {
+    const name = open[1].toLowerCase() as RawElement;
+    if (startTagFirst && gt < start.lastIndex) gt = html.indexOf('>', start.lastIndex);
+    if (gt < 0) break;
+    const end = endless.has(name) ? -1 : endOfRaw(html, name, startTagFirst ? gt + 1 : start.lastIndex);
+    if (end < 0) {
+      endless.add(name);
+      continue;
+    }
+    out += html.slice(from, open.index) + by(html.slice(open.index, end));
+    from = start.lastIndex = end;
+  }
+  return from ? out + html.slice(from) : html;
+}
+
+/** Each `<!-- … -->` becomes `by`. One that never ends stays. */
+export function dropComments(html: string, by = ' '): string {
   let out = '';
   let from = 0;
   for (;;) {
-    const open = search(RAW_START[name], html, from);
-    const end = open ? endOfRaw(html, name, open.end) : -1;
-    if (!open || end < 0) return from ? out + html.slice(from) : html;
-    out += html.slice(from, open.start) + by;
-    from = end;
+    const open = html.indexOf('<!--', from);
+    const close = open < 0 ? -1 : html.indexOf('-->', open + 4);
+    if (close < 0) return from ? out + html.slice(from) : html;
+    out += html.slice(from, open) + by;
+    from = close + 3;
+  }
+}
+
+/**
+ * Each tag that begins the way `start` says (a global pattern: "<" and a name),
+ * up to the next ">", becomes what `by` makes of it. A "<" with no ">" after it
+ * is text and stays.
+ */
+export function replaceTags(html: string, start: RegExp, by: (tag: string, begins: RegExpExecArray) => string): string {
+  let out = '';
+  let from = 0;
+  for (;;) {
+    start.lastIndex = from;
+    const begins = start.exec(html);
+    const gt = begins ? html.indexOf('>', start.lastIndex) : -1;
+    if (!begins || gt < 0) return from ? out + html.slice(from) : html;
+    out += html.slice(from, begins.index) + by(html.slice(begins.index, gt + 1), begins);
+    from = gt + 1;
   }
 }
 

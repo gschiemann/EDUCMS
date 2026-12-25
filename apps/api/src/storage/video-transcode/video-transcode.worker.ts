@@ -5,13 +5,17 @@
  * Per replica, per tick:
  *   1. one cheap read (`pendingWork`): anything queued, stale, or an original
  *      due for its retention check? An idle replica does nothing else;
- *   2. stale sweep (running with no heartbeat for 3 min → re-queued once, then
- *      failed; queued for 24 h → expired);
- *   3. claim ONE queued job (`FOR UPDATE SKIP LOCKED`) if this replica is not
- *      already transcoding, and run VideoTranscodePipeline on it;
+ *   2. claim ONE queued job (`FOR UPDATE SKIP LOCKED`, customers taking turns)
+ *      if this replica is not already transcoding, and run
+ *      VideoTranscodePipeline on it;
+ *   3. stale sweep (running with no heartbeat for 3 min → re-queued once, then
+ *      failed; waiting for 24 h while no conversion starts for anybody → expired);
  *   4. at most every 10 minutes, one retention check: a swapped-out ORIGINAL
  *      past its 7-day hold is deleted only if no row anywhere still names it
  *      (object-references.ts) — otherwise it is kept and looked at again.
+ *
+ * And a minute after the start, then hourly, `repairForgotten`: no video stays
+ * marked "converting" when nothing is going to convert it.
  *
  * ONE transcode per replica at a time. ffmpeg is CPU work in the process that
  * delivers lockdown alerts; it runs capped at two threads and reniced to 19
@@ -26,9 +30,9 @@
  * for a job that is merely moving house.
  *
  * Idle when ffmpeg/ffprobe are missing (a dev box): logged once, nothing is
- * claimed, and the rows wait for a replica that can run them. Disabled under
- * NODE_ENV=test (specs drive `tick()` / `run()` directly) and when
- * VIDEO_TRANSCODE_DISABLED=1.
+ * claimed, and the rows wait for a replica that can run them.
+ * VIDEO_TRANSCODE_DISABLED=1 leaves only the hourly pass running. Disabled
+ * under NODE_ENV=test (specs drive `tick()` / `run()` directly).
  */
 import {
   Injectable,
@@ -65,6 +69,11 @@ export const TRANSCODE_HEARTBEAT_MS = 15_000;
 export const TRANSCODE_PROGRESS_MIN_GAP_MS = 5_000;
 /** Minimum gap between two retention checks on one replica (each is a whole-database scan). */
 export const ORIGINAL_SWEEP_MIN_GAP_MS = 10 * 60_000;
+/** `repairForgotten`: this long after the start (the boot rush is over), then this often. */
+export const TRANSCODE_REPAIR_FIRST_MS = 60_000;
+export const TRANSCODE_REPAIR_EVERY_MS = 60 * 60_000;
+/** Verdicts settled per read; a full read is followed by another. */
+const SETTLE_BATCH = 200;
 
 /** Next idle delay: base after work, doubling while idle, capped. */
 export function nextTranscodePollDelay(
@@ -86,6 +95,7 @@ export class VideoTranscodeWorker implements OnModuleInit, OnModuleDestroy {
   private running: { id: string; abort: AbortController } | null = null;
   private timer: NodeJS.Timeout | null = null;
   private heartbeatTimer: NodeJS.Timeout | null = null;
+  private repairTimer: NodeJS.Timeout | null = null;
   private ticking = false;
   private rerun = false;
   private stopped = true;
@@ -113,8 +123,10 @@ export class VideoTranscodeWorker implements OnModuleInit, OnModuleDestroy {
     }
     if (VideoTranscodeService.disabled()) {
       this.logger.warn(
-        'VideoTranscodeWorker disabled (VIDEO_TRANSCODE_DISABLED) — uploads keep their original files',
+        'VideoTranscodeWorker disabled (VIDEO_TRANSCODE_DISABLED) — uploads keep their original files; videos already waiting are given up after 24 h',
       );
+      this.stopped = false;
+      this.repairLater(TRANSCODE_REPAIR_FIRST_MS);
       return;
     }
     this.start();
@@ -130,6 +142,7 @@ export class VideoTranscodeWorker implements OnModuleInit, OnModuleDestroy {
       TRANSCODE_HEARTBEAT_MS,
     );
     this.heartbeatTimer.unref?.();
+    this.repairLater(TRANSCODE_REPAIR_FIRST_MS);
     this.logger.log(
       `VideoTranscodeWorker starting as ${this.owner} (poll ${TRANSCODE_POLL_BASE_MS}ms → ${TRANSCODE_POLL_IDLE_CEILING_MS}ms idle, 1 transcode per replica)`,
     );
@@ -140,8 +153,10 @@ export class VideoTranscodeWorker implements OnModuleInit, OnModuleDestroy {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+    if (this.repairTimer) clearTimeout(this.repairTimer);
     this.timer = null;
     this.heartbeatTimer = null;
+    this.repairTimer = null;
     while (this.unsubscribe.length) this.unsubscribe.pop()?.();
     if (!this.running) return;
     try {
@@ -180,6 +195,15 @@ export class VideoTranscodeWorker implements OnModuleInit, OnModuleDestroy {
     this.timer.unref?.();
   }
 
+  private repairLater(ms: number): void {
+    this.repairTimer = setTimeout(() => {
+      void this.repairForgotten().finally(() => {
+        if (!this.stopped) this.repairLater(TRANSCODE_REPAIR_EVERY_MS);
+      });
+    }, ms);
+    this.repairTimer.unref?.();
+  }
+
   private async loop(): Promise<void> {
     this.timer = null;
     const { claimed } = await this.tick();
@@ -195,8 +219,10 @@ export class VideoTranscodeWorker implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * One pass: probe, sweep, maybe one retention check, claim at most ONE job
-   * and start it (not awaited).
+   * One pass: probe, claim at most ONE job and start it (not awaited), sweep,
+   * maybe one retention check. The claim comes before the sweep because it
+   * shows that the queue moves: a worker back after a day-long outage converts
+   * the videos that waited for it instead of giving them up.
    *
    * NO LEADER LEASE, DELIBERATELY (2026-09-23): every replica runs this. The
    * claim is a per-row `FOR UPDATE SKIP LOCKED` update, so two replicas
@@ -210,8 +236,16 @@ export class VideoTranscodeWorker implements OnModuleInit, OnModuleDestroy {
   async tick(): Promise<{ claimed: boolean }> {
     if (this.ticking) return { claimed: false };
     this.ticking = true;
+    let claimed = false;
     try {
       const work = await this.jobs.pendingWork();
+      if (work.queued && !this.running && (await this.canConvert())) {
+        const job = await this.jobs.claimNext(this.owner);
+        if (job) {
+          claimed = true;
+          void this.run(job);
+        }
+      }
       if (work.stale) {
         const swept = await this.jobs.sweepStale();
         // A job the sweep ENDED (stalled twice, or never claimed) never reached
@@ -227,30 +261,28 @@ export class VideoTranscodeWorker implements OnModuleInit, OnModuleDestroy {
         this.lastOriginalSweepAt = Date.now();
         await this.sweepOneOriginal();
       }
-      if (this.running || !work.queued) return { claimed: false };
-      if (this.ffmpegOk === null) {
-        this.ffmpegOk = await this.pipeline
-          .ffmpegAvailable()
-          .catch(() => false);
-        if (!this.ffmpegOk) {
-          this.logger.warn(
-            'VideoTranscodeWorker idle: ffmpeg/ffprobe not found on this replica — queued videos wait for one that has them',
-          );
-        }
-      }
-      if (!this.ffmpegOk) return { claimed: false };
-      const job = await this.jobs.claimNext(this.owner);
-      if (!job) return { claimed: false };
-      void this.run(job);
-      return { claimed: true };
     } catch (e) {
       this.logger.warn(
         `VideoTranscodeWorker tick failed: ${(e as Error)?.message ?? e}`,
       );
-      return { claimed: false };
     } finally {
       this.ticking = false;
     }
+    return { claimed };
+  }
+
+  /** Whether this replica runs conversions. A missing ffmpeg is looked for again each time, a found one never. */
+  private async canConvert(): Promise<boolean> {
+    if (VideoTranscodeService.disabled()) return false;
+    if (this.ffmpegOk) return true;
+    const firstLook = this.ffmpegOk === null;
+    this.ffmpegOk = await this.pipeline.ffmpegAvailable().catch(() => false);
+    if (!this.ffmpegOk && firstLook) {
+      this.logger.warn(
+        'VideoTranscodeWorker idle: ffmpeg/ffprobe not found on this replica — queued videos wait for one that has them',
+      );
+    }
+    return this.ffmpegOk;
   }
 
   /** Run one claimed job to a terminal state. Public for specs; never throws. */
@@ -333,13 +365,19 @@ export class VideoTranscodeWorker implements OnModuleInit, OnModuleDestroy {
   async settleSweptVerdicts(): Promise<number> {
     let settled = 0;
     try {
-      const rows = await this.jobs.finishedJobsWithPendingVerdict(50);
-      for (const r of rows) {
-        const result = await this.pipeline.settlePendingVerdict(
-          { id: r.id, tenantId: r.tenantId, assetId: r.assetId },
-          { reason: r.reason || 'failed' },
-        );
-        if (result === 'settled') settled += 1;
+      for (let more = true; more; ) {
+        const before = settled;
+        const rows = await this.jobs.finishedJobsWithPendingVerdict(SETTLE_BATCH);
+        for (const r of rows) {
+          const job = { id: r.id, tenantId: r.tenantId, assetId: r.assetId };
+          const outcome = { reason: r.reason || 'failed' };
+          const result =
+            r.status === 'done' // converted: nothing is wrong with the file it serves now
+              ? await this.pipeline.settlePendingVerdict(job, outcome, [])
+              : await this.pipeline.settlePendingVerdict(job, outcome);
+          if (result === 'settled') settled += 1;
+        }
+        more = rows.length === SETTLE_BATCH && settled > before;
       }
     } catch (e) {
       this.logger.warn(
@@ -347,6 +385,31 @@ export class VideoTranscodeWorker implements OnModuleInit, OnModuleDestroy {
       );
     }
     return settled;
+  }
+
+  /**
+   * No video stays marked "converting" when nothing is going to convert it:
+   *   • this replica cannot convert (no ffmpeg, switched off): give up what has
+   *     waited a day while no other replica converted anything either;
+   *   • the job is over but its verdict never reached the asset: write it;
+   *   • the upload never queued its conversion: queue it now.
+   * Public for specs; never throws.
+   */
+  async repairForgotten(): Promise<void> {
+    try {
+      if (!(await this.canConvert())) await this.jobs.sweepStale();
+      await this.settleSweptVerdicts();
+      const uploads = await this.jobs.forgottenUploads();
+      for (const upload of uploads) await this.jobs.enqueue(upload);
+      if (uploads.length)
+        this.logger.warn(
+          `VideoTranscodeWorker: ${uploads.length} upload(s) had no conversion queued — queued now`,
+        );
+    } catch (e) {
+      this.logger.warn(
+        `VideoTranscodeWorker: looking for videos nothing will convert failed: ${(e as Error)?.message ?? e}`,
+      );
+    }
   }
 
   /** Heartbeat the running job; abort it if the lease is gone. */

@@ -31,6 +31,7 @@
  */
 import { Logger } from '@nestjs/common';
 import { safeFetch } from '../branding/safe-fetch';
+import { rewriteHtml } from '../common/html-tag-walker';
 import { assembleDesignerRenderDocument } from './designer-render-document';
 import {
   RENDER_CONTRACT_VERSION,
@@ -156,18 +157,20 @@ export function boardImageRefs(
   html: string,
 ): Array<{ raw: string; url: string }> {
   const out = new Map<string, string>();
-  for (const m of html.matchAll(
-    /<img\b[^>]*?\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,
-  )) {
-    const raw = (m[1] ?? m[2] ?? m[3] ?? '').trim();
+  const add = (written: string | null | undefined) => {
+    const raw = (written ?? '').trim();
     if (raw) out.set(raw, decodeAttr(raw));
-  }
+  };
+  // Only read here: the walker finds the attributes the way a browser does.
+  rewriteHtml(html, (tag) => {
+    if (tag.name === 'img' && !tag.closing)
+      add(tag.attrs.find((a) => a.name === 'src')?.value);
+  });
+  // An address without quotes holds no "(" in CSS, so each look ends at the next one.
   for (const m of html.matchAll(
-    /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"\s]+))\s*\)/gi,
-  )) {
-    const raw = (m[1] ?? m[2] ?? m[3] ?? '').trim();
-    if (raw) out.set(raw, decodeAttr(raw));
-  }
+    /url\(\s*(?:"([^"]*)"|'([^']*)'|([^()'"\s]+))\s*\)/gi,
+  ))
+    add(m[1] ?? m[2] ?? m[3]);
   return [...out.entries()]
     .filter(([, url]) => !/^data:/i.test(url))
     .map(([raw, url]) => ({ raw, url }));

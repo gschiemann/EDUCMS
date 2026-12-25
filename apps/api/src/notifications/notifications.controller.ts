@@ -186,13 +186,17 @@ export class NotificationsController {
 const HELP_DEFAULT_TITLE = 'Visitor needs assistance';
 const HELP_DEFAULT_BODY = 'A kiosk visitor tapped “request help.”';
 
+/** As much of what a board sends as is read: the title keeps 80 characters of it, the message 300. */
+const HELP_TEXT_READ = 2000;
+
 /** Plain words only: no URLs, bare domains, email addresses or control characters. */
 export function constrainHelpText(raw: unknown, max: number, fallback: string): string {
-  let s = String(raw ?? '');
+  let s = String(raw ?? '').slice(0, HELP_TEXT_READ);
   s = s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, ' ');
   s = s.replace(/\b[a-z][a-z0-9+.-]*:\/\/\S*/gi, ' ');
   s = s.replace(/\bwww\.\S*/gi, ' ');
-  s = s.replace(/\S+@\S+\.\S+/g, ' ');
+  // A whole word with "x@x.x" in it, looked at from its start only.
+  s = s.replace(/(?<!\S)\S[^\s@]*@\S+\.\S+/g, ' ');
   s = s.replace(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/\S*)?/gi, ' ');
   s = s.replace(/\s+/g, ' ').trim().slice(0, max).trim();
   return s || fallback;

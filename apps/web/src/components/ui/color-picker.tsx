@@ -200,6 +200,7 @@ export function ColorPickerField({ label, value, onChange, allowTransparent }: C
         aria-label={label}
       >
         <span
+          data-template-brand="true"
           className="w-6 h-6 rounded border border-slate-200 shrink-0"
           style={isTransparent ? {
             // Checkerboard for "transparent" so it reads visibly as no-color
@@ -361,12 +362,10 @@ export function ColorPickerBody({ value, onChange, unset }: {
   // frozen hex — is the §19 G1 fix: a widget styled "Brand primary" then
   // RE-THEMES automatically when the tenant changes their palette, instead
   // of being baked to whatever hex the brand happened to be at click time.
-  // The var names match `paletteToCssVars()` / `cssVarsFromPalette()` in
-  // lib/branding.ts (the single source of truth for the :root injection),
-  // so `var(--brand-primary)` always resolves at render time (admin chrome,
-  // template canvas, AND the player route — BrandStyleInjector writes them
-  // to documentElement on every route, with globals.css :root defaults as
-  // the unbranded fallback).
+  // The var names match `cssVarsFromPalette()` in lib/branding.ts, which
+  // paints them wherever a template is drawn (lib/template-brand.ts): on the
+  // dashboard through TemplateBrandStyle, on a screen from the manifest's
+  // `brandPalette`. globals.css holds the defaults for a tenant without a brand.
   const brandSwatches: { hex: string; label: string; cssVar: string }[] = (() => {
     const out: { hex: string; label: string; cssVar: string }[] = [];
     const p = brand?.palette || {};
@@ -419,6 +418,7 @@ export function ColorPickerBody({ value, onChange, unset }: {
                 <button
                   key={`brand-${i}-${s.cssVar}`}
                   type="button"
+                  data-template-brand="true"
                   onClick={() => {
                     // Move the SV/hue plane to the resolved hex so the picker
                     // reflects the chosen color visually…

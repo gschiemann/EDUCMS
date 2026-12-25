@@ -32,6 +32,7 @@ import {
   injectDesignerLayoutEngine,
 } from './designer-edit-shim';
 import { sanitizeDesignerHtml } from './designer-prompt';
+import { expectLinear, HTML_SHAPES } from '../../test/linear-time';
 
 const REPO = path.resolve(__dirname, '..', '..', '..', '..');
 const WEB_SRCDOC = path.join(
@@ -134,6 +135,11 @@ const CORPUS: Array<[string, string]> = [
       '<script>/*VOS-FIT-ENGINE*/(function(){})();</script></body>',
     ),
   ],
+  [
+    'handlers in tags and in text, addresses however they are written',
+    `<html lang="en"><p onclick="a" ONX=1  onload = 'b' title="c">turn on = off</p> onx=1 <a href= javascript:a>1</a>` +
+      `<a href="  javascript:b">2</a><a href='javascript:c' onx="1"nclick=2>3</a><META content=1 http-equiv = 'refresh'><base><embed/><object data=x>`,
+  ],
 ];
 
 describe('designer-render-document — a byte-for-byte copy of what a screen renders', () => {
@@ -201,6 +207,13 @@ describe('designer-render-document — a byte-for-byte copy of what a screen ren
     expect((out.match(/<script\b/g) || []).length).toBe(3);
     expect((out.match(new RegExp(`<script nonce="${NONCE}">`, 'g')) || []).length).toBe(3);
   });
+
+  it.each([...HTML_SHAPES, ['one tag that holds a line of spaces', (size: number) => `<a${' '.repeat(size)}>`] as const])(
+    'costs in proportion to the size of the board: %s',
+    async (_name, make) => {
+      await expectLinear(make, (text) => wrapDesignerSrcdoc(text, NONCE));
+    },
+  );
 
   it('a fresh nonce per document by default', () => {
     const a = assembleDesignerRenderDocument(superTaco, 3840, 2160);

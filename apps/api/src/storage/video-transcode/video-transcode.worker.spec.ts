@@ -9,6 +9,8 @@ import {
   nextTranscodePollDelay,
   TRANSCODE_POLL_BASE_MS,
   TRANSCODE_POLL_IDLE_CEILING_MS,
+  TRANSCODE_REPAIR_EVERY_MS,
+  TRANSCODE_REPAIR_FIRST_MS,
 } from './video-transcode.worker';
 import {
   ORIGINAL_RECHECK_MS,
@@ -43,6 +45,9 @@ function makeJobs(over: Partial<Record<string, any>> = {}) {
     claimDueOriginal: jest.fn(async () => null),
     markOriginalDeleted: jest.fn(async () => undefined),
     deferOriginal: jest.fn(async () => undefined),
+    finishedJobsWithPendingVerdict: jest.fn(async () => []),
+    forgottenUploads: jest.fn(async () => []),
+    enqueue: jest.fn(async () => true),
     onQueued: jest.fn(() => () => undefined),
     ...over,
   } as any;
@@ -131,6 +136,35 @@ describe('VideoTranscodeWorker.tick — one transcode per replica', () => {
     expect(jobs.claimNext).not.toHaveBeenCalled();
   });
 
+  it('looks for ffmpeg again after a look that found none, and never after one that did', async () => {
+    const { worker, jobs, pipeline } = makeWorker({ process: async () => ({ status: 'failed', reason: 'aborted' }) });
+    pipeline.ffmpegAvailable.mockResolvedValueOnce(false);
+    expect(await worker.tick()).toEqual({ claimed: false });
+    expect(await worker.tick()).toEqual({ claimed: true });
+    await new Promise((r) => setImmediate(r));
+    expect(await worker.tick()).toEqual({ claimed: true });
+    expect(pipeline.ffmpegAvailable).toHaveBeenCalledTimes(2);
+    expect(jobs.claimNext).toHaveBeenCalledTimes(2);
+  });
+
+  it('claims BEFORE it sweeps: back after a day-long outage, it converts what waited instead of giving it up', async () => {
+    const order: string[] = [];
+    const jobs = makeJobs({
+      pendingWork: jest.fn(async () => ({ queued: true, stale: true, originalDue: false })),
+      claimNext: jest.fn(async () => {
+        order.push('claim');
+        return JOB;
+      }),
+      sweepStale: jest.fn(async () => {
+        order.push('sweep');
+        return { requeued: 0, failed: 0, expired: 0 };
+      }),
+    });
+    const { worker } = makeWorker({ jobs });
+    await worker.tick();
+    expect(order).toEqual(['claim', 'sweep']);
+  });
+
   it('an idle replica pays one cheap read and nothing else', async () => {
     const jobs = makeJobs({
       pendingWork: jest.fn(async () => ({
@@ -190,6 +224,62 @@ describe('VideoTranscodeWorker.tick — one transcode per replica', () => {
     expect(jobs.finishedJobsWithPendingVerdict).not.toHaveBeenCalled();
   });
 
+  it('settles every verdict, however many: a full read is followed by another', async () => {
+    let left = 450;
+    const jobs = makeJobs({
+      finishedJobsWithPendingVerdict: jest.fn(async (limit: number) =>
+        Array.from({ length: Math.min(limit, left) }, (_, i) => ({
+          id: `job-${left - i}`,
+          tenantId: 'tenant-1',
+          assetId: `asset-${left - i}`,
+          status: 'failed',
+          reason: 'expired',
+        })),
+      ),
+    });
+    const { worker, pipeline } = makeWorker({ jobs });
+    pipeline.settlePendingVerdict = jest.fn(async () => {
+      left -= 1;
+      return 'settled';
+    });
+    expect(await worker.settleSweptVerdicts()).toBe(450);
+    expect(left).toBe(0);
+  });
+
+  it('…and stops when a full read settles nothing (the database refuses the writes)', async () => {
+    const jobs = makeJobs({
+      finishedJobsWithPendingVerdict: jest.fn(async (limit: number) =>
+        Array.from({ length: limit }, (_, i) => ({
+          id: `job-${i}`,
+          tenantId: 'tenant-1',
+          assetId: `asset-${i}`,
+          status: 'failed',
+          reason: 'expired',
+        })),
+      ),
+    });
+    const { worker, pipeline } = makeWorker({ jobs });
+    pipeline.settlePendingVerdict = jest.fn(async () => 'failed');
+    expect(await worker.settleSweptVerdicts()).toBe(0);
+    expect(jobs.finishedJobsWithPendingVerdict).toHaveBeenCalledTimes(1);
+  });
+
+  it('a CONVERTED video still marked "converting" is settled as ready, never as failed', async () => {
+    const jobs = makeJobs({
+      finishedJobsWithPendingVerdict: jest.fn(async () => [
+        { id: 'job-7', tenantId: 'tenant-1', assetId: 'asset-7', status: 'done', reason: 'swapped' },
+      ]),
+    });
+    const { worker, pipeline } = makeWorker({ jobs });
+    pipeline.settlePendingVerdict = jest.fn(async () => 'settled');
+    await worker.settleSweptVerdicts();
+    expect(pipeline.settlePendingVerdict).toHaveBeenCalledWith(
+      { id: 'job-7', tenantId: 'tenant-1', assetId: 'asset-7' },
+      { reason: 'swapped' },
+      [], // no issues left: `{ ready: true }`
+    );
+  });
+
   it('settling never throws out of the tick', async () => {
     const jobs = makeJobs({
       finishedJobsWithPendingVerdict: jest.fn(async () => {
@@ -208,6 +298,76 @@ describe('VideoTranscodeWorker.tick — one transcode per replica', () => {
     });
     const { worker } = makeWorker({ jobs });
     await expect(worker.tick()).resolves.toEqual({ claimed: false });
+  });
+});
+
+describe('VideoTranscodeWorker.repairForgotten — no video stays "converting" when nothing will convert it', () => {
+  const was = { off: process.env.VIDEO_TRANSCODE_DISABLED, env: process.env.NODE_ENV };
+  afterEach(() => {
+    jest.useRealTimers();
+    if (was.off === undefined) delete process.env.VIDEO_TRANSCODE_DISABLED;
+    else process.env.VIDEO_TRANSCODE_DISABLED = was.off;
+    process.env.NODE_ENV = was.env;
+  });
+
+  it('a replica that converts gives nothing up; one without ffmpeg looks for what waited in vain, and settles it', async () => {
+    const able = makeWorker();
+    await able.worker.repairForgotten();
+    expect(able.jobs.sweepStale).not.toHaveBeenCalled();
+    expect(able.jobs.finishedJobsWithPendingVerdict).toHaveBeenCalledTimes(1);
+
+    const unable = makeWorker({ ffmpeg: false });
+    await unable.worker.repairForgotten();
+    expect(unable.jobs.sweepStale).toHaveBeenCalledTimes(1);
+    expect(unable.jobs.finishedJobsWithPendingVerdict).toHaveBeenCalledTimes(1);
+  });
+
+  it('an upload that never queued its conversion is queued now', async () => {
+    const lost = { tenantId: 't1', assetId: 'a1', sourceUrl: 'https://x/a1.mp4', sourceBytes: 5 };
+    const jobs = makeJobs({ forgottenUploads: jest.fn(async () => [lost]) });
+    await makeWorker({ jobs }).worker.repairForgotten();
+    expect(jobs.enqueue.mock.calls).toEqual([[lost]]);
+  });
+
+  it('never throws', async () => {
+    const jobs = makeJobs({
+      forgottenUploads: jest.fn(async () => {
+        throw new Error('db down');
+      }),
+    });
+    await expect(makeWorker({ jobs }).worker.repairForgotten()).resolves.toBeUndefined();
+  });
+
+  it('runs a minute after the start and then hourly, until shutdown', async () => {
+    jest.useFakeTimers();
+    process.env.NODE_ENV = 'production';
+    const { worker, jobs } = makeWorker({ jobs: makeJobs({ claimNext: jest.fn(async () => null) }) });
+    worker.onModuleInit();
+    await jest.advanceTimersByTimeAsync(TRANSCODE_REPAIR_FIRST_MS - 1);
+    expect(jobs.forgottenUploads).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(jobs.forgottenUploads).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(2 * TRANSCODE_REPAIR_EVERY_MS);
+    expect(jobs.forgottenUploads).toHaveBeenCalledTimes(3);
+    await worker.onModuleDestroy();
+    await jest.advanceTimersByTimeAsync(2 * TRANSCODE_REPAIR_EVERY_MS);
+    expect(jobs.forgottenUploads).toHaveBeenCalledTimes(3);
+  });
+
+  it('switched off: this pass is all that runs — nothing is claimed, polled or converted', async () => {
+    jest.useFakeTimers();
+    process.env.NODE_ENV = 'production';
+    process.env.VIDEO_TRANSCODE_DISABLED = '1';
+    const { worker, jobs, pipeline } = makeWorker();
+    worker.onModuleInit();
+    await jest.advanceTimersByTimeAsync(TRANSCODE_REPAIR_FIRST_MS + TRANSCODE_REPAIR_EVERY_MS);
+    expect(jobs.sweepStale).toHaveBeenCalledTimes(2);
+    expect(jobs.pendingWork).not.toHaveBeenCalled();
+    expect(jobs.claimNext).not.toHaveBeenCalled();
+    expect(pipeline.ffmpegAvailable).not.toHaveBeenCalled();
+    await worker.onModuleDestroy();
+    await jest.advanceTimersByTimeAsync(2 * TRANSCODE_REPAIR_EVERY_MS);
+    expect(jobs.sweepStale).toHaveBeenCalledTimes(2);
   });
 });
 

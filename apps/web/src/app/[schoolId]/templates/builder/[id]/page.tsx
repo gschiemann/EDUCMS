@@ -6,6 +6,7 @@ import { Loader2, AlertCircle } from 'lucide-react';
 import { useTemplate } from '@/hooks/use-api';
 import { isFeatureEnabled, FLAGS } from '@/lib/feature-flags';
 import { BuilderShell } from '@/components/template-builder/BuilderShell';
+import { TemplateBrandStyle } from '@/components/branding/TemplateBrandStyle';
 import { useUIStore } from '@/store/ui-store';
 import type { Template } from '@/components/template-builder/types';
 
@@ -97,10 +98,14 @@ export default function TemplateBuilderV2Page() {
   // to the DB unless the user explicitly saves.
 
   return (
-    <BuilderShell
-      template={template}
-      onBack={() => router.push(`/${schoolId}/templates`)}
-      onSaved={() => { /* React Query invalidation happens in the hooks */ }}
-    />
+    <>
+      {/* The brand the canvas, Preview and the brand swatches are drawn in. */}
+      <TemplateBrandStyle brandKit={(template as { brandKit?: unknown }).brandKit} />
+      <BuilderShell
+        template={template}
+        onBack={() => router.push(`/${schoolId}/templates`)}
+        onSaved={() => { /* React Query invalidation happens in the hooks */ }}
+      />
+    </>
   );
 }

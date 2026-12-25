@@ -13,6 +13,7 @@
  * Pure: no database, no clock.
  */
 import * as crypto from 'crypto';
+import { ownTemplateBrandPalette } from '@cms/api-types';
 
 /** The MIME a template slide carries: no player plays it as a file. */
 export const TEMPLATE_ITEM_MIME = 'application/x-venueos-template';
@@ -42,10 +43,12 @@ export interface ManifestTemplateSource {
     defaultConfig: string | null;
   }>;
   scenes?: unknown;
+  brandKit?: unknown;
 }
 
 export function serializeManifestTemplate(template: ManifestTemplateSource) {
   const t = template as any;
+  const ownBrand = ownTemplateBrandPalette(template.brandKit);
   return {
     id: template.id,
     name: template.name,
@@ -80,6 +83,11 @@ export function serializeManifestTemplate(template: ManifestTemplateSource) {
     // Scene metadata for D2 touch-navigation. Empty array for non-multi-scene
     // templates.
     scenes: Array.isArray(t.scenes) ? t.scenes : [],
+    // 2026-12-25 — the colours of a brand detected for THIS template, which win
+    // over the organisation's (the manifest's top-level `brandPalette`). Absent
+    // when it has none of its own, so every other template's payload, ETag and
+    // revision are unchanged.
+    ...(ownBrand ? { brandPalette: ownBrand } : {}),
   };
 }
 
