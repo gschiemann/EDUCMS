@@ -501,23 +501,23 @@ operators are let back in, and keep the old database untouched and running until
 
 ---
 
-## 9. Code changes a move needs first — none of them made here
+## 9. Code changes a move needs first
 
-Each is listed so it can be scoped; none was made, because each touches a class of change
-that needs the owner's written go (and, for the player and the emergency path, a
-different vendor's review and an on-glass check).
+Items 3, 5 (the code), 6 and 9 (the tool) were done on 2026-12-24. The others are listed so
+they can be scoped: each touches a class of change that needs the owner's written go (and,
+for the player and the emergency path, a different vendor's review and an on-glass check).
 
 | # | Change | Needed before | Class |
 |---|---|---|---|
 | 1 | Update the hardcoded production URLs in workflows and scripts (§5.4) to `api.venue-os.app`. | the old hostname stops answering | CI/CD definitions |
 | 2 | APK and web player: keep the Railway hostname in the allowlists for now; remove it only in a release that has reached the whole fleet, and only then let the name go (R1). | parking ends | player, release |
-| 3 | Database TLS for a non-Supabase host: make the CA configurable (mount or bake a second CA) instead of the single pinned one in the `Dockerfile`. | move C | CI/CD, schema-adjacent |
+| 3 | **Done.** Database TLS for a non-Supabase host: mount the CA file, or set `DATABASE_CA_PEM` (PEM or base64). The start script writes it to `/tmp/venueos/database-ca.pem`; name that path in `sslcert=`, with `sslaccept=strict`, in `DATABASE_URL` and `DIRECT_URL`. One CA, not a bundle. The connection still has to be proven on the new host's Linux. | move C | CI/CD, schema-adjacent |
 | 4 | A web container: `output: 'standalone'` and a Dockerfile, or a platform that runs `next start`; a build per environment. | move B | CI/CD |
-| 5 | Storage. **If the new storage speaks the same REST dialect (§14.3 — the open-source storage server does; proven), the API needs no code change**: `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are variables. What does need a release: the storage host is a constant in the APK (`SharedVideoPolicy.kt`) and in the web player (`nativeZones.ts`, `nativeSharedVideo.ts`), and in the customer firewall page in three languages. Only if the receiving team insists on plain S3 with nothing in front: a storage interface (three clients, 28 importers), an S3 implementation and a replacement for the image transform (22 call sites) — weeks. | move D | player, release |
-| 6 | Declare `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGINS`, `SKIP_MIGRATE` and the web app's `NEXT_PUBLIC_SUPABASE_URL` in the environment schema; they are read and undeclared today. | any move (hygiene) | configuration |
+| 5 | Storage. **If the new storage speaks the same REST dialect (§14.3 — the open-source storage server does; proven), the API needs no code change**: `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are variables. What does need a release: the storage host is a constant in the APK (`SharedVideoPolicy.kt`) and in the web player (`nativeMediaHosts.ts`), and in the customer firewall page in three languages. **The code now accepts `storage.venue-os.app` beside today's host (PR #422); no player release carries it yet**, and the firewall page is still to do. Only if the receiving team insists on plain S3 with nothing in front: a storage interface (three clients, 28 importers), an S3 implementation and a replacement for the image transform (22 call sites) — weeks. | move D | player, release |
+| 6 | **Done.** `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGINS`, `SKIP_MIGRATE`, the web app's and the renderer's settings are declared, and the check that catches an undeclared setting covers the API, the web app, the renderer and the start script. | any move (hygiene) | configuration |
 | 7 | The update check answers "up to date" when GitHub cannot be reached. Make it say "unknown". | a platform with restricted egress | fleet |
 | 8 | A first-administrator bootstrap. An empty database has no way to create a `SUPER_ADMIN` except a manual database update. | a fresh installation only — a migrated database already has one | auth |
-| 9 | A backup of the storage buckets. There is none. | move D; arguably now | operations |
+| 9 | Back up the storage buckets. **The tool exists** (`scripts/storage-copy.mjs`, `docs/STORAGE-BACKUP.md`); no backup has been taken and it has not been run against a real server. | move D; arguably now | operations |
 
 ---
 
@@ -531,18 +531,18 @@ different vendor's review and an on-glass check).
 | R4 | The keystore or `BACKUP_ENC_KEY` does not survive a change of repository or CI. | Actions secrets cannot be read back. | Prove the offline copies before anything else (§5.1). |
 | R5 | A customer's firewall blocks the new API. | The host list was published to IT departments. | Publish first, switch later (§8.1, step 5); the gateway fallback through `venue-os.app` softens it but is a fallback, not a home (`docs/COST.md`). |
 | R6 | Screens are told they are up to date when the catalogue is unreachable. | `player-ota.controller.ts`; logged at warn only. | Check egress to GitHub in `preflight`; item 7 of §9. |
-| R7 | The storage buckets have no backup. | No workflow or script copies them. | Independent of any move. Item 9 of §9. |
+| R7 | The storage buckets have no scheduled backup. | `scripts/storage-copy.mjs` can take one by hand; nothing runs it, and it is unproven against the real server. | Take one, restore one bucket to prove it, then weekly (`docs/STORAGE-BACKUP.md`). |
 | R8 | Production differs from what the migrations build. | Row-level security on every table and `rls_auto_enable`, created outside the migrations; one migration recorded as rolled back. | Dump-and-restore carries it; a rebuild from migrations does not. Decide which is wanted (§8.4). |
 | R9 | `commit: "dev"` on the new platform. | Railway injects the commit; nobody else does. | `GIT_COMMIT_SHA` in the deploy step; `verify` fails without it. |
 | R10 | Real-time silently broken behind a new proxy. | `/realtime` is outside `/api/v1`. | `verify` performs the upgrade. |
 | R11 | The audit log records the wrong client address. | `TRUSTED_PROXY_HOPS` is a property of the proxy chain. | Measure it (§8.2, step 9). |
-| R12 | CI on `master` is not fully green, and the nightly smoke test targets hardcoded hosts. | At `d87dbd9` (after PR #411 and #412 fixed two failures): every required check passes; one WebKit end-to-end test still fails — `streaming-widget.spec.ts`, "two streams on one board both play", which plays a public demo stream from a third party's server and saw no frames advance in three tries — and one WebKit shard was cancelled at its time limit. | Make that test independent of someone else's server (open PR #386 is about exactly these fixtures) before calling the product final; do not start a window on a red `master`; update the smoke test's targets with the move. |
+| R12 | The nightly smoke test targets hardcoded hosts. | The two failures this row used to name are fixed: the two-stream test plays files from this repository (PR #386), and the browser matrix was split so no part reaches its time limit. | Do not start a window on a red `master`; update the smoke test's targets with the move. |
 | R13 | A platform change staged months ago and never applied sits on the current platform. | Private inventory. | Apply or discard it knowingly before step zero; do not let a domain change sweep it in. |
 | R14 | Compute and database are in different regions today. | Private inventory. | A chance to fix it in move A: place compute next to the database, and re-measure the `DATABASE_URL` settings if latency changes. |
 | R15 | **After the database move every screen looks unpaired, with no error anywhere.** | Row-level security travels with the data; a role that does not own the tables reads zero rows. Reproduced on 2026-12-09. | The application's role owns the database. `db copy` and `db compare` check it; `rehearse --move` demonstrates it. |
 | R16 | Files are stored as absolute addresses. | About 25 columns — text, JSON and JSON-in-text — hold the storage host, including four per-screen emergency images. Copying the files without rewriting the addresses leaves every screen fetching from the old storage until the day it is switched off. | `db rehost` (dry run first). The audit log keeps the old addresses on purpose. |
 | R17 | The capacity alarm cried wolf hourly. | It counted every screen ever paired — mostly dead test devices — against a fleet-size limit. | **Fixed and live** (PR #413, deployed 2026-12-09): it counts screens seen in the last 7 days in accounts that are not archived. §15.1. |
-| R18 | A new GitHub home loses things a `git push` does not carry. | Releases (the APK catalogue screens update from), Actions secrets (two of which cannot be re-created: the Android signing keystore and `BACKUP_ENC_KEY`), the ruleset, open pull requests. | Prefer GitHub's **Transfer ownership** over a fresh push; either way set `PLAYER_APK_GITHUB_REPO` to the new `owner/name` and re-enter every secret from the offline copies. §14.6. |
+| R18 | A new GitHub home loses things a `git push` does not carry. | Releases (the APK catalogue screens update from), Actions secrets (two of which cannot be re-created: the Android signing keystore and `BACKUP_ENC_KEY`), the ruleset, open pull requests. | Prefer GitHub's **Transfer ownership** over a fresh push; either way set `PLAYER_APK_GITHUB_REPO` to the new `owner/name` and check every secret against the offline copies. The steps: `docs/GITHUB-TRANSFER.md`. |
 
 ---
 
@@ -621,8 +621,8 @@ in the repository, and each is needed:
 
 **Not proven:**
 
-- **The storage move itself.** No file was copied. The method of copying objects between
-  the two storage servers, the image-transform endpoint (it answered 404 with the
+- **The storage move itself.** No file was copied. The copy tool
+  (`scripts/storage-copy.mjs`) against either real server, the image-transform endpoint (it answered 404 with the
   transformer switched off — 22 call sites use it), the resumable upload's `Location`
   header behind a prefixing proxy (it came back without the `/storage/v1` prefix), and the
   current storage server release (the image tested is from July 2025) all need the real
@@ -785,18 +785,18 @@ against exactly this on 2026-12-09 (§12). If they will only offer raw S3, that 
 §9: weeks, not days.
 
 1. **First, a player release that trusts the new name.** The storage host is a constant in
-   three places: `SharedVideoPolicy.kt` in the APK, `nativeZones.ts` and
-   `nativeSharedVideo.ts` in the web player. Add `storage.venue-os.app` beside the current
-   host (keep the old one), update the firewall help page in three languages, ship it
-   through the normal release ladder, and wait until every demo screen runs it. Nothing has
+   two places: `SharedVideoPolicy.kt` in the APK and `nativeMediaHosts.ts` in the web player.
+   Both already accept `storage.venue-os.app` beside the current host (PR #422). What is left:
+   update the firewall help page in three languages, ship a player release through the normal
+   ladder, and wait until every demo screen runs it. Nothing has
    moved yet; this release is harmless on its own. It is a player-class change: the owner's
    go, a different vendor's review, and a bench screen.
-2. **Copy the files** while the old storage keeps serving. Hosted Supabase and the
-   self-hosted server both also expose an S3-compatible endpoint, so a standard tool
-   (`rclone sync`) is the candidate method — **unverified**; prove it on one bucket and
-   compare object counts and bytes per bucket before trusting it. Copy `assets`,
-   `branding-logos`, `floor-plans` and `apks`; the staging and log buckets hold nothing
-   worth carrying (§15.2).
+2. **Copy the files** while the old storage keeps serving:
+   `node scripts/storage-copy.mjs copy --from prod.env --to new.env` (a dry run), the same
+   with `--apply`, then `verify --deep`. It never writes to the old storage. **Tested only
+   against a stand-in server**; prove it on one bucket first. It takes `assets`,
+   `branding-logos`, `floor-plans`, `customer-invoices` and `apks`; the staging and log
+   buckets hold nothing worth carrying (§15.2). The manual is `docs/STORAGE-BACKUP.md`.
 3. **Switch.** In the same window as the database move, or a later one: set `SUPABASE_URL`
    and the service key to the new server, run `venueos-handover db rehost --to new.env
    --old-host <old> --new-host storage.venue-os.app` (read the dry run, then `--apply`),
@@ -843,7 +843,8 @@ without a player release. A provider's hostname cannot.
 ### 14.6 A new GitHub home
 
 The repository is also infrastructure: it builds the APK, holds the releases screens update
-from, runs the backups, and gates every merge.
+from, runs the backups, and gates every merge. **The step-by-step guide is
+`docs/GITHUB-TRANSFER.md`.** The table says why a transfer is used and not a push.
 
 | Thing | Does a plain `git push` to a new repository carry it? | What to do |
 |---|---|---|
@@ -852,9 +853,10 @@ from, runs the backups, and gates every merge.
 | Actions secrets | **no** (they can never be read back) | Re-enter each from the owner's offline copy. Two cannot be regenerated: the Android signing keystore (a new key means every screen must be re-installed by hand) and `BACKUP_ENC_KEY` (a new key cannot open old backups). Prove the offline copies exist **before** anything else. |
 | The merge ruleset and required checks | no | Recreate from `docs/governance/decisions/2026-10-31-required-checks-ruleset.md`. |
 | Railway / Vercel deploy hooks | no | They follow the repository connection in each platform; reconnect or replace. |
-| The security-report link in the web app, links in docs | no | One constant (`SecurityPolicy.tsx`) and documentation; a search for the old `owner/name` finds them. |
+| The old address, where it is written down | no | The public pages no longer link to the repository. A search for the old `owner/name` finds the defaults in scripts, `.railway/railway.ts` and the documents. |
 
-Whether a transfer carries Actions secrets with it is **unverified** — assume it does not.
+GitHub's documentation says secrets "remain associated" with a transferred repository. Not
+tried here: check each name after the transfer, and keep the offline copies.
 
 ---
 
@@ -887,7 +889,7 @@ The email stops by itself; no setting needs changing.
 |---|---|---|
 | Accounts | Almost all are tests: a handful have a screen that checked in this month; about three quarters are already archived; over fifty are empty shells. | Archive the rest on the new side (the product's own, reversible feature). |
 | Screens | About one in six is alive. The rest are dead test devices, plus a few dozen registrations that were never paired. | They stop counting with the fix above. Never-paired registrations are inert rows; they hold no credential that can fetch content. |
-| Files | The main bucket holds nearly twice as many objects as there are asset records; roughly a quarter of its bytes are referenced by no record at all (an upper bound — JSON references were not followed), and nearly half of what remains belongs to accounts with no live screen. | **Copy only what the live accounts reference.** The move is the clean-up: what is not copied is gone when the old project is closed. |
+| Files | The main bucket holds nearly twice as many objects as there are asset records; roughly a quarter of its bytes are referenced by no record at all (an upper bound — JSON references were not followed), and nearly half of what remains belongs to accounts with no live screen. | Copy everything: it is a few gigabytes, and `scripts/storage-copy.mjs` copies whole buckets so that nothing a screen needs is missed. Clean up later, on the new side. |
 | Buckets | A staging bucket with a few files from one September import; two private buckets that are empty; an old public screenshot bucket that a private one replaced. | Do not carry them. The API recreates the ones it needs at boot (proven). |
 | Database | A few hundred megabytes, about 40% of it the audit log. Over a hundred indexes have never been used and about a third of the tables are empty — features that exist but have no data yet. | Leave it. The whole database is smaller than one video; removing indexes is a schema change with no measurable gain at this size. |
 | Platforms | A change staged on the hosting platform months ago and never applied (R13); unrelated projects in the same provider accounts. | Discard or apply the staged change knowingly; the unrelated projects do not travel. |
@@ -923,23 +925,21 @@ This is the whole list.
 - The API runs against storage that is not Supabase with no code change.
 - One tool checks the host, the settings, the copy and the result, and never shows a secret.
 
-**Done, waiting for a merge**
-
-- The kit's new commands and these documents (one pull request). The capacity-alarm fix is
-  already merged and live (§15.1).
+- The kit's commands, these documents and the capacity-alarm fix (§15.1) are merged.
+- A new database server's certificate can be given as a file or as one setting (§9, item 3).
+- Every setting the code reads is in the configuration reference (§9, item 6).
+- There is a tool that backs up, copies and verifies the uploaded files, tested against a
+  stand-in server only (§9, item 9).
 
 **Open — before any move**
 
 - `api.venue-os.app` does not exist yet. Step zero (§8.1) creates it on today's servers and
   proves it on a bench screen; every later step assumes it.
-- The API image verifies the database's certificate against one pinned authority — the
-  current provider's (§9, item 3). A different database needs its own CA mounted, or the
-  connection is encrypted but unverified.
+- A different database needs its own CA given to the API (§9, item 3), or the connection is
+  encrypted but unverified.
 
 **Open — small**
 
-- One WebKit end-to-end test depends on a third party's demo stream and fails (R12).
-- Four variables are read by the code and missing from the configuration reference (§9, item 6).
 - The update check says "up to date" when it cannot reach GitHub (§9, item 7).
 - The storage host and the old API hostname are constants in the players (§9, items 2 and 5).
 - The Windows build of the kit has not been run on Windows.
@@ -949,7 +949,8 @@ This is the whole list.
 - **Every player release so far shipped on a hardware-qualification override.** The rulebook
   calls this the Phase 1 gap. A buyer's engineers will ask; the honest answer is the
   override log, and the fix is a bench pass per hardware class.
-- **The files have no backup** (R7). The move fixes this only if the new storage is backed up.
+- **No backup of the files has been taken** (R7). The tool is ready; the first run and one
+  test restore are still to do.
 - **The web app has no container image.** It runs on Vercel today and anywhere Node 22
   runs `next start`; a team that deploys only containers needs a Dockerfile written (§9, item 4).
 - **No first-administrator bootstrap** for an empty installation (§9, item 8) — irrelevant

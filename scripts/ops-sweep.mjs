@@ -17,7 +17,8 @@
  *
  * This script is the answer to the question. It checks every surface that
  * fails silently, in one run, and exits non-zero on any red:
- *   1. every GitHub workflow's latest run (scheduled ones especially), and
+ *   1. every GitHub workflow's latest run (scheduled ones especially; one whose
+ *      file has been deleted is left out, and the report says how many), and
  *      whether a failure is a BILLING refusal (0 steps) or a real one;
  *      and, for the scheduled ones, whether the schedule is still firing
  *      (newest scheduled run older than twice its period is red);
@@ -52,9 +53,22 @@ const say = (level, area, message) => findings.push({ level, area, message });
 // ── 1. Every workflow's latest run ─────────────────────────────────────
 try {
   const workflows = ghJson(['api', `repos/${REPO}/actions/workflows?per_page=100`, '-q', '.workflows']);
+  // (2026-12-24) GitHub keeps listing a workflow as "active" after its file is deleted, so a
+  // retired one was judged on its last run for ever. What exists is what the default branch holds
+  // in .github/workflows. If that cannot be read, every workflow is judged, as before. GitHub's own
+  // workflows (path "dynamic/…") have no file and are always judged.
+  let files = null;
+  try {
+    const listed = ghJson(['api', `repos/${REPO}/contents/.github/workflows`, '-q', '[.[].path]']);
+    if (listed.length) files = new Set(listed);
+  } catch (e) {
+    say('amber', 'actions', `could not list the workflow files, so retired workflows are judged too: ${String(e.message || e).slice(0, 120)}`);
+  }
+  const retired = [];
   let billingRefusals = 0;
   for (const wf of workflows) {
     if (wf.state !== 'active') continue;
+    if (files && wf.path?.startsWith('.github/workflows/') && !files.has(wf.path)) { retired.push(wf.name); continue; }
     const runs = ghJson(['api', `repos/${REPO}/actions/workflows/${wf.id}/runs?per_page=1`, '-q', '.workflow_runs']);
     const run = runs[0];
     if (!run) { say('amber', 'actions', `${wf.name}: no runs yet`); continue; }
@@ -75,6 +89,7 @@ try {
       say('red', 'actions', `${wf.name}: ${run.conclusion} ${age}h ago (${run.event}). Run ${run.html_url}`);
     }
   }
+  if (retired.length) say('ok', 'actions', `${retired.length} retired workflow(s) left out (no file in .github/workflows any more): ${retired.join(', ')}`);
   if (billingRefusals) say('red', 'actions', `${billingRefusals} workflow(s) refused for billing — every push's CI is blocked too, while Railway still deploys the push. DO NOT PUSH until it is lifted.`);
 } catch (e) {
   say('red', 'actions', `could not list workflows: ${String(e.message || e).slice(0, 160)}`);

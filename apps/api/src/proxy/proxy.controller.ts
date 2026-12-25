@@ -24,6 +24,7 @@ import {
   OPAQUE_STORAGE_POLYFILL,
 } from './spatial-nav-shim';
 import { checkSite, SITE_CHECK_MAX_URL_LENGTH, type SiteCheckResult } from './site-check';
+import { injectIntoHead, MAX_PAGE_BYTES, rewriteProxiedHtml } from './proxy-html';
 
 /**
  * The proxied frame is now rendered with `sandbox="allow-scripts
@@ -283,6 +284,10 @@ export class ProxyController {
           return;
         }
 
+        // The wire cap above counts compressed bytes; this one counts the page.
+        if (upstream.body.length > MAX_PAGE_BYTES) {
+          throw new HttpException({ code: 'PROXY_UPSTREAM_TOO_LARGE', message: `Upstream response too large` }, HttpStatus.PAYLOAD_TOO_LARGE);
+        }
         html = upstream.body.toString('utf8');
         baseUrl = upstream.finalUrl || url;
       }
@@ -298,127 +303,38 @@ export class ProxyController {
       res.setHeader('X-EduCms-Renderer', renderedBy);
       res.setHeader('X-EduCms-Mode', interactive ? 'interactive' : 'static');
 
-      // Strip <script> tags. Tried lifting this once (2026-04-26 to
-      // make e-arc.com banner rotators work) — the result was
-      // measurably WORSE: rotators still broken (cross-origin XHR
-      // CORS-blocked from inside the sandboxed iframe) AND the static
-      // middle of every page broke too because pages with JS have
-      // execution dependencies (errors halting layout, document.write
-      // changing the DOM, etc). Net-negative trade. Reverted.
+      // One walk over the page (proxy-html.ts): linear in its size, in short
+      // turns, so the event loop keeps serving everything else meanwhile.
       //
-      // v1.0.16: when interactive=true the operator EXPECTS the live
-      // page to keep running (the URL widget is the entire screen,
-      // touch-driven). Skip the strip so rotators, accordions, and
-      // any finger-tap behaviours work. The historical "middle of
-      // page broke" issue was on the static-only mode + sandboxed
-      // iframe; interactive mode runs the iframe unsandboxed in
-      // signage WebView with same-origin proxy host, so document.write
-      // / jQuery init / etc. behave like a normal browser load.
-      //
-      // Modern signage sites that the operator curates should be
-      // mostly-static — if a customer wants a JS-driven dashboard
-      // embedded, the right answer is interactive=true.
-      if (!interactive) {
-        // ReDoS-safe script strip. The previous pattern nested an
-        // unbounded quantifier inside another — catastrophic
-        // backtracking on crafted upstream HTML (this runs on
-        // attacker-controlled pages, up to 10 MB). A lazy [\s\S]*?
-        // scans linearly for the closing tag instead.
-        //
-        // Looped to a fixpoint (CodeQL, 2026-10-22): a removal can expose a
-        // new match (`<scr<script></script>ipt>`), an end tag may carry junk
-        // (`</script foo>`) and an on* value may be unquoted. The response
-        // is served under `Content-Security-Policy: sandbox allow-scripts`
-        // in an opaque origin either way — this strip is for page stability
-        // in static mode, the sandbox is the security boundary.
-        {
-          let prev = '';
-          let guard = 0;
-          while (html !== prev && guard < 10) {
-            prev = html;
-            html = html.replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, '');
-            html = html.replace(/<script\b[^>]*\/?>/gi, '');
-            html = html.replace(/(<[a-zA-Z][^>]*?)\s+on[a-zA-Z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/g, '$1');
-            html = html.replace(/<\/?noscript\b[^>]*>/gi, '');
-            guard++;
-          }
-        }
-      }
-      // <meta http-equiv="refresh"> stripping is safe in BOTH modes —
-      // an embedded auto-refresh would break out of the iframe by
-      // navigating it to the upstream URL directly (which would then
-      // 404 on the original site's X-Frame-Options).
-      html = html.replace(/<meta[^>]*http-equiv\s*=\s*["']?refresh["']?[^>]*>/gi, '');
-
-      // Strip <meta http-equiv="content-security-policy"> and
-      // <meta http-equiv="x-frame-options">. We already strip the
-      // equivalent HTTP headers; some sites enforce CSP via <meta>
-      // too. Strictly subtractive — only removes a blocking tag.
-      // Operator (2026-04-27): "go back to the original URL deployer
-      // we had, this one still fucks up the middle section, then we
-      // can fix just the top section." This is the original (script-
-      // strip) proxy from 0ada976 with ONLY this one meta-CSP
-      // addition kept. Everything else (HTML rewriter, CSS url()
-      // rewriter, iframe-detection hooks, setAttribute hook, SRI
-      // strip) was reverted — those broke the middle.
-      html = html.replace(/<meta[^>]*http-equiv\s*=\s*["']?(?:content-security-policy|x-frame-options)["']?[^>]*>/gi, '');
-
-      // Also strip any upstream color-scheme meta. We inject our own
-      // "light only" tag below; if the upstream page already has its
-      // own color-scheme meta later in <head>, theirs would override
-      // mine because later tags win. Drop it so our injection sticks.
-      html = html.replace(/<meta[^>]*name\s*=\s*["']?color-scheme["']?[^>]*>/gi, '');
-
-      // INTERACTIVE MODE: the page's own scripts run, so they handle
-      // lazy-load promotion, force-visible reveals, and any DOM
-      // manipulation themselves. Skip both the lazy-attr promotion
-      // and the aggressive force-visible CSS — those are crutches
-      // for the script-stripped path.
-      // Lazy-load + force-visible only when we DIDN'T render via SSR.
-      // Operator-reported regression (2026-04-27 on e-arc.com via
-      // Puppeteer SSR): "it seems to have expanded every single text
-      // field on the website and launch some google review...
-      // happens where it engages every single toggle."
-      //
-      // Cause: the force-display:revert CSS we inject below was
-      // designed for the strip-scripts path (where JS-revealed
-      // content stays display:none forever). With Chromium SSR,
-      // the page is already in its proper post-load state — every
-      // display:none INTENTIONAL hides modals, dropdowns, mobile
-      // menus, accordions, hover-tooltips, click-to-expand
-      // reviews, etc. Force-revealing them all = visual chaos.
-      //
-      // Fix: lazy-attribute promotion + force-visible CSS only
-      // applies on the strip-scripts (fetch) path. SSR output
-      // gets only the color-scheme + base-href injection (still
-      // valuable — kiosks may inherit dark-mode from their host
-      // OS, and base-href fixes relative-URL resources).
-      if (renderedBy === 'fetch') {
-        const lazyAttrs = [
-          'data-lazy-src',
-          'data-src',
-          'data-lazyload',
-          'data-original',
-          'data-srcset',
-          'data-lazy-srcset',
-        ];
-        for (const attr of lazyAttrs) {
-          const target = attr.replace(/^data-/, '').replace('lazy-', '').replace('original', 'src').replace('lazyload', 'src');
-          const realAttr = target === 'src' || target === 'srcset' ? target : 'src';
-          // <img data-lazy-src="…" /> → <img src="…" />
-          html = html.replace(
-            new RegExp(`(<(?:img|source|video|audio|iframe)\\b[^>]*?)\\s${attr}\\s*=\\s*(["'])([^"']*)\\2`, 'gi'),
-            `$1 ${realAttr}="$3"`,
-          );
-        }
-        // Strip the now-redundant lazy-load placeholder src that some
-        // plugins insert (a 1×1 transparent gif). Without removing it,
-        // the placeholder paints over the real image until JS runs.
-        html = html.replace(
-          /(<(?:img|source)\b[^>]*?)\ssrc\s*=\s*(["'])data:image\/[^"']*\2/gi,
-          '$1',
-        );
-      }
+      //  - Static mode takes out the page's scripts, on* handlers and noscript
+      //    tags. Tried lifting this once (2026-04-26, to make e-arc.com banner
+      //    rotators work): the result was measurably WORSE — rotators still
+      //    broken (cross-origin XHR CORS-blocked inside the sandboxed iframe)
+      //    AND the static middle of every page broke too, because pages with JS
+      //    have execution dependencies. Net-negative trade. Reverted.
+      //  - v1.0.16: interactive=true means the operator EXPECTS the live page to
+      //    keep running (the URL widget is the entire screen, touch-driven), so
+      //    its scripts stay. A customer who wants a JS-driven dashboard embedded
+      //    needs interactive=true.
+      //  - Both modes lose the metas that would break the frame. Operator
+      //    (2026-04-27): "go back to the original URL deployer we had, this one
+      //    still fucks up the middle section" — every wider rewrite (CSS url()
+      //    rewriter, iframe-detection hooks, SRI strip) was reverted, so keep
+      //    this list short.
+      //  - Lazy media is loaded at once only when the page did NOT come out of
+      //    Chromium. Operator-reported regression (2026-04-27 on e-arc.com via
+      //    Puppeteer SSR): "it seems to have expanded every single text field on
+      //    the website and launch some google review... it engages every single
+      //    toggle." After SSR the page is already in its post-load state and
+      //    every display:none is INTENTIONAL (modals, dropdowns, mobile menus,
+      //    accordions), so neither the promotion nor the force-visible CSS below
+      //    applies there.
+      //  - Interactive mode keeps every link inside the frame (see below).
+      const page = await rewriteProxiedHtml(html, {
+        baseUrl,
+        interactive,
+        promoteLazy: renderedBy === 'fetch',
+      });
 
       // Force-render lazy sections. WPRocket marks below-the-fold
       // sections with data-wpr-lazyrender="1" and reveals them when
@@ -495,82 +411,11 @@ export class ProxyController {
       // and POST proxying needs separate code anyway).
       let interactiveShim = '';
       if (interactive) {
-        // (1) Rewrite all <a href="…"> attributes. We don't touch
-        // hrefs that are already proxy URLs, javascript:/mailto:/tel:
-        // schemes, or anchors (#…).
+        // (1) Links: the walk above sends every <a href="…"> back through the
+        // proxy and gives every <a> target="_self". Operator (2026-04-29): "I
+        // click on any link and I get a blank page" — target="_blank" inside an
+        // Android WebView iframe asks for a window it cannot show.
         //
-        // Regex uses `(?:\s|^<a\b)` approach — simpler: match href
-        // whether it is the first attribute or preceded by a space.
-        // The original `\shref` required a preceding space and missed
-        // `<a href="..."` (href as the very first attribute), though
-        // e-arc.com happened not to hit this case. Fixed defensively
-        // for other sites.
-        //
-        // Also: strip target="_blank" from every rewritten anchor.
-        // On Android WebView inside an iframe, target="_blank" tries
-        // to spawn a new tab/Intent which either results in a blank
-        // screen or an "open with…" system dialog — the exact symptom
-        // the operator reported ("I click on any link and I get a
-        // blank page"). We force target="_self" so navigation stays
-        // inside the iframe. The rewrite happens in TWO steps:
-        //   Step A: rewrite href → proxy URL (same as before)
-        //   Step B: on any <a …> that now contains a proxy href,
-        //           replace target="_blank" with target="_self".
-        html = html.replace(
-          /(<a\b[^>]*?(?:\s|(?<=<a))href\s*=\s*)(["'])([^"']+)\2/gi,
-          (_match, prefix, q, href) => {
-            const trimmed = String(href).trim();
-            // Scheme test is case-insensitive and tolerates the control
-            // characters / whitespace a URL parser strips (`JavaScript:`,
-            // `java\tscript:`) — CodeQL js/incomplete-url-scheme-check.
-            const scheme = trimmed.replace(/[\u0000-\u0020]+/g, '').toLowerCase();
-            if (
-              !trimmed ||
-              trimmed.startsWith('#') ||
-              /^(?:javascript|vbscript|data|mailto|tel):/.test(scheme) ||
-              trimmed.includes('/api/v1/proxy/web')
-            ) {
-              return `${prefix}${q}${href}${q}`;
-            }
-            try {
-              const absolute = new URL(trimmed, baseUrl).toString();
-              const proxied =
-                `/api/v1/proxy/web?url=${encodeURIComponent(absolute)}&v=2&interactive=true`;
-              return `${prefix}${q}${proxied}${q}`;
-            } catch {
-              return `${prefix}${q}${href}${q}`;
-            }
-          },
-        );
-
-        // Step B: force target="_self" on EVERY <a> tag in the
-        // document. Operator (2026-04-29 Nth time): "URL dont work
-        // still". Curl of deployed proxy showed `target="_blank"`
-        // residuals — the previous regex required href to already
-        // point at /api/v1/proxy/web, but anchors with non-standard
-        // quote styles (single-quoted hrefs, escaped quotes, etc.)
-        // failed the href-match and skipped the target rewrite.
-        //
-        // Fix: drop the href-dependence. Every <a> tag in the
-        // proxied HTML gets target="_self" regardless of its href
-        // shape. _self is the only safe target inside an Android
-        // WebView iframe — _blank tries to spawn a new window the
-        // WebView can't show (root cause of "android blank page"
-        // symptom). This is a defensive pass; href rewriting still
-        // happens in Step A so all link clicks navigate within the
-        // proxy chain.
-        html = html.replace(
-          /<a\b[^>]*?>/gi,
-          (tag) => {
-            if (/\btarget\s*=/i.test(tag)) {
-              // Replace existing target value → _self (any quote style)
-              return tag.replace(/(\btarget\s*=\s*)(["'])[^"']*\2/gi, '$1"_self"');
-            }
-            // No target attr → inject _self right after <a
-            return tag.replace(/^<a\b/i, '<a target="_self"');
-          },
-        );
-
         // (2) Runtime shim:
         //   - fetch + XHR: relative/same-origin requests → proxy
         //   - window.open: same
@@ -745,17 +590,7 @@ window.addEventListener('load',function(){
       const navInjection = spatialNavShim() + (interactive ? OPAQUE_STORAGE_POLYFILL : '');
 
       const headInjection = `<base href="${baseUrl}"><meta name="color-scheme" content="light only"><style>${proxyForceVisibleCss}</style>${navInjection}${interactiveShim}`;
-      if (html.includes('<head>')) {
-        html = html.replace('<head>', `<head>\n${headInjection}`);
-      } else if (html.includes('<HEAD>')) {
-        html = html.replace('<HEAD>', `<HEAD>\n${headInjection}`);
-      } else if (/<head[^>]*>/i.test(html)) {
-        html = html.replace(/<head[^>]*>/i, `$&${headInjection}`);
-      } else if (/<html[^>]*>/i.test(html)) {
-        html = html.replace(/<html[^>]*>/i, `$&<head>${headInjection}</head>`);
-      } else {
-        html = headInjection + html;
-      }
+      html = injectIntoHead(page, headInjection);
 
       res.setHeader('Content-Type', contentType);
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');

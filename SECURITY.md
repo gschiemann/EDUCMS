@@ -35,15 +35,12 @@ exploit the issue before a fix ships.
 
 ### What to expect
 
-| Stage | Our commitment |
-|---|---|
-| Acknowledgement | Within **2 business days** |
-| Initial assessment + severity | Within **10 business days** |
-| Fix for Critical / High | Target **30 days** from triage |
-| Fix for Medium / Low | Target **90 days** from triage |
-| Public disclosure | Coordinated with you, normally after a fix ships |
+1. A person on our team replies to your report.
+2. We confirm the issue, rate its severity and tell you what we found.
+3. We fix it. The most severe problems come first.
+4. We tell you where your report stands rather than go quiet.
+5. Public disclosure is coordinated with you, normally after a fix ships.
 
-If we are going to miss one of these, we will tell you rather than go quiet.
 We will credit you in the advisory unless you ask us not to.
 
 We do **not** currently run a paid bug bounty. We are a small team, and we would
