@@ -610,18 +610,27 @@ export class OnboardingService {
             lastName,
           } as any,
         });
-      } else if (firstName || lastName) {
-        // Existing INVITED row + admin re-sends invite with names —
-        // update so the new info isn't dropped. Don't overwrite a
-        // non-null DB value with null though.
-        const patch: any = {};
+      } else {
+        const patch: { role?: string; firstName?: string; lastName?: string } = {};
+        // Someone still waiting is given the role of the NEWEST invitation:
+        // it is the one the mail, the accept page and the audit row name.
+        // Both ranks were checked above, the old role's and the new one's.
+        if (placeholderUser.status === 'INVITED') patch.role = role;
+        // Names given this time are kept; one left out never erases another.
         if (firstName != null) patch.firstName = firstName;
         if (lastName != null) patch.lastName = lastName;
         if (Object.keys(patch).length > 0) {
-          placeholderUser = await tx.user.update({
-            where: { id: placeholderUser.id, tenantId: input.tenantId },
+          // Only while the account is what it was when it was checked. If the
+          // person accepted a moment ago, their account stays as it is and
+          // the answer is the usual one for an address in use.
+          const written = await tx.user.updateMany({
+            where: {
+              id: placeholderUser.id, tenantId: input.tenantId,
+              status: placeholderUser.status, role: placeholderUser.role, deletedAt: null,
+            },
             data: patch,
           });
+          if (written.count !== 1) throw new ConflictException('A user with that email already exists.');
         }
       }
       // 2026-11-18 - SEND AGAIN. `user_invites.user_id` is unique, so a second
@@ -662,7 +671,12 @@ export class OnboardingService {
           action: 'USER_INVITED',
           targetType: 'User',
           targetId: placeholderUser.id,
-          details: JSON.stringify({ email, role, ...(earlier ? { reissued: true } : {}) }),
+          details: JSON.stringify({
+            email,
+            role,
+            ...(earlier ? { reissued: true } : {}),
+            ...(existing?.status === 'INVITED' && existing.role !== role ? { fromRole: existing.role } : {}),
+          }),
         },
       });
       return invite;

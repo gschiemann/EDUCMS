@@ -60,11 +60,17 @@ function createInMemoryPrisma() {
       },
     },
     user: {
-      findUnique: async ({ where }: any) =>
-        users.find(
-          (u) =>
-            (where.id && u.id === where.id) || (where.email && u.email === where.email),
-        ) || null,
+      // A copy, like the real client: what the service read does not change
+      // under it when the row does.
+      findUnique: async ({ where }: any) => {
+        const row = users.find((u) => (where.id && u.id === where.id) || (where.email && u.email === where.email));
+        return row ? { ...row } : null;
+      },
+      updateMany: async ({ where, data }: any) => {
+        const hits = users.filter((u) => Object.entries(where).every(([k, v]) => (u[k] ?? null) === v));
+        hits.forEach((u) => Object.assign(u, data));
+        return { count: hits.length };
+      },
       create: async ({ data }: any) => {
         const row = { id: `user-${users.length + 1}`, createdAt: new Date(), status: 'ACTIVE', canTriggerPanic: false, ...data };
         users.push(row);
@@ -182,8 +188,32 @@ function createInMemoryPrisma() {
         return row;
       },
     },
-    $transaction: async (cb: any) => cb(client),
+    // Like the real one in the two ways these flows lean on: a refused
+    // transaction leaves nothing behind, and transactions that hold the same
+    // rows run one after the other.
+    $transaction: (cb: any) => {
+      const run = async () => {
+        const before = tables.map((rows) => rows.map((row) => ({ row, copy: { ...row } })));
+        try {
+          return await cb(client);
+        } catch (e) {
+          tables.forEach((rows, i) => {
+            rows.length = 0;
+            for (const { row, copy } of before[i]) {
+              for (const k of Object.keys(row)) delete row[k];
+              rows.push(Object.assign(row, copy));
+            }
+          });
+          throw e;
+        }
+      };
+      const mine = lastTransaction.then(run, run);
+      lastTransaction = mine.catch(() => undefined);
+      return mine;
+    },
   };
+  const tables = [tenants, users, auditLogs, resets, invites, emailLogs, licenses, grants];
+  let lastTransaction: Promise<unknown> = Promise.resolve();
 
   return { client, state: { tenants, users, resets, invites, auditLogs, emailLogs, licenses, grants } };
 }
@@ -1266,6 +1296,76 @@ describe('OnboardingService', () => {
       await expect(
         service.createInvite({ inviterId: admin.user.id, tenantId: admin.user.tenantId, email: 'new.person@corp.test', role: 'CONTRIBUTOR' }),
       ).rejects.toThrow('A user with that email already exists.');
+    });
+
+    // 2026-12-25 — the mail, the accept page and the audit trail all name the
+    // role of the newest invitation; the account must be given that one too.
+    describe('with another role', () => {
+      const again = (admin: any, role: string, names: { firstName?: string; lastName?: string } = {}) =>
+        service.createInvite({ inviterId: admin.user.id, tenantId: admin.user.tenantId, email: 'new.person@corp.test', role, ...names });
+      const person = () => state.users.find((u) => u.email === 'new.person@corp.test')!;
+
+      it.each([
+        ['lowered', 'SCHOOL_ADMIN', 'RESTRICTED_VIEWER'],
+        ['raised', 'CONTRIBUTOR', 'SCHOOL_ADMIN'],
+      ])('%s: the account and the first session have the role of the newest invitation', async (_name, first, second) => {
+        const { admin, tokens } = await adminWithPendingInvite();
+        // This organisation does not require two-step sign-in, so accepting ends in a session.
+        state.tenants[0].mfaEnforced = false;
+        await again(admin, first);
+        expect(person().role).toBe(first);
+        await again(admin, second);
+        expect(person()).toMatchObject({ role: second, status: 'INVITED' });
+        expect((await service.getInvitePreview(tokens().at(-1)!)).role).toBe(second);
+        const session: any = await service.acceptInvite({ token: tokens().at(-1)!, password: 'a-long-enough-password-1' });
+        expect(session.user.role).toBe(second);
+        expect(person()).toMatchObject({ role: second, status: 'ACTIVE' });
+      });
+
+      it('names given with it are kept too, and a name that is left out is not erased', async () => {
+        const { admin } = await adminWithPendingInvite();
+        await again(admin, 'SCHOOL_ADMIN', { firstName: 'Pat', lastName: 'Jones' });
+        await again(admin, 'CONTRIBUTOR', { lastName: 'Smith' });
+        expect(person()).toMatchObject({ role: 'CONTRIBUTOR', firstName: 'Pat', lastName: 'Smith' });
+      });
+
+      it('the audit row says what the role was, only when it changed', async () => {
+        const { admin } = await adminWithPendingInvite();
+        await again(admin, 'CONTRIBUTOR');
+        await again(admin, 'RESTRICTED_VIEWER');
+        const rows = state.auditLogs.filter((a) => a.action === 'USER_INVITED').map((a) => JSON.parse(a.details));
+        expect(rows.map((r) => [r.role, r.fromRole])).toEqual([
+          ['CONTRIBUTOR', undefined], ['CONTRIBUTOR', undefined], ['RESTRICTED_VIEWER', 'CONTRIBUTOR'],
+        ]);
+      });
+
+      it('both ranks are still checked: neither a role nor a person above the caller', async () => {
+        const { admin } = await adminWithPendingInvite();
+        const lead = await service.createUserDirect({
+          inviterId: admin.user.id, tenantId: admin.user.tenantId, email: 'lead@corp.test', role: 'SCHOOL_ADMIN', password: 'lead-password-123',
+        });
+        const byLead = (role: string) =>
+          service.createInvite({ inviterId: lead.id, tenantId: admin.user.tenantId, email: 'new.person@corp.test', role });
+        await expect(byLead('SCHOOL_ADMIN')).rejects.toThrow(/cannot assign role/i);
+        expect(person().role).toBe('CONTRIBUTOR');
+        await again(admin, 'SCHOOL_ADMIN');
+        await expect(byLead('RESTRICTED_VIEWER')).rejects.toThrow(/cannot assign role/i);
+        expect(person().role).toBe('SCHOOL_ADMIN');
+      });
+
+      it('someone who accepts while they are being invited again keeps their account as it is', async () => {
+        const { admin, tokens } = await adminWithPendingInvite();
+        const auth = (service as any).authService as AuthService;
+        const hash = auth.hashPassword.bind(auth);
+        jest.spyOn(auth, 'hashPassword').mockImplementationOnce(async (pw: string) => {
+          await service.acceptInvite({ token: tokens()[0], password: 'a-long-enough-password-1' });
+          return hash(pw);
+        });
+        await expect(again(admin, 'RESTRICTED_VIEWER')).rejects.toThrow('A user with that email already exists.');
+        expect(person()).toMatchObject({ role: 'CONTRIBUTOR', status: 'ACTIVE' });
+        expect(state.auditLogs.filter((a) => a.action === 'USER_INVITED')).toHaveLength(1);
+        expect(tokens()).toHaveLength(1);
+      });
     });
 
     it("the invitation mail carries the inviter's name when the account has one", async () => {
