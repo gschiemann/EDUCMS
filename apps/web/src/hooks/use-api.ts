@@ -4898,7 +4898,11 @@ export function useLatestPlayerVersion() {
      * Absent on a normal answer and on an older API.
      */
     couldNotCheck?: boolean;
-    /** Why, since when, and the last version it could name. Sent to a super admin only. */
+    /**
+     * Why, since when, and the last version it could name. Sent to a super
+     * admin only, and from the first failed read: for two hours the last good
+     * list still names the version, so this can arrive beside one.
+     */
     updateList?: {
       problem: string;
       since: string | null;
@@ -4908,8 +4912,8 @@ export function useLatestPlayerVersion() {
   }>({
     queryKey: ['latest-player-version'],
     queryFn: () => apiFetch('/player/latest-version'),
-    // "Could not check" ages out sooner, so reopening the page shows the recovery.
-    staleTime: (q) => (q.state.data?.couldNotCheck ? 60_000 : 10 * 60_000),
+    // A failing check ages out sooner, so reopening the page shows the recovery.
+    staleTime: (q) => (q.state.data?.couldNotCheck || q.state.data?.updateList ? 60_000 : 10 * 60_000),
   });
 }
 

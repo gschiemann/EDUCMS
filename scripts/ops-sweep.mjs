@@ -153,12 +153,13 @@ const probe = async (p, expectOk) => {
     return null;
   }
 };
-// (2026-12-25) "unknown" = the API cannot read the list of Player releases: no screen is offered an
-// update, and nothing else looks wrong. The liveness body carries it; an API that does not is not judged.
+// (2026-12-25) "unknown" = the API cannot read the list of Player releases. After two hours of that no
+// screen is offered an update, and nothing else looks wrong. The liveness body carries it; an API that
+// does not is not judged.
 const judgeUpdates = (health) => {
   const updates = health?.checks?.updates;
   if (updates === 'ok') say('ok', 'updates', 'production can name the newest Player version');
-  if (updates === 'unknown') say('red', 'updates', 'production cannot read the list of Player releases, so no screen is offered an update (screens keep playing, alerts are not affected). The cause and since when: owner console → Player updates. Usual cause: GH_TOKEN on the API is missing, expired or cannot read the repository.');
+  if (updates === 'unknown') say('red', 'updates', 'production cannot read the list of Player releases. After two hours of that no screen is offered an update (screens keep playing, alerts are not affected). The cause and since when: owner console → Player updates. Usual cause: GH_TOKEN on the API is missing, expired or cannot read the repository.');
 };
 judgeUpdates(await probe('/health', true));
 await probe('/health/ready', true);

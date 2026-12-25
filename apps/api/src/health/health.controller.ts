@@ -113,13 +113,13 @@ export class HealthController {
       report.redis = 'fallback';
     }
 
-    // Can this server name the newest player release? "unknown" = the release
-    // list cannot be read (or names none), so no screen is offered an update.
-    // From memory, never a GitHub call; absent until the first read after a
-    // start. BODY only: it never moves `status` (installed Players wait for
-    // "status":"ok" here before they reload) or the HTTP code, because a missing
-    // update list stops neither a screen nor an alert. scripts/ops-sweep.mjs
-    // reads it.
+    // Can this server read the list of player releases? "unknown" from the
+    // first failed read (or when the list names no release); two hours later no
+    // screen is offered an update. From memory, never a GitHub call; absent
+    // until the first read after a start. BODY only: it never moves `status`
+    // (installed Players wait for "status":"ok" here before they reload) or the
+    // HTTP code, because a missing update list stops neither a screen nor an
+    // alert. scripts/ops-sweep.mjs reads it.
     const updates = updateListStatus();
     if (updates) report.checks.updates = updates.state;
 

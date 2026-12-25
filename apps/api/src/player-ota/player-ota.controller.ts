@@ -74,11 +74,16 @@ import {
   RELEASE_LIST_TTL_MS as RELEASE_TTL_MS,
   OTA_USER_AGENT,
   githubApiHeaders,
+  heldReleases,
   noteNewestPlayer,
   noteUpdateListUnknown,
+  readAllReleases,
   readReleaseList,
   releaseListProblem,
+  releaseRepo,
+  retryDelayMs,
   updateListStatus,
+  type Release,
   type UpdateListStatus,
 } from './release-list';
 // 2026-09-02 efficiency audit P0-5 — APK BYTES MOVE OFF RAILWAY. The
@@ -1415,8 +1420,9 @@ export class PlayerOtaController {
    *
    * When the newest version cannot be named, the nulls stay as they were and
    * `couldNotCheck: true` is added, so the dashboard never words it as "up to
-   * date". Why and since when go to a super admin only: nobody else can act
-   * on this server's release list.
+   * date". Why and since when go to a super admin only, and from the first
+   * failed read (the last good list may still be naming the version): nobody
+   * else can act on this server's release list.
    */
   @Get('latest-version')
   @UseGuards(JwtAuthGuard, RbacGuard)
@@ -1438,6 +1444,7 @@ export class PlayerOtaController {
     // menu can grade both. Best-effort and independent: a Manager lookup
     // failure never hides the Player answer (null = unknown, never "stale").
     const manager = await this.latestManagerVersionBestEffort('/latest-version');
+    const forOwner = () => (req?.user?.role === AppRole.SUPER_ADMIN ? ownerDetail(updateListStatus()) : {});
     try {
       const info = await resolveLatestReleaseInfo();
       if (info) {
@@ -1446,6 +1453,7 @@ export class PlayerOtaController {
           versionCode: info.derivedVersionCode,
           source: 'github',
           ...manager,
+          ...forOwner(),
         };
       }
     } catch (e: any) {
@@ -1457,7 +1465,7 @@ export class PlayerOtaController {
       source: 'unknown',
       ...manager,
       ...COULD_NOT_CHECK,
-      ...(req?.user?.role === AppRole.SUPER_ADMIN ? ownerDetail(updateListStatus()) : {}),
+      ...forOwner(),
     };
   }
 
@@ -2014,7 +2022,7 @@ function safeHost(rawUrl: string): string {
   }
 }
 
-/** Why the newest version cannot be named, for the owner: the problem, since when, and the last one known. */
+/** Why the release list cannot be read, for the owner: the problem, since when, and the last version known. */
 function ownerDetail(status: UpdateListStatus | null) {
   if (status?.state !== 'unknown') return {};
   const iso = (ms: number | null | undefined) => (ms ? new Date(ms).toISOString() : null);
@@ -2090,6 +2098,68 @@ export function pickReleaseApkAssetByName<T extends { name: string }>(
  */
 export const PLAYER_APK_ARTIFACT_NAMES = ['venueos-player-apk', 'edu-cms-player-apk'] as const;
 
+/**
+ * The release that carries one version's APK: its own tag, or for a Manager
+ * above 1.0.24 the player-v* release it ships in (one release unit,
+ * 2026-11-08). Drafts are not published.
+ */
+function releaseCarrying(releases: Release[], kind: ApkKind, versionName: string): Release | undefined {
+  const published = releases.filter((r) => !r.draft);
+  const own = published.find((r) => r.tag_name === `${kind}-v${versionName}`);
+  if (own && pickReleaseApkAssetByName(own.assets ?? [], kind, versionName)) return own;
+  if (kind === 'player') return undefined;
+  return published.find(
+    (r) => (r.tag_name ?? '').startsWith('player-v') &&
+      (r.assets ?? []).some((a) => isManagerAssetName(a.name) && managerVersionFromAssetName(a.name) === versionName),
+  );
+}
+
+/**
+ * The tag to download one version from, or null when no published release
+ * carries it. Answered from the lists this server holds; a version in none of
+ * them costs at most one read of each list, and every read is shared and
+ * remembered (release-list.ts), whatever is asked for and however often.
+ */
+async function publishedTag(kind: ApkKind, versionName: string): Promise<string | null> {
+  const lists = [
+    async () => heldReleases(), // at any age: a published version keeps its file
+    async () => (await readReleaseList())?.releases ?? [],
+    readAllReleases, // older than the newest thirty
+  ];
+  for (const read of lists) {
+    const tag = releaseCarrying(await read().catch(() => []), kind, versionName)?.tag_name;
+    if (tag) return tag;
+  }
+  return null;
+}
+
+// ─── What a download may cost ───
+// The versioned routes answer anyone: the downloaders on the screens send no
+// credential. The GitHub allowance behind them also feeds the update check, so
+// a download asks GitHub only for a version that is published, one download at
+// a time per version, not again for a minute or more after it failed, and for
+// versions other than the newest at most OLDER_APK_DOWNLOADS_PER_HOUR times in
+// all. No screen is offered an older version: one is asked for by hand, or by
+// a screen that took its offer just before a new release.
+const apkDownloads = new Map<string, Promise<Buffer | null>>();
+const apkRetryAt = new Map<string, number>(); // published versions only
+const APK_RETRY_MS = 60 * 1000;
+const APK_DOWNLOAD_LIMIT_MS = 10 * 60 * 1000;
+const OLDER_APK_DOWNLOADS_PER_HOUR = 10;
+let olderApkDownloads: number[] = [];
+
+function olderDownloadAllowed(now: number): boolean {
+  olderApkDownloads = olderApkDownloads.filter((at) => now - at < 60 * 60 * 1000);
+  if (olderApkDownloads.length >= OLDER_APK_DOWNLOADS_PER_HOUR) return false;
+  olderApkDownloads.push(now);
+  return true;
+}
+
+async function isNewestVersion(kind: ApkKind, vc: number): Promise<boolean> {
+  const newest = kind === 'player' ? resolveLatestReleaseInfo() : resolveLatestManagerReleaseInfo();
+  return (await newest.catch(() => null))?.derivedVersionCode === vc;
+}
+
 async function ensureApkInCache(kind: ApkKind, vc: number): Promise<Buffer | null> {
   const key = `${kind}:${vc}`;
   const hit = versionedApkCache.get(key);
@@ -2099,48 +2169,44 @@ async function ensureApkInCache(kind: ApkKind, vc: number): Promise<Buffer | nul
     versionedApkCache.set(key, hit);
     return hit.buf;
   }
-  const repo = process.env.PLAYER_APK_GITHUB_REPO || 'gschiemann/EDUCMS';
-  // Convert versionCode → vname per the repo's encoding formula
-  // major*10000 + minor*100 + patch (e.g. 10054 → 1.0.54).
-  const major = Math.floor(vc / 10000);
-  const minor = Math.floor((vc % 10000) / 100);
-  const patch = vc % 100;
-  const versionName = `${major}.${minor}.${patch}`;
-  const tag = `${kind}-v${versionName}`;
+  let download = apkDownloads.get(key);
+  if (!download) {
+    download = downloadReleaseApk(kind, vc).finally(() => apkDownloads.delete(key));
+    apkDownloads.set(key, download);
+  }
+  return download;
+}
 
-  // 1) Resolve tag → release → asset id.
+/** Null when no published release carries the version, or GitHub is not to be asked for it (again) yet. */
+async function downloadReleaseApk(kind: ApkKind, vc: number): Promise<Buffer | null> {
+  const key = `${kind}:${vc}`;
+  const versionName = deriveVersionNameFromCode(vc);
+  const tag = await publishedTag(kind, versionName);
+  if (!tag) return null;
+  if (Date.now() < (apkRetryAt.get(key) ?? 0)) return null;
+  if (!(await isNewestVersion(kind, vc)) && !olderDownloadAllowed(Date.now())) return null;
+
+  apkRetryAt.set(key, Date.now() + APK_RETRY_MS); // until the bytes are here
+  const refused = async (resp: globalThis.Response): Promise<null> => {
+    apkRetryAt.set(key, Date.now() + (await retryDelayMs(resp)));
+    resolveLogger.warn(`[ota] apk download failed: ${tag} HTTP ${resp.status}`);
+    return null;
+  };
+  const signal = AbortSignal.timeout(APK_DOWNLOAD_LIMIT_MS);
+
+  // 1) Resolve tag → asset id. Asked for again rather than kept from the list:
+  // a file attached anew has a new id.
   type ReleaseAsset = { id: number; name: string; size: number; url: string };
   const relResp = await fetch(
-    `https://api.github.com/repos/${repo}/releases/tags/${tag}`,
-    { headers: githubApiHeaders() },
+    `https://api.github.com/repos/${releaseRepo()}/releases/tags/${tag}`,
+    { headers: githubApiHeaders(), signal },
   );
-  let assets: ReleaseAsset[] = [];
-  if (relResp.ok) {
-    const release = (await relResp.json()) as { assets?: ReleaseAsset[] };
-    assets = release.assets || [];
-  } else if (kind === 'manager') {
-    // ONE RELEASE UNIT (2026-11-08): a Manager above 1.0.24 has no manager-v*
-    // tag — it was published as an asset of the player-v* release that
-    // carries it. Find the release whose assets name this Manager version.
-    const listResp = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=30`, {
-      headers: githubApiHeaders(),
-    });
-    if (!listResp.ok) return null;
-    const releases = (await listResp.json()) as Array<{ tag_name?: string; draft?: boolean; assets?: ReleaseAsset[] }>;
-    if (!Array.isArray(releases)) return null;
-    const carrier = releases.find(
-      (r) => !r.draft && String(r.tag_name || '').startsWith('player-v') &&
-        (r.assets || []).some((a) => isManagerAssetName(a.name) && managerVersionFromAssetName(a.name) === versionName),
-    );
-    if (!carrier) return null;
-    assets = (carrier.assets || []).filter((a) => isManagerAssetName(a.name));
-  } else {
-    return null;
-  }
+  if (!relResp.ok) return refused(relResp);
+  const release = (await relResp.json()) as { assets?: ReleaseAsset[] };
   // New exact name, then the legacy exact name, then any non-x86 .apk of the
   // same kind: a Player lookup never falls back onto the Manager asset that
   // now rides the same release (one release unit, 2026-11-08).
-  const asset = pickReleaseApkAssetByName(assets, kind, versionName);
+  const asset = pickReleaseApkAssetByName(release.assets || [], kind, versionName);
   if (!asset) return null;
 
   // 2) Fetch asset bytes. The `url` field on the asset returns metadata
@@ -2149,9 +2215,11 @@ async function ensureApkInCache(kind: ApkKind, vc: number): Promise<Buffer | nul
   const dlResp = await fetch(asset.url, {
     headers: githubApiHeaders('application/octet-stream'),
     redirect: 'follow',
+    signal,
   });
-  if (!dlResp.ok) return null;
+  if (!dlResp.ok) return refused(dlResp);
   const buf = Buffer.from(await dlResp.arrayBuffer());
+  apkRetryAt.delete(key);
 
   // LRU eviction.
   while (versionedApkCache.size >= VERSIONED_APK_CACHE_LIMIT) {
@@ -2220,9 +2288,7 @@ async function expectedShaForArtifact(kind: ApkKind, vc: number): Promise<string
 
 /**
  * versionCode → versionName, the repo's `major*10000 + minor*100 + patch`
- * encoding. Duplicated inline in `ensureApkInCache` (which also builds the
- * tag + asset name from it); this is the standalone form the pin lookup
- * needs. player-ota.spec.ts locks the formula.
+ * encoding. player-ota.spec.ts locks the formula.
  */
 function deriveVersionNameFromCode(vc: number): string {
   const major = Math.floor(vc / 10000);
@@ -2238,7 +2304,7 @@ const ARTIFACT_TTL_MS = 10 * 60 * 1000;
 async function serveLatestArtifactApk(res: Response): Promise<boolean> {
   const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
   if (!token) return false;
-  const repo = process.env.PLAYER_APK_GITHUB_REPO || 'gschiemann/EDUCMS';
+  const repo = releaseRepo();
   const now = Date.now();
   if (!artifactCache || now - artifactCache.ts > ARTIFACT_TTL_MS) {
     // Query the new artifact name first, then the pre-rebrand one, so this
@@ -2437,7 +2503,8 @@ export async function resolveLatestReleaseInfo(callerAbi?: string): Promise<Rele
     const withPlayerApk = playerReleases.find((x) =>
       releaseHasPlayerApk(x.release.assets),
     );
-    if (playerReleases.length > 0 && withPlayerApk !== playerReleases[0]) {
+    const firstLook = releaseAssetsCache?.fetchedAt !== list.readAt; // say it once per read
+    if (firstLook && playerReleases.length > 0 && withPlayerApk !== playerReleases[0]) {
       const tagOf = (r: { tag_name?: string; name?: string }) =>
         (r.tag_name || r.name || '').trim();
       const skipped = tagOf(playerReleases[0].release);

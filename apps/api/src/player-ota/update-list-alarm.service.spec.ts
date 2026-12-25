@@ -31,6 +31,7 @@ function process_({ leader = true, redis = true }: { leader?: boolean; redis?: b
   require('@nestjs/common').Logger.overrideLogger(false);
   const { UpdateListAlarmService } = require('./update-list-alarm.service');
   const list = require('./release-list');
+  const controller = require('./player-ota.controller');
   /* eslint-enable @typescript-eslint/no-require-imports */
   const fakeRedis = {
     isConnected: () => redis,
@@ -54,7 +55,7 @@ function process_({ leader = true, redis = true }: { leader?: boolean; redis?: b
     }
     return actions.filter((a) => a !== 'none');
   };
-  return { svc, run, list, lease, mailer };
+  return { svc, run, list, controller, lease, mailer };
 }
 
 beforeEach(() => {
@@ -112,6 +113,22 @@ describe('when it mails', () => {
     expect(mails.map((m) => m.kind)).toEqual(Array(3).fill('ALERT_UPDATE_LIST'));
     expect(mails[0].subject).toBe('[VenueOS] The update list cannot be read: no screen is offered an update');
     expect(mails[1].subject).toBe('[VenueOS] The update list still cannot be read: no screen is offered an update');
+  });
+
+  it('until the first mail the last good list still names the version; from then on nothing does', async () => {
+    const p = process_();
+    const named = () => p.controller.resolveLatestReleaseInfo().catch(() => null);
+    await p.run(10 * MIN);
+    mode = 'no-access';
+    const seen: Array<string | null> = [];
+    while (mails.length === 0) {
+      await p.run(10 * MIN);
+      seen.push((await named())?.versionName ?? null);
+    }
+    // Two hours from the last good read, which was ten minutes before the first failed one.
+    expect(seen.filter(Boolean)).toEqual(Array(10).fill('1.1.68'));
+    expect(seen.at(-1)).toBeNull(); // so "no screen is offered an update" is true when it is mailed
+    expect(p.list.updateListStatus().state).toBe('unknown');
   });
 
   it('one note when the list is back, and only after a problem mail', async () => {

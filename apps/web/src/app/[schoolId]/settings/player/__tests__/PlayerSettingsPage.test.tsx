@@ -224,6 +224,20 @@ describe('the update list could not be read', () => {
     expect(await screen.findByTestId('update-list-detail')).toHaveTextContent(/^Checks for the newest version have been failing since [^.]+\.$/);
   });
 
+  it('while the last good list still names the version, the page stays as it is and the owner sees the cause', async () => {
+    serve({
+      latest: {
+        versionName: '1.1.68', versionCode: 10168, source: 'github', managerVersionName: null, managerVersionCode: null,
+        updateList: { problem: 'rate-limited', since: iso(20 * MIN), lastKnownVersion: '1.1.68', lastKnownAt: iso(25 * MIN) },
+      },
+      screens: [online()],
+    });
+    renderPage(PlayerSettingsPage);
+    expect(await screen.findByTestId('update-list-detail')).toHaveTextContent('GitHub is limiting how often this server may ask.');
+    expect(screen.queryByText("Couldn't check for updates")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Couldn't check for the newest version/)).not.toBeInTheDocument();
+  });
+
   it('without the cause (not a super admin) only the neutral sentence is shown', async () => {
     serve({ latest: unread({ updateList: undefined }), screens: [online()] });
     renderPage(PlayerSettingsPage);

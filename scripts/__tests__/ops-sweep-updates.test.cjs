@@ -1,6 +1,6 @@
 /**
  * ops-sweep.mjs run for real against a stand-in API: the sweep is red when production says it
- * cannot name the newest Player version, and says nothing about an API that does not report it.
+ * cannot read the list of Player releases, and says nothing about an API that does not report it.
  */
 'use strict';
 
@@ -49,7 +49,7 @@ test('"unknown" is red, with what it means and where the cause is', async () => 
   const [finding, ...more] = about(findings, 'updates');
   assert.strictEqual(more.length, 0);
   assert.strictEqual(finding.level, 'red');
-  assert.match(finding.message, /cannot read the list of Player releases, so no screen is offered an update/);
+  assert.match(finding.message, /cannot read the list of Player releases\. After two hours of that no screen is offered an update/);
   assert.match(finding.message, /owner console → Player updates/);
   // Read from the answer the sweep already fetches: three production requests, as before.
   assert.deepStrictEqual(asked, ['/health', '/health/ready', '/health/emergency-path']);

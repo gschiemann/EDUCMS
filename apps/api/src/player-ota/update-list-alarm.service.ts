@@ -1,9 +1,10 @@
 /**
  * The OWNER's update-list alarm. (2026-12-25)
  *
- * While this server cannot read the release list, no screen is offered an
- * update, and nothing else looks wrong: screens keep playing and alerts are
- * not affected. So somebody has to be told. Every 10 minutes:
+ * Once this server has not been able to read the release list for two hours, no
+ * screen is offered an update, and nothing else looks wrong: screens keep
+ * playing and alerts are not affected. So somebody has to be told. Every 10
+ * minutes:
  *
  *   1. ask for the list through the shared reader (release-list.ts), which
  *      calls GitHub only when its copy has aged out;
@@ -30,6 +31,7 @@ import { LEASE, LeaderLeaseService, leadThisTick } from '../realtime/leader-leas
 import { RedisService } from '../realtime/redis.service';
 import { resolveLatestReleaseInfo } from './player-ota.controller';
 import {
+  LAST_GOOD_FOR_MS,
   hasGithubToken,
   recallUpdateList,
   updateListStatus,
@@ -39,8 +41,11 @@ import {
 
 const FIRST_TICK_DELAY_MS = 90_000; // let the boot settle
 const TICK_MS = 10 * 60_000;
-/** A blip, or a used-up hourly allowance, never mails; a lost permission does. */
-export const ALARM_AFTER_MS = 2 * 60 * 60_000;
+/**
+ * From here on the last good list no longer stands in, so updates have stopped.
+ * A blip, or a used-up hourly allowance, never mails; a lost permission does.
+ */
+export const ALARM_AFTER_MS = LAST_GOOD_FOR_MS;
 /** The platform alarms' usual quiet period (storage watchdog, platform health). */
 export const QUIET_MS = 6 * 60 * 60_000;
 const STATE_KEY = 'venueos:update-list-alarm:v1';
@@ -157,7 +162,7 @@ export function renderUpdateListProblem(input: {
   return {
     subject: `[VenueOS] The update list ${reminder ? 'still ' : ''}cannot be read: no screen is offered an update`,
     body: [
-      `This server has not been able to name the newest player version since ${fmtUtc(since)} (${fmtDuration(nowMs - since)}).`,
+      `This server has not been able to check for a new player version since ${fmtUtc(since)} (${fmtDuration(nowMs - since)}).`,
       '',
       'Until it can, no screen is offered an update. Every screen keeps the version it has and keeps playing,',
       'and alerts are not affected.',
