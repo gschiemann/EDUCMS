@@ -40,7 +40,12 @@ database schema.
 3. Some widgets show example values until somebody fills them in. The owner decides whether they stay.
 4. In Safari some 40 dashboard files still use the browser's plain drop-down, which is lower than the
    buttons beside it. Settings has the right one (`SelectInput` in the settings kit).
-5. `docs/handoffs/` on the lead's machine holds ten older papers that were never committed.
+5. Some 390 template files load their fonts from Google at the screen. A copy we serve ourselves would
+   also work on a network that does not reach Google.
+6. Two tests in `emergency-trigger-keyboard.spec.ts` press the plain Tab key. Safari's engine on a Mac
+   passes over buttons then, so they fail on a Mac and pass on Linux, where CI runs them. Option+Tab
+   (`Alt+Tab` in Playwright) works on both.
+7. `docs/handoffs/` on the lead's machine holds ten older papers that were never committed.
 
 Findings that describe a weakness are not listed here: this repository is public. They are in the
 private standard repository and in the lead's `docs/research/`.
