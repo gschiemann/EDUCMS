@@ -94,6 +94,11 @@ export async function expectLinear(make: (size: number) => string, run: (text: s
   const slower = await machineSlowness();
   const limit = 1000 * slower;
   const quick = QUICK_MS * slower;
+  // From small to large: a superlinear pass misses the limit on one of these already, and nobody sits through the rest.
+  for (let size = MB / 256; size < MB / 4; size *= 2) {
+    const { ms } = await time(() => run(make(size)));
+    if (ms > limit) throw new Error(`${size / 1024} KB took ${Math.round(ms)} ms of work; 1 MB may take ${Math.round(limit)}`);
+  }
   const small = make(MB / 4);
   const large = make(MB);
   const best = { quarter: Infinity, whole: Infinity, gap: Infinity };

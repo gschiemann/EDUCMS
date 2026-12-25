@@ -20,6 +20,7 @@ jest.mock('../branding/safe-fetch', () => ({
 
 import { safeFetch } from '../branding/safe-fetch';
 import { IntegrationDiscoveryService } from './discovery.service';
+import { expectLinear, HTML_SHAPES, repeatTo } from '../../test/linear-time';
 
 const mockedFetch = safeFetch as unknown as jest.Mock;
 
@@ -133,5 +134,52 @@ describe('IntegrationDiscoveryService — own-link extraction (Concierge auto-fi
       'a coffee shop in Austin using YouTube for our live roast videos',
     );
     expect(res.ownLinks).toEqual({});
+  });
+
+  it.each([
+    ['/feed.xml', true],
+    ['https://example.com/news.rss?type=all', true],
+    ['my feed.RSS', true],
+    ['.xml', false],
+    ['/news/ .rss', false],
+    ['/feed', false],
+  ])('takes %j for a news feed: %s', async (href, isFeed) => {
+    mockedFetch.mockResolvedValueOnce(htmlResponse(`<a href="${href}">News</a>`));
+    const res = await svc.discoverFromUrl('https://example.com');
+    expect(res.ownLinks).toEqual(isFeed ? { 'news-rss': href } : {});
+  });
+});
+
+describe('IntegrationDiscoveryService — live streaming named on one line', () => {
+  const svc = new IntegrationDiscoveryService();
+
+  it.each([
+    ['Watch us live every Sunday on YouTube', true],
+    ['Live. Stream or broadcast? Our YouTube channel has it', true],
+    ['See YouTube for our live roasts', false],
+    ['We are live\non YouTube', false],
+    ['Our olive bar is on YouTube', false],
+  ])('%j: %s', async (text, said) => {
+    const { candidates } = await svc.discoverFromDescription(text);
+    const signals = candidates.flatMap((c) => c.matchedSignals);
+    expect(signals.includes('live-streaming context')).toBe(said);
+  });
+});
+
+describe('IntegrationDiscoveryService — reading a site costs in proportion to its size', () => {
+  const svc = new IntegrationDiscoveryService();
+  const discover = (html: string) => {
+    mockedFetch.mockResolvedValue(htmlResponse(html));
+    return svc.discoverFromUrl('https://example.com');
+  };
+
+  it.each([
+    ...HTML_SHAPES,
+    ['one long link', (size: number) => `<a href="${repeatTo('a', size)}">x</a>`],
+    ['one long line', (size: number) => `<p>${repeatTo('live ', size)}</p>`],
+    ['nothing but feeds', (size: number) => repeatTo('<link rel="alternate" type="rss" href="a">', size)],
+    ['one deep element', (size: number) => repeatTo('<div>', size)],
+  ] as Array<[string, (size: number) => string]>)('%s', async (_shape, make) => {
+    await expectLinear(make, discover);
   });
 });
