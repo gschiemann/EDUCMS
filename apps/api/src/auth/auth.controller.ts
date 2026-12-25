@@ -263,7 +263,8 @@ export class AuthController {
     const verified = await this.authService.validateUser(dbUser.email, body.currentPassword);
     if (!verified) {
       await this.auditPasswordChange(dbUser.tenantId, dbUser.id, req, false, 'invalid_current_password');
-      throw new UnauthorizedException({
+      // 403, never 401: the dashboard ends the session on a 401.
+      throw new ForbiddenException({
         code: 'AUTH_CURRENT_PASSWORD_INVALID',
         message: 'Your current password is incorrect.',
       });

@@ -22,6 +22,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { sceneCss } from '../scene-css';
 import { WidgetEmptyState } from '../WidgetEmptyState';
+import { useLinkQrDataUrl } from '../useQrDataUrl';
 
 export interface LoyaltyTickerConfig {
   /** Brand / loyalty program name shown as the eyebrow chip. */
@@ -30,7 +31,7 @@ export interface LoyaltyTickerConfig {
   messages?: string[] | string;
   /** ms per message. Default 5500. */
   rotationMs?: number;
-  /** Optional QR code URL or text to encode (text path uses Google Chart fallback). */
+  /** Address the code opens. The address of a picture is shown as that picture. */
   qrUrl?: string;
   /** Display copy under QR — e.g. "Scan to join". */
   qrCaption?: string;
@@ -53,6 +54,8 @@ function parseMessages(input: unknown): string[] {
   }
   return [];
 }
+
+const PICTURE_ADDRESS = /^(data:image\/|https?:\/\/[^?#]+\.(png|jpe?g|gif|webp|svg|avif)([?#]|$))/i;
 
 export function LoyaltyTickerWidget({
   config,
@@ -89,11 +92,11 @@ export function LoyaltyTickerWidget({
 
   const current = messages[Math.min(idx, messages.length - 1)] || messages[0] || '';
 
-  const qrSrc = c.qrUrl
-    ? (c.qrUrl.startsWith('http')
-        ? c.qrUrl
-        : `https://chart.googleapis.com/chart?cht=qr&chs=200x200&chl=${encodeURIComponent(c.qrUrl)}`)
-    : undefined;
+  const qrPicture = PICTURE_ADDRESS.test(c.qrUrl || '') ? c.qrUrl : undefined;
+  const generated = useLinkQrDataUrl(qrPicture ? undefined : c.qrUrl);
+  const qrSrc = qrPicture || generated;
+  // Inline, so that the unit polyfill of older screens (lib/cq-unit-polyfill.ts) reads it.
+  const qrSize = c.qrCaption ? 'min(66cqh, 24cqw)' : 'min(84cqh, 24cqw)';
 
   if (messages.length === 0) {
     return (
@@ -137,7 +140,7 @@ export function LoyaltyTickerWidget({
         {qrSrc && (
           <div className="rlt-qr-block">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img className="rlt-qr-img" src={qrSrc} alt="QR code" />
+            <img className="rlt-qr-img" src={qrSrc} alt="QR code" style={{ width: qrSize, height: qrSize }} />
             {c.qrCaption && (
               <div className="rlt-qr-caption" style={{ color: subInk }}>{c.qrCaption}</div>
             )}
@@ -228,8 +231,6 @@ const CSS = `
   gap: clamp(2px, 0.4cqh, 4px);
 }
 .rlt-qr-img {
-  height: clamp(40px, 9cqh, 90px);
-  width: clamp(40px, 9cqh, 90px);
   object-fit: contain;
   border-radius: clamp(4px, 0.8cqh, 8px);
   background: #fff;
@@ -238,8 +239,9 @@ const CSS = `
 .rlt-qr-caption {
   font-family: 'Inter', sans-serif;
   font-weight: 600;
-  font-size: clamp(7px, 1cqh, 11px);
-  letter-spacing: 0.16em;
+  font-size: clamp(9px, 9cqh, 22px);
+  line-height: 1.2;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 `;

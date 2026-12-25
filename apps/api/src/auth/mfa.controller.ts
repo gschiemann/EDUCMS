@@ -351,7 +351,8 @@ export class MfaController {
       await this.audit(dbUser.tenantId, dbUser.id, 'mfa.verify_failed', {
         reason: 'invalid_code',
       });
-      throw new UnauthorizedException({
+      // 403, never 401: the dashboard ends the session on a 401.
+      throw new ForbiddenException({
         message: 'Code does not match. Try again from your Authenticator app.',
         code: 'MFA_INVALID_CODE',
       });

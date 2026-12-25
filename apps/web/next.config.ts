@@ -262,16 +262,11 @@ function dashboardCspReportOnly(): string {
     // shapes are listed; add `.de.` if the org ever moves to the EU region.
     'https://*.ingest.sentry.io',
     'https://*.ingest.us.sentry.io',
-    // Weather + location widgets call these directly from the browser. The
-    // Google Geocoding key never reaches the client (server-side proxy at
-    // `GET /api/v1/geocode`), so no Google host belongs here.
-    'https://api.open-meteo.com',
-    'https://geocoding-api.open-meteo.com',
-    'https://api.zippopotam.us',
-    'https://ipapi.co',
-    // Address autocomplete (screen location + signup) queries both providers
-    // in parallel and merges.
-    'https://photon.komoot.io',
+    // Weather goes through our API (/feeds), so no weather host belongs here.
+    // The Google Geocoding key never reaches the client (server-side proxy at
+    // `GET /api/v1/geocode`), so no Google host belongs here either.
+    // Address fields (screen location + signup): the browser asks it only when
+    // our own lookup finds nothing.
     'https://nominatim.openstreetmap.org',
     ...assetCdn,
     ...growthbook,

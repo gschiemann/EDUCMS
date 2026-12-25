@@ -18,7 +18,7 @@ import { DirectUploadError } from '@/lib/direct-upload';
 import en from '@/i18n/messages/en.json';
 import es from '@/i18n/messages/es.json';
 import zh from '@/i18n/messages/zh.json';
-import { CONTENT_REFUSAL_KEYS, useUploadErrorText } from '../use-upload-error-text';
+import { CONTENT_REFUSAL_KEYS, SERVICE_FAILURE_KEYS, useUploadErrorText } from '../use-upload-error-text';
 
 const QUOTA_413 = {
   status: 413,
@@ -156,6 +156,24 @@ describe('useUploadErrorText — the upload content check', () => {
       for (const lang of ['en', 'es', 'zh']) expect(catalogs[lang].directUpload[key]).toEqual(expect.stringMatching(/\S/));
       expect(catalogs.es.directUpload[key]).not.toBe(catalogs.en.directUpload[key]);
       expect(catalogs.zh.directUpload[key]).not.toBe(catalogs.en.directUpload[key]);
+    }
+  });
+});
+
+describe('useUploadErrorText — our own failures (by code, never the server text)', () => {
+  it.each([
+    ['ASSET_PRESIGN_FAILED', 500, 'presignFailed'],
+    ['ASSET_UPLOAD_INCOMPLETE', 400, 'incomplete'],
+  ] as const)('%s', (code, status, key) => {
+    const err = new DirectUploadError('server', 'SERVER SENTENCE', status, 'api', code, { code });
+    expect(SERVICE_FAILURE_KEYS[code]).toBe(key);
+    expect(text(err)).toBe(en.directUpload[key]);
+  });
+
+  it('the words are translated in es and zh', () => {
+    for (const key of ['presignFailed', 'incomplete', 'altTextFailed'] as const) {
+      expect(es.directUpload[key]).not.toBe(en.directUpload[key]);
+      expect(zh.directUpload[key]).not.toBe(en.directUpload[key]);
     }
   });
 });

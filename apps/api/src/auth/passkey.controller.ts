@@ -243,12 +243,20 @@ const LoginVerifySchema = z
   .strict();
 type LoginVerifyBody = z.infer<typeof LoginVerifySchema>;
 
+const VERIFICATION_FAILED = {
+  code: 'PASSKEY_VERIFICATION_FAILED',
+  message: 'That passkey could not be verified. Please try again.',
+};
+
 /** The generic refusal. See point 4 in the header — one code for every cause. */
 function verificationFailed(): UnauthorizedException {
-  return new UnauthorizedException({
-    code: 'PASSKEY_VERIFICATION_FAILED',
-    message: 'That passkey could not be verified. Please try again.',
-  });
+  return new UnauthorizedException(VERIFICATION_FAILED);
+}
+
+/** The same refusal to a person who is signed in and adds a passkey. 403,
+ *  never 401: the dashboard ends the session on a 401. */
+function registrationFailed(): ForbiddenException {
+  return new ForbiddenException(VERIFICATION_FAILED);
 }
 
 /** The partial `mfaToken` is expired, not ours, or its sign-in is finished. */
@@ -479,7 +487,7 @@ export class PasskeyController {
       });
 
     const pending = await this.takeChallenge(challengeKey('reg', user.id));
-    if (!pending) throw verificationFailed();
+    if (!pending) throw registrationFailed();
 
     let verification;
     try {
@@ -502,7 +510,7 @@ export class PasskeyController {
       await this.audit(req, user.tenantId, user.id, 'PASSKEY_AUTH_FAILED', {
         stage: 'register_verify',
       });
-      throw verificationFailed();
+      throw registrationFailed();
     }
 
     // Re-check the cap against the LIVE count. The options call checked it

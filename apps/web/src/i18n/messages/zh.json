@@ -6056,7 +6056,10 @@
     "pdfPassword": "此 PDF 受密码保护。请移除密码后重新上传。",
     "imageHeicUnavailable": "暂时无法转换这张 HEIC 照片。请一分钟后重新上传，或将其导出为 JPEG 后上传。",
     "fileUnreadable": "无法读取所选文件。请从“文件”中重新选择。",
-    "storageUnconfirmed": "存储未确认上传。请重试。"
+    "storageUnconfirmed": "存储未确认上传。请重试。",
+    "presignFailed": "暂时无法开始或继续此次上传。请重试；如果问题一直出现，请联系支持团队。",
+    "incomplete": "文件没有上传完整，请重新上传。",
+    "altTextFailed": "无法生成或保存替代文本，请稍后再试。"
   },
   "playbackCopy": {
     "cannotPrepare": "{count, plural, other {{files} 无法为 1080p 屏幕准备。请移除或替换后重新发布。}}之前的内容仍在屏幕上显示。",

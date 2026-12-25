@@ -7,17 +7,13 @@
  * fill it for you, like on a website it goes and find all the
  * addresses as you type them then you pick the correct one."
  *
- * Hybrid Photon (autocomplete-strong, US-biased via bbox) + Nominatim
- * (whole-address-strong, hard-pinned to US via countrycodes) — same
- * pattern as ScreenLocationModal.tsx (extracted + generalized here so
- * the signup form + add-location form + edit-location form all share
- * one input). On pick, returns the formatted display name AND the
- * lat/lng so the caller can store both (no Sprint-8 follow-up geocode
- * pass needed for addresses entered through this control — we get
- * coords for free at typing time).
+ * Our API answers (`GET /api/v1/geocode`: Google, then the US Census, then
+ * OpenStreetMap). When it cannot be asked or finds nothing, the browser asks
+ * OpenStreetMap's Nominatim itself. No other address service is called: every
+ * one that receives an address is named in the DPA's Annex B.
  *
- * Both APIs are free + no key required. OSM attribution should land
- * somewhere on the page when a result is picked (caller's call).
+ * On pick, returns the formatted display name AND the lat/lng, so the caller
+ * can store both. OSM attribution stands under the results.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -25,19 +21,6 @@ import { MapPin, Loader2, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { geocodeViaApiFull, primeLocationBias } from '@/lib/geocode';
 
-interface PhotonFeature {
-  geometry: { coordinates: [number, number] };
-  properties: {
-    osm_id?: number;
-    name?: string;
-    housenumber?: string;
-    street?: string;
-    city?: string;
-    state?: string;
-    country?: string;
-    postcode?: string;
-  };
-}
 interface NominatimRaw {
   place_id?: number | string;
   display_name?: string;
@@ -51,23 +34,6 @@ interface Result {
   lon: number;
 }
 
-function formatPhoton(f: PhotonFeature, idx: number): Result | null {
-  const [lon, lat] = f.geometry?.coordinates || [];
-  if (typeof lat !== 'number' || typeof lon !== 'number') return null;
-  const p = f.properties || {};
-  const streetLine = [p.housenumber, p.street].filter(Boolean).join(' ') || p.name || '';
-  const cityState = [p.city, p.state].filter(Boolean).join(', ');
-  const tail = [cityState, p.postcode].filter(Boolean).join(' ');
-  const country = p.country && p.country !== 'United States' ? `, ${p.country}` : '';
-  const displayName = [streetLine, tail].filter(Boolean).join(', ') + country;
-  if (!displayName.trim()) return null;
-  return {
-    id: p.osm_id ? `photon-${p.osm_id}-${idx}` : `photon-${idx}-${lat}-${lon}`,
-    displayName,
-    lat,
-    lon,
-  };
-}
 function formatNominatim(n: NominatimRaw, idx: number): Result | null {
   const lat = parseFloat(n.lat || '');
   const lon = parseFloat(n.lon || '');
@@ -78,23 +44,6 @@ function formatNominatim(n: NominatimRaw, idx: number): Result | null {
     lat,
     lon,
   };
-}
-
-/** Merge Photon + Nominatim hits, dedupe on rounded coord. Photon
- *  ordering kept first since its partial-match ranking is better;
- *  Nominatim fills the gaps. Cap at 6 results to keep the dropdown
- *  scannable. */
-function mergeResults(photon: Result[], nominatim: Result[]): Result[] {
-  const seen = new Set<string>();
-  const out: Result[] = [];
-  for (const r of [...photon, ...nominatim]) {
-    const key = `${r.lat.toFixed(4)},${r.lon.toFixed(4)}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(r);
-    if (out.length >= 6) break;
-  }
-  return out;
 }
 
 export interface AddressPick {
@@ -163,9 +112,8 @@ export function AddressAutocomplete({
     return () => window.removeEventListener('mousedown', onDown);
   }, []);
 
-  // Debounced hybrid search. 3-char threshold + 300ms debounce so
-  // light typing doesn't hammer either provider; both have generous
-  // free tiers but it's polite + faster for the user.
+  // Debounced search. 3-char threshold + 300ms debounce so light typing
+  // doesn't hammer the providers.
   useEffect(() => {
     if (justPicked) {
       // Reset after one render so future typing re-enables search.
@@ -187,8 +135,8 @@ export function AddressAutocomplete({
       // GOOGLE_MAPS_API_KEY is set — authoritative US house numbers) → US
       // Census Bureau Geocoder (free, keyless, real house-number coverage,
       // added 2026-07-01 for mobile bug #216) → Nominatim. Key stays
-      // server-side. Falls through to the client-side Photon/Nominatim merge
-      // below only if ALL THREE server tiers miss.
+      // server-side. Falls through to Nominatim from the browser only if ALL
+      // THREE server tiers miss or the API cannot be asked.
       try {
         const apiRes = await geocodeViaApiFull(q);
         if (lastQueryRef.current !== q) return; // stale
@@ -208,18 +156,10 @@ export function AddressAutocomplete({
           return;
         }
       } catch {
-        /* fall through to client-side Photon/Nominatim */
+        /* fall through to Nominatim */
       }
-      const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5&lang=en&bbox=-125,24,-66,49`;
       const nomUrl = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=0&countrycodes=us&limit=5&q=${encodeURIComponent(q)}`;
-      const photonP = fetch(photonUrl, { headers: { Accept: 'application/json' } })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d: { features?: PhotonFeature[] } | null) => {
-          const feats = Array.isArray(d?.features) ? d!.features! : [];
-          return feats.map((f, i) => formatPhoton(f, i)).filter((x): x is Result => x !== null);
-        })
-        .catch(() => [] as Result[]);
-      const nomP = fetch(nomUrl, { headers: { Accept: 'application/json' } })
+      const nominatim = fetch(nomUrl, { headers: { Accept: 'application/json' } })
         .then((r) => (r.ok ? r.json() : null))
         .then((arr: NominatimRaw[] | null) => {
           const a = Array.isArray(arr) ? arr : [];
@@ -227,11 +167,10 @@ export function AddressAutocomplete({
         })
         .catch(() => [] as Result[]);
       try {
-        const [photonHits, nomHits] = await Promise.all([photonP, nomP]);
+        const hits = await nominatim;
         if (lastQueryRef.current !== q) return;
-        const merged = mergeResults(photonHits, nomHits);
-        setResults(merged);
-        if (merged.length > 0) {
+        setResults(hits);
+        if (hits.length > 0) {
           setOpen(true);
         } else {
           setNoMatch(true);

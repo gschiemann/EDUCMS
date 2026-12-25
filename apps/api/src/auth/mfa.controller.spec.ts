@@ -251,7 +251,7 @@ describe('MfaController', () => {
       jest.spyOn(Date, 'now').mockReturnValue(FIXED_NOW);
       const req = { user: { id: 'user-1' } } as any;
       await expect(controller.verify({ code: '000000' }, req)).rejects.toThrow(
-        UnauthorizedException,
+        ForbiddenException,
       );
       expect(prisma.client.user.update).not.toHaveBeenCalled();
     });

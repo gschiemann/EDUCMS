@@ -778,8 +778,9 @@ that is best for the product). Three things, all ordinary:
   because 22 places in the product ask storage for a resized image. Its behaviour against
   the product is **unverified** — it was switched off in the rehearsal.
 
-Not "an S3 bucket" alone — a small storage *server* in front of the bucket: the open-source `supabase/storage-api` (Apache-2.0; one
-container, one small PostgreSQL schema of its own, an S3 bucket or a disk behind it),
+Not "an S3 bucket" alone — a small storage *server* in front of the bucket: the open-source `supabase/storage-api` (Apache-2.0,
+**v1.77.1 or newer**: older ones let a second file over 6 MB replace the first at one upload address, which
+`.github/workflows/storage-upload.yml` checks; one container, one small PostgreSQL schema of its own, an S3 bucket or a disk behind it),
 reachable at `https://storage.venue-os.app/storage/v1/…`. It speaks the exact dialect the
 API, the web app and the players already speak, so no API code changes and the stored
 addresses keep their shape — only the hostname in front changes. The unmodified API ran

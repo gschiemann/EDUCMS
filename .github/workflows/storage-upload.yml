@@ -1,0 +1,100 @@
+name: Upload addresses (storage server)
+
+# An upload address takes one file, and an upload that was cut or lost its answer
+# still finishes. The storage server keeps that rule, so this runs the check
+# (apps/api/src/storage/upload-address.storage.spec.ts) against the published
+# server with a database and files of its own. It runs when the service that makes
+# the addresses, the uploader or the check changes, or by hand. It is not a
+# required check, and it never talks to a hosted project.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'apps/api/src/storage/supabase-storage.service.ts'
+      - 'apps/api/src/storage/upload-address.storage.spec.ts'
+      - 'apps/web/src/lib/direct-upload.ts'
+      - '.github/workflows/storage-upload.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: storage-upload-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  storage:
+    name: One file per upload address
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: storage
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d storage"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # Both values live as long as this job.
+      STORAGE_SERVER_TEST_URL: http://127.0.0.1:5000
+      STORAGE_SERVER_TEST_JWT_SECRET: only-for-this-job-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # The upload rule holds from v1.77.1 on; keep this near what the hosted project
+      # runs (GET <project>/storage/v1/version). 2 GB is what the `assets` bucket asks for.
+      - name: Start the storage server
+        run: |
+          docker run -d --name storage --network host -v storage-files:/var/lib/storage \
+            -e SERVER_PORT=5000 \
+            -e REGION=local \
+            -e AUTH_JWT_SECRET="$STORAGE_SERVER_TEST_JWT_SECRET" \
+            -e AUTH_JWT_ALGORITHM=HS256 \
+            -e DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/storage \
+            -e DB_INSTALL_ROLES=true \
+            -e STORAGE_BACKEND=file \
+            -e STORAGE_FILE_BACKEND_PATH=/var/lib/storage \
+            -e STORAGE_S3_BUCKET=files \
+            -e UPLOAD_FILE_SIZE_LIMIT=2147483648 \
+            -e UPLOAD_SIGNED_URL_EXPIRATION_TIME=7200 \
+            supabase/storage-api:v1.112.46@sha256:c6502fc4bec10be6c3eb63974166eba9f7718cbc1eed08d9b207d9f40da9397d
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10.34.9
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build what the check imports
+        run: pnpm --filter @cms/api-types build
+      - name: Wait for the storage server
+        run: |
+          for _ in $(seq 1 60); do
+            curl -fsS --max-time 2 "$STORAGE_SERVER_TEST_URL/status" && exit 0
+            sleep 2
+          done
+          echo "the storage server never answered"
+          exit 1
+      - name: Upload, drop, resend and resume against it
+        run: |
+          pnpm --filter api exec jest src/storage/upload-address.storage --json --outputFile=storage-upload.json
+          # Without a server the suite is skipped, and a skipped suite is no pass.
+          node -e "
+            const r = require('./apps/api/storage-upload.json');
+            console.log(r.numPassedTests + ' passed, ' + r.numPendingTests + ' skipped');
+            process.exit(r.numPassedTests > 0 && r.numPendingTests === 0 ? 0 : 1);
+          "
+      - name: Server version and log
+        if: always()
+        run: |
+          curl -s --max-time 5 "$STORAGE_SERVER_TEST_URL/version" || true
+          docker logs --tail 200 storage || true
