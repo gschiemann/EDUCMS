@@ -32,6 +32,7 @@ import {
 } from './security/redis-session.store';
 import { mountPlayerLogsBodyParser } from './player-logs/player-logs-body';
 import { mountGameStateBodyParser } from './screens/game-state-body';
+import { mountUpdateCheckBodyParser } from './player-ota/update-check-body';
 import {
   mountPlayLogBodyParser,
   mountTelemetryBodyParser,
@@ -211,6 +212,12 @@ async function bootstrap() {
   // same reason as telemetry above. See screens/game-state-body.ts (the HTTP
   // spec mounts the same one). The controller re-checks Content-Length.
   mountGameStateBodyParser(app);
+
+  // The Player's and the Manager's update checks (2026-12-25): a real body is
+  // under 500 bytes, so both routes share a 16 KB parser ahead of the global
+  // 5 MB one, for the same reason as telemetry above. See
+  // player-ota/update-check-body.ts (the HTTP spec mounts the same one).
+  mountUpdateCheckBodyParser(app);
 
   // Player diagnostics upload (2026-10-03). The APK posts its log as
   // `text/plain`; with only the JSON/form parsers below, Express 5 left the

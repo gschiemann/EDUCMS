@@ -2136,7 +2136,8 @@
           "paused": "Paused",
           "partiallyDeployed": "Partially deployed",
           "failed": "Failed on one or more devices",
-          "unknownStale": "Unknown — stale reporting"
+          "unknownStale": "Unknown — stale reporting",
+          "listUnread": "Couldn't check for updates"
         },
         "verified": "Rollout verified on {verified}/{of} screens.",
         "verifiedUnknown": "Can't check the rollout yet — no screen has reported its version recently.",
@@ -2153,6 +2154,14 @@
         "loading": "Loading…",
         "releaseMetadataAbsent": "Only version numbers are shown.",
         "releaseFeedUnavailable": "Couldn't check for the newest version. Screens keep the version they have.",
+        "listUnreadSince": "Checks for the newest version have been failing since {time}.",
+        "listLastKnown": "The last version the server could name was v{version} ({time}).",
+        "listProblem": {
+          "noAccess": "GitHub refused the request or did not find the repository. Check the server's GitHub token.",
+          "rateLimited": "GitHub is limiting how often this server may ask.",
+          "unreachable": "GitHub did not answer, or answered with an error.",
+          "noRelease": "The release list names no Player release with an app file."
+        },
         "turnAutoUpdateOn": "Turn auto-update on",
         "turnAutoUpdateOff": "Turn auto-update off",
         "autoUpdatePerScreenNote": "Each screen can override this in its own settings. “Push update” on a screen works either way.",
@@ -3253,6 +3262,9 @@
       "checking": "Starting the update…",
       "pending": "Update requested {elapsed} ago — waiting for the screen",
       "sublineUpToDate": "Checked at {time} — nothing newer to install",
+      "couldNotCheck": "Couldn't check for a newer version",
+      "sublineCouldNotCheck": "The screen keeps the version it has. Try again later.",
+      "nothingOffered": "No update offered",
       "sublineRelaunch": "Open the Player once on the screen to finish.",
       "sublineLastHeard": "Last heard from the screen at {time}",
       "sublineWaiting": "This can take up to 30 minutes.",

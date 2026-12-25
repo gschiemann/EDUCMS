@@ -510,6 +510,9 @@ export const ENV_VARS: readonly EnvVarSpec[] = [
   { name: 'PLAYER_APK_URL', type: 'url', default: null, failureDirection: 'closed',
     purpose: 'Explicit target for the operator "Download Player APK" link; unset follows the latest release asset.',
     note: 'Must be a same-origin relative path or an allow-listed https URL; anything else is ignored (logged) and the latest GitHub release is used (OTA-04).' },
+  { name: 'UPDATE_LIST_ALARM_DISABLED', type: 'boolean', default: false, accepts: '1 | true | yes', failureDirection: 'open', killSwitch: true,
+    purpose: 'Turns off the owner mail that says the player release list could not be read for 2 hours (from then on no screen is offered an update).',
+    note: 'Owner only, through PLATFORM_ALERT_EMAILS: one mail, repeated at most every 6 hours, and one note when the list is back. The dashboard and checks.updates on /api/v1/health still say it. Also off under NODE_ENV=test.' },
 
   // ─── Player video engines and playback rollout (unset = the standard behaviour) ────────────
   { name: 'PLAYER_CONTENT_STORE', type: 'csv', default: null, failureDirection: 'closed', killSwitch: true,

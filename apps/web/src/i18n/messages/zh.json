@@ -2136,7 +2136,8 @@
           "paused": "已暂停",
           "partiallyDeployed": "部分已部署",
           "failed": "一台或多台设备安装失败",
-          "unknownStale": "未知 — 上报数据过期"
+          "unknownStale": "未知 — 上报数据过期",
+          "listUnread": "无法检查更新"
         },
         "verified": "已在 {verified}/{of} 台屏幕上验证发布结果。",
         "verifiedUnknown": "暂时无法检查发布情况——近期没有屏幕上报其版本。",
@@ -2153,6 +2154,14 @@
         "loading": "加载中…",
         "releaseMetadataAbsent": "仅显示版本号。",
         "releaseFeedUnavailable": "无法检查最新版本。屏幕保持现有版本。",
+        "listUnreadSince": "自 {time} 起，最新版本检查一直失败。",
+        "listLastKnown": "服务器最后得知的版本是 v{version}（{time}）。",
+        "listProblem": {
+          "noAccess": "GitHub 拒绝了请求，或找不到该仓库。请检查服务器的 GitHub 令牌。",
+          "rateLimited": "GitHub 正在限制此服务器的查询频率。",
+          "unreachable": "GitHub 没有响应，或返回了错误。",
+          "noRelease": "发布列表中没有包含安装文件的播放器版本。"
+        },
         "turnAutoUpdateOn": "开启自动更新",
         "turnAutoUpdateOff": "关闭自动更新",
         "autoUpdatePerScreenNote": "每台屏幕都可以在自己的设置中覆盖此项。单屏“推送更新”始终可用。",
@@ -3253,6 +3262,9 @@
       "checking": "正在开始更新…",
       "pending": "{elapsed}前已请求更新 — 正在等待屏幕",
       "sublineUpToDate": "已于 {time} 检查 — 没有更新的版本可安装",
+      "couldNotCheck": "无法检查是否有更新的版本",
+      "sublineCouldNotCheck": "屏幕保持现有版本。请稍后再试。",
+      "nothingOffered": "未提供更新",
       "sublineRelaunch": "请在屏幕上打开一次 Player 以完成。",
       "sublineLastHeard": "最后一次收到屏幕回应：{time}",
       "sublineWaiting": "最多可能需要 30 分钟。",

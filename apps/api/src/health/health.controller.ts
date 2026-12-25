@@ -6,8 +6,9 @@ import { WebsocketSignerService } from '../security/websocket-signer.service';
 import { SupabaseStorageService } from '../storage/supabase-storage.service';
 import { BootReadinessService } from './boot-readiness.service';
 import { withTimeout } from './with-timeout';
+import { updateListStatus } from '../player-ota/release-list';
 
-type CheckState = 'ok' | 'fail' | 'fallback' | 'degraded' | 'off';
+type CheckState = 'ok' | 'fail' | 'fallback' | 'degraded' | 'off' | 'unknown';
 
 interface HealthReport {
   status: 'ok' | 'degraded' | 'not-ready';
@@ -111,6 +112,16 @@ export class HealthController {
       report.checks.redis = 'fallback';
       report.redis = 'fallback';
     }
+
+    // Can this server read the list of player releases? "unknown" from the
+    // first failed read (or when the list names no release); two hours later no
+    // screen is offered an update. From memory, never a GitHub call; absent
+    // until the first read after a start. BODY only: it never moves `status`
+    // (installed Players wait for "status":"ok" here before they reload) or the
+    // HTTP code, because a missing update list stops neither a screen nor an
+    // alert. scripts/ops-sweep.mjs reads it.
+    const updates = updateListStatus();
+    if (updates) report.checks.updates = updates.state;
 
     // Always 200. Railway stays green for transient blips.
     return report;

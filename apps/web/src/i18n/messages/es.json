@@ -2136,7 +2136,8 @@
           "paused": "En pausa",
           "partiallyDeployed": "Desplegado parcialmente",
           "failed": "Falló en uno o más dispositivos",
-          "unknownStale": "Desconocido — reportes obsoletos"
+          "unknownStale": "Desconocido — reportes obsoletos",
+          "listUnread": "No se pudieron comprobar las actualizaciones"
         },
         "verified": "Despliegue verificado en {verified}/{of} pantallas.",
         "verifiedUnknown": "Aún no se puede comprobar el despliegue: ninguna pantalla ha informado su versión recientemente.",
@@ -2153,6 +2154,14 @@
         "loading": "Cargando…",
         "releaseMetadataAbsent": "Solo se muestran los números de versión.",
         "releaseFeedUnavailable": "No se pudo comprobar la versión más reciente. Las pantallas conservan la versión que tienen.",
+        "listUnreadSince": "Las comprobaciones de la versión más reciente fallan desde {time}.",
+        "listLastKnown": "La última versión que el servidor pudo identificar fue la v{version} ({time}).",
+        "listProblem": {
+          "noAccess": "GitHub rechazó la solicitud o no encontró el repositorio. Revisa el token de GitHub del servidor.",
+          "rateLimited": "GitHub limita la frecuencia con la que este servidor puede consultar.",
+          "unreachable": "GitHub no respondió o respondió con un error.",
+          "noRelease": "La lista de versiones no incluye ninguna versión de Player con su archivo de instalación."
+        },
         "turnAutoUpdateOn": "Activar la actualización automática",
         "turnAutoUpdateOff": "Desactivar la actualización automática",
         "autoUpdatePerScreenNote": "Cada pantalla puede cambiar esto en su propia configuración. «Enviar actualización» por pantalla funciona igual.",
@@ -3253,6 +3262,9 @@
       "checking": "Iniciando la actualización…",
       "pending": "Actualización solicitada hace {elapsed}; esperando a la pantalla",
       "sublineUpToDate": "Comprobado a las {time}: no hay nada más nuevo que instalar",
+      "couldNotCheck": "No se pudo comprobar si hay una versión más reciente",
+      "sublineCouldNotCheck": "La pantalla conserva la versión que tiene. Inténtalo de nuevo más tarde.",
+      "nothingOffered": "No se ofreció ninguna actualización",
       "sublineRelaunch": "Abre Player una vez en la pantalla para terminar.",
       "sublineLastHeard": "Última respuesta de la pantalla: {time}",
       "sublineWaiting": "Puede tardar hasta 30 minutos.",
