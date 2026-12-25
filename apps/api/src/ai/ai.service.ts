@@ -204,6 +204,8 @@ import {
 // host/IP-range check the branding scraper uses (loopback, link-
 // local, RFC1918, ULA, IPv6 ::1, 0.0.0.0, multicast, etc.).
 import { validatePublicUrl, safeFetch } from '../branding/safe-fetch';
+import { dropBlocks, dropComments, dropTags, replaceBlocks, replaceTags } from '../common/html-scan';
+import { tidyText, trimEndOf } from '../common/linear-text';
 // The single shared VenueOS Capability Map (venueos-capability-map.ts) — what
 // each widget DOES + the data that makes it functional. Interpolated into the
 // template-generation system prompts so the model builds FUNCTIONAL boards, not
@@ -4395,11 +4397,7 @@ export class AiService {
     // THE BOARD'S OWN VENUE TYPE (2026-09-22) — read off the board itself (its
     // visible text) and the instruction, so "edit with words" on a taqueria's
     // board made from a K-12 account keeps the restaurant voice.
-    const boardText = clean
-      .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/\s+/g, ' ')
-      .slice(0, 4000);
+    const boardText = tidyText(dropTags(dropBlocks(clean, 'style')), 4000);
     const boardVertical = inferDesignerVertical({ prompt: instruction, content: boardText, tenantVertical: opts.vertical });
     const voice = await this.designerVoiceContext(opts.tenantId);
     const brandVoiceHere = tenantBrandVoiceApplies({ tenantNames: voice.names, tenantVertical: opts.vertical, board: boardVertical });
@@ -6530,7 +6528,7 @@ function sanitizeRewriteText(input: string, kind: TextFieldKind): string {
   let s = String(input ?? '').trim();
   if (!s) return '';
   s = s.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
-  s = s.replace(/^["'“”]+|["'“”]+$/g, '').trim();
+  s = trimEndOf(s.replace(/^["'“”]+/, ''), '"\'“”').trim();
   // Drop script/style blocks (content + tags) and HTML comments outright,
   // so executable/inert junk never leaks as visible text.
   // To a fixpoint: a removal can expose a new match (`<scr<!---->ipt>`), and
@@ -6540,20 +6538,22 @@ function sanitizeRewriteText(input: string, kind: TextFieldKind): string {
     let guard = 0;
     while (s !== prev && guard < 10) {
       prev = s;
-      s = s.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\b[^>]*>/gi, '');
-      s = s.replace(/<!--[\s\S]*?-->/g, '');
+      s = replaceBlocks(s, ['script', 'style'], () => '');
+      s = dropComments(s, '');
       s = s.replace(REWRITE_URL_RE, '').replace(REWRITE_DANGEROUS_SCHEME_RE, '');
       if (kind === 'rich') {
-        s = s.replace(/<\/?([a-zA-Z][a-zA-Z0-9]*)\b[^>]*>/g, (m, tag) => {
-          const t = String(tag).toLowerCase();
+        s = replaceTags(s, /<\/?([a-zA-Z][a-zA-Z0-9]*)\b/g, (tag, begins) => {
+          const t = begins[1].toLowerCase();
           if (!RICH_ALLOWED_TAGS.has(t)) return '';
-          return m.startsWith('</') ? `</${t}>` : `<${t}>`;
+          return tag.startsWith('</') ? `</${t}>` : `<${t}>`;
         });
       } else {
-        s = s.replace(/<[^>]*>/g, '');
+        s = dropTags(s, '');
       }
       guard++;
     }
+    // Still coming apart after ten rounds: no text for a screen. No "<", no tag.
+    if (s !== prev) s = s.replace(/</g, '');
   }
   s = s.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
   return s.slice(0, 2000);

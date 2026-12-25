@@ -14,6 +14,7 @@ import {
   rendererBaseUrl,
 } from './designer-renderer.client';
 import { RENDER_CONTRACT_VERSION } from './renderer-contract';
+import { expectLinear, HTML_SHAPES, repeatTo } from '../../test/linear-time';
 
 const SUPA = 'https://abc.supabase.co';
 const OURS = `${SUPA}/storage/v1/object/public/assets/ai-designer/t1/logo-1a2b.png`;
@@ -296,4 +297,28 @@ describe('boardImageRefs — attribute decode is ONE pass (CodeQL js/double-esca
     expect(byRaw.get('https://x.test/c.png?q=&amp;quot;')).toBe('https://x.test/c.png?q=&quot;');
     expect(refs.some((r) => r.raw.includes('b.png'))).toBe(true);
   });
+});
+
+describe('boardImageRefs — what counts as an image, and what it costs', () => {
+  const raws = (html: string) => boardImageRefs(html).map((r) => r.raw);
+
+  it('reads every way an address is written, once each', () => {
+    expect(
+      raws(
+        `<img class="x" src="a.png"><IMG SRC='b.png'><img src=c.png><img alt="1 > 0 < 2" src = " d.png "><img src="a.png">` +
+          `<p style="background:url(&quot;e.png&quot;)"><style>.a{b:url(f.png);c:url( "g h.png" )}</style>`,
+      ),
+    ).toEqual(['a.png', 'b.png', 'c.png', 'd.png', '&quot;e.png&quot;', 'f.png', 'g h.png']);
+  });
+
+  it('leaves out what is no image, no address, or already inline', () => {
+    expect(raws('<img data-src="a.png"><img src=""><img src="data:image/png;base64,AA"><imgx src="b.png"></img src="c.png"><a href="url(">x</a>')).toEqual([]);
+  });
+
+  it.each([...HTML_SHAPES, ['images', (size: number) => repeatTo('<img src="a">', size)] as const])(
+    'costs in proportion to the size of the board: %s',
+    async (_name, make) => {
+      await expectLinear(make, boardImageRefs);
+    },
+  );
 });
