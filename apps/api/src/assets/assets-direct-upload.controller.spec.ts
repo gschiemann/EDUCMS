@@ -112,7 +112,7 @@ function makePrisma(rows: any[] = []) {
   } as any;
 }
 
-function makeController(storage: any, rows: any[] = []) {
+function makeController(storage: any, rows: any[] = [], mediaOpt: any = {}) {
   const prisma = makePrisma(rows);
   const controller = new AssetsController(
     prisma,
@@ -121,6 +121,7 @@ function makeController(storage: any, rows: any[] = []) {
     {
       isUploadOptimizableImage: () => false,
       optimizeImageForUpload: jest.fn(),
+      ...mediaOpt,
     } as any,
     { generateImageAltText: jest.fn(async () => null) } as any,
     { kickOff: jest.fn() } as any,
@@ -493,6 +494,58 @@ describe('complete-upload — an upload that lost storage’s answer (`unconfirm
     await controller.completeUpload(req() as any, { ...body });
     expect(prisma.client.asset.create).toHaveBeenCalledTimes(1);
     expect(storage.delete).not.toHaveBeenCalled();
+  });
+});
+
+describe('complete-upload — a smaller copy replaces the uploaded picture', () => {
+  const PICTURE = `${TENANT}/0f6b1c2d-3e4f-4a5b-8c9d-0e1f2a3b4c5d.jpg`;
+  const body = {
+    storagePath: PICTURE,
+    filename: 'wall.jpg',
+    contentType: 'image/jpeg',
+    size: 2 * MB,
+  };
+  const picture = () =>
+    makeStorage({
+      getObjectInfo: jest.fn(async () => ({
+        size: 2 * MB,
+        contentType: 'image/jpeg',
+      })),
+      download: jest.fn(async () => Buffer.alloc(2 * MB)),
+    });
+  const smaller = {
+    isUploadOptimizableImage: () => true,
+    optimizeImageForUpload: jest.fn(async () => ({
+      optimized: true,
+      buffer: Buffer.from('tiny'),
+      finalBytes: 4,
+      originalBytes: 2 * MB,
+      mimeType: 'image/jpeg',
+      ext: '.jpg',
+    })),
+  };
+
+  it('the row names the copy before the uploaded file is removed', async () => {
+    const storage = picture();
+    const { controller, prisma } = makeController(storage, [], smaller);
+    const res: any = await controller.completeUpload(req() as any, { ...body });
+    const copy = storage.upload.mock.calls[0][0];
+    expect(res.fileUrl).toBe(publicUrl(copy));
+    expect(storage.deleted).toEqual([PICTURE]);
+    const [moved] = prisma.client.asset.update.mock.invocationCallOrder;
+    const [removed] = storage.delete.mock.invocationCallOrder;
+    expect(moved).toBeLessThan(removed);
+  });
+
+  it('a row that cannot be moved keeps the uploaded file; the copy goes', async () => {
+    const storage = picture();
+    const { controller, prisma } = makeController(storage, [], smaller);
+    prisma.client.asset.update.mockRejectedValueOnce(new Error('db away'));
+    const warn = jest.spyOn(console, 'warn').mockReturnValue(undefined);
+    const res: any = await controller.completeUpload(req() as any, { ...body });
+    warn.mockRestore();
+    expect(res.fileUrl).toBe(publicUrl(PICTURE));
+    expect(storage.deleted).toEqual([storage.upload.mock.calls[0][0]]);
   });
 });
 

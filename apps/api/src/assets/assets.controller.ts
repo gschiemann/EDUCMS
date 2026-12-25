@@ -1764,7 +1764,6 @@ export class AssetsController {
             const newPath = `${req.user.tenantId}/${randomUUID()}${opt.ext}`;
             try {
               await this.storage.upload(newPath, opt.buffer, opt.mimeType);
-              await this.storage.delete(storagePath);
               const newUrl = this.storage.publicUrlForPath(newPath);
               const updated = await this.prisma.client.asset.update({
                 where: { id: asset.id, tenantId: req.user.tenantId },
@@ -1778,6 +1777,8 @@ export class AssetsController {
               asset.fileUrl = updated.fileUrl;
               asset.mimeType = updated.mimeType;
               asset.fileSize = updated.fileSize;
+              // Only now that the row names the copy: it never points at an address without its file.
+              await this.storage.delete(storagePath).catch(() => undefined);
               // Prefer the optimized buffer for alt-text — smaller +
               // mime now matches what the model will receive.
               altTextBuffer = opt.buffer;
