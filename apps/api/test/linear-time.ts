@@ -5,8 +5,8 @@
  * over text somebody else wrote must therefore cost in proportion to the size
  * of that text, whatever its shape, and a timer must keep firing meanwhile.
  *
- * The limits are far above what the work takes (tens of milliseconds for 1 MB)
- * so that a busy CI machine passes, and far below what a superlinear pass takes.
+ * The limits are above what the work takes, far below what a superlinear pass
+ * takes, and grow with the time this machine needs for a fixed piece of work.
  */
 import { performance } from 'node:perf_hooks';
 
@@ -61,6 +61,17 @@ export async function time(run: () => unknown): Promise<Timing> {
   }
 }
 
+/** How much slower this machine is right now than the one the limits were set on (never less than 1). */
+let slowness = 0;
+async function measureSlowness(): Promise<number> {
+  const text = repeatTo('<b class="x">some words </b>', MB);
+  let best = Infinity;
+  for (let i = 0; i < 5; i++) {
+    best = Math.min(best, (await time(() => text.replace(/<[^>]*>/g, ' ').split(' ').length)).ms);
+  }
+  return Math.max(1, best / 15);
+}
+
 /** A pass over n characters that looks n times takes 16 times as long for 4 times the text. */
 const GROWTH = 9;
 /** Below this, 1 MB is quick whatever the ratio says: warm-up and garbage collection dominate. */
@@ -68,12 +79,16 @@ const QUICK_MS = 300;
 const ROUNDS = 6;
 
 /**
- * 1 MB finishes within a second, the timer on the main loop is never held up
- * that long either, and four times the text does not take much more than four
- * times as long. Measured again when a round misses, best against best: a busy
- * machine has quiet moments, a superlinear pass has none.
+ * 1 MB finishes within a second (on the machine the limits were set on), the
+ * timer on the main loop is never held up that long either, and four times the
+ * text does not take much more than four times as long. Measured again when a
+ * round misses, best against best: a busy machine has quiet moments, a
+ * superlinear pass has none.
  */
 export async function expectLinear(make: (size: number) => string, run: (text: string) => unknown): Promise<void> {
+  slowness ||= await measureSlowness();
+  const limit = 1000 * slowness;
+  const quick = QUICK_MS * slowness;
   const small = make(MB / 4);
   const large = make(MB);
   const best = { quarter: Infinity, whole: Infinity, gap: Infinity };
@@ -82,10 +97,10 @@ export async function expectLinear(make: (size: number) => string, run: (text: s
     const whole = await time(() => run(large));
     best.whole = Math.min(best.whole, whole.ms);
     best.gap = Math.min(best.gap, whole.gap);
-    if (best.whole < 1000 && best.gap < 1000 && best.whole < Math.max(QUICK_MS, best.quarter * GROWTH)) return;
-    if (whole.ms > 10_000) break; // nowhere near: do not sit through it again
+    if (best.whole < limit && best.gap < limit && best.whole < Math.max(quick, best.quarter * GROWTH)) return;
+    if (whole.ms > 10 * limit) break; // nowhere near: do not sit through it again
   }
-  expect(best.whole).toBeLessThan(1000);
-  expect(best.gap).toBeLessThan(1000);
-  expect(best.whole).toBeLessThan(Math.max(QUICK_MS, best.quarter * GROWTH));
+  expect(best.whole).toBeLessThan(limit);
+  expect(best.gap).toBeLessThan(limit);
+  expect(best.whole).toBeLessThan(Math.max(quick, best.quarter * GROWTH));
 }
