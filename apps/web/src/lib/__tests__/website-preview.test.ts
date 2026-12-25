@@ -152,3 +152,31 @@ describe('private-network hosts are never sent — the operator gets the globe t
     expect(websitePreviewUrl(value)).toBe(inlineKey(value));
   });
 });
+
+describe('a link that carries a key is never sent', () => {
+  it.each([
+    'https://dash.example.test/d/1?auth_token=abc',
+    'https://dash.example.test/d/1?kiosk&authToken=abc',
+    'https://dash.example.test/d/1?api_key=abc',
+    'https://dash.example.test/d/1?apikey=abc',
+    'https://dash.example.test/d/1?KEY=abc',
+    'https://files.example.test/a.html?X-Amz-Signature=abc&X-Amz-Date=1',
+    'https://files.example.test/a.html?sv=2024&sig=abc',
+    'https://app.example.test/?session_id=abc',
+    'https://app.example.test/#access_token=abc&type=bearer',
+    'https://app.example.test/#/board?token=abc',
+    'https://app.example.test/view?r=eyJhbGciOiJI.eyJzdWIiOiIx.c2ln',
+  ])('refuses %s', (value) => {
+    expect(websitePreviewUrl(value)).toBeNull();
+  });
+
+  it.each([
+    'https://example.test/menu?location=12&lang=es',
+    'https://example.test/search?keyword=lunch&author=kim',
+    'https://example.test/embed?rm=minimal&start=true&loop=true&delayms=3000',
+    'https://example.test/page#signage',
+    'https://example.test/#/boards/lobby?zoom=2',
+  ])('still sends %s', (value) => {
+    expect(websitePreviewUrl(value)).toBe(inlineKey(value));
+  });
+});
