@@ -70,7 +70,7 @@ export async function isLapsedElsewhere(
 export async function retireLapsedInvitation(tx: Prisma.TransactionClient, held: HeldAddress): Promise<void> {
   // The write comes first because it holds the row: "Send again" in the old organisation now waits
   // for this transaction, or this one waited for it. So the invitation is read once more after it.
-  const retired = await retireAccount(tx, held, { status: 'INVITED', deletedAt: null, mustSetupCredentials: false });
+  const retired = await retireAccount(tx, held, { status: 'INVITED', mustSetupCredentials: false });
   if (!retired || !(await invitationRanOut(tx, held))) {
     throw new ConflictException('A user with that email already exists.');
   }

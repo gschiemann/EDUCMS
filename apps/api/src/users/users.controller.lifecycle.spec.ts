@@ -23,7 +23,8 @@
  *     access away, an organisation admin may also widen it (2026-12-25).
  */
 import { ForbiddenException, BadRequestException, HttpException } from '@nestjs/common';
-import { AppRole } from '@cms/database';
+import { AppRole, Prisma } from '@cms/database';
+import { isSsoProvisionedNoPassword } from '../auth/sso-provisioned-account';
 import { UsersController } from './users.controller';
 
 type Row = {
@@ -34,6 +35,7 @@ type Row = {
   status?: string;
   deletedAt?: Date | null;
   canTriggerPanic?: boolean;
+  [column: string]: unknown;
 };
 
 /** Tenants: `district` (root), `school` (child of district), `other` (unrelated root). */
@@ -64,6 +66,7 @@ function makeDeps(rows: Row[], grants: Array<{ userId: string; tenantId: string 
       }),
     },
     auditLog: { create: jest.fn(async ({ data }: any) => { audits.push(data); return data; }) },
+    passkey: { deleteMany: jest.fn(async () => ({ count: 0 })) },
     passwordResetToken: { updateMany: jest.fn(async () => ({ count: 0 })) },
   };
   const prisma: any = {
@@ -372,6 +375,24 @@ describe('DELETE /users/:id — customers can remove their own staff', () => {
     expect(write.data.deletedAt).toBeInstanceOf(Date);
     expect(write.data.email).toBe('deleted+u-target@deleted.local');
     expect(d.redis.markUserTokensInvalid).toHaveBeenCalledWith('u-target');
+  });
+
+  // 2026-12-25 — the same list is in docs/spec/DATA_RETENTION.md.
+  it('keeps the name, the role and the record of it, and nothing the person signed in with', async () => {
+    const d = makeDeps([target({
+      firstName: 'Pat', lastName: 'Lee', phone: '+15555550100', passwordHash: '$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA',
+      mfaTotpSecret: 'sealed', mfaTotpVerifiedAt: new Date(), mfaBackupCodes: ['h1', 'h2'],
+    })]);
+    const c = new UsersController(d.prisma, d.redis, d.sessions, d.email);
+    await c.remove(caller(AppRole.DISTRICT_ADMIN, 'district'), 'u-target');
+
+    const kept = d.rows[0];
+    expect(kept).toMatchObject({ id: 'u-target', tenantId: 'district', firstName: 'Pat', lastName: 'Lee', role: AppRole.CONTRIBUTOR });
+    expect(kept).toMatchObject({ phone: null, mfaTotpSecret: null, mfaTotpVerifiedAt: null, mfaBackupCodes: Prisma.DbNull });
+    expect(isSsoProvisionedNoPassword(kept.passwordHash as string)).toBe(true); // no password, and no reset gives it one
+    expect(d.tx.passkey.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u-target' } });
+    expect(d.audits).toHaveLength(1);
+    expect(JSON.parse(d.audits[0].details)).toEqual({ email: 'staffer@school.test', role: AppRole.CONTRIBUTOR });
   });
 
   it('SCHOOL_ADMIN can remove a CONTRIBUTOR in their own tenant', async () => {

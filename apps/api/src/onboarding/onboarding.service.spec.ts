@@ -109,6 +109,7 @@ function createInMemoryPrisma() {
     // src/auth + src/users; the lead's full-suite run is what found it.)
     passkey: {
       count: async () => 0,
+      deleteMany: async () => ({ count: 0 }),
     },
     auditLog: {
       count: async ({ where }: any) => auditLogs.filter((a) => matches(a, where)).length,
