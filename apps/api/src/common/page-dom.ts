@@ -11,7 +11,8 @@
  *     A page that goes past either is read up to that point.
  *
  * `loadPageInTurns` gives the same document and lets the event loop turn while a
- * long page is read.
+ * long page is read. `staysWithin` only says whether a text keeps to bounds of the
+ * caller's own.
  */
 import * as cheerio from 'cheerio';
 import { adapter } from 'parse5-htmlparser2-tree-adapter';
@@ -20,6 +21,17 @@ import { TURN_MS } from './html-tag-walker';
 export const MAX_OPEN_ELEMENTS = 1000;
 /** Elements, texts and comments. A heavy real page has ten to twenty thousand. */
 export const MAX_NODES = 50_000;
+
+/** The most a text may come to once it is read. */
+export interface MarkupBounds {
+  /** Elements, texts and comments. */
+  nodes: number;
+  /** Elements open inside one another, <html> and <body> included. */
+  open: number;
+  attributes: number;
+  attributesOfOne: number;
+}
+const PAGE: MarkupBounds = { nodes: MAX_NODES, open: MAX_OPEN_ELEMENTS, attributes: Infinity, attributesOfOne: Infinity };
 
 /** How much of a page is read between two looks at the clock. */
 const CHUNK = 16 * 1024;
@@ -33,13 +45,19 @@ export type PageNode = PageDocument | PageDocument['children'][number];
 class Enough extends Error {}
 
 /** One page's tree builder, and the document it has built so far. */
-function pageTree(): { treeAdapter: Tree; soFar: () => PageDocument } {
+function pageTree(most = PAGE): { treeAdapter: Tree; soFar: () => PageDocument } {
   let document: PageDocument | undefined;
   let open = 0;
   let nodes = 0;
+  let attributes = 0;
+  let adopted = 0;
   const count = <T>(node: T): T => {
-    if (++nodes > MAX_NODES) throw new Enough();
+    if (++nodes > most.nodes) throw new Enough();
     return node;
+  };
+  const countAttributes = (added: number, onThisOne: number): void => {
+    attributes += added;
+    if (onThisOne > most.attributesOfOne || attributes > most.attributes) throw new Enough();
   };
   const treeAdapter: Tree = {
     ...adapter,
@@ -48,7 +66,15 @@ function pageTree(): { treeAdapter: Tree; soFar: () => PageDocument } {
       document ??= created;
       return created;
     },
-    createElement: (...args) => count(adapter.createElement(...args)),
+    createElement(name, namespace, attrs) {
+      countAttributes(attrs.length, attrs.length);
+      return count(adapter.createElement(name, namespace, attrs));
+    },
+    // A second <html> or <body> tag: its attributes go to the element that is there.
+    adoptAttributes(element, attrs) {
+      countAttributes(attrs.length, (adopted += attrs.length));
+      adapter.adoptAttributes(element, attrs);
+    },
     createCommentNode: (data) => count(adapter.createCommentNode(data)),
     createTextNode: (data) => count(adapter.createTextNode(data)),
     insertText(parent, text) {
@@ -57,7 +83,7 @@ function pageTree(): { treeAdapter: Tree; soFar: () => PageDocument } {
       else adapter.appendChild(parent, treeAdapter.createTextNode(text));
     },
     onItemPush() {
-      if (++open > MAX_OPEN_ELEMENTS) throw new Enough();
+      if (++open > most.open) throw new Enough();
     },
     onItemPop() {
       open--;
@@ -97,6 +123,24 @@ export function loadPage(html: string): cheerio.CheerioAPI {
     return cheerio.load(html, { treeAdapter });
   } catch (e) {
     if (e instanceof Enough) return cheerio.load(soFar());
+    throw e;
+  }
+}
+
+/**
+ * Whether jsdom's tree of `html`, read as a page without scripts, keeps to these
+ * bounds. The text is read no further than where it goes past one.
+ */
+export function staysWithin(html: string, most: MarkupBounds): boolean {
+  const { treeAdapter } = pageTree(most);
+  // jsdom makes a node of each piece of text that it moves out of a table.
+  treeAdapter.insertTextBefore = (parent, text, table) =>
+    treeAdapter.insertBefore(parent, treeAdapter.createTextNode(text), table);
+  try {
+    cheerio.load(html, { treeAdapter, scriptingEnabled: false });
+    return true;
+  } catch (e) {
+    if (e instanceof Enough) return false;
     throw e;
   }
 }

@@ -364,3 +364,68 @@ describe('branding-logos bucket only ever receives sanitized SVG', () => {
     expect(svgCalls).toHaveLength(0);
   });
 });
+
+describe('a drawing with more in it than a logo has', () => {
+  const MESSAGE =
+    'This SVG is too large or too detailed to use as a logo. Simplify it in your design tool, or upload the logo as a PNG instead.';
+  // 150 levels are still read as an SVG, so that both get the same answer.
+  const DETAILED: Array<[string, string]> = [
+    ['many parts', VALID_SVG.split('</svg>').join(`${'<g/>'.repeat(6_000)}</svg>`)],
+    ['many levels', VALID_SVG.split('</svg>').join(`${'<g>'.repeat(150)}${'</g>'.repeat(150)}</svg>`)],
+  ];
+  const upload = (svg: string) => `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+  const served = (svg: string) =>
+    safeFetchMock.mockResolvedValue({ status: 200, body: Buffer.from(svg), contentType: 'image/svg+xml', finalUrl: '' });
+  const setUp = () => {
+    const { storage, mock } = makeStorageMock();
+    const { prisma, upsert } = makePrismaMock();
+    (prisma.client.template.findFirst as unknown as jest.Mock).mockResolvedValue({ id: 't1', isSystem: false });
+    return { controller: makeController(storage, prisma), mock, upsert };
+  };
+  const answer = async (work: Promise<unknown>) => {
+    const e = await work.then(() => null, (thrown) => thrown);
+    return { status: e?.getStatus?.(), ...e?.getResponse?.() };
+  };
+  const site = 'https://example.com';
+  const url = `${site}/logo.svg`;
+
+  it.each(DETAILED)('%s: every route says so, stores nothing and keeps running', async (_what, svg) => {
+    const { controller, mock, upsert } = setUp();
+    served(svg);
+    const refusal = { status: 400, code: 'BRANDING_LOGO_TOO_DETAILED', message: MESSAGE };
+    const picked: any[] = [
+      { sourceUrl: site, logoOverride: { svgInline: svg } },
+      { sourceUrl: site, logoOverride: { url } },
+    ];
+    for (const body of [...picked, { sourceUrl: site, logoDataUrl: upload(svg) } as any]) {
+      expect(await answer(controller.adopt(req, body))).toEqual(refusal);
+    }
+    for (const body of picked) {
+      expect(await answer(controller.adoptTemplateBranding(req, 't1', body))).toEqual(refusal);
+    }
+    expect(await answer(controller.manualAdopt(req, { primaryHex: '#123456', logoDataUrl: upload(svg) }))).toEqual({
+      status: 400,
+      code: 'BRANDING_LOGO_UPLOAD_FAILED',
+      message: `Logo upload failed: ${MESSAGE}`,
+    });
+    expect(await answer(controller.manualAdopt(req, { primaryHex: '#123456', logoUrl: url }))).toEqual({
+      status: 400,
+      code: 'BRANDING_LOGO_URL_FETCH_FAILED',
+      message: `Logo URL fetch failed: ${MESSAGE}`,
+    });
+    expect(mock.uploadLogo).not.toHaveBeenCalled();
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it.each(DETAILED)('%s: one that nobody picked is passed over for the picture at its address', async (_what, svg) => {
+    const { controller } = setUp();
+    safeFetchMock.mockResolvedValue({
+      status: 200,
+      body: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      contentType: 'image/png',
+      finalUrl: '',
+    });
+    const body: any = { sourceUrl: site, logos: [{ url: `${site}/logo.png`, kind: 'svg-inline', svgInline: svg }] };
+    expect((await controller.adopt(req, body)).branding.logoUrl).toMatch(/\.png$/);
+  });
+});

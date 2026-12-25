@@ -30,6 +30,7 @@ const HOSTILE_SCRIPT = '<script>alert(2)</script>';
 const HOSTILE_HANDLER = ' onload="alert(1)"';
 
 import { createHash } from 'crypto';
+import { gzipSync } from 'node:zlib';
 import sharp from 'sharp';
 import {
   decodeIcoDib,
@@ -294,6 +295,29 @@ describe('isSvgDocument — decided by parsing', () => {
     const tiff = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#abcdef' } }).tiff().toBuffer();
     const out = await normalizeLogoImage(tiff, 'image/tiff');
     expect(out).toMatchObject({ contentType: 'image/png', ext: 'png' });
+  });
+
+  it.each([
+    ['AVIF', () => sharp({ create: { width: 8, height: 8, channels: 3, background: '#abcdef' } }).avif().toBuffer()],
+    ['a big TIFF', () => sharp({ create: { width: 8, height: 8, channels: 3, background: '#abcdef' } }).tiff({ bigtiff: true }).toBuffer()],
+  ])('does the same with %s', async (_what, make) => {
+    const out = await normalizeLogoImage(await make(), null);
+    expect(out).toMatchObject({ contentType: 'image/png', ext: 'png' });
+  });
+
+  it('stores a drawing as a drawing, whatever type it came with, and never renders one', async () => {
+    const drawing = '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><path d="M0 0h9v9z"/></svg>';
+    const deep = drawing.split('<path').join(`${'<g>'.repeat(150)}<path`).split('</svg>').join(`${'</g>'.repeat(150)}</svg>`);
+    expect(sniffLogoImageKind(Buffer.from(deep))).toBe('svg');
+    for (const bytes of [Buffer.from(drawing), gzipSync(drawing)]) {
+      const out = await normalizeLogoImage(bytes, 'image/png');
+      expect([out.contentType, out.body.toString()]).toEqual(['image/svg+xml', drawing]);
+    }
+    for (const bytes of [Buffer.from(deep), gzipSync(deep), gzipSync(`<svg>${' '.repeat(3_000_000)}</svg>`)]) {
+      await expect(normalizeLogoImage(bytes, 'image/png')).rejects.toThrow(/too large or too detailed/);
+    }
+    // One that is not well formed is no picture either.
+    await expect(normalizeLogoImage(Buffer.from(`${drawing}<x>`), 'image/png')).rejects.toThrow(/not an image we can use/);
   });
 
   it('refuses an HTML error page a CDN labelled image/png', async () => {
