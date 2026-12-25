@@ -357,6 +357,8 @@ const nextConfig: NextConfig = {
   // Drop source maps from the prod browser bundle — user-facing pages
   // don't need them and they double bundle size / transfer time.
   productionBrowserSourceMaps: false,
+  // No answer names the framework it was made with.
+  poweredByHeader: false,
   // 2026-05-04 — operator (Goodview Chromium 95 install): pushed 4
   // CSS fixes in a row, kiosk kept showing the OLD bundle because
   // Android System WebView's HTTP cache serves /player HTML for hours
