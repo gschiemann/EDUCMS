@@ -502,6 +502,7 @@
     "mfaEnterCodeToFinish": "请输入验证器应用中的 6 位验证码。",
     "mfaCodeMismatch": "验证码不匹配，请重试。",
     "mfaCodeAlreadyUsed": "这个验证码已经用过了，请等待下一个。",
+    "mfaDayLimit": "错误的验证码次数过多，验证码最多暂停使用 24 小时。请使用你的通行密钥，或请管理员重置你的两步验证。",
     "mfaBackupCodesTitle": "保存你的备用码",
     "mfaBackupCodesSubtitle": "这些备用码只显示这一次。",
     "mfaBackupCodesHelp": "手机丢失时，每个备用码可用于登录一次。请妥善保管——存入密码管理器，或打印后锁好。",

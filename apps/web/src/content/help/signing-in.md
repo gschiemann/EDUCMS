@@ -1,7 +1,7 @@
 ---
 title: Signing in, passkeys and two-step sign-in
 category: IT & Security
-updated: 2026-10-26
+updated: 2026-12-25
 excerpt: Your first sign-in, passkeys on a Mac, iPhone or Windows PC, authenticator apps and backup codes, signing in on a new device, and what to do if you are locked out.
 ---
 
@@ -96,7 +96,7 @@ A sign-in with an emailed code also sends you a "new sign-in" email, so you will
 |---|---|
 | You forgot your password | On the password step, press **Forgot password?** and enter your email. The reset link works for one hour. A new password signs you out on every device, and two-step sign-in still applies. |
 | "Too many sign-in attempts for this email" | VenueOS slows down sign-in after repeated wrong passwords and, after 20 in 15 minutes, pauses that email for 15 minutes — even with the right password. Wait, or reset your password. |
-| Too many wrong codes | After 5 wrong codes in a minute, wait 5 minutes before trying again. |
+| Too many wrong codes | After 5 wrong codes in a minute, wait 5 minutes before trying again. After 20 in 24 hours, codes stop working for you until those 24 hours are over: sign in with a passkey, or ask an administrator to press **Reset 2FA** on your row. |
 | You lost your phone, your passkeys and your backup codes | Ask an administrator with a higher role than yours to open **Settings → Team → People** and press **Reset 2FA** on your row. It removes your authenticator app and passkeys and signs you out. Your password stays the same, and you set up two-step sign-in again at your next sign-in. |
 | The email on your account is wrong | An administrator can fix it with **Change email** on your row in **Settings → Team → People**. |
 | An invitation or setup link has expired or was already used | Ask your administrator for a new one. |

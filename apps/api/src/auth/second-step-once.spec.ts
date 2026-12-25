@@ -1,6 +1,7 @@
 /**
  * What the second sign-in step uses up ONCE (2026-12-25): a code from the
- * authenticator app, a backup code, and a sign-in challenge.
+ * authenticator app, a backup code, and a sign-in challenge. And how many
+ * wrong codes a person may type in a day, with every way back in walked.
  *
  * The REAL MfaController and PasskeyController with the one real
  * MfaRateLimiter they share, and really signed partial tokens. The clock is
@@ -20,10 +21,13 @@ import {
   type Harness,
 } from '../../test/passkey-harness';
 import { softAuthenticator } from '../../test/webauthn-test-authenticator';
+import { fakeRedis } from '../../test/fake-redis';
 import { RedisService } from '../realtime/redis.service';
+import { UsersController } from '../users/users.controller';
+import { AuthModule } from './auth.module';
 import { issueBackupCodes } from './mfa-backup-codes';
 import { issueMfaChallengeToken, mfaChallengeId, MFA_CHALLENGE_PURPOSE } from './mfa-challenge-token';
-import { MfaRateLimiter } from './mfa-rate-limiter';
+import { MfaRateLimiter, MFA_WRONG_CODES_PER_DAY } from './mfa-rate-limiter';
 import { openMfaSecret, sealMfaSecret } from './mfa-secret-cipher';
 import { base32Decode, generateTotpSecret, TotpInternals } from './totp';
 
@@ -84,6 +88,23 @@ const settle = async (calls: Promise<unknown>[]) => {
     refused: all.flatMap((r) => (r.status === 'rejected' ? [(r.reason.getResponse() as any).code] : [])),
   };
 };
+
+/** Adds a passkey; the answer uses it as the second step of a sign-in. */
+async function addPasskey(h: Harness) {
+  const device = softAuthenticator();
+  const reg = await h.controller.registerOptions({ password: TEST_PASSWORD }, h.req());
+  await h.controller.registerVerify(
+    { response: device.register({ ...CEREMONY, challenge: reg.options.challenge }) } as any,
+    h.req(),
+  );
+  return async (mfaToken: string) => {
+    const { options } = await h.controller.mfaPasskeyOptions({ mfaToken }, h.req());
+    return h.controller.mfaPasskeyVerify(
+      { mfaToken, response: device.authenticate({ ...CEREMONY, challenge: options.challenge }) } as any,
+      h.req(),
+    );
+  };
+}
 
 describe('a code from the authenticator app is accepted once', () => {
   it('the same code does not finish a second sign-in; the next one does', async () => {
@@ -185,18 +206,9 @@ describe('a sign-in challenge is finished once', () => {
 
   it('a passkey finishes it too', async () => {
     const { h, secret, password } = await build();
-    const device = softAuthenticator();
-    const reg = await h.controller.registerOptions({ password: TEST_PASSWORD }, h.req());
-    await h.controller.registerVerify(
-      { response: device.register({ ...CEREMONY, challenge: reg.options.challenge }) } as any,
-      h.req(),
-    );
+    const usePasskey = await addPasskey(h);
     const token = password();
-    const { options } = await h.controller.mfaPasskeyOptions({ mfaToken: token }, h.req());
-    await h.controller.mfaPasskeyVerify(
-      { mfaToken: token, response: device.authenticate({ ...CEREMONY, challenge: options.challenge }) } as any,
-      h.req(),
-    );
+    await usePasskey(token);
     expect(await refusal(h.mfa.challenge({ mfaToken: token, code: codeAt(secret) }))).toMatchObject(OVER);
   });
 
@@ -249,22 +261,153 @@ describe('a backup code is spent once', () => {
   });
 });
 
-describe('where "once" is remembered', () => {
-  /** SET NX PX and EXISTS, on the test's clock. */
-  function fakeRedis() {
-    const until = new Map<string, number>();
-    const live = (k: string) => (until.get(k) ?? 0) > now;
-    return {
-      set: jest.fn(async (k: string, _v: string, _px: 'PX', ms: number, _nx: 'NX') =>
-        live(k) ? null : (until.set(k, now + ms), 'OK'),
-      ),
-      exists: jest.fn(async (k: string) => (live(k) ? 1 : 0)),
+describe('20 wrong codes in 24 hours', () => {
+  const DAY_MS = 24 * 60 * 60_000;
+  const PAUSED = {
+    status: 429,
+    code: 'MFA_DAY_LIMIT',
+    message:
+      'Too many wrong codes, so codes are paused for up to 24 hours. ' +
+      'Use your passkey, or ask an admin to reset your two-step sign-in.',
+  };
+
+  async function counted(over: Partial<FakeUser> = {}, ids?: string[]) {
+    const t = await build(over, ids);
+    const redis = fakeRedis(() => now);
+    (t.h.rateLimiter as any).redis = { publisher: redis };
+    const code = () => codeAt(t.secret);
+    const wrong = () => ['000000', '111111', '222222', '333333'].find((c) => ![-1, 0, 1].some((n) => codeAt(t.secret, n) === c))!;
+    const signIn = (body: { code: string } | { backupCode: string }, id?: string) => t.h.mfa.challenge({ mfaToken: t.password(id), ...body });
+    /** Four a minute: the five-a-minute lock stays out of it. */
+    const miss = async (times: number, body = () => ({ code: wrong() }) as { code: string } | { backupCode: string }) => {
+      for (let i = 0; i < times; i++) {
+        if (i % 4 === 0) now += 61_000;
+        expect(await refusal(signIn(body()))).toMatchObject({ status: 401, code: 'MFA_INVALID_CODE' });
+      }
     };
+    return { ...t, redis, code, wrong, signIn, miss };
   }
+
+  it('then codes are refused for that person, the right one too, until 24 hours after the first', async () => {
+    const { h, code, signIn, miss } = await counted();
+    await miss(1);
+    const first = now;
+    await miss(MFA_WRONG_CODES_PER_DAY - 2);
+    expect(h.auditActions()).not.toContain('mfa.codes_paused');
+    await miss(1);
+    expect(h.auditDetails('mfa.codes_paused')).toEqual({ wrongCodes: 20 });
+
+    now += 5 * 60_000;
+    expect(await refusal(signIn({ code: code() }))).toMatchObject({ ...PAUSED, retryAfterSeconds: (first + DAY_MS - now) / 1000 });
+    now = first + DAY_MS - 1;
+    expect(await refusal(signIn({ code: code() }))).toMatchObject(PAUSED);
+    now = first + DAY_MS;
+    await expect(signIn({ code: code() })).resolves.toMatchObject({ access_token: 'final-jwt' });
+    expect(h.auditActions().filter((a) => a === 'mfa.codes_paused')).toHaveLength(1);
+  });
+
+  it('a right code is not counted and does not start the count again; nor is one that was already used counted', async () => {
+    const { code, signIn, miss } = await counted();
+    await miss(MFA_WRONG_CODES_PER_DAY - 1);
+    const used = code();
+    await expect(signIn({ code: used })).resolves.toBeDefined();
+    for (let i = 0; i < 3; i++) expect(await refusal(signIn({ code: used }))).toMatchObject(ALREADY_USED);
+    await miss(1);
+    expect(await refusal(signIn({ code: code() }))).toMatchObject(PAUSED);
+  });
+
+  it('backup codes count with them, and one that is refused stays unused', async () => {
+    const backup = await issueBackupCodes(1);
+    const { h, signIn, miss } = await counted({ mfaBackupCodes: backup.stored });
+    await miss(MFA_WRONG_CODES_PER_DAY / 2);
+    await miss(MFA_WRONG_CODES_PER_DAY / 2, () => ({ backupCode: 'WRONG-CODE' }));
+    expect(await refusal(signIn({ backupCode: backup.plain[0] }))).toMatchObject(PAUSED);
+    expect(h.users.get('user-1')!.mfaBackupCodes).toHaveLength(1);
+  });
+
+  it('tries at the same moment do not add up to more', async () => {
+    const { signIn, wrong } = await counted();
+    const out = await settle(Array.from({ length: 30 }, () => signIn({ code: wrong() })));
+    expect(out.refused.filter((c) => c === 'MFA_INVALID_CODE')).toHaveLength(MFA_WRONG_CODES_PER_DAY);
+    expect(out.refused.filter((c) => c === 'MFA_DAY_LIMIT')).toHaveLength(10);
+  });
+
+  it('is per person', async () => {
+    const { code, signIn, miss } = await counted({}, ['user-1', 'user-2']);
+    await miss(MFA_WRONG_CODES_PER_DAY);
+    await expect(signIn({ code: code() }, 'user-2')).resolves.toBeDefined();
+  });
+
+  it('the way back: a passkey', async () => {
+    const { h, code, signIn, miss, password } = await counted();
+    const usePasskey = await addPasskey(h);
+    await miss(MFA_WRONG_CODES_PER_DAY);
+    expect(await refusal(signIn({ code: code() }))).toMatchObject(PAUSED);
+    await expect(usePasskey(password())).resolves.toMatchObject({ access_token: 'final-jwt' });
+  });
+
+  it('the way back: an admin resets two-step sign-in, it is set up again, and the new codes sign in', async () => {
+    const { h, code, signIn, miss, password } = await counted();
+    await miss(MFA_WRONG_CODES_PER_DAY);
+    // The last four came within a minute; a fifth starts that lock as well.
+    h.rateLimiter.record('user-1', false);
+    expect(await refusal(signIn({ code: code() }))).toMatchObject({ status: 429, code: 'MFA_LOCKED_OUT' });
+
+    // The REAL admin route, on the same people, passkeys and limiter.
+    h.users.set('admin-1', await makeUser({ id: 'admin-1', email: 'admin@example.test', role: 'DISTRICT_ADMIN' }));
+    const db = (h.mfa as any).prisma.client;
+    const client: any = { ...db, user: { ...db.user, findFirst: db.user.findUnique } };
+    client.$transaction = (work: (tx: unknown) => unknown) => work(client);
+    const users = new UsersController(
+      { client } as any,
+      { markUserTokensInvalid: jest.fn() } as any,
+      { revokeAllForUser: jest.fn() } as any,
+      { isConfigured: () => false } as any,
+      undefined,
+      h.rateLimiter,
+    );
+    const admin = { user: { id: 'admin-1', role: 'DISTRICT_ADMIN', tenantId: 'tenant-1' }, headers: {}, ip: '203.0.113.7' };
+    await expect(users.resetUserMfa(admin, 'user-1', { password: TEST_PASSWORD })).resolves.toMatchObject({ ok: true, hadTotp: true });
+
+    const setUp = password();
+    await h.mfa.requiredEnroll({ mfaToken: setUp });
+    const secret = openMfaSecret(h.users.get('user-1')!.mfaTotpSecret!);
+    await expect(h.mfa.requiredVerify({ mfaToken: setUp, code: codeAt(secret) })).resolves.toMatchObject({ access_token: 'final-jwt' });
+    now += STEP_MS;
+    await expect(signIn({ code: codeAt(secret) })).resolves.toMatchObject({ access_token: 'final-jwt' });
+  });
+
+  it('the app gives the admin reset the limiter the sign-in uses', () => {
+    expect(Reflect.getMetadata('exports', AuthModule)).toContain(MfaRateLimiter);
+    expect(Reflect.getMetadata('design:paramtypes', UsersController)).toContain(MfaRateLimiter);
+  });
+
+  it('a count that lost its end still ends', async () => {
+    const { redis, code, signIn } = await counted();
+    for (let i = 0; i < MFA_WRONG_CODES_PER_DAY; i++) await redis.incr('auth:mfa:wrong:user-1');
+    expect(await refusal(signIn({ code: code() }))).toMatchObject({ ...PAUSED, retryAfterSeconds: DAY_MS / 1000 });
+    now += DAY_MS;
+    await expect(signIn({ code: code() })).resolves.toBeDefined();
+  });
+
+  it('no Redis, or one that does not answer: nobody is refused for the day, and five a minute still lock', async () => {
+    const down = new Proxy({}, { get: () => async () => { throw new Error('down'); } });
+    for (const publisher of [null, down]) {
+      const { h, code, signIn, miss } = await counted();
+      (h.rateLimiter as any).redis = { publisher };
+      await miss(MFA_WRONG_CODES_PER_DAY + 4);
+      await expect(signIn({ code: code() })).resolves.toBeDefined();
+      for (let i = 0; i < 5; i++) h.rateLimiter.record('user-1', false);
+      expect(await refusal(signIn({ code: code() }))).toMatchObject({ code: 'MFA_LOCKED_OUT' });
+    }
+  });
+});
+
+describe('where "once" is remembered', () => {
   const limiter = (publisher: unknown) => new MfaRateLimiter({ publisher } as any);
 
   it('in Redis: two processes share it, a restart does not forget it, and it lasts as long as the code could be typed', async () => {
-    const redis = fakeRedis();
+    const redis = fakeRedis(() => now);
     const [a, b] = [limiter(redis), limiter(redis)];
     expect(await a.claimTotpStep('user-1', 7)).toBe(true);
     expect(await b.claimTotpStep('user-1', 7)).toBe(false);
@@ -277,12 +420,13 @@ describe('where "once" is remembered', () => {
   });
 
   it('the app hands the limiter its shared Redis', async () => {
-    const redis = fakeRedis();
+    const redis = fakeRedis(() => now);
+    const set = jest.spyOn(redis, 'set');
     const app = await Test.createTestingModule({
       providers: [MfaRateLimiter, { provide: RedisService, useValue: { publisher: redis } }],
     }).compile();
     await app.get(MfaRateLimiter).claimTotpStep('user-1', 7);
-    expect(redis.set).toHaveBeenCalledWith('auth:mfa:totp:user-1:7', '1', 'PX', 120_000, 'NX');
+    expect(set).toHaveBeenCalledWith('auth:mfa:totp:user-1:7', '1', 'PX', 120_000, 'NX');
   });
 
   it.each<[string, unknown]>([

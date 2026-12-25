@@ -1,7 +1,7 @@
 ---
 title: Iniciar sesión, claves de acceso y verificación en dos pasos
 category: IT & Security
-updated: 2026-10-26
+updated: 2026-12-25
 excerpt: Su primer inicio de sesión, las claves de acceso en Mac, iPhone o PC con Windows, las apps de autenticación y los códigos de respaldo, cómo entrar desde un dispositivo nuevo y qué hacer si no puede entrar.
 ---
 
@@ -96,7 +96,7 @@ Al entrar con un código por correo también recibe un correo de "nuevo inicio d
 |---|---|
 | Olvidó su contraseña | En el paso de la contraseña, pulse **¿Olvidaste tu contraseña?** y escriba su correo. El enlace para restablecerla funciona durante una hora. La contraseña nueva cierra la sesión en todos sus dispositivos, y la verificación en dos pasos sigue aplicándose. |
 | "Demasiados intentos de inicio de sesión con este correo" | VenueOS frena el inicio de sesión tras varias contraseñas incorrectas y, después de 20 en 15 minutos, bloquea ese correo durante 15 minutos, incluso con la contraseña correcta. Espere o restablezca su contraseña. |
-| Demasiados códigos incorrectos | Tras 5 códigos incorrectos en un minuto, espere 5 minutos antes de volver a intentarlo. |
+| Demasiados códigos incorrectos | Tras 5 códigos incorrectos en un minuto, espere 5 minutos antes de volver a intentarlo. Tras 20 en 24 horas, los códigos dejan de servirle hasta que pasen esas 24 horas: entre con una clave de acceso o pida a un administrador que pulse **Restablecer 2FA** en su fila. |
 | Perdió el teléfono, sus claves de acceso y sus códigos de respaldo | Pida a un administrador con un rol superior al suyo que abra **Ajustes → Equipo → Personas** y pulse **Restablecer 2FA** en su fila. Eso quita su app de autenticación y sus claves de acceso y cierra su sesión. Su contraseña no cambia, y volverá a configurar la verificación en dos pasos en su próximo inicio de sesión. |
 | El correo de su cuenta está mal | Un administrador puede corregirlo con **Cambiar correo** en su fila de **Ajustes → Equipo → Personas**. |
 | Un enlace de invitación o de configuración venció o ya se usó | Pida uno nuevo a su administrador. |

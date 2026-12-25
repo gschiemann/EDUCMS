@@ -19,6 +19,7 @@
 import { HttpException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 
+import { fakeRedis } from '../../test/fake-redis';
 import { MfaEmailCodeController } from './mfa-email-code.controller';
 import { MfaRateLimiter } from './mfa-rate-limiter';
 import {
@@ -812,6 +813,45 @@ describe('verify — trade the code for the session', () => {
     );
     expect(locked.status).toBe(429);
     expect(locked.code).toBe('MFA_LOCKED_OUT');
+  });
+
+  it('shares the 20 wrong codes a day too: after them the right code is refused, and none is mailed', async () => {
+    const t = build();
+    (t.rateLimiter as any).redis = { publisher: fakeRedis(Date.now) };
+    const { challenge } = await t.controller.send(
+      { mfaToken: t.mfaToken() },
+      t.req() as any,
+    );
+    const right = t.sentCodes[0].code;
+    const wrong = right === '000000' ? '111111' : '000000';
+    // 19 were typed the other ways today; this is the 20th.
+    for (let i = 0; i < 19; i++) {
+      await t.rateLimiter.withinDay('owner-1', () => false);
+    }
+    const twentieth = await refusal(
+      t.controller.verify({ challenge, code: wrong }, t.req() as any),
+    );
+    expect(twentieth.code).toBe('MFA_EMAIL_CODE_INVALID');
+    expect(actions(t.audits)).toContain('mfa.codes_paused');
+
+    const paused = { status: 429, code: 'MFA_DAY_LIMIT' };
+    expect(
+      await refusal(
+        t.controller.verify({ challenge, code: right }, t.req() as any),
+      ),
+    ).toMatchObject(paused);
+    expect(t.auth.login).not.toHaveBeenCalled();
+
+    expect(
+      await refusal(
+        t.controller.send({ mfaToken: t.mfaToken() }, t.req() as any),
+      ),
+    ).toMatchObject(paused);
+    expect(t.sentCodes).toHaveLength(1);
+    expect(t.audits.at(-1)).toMatchObject({
+      action: 'MFA_EMAIL_CODE_RATE_LIMITED',
+      details: { scope: 'wrong_codes' },
+    });
   });
 
   it('an account disabled after the code was sent cannot finish with it', async () => {

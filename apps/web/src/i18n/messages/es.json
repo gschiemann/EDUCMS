@@ -502,6 +502,7 @@
     "mfaEnterCodeToFinish": "Introduce el código de 6 dígitos de tu app de autenticación.",
     "mfaCodeMismatch": "Ese código no coincide. Inténtalo de nuevo.",
     "mfaCodeAlreadyUsed": "Ese código ya se usó. Espera el siguiente.",
+    "mfaDayLimit": "Demasiados códigos incorrectos: los códigos quedan en pausa hasta 24 horas. Usa tu clave de acceso o pide a un administrador que restablezca tu verificación en dos pasos.",
     "mfaBackupCodesTitle": "Guarda tus códigos de respaldo",
     "mfaBackupCodesSubtitle": "Se muestran una sola vez.",
     "mfaBackupCodesHelp": "Cada código sirve para entrar una vez si pierdes el teléfono. Guárdalos en un lugar seguro: un gestor de contraseñas, o impresos y bajo llave.",

@@ -119,8 +119,11 @@ overstates controls is false assurance to a district IT reviewer and the exact
   derived behind Railway's proxy (`trust proxy` in `main.ts`; `security/client-ip.ts`).
 - **Per-account login backoff** — 15-minute soft lock at 20 failures, audited
   (`LoginAttemptLimiter`, `auth/login-attempt-limiter.ts`).
-- **MFA brute-force throttle** — per-user TOTP attempt limiter
-  (`MfaRateLimiter`, `auth/mfa-rate-limiter.ts`) — **in-process, per replica** (gap G5).
+- **MFA brute-force throttle** — per user (`MfaRateLimiter`, `auth/mfa-rate-limiter.ts`):
+  5 wrong codes in a minute lock for 5 minutes — **in-process, per replica** (gap G5);
+  20 wrong sign-in codes in 24 hours pause codes for that person until the 24 hours
+  are over — Redis, audited (`mfa.codes_paused`), falls back to the minute rule
+  without Redis; a passkey still signs in and an admin's reset clears it *(2026-12-25)*.
 - **AI per-tenant hourly caps** in Redis (`ai/ai.service.ts`, P1-14); branding
   scrape limiter is still in-process (`BrandingRateLimiter`,
   `branding/branding-rate-limiter.ts`) (gap G5).

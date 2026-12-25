@@ -30,6 +30,19 @@
  * FAILURE DIRECTION: when Redis does not answer, the memory of this process
  * decides alone. Sign-in keeps working; the claim then holds inside one
  * process and is forgotten at a restart.
+ *
+ * ── WRONG CODES OVER A DAY (2026-12-25) ───────────────────────────────────
+ * Beside the five a minute: 20 WRONG codes for one person within 24 hours, and
+ * sign-in codes (authenticator, backup, emailed) are refused for that person
+ * until the window has moved on. `withinDay` checks one code under that rule.
+ *   - Counted in Redis the way failed passwords are (login-attempt-limiter.ts).
+ *   - A right code does not clear the count; it is not counted either.
+ *   - The ways back in: a passkey, which is not counted or refused here; an
+ *     admin's reset of two-step sign-in, which clears the count (`clear`); or
+ *     waiting, 24 hours from the first wrong code at the most.
+ *   - Setting an app up is not counted: that page has just shown the key.
+ * FAILURE DIRECTION: when Redis does not answer, no day is counted and nobody
+ * is refused for it; the five a minute above still hold.
  */
 
 import { Injectable, HttpException, HttpStatus, Logger, Optional } from '@nestjs/common';
@@ -45,6 +58,10 @@ const TOTP_STEP_CLAIM_MS = 2 * 60_000;
 /** Longer than a sign-in challenge can be open: its 5-minute token, plus the
  *  10 minutes of an emailed code sent at the end of it. */
 const CHALLENGE_CLAIM_MS = 20 * 60_000;
+
+export const MFA_WRONG_CODES_PER_DAY = 20;
+const DAY_MS = 24 * 60 * 60_000;
+const dayKey = (userId: string) => `auth:mfa:wrong:${userId}`;
 
 interface UserAttemptState {
   attempts: number[]; // timestamps of failed attempts within window
@@ -111,6 +128,77 @@ export class MfaRateLimiter {
     this.states.set(userKey, existing);
   }
 
+  /**
+   * Check one typed sign-in code, unless this person's wrong codes for the day
+   * are used up: then it throws 429 MFA_DAY_LIMIT and the code is not looked at.
+   *
+   * The try is counted first and given back unless the code was wrong, so tries
+   * made at the same moment never add up to more than the day allows.
+   * `usedUp`: this was the wrong code that reached the limit.
+   */
+  async withinDay(
+    userId: string,
+    isRight: () => boolean | Promise<boolean>,
+  ): Promise<{ ok: boolean; usedUp: boolean }> {
+    const redis = this.redis?.publisher;
+    const key = dayKey(userId);
+    let tries = 0;
+    let refusal: HttpException | null = null;
+    try {
+      tries = (await redis?.incr(key)) ?? 0;
+      if (tries === 1) await redis!.pexpire(key, DAY_MS);
+      if (tries > MFA_WRONG_CODES_PER_DAY) refusal = await this.dayRefusal(userId);
+    } catch (e) {
+      this.warn(e);
+    }
+    let wrong = false;
+    try {
+      if (refusal) throw refusal;
+      wrong = !(await isRight());
+      return { ok: !wrong, usedUp: wrong && tries === MFA_WRONG_CODES_PER_DAY };
+    } finally {
+      if (tries > 0 && !wrong) await redis!.decr(key).catch((e) => this.warn(e));
+    }
+  }
+
+  /** The same refusal, asked for without trying a code; `null` = codes are open. */
+  async dayUsedUp(userId: string): Promise<HttpException | null> {
+    try {
+      const wrong = Number((await this.redis?.publisher?.get(dayKey(userId))) ?? 0);
+      return wrong >= MFA_WRONG_CODES_PER_DAY ? await this.dayRefusal(userId) : null;
+    } catch (e) {
+      this.warn(e);
+      return null;
+    }
+  }
+
+  private async dayRefusal(userId: string): Promise<HttpException> {
+    const redis = this.redis!.publisher!;
+    let left = await redis.pttl(dayKey(userId));
+    if (left < 0) {
+      // A count that lost its end would never lift.
+      left = DAY_MS;
+      await redis.pexpire(dayKey(userId), left);
+    }
+    return new HttpException(
+      {
+        code: 'MFA_DAY_LIMIT',
+        message:
+          'Too many wrong codes, so codes are paused for up to 24 hours. ' +
+          'Use your passkey, or ask an admin to reset your two-step sign-in.',
+        retryAfterSeconds: Math.max(1, Math.ceil(left / 1000)),
+      },
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
+  }
+
+  /** An admin reset this person's two-step sign-in: what was counted against
+   *  the old one goes with it. Throws when Redis does not take it. */
+  async clear(userId: string): Promise<void> {
+    this.states.delete(userId);
+    await this.redis?.publisher?.del(dayKey(userId));
+  }
+
   /** True once per person and time step: this code is accepted now. False:
    *  it was already accepted, on this path or another. */
   claimTotpStep(userId: string, step: number): Promise<boolean> {
@@ -154,6 +242,8 @@ export class MfaRateLimiter {
     const now = Date.now();
     if (now - this.lastWarnAt < 60_000) return;
     this.lastWarnAt = now;
-    this.logger.warn(`Redis did not answer; second-step claims are held in this process only: ${(e as Error)?.message ?? e}`);
+    this.logger.warn(
+      `Redis did not answer; second-step claims are held in this process only, wrong codes per day are not counted: ${(e as Error)?.message ?? e}`,
+    );
   }
 }

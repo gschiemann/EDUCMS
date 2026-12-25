@@ -186,10 +186,17 @@ describe('LoginPage — MFA challenge step', () => {
     expect(body).toEqual({ mfaToken: 'mfa-token-xyz', backupCode: 'ABCD-1234' });
   });
 
-  it('a code that was already used is said in the page\'s own words, and the person stays on the step', async () => {
+  it.each([
+    [409, 'MFA_CODE_ALREADY_USED', 'That code was already used. Wait for the next one.'],
+    [
+      429,
+      'MFA_DAY_LIMIT',
+      'Too many wrong codes, so codes are paused for up to 24 hours. Use your passkey, or ask an admin to reset your two-step sign-in.',
+    ],
+  ])('%s %s is said in the page\'s own words, and the person stays on the step', async (status, code, words) => {
     mockFetchSequence([
       () => ({ ok: true, body: { mfaRequired: true, mfaToken: 'mfa-token-xyz' } }),
-      () => ({ ok: false, status: 409, body: { code: 'MFA_CODE_ALREADY_USED', message: 'server words' } }),
+      () => ({ ok: false, status, body: { code, message: 'server words' } }),
     ]);
 
     await act(async () => { render(<LoginPage />); });
@@ -199,7 +206,7 @@ describe('LoginPage — MFA challenge step', () => {
       fireEvent.click(screen.getByRole('button', { name: /Verify & sign in/i }));
     });
 
-    expect(await screen.findByText('That code was already used. Wait for the next one.')).toBeInTheDocument();
+    expect(await screen.findByText(words)).toBeInTheDocument();
     expect(screen.queryByText('server words')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Authentication code')).toBeInTheDocument();
     expect(useUIStore.getState().token).toBeNull();

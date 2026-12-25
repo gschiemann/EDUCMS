@@ -20,7 +20,8 @@
  *
  * The rules — 10 minutes, single use, 5 attempts, 3 sends per account per 15
  * minutes, 10 sends per IP per hour, never right after a password reset, never
- * for an account without a second factor, never when mail is not configured —
+ * for an account without a second factor, never when mail is not configured,
+ * never while this person's codes are paused (mfa-rate-limiter.ts) —
  * and why each exists are in `mfa-email-code.ts`. Every send, refusal, success
  * and failure writes an AuditLog row; a success also mails "New sign-in to
  * your VenueOS account on <device>" and (mint site 3) leaves the single-use
@@ -51,7 +52,7 @@ import { EmailService } from '../email/email.service';
 import { clientIpFromRequest } from '../security/client-ip';
 import { requireSecret } from '../security/required-secret';
 import { AuthService } from './auth.service';
-import { MfaRateLimiter } from './mfa-rate-limiter';
+import { MFA_WRONG_CODES_PER_DAY, MfaRateLimiter } from './mfa-rate-limiter';
 import { verifyMfaChallengeToken } from './mfa-challenge-token';
 import { loginEligibility } from './login-eligibility';
 import {
@@ -210,6 +211,19 @@ export class MfaEmailCodeController {
             },
         HttpStatus.CONFLICT,
       );
+    }
+
+    // No code goes out that could not be used.
+    const paused = await this.rateLimiter.dayUsedUp(user.id);
+    if (paused) {
+      await this.audit(
+        req,
+        user.tenantId,
+        user.id,
+        'MFA_EMAIL_CODE_RATE_LIMITED',
+        { scope: 'wrong_codes' },
+      );
+      throw paused;
     }
 
     const now = Date.now();
@@ -439,9 +453,13 @@ export class MfaEmailCodeController {
       },
     });
 
-    const matches = emailCodeHashesMatch(
-      hashEmailCode(this.codeSecret(), challengeHash, code),
-      row.codeHash,
+    const { ok: matches, usedUp } = await this.rateLimiter.withinDay(
+      row.userId,
+      () =>
+        emailCodeHashesMatch(
+          hashEmailCode(this.codeSecret(), challengeHash, code),
+          row.codeHash,
+        ),
     );
     if (!matches) {
       this.rateLimiter.record(row.userId, false);
@@ -455,6 +473,11 @@ export class MfaEmailCodeController {
           attempt: attemptNumber,
           attemptsLeft,
         });
+        if (usedUp) {
+          await this.audit(req, user.tenantId, user.id, 'mfa.codes_paused', {
+            wrongCodes: MFA_WRONG_CODES_PER_DAY,
+          });
+        }
       }
       if (attemptsLeft === 0) throw codeLocked();
       throw new UnauthorizedException({

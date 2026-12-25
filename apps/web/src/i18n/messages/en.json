@@ -502,6 +502,7 @@
     "mfaEnterCodeToFinish": "Enter the 6-digit code from your authenticator app.",
     "mfaCodeMismatch": "That code did not match. Please try again.",
     "mfaCodeAlreadyUsed": "That code was already used. Wait for the next one.",
+    "mfaDayLimit": "Too many wrong codes, so codes are paused for up to 24 hours. Use your passkey, or ask an admin to reset your two-step sign-in.",
     "mfaBackupCodesTitle": "Save your backup codes",
     "mfaBackupCodesSubtitle": "These are shown once and never again.",
     "mfaBackupCodesHelp": "Each code signs you in once if you lose your phone. Store them somewhere safe — a password manager, or printed and locked away.",

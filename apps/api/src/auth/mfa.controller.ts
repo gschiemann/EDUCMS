@@ -59,7 +59,7 @@ import { requireSecret } from '../security/required-secret';
 import { generateTotpSecret, buildOtpauthUrl, matchTotpStep } from './totp';
 import { BACKUP_CODE_COUNT, issueBackupCodes, type StoredBackupCode } from './mfa-backup-codes';
 import { sealMfaSecret, openMfaSecret } from './mfa-secret-cipher';
-import { MfaRateLimiter } from './mfa-rate-limiter';
+import { MFA_WRONG_CODES_PER_DAY, MfaRateLimiter } from './mfa-rate-limiter';
 import { MFA_CHALLENGE_PURPOSE, mfaChallengeId } from './mfa-challenge-token';
 import { USER_JWT_ALGORITHMS } from './jwt-algorithms';
 import { evaluateMfaPolicy } from './mfa-policy';
@@ -649,11 +649,14 @@ export class MfaController {
       });
     }
 
-    // 3. Verify the code OR spend a backup code.
-    let success = false;
-    let backupCodesLeft: number | null = null;
-
-    if (body.code) {
+    // 3. Verify the code OR spend a backup code, unless this person's wrong
+    //    codes for the day are used up.
+    let backupCodesLeft = null as number | null;
+    const { ok: success, usedUp } = await this.rateLimiter.withinDay(userId, async () => {
+      if (body.backupCode) {
+        backupCodesLeft = await this.spendBackupCode(dbUser, body.backupCode);
+        return backupCodesLeft !== null;
+      }
       let secretBase32: string;
       try {
         // `hasTotp` above guarantees the secret is present on this branch.
@@ -668,11 +671,8 @@ export class MfaController {
           code: 'MFA_CIPHER_INVALID',
         });
       }
-      success = await this.acceptTotpCode(dbUser, secretBase32, body.code, 'mfa.challenge_failed');
-    } else if (body.backupCode) {
-      backupCodesLeft = await this.spendBackupCode(dbUser, body.backupCode);
-      success = backupCodesLeft !== null;
-    }
+      return this.acceptTotpCode(dbUser, secretBase32, body.code as string, 'mfa.challenge_failed');
+    });
 
     this.rateLimiter.record(userId, success);
 
@@ -681,6 +681,9 @@ export class MfaController {
         reason: 'invalid_code',
         usedBackupCodePath: !!body.backupCode,
       });
+      if (usedUp) {
+        await this.audit(dbUser.tenantId, dbUser.id, 'mfa.codes_paused', { wrongCodes: MFA_WRONG_CODES_PER_DAY });
+      }
       throw new UnauthorizedException({
         message: body.backupCode
           ? 'Backup code does not match. Each code is single-use.'
