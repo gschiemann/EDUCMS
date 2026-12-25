@@ -113,6 +113,19 @@ export const config = {
 const LEGACY_INNER_HEADER = 'x-venueos-legacy-inner';
 
 /**
+ * Where the legacy branch below fetches its own document from. On Vercel that
+ * is the request's own URL. A self-hosted `next start` / standalone server
+ * behind a TLS proxy builds that URL as `https://<its own plain-HTTP port>`,
+ * so the fetch fails and the old WebView silently gets no polyfill. The
+ * container sets `WEB_SELF_FETCH=loopback` (apps/web/Dockerfile).
+ */
+function ownDocumentUrl(req: NextRequest): string {
+  if (process.env.WEB_SELF_FETCH !== 'loopback') return req.nextUrl.toString();
+  const { pathname, search } = req.nextUrl;
+  return `http://127.0.0.1:${process.env.PORT || '3000'}${pathname}${search}`;
+}
+
+/**
  * P0 (2026-09-02) — CHROME-66 WEBVIEWS NEVER RAN A LINE OF THE PLAYER.
  *
  * Proven in real Chromium 68: every chunk throws `globalThis is not defined`
@@ -135,7 +148,7 @@ async function legacyPlayerDocument(req: NextRequest): Promise<NextResponse> {
   try {
     const headers = new Headers(req.headers);
     headers.set(LEGACY_INNER_HEADER, '1');
-    const upstream = await fetch(req.nextUrl.toString(), { headers, redirect: 'manual' });
+    const upstream = await fetch(ownDocumentUrl(req), { headers, redirect: 'manual' });
     const type = upstream.headers.get('content-type') || '';
     if (!upstream.ok || !type.includes('text/html')) return NextResponse.next();
     const html = await upstream.text();
