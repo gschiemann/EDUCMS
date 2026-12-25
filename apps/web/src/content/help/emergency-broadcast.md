@@ -26,7 +26,7 @@ Open **Broadcast** in the sidebar (on a phone, under **More**) — it is shown t
 
 ## Choose where it goes
 
-**All screens** means every screen at the location you are working in — and, when you work at an organization with locations under it, every screen at those locations too.
+**All screens** sends to every screen at the location you are working in — and, when you work at an organization with locations under it, to every screen at those locations too.
 
 To send to fewer screens, press **Choose screens** next to **Send to**:
 

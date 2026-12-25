@@ -308,7 +308,15 @@ describe('signing-in and emergency-broadcast articles match the product', () => 
     expect(constant(page, 'HOLD_MS')).toBe(3000);
     expect(page).toMatch(/min=\{1\}\s+max=\{120\}/);
     expect(page).toMatch(/\[durationMin, setDurationMin\] = useState\('5'\)/);
-    expect(en).toContain('from 1 to 120 minutes. The default is 5');
+    expect(en).toContain('number of minutes from 1 to 120');
+    expect(en).toContain('The default is 5 minutes');
+    // Presets reach the API's 24 h ceiling, and the page can target a group
+    // or a set of screens.
+    const presets = repo('web', 'src', 'lib', 'broadcast-banner.ts');
+    expect(presets).toMatch(/case 'manual': return 24 \* 60;/);
+    expect(en).toContain('**Until I clear it (24 h max)**');
+    expect(page).toContain('<EmergencyTargetPicker');
+    expect(en).toContain('**Choose screens**');
     // Media uses the selected duration; the API's one-hour fallback still
     // exists for other callers. A staff SOS sent before sending one was
     // turned off (2026-12-05) kept its thirty-minute expiry.
@@ -316,7 +324,7 @@ describe('signing-in and emergency-broadcast articles match the product', () => 
     // (2026-11-01: the minutes come from durationMinutesFor — a preset or the typed number.)
     expect(page).toMatch(/expiresAt: Math\.floor\(Date\.now\(\) \/ 1000\) \+ minutesToSend\(\) \* 60/);
     expect(page).toMatch(/durationMinutesFor\(durationPreset, Number\(durationMin\)\)/);
-    expect(en).toMatch(/\| Media alert \| Your selected duration \(1–120 minutes; default 5\) \|/);
+    expect(en).toMatch(/\| Media alert \| The same choices \(1 minute to 24 hours; default 5 minutes\) \|/);
     expect(en).toMatch(/\| Staff SOS \| 30 minutes \|/);
     // "Clear" follows the API's own rule since 2026-10-22 (admins + the
     // delegated panic flag, never a viewer) — the same capability that gates
