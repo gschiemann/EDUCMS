@@ -33,6 +33,58 @@ if [ -z "$DATABASE_URL" ]; then
   exit 1
 fi
 
+# Optional: the database's certificate authority, for a host that cannot mount a
+# file. Unset (production today, where the image carries the CA) nothing here
+# runs. Set, the certificate is written to the path below, which DATABASE_URL and
+# DIRECT_URL must name in sslcert= together with sslaccept=strict. The value is
+# never printed. A value that is not a usable certificate stops the boot.
+if [ -n "$DATABASE_CA_PEM" ]; then
+  database_ca_file="/tmp/venueos/database-ca.pem"
+  node -e '
+    const fs = require("fs");
+    const path = require("path");
+    const { X509Certificate } = require("crypto");
+    const target = process.argv[1];
+    const die = (why) => {
+      console.log("[railway-start] FATAL: DATABASE_CA_PEM " + why);
+      process.exit(1);
+    };
+    let text = process.env.DATABASE_CA_PEM.trim();
+    if (!text.includes("-----BEGIN ")) text = Buffer.from(text, "base64").toString("utf8");
+    const blocks = text.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g);
+    if (!blocks) die("is not a certificate: expected PEM text, or base64 of it");
+    let cert;
+    try {
+      cert = new X509Certificate(blocks[0]);
+    } catch (e) {
+      die("cannot be read as a certificate");
+    }
+    if (Date.parse(cert.validTo) <= Date.now()) die("holds a certificate that expired on " + cert.validTo);
+    if (Date.parse(cert.validFrom) > Date.now()) die("holds a certificate that is not valid before " + cert.validFrom);
+    try {
+      fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+      fs.rmSync(target, { force: true });
+      fs.writeFileSync(target, blocks.join("\n") + "\n", { mode: 0o600, flag: "wx" });
+    } catch (e) {
+      die("could not be written to " + target + " (" + e.code + ")");
+    }
+    console.log("[railway-start] database CA written to " + target + " (valid until " + cert.validTo + ")");
+    if (blocks.length > 1) {
+      console.log("[railway-start] WARNING: DATABASE_CA_PEM holds " + blocks.length + " certificates; the database client does not read a bundle reliably. Give it only the one CA that signed the database certificate");
+    }
+    for (const name of ["DATABASE_URL", "DIRECT_URL"]) {
+      const url = process.env[name];
+      if (!url) continue;
+      const query = new URLSearchParams(url.includes("?") ? url.slice(url.indexOf("?") + 1) : "");
+      if (query.get("sslcert") !== target) {
+        console.log("[railway-start] WARNING: DATABASE_CA_PEM is set but " + name + " does not say sslcert=" + target + ", so this certificate is NOT used for it");
+      } else if (query.get("sslaccept") !== "strict") {
+        console.log("[railway-start] WARNING: " + name + " names the database CA but not sslaccept=strict, so the database identity is NOT verified");
+      }
+    }
+  ' "$database_ca_file"
+fi
+
 echo "[railway-start] step 2/3 — applying pending Prisma migrations"
 
 # CI smoke test escape hatch. The deploy-reliability docker-build job
