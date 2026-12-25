@@ -52,6 +52,7 @@ import { apiFetch } from '@/lib/api-client';
 import { useBuilderStore } from '@/components/template-builder/useBuilderStore';
 import { beginDesignWork, beginZoneUpload, designStillOpen, zoneUploadTarget } from '@/components/template-builder/upload-intent';
 import { useTenant, useGenerateDesignerCandidates } from '@/hooks/use-api';
+import { aiNotStartedText } from '@/lib/ai-plan';
 import { useTenantCopy } from '@/hooks/use-tenant-copy';
 import { getAiStatusSource } from '@/components/ai/AiGenerateButton';
 import type { AppDefinition, AppFieldSchema, AppStarterLayout } from './app-registry';
@@ -290,6 +291,7 @@ export function AppConfigForm({
   }, []);
   const generateDesigner = useGenerateDesignerCandidates();
   const tPanel = useTranslations('builderPanel');
+  const tPlan = useTranslations('aiPlan');
   const [aiDesignError, setAiDesignError] = useState<string | null>(null);
   const handleDesignWithAi = async () => {
     if (!buildApp(app, values).ok) { setTouched(true); return; }
@@ -328,7 +330,9 @@ export function AppConfigForm({
       onDone();
     } catch (e: unknown) {
       const status = e && typeof e === 'object' && 'status' in e ? (e as { status?: number }).status : undefined;
-      if (status === 402) setAiDesignError('AI generation limit reached for now — try again later.');
+      const notStarted = aiNotStartedText(tPlan, e);
+      if (notStarted) setAiDesignError(notStarted);
+      else if (status === 402) setAiDesignError('AI generation limit reached for now — try again later.');
       else if (status === 403) setAiDesignError("Your role can't generate AI boards — ask an admin.");
       else setAiDesignError('Could not reach the AI service. Try again.');
     }

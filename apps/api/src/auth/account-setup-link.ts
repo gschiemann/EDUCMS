@@ -3,14 +3,13 @@ import { createHash, randomBytes } from 'node:crypto';
 /**
  * ONE-TIME ACCOUNT SETUP LINKS (2026-10-10).
  *
- * WHY. The provisioned location accounts (RIOT: 41) were handed starter
- * passwords derived from public postal codes. Anyone who has read the
- * locations page can guess them. An administrator now hands each person a
- * single-use, expiring link instead:
+ * WHY. A location account is created before anyone knows who will run it. An
+ * administrator hands that person a single-use, expiring link instead of a
+ * starter password:
  *
  *   - generating one RETIRES the starter password (an unknown random hash
  *     replaces it), revokes any older unused link for the account and ends
- *     every live session — so the guessable credential is dead the moment a
+ *     every live session — so the old credential is dead the moment a
  *     link exists;
  *   - redeeming it (one conditional write, so exactly once) signs the person
  *     in to first-login setup: their own email (+ emailed code) and password

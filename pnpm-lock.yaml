@@ -225,6 +225,9 @@ importers:
       openid-client:
         specifier: ^5.7.1
         version: 5.7.1
+      parse5-htmlparser2-tree-adapter:
+        specifier: 7.1.0
+        version: 7.1.0
       passport:
         specifier: ^0.7.0
         version: 0.7.0

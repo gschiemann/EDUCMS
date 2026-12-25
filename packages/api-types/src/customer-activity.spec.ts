@@ -117,6 +117,20 @@ describe('customer activity allowlist', () => {
     }
   });
 
+  it('lists a copy taken of the log itself, and a person’s change to their own name or alert emails', () => {
+    expect(customerActivityCategory('AUDIT_LOG_EXPORTED')).toBe('security');
+    for (const action of ['USER_NAME_CHANGED', 'USER_ALERT_EMAILS_CHANGED']) expect(customerActivityCategory(action)).toBe('team');
+    for (const action of ['AUDIT_LOG_EXPORTED', 'USER_NAME_CHANGED', 'USER_ALERT_EMAILS_CHANGED']) {
+      expect(CUSTOMER_ACTIVITY_ANY_ACTOR_ACTIONS).not.toContain(action);
+    }
+  });
+
+  it('says so when somebody leaves the team, also when nobody pressed Remove', () => {
+    // An invitation that ran out is retired by the system; the person is gone from the list.
+    expect(customerActivityCategory('USER_DELETED')).toBe('team');
+    expect(CUSTOMER_ACTIVITY_ANY_ACTOR_ACTIONS).toContain('USER_DELETED');
+  });
+
   it('is case-exact and rejects junk', () => {
     expect(isCustomerActivityAction('playlist_created')).toBe(false);
     expect(isCustomerActivityAction('')).toBe(false);

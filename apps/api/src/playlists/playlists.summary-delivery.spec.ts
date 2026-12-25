@@ -1,5 +1,6 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { PlaylistsController } from './playlists.controller';
+import { makeTwoTenantPrisma, type Dataset } from '../tenant-isolation/two-tenant-prisma';
 
 /**
  * Playlists Operations v1 (2026-08-31) — the two reads the redesigned
@@ -166,5 +167,95 @@ describe('GET /playlists/:id/delivery — event-sourced acknowledgement', () => 
     try { await controller.delivery(req, 'nope'); } catch (e) { err = e; }
     expect(err).toBeInstanceOf(HttpException);
     expect(err.getStatus()).toBe(HttpStatus.NOT_FOUND);
+  });
+});
+
+/**
+ * Whose screens the list names. A publish keeps the ids of the screens it went
+ * to, and a screen keeps its id when it is unpaired and paired again somewhere
+ * else, so the list is read through the locations the person reads today: their
+ * own and, for an organisation, its live locations. The filters are evaluated
+ * here, not mocked.
+ */
+describe('GET /playlists/:id/delivery — only screens in the reader\'s own locations', () => {
+  const VALUE = new Date('2026-08-31T12:00:00Z');
+  const received = (screenId: string, tenantId: string) => ({
+    id: `ev-${screenId}-${tenantId}`, screenId, tenantId, kind: 'refresh-acked', detail: { valueMs: VALUE.getTime() }, createdAt: new Date(VALUE.getTime() + 5000),
+  });
+  const screen = (id: string, tenantId: string | null, name: string) => ({
+    id, tenantId, name, lastPingAt: new Date(), lastRenderedAt: new Date(), lastPushConnectedAt: new Date(), pendingRefreshAt: null,
+  });
+  const publish = (tenantId: string, playlistId: string, targetIds: string[]) => ({
+    id: `d-${playlistId}`, tenantId, playlistId, label: 'Publish', value: VALUE, targetIds, targetCount: targetIds.length, createdAt: VALUE,
+  });
+
+  const world = (): Dataset => ({
+    tenant: [
+      { id: 'org', name: 'Acme', parentId: null, archivedAt: null },
+      { id: 'north', name: 'Acme North', parentId: 'org', archivedAt: null },
+      { id: 'south', name: 'Acme South', parentId: 'org', archivedAt: null },
+      { id: 'closed', name: 'Acme Closed', parentId: 'org', archivedAt: new Date('2026-09-01T00:00:00Z') },
+      { id: 'other', name: 'Bravo', parentId: null, archivedAt: null },
+    ],
+    playlist: [
+      { id: 'p-org', tenantId: 'org' },
+      { id: 'p-north', tenantId: 'north' },
+    ],
+    deployment: [
+      publish('org', 'p-org', ['s-org', 's-south', 's-moved', 's-free', 's-closed']),
+      publish('north', 'p-north', ['s-north', 's-south', 's-moved']),
+    ],
+    screen: [
+      screen('s-org', 'org', 'Head office'),
+      screen('s-north', 'north', 'North lobby'),
+      screen('s-south', 'south', 'South lobby'),
+      screen('s-closed', 'closed', 'Closed lobby'),
+      screen('s-moved', 'other', 'Bravo reception'),
+      screen('s-free', null, 'Unpaired'),
+    ],
+    screenEvent: [
+      received('s-org', 'org'),
+      // Received while the screen still belonged to them, then again elsewhere.
+      received('s-moved', 'org'),
+      received('s-moved', 'other'),
+      received('s-north', 'north'),
+    ],
+  });
+
+  const read = async (tenantId: string, playlistId: string, role = 'DISTRICT_ADMIN') => {
+    const db = makeTwoTenantPrisma(world());
+    const controller = Object.create(PlaylistsController.prototype) as PlaylistsController;
+    (controller as any).prisma = { client: db.client };
+    const out: any = await controller.delivery({ user: { id: 'u1', tenantId, role } } as any, playlistId);
+    return { out, db };
+  };
+
+  it('an organisation reads its own screens and those of its live locations, by name', async () => {
+    const { out } = await read('org', 'p-org');
+    expect(out.latest.targets.map((t: any) => [t.name, t.locationName])).toEqual([
+      ['Head office', 'Acme'],
+      ['South lobby', 'Acme South'],
+    ]);
+  });
+
+  it('a screen that now belongs to somebody else is left out, with everything about it', async () => {
+    const { out, db } = await read('org', 'p-org');
+    expect(JSON.stringify(out)).not.toMatch(/Bravo|s-moved|s-free|s-closed/);
+    expect(db.touched.filter((t) => t.tenantId === 'other')).toEqual([]);
+  });
+
+  it('the publish still counts every screen it went to', async () => {
+    const { out } = await read('org', 'p-org');
+    expect(out.latest.targetCount).toBe(5);
+    expect(out.latest.acknowledged).toBe(1);
+    // What the organisation itself saw received stays counted in its history.
+    expect(out.history).toEqual([expect.objectContaining({ targetCount: 5, acknowledged: 2 })]);
+  });
+
+  it.each(['SCHOOL_ADMIN', 'CONTRIBUTOR'])('a location reads its own screens only, not those of a sister location (%s)', async (role) => {
+    const { out, db } = await read('north', 'p-north', role);
+    expect(out.latest.targets.map((t: any) => [t.name, t.locationName])).toEqual([['North lobby', 'Acme North']]);
+    expect(out.latest.targetCount).toBe(3);
+    expect(db.foreignTouches('north')).toEqual([]);
   });
 });

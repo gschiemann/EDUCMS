@@ -204,6 +204,7 @@ describe('DesignerJobsWorker.run', () => {
     expect(calls[0].opts).not.toHaveProperty('requestVersion');
     expect(calls[0].hooks.signal).toBeInstanceOf(AbortSignal);
     expect(typeof calls[0].hooks.onProgress).toBe('function');
+    expect(calls[0].hooks.queued).toBe(true); // the queue has limits of its own (ai/ai-call-limits.ts)
     expect(jobs.complete).toHaveBeenCalledWith('job-1', worker.owner, designerJobResult(OUT), 3);
     expect(jobs.fail).not.toHaveBeenCalled();
     expect(jobs.saveProgress).toHaveBeenCalledWith('job-1', worker.owner, expect.objectContaining({ stage: 'drawing', of: 3 }));

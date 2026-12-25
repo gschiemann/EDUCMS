@@ -22,6 +22,8 @@
  * decodes the REAL pixels before anything reaches a board.
  */
 
+import { trimEndOf } from '../common/linear-text';
+
 export interface SrcsetCandidate {
   url: string;
   /** `w` descriptor — the candidate's intrinsic width in px. */
@@ -53,7 +55,7 @@ export function parseSrcset(
     let url = s.slice(start, i);
     let descriptors: string[] = [];
     if (url.endsWith(',')) {
-      url = url.replace(/,+$/, '');
+      url = trimEndOf(url, ',');
     } else {
       let desc = '';
       let depth = 0;

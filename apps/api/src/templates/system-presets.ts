@@ -3254,7 +3254,7 @@ const RAW_SYSTEM_PRESETS: SystemPreset[] = [
   {
     id: 'preset-kiosk-office',
     name: '🏢 Touch Kiosk — Workplace / Lobby',
-    description: 'Interactive workplace hub: visitor welcome, building/floor wayfinding, room & desk availability, company directory, today’s meetings and announcements. Clean corporate theme. Touch-driven, attract loop, reflows landscape/portrait.',
+    description: 'Interactive workplace hub: visitor welcome, building/floor wayfinding, room & desk availability, company directory, today’s meetings and announcements, shown with sample content. Clean corporate theme. Touch-driven, attract loop, reflows landscape/portrait.',
     category: 'KIOSK', orientation: 'LANDSCAPE',
     screenWidth: 1920, screenHeight: 1080, bgColor: '#f6f7f9',
     zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/kiosk/office.html' } }],
@@ -3262,7 +3262,7 @@ const RAW_SYSTEM_PRESETS: SystemPreset[] = [
   {
     id: 'preset-kiosk-gym',
     name: '🏋️ Touch Kiosk — Fitness Club',
-    description: 'Interactive fitness-club kiosk: live club capacity, class schedule + sign-up, trainer spotlights, amenities and member info. Bold dark athletic theme. Touch-driven, attract loop, reflows landscape/portrait.',
+    description: 'Fitness-club touch kiosk with sample content: club capacity, class schedule, trainer spotlights, amenities and member info. Bold dark athletic theme. Touch-driven, attract loop, reflows landscape/portrait.',
     category: 'KIOSK', orientation: 'LANDSCAPE',
     screenWidth: 1920, screenHeight: 1080, bgColor: '#0b0d10',
     zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/kiosk/gym.html' } }],
@@ -3294,7 +3294,7 @@ const RAW_SYSTEM_PRESETS: SystemPreset[] = [
   {
     id: 'preset-kiosk-clinic',
     name: '🩺 Touch Kiosk — Patient Check-In',
-    description: 'Healthcare self-service kiosk: patient self check-in (appointment lookup → confirm → copay → queue), live wait board, provider directory, and department wayfinding. Calm, accessible clinical theme. Touch-driven, attract loop, reflows landscape/portrait.',
+    description: 'Healthcare self-service kiosk: patient self check-in (appointment lookup → confirm → copay → queue, shown with sample data), sample wait board, provider directory, and department wayfinding. Calm, accessible clinical theme. Touch-driven, attract loop, reflows landscape/portrait.',
     category: 'KIOSK', orientation: 'LANDSCAPE',
     screenWidth: 1920, screenHeight: 1080, bgColor: '#eef4f4',
     zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/kiosk/clinic.html' } }],
@@ -3302,7 +3302,7 @@ const RAW_SYSTEM_PRESETS: SystemPreset[] = [
   {
     id: 'preset-kiosk-qsr-pickup',
     name: '🥡 Touch Kiosk — Order Pickup & Curbside',
-    description: 'Fast-food pickup/curbside board: live order-status tracker (preparing → ready), name/number lookup, “I’m here” curbside arrival, and a ready-for-pickup display. Pairs with the self-order kiosk. Touch-driven, attract loop, reflows landscape/portrait.',
+    description: 'Fast-food pickup/curbside touch screen with sample orders: order-status tracker (preparing → ready), name/number lookup, “I’m here” curbside arrival, and a ready-for-pickup display. Pairs with the self-order kiosk. Touch-driven, attract loop, reflows landscape/portrait.',
     category: 'KIOSK', orientation: 'LANDSCAPE',
     screenWidth: 1920, screenHeight: 1080, bgColor: '#171210',
     zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/kiosk/qsr-pickup.html' } }],
@@ -3374,7 +3374,7 @@ const RAW_SYSTEM_PRESETS: SystemPreset[] = [
   {
     id: 'preset-kiosk-vet',
     name: '🐾 Touch Kiosk — Veterinary Check-In',
-    description: 'Veterinary self check-in: appointment lookup → confirm → queue, live waiting-room board, Rx + food refill pickup, provider/tech directory, and department wayfinding. Calm, compassionate clinical theme. Touch-driven, attract loop, reflows landscape/portrait.',
+    description: 'Veterinary self check-in: appointment lookup → confirm → queue, shown with sample data, sample waiting-room board, Rx + food refill pickup, provider/tech directory, and department wayfinding. Calm, compassionate clinical theme. Touch-driven, attract loop, reflows landscape/portrait.',
     category: 'KIOSK', orientation: 'LANDSCAPE',
     screenWidth: 1920, screenHeight: 1080, bgColor: '#eef4f1',
     zones: [{ name: 'Scene', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: '/templates/kiosk/vet.html' } }],

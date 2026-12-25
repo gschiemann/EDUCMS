@@ -1292,6 +1292,8 @@ for (const w of ALL_V2_WIDGETS) {
     // lists every field (it reads the registry, not this seed).
     defaultConfig: canonicalType === 'CELEBRATION' ? celebrationSeed(w.defaults)
       : canonicalType === 'LIVE_DATA' ? liveDataSeed(w.defaults)
+      // Its defaults are a made-up doctor: the field list, never the seed.
+      : w.type === 'PROVIDER_SPOTLIGHT' ? {}
       : w.defaults || {},
     // Business-line scope — VariantPicker hides a vertical-scoped widget
     // from every other vertical's palette (a healthcare widget never

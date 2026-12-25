@@ -65,9 +65,20 @@ const DETAILS_TRUNCATE = 10_240;
 /** Maximum characters of one recovery marker line stored. */
 const RECOVERY_LINE_MAX = 1024;
 
-/** A line that marks a host crash — same alternatives as the whole-body test. */
-const CRASH_LINE =
-  /FATAL EXCEPTION|FATAL\b|E\/AndroidRuntime|java\.lang\.\w+Exception|kotlin\.\w+Exception|OutOfMemoryError|StackOverflowError|ANR in|Process .* died|signal 11|SIGSEGV/i;
+const CRASH_TEXT =
+  /FATAL EXCEPTION|FATAL\b|E\/AndroidRuntime|java\.lang\.\w+Exception|kotlin\.\w+Exception|OutOfMemoryError|StackOverflowError|ANR in|signal 11|SIGSEGV/i;
+
+/**
+ * A line that marks a host crash. "Process … died" is two plain searches: as a
+ * pattern it reads to the end of the line again from every "Process" in it, and
+ * this runs on up to 1 MB that anyone may send.
+ */
+function isCrashLine(line: string): boolean {
+  if (CRASH_TEXT.test(line)) return true;
+  const lower = line.toLowerCase();
+  const start = lower.indexOf('process ');
+  return start >= 0 && lower.lastIndexOf(' died') >= start + 'process '.length;
+}
 
 /** Newest recovery marker lines examined per upload. */
 const MAX_RECOVERY_CANDIDATES = 32;
@@ -260,8 +271,9 @@ export class PlayerLogsController {
     // object storage (separate bucket, not AuditLog).
     // The JVM crash handler never sees an isolated WebView renderer death.
     // Native recovery writes these bounded, timestamped markers to disk.
-    const recoveryLines = selectRecoveryCandidates(rawBody.split('\n'));
-    const looksLikeCrash = CRASH_LINE.test(rawBody);
+    const lines = rawBody.split('\n');
+    const recoveryLines = selectRecoveryCandidates(lines);
+    const looksLikeCrash = lines.some(isCrashLine);
 
     // SECURITY (sec-fix P1, 2026-07-03): only a VERIFIED device (a valid
     // device token bound to this exact :screenId) may write an immutable
@@ -329,7 +341,7 @@ export class PlayerLogsController {
       const lines = rawBody.split('\n');
       let newest = '';
       for (let i = lines.length - 1; i >= 0; i--) {
-        if (CRASH_LINE.test(lines[i])) { newest = lines[i]; break; }
+        if (isCrashLine(lines[i])) { newest = lines[i]; break; }
       }
       const key = recoverySeenKey(
         tenantId, screenId, 'crash:' + createHash('sha256').update(newest).digest('hex'),

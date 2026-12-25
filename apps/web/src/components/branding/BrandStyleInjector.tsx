@@ -3,8 +3,9 @@
  *
  * Renders into the React tree; on mount (and on every branding update
  * event) writes the tenant's palette into `document.documentElement`
- * CSS custom properties and loads the Google Fonts stylesheet. Also
- * swaps the favicon to the tenant's (the title is useDashboardTitle's).
+ * CSS custom properties and loads the Google Fonts stylesheet
+ * (lib/brand-fonts). Also swaps the favicon to the tenant's (the title is
+ * useDashboardTitle's).
  *
  * We deliberately do this on the client (not SSR) because the tenant
  * isn't known until after auth — layout.tsx runs before the user's
@@ -17,6 +18,7 @@ import { useEffect, useRef } from 'react';
 import { useAppStore } from '@/lib/store';
 import { TenantBranding, cssVarsFromPalette, brandDefaultPalette } from '@/lib/branding';
 import { getClientBrand } from '@/lib/brand';
+import { setBrandFontSheets } from '@/lib/brand-fonts';
 import { useTenantBranding } from '@/hooks/use-api';
 
 // Per-tenant cache prefix. The key used to be a single global
@@ -31,6 +33,16 @@ const LS_KEY_LEGACY = 'edu-cms-branding-cache-v1';
 
 function cacheKeyFor(tenantId: string) {
   return `${LS_KEY_PREFIX}${tenantId}`;
+}
+
+/** This tenant's branding as last seen on this device, or null. */
+function readCachedBranding(tenantId: string): TenantBranding | null {
+  try {
+    const cached = localStorage.getItem(cacheKeyFor(tenantId));
+    return cached ? (JSON.parse(cached) as TenantBranding | null) : null;
+  } catch {
+    return null;
+  }
 }
 
 export function BrandStyleInjector() {
@@ -56,21 +68,22 @@ export function BrandStyleInjector() {
   useEffect(() => {
     try { localStorage.removeItem(LS_KEY_LEGACY); } catch {}
 
+    // This tenant's LS cache (zero-flicker on route changes). LS is
+    // intentionally a separate layer from the React Query cache — it
+    // survives page reloads / new tabs where the in-memory query cache
+    // is cold.
+    const cached = tenantId && user ? readCachedBranding(tenantId) : null;
+
     // Repaint the vendor default palette before painting the current
     // tenant. Without this, switching A→B would briefly show A's palette
     // (vars still on :root) until B's cache/fetch overwrote them — and a
     // brand-new tenant with no branding would show no palette at all.
-    applyBrandDefault();
+    applyBrandDefault(cached);
 
     if (!tenantId || !user) return;
 
-    // Paint from this tenant's LS cache first (zero-flicker on route
-    // changes). LS is intentionally a separate layer from the React
-    // Query cache — it survives page reloads / new tabs where the
-    // in-memory query cache is cold.
     try {
-      const cached = localStorage.getItem(cacheKeyFor(tenantId));
-      if (cached) applyBranding(JSON.parse(cached));
+      applyBranding(cached);
     } catch {}
 
     // Listen for live updates from the wizard (Adopt button) — fires
@@ -81,17 +94,17 @@ export function BrandStyleInjector() {
       applyBranding(b);
     };
     window.addEventListener('branding:update', onUpdate as EventListener);
-    return () => {
-      window.removeEventListener('branding:update', onUpdate as EventListener);
-      // Repaint the vendor default on unmount — when the user signs out
-      // and the dashboard unmounts, the public marketing site / login
-      // must render in the vendor's default palette (not the last
-      // tenant's red theme). Without this the tenant style attributes
-      // the injector wrote to document.documentElement persist for the
-      // lifetime of the page load.
-      applyBrandDefault();
-    };
+    return () => window.removeEventListener('branding:update', onUpdate as EventListener);
   }, [tenantId, activeTenant, user]);
+
+  // Repaint the vendor default on unmount — when the user signs out and
+  // the dashboard unmounts, the public marketing site / login must render
+  // in the vendor's default palette (not the last tenant's red theme).
+  // Without this the tenant style attributes and font sheets the injector
+  // wrote to the document persist for the lifetime of the page load. Its
+  // own effect, so a change to the signed-in user's own data (which re-runs
+  // the paint above) does not drop and reload the tenant's fonts.
+  useEffect(() => () => applyBrandDefault(), []);
 
   // React-Query-result effect: when the shared `/branding/me` query
   // resolves, mirror the result into LS cache + apply CSS vars +
@@ -217,20 +230,8 @@ function applyBranding(b: TenantBranding | null) {
   // is enough (both come from cssVarsFromPalette).
   for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
 
-  // Load Google Fonts (once)
-  if (b.fontHeadingUrl || b.fontBodyUrl) {
-    const urls = [b.fontHeadingUrl, b.fontBodyUrl].filter((u): u is string => !!u);
-    for (const href of new Set(urls)) {
-      const id = `gf-${btoa(href).slice(0, 16)}`;
-      if (!document.getElementById(id)) {
-        const link = document.createElement('link');
-        link.id = id;
-        link.rel = 'stylesheet';
-        link.href = href;
-        document.head.appendChild(link);
-      }
-    }
-  }
+  // This tenant's Google Fonts, and only this tenant's.
+  setBrandFontSheets('dashboard', [b.fontHeadingUrl, b.fontBodyUrl]);
 
   // Favicon swap. Always reconcile (not just when a faviconUrl exists) so
   // switching to a tenant WITHOUT a custom favicon falls back to the VenueOS
@@ -255,14 +256,18 @@ function applyBranding(b: TenantBranding | null) {
  * were indigo, some were the stale emerald `#059669`. Painting the
  * brand default guarantees a fresh account's dashboard matches the
  * signup / landing chrome from the first login.
+ *
+ * `next` is the branding about to be painted over the default in the same
+ * pass, when it is already known: its font sheets stay loaded.
  */
-function applyBrandDefault() {
+function applyBrandDefault(next: TenantBranding | null = null) {
   const root = document.documentElement;
   // Tenant fonts are not part of the vendor default — clear any left
   // over from a prior tenant so the default falls back to the base
   // system font stack.
   root.style.removeProperty('--brand-font-heading');
   root.style.removeProperty('--brand-font-body');
+  setBrandFontSheets('dashboard', [next?.fontHeadingUrl, next?.fontBodyUrl]);
   const vars = cssVarsFromPalette(brandDefaultPalette(getClientBrand().colors));
   for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
   // Revert any tenant brand favicon back to the VenueOS default so sign-out /

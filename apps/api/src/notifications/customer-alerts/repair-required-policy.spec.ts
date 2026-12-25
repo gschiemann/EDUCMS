@@ -125,9 +125,16 @@ describe('the words (en / es / zh)', () => {
         expect(e.body).toContain(links.screensUrl);
       }
     const en = renderScreenAlertEmail('en', { kind: 'REPAIR_REQUIRED', locationName: 'Lincoln Elementary', items: [it1('REPAIR_REQUIRED')] }, links);
-    expect(en.subject).toBe('VenueOS: Lobby TV at Lincoln Elementary needs to be re-paired');
+    expect(en.subject).toBe('VenueOS: Lobby TV at Lincoln Elementary needs verifying');
     expect(en.body).toContain('still playing');
     expect(en.body).not.toMatch(/offline|outage|down/i);
+  });
+  it('says that verifying needs the code shown on the screen', () => {
+    const named = { en: ['"Verify this screen"', 'code shown on the screen'], es: ['"Verificar esta pantalla"', 'código que muestra la pantalla'], zh: ['“验证此屏幕”', '屏幕上显示的代码'] };
+    for (const l of locales) {
+      const e = renderScreenAlertEmail(l, { kind: 'REPAIR_REQUIRED', locationName: 'Lincoln Elementary', items: [it1('REPAIR_REQUIRED')] }, links);
+      for (const words of named[l]) expect(e.body).toContain(words);
+    }
   });
   it('the digest names the kind in every language', () => {
     for (const l of locales) {

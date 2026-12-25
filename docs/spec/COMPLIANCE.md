@@ -163,4 +163,4 @@ of personal/operational data classes:
 4. **Upload malware scanning** — open security gap that a district security
    review will ask about; mitigations + tracking in `SECURITY_BASELINE.md`.
 5. **DSAR / deletion runbook** — see `DATA_RETENTION.md` §4 (path exists for
-   operator accounts + tenant purge; formalize SLA).
+   operator accounts; a whole-customer purge is manual; formalize SLA).

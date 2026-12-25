@@ -1,5 +1,6 @@
 import { PlayerLogsController, RECOVERY_LINE } from './player-logs.controller';
 import { verifyDeviceForScreen } from '../screens/device-auth';
+import { expectLinear, repeatTo } from '../../test/linear-time';
 import {
   MAX_AUDIT_ROWS_PER_SCREEN_HOUR,
   MAX_AUDIT_ROWS_PER_UPLOAD,
@@ -187,6 +188,24 @@ test('the same crash line in a repeated rotating-log upload writes ONE crash rec
   expect(await controller.ingestLog(screenId, request(first + '\n2026-10-04T02:00:00Z CRASH FATAL EXCEPTION: main'))).toEqual({ stored: true, rows: 1 });
   expect(prisma.client.auditLog.create).toHaveBeenCalledTimes(2);
 });
+test.each([
+  ['Process com.venueos.player (pid 4312) has died', 1],
+  ['heartbeat ok\nprocess com.venueos.player: main thread died of a signal\nheartbeat ok', 1],
+  ['the screen died; Process com.venueos.player started', 0],
+  ['Process com.venueos.player started\nthe network died', 0],
+])('a process that died is a crash when one line says so: %j', async (body, rows) => {
+  expect(await controller.ingestLog(screenId, request(body))).toEqual({ stored: true, rows });
+});
+
+// Anyone may upload, up to 1 MB, before a device is verified.
+test.each(['Process ', 'Process x', ' died', 'java.lang.', 'java.lang.a', 'PLAYER_WAKE_', '\n', 'FATA'])(
+  'reading an upload costs in proportion to its size: %j',
+  async (piece) => {
+    verify.mockResolvedValue({ ok: false } as any);
+    await expectLinear((size) => repeatTo(piece, size), (body) => controller.ingestLog(screenId, request(body)));
+  },
+);
+
 test('a crash record that failed to write gives its claim back, so the retry records it', async () => {
   const redis = fakeRedis();
   controller = new PlayerLogsController(prisma, { publisher: redis } as any);

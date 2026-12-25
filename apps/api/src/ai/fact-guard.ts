@@ -27,7 +27,12 @@
  *   invented number.
  *
  * PURE — no Nest, no Prisma, no network, no DOM. Unit-tested in fact-guard.spec.ts.
+ *
+ * LINEAR — a board is read once (`Board`); its cost follows its size, whatever
+ * its shape (fact-guard.linear.spec.ts).
  */
+import { applyTextEdits, dropBlocks, dropTags, forEachTag, type TextEdit } from '../common/html-scan';
+import { tidyText, trimEndOf } from '../common/linear-text';
 
 // ───────────────────────────────────────────────────────────────────────────
 // 1. GROUNDED FACTS — every number the operator actually gave us.
@@ -68,7 +73,7 @@ const NUMBER_RE = /\d[\d,]*(?:\.\d{1,2})?/g;
  * boards, and the prompt-side law covers the rest.
  */
 const MONEY_CLAIM_RE =
-  /(?:[$€£¥₹]\s?\d[\d,]*(?:\.\d{1,2})?)|(?:\d[\d,]*(?:\.\d{1,2})?\s?(?:USD|EUR|GBP|dollars?|bucks)\b)|(?:\d[\d,]*(?:\.\d{1,2})?\s?(?:%|percent)\s*(?:off|discount))/gi;
+  /(?:[$€£¥₹]\s?\d[\d,]*(?:\.\d{1,2})?)|(?:\d[\d,]{0,14}(?:\.\d{1,2})?\s?(?:USD|EUR|GBP|dollars?|bucks)\b)|(?:\d[\d,]{0,14}(?:\.\d{1,2})?\s?(?:%|percent)\s*(?:off|discount))/gi;
 
 /** Normalize a numeric run to a comparable key: "$4.50" → "4.5", "1,299.00" → "1299". */
 export function normalizeAmount(raw: string): string | null {
@@ -154,7 +159,7 @@ export function parseMenuRowFacts(content: string): MenuRowFact[] {
 
     const amounts = new Set<string>();
     let name = '';
-    const parts = text.split(/\s+[—–]\s+/).map((p) => p.trim()).filter(Boolean);
+    const parts = tidyText(text).split(/ [—–] /).map((p) => p.trim()).filter(Boolean);
     const priceIdx = parts.findIndex((p, i) => i > 0 && p.length <= 40 && new RegExp(ROW_PRICE_RE.source).test(p));
     if (priceIdx >= 1) {
       name = parts[priceIdx - 1];
@@ -199,9 +204,13 @@ function nameTokens(nameKey: string): Set<string> {
   return out;
 }
 
-function sharesNameToken(a: string, b: string): boolean {
-  const ta = nameTokens(a);
-  for (const t of nameTokens(b)) if (ta.has(t)) return true;
+/** The words of each content row's name, split once however many prices are checked against it. */
+const rowTokens = new WeakMap<MenuRowFact, Set<string>>();
+
+function sharesNameToken(row: MenuRowFact, tokens: Set<string>): boolean {
+  let own = rowTokens.get(row);
+  if (!own) rowTokens.set(row, (own = nameTokens(row.nameKey)));
+  for (const t of tokens) if (own.has(t)) return true;
   return false;
 }
 
@@ -240,7 +249,8 @@ export function menuRowPriceVerdict(
     return 'ungrounded';
   }
   if (!nameKey) return 'unknown';
-  const pool = byName.length ? byName : rows.filter((r) => sharesNameToken(r.nameKey, nameKey));
+  const tokens = nameTokens(nameKey);
+  const pool = byName.length ? byName : rows.filter((r) => sharesNameToken(r, tokens));
   if (pool.length) return pool.some((r) => r.amounts.has(amountKey)) ? 'grounded' : 'ungrounded';
   return rows.length >= MENU_ROWS_FOR_STRICT_NAMES ? 'ungrounded' : 'unknown';
 }
@@ -282,10 +292,8 @@ export function stripUngroundedMoney(text: string, facts: GroundedFacts): string
   out = out
     .replace(/\s{2,}/g, ' ')
     .replace(/\s+([,.;:!?])/g, '$1')
-    .replace(/^[\s\-–—·|,;:]+/, '')
-    .replace(/[\s\-–—·|,;:]+$/, '')
-    .trim();
-  return out;
+    .replace(/^[\s\-–—·|,;:]+/, '');
+  return trimEndOf(out, /[\s\-–—·|,;:]/).trim();
 }
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -444,8 +452,17 @@ export interface HtmlNode {
   closed: boolean;
 }
 
+/** An element that holds nothing (`<img …>`, `<path …/>`): its tag, and the innermost element around it (-1: none). */
+export interface VoidElement {
+  tag: string;
+  openStart: number;
+  openEnd: number;
+  inside: number;
+}
+
 /** Decode the handful of entities that can hide a currency symbol or separator. */
 export function decodeEntities(s: string): string {
+  if (!s.includes('&')) return s;
   return s
     .replace(/&#0*36;|&dollar;/gi, '$')
     .replace(/&#0*163;|&pound;/gi, '£')
@@ -458,107 +475,26 @@ export function decodeEntities(s: string): string {
     });
 }
 
-/**
- * Parse into a flat node list with parent/child links. Tolerant of bad markup.
- * A parent always precedes its children in the list. Void elements (img, br…)
- * are not nodes; `<style>` / `<script>` bodies are skipped.
- */
-export function parseHtmlNodes(html: string): HtmlNode[] {
-  const nodes: HtmlNode[] = [];
-  const stack: number[] = [];
-  const tagRe = /<!--[\s\S]*?-->|<\/?([a-zA-Z][a-zA-Z0-9-]*)\b[^>]*>/g;
-  let m: RegExpExecArray | null;
-  while ((m = tagRe.exec(html)) !== null) {
-    const raw = m[0];
-    if (raw.startsWith('<!--')) continue;
-    const tag = (m[1] || '').toLowerCase();
-    const isClose = raw[1] === '/';
-    const selfClosing = /\/>\s*$/.test(raw) || VOID_TAGS.has(tag);
+const attrPatterns = new Map<string, RegExp>();
 
-    // <style> content can contain '<' — skip straight past its close tag.
-    if (!isClose && (tag === 'style' || tag === 'script')) {
-      const close = html.toLowerCase().indexOf(`</${tag}`, tagRe.lastIndex);
-      if (close !== -1) {
-        const end = html.indexOf('>', close);
-        tagRe.lastIndex = end === -1 ? html.length : end + 1;
-      }
-      continue;
-    }
-
-    if (isClose) {
-      // Find the nearest matching open on the stack (tolerates stray closes).
-      let found = -1;
-      for (let i = stack.length - 1; i >= 0; i--) {
-        if (nodes[stack[i]].tag === tag) { found = i; break; }
-      }
-      if (found === -1) continue;
-      const idx = stack[found];
-      nodes[idx].closeStart = m.index;
-      nodes[idx].closeEnd = tagRe.lastIndex;
-      nodes[idx].closed = true;
-      stack.length = found; // implicitly closes anything left unclosed inside
-      continue;
-    }
-
-    if (selfClosing) continue;
-
-    const node: HtmlNode = {
-      tag,
-      openStart: m.index,
-      openEnd: tagRe.lastIndex,
-      closeStart: -1,
-      closeEnd: -1,
-      parent: stack.length ? stack[stack.length - 1] : -1,
-      children: [],
-      closed: false,
-    };
-    const idx = nodes.push(node) - 1;
-    if (node.parent >= 0) nodes[node.parent].children.push(idx);
-    stack.push(idx);
-  }
-  return nodes;
-}
-
-/** One attribute off an opening tag's text (`<div a="1">`), or null when absent. */
+/** One attribute off an opening tag's text (`<div a="1">`), or null when absent. `name` is one of ours, never input. */
 export function tagAttr(tagText: string, name: string): string | null {
-  const re = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, 'i');
+  if (tagText.length < name.length + 6) return null; // `<a name=v>` is the shortest that has it
+  let re = attrPatterns.get(name);
+  if (!re) {
+    re = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, 'i');
+    attrPatterns.set(name, re);
+  }
   const m = re.exec(tagText);
   if (!m) return null;
   return m[1] ?? m[2] ?? m[3] ?? '';
 }
 
-/** One attribute off a parsed node's opening tag. */
-export function nodeAttr(html: string, n: HtmlNode, name: string): string | null {
-  return tagAttr(html.slice(n.openStart, n.openEnd), name);
-}
-
-/** All text an element renders (descendants included), entity-decoded. */
-export function nodeFullText(html: string, n: HtmlNode): string {
-  if (!n.closed) return '';
-  return decodeEntities(html.slice(n.openEnd, n.closeStart).replace(/<[^>]*>/g, ' '))
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-/** Only the text this element renders itself — not its children's. */
-export function nodeOwnText(html: string, nodes: HtmlNode[], n: HtmlNode): string {
-  if (!n.closed) return '';
-  let out = '';
-  let cursor = n.openEnd;
-  for (const c of n.children) {
-    const child = nodes[c];
-    out += html.slice(cursor, child.openStart);
-    cursor = child.closed ? child.closeEnd : child.openEnd;
-  }
-  out += html.slice(cursor, n.closeStart);
-  return decodeEntities(out.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
-}
-
 /**
  * Every editable key (`data-field` / `data-imgslot`) in the document, with the
  * span it occupies — including keys on VOID tags (`<img data-imgslot="item.3.image">`),
- * which are not parsed nodes. `<style>`/`<script>` bodies and comments are masked
- * first so text that merely looks like an attribute is never counted.
+ * which are not parsed nodes. Text that merely looks like an attribute (in a
+ * comment, a `<style>` or a `<script>`) is never counted.
  */
 export interface KeySite {
   key: string;
@@ -568,30 +504,213 @@ export interface KeySite {
   end: number;
   /** The parsed node carrying the key, or -1 for a void element. */
   node: number;
+  /** That node, or the innermost element around a void one (-1: none). */
+  around: number;
 }
 
-export function collectKeySites(html: string, nodes: HtmlNode[]): KeySite[] {
-  const masked = html.replace(/<!--[\s\S]*?-->|<(style|script)\b[\s\S]*?<\/\1\s*>/gi, (m) => ' '.repeat(m.length));
-  const byOpen = new Map<number, number>();
-  nodes.forEach((n, i) => byOpen.set(n.openStart, i));
-  const sites: KeySite[] = [];
-  const tagRe = /<([a-zA-Z][a-zA-Z0-9-]*)\b[^>]*>/g;
-  let m: RegExpExecArray | null;
-  while ((m = tagRe.exec(masked)) !== null) {
-    const tagText = m[0];
-    for (const attr of ['data-field', 'data-imgslot']) {
-      const key = tagAttr(tagText, attr);
-      if (!key) continue;
-      const idx = byOpen.get(m.index);
-      if (idx !== undefined) {
-        const n = nodes[idx];
-        sites.push({ key, start: n.openStart, end: n.closed ? n.closeEnd : n.openEnd, node: idx });
-      } else {
-        sites.push({ key, start: m.index, end: m.index + tagText.length, node: -1 });
-      }
-    }
+/** The first index in `list` (ascending) whose value is not below `value`. */
+function lowerBound(list: ArrayLike<number>, value: number): number {
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid] < value) lo = mid + 1;
+    else hi = mid;
   }
-  return sites;
+  return lo;
+}
+
+/**
+ * One board, read once: its elements, the keys on them and the text they show.
+ *
+ * What an element says is a slice of the text read here, so asking for it — or
+ * for its length, for every ancestor of a price — never goes through what the
+ * element holds again. A board nests as deep as its author likes.
+ */
+export class Board {
+  /**
+   * The elements, with parent/child links. Tolerant of bad markup. A parent
+   * always precedes its children. Void elements (img, br…) are not nodes;
+   * `<style>` / `<script>` and comments are skipped.
+   */
+  readonly nodes: HtmlNode[] = [];
+  readonly voids: VoidElement[] = [];
+  /** Every key, in document order. */
+  readonly sites: KeySite[] = [];
+  /** The fixed-size stage — the model's first-child wrapper under <body>. Never a row. */
+  readonly stage: number;
+
+  /** The runs of text between tags, decoded and on one line, a space between two of them. */
+  private said = '';
+  /** Where each run starts in the html, and its [start, end) in `said`. */
+  private readonly runAt: number[] = [];
+  private readonly runFrom: number[] = [];
+  private readonly runTo: number[] = [];
+  /** A "<" that is text ("kids < 12") reads on to the next ">": where such a stretch starts and ends. */
+  private readonly strayFrom: number[] = [];
+  private readonly strayTo: number[] = [];
+
+  constructor(readonly html: string) {
+    this.readElements();
+    this.readKeys();
+    this.readText();
+    const body = this.nodes.findIndex((n) => n.tag === 'body');
+    this.stage = body >= 0 && this.nodes[body].children.length ? this.nodes[body].children[0] : -1;
+  }
+
+  private readElements(): void {
+    const { html, nodes, voids } = this;
+    const stack: number[] = [];
+    /** Per tag name, where its open elements stand in the stack. */
+    const open = new Map<string, number[]>();
+    forEachTag(html, ({ name: tag, closing, start, end }) => {
+      if (closing) {
+        // The nearest open element of that name; a stray end tag closes nothing.
+        const at = open.get(tag)?.at(-1);
+        if (at === undefined) return;
+        const node = nodes[stack[at]];
+        node.closeStart = start;
+        node.closeEnd = end;
+        node.closed = true;
+        // Implicitly closes anything left unclosed inside.
+        while (stack.length > at) open.get(nodes[stack.pop()!].tag)!.pop();
+        return;
+      }
+      const parent = stack.length ? stack[stack.length - 1] : -1;
+      if (html[end - 2] === '/' || VOID_TAGS.has(tag)) {
+        voids.push({ tag, openStart: start, openEnd: end, inside: parent });
+        return;
+      }
+      const idx = nodes.push({
+        tag, openStart: start, openEnd: end, closeStart: -1, closeEnd: -1, parent, children: [], closed: false,
+      }) - 1;
+      if (parent >= 0) nodes[parent].children.push(idx);
+      const same = open.get(tag);
+      if (same) same.push(stack.length);
+      else open.set(tag, [stack.length]);
+      stack.push(idx);
+    });
+    // An element that is never closed ends with its own tag: what follows it is
+    // held by the first closed element further out.
+    const holder: number[] = [];
+    nodes.forEach((n, i) => holder.push(n.closed ? i : n.parent >= 0 ? holder[n.parent] : -1));
+    for (const v of voids) if (v.inside >= 0) v.inside = holder[v.inside];
+  }
+
+  private readKeys(): void {
+    const { html, nodes, voids, sites } = this;
+    const add = (start: number, openEnd: number, end: number, node: number, around: number) => {
+      const tagText = html.slice(start, openEnd);
+      for (const attr of ['data-field', 'data-imgslot']) {
+        const key = tagAttr(tagText, attr);
+        if (key) sites.push({ key, start, end, node, around });
+      }
+    };
+    let v = 0;
+    const voidsBefore = (position: number) => {
+      for (; v < voids.length && voids[v].openStart < position; v++) {
+        add(voids[v].openStart, voids[v].openEnd, voids[v].openEnd, -1, voids[v].inside);
+      }
+    };
+    nodes.forEach((n, i) => {
+      voidsBefore(n.openStart);
+      add(n.openStart, n.openEnd, n.closed ? n.closeEnd : n.openEnd, i, i);
+    });
+    voidsBefore(html.length);
+  }
+
+  private readText(): void {
+    const { html } = this;
+    const runs: string[] = [];
+    let length = 0;
+    const add = (start: number, end: number) => {
+      const run = end > start ? tidyText(decodeEntities(html.slice(start, end))) : '';
+      if (!run) return;
+      this.runAt.push(start);
+      this.runFrom.push(length);
+      this.runTo.push(length + run.length);
+      runs.push(run);
+      length += run.length + 1;
+    };
+    let from = 0;
+    for (;;) {
+      const lt = html.indexOf('<', from);
+      const gt = lt < 0 ? -1 : html.indexOf('>', lt);
+      add(from, gt < 0 ? html.length : lt);
+      if (gt < 0) break;
+      if (html.lastIndexOf('<', gt) > lt) {
+        this.strayFrom.push(lt);
+        this.strayTo.push(gt);
+      }
+      from = gt + 1;
+    }
+    this.said = runs.join(' ');
+  }
+
+  /** The text shown between two places (the first `max` characters), the first place just after a tag, the second at a tag. */
+  private between(start: number, end: number, max = Infinity): string {
+    const lo = lowerBound(this.runAt, start);
+    const hi = lowerBound(this.runAt, end);
+    const text = hi > lo ? this.said.slice(this.runFrom[lo], Math.min(this.runTo[hi - 1], this.runFrom[lo] + max)) : '';
+    // "… < 12</p>": the tag at `end` is the one the stray "<" ran into.
+    const s = lowerBound(this.strayFrom, end) - 1;
+    if (s < 0 || this.strayTo[s] < end || text.length >= max) return text;
+    const rest = tidyText(decodeEntities(this.html.slice(this.strayFrom[s], end)), max);
+    return text ? `${text} ${rest}` : rest;
+  }
+
+  /** One attribute off a node's opening tag. */
+  attr(i: number, name: string): string | null {
+    const n = this.nodes[i];
+    return n.openEnd - n.openStart < name.length + 6 ? null : tagAttr(this.html.slice(n.openStart, n.openEnd), name);
+  }
+
+  /** All text an element renders (descendants included), entity-decoded; only its beginning when `max` is given. */
+  text(i: number, max?: number): string {
+    const n = this.nodes[i];
+    return n.closed ? this.between(n.openEnd, n.closeStart, max) : '';
+  }
+
+  /**
+   * Only the text this element renders itself — not its children's. What follows
+   * a child that is never closed counts as its own, up to an item's length (it
+   * is no row beyond that, and is read again by every element around it).
+   */
+  ownText(i: number): string {
+    const { html, nodes } = this;
+    const n = nodes[i];
+    if (!n.closed) return '';
+    let raw = '';
+    let cursor = n.openEnd;
+    for (const c of n.children) {
+      const child = nodes[c];
+      raw += html.slice(cursor, child.openStart);
+      if (child.closed) {
+        cursor = child.closeEnd;
+        continue;
+      }
+      // Always the last child: everything after it is inside it.
+      const rest = this.between(child.openEnd, n.closeStart);
+      const before = decodeEntities(dropTags(raw));
+      if (rest.length > ITEM_TEXT_MAX) return tidyText(before);
+      const joined = /\S/.test(before.slice(-1)) && /[^\s<]/.test(html[child.openEnd]);
+      return tidyText(before + (joined ? '' : ' ') + rest);
+    }
+    raw += html.slice(cursor, n.closeStart);
+    return raw && tidyText(decodeEntities(dropTags(raw)));
+  }
+
+  /** Those of `picked` (closed elements) that are inside no other one of them, in document order. */
+  outermost(picked: Iterable<number>): number[] {
+    const out: number[] = [];
+    let end = -1;
+    for (const i of [...new Set(picked)].sort((a, b) => a - b)) {
+      if (this.nodes[i].closeEnd <= end) continue;
+      out.push(i);
+      end = this.nodes[i].closeEnd;
+    }
+    return out;
+  }
 }
 
 /** The row number an `item.N.*` key names, or null. */
@@ -606,63 +725,102 @@ export function itemFieldOfKey(key: string | null | undefined): string | null {
   return m ? m[2].toLowerCase() : null;
 }
 
-/** Sites inside a node's span (the node's own key included). */
-export function sitesWithin(sites: KeySite[], n: HtmlNode): KeySite[] {
-  const end = n.closed ? n.closeEnd : n.openEnd;
-  return sites.filter((s) => s.start >= n.openStart && s.end <= end);
-}
-
-/** The fixed-size stage — the model's first-child wrapper under <body>. Never a row. */
-export function stageIndex(nodes: HtmlNode[]): number {
-  const bodyIdx = nodes.findIndex((n) => n.tag === 'body');
-  return bodyIdx >= 0 && nodes[bodyIdx].children.length ? nodes[bodyIdx].children[0] : -1;
-}
-
 /**
- * THE ITEM ROW RULE (mirrors the EDUCMS shim's V14 repeat-group detection): the
- * highest ancestor of `from` that holds only row N's fields — no field of any
- * other row, no board-level field (headline, section title), and at most one
- * `item.N.name` / `item.N.price` (two of either means it spans duplicate rows).
- * An explicit `data-menu-row="N"` on the way up is the answer. Never the stage,
- * html/head/body, an unclosed element, or anything longer than `maxText`.
- * Returns -1 when not even `from` qualifies.
+ * What the keys inside an element say about it, from running counts: the
+ * question costs the same for a card and for the whole board.
  */
-export function itemRowRoot(
-  html: string,
-  nodes: HtmlNode[],
-  sites: KeySite[],
-  from: number,
-  n: number,
-  maxText = ITEM_TEXT_MAX,
-): number {
-  const stage = stageIndex(nodes);
-  let best = -1;
-  let cursor = from;
-  while (cursor >= 0) {
-    const node = nodes[cursor];
-    if (!node.closed || STRUCTURAL_TAGS.has(node.tag) || cursor === stage) break;
-    if (nodeFullText(html, node).length > maxText) break;
-    const within = sitesWithin(sites, node);
-    if (within.some((s) => itemNumberOfKey(s.key) !== n)) break;
-    const names = within.filter((s) => itemFieldOfKey(s.key) === 'name').length;
-    const prices = within.filter((s) => itemFieldOfKey(s.key) === 'price').length;
-    if (names > 1 || prices > 1) break;
-    best = cursor;
-    if (nodeAttr(html, node, 'data-menu-row') === String(n)) break;
-    cursor = node.parent;
-  }
-  return best;
-}
+export class BoardKeys {
+  /** Where each key's element starts. */
+  private readonly at: number[];
+  /** Per key: the row it names (-1: none), and the first key after it that names another. */
+  private readonly row: number[];
+  private readonly rowEnds: number[];
+  /** How many `item.N.name` / `item.N.price` keys come before each one. */
+  private readonly names: number[] = [0];
+  private readonly prices: number[] = [0];
+  private roots: number[] | null = null;
 
-/** The deepest parsed node whose span contains [start, end) — for void-element sites. */
-export function enclosingNode(nodes: HtmlNode[], start: number, end: number): number {
-  let best = -1;
-  for (let i = 0; i < nodes.length; i++) {
-    const n = nodes[i];
-    const nEnd = n.closed ? n.closeEnd : n.openEnd;
-    if (n.openStart <= start && nEnd >= end && (n.openStart < start || nEnd > end)) best = i; // later = deeper
+  /** `sites`: the board's, or some of them, in document order. */
+  constructor(
+    private readonly board: Board,
+    readonly sites: readonly KeySite[] = board.sites,
+  ) {
+    this.at = sites.map((s) => s.start);
+    this.row = sites.map((s) => itemNumberOfKey(s.key) ?? -1);
+    this.rowEnds = new Array<number>(sites.length);
+    for (let i = sites.length - 1; i >= 0; i--) {
+      this.rowEnds[i] = i + 1 < sites.length && this.row[i + 1] === this.row[i] ? this.rowEnds[i + 1] : i + 1;
+    }
+    sites.forEach((s, i) => {
+      const field = itemFieldOfKey(s.key);
+      this.names.push(this.names[i] + (field === 'name' ? 1 : 0));
+      this.prices.push(this.prices[i] + (field === 'price' ? 1 : 0));
+    });
   }
-  return best;
+
+  /** The keys inside element `i` (its own included), as [from, to) in `sites`. */
+  private span(i: number): [from: number, to: number] {
+    const n = this.board.nodes[i];
+    return [lowerBound(this.at, n.openStart), lowerBound(this.at, n.closed ? n.closeEnd : n.openEnd)];
+  }
+
+  /** The keys inside element `i`, its own included. */
+  within(i: number): KeySite[] {
+    return this.sites.slice(...this.span(i));
+  }
+
+  /** True when something inside element `i` has a key of its own. */
+  nested(i: number): boolean {
+    const [from, to] = this.span(i);
+    return to > from && this.at[to - 1] !== this.board.nodes[i].openStart;
+  }
+
+  /**
+   * The row element `i` shows: every key inside names that one row, and at most
+   * one `item.N.name` / `item.N.price` (two of either means it spans duplicate
+   * rows). Null when it is not one row's, undefined when no key is inside.
+   */
+  rowOf(i: number): number | null | undefined {
+    const [from, to] = this.span(i);
+    if (from === to) return undefined;
+    if (this.row[from] < 0 || this.rowEnds[from] < to) return null;
+    if (this.names[to] - this.names[from] > 1 || this.prices[to] - this.prices[from] > 1) return null;
+    return this.row[from];
+  }
+
+  /** The only row the keys inside element `i` name, whatever else is in there; null when none or several. */
+  onlyRow(i: number): number | null {
+    const [from, to] = this.span(i);
+    return from < to && this.row[from] >= 0 && this.rowEnds[from] >= to ? this.row[from] : null;
+  }
+
+  /**
+   * THE ITEM ROW RULE (mirrors the EDUCMS shim's V14 repeat-group detection): the
+   * highest ancestor of `from` that holds only row N's fields — no field of any
+   * other row, no board-level field (headline, section title), and at most one
+   * `item.N.name` / `item.N.price`. An explicit `data-menu-row="N"` on the way up
+   * is the answer. Never the stage, html/head/body, an unclosed element, or
+   * anything longer than an item. Returns -1 when not even `from` qualifies.
+   */
+  itemRowRoot(from: number, n: number): number {
+    if (from < 0 || this.rowOf(from) !== n) return -1;
+    this.roots ??= this.findRoots();
+    return this.roots[from];
+  }
+
+  /** Per element the root of its row (-1: it is not one row's), from its parent's: parents come first. */
+  private findRoots(): number[] {
+    const { board } = this;
+    const roots: number[] = [];
+    board.nodes.forEach((node, i) => {
+      const usable = node.closed && !STRUCTURAL_TAGS.has(node.tag) && i !== board.stage;
+      const n = usable ? this.rowOf(i) : null;
+      if (n == null || board.text(i).length > ITEM_TEXT_MAX) return void roots.push(-1);
+      const outer = node.parent >= 0 ? roots[node.parent] : -1;
+      roots.push(outer < 0 || board.attr(i, 'data-menu-row') === String(n) ? i : outer);
+    });
+    return roots;
+  }
 }
 
 /** A fact set that grounds nothing — used to FIND every claim, then judge each one. */
@@ -697,12 +855,7 @@ export function enforceGroundedFactsInHtml(
   opts?: { sampleSlots?: boolean },
 ): HtmlGuardResult {
   if (typeof html !== 'string' || !html) return { html, dropped: [], removedNodes: 0 };
-  const flatText = decodeEntities(
-    html
-      .replace(/<style\b[\s\S]*?<\/style\b[^>]*>/gi, ' ')
-      .replace(/<script\b[\s\S]*?<\/script\b[^>]*>/gi, ' ')
-      .replace(/<[^>]*>/g, ' '),
-  );
+  const flatText = decodeEntities(dropTags(dropBlocks(dropBlocks(html, 'style'), 'script')));
   // Fast path — no money-shaped text at all, or (with no content rows to check
   // row prices against) nothing ungrounded.
   const allBad = findUngroundedClaims(flatText, facts);
@@ -711,29 +864,24 @@ export function enforceGroundedFactsInHtml(
     return { html, dropped: [], removedNodes: 0 };
   }
 
-  const nodes = parseHtmlNodes(html);
+  const board = new Board(html);
+  const { nodes } = board;
   if (!nodes.length) return { html, dropped: allBad, removedNodes: 0 };
 
-  const stageIdx = stageIndex(nodes);
+  const keys = new BoardKeys(board);
   const sampleMode = opts?.sampleSlots === true || SAMPLE_SLOT_RE.test(html);
-  const sites = collectKeySites(html, nodes);
-  const fieldOf = nodes.map((n) => nodeAttr(html, n, 'data-field'));
-  const itemOfNode = nodes.map((n) => {
-    const own = [nodeAttr(html, n, 'data-field'), nodeAttr(html, n, 'data-imgslot')];
-    for (const k of own) {
-      const num = itemNumberOfKey(k);
-      if (num != null) return num;
-    }
-    return null as number | null;
-  });
+  const fieldOf = nodes.map((_, i) => board.attr(i, 'data-field'));
+  const itemOfNode = nodes.map((_, i) => itemNumberOfKey(fieldOf[i]) ?? itemNumberOfKey(board.attr(i, 'data-imgslot')));
   // Nearest ancestor-or-self that is a `*.price` field — a price is judged as a
-  // WHOLE ("<b>$</b>11<sup>99</sup>" is one claim, not three fragments).
+  // WHOLE ("<b>$</b>11<sup>99</sup>" is one claim, not three fragments). One that
+  // is longer than a whole item is no price; what it holds is judged piece by piece.
   const priceUnit = new Array<number>(nodes.length).fill(-1);
   // Nearest ancestor-or-self carrying an `item.N.*` key.
   const itemAnchor = new Array<number>(nodes.length).fill(-1);
   for (let i = 0; i < nodes.length; i++) {
     const p = nodes[i].parent;
-    priceUnit[i] = fieldOf[i] && PRICE_KEY_RE.test(fieldOf[i]!) ? i : p >= 0 ? priceUnit[p] : -1;
+    const isPrice = !!fieldOf[i] && PRICE_KEY_RE.test(fieldOf[i]!) && board.text(i).length <= ITEM_TEXT_MAX;
+    priceUnit[i] = isPrice ? i : p >= 0 ? priceUnit[p] : -1;
     itemAnchor[i] = itemOfNode[i] != null ? i : p >= 0 ? itemAnchor[p] : -1;
   }
 
@@ -742,17 +890,29 @@ export function enforceGroundedFactsInHtml(
     const n = nodes[idx];
     if (!n.closed) return false;
     if (STRUCTURAL_TAGS.has(n.tag)) return false;
-    if (idx === stageIdx) return false;
-    return nodeFullText(html, n).length <= max;
+    if (idx === board.stage) return false;
+    return board.text(idx).length <= max;
   };
 
-  /** The name row N shows — from inside its own row first, else anywhere. */
-  const rowNameFor = (from: number, n: number): string => {
-    const root = itemRowRoot(html, nodes, sites, from, n);
-    const scope = root >= 0 ? sitesWithin(sites, nodes[root]) : sites;
-    const nameSite = scope.find((s) => s.node >= 0 && s.key.toLowerCase() === `item.${n}.name`)
-      || sites.find((s) => s.node >= 0 && s.key.toLowerCase() === `item.${n}.name`);
-    return nameSite ? nodeFullText(html, nodes[nameSite.node]) : '';
+  /** Where each `item.N.name` is shown first. */
+  const nameSites = new Map<string, number>();
+  for (const s of board.sites) {
+    const key = s.key.toLowerCase();
+    if (s.node >= 0 && key.endsWith('.name') && !nameSites.has(key)) nameSites.set(key, s.node);
+  }
+  const rowNames = new Map<number, string>();
+  /** The name shown by row N, whose price field is `unit` — from inside its own row first, else anywhere. */
+  const rowNameFor = (unit: number, n: number): string => {
+    let name = rowNames.get(unit);
+    if (name === undefined) {
+      const key = `item.${n}.name`;
+      const root = keys.itemRowRoot(unit, n);
+      const own = root >= 0 ? keys.within(root).find((s) => s.node >= 0 && s.key.toLowerCase() === key)?.node : undefined;
+      const node = own ?? nameSites.get(key);
+      name = node === undefined ? '' : board.text(node, ITEM_TEXT_MAX);
+      rowNames.set(unit, name);
+    }
+    return name;
   };
 
   const grounded = (claim: string, unit: number): boolean => {
@@ -772,11 +932,12 @@ export function enforceGroundedFactsInHtml(
   for (let i = 0; i < nodes.length; i++) {
     const unit = priceUnit[i];
     if (unit >= 0 && unit !== i) continue; // judged as part of its price field
-    const text = unit === i ? nodeFullText(html, nodes[i]) : nodeOwnText(html, nodes, nodes[i]);
+    const text = unit === i ? board.text(i) : board.ownText(i);
+    if (!text) continue;
     const bad = findUngroundedClaims(text, NO_AMOUNTS).filter((c) => !grounded(c, unit));
     if (bad.length) {
       claimLeaves.push({ idx: i, unit });
-      dropped.push(...bad);
+      for (const claim of bad) dropped.push(claim);
     }
   }
   if (!claimLeaves.length) return { html, dropped: allBad, removedNodes: 0 };
@@ -795,7 +956,7 @@ export function enforceGroundedFactsInHtml(
     }
     const anchor = itemAnchor[leaf];
     if (anchor >= 0) {
-      const root = itemRowRoot(html, nodes, sites, anchor, itemOfNode[anchor]!);
+      const root = keys.itemRowRoot(anchor, itemOfNode[anchor]!);
       if (root >= 0 && removable(root, ITEM_TEXT_MAX)) {
         targets.add(root);
         continue;
@@ -816,14 +977,13 @@ export function enforceGroundedFactsInHtml(
 
   // 3. Drop nested targets (an ancestor already covers them), and any slot a
   //    removed item already takes with it.
-  const contains = (o: number, t: number) =>
-    nodes[o].openStart <= nodes[t].openStart && nodes[o].closeEnd >= nodes[t].closeEnd;
-  const finalTargets = [...targets].filter((t) => ![...targets].some((o) => o !== t && contains(o, t)));
-  const finalSlots = [...slots].filter((s) => !finalTargets.some((t) => contains(t, s)));
+  const outermost = board.outermost([...targets, ...slots]);
+  const finalTargets = outermost.filter((i) => targets.has(i));
+  const finalSlots = outermost.filter((i) => !targets.has(i));
 
   // 4. A container that loses ALL of its element children (and has no text of
   //    its own) gets the explicit empty state instead of becoming a dead panel.
-  const edits: Array<{ start: number; end: number; text: string }> = [];
+  const edits: TextEdit[] = [];
   const byParent = new Map<number, number>();
   for (const t of finalTargets) {
     edits.push({ start: nodes[t].openStart, end: nodes[t].closeEnd, text: '' });
@@ -834,7 +994,7 @@ export function enforceGroundedFactsInHtml(
     const p = nodes[parent];
     if (!p.closed) continue;
     if (p.children.length !== lost) continue;
-    if (nodeOwnText(html, nodes, p)) continue;
+    if (board.ownText(parent)) continue;
     if (STRUCTURAL_TAGS.has(p.tag)) continue;
     edits.push({ start: p.closeStart, end: p.closeStart, text: EMPTY_ITEMS_HTML });
   }
@@ -842,18 +1002,13 @@ export function enforceGroundedFactsInHtml(
   for (const s of finalSlots) {
     const n = nodes[s];
     edits.push({ start: n.openEnd, end: n.closeStart, text: SAMPLE_PRICE_SLOT_TEXT });
-    if (nodeAttr(html, n, 'data-vos-sample-price') !== '1') {
+    if (board.attr(s, 'data-vos-sample-price') !== '1') {
       const tagText = html.slice(n.openStart, n.openEnd);
       const insertAt = n.openStart + tagText.length - (/\/>$/.test(tagText) ? 2 : 1);
       edits.push({ start: insertAt, end: insertAt, text: ' data-vos-sample-price="1"' });
     }
   }
 
-  // 6. Apply back-to-front so earlier offsets stay valid.
-  edits.sort((a, b) => b.start - a.start || b.end - a.end);
-  let out = html;
-  for (const e of edits) out = out.slice(0, e.start) + e.text + out.slice(e.end);
-
-  return { html: out, dropped, removedNodes: finalTargets.length, slottedPrices: finalSlots.length };
+  return { html: applyTextEdits(html, edits), dropped, removedNodes: finalTargets.length, slottedPrices: finalSlots.length };
 }
 

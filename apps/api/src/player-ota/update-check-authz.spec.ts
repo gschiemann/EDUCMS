@@ -320,11 +320,117 @@ describe('panel-user-tap — an authenticated human tap is authorization', () =>
     expect(audits).toHaveLength(1);
   });
 
+  it('the audit row names the version the panel reported, or "?" when the text is not a version', async () => {
+    for (const [versionName, kept] of [['1.1.2', '1.1.2'], ['1.1.2 (special build)', '?']]) {
+      clearDedup();
+      const { controller, prisma } = harness(gatedScreen());
+      await controller.updateCheck({ ...tapBody, versionName }, deviceReq());
+      const audit = prisma.client.auditLog.create.mock.calls
+        .map((c: any) => c[0].data)
+        .find((d: any) => d.action === 'PANEL_USER_UPDATE');
+      expect(JSON.parse(audit.details).fromVersion).toBe(kept);
+    }
+  });
+
   it('a periodic (sourceless) authenticated check is UNCHANGED — still gated when rollout is held', async () => {
     const { controller } = harness(gatedScreen());
     const lines: string[] = [];
     jest.spyOn((controller as any).logger, 'log').mockImplementation((m: any) => { lines.push(String(m)); });
     await controller.updateCheck({ fingerprint: FP, versionName: '1.1.2', versionCode: 10102 } as any, deviceReq());
     expect(lines.join('\n')).toContain('decision=uptoDate');
+  });
+});
+
+// ─── What a check may leave behind ────────────────────────────────────────
+describe('a version text is kept only when it looks like a version', () => {
+  const NOT_A_VERSION: Array<[string, unknown]> = [
+    ['5,000 characters', `1.1.${'9'.repeat(5_000)}`],
+    ['33 characters', `1.0.64-${'x'.repeat(26)}`],
+    ['two lines', '1.0.64\n1.0.65'],
+    ['markup', '<b>1.0.64</b>'],
+    ['a remark', '1.0.64 (special build)'],
+    ['no Player installed', 'none'],
+    ['a question mark', '?'],
+    ['nothing', ''],
+    ['null', null],
+    ['a number', 1064],
+    ['an object', { set: '1.0.64' }],
+  ];
+  const flush = () => new Promise((r) => setImmediate(r));
+
+  it.each(NOT_A_VERSION)('update-check, %s: nothing on the screen, nothing in the audit log, proven or not', async (_, versionName) => {
+    for (const req of [deviceReq(), anonReq()]) {
+      invalidateDeviceCredentialCache();
+      const { controller, prisma } = harness(screenWithPendingPush());
+      await (controller as any).persistReportedVersion(
+        { ...bumpBody, versionName },
+        { deviceAuthenticated: await (controller as any).isDeviceAuthenticated(req, FP) },
+      );
+      await flush();
+      expect(prisma.client.screen.updateMany).not.toHaveBeenCalled();
+      expect(prisma.client.auditLog.create).not.toHaveBeenCalled();
+    }
+  });
+
+  // Every name a released Player or Manager has reported has one of these shapes.
+  it.each(['1.1.68', '1.0.23-debug', '1.1.69-field.12', '1.1.69-field.12-debug', '10024'])('update-check keeps %s', async (versionName) => {
+    const { controller, prisma } = harness(screenWithPendingPush());
+    await (controller as any).persistReportedVersion({ ...bumpBody, versionName }, { deviceAuthenticated: true });
+    expect(persistedData(prisma).playerVersion).toBe(versionName);
+  });
+
+  it('manager-update-check keeps a version and leaves the stored one alone for anything else; the answer is the same', async () => {
+    const { controller, prisma } = harness(screenWithPendingPush());
+    const ask = (versionName: unknown) =>
+      controller.managerUpdateCheck({ fingerprint: FP, versionName, versionCode: 10024 } as any, anonReq());
+    const answer = await ask('1.0.24');
+    expect(answer).toEqual({ uptoDate: true, installVia: 'player' });
+    expect(prisma.client.screen.updateMany.mock.calls).toEqual([
+      [{ where: { deviceFingerprint: FP }, data: { managerVersion: '1.0.24', managerVersionAt: expect.any(Date) } }],
+    ]);
+    prisma.client.screen.updateMany.mockClear();
+    for (const [, versionName] of NOT_A_VERSION) expect(await ask(versionName)).toEqual(answer);
+    expect(prisma.client.screen.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('install claims nobody proved', () => {
+  const claims = (prisma: any) =>
+    prisma.client.auditLog.create.mock.calls
+      .map((c: any) => c[0].data)
+      .filter((d: any) => d.action === 'OTA_UNAUTHENTICATED_INSTALL_CLAIM');
+  let now: number;
+  beforeEach(() => {
+    now = Date.UTC(2026, 11, 28, 6, 0, 0);
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('leave one audit row per screen per ten minutes, and never clear the pending push', async () => {
+    const { controller, prisma } = harness(screenWithPendingPush());
+    const claim = () => (controller as any).persistReportedVersion(bumpBody, { deviceAuthenticated: false });
+    for (let i = 0; i < 50; i++) await claim();
+    expect(claims(prisma)).toHaveLength(1);
+    now += 10 * 60_000 - 1;
+    await claim();
+    expect(claims(prisma)).toHaveLength(1);
+    now += 1;
+    await claim();
+    expect(claims(prisma)).toHaveLength(2);
+
+    prisma.client.screen.findFirst.mockResolvedValue({ ...screenWithPendingPush(), id: 'screen-ota-2' });
+    await claim();
+    expect(claims(prisma).map((d: any) => d.targetId)).toEqual([SCREEN_ID, SCREEN_ID, 'screen-ota-2']);
+    expect(prisma.client.screen.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('a row that could not be written is written by the next claim', async () => {
+    const { controller, prisma } = harness(screenWithPendingPush());
+    prisma.client.auditLog.create.mockRejectedValueOnce(new Error('database away'));
+    for (let i = 0; i < 3; i++) {
+      await (controller as any).persistReportedVersion(bumpBody, { deviceAuthenticated: false });
+      await new Promise((r) => setImmediate(r));
+    }
+    expect(claims(prisma)).toHaveLength(2);
   });
 });

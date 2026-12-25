@@ -17,6 +17,10 @@ import { assertSupportReach } from '../support-access/support-access.context';
 import { emailOwnershipProofRequired } from '../auth/setup-email-verification';
 import { isValidEmail } from '../common/is-valid-email';
 import { assertSignupOpen } from './signup-switch';
+import { assertInviteWithinLimits, assertPersonWithinInviteLimit } from './invite-limits';
+import { isLapsedElsewhere, retireLapsedInvitation } from './lapsed-invitation';
+import { assertNoOtherLocations } from '../users/manageable-target';
+import { expireResetLinks } from '../auth/password-reset-links';
 
 export const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;     // 1 hour
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;    // 7 days
@@ -385,10 +389,14 @@ export class OnboardingService {
     }
 
     const user = await this.prisma.client.user.findUnique({ where: { email: normalized } });
-    if (!user) {
-      return { ok: true, emailConfigured };
-    }
+    // SAME ANSWER, SAME MOMENT (2026-12-25), account or not: everything an account adds, the link
+    // and the mail, starts once the answer is out.
+    if (user) setImmediate(() => void this.mailResetLink(user));
+    return { ok: true, emailConfigured };
+  }
 
+  /** The part of a reset request nobody waits for. It never throws: a failure is on the log. */
+  private async mailResetLink(user: { id: string; email: string; passwordHash: string }): Promise<void> {
     // CLV-03 (2026-09-02) — an account provisioned by an external roster feed
     // has NO password and must never acquire one here. The Clever sync writes
     // a placeholder `passwordHash` and its comment claims that "blocks password
@@ -397,37 +405,25 @@ export class OnboardingService {
     // that mailbox SET a password. That turns a roster feed into a standing
     // credential: a rogue or compromised connected district can provision a
     // DISTRICT_ADMIN at an address it controls and then simply reset it.
-    // Returns the same `{ok:true}` as every other branch — the no-enumeration
-    // contract is not weakened by this check.
     if (isSsoProvisionedNoPassword(user.passwordHash)) {
       this.logger.warn(
         `requestPasswordReset(${user.id}): refused — SSO-provisioned account has no password to reset.`,
       );
-      return { ok: true, emailConfigured };
+      return;
     }
 
-    const token = generateToken();
-    const tokenHash = hashToken(token);
-    const expiresAt = new Date(Date.now() + PASSWORD_RESET_TTL_MS);
-
-    await this.prisma.client.passwordResetToken.create({
-      data: { userId: user.id, tokenHash, expiresAt },
-    });
-
-    // email-fix #5 (2026-07-03): guard the send so a Resend hiccup (or
-    // unset RESEND_API_KEY in prod) can't 500 this endpoint. The
-    // no-enumeration contract requires this to always return
-    // {ok:true, emailConfigured} regardless of what happened downstream —
-    // the token row is already durable, and email_logs FAILED (written by
-    // EmailService's own #enqueue) is the record of the failed send.
+    // email-fix #5 (2026-07-03): the token row is durable before the send, and
+    // email_logs FAILED (written by EmailService's own #enqueue) is the record
+    // of a failed one.
     try {
+      const token = generateToken();
+      await this.prisma.client.passwordResetToken.create({
+        data: { userId: user.id, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + PASSWORD_RESET_TTL_MS) },
+      });
       await this.emailService.sendPasswordReset({ to: user.email, resetToken: token });
     } catch (e: any) {
-      this.logger.warn(
-        `requestPasswordReset(${user.id}): sendPasswordReset failed, continuing (no-enumeration contract): ${e?.message ?? e}`,
-      );
+      this.logger.warn(`requestPasswordReset(${user.id}): no reset link went out: ${e?.message ?? e}`);
     }
-    return { ok: true, emailConfigured };
   }
 
   async completePasswordReset(input: { token: string; newPassword: string }) {
@@ -458,13 +454,14 @@ export class OnboardingService {
       const now = new Date();
       // A reset token is spent exactly once: the conditional update succeeds
       // for one caller only, so two concurrent submissions of the same link
-      // cannot both set a password.
+      // cannot both set a password. The expiry is asked once more here: the
+      // account may have changed since it was read (`expireResetLinks`).
       const spent = await tx.passwordResetToken.updateMany({
-        where: { id: record.id, usedAt: null },
+        where: { id: record.id, usedAt: null, expiresAt: { gt: now } },
         data: { usedAt: now },
       });
       if (spent.count !== 1) {
-        throw new BadRequestException('This reset link has already been used.');
+        throw new BadRequestException('This reset link has already been used or has expired.');
       }
       // ten-ok: unauthenticated password reset — there IS no caller tenant. `record.userId`
       // comes from a single-use reset token matched by its SHA hash, already checked for
@@ -574,7 +571,11 @@ export class OnboardingService {
       }
     }
 
-    const existing = await this.prisma.client.user.findUnique({ where: { email } });
+    const held = await this.prisma.client.user.findUnique({ where: { email } });
+    // An invitation that ran out in another organisation no longer holds the
+    // address: that row is retired below, and this one starts from nothing.
+    const lapsed = (await isLapsedElsewhere(this.prisma.client, held, input.tenantId)) ? held : null;
+    const existing = lapsed ? null : held;
     // ACC-09 (2026-08-03) — an existing row may only ever be RE-USED as this
     // invite's placeholder when it already belongs to THIS tenant. See
     // `assertExistingUserIsReusable` for the hijack this closes: without the
@@ -582,6 +583,15 @@ export class OnboardingService {
     // PENDING user who lives in tenant B, then accept it themselves and own
     // that person's account.
     assertExistingUserIsReusable(existing, input.tenantId, inviter.role);
+    // Someone still waiting who was already given another location: a new link
+    // signs in to both, so it is an organisation admin's to send.
+    if (existing) {
+      await assertNoOtherLocations(this.prisma.client, { role: inviter.role, tenantId: input.tenantId }, existing.id);
+    }
+    // Last, so a caller who may not invite this person never learns about a
+    // limit; and before the link is made, so a refusal leaves the one they
+    // already have working.
+    await assertInviteWithinLimits(this.prisma.client, { tenantId: input.tenantId, email });
 
     const token = generateToken();
     const tokenHash = hashToken(token);
@@ -591,6 +601,7 @@ export class OnboardingService {
     const placeholderHash = await this.authService.hashPassword(generateToken());
 
     const invite = await this.prisma.client.$transaction(async (tx) => {
+      if (lapsed) await retireLapsedInvitation(tx, lapsed);
       let placeholderUser = existing;
       if (!placeholderUser) {
         placeholderUser = await tx.user.create({
@@ -604,19 +615,29 @@ export class OnboardingService {
             lastName,
           } as any,
         });
-      } else if (firstName || lastName) {
-        // Existing INVITED row + admin re-sends invite with names —
-        // update so the new info isn't dropped. Don't overwrite a
-        // non-null DB value with null though.
-        const patch: any = {};
+      } else {
+        const patch: { role?: string; firstName?: string; lastName?: string } = {};
+        // Someone still waiting is given the role of the NEWEST invitation:
+        // it is the one the mail, the accept page and the audit row name.
+        // Both ranks were checked above, the old role's and the new one's.
+        if (placeholderUser.status === 'INVITED') patch.role = role;
+        // Names given this time are kept; one left out never erases another.
         if (firstName != null) patch.firstName = firstName;
         if (lastName != null) patch.lastName = lastName;
         if (Object.keys(patch).length > 0) {
-          placeholderUser = await tx.user.update({
-            where: { id: placeholderUser.id, tenantId: input.tenantId },
+          // Only while the account is what it was when it was checked. If the
+          // person accepted a moment ago, their account stays as it is and
+          // the answer is the usual one for an address in use.
+          const written = await tx.user.updateMany({
+            where: {
+              id: placeholderUser.id, tenantId: input.tenantId,
+              status: placeholderUser.status, role: placeholderUser.role, deletedAt: null,
+            },
             data: patch,
           });
+          if (written.count !== 1) throw new ConflictException('A user with that email already exists.');
         }
+        await assertPersonWithinInviteLimit(tx, { tenantId: input.tenantId, userId: placeholderUser.id });
       }
       // 2026-11-18 - SEND AGAIN. `user_invites.user_id` is unique, so a second
       // invitation for a person who had not accepted the first could never be
@@ -656,7 +677,13 @@ export class OnboardingService {
           action: 'USER_INVITED',
           targetType: 'User',
           targetId: placeholderUser.id,
-          details: JSON.stringify({ email, role, ...(earlier ? { reissued: true } : {}) }),
+          details: JSON.stringify({
+            email,
+            role,
+            ...(earlier ? { reissued: true } : {}),
+            ...(existing?.status === 'INVITED' && existing.role !== role ? { fromRole: existing.role } : {}),
+            ...(lapsed ? { replacedExpiredInvitation: true } : {}),
+          }),
         },
       });
       return invite;
@@ -822,7 +849,10 @@ export class OnboardingService {
       }
     }
 
-    const existing = await this.prisma.client.user.findUnique({ where: { email } });
+    const held = await this.prisma.client.user.findUnique({ where: { email } });
+    // Same as createInvite: an invitation that ran out elsewhere lets go.
+    const lapsed = (await isLapsedElsewhere(this.prisma.client, held, input.tenantId)) ? held : null;
+    const existing = lapsed ? null : held;
     // ACC-09 (2026-08-03) — THE CROSS-TENANT ACCOUNT HIJACK. This lookup is
     // by GLOBAL email (User.email is @unique platform-wide), and the only
     // rejection used to be `status === 'ACTIVE'`. A PENDING/INVITED user
@@ -832,10 +862,16 @@ export class OnboardingService {
     // for free), that was a one-request takeover of any pending invitee in
     // the product. See `assertExistingUserIsReusable`.
     assertExistingUserIsReusable(existing, input.tenantId, inviter.role);
+    // Same rule as createInvite: a temporary password is a way in to every
+    // location the person was given.
+    if (existing) {
+      await assertNoOtherLocations(this.prisma.client, { role: inviter.role, tenantId: input.tenantId }, existing.id);
+    }
 
     const passwordHash = await this.authService.hashPassword(input.password);
 
     const user = await this.prisma.client.$transaction(async (tx) => {
+      if (lapsed) await retireLapsedInvitation(tx, lapsed);
       let u = existing;
       if (u) {
         // NOTE: `tenantId` is deliberately ABSENT from this patch. The guard
@@ -849,6 +885,7 @@ export class OnboardingService {
         const patch: any = { role, status: 'ACTIVE', passwordHash, mustSetupCredentials: true, setupPasswordOnly: true };
         if (firstName != null) patch.firstName = firstName;
         if (lastName != null) patch.lastName = lastName;
+        await expireResetLinks(tx, u.id);
         u = await tx.user.update({
           where: { id: u.id, tenantId: input.tenantId },
           data: patch,
@@ -885,7 +922,10 @@ export class OnboardingService {
           action: 'USER_CREATED_DIRECT',
           targetType: 'User',
           targetId: u.id,
-          details: JSON.stringify({ email, role, method: 'admin-set-password', temporaryPassword: true }),
+          details: JSON.stringify({
+            email, role, method: 'admin-set-password', temporaryPassword: true,
+            ...(lapsed ? { replacedExpiredInvitation: true } : {}),
+          }),
         },
       });
       return u;
@@ -986,14 +1026,16 @@ export class OnboardingService {
     const acceptedAt = new Date();
 
     const user = await this.prisma.client.$transaction(async (tx) => {
+      await expireResetLinks(tx, invite.userId!);
       const user = await tx.user.update({
-        where: { id: invite.userId!, tenantId: invite.tenantId },
+        // `deletedAt` once more: the account may have been removed since it was read above.
+        where: { id: invite.userId!, tenantId: invite.tenantId, deletedAt: null },
         data: {
           passwordHash,
           status: 'ACTIVE',
           ...(termsAccepted ? { termsAcceptedVersion: EULA_VERSION, termsAcceptedAt: acceptedAt } : {}),
         } as any,
-      });
+      }).catch((e: any) => { throw e?.code === 'P2025' ? invalid : e; });
       await tx.userInvite.update({
         where: { id: invite.id, tenantId: invite.tenantId },
         data: { acceptedAt },

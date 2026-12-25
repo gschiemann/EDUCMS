@@ -57,11 +57,14 @@ function setup(opts: { currentPasswordValid?: boolean; revokeThrows?: boolean } 
     login: jest.fn(),
   };
   const redisService = { publisher: null, markUserTokensInvalid };
-  const prisma = {
+  const resetLinks = jest.fn().mockResolvedValue({ count: 1 });
+  const prisma: any = {
     client: {
       auditLog: { create: auditCreate },
       tenant: { upsert: jest.fn() },
       user: { findUnique: userFindUnique, update: userUpdate },
+      passwordResetToken: { updateMany: resetLinks },
+      $transaction: jest.fn(async (fn: any) => fn(prisma.client)),
     },
   };
   const controller = new AuthController(
@@ -69,7 +72,7 @@ function setup(opts: { currentPasswordValid?: boolean; revokeThrows?: boolean } 
     redisService as any,
     prisma as any,
   );
-  return { controller, authService, auditCreate, userUpdate, markUserTokensInvalid, signSessionToken };
+  return { controller, authService, auditCreate, userUpdate, markUserTokensInvalid, signSessionToken, resetLinks };
 }
 
 const BODY = { currentPassword: 'old-password-1', newPassword: 'brand-new-password-2' };
@@ -155,7 +158,7 @@ describe('AuthController.changePassword (ACC-02)', () => {
 
   describe('a stolen session alone cannot rotate the credential', () => {
     it('rejects a wrong current password and does NOT write the new hash', async () => {
-      const { controller, userUpdate, markUserTokensInvalid } = setup({
+      const { controller, userUpdate, markUserTokensInvalid, resetLinks } = setup({
         currentPasswordValid: false,
       });
       await expect(
@@ -163,6 +166,8 @@ describe('AuthController.changePassword (ACC-02)', () => {
       ).rejects.toBeInstanceOf(UnauthorizedException);
       expect(userUpdate).not.toHaveBeenCalled();
       expect(markUserTokensInvalid).not.toHaveBeenCalled();
+      // …and the person's own reset link, the way back in, still works.
+      expect(resetLinks).not.toHaveBeenCalled();
     });
 
     it('audits the failed attempt (PASSWORD_CHANGE_FAILED)', async () => {

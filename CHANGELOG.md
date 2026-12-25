@@ -4,6 +4,10 @@ History of `CLAUDE.md`, newest first, one entry per stamp. It moved here on 2026
 
 **Keep it current.** When you change `CLAUDE.md`, a nested `CLAUDE.md` or one of the rulebook documents, add an entry here — `CLAUDE.md` carries no footer stamp since 2026-11-01; the entry is the stamp. A stale footer is not cosmetic: `AGENTS.md` carried the IDENTICAL `2026-05-30` stamp while drifting 361 lines from `CLAUDE.md`, which is exactly why nobody noticed it was telling agents to use a forbidden `DATABASE_URL` for three months.
 
+## 2026-12-25
+
+New document `docs/WEB-CONTAINER.md`: the web app can be hosted in a container (`apps/web/Dockerfile`; `WEB_STANDALONE` and `WEB_SELF_FETCH` in `docs/ENVIRONMENT.md`). Vercel's configuration is unchanged. `.github/workflows/web-container.yml` builds and starts the image when the container changes; it is not a required check. `SECURITY.md` names one privacy address, and `docs/UPTIME_MONITORING.md` adds `/panic`.
+
 ## 2026-12-24
 
 `apps/web/src/app/player/CLAUDE.md` names the list of hosts native video may fetch from (`nativeMediaHosts.ts`, the same two names as the APK; PR #422). New documents: `docs/STORAGE-BACKUP.md` with the tool `scripts/storage-copy.mjs` (manual backup, restore, copy and verification of the uploaded files; not yet run against a real storage server) and `docs/GITHUB-TRANSFER.md` (moving the repository to another owner, step by step). `docs/ENVIRONMENT.md` gains the web app's, the renderer's, the passkey and the start-script settings, plus the optional `DATABASE_CA_PEM`; the check for undeclared settings now covers all four places. The ops sweep no longer judges a workflow whose file was deleted.

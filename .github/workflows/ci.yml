@@ -168,7 +168,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Environment declaration gate (Foundry mechanism 15)
-        # Every process.env read under apps/api/src has a row in
+        # Every setting the API, the web app and the renderer read has a row in
         # apps/api/src/config/env-schema.ts (default, kill switch, failure
         # direction), and the blocks that schema generates in docs/ENVIRONMENT.md
         # and .env.example match it byte for byte. The 2026-10 configuration

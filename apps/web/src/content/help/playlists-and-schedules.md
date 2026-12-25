@@ -1,7 +1,7 @@
 ---
 title: Playlists, schedules, and what plays where
 category: Screens
-updated: 2026-10-22
+updated: 2026-12-24
 excerpt: Build a playlist, publish it to screens or groups, schedule it for certain days and times, and see what happens when two playlists want the same screen.
 ---
 
@@ -23,6 +23,8 @@ Click **New Playlist**. The wizard has five short steps:
 
 Connected screens pick up the change over their live connection — no need to restart a display.
 
+If you are an **Editor**, publishing to screens sends the playlist to an administrator for review first.
+
 ## Fine-tune each slide
 
 Open a playlist to edit it. For each slide you can:
@@ -36,7 +38,7 @@ Click **Save** to apply your changes.
 
 ## Publish to more screens later
 
-From the playlist, use **Publish to Screens** to add screens or groups, choose **When to Play**, and decide whether videos are muted. Organizations with several locations can also copy a playlist to screens across all their locations.
+Open the playlist, go to its **Screens** tab and press **Add screens**. Pick screens or groups, then check **When the new screens play**: they follow the playlist's schedule, and if it has more than one, you choose one. Organizations with several locations can also copy a playlist to screens across all their locations.
 
 ## When two playlists want the same screen
 

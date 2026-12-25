@@ -72,7 +72,16 @@ export function isChromatic(hex: string, minSat = 18): boolean {
 // ── SVG color extraction ──────────────────────────────────────────────
 
 const SVG_COLOR_ATTR =
-  /(?:fill|stroke|stop-color|flood-color|lighting-color)\s*[:=]\s*["']?\s*(#[0-9a-f]{3,8}|rgba?\([^)]*\)|hsla?\([^)]*\)|[a-z]{3,20})/gi;
+  /(?:fill|stroke|stop-color|flood-color|lighting-color) ?[:=] ?["']? ?(#[0-9a-f]{3,8}|rgba?\([^)]{0,80}\)|hsla?\([^)]{0,80}\)|[a-z]{3,20})/gi;
+
+/**
+ * The markup as SVG_COLOR_ATTR reads it: cut, white space single. The logo comes
+ * from a site we do not know, and with runs of white space (or a `rgb(` that
+ * never closes) the pattern would go over the same text again from every start.
+ */
+function colorText(svg: string, maxLen: number): string {
+  return svg.slice(0, maxLen).replace(/\s+/g, ' ');
+}
 
 /**
  * CSS named colors, scoped to THIS module on purpose. `parseColor` in
@@ -160,7 +169,7 @@ export function extractSvgColors(
   maxLen = 400_000,
 ): LogoColor[] {
   if (!svg || typeof svg !== 'string') return [];
-  const src = svg.length > maxLen ? svg.slice(0, maxLen) : svg;
+  const src = colorText(svg, maxLen);
   const counts = new Map<string, number>();
   let m: RegExpExecArray | null;
   SVG_COLOR_ATTR.lastIndex = 0;
@@ -204,7 +213,7 @@ export function svgInkLuminance(
   maxLen = 400_000,
 ): number | null {
   if (!svg || typeof svg !== 'string') return null;
-  const src = svg.length > maxLen ? svg.slice(0, maxLen) : svg;
+  const src = colorText(svg, maxLen);
   let sum = 0;
   let n = 0;
   let m: RegExpExecArray | null;

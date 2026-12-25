@@ -24,8 +24,18 @@ function memoryLimiterRedis(): LimiterRedis {
 }
 import { BadRequestException, ConflictException, HttpException } from '@nestjs/common';
 import { SSO_PROVISIONED_NO_PASSWORD_HASH } from '../auth/sso-provisioned-account';
+import { expireResetLinks } from '../auth/password-reset-links';
 
 type Row = Record<string, any>;
+
+/** Does a row answer a `where` of plain values, `in`, `gt`? */
+const matches = (row: Row, where: Row): boolean =>
+  Object.entries(where).every(([k, v]) => {
+    if (v && typeof v === 'object' && !(v instanceof Date)) {
+      return ('in' in v ? v.in.includes(row[k]) : true) && ('gt' in v ? row[k] > v.gt : true);
+    }
+    return (row[k] ?? null) === v;
+  });
 
 function createInMemoryPrisma() {
   const tenants: Row[] = [];
@@ -35,8 +45,20 @@ function createInMemoryPrisma() {
   const invites: Row[] = [];
   const emailLogs: Row[] = [];
   const licenses: Row[] = [];
+  /** `user_location_access`: the OTHER locations a person was given. */
+  const grants: Row[] = [];
+  /** `tenant_sso_configs`: who has proven an email domain to be theirs. */
+  const ssoConfigs: Row[] = [];
 
   const client: any = {
+    userLocationAccess: {
+      findMany: async ({ where }: any) =>
+        grants.filter((g) => where.userId.in.includes(g.userId) && g.tenantId !== where.tenantId.not),
+    },
+    tenantSSOConfig: {
+      findFirst: async ({ where }: any) =>
+        ssoConfigs.find((c) => c.domainVerifiedAt && c.allowedEmailDomain.toLowerCase() === where.allowedEmailDomain.equals.toLowerCase()) || null,
+    },
     license: {
       create: async ({ data }: any) => {
         const row = { id: `lic-${licenses.length + 1}`, createdAt: new Date(), ...data };
@@ -47,6 +69,7 @@ function createInMemoryPrisma() {
     tenant: {
       findUnique: async ({ where }: any) =>
         tenants.find((t) => (where.id && t.id === where.id) || (where.slug && t.slug === where.slug)) || null,
+      findMany: async ({ where }: any) => tenants.filter((t) => matches(t, where)),
       create: async ({ data }: any) => {
         const row = { id: `tenant-${tenants.length + 1}`, createdAt: new Date(), ...data };
         tenants.push(row);
@@ -54,19 +77,26 @@ function createInMemoryPrisma() {
       },
     },
     user: {
-      findUnique: async ({ where }: any) =>
-        users.find(
-          (u) =>
-            (where.id && u.id === where.id) || (where.email && u.email === where.email),
-        ) || null,
+      // A copy, like the real client: what the service read does not change
+      // under it when the row does.
+      findUnique: async ({ where }: any) => {
+        const row = users.find((u) => (where.id && u.id === where.id) || (where.email && u.email === where.email));
+        return row ? { ...row } : null;
+      },
+      updateMany: async ({ where, data }: any) => {
+        const hits = users.filter((u) => matches(u, where));
+        hits.forEach((u) => Object.assign(u, data));
+        return { count: hits.length };
+      },
       create: async ({ data }: any) => {
-        const row = { id: `user-${users.length + 1}`, createdAt: new Date(), status: 'ACTIVE', canTriggerPanic: false, ...data };
+        // The columns the schema gives a default.
+        const row = { id: `user-${users.length + 1}`, createdAt: new Date(), status: 'ACTIVE', canTriggerPanic: false, mustSetupCredentials: false, ...data };
         users.push(row);
         return row;
       },
       update: async ({ where, data }: any) => {
-        const row = users.find((u) => u.id === where.id);
-        if (!row) throw new Error('User not found');
+        const row = users.find((u) => matches(u, where));
+        if (!row) throw Object.assign(new Error('User not found'), { code: 'P2025' });
         Object.assign(row, data);
         return row;
       },
@@ -79,8 +109,10 @@ function createInMemoryPrisma() {
     // src/auth + src/users; the lead's full-suite run is what found it.)
     passkey: {
       count: async () => 0,
+      deleteMany: async () => ({ count: 0 }),
     },
     auditLog: {
+      count: async ({ where }: any) => auditLogs.filter((a) => matches(a, where)).length,
       create: async ({ data }: any) => {
         const row = { id: `audit-${auditLogs.length + 1}`, createdAt: new Date(), ...data };
         auditLogs.push(row);
@@ -108,12 +140,7 @@ function createInMemoryPrisma() {
         return row;
       },
       updateMany: async ({ where, data }: any) => {
-        const hits = resets.filter(
-          (r) =>
-            (where.id === undefined || r.id === where.id) &&
-            (where.userId === undefined || r.userId === where.userId) &&
-            (where.usedAt === undefined || r.usedAt === where.usedAt),
-        );
+        const hits = resets.filter((r) => matches(r, where));
         hits.forEach((r) => Object.assign(r, data));
         return { count: hits.length };
       },
@@ -165,6 +192,7 @@ function createInMemoryPrisma() {
       },
     },
     emailLog: {
+      count: async ({ where }: any) => emailLogs.filter((e) => matches(e, where)).length,
       create: async ({ data }: any) => {
         const row = { id: `email-${emailLogs.length + 1}`, createdAt: new Date(), ...data };
         emailLogs.push(row);
@@ -176,10 +204,34 @@ function createInMemoryPrisma() {
         return row;
       },
     },
-    $transaction: async (cb: any) => cb(client),
+    // Like the real one in the two ways these flows lean on: a refused
+    // transaction leaves nothing behind, and transactions that hold the same
+    // rows run one after the other.
+    $transaction: (cb: any) => {
+      const run = async () => {
+        const before = tables.map((rows) => rows.map((row) => ({ row, copy: { ...row } })));
+        try {
+          return await cb(client);
+        } catch (e) {
+          tables.forEach((rows, i) => {
+            rows.length = 0;
+            for (const { row, copy } of before[i]) {
+              for (const k of Object.keys(row)) delete row[k];
+              rows.push(Object.assign(row, copy));
+            }
+          });
+          throw e;
+        }
+      };
+      const mine = lastTransaction.then(run, run);
+      lastTransaction = mine.catch(() => undefined);
+      return mine;
+    },
   };
+  const tables = [tenants, users, auditLogs, resets, invites, emailLogs, licenses, grants];
+  let lastTransaction: Promise<unknown> = Promise.resolve();
 
-  return { client, state: { tenants, users, resets, invites, auditLogs, emailLogs, licenses } };
+  return { client, state: { tenants, users, resets, invites, auditLogs, emailLogs, licenses, grants, ssoConfigs } };
 }
 
 describe('OnboardingService', () => {
@@ -189,6 +241,11 @@ describe('OnboardingService', () => {
   let state: ReturnType<typeof createInMemoryPrisma>['state'];
   let redisMock: { markUserTokensInvalid: jest.Mock; publisher: LimiterRedis };
   let starterBoardMock: jest.Mock;
+
+  // Most tests here get their organisation from `signup`, which is closed unless a deploy opens it
+  // (signup-switch.ts).
+  beforeAll(() => { process.env.SIGNUP_OPEN = '1'; });
+  afterAll(() => { delete process.env.SIGNUP_OPEN; });
 
   beforeEach(async () => {
     const mem = createInMemoryPrisma();
@@ -244,6 +301,13 @@ describe('OnboardingService', () => {
     const hit = [...sentTokens].reverse().find((t) => t.kind === kind && t.to === to);
     if (!hit) throw new Error(`no ${kind} mail was sent to ${to}`);
     return hit.token;
+  }
+
+  /** Ask for a reset link. The link is made and mailed after the answer; this waits for that too. */
+  async function requestReset(email: string) {
+    const answer = await service.requestPasswordReset(email);
+    await new Promise((done) => setImmediate(done));
+    return answer;
   }
 
   describe('signup — self-serve trial (2026-10-11)', () => {
@@ -394,7 +458,7 @@ describe('OnboardingService', () => {
         password: 'original-password-1',
       });
 
-      const result = await service.requestPasswordReset('admin@acme.edu');
+      const result = await requestReset('admin@acme.edu');
       expect(result.ok).toBe(true);
       expect(state.resets).toHaveLength(1);
 
@@ -426,7 +490,7 @@ describe('OnboardingService', () => {
           adminEmail: 'revoke@acme.edu',
           password: 'original-password-1',
         });
-        await service.requestPasswordReset('revoke@acme.edu');
+        await requestReset('revoke@acme.edu');
         const email = state.emailLogs.find((e) => e.kind === 'PASSWORD_RESET');
         const token = sentToken('reset', email!.toEmail);
         const userId = state.users.find((u: any) => u.email === 'revoke@acme.edu')!.id;
@@ -468,7 +532,7 @@ describe('OnboardingService', () => {
         const limiter = new LoginAttemptLimiter(() => redisMock.publisher);
         for (let i = 0; i < LOGIN_LOCK_AFTER; i++) await limiter.recordFailure(email);
         await expect(limiter.check(email)).rejects.toBeInstanceOf(HttpException);
-        await service.requestPasswordReset(email);
+        await requestReset(email);
         if (opts.complete) {
           await service.completePasswordReset({ token: sentToken('reset', email), newPassword: 'brand-new-password-7' });
         }
@@ -500,7 +564,7 @@ describe('OnboardingService', () => {
           set: async () => { throw down; }, pttl: async () => { throw down; }, del: async () => { throw down; },
         };
         await service.signup({ districtName: 'Acme', slug: 'acme-lock-down', adminEmail: 'd@acme-lock-down.edu', password: 'original-password-1' });
-        await service.requestPasswordReset('d@acme-lock-down.edu');
+        await requestReset('d@acme-lock-down.edu');
         const res = await service.completePasswordReset({ token: sentToken('reset', 'd@acme-lock-down.edu'), newPassword: 'brand-new-password-8' });
         expect(res.ok).toBe(true);
       });
@@ -516,7 +580,7 @@ describe('OnboardingService', () => {
 
       it('a token another request already spent is refused, and the password is not written twice', async () => {
         const email = await seed('acme-once');
-        await service.requestPasswordReset(email);
+        await requestReset(email);
         const token = sentToken('reset', email);
         // A concurrent completion spends the token between this request's
         // read and its write.
@@ -537,11 +601,28 @@ describe('OnboardingService', () => {
         expect(redisMock.markUserTokensInvalid).not.toHaveBeenCalled();
       });
 
+      it('a link that stops working while it is being used is refused, and no password is written', async () => {
+        const email = await seed('acme-late');
+        await requestReset(email);
+        const user = state.users.find((u) => u.email === email)!;
+        const before = user.passwordHash;
+        // Between the look at the link and the write, the account's address or password changes.
+        jest.spyOn((service as any).authService, 'hashPassword').mockImplementationOnce(async () => {
+          await expireResetLinks((prisma as any).client, user.id);
+          return 'somebody-elses-choice';
+        });
+        await expect(
+          service.completePasswordReset({ token: sentToken('reset', email), newPassword: 'a-late-password-1' }),
+        ).rejects.toThrow('This reset link has already been used or has expired.');
+        expect(user.passwordHash).toBe(before);
+        expect(state.resets[0].usedAt).toBeNull();
+      });
+
       it('a successful reset retires every other outstanding reset link for the account', async () => {
         const email = await seed('acme-siblings');
-        await service.requestPasswordReset(email);
+        await requestReset(email);
         const first = sentToken('reset', email);
-        await service.requestPasswordReset(email);
+        await requestReset(email);
         const second = sentToken('reset', email);
         expect(first).not.toBe(second);
         expect(state.resets).toHaveLength(2);
@@ -561,7 +642,7 @@ describe('OnboardingService', () => {
         adminEmail: 'x@acme.edu',
         password: 'original-password',
       });
-      await service.requestPasswordReset('x@acme.edu');
+      await requestReset('x@acme.edu');
       // Force-expire the token in place.
       state.resets[0].expiresAt = new Date(Date.now() - 1_000);
       const email = state.emailLogs.find((e) => e.kind === 'PASSWORD_RESET')!;
@@ -573,9 +654,63 @@ describe('OnboardingService', () => {
     });
 
     it('silently accepts requests for unknown emails (no enumeration)', async () => {
-      const result = await service.requestPasswordReset('nobody@nowhere.com');
+      const result = await requestReset('nobody@nowhere.com');
       expect(result.ok).toBe(true);
       expect(state.resets).toHaveLength(0);
+    });
+
+    // 2026-12-25 — an account must not be told apart by how long the answer takes, or by what a
+    // failing mail provider or database does to it.
+    describe('one answer, at one moment, whatever the address is', () => {
+      const ADDRESSES = ['known@acme-same.edu', 'sso@acme-same.edu', 'waiting@acme-same.edu', 'nobody@acme-same.edu'];
+      const soon = <T,>(p: Promise<T>) => Promise.race([p, new Promise((r) => setTimeout(r, 500, 'still waiting'))]);
+
+      beforeEach(async () => {
+        await service.signup({ districtName: 'Acme', slug: 'acme-same', adminEmail: ADDRESSES[0], password: 'original-password-1' });
+        const { tenantId, passwordHash } = state.users[0];
+        state.users.push({ id: 'u-sso', tenantId, email: ADDRESSES[1], passwordHash: SSO_PROVISIONED_NO_PASSWORD_HASH, role: 'CONTRIBUTOR', status: 'ACTIVE' });
+        state.users.push({ id: 'u-waiting', tenantId, email: ADDRESSES[2], passwordHash, role: 'CONTRIBUTOR', status: 'INVITED' });
+      });
+
+      it('nothing an account adds has begun when the answer is given', async () => {
+        const log = jest.spyOn((service as any).logger, 'warn');
+        const send = jest.spyOn(emailService, 'sendPasswordReset');
+        const answers = [];
+        for (const address of ADDRESSES) {
+          answers.push(await service.requestPasswordReset(address));
+          expect({ address, links: state.resets.length, mails: send.mock.calls.length, lines: log.mock.calls.length })
+            .toEqual({ address, links: 0, mails: 0, lines: 0 });
+          await new Promise((done) => setImmediate(done)); // now it does
+          state.resets.length = 0;
+          send.mockClear();
+          log.mockClear();
+        }
+        for (const a of answers) expect(a).toEqual(answers[0]);
+      });
+
+      it('a mail provider that never answers keeps nobody waiting', async () => {
+        jest.spyOn(emailService, 'sendPasswordReset').mockReturnValue(new Promise(() => undefined));
+        for (const address of ADDRESSES) {
+          expect(await soon(service.requestPasswordReset(address))).toEqual({ ok: true, emailConfigured: expect.any(Boolean) });
+        }
+      });
+
+      it('a link that cannot be stored changes nothing in the answer, and is on the log without the address', async () => {
+        const warn = jest.spyOn((service as any).logger, 'warn');
+        const create = jest.spyOn((prisma as any).client.passwordResetToken, 'create').mockRejectedValue(new Error('no connection'));
+        const answers = [];
+        for (const address of ADDRESSES) answers.push(await requestReset(address));
+        for (const a of answers) expect(a).toEqual(answers[0]);
+        expect(create).toHaveBeenCalledTimes(2); // the account with a password and the one that waits
+        const lines = warn.mock.calls.map((c) => String(c[0]));
+        expect(lines.filter((l) => l.includes('no connection'))).toHaveLength(2);
+        for (const address of ADDRESSES) expect(lines.join('\n')).not.toContain(address);
+      });
+
+      it('a database that cannot be read is told to everybody alike', async () => {
+        jest.spyOn((prisma as any).client.user, 'findUnique').mockRejectedValue(new Error('database down'));
+        for (const address of ADDRESSES) await expect(service.requestPasswordReset(address)).rejects.toThrow('database down');
+      });
     });
 
     it('ttl is one hour', () => {
@@ -764,7 +899,7 @@ describe('OnboardingService', () => {
 
       jest.spyOn(emailService, 'sendPasswordReset').mockRejectedValueOnce(new Error('Resend 500'));
 
-      const result = await service.requestPasswordReset('reset-me@acme.edu');
+      const result = await requestReset('reset-me@acme.edu');
       expect(result).toEqual({ ok: true, emailConfigured: expect.any(Boolean) });
       // The token row is still durable even though the send failed.
       expect(state.resets).toHaveLength(1);
@@ -797,7 +932,7 @@ describe('OnboardingService', () => {
       });
       const sendSpy = jest.spyOn(emailService, 'sendPasswordReset');
 
-      const result = await service.requestPasswordReset('roster@acme-clever.edu');
+      const result = await requestReset('roster@acme-clever.edu');
 
       // Same shape as every other branch — no enumeration signal.
       expect(result).toEqual({ ok: true, emailConfigured: expect.any(Boolean) });
@@ -822,7 +957,7 @@ describe('OnboardingService', () => {
       });
       const sendSpy = jest.spyOn(emailService, 'sendPasswordReset');
 
-      const result = await service.requestPasswordReset('idp@acme-oidc.edu');
+      const result = await requestReset('idp@acme-oidc.edu');
 
       expect(result).toEqual({ ok: true, emailConfigured: expect.any(Boolean) });
       expect(state.resets).toHaveLength(0);
@@ -863,7 +998,7 @@ describe('OnboardingService', () => {
         adminEmail: 'normal@acme-normal.edu',
         password: 'original-password-1',
       });
-      const result = await service.requestPasswordReset('normal@acme-normal.edu');
+      const result = await requestReset('normal@acme-normal.edu');
       expect(result).toEqual({ ok: true, emailConfigured: expect.any(Boolean) });
       expect(state.resets).toHaveLength(1);
     });
@@ -1184,6 +1319,171 @@ describe('OnboardingService', () => {
     });
   });
 
+  // 2026-12-25 — lapsed-invitation.ts. An address is unique across the platform
+  // and an invitation makes the person's row at once, so an invitation nobody
+  // ever used must not hold the address for good.
+  describe('an address held by an invitation that ran out in another organisation', () => {
+    const EMAIL = 'pat@people.test';
+    const inUse = 'A user with that email already exists.';
+
+    /** `first` invited Pat eight days ago and nobody used it; `second` now wants Pat too. */
+    async function lapsed(role = 'SCHOOL_ADMIN') {
+      const first = await service.signup({ districtName: 'First', slug: 'first-org', adminEmail: 'admin@first.test', password: 'admin-password-123' });
+      const second = await service.signup({ districtName: 'Second', slug: 'second-org', adminEmail: 'admin@second.test', password: 'admin-password-123' });
+      state.tenants.forEach((t) => { t.mfaEnforced = false; });
+      await service.createInvite({ inviterId: first.user.id, tenantId: first.user.tenantId, email: EMAIL, role, firstName: 'Pat' });
+      const old = state.users.find((u) => u.email === EMAIL)!;
+      const eightDays = 8 * 24 * 60 * 60 * 1000;
+      const invite = state.invites[0];
+      invite.expiresAt = new Date(invite.expiresAt.getTime() - eightDays);
+      state.emailLogs.forEach((e) => { e.createdAt = new Date(e.createdAt.getTime() - eightDays); });
+      return { first, second, old, invite, oldToken: sentToken('invite', EMAIL) };
+    }
+    const inviteBy = (admin: any, over: Row = {}) =>
+      service.createInvite({ inviterId: admin.user.id, tenantId: admin.user.tenantId, email: EMAIL, role: 'CONTRIBUTOR', ...over });
+    const addBy = (admin: any) =>
+      service.createUserDirect({ inviterId: admin.user.id, tenantId: admin.user.tenantId, email: EMAIL, role: 'CONTRIBUTOR', password: 'a-temporary-password-1' });
+    /** Everything an answer of "in use" must leave exactly as it was. */
+    const snapshot = () => JSON.stringify([state.users, state.invites, state.auditLogs]);
+
+    it('the new organisation invites Pat: a new account of its own, and the old one is retired where it was', async () => {
+      const { first, second, old } = await lapsed();
+      await expect(inviteBy(second)).resolves.toMatchObject({ email: EMAIL, role: 'CONTRIBUTOR' });
+
+      const pat = state.users.find((u) => u.email === EMAIL)!;
+      expect(pat.id).not.toBe(old.id);
+      expect(pat).toMatchObject({ tenantId: second.user.tenantId, role: 'CONTRIBUTOR', status: 'INVITED', firstName: null });
+      expect(old).toMatchObject({ tenantId: first.user.tenantId, email: `deleted+${old.id}@deleted.local`, status: 'INVITED' });
+      expect(old.deletedAt).toBeInstanceOf(Date);
+    });
+
+    it('the old link stays dead, and the new one signs Pat in to the new organisation with the new role', async () => {
+      const { second, invite, oldToken } = await lapsed();
+      await inviteBy(second);
+      await expect(service.acceptInvite({ token: oldToken, password: 'a-long-enough-password-1' })).rejects.toThrow('This invitation has expired.');
+      // Even a link whose date is still good does not reach a retired account.
+      invite.expiresAt = new Date(Date.now() + 60_000);
+      await expect(service.acceptInvite({ token: oldToken, password: 'a-long-enough-password-1' })).rejects.toThrow('This invitation is no longer valid.');
+
+      const session: any = await service.acceptInvite({ token: sentToken('invite', EMAIL), password: 'a-long-enough-password-1' });
+      expect(session.user).toMatchObject({ email: EMAIL, tenantId: second.user.tenantId, role: 'CONTRIBUTOR' });
+    });
+
+    it('an account that is retired while its link is being used stays retired', async () => {
+      const { second, old, invite, oldToken } = await lapsed();
+      const auth = (service as any).authService as AuthService;
+      const hash = auth.hashPassword.bind(auth);
+      invite.expiresAt = new Date(Date.now() + 60_000);
+      // Between the look at the invitation and the write: it runs out, and the address is given away.
+      jest.spyOn(auth, 'hashPassword').mockImplementationOnce(async (password) => {
+        invite.expiresAt = new Date(Date.now() - 1);
+        await inviteBy(second);
+        return hash(password);
+      });
+      await expect(service.acceptInvite({ token: oldToken, password: 'a-long-enough-password-1' })).rejects.toThrow('This invitation is no longer valid.');
+      expect(old).toMatchObject({ status: 'INVITED', email: `deleted+${old.id}@deleted.local` });
+      expect(invite.acceptedAt).toBeNull();
+      expect(state.auditLogs.some((a) => a.action === 'INVITE_ACCEPTED')).toBe(false);
+    });
+
+    it('both organisations have it on record, and neither record names the other', async () => {
+      const { first, second, old } = await lapsed();
+      const before = state.auditLogs.length;
+      await inviteBy(second);
+      const rows = state.auditLogs.slice(before).map((a) => ({ ...a, details: JSON.parse(a.details) }));
+      expect(rows).toHaveLength(2);
+      expect(rows.find((r) => r.tenantId === first.user.tenantId)).toMatchObject({
+        action: 'USER_DELETED', targetId: old.id, userId: null,
+        details: { email: EMAIL, role: 'SCHOOL_ADMIN', reason: 'invitation_expired' },
+      });
+      expect(rows.find((r) => r.tenantId === second.user.tenantId)).toMatchObject({
+        action: 'USER_INVITED', userId: second.user.id, details: { email: EMAIL, role: 'CONTRIBUTOR', replacedExpiredInvitation: true },
+      });
+      const [theirs, ours] = [first, second].map((o) => JSON.stringify(rows.find((r) => r.tenantId === o.user.tenantId)));
+      for (const mine of [second.user.tenantId, second.user.id]) expect(theirs).not.toContain(`"${mine}"`);
+      for (const other of [first.user.tenantId, first.user.id, old.id]) expect(ours).not.toContain(`"${other}"`);
+    });
+
+    it('adding Pat with a temporary password works the same way', async () => {
+      const { second, old } = await lapsed();
+      await expect(addBy(second)).resolves.toMatchObject({ email: EMAIL, status: 'ACTIVE' });
+      expect(old.deletedAt).toBeInstanceOf(Date);
+      expect(state.users.find((u) => u.email === EMAIL)).toMatchObject({ tenantId: second.user.tenantId, mustSetupCredentials: true });
+    });
+
+    it('the first organisation is then told the address is in use, and gets it back once that invitation has run out', async () => {
+      const { first, second } = await lapsed();
+      await inviteBy(second);
+      await expect(inviteBy(first)).rejects.toThrow(inUse);
+      state.invites.at(-1)!.expiresAt = new Date(Date.now() - 1);
+      await expect(inviteBy(first)).resolves.toMatchObject({ email: EMAIL });
+      expect(state.users.find((u) => u.email === EMAIL)!.tenantId).toBe(first.user.tenantId);
+    });
+
+    describe('still in use, whoever asks and however', () => {
+      const cases: Array<[string, (c: Awaited<ReturnType<typeof lapsed>>) => void]> = [
+        ['the invitation has not run out', ({ invite }) => { invite.expiresAt = new Date(Date.now() + 60_000); }],
+        ['Pat accepted it and has an account', ({ old, invite }) => { old.status = 'ACTIVE'; invite.acceptedAt = new Date(); }],
+        ['Pat accepted it and was then switched off', ({ old, invite }) => { old.status = 'DISABLED'; invite.acceptedAt = new Date(); }],
+        ['an invitation is recorded as accepted although the account still waits', ({ invite }) => { invite.acceptedAt = new Date(); }],
+        ['the account waits for something other than an invitation', () => { state.invites.length = 0; }],
+        ['it is the first owner of a customer VenueOS is setting up', ({ old }) => { old.mustSetupCredentials = true; }],
+        ['the organisation that invited Pat has proven the email domain', ({ first }) => {
+          state.ssoConfigs.push({ tenantId: first.user.tenantId, allowedEmailDomain: 'People.test', domainVerifiedAt: new Date() });
+        }],
+        ['a third organisation has proven the email domain', () => {
+          state.ssoConfigs.push({ tenantId: 'a-third-organisation', allowedEmailDomain: 'people.test', domainVerifiedAt: new Date() });
+        }],
+      ];
+      it.each(cases)('%s', async (_name, arrange) => {
+        const c = await lapsed();
+        arrange(c);
+        const before = snapshot();
+        await expect(inviteBy(c.second)).rejects.toThrow(inUse);
+        await expect(addBy(c.second)).rejects.toThrow(inUse);
+        expect(snapshot()).toBe(before);
+      });
+
+      it('it was another location of the same organisation: its own administrators decide there', async () => {
+        const { first, old } = await lapsed();
+        state.tenants.push({ id: 'north', name: 'North', slug: 'north', parentId: first.user.tenantId, archivedAt: null });
+        old.tenantId = 'north';
+        state.invites[0].tenantId = 'north';
+        const before = snapshot();
+        await expect(inviteBy(first)).rejects.toThrow(inUse);
+        expect(snapshot()).toBe(before);
+      });
+    });
+
+    it.each(['first', 'second'] as const)('both want Pat at the same moment: the one that writes first (the %s) has Pat, the other is told so', async (winner) => {
+      const c = await lapsed();
+      const invite = { first: () => inviteBy(c.first, { role: 'SCHOOL_ADMIN' }), second: () => inviteBy(c.second) };
+      // The other one has passed every check and is about to write when the winner does.
+      let write!: () => void;
+      const winnerIsDone = new Promise<void>((r) => { write = r; });
+      const checksPassed = new Promise<void>((r) => {
+        jest.spyOn((service as any).authService, 'hashPassword').mockImplementationOnce(async () => { r(); await winnerIsDone; return 'a-placeholder'; });
+      });
+      const late = invite[winner === 'first' ? 'second' : 'first']();
+      await checksPassed;
+      await invite[winner]();
+      write();
+      await expect(late).rejects.toThrow(inUse);
+
+      const pat = state.users.filter((u) => u.email === EMAIL);
+      expect(pat).toHaveLength(1);
+      expect(pat[0]).toMatchObject({ tenantId: c[winner].user.tenantId, status: 'INVITED' });
+      expect(pat[0].deletedAt ?? null).toBeNull();
+      await expect(service.acceptInvite({ token: sentToken('invite', EMAIL), password: 'a-long-enough-password-1' })).resolves.toBeTruthy();
+    });
+
+    it('the domain is the new organisation\'s own: it gets its person back', async () => {
+      const { second } = await lapsed();
+      state.ssoConfigs.push({ tenantId: second.user.tenantId, allowedEmailDomain: 'people.test', domainVerifiedAt: new Date() });
+      await expect(inviteBy(second)).resolves.toMatchObject({ email: EMAIL });
+    });
+  });
+
   // Launch QA S1 (2026-10-24): "Set password now" — the admin knows this
   // password, so it is TEMPORARY. The account goes through first-login setup
   // (password only — the email is the person's own) at its first sign-in.
@@ -1262,6 +1562,76 @@ describe('OnboardingService', () => {
       ).rejects.toThrow('A user with that email already exists.');
     });
 
+    // 2026-12-25 — the mail, the accept page and the audit trail all name the
+    // role of the newest invitation; the account must be given that one too.
+    describe('with another role', () => {
+      const again = (admin: any, role: string, names: { firstName?: string; lastName?: string } = {}) =>
+        service.createInvite({ inviterId: admin.user.id, tenantId: admin.user.tenantId, email: 'new.person@corp.test', role, ...names });
+      const person = () => state.users.find((u) => u.email === 'new.person@corp.test')!;
+
+      it.each([
+        ['lowered', 'SCHOOL_ADMIN', 'RESTRICTED_VIEWER'],
+        ['raised', 'CONTRIBUTOR', 'SCHOOL_ADMIN'],
+      ])('%s: the account and the first session have the role of the newest invitation', async (_name, first, second) => {
+        const { admin, tokens } = await adminWithPendingInvite();
+        // This organisation does not require two-step sign-in, so accepting ends in a session.
+        state.tenants[0].mfaEnforced = false;
+        await again(admin, first);
+        expect(person().role).toBe(first);
+        await again(admin, second);
+        expect(person()).toMatchObject({ role: second, status: 'INVITED' });
+        expect((await service.getInvitePreview(tokens().at(-1)!)).role).toBe(second);
+        const session: any = await service.acceptInvite({ token: tokens().at(-1)!, password: 'a-long-enough-password-1' });
+        expect(session.user.role).toBe(second);
+        expect(person()).toMatchObject({ role: second, status: 'ACTIVE' });
+      });
+
+      it('names given with it are kept too, and a name that is left out is not erased', async () => {
+        const { admin } = await adminWithPendingInvite();
+        await again(admin, 'SCHOOL_ADMIN', { firstName: 'Pat', lastName: 'Jones' });
+        await again(admin, 'CONTRIBUTOR', { lastName: 'Smith' });
+        expect(person()).toMatchObject({ role: 'CONTRIBUTOR', firstName: 'Pat', lastName: 'Smith' });
+      });
+
+      it('the audit row says what the role was, only when it changed', async () => {
+        const { admin } = await adminWithPendingInvite();
+        await again(admin, 'CONTRIBUTOR');
+        await again(admin, 'RESTRICTED_VIEWER');
+        const rows = state.auditLogs.filter((a) => a.action === 'USER_INVITED').map((a) => JSON.parse(a.details));
+        expect(rows.map((r) => [r.role, r.fromRole])).toEqual([
+          ['CONTRIBUTOR', undefined], ['CONTRIBUTOR', undefined], ['RESTRICTED_VIEWER', 'CONTRIBUTOR'],
+        ]);
+      });
+
+      it('both ranks are still checked: neither a role nor a person above the caller', async () => {
+        const { admin } = await adminWithPendingInvite();
+        const lead = await service.createUserDirect({
+          inviterId: admin.user.id, tenantId: admin.user.tenantId, email: 'lead@corp.test', role: 'SCHOOL_ADMIN', password: 'lead-password-123',
+        });
+        const byLead = (role: string) =>
+          service.createInvite({ inviterId: lead.id, tenantId: admin.user.tenantId, email: 'new.person@corp.test', role });
+        await expect(byLead('SCHOOL_ADMIN')).rejects.toThrow(/cannot assign role/i);
+        expect(person().role).toBe('CONTRIBUTOR');
+        await again(admin, 'SCHOOL_ADMIN');
+        await expect(byLead('RESTRICTED_VIEWER')).rejects.toThrow(/cannot assign role/i);
+        expect(person().role).toBe('SCHOOL_ADMIN');
+      });
+
+      it('someone who accepts while they are being invited again keeps their account as it is', async () => {
+        const { admin, tokens } = await adminWithPendingInvite();
+        const auth = (service as any).authService as AuthService;
+        const hash = auth.hashPassword.bind(auth);
+        jest.spyOn(auth, 'hashPassword').mockImplementationOnce(async (pw: string) => {
+          await service.acceptInvite({ token: tokens()[0], password: 'a-long-enough-password-1' });
+          return hash(pw);
+        });
+        await expect(again(admin, 'RESTRICTED_VIEWER')).rejects.toThrow('A user with that email already exists.');
+        expect(person()).toMatchObject({ role: 'CONTRIBUTOR', status: 'ACTIVE' });
+        expect(state.auditLogs.filter((a) => a.action === 'USER_INVITED')).toHaveLength(1);
+        expect(tokens()).toHaveLength(1);
+      });
+    });
+
     it("the invitation mail carries the inviter's name when the account has one", async () => {
       const { admin, sendSpy } = await adminWithPendingInvite();
       expect(sendSpy.mock.calls[0][0].inviterName ?? null).toBeNull();
@@ -1330,6 +1700,158 @@ describe('OnboardingService', () => {
       const flags = delivery.mock.calls.map((c) => c[0].refresh);
       expect(flags.filter((f) => f === true)).toHaveLength(PENDING_INVITES_REFRESH_MAX);
       expect(flags.filter((f) => f === false)).toHaveLength(3);
+    });
+
+    // 2026-12-25 — a link (or a temporary password) signs in to every location
+    // the person was given, so for someone with another location it is an
+    // organisation admin's to hand out.
+    describe('a person still waiting who was also given another location', () => {
+      async function waitingWithAnotherLocation() {
+        const { admin, tokens, sendSpy } = await adminWithPendingInvite();
+        // A location admin of the same tenant, and the waiting person's other location.
+        const lead = await service.createUserDirect({
+          inviterId: admin.user.id, tenantId: admin.user.tenantId, email: 'lead@corp.test', role: 'SCHOOL_ADMIN', password: 'lead-password-123',
+        });
+        const person = state.users.find((u) => u.email === 'new.person@corp.test')!;
+        state.grants.push({ userId: person.id, tenantId: 'another-location' });
+        const invite = (inviterId: string) =>
+          service.createInvite({ inviterId, tenantId: admin.user.tenantId, email: 'new.person@corp.test', role: 'CONTRIBUTOR' });
+        return { admin, lead, person, tokens, sendSpy, invite };
+      }
+      const refused = { status: 403, response: { code: 'USER_HAS_OTHER_LOCATIONS' } };
+
+      it('a location admin cannot send it again: no new link, no mail, and the link they have keeps working', async () => {
+        const { lead, tokens, sendSpy, invite } = await waitingWithAnotherLocation();
+        await expect(invite(lead.id)).rejects.toMatchObject(refused);
+        expect(sendSpy).toHaveBeenCalledTimes(1);
+        await expect(service.acceptInvite({ token: tokens()[0], password: 'a-long-enough-password-1' })).resolves.toBeTruthy();
+      });
+
+      it('a location admin cannot set a temporary password for them either', async () => {
+        const { admin, lead, person } = await waitingWithAnotherLocation();
+        const before = { ...person };
+        await expect(service.createUserDirect({
+          inviterId: lead.id, tenantId: admin.user.tenantId, email: 'new.person@corp.test', role: 'CONTRIBUTOR', password: 'a-temporary-password-1',
+        })).rejects.toMatchObject(refused);
+        expect(person).toEqual(before);
+      });
+
+      it('an organisation admin does both', async () => {
+        const { admin, tokens, invite } = await waitingWithAnotherLocation();
+        await expect(invite(admin.user.id)).resolves.toMatchObject({ email: 'new.person@corp.test' });
+        expect(tokens()).toHaveLength(2);
+        await expect(service.createUserDirect({
+          inviterId: admin.user.id, tenantId: admin.user.tenantId, email: 'new.person@corp.test', role: 'CONTRIBUTOR', password: 'a-temporary-password-1',
+        })).resolves.toMatchObject({ status: 'ACTIVE' });
+      });
+
+      it('a location admin still invites, and invites again, everyone whose only location is their own', async () => {
+        const { admin, lead, sendSpy } = await waitingWithAnotherLocation();
+        const mine = (email: string) => service.createInvite({ inviterId: lead.id, tenantId: admin.user.tenantId, email, role: 'CONTRIBUTOR' });
+        await expect(mine('mine@corp.test')).resolves.toMatchObject({ email: 'mine@corp.test' });
+        const person = state.users.find((u) => u.email === 'mine@corp.test')!;
+        state.grants.push({ userId: person.id, tenantId: admin.user.tenantId });
+        await expect(mine('mine@corp.test')).resolves.toMatchObject({ email: 'mine@corp.test' });
+        expect(sendSpy).toHaveBeenCalledTimes(3);
+      });
+    });
+
+    // 2026-12-25 — invite-limits.ts: an invitation is a mail in somebody's inbox.
+    describe('how many may go out', () => {
+      const HOUR = 60 * 60 * 1000;
+      const DAY = 24 * HOUR;
+      /** Move everything that has been sent so far into the past. */
+      const age = (ms: number) =>
+        [...state.emailLogs, ...state.auditLogs].forEach((r) => { r.createdAt = new Date(r.createdAt.getTime() - ms); });
+      const invite = (admin: any, email = 'new.person@corp.test', tenantId = admin.user.tenantId) =>
+        service.createInvite({ inviterId: admin.user.id, tenantId, email, role: 'CONTRIBUTOR' });
+      const addressLimit = { status: 429, response: { code: 'INVITE_ADDRESS_LIMIT' } };
+      const dailyLimit = { status: 429, response: { code: 'INVITE_ORG_DAILY_LIMIT' } };
+
+      it('the first mail and "Send again" twice go out; a fourth in the same hour is refused and the link they have keeps working', async () => {
+        const { admin, tokens, sendSpy } = await adminWithPendingInvite();
+        await expect(invite(admin)).resolves.toBeTruthy();
+        await expect(invite(admin)).resolves.toBeTruthy();
+        const row = { ...state.invites[0] };
+        const audits = state.auditLogs.length;
+
+        await expect(invite(admin)).rejects.toMatchObject(addressLimit);
+
+        expect(sendSpy).toHaveBeenCalledTimes(3);
+        expect(state.invites).toEqual([row]);
+        expect(state.auditLogs).toHaveLength(audits);
+        await expect(service.acceptInvite({ token: tokens()[2], password: 'a-long-enough-password-1' })).resolves.toBeTruthy();
+      });
+
+      it('an hour later it can be sent again', async () => {
+        const { admin } = await adminWithPendingInvite();
+        await invite(admin);
+        await invite(admin);
+        age(HOUR - 60_000);
+        await expect(invite(admin)).rejects.toMatchObject(addressLimit);
+        age(2 * 60_000);
+        await expect(invite(admin)).resolves.toBeTruthy();
+      });
+
+      it('somebody else can be invited meanwhile', async () => {
+        const { admin } = await adminWithPendingInvite();
+        await invite(admin);
+        await invite(admin);
+        await expect(invite(admin)).rejects.toMatchObject(addressLimit);
+        await expect(invite(admin, 'another@corp.test')).resolves.toMatchObject({ email: 'another@corp.test' });
+      });
+
+      it('the limit is the address\'s: removing the person does not start it again', async () => {
+        const { admin } = await adminWithPendingInvite();
+        for (let n = 0; n < 2; n++) {
+          const person = state.users.find((u) => u.email === 'new.person@corp.test')!;
+          Object.assign(person, { deletedAt: new Date(), email: `deleted+${person.id}@deleted.local` });
+          await expect(invite(admin)).resolves.toBeTruthy();
+        }
+        const person = state.users.find((u) => u.email === 'new.person@corp.test')!;
+        Object.assign(person, { deletedAt: new Date(), email: `deleted+${person.id}@deleted.local` });
+        await expect(invite(admin)).rejects.toMatchObject(addressLimit);
+        expect(state.users.some((u) => u.email === 'new.person@corp.test')).toBe(false);
+      });
+
+      it('requests that arrive together are counted one after the other', async () => {
+        const { admin, tokens, sendSpy } = await adminWithPendingInvite();
+        const answers = await Promise.allSettled(Array.from({ length: 8 }, () => invite(admin)));
+        expect(answers.filter((a) => a.status === 'fulfilled')).toHaveLength(2);
+        for (const a of answers) if (a.status === 'rejected') expect(a.reason).toMatchObject(addressLimit);
+        expect(sendSpy).toHaveBeenCalledTimes(3);
+        // The link that works is one that was mailed.
+        expect(tokens().map(hashToken)).toContain(state.invites[0].tokenHash);
+      });
+
+      it('an organisation has a daily limit, all its locations together, and another organisation has its own', async () => {
+        process.env.INVITES_PER_ORG_PER_DAY = '3';
+        try {
+          const { admin } = await adminWithPendingInvite();
+          state.tenants.push({ id: 'north', name: 'North', slug: 'north', parentId: admin.user.tenantId, archivedAt: null, createdAt: new Date() });
+          await invite(admin, 'a@corp.test', 'north');
+          await invite(admin, 'b@corp.test');
+          await expect(invite(admin, 'c@corp.test')).rejects.toMatchObject(dailyLimit);
+          await expect(invite(admin, 'c@corp.test', 'north')).rejects.toMatchObject(dailyLimit);
+          expect(state.users.some((u) => u.email === 'c@corp.test')).toBe(false);
+
+          const other = await service.signup({ districtName: 'Other', slug: 'other-org', adminEmail: 'admin@other.test', password: 'admin-password-123' });
+          await expect(invite(other, 'd@other.test')).resolves.toBeTruthy();
+
+          age(DAY);
+          await expect(invite(admin, 'c@corp.test')).resolves.toBeTruthy();
+        } finally {
+          delete process.env.INVITES_PER_ORG_PER_DAY;
+        }
+      });
+
+      it('a caller who may not invite this person gets the answer they always got', async () => {
+        const { admin } = await adminWithPendingInvite();
+        await invite(admin);
+        await invite(admin);
+        const other = await service.signup({ districtName: 'Other', slug: 'other-org', adminEmail: 'admin@other.test', password: 'admin-password-123' });
+        await expect(invite(other)).rejects.toThrow('A user with that email already exists.');
+      });
     });
 
     it('an expired pending invitation is listed as expired, so it can be sent again', async () => {

@@ -131,12 +131,37 @@ export class NotificationsController {
     if (Object.keys(data).length === 0) {
       throw new HttpException({ code: 'ALERT_EMAILS_INVALID', message: 'Nothing to change' }, HttpStatus.BAD_REQUEST);
     }
-    // ten-ok: the caller's OWN row (id = the authenticated principal), never a client-supplied id
-    const res = await this.prisma.client.user.updateMany({
-      where: { id: String(req.user?.id ?? ''), deletedAt: null },
-      data,
+    const userId = String(req.user?.id ?? '');
+    // The new setting and its audit row land together, or neither does.
+    await this.prisma.client.$transaction(async (tx) => {
+      // ten-ok: the caller's OWN row (id = the authenticated principal), never a client-supplied id
+      const before = await tx.user.findFirst({
+        where: { id: userId, deletedAt: null },
+        select: { tenantId: true, alertEmailsEnabled: true, alertEmailLocale: true },
+      });
+      if (!before) throw new HttpException({ code: 'ALERT_EMAILS_USER_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
+      const switchChanged = data.alertEmailsEnabled !== undefined && data.alertEmailsEnabled !== before.alertEmailsEnabled;
+      const languageChanged = data.alertEmailLocale !== undefined && data.alertEmailLocale !== before.alertEmailLocale;
+      if (switchChanged || languageChanged) {
+        await tx.auditLog.create({
+          data: {
+            // The organisation whose alerts this person is mailed about.
+            tenantId: before.tenantId,
+            userId,
+            action: 'USER_ALERT_EMAILS_CHANGED',
+            targetType: 'User',
+            targetId: userId,
+            details: JSON.stringify({
+              ...(switchChanged ? { enabled: data.alertEmailsEnabled, previousEnabled: before.alertEmailsEnabled } : {}),
+              ...(languageChanged ? { locale: data.alertEmailLocale, previousLocale: before.alertEmailLocale } : {}),
+            }),
+          },
+        });
+      }
+      // ten-ok: the caller's OWN row (id = the authenticated principal), never a client-supplied id
+      const res = await tx.user.updateMany({ where: { id: userId, deletedAt: null }, data });
+      if (res.count !== 1) throw new HttpException({ code: 'ALERT_EMAILS_USER_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
     });
-    if (res.count !== 1) throw new HttpException({ code: 'ALERT_EMAILS_USER_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
     return this.getAlertEmails(req);
   }
 

@@ -6,7 +6,8 @@
  * The customer's control over VenueOS's reach into their organisation:
  * approve / deny a request, give access proactively, end it any time, and
  * see everything that was ever granted. Organisation-scoped: the grant lives
- * on the organisation root, so a location admin sees the same state as HQ.
+ * on the organisation root. A location admin sees that access is open or asked
+ * for; the details and the history are for the organisation's administrators.
  */
 import { useMemo } from 'react';
 import { useTranslations } from 'next-intl';

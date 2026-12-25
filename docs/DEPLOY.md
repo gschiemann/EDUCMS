@@ -26,6 +26,8 @@ Every Railway redeploy must come up without hand-holding. Below is how to verify
 
 **Never do:** weaken the 10-retry restart policy, add DB checks to liveness, or remove the 7s Redis hard-cap in `redis.service.ts`. Those three keep Railway from pod-thrashing.
 
+**Hosting the web app somewhere other than Vercel:** `docs/WEB-CONTAINER.md`.
+
 **Railway config-as-code is DEPRECATED (learned 2026-09-23).** New services cannot use a
 `railway.json`, and existing files stop being read on **2026-12-01** (hard cutoff). The root
 `railway.json` keeps ONLY its `deploy` section for the API; its `build` section was removed because
@@ -217,6 +219,6 @@ Do these in order. The first one is a hard stop.
 3. **Actions minutes.** Measured 2026-11-24 to 2026-12-24: about 84,500 job-minutes, free only because the repository is public (about $500 a month at GitHub's $0.006 per Linux minute, before the smaller private runners slow the heavy jobs). Set the repository variable `CI_LEAN` to `1`: the end-to-end matrix (about 47,000 of those minutes) leaves pull requests and pushes and runs weekly and on demand (`gh workflow run ci.yml`, before every release). About 28,000 to 37,000 minutes a month remain at the same pace of work, CodeQL being off or on. Set an Actions spending limit above that figure, or every job is refused, the nightly database backup included.
 4. **CodeQL and secret scanning** are free on public repositories only; private needs GitHub's paid security products. The gitleaks gate and Security Watch keep running.
 5. **Offline copies** of the Android signing keystore with its passwords and of `BACKUP_ENC_KEY`. GitHub never shows a secret again, and secrets do not follow every kind of transfer.
-6. Flip it, then prove: a pull request reports all nine required checks, Railway and Vercel both deploy the merge, the nightly backup runs, one bench screen sees an update offer.
+6. Flip it, then prove: a pull request reports all nine required checks, Railway and Vercel both deploy the merge, the nightly backup runs, one bench screen sees an update offer, and 15 minutes after the flip `checks.updates` on `/api/v1/health` is still `ok`. `unknown` means the token is missing or wrong (reads without a token work while the repository is public, so step 1 cannot prove it); fixed within two hours of the flip, no screen misses an update.
 
 The guide for moving to another owner is `docs/GITHUB-TRANSFER.md`. Moving to another owner (a transfer) also needs: the Railway and Vercel GitHub apps installed on the new organization and both projects re-linked, and `PLAYER_APK_GITHUB_REPO` set to the new `owner/name` with a token issued there. The public pages, `security.txt` and `SECURITY.md` no longer link into the repository, so nothing public breaks.

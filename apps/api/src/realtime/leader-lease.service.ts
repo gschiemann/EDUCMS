@@ -157,6 +157,9 @@ export const LEASE = {
   // device-log objects past the retention window and old request rows. Leased
   // because it is a DELETE against shared storage and the database.
   SCREEN_DIAGNOSTICS_RETENTION: 'screens:diagnostics-retention',
+  // 2026-12-25 — the owner's update-list alarm (player-ota/update-list-alarm.service.ts).
+  // Leased because it SENDS EMAIL. Only the mail: every replica reads the list for itself.
+  UPDATE_LIST_ALARM: 'player-ota:update-list-alarm',
 } as const;
 
 export type LeaseName = (typeof LEASE)[keyof typeof LEASE];

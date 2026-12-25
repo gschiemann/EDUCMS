@@ -439,7 +439,7 @@ describe('fleetCommand - REPAIR_REQUIRED screens', () => {
 
     const row = out.inboxAll.find((r) => r.kind === 'repair-required');
     expect(row?.screenId).toBe('g43');
-    expect(row?.headline).toContain('Needs re-pairing');
+    expect(row?.headline).toContain('Needs verifying');
   });
 
   it('a PROVEN screen with the same missing proof still files not-painting', () => {

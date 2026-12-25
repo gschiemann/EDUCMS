@@ -100,6 +100,21 @@ export const VIDEO_WARN_SIZE_BYTES = 50 * 1024 * 1024;
  *    returns the original buffer untouched. Worst case == today's behavior.
  *  - Tunable via env without code changes (see the constants below).
  */
+/**
+ * Animated WebP (more than one page) or APNG (an `acTL` chunk ahead of the
+ * image data; libvips reads an APNG as a single still).
+ */
+function isAnimatedImage(buffer: Buffer, pages: number | undefined): boolean {
+  if ((pages ?? 1) > 1) return true;
+  if (buffer.length < 8 || buffer.toString('latin1', 1, 4) !== 'PNG') return false;
+  for (let at = 8; at + 8 <= buffer.length; at += buffer.readUInt32BE(at) + 12) {
+    const type = buffer.toString('latin1', at + 4, at + 8);
+    if (type === 'acTL') return true;
+    if (type === 'IDAT') return false;
+  }
+  return false;
+}
+
 @Injectable()
 export class MediaOptimizationService {
   private readonly logger = new Logger(MediaOptimizationService.name);
@@ -249,6 +264,11 @@ export class MediaOptimizationService {
         (Math.max(origW, origH) > maxDimension ||
           Math.min(origW, origH) > maxShortDimension);
 
+      // Re-encoding keeps one frame only, so an animation is stored as uploaded.
+      if (isAnimatedImage(buffer, meta.pages)) {
+        return { ...passthrough(), originalDimensions, ...source() };
+      }
+
       let pipeline = sharp(buffer, { failOn: 'none' }).rotate();
       if (needsResize) {
         // rotate() bakes EXIF into pixels before resize, so use the resulting
@@ -331,6 +351,8 @@ export class MediaOptimizationService {
       buffer, mimeType, ext, optimized: false, originalBytes: buffer.length, finalBytes: buffer.length,
     });
     if (buffer.length < this.IMAGE_MIN_BYTES) return unchanged();
+    const { pages } = await sharp(buffer, { failOn: 'none' }).metadata();
+    if (isAnimatedImage(buffer, pages)) return unchanged();
 
     const pipeline = sharp(buffer, { failOn: 'none' })
       .rotate() // honor EXIF orientation, then strip metadata

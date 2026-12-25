@@ -235,6 +235,46 @@ Verdict reported to the owner: hold a broad launch of the editor until the six d
 | 2026-12-15 | **Signing in with a passkey still asks for the password.** "I thought we fixed that … if you had a passkey it skipped password and just asked for passkey … we launch tomorrow." Then: "It should be like every other passkey site in the world." Cause: the step after the email showed the passkey only when this browser had kept its own note that it holds a passkey for that address; a passkey made on another device and synced, cleared site storage or another browser meant no note, so the password form. | live — PR #481, merged 2026-12-15 05:20 UTC as 49a05b30e; `/api/v1/health` reports commit 49a05b30, the Vercel production deployment of it is READY, and the live sign-in lookup answers with its `passkey` field (checked by the Lead with an address that has no account). The owner's answer on the autofill and the passkey button (2026-12-15, "what u recommend"): off — sign-in is the email, then the passkey step (or the password where the account has none); in PR on branch `claude/passkey-email-then-passkey`, see the row "Yes on the other 4 items". Owed: a sign-in on a real iPhone or Mac in Safari once that is live (the owner will do it), and a different-vendor review. Before: built, not merged — branch `claude/passkey-step-knows-the-account`, all three parts of the usual passkey sign-in: (1) the email field offers the saved passkey (autofill) and signs in with no password; (2) a "Sign in with a passkey" button on the email step; (3) the email lookup tells the page whether the account has a passkey, and the step after the email is then the passkey, which opens by itself where the browser allows it, with the password one tap away (owner decision: this tells whoever types an address whether that account has a passkey; rate-limited; switch `SIGN_IN_PASSKEY_LOOKUP_DISABLED`); handoff `docs/handoffs/2026-12-15-passkey-step-knows-the-account.md`; needs a hand check on real Safari |
 | 2026-12-15 | "Yes on the other 4 items and what u recommend" — the owner's answers to four questions: (1) ship the fix for a moved text drawn at its first place for a moment each time one of the 28 photo boards loads: yes; (2) the passkey autofill and the "Sign in with a passkey" button: the recommendation, off — sign-in is the email, then the passkey step; (3) grouping that persists, and moving a photo inside its frame: the recommendation, after launch; (4) a sign-in in Safari on a real iPhone or Mac: the owner will do it once (2) is live | (1) next — its own branch, posters and a look on a bench screen (row "A moved text on a photo board is drawn at its original place"); (2) in PR — branch `claude/passkey-email-then-passkey`: one switch (`PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS`) off, the tests of both positions kept; (3) after launch, no work before (rows "Group / ungroup" and "Drag-to-reposition image cropping"); (4) owed by the owner |
 
+## Launch and handover — asked 2026-12-24
+
+| Request | State | Where |
+|---|---|---|
+| Release player 1.1.68 | Done | Released 2026-12-03 |
+| Invoice customers for 12 months, with renewal; no card payments | Done | #510, customer console |
+| No promises on the website | Done | #514; help pages in #518 |
+| Check every earlier request against the product before launch | Done | 466 items read on 2026-12-25; the gaps that matter for launch were built in #514, #515, #518 and the pull requests after them |
+| Prepare the move to ARC, GitHub first | Prepared, nothing moved | `docs/HANDOVER-ONE-PAGE.md`, `docs/GITHUB-TRANSFER.md`, `docs/WEB-CONTAINER.md`, `docs/STORAGE-BACKUP.md` |
+| Get ready to make the repository private | Prepared, not flipped | `docs/DEPLOY.md`, "Before the repository goes private"; needs the owner's go |
+| Administrator sign-ins for the testing team | Waiting for the owner's sign-in | The invitations are sent from People |
+| Alert drill and a second person on call | Set aside by the owner | `docs/handoffs/2026-12-25-launch-gates.md` |
+
+### Found by the 2026-12-25 history check, for after launch
+
+None of these stops a customer from going live. The two alert items are emergency-path changes: they need the owner's go, a different-vendor review and a bench drill.
+
+| Item | Size | Note |
+|---|---|---|
+| Check that an alert video can play on the screens when it is uploaded | medium | Alert item |
+| Keep a district alert and a school alert apart, so neither replaces the other | large | Alert item |
+| Release the 24 approved Guest Essentials templates | medium | Built on `codex/hospitality-guest-essentials`; never opened as a pull request |
+| Two menu boards that stop with a play icon; cause unknown | medium | Needs the screen or its logs |
+| A screen woken by hand goes dark again if it reloads outside its hours | small | |
+| The web player tries its update again when the reload never happens | small | |
+| Notice, reload and report a website slide that draws nothing | large | |
+| Touch poll: one vote per page load, and the count is lost on refresh | medium | |
+| An early ring for web changes, before every screen gets them | large | |
+| Time a restore until the product is serving again | medium | The weekly drill proves the restore itself |
+| Public accessibility page with a contact address | small | Published text: the owner's words |
+| Two-step sign-in confirmed on every vendor account | small | Only the owner can check |
+| Remove a whole customer in one step, with its files | medium | Done by hand today (`docs/spec/DATA_RETENTION.md`) |
+| Clean up screens that registered and were never claimed | small | |
+| Unpairing a double-sided display releases both sides | small | Alert item for the part that picks alert content |
+| A set-up link ends when the person gets a second location | small | Such a link lives at most 7 days |
+| A brand kit's logo and icon are always our own stored copy | small | Today the original address is kept when the copy fails |
+| People limited to some screens no longer see the names of the others | small | |
+| The two actions that can still go ahead when their log entry fails | small | One in tenants, one in assets |
+| Widgets that show sample facts on a real screen when nobody fills them in | medium | Provider Spotlight is done; health care, corporate, hospitality, worship and retail widgets have the same pattern. Changes what screens show: the owner's go |
+
 ## Owed by the owner or a bench screen
 
 - Bench drill for #430 (non-default language + high contrast on, raise a drill, check the first frame and the all-clear).

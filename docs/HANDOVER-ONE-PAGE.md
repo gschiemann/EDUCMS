@@ -10,7 +10,7 @@ safety alert.
 |---|---|---|---|
 | **API** | TypeScript · NestJS 11 · Node 22 · Prisma · Docker image | Railway | A container host |
 | **Renderer** | TypeScript · Node 22 · headless Chromium · Docker image | Railway | A private container |
-| **Web app** | TypeScript · Next.js 16 · React 19 · dashboard + screen page | Vercel | Vercel, or any Node 22 host |
+| **Web app** | TypeScript · Next.js 16 · React 19 · dashboard + screen page | Vercel | Vercel, a container host, or any Node 22 host |
 | **Screen app** | Kotlin · Android · the APK is built by GitHub Actions | On the screens | Nothing — screens follow DNS |
 | **Database** | PostgreSQL 17 · 112 tables · migrations run at API start | Supabase | PostgreSQL 17 or newer |
 | **File storage** | Supabase Storage (open source) · a few GB of media | Supabase | S3 bucket + 2 small containers |
@@ -56,8 +56,8 @@ The uploaded files move in a second, separate step.
 - **Nobody visits a screen.** Screens keep working because the names stay the same and the
   secrets are copied. Rehearsed with a simulated screen: 27 of 27 checks passed.
 - **Not done yet:** no files have been copied (a copy tool exists, not yet run against a real
-  server); the screens need one app update before the files move; the web app has no Docker
-  image; the tool's Windows build has not been run on Windows.
+  server); the screens need one app update before the files move; the web app's Docker image
+  has not served a real screen; the tool's Windows build has not been run on Windows.
 - **GitHub first?** That is fine, and screens do not notice. The steps are in
   `docs/GITHUB-TRANSFER.md`.
 - **Everything else** is in `docs/INFRASTRUCTURE-HANDOVER.md` (also inside the tool:

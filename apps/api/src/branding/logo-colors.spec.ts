@@ -51,6 +51,7 @@ function pixels(
   }
   return out;
 }
+import { expectLinear, repeatTo } from '../../test/linear-time';
 
 describe('isChromatic — black / white / grey are structure, not brand', () => {
   it('accepts real brand colors', () => {
@@ -124,6 +125,30 @@ describe('extractSvgColors — inline / URL vector marks', () => {
     expect(extractSvgColors(null)).toEqual([]);
     expect(extractSvgColors('')).toEqual([]);
     expect(extractSvgColors('not svg at all')).toEqual([]);
+  });
+
+  it('reads a color written over several lines', () => {
+    const svg =
+      '<svg><path fill =\n\t"rgb( 200 ,\n   10, 10 )"/><path style="stroke :\n  #0b6efd"/></svg>';
+    expect(extractSvgColors(svg).map((c) => c.hex).sort()).toEqual([
+      '#0b6efd',
+      '#c80a0a',
+    ]);
+  });
+
+  // The logo comes from a website anyone may name, before any sign-in.
+  it.each([
+    ['fill=   …', (n: number) => `fill=${repeatTo(' ', n)}`],
+    ['fill   …', (n: number) => `fill${repeatTo(' ', n)}`],
+    ['fill= over and over', (n: number) => repeatTo('fill=  \n', n)],
+    ['rgb( that never closes', (n: number) => repeatTo('fill=rgb(', n)],
+    ['hsla( that never closes', (n: number) => repeatTo('stroke:hsla( ', n)],
+    ['one long word', (n: number) => `fill=${repeatTo('a', n)}`],
+  ])('costs in proportion to the size of the logo: %s', async (_shape, make) => {
+    await expectLinear(make, (svg) => {
+      extractSvgColors(svg, Infinity);
+      svgInkLuminance(svg, Infinity);
+    });
   });
 });
 

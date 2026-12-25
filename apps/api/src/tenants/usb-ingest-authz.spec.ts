@@ -15,7 +15,8 @@
  * supplied) — but not the SCREEN-TARGETING one.
  */
 
-import { TenantsController } from './tenants.controller';
+import { ROLES_KEY } from '../auth/roles.decorator';
+import { TenantsController, USB_HISTORY_ROLES } from './tenants.controller';
 
 const VICTIM_SCREEN = 'screen-victim-in-tenant-U';
 
@@ -85,6 +86,43 @@ describe('DT-07 — usb-ingest event must be bound to the caller', () => {
     const { controller } = harness();
     const superAdmin = reqAs({ role: 'SUPER_ADMIN', id: 'u3', tenantId: 'tenant-ANY' });
     await expect(controller.recordUsbIngestEvent(superAdmin as any, BODY as any)).resolves.toEqual({ ok: true });
+  });
+});
+
+/**
+ * 2026-12-25 — the history is written by the screen itself or by the people who
+ * may read it (GET /tenants/me/usb-ingest/events): the three admin roles. The
+ * route carries no @RequireRoles on purpose: a screen has no role, and a role
+ * list would refuse its reports.
+ */
+describe('USB ingest event — a person needs an admin role, a screen does not', () => {
+  it.each(['CONTRIBUTOR', 'RESTRICTED_VIEWER', 'SOMETHING_NEW'])('a %s of the same location is refused, and nothing is written', async (role) => {
+    const { controller, prisma } = harness();
+    const person = reqAs({ role, id: 'u4', tenantId: 'tenant-U' });
+    await expect(controller.recordUsbIngestEvent(person as any, { outcome: 'IMPORTED' } as any)).rejects.toMatchObject({
+      status: 403,
+      response: expect.objectContaining({ code: 'TENANT_USB_INGEST_FORBIDDEN' }),
+    });
+    expect(prisma.client.usbIngestEvent.create).not.toHaveBeenCalled();
+  });
+
+  it.each(['SCHOOL_ADMIN', 'DISTRICT_ADMIN', 'SUPER_ADMIN'])('a %s of the location may add an entry', async (role) => {
+    const { controller, prisma } = harness();
+    await expect(controller.recordUsbIngestEvent(reqAs({ role, id: 'u5', tenantId: 'tenant-U' }) as any, { outcome: 'IMPORTED' } as any)).resolves.toEqual({ ok: true });
+    expect(prisma.client.usbIngestEvent.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('a screen reports for itself with no role at all, and the route asks for none', async () => {
+    const { controller, prisma } = harness();
+    const screen = reqAs({ kind: 'device', sub: VICTIM_SCREEN, tenantId: 'tenant-U' });
+    await expect(controller.recordUsbIngestEvent(screen as any, { outcome: 'IMPORTED' } as any)).resolves.toEqual({ ok: true });
+    expect(prisma.client.usbIngestEvent.create).toHaveBeenCalledTimes(1);
+    expect(Reflect.getMetadata(ROLES_KEY, TenantsController.prototype.recordUsbIngestEvent)).toBeUndefined();
+  });
+
+  it('the people who may add to it are the people who may read it', () => {
+    const readers = Reflect.getMetadata(ROLES_KEY, TenantsController.prototype.listUsbIngestEvents);
+    expect([...readers].sort()).toEqual([...USB_HISTORY_ROLES].sort());
   });
 });
 

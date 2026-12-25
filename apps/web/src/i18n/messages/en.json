@@ -1897,7 +1897,10 @@
         },
         "ssoPillStored": "Stored",
         "rowTwoStepMissingHint": "Two-step sign-in is required for this person and is not set up yet.",
-        "roleRankRefused": "You can only give a role below your own. Choose another role."
+        "roleRankRefused": "You can only give a role below your own. Choose another role.",
+        "hasOtherLocations": "This person also has access to another location. Ask a Super Admin in your organization to do this.",
+        "inviteAddressLimit": "Several invitations went to this address in the last hour. Ask them to use the newest one, or try again in an hour.",
+        "inviteDailyLimit": "Your organization has sent as many invitations as it can in one day. Try again tomorrow, or contact VenueOS support."
       },
       "overview": {
         "readinessTitle": "Configuration readiness",
@@ -2147,7 +2150,8 @@
           "paused": "Paused",
           "partiallyDeployed": "Partially deployed",
           "failed": "Failed on one or more devices",
-          "unknownStale": "Unknown — stale reporting"
+          "unknownStale": "Unknown — stale reporting",
+          "listUnread": "Couldn't check for updates"
         },
         "verified": "Rollout verified on {verified}/{of} screens.",
         "verifiedUnknown": "Can't check the rollout yet — no screen has reported its version recently.",
@@ -2164,6 +2168,14 @@
         "loading": "Loading…",
         "releaseMetadataAbsent": "Only version numbers are shown.",
         "releaseFeedUnavailable": "Couldn't check for the newest version. Screens keep the version they have.",
+        "listUnreadSince": "Checks for the newest version have been failing since {time}.",
+        "listLastKnown": "The last version the server could name was v{version} ({time}).",
+        "listProblem": {
+          "noAccess": "GitHub refused the request or did not find the repository. Check the server's GitHub token.",
+          "rateLimited": "GitHub is limiting how often this server may ask.",
+          "unreachable": "GitHub did not answer, or answered with an error.",
+          "noRelease": "The release list names no Player release with an app file."
+        },
         "turnAutoUpdateOn": "Turn auto-update on",
         "turnAutoUpdateOff": "Turn auto-update off",
         "autoUpdatePerScreenNote": "Each screen can override this in its own settings. “Push update” on a screen works either way.",
@@ -3034,7 +3046,7 @@
       "trustBody": "This screen needs its trust restored.",
       "trustButtonSub": "Needs the restore code shown on the screen.",
       "trustCodeLabel": "Restore code",
-      "trustCodeHelp": "Shown on the screen’s “Re-pair required” notice. Press Show code on screen below (or Back on the screen’s remote), then type it exactly as shown.",
+      "trustCodeHelp": "Shown on the screen’s “Needs verifying” notice. Press Show code on screen below (or Back on the screen’s remote), then type it exactly as shown.",
       "trustRequested": "Requested. The badge clears once the screen checks in, usually within ten minutes.",
       "trustAlready": "This screen is already trusted. The badge clears at its next check-in.",
       "offlineResyncNote": "This screen isn't answering. Check its power and network; it catches up when it reconnects.",
@@ -3264,6 +3276,9 @@
       "checking": "Starting the update…",
       "pending": "Update requested {elapsed} ago — waiting for the screen",
       "sublineUpToDate": "Checked at {time} — nothing newer to install",
+      "couldNotCheck": "Couldn't check for a newer version",
+      "sublineCouldNotCheck": "The screen keeps the version it has. Try again later.",
+      "nothingOffered": "No update offered",
       "sublineRelaunch": "Open the Player once on the screen to finish.",
       "sublineLastHeard": "Last heard from the screen at {time}",
       "sublineWaiting": "This can take up to 30 minutes.",
@@ -3313,7 +3328,7 @@
       "alertShowingOn": "Alert showing on {confirmed} of {total} screens",
       "alertWaitingFor": "Waiting for {count, plural, one {# screen} other {# screens}} to confirm",
       "alertNotConfirmed": "{count, plural, one {# screen didn't confirm — check it} other {# screens didn't confirm — check them}}: {names}",
-      "repairTitle": "Device trust needs repair. Restore trust from this screen's settings.",
+      "repairTitle": "Needs verifying. Verify this screen from its settings.",
       "stalledTitle": "The video stopped moving. The screen is fixing it on its own; if this keeps happening, check the file.",
       "paintingTitleAt": "This screen reported a picture — last check {time}",
       "paintingTitle": "This screen is reporting a picture",
@@ -4846,7 +4861,10 @@
     "templateSlideHelp": "This template shows for its seconds, then the playlist moves on. Edits to the template reach the screens on their next check.",
     "templateSlideTouchHelp": "A touch template: while someone is using it, the playlist waits on this slide, and moves on once nobody has touched it for the template's idle time. On screens kept in sync it never waits, so the screens stay together.",
     "switchOnUncheckedTitle": "Couldn’t start it on {name} yet",
-    "switchOnUncheckedMessage": "We couldn’t check what that screen plays now, so nothing was switched on. Try again in a moment."
+    "switchOnUncheckedMessage": "We couldn’t check what that screen plays now, so nothing was switched on. Try again in a moment.",
+    "startUncheckedTitle": "Couldn’t start “{name}” yet",
+    "startUncheckedMessage": "We couldn’t check what its screens play now, so nothing was switched on. Try again in a moment.",
+    "startOtherStillOnTitle": "It started, but “{other}” couldn’t be switched off on every screen"
   },
   "brandingCard": {
     "loading": "Loading…",
@@ -6490,6 +6508,8 @@
     "fieldsLabel": "Fields",
     "anySubset": "any subset",
     "testPacket": "Test packet:",
+    "showToken": "Show token",
+    "hideToken": "Hide token",
     "tokenExpires": "Token expires {date} — reopen this card any time for a current one.",
     "copied": "Copied setup details",
     "copy": "Copy URL + token",
@@ -7370,7 +7390,9 @@
       "images": "You've used all your AI images this month. Add your own AI key in Settings → Connections → AI to keep going, or contact us for more.",
       "imagesTrial": "You've used all the AI images in your free trial. Add your own AI key in Settings → Connections → AI, or choose VenueOS + AI in Settings → Plan & billing.",
       "boardsTrial": "You've used all the AI board designs in your free trial. Add your own AI key in Settings → Connections → AI, or choose VenueOS + AI in Settings → Plan & billing.",
-      "month": "This month’s included AI is used up. Add your own AI key in Settings → Connections → AI to keep going, or wait for it to reset next month."
+      "month": "This month’s included AI is used up. Add your own AI key in Settings → Connections → AI to keep going, or wait for it to reset next month.",
+      "busy": "Other AI requests are still running for this account, so this one didn’t start. Nothing was used. Try again when one finishes.",
+      "tooFast": "That is more than 10 AI requests in a minute, so this one didn’t start. Nothing was used. Wait a minute, then try again."
     },
     "dialog": {
       "close": "Close"
@@ -8536,6 +8558,8 @@
     "bindFailed": "Uploaded, but it could not be added to this alert. Try again.",
     "badResponse": "The server sent an answer we could not read. Try again.",
     "uploadFailed": "Upload failed ({status}).",
+    "waiting": "Waiting for another upload to finish…",
+    "busy": "Other files are still being saved, so this one was not added. Try again in a minute.",
     "networkError": "No connection. Check the network and try again.",
     "removeTitle": "Remove from {label}?",
     "removeMessage": "Remove “{name}” from {label}? The file stays in your Media Library.",
@@ -9182,6 +9206,12 @@
       "USER_MFA_REQUIRED_CHANGED": "{actor} changed two-step sign-in for {subject}",
       "USER_MFA_RESET": "{actor} reset two-step sign-in for {subject}",
       "USER_EMAIL_CHANGED": "{actor} changed an email address",
+      "USER_NAME_CHANGED": "{actor} changed a profile name",
+      "USER_ALERT_EMAILS_CHANGED": {
+        "on": "{actor} turned on personal alert emails",
+        "off": "{actor} turned off personal alert emails",
+        "changed": "{actor} changed the language of personal alert emails"
+      },
       "MFA_EMAIL_CODE_SUCCESS": {
         "device": "New sign-in: {actor} on {device}",
         "plain": "New sign-in: {actor}"
@@ -9201,6 +9231,7 @@
         "disabled": "{actor} turned off two-step sign-in"
       },
       "TENANT_MFA_POLICY_CHANGED": "{actor} changed the two-step sign-in rule for the team",
+      "AUDIT_LOG_EXPORTED": "{actor} exported the activity log",
       "SUPPORT_ACCESS_INVITED": "{actor} gave VenueOS support access",
       "SUPPORT_ACCESS_REQUESTED": "VenueOS support asked for access",
       "SUPPORT_ACCESS_APPROVED": "{actor} approved VenueOS support access",

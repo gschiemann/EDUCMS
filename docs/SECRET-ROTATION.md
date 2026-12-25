@@ -48,6 +48,18 @@ Where secrets live (never print a value — `gh secret list` prints names only):
    `curl https://<api>/api/v1/health` must report `db: ok`.
 5. Write the rotation down in `docs/research/ops/<date>-rotation.md`: what, why, every consumer touched.
 
+### When a person's sign-in was exposed instead of a key
+
+A password in a document, a chat or a log is replaced the same day; it needs no window.
+
+1. Find every account that used it: the same password may have been handed out more than once.
+2. In **People**, make a **set-up link** for each account and give it to that person. The link works
+   once, lasts seven days and ends the old password the moment it is made. Never send a new password.
+3. If nobody uses the account, switch it off instead of giving it a new password.
+4. Read the account's sign-ins since the exposure in the audit log. A sign-in nobody recognises is an
+   incident (`docs/spec/INCIDENT_RESPONSE.md`).
+5. Removing the text from the file does not remove it from git history. Only step 2 or 3 closes it.
+
 ## Rotating `DEVICE_JWT_SECRET` / `DEVICE_SECRET_KEY` without taking the fleet offline (2026-10-22)
 
 Both device-side secrets support a **rotation window** (`apps/api/src/security/key-ring.ts`): an

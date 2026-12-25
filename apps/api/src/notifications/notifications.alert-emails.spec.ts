@@ -8,18 +8,19 @@ import { OfflineScreenScanner } from './offline-screen-scanner';
 
 function build(user: any) {
   const row = { ...user };
-  const prisma = {
-    client: {
-      user: {
-        findFirst: jest.fn(async ({ where }: any) => (where.id === row.id && !row.deletedAt ? row : null)),
-        updateMany: jest.fn(async ({ where, data }: any) => {
-          if (where.id !== row.id || row.deletedAt) return { count: 0 };
-          Object.assign(row, data);
-          return { count: 1 };
-        }),
-      },
+  const client = {
+    user: {
+      findFirst: jest.fn(async ({ where }: any) => (where.id === row.id && !row.deletedAt ? row : null)),
+      updateMany: jest.fn(async ({ where, data }: any) => {
+        if (where.id !== row.id || row.deletedAt) return { count: 0 };
+        Object.assign(row, data);
+        return { count: 1 };
+      }),
     },
+    auditLog: { create: jest.fn(async () => ({})) },
+    $transaction: async (work: (tx: any) => Promise<unknown>): Promise<unknown> => work(client),
   };
+  const prisma = { client };
   const ctrl = new NotificationsController({} as any, prisma as any);
   const req = { user: { id: row.id, tenantId: 't1', role: row.role } };
   return { ctrl, req, row, prisma };
