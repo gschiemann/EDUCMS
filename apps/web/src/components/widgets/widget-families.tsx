@@ -339,6 +339,7 @@ export const FitnessTrainingVideoWidget = lazyWidget<ThemeWidgetProps>(loadFitne
 // for providers that need auth).
 const loadStreamingWidget = () => import('./StreamingWidget');
 export const StreamingWidget = lazyWidget<ThemeWidgetProps>(loadStreamingWidget, 'StreamingWidget');
+export const StreamNotice = lazyWidget<{ icon: 'lock'; title: string; hint: string }>(loadStreamingWidget, 'StreamNotice');
 
 // 2026-05-25 monetize-audit — drop-in widget for the "house-only"
 // ad network. Operator-uploaded creatives rotate with sponsor

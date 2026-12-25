@@ -249,6 +249,7 @@ function playerCspReportOnly(): string {
  * page load and drown the `connect-src` signal it exists to collect.
  */
 function dashboardCspReportOnly(): string {
+  const GOOGLE_SLIDES = 'https://docs.google.com/presentation/';
   const api = apiOriginForCsp();
   const isDev = process.env.NODE_ENV !== 'production';
   const assetCdn = optionalOrigin(process.env.NEXT_PUBLIC_ASSET_CDN);
@@ -264,7 +265,7 @@ function dashboardCspReportOnly(): string {
     'https://*.ingest.us.sentry.io',
     // Weather + location widgets call these directly from the browser. The
     // Google Geocoding key never reaches the client (server-side proxy at
-    // `GET /api/v1/geocode`), so no Google host belongs here.
+    // `GET /api/v1/geocode`), so no Google host belongs here but the one below.
     'https://api.open-meteo.com',
     'https://geocoding-api.open-meteo.com',
     'https://api.zippopotam.us',
@@ -273,6 +274,9 @@ function dashboardCspReportOnly(): string {
     // in parallel and merges.
     'https://photon.komoot.io',
     'https://nominatim.openstreetmap.org',
+    // A Google Slides preview asks whether this browser reaches the deck
+    // (`src/lib/slides-deck.ts`), and frames it (`frame` below).
+    GOOGLE_SLIDES,
     ...assetCdn,
     ...growthbook,
   ].join(' ');
@@ -294,6 +298,7 @@ function dashboardCspReportOnly(): string {
     'https://twitch.tv',
     'https://kick.com',
     'https://*.kick.com',
+    GOOGLE_SLIDES,
     // PDF + text/html asset previews are framed at the asset's own host.
     'https://*.supabase.co',
     ...assetCdn,
