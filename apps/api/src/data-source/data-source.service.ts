@@ -40,6 +40,8 @@ export interface CustomDataResult {
 const MAX_ROWS = 500;
 const MAX_COLS = 40;
 const MAX_CELL_LEN = 2000;
+/** More columns than a spreadsheet can have (Google Sheets stops at 18,278). */
+const MAX_HEADER_COLS = 20_000;
 const DEFAULT_MAX_BYTES = 1.5 * 1024 * 1024; // 1.5 MB
 const DEFAULT_TIMEOUT_MS = 8000;
 
@@ -67,13 +69,13 @@ export class DataSourceService {
     const text = res.body.toString('utf8');
 
     let parsed: Array<Record<string, string>>;
+    let totalRows: number;
     if (format === 'csv') {
-      parsed = parseCsv(text);
+      ({ rows: parsed, totalRows } = parseCsv(text));
     } else {
       parsed = parseJson(text);
+      totalRows = parsed.length;
     }
-
-    const totalRows = parsed.length;
 
     // Cap rows, then derive a stable column order (first-seen across the
     // kept rows), then cap columns + cell length. We coerce EVERY value
@@ -191,29 +193,24 @@ function flattenCell(v: unknown): string {
  * doubled-quote escaping (`""` → `"`). Tolerant of both `\r\n` and `\n`.
  *
  * Hand-rolled (no dependency) so we don't add a CSV lib for a single
- * endpoint. Bounded by the byte cap already applied by safeFetch.
+ * endpoint. Bounded by the byte cap already applied by safeFetch. Only the
+ * rows and columns that are kept are built: a sheet of a thousand columns and
+ * a thousand short rows has a million cells and a few kilobytes of text.
  */
-function parseCsv(text: string): Array<Record<string, string>> {
+function parseCsv(text: string): { rows: Array<Record<string, string>>; totalRows: number } {
   const records = tokenizeCsv(text);
-  if (records.length === 0) return [];
-
-  const header = records[0].map((h, i) => {
-    const name = (h ?? '').trim();
-    return name.length > 0 ? name : `col${i + 1}`;
+  // Of two columns with one name, the last is the one a row shows.
+  const columnOf: Record<string, number> = {};
+  records[0]?.slice(0, MAX_HEADER_COLS).forEach((h, i) => {
+    columnOf[h.trim() || `col${i + 1}`] = i;
   });
-
-  const rows: Array<Record<string, string>> = [];
-  for (let r = 1; r < records.length; r++) {
-    const cells = records[r];
-    // Skip fully-empty trailing lines (common when a sheet ends in \n).
-    if (cells.length === 1 && cells[0].trim() === '') continue;
-    const row: Record<string, string> = {};
-    for (let c = 0; c < header.length; c++) {
-      row[header[c]] = cells[c] ?? '';
-    }
-    rows.push(row);
-  }
-  return rows;
+  const columns = Object.entries(columnOf).slice(0, MAX_COLS);
+  // Skip fully-empty trailing lines (common when a sheet ends in \n).
+  const data = records.slice(1).filter((cells) => cells.length > 1 || cells[0].trim() !== '');
+  const rows = data
+    .slice(0, MAX_ROWS)
+    .map((cells) => Object.fromEntries(columns.map(([name, i]) => [name, cells[i] ?? ''])));
+  return { rows, totalRows: data.length };
 }
 
 /** Tokenize CSV text into an array of field-arrays (one per record). */
