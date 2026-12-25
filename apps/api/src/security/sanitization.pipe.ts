@@ -1,14 +1,37 @@
 import { PipeTransform, Injectable, ArgumentMetadata } from '@nestjs/common';
 import sanitizeHtml from 'sanitize-html';
 
+/**
+ * This pipe runs on the event loop for every request, so what it does for one
+ * is bounded. Past either bound a string is kept as plain text (`asPlainText`):
+ * nothing in it can open a tag, and nothing is refused.
+ */
+
+/** Elements open inside one another. The parser's cost per tag grows with it; rich text nests a handful. */
+export const MAX_MARKUP_DEPTH = 200;
+/** Characters of markup sanitized for one value. The largest markup field a route takes is 400,000. */
+export const MAX_MARKUP_CHARS = 512 * 1024;
+/** What starting the sanitizer for one more string costs, counted in characters. */
+const STRING_OVERHEAD = 32;
+
+class TooDeep extends Error {}
+
+/** The same text, with nothing in it that can open a tag. */
+const asPlainText = (value: string): string => value.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+interface Budget {
+  left: number;
+}
+
 @Injectable()
 export class SanitizationPipe implements PipeTransform {
   transform(value: any, metadata: ArgumentMetadata) {
+    const budget: Budget = { left: MAX_MARKUP_CHARS };
     if (typeof value === 'object' && value !== null) {
-      return this.sanitizeObject(value);
+      return this.sanitizeObject(value, budget);
     }
     if (typeof value === 'string') {
-      return this.sanitizeString(value);
+      return this.sanitizeString(value, budget);
     }
     return value;
   }
@@ -47,16 +70,16 @@ export class SanitizationPipe implements PipeTransform {
     );
   }
 
-  private sanitizeObject(obj: any): any {
+  private sanitizeObject(obj: any, budget: Budget): any {
     if (this.isOpaque(obj)) return obj;
     const sanitizedObj = Array.isArray(obj) ? [] : {};
     for (const key in obj) {
       if (Object.prototype.hasOwnProperty.call(obj, key)) {
         const val = obj[key];
         if (typeof val === 'string') {
-          sanitizedObj[key] = this.sanitizeString(val);
+          sanitizedObj[key] = this.sanitizeString(val, budget);
         } else if (typeof val === 'object' && val !== null) {
-          sanitizedObj[key] = this.isOpaque(val) ? val : this.sanitizeObject(val);
+          sanitizedObj[key] = this.isOpaque(val) ? val : this.sanitizeObject(val, budget);
         } else {
           sanitizedObj[key] = val;
         }
@@ -65,7 +88,7 @@ export class SanitizationPipe implements PipeTransform {
     return sanitizedObj;
   }
 
-  private sanitizeString(value: string): string {
+  private sanitizeString(value: string, budget: Budget): string {
     // 2026-07-25 — DO NOT run the HTML sanitizer over plain scalar strings.
     // sanitize-html entity-escapes `&`, so a value that contains no markup at
     // all was still rewritten: `https://x.com/a?b=1&c=2` came back as
@@ -79,13 +102,28 @@ export class SanitizationPipe implements PipeTransform {
     // through the full sanitizer below, unchanged. (Output encoding remains the
     // real XSS defense — React escapes text nodes on render.)
     if (!/[<>]/.test(value)) return value;
-    // Mandates strict HTML sanitization policy per the baseline
-    return sanitizeHtml(value, {
-      allowedTags: sanitizeHtml.defaults.allowedTags.concat([ 'img' ]),
-      allowedAttributes: {
-        ...sanitizeHtml.defaults.allowedAttributes,
-        '*': ['style'] // Adjust based on strict organizational needs
-      },
-    });
+    const cost = value.length + STRING_OVERHEAD;
+    if (cost > budget.left) return asPlainText(value);
+    budget.left -= cost;
+    let depth = 0;
+    try {
+      // Mandates strict HTML sanitization policy per the baseline
+      return sanitizeHtml(value, {
+        allowedTags: sanitizeHtml.defaults.allowedTags.concat([ 'img' ]),
+        allowedAttributes: {
+          ...sanitizeHtml.defaults.allowedAttributes,
+          '*': ['style'] // Adjust based on strict organizational needs
+        },
+        onOpenTag: () => {
+          if (++depth > MAX_MARKUP_DEPTH) throw new TooDeep();
+        },
+        onCloseTag: () => {
+          depth--;
+        },
+      });
+    } catch (e) {
+      if (e instanceof TooDeep) return asPlainText(value);
+      throw e;
+    }
   }
 }
