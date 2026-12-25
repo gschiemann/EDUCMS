@@ -20,7 +20,7 @@ import valueParser from 'postcss-value-parser';
 import { safeFetch, SsrfError } from './safe-fetch';
 import { icoToPng, isIco } from './logo-image';
 import { parseColor, derivePalette, contrastRatio, wcagGrade, relativeLuminance, DerivedPalette, ContrastReport } from './color-utils';
-import { matchGoogleFont, buildGoogleFontsUrl } from './google-fonts';
+import { brandFontsCssUrl, matchGoogleFont } from './google-fonts';
 import {
   scoreLogoCandidate,
   ensureSurvivor,
@@ -1377,12 +1377,7 @@ export class BrandingScraperService {
     confidence.overall = +(confidence.logo * 0.3 + confidence.palette * 0.35 + confidence.fonts * 0.2 + confidence.displayName * 0.15).toFixed(2);
 
     // 10. Google Fonts URL for the matched pair.
-    const fontsCssUrl = (heading?.googleFont || body?.googleFont)
-      ? buildGoogleFontsUrl([
-          ...(heading?.googleFont ? [{ name: heading.googleFont, weights: [400, 600, 700] }] : []),
-          ...(body?.googleFont && body.googleFont !== heading?.googleFont ? [{ name: body.googleFont, weights: [400, 500, 600] }] : []),
-        ])
-      : null;
+    const fontsCssUrl = brandFontsCssUrl(heading?.googleFont, body?.googleFont);
 
     // 11. WCAG enforcement — derivePalette() already nudged the
     // primary/accent toward legibility. Surface a warning ONLY for

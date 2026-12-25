@@ -2,6 +2,7 @@
  * Error text returned to callers carries no internal detail:
  *   - integration discovery and stream-URL validation return an SsrfError's
  *     uniform `publicMessage`, never its `message` (which names the address);
+ *   - the pasted-logo route answers its own sentences or that same public text;
  *   - the web proxy answers a fixed message for an upstream connection error;
  *   - /health/storage answers a status string only.
  */
@@ -10,8 +11,12 @@ jest.mock('../branding/safe-fetch', () => {
   return { ...actual, safeFetch: jest.fn(), validatePublicUrl: jest.fn(actual.validatePublicUrl) };
 });
 
+// The branding controller pulls in the SVG sanitiser, whose ESM-only dependency jest cannot parse.
+jest.mock('isomorphic-dompurify', () => ({ __esModule: true, default: { sanitize: (raw: string) => String(raw) } }));
+
 import { HttpException } from '@nestjs/common';
-import { safeFetch, validatePublicUrl, SsrfError } from '../branding/safe-fetch';
+import { FetchTooLargeError, safeFetch, validatePublicUrl, SsrfError } from '../branding/safe-fetch';
+import { BrandingController } from '../branding/branding.controller';
 import { IntegrationDiscoveryService } from '../integrations/discovery.service';
 import { StreamingService } from '../streaming/streaming.service';
 import { ProxyController } from '../proxy/proxy.controller';
@@ -60,6 +65,57 @@ describe('stream URL validation', () => {
     const out = await svc.validateStreamUrl('https://cdn.example.com/live.m3u8');
     expect(out.reason).not.toContain(INTERNAL);
     expect(out.reason).not.toContain('ECONNREFUSED');
+  });
+});
+
+describe('pasted logo address', () => {
+  const HOST = 'intranet.example';
+  const uploadLogo = jest.fn();
+
+  /** The text the caller reads when the address they pasted could not be used. */
+  async function refusal(): Promise<string> {
+    const prisma = { client: { tenantBranding: { findUnique: jest.fn(async () => null) } } };
+    const controller = new BrandingController(prisma as any, {} as any, {} as any, { uploadLogo } as any);
+    const err = await controller
+      .manualAdopt({ user: { id: 'u1', tenantId: 't1' } }, { logoUrl: `https://${HOST}/logo.png` })
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(HttpException);
+    expect(err.getStatus()).toBe(400);
+    expect(err.getResponse().code).toBe('BRANDING_LOGO_URL_FETCH_FAILED');
+    return err.getResponse().message;
+  }
+
+  it('a refused host is answered with the public text, without its name or address', async () => {
+    mockedFetch.mockRejectedValueOnce(ssrf());
+    const text = await refusal();
+    expect(text).toBe('Logo URL fetch failed: Upstream host is not permitted');
+    expect(text).not.toContain(INTERNAL);
+    expect(text).not.toContain(HOST);
+  });
+
+  it('a host that does not resolve is answered with the same text', async () => {
+    mockedFetch.mockRejectedValueOnce(ssrf());
+    const refused = await refusal();
+    mockedFetch.mockRejectedValueOnce(new SsrfError(`DNS lookup failed for ${HOST}`));
+    expect(await refusal()).toBe(refused);
+  });
+
+  it('keeps the sentences that help the person who pasted it', async () => {
+    mockedFetch.mockResolvedValueOnce({ status: 404, body: Buffer.from(''), contentType: 'text/html' });
+    expect(await refusal()).toContain('image URL returned HTTP 404');
+    mockedFetch.mockResolvedValueOnce({ status: 200, body: Buffer.from('<html></html>'), contentType: 'text/html' });
+    expect(await refusal()).toContain('did not return an image');
+    mockedFetch.mockRejectedValueOnce(new FetchTooLargeError('Response exceeded 2097152 bytes'));
+    expect(await refusal()).toContain('larger than 2 MB');
+  });
+
+  it('any other failure is one fixed sentence', async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+    mockedFetch.mockResolvedValueOnce({ status: 200, body: png, contentType: 'image/png' });
+    uploadLogo.mockRejectedValueOnce(new Error(`Storage upload failed (500): upstream ${INTERNAL}`));
+    const text = await refusal();
+    expect(text).toBe('Logo URL fetch failed: we could not use that image. Upload the image file instead');
+    expect(text).not.toContain(INTERNAL);
   });
 });
 

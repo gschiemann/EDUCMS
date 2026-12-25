@@ -19,6 +19,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { apiFetch } from '@/lib/api-client';
 import { API_URL } from '@/lib/api-url';
+import { setBrandFontSheets } from '@/lib/brand-fonts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
@@ -626,17 +627,13 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
     }
   }, [applyBrand, applyMode, t]);
 
-  // Load fonts into this page too for the live preview
+  // Load the scanned site's fonts into this page too for the live preview.
+  // They leave with the scan that brought them (lib/brand-fonts).
+  const previewFontsUrl = preview?.fontsCssUrl ?? null;
   useEffect(() => {
-    if (!preview?.fontsCssUrl) return;
-    const id = `wizard-gf-${btoa(preview.fontsCssUrl).slice(0, 16)}`;
-    if (document.getElementById(id)) return;
-    const link = document.createElement('link');
-    link.id = id;
-    link.rel = 'stylesheet';
-    link.href = preview.fontsCssUrl;
-    document.head.appendChild(link);
-  }, [preview?.fontsCssUrl]);
+    setBrandFontSheets('wizard', [previewFontsUrl]);
+  }, [previewFontsUrl]);
+  useEffect(() => () => setBrandFontSheets('wizard', []), []);
 
   const previewBranding = useMemo(() => {
     if (!preview || !derivedPalette) return null;
