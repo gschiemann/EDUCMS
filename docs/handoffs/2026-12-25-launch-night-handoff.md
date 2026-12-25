@@ -13,7 +13,7 @@ For whoever continues: ARC's team, or the next model. The launch gates are in
 | #520 | Account and invitation limits, update check, handover kit |
 | #521 | Brand colors on screens, turns in the video queue, library updates |
 | #523 | An upload address takes one file; an upload whose answer was lost finishes by itself |
-| The release that holds this page | See its pull request |
+| The release that holds this page | Google Slides plays, the approved templates for hotels, offices, gyms and clinics, and the last corrections of the night |
 
 No release of this night changed how an alert is sent, delivered or shown, and none changed the
 database schema.
