@@ -13,7 +13,8 @@ For whoever continues: ARC's team, or the next model. The launch gates are in
 | #520 | Account and invitation limits, update check, handover kit |
 | #521 | Brand colors on screens, turns in the video queue, library updates |
 | #523 | An upload address takes one file; an upload whose answer was lost finishes by itself |
-| The release that holds this page | Google Slides plays, the approved templates for hotels, offices, gyms and clinics, and the last corrections of the night |
+| #524 | Google Slides plays, the approved templates for hotels, offices, gyms and clinics, and the last corrections of the night |
+| #525 | A sign-in code works once, and adding an authenticator app asks for the password |
 
 No release of this night changed how an alert is sent, delivered or shown, and none changed the
 database schema.
@@ -23,13 +24,12 @@ database schema.
 | Pull request | Why it waits |
 |---|---|
 | #522, alert page: finish a sign-in without leaving it | The alert page. Needs a review by a different vendor's model and a drill on one screen; the steps are in its description |
-| The sign-in hardening pull request | It changes how everyone signs in. Its last commit can be left out |
 | #380, #384 | Player changes on the alert path. They need a drill |
 
 ## Owed
 
-- **A review by a different vendor's model** of the releases above. None was available on the
-  machine they were made on; one person's assistant wrote and read them.
+- **A review by a different vendor's model** of the releases above. One vendor's model wrote and read
+  them. The other vendor's tool runs on the owner's own account, so it waits for the owner's word.
 - **A look at a real screen** for the brand colors of #521 and for what the last release adds.
 
 ## After launch
