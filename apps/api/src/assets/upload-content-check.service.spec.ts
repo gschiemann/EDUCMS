@@ -21,6 +21,7 @@ import {
   buildUploadCorpus,
   CorpusServer,
   hasMediaTools,
+  HLS_TYPE,
   makeCorpusDir,
   type UploadCorpus,
 } from './upload-corpus.fixture-spec';
@@ -451,6 +452,7 @@ if (!hasMediaTools) {
       await server.start();
       for (const [name, f] of Object.entries(corpus))
         server.objects.set(`t/${name}${f.ext}`, f.bytes);
+      server.types.set('t/playlist-as-mp4.mp4', HLS_TYPE);
       svc = new UploadContentCheckService({
         publicUrlForPath: (p: string) => server.publicUrlForPath(p),
         readObjectRange: async (p: string, s: number, e: number) =>
@@ -536,6 +538,9 @@ if (!hasMediaTools) {
       ['trunc50-moov-last', 'ASSET_VIDEO_UNPLAYABLE', 'not-video'],
       ['sound-only-as-mp4', 'ASSET_VIDEO_NO_PICTURE', 'no-picture'],
       ['jpeg-as-mp4', 'ASSET_VIDEO_IS_PICTURE', 'still-image'],
+      ['script-as-mp4', 'ASSET_VIDEO_UNPLAYABLE', 'not-video'],
+      ['playlist-as-mp4', 'ASSET_VIDEO_UNPLAYABLE', 'not-video'],
+      ['script-as-m4a', 'ASSET_AUDIO_UNPLAYABLE', 'not-audio'],
       ['mp4-as-png', 'ASSET_IMAGE_UNREADABLE', 'not-image'],
       ['text-as-jpg', 'ASSET_IMAGE_UNREADABLE', 'not-image'],
       ['html-as-jpg', 'ASSET_IMAGE_UNREADABLE', 'not-image'],
@@ -553,6 +558,16 @@ if (!hasMediaTools) {
       // Bounded: the whole check is well inside its budget on a tiny file.
       expect(v.ms).toBeLessThan(12_000);
     });
+
+    it.each(['script-as-mp4', 'playlist-as-mp4', 'script-as-m4a'])(
+      'reads %s itself and never asks for the file it names (media-input.ts)',
+      async (name) => {
+        const own = `t/${name}${corpus[name].ext}`;
+        server.requested.length = 0;
+        await check(name);
+        expect([...new Set(server.requested)]).toEqual([own]);
+      },
+    );
 
     describe('the check could not run → ACCEPTED, never refused', () => {
       it.each([

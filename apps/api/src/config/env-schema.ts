@@ -824,7 +824,7 @@ export const ENV_VARS: readonly EnvVarSpec[] = [
     note: 'A failed probe is stamped and retried once per probe version, never hourly. Off under NODE_ENV=test.' },
   { name: 'VIDEO_TRANSCODE_DISABLED', type: 'boolean', default: false, accepts: '1 | true | on | yes', failureDirection: 'closed', killSwitch: true,
     purpose: 'Stops enqueueing AND claiming signage transcode jobs (conversion of incompatible video and screen-sized copies).',
-    note: 'Subtractive only: originals are kept as they are.' },
+    note: 'Subtractive only: originals are kept as they are. A video already waiting for its conversion is given up after 24 hours, and the library says so.' },
 
   // ─── Sports, proof-of-play and analytics ───────────────────────────────────────────────────
   { name: 'CLOCK_ADVANCE_DISABLED', type: 'boolean', default: false, accepts: '1', failureDirection: 'open', killSwitch: true,
