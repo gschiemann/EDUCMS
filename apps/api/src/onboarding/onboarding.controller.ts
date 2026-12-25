@@ -22,7 +22,7 @@ export class OnboardingController {
   constructor(private readonly onboarding: OnboardingService) {}
 
   // --- District signup --------------------------------------------------
-  // SIGNUP_DISABLED=1 closes this route at the API (403 SIGNUP_DISABLED), whatever the web page
+  // Closed (403 SIGNUP_DISABLED) unless this deploy sets SIGNUP_OPEN=1, whatever the web page
   // shows — see signup-switch.ts. It is the only self-serve route that creates an organisation.
   @Post('signup')
   @UseGuards(SignupOpenGuard)

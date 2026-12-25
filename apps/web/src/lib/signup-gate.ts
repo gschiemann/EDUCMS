@@ -8,7 +8,8 @@
  * TO TURN SIGN-UP BACK ON: set `NEXT_PUBLIC_SIGNUP_OPEN=1` on the Vercel web
  * project and redeploy (it is baked in at build time, like NEXT_PUBLIC_API_URL).
  * Every link and the form come back exactly as they were. Any other value,
- * or unset, keeps sign-up closed.
+ * or unset, keeps sign-up closed. The API has its own switch and is closed by
+ * default too: set `SIGNUP_OPEN=1` there as well, or it refuses the form.
  */
 import { LEGAL_CONTACTS } from './legal-entity';
 

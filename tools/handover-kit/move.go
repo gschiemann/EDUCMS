@@ -185,7 +185,8 @@ func runMoveRehearsal(rep *Report, opt rehearseOptions) {
 	}
 	urlA := "postgresql://postgres:" + pwA + "@" + pgA + ":5432/venueos"
 	fmt.Println("  starting the stand-in for today's platform (the API builds its database) ...")
-	took, err := r.startAPI(apiA, opt.Port, apiEnv(urlA+"?connection_limit=10&pool_timeout=20", rdA, "https://old.rehearsal.venueos.invalid", nil))
+	// Sign-up is closed unless an API opens it; the rehearsal makes its administrator that way.
+	took, err := r.startAPI(apiA, opt.Port, apiEnv(urlA+"?connection_limit=10&pool_timeout=20", rdA, "https://old.rehearsal.venueos.invalid", map[string]string{"SIGNUP_OPEN": "1"}))
 	if err != nil {
 		rep.fail("mv.old", "Today's platform, in miniature", err.Error(), "")
 		return

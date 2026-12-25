@@ -242,6 +242,11 @@ describe('OnboardingService', () => {
   let redisMock: { markUserTokensInvalid: jest.Mock; publisher: LimiterRedis };
   let starterBoardMock: jest.Mock;
 
+  // Most tests here get their organisation from `signup`, which is closed unless a deploy opens it
+  // (signup-switch.ts).
+  beforeAll(() => { process.env.SIGNUP_OPEN = '1'; });
+  afterAll(() => { delete process.env.SIGNUP_OPEN; });
+
   beforeEach(async () => {
     const mem = createInMemoryPrisma();
     state = mem.state;

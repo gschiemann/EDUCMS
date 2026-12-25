@@ -88,7 +88,7 @@ const legalLink = (href: string) => function LegalLink(chunks: ReactNode) {
  * brings it back — see `lib/signup-gate.ts`.
  */
 export default function SignupPage() {
-  // The API has its own switch (`SIGNUP_DISABLED`). When it refuses a submission with that code,
+  // The API has its own switch (`SIGNUP_OPEN`). When it refuses a submission because it is closed,
   // this page shows the same closed panel rather than an error under a form that cannot succeed.
   const [closedByServer, setClosedByServer] = useState(false);
   return SIGNUP_OPEN && !closedByServer ? <SignupForm onClosed={() => setClosedByServer(true)} /> : <SignupClosed />;
