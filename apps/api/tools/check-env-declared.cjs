@@ -22,8 +22,10 @@
  *       a kill switch with no decided failure direction, a default of the wrong type, ...).
  *   WARNS (never fails) when an entry is read by nothing, or a registry row matches no site.
  *
- * Scope: non-spec source under apps/api/src. Spec files SET variables to exercise code; they are
- * not readers.
+ * Scope: non-spec source under apps/api/src, apps/web/src (plus next.config.ts and the Sentry
+ * server configs) and apps/renderer/src, and the shell variables scripts/railway-start.sh reads.
+ * Spec files SET variables to exercise code; they are not readers. (Until 2026-12-24 only
+ * apps/api/src was read, so the web app's and the start script's settings went undeclared.)
  *
  * HOW THIS GATE IS WIRED. `node scripts/venueos.cjs gates|verify` does not keep a list: it
  * DERIVES the gates from `node <path>/check-*.cjs` lines in .github/workflows/*.yml. So this
@@ -38,7 +40,7 @@
  */
 'use strict';
 
-const { scanEnvReads, loadEnvSchema, compareToSchema } = require('./env-scan.cjs');
+const { scanAllEnvReads, loadEnvSchema, compareToSchema } = require('./env-scan.cjs');
 
 const inActions = !!process.env.GITHUB_ACTIONS;
 
@@ -57,7 +59,7 @@ function main() {
   let scan;
   try {
     schema = loadEnvSchema();
-    scan = scanEnvReads();
+    scan = scanAllEnvReads();
   } catch (e) {
     console.error(`::error::check-env-declared could not run: ${e && e.message ? e.message : e}`);
     return 2;

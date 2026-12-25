@@ -149,7 +149,9 @@ function purposeCell(v) {
   const tags = [];
   if (v.retired) tags.push('RETIRED');
   if (v.origin === 'platform') tags.push('platform-provided');
-  if (v.origin === 'internal') tags.push('set by the API');
+  if (v.origin === 'internal') tags.push(v.service === 'web' ? 'set by the web build' : 'set by the API');
+  if (v.service === 'web') tags.push('web app');
+  if (v.service === 'renderer') tags.push('renderer');
   const head = tags.length ? '[' + tags.join(', ') + '] ' : '';
   return cell(head + v.purpose + (v.note ? ' ' + v.note : ''));
 }
@@ -238,7 +240,7 @@ function renderEnvExampleRegion(vars, present, groups) {
   const todo = envExampleCandidates(vars, present);
   const lines = [
     '# >>> BEGIN GENERATED - ' + SELF_REL + ' (source: ' + SCHEMA_REL + ')',
-    '# Every operator-settable variable the API reads that is not named above, with the value its reader',
+    '# Every operator-settable variable the API, web app and renderer read that is not named above, with the value its reader',
     '# falls back to. ALL ROWS ARE COMMENTED OUT: copying this file changes nothing. Uncomment to set.',
     '# Left out on purpose: variables the platform provides (PATH, PORT, RAILWAY_*) and retired ones.',
     '# Do not edit between the markers: the next run replaces the block. Regenerate with',

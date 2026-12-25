@@ -89,7 +89,9 @@ function generateSchema(commit) {
   } catch (e) {
     fail(`cannot read the API's environment schema (${e.message}). Run \`pnpm install\` first.`);
   }
-  const vars = schema.ENV_VARS.map((v) => ({
+  // The kit judges the API's environment file, so settings only the web app or the renderer
+  // read are left out: in that file they are still a mistake worth reporting.
+  const vars = schema.ENV_VARS.filter((v) => !v.service).map((v) => ({
     name: v.name,
     type: v.type,
     default: v.default === undefined ? null : v.default,
