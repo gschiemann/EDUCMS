@@ -24,7 +24,8 @@ describe('html-scan', () => {
     expect(dropBlocks(html, 'script', '')).toBe(html.split(/<script\b[\s\S]*?<\/script\b[^>]*>/i).join(''));
     expect(dropBlocks(html, ['iframe', 'object', 'embed'])).toBe(html.replace(/<(iframe|object|embed)\b[\s\S]*?<\/\1\b[^>]*>/gi, ' '));
     const last = (block: string) => block.slice(-3).toUpperCase();
-    expect(replaceBlocks(html, ['script', 'style'], last)).toBe(html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\b[^>]*>/gi, last));
+    const parts = html.split(/(<(script|style)\b[^>]*>[\s\S]*?<\/\2\b[^>]*>)/i); // text, block, its name, text, …
+    expect(replaceBlocks(html, ['script', 'style'], last)).toBe(parts.map((part, i) => [part, last(part), ''][i % 3]).join(''));
     expect(dropComments(html, '')).toBe(html.split(/<!--[\s\S]*?-->/).join(''));
     const shout = (tag: string, name: string) => (name === 'b' ? '' : tag.toUpperCase());
     expect(replaceTags(html, /<\/?([a-z]+)\b/gi, (tag, begins) => shout(tag, begins[1]))).toBe(
