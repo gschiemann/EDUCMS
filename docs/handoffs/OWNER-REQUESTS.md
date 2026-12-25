@@ -248,6 +248,25 @@ Verdict reported to the owner: hold a broad launch of the editor until the six d
 | Administrator sign-ins for the testing team | Waiting for the owner's sign-in | The invitations are sent from People |
 | Alert drill and a second person on call | Set aside by the owner | `docs/handoffs/2026-12-25-launch-gates.md` |
 
+### Found by the 2026-12-25 history check, for after launch
+
+None of these stops a customer from going live. The two alert items are emergency-path changes: they need the owner's go, a different-vendor review and a bench drill.
+
+| Item | Size | Note |
+|---|---|---|
+| Check that an alert video can play on the screens when it is uploaded | medium | Alert item |
+| Keep a district alert and a school alert apart, so neither replaces the other | large | Alert item |
+| Release the 24 approved Guest Essentials templates | medium | Built on `codex/hospitality-guest-essentials`; never opened as a pull request |
+| Two menu boards that stop with a play icon; cause unknown | medium | Needs the screen or its logs |
+| A screen woken by hand goes dark again if it reloads outside its hours | small | |
+| The web player tries its update again when the reload never happens | small | |
+| Notice, reload and report a website slide that draws nothing | large | |
+| Touch poll: one vote per page load, and the count is lost on refresh | medium | |
+| An early ring for web changes, before every screen gets them | large | |
+| Time a restore until the product is serving again | medium | The weekly drill proves the restore itself |
+| Public accessibility page with a contact address | small | Published text: the owner's words |
+| Two-step sign-in confirmed on every vendor account | small | Only the owner can check |
+
 ## Owed by the owner or a bench screen
 
 - Bench drill for #430 (non-default language + high contrast on, raise a drill, check the first frame and the all-clear).
