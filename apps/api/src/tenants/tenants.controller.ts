@@ -18,6 +18,7 @@ import {
   effectiveMfaEnforced,
   normalizeTimeZoneInput,
   resolveEffectiveTimeZone,
+  studentPrivacyAppliesToVertical,
 } from '@cms/api-types';
 // 2026-10-24 — a location's automatic time zone, from its own coordinates
 // (the same offline lookup the screen manifest uses).
@@ -571,6 +572,14 @@ export class TenantsController {
    *      competing claim between that read and the write surfaces as P2002 on
    *      the tenant update, which rolls the transaction back and retries with a
    *      suffix. Audit failures are NOT swallowed: they roll the rename back.
+   *
+   * LEAVING K-12 KEEPS STUDENT PRIVACY ON. A school's student names and photos
+   * are off public outputs until an administrator confirms them; that rule is
+   * tied to the K-12 industry. When the industry changes away from K-12 the same
+   * transaction states "our athletes include minors" for the organisation, so
+   * nothing starts showing because of the change. An administrator turns it off
+   * on purpose under Settings, Sports (`PUT /sports/student-privacy/serves-minors`),
+   * which records who did.
    */
   @Patch('me')
   @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN)
@@ -649,10 +658,12 @@ export class TenantsController {
       try {
         return await this.prisma.client.$transaction(async (tx) => {
           const before = await tx.tenant.findUnique({
-            where: { id: tenantId }, select: { name: true, slug: true },
+            where: { id: tenantId }, select: { name: true, slug: true, vertical: true },
           });
           if (!before) throw new HttpException({ code: 'TENANT_NOT_FOUND', message: 'Tenant not found' }, HttpStatus.NOT_FOUND);
           const patch = { ...data };
+          const leavesK12 = patch.vertical !== undefined
+            && studentPrivacyAppliesToVertical(before.vertical) && !studentPrivacyAppliesToVertical(patch.vertical);
           let urlKept: 'sso' | null = null;
           if (typeof patch.name === 'string' && patch.name !== before.name) {
             const sso = await tx.tenantSSOConfig.findUnique({ where: { tenantId }, select: { id: true } });
@@ -669,12 +680,22 @@ export class TenantsController {
             if (patch.slug !== undefined && (error as { code?: string }).code === 'P2002') throw new TenantUrlClaimConflict();
             throw error;
           });
+          if (leavesK12) {
+            // Also over an earlier "no": that answer was about the time before it was a school.
+            await tx.studentPrivacyPolicy.upsert({
+              where: { tenantId },
+              create: { tenantId, servesMinors: true },
+              update: { servesMinors: true },
+            });
+          }
           await tx.auditLog.create({
             data: {
               tenantId, userId: req.user.userId ?? req.user.id ?? null,
               action: 'TENANT_UPDATED', targetType: 'Tenant', targetId: tenantId,
               details: JSON.stringify({
                 ...patch, previousName: before.name, previousSlug: before.slug,
+                ...(patch.vertical !== undefined ? { previousVertical: before.vertical } : {}),
+                ...(leavesK12 ? { studentPrivacyKeptOn: true } : {}),
                 ...(urlKept ? { urlKept } : {}),
               }),
             },
