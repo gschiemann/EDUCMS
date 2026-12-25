@@ -1,0 +1,26 @@
+# Used instead of the root .dockerignore when building apps/web/Dockerfile
+# (BuildKit reads <Dockerfile>.dockerignore). The root file ignores only
+# top-level node_modules/ and dist/, so a developer's own apps/web/node_modules
+# or .next would be copied over the installed tree.
+.git
+.github
+.claude
+**/node_modules
+**/.next
+**/.turbo
+**/dist
+**/*.log
+**/*.tsbuildinfo
+
+# Env files at any depth. Nothing from a developer's machine is baked in.
+**/.env
+**/.env.*
+!**/.env.example
+
+# Tests are not part of the image, and `next build` type-checks every .ts file
+# it can see: several web tests import API source, which is not copied here.
+apps/web/tests
+**/__tests__
+**/*.test.*
+**/*.spec.*
+apps/web/playwright*.config.ts
