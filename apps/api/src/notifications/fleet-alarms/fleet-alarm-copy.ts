@@ -137,7 +137,7 @@ export function renderBootCheckAlert(input: {
       : []),
     ...(input.downgraded.length
       ? [
-          'Back, but on a 1-hour credential ("needs verifying" — Verify this screen heals it):',
+          'Back, but on a 1-hour credential ("needs verifying" — Verify this screen, with the code shown on it, heals it):',
           ...listed(input.downgraded, (s) =>
             [labelOf(s), `since ${fmtUtc(s.downgradedAtMs ?? null)}`, s.refusal ? `refused: ${describeRefusal(s.refusal.sources, s.refusal.categories)}` : null]
               .filter(Boolean)
@@ -227,7 +227,7 @@ export function renderRefusalRecovery(input: {
       ? ['', 'Still refused (below the alarm threshold — look at these by hand):', ...listed(input.stillRefused, (s) => labelOf(s))]
       : []),
     '',
-    'A screen that is back on a 1-hour credential shows "needs verifying" on the dashboard; Verify this screen heals it.',
+    'A screen that is back on a 1-hour credential shows "needs verifying" on the dashboard; Verify this screen, with the code shown on it, heals it.',
     '— VenueOS device-credential refusal alarm',
   ].join('\n');
   return { subject, body };

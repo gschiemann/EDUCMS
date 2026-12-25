@@ -142,7 +142,7 @@ const T = {
           : 'Common causes: the screen was unplugged or switched off at the wall, or its network is down.',
       NO_CONTENT: () => 'Restarting the screen from the Screens page usually fixes this.',
       REPAIR_REQUIRED: () =>
-        'Nothing is wrong on the screen right now. Open the Screens page and choose "Restore trust" on the screen, or pair it again with a new code, so it can report what it is showing again.',
+        'Nothing is wrong on the screen right now. Open the Screens page, open the screen and choose "Verify this screen" (you will need to type the code shown on the screen), or pair it again with a new code, so it can report what it is showing again.',
     },
     later: {
       OFFLINE: 'We will email you again when they are back online.',
@@ -221,7 +221,7 @@ const T = {
           : 'Causas comunes: la pantalla se desenchufó o se apagó en la pared, o su red no funciona.',
       NO_CONTENT: () => 'Reiniciar la pantalla desde la página Pantallas suele resolverlo.',
       REPAIR_REQUIRED: () =>
-        'Ahora mismo no hay ningún problema en la pantalla. Abre la página Pantallas y elige "Restaurar confianza" en la pantalla, o emparéjala de nuevo con un código nuevo, para que pueda volver a informar qué está mostrando.',
+        'Ahora mismo no hay ningún problema en la pantalla. Abre la página Pantallas, abre la pantalla y elige "Verificar esta pantalla" (tendrás que escribir el código que muestra la pantalla), o emparéjala de nuevo con un código nuevo, para que pueda volver a informar qué está mostrando.',
     },
     later: {
       OFFLINE: 'Te escribiremos de nuevo cuando vuelvan a estar en línea.',
@@ -293,7 +293,7 @@ const T = {
           ? '这些屏幕几乎同时掉线，通常说明现场的网络或电源出现了问题。'
           : '常见原因：屏幕被拔掉电源或在墙上关闭，或其网络中断。',
       NO_CONTENT: () => '在“屏幕”页面重启该屏幕通常可以解决。',
-      REPAIR_REQUIRED: () => '屏幕目前没有任何问题。请打开“屏幕”页面，对该屏幕选择“恢复信任”，或使用新的配对码重新配对，以便它重新上报正在显示的内容。',
+      REPAIR_REQUIRED: () => '屏幕目前没有任何问题。请打开“屏幕”页面，打开该屏幕并选择“验证此屏幕”（需要输入屏幕上显示的代码），或使用新的配对码重新配对，以便它重新上报正在显示的内容。',
     },
     later: {
       OFFLINE: '屏幕恢复在线后，我们会再发邮件通知您。',
