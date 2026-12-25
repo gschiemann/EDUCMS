@@ -123,26 +123,6 @@ function Policy({ t, lang }: { t: SecurityPolicyText; lang: string }) {
       </section>
 
       <div className="max-w-5xl mx-auto px-6 pb-20 [&_a]:underline-offset-2">
-        {/* ── The commitments, at a glance ───────────────────────────── */}
-        <section aria-labelledby="sec-commit" className="pt-12 md:pt-16">
-          <h2 id="sec-commit" className={H2}>
-            {t.commitTitle}
-          </h2>
-          <dl className="mt-6 grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-3">
-            {t.stats.map((s) => (
-              <div
-                key={s.value}
-                className="flex flex-col-reverse justify-end rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-              >
-                <dt className="mt-1.5 text-sm leading-snug text-slate-500">{s.label}</dt>
-                <dd className="font-[family-name:var(--font-fredoka)] text-2xl font-semibold tracking-tight text-indigo-700">
-                  {s.value}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-
         {/* ── What to send ───────────────────────────────────────────── */}
         <section aria-labelledby="sec-send" className="pt-14 md:pt-20">
           <h2 id="sec-send" className={H2}>
@@ -167,7 +147,7 @@ function Policy({ t, lang }: { t: SecurityPolicyText; lang: string }) {
           </ul>
         </section>
 
-        {/* ── What happens next — the commitments as a sequence ──────── */}
+        {/* ── What happens next, step by step (no dates) ─────────────── */}
         <section aria-labelledby="sec-next" className="pt-14 md:pt-20">
           <h2 id="sec-next" className={H2}>
             {t.processTitle}

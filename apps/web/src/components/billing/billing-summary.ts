@@ -67,7 +67,7 @@ export function planPrices(summary: Pick<BillingSummary, 'prices' | 'aiPrices'>,
 }
 
 export const BILLING_SUMMARY_KEY = ['billing', 'summary'] as const;
-export const SALES_EMAIL = 'sales@venue-os.app';
+export const SALES_EMAIL = 'support@venue-os.app';
 
 export function useBillingSummary(enabled = true) {
   return useQuery<BillingSummary | null>({

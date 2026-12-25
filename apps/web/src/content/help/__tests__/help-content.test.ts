@@ -386,7 +386,7 @@ describe('help articles — how a customer starts today', () => {
     const gs = articles.find((a) => a.slug === 'getting-started')!;
     expect(gs.body).toMatch(/set-up link/);
     expect(gs.body).toMatch(/venue-os\.app\/login/);
-    expect(gs.body).toMatch(/sales@venue-os\.app/);
+    expect(gs.body).toMatch(/support@venue-os\.app/);
     expect(gs.body).not.toMatch(/when you sign up yourself/);
   });
 });

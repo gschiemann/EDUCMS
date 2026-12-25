@@ -41,6 +41,8 @@ const scanTool = require('../../tools/env-scan.cjs') as {
     dynamic: { file: string; line: number; expr: string }[];
     passthrough: { file: string; line: number; expr: string }[];
   };
+  scanAllEnvReads: () => ReturnType<(typeof scanTool)['scanEnvReads']>;
+  scanShellReads: (file: string) => { name: string; line: number }[];
   compareToSchema: (
     scan: unknown,
     schema: {
@@ -201,6 +203,45 @@ describe('env-schema: completeness against the code', () => {
       );
     expect(errors).toEqual([]);
   }, 120_000);
+
+  it('declares everything the web app, the renderer and the start script read', () => {
+    const scan = scanTool.scanAllEnvReads();
+    const files = scan.sites.map((s) => s.file);
+    for (const tree of [
+      'apps/web/src/',
+      'apps/web/next.config.ts',
+      'apps/renderer/src/',
+      'scripts/railway-start.sh',
+    ]) {
+      expect([tree, files.some((f) => f.startsWith(tree))]).toEqual([
+        tree,
+        true,
+      ]);
+    }
+    const { errors } = scanTool.compareToSchema(scan, schema);
+    expect(errors.map((e) => e.message)).toEqual([]);
+  }, 120_000);
+
+  it('sees an injectable `opts.env ?? process.env` read and a shell variable', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'env-scan-'));
+    try {
+      fs.writeFileSync(
+        path.join(dir, 'injected.ts'),
+        'export function f(opts: { env?: Record<string, string | undefined> }) { const env = opts.env ?? process.env; return env.NC_INJECTED; }',
+      );
+      fs.writeFileSync(
+        path.join(dir, 'start.sh'),
+        '# $NC_COMMENT\nlocal_one=1\nif [ -n "${NC_SHELL}" ]; then echo "$local_one"; fi\n',
+      );
+      const { sites } = scanTool.scanEnvReads({ srcRoot: dir });
+      expect(sites.map((s) => s.name)).toEqual(['NC_INJECTED']);
+      expect(
+        scanTool.scanShellReads(path.join(dir, 'start.sh')).map((s) => s.name),
+      ).toEqual(['NC_SHELL']);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
   it('FAILS on an undeclared read, however the name is reached (scanner negative control)', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'env-scan-'));

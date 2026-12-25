@@ -612,7 +612,7 @@ function ConnectModal({ provider, onClose, onConnected }: { provider: PosProvide
               </p>
               <p className="text-amber-700">
                 {t('billingCommerce.wantThisPrioritized')}{' '}
-                <a href="mailto:sales@venue-os.app" className="font-bold underline">sales@venue-os.app</a>{' '}
+                <a href="mailto:support@venue-os.app" className="font-bold underline">support@venue-os.app</a>{' '}
                 {t('billingCommerce.fastTrackIt')}{' '}
                 <strong>Custom Webhook</strong> {t('billingCommerce.webhookWorksToday')}
               </p>

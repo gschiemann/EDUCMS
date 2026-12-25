@@ -94,7 +94,7 @@ function collectSourceFiles(dir, out) {
  */
 
 /**
- * @param {{ srcRoot?: string }} [opts]
+ * @param {{ srcRoot?: string, files?: string[], exclude?: RegExp }} [opts]
  * @returns {{ files: number, sites: EnvSite[], dynamic: DynamicSite[], passthrough: {file:string,line:number,expr:string,kind:string}[] }}
  */
 function scanEnvReads(opts = {}) {
@@ -102,7 +102,9 @@ function scanEnvReads(opts = {}) {
   const srcRoot = opts.srcRoot || SRC_ROOT;
   const repoRel = (f) => toPosix(path.relative(REPO_ROOT, f));
 
-  const files = collectSourceFiles(srcRoot, []).sort();
+  const files = (opts.files || collectSourceFiles(srcRoot, []))
+    .filter((f) => !(opts.exclude && opts.exclude.test(toPosix(f))))
+    .sort();
   const parsed = files.map((file) => {
     const text = fs.readFileSync(file, 'utf8');
     const kind = /\.tsx$/.test(file) ? ts.ScriptKind.TSX : /\.(js|cjs|mjs)$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
@@ -223,6 +225,18 @@ function scanEnvReads(opts = {}) {
     return !!n && ts.isPropertyAccessExpression(n) && n.name.text === 'env' && ts.isIdentifier(n.expression) && n.expression.text === 'process';
   };
 
+  // `const env = opts.env ?? process.env` - the injectable form. Missing it hid the WEBAUTHN_* reads.
+  const fallsBackToProcessEnv = (n) => {
+    n = unwrap(n);
+    if (!n) return false;
+    if (isProcessEnv(n)) return true;
+    return (
+      ts.isBinaryExpression(n) &&
+      (n.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken || n.operatorToken.kind === ts.SyntaxKind.BarBarToken) &&
+      (fallsBackToProcessEnv(n.left) || fallsBackToProcessEnv(n.right))
+    );
+  };
+
   /** file -> Set of identifier names that denote "the environment" ('.name' = an `opts.name` property) */
   const aliasesByFile = new Map();
   /** names of functions in apps/api/src that take the environment as a parameter (their bodies are scanned) */
@@ -233,7 +247,7 @@ function scanEnvReads(opts = {}) {
       if ((ts.isParameter(node) || ts.isVariableDeclaration(node)) && ts.isIdentifier(node.name)) {
         const typeText = node.type ? node.type.getText(sf) : '';
         const init = node.initializer ? unwrap(node.initializer) : null;
-        if ((typeText && ENV_TYPE_RE.test(typeText)) || (init && isProcessEnv(init))) {
+        if ((typeText && ENV_TYPE_RE.test(typeText)) || (init && fallsBackToProcessEnv(init))) {
           aliases.add(node.name.text);
           if (ts.isParameter(node) && isFunctionLike(node.parent)) {
             const fnName = node.parent.name && ts.isIdentifier(node.parent.name) ? node.parent.name.text
@@ -493,6 +507,52 @@ function scanEnvReads(opts = {}) {
   return { files: files.length, sites: uniq, dynamic, passthrough };
 }
 
+/**
+ * Shell variables a POSIX script reads that it does not assign itself. Comment lines are skipped;
+ * by this repository's convention a script's own locals are lower case and never match.
+ */
+function scanShellReads(file) {
+  const rel = toPosix(path.relative(REPO_ROOT, file));
+  const lines = fs.readFileSync(file, 'utf8').split('\n');
+  const assigned = new Set(lines.map((l) => (l.match(/^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)=/) || [])[1]));
+  const sites = [];
+  lines.forEach((line, i) => {
+    if (/^\s*#/.test(line)) return;
+    for (const m of line.matchAll(/\$\{?([A-Z][A-Z0-9_]*)/g)) {
+      if (!assigned.has(m[1])) sites.push({ name: m[1], file: rel, line: i + 1, kind: 'read', via: 'shell' });
+    }
+  });
+  return sites;
+}
+
+/**
+ * Everything the declaration answers for: the API, the script that starts it, the web app
+ * (source and config files, not its tests) and the renderer. Each tree is scanned on its own so a
+ * constant in one can never resolve a name in another.
+ */
+function scanAllEnvReads() {
+  const web = path.join(REPO_ROOT, 'apps', 'web');
+  const scans = [
+    scanEnvReads(),
+    scanEnvReads({ srcRoot: path.join(web, 'src'), exclude: /\/__tests__\/|\/playwright[^/]*\.config\.[a-z]+$/ }),
+    scanEnvReads({ files: ['next.config.ts', 'sentry.server.config.ts', 'sentry.edge.config.ts'].map((f) => path.join(web, f)) }),
+    scanEnvReads({ srcRoot: path.join(REPO_ROOT, 'apps', 'renderer', 'src') }),
+  ];
+  return {
+    files: scans.reduce((n, s) => n + s.files, 1),
+    sites: [...scans.flatMap((s) => s.sites), ...scanShellReads(path.join(REPO_ROOT, 'scripts', 'railway-start.sh'))],
+    dynamic: scans.flatMap((s) => s.dynamic),
+    passthrough: scans.flatMap((s) => s.passthrough),
+  };
+}
+
+function readerOf(file) {
+  if (file.startsWith('apps/web/')) return 'the web app';
+  if (file.startsWith('apps/renderer/')) return 'the renderer';
+  if (file.startsWith('scripts/')) return 'the start script';
+  return 'the API';
+}
+
 /** name -> sites[] */
 function groupByName(sites) {
   const m = new Map();
@@ -548,12 +608,20 @@ function compareToSchema(scan, schema) {
   const byName = groupByName(scan.sites);
 
   for (const [name, sites] of [...byName].sort((a, b) => a[0].localeCompare(b[0]))) {
-    if (declared.has(name)) continue;
+    const entry = declared.get(name);
+    if (entry) {
+      // `service` says "the API never reads this": the handover kit and the docs rely on it.
+      const own = entry.service && sites.find((s) => ['the API', 'the start script'].includes(readerOf(s.file)));
+      if (own) {
+        errors.push({ file: own.file, line: own.line, message: `${name} is declared service '${entry.service}' but ${readerOf(own.file)} reads it (${own.file}:${own.line}). Remove \`service\` from its entry.` });
+      }
+      continue;
+    }
     const where = sites.slice(0, 3).map((s) => `${s.file}:${s.line}`).join(', ') + (sites.length > 3 ? `, +${sites.length - 3} more` : '');
     errors.push({
       file: sites[0].file,
       line: sites[0].line,
-      message: `${name} is read by the API (${where}) but has no entry in apps/api/src/config/env-schema.ts. Declare it: type, default (copy the reader's fallback), purpose, killSwitch, failureDirection.`,
+      message: `${name} is read by ${readerOf(sites[0].file)} (${where}) but has no entry in apps/api/src/config/env-schema.ts. Declare it: type, default (copy the reader's fallback), purpose, killSwitch, failureDirection.`,
     });
   }
 
@@ -600,10 +668,10 @@ function compareToSchema(scan, schema) {
 
   for (const v of schema.ENV_VARS) {
     if (!byName.has(v.name) && !covered.has(v.name)) {
-      warnings.push({ message: `${v.name} is declared but no code in apps/api/src reads it. Delete the entry, or mark it retired if the API still warns about it.` });
+      warnings.push({ message: `${v.name} is declared but no scanned code reads it. Delete the entry, or mark it retired if the API still warns about it.` });
     }
   }
   return { errors, warnings };
 }
 
-module.exports = { scanEnvReads, groupByName, loadEnvSchema, compareToSchema, REPO_ROOT, API_ROOT, SRC_ROOT, NAME_RE };
+module.exports = { scanEnvReads, scanShellReads, scanAllEnvReads, groupByName, loadEnvSchema, compareToSchema, REPO_ROOT, API_ROOT, SRC_ROOT, NAME_RE };

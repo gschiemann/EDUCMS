@@ -191,12 +191,15 @@ const TEXT_ELEMENTS: ReadonlyMap<string, Where> = new Map([
 
 const TAG_START = /<[a-z]/i;
 
+/** A tag's name inside a pattern: it may hold any character except white space, "/" and ">". */
+const literally = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /** The text of an attribute's value, inside `where`. */
 function valueOf(attr: HtmlAttr, where: Where): Where {
   const text = where.inert ? where : INERT_TEXT;
   // The value of srcdoc is a document: its entities are read once more there.
   return attr.name === 'srcdoc'
-    ? { inert: true, lt: text.lt.replace('&', '&amp;') }
+    ? { inert: true, lt: text.lt.replace(/&/g, '&amp;') }
     : text;
 }
 
@@ -400,7 +403,7 @@ function* walk(
   };
   /** Where the end tag of a text element (or a dropped one) starts. */
   const endTagOf = (name: string, i: number): number =>
-    find(name, () => new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi')).from(i);
+    find(name, () => new RegExp(`</${literally(name)}(?=[\\t\\n\\f\\r />])`, 'gi')).from(i);
 
   let i = 0;
 

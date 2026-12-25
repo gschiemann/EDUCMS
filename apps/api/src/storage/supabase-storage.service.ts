@@ -122,7 +122,8 @@ const IMPORT_STAGING_BUCKET = 'import-staging';
 // URLs only. `scripts/migrate-bug-screenshots-private.ts` moves the legacy
 // objects across (dry-run by default).
 const BUG_SCREENSHOT_BUCKET = 'bug-screenshots-private';
-/** The legacy PUBLIC bucket existing screenshots live in until migrated. */
+/** The older bucket. Its screenshots stay readable through signed URLs; the
+ *  bucket itself is made private at boot (`closeLegacyBugScreenshotBucket`). */
 export const LEGACY_BUG_SCREENSHOT_BUCKET = 'bug-screenshots';
 // PRIVATE device-log bucket (2026-11-08, screen diagnostics "Get recent
 // logs"). Redacted text bundles a screen uploaded on an operator's request;
@@ -352,6 +353,7 @@ export class SupabaseStorageService implements OnModuleInit {
         this.logger.log(`Supabase Storage bucket "${BUG_SCREENSHOT_BUCKET}" ready (private)`);
       }
     }
+    await this.closeLegacyBugScreenshotBucket();
 
     // PRIVATE device-log bucket (2026-11-08) — same shape as the bug
     // screenshots: created private and re-asserted private on every boot.
@@ -402,6 +404,32 @@ export class SupabaseStorageService implements OnModuleInit {
       } else {
         this.logger.log(`Supabase Storage bucket "${LOGO_BUCKET}" ready (cap ${LOGO_SIZE_LIMIT / (1024*1024)}MB, SVG allowed)`);
       }
+    }
+  }
+
+  /**
+   * Make the older `bug-screenshots` bucket private (2026-12-25).
+   *
+   * Every reader already goes through `signBugScreenshotUrl`, which signs that
+   * bucket too, so nothing depends on its public links. This changes one flag
+   * on the bucket: no object is moved or removed, and moving them stays with
+   * `scripts/migrate-bug-screenshots-private.ts`. A project that never had the
+   * bucket is left without it. A failure is a warning, never a failed boot.
+   */
+  private async closeLegacyBugScreenshotBucket(): Promise<void> {
+    try {
+      const { data } = await this.client.storage.getBucket(LEGACY_BUG_SCREENSHOT_BUCKET);
+      if (!data?.public) return;
+      const { error } = await this.client.storage.updateBucket(LEGACY_BUG_SCREENSHOT_BUCKET, { public: false });
+      if (error) {
+        this.logger.warn(`Could not make bucket "${LEGACY_BUG_SCREENSHOT_BUCKET}" private: ${error.message}`);
+      } else {
+        this.logger.log(`Supabase Storage bucket "${LEGACY_BUG_SCREENSHOT_BUCKET}" is now private`);
+      }
+    } catch (e) {
+      this.logger.warn(
+        `Could not check bucket "${LEGACY_BUG_SCREENSHOT_BUCKET}": ${e instanceof Error ? e.message : String(e)}`,
+      );
     }
   }
 
