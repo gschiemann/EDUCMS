@@ -9677,6 +9677,10 @@
       "adOverlayLabel": "允许广告叠加"
     }
   },
+  "googleSlides": {
+    "title": "无法显示此 Google 幻灯片",
+    "hint": "它尚未共享或发布，或者链接有误。请在 Google 幻灯片中选择“共享”，然后选择“知道链接的任何人”。"
+  },
   "scheduledRestart": {
     "menuItem": "定时重启…",
     "title": "定时重启",

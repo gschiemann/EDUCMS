@@ -10,6 +10,9 @@ import { SocialFeedWidget, SocialFeedTile } from './SocialFeedWidget';
 // dispatched from the type switch below, and a kiosk must never wait on a
 // chunk to paint the tab bar its visitors are about to touch.
 import { WebsiteTabsWidget } from './WebsiteTabsWidget';
+// 2026-12-25 — a Google Slides zone. Static for the same reason.
+import { GoogleSlidesDeck } from './GoogleSlidesDeck';
+import { slidesDeckUrl } from '@/lib/slides-deck';
 import { buildQrPayload } from './qr-payload';
 import { GoogleReviewsWidget, type GoogleReviewsConfig } from './GoogleReviewsWidget';
 import { withMeasuredHeight } from './v2/_shared/measured';
@@ -1099,7 +1102,11 @@ function WidgetTypeDispatch({ widgetType, config, width, height, live, freeze, o
     // Icecast / Shoutcast / M3U8 stream.
     case 'MUSIC_PLAYER':    return <MusicPlayerWidget config={cfg} live={live} />;
     case 'LOGO':         return <LogoWidget config={cfg} />;
-    case 'WEBPAGE':      return <WebpageWidget config={cfg} live={live} />;
+    case 'WEBPAGE': {
+      const page = <WebpageWidget config={cfg} live={live} />;
+      const deck = live ? slidesDeckUrl(cfg.url) : null;
+      return deck ? <GoogleSlidesDeck key={deck} url={deck} refreshMs={Number(cfg.refreshIntervalMs) || 0} still={page} /> : page;
+    }
     // 2026-09-28 — Website Tabs: N pasted sites behind a finger-sized tab
     // bar, locked to those sites. Native WebView on our app, sandboxed
     // iframes elsewhere; the builder gets a preview card, never a frame.

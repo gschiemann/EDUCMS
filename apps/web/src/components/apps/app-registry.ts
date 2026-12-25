@@ -544,7 +544,8 @@ export const APP_REGISTRY: AppDefinition[] = [
       widgetType: 'WEBPAGE',
       defaultConfig: {
         url: toGoogleSlidesEmbedUrl(str(v, 'url'), { loop: bool(v, 'loop', true), delayMs: num(v, 'delaySeconds', 5) * 1000 }),
-        staticMode: true, // publish-to-web embeds are plain iframes; skip the interactive JS pass-through
+        // The deck plays in a frame of its own (GoogleSlidesDeck); this is for the still page a screen shows when it cannot.
+        staticMode: true,
       },
     }),
     // `/embed` only appears when toGoogleSlidesEmbedUrl actually matched a
