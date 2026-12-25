@@ -174,6 +174,30 @@ describe('LoginPage — ACC-03 forced-MFA enrollment', () => {
     expect(screen.getByText(/timed out/i)).toBeInTheDocument();
   });
 
+  it('a code that was already used is said in the page\'s own words, and the set-up stays open', async () => {
+    mockFetchByPath({
+      '/auth/login': ENROLL_REQUIRED_LOGIN,
+      '/auth/mfa/required/enroll': ENROLL_SECRET,
+      '/auth/mfa/required/verify': {
+        ok: false,
+        status: 409,
+        body: { code: 'MFA_CODE_ALREADY_USED', message: 'server words' },
+      },
+    });
+    render(<LoginPage />);
+    await signIn();
+    await screen.findByText('JBSWY3DPEHPK3PXP');
+    fireEvent.change(screen.getByLabelText(/Authentication code|Auth code/i), {
+      target: { value: '123456' },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Finish sign-in/i }));
+    });
+    expect(await screen.findByText('That code was already used. Wait for the next one.')).toBeInTheDocument();
+    expect(screen.queryByText('server words')).not.toBeInTheDocument();
+    expect(screen.getByText('JBSWY3DPEHPK3PXP')).toBeInTheDocument();
+  });
+
   it('still shows the plain code prompt for an ALREADY-enrolled user', async () => {
     // The enrollment branch must not swallow the ordinary MFA challenge.
     const calls = mockFetchByPath({

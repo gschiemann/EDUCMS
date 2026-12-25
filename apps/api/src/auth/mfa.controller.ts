@@ -30,6 +30,7 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   ForbiddenException,
   Get,
@@ -55,11 +56,11 @@ import { loginEligibility } from './login-eligibility';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { cryptoPlatformConfig } from './crypto.config';
 import { requireSecret } from '../security/required-secret';
-import { generateTotpSecret, buildOtpauthUrl, verifyTotpCode } from './totp';
+import { generateTotpSecret, buildOtpauthUrl, matchTotpStep } from './totp';
 import { issueBackupCodes, type StoredBackupCode } from './mfa-backup-codes';
 import { sealMfaSecret, openMfaSecret } from './mfa-secret-cipher';
 import { MfaRateLimiter } from './mfa-rate-limiter';
-import { MFA_CHALLENGE_PURPOSE } from './mfa-challenge-token';
+import { MFA_CHALLENGE_PURPOSE, mfaChallengeId } from './mfa-challenge-token';
 import { USER_JWT_ALGORITHMS } from './jwt-algorithms';
 import { evaluateMfaPolicy } from './mfa-policy';
 import { tenantMfaEnforced } from './tenant-mfa-enforcement';
@@ -121,6 +122,14 @@ const RequiredVerifySchema = z
 type RequiredVerify = z.infer<typeof RequiredVerifySchema>;
 
 const ISSUER_NAME = process.env.MFA_ISSUER || 'VenueOS';
+
+/** The partial `mfaToken` is expired, not ours, or its sign-in is finished. */
+function challengeOver(): UnauthorizedException {
+  return new UnauthorizedException({
+    message: 'MFA token is invalid or expired. Sign in again.',
+    code: 'MFA_TOKEN_INVALID',
+  });
+}
 
 // The hashed-backup-codes JSON blob shape, and the code that mints it, both
 // live in ./mfa-backup-codes — one issuer, because the passkey path is now a
@@ -307,7 +316,7 @@ export class MfaController {
       });
     }
 
-    const ok = verifyTotpCode(secretBase32, body.code);
+    const ok = await this.acceptTotpCode(dbUser, secretBase32, body.code, 'mfa.verify_failed');
     if (!ok) {
       await this.audit(dbUser.tenantId, dbUser.id, 'mfa.verify_failed', {
         reason: 'invalid_code',
@@ -538,7 +547,7 @@ export class MfaController {
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   async challenge(@Body(new ZodValidationPipe(ChallengeSchema)) body: Challenge) {
     // 1. Decode and verify the mfaToken's signature + claims.
-    let payload: { sub?: string; purpose?: string; rememberMe?: boolean };
+    let payload: { sub?: string; purpose?: string; rememberMe?: boolean; jti?: string };
     try {
       payload = await this.jwt.verifyAsync(body.mfaToken, {
         secret: requireSecret('JWT_SECRET', {
@@ -548,10 +557,7 @@ export class MfaController {
         algorithms: USER_JWT_ALGORITHMS,
       });
     } catch {
-      throw new UnauthorizedException({
-        message: 'MFA token is invalid or expired. Sign in again.',
-        code: 'MFA_TOKEN_INVALID',
-      });
+      throw challengeOver();
     }
     if (payload?.purpose !== MFA_CHALLENGE_PURPOSE || !payload?.sub) {
       throw new UnauthorizedException({
@@ -559,6 +565,8 @@ export class MfaController {
         code: 'MFA_TOKEN_INVALID',
       });
     }
+    const challengeId = mfaChallengeId(payload, body.mfaToken);
+    if (await this.rateLimiter.challengeFinished(challengeId)) throw challengeOver();
 
     const userId = payload.sub;
     // 2. Per-user rate limit check (BEFORE expensive cipher / argon
@@ -661,7 +669,7 @@ export class MfaController {
           code: 'MFA_CIPHER_INVALID',
         });
       }
-      success = verifyTotpCode(secretBase32, body.code);
+      success = await this.acceptTotpCode(dbUser, secretBase32, body.code, 'mfa.challenge_failed');
     } else if (body.backupCode) {
       const cleaned = body.backupCode.replace(/\s+/g, '').toUpperCase();
       const stored = (dbUser.mfaBackupCodes as unknown as StoredBackupCode[] | null) || [];
@@ -702,6 +710,7 @@ export class MfaController {
         code: 'MFA_INVALID_CODE',
       });
     }
+    if (!(await this.rateLimiter.finishChallenge(challengeId))) throw challengeOver();
 
     // 4. Persist backup-code consumption (atomic; we deliberately do
     //    this AFTER rate-limiter record so a DB error here doesn't
@@ -825,7 +834,7 @@ export class MfaController {
   async requiredVerify(
     @Body(new ZodValidationPipe(RequiredVerifySchema)) body: RequiredVerify,
   ) {
-    const { dbUser, rememberMe } = await this.userFromChallengeTokenWithOpts(body.mfaToken);
+    const { dbUser, rememberMe, challengeId } = await this.userFromChallengeTokenWithOpts(body.mfaToken);
     assertEnrollmentRequired(dbUser);
     if (!dbUser.mfaTotpSecret) {
       throw new BadRequestException({
@@ -851,7 +860,7 @@ export class MfaController {
       });
     }
 
-    const ok = verifyTotpCode(secretBase32, body.code);
+    const ok = await this.acceptTotpCode(dbUser, secretBase32, body.code, 'mfa.verify_failed');
     this.rateLimiter.record(dbUser.id, ok);
     if (!ok) {
       await this.audit(dbUser.tenantId, dbUser.id, 'mfa.verify_failed', {
@@ -863,6 +872,7 @@ export class MfaController {
         code: 'MFA_INVALID_CODE',
       });
     }
+    if (!(await this.rateLimiter.finishChallenge(challengeId))) throw challengeOver();
 
     // One issuer for the whole platform — see mfa-backup-codes.ts.
     const { plain: plainCodes, stored } = await issueBackupCodes();
@@ -913,7 +923,7 @@ export class MfaController {
 
   /** Verify a partial mfaToken and load its user. Throws 401 on any doubt. */
   private async userFromChallengeTokenWithOpts(mfaToken: string) {
-    let payload: { sub?: string; purpose?: string; rememberMe?: boolean };
+    let payload: { sub?: string; purpose?: string; rememberMe?: boolean; jti?: string };
     try {
       payload = await this.jwt.verifyAsync(mfaToken, {
         secret: requireSecret('JWT_SECRET', { devFallback: 'dev_only_jwt_secret_CHANGE_ME' }),
@@ -921,14 +931,13 @@ export class MfaController {
         algorithms: USER_JWT_ALGORITHMS,
       });
     } catch {
-      throw new UnauthorizedException({
-        message: 'MFA token is invalid or expired. Sign in again.',
-        code: 'MFA_TOKEN_INVALID',
-      });
+      throw challengeOver();
     }
     if (payload?.purpose !== MFA_CHALLENGE_PURPOSE || !payload?.sub) {
       throw new UnauthorizedException({ message: 'MFA token is invalid.', code: 'MFA_TOKEN_INVALID' });
     }
+    const challengeId = mfaChallengeId(payload, mfaToken);
+    if (await this.rateLimiter.challengeFinished(challengeId)) throw challengeOver();
     // ten-ok: identity SELF-lookup — sub is the principal of the VERIFIED partial mfaToken minted at password-check
     const dbUser = await this.prisma.client.user.findUnique({
       where: { id: payload.sub },
@@ -989,7 +998,7 @@ export class MfaController {
         code: 'MFA_TOKEN_INVALID',
       });
     }
-    return { dbUser, rememberMe: payload.rememberMe };
+    return { dbUser, rememberMe: payload.rememberMe, challengeId };
   }
 
   private async userFromChallengeToken(mfaToken: string) {
@@ -1001,6 +1010,28 @@ export class MfaController {
   // `/auth/mfa/required/passkey/*` became its second caller. Its block comment
   // (including the SEC-008 lockstep warning and why two of its keys are typed
   // REQUIRED) went with it; read it there before touching either door.
+
+  /**
+   * Check a code from the authenticator app; `true` also uses it up for this
+   * person. A right code that was already accepted is not a wrong code: it
+   * gets its own answer, and no limiter counts it. 409 and never 401, because
+   * Settings calls this too and the dashboard signs out on any 401.
+   */
+  private async acceptTotpCode(
+    user: { id: string; tenantId: string },
+    secretBase32: string,
+    code: string,
+    failedAction: string,
+  ): Promise<boolean> {
+    const step = matchTotpStep(secretBase32, code);
+    if (step === null) return false;
+    if (await this.rateLimiter.claimTotpStep(user.id, step)) return true;
+    await this.audit(user.tenantId, user.id, failedAction, { reason: 'code_already_used' });
+    throw new ConflictException({
+      message: 'That code was already used. Wait for the next one.',
+      code: 'MFA_CODE_ALREADY_USED',
+    });
+  }
 
   private async checkPassword(hash: string, candidate: string): Promise<boolean> {
     try {

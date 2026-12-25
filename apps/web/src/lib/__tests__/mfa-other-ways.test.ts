@@ -13,7 +13,10 @@ jest.mock('@simplewebauthn/browser', () => ({
 }));
 
 import en from '../../i18n/messages/en.json';
+import es from '../../i18n/messages/es.json';
+import zh from '../../i18n/messages/zh.json';
 import {
+  codeRefusalKey,
   emailCodeSendErrorKey,
   emailCodeVerifyError,
   otherWaysFor,
@@ -53,6 +56,17 @@ describe('otherWaysFor — what the list offers', () => {
     [['totp'], null, ['totp', 'backup']],
   ])('methods %j + fallbacks %j → %j', (methods, fallbacks, out) => {
     expect(otherWaysFor(methods, fallbacks)).toEqual(out);
+  });
+});
+
+describe('codeRefusalKey — a refusal with a sentence of its own', () => {
+  it.each([
+    ['MFA_CODE_ALREADY_USED', 'mfaCodeAlreadyUsed'],
+    ['MFA_INVALID_CODE', null],
+    [undefined, null],
+  ])('%s → %s', (code, key) => {
+    expect(codeRefusalKey(code)).toBe(key);
+    if (key) for (const catalog of [en, es, zh]) expect((catalog.auth as Record<string, string>)[key]).toBeTruthy();
   });
 });
 

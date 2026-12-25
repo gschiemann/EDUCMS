@@ -77,6 +77,7 @@ import {
   isEmailCodeChallengeShape,
   lastPasswordResetAt,
   normalizeEmailCode,
+  signInChallengeIdOf,
 } from './mfa-email-code';
 
 const SendSchema = z
@@ -148,7 +149,8 @@ export class MfaEmailCodeController {
     @Req() req: Request,
   ) {
     const token = await verifyMfaChallengeToken(this.jwt, body.mfaToken);
-    if (!token) throw tokenInvalid();
+    if (!token || (await this.rateLimiter.challengeFinished(token.challengeId)))
+      throw tokenInvalid();
 
     // ten-ok: identity SELF-lookup — userId is the sub of the VERIFIED partial mfaToken minted at password-check
     const user = await this.prisma.client.user.findUnique({
@@ -278,7 +280,7 @@ export class MfaEmailCodeController {
     }
 
     // ── MINT ──────────────────────────────────────────────────────────────
-    const challenge = generateEmailCodeChallenge();
+    const challenge = generateEmailCodeChallenge(token.challengeId);
     const challengeHash = hashEmailCodeChallenge(challenge);
     const code = generateEmailCode();
     const expiresAt = new Date(now + MFA_EMAIL_CODE_TTL_MS);
@@ -480,6 +482,20 @@ export class MfaEmailCodeController {
           reason: loginEligibility(user),
         });
       }
+      throw codeExpired();
+    }
+
+    // This sign-in may have been finished another way since the code was sent.
+    // Same answer as a used code; "send a new one" then goes back to the start.
+    if (
+      !(await this.rateLimiter.finishChallenge(
+        signInChallengeIdOf(body.challenge),
+      ))
+    ) {
+      await this.audit(req, user.tenantId, user.id, 'MFA_EMAIL_CODE_FAILED', {
+        codeId: row.id,
+        reason: 'challenge_finished',
+      });
       throw codeExpired();
     }
 

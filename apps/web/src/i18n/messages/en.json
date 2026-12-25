@@ -501,6 +501,7 @@
     "mfaVerifyUnreachable": "Can't reach the server to verify your code. Try again in a moment.",
     "mfaEnterCodeToFinish": "Enter the 6-digit code from your authenticator app.",
     "mfaCodeMismatch": "That code did not match. Please try again.",
+    "mfaCodeAlreadyUsed": "That code was already used. Wait for the next one.",
     "mfaBackupCodesTitle": "Save your backup codes",
     "mfaBackupCodesSubtitle": "These are shown once and never again.",
     "mfaBackupCodesHelp": "Each code signs you in once if you lose your phone. Store them somewhere safe — a password manager, or printed and locked away.",

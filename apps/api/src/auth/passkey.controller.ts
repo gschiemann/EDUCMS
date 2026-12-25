@@ -113,7 +113,7 @@ import { JwtAuthGuard } from './jwt-auth.guard';
 import { cryptoPlatformConfig } from './crypto.config';
 import { requireSecret } from '../security/required-secret';
 import { USER_JWT_ALGORITHMS } from './jwt-algorithms';
-import { MFA_CHALLENGE_PURPOSE } from './mfa-challenge-token';
+import { MFA_CHALLENGE_PURPOSE, mfaChallengeId } from './mfa-challenge-token';
 import { MfaRateLimiter } from './mfa-rate-limiter';
 import { evaluateMfaPolicy } from './mfa-policy';
 import { tenantMfaEnforced } from './tenant-mfa-enforcement';
@@ -248,6 +248,14 @@ function verificationFailed(): UnauthorizedException {
   return new UnauthorizedException({
     code: 'PASSKEY_VERIFICATION_FAILED',
     message: 'That passkey could not be verified. Please try again.',
+  });
+}
+
+/** The partial `mfaToken` is expired, not ours, or its sign-in is finished. */
+function challengeOver(): UnauthorizedException {
+  return new UnauthorizedException({
+    code: 'MFA_TOKEN_INVALID',
+    message: 'MFA token is invalid or expired. Sign in again.',
   });
 }
 
@@ -766,7 +774,9 @@ export class PasskeyController {
     @Body(new ZodValidationPipe(MfaVerifySchema)) body: MfaVerifyBody,
     @Req() req: Request,
   ) {
-    const { userId, rememberMe } = await this.userIdFromMfaToken(body.mfaToken);
+    const { userId, rememberMe, challengeId } = await this.userIdFromMfaToken(
+      body.mfaToken,
+    );
 
     // The SAME per-user budget TOTP attempts spend, checked before any
     // expensive crypto. A second factor with its own separate allowance would
@@ -834,6 +844,8 @@ export class PasskeyController {
     }
 
     await this.recordUse(passkey.id, verified.newCounter);
+    if (!(await this.rateLimiter.finishChallenge(challengeId)))
+      throw challengeOver();
     await this.audit(req, user.tenantId, user.id, 'PASSKEY_MFA_SUCCESS', {
       passkeyId: passkey.id,
       label: passkey.deviceLabel,
@@ -945,7 +957,7 @@ export class PasskeyController {
     body: RequiredPasskeyVerifyBody,
     @Req() req: Request,
   ) {
-    const { user, rememberMe } = await this.requiredEnrollmentUser(
+    const { user, rememberMe, challengeId } = await this.requiredEnrollmentUser(
       body.mfaToken,
       req,
     );
@@ -1055,6 +1067,10 @@ export class PasskeyController {
       backupCodesIssued: issued.plain.length,
     });
 
+    // After the credential is stored, not before: a refused one ("already
+    // registered") must leave this set-up open for another try.
+    if (!(await this.rateLimiter.finishChallenge(challengeId)))
+      throw challengeOver();
     // `finalizeLogin` is the ONE mint site this controller has, and it
     // forwards `mustSetupCredentials` — see the comment there, and the
     // select in `requiredEnrollmentUser`.
@@ -1320,8 +1336,17 @@ export class PasskeyController {
    */
   private async userIdFromMfaToken(
     mfaToken: string,
-  ): Promise<{ userId: string; rememberMe: boolean | undefined }> {
-    let payload: { sub?: string; purpose?: string; rememberMe?: boolean };
+  ): Promise<{
+    userId: string;
+    rememberMe: boolean | undefined;
+    challengeId: string;
+  }> {
+    let payload: {
+      sub?: string;
+      purpose?: string;
+      rememberMe?: boolean;
+      jti?: string;
+    };
     try {
       payload = await this.jwt.verifyAsync(mfaToken, {
         secret: requireSecret('JWT_SECRET', {
@@ -1330,10 +1355,7 @@ export class PasskeyController {
         algorithms: USER_JWT_ALGORITHMS,
       });
     } catch {
-      throw new UnauthorizedException({
-        code: 'MFA_TOKEN_INVALID',
-        message: 'MFA token is invalid or expired. Sign in again.',
-      });
+      throw challengeOver();
     }
     // The `purpose` claim is the critical guard — a normal session JWT lacks
     // it, so a stolen access token cannot be traded for a second-factor pass.
@@ -1343,7 +1365,10 @@ export class PasskeyController {
         message: 'MFA token is invalid.',
       });
     }
-    return { userId: payload.sub, rememberMe: payload.rememberMe };
+    const challengeId = mfaChallengeId(payload, mfaToken);
+    if (await this.rateLimiter.challengeFinished(challengeId))
+      throw challengeOver();
+    return { userId: payload.sub, rememberMe: payload.rememberMe, challengeId };
   }
 
   /**
@@ -1372,7 +1397,8 @@ export class PasskeyController {
    * is an oracle for which accounts exist and in what state.
    */
   private async requiredEnrollmentUser(mfaToken: string, req: Request) {
-    const { userId, rememberMe } = await this.userIdFromMfaToken(mfaToken);
+    const { userId, rememberMe, challengeId } =
+      await this.userIdFromMfaToken(mfaToken);
 
     // ten-ok: identity SELF-lookup — userId is the sub of the VERIFIED partial mfaToken minted at password-check
     const user = await this.prisma.client.user.findUnique({
@@ -1426,7 +1452,7 @@ export class PasskeyController {
       throw verificationFailed();
     }
 
-    return { user, rememberMe };
+    return { user, rememberMe, challengeId };
   }
 
   private requireUserId(req: Request): string {

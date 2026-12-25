@@ -29,6 +29,9 @@ jest.mock('qrcode', () => ({
 }));
 
 import { MfaCard } from '../MfaCard';
+import es from '@/i18n/messages/es.json';
+import { isGlobalErrorSuppressed } from '@/lib/mutation-error-toast';
+import { __setTestLocale } from '../../../../test-mocks/next-intl';
 
 const ENROLL = {
   secret: 'JBSWY3DPEHPK3PXP',
@@ -41,11 +44,12 @@ const BACKUP_CODES = ['AAAA-1111', 'BBBB-2222', 'CCCC-3333', 'DDDD-4444', 'EEEE-
 
 function renderCard() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={qc}>
       <MfaCard />
     </QueryClientProvider>,
   );
+  return { ...view, qc };
 }
 
 describe('MfaCard — settings enroll flow', () => {
@@ -121,6 +125,31 @@ describe('MfaCard — settings enroll flow', () => {
     expect(await screen.findByText(/Code does not match/i)).toBeInTheDocument();
     // Still in the enrolling step — the manual key is still visible.
     expect(screen.getByText('JBSWY3DPEHPK3PXP')).toBeInTheDocument();
+  });
+
+  it('a code that was already used is said in the person\'s language, once', async () => {
+    __setTestLocale('es', es as Record<string, unknown>);
+    try {
+      apiFetch.mockImplementation((path: string) => {
+        if (path === '/auth/mfa/enroll') return Promise.resolve(ENROLL);
+        if (path === '/auth/mfa/verify') {
+          return Promise.reject(Object.assign(new Error('server words'), { code: 'MFA_CODE_ALREADY_USED', status: 409 }));
+        }
+        return Promise.resolve(null);
+      });
+      const qc = await act(async () => renderCard().qc);
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: es.mfaCard.enable2fa })); });
+      await screen.findByText('JBSWY3DPEHPK3PXP');
+      fireEvent.change(screen.getByLabelText(es.mfaCard.enterCodeLabel), { target: { value: '123456' } });
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: es.mfaCard.verifyTurnOn })); });
+
+      expect(await screen.findByText('Ese código ya se usó. Espera el siguiente.')).toBeInTheDocument();
+      expect(screen.queryByText('server words')).not.toBeInTheDocument();
+      // The card says it; the app-wide toast (server English) must not say it again.
+      expect(isGlobalErrorSuppressed(qc.getMutationCache().getAll().at(-1)!.options.meta)).toBe(true);
+    } finally {
+      __setTestLocale('en');
+    }
   });
 
   it('reflects already-enrolled state when enroll returns MFA_ALREADY_ENABLED', async () => {

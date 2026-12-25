@@ -501,6 +501,7 @@
     "mfaVerifyUnreachable": "No se puede contactar con el servidor para verificar tu código. Inténtalo en un momento.",
     "mfaEnterCodeToFinish": "Introduce el código de 6 dígitos de tu app de autenticación.",
     "mfaCodeMismatch": "Ese código no coincide. Inténtalo de nuevo.",
+    "mfaCodeAlreadyUsed": "Ese código ya se usó. Espera el siguiente.",
     "mfaBackupCodesTitle": "Guarda tus códigos de respaldo",
     "mfaBackupCodesSubtitle": "Se muestran una sola vez.",
     "mfaBackupCodesHelp": "Cada código sirve para entrar una vez si pierdes el teléfono. Guárdalos en un lugar seguro: un gestor de contraseñas, o impresos y bajo llave.",

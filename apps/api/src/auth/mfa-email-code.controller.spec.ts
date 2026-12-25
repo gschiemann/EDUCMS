@@ -21,7 +21,10 @@ import { JwtService } from '@nestjs/jwt';
 
 import { MfaEmailCodeController } from './mfa-email-code.controller';
 import { MfaRateLimiter } from './mfa-rate-limiter';
-import { issueMfaChallengeToken } from './mfa-challenge-token';
+import {
+  issueMfaChallengeToken,
+  verifyMfaChallengeToken,
+} from './mfa-challenge-token';
 import {
   MFA_EMAIL_CODE_MAX_ATTEMPTS,
   MFA_EMAIL_CODE_RESET_COOLDOWN_MS,
@@ -244,6 +247,7 @@ function build(
     sentCodes,
     auth,
     controller,
+    rateLimiter,
     req,
     freshIp,
     mfaToken,
@@ -629,6 +633,50 @@ describe('verify — trade the code for the session', () => {
     );
     expect(r.code).toBe('MFA_EMAIL_CODE_EXPIRED');
     expect(t.auth.login).toHaveBeenCalledTimes(1);
+  });
+
+  it('it finishes the SIGN-IN it was sent for: nothing more can be done with that one', async () => {
+    const t = build();
+    const token = t.mfaToken();
+    const { challenge } = await t.controller.send(
+      { mfaToken: token },
+      t.req() as any,
+    );
+    await t.controller.verify(
+      { challenge, code: t.sentCodes[0].code },
+      t.req() as any,
+    );
+    const { challengeId } = (await verifyMfaChallengeToken(t.jwt, token))!;
+    expect(await t.rateLimiter.challengeFinished(challengeId)).toBe(true);
+    const again = await refusal(
+      t.controller.send({ mfaToken: token }, t.req() as any),
+    );
+    expect(again).toMatchObject({ status: 401, code: 'MFA_TOKEN_INVALID' });
+    expect(t.sentCodes).toHaveLength(1);
+  });
+
+  it('and a sign-in finished another way leaves the code that was already sent unusable', async () => {
+    const t = build();
+    const token = t.mfaToken();
+    const { challenge } = await t.controller.send(
+      { mfaToken: token },
+      t.req() as any,
+    );
+    const { challengeId } = (await verifyMfaChallengeToken(t.jwt, token))!;
+    // What the authenticator-code and passkey ways do when they finish.
+    await t.rateLimiter.finishChallenge(challengeId);
+    const r = await refusal(
+      t.controller.verify(
+        { challenge, code: t.sentCodes[0].code },
+        t.req() as any,
+      ),
+    );
+    expect(r).toMatchObject({ status: 401, code: 'MFA_EMAIL_CODE_EXPIRED' });
+    expect(t.auth.login).not.toHaveBeenCalled();
+    expect(t.audits.at(-1)).toMatchObject({
+      action: 'MFA_EMAIL_CODE_FAILED',
+      details: { reason: 'challenge_finished' },
+    });
   });
 
   it('EXPIRY — after 10 minutes the right code is refused', async () => {

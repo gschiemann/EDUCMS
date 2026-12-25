@@ -185,4 +185,23 @@ describe('LoginPage — MFA challenge step', () => {
     const body = JSON.parse(calls[1].init.body);
     expect(body).toEqual({ mfaToken: 'mfa-token-xyz', backupCode: 'ABCD-1234' });
   });
+
+  it('a code that was already used is said in the page\'s own words, and the person stays on the step', async () => {
+    mockFetchSequence([
+      () => ({ ok: true, body: { mfaRequired: true, mfaToken: 'mfa-token-xyz' } }),
+      () => ({ ok: false, status: 409, body: { code: 'MFA_CODE_ALREADY_USED', message: 'server words' } }),
+    ]);
+
+    await act(async () => { render(<LoginPage />); });
+    await fillCredentialsAndSubmit();
+    fireEvent.change(await screen.findByLabelText('Authentication code'), { target: { value: '123456' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Verify & sign in/i }));
+    });
+
+    expect(await screen.findByText('That code was already used. Wait for the next one.')).toBeInTheDocument();
+    expect(screen.queryByText('server words')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Authentication code')).toBeInTheDocument();
+    expect(useUIStore.getState().token).toBeNull();
+  });
 });

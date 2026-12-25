@@ -45,6 +45,14 @@ export function otherWaysFor(
   return out;
 }
 
+/**
+ * The `auth.*` key when a code was refused for a reason of its own, on the
+ * sign-in page and in Settings; `null` = nothing special about this refusal.
+ */
+export function codeRefusalKey(code: unknown): string | null {
+  return code === 'MFA_CODE_ALREADY_USED' ? 'mfaCodeAlreadyUsed' : null;
+}
+
 /** The `auth.*` key for a refused SEND of an emailed code. */
 export function emailCodeSendErrorKey(status: number, code: unknown): string {
   if (code === 'MFA_EMAIL_CODE_AFTER_RESET') return 'emailCodeAfterReset';

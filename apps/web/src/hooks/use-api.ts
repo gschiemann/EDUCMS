@@ -7425,6 +7425,8 @@ export function useMfaEnroll() {
  */
 export function useMfaVerify() {
   return useMutation<MfaCodesResponse, Error, { code: string }>({
+    // MfaCard says it next to the field, in the person's language.
+    meta: { suppressGlobalError: true },
     mutationFn: (body) =>
       apiFetch<MfaCodesResponse>('/auth/mfa/verify', {
         method: 'POST',

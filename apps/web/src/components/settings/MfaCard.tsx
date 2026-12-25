@@ -24,6 +24,7 @@ import {
   useMfaStatus,
   type MfaEnrollResponse,
 } from '@/hooks/use-api';
+import { codeRefusalKey } from '@/lib/mfa-other-ways';
 
 /**
  * MfaCard — enroll / manage TOTP two-factor auth for the signed-in user.
@@ -127,7 +128,8 @@ export function MfaCard() {
       setVerifyCode('');
       setView('codes');
     } catch (err: any) {
-      setError(friendlyError(err, t('mfaCard.codeMismatch')));
+      const key = codeRefusalKey(err?.code);
+      setError(key ? t(`auth.${key}`) : friendlyError(err, t('mfaCard.codeMismatch')));
     }
   };
 

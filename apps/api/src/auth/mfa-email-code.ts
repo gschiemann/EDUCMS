@@ -152,9 +152,26 @@ export function generateEmailCode(): string {
   return String(randomInt(0, 10 ** CODE_DIGITS)).padStart(CODE_DIGITS, '0');
 }
 
-/** The opaque handle the page holds between "send" and "verify". */
-export function generateEmailCodeChallenge(): string {
-  return randomBytes(CHALLENGE_BYTES).toString('base64url');
+/**
+ * The opaque handle the page holds between "send" and "verify": 16 random
+ * bytes, then the 16 bytes of the id of the sign-in challenge it was sent for
+ * (random too, and known only to that page). So a code from the mail finishes
+ * the same challenge a code from the app or a passkey does.
+ */
+export function generateEmailCodeChallenge(
+  signInChallengeId: string = randomBytes(CHALLENGE_BYTES / 2).toString('hex'),
+): string {
+  return Buffer.concat([
+    randomBytes(CHALLENGE_BYTES / 2),
+    Buffer.from(signInChallengeId, 'hex'),
+  ]).toString('base64url');
+}
+
+/** The sign-in challenge a handle was sent for. */
+export function signInChallengeIdOf(challenge: string): string {
+  return Buffer.from(challenge, 'base64url')
+    .subarray(CHALLENGE_BYTES / 2)
+    .toString('hex');
 }
 
 /** Exactly the shape we mint — anything else never reaches the database. */

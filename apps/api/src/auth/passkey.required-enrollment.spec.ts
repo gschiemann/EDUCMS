@@ -38,6 +38,8 @@ import { MFA_CHALLENGE_PURPOSE } from './mfa-challenge-token';
 jest.setTimeout(60_000);
 
 const MFA_TOKEN = 'r'.repeat(40);
+/** A LATER sign-in brings its own partial token: each one is finished once. */
+const NEXT_MFA_TOKEN = 's'.repeat(40);
 /** Every refusal on this lane that is not a policy refusal looks like this. */
 const REFUSED = { response: { code: 'PASSKEY_VERIFICATION_FAILED' } };
 
@@ -157,14 +159,14 @@ describe('the way out for a blocked account', () => {
     const { result } = await enrol(h);
 
     const session: any = await h.mfa.challenge({
-      mfaToken: MFA_TOKEN,
+      mfaToken: NEXT_MFA_TOKEN,
       backupCode: result.backupCodes[3],
     } as any);
     expect(session.access_token).toBe('final-jwt');
 
     // Single-use: the same code is refused the second time.
     await expect(
-      h.mfa.challenge({ mfaToken: MFA_TOKEN, backupCode: result.backupCodes[3] } as any),
+      h.mfa.challenge({ mfaToken: 't'.repeat(40), backupCode: result.backupCodes[3] } as any),
     ).rejects.toMatchObject({ response: { code: 'MFA_INVALID_CODE' } });
     expect((h.users.get('user-1')!.mfaBackupCodes as unknown[])).toHaveLength(9);
   });
@@ -219,7 +221,7 @@ describe('the gate', () => {
     expect(h.passkeys).toHaveLength(1);
 
     await expect(
-      h.controller.requiredPasskeyOptions({ mfaToken: MFA_TOKEN }, h.req({ userId: null })),
+      h.controller.requiredPasskeyOptions({ mfaToken: NEXT_MFA_TOKEN }, h.req({ userId: null })),
     ).rejects.toMatchObject({ response: { code: 'MFA_ALREADY_ENABLED' } });
 
     // And the verify half independently, because a caller that kept an old
@@ -228,7 +230,7 @@ describe('the gate', () => {
     await expect(
       h.controller.requiredPasskeyVerify(
         {
-          mfaToken: MFA_TOKEN,
+          mfaToken: NEXT_MFA_TOKEN,
           response: attacker.register({ ...CEREMONY, challenge: 'anything' }),
         } as any,
         h.req({ userId: null }),
