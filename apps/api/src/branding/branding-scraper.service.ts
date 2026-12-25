@@ -15,6 +15,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import * as cheerio from 'cheerio';
 import sharp from 'sharp';
 import postcss from 'postcss';
+import { tidyText } from '../common/linear-text';
 import valueParser from 'postcss-value-parser';
 
 import { safeFetch, SsrfError } from './safe-fetch';
@@ -123,6 +124,51 @@ export interface HeroCandidate {
   score: number;
 }
 
+/** The most characters of a title, name or description that is looked at. */
+export const PAGE_TEXT_MAX = 300;
+
+/**
+ * Text from a page, as the patterns in this file get it: runs of white space
+ * become one space, and at most PAGE_TEXT_MAX characters are kept. A page
+ * decides how long its title is; this decides how much work a title can be.
+ */
+export const pageText = (raw: string | null | undefined): string => tidyText(raw, PAGE_TEXT_MAX);
+
+/** How many logo-like marks, headings and pictures of one page are looked at. Real pages have far fewer. */
+const PAGE_ITEMS_MAX = 1000;
+
+/** The text under a node, read until `max` characters (or a couple of thousand nodes) are in hand. */
+export function textUpTo(root: any, max: number): string {
+  let out = '';
+  let node = root?.firstChild ?? null;
+  for (let budget = 2000; node && budget > 0 && out.length < max; budget--) {
+    if (node.type === 'text') out += node.data;
+    let next = node.firstChild ?? node.next;
+    while (!next && node.parent && node.parent !== root) {
+      node = node.parent;
+      next = node.next;
+    }
+    node = next ?? null;
+  }
+  return out;
+}
+
+/** Whether a node has at most `max` nodes under it. */
+export function hasAtMostNodes(root: any, max: number): boolean {
+  let left = max;
+  let node = root?.firstChild ?? null;
+  while (node) {
+    if (--left < 0) return false;
+    let next = node.firstChild ?? node.next;
+    while (!next && node.parent && node.parent !== root) {
+      node = node.parent;
+      next = node.next;
+    }
+    node = next ?? null;
+  }
+  return true;
+}
+
 /**
  * Pull a brand name out of a multi-segment SEO <title>.
  *
@@ -164,8 +210,9 @@ export function firstBrandName(...candidates: Array<string | null | undefined>):
 
 export function pickBrandSegment(name: string | null | undefined, ogSiteName?: string | null): string | null {
   if (!name) return name ?? null;
+  name = pageText(name);
   // Bare-domain names (an og:site_name like "Nike.com") → drop the TLD → "Nike".
-  const bare = name.trim().match(/^([A-Za-z0-9][A-Za-z0-9-]*)\.(com|net|org|io|co|app|us|biz|store|shop)$/i);
+  const bare = name.match(/^([A-Za-z0-9][A-Za-z0-9-]*)\.(com|net|org|io|co|app|us|biz|store|shop)$/i);
   if (bare) return bare[1];
   // Separators: pipe / bullet / en-em dash, a spaced hyphen " - ", and a
   // colon+space ": " — so "McDonald's: Burgers…" and "Target : Expect…" split
@@ -628,13 +675,16 @@ export class BrandingScraperService {
           return code > 0 && code < 0x110000 ? String.fromCodePoint(code) : '';
         });
     };
-    const ogSiteName = decodeEntities($('meta[property="og:site_name"]').attr('content')?.trim());
-    const ogTitle = decodeEntities($('meta[property="og:title"]').attr('content')?.trim());
-    const twitterTitle = decodeEntities($('meta[name="twitter:title"]').attr('content')?.trim());
+    // Collapsed and cut (pageText) before any pattern below runs on them.
+    const metaText = (selector: string): string | undefined =>
+      pageText(decodeEntities($(selector).attr('content'))) || undefined;
+    const ogSiteName = metaText('meta[property="og:site_name"]');
+    const ogTitle = metaText('meta[property="og:title"]');
+    const twitterTitle = metaText('meta[name="twitter:title"]');
     // <title> uses .text() which DOES decode entities — but routing
     // through decodeEntities is idempotent and defensive against any
     // cheerio version that ever changes that contract.
-    const pageTitle = decodeEntities($('title').first().text().trim()) || '';
+    const pageTitle = pageText(decodeEntities($('title').first().text()));
     // 2026-05-25 — operator: "is the name and tagline really what we
     // found? cant we do better than this?" — scraping mlb.com/dodgers
     // returned name="MLB.com" (og:site_name) when "Los Angeles Dodgers"
@@ -699,9 +749,7 @@ export class BrandingScraperService {
     // bare homepage? Trailing-slash + index-style paths count as root.
     const hasSubpath = (() => {
       try {
-        const p = new URL(finalUrl).pathname || '/';
-        const stripped = p.replace(/\/+(index\.[a-z]+)?$/i, '');
-        return stripped.length > 0 && stripped !== '';
+        return !/^\/+(index\.[a-z]+)?$/i.test(new URL(finalUrl).pathname || '/');
       } catch { return false; }
     })();
     // A title that names no brand ("Homepage") is skipped — see isGenericPageTitle.
@@ -750,7 +798,9 @@ export class BrandingScraperService {
     const headerHeroText = $('header p, .hero p, .banner p, [class*="motto"], [class*="tagline"], [class*="slogan"]')
       .first().text().trim();
     // Look for "Home of the X" pattern anywhere visible
-    const homeOfMatch = $('body').text().match(/\b(Home of (?:the )?[A-Z][\w\s]{2,40}?)(?:[.!]|\s*$|\s*\n)/);
+    // (White space collapsed first, line breaks kept: they end the phrase.)
+    const bodyText = $('body').text().replace(/[^\S\n]+/g, ' ').replace(/[ \n]*\n[ \n]*/g, '\n');
+    const homeOfMatch = bodyText.match(/\b(Home of (?:the )?[A-Z][\w\s]{2,40}?)(?:[.!]|\s*$|\s*\n)/);
     const homeOf = homeOfMatch?.[1]?.trim() || null;
 
     // KEY MESSAGES — the brand's REAL on-page positioning/voice (h1 + section
@@ -764,9 +814,9 @@ export class BrandingScraperService {
     const keyMessages: string[] = (() => {
       const seen = new Set<string>();
       const out: string[] = [];
-      $('h1, h2, h3').each((_i, el) => {
-        if (out.length >= 14) return;
-        const t = decodeEntities($(el).text().replace(/\s+/g, ' ').trim());
+      $('h1, h2, h3').each((i, el) => {
+        if (out.length >= 14 || i >= PAGE_ITEMS_MAX) return false;
+        const t = decodeEntities(tidyText(textUpTo(el, 2000)));
         if (!t) return;
         const norm = t.toLowerCase();
         // Skip nav/boilerplate + too-short/too-long fragments.
@@ -950,8 +1000,10 @@ export class BrandingScraperService {
       'a[href="/"] svg, a[aria-label*="home" i] svg, ' +
       // Header / nav fallback
       'header > a svg, header > div > a svg, nav > a svg, [role="banner"] svg'
-    ).each((_, el) => {
+    ).each((i, el) => {
+      if (i >= PAGE_ITEMS_MAX) return false;
       const $el = $(el);
+      if (!hasAtMostNodes(el, 3000)) return; // longer than the next line allows
       const outer = $.html(el);
       if (!outer || outer.length > 20_000) return;
 
@@ -1033,7 +1085,8 @@ export class BrandingScraperService {
 
     // <img> candidates that look like logos. Score by area + position +
     // naming signals + "header" ancestry.
-    $('img').each((_, el) => {
+    $('img').each((i, el) => {
+      if (i >= PAGE_ITEMS_MAX) return false;
       const $el = $(el);
       // Use bestImageSrc which understands data-lazy-src etc — many
       // school sites use WPRocket / LazyLoad and the real URL isn't
@@ -1319,7 +1372,8 @@ export class BrandingScraperService {
     const heroImages: HeroCandidate[] = [];
     if (ogImage) heroImages.push({ url: ogImage, kind: 'og', score: 80 });
     if (twitterImage && twitterImage !== ogImage) heroImages.push({ url: twitterImage, kind: 'twitter', score: 70 });
-    $('img').each((_, el) => {
+    $('img').each((i, el) => {
+      if (i >= PAGE_ITEMS_MAX) return false;
       const $el = $(el);
       // bestImageSrc also covers data-lazy-src + srcset for hero
       // images. Without this, sites using WPRocket lazy-loading
@@ -1638,6 +1692,10 @@ export class BrandingScraperService {
       // came from (its sampleSelector was literally "0%").
       const parent: any = rule.parent;
       if (parent && parent.type === 'atrule' && /keyframes$/i.test(String(parent.name || ''))) return;
+      // walkDecls below also reads the rules nested in this one: deeper than any
+      // hand-written stylesheet goes, the outer rules have read them already.
+      let depth = 0;
+      for (let up: any = parent; up; up = up.parent) if (++depth > 16) return;
       const selector = rule.selector || '';
       const selectorWeight = this.scoreSelector(selector);
       rule.walkDecls((decl) => {
@@ -1724,7 +1782,11 @@ export class BrandingScraperService {
             if (c && c.alpha >= 0.5 && !isNoiseColor(c.hex)) {
               add(c.hex);
             }
-          } else if (n.type === 'function' && /^(rgb|rgba|hsl|hsla)$/i.test(n.value)) {
+          } else if (
+            n.type === 'function' &&
+            /^(rgb|rgba|hsl|hsla)$/i.test(n.value) &&
+            n.sourceEndIndex - n.sourceIndex <= 120 // the most parseColor reads
+          ) {
             const text = valueParser.stringify(n);
             const c = parseColor(text);
             if (c && c.alpha >= 0.5 && !isNoiseColor(c.hex)) {
@@ -1758,7 +1820,7 @@ export class BrandingScraperService {
   private extractFontFamilyFromShorthand(val: string): string {
     // font: italic 1rem/1.2 "Foo", Bar, sans-serif
     // Rough extraction: everything after the last `/` and size token.
-    const match = val.match(/(?:\d+(?:px|em|rem|%|pt|cm|mm|in|pc)?|xx-small|x-small|small|medium|large|x-large|xx-large)[^,]*?(?:\/\s*[^ ]+\s*)?\s*(.+)$/);
+    const match = val.slice(0, 500).match(/(?:\d+(?:px|em|rem|%|pt|cm|mm|in|pc)?|xx-small|x-small|small|medium|large|x-large|xx-large)[^,]*?(?:\/\s*[^ ]+\s*)?\s*(.+)$/);
     if (match) return match[1];
     return val;
   }
