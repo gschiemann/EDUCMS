@@ -266,6 +266,14 @@ None of these stops a customer from going live. The two alert items are emergenc
 | Time a restore until the product is serving again | medium | The weekly drill proves the restore itself |
 | Public accessibility page with a contact address | small | Published text: the owner's words |
 | Two-step sign-in confirmed on every vendor account | small | Only the owner can check |
+| Remove a whole customer in one step, with its files | medium | Done by hand today (`docs/spec/DATA_RETENTION.md`) |
+| Clean up screens that registered and were never claimed | small | |
+| Unpairing a double-sided display releases both sides | small | Alert item for the part that picks alert content |
+| A set-up link ends when the person gets a second location | small | Such a link lives at most 7 days |
+| A brand kit's logo and icon are always our own stored copy | small | Today the original address is kept when the copy fails |
+| People limited to some screens no longer see the names of the others | small | |
+| The two actions that can still go ahead when their log entry fails | small | One in tenants, one in assets |
+| Widgets that show sample facts on a real screen when nobody fills them in | medium | Provider Spotlight is done; health care, corporate, hospitality, worship and retail widgets have the same pattern. Changes what screens show: the owner's go |
 
 ## Owed by the owner or a bench screen
 
