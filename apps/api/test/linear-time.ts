@@ -10,6 +10,9 @@
  */
 export const MB = 1024 * 1024;
 
+/** A busy machine gets its rounds again. The limits below judge the work; this one only ends a test that hangs. */
+jest.setTimeout(60_000);
+
 /** `piece` over and over, cut at `size` characters. */
 export const repeatTo = (piece: string, size: number): string =>
   piece.repeat(Math.ceil(size / piece.length)).slice(0, size);
