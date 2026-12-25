@@ -19,7 +19,7 @@
  *      legitimate caller is not signed out by their own action;
  *   4. audit success AND failure.
  */
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { AuthController } from './auth.controller';
 
 const DB_USER = {
@@ -163,7 +163,7 @@ describe('AuthController.changePassword (ACC-02)', () => {
       });
       await expect(
         controller.changePassword(BODY as any, makeReq()),
-      ).rejects.toBeInstanceOf(UnauthorizedException);
+      ).rejects.toBeInstanceOf(ForbiddenException);
       expect(userUpdate).not.toHaveBeenCalled();
       expect(markUserTokensInvalid).not.toHaveBeenCalled();
       // …and the person's own reset link, the way back in, still works.
@@ -174,7 +174,7 @@ describe('AuthController.changePassword (ACC-02)', () => {
       const { controller, auditCreate } = setup({ currentPasswordValid: false });
       await expect(
         controller.changePassword(BODY as any, makeReq()),
-      ).rejects.toBeInstanceOf(UnauthorizedException);
+      ).rejects.toBeInstanceOf(ForbiddenException);
       const row = auditCreate.mock.calls.find(
         (c: any[]) => c[0]?.data?.action === 'PASSWORD_CHANGE_FAILED',
       );
