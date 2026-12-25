@@ -34,6 +34,7 @@ import {
 } from '@/components/playlists/v1/PlaylistWorkspace';
 import { AddScreensDialog } from '@/components/playlists/v1/PlaylistDialogs';
 import { askScreenConflicts } from '@/components/playlists/v1/conflictPrompt';
+import { startPlaylist } from '@/components/playlists/v1/startPlaylist';
 import {
   buildPlaylistRow, deriveDeliveryFromScreens, derivePlaybackCopyStates, describeScreenConflicts, findScreenConflicts,
   isTimeLimited, pauseEverywhereCopy, resolveTargetScreenIds, FALLBACK_TIER_PRIORITY,
@@ -449,14 +450,41 @@ export default function PlaylistWorkspacePage() {
   }, [row, mySchedules.length, setPlaylistActive, preparingMedia, t]);
 
   /**
-   * The other direction. No confirm: starting a paused playlist restores what
-   * the operator already chose, and Greg asked for one button that just does
-   * it. Pausing keeps its confirmation because that TAKES content off screens.
+   * The other direction. One press, unless another playlist is on one of these
+   * screens: then it asks first (startPlaylist). Pausing keeps its
+   * confirmation because that TAKES content off screens.
    */
   const handleResumeEverywhere = useCallback(async () => {
     if (!row) return;
     try {
-      await setPlaylistActive.mutateAsync({ id: row.id, active: true });
+      const known = allKnown({ screens: screensKnown, groups: groupsKnown, schedules: schedulesKnown, playlists: playlistsKnown });
+      if (known.state !== 'ready') {
+        if (known.state === 'failed') known.retry();
+        await appAlert({
+          title: t('playlistsPage.startUncheckedTitle', { name: row.name }),
+          message: t('playlistsPage.startUncheckedMessage'),
+          tone: 'warn',
+        });
+        return;
+      }
+      await startPlaylist({
+        lists: known.data,
+        playlistId: row.id,
+        playlistName: row.name,
+        t: (key, values) => t(`playlistConflict.${key}`, values as never),
+        cancelLabel: t('playlistConflict.cancel'),
+        start: () => setPlaylistActive.mutateAsync({ id: row.id, active: true }),
+        ops: {
+          setScreenActive: setScreenActive.mutateAsync,
+          updateSchedule: updateSchedule.mutateAsync,
+          toggleSchedule: toggleSchedule.mutateAsync,
+        },
+        onStandDownError: (other, err) => appAlert({
+          title: t('playlistsPage.startOtherStillOnTitle', { other }),
+          message: (err as { message?: string } | null)?.message || t('playlistsPage.refreshTryAgain'),
+          tone: 'warn',
+        }),
+      });
     } catch (err: any) {
       await appAlert({
         title: "Couldn't start this playlist",
@@ -464,7 +492,7 @@ export default function PlaylistWorkspacePage() {
         tone: 'danger',
       });
     }
-  }, [row, setPlaylistActive, t]);
+  }, [row, setPlaylistActive, setScreenActive, updateSchedule, toggleSchedule, screensKnown, groupsKnown, schedulesKnown, playlistsKnown, t]);
 
   const handleRefreshScreen = useCallback(async (screenId: string) => {
     setRefreshingScreenId(screenId);

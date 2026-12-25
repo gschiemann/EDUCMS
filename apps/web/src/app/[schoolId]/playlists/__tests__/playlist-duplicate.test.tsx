@@ -43,6 +43,9 @@ jest.mock('@/hooks/use-api', () => ({
   useReorderPlaylistItems: () => ({ mutateAsync: saveItems, isPending: false }),
   // The card's "Stop playing on <screen>" action calls this unconditionally.
   useRemovePlaylistScreen: mutation,
+  useSetPlaylistScreenActive: mutation,
+  useUpdateSchedule: mutation,
+  useToggleSchedule: mutation,
 }));
 
 jest.mock('next/navigation', () => ({

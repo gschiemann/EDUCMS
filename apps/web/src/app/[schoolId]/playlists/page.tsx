@@ -40,6 +40,7 @@ import {
   useCreatePlaylist, useDeletePlaylist, useDeletePlaylistsBatch, useFleet, usePlaylists, usePlaylistSummary,
   SLOW_POLL_MS, useRemovePlaylistScreen, useReorderPlaylistItems, useSchedules, useScreenGroups, useScreens,
   useSetPlaylistActive,
+  useSetPlaylistScreenActive, useToggleSchedule, useUpdateSchedule,
   useTemplates,
 } from '@/hooks/use-api';
 import { useUIStore } from '@/store/ui-store';
@@ -48,6 +49,7 @@ import { PlaylistCreateWizard } from '@/components/playlists/PlaylistCreateWizar
 import { PublishToLocationsModal } from '@/components/playlists/PublishToLocationsModal';
 import { useUsbExport, UsbExportToast } from '@/components/playlists/UsbExport';
 import { PlaylistGalleryV2 } from '@/components/playlists/v2/PlaylistGalleryV2';
+import { startPlaylist } from '@/components/playlists/v1/startPlaylist';
 import { planStopOnScreen } from '@/components/playlists/v2/stopOnScreen';
 import type { TemplateLookupEntry } from '@/components/playlists/PlaylistPreviewThumb';
 import {
@@ -55,7 +57,7 @@ import {
   removePlaylistsCopy,
   type OpsGroupRef, type OpsScheduleRef, type OpsScreenRef, type PlaylistSummaryRow,
 } from '@/components/playlists/v1/playlistOps';
-import { knownFromQuery } from '@/components/playlists/v1/replacingRules';
+import { allKnown, knownFromQuery } from '@/components/playlists/v1/replacingRules';
 
 /**
  * "USB moved here" note. An old /settings/usb or /settings/player/offline
@@ -408,13 +410,15 @@ export default function PlaylistsPage() {
    * Stop / start a playlist from the library row (2026-09-16). Greg: "let me
    * stop the playlist right from the main menu here".
    *
-   * STOPPING CONFIRMS, starting does not — the same asymmetry the workspace's
-   * Pause everywhere uses, and for the same reason: disabling every rule takes
-   * content off physical screens and the operator deserves the blast radius
-   * first (§19.2), while starting only restores what was already published.
+   * STOPPING CONFIRMS: disabling every rule takes content off physical screens
+   * and the operator deserves the blast radius first (§19.2). Starting asks
+   * only when another playlist is on one of its screens (startPlaylist).
    * The copy comes from the shared helper so both surfaces say the same thing.
    */
   const setPlaylistActive = useSetPlaylistActive();
+  const setScreenActive = useSetPlaylistScreenActive();
+  const updateSchedule = useUpdateSchedule();
+  const toggleSchedule = useToggleSchedule();
   const handleSetActive = useCallback(async (row: PlaylistSummaryRow, next: boolean) => {
     if (!next) {
       // The rule COUNT, the same way the workspace derives it — the row model
@@ -431,7 +435,44 @@ export default function PlaylistsPage() {
       if (!ok) return;
     }
     try {
-      await setPlaylistActive.mutateAsync({ id: row.id, active: next });
+      if (!next) {
+        await setPlaylistActive.mutateAsync({ id: row.id, active: false });
+        return;
+      }
+      // "Not loaded" is not "nothing plays there": say so and start nothing.
+      const known = allKnown({
+        playlists: knownFromQuery(playlistsQuery, (d) => d as never),
+        schedules: knownFromQuery(schedulesQuery, (d) => d as OpsScheduleRef[]),
+        screens: knownFromQuery(screensQuery, (d) => d as OpsScreenRef[]),
+        groups: knownFromQuery(groupsQuery, (d) => d as OpsGroupRef[]),
+      });
+      if (known.state !== 'ready') {
+        if (known.state === 'failed') known.retry();
+        await appAlert({
+          title: t('playlistsPage.startUncheckedTitle', { name: row.name }),
+          message: t('playlistsPage.startUncheckedMessage'),
+          tone: 'warn',
+        });
+        return;
+      }
+      await startPlaylist({
+        lists: known.data,
+        playlistId: row.id,
+        playlistName: row.name,
+        t: (key, values) => t(`playlistConflict.${key}`, values as never),
+        cancelLabel: t('playlistConflict.cancel'),
+        start: () => setPlaylistActive.mutateAsync({ id: row.id, active: true }),
+        ops: {
+          setScreenActive: setScreenActive.mutateAsync,
+          updateSchedule: updateSchedule.mutateAsync,
+          toggleSchedule: toggleSchedule.mutateAsync,
+        },
+        onStandDownError: (other, err) => appAlert({
+          title: t('playlistsPage.startOtherStillOnTitle', { other }),
+          message: (err as { message?: string } | null)?.message || t('playlistsPage.refreshTryAgain'),
+          tone: 'warn',
+        }),
+      });
     } catch (err: any) {
       await appAlert({
         title: next ? "Couldn't start this playlist" : "Couldn't stop this playlist",
@@ -439,7 +480,7 @@ export default function PlaylistsPage() {
         tone: 'danger',
       });
     }
-  }, [setPlaylistActive, schedules]);
+  }, [setPlaylistActive, schedules, setScreenActive, updateSchedule, toggleSchedule, playlistsQuery, schedulesQuery, screensQuery, groupsQuery, t]);
 
   /**
    * "Stop playing on <screen>" from the card's "On <screen>" panel — the same
