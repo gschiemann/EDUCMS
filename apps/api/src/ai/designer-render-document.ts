@@ -21,9 +21,14 @@
  * shim, the VOS-CANVAS dims) and strips everything else — fail-closed, and
  * identical to the web's output for every document this API produces.
  *
+ * COST. The API has one event loop, so each step here reads the document once
+ * (common/html-scan.ts) and gives what the web's pattern gives; the spec holds
+ * the two against each other. Do not paste a pattern back from the web file.
+ *
  * Pure string functions; `randomBytes` only for a default nonce.
  */
 import { randomBytes } from 'node:crypto';
+import { dropBlocks, replaceBlocks, replaceTags } from '../common/html-scan';
 import {
   DESIGNER_EDIT_SHIM,
   DESIGNER_LAYOUT_ENGINE,
@@ -120,16 +125,40 @@ function isOurRuntime(body: string): boolean {
 }
 
 function stripEventHandlerAttrs(html: string): string {
-  const re = /(<[a-zA-Z][^>]*?)\s+on[a-zA-Z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/g;
   let prev = '';
   let out = html;
   let guard = 0;
   while (out !== prev && guard < 10) {
     prev = out;
-    out = out.replace(re, '$1');
+    out = dropHandlers(out);
     guard++;
   }
   return out;
+}
+
+/** Leaves out each ` on…=value` that stands in a tag: after a "<x", with no ">" in between. */
+function dropHandlers(html: string): string {
+  const handler = /(?<!\s)(\s+)on[a-zA-Z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/g;
+  let out = '';
+  let from = 0;
+  let inTag = false;
+  for (let m = handler.exec(html); m; m = handler.exec(html)) {
+    const before = html.slice(from, m.index);
+    const gt = before.lastIndexOf('>');
+    inTag = (inTag && gt < 0) || /<[a-zA-Z]/.test(before.slice(gt + 1));
+    out += before;
+    from = inTag ? handler.lastIndex : m.index;
+    if (!inTag) handler.lastIndex = m.index + m[1].length; // text: what follows may be a tag
+  }
+  return from ? out + html.slice(from) : html;
+}
+
+const FRAMES = ['iframe', 'object', 'embed'] as const;
+
+/** Where the first tag that begins like `start` is over, or -1. */
+function endOfFirst(html: string, start: RegExp): number {
+  const at = html.search(start);
+  return at < 0 ? -1 : html.indexOf('>', at) + 1 || -1;
 }
 
 /** The CSP a board document carries (the web's, for this nonce). */
@@ -165,44 +194,37 @@ export function wrapDesignerSrcdoc(rawHtml: string, nonce: string): string {
     let guard = 0;
     while (html !== prev && guard < 10) {
       prev = html;
-      html = html.replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, (block) => {
+      html = replaceBlocks(html, ['script'], (block) => {
         const m = block.match(SCRIPT_BLOCK);
         if (!m || !isOurRuntime(m[1])) return '';
         return block.replace(/<script\b[^>]*>/i, `<script nonce="${nonce}">`);
       });
-      html = html.replace(/<script\b[^>]*\/>/gi, '');
+      html = replaceTags(html, /<script\b/gi, (tag) => (tag.endsWith('/>') ? '' : tag));
       html = stripEventHandlerAttrs(html);
       html = html.replace(
-        /((?:href|src|action|formaction|xlink:href)\s*=\s*)(['"]?)\s*javascript:[^'">\s]*(\2)/gi,
+        /((?:href|src|action|formaction|xlink:href)\s*=\s*)(?:(['"])\s*)?javascript:[^'">\s]*(\2)/gi,
         '$1$2#$3',
       );
-      html = html.replace(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh[^>]*>/gi, '');
-      html = html.replace(/<base\b[^>]*>/gi, '');
-      html = html
-        .replace(/<(iframe|object|embed)\b[\s\S]*?<\/\1\b[^>]*>/gi, '')
-        .replace(/<(iframe|object|embed)\b[^>]*\/?>/gi, '');
+      html = replaceTags(html, /<meta\b/gi, (tag) => (/http-equiv\s*=\s*["']?refresh/i.test(tag) ? '' : tag));
+      html = replaceTags(html, /<base\b/gi, () => '');
+      html = dropBlocks(html, FRAMES, '');
+      html = replaceTags(html, /<(?:iframe|object|embed)\b/gi, () => '');
       guard++;
     }
   }
 
   // 3) CSP meta first in <head>; the runtimes last in <head>.
-  html = html.replace(/<meta\b[^>]*data-vos-csp[^>]*>/gi, '');
+  html = replaceTags(html, /<meta\b/gi, (tag) => (/data-vos-csp/i.test(tag) ? '' : tag));
   const csp = designerRenderCsp(nonce);
   const runtime =
     `<script nonce="${nonce}">${STAGE_SCALE_RUNTIME}</script>` +
     `<script nonce="${nonce}">${LIVE_MENU_RUNTIME}</script>`;
-  const headOpen = html.match(/<head\b[^>]*>/i);
-  if (headOpen && headOpen.index !== undefined) {
-    const at = headOpen.index + headOpen[0].length;
-    html = html.slice(0, at) + csp + html.slice(at);
+  const inHead = endOfFirst(html, /<head\b/i);
+  if (inHead !== -1) {
+    html = html.slice(0, inHead) + csp + html.slice(inHead);
   } else {
-    const htmlOpen = html.match(/<html\b[^>]*>/i);
-    if (htmlOpen && htmlOpen.index !== undefined) {
-      const at = htmlOpen.index + htmlOpen[0].length;
-      html = html.slice(0, at) + `<head>${csp}</head>` + html.slice(at);
-    } else {
-      html = `<head>${csp}</head>` + html;
-    }
+    const at = Math.max(0, endOfFirst(html, /<html\b/i));
+    html = html.slice(0, at) + `<head>${csp}</head>` + html.slice(at);
   }
   const headClose = html.search(/<\/head\s*>/i);
   if (headClose !== -1) {
