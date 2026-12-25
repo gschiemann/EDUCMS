@@ -9,3 +9,13 @@ SET "password_hash" = '$argon2id$v=19$m=65536,t=3,p=4$4dKyX11JqlSE/2HlPaRm5g$Rw7
 WHERE "must_setup_credentials" = true
   AND "deleted_at" IS NULL
   AND "email" LIKE '%@riotcolor.com';
+
+-- The sample teacher of the seed data has nothing to do on a live system. The seed puts
+-- it in an ordinary demo school, so a development database keeps it.
+UPDATE "users" AS u
+SET "status" = 'DISABLED'
+FROM "tenants" AS t
+WHERE t."id" = u."tenant_id"
+  AND t."is_internal" = true
+  AND u."email" = 'teacher@springfield.edu'
+  AND u."status" = 'ACTIVE';
