@@ -128,7 +128,8 @@ test.describe('owner-reported bug: carousel Replace image keeps playing the old 
   test('several photos: the editor asks which one, replaces only it, keeps the order', async ({ page }) => {
     test.setTimeout(120_000);
     const state = await openEditor(page, [carousel({ urls: [url('portrait'), url('square')], intervalSec: 4, intervalMs: 4000, photos: [{ url: url('portrait'), caption: 'First' }, { url: url('square'), caption: 'Second' }] })]);
-    await bar(page).getByRole('button', { name: 'Replace image', exact: true }).click();
+    // By the keyboard, here and where the focus is asked about below: Safari gives a clicked button no focus to return.
+    await bar(page).getByRole('button', { name: 'Replace image', exact: true }).press('Enter');
     const which = page.getByRole('dialog', { name: 'Which photo do you want to replace?' });
     await expect(which).toBeVisible();
     await expect(which).toBeInViewport({ ratio: 1 });
@@ -242,7 +243,7 @@ test.describe('owner-reported bug: carousel file chooser opens below the visible
     test(`chooser is inside the viewport at ${viewport.width}x${viewport.height}; Escape closes it and focus returns`, async ({ page }) => {
       await openEditor(page, [carousel({ urls: [url('portrait')] })], viewport);
       const replace = bar(page).getByRole('button', { name: 'Replace image', exact: true });
-      await replace.click();
+      await replace.press('Enter');
       const dialog = page.getByRole('dialog').filter({ hasText: 'Pick an image' });
       await expect(dialog).toBeVisible();
       const panel = dialog.locator(':scope > div').first();
@@ -266,7 +267,7 @@ test.describe('owner-reported bug: carousel file chooser opens below the visible
 
   test('an ordinary pointer click on the first library photo replaces the photo', async ({ page }) => {
     const state = await openEditor(page, [carousel({ urls: [url('portrait')] })]);
-    await bar(page).getByRole('button', { name: 'Replace image', exact: true }).click();
+    await bar(page).getByRole('button', { name: 'Replace image', exact: true }).press('Enter');
     const dialog = page.getByRole('dialog').filter({ hasText: 'Pick an image' });
     await dialog.getByRole('button', { name: 'landscape.png', exact: true }).click({ timeout: 10_000 });
     await expect(dialog).toHaveCount(0);
