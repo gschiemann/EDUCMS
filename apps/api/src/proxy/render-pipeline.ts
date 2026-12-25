@@ -8,8 +8,12 @@
  *
  *   • DNS-aware admission on the top URL AND on every sub-request, with a
  *     per-host verdict cache (TTL-bounded) and a bounded, fail-closed resolver.
+ *   • One route out (`render-egress.ts`): every connection the browser opens,
+ *     whatever opened it, is made by a proxy in this process that connects to
+ *     public addresses only.
  *   • Connected-peer verification — `remoteAddress()` on every response; one
- *     private peer POISONS the render and nothing is returned.
+ *     private peer other than that proxy POISONS the render and nothing is
+ *     returned.
  *   • Exposure bounds: request cap, declared-byte cap, HTML size cap,
  *     navigation timeout, whole-job budget.
  *   • Final-URL re-validation after redirects.
@@ -30,6 +34,7 @@
 // CommonJS build consume an ESM-only puppeteer at all.
 import type { Browser, Page, LaunchOptions } from 'puppeteer-core';
 import { assertPublicUrl, validatePublicUrl, isPrivateIp, SsrfError } from '../branding/safe-fetch';
+import { openRenderEgress, type RenderEgress } from './render-egress';
 import type { RenderJobLimits } from './render-worker-protocol';
 
 /**
@@ -212,14 +217,19 @@ export async function runRenderPipeline(input: RenderPipelineInput): Promise<Pip
 
   let browser: Browser | null = null;
   let page: Page | null = null;
+  let egress: RenderEgress | null = null;
   const start = Date.now();
   try {
+    egress = await openRenderEgress();
     browser = await launcher.launch({
       headless: true,
       executablePath,
-      args: buildChromiumLaunchArgs(userDataDir),
+      args: [...buildChromiumLaunchArgs(userDataDir), ...egress.args],
+      // Puppeteer turns Chromium's popup blocker off. A snapshot is one page.
+      ignoreDefaultArgs: ['--disable-popup-blocking'],
     });
   } catch (e: any) {
+    egress?.close();
     logger.error(`[ssr] browser launch failed: ${e?.message}`);
     return { ok: false, reason: 'browser-launch-failed' };
   }
@@ -389,19 +399,18 @@ export async function runRenderPipeline(input: RenderPipelineInput): Promise<Pip
     });
 
     // ── CONNECTED-PEER VERIFICATION (anti-rebinding) ───────────────────
-    // Every check above resolves DNS in THIS process; Chromium resolves again
-    // in its own network service when it opens the socket. Two lookups, so a
-    // low-TTL record can answer public for ours and private for Chromium's —
-    // and request interception cannot pin the socket the way `safeFetch` pins
-    // its `lookup`. What we CAN do is verify the address Chromium actually
-    // connected to. One private peer poisons the render, so a rebind cannot
-    // become a read primitive even though the packet was sent.
+    // The address is checked where the socket connects, in `render-egress.ts`,
+    // so the only peer Chromium itself has is that proxy. Any other private
+    // peer means the browser found another route: the render is poisoned and
+    // nothing of it is returned.
+    const proxyPort = egress.port;
     page.on('response', (res) => {
       try {
         const peer = res.remoteAddress?.();
         const ip = peer && typeof peer.ip === 'string' ? peer.ip : '';
         const bare = ip.startsWith('[') && ip.endsWith(']') ? ip.slice(1, -1) : ip;
-        if (bare && isPrivateIp(bare)) {
+        const isProxy = bare === '127.0.0.1' && peer?.port === proxyPort;
+        if (bare && !isProxy && isPrivateIp(bare)) {
           poison(`connected to private peer ${bare} for ${res.url().slice(0, 80)}`);
         }
         const len = Number(res.headers()['content-length']);
@@ -487,5 +496,6 @@ export async function runRenderPipeline(input: RenderPipelineInput): Promise<Pip
         /* tolerated */
       }
     }
+    egress.close();
   }
 }
