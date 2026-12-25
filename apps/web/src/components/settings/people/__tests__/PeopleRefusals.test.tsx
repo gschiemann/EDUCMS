@@ -38,6 +38,7 @@ const base = { firstName: null, lastName: null, mfaRequired: false, mfaEnrolled:
 /** A colleague with an authenticator app, so every action on a person is offered. */
 const EDITOR = { ...base, id: 'ed', email: 'frontdesk@x.edu', role: 'CONTRIBUTOR', canTriggerPanic: false, mfaEnrolled: true, mfaMethods: ['totp'], extraLocationCount: 1 };
 const VIEWER = { ...base, id: 'vw', email: 'viewer@x.edu', role: 'RESTRICTED_VIEWER', canTriggerPanic: false, extraLocationCount: 1 };
+const HELD_TO_TWO_STEP = { ...base, id: 'ts', email: 'office@x.edu', role: 'CONTRIBUTOR', mfaRequired: true, extraLocationCount: 1 };
 const STARTER = { ...base, id: 'st', email: 'starter@x.edu', role: 'CONTRIBUTOR', mustSetupCredentials: true, extraLocationCount: 1 };
 const WAITING = { ...base, id: 'wt', email: 'waiting@x.edu', role: 'CONTRIBUTOR', status: 'INVITED', extraLocationCount: 1 };
 
@@ -95,6 +96,9 @@ describe('a person who also has access to another location', () => {
       fireEvent.click(within(await openRow('frontdesk@x.edu')).getByRole('button', { name: 'Reset 2FA' }));
       fireEvent.change(screen.getByLabelText('Your password'), { target: { value: 'my-own-pw' } });
       fireEvent.click(screen.getByRole('button', { name: 'Reset two-factor sign-in' }));
+    }],
+    ['no longer requiring two-step sign-in', HELD_TO_TWO_STEP, '/users/ts/mfa-required', async () => {
+      fireEvent.click(within(await openRow('office@x.edu')).getByText('Release 2FA'));
     }],
     ['changing the email', EDITOR, '/users/ed/email/code', async () => {
       const row = await openRow('frontdesk@x.edu');

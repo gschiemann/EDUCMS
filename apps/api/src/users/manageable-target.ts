@@ -128,9 +128,9 @@ export async function peopleWithOtherLocations(
 
 /**
  * THE ONE GATE for a change that WIDENS an account or hands out a way to sign
- * in as it: changing the email, resetting two-step sign-in, a setup link, a
- * higher role, alert permission ON, and a new invitation or temporary password
- * for someone who has not signed in yet. Called after the target is resolved
+ * in as it: changing the email, resetting two-step sign-in or no longer
+ * requiring it, a setup link, a higher role, alert permission ON, and a new
+ * invitation or temporary password for someone who has not signed in yet. Called after the target is resolved
  * (`loadManageableTarget` or the route's own tenant + rank checks).
  *
  * Never called for what takes access AWAY (a lower role, alert permission off,

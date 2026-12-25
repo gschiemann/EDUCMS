@@ -789,6 +789,8 @@ export class UsersController {
    *     which needs no privilege at all;
    *   - target must be in the caller's tenant (SUPER_ADMIN is cross-tenant,
    *     matching /:id/can-trigger-panic);
+   *   - for a person who also has another location, turning it OFF is an
+   *     organisation admin's to do (`assertNoOtherLocations`);
    *   - every flip writes an immutable AuditLog row with before/after.
    *
    * TURNING IT ON REVOKES the target's live sessions. That is deliberate: a
@@ -833,6 +835,8 @@ export class UsersController {
 
     const fromValue = !!(target as any).mfaRequired;
     const toValue = body.mfaRequired;
+    // Turning it OFF weakens the account everywhere the person works.
+    if (!toValue) await assertNoOtherLocations(this.prisma.client, req.user, id);
 
     const updated = await this.prisma.client.$transaction(async (tx: any) => {
       // ten-ok: write follows the resolve-then-verify above (403 on tenant mismatch); SUPER_ADMIN cross-tenant by design

@@ -933,7 +933,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                               if (!ok) return;
                               setRowError(null);
                               setMfaRequired.mutate({ id: user.id, mfaRequired: turningOn }, {
-                                onError: (err: Error) => setRowError(err?.message || t('settings.team.mfaChangeFailed')),
+                                onError: (err: Error) => setRowError(refusalText(err) || err?.message || t('settings.team.mfaChangeFailed')),
                               });
                             }}
                             disabled={setMfaRequired.isPending}

@@ -34,7 +34,7 @@ intended policy, not an automated job that exists today — those are tracked in
 | User-invite token | `UserInvite` (`expiresAt` `schema.prisma:503`) | Short-lived | **(enforced)** `expiresAt`; consumed on accept |
 | Passkey (WebAuthn) | `Passkey` | Until user removes it | User-initiated delete; deleted when the person is removed |
 | JWT (user, 1 h / 30 d remember-me) | stateless + Redis revocation set | TTL-bounded | **(enforced)** expiry; logout SADDs to `jwt_revoked_list` (`jwt-auth.guard.ts:100`) |
-| Tenant / org profile + branding | `Tenant`, `TenantBranding` | Life of the tenant | Tenant purge via `tenants.controller.ts` (cascades) |
+| Tenant / org profile + branding | `Tenant`, `TenantBranding` | Life of the tenant | Archive via `tenants.controller.ts`; a purge is manual (§4) |
 | Integration OAuth tokens (encrypted) | `*ProviderConnection`, `TenantSSOConfig` | Until disconnect | **(enforced)** disconnect purges the token; cascades on tenant delete |
 | Screen device identity + IP/OS/browser | `Screen` (`schema.prisma:660-662`) | Life of the paired screen | Unpair/delete via `screens.controller.ts` |
 | Assets (image/video/PDF) | `Asset` + Supabase storage | Until operator deletes | Operator delete; storage object removed |
@@ -79,10 +79,16 @@ intended policy, not an automated job that exists today — those are tracked in
 An invitation that expired without being accepted is retired by the same function when
 another organisation invites that address (`onboarding/lapsed-invitation.ts`).
 
-**Full tenant purge (available today):**
-1. SUPER_ADMIN deletes the tenant via `tenants.controller.ts`.
-2. Cascades remove the tenant's users, screens, content, integration tokens.
-3. Supabase storage objects for that tenant are removed.
+**A whole tenant:**
+- **Archive (available today, reversible).** A location that has been used is retired by
+  archiving it: it leaves every list, count and map, and its data stays.
+- **Delete** works only for a location that has never recorded anything: no screens, no
+  locations under it, no audit rows. With audit rows the database refuses
+  (`TENANT_DELETE_HAS_HISTORY`), because those rows are kept.
+- **Purge at the end of a contract is manual today** (support-assisted): users as above,
+  then content, integration tokens and the files in storage. The audit rows stay. Deleting
+  a tenant row does not remove its files from storage. **(policy target:** a purge that runs
+  as one step and leaves a record — §5.)
 
 **DSAR request (operator personal data):**
 - A district can request export/deletion of a named operator's personal data.
@@ -111,6 +117,9 @@ outranks convenience; a legitimate retention purge must be a deliberate
 4. **Backups** — point-in-time DB backups live with Supabase; deletion of a
    data subject does not retroactively purge historical backups until they age
    out. Document the backup retention window in the DPA.
+5. **No one-step purge of a whole customer** — at the end of a contract it is done
+   by hand (§4). Build it before the first contract ends: content, tokens and stored
+   files go, the audit rows stay, and the purge itself is recorded.
 
 ## 6. Discipline
 

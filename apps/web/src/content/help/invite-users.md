@@ -48,6 +48,8 @@ The People page invites one person at a time; there is no CSV invite import. Two
 
 Admins can change a person's role from the **Role** dropdown on their row in **Settings → Team → People**. The change is audit-logged. A downgrade signs the person out, so the lower access applies immediately.
 
+If someone works at more than one location, only a Super Admin can raise their role, turn on emergency alerts, change their email, or reset or stop requiring two-step sign-in.
+
 ## Revoking access
 
 Two ways to cut a user off:
