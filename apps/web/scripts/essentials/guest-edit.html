@@ -1,0 +1,119 @@
+<!--board {
+  "name": "The Guest Edit",
+  "fonts": ["Newsreader", "Manrope"],
+  "theme": { "bg": "#f3efe5", "ink": "#233a32", "brand": "#274a3c", "brand2": "#172d26", "accent": "#cfb68b", "accent2": "#d8dfd0", "fDisplay": "Newsreader", "fHead": "Newsreader" }
+} -->
+<style>
+/* The Guest Edit: a page from a house magazine. One arched window standing on
+   a solid floor, four answers beside it, two more in the floor itself. */
+.mast{position:absolute;top:78px;left:128px;right:128px;height:176px;padding-bottom:36px;border-bottom:4px solid var(--ink);display:flex;align-items:center;justify-content:space-between}
+.id{--logo:124px;flex:1 1 auto}
+.logo [data-field]{font-size:80px;font-weight:430;padding-top:10px}
+.name{font-size:72px}
+.role{font-size:50px}
+.tagline{flex:none;font-family:var(--f-mono),Arial,sans-serif;max-width:1500px;margin-left:80px;font-size:50px;font-weight:650;line-height:1.35;letter-spacing:.12em;text-align:right}
+
+.lead{position:absolute;left:128px;top:314px;bottom:366px;width:1300px;display:flex;flex-direction:column}
+.kicker{font-family:var(--f-mono),Arial,sans-serif;font-size:54px;font-weight:700;line-height:1.3;letter-spacing:.12em}
+.title{margin-top:26px;font-family:var(--f-display),Georgia,serif;font-size:208px;font-weight:480;line-height:1;letter-spacing:-.045em}
+.intro{margin-top:42px;font-size:76px;font-weight:480;line-height:1.34}
+.arch{position:relative;flex:1 1 0;min-height:500px;margin-top:58px}
+.arch:before{content:"";position:absolute;top:0;left:0;width:100%;height:100%;border:5px solid var(--accent);border-bottom:0;border-radius:50% 50% 0 0/80% 80% 0 0}
+.photo{position:absolute;top:32px;left:32px;width:calc(100% - 64px);height:calc(100% - 32px);border-radius:50% 50% 0 0/80% 80% 0 0;background-color:var(--accent2);background-position:50% 60%}
+
+.cards{position:absolute;left:1572px;right:128px;top:314px;bottom:420px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr);grid-column-gap:92px}
+.card{min-width:0;min-height:0}
+.cards .card:nth-child(n+3){border-top:4px solid var(--ink);padding-top:62px}
+.label{font-family:var(--f-mono),Arial,sans-serif;font-size:56px;font-weight:700;line-height:1.3;letter-spacing:.12em}
+.value{margin-top:34px;font-family:var(--f-head),Georgia,serif;font-size:152px;font-weight:500;line-height:1.08;letter-spacing:-.035em}
+.detail,.fact{font-size:80px;font-weight:480;line-height:1.36}
+.detail{margin-top:30px}
+
+.band{position:absolute;left:0;bottom:0;width:100%;height:366px;background:var(--brand);color:var(--on-brand,var(--bg))}
+.band .card{position:absolute;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;padding:34px 0 38px}
+.band .card:first-child{left:128px;width:1300px}
+.band .card:last-child{left:1572px;right:128px}
+.band .card:last-child:before{content:"";position:absolute;left:-74px;top:58px;bottom:58px;border-left:4px solid var(--accent-on-brand,var(--accent));opacity:.55}
+.band .label{font-size:50px;color:var(--accent-on-brand,var(--accent))}
+.band .value{margin-top:8px;font-family:var(--f-body),Arial,sans-serif;font-size:86px;font-weight:700;line-height:1.22;letter-spacing:-.02em}
+.band .detail{margin-top:4px;font-size:62px;font-weight:500}
+
+[data-orient=portrait] .mast{top:92px;left:108px;right:108px;height:200px}
+[data-orient=portrait] .tagline{max-width:700px;margin-left:50px}
+[data-orient=portrait] .lead{left:108px;top:366px;bottom:auto;width:1944px;height:1130px;padding-right:990px}
+[data-orient=portrait] .kicker{font-size:52px}
+[data-orient=portrait] .title{margin-top:44px;font-size:214px}
+[data-orient=portrait] .intro{margin-top:auto;font-size:84px}
+[data-orient=portrait] .arch{position:absolute;top:0;right:0;width:900px;height:1130px;margin:0}
+[data-orient=portrait] .arch:before{border-radius:50% 50% 0 0/40% 40% 0 0}
+[data-orient=portrait] .photo{border-radius:50% 50% 0 0/38% 38% 0 0}
+[data-orient=portrait] .cards{left:108px;right:108px;top:1590px;bottom:590px;grid-column-gap:84px}
+[data-orient=portrait] .cards .card{border-top:4px solid var(--ink);padding-top:70px}
+[data-orient=portrait] .label{font-size:58px}
+[data-orient=portrait] .value{margin-top:38px;font-size:158px}
+[data-orient=portrait] .detail,[data-orient=portrait] .fact{font-size:86px}
+[data-orient=portrait] .detail{margin-top:42px}
+[data-orient=portrait] .band{height:530px}
+[data-orient=portrait] .band .card:first-child{left:108px;width:930px}
+[data-orient=portrait] .band .card:last-child{left:1122px;right:108px}
+[data-orient=portrait] .band .card:last-child:before{left:-44px;top:86px;bottom:86px}
+[data-orient=portrait] .band .label{font-size:52px}
+[data-orient=portrait] .band .value{margin-top:14px;font-family:var(--f-body),Arial,sans-serif;font-size:88px}
+[data-orient=portrait] .band .detail{margin-top:12px;font-size:66px}
+</style>
+<div class="stage guest-edit">
+  <header class="mast">
+    <div class="id">
+      <div class="logo" data-logo data-imgslot="brand.logo"><span data-field="brand.initial" data-fit data-fit-min="30" data-fit-lines="1"></span></div>
+      <div class="id-text">
+        <p class="name" data-field="brand.name" data-fit data-fit-min="50" data-fit-lines="1"></p>
+        <p class="role" data-field="brand.descriptor" data-fit data-fit-min="50" data-fit-lines="1"></p>
+      </div>
+    </div>
+    <p class="tagline" data-field="brand.note" data-fit data-fit-min="50" data-fit-lines="2"></p>
+  </header>
+  <section class="lead" data-fit-box>
+    <p class="kicker" data-field="hero.kicker" data-fit data-fit-min="50" data-fit-lines="2"></p>
+    <h1 class="title" data-field="hero.title" data-fit data-fit-min="96" data-fit-lines="2"></h1>
+    <p class="intro" data-field="hero.intro" data-fit data-fit-min="60"></p>
+    <div class="arch"><div class="photo" data-imgslot="hero.photo"></div></div>
+  </section>
+  <main class="cards">
+    <section class="card" data-fit-box>
+      <h2 class="label" data-field="@one.label" data-fit data-fit-min="50" data-fit-lines="1" data-fit-set="label"></h2>
+      <p class="value" data-field="@one.value" data-fit data-fit-min="80" data-fit-lines="1" data-fit-set="value"></p>
+      <p class="detail" data-field="@one.detail" data-fit data-fit-min="60" data-fit-lines="2" data-fit-set="detail"></p>
+      <p class="fact" data-field="@one.note" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="detail"></p>
+    </section>
+    <section class="card" data-fit-box>
+      <h2 class="label" data-field="@two.label" data-fit data-fit-min="50" data-fit-lines="1" data-fit-set="label"></h2>
+      <p class="value" data-field="@two.value" data-fit data-fit-min="80" data-fit-lines="1" data-fit-set="value"></p>
+      <p class="detail" data-field="@two.detail" data-fit data-fit-min="60" data-fit-lines="2" data-fit-set="detail"></p>
+      <p class="fact" data-field="@two.note" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="detail"></p>
+    </section>
+    <section class="card" data-fit-box>
+      <h2 class="label" data-field="@three.label" data-fit data-fit-min="50" data-fit-lines="1" data-fit-set="label"></h2>
+      <p class="value" data-field="@three.value" data-fit data-fit-min="80" data-fit-lines="1" data-fit-set="value"></p>
+      <p class="detail" data-field="@three.detail" data-fit data-fit-min="60" data-fit-lines="2" data-fit-set="detail"></p>
+      <p class="fact" data-field="@three.note" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="detail"></p>
+    </section>
+    <section class="card" data-fit-box>
+      <h2 class="label" data-field="@four.label" data-fit data-fit-min="50" data-fit-lines="1" data-fit-set="label"></h2>
+      <p class="value" data-field="@four.value" data-fit data-fit-min="80" data-fit-lines="1" data-fit-set="value"></p>
+      <p class="detail" data-field="@four.detail" data-fit data-fit-min="60" data-fit-lines="2" data-fit-set="detail"></p>
+      <p class="fact" data-field="@four.note" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="detail"></p>
+    </section>
+  </main>
+  <footer class="band">
+    <section class="card" data-fit-box data-with-text>
+      <h2 class="label" data-field="@five.label" data-fit data-fit-min="50" data-fit-lines="1" data-fit-set="band-label"></h2>
+      <p class="value" data-field="@five.value" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="band-value"></p>
+      <p class="detail" data-field="@five.detail" data-fit data-fit-min="60" data-fit-lines="2" data-fit-set="band-detail"></p>
+    </section>
+    <section class="card" data-fit-box data-with-text>
+      <h2 class="label" data-field="help.label" data-fit data-fit-min="50" data-fit-lines="1" data-fit-set="band-label"></h2>
+      <p class="value" data-field="help.value" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="band-value"></p>
+      <p class="detail" data-field="help.detail" data-fit data-fit-min="60" data-fit-lines="2" data-fit-set="band-detail"></p>
+    </section>
+  </footer>
+</div>

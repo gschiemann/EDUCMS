@@ -1,0 +1,153 @@
+<!--board {
+  "name": "Availability",
+  "fonts": ["Cormorant Garamond", "Manrope"],
+  "theme": { "bg": "#0f1216", "ink": "#f3f5f8", "brand": "#c8a45c", "brand2": "#1a2028", "accent": "#5ec8c0", "accent2": "#c3cbd5", "fDisplay": "Cormorant Garamond" },
+  "logo": "Leasing team logo",
+  "photos": { "feat.photo": { "src": "/templates/signage/refresh-assets/apartment-living-v1.jpg", "alt": "Living room of the featured residence" } }
+} -->
+<style>
+/* Availability: the featured home is a brass door plate screwed over its own
+   photograph; the other homes hang beside it like the numbers in a hallway. */
+.mast{position:absolute;top:0;left:128px;right:128px;height:262px;display:flex;align-items:center;justify-content:space-between}
+.id{--logo:132px;flex:1 1 auto}
+.logo{color:var(--brand-on-bg,var(--brand))}
+.logo svg{width:76px;height:76px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round}
+.logo.has-img svg{display:none}
+.name{font-family:var(--f-display),Georgia,serif;font-size:122px;font-weight:650;line-height:1.02;letter-spacing:-.012em}
+.role{font-size:50px;font-weight:600;color:var(--accent2-on-bg,var(--accent2));text-transform:uppercase}
+.mast-side{flex:none;display:flex;align-items:center;justify-content:flex-end;margin-left:70px}
+.status{max-width:900px;font-family:var(--f-mono),Arial,sans-serif;font-size:50px;font-weight:700;line-height:1.3;letter-spacing:.12em;text-transform:uppercase;text-align:right;color:var(--accent-on-bg,var(--accent))}
+.clock{margin-left:64px;padding:4px 0 4px 64px;border-left:5px solid var(--brand-on-bg,var(--brand));font-family:var(--f-head),Georgia,serif;font-size:122px;font-weight:650;line-height:1.02;white-space:nowrap;font-variant-numeric:lining-nums tabular-nums}
+
+.photo{position:absolute;left:0;top:262px;width:2010px;height:1500px;background-color:var(--brand2)}
+.plate{position:absolute;left:128px;top:1160px;width:1754px;height:636px;padding:62px 108px 56px;color:var(--on-brand,var(--bg));background-color:var(--brand);background-image:linear-gradient(112deg,rgba(255,255,255,.34),rgba(255,255,255,.06) 34%,rgba(255,255,255,.2) 58%,rgba(0,0,0,.1));box-shadow:0 14px 0 rgba(0,0,0,.42),0 40px 80px rgba(0,0,0,.4);display:flex;flex-direction:column;justify-content:space-between}
+.plate:before{content:"";position:absolute;top:20px;left:20px;right:20px;bottom:20px;border:4px solid currentColor;opacity:.34}
+.screw{position:absolute;width:34px;height:34px;border-radius:50%;background:rgba(0,0,0,.4);box-shadow:inset 0 5px 0 rgba(0,0,0,.35),0 3px 0 rgba(255,255,255,.35)}
+.screw:after{content:"";position:absolute;top:15px;left:5px;width:24px;height:4px;background:rgba(255,255,255,.5);transform:rotate(38deg)}
+.screw:nth-of-type(1){top:38px;left:38px}.screw:nth-of-type(2){top:38px;right:38px}.screw:nth-of-type(3){bottom:38px;left:38px}.screw:nth-of-type(4){bottom:38px;right:38px}
+.line{display:flex;align-items:baseline;justify-content:space-between}
+.tag,.kicker{flex:0 1 auto;font-family:var(--f-mono),Arial,sans-serif;font-size:50px;font-weight:750;line-height:1.3;letter-spacing:.11em;text-transform:uppercase}
+.kicker{margin-left:50px;font-weight:650;text-align:right}
+.suite{flex:1 1 auto;font-family:var(--f-display),Georgia,serif;font-size:226px;font-weight:680;line-height:.98;letter-spacing:-.025em}
+.rent{flex:none;max-width:760px;margin-left:50px;text-align:right}
+.price{font-family:var(--f-head),Georgia,serif;font-size:146px;font-weight:700;line-height:1;letter-spacing:-.01em}
+.unit{font-size:54px;font-weight:650;line-height:1.3}
+.facts{display:flex;justify-content:space-between;padding-top:26px;border-top:4px solid currentColor}
+.facts p{flex:0 1 auto;font-size:68px;font-weight:700;line-height:1.25}
+.facts p+p{margin-left:36px}
+
+.list{position:absolute;left:2142px;right:128px;top:322px;bottom:404px;display:flex;flex-direction:column}
+.list-head{flex:none;display:flex;align-items:baseline;justify-content:space-between;padding-bottom:26px;border-bottom:5px solid var(--brand-on-bg,var(--brand))}
+.list-title{flex:1 1 0;font-family:var(--f-head),Georgia,serif;font-size:136px;font-weight:650;line-height:1.02;letter-spacing:-.015em}
+.list-note{flex:none;font-family:var(--f-mono),Arial,sans-serif;max-width:720px;margin-left:50px;font-size:50px;font-weight:700;line-height:1.3;letter-spacing:.11em;text-transform:uppercase;text-align:right;color:var(--accent-on-bg,var(--accent))}
+.homes{flex:1 1 0;min-height:0;display:flex;flex-direction:column}
+.home{position:relative;flex:1 1 0;min-height:0;display:flex;align-items:center}
+.home+.home:before{content:"";position:absolute;top:0;left:0;width:100%;border-top:3px solid var(--accent2-on-bg,var(--accent2));opacity:.3}
+.door{position:relative;flex:none;width:304px;height:158px;margin-right:48px;background:var(--brand2);border:5px solid var(--brand-on-brand2,var(--brand));color:var(--brand-on-brand2,var(--brand));display:flex;align-items:center;justify-content:center}
+.door:before,.door:after{content:"";position:absolute;top:50%;width:14px;height:14px;margin-top:-7px;border-radius:50%;background:currentColor;opacity:.75}
+.door:before{left:14px}.door:after{right:14px}
+.door p{max-width:226px;font-family:var(--f-head),Georgia,serif;font-size:106px;font-weight:700;line-height:1;letter-spacing:-.02em;text-align:center}
+.what{flex:1 1 0;min-width:0}
+.what .kind{font-size:80px;font-weight:750;line-height:1.18;letter-spacing:-.02em}
+.what .desc{margin-top:8px;font-size:62px;font-weight:500;line-height:1.3;color:var(--accent2-on-bg,var(--accent2))}
+.terms{flex:none;max-width:520px;margin-left:44px;display:flex;flex-direction:column;align-items:flex-end;text-align:right}
+.terms .rate{font-family:var(--f-head),Georgia,serif;font-size:126px;font-weight:700;line-height:1;letter-spacing:-.01em}
+.chip{position:relative;max-width:100%;margin-top:14px;padding:7px 26px 9px;font-size:50px;font-weight:700;line-height:1.24;letter-spacing:-.005em;color:var(--accent-on-bg,var(--accent))}
+.chip:before{content:"";position:absolute;top:0;left:0;width:100%;height:100%;background:currentColor;opacity:.17}
+
+.strip{position:absolute;left:0;bottom:0;width:100%;height:324px;padding:0 128px;background:var(--brand2);display:flex}
+.cell{flex:1 1 0;min-width:0;padding:48px 60px 24px 0}
+.cell:first-child{flex:none;width:1754px;padding-right:90px}
+.cell+.cell{position:relative;padding-left:72px}
+.cell+.cell:before{content:"";position:absolute;left:0;top:62px;bottom:62px;border-left:4px solid var(--brand)}
+.cell .cap{font-family:var(--f-mono),Arial,sans-serif;font-size:50px;font-weight:700;line-height:1.3;letter-spacing:.11em;text-transform:uppercase;color:var(--brand-on-brand2,var(--brand))}
+.cell .say{margin-top:12px;font-size:72px;font-weight:600;line-height:1.26;letter-spacing:-.012em;color:var(--on-brand2,var(--ink))}
+
+[data-orient=portrait] .mast{left:108px;right:108px;height:268px}
+[data-orient=portrait] .mast-side{flex-direction:column-reverse;align-items:flex-end;margin-left:40px}
+[data-orient=portrait] .clock{margin:0;padding:0;border:0;font-size:112px}
+[data-orient=portrait] .status{max-width:860px;margin-top:10px}
+[data-orient=portrait] .photo{top:268px;width:2160px;height:1130px}
+[data-orient=portrait] .plate{left:108px;top:1060px;width:1944px;height:640px}
+[data-orient=portrait] .list{left:108px;right:108px;top:1782px;bottom:492px}
+[data-orient=portrait] .door{width:336px;height:174px;margin-right:56px}
+[data-orient=portrait] .door p{max-width:254px;font-size:118px}
+[data-orient=portrait] .what .kind{font-size:88px}
+[data-orient=portrait] .what .desc{font-size:66px}
+[data-orient=portrait] .terms .rate{font-size:138px}
+[data-orient=portrait] .chip{font-size:52px}
+[data-orient=portrait] .strip{height:430px;padding:0 108px}
+[data-orient=portrait] .cell{padding:56px 44px 24px 0}
+[data-orient=portrait] .cell:first-child{width:850px;padding-right:56px}
+[data-orient=portrait] .cell+.cell{padding-left:48px}
+[data-orient=portrait] .cell .say{font-size:68px}
+</style>
+<div class="stage availability">
+  <header class="mast">
+    <div class="id">
+      <div class="logo" data-logo data-imgslot="brand.logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.4 12 4l9 7.4M5.6 9.6V20h12.8V9.6M10 20v-5.6h4V20"/></svg></div>
+      <div class="id-text">
+        <p class="name" data-field="brand.name" data-fit data-fit-min="66" data-fit-lines="1">The Halsted</p>
+        <p class="role" data-field="brand.tag" data-fit data-fit-min="50" data-fit-lines="1">Residences for lease</p>
+      </div>
+    </div>
+    <div class="mast-side">
+      <p class="status" data-field="availability.label" data-fit data-fit-min="50" data-fit-lines="1">Leasing information</p>
+      <p class="clock" data-field="clock.hhmm" data-live="clock" data-fit data-fit-min="60" data-fit-lines="1">11:24 AM</p>
+    </div>
+  </header>
+  <div class="photo" data-imgslot="feat.photo"></div>
+  <section class="plate" data-fit-box>
+    <i class="screw"></i><i class="screw"></i><i class="screw"></i><i class="screw"></i>
+    <div class="line">
+      <h2 class="tag" data-field="feat.tag" data-fit data-fit-min="50" data-fit-lines="1">Featured residence</h2>
+      <p class="kicker" data-field="feat.kicker" data-fit data-fit-min="50" data-fit-lines="1">Penthouse · floor 21</p>
+    </div>
+    <div class="line">
+      <h1 class="suite" data-field="feat.name" data-fit data-fit-min="96" data-fit-lines="1">Suite 2101</h1>
+      <div class="rent">
+        <p class="price" data-field="feat.price" data-fit data-fit-min="80" data-fit-lines="1">$4,950</p>
+        <p class="unit" data-field="feat.priceunit" data-fit data-fit-min="50" data-fit-lines="1">/ month · 12-mo lease</p>
+      </div>
+    </div>
+    <div class="facts">
+      <p data-field="feat.s1" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="fact">2 bed</p>
+      <p data-field="feat.s2" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="fact">2.5 bath</p>
+      <p data-field="feat.s3" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="fact">1,840 sq ft</p>
+      <p data-field="feat.s4" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="fact">SW corner</p>
+    </div>
+  </section>
+  <main class="list">
+    <div class="list-head">
+      <h2 class="list-title" data-field="avail.title" data-fit data-fit-min="70" data-fit-lines="1">Now leasing</h2>
+      <p class="list-note" data-field="avail.note" data-fit data-fit-min="50" data-fit-lines="1">Rent per month</p>
+    </div>
+    <div class="homes" data-repeat-max="5">
+      <article class="home" data-style="avail.0.card" data-fit-box>
+        <div class="door" data-with-text><p data-field="avail.0.suite" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="door">1804</p></div>
+        <div class="what"><h3 class="kind" data-field="avail.0.name" data-fit data-fit-min="60" data-fit-set="kind">1 bed · loft</h3><p class="desc" data-field="avail.0.desc" data-fit data-fit-min="60" data-fit-set="desc">820 sq~ft, river~view, washer and~dryer</p></div>
+        <div class="terms"><p class="rate" data-field="avail.0.price" data-fit data-fit-min="70" data-fit-lines="1" data-fit-set="rate">$2,650</p><div class="chip" data-with-text><p data-field="avail.0.status" data-fit data-fit-min="50" data-fit-lines="1" data-fit-set="chip">Move-in ready</p></div></div>
+      </article>
+      <article class="home" data-style="avail.1.card" data-fit-box>
+        <div class="door" data-with-text><p data-field="avail.1.suite" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="door">1512</p></div>
+        <div class="what"><h3 class="kind" data-field="avail.1.name" data-fit data-fit-min="60" data-fit-set="kind">2 bed · 2 bath</h3><p class="desc" data-field="avail.1.desc" data-fit data-fit-min="60" data-fit-set="desc">1,150 sq~ft, park~side, balcony</p></div>
+        <div class="terms"><p class="rate" data-field="avail.1.price" data-fit data-fit-min="70" data-fit-lines="1" data-fit-set="rate">$3,400</p><div class="chip" data-with-text><p data-field="avail.1.status" data-fit data-fit-min="50" data-fit-lines="1" data-fit-set="chip">Move-in ready</p></div></div>
+      </article>
+      <article class="home" data-style="avail.2.card" data-fit-box>
+        <div class="door" data-with-text><p data-field="avail.2.suite" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="door">907</p></div>
+        <div class="what"><h3 class="kind" data-field="avail.2.name" data-fit data-fit-min="60" data-fit-set="kind">Studio · premium</h3><p class="desc" data-field="avail.2.desc" data-fit data-fit-min="60" data-fit-set="desc">560 sq~ft, tall~city~windows</p></div>
+        <div class="terms"><p class="rate" data-field="avail.2.price" data-fit data-fit-min="70" data-fit-lines="1" data-fit-set="rate">$1,975</p><div class="chip" data-with-text><p data-field="avail.2.status" data-fit data-fit-min="50" data-fit-lines="1" data-fit-set="chip">From July 1</p></div></div>
+      </article>
+      <article class="home" data-style="avail.3.card" data-fit-box>
+        <div class="door" data-with-text><p data-field="avail.3.suite" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="door">2203</p></div>
+        <div class="what"><h3 class="kind" data-field="avail.3.name" data-fit data-fit-min="60" data-fit-set="kind">3 bed · penthouse</h3><p class="desc" data-field="avail.3.desc" data-fit data-fit-min="60" data-fit-set="desc">2,200 sq~ft, private~terrace</p></div>
+        <div class="terms"><p class="rate" data-field="avail.3.price" data-fit data-fit-min="70" data-fit-lines="1" data-fit-set="rate">$6,200</p><div class="chip" data-with-text><p data-field="avail.3.status" data-fit data-fit-min="50" data-fit-lines="1" data-fit-set="chip">From August 1</p></div></div>
+      </article>
+    </div>
+  </main>
+  <footer class="strip">
+    <section class="cell" data-fit-box data-with-text><h2 class="cap" data-field="amen.label" data-fit data-fit-min="50" data-fit-lines="1">Good to ask</h2><p class="say" data-field="amen.text" data-fit data-fit-min="60">Lease terms, parking, storage and~pets.</p></section>
+    <section class="cell" data-fit-box data-with-text><h2 class="cap" data-field="tour.label" data-fit data-fit-min="50" data-fit-lines="1">Tours</h2><p class="say" data-field="tour.value" data-fit data-fit-min="60">Leasing~lounge, level~1</p></section>
+    <section class="cell" data-fit-box data-with-text><h2 class="cap" data-field="contact.label" data-fit data-fit-min="50" data-fit-lines="1">Reach us</h2><p class="say" data-field="contact.value" data-fit data-fit-min="60">Ask at the front~desk</p></section>
+  </footer>
+</div>

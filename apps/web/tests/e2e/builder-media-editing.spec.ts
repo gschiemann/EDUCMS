@@ -1,4 +1,4 @@
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
 import { E2E_ORIGIN } from './helpers/e2e-origin';
 import { slotFit, slotPicture, slotTurn } from './helpers/rotation-pixels';
 import fs from 'node:fs';
@@ -264,7 +264,32 @@ test('Fit frame repairs a saved image with empty borders; toolbar and panel fit 
   await expect(zone.locator('img')).toHaveAttribute('src', media[1].fileUrl);
 });
 
+// The Guest Essentials designs, and the three boards redrawn with them (2026-12-25).
+const ESSENTIALS = [
+  ['/templates/signage/essentials/hospitality/the-guest-edit.html', 'hero.photo', 'hero.title'],
+  ['/templates/signage/essentials/hospitality/easy-days.html', 'hero.photo', 'hero.title'],
+  ['/templates/signage/essentials/hospitality/city-guide.html', 'hero.photo', 'hero.title'],
+  ['/templates/signage/real-estate/01-availability-flagship.html', 'feat.photo', 'brand.name'],
+  ['/templates/signage/museum/01-today-flagship.html', 'feat.photo', 'brand.name'],
+  ['/templates/signage/bar/09-hours-location.html', 'venue.photo', 'brand.name'],
+] as const;
+
+/** A press where the picture itself shows: their captions, plates and tickets lie over a part of it. */
+async function clickPicture(page: Page, slot: Locator) {
+  const [x, y] = await slot.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    for (const down of [0.3, 0.15, 0.5, 0.7]) for (const across of [0.5, 0.3, 0.7]) {
+      const hit = document.elementFromPoint(box.left + across * box.width, box.top + down * box.height);
+      if (hit?.closest('[data-field],[data-imgslot]') === el) return [across, down];
+    }
+    throw new Error('the picture is covered everywhere');
+  });
+  const box = (await slot.boundingBox())!;
+  await page.mouse.click(box.x + x * box.width, box.y + y * box.height);
+}
+
 for (const [board, key, portrait = false] of [
+  ...ESSENTIALS.flatMap(([board, photo]) => [[board, photo, false], [board, photo, true]] as const),
   ['/templates/signage/retail/09-service-counter.html', 'collection.parcel', false],
   ['/templates/signage/retail/09-service-counter.html', 'collection.parcel', true],
   ['/templates/signage/corporate/04-new-hires.html', 'brand.logo', false],
@@ -292,7 +317,8 @@ for (const [board, key, portrait = false] of [
     if (board.includes('/kiosk/')) await frame.getByText('Directory', { exact: true }).click();
     const slot = frame.locator(`[data-imgslot="${key}"]:visible,[data-slot="${key}"]:visible,[data-img="${key}"]:visible,[data-posterslot="${key}"]:visible`).first();
     await expect(slot).toBeVisible();
-    await slot.click();
+    const press = (picture: Locator) => (ESSENTIALS.some(([known]) => known === board) ? clickPicture(page, picture) : picture.click());
+    await press(slot);
     const bar = page.locator('[data-builder-bottom-bar]');
     await expect(bar.getByRole('button', { name: 'Replace image', exact: true })).toBeVisible();
     await bar.getByRole('combobox', { name: 'Media fit' }).selectOption('contain');
@@ -329,13 +355,40 @@ for (const [board, key, portrait = false] of [
     // The picture turns inside its frame; the frame itself does not turn.
     await expect.poll(() => slotTurn(savedSlot)).toEqual({ frame: 0, picture: 90 });
     await expect.poll(() => slotFit(savedSlot)).toBe('contain');
-    await savedSlot.click();
+    await press(savedSlot);
     await expect(bar.getByRole('button', { name: 'Replace image', exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('built-in-media-edited.png') });
     await addImage(page, 'square');
     await expect(page.locator('[data-zone-id]')).toHaveCount(2);
     // The picture turns inside its frame; the frame itself does not turn.
     await expect.poll(() => slotTurn(savedSlot)).toEqual({ frame: 0, picture: 90 });
+  });
+}
+
+for (const [board, , key] of ESSENTIALS) for (const portrait of [false, true]) {
+  test(`a board's text and its font are saved and come back: ${board} (${portrait ? 'portrait' : 'landscape'})`, async ({ page }, testInfo) => {
+    test.setTimeout(90_000);
+    const state = await openEditor(page, portrait, [{ id: 'board', name: 'Standard template', widgetType: 'EXTERNAL_HTML', x: 0, y: 0, width: 100, height: 100, zIndex: 1, sortOrder: 0, defaultConfig: { url: board + (portrait ? '?o=portrait' : '') } }], portrait ? { width: 2160, height: 3840 } : { width: 3840, height: 2160 });
+    const words = page.locator('[data-zone-id] iframe').contentFrame().locator(`[data-field="${key}"]`);
+    const style = () => words.evaluate((el) => { const css = getComputedStyle(el); return { size: parseFloat(css.fontSize), font: css.fontFamily.split(',')[0] }; });
+    await expect(words).toBeVisible();
+    await words.click();
+    const input = page.locator(`[data-edit-field="${key}"]`).getByRole('textbox').first();
+    await input.fill('Welcome to Alder House');
+    await input.blur();
+    await expect(words).toHaveText('Welcome to Alder House');
+    await words.click();
+    await expect(input).toBeFocused(); // the panel's answer to the click, which would otherwise take the cursor from the size field
+    await page.getByLabel('Font size', { exact: true }).fill('105');
+    await expect.poll(async () => (await style()).size).toBe(105);
+    await page.getByLabel('Font family', { exact: true }).selectOption('Arial');
+    await expect.poll(style).toEqual({ size: 105, font: 'Arial' });
+    await page.getByRole('button', { name: /^Save$/ }).click();
+    await expect.poll(() => state.saved().zones[0].defaultConfig).toMatchObject({ textOverrides: { [key]: 'Welcome to Alder House' }, _styles: { [key]: { fontSize: 105, fontFamily: 'Arial' } } });
+    await reloadEditor(page);
+    await expect(words).toHaveText('Welcome to Alder House');
+    await expect.poll(style).toEqual({ size: 105, font: 'Arial' });
+    await page.screenshot({ path: testInfo.outputPath('board-text-saved.png') });
   });
 }
 
