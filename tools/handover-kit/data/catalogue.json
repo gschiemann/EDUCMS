@@ -73,7 +73,8 @@
 
     { "name": "DATABASE_URL", "move": "host", "critical": true,
       "why": "Runtime connection pool. On Supabase: session mode, port 5432, connection_limit=10, pool_timeout=20, never pgbouncer=true.",
-      "ifChanged": "Unchanged while the database stays where it is. A different database host also needs its own CA: the image pins Supabase's." },
+      "ifChanged": "Unchanged while the database stays where it is. A different database host also needs its own CA (mounted, or DATABASE_CA_PEM): the image pins Supabase's." },
+    { "name": "DATABASE_CA_PEM", "move": "host", "why": "The database provider's CA certificate, when the new host cannot mount a file. DATABASE_URL and DIRECT_URL then say sslcert=/tmp/venueos/database-ca.pem.", "ifChanged": "Leave unset while the database stays where it is: the image already carries that CA." },
     { "name": "DIRECT_URL", "move": "host", "critical": true,
       "why": "The unpooled connection the boot-time migration step uses.",
       "ifChanged": "Follows DATABASE_URL." },
