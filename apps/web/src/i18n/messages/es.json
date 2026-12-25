@@ -4847,7 +4847,10 @@
     "templateSlideHelp": "Esta plantilla se muestra durante sus segundos y luego la lista avanza. Los cambios en la plantilla llegan a las pantallas en su próxima revisión.",
     "templateSlideTouchHelp": "Una plantilla táctil: mientras alguien la usa, la lista espera en esta diapositiva y avanza cuando nadie la ha tocado durante el tiempo de inactividad de la plantilla. En pantallas sincronizadas nunca espera, para que sigan juntas.",
     "switchOnUncheckedTitle": "Aún no se pudo iniciar en {name}",
-    "switchOnUncheckedMessage": "No pudimos comprobar qué reproduce ahora esa pantalla, así que no se activó nada. Inténtalo de nuevo en un momento."
+    "switchOnUncheckedMessage": "No pudimos comprobar qué reproduce ahora esa pantalla, así que no se activó nada. Inténtalo de nuevo en un momento.",
+    "startUncheckedTitle": "Aún no se pudo iniciar «{name}»",
+    "startUncheckedMessage": "No pudimos comprobar qué reproducen ahora sus pantallas, así que no se activó nada. Inténtalo de nuevo en un momento.",
+    "startOtherStillOnTitle": "Se inició, pero no se pudo desactivar «{other}» en todas las pantallas"
   },
   "brandingCard": {
     "loading": "Cargando…",

@@ -149,9 +149,7 @@ review, contact **security@venue-os.app**. Related material:
 
 - Privacy policy: <https://venue-os.app/privacy>
 - Terms and EULA: <https://venue-os.app/terms>
-- FERPA questions: ferpa@venue-os.app
-- COPPA questions: coppa@venue-os.app
-- Data subject requests: dsr@venue-os.app
+- Privacy, FERPA, COPPA and data subject requests: privacy@venue-os.app
 
 ### Controls in place today
 

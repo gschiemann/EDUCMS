@@ -1321,7 +1321,7 @@ window.PICKUP = {
       '<div class="col"><div class="t-h3 pk-word" style="line-height:1" data-field="brand.name">' + D.restaurant + '</div>' +
       '<div class="eyebrow" style="color:var(--text-mute);letter-spacing:.16em" data-field="brand.tagline">' + D.tagline + '</div></div></div>' +
       '<div class="bar__spacer"></div><nav class="crumbs" data-crumbs></nav><div class="bar__spacer"></div>' +
-      '<button class="chip" data-go="board">' + icon('grid') + ' Live board</button>' +
+      '<button class="chip" data-go="board">' + icon('grid') + ' Pickup board</button>' +
       '<button class="iconbtn" data-home aria-label="Home">' + icon('home', { sw: 2 }) + '</button>' +
     '</header>';
   }
@@ -1382,8 +1382,8 @@ window.PICKUP = {
           o.items.map(function (it) { return '<div class="pk-item"><span class="pk-item__q">' + it.q + '×</span> ' + it.name + '</div>'; }).join('') +
           '<div class="pk-item pk-item--total"><span data-field="track.total.label">Total</span><b>' + money(o.total) + '</b></div></div></div>' +
         '<div class="pk-curbcta"><div class="pk-curbcta__ic">' + icon('car') + '</div>' +
-          '<div class="t-h2" data-field="' + (ready ? 'track.curb.ready.heading' : 'track.curb.waiting.heading') + '">' + (ready ? 'Pull up — we\u2019ll bring it out' : 'Doing curbside?') + '</div>' +
-          '<p class="t-body dim pretty" data-field="track.curb.body">Let us know your stall and car and we\u2019ll run it out the moment it\u2019s ready.</p>' +
+          '<div class="t-h2" data-field="' + (ready ? 'track.curb.ready.heading' : 'track.curb.waiting.heading') + '">' + (ready ? 'Your order is ready' : 'Doing curbside?') + '</div>' +
+          '<p class="t-body dim pretty" data-field="track.curb.body">Sample curbside screen. Call the store to say you have arrived.</p>' +
           '<button class="btn btn--primary btn--lg btn--block" data-act="startCurb" data-no="' + o.no + '">' + icon('car') + ' <span data-field="track.curb.cta">I\u2019m here — curbside</span></button></div>' +
       '</div>' +
     '</div></div>';
@@ -1404,20 +1404,20 @@ window.PICKUP = {
       '<div class="chiprow" data-curb="type">' + D.curbside.types.map(function (t) { return '<button class="chip ' + (curb.type === t ? 'is-on' : '') + '" data-act="curbType" data-t="' + t + '">' + t + '</button>'; }).join('') + '</div>' +
     '</div></div>' +
     '<div class="actionbar pk-curbbar"><div class="t-body dim">' + (curb.stall ? 'Stall ' + curb.stall : 'Pick a stall') + (curb.color ? ' · ' + curb.color : '') + (curb.type ? ' ' + curb.type : '') + '</div>' +
-      '<div class="bar__spacer"></div><button class="btn btn--primary btn--lg" data-act="curbConfirm" data-action="arrival.notify">' + icon('check', { sw: 2.4 }) + ' <span data-field="curbside.confirm.cta">We\u2019re on our way</span></button></div>';
+      '<div class="bar__spacer"></div><button class="btn btn--primary btn--lg" data-act="curbConfirm" data-action="arrival.notify">' + icon('check', { sw: 2.4 }) + ' <span data-field="curbside.confirm.cta">Preview arrival</span></button></div>';
   }
   function curbDone() {
     return '<div class="pk-done"><div class="pk-done__ic">' + icon('car', { sw: 2 }) + '</div>' +
-      '<div class="eyebrow" style="color:var(--accent-2)" data-field="curbside.done.eyebrow">Curbside confirmed</div>' +
-      '<h1 class="t-mega pk-word" style="margin:var(--s-2) 0" data-field="curbside.done.heading">On our way!</h1>' +
-      '<p class="t-h3 dim" style="font-weight:400;max-width:36ch" data-field="curbside.done.body">We\u2019ll bring order #' + (curb.order || '') + ' to ' + (curb.color || '') + ' ' + (curb.type || 'car') + ' in stall ' + (curb.stall || '') + '. Hang tight!</p>' +
+      '<div class="eyebrow" style="color:var(--accent-2)" data-field="curbside.done.eyebrow">Curbside · sample</div>' +
+      '<h1 class="t-mega pk-word" style="margin:var(--s-2) 0" data-field="curbside.done.heading">Call the store</h1>' +
+      '<p class="t-h3 dim" style="font-weight:400;max-width:36ch" data-field="curbside.done.body">This screen did not send your details. Call the store or come to the counter with order #' + (curb.order || '') + '.</p>' +
       '<button class="btn btn--primary btn--lg" data-act="reset">' + icon('check', { sw: 2.4 }) + ' <span data-field="curbside.done.cta">Done</span></button></div>';
   }
 
   // ── LIVE BOARD ────────────────────────────────────────────────────────────
   function board() {
     return bar(true) + '<div class="scroll"><div class="pk-boardpg">' +
-      '<div class="pk-head"><div><div class="eyebrow" data-field="board.eyebrow">Live · updates automatically</div><h1 class="t-xl pk-word" data-field="board.heading">Pickup Board</h1></div></div>' +
+      '<div class="pk-head"><div><div class="eyebrow" data-field="board.eyebrow">Sample board</div><h1 class="t-xl pk-word" data-field="board.heading">Pickup Board</h1></div></div>' +
       '<div class="pk-board">' +
         '<div class="pk-bcol"><div class="pk-bcol__h pk-col__h--prep">' + icon('flame') + ' <span data-field="board.preparing.label">Preparing</span></div>' +
           D.board.preparing.map(function (o) { return '<div class="pk-bchip"><span class="pk-bchip__no">#' + o.no + '</span><span class="grow">' + o.name + '</span><span class="badge">' + o.etaMin + ' min</span></div>'; }).join('') + '</div>' +
@@ -1490,7 +1490,7 @@ window.PICKUP = {
   <span data-field="track.curb.ready.heading">Check in for curbside?</span>
   <!-- track screen — curbside prompt (waiting state) -->
   <span data-field="track.curb.waiting.heading">Want curbside?</span>
-  <span data-field="track.curb.body">Let us know your stall and we&#x2019;ll bring it out.</span>
+  <span data-field="track.curb.body">Sample curbside screen. Call the store to say you have arrived.</span>
   <span data-field="track.curb.cta">I&#x2019;m here &#x2014; curbside</span>
   <!-- curbside screen -->
   <span data-field="curbside.eyebrow">Curbside check-in</span>
@@ -1501,12 +1501,12 @@ window.PICKUP = {
   <span data-field="curbside.confirm.cta">We&#x2019;re on our way</span>
   <button data-action="arrival.notify">We&#x2019;re on our way</button>
   <!-- curbside done screen -->
-  <span data-field="curbside.done.eyebrow">Curbside confirmed</span>
-  <span data-field="curbside.done.heading">On our way!</span>
-  <span data-field="curbside.done.body">We&#x2019;ll bring your order right out. Hang tight!</span>
+  <span data-field="curbside.done.eyebrow">Curbside · sample</span>
+  <span data-field="curbside.done.heading">Call the store</span>
+  <span data-field="curbside.done.body">This screen did not send your details. Call the store or come to the counter.</span>
   <span data-field="curbside.done.cta">Done</span>
   <!-- board screen -->
-  <span data-field="board.eyebrow">Live · updates automatically</span>
+  <span data-field="board.eyebrow">Sample board</span>
   <span data-field="board.heading">Pickup Board</span>
   <span data-field="board.preparing.label">Preparing</span>
   <span data-field="board.ready.label">Ready for pickup</span>

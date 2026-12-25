@@ -4847,7 +4847,10 @@
     "templateSlideHelp": "This template shows for its seconds, then the playlist moves on. Edits to the template reach the screens on their next check.",
     "templateSlideTouchHelp": "A touch template: while someone is using it, the playlist waits on this slide, and moves on once nobody has touched it for the template's idle time. On screens kept in sync it never waits, so the screens stay together.",
     "switchOnUncheckedTitle": "Couldn’t start it on {name} yet",
-    "switchOnUncheckedMessage": "We couldn’t check what that screen plays now, so nothing was switched on. Try again in a moment."
+    "switchOnUncheckedMessage": "We couldn’t check what that screen plays now, so nothing was switched on. Try again in a moment.",
+    "startUncheckedTitle": "Couldn’t start “{name}” yet",
+    "startUncheckedMessage": "We couldn’t check what its screens play now, so nothing was switched on. Try again in a moment.",
+    "startOtherStillOnTitle": "It started, but “{other}” couldn’t be switched off on every screen"
   },
   "brandingCard": {
     "loading": "Loading…",

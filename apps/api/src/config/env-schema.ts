@@ -1155,6 +1155,12 @@ export const ENV_VARS: readonly EnvVarSpec[] = [
     purpose: 'Set by Next.js (nodejs or edge); picks which Sentry server config loads.' },
   { name: 'VERCEL_GIT_COMMIT_SHA', type: 'string', default: null, service: 'web', origin: 'platform', failureDirection: 'n/a',
     purpose: 'Vercel-provided commit of the deploy; read at build and by /api/build-info.' },
+  { name: 'WEB_SELF_FETCH', type: 'string', default: null, service: 'web', failureDirection: 'n/a',
+    purpose: 'Where the web app fetches its own player page when it adds polyfills for an old Android WebView.',
+    note: 'Only the value loopback counts, and only the web container sets it (apps/web/Dockerfile). Unset (Vercel, local): the address of the request.' },
+  { name: 'WEB_STANDALONE', type: 'boolean', default: false, accepts: '1', service: 'web', failureDirection: 'n/a',
+    purpose: 'Makes the web build also write the self-contained server that the web container runs.',
+    note: 'Build time, set only by apps/web/Dockerfile. Unset: the Next configuration is the one Vercel uses.' },
 
   // ─── Renderer service (apps/renderer); it also reads PORT and PUPPETEER_EXECUTABLE_PATH ─────
   { name: 'CHROME_PATH', type: 'path', default: null, service: 'renderer', failureDirection: 'n/a',

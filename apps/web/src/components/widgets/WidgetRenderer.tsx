@@ -548,6 +548,7 @@ import { toCssTextStyleMap } from './text-style-contract';
 import { sceneCss } from './scene-css';
 import { NativeImageCarousel } from './NativeImageCarousel';
 import { resolveCarouselFit } from './carousel-fit';
+import { withNestedFieldValues } from './scene-field-keys';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // THEME SYSTEM
@@ -764,7 +765,7 @@ export function WidgetPreview(props: {
   renderSurface?: 'player';
 }) {
   const { widgetType, config, renderSurface } = props;
-  const cfg = config || {};
+  const cfg = withNestedFieldValues(widgetType, config || {});
 
   // Per-zone game binding (S2-2). A sports widget with an explicit
   // `config.gameId` and NO ambient <GameStateProvider> already wrapping
@@ -790,7 +791,7 @@ export function WidgetPreview(props: {
   // but still correct to set) AND the per-zone GameStateProvider. Order
   // doesn't matter since useGameState() always prefers a real ambient
   // snapshot over the RenderSurface-driven phantom.
-  let node = <WidgetPreviewInner {...props} />;
+  let node = <WidgetPreviewInner {...props} config={cfg} />;
   if (hasCurrentWeather(widgetType, cfg)) {
     node = <CurrentWeatherBoundary config={cfg} frozen={props.freeze}>{node}</CurrentWeatherBoundary>;
   }
