@@ -1886,7 +1886,8 @@
         },
         "ssoPillStored": "已保存",
         "rowTwoStepMissingHint": "此人必须使用两步登录，但尚未设置。",
-        "roleRankRefused": "你只能分配低于自己的角色。请选择其他角色。"
+        "roleRankRefused": "你只能分配低于自己的角色。请选择其他角色。",
+        "hasOtherLocations": "此人还可使用其他地点。请让你所在组织的超级管理员来操作。"
       },
       "overview": {
         "readinessTitle": "配置就绪情况",

@@ -35,8 +35,14 @@ function createInMemoryPrisma() {
   const invites: Row[] = [];
   const emailLogs: Row[] = [];
   const licenses: Row[] = [];
+  /** `user_location_access`: the OTHER locations a person was given. */
+  const grants: Row[] = [];
 
   const client: any = {
+    userLocationAccess: {
+      findMany: async ({ where }: any) =>
+        grants.filter((g) => where.userId.in.includes(g.userId) && g.tenantId !== where.tenantId.not),
+    },
     license: {
       create: async ({ data }: any) => {
         const row = { id: `lic-${licenses.length + 1}`, createdAt: new Date(), ...data };
@@ -179,7 +185,7 @@ function createInMemoryPrisma() {
     $transaction: async (cb: any) => cb(client),
   };
 
-  return { client, state: { tenants, users, resets, invites, auditLogs, emailLogs, licenses } };
+  return { client, state: { tenants, users, resets, invites, auditLogs, emailLogs, licenses, grants } };
 }
 
 describe('OnboardingService', () => {
@@ -1330,6 +1336,60 @@ describe('OnboardingService', () => {
       const flags = delivery.mock.calls.map((c) => c[0].refresh);
       expect(flags.filter((f) => f === true)).toHaveLength(PENDING_INVITES_REFRESH_MAX);
       expect(flags.filter((f) => f === false)).toHaveLength(3);
+    });
+
+    // 2026-12-25 — a link (or a temporary password) signs in to every location
+    // the person was given, so for someone with another location it is an
+    // organisation admin's to hand out.
+    describe('a person still waiting who was also given another location', () => {
+      async function waitingWithAnotherLocation() {
+        const { admin, tokens, sendSpy } = await adminWithPendingInvite();
+        // A location admin of the same tenant, and the waiting person's other location.
+        const lead = await service.createUserDirect({
+          inviterId: admin.user.id, tenantId: admin.user.tenantId, email: 'lead@corp.test', role: 'SCHOOL_ADMIN', password: 'lead-password-123',
+        });
+        const person = state.users.find((u) => u.email === 'new.person@corp.test')!;
+        state.grants.push({ userId: person.id, tenantId: 'another-location' });
+        const invite = (inviterId: string) =>
+          service.createInvite({ inviterId, tenantId: admin.user.tenantId, email: 'new.person@corp.test', role: 'CONTRIBUTOR' });
+        return { admin, lead, person, tokens, sendSpy, invite };
+      }
+      const refused = { status: 403, response: { code: 'USER_HAS_OTHER_LOCATIONS' } };
+
+      it('a location admin cannot send it again: no new link, no mail, and the link they have keeps working', async () => {
+        const { lead, tokens, sendSpy, invite } = await waitingWithAnotherLocation();
+        await expect(invite(lead.id)).rejects.toMatchObject(refused);
+        expect(sendSpy).toHaveBeenCalledTimes(1);
+        await expect(service.acceptInvite({ token: tokens()[0], password: 'a-long-enough-password-1' })).resolves.toBeTruthy();
+      });
+
+      it('a location admin cannot set a temporary password for them either', async () => {
+        const { admin, lead, person } = await waitingWithAnotherLocation();
+        const before = { ...person };
+        await expect(service.createUserDirect({
+          inviterId: lead.id, tenantId: admin.user.tenantId, email: 'new.person@corp.test', role: 'CONTRIBUTOR', password: 'a-temporary-password-1',
+        })).rejects.toMatchObject(refused);
+        expect(person).toEqual(before);
+      });
+
+      it('an organisation admin does both', async () => {
+        const { admin, tokens, invite } = await waitingWithAnotherLocation();
+        await expect(invite(admin.user.id)).resolves.toMatchObject({ email: 'new.person@corp.test' });
+        expect(tokens()).toHaveLength(2);
+        await expect(service.createUserDirect({
+          inviterId: admin.user.id, tenantId: admin.user.tenantId, email: 'new.person@corp.test', role: 'CONTRIBUTOR', password: 'a-temporary-password-1',
+        })).resolves.toMatchObject({ status: 'ACTIVE' });
+      });
+
+      it('a location admin still invites, and invites again, everyone whose only location is their own', async () => {
+        const { admin, lead, sendSpy } = await waitingWithAnotherLocation();
+        const mine = (email: string) => service.createInvite({ inviterId: lead.id, tenantId: admin.user.tenantId, email, role: 'CONTRIBUTOR' });
+        await expect(mine('mine@corp.test')).resolves.toMatchObject({ email: 'mine@corp.test' });
+        const person = state.users.find((u) => u.email === 'mine@corp.test')!;
+        state.grants.push({ userId: person.id, tenantId: admin.user.tenantId });
+        await expect(mine('mine@corp.test')).resolves.toMatchObject({ email: 'mine@corp.test' });
+        expect(sendSpy).toHaveBeenCalledTimes(3);
+      });
     });
 
     it('an expired pending invitation is listed as expired, so it can be sent again', async () => {

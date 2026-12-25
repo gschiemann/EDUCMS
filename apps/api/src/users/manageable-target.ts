@@ -145,7 +145,7 @@ export async function assertNoOtherLocations(
   if (!(await peopleWithOtherLocations(client, caller, [userId])).has(userId)) return;
   throw new ForbiddenException({
     code: USER_HAS_OTHER_LOCATIONS,
-    message: 'This person also has access to another location. Ask an organization admin to make this change.',
+    message: 'This person also has access to another location. Ask an organization admin to do this.',
   });
 }
 

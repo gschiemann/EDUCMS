@@ -1,5 +1,6 @@
 /**
- * Which roles the People page offers and lists, for the signed-in caller.
+ * Which roles the People page offers and lists, for the signed-in caller, and
+ * how it words the refusals the server can answer with.
  *
  * Pure helpers so the rules are unit-tested without rendering the editor.
  *
@@ -56,4 +57,23 @@ export function listedRoles(
 export function isRoleRankRefusal(err: unknown): boolean {
   const e = err as { status?: unknown; message?: unknown } | null | undefined;
   return e?.status === 403 && typeof e.message === 'string' && /cannot assign role/i.test(e.message);
+}
+
+/** The server's machine codes the page has its own sentence for. */
+const REFUSAL_KEYS: Record<string, string> = {
+  // A person with more than one location is an organization admin's to change
+  // (`assertNoOtherLocations`, apps/api/src/users/manageable-target.ts).
+  USER_HAS_OTHER_LOCATIONS: 'hasOtherLocations',
+};
+
+/**
+ * The page's own translated sentence for a refusal, as a key under
+ * `settings.cc.people`. Null when it has none: the control then says what it
+ * always said. Used by every action on a person, so one refusal reads the same
+ * wherever it comes up.
+ */
+export function refusalKey(err: unknown): string | null {
+  if (isRoleRankRefusal(err)) return 'roleRankRefused';
+  const code = (err as { code?: unknown } | null | undefined)?.code;
+  return typeof code === 'string' ? (REFUSAL_KEYS[code] ?? null) : null;
 }

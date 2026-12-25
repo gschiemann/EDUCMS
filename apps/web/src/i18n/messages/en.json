@@ -1886,7 +1886,8 @@
         },
         "ssoPillStored": "Stored",
         "rowTwoStepMissingHint": "Two-step sign-in is required for this person and is not set up yet.",
-        "roleRankRefused": "You can only give a role below your own. Choose another role."
+        "roleRankRefused": "You can only give a role below your own. Choose another role.",
+        "hasOtherLocations": "This person also has access to another location. Ask a Super Admin in your organization to do this."
       },
       "overview": {
         "readinessTitle": "Configuration readiness",

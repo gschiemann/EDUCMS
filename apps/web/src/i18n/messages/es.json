@@ -1886,7 +1886,8 @@
         },
         "ssoPillStored": "Guardado",
         "rowTwoStepMissingHint": "Esta persona debe usar el inicio de sesión en dos pasos y aún no lo ha configurado.",
-        "roleRankRefused": "Solo puedes asignar un rol inferior al tuyo. Elige otro rol."
+        "roleRankRefused": "Solo puedes asignar un rol inferior al tuyo. Elige otro rol.",
+        "hasOtherLocations": "Esta persona también tiene acceso a otra ubicación. Pide a un Superadministrador de tu organización que lo haga."
       },
       "overview": {
         "readinessTitle": "Preparación de la configuración",
