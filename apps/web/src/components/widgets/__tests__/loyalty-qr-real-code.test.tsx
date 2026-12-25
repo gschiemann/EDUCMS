@@ -3,6 +3,7 @@ import React from 'react';
 import { render, waitFor } from '@testing-library/react';
 import { RenderSurfaceProvider } from '../render-surface';
 import { RetailLoyaltyQRWidget } from '../retail/RetailLoyaltyQRWidget';
+import { LoyaltyTickerWidget } from '../restaurant/LoyaltyTickerWidget';
 import { LoyaltyQrWidget } from '../v2/RetailWidgets';
 
 const toDataURL = jest.fn(async (text: string) => `data:image/png;base64,${text}`);
@@ -31,5 +32,25 @@ describe.each([
   it('keeps an uploaded picture', () => {
     const box = screenOf(el({ qrImageUrl: 'https://cdn.example.com/qr.png', qrUrl: 'x.example.com' }));
     expect(box.querySelector('img')!.getAttribute('src')).toBe('https://cdn.example.com/qr.png');
+  });
+});
+
+describe('restaurant ticker', () => {
+  const ticker = (qrUrl?: string) =>
+    screenOf(<LoyaltyTickerWidget config={{ messages: ['Ask about our rewards'], qrUrl }} />);
+
+  it('draws no code without an address', () => {
+    expect(ticker().querySelector('img')).toBeNull();
+  });
+
+  it.each(['shop.example.com/join', 'https://shop.example.com/join'])('draws a real code from %s', async (typed) => {
+    const box = ticker(typed);
+    await waitFor(() => expect(box.querySelector('img')).not.toBeNull());
+    expect(box.querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,https://shop.example.com/join');
+  });
+
+  it('keeps the address of a picture', () => {
+    expect(ticker('https://cdn.example.com/qr.png?v=2').querySelector('img')!.getAttribute('src'))
+      .toBe('https://cdn.example.com/qr.png?v=2');
   });
 });
