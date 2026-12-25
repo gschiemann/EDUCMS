@@ -108,6 +108,7 @@ import { createStaleDropState, planStaleDropRecovery, relearnServerClockOffset }
 //     AUTH_FAIL actually reaches the SSE/HTTP fallback ladder.
 import { renewalDecision, mayAttemptRecovery, RECOVERY_ATTEMPT_COOLDOWN_MS } from './deviceCredential';
 import { createManifestGate } from './manifestGate';
+import { createSingleRetry } from './manifestRetry';
 import { createPairingLoop } from './pairingLoop';
 import { createWsAuthPolicy } from './wsAuthPolicy';
 import { superviseWs, TICK_MS as WS_SUPERVISOR_TICK_MS } from './wsSupervisor';
@@ -4046,6 +4047,8 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   //   outage can only produce one reload (the WebView restart
   //   itself takes ~5-15s; back-to-back reloads burn that window).
   const fetchFailStreakStartedAtRef = useRef<number | null>(null);
+  // The one pending retry of a failed manifest request (manifestRetry.ts).
+  const manifestRetryRef = useRef(createSingleRetry());
   const lastNativeReloadAtRef = useRef<number>(0);
   // Registration retry counter — NEVER GIVES UP. Increments on every
   // failed /screens/register call so backoffMs climbs toward its cap.
@@ -8887,6 +8890,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       if (manifestRes.status === 304) {
         fetchFailCountRef.current = 0;
         fetchFailStreakStartedAtRef.current = null;
+        manifestRetryRef.current.cancel(); // a good answer: nothing left to retry
         lastManifestOkAtRef.current = Date.now();
         setConnectivity({ kind: 'connected' });
         if (tickToastRef.current) {
@@ -8995,6 +8999,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
         cacheManifest(manifest, screenId); // received; playable snapshot is separate
         fetchFailCountRef.current = 0; // reset on success
         fetchFailStreakStartedAtRef.current = null;
+        manifestRetryRef.current.cancel(); // a good answer: nothing left to retry
         lastManifestOkAtRef.current = Date.now();
         // Clear connectivity toast — we're back online.
         setConnectivity({ kind: 'connected' });
@@ -9222,8 +9227,15 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       // two-fresh-boxes field incident.) The retry now drives
       // fetchContent() DIRECTLY; the setPhase stays for the splash states
       // where the phase genuinely differs.
+      //
+      // ONE pending retry (2026-12-25, manifestRetry.ts). Each failure used to
+      // arm a timer of its own and none was cancelled, so every periodic
+      // trigger that failed started another chain and a screen that could not
+      // reach the API asked faster and faster. The latest failure now replaces
+      // the pending retry: an attempt always follows the last failure within
+      // this delay, and that is all.
       if (!playingNow) {
-        setTimeout(() => {
+        manifestRetryRef.current.arm(() => {
           if (phaseRef.current === 'playing') return; // recovered meanwhile
           setPhase('connecting'); // no-op when already there — that's fine
           fetchContent();         // THE retry — never gated on a state edge
@@ -9231,7 +9243,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       } else {
         // Background-retry the fetch without phase change. Same
         // delay; just call fetchContent() directly when it fires.
-        setTimeout(() => {
+        manifestRetryRef.current.arm(() => {
           if (phaseRef.current === 'playing') fetchContent();
         }, Math.max(2_000, retryDelay));
       }
