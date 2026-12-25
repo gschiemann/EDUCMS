@@ -29,6 +29,8 @@ const BOOT_TOKEN = 'boot.stored.token-not-real';
 type MockState = {
   registerMode: 'ok-paired' | '500';
   manifestMode: 'ok-empty' | '401' | 'emergency';
+  /** When each registration request arrived (tests 6-9). */
+  registerTimes?: number[];
 };
 
 async function installMocks(page: Page, state: MockState) {
@@ -46,6 +48,7 @@ async function installMocks(page: Page, state: MockState) {
   );
 
   await page.route('**/api/v1/screens/register', async (route) => {
+    state.registerTimes?.push(Date.now());
     if (state.registerMode === '500') {
       return route.fulfill({ status: 500, body: 'boom' });
     }
@@ -406,5 +409,94 @@ test.describe('remote escape — Back always reaches an actionable surface', () 
     expect(await trap()).toBe(true);
     await page.goBack();
     await expect(page.getByRole('button', { name: /Resume/ })).toBeVisible({ timeout: 5_000 });
+  });
+
+  // ── 2026-12-25 — a retry button must never be the LAST attempt. ───────────
+  // "Retry now" (the Back menu and the reconnect toast) and the toast's
+  // "Reset" stopped the registration loop and then set the phase the page was
+  // already in. React drops a same-value state change, so the effect that owns
+  // the loop never ran again: one press and the screen stopped trying until
+  // the app was restarted. The server is down here; each test presses one of
+  // the three, proves that attempts CONTINUE at the loop's own pace, then lets
+  // the server answer: the screen connects by itself, with no second press.
+  const toast = (page: Page) => page.locator('[data-edu-reconnect-toast]');
+  const pairedCard = (page: Page) => page.getByRole('heading', { name: 'Screen Paired Successfully' });
+  /** The loop waits a random time up to its cap; take the middle, so its pace
+   *  is known: 6 s after a first failure, 12 s after a second. */
+  const pinBackoff = (page: Page) => page.evaluate(() => { Math.random = () => 0.5; });
+
+  /** Registration is failing: wait for the toast, press, prove the loop lives. */
+  async function pressAndProveItKeepsTrying(page: Page, state: MockState, press: (page: Page) => Promise<void>) {
+    const times = state.registerTimes!;
+    await expect(toast(page)).toBeVisible({ timeout: 45_000 });
+    // Press just after an attempt, while the loop is waiting for its next.
+    const seen = times.length;
+    await expect.poll(() => times.length, { timeout: 45_000, message: 'the loop never retried on its own' }).toBeGreaterThan(seen);
+    await page.waitForTimeout(500);
+
+    const pressedAt = Date.now();
+    await press(page);
+    const after = () => times.filter((at) => at >= pressedAt);
+    await expect.poll(() => after().length, {
+      timeout: 20_000,
+      message: 'the press was the last thing this screen ever did: no further registration attempt',
+    }).toBeGreaterThanOrEqual(2);
+    const [first, second] = after();
+    expect(first - pressedAt, 'the press asks at once').toBeLessThan(2_000);
+    expect(second - first, 'then the loop keeps its own pace: one request per press, never a faster loop').toBeGreaterThan(4_000);
+
+    // The server is back: nobody presses anything.
+    state.registerMode = 'ok-paired';
+    await expect(pairedCard(page)).toBeVisible({ timeout: 45_000 });
+  }
+
+  const RETRY_CONTROLS = [
+    {
+      name: '6. Back menu "Retry now"',
+      press: async (page: Page) => {
+        await pressBack(page);
+        const menu = page.getByRole('dialog', { name: 'Screen options' });
+        await menu.getByRole('button', { name: 'Retry now' }).click();
+        await expect(menu).toHaveCount(0);
+      },
+    },
+    { name: '7. reconnect toast "Retry now"', press: (page: Page) => toast(page).getByRole('button', { name: 'Retry now' }).click() },
+    { name: '8. reconnect toast "Reset"', press: (page: Page) => toast(page).getByRole('button', { name: 'Reset' }).click() },
+  ];
+  for (const control of RETRY_CONTROLS) {
+    test(`${control.name} — the screen keeps trying after the press, and connects by itself when the server is back`, async ({ page }) => {
+      test.setTimeout(150_000);
+      const state: MockState = { registerMode: '500', manifestMode: 'ok-empty', registerTimes: [] };
+      await installWsStub(page);
+      await installMocks(page, state);
+
+      await page.goto(`/player?fp=${FAKE_FINGERPRINT}`);
+      await expect(page.getByText('Display', { exact: true })).toBeVisible({ timeout: 30_000 }); // mounted (test 1)
+      await pinBackoff(page);
+      await pressAndProveItKeepsTrying(page, state, control.press);
+    });
+  }
+
+  // The same buttons, second branch: they registered again only while the page
+  // held NO screen id. A browser player unpaired in place (no APK to reload it)
+  // still holds its old one, so "Retry now" cancelled the loop's timer and
+  // asked for content the retired credential can never fetch.
+  test('9. "Retry now" while registering again after an in-page unpair keeps registering too', async ({ page }) => {
+    test.setTimeout(150_000);
+    const state: MockState = { registerMode: 'ok-paired', manifestMode: 'ok-empty', registerTimes: [] };
+    await installWsStub(page);
+    await installMocks(page, state);
+    await page.route('**/api/v1/screens/unpair/**', (route) => {
+      state.registerMode = '500'; // the server takes the unpair, then goes away
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: '{"ok":true}' });
+    });
+
+    await page.goto(`/player?fp=${FAKE_FINGERPRINT}`);
+    await expect(pairedCard(page)).toBeVisible({ timeout: 30_000 });
+    await pinBackoff(page);
+    await page.locator('[data-edu-unpair]').click();
+    await page.getByRole('alertdialog', { name: 'Unpair this screen?' }).getByRole('button', { name: 'Unpair', exact: true }).click();
+    await expect(pairedCard(page)).toHaveCount(0);
+    await pressAndProveItKeepsTrying(page, state, (p) => toast(p).getByRole('button', { name: 'Retry now' }).click());
   });
 });
