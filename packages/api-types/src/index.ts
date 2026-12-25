@@ -1199,6 +1199,11 @@ export * from './display-control';
 export * from './design-import';
 export * from './template-background';
 
+// Which brand colours a template is drawn in (2026-12-25): the template's own
+// brand, else the organisation's. One rule for the API (which sends the colours
+// to screens) and the web app (canvas, Preview, thumbnails, player).
+export * from './template-brand';
+
 // Video encode grading (2026-09-24) — will an upload play well on signage
 // hardware? Shared so the API (which probes) and the dashboard (which warns)
 // can never disagree about what "will stutter on the wall" means.

@@ -20,6 +20,7 @@ import { selectVideoFile, usesPortraitAvcCompatibility, usesNoBFrameCompatibilit
 import { registeredResolution } from './registered-resolution';
 import { FINGERPRINT_MAX_LENGTH, RecentDowngrades, deviceText } from './registration-limits';
 import { loadDemotedSources } from './playback-demotions';
+import { loadManifestBrandPalette, manifestHasTemplate } from './manifest-brand';
 import { NATIVE_PRESENTING_HEADER, NATIVE_RUNTIME_HEADER, nativePowerStateChanged, parseNativePresentingHeader, parseNativeRuntime, pendingNativePowerOn } from './native-runtime';
 import { ALERT_WATCH_WATCHDOG_HEADER, parseAlertWatchWatchdogHeader } from './alert-watch-watchdog';
 import { PROCESS_HEALTH_HEADER, parseProcessHealthHeader, processHealthOff } from './process-health';
@@ -8568,6 +8569,15 @@ export class ScreensController {
         .slice(0, 12);
     }
 
+    // 2026-12-25 — the organisation's brand colours, for content that holds a
+    // template (manifest-brand.ts). Not part of `contentRev`: new colours are
+    // painted in place, they never restart what is playing.
+    const brand = manifestHasTemplate(dynamicPlaylists as any[])
+      ? await loadManifestBrandPalette(this.prisma.client as any, screen.tenantId)
+      : null;
+    // A failed read keeps this build for a minute only, as the boundary probe above does.
+    if (brand?.fresh === false) nextScheduleBoundaryAt = Math.min(nextScheduleBoundaryAt ?? Infinity, Date.now() + 60_000);
+
     const manifestPayload: Record<string, any> = {
       version: "1.0",
       screenId: id,
@@ -8766,6 +8776,9 @@ export class ScreensController {
       // ABSENT when unset, so a tenant without a PIN keeps its exact payload
       // and ETag. Never the hash: the device verifies nothing, the server does.
       ...manifestUnpairPin((screen as any).tenant),
+      // Absent without a template or without a palette, so no other screen's
+      // payload or ETag moves. Older players ignore it.
+      ...(brand?.palette ? { brandPalette: brand.palette } : {}),
       playlists: dynamicPlaylists
     };
 

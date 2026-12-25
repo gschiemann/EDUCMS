@@ -23,6 +23,7 @@ import { TemplateScaler } from './TemplateScaler';
 import { withDefaultTimeZone } from './screenTimeZone';
 import { templateSlideZones } from './templateSlideRules';
 import { templateBackground } from '@/lib/template-background';
+import { templateBrandVars } from '@/lib/template-brand';
 import { buildTextStyleRules, buildFieldOnlyStyleRules, textBoxRadius } from '@/components/widgets/text-style-contract';
 import { zoneBackgroundFillsBox } from '@/components/widgets/zone-background';
 
@@ -34,6 +35,8 @@ export interface TemplateSlideTemplate {
   bgColor?: string | null;
   bgGradient?: string | null;
   bgImage?: string | null;
+  /** The template's OWN brand colours; absent when it follows the organisation's. */
+  brandPalette?: unknown;
   isTouchEnabled?: boolean;
   zones?: Array<Record<string, any>>;
   scenes?: Array<{ id: string; isDefault?: boolean | null }>;
@@ -79,6 +82,7 @@ export function slideZoneCss(zoneId: string, widgetType: string, cfg: Record<str
 export function TemplateSlide({
   template,
   screenTimeZone,
+  brandPalette = null,
   fitMode = 'auto',
   active = false,
   onShown,
@@ -87,6 +91,8 @@ export function TemplateSlide({
 }: {
   template: TemplateSlideTemplate;
   screenTimeZone: string | null;
+  /** The organisation's brand colours (brandPalette.ts); `false` = this is alert content, which takes no brand. */
+  brandPalette?: object | null | false;
   fitMode?: 'contain' | 'cover' | 'auto';
   /** This slide is the one on the glass (not the hidden next-up). */
   active?: boolean;
@@ -114,6 +120,7 @@ export function TemplateSlide({
   // background slid away from the foreground).
   const paint = templateBackground(template);
   const bg: CSSProperties = { background: paint.base };
+  const brandVars = brandPalette === false ? undefined : templateBrandVars(template.brandPalette) ?? templateBrandVars(brandPalette);
   return (
     <div
       data-template-slide={template.id ?? ''}
@@ -127,6 +134,7 @@ export function TemplateSlide({
         overflow: 'hidden',
         pointerEvents: interactive ? undefined : 'none',
         ...bg,
+        ...brandVars,
       }}
     >
       <TemplateScaler

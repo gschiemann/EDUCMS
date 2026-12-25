@@ -233,6 +233,7 @@ export function ScaledTemplateThumbnail({
     return (
       <div
         ref={outerRef}
+        data-template-brand="true"
         data-tpl-poster="1"
         className={frameClass}
         style={{ width: cardWidth, height: cardHeight, ...bgStyle(bgImage, bgGradient, bgColor) }}
@@ -253,6 +254,8 @@ export function ScaledTemplateThumbnail({
   return (
     <div
       ref={outerRef}
+      // The organisation's brand colours, as a screen draws them (lib/template-brand.ts).
+      data-template-brand="true"
       // Calm v1 §6.2 — a gallery thumbnail is a still frame. `freeze` already
       // reaches EXTERNAL_HTML boards through their shim (?freeze=1) and the
       // static poster above; this attribute extends the same promise to
