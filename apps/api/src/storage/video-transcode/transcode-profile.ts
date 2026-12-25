@@ -67,6 +67,7 @@
  * the copy weighs.
  */
 import { isMp4Labelled } from '@cms/api-types';
+import { mediaInputArgs } from '../media-input';
 
 /** x264 CRF for the signage profile. Lower = bigger / better; 21 is visually clean on a wall. */
 export const TRANSCODE_CRF = 21;
@@ -244,7 +245,7 @@ export function parseProbe(json: unknown): ProbeResult {
   };
 }
 
-/** The ffprobe argv (JSON out, format + streams). */
+/** The ffprobe argv (JSON out, format + streams; the input is `mediaInputArgs`). */
 export function buildProbeArgs(input: string): string[] {
   return [
     '-v',
@@ -253,7 +254,7 @@ export function buildProbeArgs(input: string): string[] {
     'json',
     '-show_format',
     '-show_streams',
-    input,
+    ...mediaInputArgs(input),
   ];
 }
 
@@ -590,8 +591,7 @@ export function buildTranscodeArgs(
     '-y',
     '-threads',
     threads,
-    '-i',
-    input,
+    ...mediaInputArgs(input),
     // First real video stream; first audio stream if there is one. Subtitle,
     // data and attachment streams are dropped, and so is every tag (GPS).
     '-map',

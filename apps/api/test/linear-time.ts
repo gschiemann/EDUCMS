@@ -29,7 +29,7 @@ export const HTML_SHAPES: ReadonlyArray<readonly [name: string, make: (size: num
   ['one stylesheet without a brace', (size) => `<style>${repeatTo('x ', size)}</style>`],
 ];
 
-/** All in processor time, in milliseconds: by the clock, a busy machine fails work that is quick. */
+/** All in the main thread's processor time, in milliseconds: by the clock, a busy machine fails work that is quick. */
 interface Timing {
   ms: number;
   /** The most work done between two turns of a 5 ms timer: what else had to wait for it. */
@@ -38,7 +38,7 @@ interface Timing {
 }
 
 const used = (): number => {
-  const { user, system } = process.cpuUsage();
+  const { user, system } = (process.threadCpuUsage ?? process.cpuUsage).call(process); // older Node: the whole process
   return (user + system) / 1000;
 };
 
@@ -63,18 +63,45 @@ export async function time(run: () => unknown): Promise<Timing> {
   }
 }
 
+/**
+ * The kinds of work these passes do, each with the time it takes on the machine
+ * the limits were set on. One kind says little about another: a machine that
+ * copies text half as fast can be nine times slower at looking ahead in it.
+ */
+const TEXT = repeatTo('<b class="x">some words </b>', MB);
+const DIGITS = repeatTo('1', MB / 4);
+interface Leaf {
+  text: string;
+  parent: Leaf | null;
+  children: Leaf[];
+}
+const YARDSTICKS: ReadonlyArray<readonly [usualMs: number, work: () => unknown]> = [
+  [8, () => TEXT.replace(/<[^>]*>/g, ' ').split(' ').length],
+  [16, () => DIGITS.replace(/\d[\d,]{0,14}\s?(?:x|yy)\b/gi, '').length],
+  [12, () => {
+    let at: Leaf = { text: '', parent: null, children: [] };
+    for (let i = 0; i < 100_000; i++) {
+      const next: Leaf = { text: TEXT.slice(i, i + 20), parent: at, children: [] };
+      at.children.push(next);
+      if (i % 50) at = next;
+    }
+    return at;
+  }],
+];
+
 let slowness = 0;
-/** How much slower this machine is than the one the limits were set on (never less than 1). */
+/** How much slower this machine is than that one, at the work it is slowest at (never less than 1). */
 export async function machineSlowness(): Promise<number> {
   return (slowness ||= await measureSlowness());
 }
 async function measureSlowness(): Promise<number> {
-  const text = repeatTo('<b class="x">some words </b>', MB);
-  let best = Infinity;
-  for (let i = 0; i < 5; i++) {
-    best = Math.min(best, (await time(() => text.replace(/<[^>]*>/g, ' ').split(' ').length)).ms);
+  let worst = 1;
+  for (const [usual, work] of YARDSTICKS) {
+    let best = Infinity;
+    for (let i = 0; i < 5; i++) best = Math.min(best, (await time(work)).ms);
+    worst = Math.max(worst, best / usual);
   }
-  return Math.max(1, best / 15);
+  return worst;
 }
 
 /** A pass over n characters that looks n times takes 16 times as long for 4 times the text. */
@@ -97,20 +124,22 @@ export async function expectLinear(make: (size: number) => string, run: (text: s
   // From small to large: a superlinear pass misses the limit on one of these already, and nobody sits through the rest.
   for (let size = MB / 256; size < MB / 4; size *= 2) {
     const { ms } = await time(() => run(make(size)));
-    if (ms > limit) throw new Error(`${size / 1024} KB took ${Math.round(ms)} ms of work; 1 MB may take ${Math.round(limit)}`);
+    if (ms > limit) throw new Error(`Not linear: ${size / 1024} KB took ${ms.toFixed(0)} ms of work; 1 MB may take ${limit.toFixed(0)} ms here.`);
   }
   const small = make(MB / 4);
   const large = make(MB);
   const best = { quarter: Infinity, whole: Infinity, gap: Infinity };
+  const linear = () => best.whole < limit && best.gap < limit && best.whole < Math.max(quick, best.quarter * GROWTH);
   for (let round = 0; round < ROUNDS; round++) {
     best.quarter = Math.min(best.quarter, (await time(() => run(small))).ms);
     const whole = await time(() => run(large));
     best.whole = Math.min(best.whole, whole.ms);
     best.gap = Math.min(best.gap, whole.gap);
-    if (best.whole < limit && best.gap < limit && best.whole < Math.max(quick, best.quarter * GROWTH)) return;
+    if (linear()) return;
     if (whole.ms > 10 * limit) break; // nowhere near: do not sit through it again
   }
-  expect(best.whole).toBeLessThan(limit);
-  expect(best.gap).toBeLessThan(limit);
-  expect(best.whole).toBeLessThan(Math.max(quick, best.quarter * GROWTH));
+  throw new Error(
+    `Not linear: 1 MB took ${best.whole.toFixed(0)} ms (longest stretch ${best.gap.toFixed(0)} ms), a quarter of it ${best.quarter.toFixed(0)} ms. `
+    + `Allowed here: ${limit.toFixed(0)} ms, and ${GROWTH} times the quarter once over ${quick.toFixed(0)} ms (this machine counts as ${slower.toFixed(1)} times slower).`,
+  );
 }

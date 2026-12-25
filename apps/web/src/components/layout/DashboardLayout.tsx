@@ -19,6 +19,7 @@ import { ProfileHydrator } from './ProfileHydrator';
 import { useTenantStatus } from '@/hooks/use-api';
 import { AppDialogHost } from '@/components/ui/app-dialog';
 import { BrandStyleInjector } from '@/components/branding/BrandStyleInjector';
+import { TemplateBrandStyle } from '@/components/branding/TemplateBrandStyle';
 import { TrialStatusBar } from '@/components/billing/TrialStatusBar';
 import { installSpellcheckDefault } from '@/lib/spellcheck-default';
 import { useDashboardTitle } from '@/hooks/use-dashboard-title';
@@ -134,6 +135,8 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       {/* Tenant brand paint — scoped to authed dashboard only so the
           public marketing site + /login stay in the vendor palette. */}
       <BrandStyleInjector />
+      {/* The same brand on what the dashboard draws of a template. */}
+      <TemplateBrandStyle />
       {/* Skip-to-content link — visible only on focus */}
       <a
         href="#main-content"

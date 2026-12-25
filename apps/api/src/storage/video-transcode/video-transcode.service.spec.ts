@@ -8,6 +8,8 @@ import {
   VideoTranscodeService,
   TRANSCODE_STALE_MS,
   TRANSCODE_MAX_ATTEMPTS,
+  TRANSCODE_QUEUED_EXPIRY_MS,
+  TRANSCODE_FORGOTTEN_AFTER_MS,
 } from './video-transcode.service';
 
 function makePrisma() {
@@ -141,6 +143,17 @@ describe('VideoTranscodeService.enqueue', () => {
       await expect(new VideoTranscodeService(prisma).enqueue(input)).resolves.toBe(false);
     });
 
+    it('conversions switched off: nothing is queued, so the stamp is settled the same way', async () => {
+      process.env.VIDEO_TRANSCODE_DISABLED = '1';
+      const prisma = withAsset({ screen: PENDING });
+      expect(await new VideoTranscodeService(prisma).enqueue(input)).toBe(false);
+      expect(prisma.client.videoTranscodeJob.createMany).not.toHaveBeenCalled();
+      expect(prisma.client.asset.updateMany.mock.calls[0][0].data.processingMeta.screen).toMatchObject({
+        ready: false,
+        error: 'not-queued',
+      });
+    });
+
     it('a successful enqueue never touches the stamp', async () => {
       const prisma = withAsset({ screen: PENDING });
       prisma.client.videoTranscodeJob.createMany.mockReset();
@@ -197,6 +210,19 @@ describe('VideoTranscodeService worker SQL shapes', () => {
     expect(owner).toBe('owner-1');
   });
 
+  it('claimNext: customers take turns, the one served longest ago first, and a district with its schools is one', async () => {
+    const prisma = makePrisma();
+    await new VideoTranscodeService(prisma).claimNext('owner-1');
+    const [sql] = prisma.client.$queryRawUnsafe.mock.calls[0];
+    // The order itself is proven on a real Postgres (verify-video-transcode-sql.ts, 12).
+    expect(sql).toMatch(
+      /ORDER BY "place", "served_at" ASC NULLS FIRST, "created_at"\s+LIMIT 1\s+FOR UPDATE SKIP LOCKED/,
+    );
+    expect(sql).toContain('PARTITION BY "org_id" ORDER BY "created_at" ASC');
+    expect(sql).toContain('SELECT "org_id", MAX("started_at") AS "served_at"');
+    expect(sql).toContain('JOIN "org" o ON t."parent_id" = o."tenant_id"');
+  });
+
   it('every post-claim write is conditional on the lease', async () => {
     const prisma = makePrisma();
     const svc = new VideoTranscodeService(prisma);
@@ -238,6 +264,28 @@ describe('VideoTranscodeService worker SQL shapes', () => {
     expect(prisma.client.$executeRawUnsafe.mock.calls[2][0]).toContain(
       `"reason" = 'expired'`,
     );
+  });
+
+  it('a waiting video expires only when no conversion started for anybody in the same 24 h', async () => {
+    const prisma = makePrisma();
+    await new VideoTranscodeService(prisma).sweepStale();
+    const [sql, ms] = prisma.client.$executeRawUnsafe.mock.calls[2];
+    expect(sql).toMatch(
+      /"created_at" < .+ - \(\$1 \* INTERVAL '1 millisecond'\)\s+AND NOT EXISTS \(\s+SELECT 1 FROM "video_transcode_jobs"\s+WHERE "started_at" > .+ - \(\$1 \* INTERVAL '1 millisecond'\)/,
+    );
+    expect(ms).toBe(TRANSCODE_QUEUED_EXPIRY_MS);
+  });
+
+  it('forgottenUploads: marked "converting", no job at all, and old enough that none is on its way', async () => {
+    const prisma = makePrisma();
+    const row = { tenantId: 't1', assetId: 'a1', sourceUrl: 'https://x/a1.mp4', sourceBytes: 5 };
+    prisma.client.$queryRawUnsafe.mockResolvedValueOnce([row]);
+    expect(await new VideoTranscodeService(prisma).forgottenUploads()).toEqual([row]);
+    const [sql, ms] = prisma.client.$queryRawUnsafe.mock.calls[0];
+    expect(sql).toContain(`(a."processing_meta" -> 'screen' ->> 'pending') = 'true'`);
+    expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "video_transcode_jobs" j WHERE j."asset_id" = a."id")');
+    expect(sql).toMatch(/LIMIT \d+/);
+    expect(ms).toBe(TRANSCODE_FORGOTTEN_AFTER_MS);
   });
 
   it('finishedJobsWithPendingVerdict: FINISHED jobs only, the asset joined by id AND tenant, pending stamps only, never alert media, bounded', async () => {

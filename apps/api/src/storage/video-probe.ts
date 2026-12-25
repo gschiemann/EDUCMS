@@ -61,6 +61,7 @@ import { spawn as nodeSpawn } from 'child_process';
 import { promises as fs } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { mediaInputArgs, withoutReaderList } from './media-input';
 
 /** SIGKILL budget for one probe. Headers only — 15 s is already generous. */
 export const PROBE_TIMEOUT_MS = intEnv('MEDIA_PROBE_TIMEOUT_MS', 15_000);
@@ -166,6 +167,7 @@ export interface ProbeOptions {
  *  `format=duration` is the fallback for containers (WebM/Matroska) whose
  *  video stream carries no duration of its own; `format=bit_rate,size` are the
  *  bitrate fallbacks; `format=format_name` is the container.
+ *  The input, and what may be opened to read it, is `mediaInputArgs`.
  */
 export function buildProbeArgs(input: string): string[] {
   return [
@@ -180,7 +182,7 @@ export function buildProbeArgs(input: string): string[] {
       ':format=format_name,duration,bit_rate,size',
     '-of',
     'json',
-    input,
+    ...mediaInputArgs(input),
   ];
 }
 
@@ -990,7 +992,7 @@ function runFfprobe(
       else
         finish({
           ok: false,
-          reason: `ffprobe exited ${code}: ${stderr.trim().slice(-300)}`,
+          reason: `ffprobe exited ${code}: ${withoutReaderList(stderr).trim().slice(-300)}`,
         });
     });
   });
