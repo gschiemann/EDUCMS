@@ -5,7 +5,8 @@
  * align buttons used the stored (unrotated) box. These tests pin the rotated
  * bounding box as the geometry every one of them uses.
  */
-import { alignSelection, rotatedBounds, visualBox, visualOffset, zoneRotationDeg } from '../rotated-bounds';
+import { rotatedBounds, visualBox, visualOffset, zoneRotationDeg } from '../rotated-bounds';
+import { alignSelection } from '../visual-bounds';
 import { snapMove, snapResize } from '../snap-engine';
 import { useBuilderStore } from '../useBuilderStore';
 import type { Zone } from '../types';

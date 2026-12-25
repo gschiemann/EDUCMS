@@ -27,13 +27,19 @@
  *                                                         what a restore replaced
  */
 import type { BuilderDraft } from './autosave-draft';
+import {
+  DRAFT_KEY_PREFIX as KEY_PREFIX, DRAFT_MAX_AGE_MS, draftStorage, isDraftRubbish, readableDraftAt, storeDraftEntry,
+  type DraftStoreProblem, type DraftStoreResult,
+} from './draft-storage';
 
-const KEY_PREFIX = 'educms_builder_draft_';
+export { DRAFT_MAX_AGE_MS };
+export type { DraftStoreProblem, DraftStoreResult };
+
 const SEP = '::';
-const MAX_DRAFT_BYTES = 2 * 1024 * 1024;
-/** A draft nobody came back for in two weeks is removed on the next open. */
-export const DRAFT_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
-/** Per template, the newest few are kept; older ones age out first. */
+/** Per template, drafts the operator was shown and saved past leave, oldest
+ *  first, while more than this many ordinary drafts are stored. A kept copy is
+ *  not counted, and a draft the operator has not passed over never leaves for
+ *  being one too many (see pruneDrafts). */
 export const MAX_DRAFTS_PER_TEMPLATE = 6;
 
 /**
@@ -50,18 +56,26 @@ export interface SessionDraft extends BuilderDraft {
    *  draft written before this field existed. */
   baseUpdatedAt?: string | null;
   kind?: DraftKind;
-  /** For a `replaced` copy: what replaced it — a version restore, or loading
-   *  the saved copy ("Reload theirs"). Absent = a version restore. */
-  replacedBy?: 'version' | 'saved-copy';
+  /** For a `replaced` copy: what replaced it — a version restore, loading
+   *  the saved copy ("Reload theirs"), or restoring other kept changes over it
+   *  (`draft`, 2026-12-14). Absent = a version restore. */
+  replacedBy?: 'version' | 'saved-copy' | 'draft';
   /** The pages the design had when this was written (2026-12-13): a page can
    *  be deleted, or removed and made again under a new id, after the draft
    *  was stored. With the names, applying it can say which page is gone and
    *  find the one that came back (pages.ts fitZonesToPages). */
   pages?: Array<{ id: string; name: string }>;
-  /** Set when this draft was on screen as a recovery offer and the operator
-   *  saved a newer version instead of answering: it is not offered again (it
-   *  stays stored until it ages out — passing it over is not deleting it). */
+  /** Set when this draft was on screen as a recovery offer WITH buttons and
+   *  the operator saved a newer version instead of answering: it is not
+   *  offered on the bar again. It stays stored, and listed under "Kept on this
+   *  device", until it is restored or discarded, or two weeks after this
+   *  moment — passing it over is not deleting it. A draft never shown is
+   *  never marked, and so never leaves by age or count (2026-12-14). */
   passedOverAt?: number;
+  /** Whose work this is on this device: `<tenant>/<user>` (draftOwner). A
+   *  draft written before this field existed has none, and cannot be
+   *  attributed: it stays visible to whoever opens the design, as it was. */
+  owner?: string;
 }
 
 export interface StoredDraft {
@@ -81,13 +95,7 @@ export interface StoredDraft {
  */
 export type DraftStanding = 'current' | 'diverged' | 'superseded';
 
-function getStorage(): Storage | null {
-  try {
-    return typeof window !== 'undefined' ? window.localStorage : null;
-  } catch {
-    return null;
-  }
-}
+const getStorage = draftStorage;
 
 let sessionSeq = 0;
 
@@ -113,6 +121,62 @@ export function newSessionId(): string {
   }
 }
 
+/**
+ * Who is signed in, as far as the drafts need to know. `tenantId` and `userId`
+ * are the signed-in account's own (one spelling each); `tenantLabels` are the
+ * other ways the same tenant may be spelled (its slug, the builder route's
+ * first segment) — only used to FIND drafts made before the person was known.
+ */
+export interface DraftReader {
+  tenantId: string | null | undefined;
+  userId: string | null | undefined;
+  tenantLabels?: ReadonlyArray<string | null | undefined>;
+}
+
+const known = (r: DraftReader) => !!(r.tenantId && r.userId);
+
+/**
+ * The id a design's drafts are WRITTEN under. A starter (system template) has
+ * ONE id for every account on every tenant, so a starter draft also names the
+ * tenant and the person: `<starter>~tenant-<tenantId>~user-<userId>`. With no
+ * known person yet (a remembered session restoring, a failed /me) it is filed
+ * under the tenant as the route spells it, `<starter>~tenant-<label>`, and
+ * whoever of that tenant opens the starter finds it (draftsIdsToRead). A
+ * design of the tenant's own keeps its id as it is.
+ */
+export function draftsIdFor(templateId: string, opts: { isSystem: boolean } & DraftReader): string {
+  if (!opts.isSystem) return templateId;
+  if (known(opts)) return `${templateId}~tenant-${opts.tenantId}~user-${opts.userId}`;
+  const label = (opts.tenantLabels ?? []).find((l) => !!l) || opts.tenantId || 'unknown';
+  return `${templateId}~tenant-${label}`;
+}
+
+/**
+ * Every id a design's drafts are READ from for this person: their own, and for
+ * a starter the drafts made in their tenant before anyone was known, under any
+ * spelling of the tenant they are signed in to.
+ */
+export function draftsIdsToRead(templateId: string, opts: { isSystem: boolean } & DraftReader): string[] {
+  const own = draftsIdFor(templateId, opts);
+  if (!opts.isSystem) return [own];
+  const labels = [opts.tenantId, ...(opts.tenantLabels ?? [])].filter((l): l is string => !!l);
+  return Array.from(new Set([own, ...labels.map((l) => `${templateId}~tenant-${l}`)]));
+}
+
+/** The person whose drafts these are on this device: `<tenantId>/<userId>`,
+ *  or null while nobody is known — a draft then records no owner, and is
+ *  visible to whoever opens the design, as drafts were before owners. */
+export function draftOwner(tenantId: string | null | undefined, userId: string | null | undefined): string | null {
+  return tenantId && userId ? `${tenantId}/${userId}` : null;
+}
+
+/** A draft another person on this device made is not theirs to see. A draft
+ *  with no owner (written before owners were recorded), or a reader that
+ *  names none, sees it as before. */
+function visibleTo(draft: SessionDraft, owner: string | null | undefined): boolean {
+  return !owner || !draft.owner || draft.owner === owner;
+}
+
 export const sessionDraftKey = (templateId: string, sessionId: string) =>
   `${KEY_PREFIX}${templateId}${SEP}${sessionId}`;
 
@@ -129,28 +193,43 @@ function parse(raw: string | null): SessionDraft | null {
 
 /** Every stored draft key of one template (its own keys only: `abc` never
  *  matches `abcd`'s). */
-function keysOf(storage: Storage, templateId: string): string[] {
-  const exact = `${KEY_PREFIX}${templateId}`;
+function keysOf(storage: Storage, templateIds: string | readonly string[]): string[] {
+  const exacts = (typeof templateIds === 'string' ? [templateIds] : templateIds).map((id) => `${KEY_PREFIX}${id}`);
   const out: string[] = [];
   for (let i = 0; i < storage.length; i++) {
     const key = storage.key(i);
-    if (key && (key === exact || key.startsWith(exact + SEP))) out.push(key);
+    if (key && exacts.some((exact) => key === exact || key.startsWith(exact + SEP))) out.push(key);
   }
   return out;
 }
 
 /** Newest first. Unreadable entries are skipped (pruneDrafts removes them). */
-export function listDrafts(templateId: string): StoredDraft[] {
+export function listDrafts(templateId: string | readonly string[], owner?: string | null): StoredDraft[] {
   const storage = getStorage();
   if (!storage) return [];
   const out: StoredDraft[] = [];
   for (const key of keysOf(storage, templateId)) {
     const draft = parse(storage.getItem(key));
-    if (!draft) continue;
+    if (!draft || !visibleTo(draft, owner)) continue;
     // A draft from before sessions existed has no owner: any open may offer it.
     out.push({ key, draft: { ...draft, sessionId: draft.sessionId || 'legacy', kind: draft.kind || 'autosave' } });
   }
   return out.sort((a, b) => b.draft.savedAt - a.draft.savedAt);
+}
+
+/** How many entries this device holds for one template — a key count, no
+ *  parsing (the recovery bar and History show it on every render). */
+export function countDrafts(templateId: string | readonly string[], owner?: string | null): number {
+  const storage = getStorage();
+  if (!storage) return 0;
+  try {
+    const keys = keysOf(storage, templateId);
+    if (!owner) return keys.length;
+    // Another person's entries are not counted (nor listed) for this one.
+    return keys.filter((key) => { const d = parse(storage.getItem(key)); return !d || visibleTo(d, owner); }).length;
+  } catch {
+    return 0;
+  }
 }
 
 export function readDraftByKey(key: string): SessionDraft | null {
@@ -169,78 +248,49 @@ export function removeDraftByKey(key: string): void {
   }
 }
 
-/** Oldest draft in the whole store that is not `exceptKey`; true if removed. */
-function evictOldest(storage: Storage, exceptKey: string): boolean {
-  let oldestKey: string | null = null;
-  let oldestAt = Infinity;
-  for (let i = 0; i < storage.length; i++) {
-    const key = storage.key(i);
-    if (!key || !key.startsWith(KEY_PREFIX) || key === exceptKey) continue;
-    const at = parse(storage.getItem(key))?.savedAt ?? -1;
-    if (at < oldestAt) {
-      oldestAt = at;
-      oldestKey = key;
-    }
-  }
-  if (!oldestKey) return false;
-  try {
-    storage.removeItem(oldestKey);
-    return true;
-  } catch {
-    return false;
-  }
+/**
+ * 2026-12-14 (an owner-reported defect) — every draft write goes through
+ * `storeDraftEntry` (draft-storage.ts): it removes only rubbish to make room,
+ * proves the write by reading it back, and says why it failed. The old writer
+ * here removed the oldest draft in the whole store on a refused write (another
+ * design's kept copy included) and then failed anyway.
+ */
+function put(key: string, draft: SessionDraft): DraftStoreResult {
+  return storeDraftEntry(key, draft);
 }
 
-function put(key: string, draft: SessionDraft): boolean {
-  const storage = getStorage();
-  if (!storage) return false;
-  let serialized: string;
-  try {
-    serialized = JSON.stringify(draft);
-  } catch {
-    return false;
-  }
-  if (serialized.length > MAX_DRAFT_BYTES) {
-    console.warn(`[autosave] draft for template ${draft.templateId} is over the ${MAX_DRAFT_BYTES / 1024 / 1024}MB cap, not kept on this device`);
-    return false;
-  }
-  try {
-    storage.setItem(key, serialized);
-    return true;
-  } catch {
-    if (!evictOldest(storage, key)) return false;
-    try {
-      storage.setItem(key, serialized);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-}
-
-/** A session's unsaved edits. Best-effort, never throws. */
-export function writeSessionDraft(draft: SessionDraft): boolean {
+/** A session's unsaved edits. Never throws; says why it could not be kept. */
+export function writeSessionDraft(draft: SessionDraft): DraftStoreResult {
   return put(sessionDraftKey(draft.templateId, draft.sessionId), { ...draft, kind: 'autosave' });
 }
+
+export type KeptCopyResult =
+  | ({ ok: true } & StoredDraft)
+  // `key`/`draft` are named (never set) so a caller reading them off a failed
+  // result gets `undefined`, not a type error.
+  | { ok: false; reason: DraftStoreProblem; key?: undefined; draft?: undefined };
 
 /**
  * Keep the edits a restore is about to replace. Its own key every time, so a
  * second restore never writes over what the first one kept, and no save
- * clears it: it goes when the operator restores or discards it, or ages out.
+ * clears it: it goes when the operator restores or discards it, never by age.
+ * `ok: true` means it was written AND read back: only then may the caller
+ * replace the work it holds.
  */
-export function writeKeptCopy(draft: SessionDraft): StoredDraft | null {
+export function writeKeptCopy(draft: SessionDraft): KeptCopyResult {
   const kept: SessionDraft = { ...draft, kind: 'replaced' };
   const key = `${sessionDraftKey(draft.templateId, draft.sessionId)}${SEP}kept-${draft.savedAt}`;
-  return put(key, kept) ? { key, draft: kept } : null;
+  const result = put(key, kept);
+  return result.ok ? { ok: true, key, draft: kept } : result;
 }
 
 /**
  * The operator saved a newer version while this draft was on screen as an
  * offer: withdraw it for good, without destroying it.
  */
-export function markDraftPassedOver(key: string, now: number = Date.now()): void {
+export function markDraftPassedOver(key: string, now: number = Date.now()): DraftStoreResult {
   const draft = readDraftByKey(key);
-  if (draft) put(key, { ...draft, passedOverAt: now });
+  return draft ? put(key, { ...draft, passedOverAt: now }) : { ok: true };
 }
 
 /**
@@ -249,10 +299,10 @@ export function markDraftPassedOver(key: string, now: number = Date.now()): void
  * that revision, so a reopen offers it as unsaved work on the saved copy, not
  * as work someone else's save overtook.
  */
-export function restampSessionDraft(templateId: string, sessionId: string, baseUpdatedAt: string): void {
+export function restampSessionDraft(templateId: string, sessionId: string, baseUpdatedAt: string): DraftStoreResult {
   const key = sessionDraftKey(templateId, sessionId);
   const draft = readDraftByKey(key);
-  if (draft) put(key, { ...draft, baseUpdatedAt });
+  return draft ? put(key, { ...draft, baseUpdatedAt }) : { ok: true };
 }
 
 /** A save (or an explicit discard) clears ITS OWN session's draft, and only that. */
@@ -309,13 +359,13 @@ export interface DraftOffer extends StoredDraft {
  * Newest first.
  */
 export function offerableDrafts(
-  templateId: string,
+  templateId: string | readonly string[],
   serverUpdatedAt: string | null | undefined,
-  opts: { ownSessionId: string; liveSessionIds?: Iterable<string> },
+  opts: { ownSessionId: string; liveSessionIds?: Iterable<string>; owner?: string | null },
 ): DraftOffer[] {
   const live = new Set(opts.liveSessionIds ?? []);
   const out: DraftOffer[] = [];
-  for (const stored of listDrafts(templateId)) {
+  for (const stored of listDrafts(templateId, opts.owner)) {
     const { draft } = stored;
     if (draft.sessionId === opts.ownSessionId && draft.kind !== 'replaced') continue;
     if (draft.sessionId !== opts.ownSessionId && live.has(draft.sessionId)) continue;
@@ -328,9 +378,23 @@ export function offerableDrafts(
 }
 
 /**
- * Housekeeping on open, across every template: unreadable entries and drafts
- * older than DRAFT_MAX_AGE_MS go; per template only the newest
- * MAX_DRAFTS_PER_TEMPLATE stay. Returns how many were removed.
+ * Housekeeping on open, across every template. A stored copy of unsaved work
+ * leaves only by the operator's hand — restored or discarded — with these
+ * exceptions (2026-12-14, owner-reported defects and the lost-work hunt):
+ *   - an entry that cannot be read goes;
+ *   - a draft the operator WAS shown and passed over by saving
+ *     (`passedOverAt`) goes two weeks after that save (isDraftRubbish), and
+ *     earlier, oldest first, while the design holds more than
+ *     MAX_DRAFTS_PER_TEMPLATE ordinary drafts.
+ * Never by age or by count:
+ *   - a kept copy (`kind: 'replaced'`);
+ *   - a draft the operator has not passed over (never shown with buttons, or
+ *     shown and not yet answered): nobody has decided anything about it. A tab
+ *     left open over a school break, a design not opened for months — the work
+ *     is offered when the design is next opened.
+ * So what the device holds is bounded by the operator, not by a silent clock
+ * or count; a full store is said in the editor (BackupFailedNotice).
+ * Returns how many were removed.
  */
 export function pruneDrafts(now: number = Date.now()): number {
   const storage = getStorage();
@@ -340,23 +404,35 @@ export function pruneDrafts(now: number = Date.now()): number {
     const key = storage.key(i);
     if (key && key.startsWith(KEY_PREFIX)) keys.push(key);
   }
-  const byTemplate = new Map<string, Array<{ key: string; at: number }>>();
+  const byTemplate = new Map<string, Array<{ key: string; at: number; passedOver: boolean }>>();
   let removed = 0;
   for (const key of keys) {
-    const draft = parse(storage.getItem(key));
-    if (!draft || now - draft.savedAt > DRAFT_MAX_AGE_MS) {
+    let raw: string | null;
+    try {
+      raw = storage.getItem(key);
+    } catch {
+      continue;
+    }
+    const at = readableDraftAt(raw);
+    if (at === null || isDraftRubbish(raw, now)) {
       removeDraftByKey(key);
       removed += 1;
       continue;
     }
-    const templateId = key.slice(KEY_PREFIX.length).split(SEP)[0];
+    const draft = parse(raw);
+    if (!draft || draft.kind === 'replaced') continue; // never counted, never removed by count
+    // Counted per design AND per person: one person's drafts never push
+    // another's out of the per-design count.
+    const templateId = `${key.slice(KEY_PREFIX.length).split(SEP)[0]}|${draft.owner ?? ''}`;
     const list = byTemplate.get(templateId) ?? [];
-    list.push({ key, at: draft.savedAt });
+    list.push({ key, at, passedOver: !!draft.passedOverAt });
     byTemplate.set(templateId, list);
   }
   for (const list of byTemplate.values()) {
-    list.sort((a, b) => b.at - a.at);
+    // Most worth keeping first: not passed over before passed over, newer before older.
+    list.sort((a, b) => (a.passedOver === b.passedOver ? b.at - a.at : a.passedOver ? 1 : -1));
     for (const extra of list.slice(MAX_DRAFTS_PER_TEMPLATE)) {
+      if (!extra.passedOver) continue;
       removeDraftByKey(extra.key);
       removed += 1;
     }

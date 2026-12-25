@@ -53,8 +53,9 @@
  *
  * ── PER-TENANT ENFORCEMENT (2026-09-11) ────────────────────────────────
  * `Tenant.mfaEnforced` decides whether the DERIVED half below applies to an
- * organization at all: NEW customers default to optional, every tenant that
- * existed when it shipped was backfilled to enforced. It arrives as the
+ * organization at all: enforced unless the organization wrote an explicit
+ * `false` (the default for "never stated" moved to enforced on 2026-12-20;
+ * see packages/api-types/src/mfa-enforcement.ts). It arrives as the
  * REQUIRED `opts.tenantEnforced`, never as another optional property on the
  * subject — see MfaPolicyOptions for why that distinction is the whole fix.
  *

@@ -224,8 +224,8 @@ describe('IT & security section + public security pages (2026-10-22)', () => {
   it('security.txt is valid: contact, an Expires within a year, and the policy page', () => {
     const txt = fs.readFileSync(path.join(process.cwd(), 'public', '.well-known', 'security.txt'), 'utf8');
     expect(txt).toMatch(/^Contact: mailto:security@venue-os\.app$/m);
-    // GitHub private vulnerability reporting (repo public + PVR enabled, 2026-10-22).
-    expect(txt).toMatch(/^Contact: https:\/\/github\.com\/gschiemann\/EDUCMS\/security\/advisories\/new$/m);
+    // No repository link (2026-12-24): GitHub's private report form exists only while a repo is public.
+    expect(txt).not.toMatch(/github\.com/);
     expect(txt).toMatch(/^Policy: https:\/\/venue-os\.app\/security$/m);
     expect(txt).toMatch(/^Preferred-Languages: en$/m);
     const expires = Date.parse(/^Expires: (.+)$/m.exec(txt)![1]);

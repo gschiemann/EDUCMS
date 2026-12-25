@@ -11,6 +11,7 @@ import { useTranslations } from 'next-intl';
 import { useUploadErrorText, useUploadTooLargeText } from '@/lib/use-upload-error-text';
 import { isConvertedAfterUpload, libraryAccept, uploadProblemFor, useUploadProblemText } from '@/lib/upload-accept';
 import { uploadFormatForType } from '@cms/api-types';
+import { toast } from 'sonner';
 import { uploadAssetDirect } from '@/lib/direct-upload';
 import { ScreenVersionError, waitForScreenVersion } from '@/lib/screen-version';
 import { X as XIcon } from 'lucide-react';
@@ -83,13 +84,22 @@ export function AssetLibraryModal({
   const tu = useTranslations('directUpload');
   const tf = useTranslations('uploadFormats');
   const tl = useTranslations('assetsLib');
+  const tPanel = useTranslations('builderPanel');
   const uploadErrorText = useUploadErrorText();
   const tooLargeText = useUploadTooLargeText();
   const problemText = useUploadProblemText();
   // 2026-10-05 — a MOV / AVI / … just uploaded, waiting for its MP4 (undefined = not waiting).
   const [convertPct, setConvertPct] = useState<number | null | undefined>(undefined);
   const waitAbort = useRef<AbortController | null>(null);
-  useEffect(() => () => waitAbort.current?.abort(), []);
+  // Owner-reported bug (2026-12-13): closing this picker while a file uploads
+  // is a choice not to use it — the result used to be applied to the image /
+  // logo / poster / carousel after the picker was gone. It still lands in the
+  // library; it is no longer applied.
+  const closedRef = useRef(false);
+  useEffect(() => {
+    closedRef.current = false;
+    return () => { closedRef.current = true; waitAbort.current?.abort(); };
+  }, []);
   const filtered = (assets || []).filter((a: any) => {
     const mt = (a.mimeType || '').toLowerCase();
     const matchesKind = kind === 'image' ? mt.startsWith('image/') : mt.startsWith('video/');
@@ -176,10 +186,19 @@ export function AssetLibraryModal({
           throw e;
         }
       }
+      if (closedRef.current) {
+        toast(tPanel('mediaUploadKeptInLibrary'));
+        return;
+      }
       if (multi) {
         setPicked((prev) => new Set(prev).add(finalUrl));
       } else {
-        onPick(finalUrl, assetMetaDimensions(completed) ?? await localDims);
+        const dims = assetMetaDimensions(completed) ?? await localDims;
+        if (closedRef.current) {
+          toast(tPanel('mediaUploadKeptInLibrary'));
+          return;
+        }
+        onPick(finalUrl, dims);
       }
     } catch (e: any) {
       // Console too — Vercel/Sentry won't capture these errors otherwise.

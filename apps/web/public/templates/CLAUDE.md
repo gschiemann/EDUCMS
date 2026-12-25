@@ -82,11 +82,23 @@ There are **three** template-editing architectures; do not confuse them:
 - `apps/web/scripts/inject-click-shim.cjs` → an **additive** click-only shim for the 30 `signage/{qsr,menus-pos,bar}` MENU boards, whose hand-crafted V5 carries `applyMenu()` (live per-location POS price + auto-86) that must NOT be clobbered. `node apps/web/scripts/inject-click-shim.cjs signage`.
 - Kiosks load the external `public/templates/kiosk/_edit-shim.js` (apply + click + kiosk engine-render hook). The injectors **skip** any file referencing it (no double-shim).
 - **Innermost wins (2026-12-12).** All three shims bind click listeners in capture phase, which runs outermost first; each listener must report the innermost editable element under the pointer and stand down when that element has its own listener. Without it a text field inside a photo panel or a button answers with the photo (`hero.t1` → `hero.photo_url` on `signage/bar/05-now-pouring.html`). `apps/web/tests/e2e/board-text-click-sweep.spec.ts` clicks every text field's centre (`BOARD_TEXT_SWEEP=all` for the whole corpus); `apps/web/tests/e2e/board-text-click-target.spec.ts` checks it in the real builder. Handoff: `docs/handoffs/2026-12-12-board-text-click-target.md`.
+- **What an operator can see and read, they can click (2026-12-14).** "Innermost under the pointer" is the element the browser hit, and that is not always the words: a transparent wrapper or a `pointer-events:none` wrapper, a placeholder label, the invisible frame of a cross-fade, a row's `::before` rule, the overhang of a headline's line box over a small line. `apps/web/scripts/board-click-resolver.cjs` (`EDUCMS-CLICK-RESOLVE-V1`, an additive block beside any shim) takes such a click, in edit mode only, to the text field whose painted words are on top at that point; it is baked only into the boards that need it — `node apps/web/scripts/inject-click-resolver.cjs <boards>`, and `--list` names them. `board-text-click-sweep.spec.ts` decides "visible" by pixels and clicks every visible point of a field whose centre did not answer. Handoff: `docs/handoffs/2026-12-14-visible-text-answers-its-click.md`.
 
 **Shared media controls (2026-10-10).** `apps/web/scripts/board-media-controls.ts` is an
 additive companion, baked into all packaged boards by
-`node apps/web/scripts/inject-media-controls.cjs` (`EDUCMS-MEDIA-CONTROLS-V2`). Run it
+`node apps/web/scripts/inject-media-controls.cjs` (`EDUCMS-MEDIA-CONTROLS-V3`). Run it
 after adding a board or changing the companion; never hand-edit its generated script.
+The full walk skips `_`-prefixed paths, so also pass the two editor pages the editability
+gate reads: `node apps/web/scripts/inject-media-controls.cjs templates/signage/corporate/commercial-touch/_editor/index.html templates/signage/corporate/directory/_editor/EDITOR.html`.
+**A saved rotation turns the picture inside its frame, never the slot (2026-12-14).** The
+slot is the frame the designer drew; turning it made a non-square frame stand out of its
+place by half the difference of its sides (Brookfield Tour Takeaway: 150 px over the title).
+An `<img>`/`<video>` picture is turned by its own transform and clipped to its own box; a
+background-painted slot gets one inner layer (`[data-educms-turned-picture]`) in its
+background-clip box. The geometry is `apps/web/src/lib/board-media-rotation.ts` (Jest);
+`board-photo-rotation-frame.spec.ts` and `board-photo-rotation-sweep.spec.ts`
+(`BOARD_ROTATION_SWEEP=all` for the corpus) measure it by pixels in both engines. Handoff:
+`docs/handoffs/2026-12-14-board-photo-rotates-inside-its-frame.md`.
 It preserves the existing generic, menu/POS and kiosk shims. The injector also
 walks all 58 holiday boards; their media overrides use the same saved controls. Advertised
 `educms-media-ready` slots use the editor's shared Replace / Fit / Rotate toolbar;
@@ -148,7 +160,7 @@ Both alternations in that `grep` are load-bearing: 311 boards carry a **baked** 
 `_edit-shim.js` (311 + 19 = 330), so dropping either branch reports a whole class of boards as a
 false failure. As of 2026-11-01 it reports **zero** violations. **The old sweep
 (`grep -qE "educms-field-click|…"`) can no longer fail:** the shared media-controls companion
-(`EDUCMS-MEDIA-CONTROLS-V2`, `board-media-controls.ts`) is baked into every board and itself posts
+(`EDUCMS-MEDIA-CONTROLS-V3`, `board-media-controls.ts`) is baked into every board and itself posts
 `educms-field-click`, so that string is on all 330 boards whether or not they carry a click shim.
 The quick grep above is also weaker than the gate — it cannot tell an apply-only V2–V4 shim from a
 V5+ one, and it does not resolve the kiosk `src` on disk. The real gate is

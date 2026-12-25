@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PropertiesPanel } from '../PropertiesPanel';
 import { parseDirectoryLocations, type DirectoryDocument } from '../DirectoryBoardEditor';
 import { useBuilderStore } from '../useBuilderStore';
+import { holdBoardClick, resetBoardClickHandoff, waitingBoardClick } from '../board-click-handoff';
 import type { Zone } from '../types';
 
 jest.mock('@/lib/api-client', () => ({ ...jest.requireActual('@/lib/api-client'), apiFetch: jest.fn(() => new Promise(() => undefined)) }));
@@ -158,4 +159,32 @@ it('refuses edits from another board frame and from player preview', () => {
   expect(saved().directoryDocument.dataset.title).toBe('Example Centre'); parent.remove();
   act(()=>{useBuilderStore.setState({previewMode:true});window.dispatchEvent(new MessageEvent('message',{source:window,data:{type:'arc-directory-text-change',key:'property.title',value:'Preview write'}}));});
   expect(saved().directoryDocument.dataset.title).toBe('Example Centre');
+});
+
+// A click on the directory made from another tab, or with another object
+// selected, arrives before this editor is mounted. The builder keeps it
+// (board-click-handoff.ts) and the editor answers it as it mounts; until
+// 2026-12-14 the builder posted it again 60 ms later and hoped.
+describe('a board click that was waiting when the directory editor mounted', () => {
+  afterEach(() => resetBoardClickHandoff());
+  const nextFrame = () => act(async () => { await new Promise((resolve) => requestAnimationFrame(() => resolve(null))); });
+
+  it('is answered at once: the clicked location has the caret', async () => {
+    holdBoardClick({ type: 'educms-field-click', key: 'tenant.row-1.name' }, 'scene');
+    mount();
+    await nextFrame();
+    expect(document.activeElement).toBe(screen.getByLabelText('location 2 Name'));
+    expect(useBuilderStore.getState().activeFieldName).toBe('tenant.row-1.name');
+    // Answered once: a later mount does not take the caret again.
+    expect(waitingBoardClick()).toBeNull();
+  });
+
+  it('is left alone when it belongs to another board', async () => {
+    const data = { type: 'educms-field-click' as const, key: 'tenant.row-1.name' };
+    holdBoardClick(data, 'another-zone');
+    mount();
+    await nextFrame();
+    expect(document.activeElement).not.toBe(screen.getByLabelText('location 2 Name'));
+    expect(waitingBoardClick()?.data).toBe(data);
+  });
 });

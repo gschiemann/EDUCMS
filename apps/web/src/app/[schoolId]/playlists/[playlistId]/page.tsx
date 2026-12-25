@@ -38,8 +38,9 @@ import {
   buildPlaylistRow, deriveDeliveryFromScreens, derivePlaybackCopyStates, describeScreenConflicts, findScreenConflicts,
   isTimeLimited, pauseEverywhereCopy, resolveTargetScreenIds, FALLBACK_TIER_PRIORITY,
   summarizeDelivery, summarizeDeliveryPayload, overlayCurrentScreenHealth, DELIVERY_UNAVAILABLE, PUSH_GRACE_MS,
-  type OpsGroupRef, type OpsScheduleRef, type OpsScreenRef,
+  type OpsGroupRef, type OpsPlaylistRef, type OpsScheduleRef, type OpsScreenRef,
 } from '@/components/playlists/v1/playlistOps';
+import { allKnown, knownFromQuery } from '@/components/playlists/v1/replacingRules';
 
 /** The editor is the classic page; lazy so the library never pays for it. */
 const ClassicPlaylistsPage = dynamic(() => import('../ClassicPlaylistsPage'), {
@@ -165,6 +166,11 @@ export default function PlaylistWorkspacePage() {
   const groups = useMemo(() => ((groupsQuery.data as OpsGroupRef[] | undefined) ?? []), [groupsQuery.data]);
 
   const playlist = useMemo(() => playlists.find((p) => p.id === playlistId), [playlists, playlistId]);
+  // The Add-screens dialog's inputs, as values that can say "not known yet".
+  const screensKnown = useMemo(() => knownFromQuery(screensQuery, (d) => d as OpsScreenRef[]), [screensQuery]);
+  const groupsKnown = useMemo(() => knownFromQuery(groupsQuery, (d) => d as OpsGroupRef[]), [groupsQuery]);
+  const schedulesKnown = useMemo(() => knownFromQuery(schedulesQuery, (d) => d as OpsScheduleRef[]), [schedulesQuery]);
+  const playlistsKnown = useMemo(() => knownFromQuery(playlistsQuery, (d) => d as OpsPlaylistRef[]), [playlistsQuery]);
   // Template “Put on a screen” opens Content with the existing screen picker.
   // Consume once after the actual playlist and signed-in user have loaded.
   useEffect(() => {
@@ -314,6 +320,19 @@ export default function PlaylistWorkspacePage() {
         if (!ok) return;
       }
       if (next) {
+        // The question below is only true when every list it reads really
+        // arrived. Unknown (loading, failed, or failed again) is not "nothing
+        // plays there": say so, refetch, and switch nothing on.
+        const known = allKnown({ screens: screensKnown, groups: groupsKnown, schedules: schedulesKnown, playlists: playlistsKnown });
+        if (known.state !== 'ready') {
+          if (known.state === 'failed') known.retry();
+          await appAlert({
+            title: t('playlistsPage.switchOnUncheckedTitle', { name: screenName }),
+            message: t('playlistsPage.switchOnUncheckedMessage'),
+            tone: 'warn',
+          });
+          return;
+        }
         const screen = screens.find((sc) => sc.id === screenId);
         const reaches = mySchedules.filter(
           (sc) => sc.screenId === screenId
@@ -367,7 +386,7 @@ export default function PlaylistWorkspacePage() {
         tone: 'danger',
       });
     }
-  }, [setScreenActive, updateSchedule, toggleSchedule, playlistId, playlist, playlists, schedules, screens, groups, mySchedules, playbackByScreen, t]);
+  }, [setScreenActive, updateSchedule, toggleSchedule, playlistId, playlist, playlists, schedules, screens, groups, mySchedules, playbackByScreen, t, screensKnown, groupsKnown, schedulesKnown, playlistsKnown]);
 
   /**
    * Which delivery source is answering?
@@ -526,17 +545,15 @@ export default function PlaylistWorkspacePage() {
       playlistId={playlistId}
       playlistName={playlist?.name ?? null}
       playlistItems={playlist?.items ?? []}
-      screens={screens}
-      groups={groups}
-      schedules={mySchedules}
-      // The conflict check needs EVERY playlist's rules, not just this one's.
-      // `schedules` above stays scoped to this playlist because inheriting a
-      // publish window from someone else's rule would be a silent bug.
-      allSchedules={schedules}
-      playlists={playlists}
-      // Screens it already plays on are not offered again — adding a second
-      // rule for the same screen is a duplicate, not an addition.
-      alreadyScreenIds={new Set(targetScreens.map((s) => s.id))}
+      // KNOWN lists, never `data ?? []`: a list that has not loaded, or failed
+      // to load, must not read as "nothing plays there" — the dialog sends no
+      // replacing rule until every one of these has really arrived.
+      screens={screensKnown}
+      groups={groupsKnown}
+      // EVERY playlist's rules: the dialog reads this playlist's own window and
+      // screens from them, and checks the rest for "one screen, two playlists".
+      schedules={schedulesKnown}
+      playlists={playlistsKnown}
       onDone={() => { schedulesQuery.refetch(); screensQuery.refetch(); }}
     />
     </>

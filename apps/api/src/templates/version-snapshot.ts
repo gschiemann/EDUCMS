@@ -162,17 +162,98 @@ export function snapshotMatchesLiveState(
   // grade as "not equal" (→ take the safety snapshot), never as a match.
   if (!Array.isArray(snapZones) || !Array.isArray(liveZones)) return false;
   if (snapZones.length !== liveZones.length) return false;
-  for (let i = 0; i < snapZones.length; i++) {
-    if (
-      normalizeZoneForCompare(snapZones[i]) !==
-      normalizeZoneForCompare(liveZones[i])
-    )
-      return false;
+  // 2026-12-14 — compared as a set, not position by position: each zone
+  // carries its own sortOrder and zIndex, and two zones that share a sortOrder
+  // come back from the database in no defined order. Position-by-position
+  // read such a design as "changed" on every save.
+  const snapKeys = snapZones.map(normalizeZoneForCompare).sort();
+  const liveKeys = liveZones.map(normalizeZoneForCompare).sort();
+  for (let i = 0; i < snapKeys.length; i++) {
+    if (snapKeys[i] !== liveKeys[i]) return false;
   }
   return (
     normalizeMetaForCompare(candidate.meta) ===
     normalizeMetaForCompare(liveMeta)
   );
+}
+
+/** A design as a version records it: raw zone rows and the recorded settings (with `pages`). */
+export interface VersionState {
+  zones: readonly SnapshotZone[];
+  meta: Record<string, unknown>;
+}
+
+/**
+ * 2026-12-15 (defect found in review) — the version the live design was
+ * restored from, read by state: the first of `newestFirst` that equals the
+ * live design as it was BEFORE this write. After "restore version 3" the live
+ * design is version 3, which is not the newest; nothing else in the schema
+ * records the restore, and none is needed — a live design equal to a listed
+ * version has that version as its way back. `null` when the live design
+ * equals none of them (or could not be read: fails toward writing).
+ */
+export function versionRestoredFrom<
+  T extends { zones?: unknown; meta?: unknown },
+>(
+  newestFirst: readonly T[],
+  liveBefore: VersionState | null | undefined,
+): T | null {
+  if (!liveBefore || !Array.isArray(liveBefore.zones)) return null;
+  return (
+    newestFirst.find((v) =>
+      snapshotMatchesLiveState(v, liveBefore.zones, liveBefore.meta),
+    ) ?? null
+  );
+}
+
+/**
+ * Is `state` already held by History, so a version write would only spend a
+ * place on a copy? True when it equals the newest version, or the version the
+ * live design was restored from (`versionRestoredFrom`). History → restore
+ * version 3 · edit · Undo · Save used to write a second copy of version 3 and
+ * push the oldest out. Equal to an OLDER version the live design was not
+ * restored from is a real save (A, B, A are three).
+ */
+export function stateHeldByHistory(
+  newestFirst: readonly { zones?: unknown; meta?: unknown }[],
+  state: VersionState,
+  liveBefore?: VersionState | null,
+): boolean {
+  if (!Array.isArray(state.zones)) return false;
+  if (snapshotMatchesLiveState(newestFirst[0], state.zones, state.meta))
+    return true;
+  const from = versionRestoredFrom(newestFirst, liveBefore);
+  return !!from && snapshotMatchesLiveState(from, state.zones, state.meta);
+}
+
+/** How many versions a template keeps. */
+export const VERSION_HISTORY_LIMIT = 5;
+
+/**
+ * 2026-12-14 (owner-reported defect) — which versions leave when the history
+ * is over its limit.
+ *
+ * `newestFirst` is every version id of ONE template (the caller has already
+ * scoped the read to that template and tenant), newest first. The newest
+ * `limit` stay — except that `keepId`, when it is one of them, is never the
+ * one that leaves: the oldest OTHER version goes in its place. That is how
+ * "Save, then restore" on the oldest of five versions keeps the version it is
+ * about to restore. A `keepId` that is not in the list changes nothing (it is
+ * never an error, never a way to keep more than `limit`, never a way to reach
+ * another template's rows: only ids from `newestFirst` are ever returned).
+ */
+export function versionIdsToEvict(
+  newestFirst: readonly string[],
+  keepId?: string | null,
+  limit: number = VERSION_HISTORY_LIMIT,
+): string[] {
+  if (newestFirst.length <= limit) return [];
+  const kept = newestFirst.slice(0, limit);
+  if (keepId && limit > 0 && !kept.includes(keepId) && newestFirst.includes(keepId)) {
+    kept[limit - 1] = keepId;
+  }
+  const keep = new Set(kept);
+  return newestFirst.filter((id) => !keep.has(id));
 }
 
 /** Stable, order-independent JSON for the zone fields a snapshot carries. */
@@ -191,6 +272,11 @@ function normalizeZoneForCompare(z: unknown): string {
     touchAction: zone.touchAction ?? null,
     sceneId:
       typeof zone.sceneId === 'string' && zone.sceneId ? zone.sceneId : null,
+    // 2026-12-14 — the lock is saved with the zone and restored from the
+    // version (restoreVersion reads `locked` off each snapshot zone), so a
+    // save that only locks a widget is a change. Absent (a version written
+    // before the column existed) reads as unlocked, as the column defaults.
+    locked: (zone as { locked?: unknown }).locked === true,
   });
 }
 
@@ -466,4 +552,97 @@ export function planVersionRestore(
     zones: zones.map((z, i) => remapSnapshotZone(z, i, pageIds, fallback)),
     pagesRestored: true,
   };
+}
+
+/** A live page, as the template holds it now. */
+export interface LivePage {
+  id: string;
+  name: string;
+  sortOrder: number;
+  isDefault?: boolean | null;
+}
+
+/** The template settings a restore writes, each only when the version records it. */
+const RESTORED_SETTINGS: ReadonlyArray<[string, (v: unknown) => boolean]> = [
+  ['name', (v) => typeof v === 'string'],
+  ['description', (v) => v !== undefined],
+  ['screenWidth', (v) => typeof v === 'number'],
+  ['screenHeight', (v) => typeof v === 'number'],
+  ['bgColor', (v) => v !== undefined],
+  ['bgGradient', (v) => v !== undefined],
+  ['bgImage', (v) => v !== undefined],
+  ['isTouchEnabled', (v) => typeof v === 'boolean'],
+  ['idleResetMs', (v) => typeof v === 'number'],
+];
+
+/**
+ * 2026-12-19 (the sibling of the 2026-12-15 defect found in review) — does
+ * the template hold exactly what restoring `version` writes?
+ *
+ * The builder asks this after a restore whose answer was lost: the template
+ * moved and holds the version → the restore landed (its answer is the read);
+ * moved and holds something else → changed elsewhere (it asks). It mirrors
+ * `restoreVersion`: the settings the version records, the pages it records
+ * (a page made again by the restore has a NEW id, so a recorded page is
+ * matched by its id, else by its name among pages the version did not know),
+ * and every zone materialised with its page and links pointed at those pages
+ * (`remapSnapshotZone`, the restore's own materialiser), compared as a set
+ * (`normalizeZoneForCompare`). Anything it cannot line up reads as "does not
+ * hold": the builder then asks, it never adopts a guess.
+ */
+export function liveHoldsVersion(
+  version: { zones?: unknown; meta?: unknown } | null | undefined,
+  live: {
+    zones: readonly SnapshotZone[];
+    scenes: readonly LivePage[];
+    meta: Record<string, unknown>;
+  },
+): boolean {
+  if (!version || !Array.isArray(version.zones)) return false;
+  if (!Array.isArray(live.zones) || !Array.isArray(live.scenes)) return false;
+  const snapZones = version.zones as SnapshotZone[];
+  const meta = (version.meta ?? {}) as Record<string, unknown>;
+
+  for (const [key, recorded] of RESTORED_SETTINGS) {
+    if (!recorded(meta[key])) continue;
+    if ((live.meta[key] ?? null) !== (meta[key] ?? null)) return false;
+  }
+
+  const recordedPages = readSnapshotPages(meta);
+  const pageIds = new Map<string, string>();
+  let fallback: string | null = null;
+  if (recordedPages === null) {
+    for (const p of live.scenes) pageIds.set(p.id, p.id);
+  } else {
+    if (recordedPages.length !== live.scenes.length) return false;
+    const recordedIds = new Set(recordedPages.map((p) => p.id));
+    const startId =
+      recordedPages.find((p) => p.isDefault)?.id ?? recordedPages[0]?.id;
+    const taken = new Set<string>();
+    for (const p of recordedPages) {
+      const match =
+        live.scenes.find((s) => s.id === p.id) ??
+        live.scenes.find(
+          (s) => s.name === p.name && !recordedIds.has(s.id) && !taken.has(s.id),
+        );
+      if (!match || taken.has(match.id)) return false;
+      if (match.name !== p.name || match.sortOrder !== p.sortOrder) return false;
+      if ((match.isDefault === true) !== (p.id === startId)) return false;
+      taken.add(match.id);
+      pageIds.set(p.id, match.id);
+    }
+    fallback = startId ? (pageIds.get(startId) ?? null) : null;
+  }
+
+  if (snapZones.length !== live.zones.length) return false;
+  const want = snapZones
+    .map((z, i) =>
+      normalizeZoneForCompare({
+        ...remapSnapshotZone(z, i, pageIds, fallback),
+        locked: (z as { locked?: unknown }).locked === true,
+      }),
+    )
+    .sort();
+  const have = live.zones.map(normalizeZoneForCompare).sort();
+  return want.every((k, i) => k === have[i]);
 }

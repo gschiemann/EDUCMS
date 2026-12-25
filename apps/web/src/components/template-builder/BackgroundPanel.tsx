@@ -6,8 +6,13 @@ import { LIBRARY_IMAGE_ACCEPT, uploadProblemFor, useUploadProblemText } from '@/
 import { createPortal } from 'react-dom';
 import { Palette, Image as ImageIcon, Code2, Upload, X, Check, Pipette } from 'lucide-react';
 import { useBuilderStore } from './useBuilderStore';
+import { beginBackgroundUpload, backgroundUploadStillWanted } from './upload-intent';
+import { toast } from 'sonner';
+import { useTranslations } from 'next-intl';
+import { TEMPLATE_UNDERLAY, templateBackgroundImageCss } from '@/lib/template-background';
 import { useTemplate } from '@/hooks/use-api';
 import { ColorPickerBody } from '@/components/ui/color-picker';
+import { BurstInput, useEditBurst } from './edit-burst';
 import { TemplateBackdropPicker } from './PropertiesPanel';
 // Wave B / editor-crush B6c (2026-07-02) — shared "search stock photos" tab,
 // also mounted in AssetLibraryModal's image picker (PropertiesPanel.tsx).
@@ -126,6 +131,7 @@ export function BackgroundPanel() {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const problemText = useUploadProblemText();
+  const tPanel = useTranslations('builderPanel');
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
   // What's on the canvas right now? Used to render the "currently
@@ -188,8 +194,11 @@ export function BackgroundPanel() {
     // tile). Renderer composites them; without the base, the tile
     // shows transparent gaps.
     setMeta({ bgColor: p.bg, bgGradient: patternToCss(p), bgImage: '' });
+  // An image keeps the base colour under it (owner-reported 2026-12-13): a
+  // PNG with transparent areas shows that colour through them on the canvas,
+  // in Preview and on the screen. It still replaces a gradient.
   const applyImage = (url: string) =>
-    setMeta({ bgImage: url, bgColor: '', bgGradient: '' });
+    setMeta({ bgImage: url, bgGradient: '' });
   const clearAll = () =>
     setMeta({ bgColor: '', bgGradient: '', bgImage: '' });
 
@@ -203,11 +212,19 @@ export function BackgroundPanel() {
       return;
     }
     setUploading(true);
+    // Owner-reported bug (2026-12-13): the newest explicit choice wins. A
+    // background chosen (or undone, or another design opened) while this
+    // uploads keeps; the file stays in the library (upload-intent.ts).
+    const intent = beginBackgroundUpload();
     try {
       // 2026-09-23 — direct to storage (src/lib/direct-upload.ts). The old
       // multipart response had no `url` — it answers `fileUrl` — so this set
       // the background to undefined.
       const { fileUrl } = await uploadAssetDirect(file);
+      if (!backgroundUploadStillWanted(intent)) {
+        toast(tPanel('bgUploadKeptInLibrary'));
+        return;
+      }
       applyImage(fileUrl);
     } catch (err: any) {
       setUploadError(err?.message || 'Upload failed.');
@@ -228,7 +245,7 @@ export function BackgroundPanel() {
             className="w-16 h-12 rounded-lg border border-slate-200 shrink-0 overflow-hidden bg-white"
             style={{
               background:
-                currentBgImage ? `url(${currentBgImage}) center/cover` :
+                currentBgImage ? `${templateBackgroundImageCss(currentBgImage)} center/cover ${currentBgColor || TEMPLATE_UNDERLAY}` :
                 currentBgGradient ? currentBgGradient :
                 currentBgColor || '#ffffff',
             }}
@@ -500,7 +517,8 @@ export function BackgroundPanel() {
               <label htmlFor="bg-panel-custom-gradient" className="block text-[10px] font-semibold text-slate-500 mb-1">
                 Custom CSS gradient
               </label>
-              <input
+              {/* One visit = one Undo step (edit-burst.tsx). */}
+              <BurstInput
                 spellCheck={false}
                 id="bg-panel-custom-gradient"
                 type="text"
@@ -514,7 +532,7 @@ export function BackgroundPanel() {
               <label htmlFor="bg-panel-solid-color" className="block text-[10px] font-semibold text-slate-500 mb-1">
                 Solid color (hex)
               </label>
-              <input
+              <BurstInput
                 spellCheck={false}
                 id="bg-panel-solid-color"
                 type="text"
@@ -548,6 +566,13 @@ function ColorPickerSection({ currentColor, onPick }: { currentColor: string; on
   const [popPos, setPopPos] = useState<{ top: number; left: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
+  // One visit to the picker — dragging the square, the hue bar, typing a hex
+  // code — is ONE Undo step: the picker writes on every move, and each write
+  // used to be a step of its own. The edit opens at the first pick and closes
+  // with the picker, so opening and closing it without a pick holds nothing.
+  const burst = useEditBurst();
+  useEffect(() => (open ? burst.onBlur : undefined), [open, burst.onBlur]);
+  const pick = (hex: string) => { burst.onFocus(); onPick(hex); };
 
   // Compute popover position from trigger bounding rect — same
   // pattern ColorPickerField uses to escape clipping ancestors.
@@ -644,7 +669,7 @@ function ColorPickerSection({ currentColor, onPick }: { currentColor: string; on
         >
           <ColorPickerBody
             value={isUnset ? '#3b82f6' : display}
-            onChange={onPick}
+            onChange={pick}
           />
           <div className="flex items-center justify-end pt-1">
             <button

@@ -7,6 +7,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { lockScheduleTargets } from '../schedules/schedule-displacement';
 import { MediaPublicationService } from '../schedules/media-publication.service';
 
 /**
@@ -452,6 +453,10 @@ export class PlaylistDistributionService {
       return;
     }
     await this.prisma.client.$transaction(async (tx) => {
+      // 0. Same per-screen lock as POST /schedules (2026-12-14): two go-lives
+      //    for one screen run one after the other, so neither misses the
+      //    other's new rule in step 3 and leaves two active replacing rules.
+      await lockScheduleTargets(tx, { tenantId, screenId, screenGroupId: null });
       // 1. Clear this playlist's own prior rows for this screen (idempotent
       //    re-publish). Safe because we immediately re-create it active below.
       await tx.schedule.deleteMany({ where: { tenantId, playlistId, screenId } });

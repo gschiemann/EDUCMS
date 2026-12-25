@@ -25,9 +25,13 @@ const EULA_KEY = 'edu_cms_eula_accepted_v1.0';
 const EULA_PENDING_KEY = 'venueos_eula_pending_v1.0';
 const USER = { id: 'u1', email: 'teacher@northfield.example', role: 'CONTRIBUTOR', tenantId: 't1', tenantSlug: 'northfield' };
 
+// Every landing here is one this browser started (the flow check answers
+// yes); `flow-binding.test.tsx` covers the landings it did not.
 function meAnswers(ok: boolean) {
-  (global as unknown as { fetch: unknown }).fetch = jest.fn(() =>
-    Promise.resolve({ ok, status: ok ? 200 : 401, json: () => Promise.resolve(ok ? USER : {}) }),
+  (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string) =>
+    String(url).includes('/api/session/sso-finish')
+      ? Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ started: true }) })
+      : Promise.resolve({ ok, status: ok ? 200 : 401, json: () => Promise.resolve(ok ? USER : {}) }),
   );
 }
 

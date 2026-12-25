@@ -136,3 +136,90 @@ export function overlayLocksDesignEditing(event: { target: EventTarget | null },
   if (doc && overlayContaining(doc.activeElement)) return true;
   return blockingOverlayOpen(doc);
 }
+
+/**
+ * Overlays that hold the SAVE keys: modal ones, which take the page over or
+ * ask a question (a confirm, the "Save as copy" name, Keyboard shortcuts,
+ * the asset library, "Kept on this device").
+ */
+const MODAL_SELECTOR = [
+  '[aria-modal="true"]', 'dialog[open]', '[role="alertdialog"]', '[data-builder-overlay="modal"]',
+].join(', ');
+
+/**
+ * 2026-12-15 (defect found in review) — True when an overlay must hold the
+ * SAVE keys (Ctrl/Cmd+S, Ctrl/Cmd+Shift+S): only while a MODAL overlay is
+ * open. An editing tool that floats over the design — the toolbar's
+ * web-address and date popovers, the bottom bar's popovers, a colour picker,
+ * the right-click menu with its size and rotation fields, Version history —
+ * does not: a save key pressed there saves, and what is typed is committed
+ * first, as everywhere else (what is typed is what is saved). Holding it
+ * there too made Ctrl+S do nothing while the operator typed a value. Preview
+ * holds every shortcut, the save keys included (`designEditingLocked`).
+ */
+export function overlayLocksSave(doc: Document | null = typeof document !== 'undefined' ? document : null): boolean {
+  return !!doc && liveOverlays(doc, MODAL_SELECTOR).length > 0;
+}
+
+/** One key press, in the shape a test or a KeyboardEvent init takes. */
+export interface ShortcutPress {
+  key: string;
+  code?: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  shiftKey?: boolean;
+  altKey?: boolean;
+}
+
+/**
+ * Every shortcut the builder knows: what the Keyboard shortcuts dialog lists
+ * and what BuilderShell's window key handler acts on. `presses` are the key
+ * presses that reach the handler for it (empty for a pointer gesture the
+ * dialog only describes); `kind` says what it would do when nothing holds the
+ * keyboard. While Preview is showing, or a dialog, menu or popover owns the
+ * keyboard, every one of them does nothing to the design and sends nothing —
+ * except that a save key pressed in an editing tool that is not modal saves
+ * (`overlayLocksSave`)
+ * (`__tests__/builder-shortcuts-locked.test.tsx` walks this list, and fails
+ * on a key the handler reads that no entry here carries).
+ */
+export interface BuilderShortcut {
+  keys: string;
+  label: string;
+  kind: 'save' | 'history' | 'edit' | 'clipboard' | 'format' | 'selection' | 'dialog' | 'pointer';
+  presses: ShortcutPress[];
+}
+
+export const BUILDER_SHORTCUTS: readonly BuilderShortcut[] = [
+  { keys: 'Ctrl / ⌘ + S', label: 'Save template', kind: 'save',
+    presses: [{ key: 's', ctrlKey: true }, { key: 's', metaKey: true }, { key: 'S', ctrlKey: true }] },
+  { keys: 'Ctrl / ⌘ + Shift + S', label: 'Save as copy', kind: 'save',
+    presses: [{ key: 'S', ctrlKey: true, shiftKey: true }, { key: 's', metaKey: true, shiftKey: true }] },
+  { keys: 'Ctrl / ⌘ + Z', label: 'Undo', kind: 'history',
+    presses: [{ key: 'z', ctrlKey: true }, { key: 'z', metaKey: true }] },
+  { keys: 'Ctrl / ⌘ + Y  (or Shift+Z)', label: 'Redo', kind: 'history',
+    presses: [{ key: 'y', ctrlKey: true }, { key: 'z', ctrlKey: true, shiftKey: true }, { key: 'Z', metaKey: true, shiftKey: true }] },
+  { keys: 'Ctrl / ⌘ + D', label: 'Duplicate selected', kind: 'edit',
+    presses: [{ key: 'd', ctrlKey: true }, { key: 'd', metaKey: true }] },
+  { keys: 'Ctrl / ⌘ + C / V', label: 'Copy / paste zones', kind: 'clipboard',
+    presses: [{ key: 'c', ctrlKey: true }, { key: 'v', ctrlKey: true }, { key: 'v', metaKey: true }] },
+  { keys: 'Ctrl / ⌘ + B / I / U', label: 'Bold / italic / underline (text widget)', kind: 'format',
+    presses: [{ key: 'b', ctrlKey: true }, { key: 'i', ctrlKey: true }, { key: 'u', metaKey: true }] },
+  { keys: 'Ctrl / ⌘ + Shift + X', label: 'Strikethrough (text widget)', kind: 'format',
+    presses: [{ key: 'X', code: 'KeyX', ctrlKey: true, shiftKey: true }] },
+  { keys: 'Delete / Backspace', label: 'Remove selected', kind: 'edit',
+    presses: [{ key: 'Delete' }, { key: 'Backspace' }] },
+  { keys: 'Arrow keys', label: 'Nudge 1% (Shift = 10%, Alt = 0.1%)', kind: 'edit',
+    presses: [{ key: 'ArrowLeft' }, { key: 'ArrowRight' }, { key: 'ArrowUp' }, { key: 'ArrowDown', shiftKey: true }, { key: 'ArrowDown', altKey: true }] },
+  { keys: 'Shift-click / Ctrl-click zone', label: 'Multi-select', kind: 'pointer', presses: [] },
+  { keys: 'Drag empty canvas', label: 'Marquee select', kind: 'pointer', presses: [] },
+  { keys: 'Escape', label: 'Deselect · cancel a drag, resize or rotate in progress', kind: 'selection',
+    presses: [{ key: 'Escape' }] },
+  { keys: '?  or  Ctrl / ⌘ + /', label: 'Toggle this dialog', kind: 'dialog',
+    presses: [{ key: '?' }, { key: '/', ctrlKey: true }, { key: '/', metaKey: true }] },
+];
+
+/** True for Ctrl/Cmd+S and Ctrl/Cmd+Shift+S. */
+export function isSaveShortcut(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey'>): boolean {
+  return (e.metaKey || e.ctrlKey) && (e.key || '').toLowerCase() === 's';
+}

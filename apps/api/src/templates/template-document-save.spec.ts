@@ -40,12 +40,16 @@ describe('template design writes — one revision, guarded at commit', () => {
       templateScene: { findMany: jest.fn().mockResolvedValue([]) },
       templateVersion: {
         create: jest.fn().mockResolvedValue({ id: 'v1' }),
+        // The newest version, compared before a write (2026-12-14): none yet.
+        findFirst: jest.fn().mockResolvedValue(null),
         findMany: jest.fn().mockResolvedValue([]),
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       auditLog: { create: jest.fn().mockResolvedValue({}) },
       // Interactive form (snapshotVersion) runs against the same mock; the
       // batch form records its operations, in order. Its last op is the read-back.
+      // The row lock a version write takes first (SELECT … FOR UPDATE, 2026-12-14).
+      $queryRaw: jest.fn().mockResolvedValue([]),
       $transaction: jest.fn().mockImplementation(async (opsOrFn: any) => {
         if (typeof opsOrFn === 'function') return opsOrFn(client);
         batches.push(opsOrFn);
@@ -89,6 +93,23 @@ describe('template design writes — one revision, guarded at commit', () => {
     ).rejects.toMatchObject({ status: 409, response: { code: 'TEMPLATE_STALE', serverUpdatedAt: LATER.toISOString() } });
     expect(client.auditLog.create).not.toHaveBeenCalled();
     expect(client.templateVersion.create).not.toHaveBeenCalled();
+  });
+
+  it('a page deleted after the page check (the zone → page foreign key refuses the insert) is the same 400 TEMPLATE_ZONE_SCENE_MISMATCH, nothing recorded', async () => {
+    client.$transaction.mockRejectedValueOnce(
+      Object.assign(new Error('Foreign key constraint violated'), { code: 'P2003', meta: { field_name: 'template_zones_scene_id_fkey (index)' } }),
+    );
+    await expect(
+      ctrl.saveDocument(req, 'tpl1', { name: 'x', zones: [zone] } as any),
+    ).rejects.toMatchObject({ status: 400, response: { code: 'TEMPLATE_ZONE_SCENE_MISMATCH' } });
+    expect(client.auditLog.create).not.toHaveBeenCalled();
+    expect(client.templateVersion.create).not.toHaveBeenCalled();
+  });
+
+  it('a foreign key failure on anything else is not dressed up as a page mismatch', async () => {
+    const other = Object.assign(new Error('Foreign key constraint violated'), { code: 'P2003', meta: { field_name: 'template_zones_template_id_fkey (index)' } });
+    client.$transaction.mockRejectedValueOnce(other);
+    await expect(ctrl.saveDocument(req, 'tpl1', { name: 'x', zones: [zone] } as any)).rejects.toBe(other);
   });
 
   it('Overwrite (no expectedUpdatedAt) writes whatever the revision, still in one transaction', async () => {

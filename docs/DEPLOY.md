@@ -156,6 +156,15 @@ gh run list --commit "$sha" --json workflowName,status,conclusion -q '.[]|"\(.st
 curl -s https://<railway-api>/api/v1/health   # "commit" must equal $sha  (or: node scripts/venueos.cjs status)
 ```
 
+**A merge that changes nothing the API ships does not move that `commit`.** Railway builds a
+service only when the push touches its `watchPatterns` (`.railway/railway.ts`). A web-only or
+docs-only merge is recorded there as SKIPPED for both services and `/api/v1/health` keeps
+reporting the previous build — that is the platform working, not a stuck deploy (seen on
+2026-12-14: a web-and-docs merge, both services SKIPPED, the web deployment READY). For such a
+merge the proof is the Vercel production deployment for `$sha` being READY; a docs-only merge
+deploys nothing at all (`apps/web/scripts/vercel-ignore-build.sh` skips the web build too) and
+its proof is the commit on `master` with CI green. Say which of the three it was.
+
 "Pushed, CI watch running" is honest. "Done / shipped" before CI is green is
 the exact over-claim the operator has banned repeatedly.
 
@@ -194,3 +203,16 @@ respond," the container itself is down (not a downstream service).
 5. **Repo is PUBLIC again on GitHub** (`https://github.com/gschiemann/EDUCMS`) as of 2026-09-14 — public 2026-04→08-01, private 08-01→09-14. It went back for cost: the private Free plan's Actions spending limit was refusing every job (nightly backups included) while Railway still deployed each push, and its 2-vCPU runners OOM-killed the e2e gate. Public = unlimited standard-runner minutes, the 4-vCPU class back, branch protection / rulesets back, GitHub secret scanning + push protection on. **Public is NOT open source** — `LICENSE` is a source-available, all-rights-reserved notice. **Every commit, PR and issue is world-readable, so: no hardcoded credentials, API keys, customer names or PII, ever**; the CI gitleaks gate + `.gitleaksignore` (per-fingerprint, never per-path) are the mechanical floor. A full-history `gitleaks` scan on 2026-09-14 (3,442 commits) found only doc examples, React `key=` props, the SEC-006 canary and two pre-August hex values whose secrets were rotated on 2026-09-04.
 
    If it ever goes private again, remember what that removes (learned 2026-08→09): **no branch protection and no rulesets** on Free + private (`403 Upgrade to GitHub Pro`), so nothing would gate a merge at all (even while public, an admin can bypass the ruleset, and Railway and Vercel deploy on push, not on CI success — see Deploy Reliability); **runners halve** to 2 vCPU / 7 GB (heavy suites need `--maxWorkers=2` + `NODE_OPTIONS=--max-old-space-size=4096`); and a **spending limit** that refuses every job with 0 steps — including the nightly DB backup — while pushes still deploy. Either way: watch CI to green after every push, and never call something shipped before it resolves.
+
+### Before the repository goes private (prepared 2026-12-24)
+
+Do these in order. The first one is a hard stop.
+
+1. **`GH_TOKEN` on the Railway API service.** It was removed after the October breach and is not set today (names checked 2026-12-24). Update offers read GitHub's release list; on a private repository an unauthenticated read is a 404, so no screen would be offered an update. Use a fine-grained token for this repository only, **Contents: read** and **Actions: read**, with an expiry date in the calendar. Prove it before the flip: `/api/v1/player/latest-version` still names the current release and the API log has no `authed=false`.
+2. **A plan that keeps the ruleset.** Free + private has no rulesets: nothing would gate a merge. GitHub Pro on this account, or Team / Enterprise in the new owner's organization.
+3. **Actions minutes.** Measured 2026-11-24 to 2026-12-24: about 84,500 job-minutes, free only because the repository is public (about $500 a month at GitHub's $0.006 per Linux minute, before the smaller private runners slow the heavy jobs). Set the repository variable `CI_LEAN` to `1`: the end-to-end matrix (about 47,000 of those minutes) leaves pull requests and pushes and runs weekly and on demand (`gh workflow run ci.yml`, before every release). About 28,000 to 37,000 minutes a month remain at the same pace of work, CodeQL being off or on. Set an Actions spending limit above that figure, or every job is refused, the nightly database backup included.
+4. **CodeQL and secret scanning** are free on public repositories only; private needs GitHub's paid security products. The gitleaks gate and Security Watch keep running.
+5. **Offline copies** of the Android signing keystore with its passwords and of `BACKUP_ENC_KEY`. GitHub never shows a secret again, and secrets do not follow every kind of transfer.
+6. Flip it, then prove: a pull request reports all nine required checks, Railway and Vercel both deploy the merge, the nightly backup runs, one bench screen sees an update offer.
+
+Moving to another owner (a transfer) also needs: the Railway and Vercel GitHub apps installed on the new organization and both projects re-linked, and `PLAYER_APK_GITHUB_REPO` set to the new `owner/name` with a token issued there. The public pages, `security.txt` and `SECURITY.md` no longer link into the repository, so nothing public breaks.

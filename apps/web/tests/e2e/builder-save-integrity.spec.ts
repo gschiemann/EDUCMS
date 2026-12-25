@@ -59,10 +59,11 @@ function template(id: string, isSystem: boolean) {
 
 // `metaPuts`: the template id of every PUT /templates/:id, in order. The copy's own
 // settings write (background, touch mode) is a PUT on the COPY after the create.
-type Mock = { zonePuts: ZoneBody[][]; creates: Array<{ zones: ZoneBody[] }>; metaPuts: string[] };
+// `designPuts`: the template id and body of every design write (…/document or …/zones).
+type Mock = { zonePuts: ZoneBody[][]; creates: Array<{ zones: ZoneBody[] }>; metaPuts: string[]; designPuts: Array<{ id: string; body: Record<string, unknown> }> };
 
 async function openBuilder(page: Page, opts: { isSystem: boolean; refuseZones?: boolean }): Promise<Mock> {
-  const mock: Mock = { zonePuts: [], creates: [], metaPuts: [] };
+  const mock: Mock = { zonePuts: [], creates: [], metaPuts: [], designPuts: [] };
   const cors = (route: Route, respond: () => unknown) =>
     route.request().method() === 'OPTIONS'
       ? route.fulfill({ status: 204, headers: CORS_HEADERS, body: '' })
@@ -103,6 +104,7 @@ async function openBuilder(page: Page, opts: { isSystem: boolean; refuseZones?: 
       if (route.request().method() !== 'PUT') return okJson(route, []);
       const body = JSON.parse(route.request().postData() || '{}') as { zones: ZoneBody[] };
       mock.zonePuts.push(body.zones);
+      mock.designPuts.push({ id, body: body as unknown as Record<string, unknown> });
       const bad = body.zones.find((z) => !apiAccepts(z));
       if (opts.refuseZones || bad) {
         return okJson(route, { code: 'TEMPLATE_ZONE_OVERFLOWS_CANVAS', message: 'Zone overflows the canvas (100×100).' }, 400);
@@ -163,10 +165,13 @@ test.describe('builder — save integrity', () => {
     await expect.poll(() => mock.creates.length).toBe(1);
     for (const z of mock.creates[0].zones) expect(apiAccepts(z)).toBe(true);
     await expect(page).toHaveURL(new RegExp(`/templates/builder/${COPY_ID}$`));
-    // No in-place write to the preset — the one settings PUT is the copy's own (its
-    // background), checked once the whole save has run. (This used to count every template
-    // PUT the moment the create landed, so the copy's PUT, which follows the create, failed
-    // the test whenever it was quick.)
-    expect(mock.metaPuts).toEqual([COPY_ID]);
+    // No in-place write to the preset — every write after the create is the copy's own,
+    // checked once the whole save has run. (This used to count every template PUT the
+    // moment the create landed, so the copy's PUT, which follows the create, failed the
+    // test whenever it was quick.) Since 2026-12-13 the copy's settings (its background,
+    // touch mode) ride its one design write instead of a separate settings PUT.
+    expect(mock.metaPuts).toEqual([]);
+    expect(mock.designPuts.map((d) => d.id)).toEqual([COPY_ID]);
+    expect(mock.designPuts[0].body).toEqual(expect.objectContaining({ bgColor: expect.anything(), isTouchEnabled: expect.any(Boolean) }));
   });
 });

@@ -19,7 +19,6 @@ import { DEFAULT_PLAYLIST_MEDIA_FIT, mediaFitClass, mediaFitStyle, playlistItemF
 import { readPlayerStorageEstimate, requestPersistentStorage, storageEstimateText, type PlayerStorageEstimate } from './storageEstimate';
 import { DIAGNOSTICS_WS_TYPE, onLiveManifestApplied, onPushedDiagnosticsRequest } from './screenDiagnostics';
 import { fitSplashK } from './splashFit';
-import { healPatternCss } from '@/lib/pattern-css';
 import { announceTouchBoardReset } from '@/lib/touch-board-reset';
 // ⚠️ NOTHING in this file's STATIC import list may pull in the widget /
 // template renderer world (`WidgetRenderer`, `variants-register`, the
@@ -289,6 +288,7 @@ import {
 // `preloadPlayerRenderer()` warms the chunk once we know it will be needed.
 import { LazyPlayerZoneWidget, preloadPlayerRenderer } from './lazyRenderer';
 import { TemplateScaler } from './TemplateScaler';
+import { templateBackground } from '@/lib/template-background';
 import { TemplateSlide } from './TemplateSlide';
 import { isTemplateSlideItem, templateSlideHeldByTouch, templateSlideIsTouch } from './templateSlideRules';
 // 2026-10-24 — the screen's effective time zone (manifest `timeZone`): the
@@ -14421,11 +14421,19 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     // BACKDROP child paints the same background with an even-odd hole cut at
     // every native zone's rect (nativeZones.ts holeClipPath) — the hardware
     // surface shows through there; every other pixel stays exactly as it was.
-    const templateBg: React.CSSProperties = {
-      backgroundColor: tpl.bgColor || '#000000',
-      ...(tpl.bgGradient ? { background: healPatternCss(tpl.bgGradient) as string } : {}),
-      ...(tpl.bgImage ? { backgroundImage: tpl.bgImage.trim().startsWith('url(') ? tpl.bgImage : `url(${tpl.bgImage})`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}),
-    };
+    //
+    // 2026-12-13 (owner-reported) — ONE composition: the background is painted
+    // by TemplateScaler on the very rectangle the scaled design occupies, so it
+    // takes the foreground's transform in every fit mode (it used to be
+    // `cover`ed over this whole root while the scene was fitted, and slid away
+    // from it on a square display). The root paints only the calm colour
+    // around the composition: the base colour, else black. Where the display's
+    // aspect matches the design the backdrop is the whole root — the same
+    // pixels as before (tests/e2e/background-truth.spec.ts). The stack itself
+    // (colour, gradient, image) is lib/template-background.ts, shared with the
+    // editor canvas and Preview.
+    const templatePaint = templateBackground(tpl);
+    const templateBg: React.CSSProperties = { background: templatePaint.base };
     const templateHoles = Object.entries(nativeHoles).filter(([slot, r]) => slot.startsWith('zone:') && r).map(([, r]) => r as NativeHoleRect);
     const templateHoleOpen = templateHoles.length > 0;
     const faceDefaultAlert = !!emergencyFaceStage && !!activeEmergency && playlist?.isEmergency === true && playlist.systemEmergencyLayout === true;
@@ -14546,6 +14554,8 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           designH={designH}
           fitMode={canvasOverride.fitMode}
           onLayout={(scale, align) => { scalerLayoutRef.current = { scale, align }; }}
+          backdrop={{ key: templatePaint.form, style: templatePaint.layer }}
+          backdropHoles={templateHoleOpen ? templateHoles : undefined}
         >
         {/* Render each zone with its live widget. Key by sceneTick on touch
             templates so idle-reset remounts widgets and clears local state. */}

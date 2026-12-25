@@ -22,7 +22,13 @@ import { reactivateFallbackIfDark as reactivateFallbackIfDarkShared } from './go
 // Go-live displacement — shared with submissions.controller (approval path,
 // 2026-07-03): flipping a staged draft to active must displace competing live
 // schedules for the same target exactly as a direct publish does.
-import { displaceCompetingActiveSchedules, keepAlwaysOnAsFallback } from './schedule-displacement';
+import {
+  displaceCompetingActiveSchedules,
+  keepAlwaysOnAsFallback,
+  lockScheduleTargets,
+  previewCompetingDisplacement,
+  type DisplacedRule,
+} from './schedule-displacement';
 // 2026-09-16 — the shared overlap rule, ported from the web side so the server
 // stops promising one thing in the UI and doing another. See the file header.
 import { shouldDisplace } from './schedule-window-overlap';
@@ -39,6 +45,19 @@ import {
   ScheduleCreateSchema, type ScheduleCreateInput,
   ScheduleUpdateSchema, type ScheduleUpdateInput,
 } from '@cms/api-types';
+
+/** Thrown inside create()'s transaction to roll it back and answer 409. */
+class DisplacementUnconfirmed extends Error {
+  constructor(readonly displaced: Array<DisplacedRule & { playlistName: string | null }>) {
+    super('SCHEDULE_DISPLACEMENT_UNCONFIRMED');
+  }
+}
+
+/** Postgres `lock_not_available` (55P03) — the `lock_timeout` above fired. */
+function isLockTimeout(e: any): boolean {
+  const text = `${e?.code ?? ''} ${e?.meta?.code ?? ''} ${e?.message ?? ''}`;
+  return /55P03|lock timeout/i.test(text);
+}
 
 @Controller('api/v1/schedules')
 @UseGuards(JwtAuthGuard, RbacGuard)
@@ -246,222 +265,229 @@ export class SchedulesController {
       routeThroughReview = !!t?.requireContentApproval;
     }
 
-    // KEEP THE ALWAYS-ON PLAYLIST AS THE FALLBACK (2026-10-24, launch QA U15).
-    // A time-limited publish (a day/time window, an end date, or a start still
-    // ahead) going live in replace mode no longer switches off another
-    // playlist that plays ALL the time on these screens: that one is demoted
-    // to the fallback tier, so it fills the hours outside the new window and
-    // the screen is never blank evenings and weekends. Only an explicit
-    // "Replace everything" (`replaceAlwaysOn: true`) skips this — the
-    // displacement below then stands it down exactly as before.
-    //
-    // Runs for a publish held for a playback copy too (`pendingMedia`): the
-    // operator's choice is made NOW, and the sweep that activates the rule
-    // later exempts the fallback tier, so a held publish keeps it as well.
-    // A draft (Editor) decides nothing here — its approval does.
+    // Validate and normalize mode — before anything is written.
+    const mode = body.mode || 'replace';
+    if (!['append', 'replace'].includes(mode)) {
+      throw new HttpException({ code: 'SCHEDULE_MODE_INVALID', message: 'Mode must be "append" or "replace"' }, HttpStatus.BAD_REQUEST);
+    }
+    const tenantId = req.user.tenantId as string;
+    const screenId = body.screenId || null;
+    const screenGroupId = body.screenGroupId || null;
     const scheduleWindow = {
       daysOfWeek: body.daysOfWeek ?? null,
       timeStart: body.timeStart ?? null,
       timeEnd: body.timeEnd ?? null,
       priority: body.priority ?? 0,
     };
-    let keptAsFallback: string[] = [];
-    if ((activateNow || pendingMedia) && body.mode !== 'append' && body.replaceAlwaysOn !== true) {
-      keptAsFallback = await keepAlwaysOnAsFallback(this.prisma.client, {
-        tenantId: req.user.tenantId,
-        screenId: body.screenId || null,
-        screenGroupId: body.screenGroupId || null,
-        incomingPlaylistId: body.playlistId,
-        incoming: { ...scheduleWindow, startTime: body.startTime, endTime: body.endTime ?? null },
-      });
-    }
+    // A live publish, or one held for a playback copy that goes live by itself
+    // later, replaces what the screens play. A draft replaces nothing.
+    const replaces = (activateNow || pendingMedia) && mode !== 'append';
 
-    // Only displace other active schedules when THIS schedule is going
-    // live. A saved-draft schedule should not knock the currently-
-    // running one off the screen; it's a plan, not a go-live.
-    if (activateNow && body.mode !== 'append') {
-       // Replace mode: disable all existing active schedules that overlap
-       // THIS target's screens.
-       //
-       // 2026-06-26 — the "publish reaches only 1 of N posters" bug. The old
-       // query only matched the SAME target (screenId→screenId, group→group),
-       // so publishing a playlist to a GROUP deactivated old GROUP schedules
-       // but LEFT every member screen's per-screen pin active. The manifest
-       // then returned both the new group schedule AND the stale per-screen
-       // one, so each poster kept whatever was individually pinned to it —
-       // the operator saw the new playlist on at most one screen. Fix:
-       // publishing to a group also supersedes the per-screen pins on all of
-       // its member screens, so the single group schedule cleanly wins.
-       //
-       // 2026-07-03 — extracted to displaceCompetingActiveSchedules so the
-       // submit-for-review APPROVAL path (submissions.controller.decide) runs
-       // the IDENTICAL displacement when it flips a staged draft to active.
-       // Passing this.prisma.client as `tx` keeps this call byte-identical to
-       // the old inline block.
-       await displaceCompetingActiveSchedules(this.prisma.client, {
-         tenantId: req.user.tenantId,
-         screenId: body.screenId || null,
-         screenGroupId: body.screenGroupId || null,
-         // 2026-09-16 — the window this publish will occupy. Displacement now
-         // stands down only the rules that actually OVERLAP it, so breakfast /
-         // lunch / dinner coexist on one screen exactly as Greg described the
-         // rule. The fallback tier (always-on at a negative priority) is exempt
-         // in both directions — it is the safety net for the uncovered hours.
-         incoming: {
-           daysOfWeek: body.daysOfWeek ?? null,
-           timeStart: body.timeStart ?? null,
-           timeEnd: body.timeEnd ?? null,
-           priority: body.priority ?? 0,
-         },
-       });
-    }
+    // ONE TRANSACTION (2026-12-14). The fallback demotion, the displacement,
+    // the collapse, the insert and the audit rows (plus, for an Editor routed
+    // through review, the Submission and its audit row) commit together or not
+    // at all. They used to be separate writes: an insert that failed after the
+    // displacement left the screen with its competing rule switched off and
+    // its same-playlist rule deleted — nothing scheduled at all. The sync and
+    // the reviewers' notifications go out only after COMMIT, never for a
+    // rolled-back request. The manifest cache needs nothing extra: the
+    // PrismaService wrapper bumps the content revision after a transaction that
+    // wrote a manifest-fed model commits, and a rollback leaves the database —
+    // which the next read re-fetches — exactly as it was.
+    let outcome: { res: any; keptAsFallback: string[]; review: { submission: any; reviewerIds: string[] } | null };
+    try {
+      outcome = await this.prisma.client.$transaction(async (tx: any) => {
+        // Two publishes for one screen run one after the other (see the helper
+        // for the measurement): never two active replacing rules, never none.
+        // A 5 s lock_timeout makes a wait fail fast instead of queueing.
+        await lockScheduleTargets(tx, { tenantId, screenId, screenGroupId, lockTimeoutMs: 5_000 });
 
-    // Validate and normalize mode
-    const mode = body.mode || 'replace';
-    if (!['append', 'replace'].includes(mode)) {
-      throw new HttpException({ code: 'SCHEDULE_MODE_INVALID', message: 'Mode must be "append" or "replace"' }, HttpStatus.BAD_REQUEST);
-    }
+        // KEEP THE ALWAYS-ON PLAYLIST AS THE FALLBACK (2026-10-24, launch QA U15).
+        // A time-limited publish (a day/time window, an end date, or a start still
+        // ahead) going live in replace mode no longer switches off another
+        // playlist that plays ALL the time on these screens: that one is demoted
+        // to the fallback tier, so it fills the hours outside the new window and
+        // the screen is never blank evenings and weekends. Only an explicit
+        // "Replace everything" (`replaceAlwaysOn: true`) skips this — the
+        // displacement below then stands it down exactly as before.
+        //
+        // Runs for a publish held for a playback copy too (`pendingMedia`): the
+        // operator's choice is made NOW, and the sweep that activates the rule
+        // later exempts the fallback tier, so a held publish keeps it as well.
+        // A draft (Editor) decides nothing here — its approval does.
+        let keptAsFallback: string[] = [];
+        if (replaces && body.replaceAlwaysOn !== true) {
+          keptAsFallback = await keepAlwaysOnAsFallback(tx, {
+            tenantId,
+            screenId,
+            screenGroupId,
+            incomingPlaylistId: body.playlistId,
+            incoming: { ...scheduleWindow, startTime: body.startTime, endTime: body.endTime ?? null },
+          });
+        }
 
-    // 2026-05-05 — operator: "i only selected 2 displays and it
-    // created 4 different schedules for some reason".
-    //
-    // Each (playlistId, target) combination should resolve to at
-    // most ONE Schedule row. The previous deactivate-only logic
-    // soft-disabled OTHER playlists' schedules but appended a fresh
-    // row for THIS playlist on every republish — leaving stale
-    // inactive duplicates piling up in the schedule list every
-    // time the operator hit Publish.
-    //
-    // Hard-delete prior (playlist, target) rows so a republish
-    // becomes a true upsert. The Schedule row itself has no audit
-    // value — the AuditLog table records "operator scheduled
-    // playlist X on screen Y" separately and survives this delete.
-    //
-    // Applies to BOTH replace and append modes: today's UI has one
-    // time-window-per-schedule, so multi-window-on-same-target
-    // isn't a supported workflow; collapsing to a single row is
-    // strictly cleaner.
-    //
-    // 2026-06-26 — content-integrity data-loss guard. A DRAFT/pending
-    // submission (every CONTRIBUTOR stage, plus any saved-draft) must
-    // NEVER hard-delete a DIFFERENT actor's LIVE (isActive=true)
-    // schedule for the same (playlist, target). Without this scope a
-    // low-privilege Editor could silently wipe an admin's published
-    // schedule just by drafting a competing one for the same screen.
-    // So: when THIS write is staged as a draft (willBeActive=false),
-    // restrict the upsert-cleanup to other DRAFT rows only — the live
-    // schedule survives untouched until the draft is approved and goes
-    // live through the normal publish path. When THIS write IS going
-    // live (an admin publish, or an approval flipping a draft active),
-    // the displacement step above has already deactivated competing
-    // actives, so collapsing every prior (playlist, target) row to one
-    // is the intended publish behavior and stays unrestricted.
-    if (body.playlistId && (body.screenId || body.screenGroupId)) {
-      // 2026-09-16 — WINDOW-AWARE. This used to collapse EVERY prior
-      // (playlist, target) row into one, which silently undid the displacement
-      // fix above and made "multiple schedules on one playlist" impossible —
-      // the very thing the Schedule dialog offers ("i should be able to have
-      // multiple schedules but not overlapping each other on the same
-      // playlist"). Now only the rows whose window collides with the incoming
-      // one are collapsed; a non-overlapping sibling window survives.
-      const cleanupWhere: any = {
-          tenantId: req.user.tenantId,
-          playlistId: body.playlistId,
-          ...(body.screenId
-            ? { screenId: body.screenId }
-            : { screenId: null }),
-          ...(body.screenGroupId
-            ? { screenGroupId: body.screenGroupId }
-            : { screenGroupId: null }),
-          // Draft staging only ever cleans up other drafts — never a
-          // live schedule (which may belong to an admin). Live publishes
-          // collapse everything as before.
-          ...(activateNow ? {} : { isActive: false }),
-      };
-      const priorRows = await this.prisma.client.schedule.findMany({
-        where: cleanupWhere,
-        select: { id: true, daysOfWeek: true, timeStart: true, timeEnd: true, priority: true },
-      });
-      const collapsing = (priorRows ?? [])
-        .filter((r: any) =>
-          shouldDisplace(r, {
-            daysOfWeek: body.daysOfWeek ?? null,
-            timeStart: body.timeStart ?? null,
-            timeEnd: body.timeEnd ?? null,
+        // THE SERVER HALF OF "ASKS BEFORE REPLACING" (2026-12-14). The dialog
+        // decides from lists that may be stale; another operator's rule made in
+        // between was switched off unseen. When the client says which rules it
+        // showed, every rule of ANOTHER playlist this publish switches off (now,
+        // or when a held publish goes live) must be among them — else nothing
+        // is written (the throw rolls back the demotion above) and the answer
+        // names them. Read after the demotion, under the lock, so it is exactly
+        // what the displacement below touches. Absent field = no check.
+        if (body.confirmedDisplacedScheduleIds !== undefined && replaces) {
+          const confirmed = new Set(body.confirmedDisplacedScheduleIds);
+          const displaced = (
+            await previewCompetingDisplacement(tx, { tenantId, screenId, screenGroupId, incoming: scheduleWindow })
+          ).filter((r) => r.playlistId !== body.playlistId);
+          if (displaced.some((r) => !confirmed.has(r.id))) {
+            const names = await tx.playlist.findMany({
+              where: { tenantId, id: { in: [...new Set(displaced.map((r) => r.playlistId))] } },
+              select: { id: true, name: true },
+            });
+            const nameOf = new Map<string, string>(names.map((p: any) => [p.id, p.name]));
+            throw new DisplacementUnconfirmed(
+              displaced.map((r) => ({ ...r, playlistName: nameOf.get(r.playlistId) ?? null })),
+            );
+          }
+        }
+
+        // Only displace other active schedules when THIS schedule is going
+        // live. A saved-draft schedule should not knock the currently-
+        // running one off the screen; it's a plan, not a go-live.
+        if (activateNow && mode !== 'append') {
+          // Replace mode: disable all existing active schedules that overlap
+          // THIS target's screens — for a group, the member screens' own pins
+          // too (2026-06-26, "publish reaches only 1 of N posters"). Shared
+          // with the approval path and the media sweep (2026-07-03). Only the
+          // rules whose window OVERLAPS this one are stood down (2026-09-16);
+          // the fallback tier is exempt in both directions.
+          await displaceCompetingActiveSchedules(tx, {
+            tenantId,
+            screenId,
+            screenGroupId,
+            incoming: scheduleWindow,
+          });
+        }
+
+        // UPSERT, NOT APPEND (2026-05-05): each (playlist, target) resolves to
+        // at most one row whose window collides with the incoming one
+        // (window-aware since 2026-09-16), so a republish replaces its earlier
+        // row instead of piling up inactive duplicates. A DRAFT only ever
+        // collapses other drafts — never a live rule, which may belong to an
+        // admin (2026-06-26 content-integrity guard). The AuditLog keeps the
+        // history the deleted row carried.
+        if (body.playlistId && (screenId || screenGroupId)) {
+          const priorRows = await tx.schedule.findMany({
+            where: {
+              tenantId,
+              playlistId: body.playlistId,
+              screenId: screenId ?? null,
+              screenGroupId: screenGroupId ?? null,
+              ...(activateNow ? {} : { isActive: false }),
+            },
+            select: { id: true, daysOfWeek: true, timeStart: true, timeEnd: true, priority: true },
+          });
+          const collapsing = (priorRows ?? [])
+            .filter((r: any) => shouldDisplace(r, scheduleWindow))
+            .map((r: any) => r.id);
+          if (collapsing.length) {
+            await tx.schedule.deleteMany({ where: { tenantId, id: { in: collapsing } } });
+          }
+        }
+
+        const res = await tx.schedule.create({
+          data: {
+            tenantId,
+            playlistId: body.playlistId,
+            screenGroupId: screenGroupId || undefined,
+            screenId: screenId || undefined,
+            startTime: new Date(body.startTime),
+            endTime: body.endTime ? new Date(body.endTime) : null,
+            daysOfWeek: body.daysOfWeek || null,
+            timeStart: body.timeStart || null,
+            timeEnd: body.timeEnd || null,
             priority: body.priority ?? 0,
-          }),
-        )
-        .map((r: any) => r.id);
-      if (collapsing.length) {
-        await this.prisma.client.schedule.deleteMany({ where: { id: { in: collapsing } } });
+            mode: mode,
+            // 2026-05-05 — accept null/true/false; null = honor item-level.
+            mutedOverride: body.mutedOverride === undefined ? null : body.mutedOverride,
+            isActive: activateNow,
+            pendingMedia,
+          },
+          include: {
+            playlist: { select: { id: true, name: true } },
+            screenGroup: { select: { id: true, name: true } },
+            screen: { select: { id: true, name: true } },
+          },
+        });
+        // The publish action itself (2026-08-03), the live publish and the
+        // staged draft alike (a draft is what an approval later flips live).
+        // Inside the transaction: no rule without its row, no row without its
+        // rule.
+        await tx.auditLog.create({
+          data: {
+            tenantId,
+            userId: req?.user?.id ?? req?.user?.userId ?? null,
+            action: 'SCHEDULE_CREATED',
+            targetType: 'Schedule',
+            targetId: res.id,
+            details: JSON.stringify({
+              playlistId: res.playlistId,
+              playlistName: (res as any).playlist?.name ?? null,
+              screenId: res.screenId,
+              screenGroupId: res.screenGroupId,
+              isActive: res.isActive,
+              staged: !activateNow,
+              pendingMedia,
+              mode,
+              startTime: res.startTime,
+              endTime: res.endTime,
+              daysOfWeek: res.daysOfWeek,
+              timeStart: res.timeStart,
+              timeEnd: res.timeEnd,
+              priority: res.priority,
+              // U15 — the always-on rules kept as the fallback outside this rule's
+              // hours (demoted to the fallback tier), and whether the operator chose
+              // "Replace everything" instead.
+              ...(keptAsFallback.length ? { keptAlwaysOnAsFallback: keptAsFallback } : {}),
+              ...(body.replaceAlwaysOn === true ? { replaceAlwaysOn: true } : {}),
+            }),
+          },
+        });
+
+        // Org-wide approval gate: the draft lands in the admin review queue in
+        // the same transaction — never a draft without its Submission.
+        const review = routeThroughReview ? await this.stageScheduleForReview(tx, req, res) : null;
+        return { res, keptAsFallback, review };
+      }, { timeout: 15_000, maxWait: 5_000 });
+    } catch (e: any) {
+      if (e instanceof DisplacementUnconfirmed) {
+        throw new HttpException(
+          {
+            code: 'SCHEDULE_DISPLACEMENT_UNCONFIRMED',
+            message: 'This publish would switch off content you were not shown. Review what plays on these screens and try again.',
+            displaced: e.displaced,
+          },
+          HttpStatus.CONFLICT,
+        );
       }
+      if (isLockTimeout(e)) {
+        throw new HttpException(
+          { code: 'SCHEDULE_TARGET_BUSY', message: 'Another change to these screens is being saved. Try again in a moment.' },
+          HttpStatus.SERVICE_UNAVAILABLE,
+        );
+      }
+      throw e;
     }
+    const { res, review } = outcome;
 
-    const res = await this.prisma.client.schedule.create({
-      data: {
-        tenantId: req.user.tenantId,
-        playlistId: body.playlistId,
-        screenGroupId: body.screenGroupId || undefined,
-        screenId: body.screenId || undefined,
-        startTime: new Date(body.startTime),
-        endTime: body.endTime ? new Date(body.endTime) : null,
-        daysOfWeek: body.daysOfWeek || null,
-        timeStart: body.timeStart || null,
-        timeEnd: body.timeEnd || null,
-        priority: body.priority ?? 0,
-        mode: mode,
-        // 2026-05-05 — accept null/true/false; null = honor item-level.
-        mutedOverride: body.mutedOverride === undefined ? null : body.mutedOverride,
-        isActive: activateNow,
-        pendingMedia,
-      },
-      include: {
-        playlist: { select: { id: true, name: true } },
-        screenGroup: { select: { id: true, name: true } },
-        screen: { select: { id: true, name: true } },
-      },
-    });
-    // The publish action itself — previously invisible in forensics. Audit
-    // BOTH the live publish and the staged draft (a draft is what an
-    // approval later flips live, so the chain must start here).
-    await this.audit(req, 'SCHEDULE_CREATED', res.id, {
-      playlistId: res.playlistId,
-      playlistName: (res as any).playlist?.name ?? null,
-      screenId: res.screenId,
-      screenGroupId: res.screenGroupId,
-      isActive: res.isActive,
-      staged: !activateNow,
-      pendingMedia,
-      mode,
-      startTime: res.startTime,
-      endTime: res.endTime,
-      daysOfWeek: res.daysOfWeek,
-      timeStart: res.timeStart,
-      timeEnd: res.timeEnd,
-      priority: res.priority,
-      // U15 — the always-on rules kept as the fallback outside this rule's
-      // hours (demoted to the fallback tier), and whether the operator chose
-      // "Replace everything" instead.
-      ...(keptAsFallback.length ? { keptAlwaysOnAsFallback: keptAsFallback } : {}),
-      ...(body.replaceAlwaysOn === true ? { replaceAlwaysOn: true } : {}),
-    });
-
-    // Only nudge players when the new schedule is actually live.
-    // Drafts don't affect the running fleet so there's no reason to
-    // wake every player up to re-sync.
+    // After COMMIT only. Only nudge players when the new schedule is actually
+    // live — drafts don't affect the running fleet.
     if (activateNow) {
-      this.notifySync(req.user.tenantId);
+      this.notifySync(tenantId);
     }
 
-    // Org-wide approval gate: when ON and the actor is a CONTRIBUTOR,
-    // auto-create a Submission so the staged draft actually lands in the
-    // admin review queue (instead of sitting as an orphan draft the
-    // contributor would have to manually "Send for review"). This is the
-    // forced-approval enforcement — it reuses the existing submit-for-
-    // review module (the same Submission table whose approval flow flips
-    // isActive→true), so we never built a parallel review system.
-    if (routeThroughReview) {
-      await this.routeScheduleThroughReview(req, res);
+    if (routeThroughReview && review) {
+      this.notifyReviewers(tenantId, review);
       // Signal the UI to message "sent for review" instead of "published."
       return { ...res, pendingReview: true, ...(playbackWarnings.length ? { playbackWarnings } : {}) };
     }
@@ -472,26 +498,26 @@ export class SchedulesController {
   }
 
   /**
-   * Bundle a freshly-staged draft schedule into a Submission and notify
-   * every admin in the tenant so it can't sit unseen in the queue. Mirrors
-   * submissions.controller.ts create() (auto-notify-all-admins branch).
-   * Best-effort notifications; the submission + audit row are the
-   * load-bearing writes.
+   * Bundle a freshly-staged draft schedule into a Submission so it lands in
+   * the admin review queue. Mirrors submissions.controller.ts create(). Runs
+   * inside create()'s transaction (2026-12-14): the draft, the Submission and
+   * both audit rows commit together. The reviewers' notifications are sent
+   * after COMMIT by `notifyReviewers`.
    */
-  private async routeScheduleThroughReview(req: any, schedule: any) {
+  private async stageScheduleForReview(tx: any, req: any, schedule: any) {
     const tenantId = req.user.tenantId as string;
     const userId = req.user.userId as string;
 
-    const admins = await this.prisma.client.user.findMany({
+    const admins = await tx.user.findMany({
       where: {
         tenantId,
         role: { in: [AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN] },
       },
       select: { id: true },
     });
-    const reviewerIds = admins.map((a) => a.id);
+    const reviewerIds: string[] = admins.map((a: { id: string }) => a.id);
 
-    const submission = await this.prisma.client.submission.create({
+    const submission = await tx.submission.create({
       data: {
         tenantId,
         submittedById: userId,
@@ -505,11 +531,9 @@ export class SchedulesController {
       },
     });
 
-    // P1 (launch-sprint Day 1, 2026-07-01): the audit write MUST NOT be
-    // swallowed — same rationale as the playlist-delete hardening (a
-    // privileged action with no forensic trail is worse than surfacing the
-    // failure). Reviewer NOTIFICATIONS below stay best-effort by design.
-    await this.prisma.client.auditLog.create({
+    // P1 (launch-sprint Day 1, 2026-07-01): the audit write is load-bearing,
+    // never swallowed.
+    await tx.auditLog.create({
       data: {
         tenantId,
         userId,
@@ -524,6 +548,12 @@ export class SchedulesController {
       },
     });
 
+    return { submission, reviewerIds };
+  }
+
+  /** Best-effort, after COMMIT: tell every admin a submission awaits review. */
+  private notifyReviewers(tenantId: string, review: { submission: { id: string }; reviewerIds: string[] }) {
+    const { submission, reviewerIds } = review;
     for (const reviewerId of reviewerIds) {
       this.notify
         .notify({
@@ -537,8 +567,6 @@ export class SchedulesController {
         })
         .catch(() => {});
     }
-
-    return submission;
   }
 
   /**

@@ -79,7 +79,16 @@ export interface DateFieldProps {
    * capability regression, not a cosmetic one.
    */
   disabled?: boolean;
+  /**
+   * A host that saves while the operator may still be typing (the template
+   * editor's Ctrl/Cmd+S) passes a hook here; the field calls it on every
+   * render with whether it holds typed text that is not committed yet, and
+   * the commit that would settle it exactly as Enter does. Unset: nothing.
+   */
+  useHeldDraft?: (holding: boolean, commit: () => void) => void;
 }
+
+const noHeldDraft = () => undefined;
 
 export function DateField({
   id,
@@ -91,6 +100,7 @@ export function DateField({
   accent = 'indigo',
   className = '',
   disabled = false,
+  useHeldDraft = noHeldDraft,
 }: DateFieldProps) {
   const a = FIELD_ACCENT[accent];
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -177,6 +187,9 @@ export function DateField({
     },
     [onChange, parse, floor],
   );
+
+  // Typed text not committed yet is committed by the host's save first.
+  useHeldDraft(draft !== null && draft.trim() !== formatDateDisplay(value), () => commit(draft ?? ''));
 
   const cells = useMemo(() => buildMonthGrid(view.year, view.month), [view.year, view.month]);
   /**

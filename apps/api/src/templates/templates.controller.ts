@@ -64,7 +64,7 @@ import { assertFanCamTextSchoolSafe } from './fan-cam-guard';
 // M0-6 — version-restore fidelity: a snapshot zone carries every persisted
 // column (sceneId included, defaultConfig as the stored JSON string). See
 // version-snapshot.ts for why restoring used to lose both.
-import { planVersionRestore, readSnapshotPages, serializeSnapshotConfig, snapshotMatchesLiveState } from './version-snapshot';
+import { liveHoldsVersion, planVersionRestore, readSnapshotPages, serializeSnapshotConfig, snapshotMatchesLiveState, stateHeldByHistory, versionIdsToEvict, VERSION_HISTORY_LIMIT, type VersionState } from './version-snapshot';
 // INJ-003 — the live-bound content gate (an Editor may not rewrite content
 // that is already on a screen). Shared with playlists.controller.
 import {
@@ -419,6 +419,7 @@ export class TemplatesController {
     tenantId: string,
     zones: unknown,
     meta: Record<string, unknown>,
+    opts: { keepVersionId?: string | null; liveBefore?: VersionState | null } = {},
   ): Promise<void> {
     try {
       // Doc/impl mismatch fix (2026-07-03, overnight adversarial review) —
@@ -433,45 +434,105 @@ export class TemplatesController {
       // express that dependency. The outer try/catch is unchanged: a
       // failure anywhere inside the transaction still only logs (same
       // best-effort discipline as audit()) and never fails the caller's save.
-      await (this.prisma.client as any).$transaction(async (tx: any) => {
-        // 2026-12-12 (owner-reported bug) — the version records the template's
-        // pages too (`meta.pages`, JSON — no migration): its zones and links
-        // name pages by id, and restoring after a page was deleted needs the
-        // page itself back (version-snapshot.ts `planVersionRestore`).
-        const pages = await tx.templateScene.findMany({
-          where: { templateId },
-          orderBy: { sortOrder: 'asc' },
-          select: { id: true, name: true, sortOrder: true, isDefault: true },
-        });
-        const created = await tx.templateVersion.create({
-          data: {
-            templateId,
-            tenantId,
-            byUserId: req?.user?.id ?? null,
-            zones: zones as any,
-            meta: { ...meta, pages } as any,
-          },
-          select: { id: true },
-        });
-        // Keep only the newest 5 (including the one just created). Fetch
-        // the ids to delete beyond the 5th-newest rather than a raw SQL
-        // LIMIT/OFFSET delete, so this stays portable across the ORM.
-        const stale = await tx.templateVersion.findMany({
-          where: { templateId },
-          orderBy: { createdAt: 'desc' },
-          skip: 5,
-          select: { id: true },
-        });
-        if (stale.length > 0) {
-          await tx.templateVersion.deleteMany({
-            where: { id: { in: stale.map((s: { id: string }) => s.id) } },
-          });
-        }
-        void created; // id unused today; kept for a future "jump to this version" deep link
-      });
+      await (this.prisma.client as any).$transaction((tx: any) =>
+        this.writeVersionRow(tx, req, templateId, tenantId, zones, meta, opts.keepVersionId, opts.liveBefore),
+      );
     } catch (e: any) {
       this.auditLogger.warn(`snapshotVersion(${templateId}) failed: ${e?.message ?? e}`);
     }
+  }
+
+  /**
+   * The body of a version write, run inside the caller's transaction:
+   * `snapshotVersion` (best-effort, its own transaction) and restoreVersion's
+   * safety copy (inside the restore's transaction, so a restore that fails
+   * leaves the history exactly as it was). Returns whether a row was written.
+   *
+   * 2026-12-14 (owner-reported defects):
+   *  - The template row is locked first (SELECT … FOR UPDATE), so two version
+   *    writes for one template run one after the other. Without it two saves
+   *    at the limit each saw six rows, each deleted the same oldest one, and
+   *    the history ended with six.
+   *  - Nothing is written when the state equals the newest version (zones,
+   *    the recorded settings and the pages read here, compared exactly as the
+   *    restore's drift check compares them — `snapshotMatchesLiveState`; zone
+   *    ids are not compared, so a save that re-made the same rows under new
+   *    ids is still "the same"). Saving an unchanged design five times used
+   *    to push all five real versions out. A skipped write deletes nothing.
+   *  - `keepVersionId` (only a version of THIS template and tenant) is never
+   *    the one that leaves when the history is over its limit — the oldest
+   *    other version goes instead (`versionIdsToEvict`). "Save, then restore"
+   *    on the oldest of five used to delete the very version it then restored.
+   *
+   * 2026-12-15 (defect found in review) — nor when the state equals the
+   * version the live design was restored from (`liveBefore`: the design as it
+   * was before this write; `stateHeldByHistory`). History → restore version 3
+   * · edit · Undo · Save used to write a second copy of version 3 and push the
+   * oldest out.
+   */
+  private async writeVersionRow(
+    tx: any,
+    req: any,
+    templateId: string,
+    tenantId: string,
+    zones: unknown,
+    meta: Record<string, unknown>,
+    keepVersionId?: string | null,
+    liveBefore?: VersionState | null,
+  ): Promise<{ written: boolean }> {
+    await tx.$queryRaw`SELECT id FROM templates WHERE id = ${templateId} AND tenant_id = ${tenantId} FOR UPDATE`;
+    // 2026-12-12 (owner-reported bug) — the version records the template's
+    // pages too (`meta.pages`, JSON — no migration): its zones and links
+    // name pages by id, and restoring after a page was deleted needs the
+    // page itself back (version-snapshot.ts `planVersionRestore`).
+    const pages = await tx.templateScene.findMany({
+      where: { templateId },
+      orderBy: { sortOrder: 'asc' },
+      select: { id: true, name: true, sortOrder: true, isDefault: true },
+    });
+    const newest = await tx.templateVersion.findFirst({
+      where: { templateId, tenantId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { zones: true, meta: true },
+    });
+    const state: VersionState = { zones: zones as any, meta: { ...meta, pages } };
+    if (Array.isArray(zones) && snapshotMatchesLiveState(newest, zones as any, state.meta)) {
+      return { written: false };
+    }
+    if (liveBefore && Array.isArray(zones)) {
+      // Read after the lock, in this transaction: every version of this
+      // template, newest first, the same order retention uses.
+      const listed: Array<{ zones: unknown; meta: unknown }> = await tx.templateVersion.findMany({
+        where: { templateId, tenantId },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { zones: true, meta: true },
+      });
+      if (stateHeldByHistory(listed, state, liveBefore)) return { written: false };
+    }
+    await tx.templateVersion.create({
+      data: {
+        templateId,
+        tenantId,
+        byUserId: req?.user?.id ?? null,
+        zones: zones as any,
+        meta: { ...meta, pages } as any,
+      },
+      select: { id: true },
+    });
+    // Keep only the newest five (including the one just created), sparing the
+    // version the caller named. Read in the same transaction, after the lock.
+    const rows: Array<{ id: string }> = await tx.templateVersion.findMany({
+      where: { templateId, tenantId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { id: true },
+    });
+    const evict = versionIdsToEvict(rows.map((r) => r.id), keepVersionId);
+    if (evict.length > 0) {
+      await tx.templateVersion.deleteMany({
+        where: { templateId, tenantId, id: { in: evict } },
+      });
+    }
+    return { written: true };
   }
 
   // ───────────────────────────────────────────────────────
@@ -3564,7 +3625,38 @@ export class TemplatesController {
       const results = await client.$transaction(ops);
       return results[results.length - 1];
     } catch (e: any) {
+      // 2026-12-13 — a page this layout names was deleted after
+      // assertLayoutWritable checked it (an unguarded save racing a page
+      // delete): the zone → page foreign key refuses the insert and the whole
+      // batch rolls back. The same answer the up-front check gives, never a 500.
+      if (e?.code === 'P2003' && /scene/i.test(String(e?.meta?.field_name ?? ''))) {
+        throw new HttpException(
+          { code: 'TEMPLATE_ZONE_SCENE_MISMATCH', message: "Zones reference scene ids that don't belong to this template." },
+          HttpStatus.BAD_REQUEST,
+        );
+      }
       return this.rethrowLostRevision(e, req, id);
+    }
+  }
+
+  /**
+   * The design as it is before a save writes it (raw zone rows and the
+   * recorded settings, pages included) — what `writeVersionRow` reads the
+   * restored-from version by. Best-effort: a failed read is `null`, which
+   * only means a version may be written as before.
+   */
+  private async liveDesignBefore(template: any): Promise<VersionState | null> {
+    try {
+      // The settings are the row the save already read; only its zones and
+      // pages are read here (the save's own guard proves nobody wrote between).
+      const [zones, scenes] = await Promise.all([
+        (this.prisma.client as any).templateZone.findMany({ where: { templateId: template.id }, orderBy: { sortOrder: 'asc' } }),
+        (this.prisma.client as any).templateScene.findMany({ where: { templateId: template.id }, orderBy: { sortOrder: 'asc' } }),
+      ]);
+      if (!Array.isArray(zones) || !Array.isArray(scenes)) return null;
+      return { zones, meta: this.versionMeta({ ...template, scenes }) };
+    } catch {
+      return null;
     }
   }
 
@@ -3658,6 +3750,7 @@ export class TemplatesController {
     this.assertNotStale(template, body.expectedUpdatedAt);
     await this.assertLayoutWritable(req, id, body.zones);
 
+    const liveBefore = await this.liveDesignBefore(template);
     const freshTemplate = await this.commitDesign(req, template, body.expectedUpdatedAt, {}, body.zones);
     await this.audit(req, 'TEMPLATE_UPDATED', id, {
       via: 'replace-zones',
@@ -3667,7 +3760,7 @@ export class TemplatesController {
     // freshTemplate's scalars are the complete post-save state. One version
     // row per logical builder Save. Best-effort — see snapshotVersion.
     if (freshTemplate) {
-      await this.snapshotVersion(req, id, req.user.tenantId, freshTemplate.zones, this.versionMeta(freshTemplate));
+      await this.snapshotVersion(req, id, req.user.tenantId, freshTemplate.zones, this.versionMeta(freshTemplate), { liveBefore });
     }
     return mapTemplate(freshTemplate);
   }
@@ -3689,11 +3782,16 @@ export class TemplatesController {
     @Param('id') id: string,
     @Body(new ZodValidationPipe(TemplateDocumentSchema)) body: TemplateDocumentInput,
   ) {
-    const { zones, expectedUpdatedAt, ...settings } = body;
+    // `keepVersionId` (2026-12-14) is about the history, not the design: it is
+    // taken out here so it never reaches the settings write or the audit row.
+    const { zones, expectedUpdatedAt, keepVersionId, ...settings } = body;
     const template = await this.loadTemplateForSave(req, id);
     this.assertNotStale(template, expectedUpdatedAt);
     await this.assertLayoutWritable(req, id, zones);
 
+    // The design before this save: a save that puts back exactly the version
+    // the live design was restored from writes no second copy of it.
+    const liveBefore = await this.liveDesignBefore(template);
     const fresh = await this.commitDesign(req, template, expectedUpdatedAt, this.settingsData(template, settings), zones);
     await this.audit(req, 'TEMPLATE_UPDATED', id, {
       via: 'document',
@@ -3702,7 +3800,9 @@ export class TemplatesController {
       ...(settings.status ? { status: settings.status } : {}),
     });
     if (fresh) {
-      await this.snapshotVersion(req, id, req.user.tenantId, fresh.zones, this.versionMeta(fresh));
+      // "Save, then restore" names the version about to be restored, so this
+      // save's version never pushes it out of the five kept (see writeVersionRow).
+      await this.snapshotVersion(req, id, req.user.tenantId, fresh.zones, this.versionMeta(fresh), { keepVersionId, liveBefore });
     }
     return mapTemplate(fresh);
   }
@@ -3727,9 +3827,10 @@ export class TemplatesController {
     });
     if (!tpl) throw new HttpException({ code: 'TEMPLATE_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
     const versions = await (this.prisma.client as any).templateVersion.findMany({
-      where: { templateId: id },
-      orderBy: { createdAt: 'desc' },
-      take: 5,
+      where: { templateId: id, tenantId: req.user.tenantId },
+      // The same order retention uses (writeVersionRow), ties broken by id.
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: VERSION_HISTORY_LIMIT,
       select: {
         id: true,
         createdAt: true,
@@ -3741,6 +3842,42 @@ export class TemplatesController {
       createdAt: v.createdAt,
       byUser: v.byUser ? { id: v.byUser.id, email: v.byUser.email } : null,
     }));
+  }
+
+  /**
+   * 2026-12-19 (the sibling of the 2026-12-15 defect found in review) — the
+   * template as `GET :id` answers it, plus whether it holds exactly what
+   * restoring this version writes (`liveHoldsVersion`). Read-only.
+   *
+   * The builder calls it after a restore whose answer was lost, instead of
+   * sending the restore again blind: a resend named the old revision and was
+   * refused as stale when the first had landed, and the editor then said
+   * somebody else had changed the template. With this answer it judges:
+   * still at the revision it named → not landed; moved and holding the
+   * version → landed (this read is the restore's answer); moved and holding
+   * something else → changed elsewhere (apps/web/src/lib/guarded-write.ts).
+   */
+  @Get(':id/versions/:versionId/held')
+  @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN, AppRole.CONTRIBUTOR)
+  async versionHeld(@Request() req: any, @Param('id') id: string, @Param('versionId') versionId: string) {
+    const template: any = await this.prisma.client.template.findFirst({
+      where: { id, tenantId: req.user.tenantId },
+      include: {
+        zones: { orderBy: { sortOrder: 'asc' } },
+        scenes: { orderBy: { sortOrder: 'asc' } } as any,
+      } as any,
+    });
+    if (!template) throw new HttpException({ code: 'TEMPLATE_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
+    const version = await (this.prisma.client as any).templateVersion.findFirst({
+      where: { id: versionId, templateId: id, tenantId: req.user.tenantId },
+    });
+    if (!version) throw new HttpException({ code: 'TEMPLATE_VERSION_NOT_FOUND', message: 'Version not found' }, HttpStatus.NOT_FOUND);
+    const holdsVersion = liveHoldsVersion(version, {
+      zones: Array.isArray(template.zones) ? template.zones : [],
+      scenes: Array.isArray(template.scenes) ? template.scenes : [],
+      meta: template,
+    });
+    return { ...mapTemplate(template), holdsVersion };
   }
 
   /**
@@ -3836,11 +3973,12 @@ export class TemplatesController {
     // (snapshotVersion runs against the POST-save row at the end of
     // replaceZones), and writing a duplicate costs the operator one of
     // their five slots and evicts their oldest real save. See the doc
-    // comment above for the full decision.
+    // comment above for the full decision. (2026-12-14: the copy itself is
+    // written inside the restore's transaction, below.)
     const currentMeta = this.versionMeta(template);
     const newestVersion = await (this.prisma.client as any).templateVersion.findFirst({
-      where: { templateId: id },
-      orderBy: { createdAt: 'desc' },
+      where: { templateId: id, tenantId: req.user.tenantId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: { zones: true, meta: true },
     });
     const safetySnapshotNeeded = !snapshotMatchesLiveState(
@@ -3873,10 +4011,6 @@ export class TemplatesController {
       );
     }
 
-    if (safetySnapshotNeeded) {
-      await this.snapshotVersion(req, id, req.user.tenantId, template.zones, currentMeta);
-    }
-
     // Validate the snapshot's zone bounds exactly like a normal save —
     // a version written before a future bounds-tightening change
     // shouldn't be able to restore an invalid layout silently.
@@ -3903,44 +4037,71 @@ export class TemplatesController {
     // it through untouched (no `.zones` key to map), the builder re-inits
     // from it with `zones: []` and `templateId` set to a zone's id, and the
     // operator is looking at a blank canvas bound to a nonexistent template.
-    const restoreOps = [
+    // Owner-reported bug (2026-12-13) — the restored size brought its old
+    // orientation with it only in restore-copy; in place, a 1920×1080 version
+    // restored over a 1080×1920 row stayed PORTRAIT. The orientation follows
+    // the size the row ENDS UP with, by the rule every other writer uses
+    // (height > width is PORTRAIT, so a square is LANDSCAPE). A version with
+    // no numeric size leaves size and orientation as they are. Deliberately
+    // not recorded in versionMeta: snapshotMatchesLiveState compares meta, and
+    // a new key would make every existing newest version look drifted.
+    const restoredWidth = typeof snapshotMeta.screenWidth === 'number' ? snapshotMeta.screenWidth : undefined;
+    const restoredHeight = typeof snapshotMeta.screenHeight === 'number' ? snapshotMeta.screenHeight : undefined;
+    const restoredOrientation =
+      restoredWidth !== undefined || restoredHeight !== undefined
+        ? ((restoredHeight ?? template.screenHeight) > (restoredWidth ?? template.screenWidth) ? 'PORTRAIT' : 'LANDSCAPE')
+        : undefined;
+
+    // 2026-12-14 (owner-reported defect) — ONE interactive transaction for the
+    // revision write, the safety copy of the current design and the restore
+    // itself. The safety copy used to be its own transaction written before
+    // the restore: a restore that then failed still left that copy in the
+    // history, and could have pushed the oldest version out for nothing. Now
+    // the copy and the restore land together or not at all (a copy that
+    // cannot be written refuses the restore: the design it would overwrite
+    // is not replaced without a way back). Each step is a function of the
+    // transaction client and runs in order.
+    type Step = (db: any) => Promise<any>;
+    const revisionStep: Step = (db) =>
       // 2026-12-12 — first write of the transaction, filtered on the revision
       // this request read when the caller sent a guard (see the SAVE section:
       // a restore racing a save on the same baseline now loses with a 409
       // instead of interleaving), and it advances the revision explicitly.
-      this.prisma.client.template.update({
+      db.template.update({
         where: this.revisionWhere(req, template, body?.expectedUpdatedAt),
         data: {
           updatedAt: this.nextRevision(template.updatedAt),
           ...(typeof snapshotMeta.name === 'string' && { name: snapshotMeta.name }),
           ...(snapshotMeta.description !== undefined && { description: snapshotMeta.description }),
-          ...(typeof snapshotMeta.screenWidth === 'number' && { screenWidth: snapshotMeta.screenWidth }),
-          ...(typeof snapshotMeta.screenHeight === 'number' && { screenHeight: snapshotMeta.screenHeight }),
+          ...(restoredWidth !== undefined && { screenWidth: restoredWidth }),
+          ...(restoredHeight !== undefined && { screenHeight: restoredHeight }),
+          ...(restoredOrientation !== undefined && { orientation: restoredOrientation }),
           ...(snapshotMeta.bgColor !== undefined && { bgColor: snapshotMeta.bgColor }),
           ...(snapshotMeta.bgGradient !== undefined && { bgGradient: snapshotMeta.bgGradient }),
           ...(snapshotMeta.bgImage !== undefined && { bgImage: snapshotMeta.bgImage }),
           ...(typeof snapshotMeta.isTouchEnabled === 'boolean' && { isTouchEnabled: snapshotMeta.isTouchEnabled }),
           ...(typeof snapshotMeta.idleResetMs === 'number' && { idleResetMs: snapshotMeta.idleResetMs }),
         } as any,
-      }),
-      this.prisma.client.templateZone.deleteMany({ where: { templateId: id } }),
+      });
+    const restoreSteps: Step[] = [
+      (db) => db.templateZone.deleteMany({ where: { templateId: id } }),
       // The pages, in an order that never trips the (templateId, name) unique
       // index: pages the version does not have go first; kept pages take a
       // temporary name, then their own; deleted pages are made again last.
       ...(plan.removePageIds.length > 0
-        ? [(this.prisma.client as any).templateScene.deleteMany({ where: { templateId: id, id: { in: plan.removePageIds } } })]
+        ? [(db: any) => db.templateScene.deleteMany({ where: { templateId: id, id: { in: plan.removePageIds } } })]
         : []),
-      ...plan.keepPages.map((pg) =>
-        (this.prisma.client as any).templateScene.updateMany({ where: { id: pg.id, templateId: id }, data: { name: `__restoring__ ${pg.id}` } }),
+      ...plan.keepPages.map((pg): Step => (db) =>
+        db.templateScene.updateMany({ where: { id: pg.id, templateId: id }, data: { name: `__restoring__ ${pg.id}` } }),
       ),
-      ...plan.keepPages.map((pg) =>
-        (this.prisma.client as any).templateScene.updateMany({
+      ...plan.keepPages.map((pg): Step => (db) =>
+        db.templateScene.updateMany({
           where: { id: pg.id, templateId: id },
           data: { name: pg.name, sortOrder: pg.sortOrder, isDefault: pg.isDefault },
         }),
       ),
-      ...plan.createPages.map((pg) =>
-        (this.prisma.client as any).templateScene.create({
+      ...plan.createPages.map((pg): Step => (db) =>
+        db.templateScene.create({
           data: { id: pg.id, templateId: id, name: pg.name, sortOrder: pg.sortOrder, isDefault: pg.isDefault },
         }),
       ),
@@ -3948,8 +4109,8 @@ export class TemplatesController {
       // on its own page (the restored id) and every link points at the
       // restored pages; `defaultConfig` stays the JSON string the snapshot
       // stores unless a link in it had to be re-pointed.
-      ...plan.zones.map((zone, i: number) =>
-        this.prisma.client.templateZone.create({
+      ...plan.zones.map((zone, i: number): Step => (db) =>
+        db.templateZone.create({
           data: {
             templateId: id,
             ...zone,
@@ -3957,7 +4118,7 @@ export class TemplatesController {
           } as any,
         }),
       ),
-      this.prisma.client.template.findUnique({
+      (db) => db.template.findUnique({
         where: { id, tenantId: req.user.tenantId },
         include: {
           zones: { orderBy: { sortOrder: 'asc' } },
@@ -3965,13 +4126,29 @@ export class TemplatesController {
         } as any,
       }),
     ];
-    let restoreResults: any[] = [];
+    let restored: any;
+    let safetySnapshot = false;
     try {
-      restoreResults = await this.prisma.client.$transaction(restoreOps);
+      restored = await (this.prisma.client as any).$transaction(
+        async (tx: any) => {
+          await revisionStep(tx);
+          if (safetySnapshotNeeded) {
+            // Before any page or zone changes (it reads the pages as they are),
+            // and sparing the version being restored: restoring the oldest of
+            // five never deletes it from the list the operator is looking at.
+            // The live design is also `liveBefore`: equal to the version it was
+            // restored from, that version is already its way back.
+            safetySnapshot = (await this.writeVersionRow(tx, req, id, req.user.tenantId, template.zones, currentMeta, versionId, { zones: template.zones as any, meta: currentMeta })).written;
+          }
+          let last: any;
+          for (const step of restoreSteps) last = await step(tx);
+          return last;
+        },
+        { timeout: 30_000, maxWait: 10_000 },
+      );
     } catch (e: any) {
       await this.rethrowLostRevision(e, req, id);
     }
-    const restored = restoreResults[restoreResults.length - 1];
 
     await this.audit(req, 'TEMPLATE_UPDATED', id, {
       via: 'version-restore',
@@ -3979,7 +4156,7 @@ export class TemplatesController {
       // M0-6 — whether this restore spent a history slot on a pre-restore
       // safety capture. `false` means the newest existing version already
       // held the exact state we were about to overwrite.
-      safetySnapshot: safetySnapshotNeeded,
+      safetySnapshot,
       pagesRestored: plan.pagesRestored,
       pagesRecreated: plan.createPages.length,
       pagesRemoved: plan.removePageIds.length,
@@ -4007,6 +4184,12 @@ export class TemplatesController {
     @Request() req: any,
     @Param('id') id: string,
     @Param('versionId') versionId: string,
+    // 2026-12-19 (the sibling of the 2026-12-15 defect found in review) — one
+    // copy per user action, as "Duplicate" (copy-idempotency.ts). Without a
+    // key a lost answer plus a resend made two copies. Optional: a client
+    // that sends none gets a new copy every time, exactly as before.
+    @Body(new ZodValidationPipe(z.object({ idempotencyKey: z.unknown().optional() }).passthrough()))
+    body: { idempotencyKey?: unknown } = {},
   ) {
     const template: any = await this.prisma.client.template.findFirst({
       where: { id, tenantId: req.user.tenantId },
@@ -4020,6 +4203,17 @@ export class TemplatesController {
       where: { id: versionId, templateId: id, tenantId: req.user.tenantId },
     });
     if (!version) throw new HttpException({ code: 'TEMPLATE_VERSION_NOT_FOUND', message: 'Version not found' }, HttpStatus.NOT_FOUND);
+    // A resend of the same action finds the copy already made and returns it.
+    const copyId = idempotentTemplateId({
+      tenantId: req.user.tenantId,
+      userId: req.user.id,
+      operation: `restore-copy:${id}:${versionId}`,
+      key: body?.idempotencyKey,
+    });
+    if (copyId) {
+      const already = await this.findIdempotentCopy(req, copyId, true);
+      if (already) return mapTemplate(already);
+    }
     const meta = (version.meta || {}) as Record<string, any>;
     const zones: any[] = Array.isArray(version.zones) ? version.zones : [];
     // The same gates as a restore: bounds, URL schemes, school-safe text.
@@ -4067,25 +4261,33 @@ export class TemplatesController {
       touchAction: z.touchAction ?? null,
       locked: z.locked === true,
     }));
-    const plan = planTemplateCopy({ scenes: pages, zones: source });
+    const plan = planTemplateCopy({ scenes: pages, zones: source }, undefined, copyId);
     const screenWidth = typeof meta.screenWidth === 'number' ? meta.screenWidth : template.screenWidth;
     const screenHeight = typeof meta.screenHeight === 'number' ? meta.screenHeight : template.screenHeight;
     const baseName = typeof meta.name === 'string' && meta.name.trim() ? meta.name.trim() : template.name;
-    const created = await this.writeTemplateCopy(req, plan, {
-      name: `${baseName} (recovered)`.slice(0, 200),
-      description: meta.description !== undefined ? meta.description : template.description,
-      category: template.category,
-      orientation: screenHeight > screenWidth ? 'PORTRAIT' : 'LANDSCAPE',
-      screenWidth,
-      screenHeight,
-      bgColor: meta.bgColor !== undefined ? meta.bgColor : template.bgColor,
-      bgImage: meta.bgImage !== undefined ? meta.bgImage : template.bgImage,
-      bgGradient: meta.bgGradient !== undefined ? meta.bgGradient : template.bgGradient,
-      brandKit: template.brandKit ?? undefined,
-      isTouchEnabled: typeof meta.isTouchEnabled === 'boolean' ? meta.isTouchEnabled : template.isTouchEnabled === true,
-      ...(typeof meta.idleResetMs === 'number' ? { idleResetMs: meta.idleResetMs } : typeof template.idleResetMs === 'number' ? { idleResetMs: template.idleResetMs } : {}),
-      createdById: req.user.id,
-    });
+    let created: any;
+    try {
+      created = await this.writeTemplateCopy(req, plan, {
+        name: `${baseName} (recovered)`.slice(0, 200),
+        description: meta.description !== undefined ? meta.description : template.description,
+        category: template.category,
+        orientation: screenHeight > screenWidth ? 'PORTRAIT' : 'LANDSCAPE',
+        screenWidth,
+        screenHeight,
+        bgColor: meta.bgColor !== undefined ? meta.bgColor : template.bgColor,
+        bgImage: meta.bgImage !== undefined ? meta.bgImage : template.bgImage,
+        bgGradient: meta.bgGradient !== undefined ? meta.bgGradient : template.bgGradient,
+        brandKit: template.brandKit ?? undefined,
+        isTouchEnabled: typeof meta.isTouchEnabled === 'boolean' ? meta.isTouchEnabled : template.isTouchEnabled === true,
+        ...(typeof meta.idleResetMs === 'number' ? { idleResetMs: meta.idleResetMs } : typeof template.idleResetMs === 'number' ? { idleResetMs: template.idleResetMs } : {}),
+        createdById: req.user.id,
+      });
+    } catch (err) {
+      // The same key at the same moment: the other request's copy is the answer.
+      const winner = copyId && isUniqueViolation(err) ? await this.findIdempotentCopy(req, copyId, true) : null;
+      if (!winner) throw err;
+      return mapTemplate(winner);
+    }
     await this.audit(req, 'TEMPLATE_CREATED', created.id, {
       name: created.name,
       via: 'version-restore-copy',

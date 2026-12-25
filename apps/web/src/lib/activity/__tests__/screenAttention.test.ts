@@ -39,6 +39,14 @@ describe('Screens down vs quiet', () => {
     expect(out.down.map((s) => s.id)).toEqual(['pc']);
   });
 
+  it('a media player running the player app stays down after 30 days; a browser screen without the app goes quiet', () => {
+    const player = { ...mediaPlayer, id: 'e6', lastPingAt: new Date(NOW - 35 * 24 * H).toISOString(), playerVersion: '1.1.66-field.1' };
+    const browser = { ...player, id: 'br', hardwareModel: null, osInfo: 'Windows', playerVersion: null };
+    const out = sortOfflineScreens([player, browser], null, NOW);
+    expect(out.down.map((s) => s.id)).toEqual(['e6']);
+    expect(out.dormant).toEqual([expect.objectContaining({ id: 'br', reason: 'not-seen-30-days' })]);
+  });
+
   it('the longest-silent outage leads the red card', () => {
     const a = { ...mediaPlayer, id: 'a', lastPingAt: new Date(NOW - 2 * H).toISOString() };
     const b = { ...mediaPlayer, id: 'b', lastPingAt: new Date(NOW - 20 * H).toISOString() };

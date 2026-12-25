@@ -52,6 +52,15 @@ async function rescopeToActiveTenant(restored: any, activeTenantId: string | nul
 
 type ApiFetchOptions = RequestInit & {
   _csrfRetry?: boolean;
+  /**
+   * Never send this request again by itself. A write that names the revision
+   * it was given (`expectedUpdatedAt`) passes it (a defect found in review,
+   * 2026-12-15): a network failure does not say whether the write landed, and
+   * sending it again with the same revision is refused as stale when it did —
+   * which the editor then read as somebody else's change. Such a write gets
+   * no answer → the caller reads the record back and judges
+   * (`lib/guarded-write.ts`).
+   */
   _noRetry?: boolean;
   /** SEC-010 — set once a 401 has already been answered with a cookie
    *  refresh + retry for this call, so a second 401 tears the session down
@@ -486,7 +495,9 @@ export async function apiFetch<T = any>(path: string, options: ApiFetchOptions =
         emit('unreachable', attempt, fullUrl, 'API unreachable after retries');
         // Customer-safe: the API address stays in the clog line above (and
         // the browser's network panel), never in a sentence a customer reads.
-        throw new Error(OFFLINE_ERROR_MESSAGE);
+        // `unanswered`: no answer at all — for a write, it may or may not have
+        // landed (lib/guarded-write.ts `isUnanswered`).
+        throw Object.assign(new Error(OFFLINE_ERROR_MESSAGE), { unanswered: true });
       }
       // A request the page aborted itself (navigation, an unmounted query,
       // a superseded search) is not a failure. Logging it as an error put a

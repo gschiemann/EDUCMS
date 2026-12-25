@@ -10,12 +10,30 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useBuilderStore } from './useBuilderStore';
+import { beginDesignWork, designStillOpen } from './upload-intent';
 import { useTemplateScenes, useCreateScene, useUpdateScene, useDeleteScene } from '@/hooks/use-api';
 import { appConfirm } from '@/components/ui/app-dialog';
-import { isInteractiveTemplate, nextPageName, reorderPages, sortPages, startPage, configPageLinks, zonesLinkingTo, zonesOnPage } from './pages';
+import { isInteractiveTemplate, nextPageName, reorderPages, sortPages, startPage, configPageLinks, zonesAfterPageDelete, zonesLinkingTo, zonesOnPage } from './pages';
+import { designSaveBody } from './save-request';
+import { apiFetch } from '@/lib/api-client';
+import { writeGuarded, WriteUnconfirmed } from '@/lib/guarded-write';
+import { designMatches } from '@/lib/copy-operation';
 
 /** Templates whose first page is being (or has been) made — one Home per template, however many surfaces call usePages. */
 const homeRequested = new Set<string>();
+
+/**
+ * Page deletes (`templateId:sceneId`) that got no answer and may still land.
+ * A later delete of the same page judges a stale refusal against the
+ * template instead of saying somebody else saved (guarded-write.ts).
+ */
+const unansweredDeletes = new Set<string>();
+
+/** The template as read back no longer has the page. */
+function pageGone(now: unknown, sceneId: string): boolean {
+  const scenes = (now as { scenes?: unknown } | null | undefined)?.scenes;
+  return Array.isArray(scenes) && !scenes.some((sc) => (sc as { id?: unknown } | null)?.id === sceneId);
+}
 
 export function usePages() {
   const t = useTranslations('builderPages');
@@ -61,11 +79,12 @@ export function usePages() {
     homeRequested.add(templateId);
     void (async () => {
       try {
+        const design = beginDesignWork();
         const made = await createScene.mutateAsync({ name: tTouch('homePage') });
         if (!made?.id) { homeRequested.delete(templateId); return; }
         try { await updateScene.mutateAsync({ sceneId: made.id, patch: { isDefault: true } }); } catch { /* shown as the start page anyway: it is the only page */ }
         const st = useBuilderStore.getState();
-        if (st.templateId !== templateId) return;
+        if (!designStillOpen(design)) return;
         if (!st.scenes.some((s) => s.id === made.id)) st.setScenes([...st.scenes, { ...made, isDefault: true }]);
         const loose = st.zones.filter((z) => !z.sceneId).map((z) => z.id);
         // Not an edit (2026-12-11): no undo step, and a blank board stays
@@ -89,9 +108,15 @@ export function usePages() {
   const addPage = useCallback(async (opts?: { open?: boolean }): Promise<string | null> => {
     setError(null);
     if (!templateId) { setError(t('saveFirst')); return null; }
+    // The page is made on the server first. It is shown (and opened) only in
+    // the design that asked for it — never another design opened meanwhile, a
+    // reload, or one the builder left (upload-intent.ts); there it simply
+    // arrives with that design's own page list when it is next opened.
+    const design = beginDesignWork();
     try {
       const current = useBuilderStore.getState().scenes || [];
       const made = await createScene.mutateAsync({ name: nextPageName(current, (n) => t('pageN', { n })) });
+      if (!designStillOpen(design)) return null;
       if (made?.id) {
         // Show it at once — the refetch will confirm it.
         const now = useBuilderStore.getState().scenes || [];
@@ -110,6 +135,10 @@ export function usePages() {
     const clean = name.trim();
     if (!clean) { setError(t('emptyName')); return false; }
     setError(null);
+    // Confirming the name that is already there (Enter or the check button
+    // without typing) closes the editor and sends nothing: looking at a name
+    // is not renaming it.
+    if (useBuilderStore.getState().scenes.find((s) => s.id === sceneId)?.name === clean) return true;
     try {
       await updateScene.mutateAsync({ sceneId, patch: { name: clean } });
       return true;
@@ -182,8 +211,43 @@ export function usePages() {
       confirmLabel: t('delete'),
     });
     if (!ok) return;
+    const design = beginDesignWork();
+    // 2026-12-19 (the sibling of the 2026-12-15 defect found in review) — the
+    // delete names the revision, so it is never resent blind (use-api.ts
+    // `guardedWrite`). When it gets no answer the template is read back and
+    // judged (guarded-write.ts): still at the revision it named → sent once
+    // more; moved and the page is gone → it landed; moved and the page is
+    // still there → changed elsewhere (deleteStale); unreadable → "could not
+    // confirm". A delete that landed is adopted as its own revision only when
+    // the template holds exactly this editor's design without the page;
+    // otherwise somebody else also wrote, and the next Save asks.
+    const named = st.serverUpdatedAt ?? undefined;
+    const pending = `${st.templateId}:${sceneId}`;
+    const body = designSaveBody(st);
+    const expected = { settings: body.settings, zones: zonesAfterPageDelete(body.zones, sceneId) };
     try {
-      const res = await deleteScene.mutateAsync({ sceneId, expectZones: count, expectedUpdatedAt: st.serverUpdatedAt });
+      const send = () => deleteScene.mutateAsync({ sceneId, expectZones: count, expectedUpdatedAt: st.serverUpdatedAt });
+      let res: { updatedAt?: unknown } | undefined;
+      let adopt = true;
+      if (named) {
+        const out = await writeGuarded({
+          named,
+          send,
+          readBack: () => apiFetch(`/templates/${st.templateId}`),
+          holds: (now) => pageGone(now, sceneId),
+          unansweredBefore: unansweredDeletes.has(pending),
+          onUnanswered: () => unansweredDeletes.add(pending),
+        });
+        res = out.answer as { updatedAt?: unknown } | undefined;
+        if (out.via === 'read-back') adopt = designMatches(out.answer, expected);
+      } else {
+        res = await send();
+      }
+      unansweredDeletes.delete(pending);
+      // Another design (or a reload) is open now: its pages and its save
+      // baseline are its own. The delete is in the server's copy, which that
+      // design gets when it is next opened.
+      if (!designStillOpen(design)) return;
       // Same change the API just made, before the refetch lands — otherwise
       // the store's own reconciliation would re-home the widgets instead.
       const store = useBuilderStore.getState();
@@ -192,8 +256,12 @@ export function usePages() {
       // The editor held the revision it was based on (the server checked) and
       // has nothing unsaved (checked above), so it adopts the new one: its own
       // next Save must not be refused as "someone else changed this".
-      if (typeof res?.updatedAt === 'string') store.setServerUpdatedAt(res.updatedAt);
+      if (adopt && typeof res?.updatedAt === 'string') store.setServerUpdatedAt(res.updatedAt);
     } catch (err) {
+      if (err instanceof WriteUnconfirmed) {
+        setError(t('deleteUnconfirmed'));
+        return;
+      }
       const e = err as { code?: string; body?: { code?: string; storedZoneCount?: unknown } } | null;
       const stored = e?.body?.storedZoneCount;
       const code = e?.code ?? e?.body?.code;

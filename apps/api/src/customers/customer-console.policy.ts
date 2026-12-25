@@ -297,6 +297,7 @@ export function licenseSnapshot(lic: LicenseLike | null | undefined): Record<str
     seatLimit: lic.seatLimit ?? null,
     monthlyPriceCents: lic.monthlyPriceCents ?? null,
     renewalDate: iso(lic.renewalDate),
+    expiresAt: iso(lic.expiresAt),
     poNumber: lic.poNumber ?? null,
     notes: lic.notes ?? null,
     suspendedAt: iso(lic.suspendedAt),
@@ -469,6 +470,48 @@ export function parseInvoice(body: unknown, mode: 'create' | 'update'): InvoiceI
     throw new PolicyError('INVOICE_DUE_BEFORE_SENT', 'The due date cannot be before the sent date.');
   }
   return out;
+}
+
+// ─── Paid 12 months ────────────────────────────────────────────────────────
+
+/** Contracts are sold and invoiced a year at a time (owner, 2026-12-24). */
+export const PAID_TERM_MONTHS = 12;
+
+/** The same day of the month `months` later, in UTC; Feb 29 lands on Feb 28, never in March. */
+export function addMonthsUtc(from: Date, months: number): Date {
+  const d = new Date(from);
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  const lastDay = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(day, lastDay));
+  return d;
+}
+
+/**
+ * The 12 months a payment buys. Renewing early keeps the days already paid for (the new year
+ * starts when the current one ends); a first year, or one paid after the last ended, starts today.
+ */
+export function paidTerm(currentEnd: Date | null, now: Date): { start: Date; end: Date } {
+  const start = currentEnd && currentEnd.getTime() > now.getTime() ? currentEnd : now;
+  return { start, end: addMonthsUtc(start, PAID_TERM_MONTHS) };
+}
+
+export interface PaidYearInput {
+  /** The renewal date on the owner's screen. A second click, or a stale tab, no longer matches and is refused. */
+  currentRenewalDate: Date | null;
+  /** The invoice this payment settles, when there is one. */
+  invoiceId: string | null;
+}
+
+export function parsePaidYear(body: unknown): PaidYearInput {
+  if (!body || typeof body !== 'object') throw new PolicyError('CUSTOMER_BODY_REQUIRED', 'A request body is required.');
+  const b = body as Record<string, unknown>;
+  const currentRenewalDate = optionalDate(b.currentRenewalDate, 'currentRenewalDate');
+  if (currentRenewalDate === undefined) {
+    throw new PolicyError('CUSTOMER_TERM_REQUIRED', 'currentRenewalDate is required (null when there is none).');
+  }
+  return { currentRenewalDate, invoiceId: optionalText(b.invoiceId, 'invoiceId', 60) ?? null };
 }
 
 /** Marking an invoice PAID without a paid date stamps today; any other status clears a stale paid date. */

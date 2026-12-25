@@ -95,6 +95,13 @@ async function main() {
       id: '00000000-0000-0000-0000-000000000001',
       name: 'Springfield School District',
       slug: 'springfield-district',
+      // Local and CI fixture only (the seed refuses a non-local database).
+      // An organization that never states a choice now requires a second
+      // factor for its admins; the seeded accounts have none, and the
+      // accessibility audit and local sign-in use them with a password.
+      // So the fixture states its choice explicitly instead of riding the
+      // default.
+      mfaEnforced: false,
     },
   });
   const school = await prisma.tenant.upsert({
@@ -105,6 +112,7 @@ async function main() {
       name: 'Springfield Elementary',
       slug: 'springfield-elementary',
       parentId: district.id,
+      mfaEnforced: false,
     },
   });
 

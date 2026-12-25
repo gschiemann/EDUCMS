@@ -80,37 +80,6 @@ export function visualOffset<Z extends Box & { defaultConfig?: unknown }>(zone: 
   return { dx: v.x - zone.x, dy: v.y - zone.y };
 }
 
-export type AlignMode = 'left' | 'centerX' | 'right' | 'top' | 'centerY' | 'bottom';
-
-/**
- * The align buttons for a multi-selection, on what is on the glass: each
- * zone's rotated bounds are lined up against the selection's rotated extent,
- * and the result is returned as the STORED x or y to write per zone id.
- * Unrotated zones get exactly the old answer.
- */
-export function alignSelection<Z extends Box & { id: string; defaultConfig?: unknown }>(
-  zones: readonly Z[],
-  mode: AlignMode,
-  canvas: CanvasSize | undefined | null,
-): Record<string, { x: number } | { y: number }> {
-  const out: Record<string, { x: number } | { y: number }> = {};
-  if (zones.length === 0) return out;
-  const vis = zones.map((z) => ({ z, v: visualBox(z, canvas) }));
-  const left = Math.min(...vis.map(({ v }) => v.x));
-  const right = Math.max(...vis.map(({ v }) => v.x + v.width));
-  const top = Math.min(...vis.map(({ v }) => v.y));
-  const bottom = Math.max(...vis.map(({ v }) => v.y + v.height));
-  for (const { z, v } of vis) {
-    const dx = v.x - z.x;
-    const dy = v.y - z.y;
-    switch (mode) {
-      case 'left': out[z.id] = { x: left - dx }; break;
-      case 'centerX': out[z.id] = { x: (left + right) / 2 - v.width / 2 - dx }; break;
-      case 'right': out[z.id] = { x: right - v.width - dx }; break;
-      case 'top': out[z.id] = { y: top - dy }; break;
-      case 'centerY': out[z.id] = { y: (top + bottom) / 2 - v.height / 2 - dy }; break;
-      case 'bottom': out[z.id] = { y: bottom - v.height - dy }; break;
-    }
-  }
-  return out;
-}
+// The align buttons (single zone and multi-selection) moved to
+// visual-bounds.ts on 2026-12-13, so both go through one function
+// (`alignInFrame`) and never write a stored box off the canvas.

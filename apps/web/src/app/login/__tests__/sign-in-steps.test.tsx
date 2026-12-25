@@ -66,9 +66,12 @@ import LoginPage from '../page';
 import { useUIStore } from '@/store/ui-store';
 import { API_URL } from '@/lib/api-url';
 
-// Passwordless passkey sign-in is off by default (lib/passkey-sign-in-mode.ts:
-// the passkey is the step after the password). The describes that cover the
-// passwordless path it still keeps switch it on for their own tests.
+// The email field's passkey autofill and the "Sign in with a passkey" button
+// (PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS, lib/passkey-sign-in-mode.ts) are OFF as
+// shipped (the owner's choice, 2026-12-15: email, then passkey). This file keeps
+// them off by default and the describes that cover them switch them on for
+// their own tests; passkey-account-step.test.tsx pins the shipped value. The
+// passkey step's prompt opening by itself is off here (not mocked = undefined).
 let mockPasswordlessPasskey = false;
 jest.mock('@/lib/passkey-sign-in-mode', () => ({
   get PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS() { return mockPasswordlessPasskey; },
@@ -368,6 +371,42 @@ describe('STEP 2 — password', () => {
       expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
     } finally {
       pushState.mockRestore();
+    }
+  });
+
+  // "Change" drops step 2's entry with history.back(), whose popstate arrives
+  // LATER. A Continue that reached step 2 first had its new entry undone by
+  // that traversal, and the next Back left the page (the e2e "Change and Back"
+  // test lost this race in both engines).
+  it("Change, then a Continue faster than Change's own Back: step 2 keeps its entry and Back still returns to step 1", async () => {
+    mockFetchByPath({ '/auth/sign-in-options': NO_SSO });
+    const pushState = jest.spyOn(window.history, 'pushState');
+    const back = jest.spyOn(window.history, 'back').mockImplementation(() => undefined);
+    try {
+      await renderPage();
+      await continueWith('pat@elsewhere.example');
+      await screen.findByLabelText('Password');
+      expect(pushState).toHaveBeenCalledTimes(1);
+
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Change email address' })); });
+      expect(back).toHaveBeenCalledTimes(1);
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Continue$/ })); });
+      await screen.findByLabelText('Password');
+      // Change's traversal has not landed: no entry yet, so it cannot be undone.
+      expect(pushState).toHaveBeenCalledTimes(1);
+
+      // It lands now — not the person's Back: step 2 stays and takes its entry.
+      act(() => { window.dispatchEvent(new PopStateEvent('popstate', { state: null })); });
+      expect(screen.getByLabelText('Password')).toBeInTheDocument();
+      expect(pushState).toHaveBeenCalledTimes(2);
+
+      // The person's Back returns to step 1 with the address kept.
+      act(() => { window.dispatchEvent(new PopStateEvent('popstate', { state: null })); });
+      expect(screen.getByLabelText('Email')).toHaveValue('pat@elsewhere.example');
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    } finally {
+      pushState.mockRestore();
+      back.mockRestore();
     }
   });
 });
@@ -1070,7 +1109,7 @@ describe('reason=panic — the sign-in says it is for the emergency button', () 
 });
 
 // ─── "Sign in with a passkey" is a button you can see (2026-11-11) ─────────
-describe('a passkey is the step after the password, never a way round it', () => {
+describe('PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS = false (its kill switch): no autofill, no passkey button', () => {
   it('a returning, passkey-capable browser: no passkey autofill, no passkey button on step 1 or on the password step', async () => {
     browserSupportsWebAuthnAutofill.mockResolvedValue(true);
     const calls = mockFetchByPath({ '/auth/sign-in-options': NO_SSO });

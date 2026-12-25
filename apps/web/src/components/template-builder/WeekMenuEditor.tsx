@@ -40,12 +40,39 @@ const LUNCH_EMOJI_GROUPS: Array<{ label: string; items: string[] }> = [
 // image. The cafeteria widget renders an <img> when the "emoji" field is
 // a URL (starts with http or /), otherwise renders it as text — so both
 // paths just write to the same `emoji` string on the item.
-function LunchEmojiPicker({ value, onChange }: { value: string | undefined; onChange: (v: string) => void }) {
+function LunchEmojiPicker({ value, onChange, place }: {
+  value: string | undefined;
+  onChange: (v: string) => void;
+  /** Which item this picker is for, as the editor sees it now (day, list shape, row). */
+  place: string;
+}) {
   // a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control.
   const emojiInputId = useId();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<'emoji' | 'upload'>('emoji');
   const pickerRef = useRef<HTMLDivElement | null>(null);
+  // The newest choice wins (upload-intent.ts, for a value that lives in this
+  // picker). An uploaded picture is READ before it is applied, so it lands
+  // later than it was chosen:
+  //  - only the latest choice may write (`choice`): an emoji picked, or a
+  //    second file chosen, while a file is being read supersedes it;
+  //  - it is written through the callback of the CURRENT render (`live`),
+  //    never the one captured when the file was chosen — that one rebuilt the
+  //    week from a stale copy and undid whatever was typed meanwhile;
+  //  - and only if this picker is still for the same item showing the same
+  //    icon (`place`, `value`): rows are keyed by position, so after a row is
+  //    removed or another day is opened this picker stands for another item;
+  //  - a picker that is gone writes nothing. -1 while unmounted, set back on
+  //    mount (React Strict Mode mounts a component twice as it appears).
+  const live = useRef({ onChange, place, value: value || '' });
+  useEffect(() => { live.current = { onChange, place, value: value || '' }; });
+  const choice = useRef(0);
+  useEffect(() => {
+    if (choice.current < 0) choice.current = 0;
+    return () => { choice.current = -1; };
+  }, []);
+  /** A choice made now: it supersedes any file still being read. */
+  const choose = (v: string) => { if (choice.current >= 0) choice.current += 1; onChange(v); };
   // Close on outside click so admins can click into the name field
   // without the picker sitting there eating focus.
   useEffect(() => {
@@ -113,7 +140,7 @@ function LunchEmojiPicker({ value, onChange }: { value: string | undefined; onCh
                       <button
                         key={e}
                         type="button"
-                        onClick={() => { onChange(e); setOpen(false); }}
+                        onClick={() => { choose(e); setOpen(false); }}
                         className={`text-2xl p-1 rounded-md transition ${
                           current === e ? 'bg-indigo-100 ring-2 ring-indigo-400' : 'hover:bg-slate-100'
                         }`}
@@ -133,7 +160,11 @@ function LunchEmojiPicker({ value, onChange }: { value: string | undefined; onCh
                   type="text"
                   defaultValue={isUrl ? '' : current}
                   placeholder="🍱 or any emoji"
-                  onBlur={(e) => onChange(e.target.value)}
+                  // Looking is not editing: leaving the box writes only what
+                  // was typed. Unguarded, it wrote the box's text on every
+                  // blur — empty for an item showing an uploaded picture, so
+                  // focusing the box and leaving it removed the picture.
+                  onBlur={(e) => { if (e.target.value !== (isUrl ? '' : current)) choose(e.target.value); }}
                   className="w-full px-2 py-1.5 rounded border border-slate-200 text-sm text-center"
                 />
               </div>
@@ -156,12 +187,17 @@ function LunchEmojiPicker({ value, onChange }: { value: string | undefined; onCh
                   // existing AssetPickerField / presigned-upload endpoint;
                   // kept inline here so it works without an extra round-trip.
                   const reader = new FileReader();
+                  const mine = choice.current < 0 ? -1 : (choice.current += 1);
+                  const from = { place, value: current };
                   reader.onload = () => {
                     const result = reader.result;
-                    if (typeof result === 'string') {
-                      onChange(result);
-                      setOpen(false);
-                    }
+                    if (typeof result !== 'string') return;
+                    const now = live.current;
+                    // See `choice` / `live` above: superseded, gone, or no
+                    // longer the same item → the read is not applied.
+                    if (mine < 0 || choice.current !== mine || now.place !== from.place || now.value !== from.value) return;
+                    now.onChange(result);
+                    setOpen(false);
                   };
                   reader.readAsDataURL(file);
                 }}
@@ -173,7 +209,7 @@ function LunchEmojiPicker({ value, onChange }: { value: string | undefined; onCh
                   <img src={transformedImageUrl(current, { width: 80, quality: 60 })} alt="" className="w-10 h-10 object-contain rounded border border-slate-200" />
                   <button
                     type="button"
-                    onClick={() => { onChange('🍽️'); setOpen(false); }}
+                    onClick={() => { choose('🍽️'); setOpen(false); }}
                     className="text-[11px] text-rose-600 hover:text-rose-700 font-semibold"
                   >
                     Remove image · back to emoji
@@ -190,6 +226,10 @@ function LunchEmojiPicker({ value, onChange }: { value: string | undefined; onCh
 
 export function WeekMenuEditor({ value, onChange }: { value: Partial<CafeWeek> | undefined; onChange: (next: CafeWeek) => void }) {
   const [activeDay, setActiveDay] = useState<keyof CafeWeek>('monday');
+  // Advances whenever rows are added, removed or copied here: rows are keyed
+  // by position, so a row's icon picker uses this (with the day and the row)
+  // to know it still stands for the item it started a file read for.
+  const [shape, setShape] = useState(0);
   // Normalize to a full 5-day structure so we never fight undefineds.
   const week: CafeWeek = {
     monday:    value?.monday    || [],
@@ -206,13 +246,16 @@ export function WeekMenuEditor({ value, onChange }: { value: Partial<CafeWeek> |
   };
   const add = () => {
     const next = { ...week, [activeDay]: [...week[activeDay], { emoji: '🍽️', name: '', meta: '', price: '' }] };
+    setShape((n) => n + 1);
     onChange(next);
   };
   const remove = (idx: number) => {
     const next = { ...week, [activeDay]: week[activeDay].filter((_, i) => i !== idx) };
+    setShape((n) => n + 1);
     onChange(next);
   };
   const copyMondayToWeek = () => {
+    setShape((n) => n + 1);
     onChange({
       monday:    week.monday,
       tuesday:   week.monday.map(it => ({ ...it })),
@@ -259,6 +302,7 @@ export function WeekMenuEditor({ value, onChange }: { value: Partial<CafeWeek> |
             <LunchEmojiPicker
               value={it.emoji}
               onChange={(emoji) => update(idx, { emoji })}
+              place={`${activeDay}:${shape}:${idx}`}
             />
             <input
               type="text"

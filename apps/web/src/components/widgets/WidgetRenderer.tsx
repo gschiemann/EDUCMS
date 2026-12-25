@@ -45,9 +45,9 @@ import { formatTime12 } from '@/lib/format-time';
 import { activeWindowIndex, formatInZone, readClock, SCHOOL_DAYS } from '@/lib/time-truth';
 import { useNowTick } from './v2/_shared/useNowTick';
 import { useCustomData } from '@/lib/data/use-custom-data';
+import { GAME_STATE_WIDGET_TYPES as LIVE_GAME_STATE_WIDGET_TYPES, packagedBoardReadsMenu } from '@/lib/live-data/template-live-data';
 import { usePosMenuItems } from '@/lib/menu/use-pos-menu-items';
 import { menuSourceConfigured } from '@/lib/menu/device-menu';
-import { boardHasMenuRuntime } from '@/lib/menu/menu-matching';
 import {
   boardLangOf,
   countMenuBindings,
@@ -547,6 +547,7 @@ import { resolveCountdownTarget } from './countdown-utils';
 import { toCssTextStyleMap } from './text-style-contract';
 import { sceneCss } from './scene-css';
 import { NativeImageCarousel } from './NativeImageCarousel';
+import { resolveCarouselFit } from './carousel-fit';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // THEME SYSTEM
@@ -731,13 +732,9 @@ function mergeCalendarEvents(
 // explicit allowlist (not "any widget with a gameId key") so a
 // non-sports widget that happens to have a `gameId` field for some
 // other reason never gets wrapped by mistake.
-const GAME_STATE_WIDGET_TYPES = new Set([
-  'SCORE_HOME', 'SCORE_AWAY', 'GAME_CLOCK', 'GAME_SEGMENT', 'GAME_STAT',
-  'SCOREBOARD', // MainScoreboardWidget + the sb-* element variants + RibbonScoreboardWidget/ScorebugWidget all dispatch through here
-  'SWIM_LANE_GRID', 'DIVE_LEADERBOARD', 'SWIM_RELAY_EXCHANGE',
-  'SWIM_SPLITS_PANEL', 'SWIM_RECORD_LINE', 'DIVE_JUDGES_PANEL',
-  'STADIUM_MEET_BOARD', // S6 #288 (2026-07-03) — Stadium Lane broadcast board
-]);
+// The list lives with the live-data reader so the editor's "CTS" claim and
+// this wrap use one definition (lib/live-data/template-live-data.ts).
+const GAME_STATE_WIDGET_TYPES = LIVE_GAME_STATE_WIDGET_TYPES;
 
 export function WidgetPreview(props: {
   widgetType: string;
@@ -3484,7 +3481,7 @@ function ImageCarouselWidget({ config }: { config: any }) {
   if (urls.length > 0) {
     return <NativeImageCarousel config={{
       urls: urls.map((url) => resolveUrl(url)), intervalMs: interval,
-      transition: config.transition || 'fade', fitMode: config.fitMode || 'contain',
+      transition: config.transition || 'fade', fitMode: resolveCarouselFit(config),
       objectPosition: config.objectPosition, alt: config.alt,
       paused: config.paused, showIndicators: config.showIndicators,
     }} />;
@@ -4516,8 +4513,8 @@ function ExternalHtmlWidget({ config, freeze }: { config: any; freeze?: boolean 
   // explicit binding. A "Driven by POS" flag alone no longer starts a 30-s
   // poll that nothing on the board reads; and a frozen gallery thumbnail
   // never polls (a grid of menu boards was one poller per card).
-  const hasMenuRuntime = !inlineHtml && boardHasMenuRuntime(url);
-  const menuDriven = !freeze && (hasMenuRuntime || hasResolvableBindings);
+  // The editor's POS claim reads the same function (template-live-data.ts).
+  const menuDriven = !freeze && packagedBoardReadsMenu(config);
   const isSuperTacoWall = ['25-super-taco-', '26-super-taco-', '27-super-taco-'].some((part) => url.includes(part));
   // A category narrows what a board's own runtime name-matches; explicit
   // bindings resolve against the WHOLE menu (a bound item in another section

@@ -30,14 +30,10 @@
  * on continuous activity and never actually write).
  */
 
+import { DRAFT_KEY_PREFIX as KEY_PREFIX, storeDraftEntry, type DraftStoreResult } from './draft-storage';
+
 const DEBOUNCE_MS = 3_000;
 const MAX_INTERVAL_MS = 30_000;
-/** Skip persisting (and log once) any draft whose JSON exceeds this —
- *  a giant base64 bgImage data URL or a runaway zones array shouldn't
- *  silently blow out localStorage's ~5-10MB origin quota and start
- *  evicting OTHER templates' drafts. */
-const MAX_DRAFT_BYTES = 2 * 1024 * 1024; // 2MB
-const KEY_PREFIX = 'educms_builder_draft_';
 
 const draftKey = (templateId: string) => `${KEY_PREFIX}${templateId}`;
 
@@ -67,84 +63,20 @@ export interface BuilderDraft {
 }
 
 /**
- * Best-effort write. Never throws — a draft is a nice-to-have, not a
- * load-bearing operation, and a failure here must never surface to the
- * operator or block their edit.
+ * The original one-key-per-template writer. Nothing in the editor reaches it
+ * any more (BuilderShell passes the per-session writer from draft-sessions.ts
+ * to the scheduler below); it stays as the scheduler's default for callers
+ * that pass none.
  *
- * Capacity guard: (a) skip entirely (with a one-time console.warn, not
- * a thrown error) if this draft alone exceeds MAX_DRAFT_BYTES; (b) on
- * a QuotaExceededError from setItem (localStorage full — shared origin
- * quota across every open template's draft plus everything else the
- * app stores there), evict the SINGLE oldest educms_builder_draft_*
- * entry and retry once. One eviction is enough for the common case
- * (one stale draft from a template closed weeks ago); if it still
- * fails after that we give up silently rather than loop.
+ * 2026-12-14 (an owner-reported defect) — it used to answer a refused write
+ * by removing the oldest draft of ANY other template (`evictOldestDraft`,
+ * gone) and then give up silently if the retry failed too. It now writes
+ * through `storeDraftEntry` (draft-storage.ts): only rubbish is removed to
+ * make room, a write that fails destroys nothing readable, and the result
+ * says why.
  */
-export function writeDraft(draft: BuilderDraft): void {
-  const storage = getStorage();
-  if (!storage) return;
-  let serialized: string;
-  try {
-    serialized = JSON.stringify(draft);
-  } catch {
-    return; // circular/unserializable state — should never happen, but never throw
-  }
-  if (serialized.length > MAX_DRAFT_BYTES) {
-    console.warn(
-      `[autosave] draft for template ${draft.templateId} is ${Math.round(serialized.length / 1024)}KB — over the ${MAX_DRAFT_BYTES / 1024 / 1024}MB cap, skipping local draft this cycle`,
-    );
-    return;
-  }
-  try {
-    storage.setItem(draftKey(draft.templateId), serialized);
-  } catch {
-    // Likely QuotaExceededError (private-mode Safari caps localStorage
-    // very low, or the origin's quota is genuinely full of old drafts).
-    // Evict the oldest OTHER draft and retry once.
-    if (evictOldestDraft(draft.templateId)) {
-      try {
-        storage.setItem(draftKey(draft.templateId), serialized);
-      } catch {
-        /* still full — give up silently, explicit Save is unaffected */
-      }
-    }
-  }
-}
-
-/** Removes the oldest draft (by `savedAt`) other than `excludeTemplateId`.
- *  Returns true if something was evicted (so the caller knows a retry
- *  might succeed). Corrupt/unparseable entries are treated as
- *  infinitely old so they get cleaned up first. */
-function evictOldestDraft(excludeTemplateId: string): boolean {
-  const storage = getStorage();
-  if (!storage) return false;
-  let oldestKey: string | null = null;
-  let oldestAt = Infinity;
-  for (let i = 0; i < storage.length; i++) {
-    const key = storage.key(i);
-    if (!key || !key.startsWith(KEY_PREFIX)) continue;
-    if (key === draftKey(excludeTemplateId)) continue;
-    let at = -1;
-    try {
-      const parsed = JSON.parse(storage.getItem(key) || '{}');
-      at = typeof parsed?.savedAt === 'number' ? parsed.savedAt : -1;
-    } catch {
-      at = -1; // corrupt entry — evict it first (treat as oldest)
-    }
-    if (at < oldestAt) {
-      oldestAt = at;
-      oldestKey = key;
-    }
-  }
-  if (oldestKey) {
-    try {
-      storage.removeItem(oldestKey);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  return false;
+export function writeDraft(draft: BuilderDraft): DraftStoreResult {
+  return storeDraftEntry(draftKey(draft.templateId), draft);
 }
 
 /** Reads back the draft for a template, or null if none / corrupt. */
@@ -207,6 +139,12 @@ export interface AutosaveScheduler {
   /** Stop all pending timers. Call on unmount / after a successful Save
    *  (immediately followed by clearDraft so nothing stale reappears). */
   dispose(): void;
+  /** Write NOW what a pending timer would write, or what the last write
+   *  could not keep (the page is going away: a reload, a closed tab, the tab
+   *  sent to the background). Nothing pending and the last write landed →
+   *  nothing written; nothing unsaved (`getSnapshot()` → null) → nothing
+   *  written. */
+  flushPending(): void;
 }
 
 export function createAutosaveScheduler<D extends BuilderDraft = BuilderDraft>(
@@ -214,11 +152,18 @@ export function createAutosaveScheduler<D extends BuilderDraft = BuilderDraft>(
   // 2026-12-12 — where a flush writes. The editor passes the per-session
   // writer (draft-sessions.ts) so one tab's draft is never another tab's;
   // the default is this module's original one-key-per-template write.
-  write: (draft: D) => void = writeDraft,
+  // Returns whether the write was kept: `{ ok: false }` (or `false`) means it
+  // was not, and the next page-leave writes again.
+  write: (draft: D) => DraftStoreResult | boolean | void = writeDraft,
 ): AutosaveScheduler {
   let debounceHandle: ReturnType<typeof setTimeout> | null = null;
   let maxIntervalHandle: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
+  // 2026-12-15 (defect found in review) — the unsaved design is owed a write:
+  // the last one failed (the store was full). A failed write leaves no timer
+  // behind, so without this the page closing afterwards wrote nothing and
+  // the work was gone.
+  let owed = false;
 
   const flush = () => {
     if (disposed) return;
@@ -228,7 +173,9 @@ export function createAutosaveScheduler<D extends BuilderDraft = BuilderDraft>(
     // armed this timer and the timer firing): writing now would leave a draft
     // NEWER than the save and a false "restore your changes" on the next open.
     const snapshot = getSnapshot();
-    if (snapshot) write(snapshot);
+    if (!snapshot) { owed = false; return; }
+    const result = write(snapshot);
+    owed = result === false || (typeof result === 'object' && result !== null && result.ok === false);
   };
 
   return {
@@ -244,6 +191,9 @@ export function createAutosaveScheduler<D extends BuilderDraft = BuilderDraft>(
       if (!maxIntervalHandle) {
         maxIntervalHandle = setTimeout(flush, MAX_INTERVAL_MS);
       }
+    },
+    flushPending() {
+      if (debounceHandle || maxIntervalHandle || owed) flush();
     },
     dispose() {
       disposed = true;

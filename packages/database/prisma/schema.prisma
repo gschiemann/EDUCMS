@@ -170,7 +170,7 @@ model Tenant {
   // NULLABLE TRI-STATE, same shape as `emergencyEnabled` above:
   //   true  → enforce (privileged role / panic-capable must hold TOTP)
   //   false → optional (only a per-user `mfaRequired` override still blocks)
-  //   null  → never stated → DEFAULT_MFA_ENFORCED (false = optional)
+  //   null  → never stated → DEFAULT_MFA_ENFORCED (true = enforce, 2026-12-20)
   //
   // ⚠️ UNLIKE `emergencyEnabled`, THIS COLUMN WAS BACKFILLED. The migration
   // 20260911120000_tenant_mfa_enforced writes `true` to every row that existed
@@ -890,6 +890,8 @@ model License {
   //  - renewalDate: the contract renewal date the owner tracks for an INVOICE /
   //    PURCHASE_ORDER / COMP customer. Informational ONLY — unlike `expiresAt`
   //    it never blocks pairing (a missed renewal is a phone call, not an outage).
+  //    Since 2026-12-24 POST /super/customers/:id/paid-year ("Paid 12 months")
+  //    writes the same date to BOTH, so a lapsed term pairs no NEW screens.
   //  - suspendedAt / suspendReason: set by POST /super/customers/:id/suspend.
   //    A SUSPENDED organisation's people cannot use the dashboard and cannot
   //    pair new screens; its screens KEEP PLAYING and emergency alerts KEEP

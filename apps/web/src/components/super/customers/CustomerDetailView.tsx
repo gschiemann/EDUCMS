@@ -30,6 +30,7 @@ import {
   useChangeCustomerCardScreens,
   useCreateInvoice,
   useIssueStarterLink,
+  useMarkPaidYear,
   useSendOwnerInvite,
   useSuspendCustomer,
   useUpdateCustomerLicense,
@@ -158,6 +159,7 @@ export function CustomerView({ c }: { c: CustomerDetail }) {
           hidden={section !== "billing"}
           className="space-y-4"
         >
+          <PaidYearCard c={c} />
           <CustomerPaymentCard c={c} />
           <LicenseCard
             key={`${c.id}-${c.license?.packageName}-${c.license?.pooledSeats}`}
@@ -263,6 +265,106 @@ export function CustomerView({ c }: { c: CustomerDetail }) {
   );
 }
 
+/** Contracts are invoiced a year at a time: one button turns the account on, or renews it, for 12 months. */
+function PaidYearCard({ c }: { c: CustomerDetail }) {
+  const t = useTranslations("customerConsole");
+  const locale = useLocale();
+  const pay = useMarkPaidYear(c.id);
+  const lic = c.license;
+  const openInvoices = c.invoices.filter(
+    (i) => i.status === "SENT" || i.status === "PAST_DUE",
+  );
+  const [invoiceId, setInvoiceId] = useState(openInvoices.at(-1)?.id ?? "");
+  const [error, setError] = useState("");
+  const [openedAt] = useState(() => Date.now());
+  if (!lic || lic.stripeManaged || lic.billingMode === "COMP") return null;
+
+  const end = lic.contractRenewalDate;
+  const running = !!end && new Date(end).getTime() > openedAt;
+  // The invoice just settled drops out of the list; never send one that is no longer open.
+  const invoice = openInvoices.find((i) => i.id === invoiceId) ?? null;
+  const action = end ? t("detail.renewYear") : t("detail.paidYear");
+
+  const submit = async () => {
+    setError("");
+    const ok = await appConfirm({
+      title: `${action}: ${c.name}`,
+      message:
+        (running
+          ? t("detail.paidYearConfirmExtend", { date: formatDate(end, locale) })
+          : t("detail.paidYearConfirmStart")) +
+        (invoice
+          ? ` ${t("detail.paidYearConfirmInvoice", { number: invoice.number })}`
+          : ""),
+      confirmLabel: action,
+    });
+    if (!ok) return;
+    try {
+      await pay.mutateAsync({
+        currentRenewalDate: end,
+        invoiceId: invoice?.id ?? null,
+      });
+    } catch (err) {
+      setError(errMessage(err, t("detail.genericError")));
+    }
+  };
+
+  return (
+    <section className={CARD}>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 className="font-semibold text-slate-900">
+            {t("detail.paidYearSection")}
+          </h2>
+          <p className="text-sm text-slate-600 mt-1">
+            {!end
+              ? t("detail.paidYearNone")
+              : running
+                ? t("detail.paidThrough", { date: formatDate(end, locale) })
+                : t("detail.paidEnded", { date: formatDate(end, locale) })}
+          </p>
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+          {openInvoices.length > 0 && (
+            <label>
+              <span className={LABEL}>{t("detail.paidYearInvoice")}</span>
+              <select
+                className={INPUT}
+                value={invoice?.id ?? ""}
+                onChange={(e) => setInvoiceId(e.target.value)}
+              >
+                <option value="">{t("detail.paidYearNoInvoice")}</option>
+                {openInvoices.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.number}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <button
+            type="button"
+            className={`${BTN} bg-indigo-600 text-white`}
+            disabled={pay.isPending}
+            onClick={submit}
+          >
+            {pay.isPending && (
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden />
+            )}
+            {action}
+          </button>
+        </div>
+      </div>
+      <p className="text-xs text-slate-500 mt-3">{t("detail.paidYearNote")}</p>
+      {error && (
+        <p role="alert" className="text-sm text-rose-700 mt-2">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
 function LicenseCard({ c }: { c: CustomerDetail }) {
   const t = useTranslations("customerConsole");
   const update = useUpdateCustomerLicense(c.id);
@@ -294,6 +396,19 @@ function LicenseCard({ c }: { c: CustomerDetail }) {
   const [renewal, setRenewal] = useState(
     toDateInput(lic?.contractRenewalDate ?? null),
   );
+  // "Paid 12 months" (the card above) changes these on the server. Follow it, or saving this form
+  // afterwards would write the old renewal date back.
+  const serverTerm = lic?.contractRenewalDate ?? null;
+  const [shownTerm, setShownTerm] = useState(serverTerm);
+  if (serverTerm !== shownTerm) {
+    setShownTerm(serverTerm);
+    setRenewal(toDateInput(serverTerm));
+    setPlan(lic?.plan === "MONTHLY" ? "MONTHLY" : "ANNUAL");
+    setBillingMode(lic?.billingMode ?? "INVOICE");
+    setStatus(
+      lic?.status && lic.status !== "SUSPENDED" ? lic.status : "ACTIVE",
+    );
+  }
   const [po, setPo] = useState(lic?.poNumber ?? "");
   const [notes, setNotes] = useState(lic?.notes ?? "");
   // 2026-10-12 — the enterprise AI toggle (VenueOS + AI on an invoice / PO / comp license).

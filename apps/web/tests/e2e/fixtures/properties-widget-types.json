@@ -1,0 +1,620 @@
+[
+  {
+    "type": "ANNOUNCEMENT",
+    "variant": "announcement-sticky-note",
+    "config": {}
+  },
+  {
+    "type": "ATTENDANCE",
+    "variant": "attendance-basic",
+    "config": {}
+  },
+  {
+    "type": "BACKGROUND",
+    "variant": "bg-indigo-midnight",
+    "config": {}
+  },
+  {
+    "type": "BAR_COCKTAIL_MENU",
+    "variant": "bar-cocktail-menu",
+    "config": {}
+  },
+  {
+    "type": "BAR_EVENT_TONIGHT",
+    "variant": "bar-event-tonight",
+    "config": {}
+  },
+  {
+    "type": "BAR_GAME_DAY_SCHEDULE",
+    "variant": "bar-game-day-schedule",
+    "config": {}
+  },
+  {
+    "type": "BAR_HAPPY_HOUR_COUNTDOWN",
+    "variant": "bar-happy-hour-countdown",
+    "config": {}
+  },
+  {
+    "type": "BAR_TAP_LIST",
+    "variant": "bar-tap-list",
+    "config": {}
+  },
+  {
+    "type": "BAR_TRIVIA_SCOREBOARD",
+    "variant": "bar-trivia-scoreboard",
+    "config": {}
+  },
+  {
+    "type": "BELL_SCHEDULE",
+    "variant": "bell-hallway",
+    "config": {}
+  },
+  {
+    "type": "BIRTHDAYS",
+    "variant": "birthdays-basic",
+    "config": {}
+  },
+  {
+    "type": "CALENDAR",
+    "variant": "calendar-notebook",
+    "config": {}
+  },
+  {
+    "type": "CELEBRATION",
+    "variant": "cel-baseball-strikeout",
+    "config": {}
+  },
+  {
+    "type": "CHART",
+    "variant": "chart-bar",
+    "config": {
+      "label": "Weekly signups",
+      "title": "New users · last 7 days"
+    }
+  },
+  {
+    "type": "CLOCK",
+    "variant": "clock-analog-wood",
+    "config": {}
+  },
+  {
+    "type": "CORPORATE",
+    "variant": "room-schedule",
+    "config": {
+      "room": "Pacific · 12-A",
+      "status": "AVAILABLE",
+      "events": [
+        {
+          "start": "2:30 PM",
+          "title": "Q3 Engineering Planning",
+          "host": "A. Chen",
+          "seats": 14
+        },
+        {
+          "start": "4:00 PM",
+          "title": "Design review · Onboarding",
+          "host": "M. Stevens",
+          "seats": 8
+        }
+      ]
+    }
+  },
+  {
+    "type": "COUNTDOWN",
+    "variant": "countdown-chalk",
+    "config": {}
+  },
+  {
+    "type": "DECORATION",
+    "variant": "decoration-confetti",
+    "config": {
+      "variant": "confetti",
+      "speed": 1,
+      "count": 60
+    }
+  },
+  {
+    "type": "DIVE_JUDGES_PANEL",
+    "variant": "dive-judges-panel",
+    "config": {}
+  },
+  {
+    "type": "DIVE_LEADERBOARD",
+    "variant": "dive-leaderboard",
+    "config": {}
+  },
+  {
+    "type": "EMPTY",
+    "variant": null,
+    "config": {}
+  },
+  {
+    "type": "EXTERNAL_HTML",
+    "variant": "external-html-basic",
+    "config": {}
+  },
+  {
+    "type": "FITNESS_AD_BANNER",
+    "variant": "fitness-ad-banner",
+    "config": {}
+  },
+  {
+    "type": "FITNESS_APP_LIBRARY",
+    "variant": "fitness-app-library",
+    "config": {}
+  },
+  {
+    "type": "FITNESS_CLASS_SCHEDULE",
+    "variant": "fitness-class-schedule",
+    "config": {}
+  },
+  {
+    "type": "FITNESS_LIVE_TV",
+    "variant": "fitness-live-tv",
+    "config": {}
+  },
+  {
+    "type": "FITNESS_MOTIVATIONAL_QUOTE",
+    "variant": "fitness-motivational-quote",
+    "config": {}
+  },
+  {
+    "type": "FITNESS_MUSIC_PLAYER",
+    "variant": "fitness-music-player",
+    "config": {}
+  },
+  {
+    "type": "FITNESS_STICK_LAUNCHER",
+    "variant": "fitness-stick-launcher",
+    "config": {}
+  },
+  {
+    "type": "FITNESS_TRAINING_VIDEO",
+    "variant": "fitness-training-video",
+    "config": {}
+  },
+  {
+    "type": "FITNESS_WORKOUT_TIMER",
+    "variant": "fitness-workout-timer",
+    "config": {}
+  },
+  {
+    "type": "GAME_CLOCK",
+    "variant": "game-clock",
+    "config": {
+      "color": "#ffffff",
+      "fontWeight": 800,
+      "align": "center",
+      "placeholder": "07:42"
+    }
+  },
+  {
+    "type": "GAME_SEGMENT",
+    "variant": "game-segment",
+    "config": {
+      "color": "#ffffff",
+      "fontWeight": 700,
+      "align": "center",
+      "placeholder": "Q3"
+    }
+  },
+  {
+    "type": "GAME_STAT",
+    "variant": "game-stat",
+    "config": {
+      "color": "#ffffff",
+      "fontWeight": 700,
+      "align": "center",
+      "statKey": "down",
+      "label": "Down",
+      "placeholder": "2"
+    }
+  },
+  {
+    "type": "GOOGLE_REVIEWS",
+    "variant": "google-reviews-basic",
+    "config": {}
+  },
+  {
+    "type": "HEALTHCARE",
+    "variant": "now-serving",
+    "config": {
+      "station": "Reception · Counter 3",
+      "current": "A 47",
+      "upcoming": [
+        "A 48",
+        "A 49",
+        "A 50",
+        "A 51"
+      ]
+    }
+  },
+  {
+    "type": "HONOR_ROLL",
+    "variant": "honor-roll-basic",
+    "config": {}
+  },
+  {
+    "type": "HOSPITALITY",
+    "variant": "hotel-welcome",
+    "config": {
+      "hotel": "THE COPPERLEAF",
+      "guest": "The Park family",
+      "room": "Pinecrest 412",
+      "checkin": "3:18 PM",
+      "checkout": "Sun, May 19"
+    }
+  },
+  {
+    "type": "HOUSE_AD_BANNER",
+    "variant": "house-ad-banner-basic",
+    "config": {
+      "intervalMs": 8000,
+      "showSponsorLabel": true,
+      "placement": "banner",
+      "slots": []
+    }
+  },
+  {
+    "type": "ICON",
+    "variant": "icon-element",
+    "config": {
+      "icon": "star"
+    }
+  },
+  {
+    "type": "IMAGE",
+    "variant": "image-basic",
+    "config": {}
+  },
+  {
+    "type": "IMAGE_CAROUSEL",
+    "variant": "image-carousel-basic",
+    "config": {}
+  },
+  {
+    "type": "LIVE_DATA",
+    "variant": "sports-scoreboard",
+    "config": {
+      "accent": "#ffd23a"
+    }
+  },
+  {
+    "type": "LOGO",
+    "variant": "logo-crest-sticker",
+    "config": {}
+  },
+  {
+    "type": "LUNCH_MENU",
+    "variant": "lunch-diner-board",
+    "config": {}
+  },
+  {
+    "type": "MENU_ITEM",
+    "variant": "menu-item-basic",
+    "config": {}
+  },
+  {
+    "type": "MUSIC_PLAYER",
+    "variant": "music-player-basic",
+    "config": {
+      "source": "somafm",
+      "somafmStationId": "groovesalad",
+      "defaultVolume": 70,
+      "autoResume": true,
+      "pauseDuringEmergency": true,
+      "display": "hidden",
+      "hideOnScreen": true
+    }
+  },
+  {
+    "type": "ON_SCREEN_KEYBOARD",
+    "variant": "on-screen-keyboard-basic",
+    "config": {}
+  },
+  {
+    "type": "PLAYLIST",
+    "variant": "playlist-basic",
+    "config": {}
+  },
+  {
+    "type": "QR_CODE",
+    "variant": "qr-code-basic",
+    "config": {}
+  },
+  {
+    "type": "QUICK_POLL",
+    "variant": "quick-poll-basic",
+    "config": {}
+  },
+  {
+    "type": "QUOTE",
+    "variant": "quote-basic",
+    "config": {}
+  },
+  {
+    "type": "RESTAURANT_ALLERGY_LEGEND",
+    "variant": "restaurant-allergy-legend",
+    "config": {}
+  },
+  {
+    "type": "RESTAURANT_COMBO_CAROUSEL",
+    "variant": "restaurant-combo-carousel",
+    "config": {}
+  },
+  {
+    "type": "RESTAURANT_LOYALTY_TICKER",
+    "variant": "restaurant-loyalty-ticker",
+    "config": {}
+  },
+  {
+    "type": "RESTAURANT_MENU_BOARD",
+    "variant": "restaurant-menu-board",
+    "config": {}
+  },
+  {
+    "type": "RESTAURANT_SPECIALS_CALLOUT",
+    "variant": "restaurant-specials-callout",
+    "config": {}
+  },
+  {
+    "type": "RESTAURANT_WAIT_TIME",
+    "variant": "restaurant-wait-time",
+    "config": {}
+  },
+  {
+    "type": "RETAIL",
+    "variant": "retail-sale-seal",
+    "config": {
+      "pct": "50%",
+      "label": "OFF"
+    }
+  },
+  {
+    "type": "RETAIL_LOOKBOOK_CAROUSEL",
+    "variant": "retail-lookbook-carousel",
+    "config": {}
+  },
+  {
+    "type": "RETAIL_LOYALTY_QR",
+    "variant": "retail-loyalty-qr",
+    "config": {}
+  },
+  {
+    "type": "RETAIL_PRICE_CALLOUT",
+    "variant": "retail-price-callout",
+    "config": {}
+  },
+  {
+    "type": "RETAIL_PRODUCT_GRID",
+    "variant": "retail-product-grid",
+    "config": {}
+  },
+  {
+    "type": "RETAIL_SALE_COUNTDOWN",
+    "variant": "retail-sale-countdown",
+    "config": {}
+  },
+  {
+    "type": "RETAIL_STOREFRONT_HOURS",
+    "variant": "retail-storefront-hours",
+    "config": {}
+  },
+  {
+    "type": "RETAIL_WAYFINDING_MAP",
+    "variant": "retail-wayfinding-map",
+    "config": {}
+  },
+  {
+    "type": "RICH_TEXT",
+    "variant": "text-big-bold-rich",
+    "config": {}
+  },
+  {
+    "type": "ROOM_FINDER",
+    "variant": "room-finder-basic",
+    "config": {}
+  },
+  {
+    "type": "RSS_FEED",
+    "variant": "rss-basic",
+    "config": {}
+  },
+  {
+    "type": "SCHEDULE_GRID",
+    "variant": "schedule-grid-basic",
+    "config": {}
+  },
+  {
+    "type": "SCOREBOARD",
+    "variant": "scoreboard-hs",
+    "config": {
+      "tier": "hs",
+      "gameId": ""
+    }
+  },
+  {
+    "type": "SCORE_AWAY",
+    "variant": "score-away",
+    "config": {
+      "color": "#ffffff",
+      "fontWeight": 900,
+      "align": "center",
+      "placeholder": "21"
+    }
+  },
+  {
+    "type": "SCORE_HOME",
+    "variant": "score-home",
+    "config": {
+      "color": "#ffffff",
+      "fontWeight": 900,
+      "align": "center",
+      "placeholder": "24"
+    }
+  },
+  {
+    "type": "SHAPE",
+    "variant": "shape-rectangle",
+    "config": {
+      "shape": "rectangle"
+    }
+  },
+  {
+    "type": "SOCIAL_FEED",
+    "variant": "social-feed-basic",
+    "config": {}
+  },
+  {
+    "type": "STADIUM_MEET_BOARD",
+    "variant": "stadium-meet-board-broadcast",
+    "config": {
+      "boardStyle": "broadcast",
+      "laneCount": 8
+    }
+  },
+  {
+    "type": "STAFF_SPOTLIGHT",
+    "variant": "staff-polaroid",
+    "config": {}
+  },
+  {
+    "type": "STATS",
+    "variant": "stats-basic",
+    "config": {}
+  },
+  {
+    "type": "STREAMING",
+    "variant": "streaming-basic",
+    "config": {}
+  },
+  {
+    "type": "SWIM_LANE_GRID",
+    "variant": "swim-lane-grid",
+    "config": {
+      "orderMode": "lane",
+      "laneCount": 8
+    }
+  },
+  {
+    "type": "SWIM_RECORD_LINE",
+    "variant": "swim-record-line",
+    "config": {}
+  },
+  {
+    "type": "SWIM_RELAY_EXCHANGE",
+    "variant": "swim-relay-exchange",
+    "config": {
+      "laneNumber": 3
+    }
+  },
+  {
+    "type": "SWIM_SPLITS_PANEL",
+    "variant": "swim-splits-panel",
+    "config": {
+      "showPaceDelta": true
+    }
+  },
+  {
+    "type": "TEXT",
+    "variant": "text-basic",
+    "config": {
+      "content": "Click to edit text",
+      "fontSize": 48,
+      "fontFamily": "Inter, sans-serif",
+      "color": "#172033",
+      "bgColor": "transparent",
+      "alignment": "left"
+    }
+  },
+  {
+    "type": "TICKER",
+    "variant": "ticker-pennant-banner",
+    "config": {}
+  },
+  {
+    "type": "TOUCH_BUTTON",
+    "variant": "touch-button-basic",
+    "config": {}
+  },
+  {
+    "type": "TOUCH_MENU",
+    "variant": "touch-menu-basic",
+    "config": {}
+  },
+  {
+    "type": "TOUCH_POINT",
+    "variant": "photo-booth",
+    "config": {
+      "frames": [
+        "Polaroid",
+        "Strip",
+        "Grid 4",
+        "Single"
+      ],
+      "countdownSec": 3
+    }
+  },
+  {
+    "type": "VIDEO",
+    "variant": "video-basic",
+    "config": {}
+  },
+  {
+    "type": "VIDEO_CAROUSEL",
+    "variant": "video-carousel-basic",
+    "config": {}
+  },
+  {
+    "type": "WAYFINDING_MAP",
+    "variant": "wayfinding-map-basic",
+    "config": {}
+  },
+  {
+    "type": "WEATHER",
+    "variant": "weather-wood-sign",
+    "config": {}
+  },
+  {
+    "type": "WEBPAGE",
+    "variant": "webpage-basic",
+    "config": {}
+  },
+  {
+    "type": "WEBSITE_TABS",
+    "variant": "website-tabs-basic",
+    "config": {}
+  },
+  {
+    "type": "WIFI_GUEST_ACCESS",
+    "variant": "wifi-guest-basic",
+    "config": {}
+  },
+  {
+    "type": "WORSHIP",
+    "variant": "service-times",
+    "config": {
+      "label": "Weekly Gatherings",
+      "services": [
+        {
+          "day": "Sunday",
+          "subtitle": "Traditional Service",
+          "where": "Main Sanctuary",
+          "time": "8:30 AM"
+        },
+        {
+          "day": "Sunday",
+          "subtitle": "Contemporary Service",
+          "where": "Main Sanctuary",
+          "time": "10:30 AM"
+        },
+        {
+          "day": "Wednesday",
+          "subtitle": "Midweek Prayer",
+          "where": "Fellowship Hall",
+          "time": "7:00 PM"
+        }
+      ]
+    }
+  }
+]

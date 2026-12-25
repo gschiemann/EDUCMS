@@ -9,16 +9,25 @@ jest.mock('next/navigation', () => ({
   useParams: () => ({ schoolId: 'school-1' }),
 }));
 
-// ---- data hooks (never actually fired in this test — mount only) ----
+// ---- data hooks: every write the shell can send is a spy, so a test can
+// assert that a key press sent nothing ----
+const mockWrites = {
+  updateTemplate: jest.fn(async () => ({})),
+  updateZones: jest.fn(async () => ({})),
+  saveDocument: jest.fn(async () => ({ id: 'tpl-1', updatedAt: '2026-07-03T00:00:01.000Z' })),
+  createTemplate: jest.fn(async () => ({ id: 'tpl-copy' })),
+  deleteTemplate: jest.fn(async () => ({})),
+  restoreVersion: jest.fn(async () => ({})),
+};
 jest.mock('@/hooks/use-api', () => ({
   useTemplateUsageSummary: () => ({ data: undefined }),
-  useUpdateTemplate: () => ({ mutateAsync: jest.fn() }),
-  useUpdateTemplateZones: () => ({ mutateAsync: jest.fn() }),
-  useSaveTemplateDocument: () => ({ mutateAsync: jest.fn() }),
-  useCreateTemplate: () => ({ mutateAsync: jest.fn() }),
-  useDeleteTemplate: () => ({ mutateAsync: jest.fn() }),
+  useUpdateTemplate: () => ({ mutateAsync: (...a: unknown[]) => (mockWrites.updateTemplate as any)(...a) }),
+  useUpdateTemplateZones: () => ({ mutateAsync: (...a: unknown[]) => (mockWrites.updateZones as any)(...a) }),
+  useSaveTemplateDocument: () => ({ mutateAsync: (...a: unknown[]) => (mockWrites.saveDocument as any)(...a) }),
+  useCreateTemplate: () => ({ mutateAsync: (...a: unknown[]) => (mockWrites.createTemplate as any)(...a) }),
+  useDeleteTemplate: () => ({ mutateAsync: (...a: unknown[]) => (mockWrites.deleteTemplate as any)(...a) }),
   useTemplateVersions: () => ({ data: undefined, isLoading: false }),
-  useRestoreTemplateVersion: () => ({ mutateAsync: jest.fn() }),
+  useRestoreTemplateVersion: () => ({ mutateAsync: (...a: unknown[]) => (mockWrites.restoreVersion as any)(...a) }),
 }));
 
 jest.mock('@/lib/put-on-screen', () => ({
@@ -52,7 +61,12 @@ jest.mock('../PropertiesPanel', () => ({
 jest.mock('../BrandKitPanel', () => ({ BrandKitPanel: () => null }));
 jest.mock('../SuggestionsPanel', () => ({ SuggestionsPanel: () => null }));
 jest.mock('../BackgroundPanel', () => ({ BackgroundPanel: () => null }));
-jest.mock('../TemplatePreviewModal', () => ({ TemplatePreviewModal: () => null }));
+// The Preview stub keeps its close affordance, wired to the shell's onClose.
+jest.mock('../TemplatePreviewModal', () => ({
+  TemplatePreviewModal: ({ open, onClose }: { open: boolean; onClose: () => void }) => (open
+    ? <button type="button" data-testid="close-preview" onClick={onClose}>Close preview</button>
+    : null),
+}));
 
 function makeTemplate(overrides: Partial<Template> = {}): Template {
   return {
@@ -200,5 +214,175 @@ describe('BuilderShell keyboard shortcuts — Preview never edits the design', (
     key('Delete', {}, inner);
     expect(ids()).toEqual(['zone-1', 'zone-2']);
     host.remove();
+  });
+});
+
+/*
+ * Every shortcut the builder knows, while Preview is showing or a blocking
+ * overlay owns the keyboard: nothing changes in the design and nothing is
+ * sent — Ctrl/Cmd+S and Ctrl/Cmd+Shift+S included (no save, no copy, no
+ * "Save as copy" name dialog), and the browser's own "save page" never opens.
+ * The table is the code's own list (BUILDER_SHORTCUTS, which the Keyboard
+ * shortcuts dialog renders); a key the handler reads that the list does not
+ * carry fails the last test here, so a new shortcut must be listed — and is
+ * then walked by this table.
+ */
+import * as fs from 'fs';
+import * as path from 'path';
+import { BUILDER_SHORTCUTS, type ShortcutPress } from '../builder-shortcuts';
+import { apiFetch } from '@/lib/api-client';
+import { appConfirm, appPrompt } from '@/components/ui/app-dialog';
+
+const KEYED = BUILDER_SHORTCUTS.flatMap((sc) => sc.presses.map((p) => ({ shortcut: sc, press: p })));
+const pressName = (p: ShortcutPress) =>
+  [p.ctrlKey && 'Ctrl', p.metaKey && 'Cmd', p.shiftKey && 'Shift', p.altKey && 'Alt', p.key].filter(Boolean).join('+');
+
+function sentNothing() {
+  for (const [name, fn] of Object.entries(mockWrites)) {
+    if ((fn as jest.Mock).mock.calls.length) throw new Error(`${name} was sent`);
+  }
+  expect(apiFetch).not.toHaveBeenCalled();
+  expect(appPrompt).not.toHaveBeenCalled();
+  expect(appConfirm).not.toHaveBeenCalled();
+}
+
+/** An edited, selected text zone on the clipboard, with Undo history: every shortcut has something to act on. */
+function mountEditedDesign(template: Template = makeTemplate()) {
+  render(<BuilderShell template={template} onBack={noop} onSaved={noop} />);
+  act(() => {
+    const st = useBuilderStore.getState();
+    st.select(['zone-1']);
+    st.updateZone('zone-1', { x: 13 }, true);
+    st.endTransaction();
+  });
+  key('c', { ctrlKey: true });
+  act(() => { useBuilderStore.getState().select(['zone-1']); });
+  for (const fn of Object.values(mockWrites)) (fn as jest.Mock).mockClear();
+  (apiFetch as jest.Mock).mockClear();
+  (appPrompt as jest.Mock).mockClear();
+  (appConfirm as jest.Mock).mockClear();
+}
+
+const designSnapshot = () => {
+  const s = useBuilderStore.getState();
+  return JSON.stringify({ zones: s.zones, meta: s.meta, isDirty: s.isDirty, editRev: s.editRev, past: s.past.length, future: s.future.length });
+};
+
+function pressAndCheck(press: ShortcutPress) {
+  const before = designSnapshot();
+  const shortcutsDialogs = document.querySelectorAll('[data-builder-overlay-id="shortcuts"]').length;
+  let defaultPrevented = false;
+  act(() => {
+    const ev = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...press });
+    window.dispatchEvent(ev);
+    defaultPrevented = ev.defaultPrevented;
+  });
+  expect(designSnapshot()).toBe(before);
+  expect(document.querySelectorAll('[data-builder-overlay-id="shortcuts"]')).toHaveLength(shortcutsDialogs);
+  sentNothing();
+  return defaultPrevented;
+}
+
+async function flush() {
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+}
+
+describe('every builder shortcut, while Preview shows or an overlay owns the keyboard', () => {
+  beforeEach(() => {
+    useBuilderStore.setState({ previewMode: false, selectedIds: [], past: [], future: [] });
+    jest.clearAllMocks();
+  });
+
+  it('the table covers every listed key press (the list is not empty)', () => {
+    expect(KEYED.length).toBeGreaterThan(20);
+    expect(KEYED.some(({ press }) => press.key.toLowerCase() === 's' && press.ctrlKey && !press.shiftKey)).toBe(true);
+  });
+
+  it.each(KEYED.map(({ shortcut, press }) => [shortcut.label, pressName(press), press] as const))(
+    '%s (%s) in the fullscreen Preview does nothing and sends nothing',
+    async (_label, _name, press) => {
+      mountEditedDesign();
+      fireEvent.click(screen.getByTestId('open-preview'));
+      const prevented = pressAndCheck(press);
+      await flush();
+      sentNothing();
+      if (press.key.toLowerCase() === 's') expect(prevented).toBe(true); // the browser's "save page" never opens
+    },
+  );
+
+  it.each(KEYED.map(({ shortcut, press }) => [shortcut.label, pressName(press), press] as const))(
+    '%s (%s) in the store\'s preview mode does nothing and sends nothing',
+    async (_label, _name, press) => {
+      mountEditedDesign();
+      act(() => { useBuilderStore.setState({ previewMode: true }); });
+      const prevented = pressAndCheck(press);
+      await flush();
+      sentNothing();
+      if (press.key.toLowerCase() === 's') expect(prevented).toBe(true);
+    },
+  );
+
+  it.each(KEYED.map(({ shortcut, press }) => [shortcut.label, pressName(press), press] as const))(
+    '%s (%s) behind an open blocking dialog does nothing and sends nothing',
+    async (_label, _name, press) => {
+      mountEditedDesign();
+      const dialog = document.createElement('div');
+      dialog.setAttribute('role', 'dialog');
+      dialog.setAttribute('aria-modal', 'true');
+      document.body.appendChild(dialog);
+      try {
+        const prevented = pressAndCheck(press);
+        await flush();
+        sentNothing();
+        if (press.key.toLowerCase() === 's') expect(prevented).toBe(true);
+      } finally {
+        dialog.remove();
+      }
+    },
+  );
+
+  it('a starter in Preview: Ctrl+S makes no copy and opens no name dialog', async () => {
+    mountEditedDesign(makeTemplate({ isSystem: true }));
+    fireEvent.click(screen.getByTestId('open-preview'));
+    pressAndCheck({ key: 's', ctrlKey: true });
+    pressAndCheck({ key: 'S', ctrlKey: true, shiftKey: true });
+    await flush();
+    sentNothing();
+  });
+
+  it('after Preview closes the design is still unsaved and Ctrl+S saves it', async () => {
+    mountEditedDesign();
+    fireEvent.click(screen.getByTestId('open-preview'));
+    pressAndCheck({ key: 's', ctrlKey: true });
+    fireEvent.click(screen.getByTestId('close-preview'));
+    expect(useBuilderStore.getState().isDirty).toBe(true);
+    key('s', { ctrlKey: true });
+    await flush();
+    expect(mockWrites.saveDocument).toHaveBeenCalledTimes(1);
+    const body = (mockWrites.saveDocument.mock.calls[0] as unknown[])[0] as { zones: Array<{ x: number }> };
+    expect(body.zones[0].x).toBe(13);
+  });
+
+  it('every key the shell\'s key handler reads is in BUILDER_SHORTCUTS', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'BuilderShell.tsx'), 'utf8');
+    const start = src.indexOf('const handler = (e: KeyboardEvent) => {');
+    const end = src.indexOf("window.addEventListener('keydown', handler);", start);
+    expect(start).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(start);
+    const body = src.slice(start, end);
+    const read = new Set<string>();
+    for (const m of body.matchAll(/e\.key(?:\.toLowerCase\(\))?\s*===\s*'([^']+)'/g)) read.add(m[1].toLowerCase());
+    for (const m of body.matchAll(/\[([^\]]+)\]\.includes\(e\.key\)/g)) {
+      for (const lit of m[1].matchAll(/'([^']+)'/g)) read.add(lit[1].toLowerCase());
+    }
+    if (body.includes('textFormatShortcut(e)')) {
+      const fmt = fs.readFileSync(path.join(__dirname, '..', 'text-format-shortcuts.ts'), 'utf8');
+      for (const m of fmt.matchAll(/k === '([a-z])'/g)) read.add(m[1]);
+    }
+    if (body.includes('isSaveShortcut(e)')) read.add('s');
+    expect(read.size).toBeGreaterThan(10);
+    const listed = new Set(KEYED.map(({ press }) => press.key.toLowerCase()));
+    const unlisted = [...read].filter((k) => !listed.has(k));
+    expect(unlisted).toEqual([]);
   });
 });

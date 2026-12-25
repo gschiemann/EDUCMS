@@ -51,7 +51,7 @@ describe('/security page text', () => {
     for (const loc of LOCALES) {
       for (const v of Object.values(leaves(SECURITY_POLICY_TEXT[loc]))) {
         for (const t of tags(v).split(',').filter(Boolean)) {
-          expect(['mail', 'github', 'overview', 'network', 'dpa', 'txt']).toContain(t);
+          expect(['mail', 'overview', 'network', 'dpa', 'txt']).toContain(t);
         }
       }
     }

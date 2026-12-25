@@ -16,7 +16,7 @@ import { WebsocketSignerService } from '../security/websocket-signer.service';
 import { VideoTranscodeService } from '../storage/video-transcode/video-transcode.service';
 import { SupabaseStorageService } from '../storage/supabase-storage.service';
 import { MediaOptimizationService } from '../storage/media-optimization.service';
-import { displaceCompetingActiveSchedules } from './schedule-displacement';
+import { displaceCompetingActiveSchedules, lockScheduleTargets } from './schedule-displacement';
 import { PlaybackGateService, type PlaybackGateWarning } from './playback-gate.service';
 import { ScreenEventsService } from '../screens/events/screen-events.service';
 
@@ -560,6 +560,9 @@ export class MediaPublicationService implements OnModuleInit, OnModuleDestroy {
           continue;
         }
         const activated = await this.prisma.client.$transaction(async (tx) => {
+          // Same per-screen lock as POST /schedules (2026-12-14): a publish
+          // racing this activation must not leave two active replacing rules.
+          await lockScheduleTargets(tx, { tenantId: rule.tenantId, screenId: rule.screenId, screenGroupId: rule.screenGroupId });
           const claim = await tx.schedule.updateMany({
             where: { id: rule.id, tenantId: rule.tenantId, pendingMedia: true, isActive: false },
             data: { pendingMedia: false, pendingMediaError: null },

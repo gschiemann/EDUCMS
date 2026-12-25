@@ -205,6 +205,7 @@ describe('remote keys', () => {
     }
     expect(isRemoteOkKey({ key: 'Unidentified', keyCode: 23 })).toBe(true);
     expect(isRemoteOkKey({ keyCode: 13 })).toBe(true);
+    expect(isRemoteOkKey({ key: 'Unidentified', keyCode: 66 })).toBe(true);
     for (const key of ['Escape', 'Backspace', 'GoBack', 'ArrowRight', 'Tab', 'a', 'Home']) {
       expect(isRemoteOkKey({ key })).toBe(false);
     }

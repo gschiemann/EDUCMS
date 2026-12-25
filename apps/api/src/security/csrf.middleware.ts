@@ -20,8 +20,10 @@ const EXEMPT_PATHS: Array<(path: string) => boolean> = [
   // Identifier-first sign-in (2026-10-04). Called by the login page with a
   // bare `fetch` BEFORE /auth/login, so there is no session and no CSRF
   // cookie to round-trip. It changes no state and returns only what an
-  // email's DOMAIN implies (see sso/sign-in-options.controller.ts), so there
-  // is nothing for a cross-site page to make a victim's browser do.
+  // email's DOMAIN implies plus whether that address's account has a passkey
+  // (2026-12-15; see sso/sign-in-options.controller.ts) — the same answer any
+  // caller gets for the address, so there is nothing for a cross-site page to
+  // make a victim's browser do.
   (p) => p === '/api/v1/auth/sign-in-options',
   (p) => p.startsWith('/api/v1/health'),
   (p) => p === '/api/v1/security/csrf',

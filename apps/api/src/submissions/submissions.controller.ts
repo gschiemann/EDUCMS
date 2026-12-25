@@ -39,7 +39,7 @@ import {
 // staged draft flips it isActive=true; it must displace the competing LIVE
 // schedule for the same target exactly as a direct publish does, or the player
 // interleaves the old + new playlists. (P1, 2026-07-03.)
-import { displaceCompetingActiveSchedules, keepAlwaysOnAsFallback } from '../schedules/schedule-displacement';
+import { displaceCompetingActiveSchedules, keepAlwaysOnAsFallback, lockScheduleTargets } from '../schedules/schedule-displacement';
 import { MediaPublicationService } from '../schedules/media-publication.service';
 
 /** Comma-separated CSV → string[] (filtered to non-empty). */
@@ -365,6 +365,13 @@ export class SubmissionsController {
           await tx.asset.updateMany({ where: { id: { in: aIds }, tenantId, status: 'PENDING_APPROVAL' }, data: { status: 'PUBLISHED' } });
         }
         if (scheduleRows.length) {
+          // Same per-screen lock as POST /schedules (2026-12-14), every target
+          // of this approval in one sorted statement: a publish racing the
+          // approval must not leave two active replacing rules.
+          await lockScheduleTargets(tx, {
+            tenantId,
+            targets: scheduleRows.map((r) => ({ screenId: r.screenId, screenGroupId: r.screenGroupId })),
+          });
           // For each approved schedule going live in REPLACE mode, displace
           // the competing active schedules for its target FIRST — exactly as a
           // direct publish would. Append-mode schedules intentionally coexist,

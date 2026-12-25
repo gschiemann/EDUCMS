@@ -15,7 +15,9 @@ import {
   __resetSessionRefreshState,
   adoptRememberedSession,
   endRememberedSession,
+  finishSsoFlow,
   hasRememberMarker,
+  markSsoFlowStarted,
   refreshRememberedSession,
   refreshRememberedSessionWithOutcome,
   REMEMBER_MARKER_KEY,
@@ -330,5 +332,44 @@ describe('the companion marker cookie (2026-11-10)', () => {
     const fetchMock = mockFetch(() => jsonRes({ adopted: true }));
     await adoptRememberedSession('access.jwt');
     expect(fetchMock.mock.calls[0][1].keepalive).toBe(true);
+  });
+});
+
+describe('the single sign-on flow mark', () => {
+  it('start and finish are same-origin POSTs carrying the custom header, and send no token', async () => {
+    const fetchMock = mockFetch((url) => jsonRes(url.endsWith('sso-start') ? { started: true } : { started: true }));
+    expect(await markSsoFlowStarted()).toBe(true);
+    expect(await finishSsoFlow()).toBe(true);
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['/api/session/sso-start', '/api/session/sso-finish']);
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(init.method).toBe('POST');
+      expect(init.headers['x-venueos-session']).toBe('1');
+      expect(init.headers.Authorization ?? init.headers.authorization).toBeUndefined();
+      expect(init.credentials).toBe('same-origin');
+    }
+  });
+
+  it('finish is a yes ONLY on an explicit started:true — every other answer is a no', async () => {
+    mockFetch(() => jsonRes({ started: false }));
+    expect(await finishSsoFlow()).toBe(false);
+    mockFetch(() => jsonRes({ started: 'true' }));
+    expect(await finishSsoFlow()).toBe(false);
+    mockFetch(() => jsonRes({}));
+    expect(await finishSsoFlow()).toBe(false);
+    mockFetch(() => jsonRes({ started: true }, 403));
+    expect(await finishSsoFlow()).toBe(false);
+    mockFetch(() => jsonRes({ started: true }, 500));
+    expect(await finishSsoFlow()).toBe(false);
+    mockFetch(() => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('not json'); } }));
+    expect(await finishSsoFlow()).toBe(false);
+    mockFetch(() => { throw new TypeError('offline'); });
+    expect(await finishSsoFlow()).toBe(false);
+  });
+
+  it('start never throws', async () => {
+    mockFetch(() => { throw new TypeError('offline'); });
+    expect(await markSsoFlowStarted()).toBe(false);
+    mockFetch(() => jsonRes({}, 403));
+    expect(await markSsoFlowStarted()).toBe(false);
   });
 });

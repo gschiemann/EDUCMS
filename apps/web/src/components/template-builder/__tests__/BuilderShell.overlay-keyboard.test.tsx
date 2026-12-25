@@ -23,11 +23,16 @@ jest.mock('next/navigation', () => ({
   useParams: () => ({ schoolId: 'school-1' }),
 }));
 
+// Every save the builder sends: the save keys are judged by it below.
+const mockSaveDocument = jest.fn(async (body: { zones?: unknown }) => ({
+  id: 'tpl-1', updatedAt: '2026-07-03T00:00:01.000Z', zones: body.zones ?? [],
+}));
+
 jest.mock('@/hooks/use-api', () => ({
   useTemplateUsageSummary: () => ({ data: undefined }),
   useUpdateTemplate: () => ({ mutateAsync: jest.fn() }),
   useUpdateTemplateZones: () => ({ mutateAsync: jest.fn() }),
-  useSaveTemplateDocument: () => ({ mutateAsync: jest.fn() }),
+  useSaveTemplateDocument: () => ({ mutateAsync: mockSaveDocument }),
   useCreateTemplate: () => ({ mutateAsync: jest.fn() }),
   useDeleteTemplate: () => ({ mutateAsync: jest.fn() }),
   useTemplateVersions: () => ({ data: [], isLoading: false, isError: false }),
@@ -299,5 +304,72 @@ describe('BuilderShell — no design shortcut acts behind an open overlay', () =
       key('Delete', {}, document.body);
       expect(ids()).toEqual(['zone-2']);
     });
+  });
+});
+
+/**
+ * Defect found in review (2026-12-15): Ctrl/Cmd+S pressed while typing in an
+ * editing tool floating over the design did nothing. The rule since: only
+ * Preview and a MODAL overlay hold the save keys (`overlayLocksSave`); a
+ * non-modal one — Version history, a popover, the right-click menu — does
+ * not, and a save key there saves. Both halves are pinned here with the real
+ * overlays, so neither can drift back without a red test.
+ */
+describe('BuilderShell — the save keys behind an overlay', () => {
+  beforeEach(() => {
+    useBuilderStore.setState({ previewMode: false, selectedIds: [], past: [], future: [] });
+    mockSaveDocument.mockClear();
+  });
+
+  function makeUnsaved() {
+    act(() => {
+      useBuilderStore.getState().updateZone('zone-2', { x: 61 }, true);
+      useBuilderStore.getState().endTransaction();
+    });
+    expect(useBuilderStore.getState().isDirty).toBe(true);
+  }
+
+  async function settle() {
+    await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+  }
+
+  it('the Keyboard shortcuts dialog (modal) holds Ctrl+S and Cmd+Shift+S: nothing is sent, the work stays unsaved', async () => {
+    mountWithOriginalSelected();
+    makeUnsaved();
+    key('/', { ctrlKey: true }, document.body);
+    const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    key('s', { ctrlKey: true }, document.body);
+    key('s', { metaKey: true }, screen.getByRole('button', { name: 'Close shortcuts' }));
+    key('s', { metaKey: true, shiftKey: true }, document.body);
+    await settle();
+    expect(mockSaveDocument).not.toHaveBeenCalled();
+    expect(useBuilderStore.getState().isDirty).toBe(true);
+  });
+
+  it('an app confirm (modal) holds Ctrl+S: nothing is sent', async () => {
+    mountWithOriginalSelected();
+    makeUnsaved();
+    act(() => { void appConfirm({ title: 'Leave?', message: 'Unsaved changes.' }); });
+    const dialog = await screen.findByRole('dialog', { name: 'Leave?' });
+    key('s', { ctrlKey: true }, dialog.querySelector('button'));
+    key('s', { ctrlKey: true }, document.body);
+    await settle();
+    expect(mockSaveDocument).not.toHaveBeenCalled();
+    expect(useBuilderStore.getState().isDirty).toBe(true);
+  });
+
+  it('Version history (not modal) does not hold Ctrl+S: one save is sent and the work is saved', async () => {
+    mountWithOriginalSelected();
+    makeUnsaved();
+    fireEvent.click(screen.getByTestId('open-history'));
+    const panel = screen.getByRole('dialog', { name: 'Version history' });
+    expect(panel.getAttribute('aria-modal')).toBeNull();
+    key('s', { ctrlKey: true }, document.body);
+    await settle();
+    expect(mockSaveDocument).toHaveBeenCalledTimes(1);
+    // The save body carries zones by name (ids are the server's to give).
+    const body = mockSaveDocument.mock.calls[0][0] as { zones: Array<{ name: string; x: number }> };
+    expect(body.zones.find((z) => z.name === 'Other')?.x).toBe(61);
   });
 });

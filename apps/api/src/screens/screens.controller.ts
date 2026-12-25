@@ -6645,10 +6645,15 @@ export class ScreensController {
         select: { id: true },
       })
     ).map((f) => f.id);
-    await this.prisma.client.schedule.deleteMany({
-      where: { screenId: { in: [id, ...faceIds] } },
+    // One transaction (2026-12-14): if the screen delete fails, its rules
+    // must still be there — the two writes used to be separate, so a failed
+    // delete left a live screen with nothing scheduled.
+    await this.prisma.client.$transaction(async (tx) => {
+      await tx.schedule.deleteMany({
+        where: { tenantId: req.user.tenantId, screenId: { in: [id, ...faceIds] } },
+      });
+      await tx.screen.delete({ where: { id, tenantId: req.user.tenantId } });
     });
-    await this.prisma.client.screen.delete({ where: { id, tenantId: req.user.tenantId } });
     // Each face held its own device credential; drop the cached snapshots so
     // this replica stops honouring them inside the 5 s TTL (same reasoning as
     // the primary's invalidation below).

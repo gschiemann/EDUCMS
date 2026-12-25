@@ -34,11 +34,13 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- a plain CommonJS CI script, like its siblings */
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 
 const WEB_ROOT = path.resolve(__dirname, '..');
 const NEXT_DIR = path.join(WEB_ROOT, '.next');
 const PLAYER_BUILD_MANIFEST = path.join(NEXT_DIR, 'server', 'app', 'player', 'page', 'build-manifest.json');
 const PLAYER_CLIENT_MANIFEST = path.join(NEXT_DIR, 'server', 'app', 'player', 'page_client-reference-manifest.js');
+const PLAYER_ROUTE = '/player/page';
 const PLAYER_ENTRY = '[project]/apps/web/src/app/player/page';
 const NOT_SET_WARNING = '[sentry] NEXT_PUBLIC_SENTRY_DSN not set';
 const ECMA_VERSION = 2020;
@@ -103,20 +105,34 @@ function selfTest() {
   process.exit(ok ? 0 : 1);
 }
 
+/**
+ * The manifest is a script the build writes for the server to run. Up to Next
+ * 16.4 it was one assignment of a JSON literal; from 16.5 it is a small
+ * program that rebuilds the same object from a string table. Run it in an
+ * empty context and read what it leaves on `__RSC_MANIFEST` — this check
+ * depends on the shape of the RESULT, not on how the file spells it.
+ */
+function readClientReferenceManifest(src) {
+  const sandbox = {};
+  vm.createContext(sandbox);
+  try {
+    vm.runInContext(src, sandbox, { timeout: 5000, filename: path.basename(PLAYER_CLIENT_MANIFEST) });
+  } catch (e) {
+    fatal(`cannot run the /player client-reference manifest (format changed?): ${e.message}`);
+  }
+  const crm = sandbox.__RSC_MANIFEST && sandbox.__RSC_MANIFEST[PLAYER_ROUTE];
+  if (!crm || typeof crm !== 'object') {
+    fatal(`the client-reference manifest left nothing at __RSC_MANIFEST[${JSON.stringify(PLAYER_ROUTE)}] (format changed?)`);
+  }
+  return crm;
+}
+
 function readPlayerChunks() {
   if (!fs.existsSync(PLAYER_BUILD_MANIFEST) || !fs.existsSync(PLAYER_CLIENT_MANIFEST)) {
     fatal(`${path.relative(process.cwd(), PLAYER_BUILD_MANIFEST)} or its client-reference manifest is missing — run \`next build\` first.`);
   }
   const bm = JSON.parse(fs.readFileSync(PLAYER_BUILD_MANIFEST, 'utf8'));
-  const crmSrc = fs.readFileSync(PLAYER_CLIENT_MANIFEST, 'utf8');
-  const m = crmSrc.match(/=\s*(\{[\s\S]*\})\s*;?\s*$/);
-  if (!m) fatal('cannot read the /player client-reference manifest (format changed?)');
-  let crm;
-  try {
-    crm = JSON.parse(m[1]);
-  } catch (e) {
-    fatal(`cannot parse the /player client-reference manifest: ${e.message}`);
-  }
+  const crm = readClientReferenceManifest(fs.readFileSync(PLAYER_CLIENT_MANIFEST, 'utf8'));
   const rootMain = Array.isArray(bm.rootMainFiles) ? bm.rootMainFiles : [];
   const entry = (crm.entryJSFiles && crm.entryJSFiles[PLAYER_ENTRY]) || [];
   if (rootMain.length === 0) fatal('the /player build manifest lists no rootMainFiles (format changed?)');

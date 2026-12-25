@@ -2,9 +2,11 @@
 
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { Loader2, AlertCircle } from 'lucide-react';
 import { useUIStore } from '@/store/ui-store';
 import { API_URL } from '@/lib/api-url';
+import { finishSsoFlow } from '@/lib/session-client';
 import { commitPendingEulaAcceptance, parkServerTermsAcceptance } from '@/lib/eula-acceptance';
 
 /**
@@ -16,11 +18,20 @@ import { commitPendingEulaAcceptance, parkServerTermsAcceptance } from '@/lib/eu
  * We pull it out of the hash (which never hits the server), exchange it for
  * a user object via /auth/me, persist to the auth store, and route to the
  * dashboard. The hash is cleared before we leave this page.
+ *
+ * An address can be built by anyone, so the token is used only when THIS
+ * browser started a single sign-on (`finishSsoFlow` — an HttpOnly mark set
+ * when the sign-in page left for the identity provider, spent here). A
+ * defect found in review: without that, opening someone else's link signed
+ * the browser into their organization. No mark, or no answer → the token is
+ * dropped unused. And a tab already signed in as a different account is never
+ * switched to another one from here.
  */
 
 function SsoCompleteInner() {
   const router = useRouter();
   const login = useUIStore((s) => s.login);
+  const t = useTranslations('auth');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -32,6 +43,17 @@ function SsoCompleteInner() {
         const tenant = params.get('tenant');
         if (!token) {
           setError('SSO completed but no token was returned. Try again or contact your admin.');
+          return;
+        }
+
+        // The token leaves the address now, whatever happens next.
+        window.history.replaceState(null, '', '/login/sso-complete');
+
+        // Only the browser that started this sign-in may finish it. Fails
+        // closed: anything but an explicit yes drops the token unused — it
+        // is not stored and not presented to the API.
+        if (!(await finishSsoFlow())) {
+          setError(t('ssoNotStartedHere'));
           return;
         }
 
@@ -57,6 +79,19 @@ function SsoCompleteInner() {
           };
         }
 
+        // Never switch a signed-in tab to a different account from a
+        // landing. The sign-in page sends a signed-in tab away before it can
+        // start a flow, so this is not a path a person takes on purpose.
+        const current = useUIStore.getState();
+        if (
+          current.token &&
+          current.user &&
+          (String(current.user.id) !== String(user.id) || String(current.user.tenantId) !== String(user.tenantId))
+        ) {
+          setError(t('ssoOtherAccountSignedIn'));
+          return;
+        }
+
         login(token, user);
         // A first-time browser ticked the EULA on the sign-in page before
         // leaving for the identity provider. The sign-in has now actually
@@ -65,8 +100,6 @@ function SsoCompleteInner() {
         // Launch QA S2: a tick given before the single sign-on round trip is
         // recorded on the ACCOUNT too (TermsGate commits it on arrival).
         if (commitPendingEulaAcceptance(user.email || '') && user?.id) parkServerTermsAcceptance(String(user.id));
-        // Clear the hash so tokens don't stick around in history.
-        window.history.replaceState(null, '', '/login/sso-complete');
         router.replace(`/${user.tenantSlug || user.tenantId}/dashboard`);
       } catch (e) {
         setError((e as Error).message || 'SSO completion failed');

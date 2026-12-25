@@ -25,7 +25,7 @@ import { HttpException, HttpStatus } from '@nestjs/common';
 /** 16–128 url-safe characters: a UUID, or anything of similar entropy. */
 const KEY_SHAPE = /^[A-Za-z0-9_-]{16,128}$/;
 
-export type CopyOperation = 'create' | `duplicate:${string}`;
+export type CopyOperation = 'create' | `duplicate:${string}` | `restore-copy:${string}`;
 
 /**
  * The id a copy made under this key always gets, or `null` when the request

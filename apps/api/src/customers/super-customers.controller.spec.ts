@@ -20,7 +20,7 @@ import { BillingController } from '../billing/billing.controller';
  * Plus the server half of "invoice customers never see Stripe checkout".
  */
 
-const ROUTES = ['list', 'create', 'detail', 'updateLicense', 'suspend', 'reactivate', 'createInvoice', 'updateInvoice', 'starterLink', 'invoices', 'paymentSummary', 'branding', 'invite', 'emailStarterLink', 'createLocation', 'allocate', 'uploadPdf', 'downloadPdf', 'invoiceDocument', 'cardSeats'] as const;
+const ROUTES = ['list', 'create', 'detail', 'updateLicense', 'suspend', 'reactivate', 'createInvoice', 'updateInvoice', 'starterLink', 'invoices', 'paymentSummary', 'branding', 'invite', 'emailStarterLink', 'createLocation', 'allocate', 'uploadPdf', 'downloadPdf', 'invoiceDocument', 'cardSeats', 'paidYear'] as const;
 
 function rbacFor(handler: (...a: any[]) => any, role: string) {
   const guard = new RbacGuard(new Reflector());

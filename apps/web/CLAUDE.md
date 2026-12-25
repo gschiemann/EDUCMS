@@ -175,6 +175,251 @@ merge (see Deploy Reliability).
      (`apps/web/tests/e2e/builder-canvas-selection.spec.ts`, both engines).
      Presets ship sample NUMBERS, never a literal `countdownDate`
      (`preset-countdown-dates.spec.ts`).
+   - **Editor invariants (2026-12-13) — each has a standing suite; a change
+     in its area keeps the suite green and adds its new control or surface
+     to it.**
+     1. *Looking is not editing.* Focusing a field and leaving it without
+        typing writes nothing, marks nothing unsaved and adds no Undo step
+        (`apps/web/src/components/template-builder/__tests__/properties-focus-blur-sweep.test.tsx`
+        walks every Properties field of every widget type).
+     2. *What is typed is what is saved.* A save first commits the value
+        still being typed (`pending-field-commit.ts`, `held-text-field.ts`).
+        A field may hand the template back as "clean" only when the store's
+        edit revision is the one its own typing produced — comparing zones
+        and meta alone loses a setting stored outside them
+        (`apps/web/src/components/template-builder/__tests__/number-field-unsaved.test.tsx`).
+        Ctrl/Cmd+S pressed while typing in an editing tool that floats over
+        the design (a toolbar popover, a colour picker, the right-click
+        menu's fields) commits what is typed and saves; only Preview and a
+        modal overlay hold the save keys (`builder-shortcuts.ts`
+        `overlayLocksSave`; the toolbar sweep, `toolbar-sweep-harness.tsx`,
+        types into every such field and expects one save).
+     3. *One background, three surfaces.* The canvas, Preview and the player
+        paint a template's background only through
+        `apps/web/src/lib/template-background.ts`, on the composition's own
+        rectangle (the `backdrop` of `TemplateScaler`) — never a surface's
+        private rule (`apps/web/tests/e2e/background-truth.spec.ts` compares
+        pixels in both engines, the player on both of its paths: the
+        full-screen template and a template slide of a mixed playlist).
+     4. *The newest choice wins.* Work that finishes later than it started
+        (an upload, a size being read, a fetched board, a drawn QR, a file
+        read from disk, a source being connected, an AI design, a page made
+        on the server, a save) takes a token from `upload-intent.ts` and
+        writes only if its place has not been given another choice since,
+        and only into the design it started in — never one the builder left
+        or another one opened. An unrelated edit must not cancel it. Work
+        that fills an existing place (the background, a picture) follows
+        "Save as copy" onto the copy; work that adds something does not.
+        `apps/web/src/components/template-builder/__tests__/async-writers-registry.test.ts`
+        scans the builder for every store write made after an `await`, in a
+        `.then`, a timer, an animation frame or a load handler, and fails
+        when one is neither a token writer nor a listed equivalent with a
+        named proof (the suites beside it, and in a browser
+        `apps/web/tests/e2e/builder-newest-choice-through-save.spec.ts`).
+        The scan cannot follow a write made through a ref. A flag lowered in
+        an effect cleanup is raised again in the effect body: Strict Mode
+        (`next dev`) runs the cleanup once before the component is ever
+        used, and a "gone" flag left down killed the board QR field in
+        development.
+     5. *A gesture is listening before the event that starts it returns.*
+        A drag that starts inside a `pointermove` (the 4 px threshold) sets
+        its state with `flushSync`, so the effect that listens for the
+        release is attached at once. Left to a later task, a busy page that
+        delivers press, move and release in one burst lost the release: the
+        selection landed late and the drag stayed open until the next
+        pointer event, so Escape threw the move away
+        (`apps/web/tests/e2e/builder-canvas-drag-precision.spec.ts`, the
+        one-burst case, both engines). For the same reason a gesture's live
+        value is read from a ref the event itself wrote, never from a render
+        closure: a `pointermove` renders in a later task, so a release
+        handled first saw the rubber-band as it was one move earlier and
+        selected nothing. A gesture belongs to the pointer that started it —
+        primary button, primary pointer — and ends on `pointercancel` as on
+        release (`apps/web/tests/e2e/builder-canvas-selection.spec.ts`, the
+        rubber-band cases, both engines).
+     6. *One composition, three surfaces — the objects too.* For every
+        object, the canvas, Preview and the player (on both of its paths)
+        agree on its rectangle normalised to the composition's own rectangle
+        (one device pixel), on
+        the drawn text's box, and on colours sampled inside it, at four
+        display shapes. The property list is read from `types.ts` and
+        `PropertiesPanel.tsx`, so a new Image / Text / Rich text / Position
+        control is either drawn by an object or named as not drawn
+        (`apps/web/tests/e2e/three-surfaces-object-truth.spec.ts`, both
+        engines). The screen draws a template through TWO copies of the zone
+        box — full-screen in `apps/web/src/app/player/page.tsx` and, as a
+        slide of a mixed playlist, in `apps/web/src/app/player/TemplateSlide.tsx`:
+        a change to one is made to both, and both are measured, so a defect
+        in one cannot hide behind the other.
+     7. *Nothing replaces unsaved work without a copy that was read back.*
+        Before a version restore, "Reload theirs", or kept changes restored
+        over newer work puts other content on the canvas, the unsaved design
+        is written to this device and read back (`draft-storage.ts`,
+        `storeDraftEntry`). When that write fails nothing has been replaced
+        and nothing sent: the editor says why and asks (`recovery-copy.ts`),
+        and goes on only by a save or by an explicit "lose my changes",
+        never by default
+        (`apps/web/src/components/template-builder/__tests__/recovery-copy-before-replace.test.tsx`,
+        `apps/web/tests/e2e/builder-recovery-copy-before-replace.spec.ts`).
+     8. *A failed write destroys nothing readable, and unsaved work nobody
+        answered has no age.* A draft or kept copy is replaced only by a
+        write that was read back; a full or refusing store leaves the earlier
+        copy where it was and never removes another design's copy to make
+        room. A draft the operator has not answered, and a copy kept before a
+        restore, leave only by the operator's own choice — never by age,
+        never by count. Only a draft the operator was shown with its buttons
+        and saved past leaves by itself: two weeks after that save, or sooner
+        by the per-design count (`draft-storage.ts` `isDraftRubbish`,
+        `draft-sessions.ts` `pruneDrafts`). A version restore and "Reload
+        theirs" take no offer off the recovery bar; only a save passes one
+        over. The tab going to the background writes a pending draft at once
+        (`visibilitychange`: a phone sends no `pagehide`), and so does
+        `pagehide`; when the last timed write was not kept (a full store),
+        each of them writes again although no timer is pending. Every copy on the
+        device is reachable from "Kept on this device" (`KeptOnDevice.tsx`),
+        and a row that belongs to another open tab of the same design has no
+        buttons. A starter (system template) is no exception: its edits are
+        unsaved work from the first one until "Save to my templates" has made
+        a copy holding them — drafted, prompted on refresh and close, asked
+        on Back, offered back on reopen; a failed copy changes none of that
+        and the starter itself is never written. A starter's id is the same
+        for every account, so its drafts are kept under the starter, the
+        tenant AND the person signed in (`draft-sessions.ts` `draftsIdFor`),
+        and every draft records whose it is (`draftOwner`): another person on
+        the same browser is never offered, listed or counted one, and never
+        pushes one out of the per-design count. The tenant is the account's
+        own id, never the route's spelling of it. No known person (a
+        remembered sign-in still restoring, a failed `/me`) means no owner:
+        such work is visible as before, a starter's is found by whoever of
+        that tenant opens it (`draftsIdsToRead`), and the session's draft
+        moves to the person, read back first, once they are known. The page-leave
+        prompt depends on unsaved work alone — never on Preview, never on the
+        kind of template
+        (`apps/web/src/components/template-builder/__tests__/starter-unsaved-work.test.tsx`,
+        `apps/web/tests/e2e/builder-starter-unsaved-work.spec.ts`,
+        `apps/web/src/components/template-builder/__tests__/recovery-storage-failures.test.ts`,
+        `apps/web/src/components/template-builder/__tests__/draft-sessions.test.ts`,
+        `apps/web/src/components/template-builder/__tests__/recovery-copy-before-replace.test.tsx`).
+     9. *History is not spent on nothing, and never deletes what it is about
+        to use.* A save with nothing unsaved sends no request
+        (`save-request.ts`), and the API writes no version equal to the
+        newest one or to the version the live design was restored from
+        (`stateHeldByHistory`). "Save, then restore" names the version it is about to
+        restore (`keepVersionId`), so the five-version limit removes the
+        oldest OTHER one; a restore and its safety copy are one transaction,
+        and a version write locks the template row first
+        (`apps/api/src/templates/version-snapshot.ts`,
+        `apps/api/src/templates/version-history-keeps-asked-for.postgres.spec.ts`).
+        The other half of this rule: the unsaved flag is true exactly when the
+        canvas differs from the saved copy, compared on what a save sends
+        (`savedCopyKey`, settings outside zones and meta included) — Undo or
+        Redo that lands on the saved copy is clean (Save disabled, no
+        page-leave prompt, no draft kept), and a store write that changes the
+        design without marking it unsaved is a save that never leaves the
+        device
+        (`apps/web/src/components/template-builder/__tests__/undo-to-saved-copy-is-clean.test.ts`,
+        `apps/web/tests/e2e/builder-undo-to-saved-copy.spec.ts`,
+        `apps/web/src/components/template-builder/__tests__/blank-touch-opens-clean.test.tsx`,
+        `apps/web/src/components/template-builder/__tests__/history-keeps-the-version-asked-for.test.tsx`).
+    10. *A write over saved work carries the revision the writer was given.*
+        "Save as copy" may write over its copy only on a revision the server
+        gave THIS operation in answer to its own write
+        (`apps/web/src/lib/copy-operation.ts`); a retry that finds the copy
+        changed since asks, and a "separate copy" gets a name of its own
+        (`apps/web/src/components/template-builder/__tests__/save-as-copy-retry-keeps-newer-work.test.tsx`,
+        `apps/api/src/templates/template-copy-revision.postgres.spec.ts`).
+        Such a write is never sent again blind: when it gets no answer, the
+        record is read back and judged before anything is written again or
+        asked — still at the revision named means it did not land (send once
+        more), moved and holding what was sent (compared on what the API
+        stores) means it landed (adopt that revision, write nothing), moved
+        and different means someone else's change (ask), unreadable means
+        "could not confirm" with Check again / Open the copy
+        (`apps/web/src/lib/guarded-write.ts`; Save as copy and the plain Save
+        alike: `apps/web/src/lib/__tests__/guarded-write.test.ts`,
+        `apps/web/src/lib/__tests__/copy-operation.test.ts`, the test file
+        above, `apps/web/tests/e2e/builder-copy-retry-keeps-newer-work.spec.ts`,
+        both engines).
+   - **The real-database specs run only where you run them.**
+     `apps/api/src/templates/` holds specs named `*.postgres.spec.ts`; the
+     required CI job has no PostgreSQL service, so there they skip. A change
+     to the save, copy, restore or version path is run against a local
+     PostgreSQL with `TEMPLATE_COPY_TEST_DATABASE_URL` set before it counts,
+     and the run's totals are read for "skipped".
+   - **A board message speaks only for what it carries.** `educms-overrides`
+     is one message type for text styles, pictures, menus and live data. A
+     board handler that reads a missing key as "empty" erases what another
+     message set: the photo boards put every moved text back on each picture
+     message (`apps/web/src/components/template-builder/__tests__/board-text-offset-messages.test.ts`).
+   - **A board click waits for the row that answers it; no timer decides.**
+     The row lives in an editor that is loaded on demand and lists a board's
+     texts only after it has read the board's file, so it is often not there
+     when the click's message arrives. The newest unanswered click waits in
+     `apps/web/src/components/template-builder/board-click-handoff.ts`: an
+     editor answers it when its rows exist, a newer click replaces it, a
+     press or a key elsewhere in the builder ends the wait, and after ten
+     seconds it is forgotten. The click also selects its board, because the
+     row is in that board's editor. A fixed delay before a replay ("the
+     panel will have mounted by then") was the defect: it held on a fast
+     machine and lost the first click on a slow one
+     (`apps/web/src/components/template-builder/__tests__/board-click-waits-for-its-row.test.tsx`,
+     `apps/web/tests/e2e/board-text-click-target.spec.ts`). A spec that
+     proves a wait HOLDS the thing waited for until the test lets it go; a
+     delay that is only long proves nothing on a faster machine.
+   - **A reported defect is fixed where it was reported, by the rule it
+     asks for.** Before a fix counts, the report's own steps are run on the
+     report's own example and fail; the rule the report asks for, not only
+     the symptom, becomes the test — on the failure path as well as the
+     success path; and the same defect is looked for on the sibling
+     surfaces, each named as covered or as not affected with the search that
+     proved it. Three first-report items came back for lack of this: a photo
+     inside a BOARD that turns out of its frame was "fixed" in the canvas's
+     rotated objects (`apps/web/src/components/template-builder/rotated-bounds.ts`;
+     the board's own code is `apps/web/scripts/board-media-controls.ts`),
+     Ctrl+S on a starter was proven only where the copy succeeds, and the
+     Preview key lock was proven for Delete and not for the save shortcut.
+     A list that arrives as a file is entered in
+     `docs/handoffs/OWNER-REQUESTS.md` row by row the moment the file can be
+     read: two items of that first list never had a row.
+   - **A test that falls back says so, or fails.** The board text sweep
+     judged a click by a point measured before the press whenever its
+     recorder had not heard the click. In WebKit the recorder was never
+     there — no init script runs in a sandboxed frame — so every click took
+     the fallback, each waited a second, and one board failed for a reason
+     that was the test's own. A weaker path in a spec is asserted unused
+     (`apps/web/tests/e2e/board-text-click-sweep.spec.ts` names every click
+     it could not judge by its real target). Two engine facts found there: a
+     listener added after a board loads sits behind the board's own capture
+     listeners, and Chromium refuses loopback requests from a document the
+     test itself fulfilled.
+   - **An edit that changes a board's address reloads its frame.** Every
+     text-style edit (a move, a colour, hiding a text) is part of the board
+     iframe's URL, and the iframe is keyed by it: the edit mounts a NEW
+     frame. A spec that measures the board after such an edit first waits
+     for the new frame (`src` carries the edit, `data-educms-layout-edit` is
+     back) — or it reads the text where the board first drew it. The
+     moved-text check kept such a reading as its baseline and failed by
+     exactly the drag whenever the machine was busy
+     (`apps/web/tests/e2e/homebuilder-image-controls.spec.ts`). Saved text
+     positions on the 28 photo boards are placed before the first paint by
+     an inline script (`apps/web/scripts/inject-text-first-paint.cjs`, from
+     `apps/web/scripts/homebuilder-text-first-paint.ts`) — until 2026-12-14 only the
+     board's last script placed them, so a moved text was drawn at its
+     original place and then jumped. A moved text is held unpainted from the
+     top of `<head>` until placed, released after 1.5 s if placement never
+     runs (`apps/web/tests/e2e/moved-text-first-paint.spec.ts` records every
+     frame on each surface, both engines). After importing or editing a photo
+     board, re-run that injector. Engine fact found there: WebKit lets a CSS
+     animation of `transform` beat an `!important` inline transform that was
+     set before the animation started (Chromium does not), so placing a moved
+     text takes `transform` out of that text's own animations
+     (`placeText` in `apps/web/scripts/homebuilder-text-place.ts`).
+   - **A spec's API mock follows the current save route.** Save is one
+     request, `PUT /templates/:id/document`, with the settings and `zones`
+     at the top level of the body; a mock that only answers the older
+     `PUT /templates/:id` + `/zones` pair records nothing and the spec
+     waits for a save that already happened. A branch cut before a save or
+     route change is re-run on the merged tree before it counts.
    - `apps/web/playwright.sandbox.config.ts` runs the e2e specs against the
      RUNNING dev server (no `next build`). (The 42-check `BROWSER=webkit`
      builder harness once named here, `audit-builder.mjs`, was never

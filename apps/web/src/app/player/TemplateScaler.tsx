@@ -4,19 +4,65 @@
  * so a template SLIDE inside a mixed playlist (TemplateSlide.tsx) renders
  * through the very same scaler as a full-screen template playlist.
  *
+ * Since 2026-12-13 it also paints the template's BACKGROUND (`backdrop`), on
+ * the same rectangle the scaled scene occupies — one composition, whatever the
+ * fit mode or the display's shape.
+ *
  * Taurus (Chromium 83): no `inset` shorthand, no flex `gap`.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { holeClipPath, type Rect } from './nativeZones';
+
+/**
+ * Where the scaled design sits inside a `w`×`h` box — the one composition
+ * rectangle that the background and the foreground share (owner-reported,
+ * 2026-12-13: the background used to be `cover`ed over the whole screen while
+ * the foreground was fitted, so on a square display the two slid apart).
+ * Mirrors the flex centring + transform-origin below exactly.
+ */
+export function compositionRect(w: number, h: number, designW: number, designH: number, scale: number, align: 'center' | 'left'): Rect {
+  const cw = designW * scale;
+  const ch = designH * scale;
+  return { x: align === 'left' ? 0 : (w - cw) / 2, y: (h - ch) / 2, w: cw, h: ch };
+}
+
+/**
+ * The backdrop's box: the composition rectangle, or the WHOLE box (100 %)
+ * before the first measurement and whenever the two coincide (a display whose
+ * aspect matches the design). The whole-box case is, to the pixel, the paint
+ * the screen element made before this existed.
+ */
+export function backdropBox(box: { w: number; h: number } | null, rect: Rect | null): CSSProperties {
+  const whole: CSSProperties = { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' };
+  if (!box || !rect) return whole;
+  if (Math.abs(rect.x) < 0.5 && Math.abs(rect.y) < 0.5 && Math.abs(rect.w - box.w) < 0.5 && Math.abs(rect.h - box.h) < 0.5) return whole;
+  // Two sides + size: can never collapse to the `inset` shorthand (apps/web/CLAUDE.md rule 10).
+  return { position: 'absolute', top: rect.y, left: rect.x, width: rect.w, height: rect.h };
+}
 
 export function TemplateScaler({
   designW,
   designH,
   fitMode = 'auto',
   onLayout,
+  backdrop,
+  backdropHoles,
   children,
 }: {
   designW: number;
   designH: number;
+  /**
+   * The template's background (lib/template-background.ts `templateBackground`):
+   * painted on the composition rectangle, so it takes the SAME transform as
+   * the scene in every fit mode. `key` is the paint's form (the element is
+   * remounted when the CSS keys change). Omit to paint nothing.
+   */
+  backdrop?: { key: string; style: CSSProperties };
+  /**
+   * Protocol 3 native-zone holes, in this box's coordinates (the root's): the
+   * backdrop's clip-path cuts them out, translated to the backdrop's origin.
+   */
+  backdropHoles?: Rect[];
   /** Protocol 3 (nativeZones.ts): the scale + anchor the native-zone hole math mirrors. */
   onLayout?: (scale: number, align: 'center' | 'left') => void;
   /**
@@ -39,6 +85,8 @@ export function TemplateScaler({
   // wider frame buffer — full height, so left-aligned not top-left);
   // 'center' for everything else. See compute().
   const [align, setAlign] = useState<'center' | 'left'>('center');
+  // The measured box; null until the first measurement.
+  const [box, setBox] = useState<{ w: number; h: number } | null>(null);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -76,6 +124,7 @@ export function TemplateScaler({
       // fit, stays centered exactly as before.
       const a: 'center' | 'left' = s >= 0.999 && designW * s < w - 1 ? 'left' : 'center';
       setAlign(a);
+      setBox((prev) => (prev && prev.w === w && prev.h === h ? prev : { w, h }));
       onLayout?.(s, a);
     };
     compute();
@@ -95,6 +144,14 @@ export function TemplateScaler({
       window.removeEventListener('resize', compute);
     };
   }, [designW, designH, fitMode]);
+  const rect = box && scale > 0 ? compositionRect(box.w, box.h, designW, designH, scale, align) : null;
+  const backdropStyle = backdrop ? backdropBox(box, rect) : null;
+  let backdropClip: string | undefined;
+  if (backdrop && backdropHoles && backdropHoles.length > 0) {
+    const ox = typeof backdropStyle?.left === 'number' ? backdropStyle.left : 0;
+    const oy = typeof backdropStyle?.top === 'number' ? backdropStyle.top : 0;
+    backdropClip = holeClipPath(backdropHoles.map((r) => ({ x: r.x - ox, y: r.y - oy, w: r.w, h: r.h })));
+  }
   return (
     <div
       ref={ref}
@@ -112,6 +169,20 @@ export function TemplateScaler({
         overflow: 'hidden',
       }}
     >
+      {backdrop && backdropStyle ? (
+        // The template's background, on the composition rectangle. First in
+        // paint order, z-index auto: everything in the scene draws over it.
+        <div
+          key={backdrop.key}
+          data-template-backdrop={backdrop.key}
+          aria-hidden="true"
+          style={{
+            ...backdropStyle,
+            ...backdrop.style,
+            ...(backdropClip ? { clipPath: backdropClip, WebkitClipPath: backdropClip } : {}),
+          }}
+        />
+      ) : null}
       <div
         // Inner scene at the template's authored design resolution.
         // Zones inside use %-offsets, which now resolve against the
