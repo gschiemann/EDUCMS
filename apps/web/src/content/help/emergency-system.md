@@ -1,7 +1,7 @@
 ---
 title: Emergency system overview
 category: Emergency System
-updated: 2026-10-26
+updated: 2026-12-24
 excerpt: How lockdown, weather, and evacuation alerts work, how to run a practice drill, and the safeguards that keep them reliable.
 ---
 
@@ -89,7 +89,7 @@ One thing does survive a screen-side outage: a screen that was **already showing
 
 ## All-clear
 
-Clearing an alert is explicit: someone with emergency authority sends the **all-clear** from the dashboard (the active-alerts panel offers *Hold to send all-clear*) or from `/panic`. You cannot "time out" an alert — someone has to affirmatively cancel it. This is by design. Every clear is also logged.
+Clearing an alert is explicit: someone with emergency authority sends the **all-clear** from the dashboard (type **CLEAR** and press **Terminate Emergency (All Clear)**) or from `/panic` (**Hold to send all-clear**). You cannot "time out" an alert — someone has to affirmatively cancel it. This is by design. Every clear is also logged.
 
 ## Safeguards built in
 
