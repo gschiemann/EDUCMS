@@ -21,6 +21,7 @@ import { useTranslations } from 'next-intl';
 import { LanguageSwitcherInline } from '@/components/layout/LanguageMenu';
 import { adoptRememberedSession } from '@/lib/session-client';
 import { isPairReturnPath } from '@/lib/pair-link';
+import { isSignInFormAsked } from '@/lib/panic-auth';
 import {
   cancelPasskeyCeremony,
   conditionalPasskeyAvailable,
@@ -765,12 +766,18 @@ function LoginContent() {
   // present that this page did not just create, go where a sign-in would go.
   const storedToken = useUIStore((state) => state.token);
   const storedUser = useUIStore((state) => state.user);
+  /** Did this tab hold a session already when this page opened? */
+  const openedWithSessionRef = useRef(!!storedToken);
   useEffect(() => {
     if (!storedToken || !storedUser || sessionStartedRef.current) return;
     // 2026-11-14 — keeping a phone ready for emergencies needs a FRESH
     // sign-in (the API refuses one older than 15 minutes), so this page must
     // ask even though a session exists.
     if (authReason === 'panic-enroll') return;
+    // 2026-12-25 — asked for with a tap on /panic: the session this tab already
+    // held is the one that ended, or the one to change, so it never skips the
+    // form. A session restored since the page opened still does.
+    if (authReason === 'panic' && openedWithSessionRef.current && isSignInFormAsked()) return;
     const slug = storedUser.tenantSlug || storedUser.tenantId;
     if (!slug) return;
     const home = `/${slug}/dashboard`;

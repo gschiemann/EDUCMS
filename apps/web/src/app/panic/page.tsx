@@ -17,7 +17,7 @@ import { warnIfMisconfigured, isLikelyMisconfigured } from '@/lib/api-url';
 // session check is still the bounded /users/me read (6 s, LIFE-SAFETY
 // 2026-06-16) — it moved into the hook. See @/lib/panic-auth for the rules.
 import { usePanicAuth } from './usePanicAuth';
-import { failedStatusOf, needsAccountSetup, type PanicCredential } from '@/lib/panic-auth';
+import { failedStatusOf, markSignInFormAsked, needsAccountSetup, type PanicCredential } from '@/lib/panic-auth';
 // 2026-12-25 — a 403 has several reasons; this page says the one it was.
 import { PANIC_PHONE_UNAVAILABLE, emergencyRefusalOf, type EmergencyRefusal } from '@/lib/emergency-refusal';
 // 2026-12-25 — first-login setup, the dashboard's own screen (see showSetup).
@@ -222,6 +222,13 @@ export default function MobilePanicPage() {
   // both reads below, from such an account until it is. The page used to show
   // the buttons anyway and then blame the person's authority.
   const setupNeeded = needsAccountSetup(authState);
+  // "Sign in", "Switch account" and "Re-Login" lead to the form, whatever
+  // session this tab holds. Open again, this page has had its answer.
+  useEffect(() => { markSignInFormAsked(false); }, []);
+  const goToSignInForm = () => {
+    markSignInFormAsked(true);
+    router.push(PANIC_SIGN_IN_URL);
+  };
   // LIFE-SAFETY (2026-05-23 launch audit P0 #1): on a forgotten-env
   // deploy the page would silently fall back to localhost; surface
   // it instead so the operator knows their alert path is broken.
@@ -945,7 +952,7 @@ export default function MobilePanicPage() {
         </p>
         <button
           type="button"
-          onClick={() => router.push(PANIC_SIGN_IN_URL)}
+          onClick={goToSignInForm}
           data-testid="panic-sign-in-button"
           className="w-full max-w-xs px-8 py-3 rounded-2xl font-bold uppercase tracking-wider text-sm flex items-center justify-center gap-2 min-h-[52px] text-white transition-transform active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
           style={{ background: 'linear-gradient(160deg, #ef4444, #b91c1c)', boxShadow: '0 0 32px rgba(239,68,68,0.35)' }}
@@ -978,7 +985,7 @@ export default function MobilePanicPage() {
           {t('emergency.panic.noAuthorityBody')}
         </p>
         <button
-          onClick={() => router.push(PANIC_SIGN_IN_URL)}
+          onClick={goToSignInForm}
           className="px-8 py-3 rounded-2xl font-bold uppercase tracking-wider text-sm flex items-center justify-center gap-2 min-h-[48px] bg-white/[0.04] border border-white/10 text-white/85 active:bg-white/[0.08] transition-colors"
         >
           <LogIn className="w-4 h-4" /> {t('emergency.panic.switchAccount')}
@@ -1042,7 +1049,7 @@ export default function MobilePanicPage() {
           </button>
           {!setupNeeded && (
             <button
-              onClick={() => router.push(PANIC_SIGN_IN_URL)}
+              onClick={goToSignInForm}
               className="px-8 py-3 rounded-2xl font-bold uppercase tracking-wider text-sm flex items-center justify-center gap-2 min-h-[48px] bg-white/[0.04] border border-white/10 text-white/85 active:bg-white/[0.08] transition-colors"
             >
               <LogIn className="w-4 h-4" /> {t('emergency.panic.reLogin')}
@@ -1512,7 +1519,7 @@ export default function MobilePanicPage() {
           labelOf={alertLabel}
           keyOf={alertKey}
           onEnd={endAlert}
-          endBlocked={credential?.kind === 'device' ? { message: t('emergency.panic.endNeedsSignIn'), signInLabel: t('emergency.panic.signInButton'), onSignIn: () => router.push(PANIC_SIGN_IN_URL) } : undefined}
+          endBlocked={credential?.kind === 'device' ? { message: t('emergency.panic.endNeedsSignIn'), signInLabel: t('emergency.panic.signInButton'), onSignIn: goToSignInForm } : undefined}
           onClose={() => setAlertsSheetOpen(false)}
           announce={announce}
         />

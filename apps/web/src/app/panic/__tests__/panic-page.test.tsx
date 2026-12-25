@@ -62,6 +62,7 @@ import { SHORT_PANIC_SCREEN_QUERY } from '@/hooks/use-short-panic-screen';
 import { useUIStore } from '@/store/ui-store';
 import type { ActiveAlert } from '@/lib/emergency-target';
 import { __resetSessionRefreshState } from '@/lib/session-client';
+import { isSignInFormAsked } from '@/lib/panic-auth';
 
 const TEACHER = {
   id: 'u-teacher',
@@ -327,6 +328,17 @@ describe('4 — no remembered session at all: sign-in, made clear it is for the 
 
     fireEvent.click(screen.getByTestId('panic-sign-in-button'));
     expect(push).toHaveBeenCalledWith('/login?redirect=/panic&reason=panic');
+  });
+
+  it('the tap asks /login for its form, until this page opens again', async () => {
+    const { unmount } = render(<MobilePanicPage />);
+    await flush();
+    expect(isSignInFormAsked()).toBe(false);
+    fireEvent.click(screen.getByTestId('panic-sign-in-button'));
+    unmount();
+    expect(isSignInFormAsked()).toBe(true);
+    render(<MobilePanicPage />);
+    expect(isSignInFormAsked()).toBe(false);
   });
 });
 

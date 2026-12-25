@@ -367,6 +367,38 @@ export function createPanicAuth(deps: PanicAuthDeps): PanicAuth {
 }
 
 /**
+ * "SIGN IN" MEANS THE FORM (2026-12-25). /login skips its form when the tab
+ * holds a session. For someone who tapped "Sign in", "Switch account" or
+ * "Re-Login" on /panic, that session has ended or is the one to change, so
+ * they landed back on the button they had just tapped. The tap now leaves this
+ * mark and /login keeps its form for it. /panic takes the mark away when it
+ * opens, so Back after a finished sign-in still returns there by itself.
+ *
+ * Kept for the tab: a phone can reload the form while a password is looked up.
+ */
+const FORM_ASKED_KEY = 'venueos_panic_sign_in_asked';
+let formAsked = false; // for a browser that blocks storage
+
+export function markSignInFormAsked(asked: boolean): void {
+  formAsked = asked;
+  try {
+    if (asked) window.sessionStorage.setItem(FORM_ASKED_KEY, '1');
+    else window.sessionStorage.removeItem(FORM_ASKED_KEY);
+  } catch {
+    /* the variable still says it */
+  }
+}
+
+export function isSignInFormAsked(): boolean {
+  if (formAsked) return true;
+  try {
+    return window.sessionStorage.getItem(FORM_ASKED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The HTTP status inside an emergency-send error string
  * (`"Emergency broadcast failed: 401 — …"`, `"All clear failed: 500"`), or
  * null. `broadcastEmergency` / `allClearEmergency` keep the status first in

@@ -72,6 +72,10 @@ import { E2E_ORIGIN } from './helpers/e2e-origin';
  *      leads that person through setup, in place or through two-step
  *      sign-in, and back to buttons that send; a refused alert says why.
  *
+ *  17-22. The SENDER's end, signing in (2026-12-25): each of the page's four
+ *      ways to sign in ends on the form, whatever session the tab holds. Only
+ *      a session restored after the form opened goes back by itself.
+ *
  * EVERY API call is intercepted. No production traffic. Per CLAUDE.md
  * the repo is PUBLIC — there is no real token, fingerprint, or tenant id
  * in this file. The fake API base in playwright.config.ts (http://api.invalid)
@@ -2411,5 +2415,159 @@ test.describe('Emergency page: an account that has not finished setup', () => {
     await expect(page.getByLabel('New password', { exact: true })).toBeFocused();
     await expect(page.getByTestId('setup-notice')).toBeInViewport({ ratio: 1 });
     await expect(page).toHaveURL(/\/panic$/);
+  });
+});
+
+// ─── The sender's end: asking to sign in (2026-12-25) ───────────────────────
+
+const AIDE = { ...STAFF, id: 'test-user-000000000001', email: 'aide@school.example', canTriggerPanic: false };
+const TAB_SESSION = 'tab.session.not.real';
+const NEW_SESSION = 'new.session.not.real';
+
+interface Sessions {
+  /** Who each session belongs to. Any other one is answered 401, as one that ended is. */
+  live: Record<string, typeof STAFF>;
+  /** What the remember cookie is traded for. Without it, no session is remembered. */
+  remembered?: string;
+  /** The restore answers only after this. */
+  restoreWaits?: Promise<void>;
+  /** What an alert sent with a live session meets: a server error, or that session's end. */
+  sendMeets?: 'server error' | 'session end';
+  alerts?: unknown[];
+}
+
+/** The API for accounts whose setup is finished. A password sign-in is STAFF's, in a session of its own. */
+async function installSessionMocks(page: Page, sessions: Sessions): Promise<Sessions> {
+  await answerApi(page, ({ path, session }) => {
+    switch (path) {
+      case '/security/csrf':
+        return [200, { token: 'csrf' }];
+      case '/auth/sign-in-options':
+        return [200, { password: true, sso: null }];
+      case '/auth/login':
+        sessions.live[NEW_SESSION] = STAFF;
+        return [200, { access_token: NEW_SESSION, user: STAFF }];
+    }
+    const user = sessions.live[session];
+    if (!user) return ENDED;
+    if (path === '/users/me') return [200, user];
+    if (path === '/emergency/active') return [200, { alerts: sessions.alerts ?? [] }];
+    if (path === '/emergency/targets') return [200, TARGETS];
+    if (path === '/emergency/trigger' && sessions.sendMeets === 'server error') {
+      return [500, { error: true, code: 'INTERNAL', message: 'Internal server error' }];
+    }
+    if (path === '/emergency/trigger' && sessions.sendMeets === 'session end') {
+      delete sessions.live[session];
+      return ENDED;
+    }
+    return [200, {}];
+  });
+  await page.route('**/api/session/**', async (route) => {
+    await sessions.restoreWaits;
+    const token = sessions.remembered;
+    return token && route.request().url().endsWith('/refresh')
+      ? route.fulfill({ status: 200, json: { access_token: token, user: sessions.live[token] } })
+      : route.fulfill({ status: 401, json: NO_COOKIE });
+  });
+  return sessions;
+}
+
+const tabSession = (page: Page) => page.evaluate(() => sessionStorage.getItem('edu_cms_token'));
+
+async function expectButtonsForStaff(page: Page) {
+  await expect(page).toHaveURL(/\/panic$/, { timeout: 15_000 });
+  await expect(lockdownButton(page)).toBeVisible();
+  await expect(page.getByTestId('panic-identity')).toHaveText(STAFF.email);
+}
+
+test.describe('Emergency page: asking to sign in gets the form', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('17. "Sign in", after the session ended while the page was open', async ({ page }) => {
+    const sessions = await installSessionMocks(page, { live: { [TAB_SESSION]: STAFF } });
+    await openPanicAs(page, STAFF, TAB_SESSION);
+    await expectButtonsForStaff(page);
+
+    // Its hour is over, and none is remembered. The page's own check finds out.
+    delete sessions.live[TAB_SESSION];
+    await page.getByTestId('panic-sign-in-button').click({ timeout: 15_000 });
+    await signInOnTheForm(page);
+    await expectButtonsForStaff(page);
+    expect(await tabSession(page)).toBe(NEW_SESSION);
+
+    // A swipe back now must not put a password form between them and the buttons.
+    await page.goBack();
+    await expectButtonsForStaff(page);
+  });
+
+  test('18. "Switch Account", from a session that works but may not send', async ({ page }) => {
+    await installSessionMocks(page, { live: { [TAB_SESSION]: AIDE } });
+    await openPanicAs(page, AIDE, TAB_SESSION);
+    await page.getByRole('button', { name: 'Switch Account' }).click();
+
+    await expect(page.locator('#login-email')).toBeVisible();
+    // Loading the form again changes nothing, and asking signed nobody out.
+    await page.reload();
+    await expect(page.locator('#login-email')).toBeVisible();
+    expect(await tabSession(page)).toBe(TAB_SESSION);
+    await signInOnTheForm(page);
+    await expectButtonsForStaff(page);
+  });
+
+  test('19. "Re-Login", after an alert failed in a session that still works', async ({ page }) => {
+    await installSessionMocks(page, { live: { [TAB_SESSION]: STAFF }, sendMeets: 'server error' });
+    await openPanicAs(page, STAFF, TAB_SESSION);
+    await expectButtonsForStaff(page);
+    await holdLockdown(page);
+    await page.getByRole('button', { name: 'Re-Login' }).click({ timeout: 15_000 });
+    await signInOnTheForm(page);
+    await expectButtonsForStaff(page);
+  });
+
+  test('20. "Re-Login", after an alert failed because the session had ended', async ({ page }) => {
+    await installSessionMocks(page, { live: { [TAB_SESSION]: STAFF }, sendMeets: 'session end' });
+    await openPanicAs(page, STAFF, TAB_SESSION);
+    await expectButtonsForStaff(page);
+    await holdLockdown(page);
+    await expect(page.getByTestId('panic-error-reason')).toContainText('Sign in to send alerts from this phone');
+    await page.getByRole('button', { name: 'Re-Login' }).click();
+    await signInOnTheForm(page);
+    await expectButtonsForStaff(page);
+  });
+
+  test('21. "Sign in" to end an alert, on a phone kept ready that remembers a session too', async ({ page, baseURL }) => {
+    await page.context().addCookies([
+      { name: 'venueos_pm', value: '1', url: baseURL! },
+      { name: 'venueos_rm', value: '1', url: baseURL! },
+    ]);
+    const alerts = [LOCKDOWN_ON_ALL];
+    await installSessionMocks(page, { live: { [TAB_SESSION]: STAFF }, remembered: TAB_SESSION, alerts });
+    await page.route('**/api/panic/**', (route) => {
+      const action = new URL(route.request().url()).pathname.split('/').pop();
+      if (action === 'status') return route.fulfill({ json: { device: { id: 'pd-1', label: 'iPhone · Safari' }, user: STAFF } });
+      return route.fulfill({ json: action === 'active' ? { alerts } : TARGETS });
+    });
+    await page.goto('/panic');
+    await expect(page.getByTestId('panic-phone-ready')).toBeVisible({ timeout: 15_000 });
+    await expect.poll(() => tabSession(page)).toBe(TAB_SESSION);
+
+    await page.getByTestId('panic-active-alerts').click();
+    await page.getByTestId('panic-end-blocked').getByRole('button').click();
+    await signInOnTheForm(page);
+    // Signed in, this phone may end it.
+    await expect(page).toHaveURL(/\/panic$/, { timeout: 15_000 });
+    await page.getByTestId('panic-active-alerts').click();
+    await expect(page.getByTestId('panic-hold-to-end')).toBeVisible();
+  });
+
+  test('22. a remembered session restored after the form opened goes back by itself', async ({ page, baseURL }) => {
+    await page.context().addCookies([{ name: 'venueos_rm', value: '1', url: baseURL! }]);
+    let restore!: () => void;
+    const restoreWaits = new Promise<void>((resolve) => { restore = resolve; });
+    await installSessionMocks(page, { live: { [TAB_SESSION]: STAFF }, remembered: TAB_SESSION, restoreWaits });
+    await page.goto('/login?redirect=/panic&reason=panic');
+    await expect(page.locator('#login-email')).toBeVisible();
+    restore();
+    await expectButtonsForStaff(page);
   });
 });

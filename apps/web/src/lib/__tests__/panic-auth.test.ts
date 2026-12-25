@@ -6,7 +6,15 @@
  * below is one rule from `panic-auth.ts`; the page-level proof that the page
  * obeys them is `app/panic/__tests__/panic-page.test.tsx`.
  */
-import { createPanicAuth, failedStatusOf, needsAccountSetup, type PanicAuthDeps, type PanicAuthState } from '../panic-auth';
+import {
+  createPanicAuth,
+  failedStatusOf,
+  isSignInFormAsked,
+  markSignInFormAsked,
+  needsAccountSetup,
+  type PanicAuthDeps,
+  type PanicAuthState,
+} from '../panic-auth';
 import type { RefreshAttempt } from '../session-client';
 
 const ME = { id: 'u1', email: 'teacher@school.test', role: 'CONTRIBUTOR', tenantId: 't1', canTriggerPanic: true };
@@ -351,6 +359,36 @@ describe('2026-12-25 — an account whose first-login setup is not finished', ()
       expect(auth.state).toMatchObject({ status: 'ready', credential: { token: 'own.jwt' } });
       expect(needsAccountSetup(auth.state)).toBe(false);
     });
+  });
+});
+
+describe('2026-12-25 — the mark a sign-in tap leaves for /login', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+    markSignInFormAsked(false);
+  });
+
+  it('outlives a reload of the form, and is gone once taken away', () => {
+    markSignInFormAsked(true);
+    jest.isolateModules(() => {
+      const reloaded = jest.requireActual<typeof import('../panic-auth')>('../panic-auth');
+      expect(reloaded.isSignInFormAsked()).toBe(true);
+      reloaded.markSignInFormAsked(false);
+      expect(reloaded.isSignInFormAsked()).toBe(false);
+    });
+  });
+
+  it('still works in a browser that blocks storage', () => {
+    for (const method of ['getItem', 'setItem', 'removeItem'] as const) {
+      jest.spyOn(Storage.prototype, method).mockImplementation(() => {
+        throw new Error('blocked');
+      });
+    }
+    expect(isSignInFormAsked()).toBe(false);
+    markSignInFormAsked(true);
+    expect(isSignInFormAsked()).toBe(true);
+    markSignInFormAsked(false);
+    expect(isSignInFormAsked()).toBe(false);
   });
 });
 
