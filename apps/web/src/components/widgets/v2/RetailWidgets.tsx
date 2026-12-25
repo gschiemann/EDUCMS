@@ -29,6 +29,7 @@
  * clip-path polygon (Chrome 55) and conic-gradient (Chrome 69) ARE
  * safe on Chromium 83 and are used for the tag silhouette + faux QR.
  */
+import { useLinkQrDataUrl } from '../useQrDataUrl';
 import React from 'react';
 import { resolveStyle, frameStyle } from './_shared/styleSystem';
 import type { BaseCfg, WidgetProps } from './_shared/types';
@@ -295,31 +296,26 @@ export interface LoyaltyQrCfg extends BaseCfg {
   heading?: string;
   sub?: string;
   cta?: string;
-  qrImageUrl?: string;   // real scannable QR; falls back to a faux pattern
+  qrImageUrl?: string;   // the operator's own QR picture
+  qrUrl?: string;        // else a code is generated from this address
 }
 
 export function LoyaltyQrWidget({ config, height = 480 }: WidgetProps<LoyaltyQrCfg>) {
   const c = config ?? {};
   const r = resolveStyle({ bgColor: '#ffffff', padding: px(height, 0.06), borderRadius: px(height, 0.07), shadow: '0 14px 40px rgba(0,0,0,.07)', ...c.style });
   const qr = px(height, 0.42);
+  const generated = useLinkQrDataUrl(c.qrUrl);
+  const qrSrc = (c.qrImageUrl || '').trim() || generated;
   return (
     <div style={frameStyle(r)}>
       <div style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: px(height, 0.06) }}>
         <div style={{ fontSize: px(height, 0.085), fontWeight: 700, letterSpacing: '-0.3px', color: '#1d1d1f' }}>{c.heading ?? 'Join Rewards'}</div>
-        <div style={{ fontSize: px(height, 0.052), fontWeight: 400, color: '#86868b', marginTop: px(height, 0.02), textAlign: 'center' }}>{c.sub ?? 'Scan · earn points · save more'}</div>
-        {c.qrImageUrl ? (
-          <img src={c.qrImageUrl} alt="QR" style={{ width: qr, height: qr, margin: `${px(height, 0.05)}px 0`, borderRadius: 10 }} />
-        ) : (
-          <div style={{
-            width: qr, height: qr, margin: `${px(height, 0.05)}px 0`, borderRadius: 10, position: 'relative',
-            background: 'repeating-conic-gradient(#1d1d1f 0% 25%, #fff 0% 50%) 0 0 / 24px 24px',
-            border: '1px solid #f0f0f3',
-          }}>
-            <div style={{ position: 'absolute', top: 8, left: 8, width: '24%', height: '24%', border: '6px solid #1d1d1f', background: '#fff' }} />
-            <div style={{ position: 'absolute', top: 8, right: 8, width: '24%', height: '24%', border: '6px solid #1d1d1f', background: '#fff' }} />
-          </div>
-        )}
-        <div style={{ fontSize: px(height, 0.058), fontWeight: 600, color: ACCENT, marginTop: 'auto' }}>{c.cta ?? '10% off your first scan →'}</div>
+        {(qrSrc || c.sub) ? <div style={{ fontSize: px(height, 0.052), fontWeight: 400, color: '#86868b', marginTop: px(height, 0.02), textAlign: 'center' }}>{c.sub ?? 'Scan · earn points · save more'}</div> : null}
+        {qrSrc ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={qrSrc} alt="QR" style={{ width: qr, height: qr, margin: `${px(height, 0.05)}px 0`, borderRadius: 10 }} />
+        ) : null}
+        {(qrSrc || c.cta) ? <div style={{ fontSize: px(height, 0.058), fontWeight: 600, color: ACCENT, marginTop: 'auto' }}>{c.cta ?? '10% off your first scan →'}</div> : null}
       </div>
     </div>
   );

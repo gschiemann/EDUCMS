@@ -3,6 +3,7 @@
 import type { ReactElement } from 'react';
 import { sceneCss } from '../scene-css';
 import { WidgetEmptyState } from '../WidgetEmptyState';
+import { useLinkQrDataUrl } from '../useQrDataUrl';
 
 /**
  * RetailLoyaltyQRWidget — "Scan to join" loyalty signup callout.
@@ -11,10 +12,8 @@ import { WidgetEmptyState } from '../WidgetEmptyState';
  *   - Left: editorial copy explaining the loyalty pitch (3 perks).
  *   - Right: a big QR code the shopper scans on their phone.
  *
- * The QR is a stylized SVG placeholder by default — a real QR can be
- * supplied via `qrImageUrl` (operator generates server-side and pastes
- * the URL in). The placeholder still renders cleanly so the gallery
- * thumbnail looks legitimate without a real QR generator dependency.
+ * The QR is the operator's picture (`qrImageUrl`), else a code generated
+ * from the typed address (`qrUrl`). With neither, no code is drawn.
  */
 
 export interface RetailLoyaltyQRConfig {
@@ -28,6 +27,8 @@ export interface RetailLoyaltyQRConfig {
   perks?: string[];
   /** Optional pre-rendered QR code image URL. */
   qrImageUrl?: string;
+  /** Address the code opens, when no picture is set. */
+  qrUrl?: string;
   /** "Scan to join" call-to-action above the QR. */
   ctaText?: string;
   /** Tiny URL or instruction line below the QR. */
@@ -38,77 +39,6 @@ export interface RetailLoyaltyQRConfig {
   inkColor?: string;
   /** Accent color for eyebrow + perks bullet. */
   accentColor?: string;
-}
-
-/**
- * Pure CSS / SVG QR placeholder. Renders a 21x21 module grid with a
- * deterministic but unique pattern derived from the input text — looks
- * QR-shaped but isn't scannable. Operators paste a real QR URL in
- * production via qrImageUrl.
- */
-function QRPlaceholder({ text }: { text: string }) {
-  // Deterministic pattern: hash the text into a 21x21 boolean grid,
-  // skipping the three position-finder corners which are rendered fixed.
-  const SIZE = 21;
-  const cells: boolean[][] = [];
-  let h = 0;
-  for (let i = 0; i < text.length; i++) {
-    h = (h * 31 + text.charCodeAt(i)) | 0;
-  }
-  for (let y = 0; y < SIZE; y++) {
-    const row: boolean[] = [];
-    for (let x = 0; x < SIZE; x++) {
-      // Mix coordinates into the hash so each cell is its own bit
-      const v = ((h ^ (x * 73856093)) ^ (y * 19349663)) | 0;
-      row.push((v & 1) === 1);
-    }
-    cells.push(row);
-  }
-
-  // Position-finder pattern: 7x7 nested squares at three corners.
-  const isFinder = (x: number, y: number): boolean | null => {
-    const corners: [number, number][] = [[0, 0], [SIZE - 7, 0], [0, SIZE - 7]];
-    for (const [cx, cy] of corners) {
-      const dx = x - cx;
-      const dy = y - cy;
-      if (dx >= 0 && dx < 7 && dy >= 0 && dy < 7) {
-        if (dx === 0 || dx === 6 || dy === 0 || dy === 6) return true;     // outer ring
-        if (dx >= 2 && dx <= 4 && dy >= 2 && dy <= 4) return true;          // inner block
-        return false;
-      }
-    }
-    return null;
-  };
-
-  const modules: ReactElement[] = [];
-  for (let y = 0; y < SIZE; y++) {
-    for (let x = 0; x < SIZE; x++) {
-      const finder = isFinder(x, y);
-      const filled = finder !== null ? finder : cells[y][x];
-      if (!filled) continue;
-      modules.push(
-        <rect
-          key={`${x}-${y}`}
-          x={x}
-          y={y}
-          width={1}
-          height={1}
-          fill="currentColor"
-        />
-      );
-    }
-  }
-
-  return (
-    <svg
-      className="rlqw-qr-svg"
-      viewBox={`0 0 ${SIZE} ${SIZE}`}
-      shapeRendering="crispEdges"
-      aria-label="Loyalty signup QR code"
-    >
-      {modules}
-    </svg>
-  );
 }
 
 export function RetailLoyaltyQRWidget({
@@ -131,12 +61,14 @@ export function RetailLoyaltyQRWidget({
     ? c.perks.filter((x) => typeof x === 'string' && x.trim())
     : [];
   const ctaText = c.ctaText ?? 'Scan to join';
+  const generated = useLinkQrDataUrl(c.qrUrl);
+  const qrSrc = (c.qrImageUrl || '').trim() || generated;
   const qrFootnote = (c.qrFootnote ?? '').trim();
   const bg = c.bgColor ?? '#faf6f1';
   const ink = c.inkColor ?? '#1a1411';
   const accent = c.accentColor ?? '#9a2d2d';
 
-  if (!headline && !subhead && perks.length === 0 && !(c.qrImageUrl || '').trim()) {
+  if (!headline && !subhead && perks.length === 0 && !(c.qrImageUrl || '').trim() && !(c.qrUrl || '').trim()) {
     return (
       <WidgetEmptyState
         eyebrow="MEMBERS CLUB"
@@ -177,15 +109,15 @@ export function RetailLoyaltyQRWidget({
       </div>
 
       <div className="rlqw-qr-pane">
-        <div className="rlqw-cta">{ctaText}</div>
-        <div className="rlqw-qr-card">
-          {c.qrImageUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img className="rlqw-qr-image" src={c.qrImageUrl} alt={ctaText} />
-          ) : (
-            <QRPlaceholder text={`${headline}|${ctaText}`} />
-          )}
-        </div>
+        {qrSrc ? (
+          <>
+            <div className="rlqw-cta">{ctaText}</div>
+            <div className="rlqw-qr-card">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className="rlqw-qr-image" src={qrSrc} alt={ctaText} />
+            </div>
+          </>
+        ) : null}
         {qrFootnote && <div className="rlqw-footnote">{qrFootnote}</div>}
       </div>
     </div>
