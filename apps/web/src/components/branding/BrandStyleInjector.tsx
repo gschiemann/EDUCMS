@@ -29,7 +29,7 @@ import { useTenantBranding } from '@/hooks/use-api';
 const LS_KEY_PREFIX = 'edu-cms-branding-cache-v1:';
 const LS_KEY_LEGACY = 'edu-cms-branding-cache-v1';
 
-function cacheKeyFor(tenantId: string) {
+export function cacheKeyFor(tenantId: string) {
   return `${LS_KEY_PREFIX}${tenantId}`;
 }
 

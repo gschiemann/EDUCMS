@@ -381,7 +381,7 @@ export function AppConfigForm({
             game bound" state. Do not add `renderSurface="player"` here. */}
         <div className={`p-3 border-b border-slate-100 bg-slate-50/60 ${embedded && !outcome.ok ? 'hidden' : ''}`}>
           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Live preview</div>
-          <div className="relative w-full rounded-lg overflow-hidden border border-slate-200 bg-slate-900" style={{ aspectRatio: '16 / 9' }}>
+          <div data-template-brand="true" className="relative w-full rounded-lg overflow-hidden border border-slate-200 bg-slate-900" style={{ aspectRatio: '16 / 9' }}>
             {/* A link that can't work gets the REASON here, not a spinner
                 that resolves into an empty frame (M6-1). */}
             {!built ? (
@@ -607,7 +607,7 @@ export function AppConfigForm({
  */
 function StarterLayoutThumbnail({ app, plan }: { app: AppDefinition; plan: ReturnType<typeof planStarterLayout> }) {
   return (
-    <div className="relative w-full bg-slate-100 overflow-hidden" style={{ aspectRatio: '16 / 9' }} aria-hidden>
+    <div data-template-brand="true" className="relative w-full bg-slate-100 overflow-hidden" style={{ aspectRatio: '16 / 9' }} aria-hidden>
       {plan.map((z, i) => {
         const box = { left: `${z.x}%`, top: `${z.y}%`, width: `${z.width}%`, height: `${z.height}%` } as const;
         if (z.role === 'app') {

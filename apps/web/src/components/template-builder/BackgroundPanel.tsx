@@ -636,6 +636,7 @@ function ColorPickerSection({ currentColor, onPick }: { currentColor: string; on
         <button
           ref={triggerRef}
           type="button"
+          data-template-brand="true"
           aria-label="Open color picker"
           aria-haspopup="dialog"
           aria-expanded={open}
