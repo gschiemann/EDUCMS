@@ -284,6 +284,52 @@ describe('extractMenuFromSite — schema.org JSON-LD', () => {
 // 2. Discovery — the pasted page is the homepage, the menu is one click away
 // ───────────────────────────────────────────────────────────────────────────
 
+describe('extractMenuFromSite — schema.org microdata, however it is nested', () => {
+  const ITEM = 'itemscope itemtype="https://schema.org/MenuItem"';
+  const SECTION = 'itemscope itemtype="https://schema.org/MenuSection"';
+  const read = async (body: string) =>
+    (await extractMenuFromSite('https://x.example/', { fetch: fakeFetch({ 'https://x.example/': { html: page(body) } }) }))?.sections;
+
+  it('gives an item the first property inside it, and the section nearest around it', async () => {
+    expect(
+      await read(`
+        <div ${SECTION}><h2 itemprop="name">Mains</h2>
+          <div ${ITEM}><b itemprop="name">Burger</b><meta itemprop="price" content="9.5"><meta itemprop="priceCurrency" content="USD">
+            <div ${ITEM}><b itemprop="name">Add cheese</b><i itemprop="price">$1</i></div>
+          </div>
+          <div ${SECTION}><h3 itemprop="name">Sides</h3><p ${ITEM}><b itemprop="name"> Fries </b><i itemprop="description">thin, <u>hot</u></i></p></div>
+        </div>
+        <p ${ITEM}><b itemprop="name">Water</b></p><p ${ITEM}><b itemprop="description">no name</b></p>`),
+    ).toEqual([
+      { name: 'Mains', items: [{ name: 'Burger', price: '$9.50' }, { name: 'Add cheese', price: '$1' }] },
+      { name: 'Sides', items: [{ name: 'Fries', description: 'thin, hot' }] },
+      { name: 'Menu', items: [{ name: 'Water' }] },
+    ]);
+  });
+
+  it('does not take the placeholders of a template for a menu', async () => {
+    expect(await read(`<template ${ITEM}><b itemprop="name">{{ name }}</b></template><div ${ITEM}><template><b itemprop="name">{{ name }}</b></template></div>`)).toBeUndefined();
+  });
+});
+
+describe('extractMenuFromSite — time in proportion to the page', () => {
+  const ITEM = '<div itemtype="http://schema.org/MenuItem">';
+  const NAME = '<i itemprop="name">x</i>';
+  const shapes: Array<[string, (size: number) => string]> = [
+    ...['<div>$1', '<div><span>$1</span>', '<p>$1<div>x ', '<b><i>', '<nav>x</nav>', '<table><tr><td>', '<a href="/menu"><b>', `${ITEM}${NAME}`, `${ITEM}${NAME}</div>`].map(
+      (piece): [string, (size: number) => string] => [piece, (size) => repeatTo(piece, size)],
+    ),
+    ['items in one section', (size) => `<div itemtype="http://schema.org/MenuSection">${repeatTo(`${ITEM}${NAME}</div>`, size)}`],
+    ['sections with names of their own', (size) => `<script type="application/ld+json">[${Array.from({ length: size / 60 }, (_v, i) => `{"@type":"MenuSection","name":"${i}","hasMenuItem":[{"name":"a"}]}`)}]</script>`],
+    ['a link with a long address', (size) => `<a href="/menu${repeatTo('/', size)}x">x</a>`],
+  ];
+  it.each(shapes)('%s', (_name, make) =>
+    expectLinear(make, (html) =>
+      extractMenuFromSite('https://x.example/', { fetch: fakeFetch({ 'https://x.example/': { html } }), askModel: async () => null }),
+    ),
+  );
+});
+
 describe('extractMenuFromSite — menu-page discovery', () => {
   const HOME = page(`
     <nav><a href="/about">About</a><a href="/contact">Contact</a></nav>

@@ -26,6 +26,8 @@ const CHUNK = 16 * 1024;
 
 type Tree = typeof adapter;
 type PageDocument = ReturnType<Tree['createDocument']>;
+export type PageElement = ReturnType<Tree['createElement']>;
+export type PageNode = PageDocument | PageDocument['children'][number];
 
 /** Thrown out of the parser when a page goes past a bound; never leaves this file. */
 class Enough extends Error {}

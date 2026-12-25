@@ -38,8 +38,11 @@
  * the caller behaves exactly as it did before this module existed.
  */
 
-import * as cheerio from 'cheerio';
+import type { CheerioAPI } from 'cheerio';
 import { safeFetch } from '../branding/safe-fetch';
+import { trimEndOf } from '../common/linear-text';
+import { loadPage, loadPageInTurns, nextTurn, type PageElement, type PageNode } from '../common/page-dom';
+import { pageText, plain } from '../common/page-text';
 
 // ───────────────────────────────────────────────────────────────────────────
 // Shape
@@ -149,8 +152,8 @@ export async function extractMenuFromSite(
   const deadline = now() + MENU_BUDGET_MS;
   let bytesLeft = MENU_BYTE_BUDGET;
 
-  /** Fetch one page inside the shared time + byte budget. Never throws. */
-  const grab = async (target: string): Promise<{ url: string; html: string } | null> => {
+  /** Fetch and parse one page inside the shared time + byte budget. Never throws. */
+  const grab = async (target: string): Promise<{ url: string; $: CheerioAPI } | null> => {
     const msLeft = deadline - now();
     if (msLeft <= 250 || bytesLeft <= 2048) {
       debug(`budget exhausted before ${safeLabel(target)}`);
@@ -172,7 +175,7 @@ export async function extractMenuFromSite(
         debug(`empty document at ${safeLabel(target)}`);
         return null;
       }
-      return { url: res.finalUrl || target, html };
+      return { url: res.finalUrl || target, $: await loadPageInTurns(html) };
     } catch (e: any) {
       // SsrfError / FetchTooLargeError / timeouts / DNS — all the same answer.
       debug(`fetch failed for ${safeLabel(target)}: ${e?.name || 'Error'}`);
@@ -183,20 +186,20 @@ export async function extractMenuFromSite(
   const first = await grab(url);
   if (!first) return null;
 
-  const structured = menuFromDocument(first.html);
+  const structured = menuFromPage(first.$);
   if (structured) {
     const out = finalizeMenu(structured, first.url, 'jsonld');
     if (out) { debug(`structured menu on ${safeLabel(first.url)}: ${out.itemCount} items`); return out; }
   }
 
   // No structured data on the pasted page — go looking for the menu page.
-  const candidates = discoverMenuLinks(first.html, first.url).slice(0, MENU_MAX_CANDIDATE_PAGES);
+  const candidates = menuLinksOn(first.$, first.url).slice(0, MENU_MAX_CANDIDATE_PAGES);
   let llmPage = first;
   for (const candidate of candidates) {
     const page = await grab(candidate);
     if (!page) continue;
     llmPage = page; // the most menu-looking page we actually hold
-    const found = menuFromDocument(page.html);
+    const found = menuFromPage(page.$);
     if (found) {
       const out = finalizeMenu(found, page.url, 'jsonld');
       if (out) { debug(`structured menu on ${safeLabel(page.url)}: ${out.itemCount} items`); return out; }
@@ -206,8 +209,9 @@ export async function extractMenuFromSite(
   // Deterministic paths exhausted. A tenant with no provider key stops here.
   if (!deps.askModel) { debug('no structured menu and no model available'); return null; }
 
-  const pageText = visibleMenuText(llmPage.html);
-  if (!pageText || !HAS_MONEY_RE.test(pageText)) {
+  await nextTurn();
+  const menuText = menuTextOf(llmPage.$);
+  if (!menuText || !HAS_MONEY_RE.test(menuText)) {
     debug(`no priced text to read on ${safeLabel(llmPage.url)}`);
     return null;
   }
@@ -217,7 +221,7 @@ export async function extractMenuFromSite(
   try {
     raw = await deps.askModel({
       system: MENU_EXTRACTION_SYSTEM_PROMPT,
-      user: buildMenuExtractionUserPrompt(pageText),
+      user: buildMenuExtractionUserPrompt(menuText),
     });
   } catch (e: any) {
     debug(`model call failed: ${e?.message || 'error'}`);
@@ -229,7 +233,7 @@ export async function extractMenuFromSite(
   if (!parsed) { debug('model reply was not usable JSON'); return null; }
 
   // THE GUARD: a price the model produced must physically appear on the page.
-  const verified = dropUnverifiedPrices(parsed, pageText);
+  const verified = dropUnverifiedPrices(parsed, menuText);
   const out = finalizeMenu(verified, llmPage.url, 'llm');
   if (!out) { debug('nothing survived price verification'); return null; }
   debug(`model-read menu on ${safeLabel(out.source.url)}: ${out.itemCount} items`);
@@ -298,18 +302,29 @@ export function menuFromPhotoReading(rawMenu: unknown, label: string): Extracted
 interface RawItem { name: string; price?: string; description?: string }
 interface RawSection { name: string; items: RawItem[] }
 
-function menuFromDocument(html: string): RawSection[] | null {
-  let $: cheerio.CheerioAPI;
-  try { $ = cheerio.load(html); } catch { return null; }
-  const ld = menuFromJsonLd($);
-  if (ld && ld.length) return ld;
-  const micro = menuFromMicrodata($);
-  if (micro && micro.length) return micro;
-  return null;
+/** Sections in the order they were found, each name once whatever its case. */
+class SectionList {
+  readonly all: RawSection[] = [];
+  private readonly byName = new Map<string, RawSection>();
+
+  named(name: string): RawSection {
+    const key = name.trim().toLowerCase();
+    let section = this.byName.get(key);
+    if (!section) {
+      section = { name, items: [] };
+      this.byName.set(key, section);
+      this.all.push(section);
+    }
+    return section;
+  }
 }
 
-function menuFromJsonLd($: cheerio.CheerioAPI): RawSection[] | null {
-  const sections: RawSection[] = [];
+function menuFromPage($: CheerioAPI): RawSection[] | null {
+  return menuFromJsonLd($) ?? menuFromMicrodata($);
+}
+
+function menuFromJsonLd($: CheerioAPI): RawSection[] | null {
+  const sections = new SectionList();
   const looseItems: RawItem[] = [];
 
   $('script[type="application/ld+json"]').each((_i, el) => {
@@ -318,8 +333,8 @@ function menuFromJsonLd($: cheerio.CheerioAPI): RawSection[] | null {
     for (const root of roots) walkLd(root, null, sections, looseItems, 0);
   });
 
-  if (looseItems.length) sections.push({ name: 'Menu', items: looseItems });
-  return sections.length ? sections : null;
+  if (looseItems.length) sections.all.push({ name: 'Menu', items: looseItems });
+  return sections.all.length ? sections.all : null;
 }
 
 /** Parse a JSON-LD block into the list of top-level nodes it carries. */
@@ -354,7 +369,7 @@ function asArray(v: any): any[] {
 function walkLd(
   node: any,
   sectionName: string | null,
-  sections: RawSection[],
+  sections: SectionList,
   looseItems: RawItem[],
   depth: number,
 ): void {
@@ -370,15 +385,14 @@ function walkLd(
   if (isType(node, 'MenuItem')) {
     const item = itemFromLd(node);
     if (item) {
-      const target = sectionName ? findOrCreateSection(sections, sectionName) : null;
-      (target ? target.items : looseItems).push(item);
+      (sectionName ? sections.named(sectionName).items : looseItems).push(item);
     }
     return;
   }
 
   if (isType(node, 'MenuSection')) {
     const name = cleanText(node.name) || sectionName || 'Menu';
-    const bucket = findOrCreateSection(sections, name);
+    const bucket = sections.named(name);
     for (const raw of asArray(node.hasMenuItem)) {
       if (isType(raw, 'MenuSection')) { walkLd(raw, name, sections, looseItems, depth + 1); continue; }
       const item = itemFromLd(raw);
@@ -395,7 +409,7 @@ function walkLd(
     // A Menu may hang items directly, with no sections at all.
     const direct = asArray(node.hasMenuItem);
     if (direct.length) {
-      const bucket = findOrCreateSection(sections, menuName || 'Menu');
+      const bucket = sections.named(menuName || 'Menu');
       for (const raw of direct) {
         const item = itemFromLd(raw);
         if (item) bucket.items.push(item);
@@ -412,15 +426,6 @@ function walkLd(
   for (const sub of asArray(node.hasMenuSection)) walkLd(sub, sectionName, sections, looseItems, depth + 1);
   for (const sub of asArray(node.hasPart)) walkLd(sub, sectionName, sections, looseItems, depth + 1);
   for (const sub of asArray(node.mainEntity)) walkLd(sub, sectionName, sections, looseItems, depth + 1);
-}
-
-function findOrCreateSection(sections: RawSection[], name: string): RawSection {
-  const key = name.trim().toLowerCase();
-  const found = sections.find((s) => s.name.trim().toLowerCase() === key);
-  if (found) return found;
-  const created: RawSection = { name, items: [] };
-  sections.push(created);
-  return created;
 }
 
 function itemFromLd(node: any): RawItem | null {
@@ -450,42 +455,67 @@ function priceFromLdOffers(offers: any): string | null {
   return null;
 }
 
-/** schema.org MICRODATA — `itemtype=".../MenuItem"` inside `.../MenuSection`. */
-function menuFromMicrodata($: cheerio.CheerioAPI): RawSection[] | null {
-  const sections: RawSection[] = [];
-  $('[itemtype]').each((_i, el) => {
-    const $el = $(el);
-    const type = String($el.attr('itemtype') || '');
-    if (!/\/menuitem\s*$/i.test(type.trim())) return;
-    const name = cleanText(microProp($, $el, 'name'));
-    if (!name) return;
-    const sectionEl = $el.parents('[itemtype]').filter((_j, p) => /\/menusection\s*$/i.test(String($(p).attr('itemtype') || '').trim())).first();
-    const sectionName = (sectionEl.length ? cleanText(microProp($, sectionEl, 'name')) : '') || 'Menu';
-    const bucket = findOrCreateSection(sections, sectionName);
-    const item: RawItem = { name };
-    const description = cleanText(microProp($, $el, 'description'));
-    if (description) item.description = description;
-    const priceRaw = microProp($, $el, 'price');
-    const currency = microProp($, $el, 'priceCurrency');
-    const price = normalizeMenuPrice(priceRaw, currency);
-    if (price) item.price = price;
-    bucket.items.push(item);
-  });
-  return sections.length ? sections : null;
-}
+/** A `.../MenuItem` or `.../MenuSection` element and the first element inside it for each `itemprop`. */
+interface MicroScope { isItem: boolean; section: MicroScope | null; props: Map<string, PageElement> }
 
-/** First descendant carrying `itemprop`, preferring its `content` attribute. */
-function microProp($: cheerio.CheerioAPI, $scope: cheerio.Cheerio<any>, prop: string): string {
-  const $hit = $scope.find(`[itemprop="${prop}"]`).first();
-  if (!$hit.length) return '';
-  const content = $hit.attr('content');
-  if (content && content.trim()) return content.trim();
-  return $hit.text();
+/** How much of one property is read: far more than a name, a price or a description keeps. */
+const MICRO_PROP_MAX = 1000;
+
+/** schema.org MICRODATA — `itemtype=".../MenuItem"` inside `.../MenuSection`, in one walk. */
+function menuFromMicrodata($: CheerioAPI): RawSection[] | null {
+  const items: MicroScope[] = [];
+  const walkDocument = (root: { children: readonly PageNode[] }): void => {
+    // Per property, the open scopes that have not met it yet, innermost last.
+    const waiting = new Map<string, MicroScope[]>(['name', 'description', 'price', 'priceCurrency'].map((prop) => [prop, []]));
+    const walk = (nodes: readonly PageNode[], section: MicroScope | null): void => {
+      for (const el of nodes) {
+        if (!('children' in el)) continue;
+        if (!('attribs' in el)) {
+          walkDocument(el); // what a <template> holds is a document of its own
+          continue;
+        }
+        const prop = el.attribs.itemprop;
+        for (const scope of waiting.get(prop)?.splice(0) ?? []) scope.props.set(prop, el);
+        const type = /\/menu(item|section)$/i.exec((el.attribs.itemtype ?? '').trim());
+        const scope = type && { isItem: type[1].toLowerCase() === 'item', section, props: new Map<string, PageElement>() };
+        if (scope) for (const open of waiting.values()) open.push(scope);
+        if (scope?.isItem) items.push(scope);
+        walk(el.children, scope && !scope.isItem ? scope : section);
+        if (scope) for (const open of waiting.values()) if (open.at(-1) === scope) open.pop();
+      }
+    };
+    walk(root.children, null);
+  };
+  walkDocument($.root()[0]);
+  if (!items.length) return null;
+
+  const text = pageText($.root()[0]);
+  /** The property, preferring its `content` attribute. */
+  const read = (scope: MicroScope | null, prop: string): string => {
+    const hit = scope?.props.get(prop);
+    if (!hit) return '';
+    return cleanText(hit.attribs.content?.trim() || plain(text.of(hit).slice(0, MICRO_PROP_MAX)));
+  };
+  const sections = new SectionList();
+  for (const scope of items) {
+    const name = read(scope, 'name');
+    if (!name) continue;
+    const item: RawItem = { name };
+    const description = read(scope, 'description');
+    if (description) item.description = description;
+    const price = normalizeMenuPrice(read(scope, 'price'), read(scope, 'priceCurrency'));
+    if (price) item.price = price;
+    sections.named(read(scope.section, 'name') || 'Menu').items.push(item);
+  }
+  return sections.all.length ? sections.all : null;
 }
 
 // ───────────────────────────────────────────────────────────────────────────
 // 3. Menu-page discovery
 // ───────────────────────────────────────────────────────────────────────────
+
+/** How much of a link's text is read. */
+const LINK_TEXT_MAX = 2000;
 
 /**
  * Same-host links whose TEXT or HREF looks like a menu page, ranked by how
@@ -495,14 +525,13 @@ function microProp($: cheerio.CheerioAPI, $scope: cheerio.Cheerio<any>, prop: st
  * order within each tier.
  */
 export function discoverMenuLinks(html: string, baseUrl: string): string[] {
-  let $: cheerio.CheerioAPI;
+  return menuLinksOn(loadPage(html), baseUrl);
+}
+
+function menuLinksOn($: CheerioAPI, baseUrl: string): string[] {
   let base: URL;
-  try {
-    $ = cheerio.load(html);
-    base = new URL(baseUrl);
-  } catch {
-    return [];
-  }
+  try { base = new URL(baseUrl); } catch { return []; }
+  const said = pageText($.root()[0]);
   const here = normalizedKey(base.toString());
   const seen = new Set<string>([here]);
   const strongText: string[] = [];
@@ -521,7 +550,7 @@ export function discoverMenuLinks(html: string, baseUrl: string): string[] {
     const key = normalizedKey(abs.toString());
     if (seen.has(key)) return;
 
-    const text = cleanText($(el).text());
+    const text = plain(said.of(el).slice(0, LINK_TEXT_MAX));
     const textMatch = !!text && MENU_LINK_RE.test(text);
     const hrefMatch = MENU_LINK_RE.test(abs.pathname);
     if (!textMatch && !hrefMatch) return;
@@ -541,7 +570,7 @@ function normalizedKey(url: string): string {
   try {
     const u = new URL(url);
     u.hash = '';
-    return `${u.host}${u.pathname.replace(/\/+$/, '')}${u.search}`.toLowerCase();
+    return `${u.host}${trimEndOf(u.pathname, '/')}${u.search}`.toLowerCase();
   } catch {
     return url.toLowerCase();
   }
@@ -577,6 +606,14 @@ export function buildMenuExtractionUserPrompt(pageText: string): string {
   ].join('\n');
 }
 
+/** What never holds a menu row. */
+const NOT_MENU: ReadonlySet<string> = new Set(['script', 'style', 'noscript', 'template', 'svg', 'iframe', 'form', 'nav', 'footer', 'header', 'aside']);
+/** What a row, a heading or a paragraph is written in, and what a hand-made price grid is. */
+const LINE_TAGS: ReadonlySet<string> = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'tr', 'dt', 'dd', 'p', 'figcaption']);
+const PRICE_TAGS: ReadonlySet<string> = new Set(['div', 'span', 'td', 'th', 'b', 'strong', 'em']);
+/** Text longer than this is a page, not a row. */
+const ROW_TEXT_MAX = 400;
+
 /**
  * The page's visible text, shaped for menu reading: headings, list items, table
  * rows and definition lists (what a real menu is built from) plus any element
@@ -584,17 +621,24 @@ export function buildMenuExtractionUserPrompt(pageText: string): string {
  * the structural selectors). Script/style/nav/footer/header/aside are dropped.
  */
 export function visibleMenuText(html: string): string {
-  let $: cheerio.CheerioAPI;
-  try { $ = cheerio.load(html); } catch { return ''; }
-  $('script,style,noscript,template,svg,iframe,form,nav,footer,header,aside').remove();
+  return menuTextOf(loadPage(html));
+}
+
+function menuTextOf($: CheerioAPI): string {
+  // Text content with a SPACE at every element boundary: `.text()` has no
+  // separator, so `<div class=row><div>Al Pastor</div><div>$4.25</div></div>`
+  // would come out as `Al Pastor$4.25`.
+  const page = pageText($.root()[0], { apart: true, skip: NOT_MENU });
+  /** An element's text as it stands; nothing when it is too long for a row (white space at its two ends does not count). */
+  const rowOf = (node: PageNode): string => (page.sizeOf(node) > ROW_TEXT_MAX + 2 ? '' : page.of(node));
 
   const lines: string[] = [];
   const seen = new Set<string>();
   let total = 0;
   const push = (raw: string): boolean => {
     if (total >= MENU_LLM_TEXT_CAP) return false;
-    const t = cleanText(raw);
-    if (!t || t.length > 400) return true;
+    const t = plain(raw);
+    if (!t || t.length > ROW_TEXT_MAX) return true;
     const key = t.toLowerCase();
     if (seen.has(key)) return true;
     seen.add(key);
@@ -603,68 +647,39 @@ export function visibleMenuText(html: string): string {
     return total < MENU_LLM_TEXT_CAP;
   };
 
-  let room = true;
-  $('h1,h2,h3,h4,h5,h6,li,tr,dt,dd,p,figcaption').each((_i, el) => {
-    room = push(textOf(el));
-    return room;
-  });
+  /**
+   * From an innermost priced element, climb to the smallest ancestor that adds
+   * real content — i.e. the ROW: the item name, its description, and the price.
+   * Stops at 5 hops, at `<body>`, or as soon as an ancestor grows past a row's
+   * worth of text (that is the page, not a row).
+   */
+  const rowAround = (el: PageElement): string => {
+    const own = plain(rowOf(el));
+    let cur = el.parent;
+    for (let hops = 0; cur && 'name' in cur && hops < 5; hops++, cur = cur.parent) {
+      if (cur.name === 'body' || cur.name === 'html') break;
+      const text = plain(rowOf(cur));
+      if (!text || text.length > ROW_TEXT_MAX) break;
+      if (text.length > own.length) return text;
+    }
+    return own;
+  };
+
+  let room = page.elements.every((el) => !LINE_TAGS.has(el.name) || push(rowOf(el)));
   if (room) {
     // Innermost money-bearing elements only — otherwise a page wrapper
     // re-emits the whole document on every match.
-    $('div,span,td,th,b,strong,em').each((_i, el) => {
-      const own = textOf(el);
-      if (!HAS_MONEY_RE.test(own)) return room;
-      const kids: any[] = (el as any).children || [];
-      if (kids.some((c) => c.type === 'tag' && HAS_MONEY_RE.test(textOf(c)))) return room;
-      room = push(rowTextFor(el, cleanText(own)));
-      return room;
-    });
+    const priced = (node: PageNode): boolean => HAS_MONEY_RE.test(rowOf(node));
+    room = page.elements.every((el) => !PRICE_TAGS.has(el.name) || !priced(el) || el.children.some((c) => 'attribs' in c && priced(c)) || push(rowAround(el)));
   }
   return lines.join('\n').slice(0, MENU_LLM_TEXT_CAP);
-}
-
-/**
- * Text content with a SPACE at every element boundary.
- *
- * `$(el).text()` concatenates with no separator, so the near-universal menu
- * markup `<div class=row><div>Al Pastor</div><div>$4.25</div></div>` came out
- * as `Al Pastor$4.25` — and the first version of this file was worse still: it
- * handed the model a page whose only visible lines were bare prices, because
- * the innermost priced element was `<div>$4.25</div>` and its own text is all
- * we pushed. The item NAMES never reached the model at all. Caught by the
- * "model sees Al Pastor" assertion in the spec, not by review.
- */
-function textOf(node: any): string {
-  if (!node) return '';
-  if (node.type === 'text') return node.data || '';
-  const kids: any[] = node.children || [];
-  if (!kids.length) return '';
-  return kids.map(textOf).join(' ');
-}
-
-/**
- * From an innermost priced element, climb to the smallest ancestor that adds
- * real content — i.e. the ROW: the item name, its description, and the price.
- * Stops at 5 hops, at `<body>`, or as soon as an ancestor grows past a row's
- * worth of text (that is the page, not a row).
- */
-function rowTextFor(el: any, own: string): string {
-  let cur: any = el.parent;
-  for (let hops = 0; cur && hops < 5; hops++, cur = cur.parent) {
-    const tag = cur.tagName || cur.name;
-    if (!tag || tag === 'body' || tag === 'html') break;
-    const text = cleanText(textOf(cur));
-    if (!text || text.length > 400) break;
-    if (text.length > own.length) return text;
-  }
-  return own;
 }
 
 /** Defensive parse of the model's reply (fences, preamble, junk) into sections. */
 function parseModelMenu(raw: string): RawSection[] | null {
   const text = String(raw || '').trim()
     .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
+    .replace(/```$/, '')
     .trim();
   let obj: any = null;
   try { obj = JSON.parse(text); } catch {
