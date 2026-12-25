@@ -78,6 +78,11 @@ export function csvEscape(v: unknown): string {
  *  mirrors this number (apps/web/src/app/[schoolId]/audit/page.tsx). */
 export const AUDIT_EXPORT_MAX_ROWS = 10000;
 
+/** A filter as the export's own audit row keeps it: short text, or left out. */
+function filterText(value: unknown): string | undefined {
+  return typeof value === 'string' && value ? value.slice(0, 120) : undefined;
+}
+
 @Controller('api/v1/audit')
 @UseGuards(JwtAuthGuard, RbacGuard)
 export class AuditController {
@@ -170,6 +175,12 @@ export class AuditController {
     return { items, total, limit, offset, view };
   }
 
+  /**
+   * The log as a CSV file. The export is itself an entry in the log
+   * (AUDIT_LOG_EXPORTED): who took the copy, with which filters, how many rows,
+   * and whether the row limit cut it. It is written before the file is sent, so
+   * a file never leaves without one.
+   */
   @Get('export')
   @RequireRoles(...ADMIN_ROLES)
   async exportCsv(
@@ -187,7 +198,8 @@ export class AuditController {
     const base = this.buildWhere(tenantId, { from, to, actorId, action, apiKeyId });
     // The export is the same log the page shows: a customer exports their
     // activity, the owner exports the raw trail.
-    const where = resolveAuditView(req, viewRaw) === 'activity' ? customerActivityWhere(base, action, category) : base;
+    const view = resolveAuditView(req, viewRaw);
+    const where = view === 'activity' ? customerActivityWhere(base, action, category) : base;
 
     // Hard cap to protect memory in case the caller omits filters. One row
     // past the cap is read only to know whether the cap cut anything; the
@@ -226,6 +238,28 @@ export class AuditController {
     }
 
     const csv = lines.join('\n');
+    await this.prisma.client.auditLog.create({
+      data: {
+        tenantId,
+        userId: req.user.id ?? null,
+        action: 'AUDIT_LOG_EXPORTED',
+        targetType: 'AuditLog',
+        targetId: null,
+        details: JSON.stringify({
+          view,
+          filters: {
+            from: parseDate(from)?.toISOString(),
+            to: parseDate(to)?.toISOString(),
+            actorId: filterText(actorId),
+            action: filterText(action),
+            apiKeyId: filterText(apiKeyId),
+            category: filterText(category),
+          },
+          rows: items.length,
+          truncated,
+        }),
+      },
+    });
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('X-Export-Row-Limit', String(AUDIT_EXPORT_MAX_ROWS));
     res.setHeader('X-Export-Truncated', truncated ? '1' : '0');

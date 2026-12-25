@@ -421,17 +421,40 @@ export class UsersController {
     if (Object.keys(data).length === 0) {
       throw new BadRequestException({ code: 'USER_NOTHING_TO_UPDATE', message: 'Nothing to update' });
     }
-    // ten-ok: identity SELF-update — only touches the authenticated JWT principal's own row
-    const updated = await this.prisma.client.user.update({
-      where: { id: req.user.id },
-      data,
-      select: {
-        id: true, email: true, role: true,
-        firstName: true, lastName: true,
-        canTriggerPanic: true, tenantId: true,
-      } as any,
+    // The new name and its audit row land together, or neither does.
+    return this.prisma.client.$transaction(async (tx) => {
+      // ten-ok: identity SELF-lookup — id IS the authenticated JWT principal
+      const before = await tx.user.findUnique({
+        where: { id: req.user.id },
+        select: { tenantId: true, firstName: true, lastName: true },
+      });
+      if (!before) throw new HttpException({ code: 'USER_NOT_FOUND', message: 'User not found' }, HttpStatus.NOT_FOUND);
+      // The profile form also saves a name nobody changed: that is not an event.
+      const changed = (['firstName', 'lastName'] as const).some((k) => data[k] !== undefined && data[k] !== before[k]);
+      if (changed) {
+        await tx.auditLog.create({
+          data: {
+            // The person's own organisation, as with TERMS_ACCEPTED above.
+            tenantId: before.tenantId,
+            userId: req.user.id,
+            action: 'USER_NAME_CHANGED',
+            targetType: 'User',
+            targetId: req.user.id,
+            details: JSON.stringify({ ...data, previousFirstName: before.firstName, previousLastName: before.lastName }),
+          },
+        });
+      }
+      // ten-ok: identity SELF-update — only touches the authenticated JWT principal's own row
+      return tx.user.update({
+        where: { id: req.user.id },
+        data,
+        select: {
+          id: true, email: true, role: true,
+          firstName: true, lastName: true,
+          canTriggerPanic: true, tenantId: true,
+        } as any,
+      });
     });
-    return updated;
   }
 
   @Post()

@@ -276,6 +276,8 @@ const RULES: Record<string, Rule> = {
   USER_MFA_REQUIRED_CHANGED: { icon: 'key', noun: 'person' },
   USER_MFA_RESET: { icon: 'key', noun: 'person' },
   USER_EMAIL_CHANGED: { icon: 'role', noun: 'person' },
+  USER_NAME_CHANGED: { icon: 'role' },
+  USER_ALERT_EMAILS_CHANGED: { icon: 'settings', variant: onOff },
   // Security
   MFA_EMAIL_CODE_SUCCESS: { icon: 'signIn', variant: (g) => (deviceKey(g.head.facts?.device) ? 'device' : 'plain') },
   PASSKEY_REGISTERED: { icon: 'key', variant: (g) => (g.head.facts?.label ? 'label' : 'plain') },
@@ -289,6 +291,7 @@ const RULES: Record<string, Rule> = {
   'mfa.enabled': { icon: 'key' },
   'mfa.disabled': { icon: 'key' },
   TENANT_MFA_POLICY_CHANGED: { icon: 'key' },
+  AUDIT_LOG_EXPORTED: { icon: 'shield' },
   SUPPORT_ACCESS_INVITED: { icon: 'support' },
   SUPPORT_ACCESS_REQUESTED: { icon: 'support' },
   SUPPORT_ACCESS_APPROVED: { icon: 'support' },

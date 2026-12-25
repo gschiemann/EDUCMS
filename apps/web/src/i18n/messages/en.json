@@ -9171,6 +9171,12 @@
       "USER_MFA_REQUIRED_CHANGED": "{actor} changed two-step sign-in for {subject}",
       "USER_MFA_RESET": "{actor} reset two-step sign-in for {subject}",
       "USER_EMAIL_CHANGED": "{actor} changed an email address",
+      "USER_NAME_CHANGED": "{actor} changed a profile name",
+      "USER_ALERT_EMAILS_CHANGED": {
+        "on": "{actor} turned on personal alert emails",
+        "off": "{actor} turned off personal alert emails",
+        "changed": "{actor} changed the language of personal alert emails"
+      },
       "MFA_EMAIL_CODE_SUCCESS": {
         "device": "New sign-in: {actor} on {device}",
         "plain": "New sign-in: {actor}"
@@ -9190,6 +9196,7 @@
         "disabled": "{actor} turned off two-step sign-in"
       },
       "TENANT_MFA_POLICY_CHANGED": "{actor} changed the two-step sign-in rule for the team",
+      "AUDIT_LOG_EXPORTED": "{actor} exported the activity log",
       "SUPPORT_ACCESS_INVITED": "{actor} gave VenueOS support access",
       "SUPPORT_ACCESS_REQUESTED": "VenueOS support asked for access",
       "SUPPORT_ACCESS_APPROVED": "{actor} approved VenueOS support access",

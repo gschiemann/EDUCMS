@@ -9171,6 +9171,12 @@
       "USER_MFA_REQUIRED_CHANGED": "{actor}更改了{subject}的两步登录设置",
       "USER_MFA_RESET": "{actor}重置了{subject}的两步登录",
       "USER_EMAIL_CHANGED": "{actor}更改了一个邮箱地址",
+      "USER_NAME_CHANGED": "{actor}更改了个人资料中的姓名",
+      "USER_ALERT_EMAILS_CHANGED": {
+        "on": "{actor}开启了自己的提醒邮件",
+        "off": "{actor}关闭了自己的提醒邮件",
+        "changed": "{actor}更改了自己提醒邮件的语言"
+      },
       "MFA_EMAIL_CODE_SUCCESS": {
         "device": "新登录：{actor}（{device}）",
         "plain": "新登录：{actor}"
@@ -9190,6 +9196,7 @@
         "disabled": "{actor}关闭了两步登录"
       },
       "TENANT_MFA_POLICY_CHANGED": "{actor}更改了团队的两步登录规则",
+      "AUDIT_LOG_EXPORTED": "{actor}导出了活动记录",
       "SUPPORT_ACCESS_INVITED": "{actor}向 VenueOS 支持团队授予了访问权限",
       "SUPPORT_ACCESS_REQUESTED": "VenueOS 支持团队申请了访问权限",
       "SUPPORT_ACCESS_APPROVED": "{actor}批准了 VenueOS 支持团队的访问",

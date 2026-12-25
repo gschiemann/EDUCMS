@@ -215,7 +215,8 @@ overstates controls is false assurance to a district IT reviewer and the exact
 - **Real domain audit rows** on privileged actions (emergency trigger /
   all-clear / drill, login success/failure/lock, refresh, logout, MFA and
   passkey events, API-key use, support-access grants and actions, key re-wrap,
-  Stripe→License, submissions, template/sponsor CRUD). Grep `auditLog.create`.
+  Stripe→License, submissions, template/sponsor CRUD, screen removal, an export
+  of the audit log itself). Grep `auditLog.create`.
 - **Support-access attribution** — every audit row written during a granted
   request carries `supportGrantId`. `SupportAccessInterceptor`
   (`support-access/support-access.interceptor.ts`).
