@@ -21,12 +21,20 @@
  * ─── What "live-bound" means ─────────────────────────────────────────
  *
  * Traced against `packages/database/prisma/schema.prisma` and the manifest
- * resolver's own query (`screens.controller.ts` ~line 3186), content
- * reaches a screen through exactly one relation chain:
+ * resolver's own query (`screens.controller.ts`), a schedule puts a playlist
+ * on a screen or on a screen group, and a playlist shows a template in two
+ * ways. A touched button can then open another template on top of it:
  *
- *     Schedule.isActive
- *       └─ Schedule.playlistId ──▶ Playlist
- *                                    └─ Playlist.templateId ──▶ Template
+ *     Schedule ──▶ Playlist ─┬─ Playlist.templateId ─────▶ Template ─┐
+ *                            └─ PlaylistItem.templateId ─▶ Template ─┤
+ *                                                                    │
+ *              a button on it opens another one ──▶ Template ◀───────┘
+ *
+ * A template is live when ANY of these leads to it: it is the playlist's own
+ * template, it is a slide in a playlist that mixes files and templates, or a
+ * visitor opens it from a live template (followed back as many steps as there
+ * are). The pages of a touch template belong to that one template. Playlists
+ * do not hold other playlists, and folders only sort files.
  *
  * The resolver additionally filters `startTime <= now` and
  * `endTime >= now OR endTime IS NULL`. We deliberately DROP the
@@ -37,6 +45,9 @@
  * template a contributor ever bound to an expired campaign would make
  * last season's boards permanently un-editable by their own author. See
  * the residual-risk note at the bottom of this file.
+ *
+ * A publish that waits for a screen's copy of a video (`pendingMedia`) counts
+ * as live for the same reason as a later start: it switches itself on.
  *
  * ─── Why this REJECTS instead of auto-filing a Submission ────────────
  *
@@ -125,14 +136,22 @@ export interface LiveBinding {
 }
 
 /**
- * Schedules that can still put content on a screen: published, and either
- * open-ended or not yet past their end. Mirrors the manifest resolver's
- * `isActive` + end-of-window filter (screens.controller.ts:3186-3195).
+ * Schedules that put content on a screen without anyone deciding again:
+ * published, or published and waiting for the screen's copy of a video, and
+ * either open-ended or not yet past their end. Mirrors the manifest resolver's
+ * `isActive` + end-of-window filter (`screens.controller.ts`).
+ *
+ * The waiting ones are the rows the sweep in
+ * `schedules/media-publication.service.ts` switches on by itself. A row whose
+ * copy failed carries `pendingMediaError` and stays off until somebody
+ * publishes again, so it does not count.
  */
 function liveScheduleWindow(now: Date) {
   return {
-    isActive: true,
-    OR: [{ endTime: null }, { endTime: { gte: now } }],
+    AND: [
+      { OR: [{ isActive: true }, { pendingMedia: true, pendingMediaError: null }] },
+      { OR: [{ endTime: null }, { endTime: { gte: now } }] },
+    ],
   };
 }
 
@@ -170,10 +189,9 @@ function shapeBinding(row: any): LiveBinding | null {
  * Note this is NOT window-scoped: emergency content is "live" the instant a
  * panic button is pressed, so it is always treated as live.
  *
- * The flag alone turned out not to be enough for PLAYLISTS: an ordinary
- * playlist chosen as emergency content never carries it. So
- * `findLivePlaylistBinding` also asks `playlistEmergencyUse`, which owns the
- * column lists in one place.
+ * The flag alone is not enough: an ordinary playlist chosen as emergency
+ * content never carries it. So both lookups below also ask
+ * `playlistEmergencyUse`, which owns the column lists in one place.
  */
 const EMERGENCY_BINDING: LiveBinding = { reason: 'emergency', scheduleId: null, target: null };
 
@@ -184,8 +202,37 @@ const BINDING_SELECT = {
 };
 
 /**
+ * What is holding any of these playlists live. They are the caller's own: read
+ * by id AND tenantId, or found through a tenant-scoped query.
+ *
+ * Emergency use comes first: it needs no schedule. `isProtected` is set only
+ * on playlists the panic-content surface creates. An admin can also pick an
+ * ORDINARY playlist as emergency content (the organization's panic and drill
+ * defaults, one screen's emergency or drill playlist, a live override), and
+ * none of those set the flag. So ask the one shared answer the deletion and
+ * re-mux guards already use (`emergency-content-use.ts`, the same column lists
+ * the never-evict tier is built from). It looks wider than this tenant on
+ * purpose and fails closed: a check that cannot run is a reason to leave the
+ * content alone. Nothing found there is returned.
+ */
+async function bindingOfPlaylists(
+  prisma: any,
+  tenantId: string,
+  playlistIds: string[],
+  now: Date,
+): Promise<LiveBinding | null> {
+  if (playlistIds.length === 0) return null;
+  if (await playlistEmergencyUse(prisma.client, playlistIds)) return EMERGENCY_BINDING;
+  const row = await prisma.client.schedule.findFirst({
+    where: { tenantId, playlistId: { in: playlistIds }, ...liveScheduleWindow(now) },
+    select: BINDING_SELECT,
+  });
+  return shapeBinding(row);
+}
+
+/**
  * What is holding this PLAYLIST live: emergency ownership first (it can
- * never be reviewed away), then an active schedule.
+ * never be reviewed away), then a schedule.
  *
  * `isProtected` is passed in by the caller because the write paths have
  * already loaded the playlist row — no extra query.
@@ -197,29 +244,77 @@ export async function findLivePlaylistBinding(
   opts: { isProtected?: boolean; now?: Date } = {},
 ): Promise<LiveBinding | null> {
   if (opts.isProtected) return EMERGENCY_BINDING;
-  // A defect found in review: `isProtected` is set only on playlists the
-  // panic-content surface creates. An admin can also pick an ORDINARY
-  // playlist as emergency content — the organization's panic and drill
-  // defaults, one screen's emergency or drill playlist, a live override —
-  // and none of those set the flag, so a non-approver could still empty or
-  // rewrite what screens show during a real alert. Ask the one shared answer
-  // the deletion and re-mux guards already use (`emergency-content-use.ts`,
-  // the same column lists the never-evict tier is built from). It looks
-  // wider than this tenant on purpose and fails closed: a check that cannot
-  // run is a reason to leave the content alone. The caller has already
-  // loaded this playlist by id AND tenantId; nothing found here is returned.
-  if (await playlistEmergencyUse(prisma.client, [playlistId])) return EMERGENCY_BINDING;
-  const row = await prisma.client.schedule.findFirst({
-    where: { tenantId, playlistId, ...liveScheduleWindow(opts.now ?? new Date()) },
-    select: BINDING_SELECT,
-  });
-  return shapeBinding(row);
+  return bindingOfPlaylists(prisma, tenantId, [playlistId], opts.now ?? new Date());
 }
 
 /**
- * The active schedule pinning this TEMPLATE to a screen, if any — resolved
- * through the playlist that carries `templateId` (the only path a Template
- * has to a screen; see the chain in this file's header).
+ * Button actions that put another template on the screen: the ones the
+ * player's `dispatchTouchAction` turns into a template change.
+ */
+const OPENS_TEMPLATE: ReadonlySet<string> = new Set(['goto-template', 'navigate', 'show']);
+
+/**
+ * Does a button on this widget open one of `templateIds`? A widget carries one
+ * tap action of its own (`touchAction`); an HTML board carries one per wired
+ * button (`actionOverrides` in its settings). Settings that cannot be read
+ * hold no button: the screen reads them the same way.
+ */
+function zoneOpensTemplate(
+  zone: { touchAction?: unknown; defaultConfig?: string | null },
+  templateIds: ReadonlySet<string>,
+): boolean {
+  const opens = (action: any): boolean =>
+    !!action && OPENS_TEMPLATE.has(action.type) && templateIds.has(action.target);
+  if (opens(zone.touchAction)) return true;
+  try {
+    const wired = JSON.parse(zone.defaultConfig || '{}')?.actionOverrides;
+    return !!wired && typeof wired === 'object' && Object.values(wired).some(opens);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * This template and every template of the tenant that leads to it through its
+ * buttons, followed back step by step. Each round looks only for templates not
+ * found yet, so links that form a circle end.
+ *
+ * The query narrows by text (a saved logo address can contain a template's id
+ * too); `zoneOpensTemplate` then reads the action itself.
+ */
+async function templatesLeadingTo(
+  prisma: any,
+  tenantId: string,
+  templateId: string,
+): Promise<string[]> {
+  const found = new Set<string>([templateId]);
+  let latest = [templateId];
+  while (latest.length > 0) {
+    const zones: Array<{ templateId: string; touchAction: unknown; defaultConfig: string | null }> =
+      await prisma.client.templateZone.findMany({
+        where: {
+          template: { tenantId },
+          templateId: { notIn: [...found] },
+          OR: latest.flatMap((id) => [
+            { touchAction: { path: ['target'], equals: id } },
+            { defaultConfig: { contains: id } },
+          ]),
+        },
+        select: { templateId: true, touchAction: true, defaultConfig: true },
+      });
+    const targets = new Set(latest);
+    latest = [...new Set(zones.filter((z) => zoneOpensTemplate(z, targets)).map((z) => z.templateId))];
+    for (const id of latest) found.add(id);
+  }
+  return [...found];
+}
+
+/**
+ * What is holding this TEMPLATE live: emergency use first (a template that
+ * renders the lockdown board is live the moment someone presses panic,
+ * schedule or no schedule), then a schedule. Looked up through every playlist
+ * of the tenant that shows the template or one that leads to it, as the
+ * playlist's own template or as a slide; see the chain in this file's header.
  */
 export async function findLiveTemplateBinding(
   prisma: any,
@@ -227,23 +322,12 @@ export async function findLiveTemplateBinding(
   templateId: string,
   now: Date = new Date(),
 ): Promise<LiveBinding | null> {
-  // Emergency first: a template rendering the lockdown board is live the
-  // moment someone presses panic, schedule or no schedule.
-  const emergencyPlaylist = await prisma.client.playlist.findFirst({
-    where: { tenantId, templateId, isProtected: true },
+  const shown = { in: await templatesLeadingTo(prisma, tenantId, templateId) };
+  const playlists: Array<{ id: string }> = await prisma.client.playlist.findMany({
+    where: { tenantId, OR: [{ templateId: shown }, { items: { some: { templateId: shown } } }] },
     select: { id: true },
   });
-  if (emergencyPlaylist) return EMERGENCY_BINDING;
-
-  const row = await prisma.client.schedule.findFirst({
-    where: {
-      tenantId,
-      playlist: { is: { templateId } },
-      ...liveScheduleWindow(now),
-    },
-    select: BINDING_SELECT,
-  });
-  return shapeBinding(row);
+  return bindingOfPlaylists(prisma, tenantId, playlists.map((p) => p.id), now);
 }
 
 /**
