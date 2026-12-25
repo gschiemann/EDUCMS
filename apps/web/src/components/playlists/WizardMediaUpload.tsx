@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { CompletedAsset } from '@/lib/direct-upload';
-import { LIBRARY_ACCEPT } from '@/lib/upload-accept';
+import { uploadProblemFor, useUploadProblemText } from '@/lib/upload-accept';
+import { PLAYLIST_ACCEPT, PLAYLIST_UPLOAD_KINDS } from './playlistMedia';
 import { useFilePicker } from '@/hooks/use-file-picker';
 import { useLibraryUploads } from '@/hooks/use-library-uploads';
 import { clearUploadJobs } from '@/lib/upload-job-store';
@@ -16,6 +17,8 @@ export function WizardMediaUpload({ folderId, folderName, onUploaded, onBusy }: 
   onUploaded: (asset: CompletedAsset) => void; onBusy: (busy: boolean) => void;
 }) {
   const t = useTranslations();
+  const problemText = useUploadProblemText();
+  const [refused, setRefused] = useState<string[]>([]);
   const input = useRef<HTMLInputElement>(null);
   const picker = useFilePicker(input);
   const jobs = useLibraryUploads();
@@ -35,9 +38,13 @@ export function WizardMediaUpload({ folderId, folderName, onUploaded, onBusy }: 
   }, [rows]);
 
   return <div className="mb-4 rounded-xl border border-slate-200 p-3" aria-label="Upload playlist media">
-    <input ref={input} type="file" multiple accept={LIBRARY_ACCEPT} className="hidden" aria-label="Choose playlist files" onChange={event => {
-      const files = Array.from(event.currentTarget.files ?? []);
+    <input ref={input} type="file" multiple accept={PLAYLIST_ACCEPT} className="hidden" aria-label="Choose playlist files" onChange={event => {
+      // Audio is refused here: a playlist would skip it on the screen.
+      const chosen = Array.from(event.currentTarget.files ?? []);
       event.currentTarget.value = '';
+      const files = chosen.filter(file => uploadProblemFor(file, { kinds: PLAYLIST_UPLOAD_KINDS })?.code !== 'wrong-kind');
+      setRefused(chosen.filter(file => !files.includes(file)).map(file =>
+        problemText({ code: 'wrong-kind', kinds: PLAYLIST_UPLOAD_KINDS }, file)));
       if (files.length) setPending({ files, folderId, folderName });
     }} />
     <button type="button" disabled={!!pending} onClick={() => picker.open()} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm font-semibold disabled:opacity-50">
@@ -47,6 +54,7 @@ export function WizardMediaUpload({ folderId, folderName, onUploaded, onBusy }: 
       <button type="button" disabled={!!pending} onClick={() => picker.open('photos')} className="ml-2 min-h-11 px-3 text-sm font-semibold disabled:opacity-50">{t('assetsLib.photoLibrary')}</button>
       <p className="mt-2 text-xs text-slate-500">{t('assetsLib.iosVideoHint')}</p>
     </>}
+    {refused.map((line, i) => <p key={i} role="alert" className="mt-2 break-words text-xs text-rose-600">{line}</p>)}
     {pending && <div className="mt-3 space-y-2">
       <p className="break-words text-xs text-slate-600">{pending.files.map(file => file.name).join(', ')} · {pending.folderName}</p>
       <div className="flex flex-wrap gap-2">
