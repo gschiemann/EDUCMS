@@ -147,7 +147,16 @@
       "holding": "Mantenga…",
       "errNoToken": "No hay token de sesión. Inicie sesión de nuevo.",
       "errNoSchool": "No hay identificador de escuela. Inicie sesión de nuevo.",
-      "errNoAuthority": "Su cuenta ya no tiene autorización para activar emergencias. AVISE A SEGURIDAD MANUALMENTE ahora: su alerta NO se transmitió.",
+      "errRefused": "{reason} AVISE A SEGURIDAD MANUALMENTE ahora: su alerta NO se transmitió.",
+      "refused": {
+        "setup": "Su cuenta aún no está configurada.",
+        "email": "Su correo electrónico aún no está confirmado. Abra VenueOS y escriba el código que le enviamos.",
+        "location": "Ya no tiene acceso a esta ubicación. Abra VenueOS y cambie a una de sus ubicaciones.",
+        "phone": "Enviar desde este teléfono sin iniciar sesión no está disponible ahora. Inicie sesión para enviar.",
+        "authority": "Su cuenta ya no tiene autorización para activar emergencias.",
+        "server": "El servidor rechazó la solicitud: «{reason}»",
+        "unexplained": "El servidor rechazó la solicitud sin indicar el motivo."
+      },
       "errNetwork": "No se pudo conectar con el servidor. AVISE A SEGURIDAD MANUALMENTE ahora: su alerta NO se transmitió. Reintente cuando tenga conexión.",
       "errGeneric": "No se pudo conectar con el servidor. AVISE A SEGURIDAD MANUALMENTE ahora: su alerta NO se transmitió.",
       "annReady": "Panel de activación de emergencias listo. Mantenga pulsado cualquier botón durante 3 segundos para transmitir.",

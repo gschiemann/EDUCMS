@@ -1373,3 +1373,108 @@ describe('10 — how far the alert got', () => {
     expect(fetchActiveAlerts).toHaveBeenCalledTimes(1);
   });
 });
+
+// 2026-12-25 — a 403 has more than one reason. Every one of them used to be
+// shown as "Your account no longer has emergency-trigger authority".
+describe('12 — a refused alert says why it was refused', () => {
+  const AUTHORITY = /no longer has emergency-trigger authority/;
+  const NOT_SENT = /NOTIFY SECURITY MANUALLY now — your alert was NOT broadcast\./;
+
+  /** Hold Lockdown and get `result` back; returns the reason line's text. */
+  async function refusedWith(result: { error: string; code?: string }) {
+    act(() => {
+      useUIStore.setState({ token: 'tab.jwt', user: TEACHER as never });
+    });
+    broadcastEmergency.mockResolvedValue({ success: false, ...result });
+    render(<MobilePanicPage />);
+    await flush();
+    await hold(lockdown());
+    await flush(10);
+    expect(screen.getByText('FAILED')).toBeInTheDocument();
+    expect(broadcastEmergency).toHaveBeenCalledTimes(1);
+    return screen.getByTestId('panic-error-reason').textContent ?? '';
+  }
+
+  // code + message exactly as the API answers them.
+  it.each([
+    ['an unconfirmed email', 'EMAIL_VERIFICATION_REQUIRED', 'Confirm your email address with the code we sent before using VenueOS.', /^Your email address isn’t confirmed yet\./],
+    ['a location taken away', 'LOCATION_ACCESS_REVOKED', 'You no longer have access to this location. Switch to one of your locations.', /^You no longer have access to this location\./],
+    ['an archived workspace', 'FORBIDDEN', 'This workspace is archived. Restore it before triggering emergency actions.', /^The server refused it: “This workspace is archived\. Restore it before triggering emergency actions\.”/],
+    ['a screen out of reach', 'FORBIDDEN', 'You do not have permission to trigger emergency actions for this scope.', /^The server refused it: “You do not have permission to trigger emergency actions for this scope\.”/],
+  ])('%s is named, and nothing claims the authority is gone', async (_name, code, message, expected) => {
+    const reason = await refusedWith({ error: `Emergency broadcast failed: 403 — ${message}`, code });
+    expect(reason).toMatch(expected);
+    expect(reason).toMatch(NOT_SENT);
+    expect(reason).not.toMatch(AUTHORITY);
+    // Both ways on are still there.
+    expect(screen.getByRole('button', { name: /Try Again/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Re-Login/i })).toBeInTheDocument();
+  });
+
+  it('the role check’s own refusal still says the authority is gone, in the words it always had', async () => {
+    const reason = await refusedWith({
+      error: "Emergency broadcast failed: 403 — You don't have permission to do this. Ask an administrator if you need access.",
+      code: 'FORBIDDEN',
+    });
+    expect(reason).toBe(
+      'Your account no longer has emergency-trigger authority. NOTIFY SECURITY MANUALLY now — your alert was NOT broadcast.',
+    );
+  });
+
+  it('a 403 with nothing in it (a web filter in between) is not given a reason nobody stated', async () => {
+    const reason = await refusedWith({ error: 'Emergency broadcast failed: 403' });
+    expect(reason).toBe('The server refused it and gave no reason. NOTIFY SECURITY MANUALLY now — your alert was NOT broadcast.');
+  });
+
+  it('a ready phone whose sending is switched off says so, and that a sign-in sends', async () => {
+    document.cookie = 'venueos_pm=1; Path=/';
+    onPanic = (action) => {
+      if (action === 'status') return res(200, { device: { id: 'pd-1', label: 'iPhone · Safari' }, user: TEACHER });
+      if (action === 'trigger') return res(403, { ok: false, reason: 'unavailable' });
+      if (action === 'active') return res(200, { alerts: [] });
+      return res(200, TARGETS);
+    };
+    render(<MobilePanicPage />);
+    await flush();
+    await hold(lockdown());
+    await flush(10);
+    const reason = screen.getByTestId('panic-error-reason').textContent ?? '';
+    expect(reason).toMatch(/^Sending from this phone without signing in isn’t available right now\. Sign in to send\./);
+    expect(reason).toMatch(NOT_SENT);
+    expect(reason).not.toMatch(AUTHORITY);
+  });
+
+  it.each([
+    ['refused for one of these reasons names it', { error: 'All clear failed: 403', code: 'LOCATION_ACCESS_REVOKED' }, 'You no longer have access to this location.'],
+    ['whose session has ended asks for a new sign-in', { error: 'All clear failed: 401' }, 'Please log in again.'],
+  ])('an all-clear %s, and never says an alert was not sent', async (_name, answer, expected) => {
+    const defaultActive = fetchActiveAlerts.getMockImplementation();
+    (fetchActiveAlerts as jest.Mock).mockImplementation(async () => [{ ...LIVE_TENANT_ALERT, alertId: 'ovr_on' }]);
+    // After the 401 the remembered session cannot be asked for either.
+    onRefresh = () => {
+      throw new TypeError('offline');
+    };
+    allClearEmergency.mockResolvedValue({ success: false, ...answer });
+    try {
+      act(() => {
+        useUIStore.setState({ token: 'tab.jwt', user: TEACHER as never });
+      });
+      render(<MobilePanicPage />);
+      await flush();
+      fireEvent.click(screen.getByTestId('panic-active-alerts'));
+      fireEvent.keyDown(screen.getByTestId('panic-hold-to-end'), { key: ' ' });
+      await act(async () => {
+        jest.advanceTimersByTime(3000);
+      });
+      await flush(10);
+      const sheet = screen.getByTestId('panic-alerts-sheet');
+      expect(sheet).toHaveTextContent('All-clear was NOT sent — the alert is still on screens.');
+      expect(sheet).toHaveTextContent(expected);
+      expect(sheet).not.toHaveTextContent(AUTHORITY);
+      expect(sheet).not.toHaveTextContent(/your alert was NOT broadcast/);
+    } finally {
+      if (defaultActive) fetchActiveAlerts.mockImplementation(defaultActive);
+      allClearEmergency.mockReset();
+    }
+  });
+});

@@ -18,6 +18,8 @@ import { warnIfMisconfigured, isLikelyMisconfigured } from '@/lib/api-url';
 // 2026-06-16) — it moved into the hook. See @/lib/panic-auth for the rules.
 import { usePanicAuth } from './usePanicAuth';
 import { failedStatusOf, type PanicCredential } from '@/lib/panic-auth';
+// 2026-12-25 — a 403 has several reasons; this page says the one it was.
+import { PANIC_PHONE_UNAVAILABLE, emergencyRefusalOf, type EmergencyRefusal } from '@/lib/emergency-refusal';
 // 2026-11-14 — panic phones: this phone's own credential (HttpOnly cookie,
 // read only by /api/panic/*). It sends and reads; it never ends an alert.
 import { hasPanicMarker, panicActive, panicEnd, panicEnroll, panicTargets, panicTrigger } from '@/lib/panic-device-client';
@@ -413,6 +415,10 @@ export default function MobilePanicPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [credential, verifiedUser?.tenantId, authorized]);
 
+  /** Why the server refused, in the person's language or in the server's own words. */
+  const refusalReason = (refusal: EmergencyRefusal) =>
+    t(`emergency.panic.refused.${refusal.kind}`, refusal.kind === 'server' ? { reason: refusal.message } : {});
+
   /** End exactly one live alert. Resolves with the server's verdict. */
   const endAlert = async (alert: ActiveAlert): Promise<{ ok: boolean; error?: string }> => {
     // A panic phone can raise, never release: ending an alert needs a full sign-in.
@@ -494,7 +500,10 @@ export default function MobilePanicPage() {
     }
     if (!result?.success) {
       const raw = result?.error || '';
-      if (raw.includes('401') || raw.includes('403')) return { ok: false, error: t('emergency.panic.errNoAuthority') };
+      // The sheet itself says the all-clear was NOT sent; this is only why.
+      const refusal = emergencyRefusalOf(result);
+      if (refusal) return { ok: false, error: refusalReason(refusal) };
+      if (failedStatusOf(raw) === 401) return { ok: false, error: t('emergency.panic.errNoToken') };
       if (raw.toLowerCase().includes('network') || raw.toLowerCase().includes('fetch')) return { ok: false, error: t('emergency.panic.errNetwork') };
       return { ok: false, error: raw || t('emergency.panic.errGeneric') };
     }
@@ -723,10 +732,13 @@ export default function MobilePanicPage() {
           }
           if (r.status === 0) return { success: false, error: 'Network error reaching the server (fetch)' };
           const status = r.outcome === 'refused' ? 401 : r.status;
+          // Panic phones are switched off: /api/panic/trigger answers that with
+          // a reason, not a code (a 503 "unavailable" is an unreachable API).
+          const code = status === 403 && r.body?.reason === 'unavailable' ? PANIC_PHONE_UNAVAILABLE : r.body?.code;
           return {
             success: false,
             error: `Emergency broadcast failed: ${status}${r.body?.message ? ` — ${r.body.message}` : ''}`,
-            ...(typeof r.body?.code === 'string' ? { code: r.body.code } : {}),
+            ...(typeof code === 'string' ? { code } : {}),
           };
         }
         return broadcastEmergency({
@@ -768,12 +780,15 @@ export default function MobilePanicPage() {
         // LIFE-SAFETY (audit P1 #7): differentiate auth vs network vs
         // server errors. Previously every 4xx/5xx collapsed to "Session
         // expired" which misroutes the operator during a real incident.
-        // A 401 that survived the restore = signed out; a 403 = no authority.
+        // A 401 that survived the restore = signed out; a 403 = refused, for
+        // the reason the server gave (2026-12-25: it used to read "no
+        // authority" whatever the reason was).
         if (failedStatusOf(result.error) === 401) {
           throw new Error(t('emergency.panic.errSignInNeeded'));
         }
-        if (result.error.includes('401') || result.error.includes('403')) {
-          throw new Error(t('emergency.panic.errNoAuthority'));
+        const refusal = emergencyRefusalOf(result);
+        if (refusal) {
+          throw new Error(t('emergency.panic.errRefused', { reason: refusalReason(refusal) }));
         }
         if (result.error.toLowerCase().includes('network') || result.error.toLowerCase().includes('fetch')) {
           throw new Error(t('emergency.panic.errNetwork'));
@@ -951,7 +966,7 @@ export default function MobilePanicPage() {
         <p className="text-white/65 mb-6 max-w-[300px] text-center text-xs leading-relaxed">
           {t('emergency.panic.failedBody')}
         </p>
-        <p className="text-white/55 mb-8 max-w-[280px] text-center text-xs italic">{errorMsg}</p>
+        <p className="text-white/55 mb-8 max-w-[280px] text-center text-xs italic" data-testid="panic-error-reason">{errorMsg}</p>
         <div className="flex flex-col gap-3 w-full max-w-xs">
           <button
             onClick={() => { setPhase('idle'); setErrorMsg(''); setFiredType(null); }}
