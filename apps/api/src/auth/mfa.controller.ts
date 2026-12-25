@@ -2,7 +2,8 @@
  * MFA (TOTP) controller — RFC 6238 second factor for user login.
  *
  * Five endpoints, all under /api/v1/auth/mfa:
- *   POST /enroll             — enrolled-user: generate fresh secret,
+ *   POST /enroll             — enrolled-user: confirm who is asking
+ *                              (`confirmWhoAsks`), generate fresh secret,
  *                              return otpauth URL + QR for the user's
  *                              Authenticator app. Secret is stored
  *                              encrypted but PROVISIONAL — login still
@@ -72,13 +73,34 @@ import { assertEnrollmentRequired } from './mfa-required-enrollment-gate';
 import { RedisService } from '../realtime/redis.service';
 import {
   grantRedisFrom,
+  PASSKEY_ENROLLMENT_GRANT_TTL_MS,
+  redeemPasskeyEnrollmentGrant,
   withPasskeyEnrollmentOffer,
 } from './passkey-enrollment-grant';
+import { accountHasNoOwnPassword, verifyReauthPassword } from './password-reauth';
 
 const PasswordReauthSchema = z
   .object({ password: z.string().min(1).max(256) })
   .strict();
 type PasswordReauth = z.infer<typeof PasswordReauthSchema>;
+
+/**
+ * Who is adding an app: the password, or the grant a finished sign-in leaves
+ * behind — the two the passkey page takes, never both. Neither (an empty or a
+ * missing body) is for an account without a password of its own; see
+ * `confirmWhoAsks`.
+ */
+const EnrollSchema = z
+  .object({
+    password: z.string().min(1).max(256).optional(),
+    enrollmentGrant: z.string().min(1).max(256).optional(),
+  })
+  .strict()
+  .refine((v) => !(v.password && v.enrollmentGrant), {
+    message: 'Provide either password or enrollmentGrant, not both.',
+  })
+  .default({});
+type Enroll = z.infer<typeof EnrollSchema>;
 
 const VerifyEnrollSchema = z
   .object({
@@ -175,7 +197,7 @@ export class MfaController {
     // ten-ok: identity SELF-lookup — id IS the authenticated JWT principal; no narrower scope exists
     const dbUser = await this.prisma.client.user.findUnique({
       where: { id: reqUser.id },
-      select: { mfaTotpVerifiedAt: true, _count: { select: { passkeys: true } } },
+      select: { mfaTotpVerifiedAt: true, passwordHash: true, _count: { select: { passkeys: true } } },
     });
     return {
       // Unchanged meaning: TOTP specifically. The settings UI's "Authenticator
@@ -185,6 +207,9 @@ export class MfaController {
       // Additive (2026-09-21) — lets the same screen render the passkey list
       // header and decide whether turning TOTP off would leave no factor.
       passkeyCount: dbUser?._count?.passkeys ?? 0,
+      // Additive — whether `enroll` will want the password, so the card asks
+      // only a person who has one.
+      hasPassword: !accountHasNoOwnPassword(dbUser?.passwordHash),
     };
   }
 
@@ -192,10 +217,12 @@ export class MfaController {
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.OK)
   // 10/min/user is generous (typical enrollment is one call). The
-  // tighter envelope is the JWT requirement — /enroll requires the
-  // user already be authenticated.
+  // tighter envelope is the JWT requirement plus `confirmWhoAsks`.
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
-  async enroll(@Req() req: Request) {
+  async enroll(
+    @Body(new ZodValidationPipe(EnrollSchema)) body: Enroll,
+    @Req() req: Request,
+  ) {
     const reqUser = (req as any).user;
     if (!reqUser?.id) {
       throw new UnauthorizedException({ code: 'MFA_AUTH_REQUIRED', message: 'Authentication required' });
@@ -212,6 +239,7 @@ export class MfaController {
         email: true,
         tenantId: true,
         mfaTotpVerifiedAt: true,
+        passwordHash: true,
       },
     });
     if (!dbUser) {
@@ -228,6 +256,8 @@ export class MfaController {
       });
     }
 
+    const confirmedBy = await this.confirmWhoAsks(dbUser, body, req);
+
     const { secretBase32 } = generateTotpSecret();
     const otpauthUrl = buildOtpauthUrl(secretBase32, ISSUER_NAME, dbUser.email);
 
@@ -241,7 +271,7 @@ export class MfaController {
       },
     });
 
-    await this.audit(dbUser.tenantId, dbUser.id, 'mfa.enroll_started', { provisional: true });
+    await this.audit(dbUser.tenantId, dbUser.id, 'mfa.enroll_started', { provisional: true, confirmedBy });
 
     return {
       // Per spec: the secret is shown ONCE so the user can manually
@@ -1049,6 +1079,70 @@ export class MfaController {
       codes = (now?.mfaBackupCodes as unknown as StoredBackupCode[] | null) || [];
     }
     return null;
+  }
+
+  /**
+   * Adding an authenticator app changes how the account signs in, so `enroll`
+   * asks who is asking, the way adding a passkey does: the account password,
+   * or the single-use grant a sign-in that just finished left behind.
+   *
+   * An account without a password of its own signs in with its organization's
+   * identity provider. It confirms with that sign-in: one no older than the
+   * grant would be.
+   *
+   * Every refusal is a 403. Never a 401: the dashboard ends the session on one.
+   */
+  private async confirmWhoAsks(
+    user: { id: string; tenantId: string; passwordHash: string },
+    body: Enroll,
+    req: Request,
+  ): Promise<'password' | 'enrollment-grant' | 'recent-sign-in'> {
+    const refuse = async (reason: string, code: string, message: string): Promise<never> => {
+      await this.audit(user.tenantId, user.id, 'mfa.enroll_failed', { reason });
+      throw new ForbiddenException({ code, message });
+    };
+
+    if (accountHasNoOwnPassword(user.passwordHash)) {
+      if (Date.now() - this.signedInAt(req) <= PASSKEY_ENROLLMENT_GRANT_TTL_MS) return 'recent-sign-in';
+      return refuse(
+        'sign_in_not_recent',
+        'MFA_SIGN_IN_AGAIN',
+        'Sign in again, then add the authenticator app within 10 minutes.',
+      );
+    }
+    if (body.enrollmentGrant) {
+      const redis = grantRedisFrom(this.redis);
+      if (await redeemPasskeyEnrollmentGrant(redis, user.id, body.enrollmentGrant)) return 'enrollment-grant';
+      return refuse(
+        'invalid_enrollment_grant',
+        'MFA_GRANT_INVALID',
+        'That took too long. Enter your password to add an authenticator app.',
+      );
+    }
+    if (!body.password) {
+      // Nothing was tried, so there is nothing to audit. A page opened before
+      // this rule sends no password; the message tells it how to get the box.
+      throw new ForbiddenException({
+        code: 'MFA_PASSWORD_REQUIRED',
+        message:
+          'Enter your password to add an authenticator app. If you see no box for it, reload the page.',
+      });
+    }
+    if (await verifyReauthPassword(user.passwordHash, body.password)) return 'password';
+    return refuse('bad_password', 'MFA_BAD_PASSWORD', 'Password is incorrect.');
+  }
+
+  /**
+   * When the person behind this session signed in, in ms. A refreshed or
+   * switched session carries that moment on as `origIat`; a token straight from
+   * a sign-in may only have `iat`. JwtAuthGuard has verified the token. Unknown
+   * reads as long ago.
+   */
+  private signedInAt(req: Request): number {
+    const [, token] = req.headers.authorization?.split(' ') ?? [];
+    const claims = token ? this.jwt.decode<{ origIat?: number; iat?: number } | null>(token) : null;
+    const at = claims?.origIat ?? claims?.iat;
+    return typeof at === 'number' ? at * 1000 : 0;
   }
 
   private async checkPassword(hash: string, candidate: string): Promise<boolean> {

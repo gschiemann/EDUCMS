@@ -156,10 +156,15 @@ describe('MfaController', () => {
   // ---- enroll ------------------------------------------------------
 
   describe('enroll', () => {
+    // Who may start is `mfa-enroll-confirm.spec.ts`.
+    const password = 'horse-battery-staple';
+
     it('returns a base32 secret + valid otpauth URL', async () => {
-      prisma.client.user.findUnique.mockResolvedValue(makeUser());
+      prisma.client.user.findUnique.mockResolvedValue(
+        makeUser({ passwordHash: await argon2.hash(password, cryptoPlatformConfig) }),
+      );
       const req = { user: { id: 'user-1' } } as any;
-      const out = await controller.enroll(req);
+      const out = await controller.enroll({ password }, req);
 
       expect(out.secret).toMatch(/^[A-Z2-7]+$/);
       expect(out.secret.length).toBeGreaterThanOrEqual(16);
@@ -187,12 +192,12 @@ describe('MfaController', () => {
         makeUser({ mfaTotpVerifiedAt: new Date() }),
       );
       const req = { user: { id: 'user-1' } } as any;
-      await expect(controller.enroll(req)).rejects.toThrow(BadRequestException);
+      await expect(controller.enroll({ password }, req)).rejects.toThrow(BadRequestException);
     });
 
     it('requires an authenticated request', async () => {
       const req = { user: null } as any;
-      await expect(controller.enroll(req)).rejects.toThrow(UnauthorizedException);
+      await expect(controller.enroll({ password }, req)).rejects.toThrow(UnauthorizedException);
     });
   });
 

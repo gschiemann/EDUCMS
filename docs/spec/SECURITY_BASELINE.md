@@ -90,6 +90,13 @@ overstates controls is false assurance to a district IT reviewer and the exact
   (`userVerification: 'required'`, origin + RP-ID verified, single-use challenge).
   `auth/mfa.controller.ts`; `auth/mfa-email-code.controller.ts`;
   `PasskeyController` (`auth/passkey.controller.ts`); `auth/webauthn-challenge-store.ts`.
+- **Changing how an account signs in asks who is asking** — adding a passkey or
+  an authenticator app *(the app: 2026-12-25)*, removing either, and new backup
+  codes check the password again. Adding also takes the single-use grant of a
+  sign-in that just finished; an account that has no password of its own adds
+  the app within 10 minutes of its single sign-on. `MfaController.confirmWhoAsks`;
+  `verifyReauthPassword` (`auth/password-reauth.ts`);
+  `auth/passkey-enrollment-grant.ts`.
 - **MFA required** for SUPER/DISTRICT/SCHOOL_ADMIN and every panic-capable user
   from 2026-10-04 (`MFA_REQUIRED_ENFORCE_AFTER`; `off` is the logged
   break-glass), plus per-tenant enforcement. `evaluateMfaPolicy`,

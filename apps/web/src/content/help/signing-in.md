@@ -75,7 +75,7 @@ Passkeys saved in iCloud Keychain (Apple devices) or Google Password Manager als
 
 ## Authenticator app and backup codes
 
-To use an authenticator app, open **My account → Sign-in and security**, go to **Two-step sign-in** and press **Enable 2FA**. Scan the QR code (or type the setup key), enter the 6-digit code and press **Verify & turn on**.
+To use an authenticator app, open **My account → Sign-in and security**, go to **Two-step sign-in**, press **Enable 2FA** and confirm your password. Then scan the QR code (or type the setup key), enter the 6-digit code and press **Verify & turn on**. If your organization uses single sign-on and you have no VenueOS password, do this within 10 minutes of signing in.
 
 **Backup codes.** When you first set up two-step sign-in, VenueOS shows 10 backup codes — once, and never again. Each code signs you in a single time if you lose your phone or can't use your passkey. Copy or download them and keep them somewhere safe: a password manager, or printed and locked away. **Regenerate backup codes** (it asks for your password) makes a new set, and the old unused codes stop working.
 

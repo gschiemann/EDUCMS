@@ -227,6 +227,8 @@ export async function buildHarness(seedUsers: FakeUser[]): Promise<Harness> {
     sign: jest.fn().mockReturnValue('signed-token'),
     signAsync: jest.fn().mockResolvedValue('signed-token'),
     verifyAsync: jest.fn(),
+    // The real thing: reading a token's claims needs no key.
+    decode: (token: string) => new JwtService({}).decode(token),
   };
   const auth = {
     login: jest

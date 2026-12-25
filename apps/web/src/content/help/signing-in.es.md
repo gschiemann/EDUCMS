@@ -75,7 +75,7 @@ Las claves de acceso guardadas en el Llavero de iCloud (dispositivos Apple) o en
 
 ## App de autenticación y códigos de respaldo
 
-Para usar una app de autenticación, abra **Mi cuenta → Inicio de sesión y seguridad**, vaya a **Verificación en dos pasos** y pulse **Activar 2FA**. Escanee el código QR (o escriba la clave de configuración), introduzca el código de 6 dígitos y pulse **Verificar y activar**.
+Para usar una app de autenticación, abra **Mi cuenta → Inicio de sesión y seguridad**, vaya a **Verificación en dos pasos**, pulse **Activar 2FA** y confirme su contraseña. Después escanee el código QR (o escriba la clave de configuración), introduzca el código de 6 dígitos y pulse **Verificar y activar**. Si su organización usa inicio de sesión único y usted no tiene contraseña de VenueOS, hágalo en los 10 minutos siguientes a iniciar sesión.
 
 **Códigos de respaldo.** La primera vez que configura la verificación en dos pasos, VenueOS muestra 10 códigos de respaldo, una sola vez. Cada código le permite entrar una vez si pierde el teléfono o no puede usar su clave de acceso. Cópielos o descárguelos y guárdelos en un lugar seguro: un gestor de contraseñas, o impresos y bajo llave. **Regenerar códigos de respaldo** (pide su contraseña) crea un juego nuevo, y los códigos anteriores sin usar dejan de funcionar.
 

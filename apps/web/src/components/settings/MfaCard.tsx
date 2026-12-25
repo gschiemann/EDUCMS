@@ -3,6 +3,7 @@
 import { EditorSection, StatusPill } from '@/components/settings/shell/primitives';
 import { cn } from '@/lib/utils';
 import { settingsButtonClass, settingsControlClass, settingsLabelClass, IconButton } from '@/components/settings/shell/kit';
+import { ConfirmPasswordForm } from '@/components/settings/ConfirmPasswordForm';
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import QRCode from 'qrcode';
@@ -31,9 +32,10 @@ import { codeRefusalKey } from '@/lib/mfa-other-ways';
  *
  * Drives the already-built, audited backend at
  * apps/api/src/auth/mfa.controller.ts:
- *   enroll → QR (rendered client-side from the otpauth URL) + manual
- *   secret → user types a code → verify → backup codes shown ONCE →
- *   enabled. Plus Disable (password re-auth) + Regenerate backup codes.
+ *   password (a person who has one) → enroll → QR (rendered client-side
+ *   from the otpauth URL) + manual secret → user types a code → verify →
+ *   backup codes shown ONCE → enabled. Plus Disable (password re-auth) +
+ *   Regenerate backup codes.
  *
  * Cold-load state comes from GET /auth/mfa/status (wired 2026-05-28): on
  * mount the card reflects the persisted enrolled state. It also still reacts
@@ -42,7 +44,7 @@ import { codeRefusalKey } from '@/lib/mfa-other-ways';
  * → back to the enable posture.
  */
 
-type View = 'idle' | 'enrolling' | 'codes' | 'enabled';
+type View = 'idle' | 'confirming' | 'enrolling' | 'codes' | 'enabled';
 
 function friendlyError(err: any, fallback: string): string {
   // apiFetch attaches err.code + err.message from the normalized envelope.
@@ -63,7 +65,7 @@ export function MfaCard() {
   const [backupCodes, setBackupCodes] = useState<string[] | null>(null);
   const [copiedCodes, setCopiedCodes] = useState(false);
 
-  // Disable / regenerate password re-auth.
+  // Enable / disable / regenerate password re-auth.
   const [showDisable, setShowDisable] = useState(false);
   const [showRegen, setShowRegen] = useState(false);
   const [password, setPassword] = useState('');
@@ -75,7 +77,7 @@ export function MfaCard() {
 
   // Cold-load enrolled state from GET /auth/mfa/status — only promote from
   // the initial 'idle' posture, never clobber an in-progress enroll/codes view.
-  const { data: mfaStatus } = useMfaStatus();
+  const { data: mfaStatus, isLoading: statusLoading } = useMfaStatus();
   useEffect(() => {
     if (mfaStatus?.enabled && view === 'idle') setView('enabled');
   }, [mfaStatus?.enabled, view]);
@@ -95,21 +97,55 @@ export function MfaCard() {
     return () => { cancelled = true; };
   }, [enroll?.otpauthUrl]);
 
-  const handleEnable = async () => {
+  const startEnroll = async (body: { password?: string }) => {
     setError(null);
     try {
-      const data = await enrollMut.mutateAsync();
+      const data = await enrollMut.mutateAsync(body);
+      setPassword('');
       setEnroll(data);
       setVerifyCode('');
       setView('enrolling');
     } catch (err: any) {
-      // Already enrolled — surface the manage view rather than a dead-end.
-      if (err?.code === 'MFA_ALREADY_ENABLED') {
-        setView('enabled');
-        return;
+      switch (err?.code) {
+        // Already enrolled — surface the manage view rather than a dead-end.
+        case 'MFA_ALREADY_ENABLED':
+          setPassword('');
+          setView('enabled');
+          return;
+        case 'MFA_PASSWORD_REQUIRED':
+          setView('confirming');
+          return;
+        case 'MFA_BAD_PASSWORD':
+          setError(t('passkeys.errWrongPassword'));
+          return;
+        case 'MFA_SIGN_IN_AGAIN':
+          setError(t('mfaCard.signInAgain'));
+          return;
+        default:
+          setError(err?.status === 429 ? t('passkeys.errTooMany') : friendlyError(err, t('mfaCard.couldNotStart')));
       }
-      setError(friendlyError(err, t('mfaCard.couldNotStart')));
     }
+  };
+
+  const handleEnable = () => {
+    // Nothing to ask a person who signs in with their organization's single
+    // sign-on and has no password here: the sign-in itself is what counts.
+    if (mfaStatus?.hasPassword === false) {
+      void startEnroll({});
+      return;
+    }
+    setError(null);
+    setPassword('');
+    setView('confirming');
+  };
+
+  const handleConfirm = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!password) {
+      setError(t('passkeys.enterPasswordToAdd'));
+      return;
+    }
+    void startEnroll({ password });
   };
 
   const handleVerify = async (e: React.FormEvent) => {
@@ -210,7 +246,9 @@ export function MfaCard() {
           <button
             type="button"
             onClick={handleEnable}
-            disabled={enrollMut.isPending}
+            // Until the first answer the card does not know whether there is a
+            // password to ask for.
+            disabled={enrollMut.isPending || statusLoading}
             className={settingsButtonClass('primary', 'shrink-0')}
           >
             {enrollMut.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
@@ -229,6 +267,21 @@ export function MfaCard() {
           <p className="text-xs text-slate-500 leading-relaxed">
             {t('mfaCard.idleDescription')}
           </p>
+        )}
+
+        {/* ── CONFIRMING (the password, before anything starts) ── */}
+        {view === 'confirming' && (
+          <ConfirmPasswordForm
+            id="mfa-enable-password"
+            title={t('mfaCard.confirmPasswordEnable')}
+            why={t('mfaCard.confirmPasswordEnableWhy')}
+            icon={ShieldCheck}
+            value={password}
+            onChange={setPassword}
+            busy={enrollMut.isPending}
+            onSubmit={handleConfirm}
+            onCancel={() => { setView('idle'); setPassword(''); setError(null); }}
+          />
         )}
 
         {/* ── ENROLLING (QR + verify) ──────────────────────────── */}
