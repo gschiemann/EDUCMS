@@ -254,6 +254,14 @@ describe('a reset link that is already in a mailbox', () => {
       w.signedIn.completeSetup({ email: 'my-own@people.test', password: OWN } as any, w.as(pat))],
     ['an administrator made a set-up link', { mustSetupCredentials: true }, async (w, pat) =>
       w.accounts.createSetupLink(w.as(await w.person('district', DISTRICT_ADMIN)), pat.id, { password: PW })],
+    ['the person accepted the invitation', { status: 'INVITED' }, async (w, pat) => {
+      await w.invite(await w.person('district', DISTRICT_ADMIN), 'north', pat.email, SCHOOL_ADMIN);
+      await w.onboarding.acceptInvite({ token: w.link('invite', pat.email)[0], password: OWN });
+    }],
+    ['an administrator set a temporary password for somebody still waiting', { status: 'INVITED' }, async (w, pat) =>
+      w.onboarding.createUserDirect({
+        inviterId: (await w.person('district', DISTRICT_ADMIN)).id, tenantId: 'north', email: pat.email, password: OWN, role: SCHOOL_ADMIN,
+      })],
   ];
   it.each(changes)('no longer works once %s, and emailed sign-in codes are still offered', async (_name, over, change) => {
     const w = await world();

@@ -20,6 +20,7 @@ import { assertSignupOpen } from './signup-switch';
 import { assertInviteWithinLimits, assertPersonWithinInviteLimit } from './invite-limits';
 import { isLapsedElsewhere, retireLapsedInvitation } from './lapsed-invitation';
 import { assertNoOtherLocations } from '../users/manageable-target';
+import { expireResetLinks } from '../auth/password-reset-links';
 
 export const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;     // 1 hour
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;    // 7 days
@@ -884,6 +885,7 @@ export class OnboardingService {
         const patch: any = { role, status: 'ACTIVE', passwordHash, mustSetupCredentials: true, setupPasswordOnly: true };
         if (firstName != null) patch.firstName = firstName;
         if (lastName != null) patch.lastName = lastName;
+        await expireResetLinks(tx, u.id);
         u = await tx.user.update({
           where: { id: u.id, tenantId: input.tenantId },
           data: patch,
@@ -1024,6 +1026,7 @@ export class OnboardingService {
     const acceptedAt = new Date();
 
     const user = await this.prisma.client.$transaction(async (tx) => {
+      await expireResetLinks(tx, invite.userId!);
       const user = await tx.user.update({
         // `deletedAt` once more: the account may have been removed since it was read above.
         where: { id: invite.userId!, tenantId: invite.tenantId, deletedAt: null },
