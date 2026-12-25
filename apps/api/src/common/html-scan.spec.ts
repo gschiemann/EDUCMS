@@ -19,7 +19,7 @@ describe('html-scan', () => {
   it.each(SAMPLES)('removes tags and blocks as the simple patterns say: %j', (html) => {
     expect(dropTags(html)).toBe(html.replace(/<[^>]*>/g, ' '));
     expect(dropBlocks(html, 'style')).toBe(html.replace(/<style\b[\s\S]*?<\/style\b[^>]*>/gi, ' '));
-    expect(dropBlocks(html, 'script', '')).toBe(html.replace(/<script\b[\s\S]*?<\/script\b[^>]*>/gi, ''));
+    expect(dropBlocks(html, 'script', '')).toBe(html.split(/<script\b[\s\S]*?<\/script\b[^>]*>/i).join(''));
   });
 
   it('visits every tag outside comments, styles and scripts', () => {

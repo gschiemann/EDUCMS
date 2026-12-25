@@ -111,7 +111,7 @@ function expandIs(css) {
 
 function adapt(html) {
   let next = html.replace(/(<style[^>]*>)([\s\S]*?)(<\/style>)/g, (_, a, css, b) => a + expandIs(css) + b);
-  next = next.replace(/(<script(\s[^>]*)?>)([\s\S]*?)(<\/script>)/g, (all, open, attrs, code, close) =>
+  next = next.replace(/(<script(\s[^>]*)?>)([\s\S]*?)(<\/script\b[^>]*>)/gi, (all, open, attrs, code, close) =>
     /type="application/.test(attrs || '') || !code.trim() || code.startsWith(MARK) ? all : open + lower(code) + close);
   next = next.replace(/<script>\/\*EDUCMS-OLD-ENGINE-V1\*\/[\s\S]*?<\/script>/, '');
   return next.replace(/<meta charset="utf-8">/i, (meta) => meta + prelude);
