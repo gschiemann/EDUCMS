@@ -9,6 +9,7 @@ import type { BaseCfg, WidgetProps } from './_shared/types';
 import { useNowTick } from './_shared/useNowTick';
 import { configFreshness, formatInZone } from '@/lib/time-truth';
 import { sceneCss } from '../scene-css';
+import { SampleStamp, textOf, useRealScreen } from './_shared/live-data-truth';
 
 function px(z: number, f: number): number { return Math.max(8, Math.round(z * f)); }
 
@@ -145,16 +146,47 @@ export interface ProviderSpotlightCfg extends BaseCfg {
   rating?: string;
 }
 
+/** The builder's sample card. Older zones were seeded with these very values. */
+const PROVIDER_SAMPLE = {
+  name: 'Dr. Aisha Pereira',
+  title: 'Cardiothoracic Surgeon · MD, FACS',
+  specialties: ['Coronary bypass', 'Valve replacement', 'Heart failure'],
+  bio: 'Board-certified surgeon with a focus on minimally-invasive procedures.',
+  years: 16,
+  patients: '2,400+',
+  rating: '4.9',
+};
+
 export function ProviderSpotlightWidget({ config, live = true, height = 480 }: WidgetProps<ProviderSpotlightCfg>) {
   const c = config ?? {};
   const r = resolveStyle({ bgColor: '#fdfaf3', textColor: '#0b0c0e', accentColor: '#13a6ad', ...c.style });
-  const name = c.name ?? 'Dr. Aisha Pereira';
-  const title = c.title ?? 'Cardiothoracic Surgeon · MD, FACS';
-  const specialties = c.specialties ?? ['Coronary bypass', 'Valve replacement', 'Heart failure'];
-  const bio = c.bio ?? 'Board-certified surgeon with a focus on minimally-invasive procedures.';
-  const years = c.years ?? 16;
-  const patients = c.patients ?? '2,400+';
-  const rating = c.rating ?? '4.9';
+  const realScreen = useRealScreen();
+  // While the name is missing or still the sample's, or the patient count is
+  // still the sample's, a value equal to the sample's was seeded, not typed.
+  const seeded = !textOf(c.name) || textOf(c.name) === PROVIDER_SAMPLE.name
+    || textOf(c.patients) === PROVIDER_SAMPLE.patients;
+  const own = (v: unknown, sample: string | number) => {
+    const t = textOf(v);
+    return seeded && t === String(sample) ? '' : t;
+  };
+  const typedList = (Array.isArray(c.specialties) ? c.specialties : []).map(textOf).filter(Boolean);
+  const typed = {
+    name: own(c.name, PROVIDER_SAMPLE.name),
+    title: own(c.title, PROVIDER_SAMPLE.title),
+    specialties: seeded && typedList.join('|') === PROVIDER_SAMPLE.specialties.join('|') ? [] : typedList,
+    bio: own(c.bio, PROVIDER_SAMPLE.bio),
+    years: c.years ? own(c.years, PROVIDER_SAMPLE.years) : '',
+    patients: own(c.patients, PROVIDER_SAMPLE.patients),
+    rating: own(c.rating, PROVIDER_SAMPLE.rating),
+  };
+  const isSample = !realScreen && Object.values(typed).every((v) => v.length === 0);
+  const shown = isSample ? { ...PROVIDER_SAMPLE, years: String(PROVIDER_SAMPLE.years) } : typed;
+  const { name, title, specialties, bio } = shown;
+  const stats = [
+    { label: 'YEARS PRACTICING', val: shown.years },
+    { label: 'PATIENTS', val: shown.patients },
+    { label: 'RATING', val: shown.rating && `${shown.rating} ★` },
+  ].filter((s) => s.val);
 
   return (
     <div style={frameStyle(r)}>
@@ -176,14 +208,15 @@ export function ProviderSpotlightWidget({ config, live = true, height = 480 }: W
         <p style={{ color: '#404249', fontSize: px(height, 0.062), lineHeight: 1.45, marginTop: '3%', marginBottom: 0 }}>{bio}</p>
 
         <div style={{ display: 'flex', marginTop: '3%' }}>
-          {[{ label: 'YEARS PRACTICING', val: years }, { label: 'PATIENTS', val: patients }, { label: 'RATING', val: `${rating} ★` }].map((s, i) => (
-            <div key={i} style={{ marginRight: i === 2 ? 0 : '6%' }}>
+          {stats.map((s, i) => (
+            <div key={i} style={{ marginRight: i === stats.length - 1 ? 0 : '6%' }}>
               <div style={{ color: '#74767d', fontSize: px(height, 0.038), fontWeight: 700, letterSpacing: '0.06em' }}>{s.label}</div>
               <div style={{ fontWeight: 800, fontSize: px(height, 0.11) }}>{s.val}</div>
             </div>
           ))}
         </div>
       </div>
+      {isSample && <SampleStamp height={height} />}
     </div>
   );
 }

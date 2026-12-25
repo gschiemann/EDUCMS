@@ -116,7 +116,7 @@ describe('ProofDrawer', () => {
     expect(rtl.getByText('Update sent to this screen')).toBeInTheDocument();
     expect(rtl.getByText('VenueOS asked this screen to reload itself')).toBeInTheDocument();
     expect(rtl.getByText('Screen confirmed the update')).toBeInTheDocument();
-    expect(rtl.getByText('Screen needs re-pairing')).toBeInTheDocument();
+    expect(rtl.getByText('Screen needs verifying')).toBeInTheDocument();
     expect(rtl.getByText('Screen’s trust restored')).toBeInTheDocument();
     // Engineer-speak is banned on this surface.
     expect(rtl.queryByText(/manifest|render-proof|poll/i)).not.toBeInTheDocument();
@@ -287,9 +287,9 @@ describe('ProofDrawer — the chip says what each screen is doing', () => {
     expect(rtl.getByText(/Content unavailable · 20s ago/)).toBeInTheDocument();
   });
 
-  it('a screen on downgraded credentials reads "Re-pair required", never plain green', () => {
+  it('a screen on downgraded credentials reads "Needs verifying", never plain green', () => {
     renderDrawer({ screens: [row({ lastRenderedAt: fresh(), lastRenderedHash: 'pl:abc', authState: 'REPAIR_REQUIRED' })] });
-    expect(rtl.getByText(/Re-pair required/)).toBeInTheDocument();
+    expect(rtl.getByText(/Needs verifying/)).toBeInTheDocument();
     expect(rtl.queryByText(/Showing content ✓/)).toBeNull();
   });
 

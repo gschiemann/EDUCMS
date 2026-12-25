@@ -11,7 +11,7 @@
 # Verified regression-free before commit:
 #   gitleaks detect --no-git --config .gitleaks.toml   → 0 findings on the tree
 #   gitleaks detect against the canary fixture          → rule fires
-# (see apps/api/scripts/__fixtures__/gitleaks-canary.txt)
+# (a copy of apps/api/scripts/__fixtures__/gitleaks-canary.txt)
 
 [extend]
 useDefault = true
@@ -74,16 +74,108 @@ regexes = [
 paths = [
   '''apps/api/src/player-ota/release-policy\.ts$''',
   '''apps/web/src/lib/designer-safe-srcdoc\.ts$''',
+  # recorded SHA-256 of published template files
+  '''docs/handoffs/2026-10-11-template-release/production-source-verification\.json$''',
+  # SHA-256 of installed template files
+  '''docs/templates/homebuilder-install-manifest\.json$''',
+  # SHA-256 of source files and screenshots
+  '''docs/implementation/business-profit-ui\.md$''',
+  # SHA-256 of received source files
+  '''docs/implementation/business-profit-ui-received\.md$''',
+  # SHA-256 of signed APKs (same class as release-policy.ts)
+  '''apps/api/src/player-ota/field-candidate-releases\.ts$''',
 ]
 
+# Test files are scanned like any other file. A fake that trips a rule is
+# listed here by its exact value, so a different value in the same file is
+# still reported.
 [allowlist]
-description = "Global path allowlist — test/spec/fixture files carry deliberate fake keys"
+description = "Exact values that are invented test fakes, public digests or identifiers"
+regexes = [
+  # ── invented values in tests and fixtures ──
+  # apps/api/src/auth/passkey-enrollment-grant.spec.ts
+  '''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiJ1c2VyLTEifQ\.c2lnbmF0dXJlc2lnbmF0dXJl$''',
+  # apps/api/src/billing/stripe.service.spec.ts
+  '''^sk_live_unitsecretvalue$''',
+  # apps/api/src/branding/logo-image.spec.ts
+  '''92179fe81d9f8e0154f655c02a8e9bcfa83a45a6e9a40cacf77635ad015f3e70''',
+  # apps/api/src/email/email.service.spec.ts
+  '''^invite-tok-0987654321$''',
+  '''^claim-tok-abcDEF_123-xyz$''',
+  # apps/api/src/player-logs/player-logs-redact.spec.ts
+  '''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiJ0ZXN0LXNjcmVlbiIsImtpbmQiOiJkZXZpY2UifQ\.c2lnbmF0dXJlLWJ5dGVz$''',
+  # apps/api/src/proxy/render-worker-protocol.spec.ts
+  '''^eyJhbGciOiJIUzI1NiJ9\.anon$''',
+  # apps/api/src/realtime/realtime.gateway.spec.ts
+  '''^idempotency-123$''',
+  # apps/api/src/screens/native-video.spec.ts
+  '''d4d05533719e94ccc8d0a280149b1971a87a31f8641366b53e1fa97a071438dd''',
+  # apps/api/src/security/key-ring-consumers.spec.ts
+  '''^dedicated_render_secret_0123456789$''',
+  # apps/api/src/sentry-redaction.spec.ts
+  '''^eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.eyJzdWIiOiJzY3JlZW5fMSIsInVucHJvdmVuIjp0cnVlfQ\.s5Zx0Qk7m2VbQwx1Lc9pHhTt3RfKk8Yy2Nn4Aa6Bb0c$''',
+  # apps/api/src/templates/template-copy-idempotency.spec.ts
+  '''^3f0c2a52-8a0d-4a7e-9d59-0d7a3c1f6b11$''',
+  # apps/api/src/usb-export/usb-bundle-contract.spec.ts
+  '''^0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef$''',
+  # apps/api/test/passkey-harness.ts
+  '''fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210''',
+  # apps/player/app/src/test/resources/__fixtures__/store-enrolment-manifest.json
+  '''51b1754edc87242e9dd3190af0d6bbc796d258fd14cc6bac980cded045b19824''',
+  '''2745238c6ae69b2bef51b2b5fd6484378475b834e3cbcfadd77db8cac3010232''',
+  # apps/web/src/app/[schoolId]/settings/pos/__tests__/WebhookSecretReveal.test.tsx
+  '''^q3Jx0V4mJ8xY6c1o9xg3c8Zr5p2Lw7nB0aQe4tUuKkM$''',
+  # apps/web/src/app/[schoolId]/sports/[gameId]/__tests__/ConnectScoreboardFeed.test.tsx
+  '''^0\.1700000000\.2592000\.aabbccddeeff0011$''',
+  # apps/web/src/app/api/csp-report/__tests__/report-normalizer.test.ts
+  '''^eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.eyJzdWIiOiJzY3JlZW5fMSJ9\.s5Zx0Qk7m2VbQwx1Lc9pHhTt3RfKk8Yy$''',
+  # apps/web/src/app/login/__tests__/sign-in-steps.test.tsx
+  '''^venueos_keep_signed_in\.v1$''',
+  # apps/web/src/app/login/sso-complete/__tests__/eula-commit.test.tsx
+  '''^venueos_eula_pending_v1\.0$''',
+  # apps/web/src/app/player/__tests__/fixtures/rate-ceiling-probes.json
+  '''60d76894800923554fe89bb532701b36892e1ad766bc4097074ce00370aea215''',
+  # apps/web/src/app/player/__tests__/sw-large-asset-cache.test.ts
+  '''ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad''',
+  # apps/web/src/app/player/__tests__/trustGuards.test.ts
+  '''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiJzY3JuLTEifQ\.c2ln-bmF0dXJl_x$''',
+  # apps/web/src/hooks/__tests__/use-designer-jobs.test.tsx
+  '''^key-12345678$''',
+  # apps/web/src/lib/__tests__/designer-safe-srcdoc.test.ts
+  '''cd11aff07ab7d8afb3c597fa27f5f4ce3fee0a62cf23874b0b1d1cb72194dc79''',
+  '''1ae3e413f28c9e8bfe4d106a84ff13e79eeceae8a6d7c6db97035a78db73a574''',
+  '''cf2a1204382b12dc2978eee7ce0b62d0ffca6c49b6e133b130715acacc6c066b''',
+  # apps/api/src/sentry-redaction.spec.ts (the sequential placeholder)
+  '''^0123456789abcdef$''',
+  # ── public digests, storage-key names and documentation placeholders ──
+  # Dockerfile
+  '''807025ad50d4ed219d2c9c7d299c004f824eb00cf7f65afef607d07b72e6cafa''',
+  # apps/api/src/assets/pdf-encryption.ts
+  '''28bf4e5e4e758a4164004e56fffa01082e2e00b6d0683e802f0ca9fe6453697a''',
+  # apps/web/src/components/template-builder/PropertiesPanel.tsx
+  '''^v2-bggradient$''',
+  # apps/web/src/content/help/api-and-webhooks.md
+  '''^vos_YOUR_KEY$''',
+  # apps/web/src/lib/celebration-assets.ts
+  '''^hockey/penaltyKill$''',
+  '''^hockey/hatTrick$''',
+  # apps/web/src/lib/passkey-offer.ts
+  '''^venueos_passkey_offer_snoozed_at\.v2$''',
+  # docs/handoffs/2026-12-14-work-is-never-lost-model.md
+  '''a14cdfc058542a6b6ce868ab32a166cfff9d12f6c5a000e98d244b20735df33a''',
+  '''fd2057354c1fe69db7734ff7d7e9b15cdb1b84d56a819c16eefb693abd1a7ac6''',
+  # docs/spec/WEBSOCKET_CONTRACTS.md
+  '''^eyJhbGciOiJIUzI1NiIsInR5c\.\.\.$''',
+  # packages/api-types/src/pdf-pages.ts
+  '''^landscape-1080$''',
+  # scripts/sec006-container-proof/canary.env
+  '''^SEC006-LEAK-CANARY-PEXELS$''',
+]
 paths = [
-  '''.*\.spec\.(ts|tsx|js)$''',
-  '''.*\.test\.(ts|tsx|js)$''',
-  '''.*/__tests__/.*''',
-  '''.*/__fixtures__/.*''',
+  # Placeholder values only.
   '''.*\.env\.example$''',
+  # The canary exists to be caught; to check the rule, scan a copy of it.
+  '''apps/api/scripts/__fixtures__/gitleaks-canary\.txt$''',
 ]
 
 # 2026-11-16 — plaintext credentials written into markdown. The default rules

@@ -8957,7 +8957,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           outcome === 'renewed'
             ? 'Auth expired — credential renewed, retrying'
             : outcome === 'repair-required'
-              ? 'Credential unproven — re-pair required (content continues from last sync)'
+              ? 'Credential unproven — needs verifying (content continues from last sync)'
               : `Auth expired — recovery ${outcome}`,
         );
       }
@@ -13658,7 +13658,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           className="text-sm font-bold"
           style={{ fontSize: 'calc(14px * var(--splash-k, 1))', lineHeight: 1.4285714 }}
         >
-          Re-pair required
+          Needs verifying
         </div>
         <div
           className="text-[11px] mt-0.5 leading-relaxed"

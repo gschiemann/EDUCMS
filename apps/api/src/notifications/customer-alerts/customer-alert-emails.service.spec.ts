@@ -1602,7 +1602,7 @@ describe('REPAIR_REQUIRED: marked ≥ 24 h, still pinging, two scans, one email,
     expect(email.sendCustomerAlert).not.toHaveBeenCalled();
     await tick(svc);
     expect(sentTo(email)).toEqual(['principal@example.org', 'superintendent@example.org']);
-    expect(subjects(email)).toEqual(['VenueOS: lobby at Lincoln Elementary needs to be re-paired', 'VenueOS: lobby en Lincoln Elementary debe emparejarse de nuevo']);
+    expect(subjects(email)).toEqual(['VenueOS: lobby at Lincoln Elementary needs verifying', 'VenueOS: lobby en Lincoln Elementary necesita verificación']);
     expect(email.sendCustomerAlert.mock.calls[0][0].body).toContain('still playing');
     expect(w.incidents).toEqual([expect.objectContaining({ kind: 'REPAIR_REQUIRED', state: 'EMAILED', screenId: 'lobby' })]);
     expect(w.sends).toEqual([expect.objectContaining({ kind: 'REPAIR_REQUIRED', mode: 'on', itemCount: 1 })]);
@@ -1631,7 +1631,7 @@ describe('REPAIR_REQUIRED: marked ≥ 24 h, still pinging, two scans, one email,
       await scan(w, svc);
     }
     expect(w.incidents.filter((i) => i.kind === 'REPAIR_REQUIRED')).toEqual([]);
-    expect(subjects(email).join()).not.toContain('re-paired');
+    expect(subjects(email).join()).not.toContain('needs verifying');
   });
 
   it('a screen that heals between the two scans gets nothing', async () => {
@@ -1712,7 +1712,7 @@ describe('REPAIR_REQUIRED: marked ≥ 24 h, still pinging, two scans, one email,
     flagged('lobby', 'lincoln', 30);
     await tick(svc, 2);
     expect(email.sendCustomerAlert).not.toHaveBeenCalled();
-    expect(mailer.sendAlert.mock.calls[0][0]).toBe('[shadow] would have sent to 2 admins at Springfield District: VenueOS: lobby at Lincoln Elementary needs to be re-paired');
+    expect(mailer.sendAlert.mock.calls[0][0]).toBe('[shadow] would have sent to 2 admins at Springfield District: VenueOS: lobby at Lincoln Elementary needs verifying');
   });
 
   it('the kill switch and mode=off send nothing', async () => {

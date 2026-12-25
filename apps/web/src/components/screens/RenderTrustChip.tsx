@@ -118,7 +118,7 @@ export function RenderTrustChip({
   // The server downgraded this device to temporary 1-hour tokens
   // (`requiresRePair` at register). It may well be painting — which is
   // exactly why an unqualified green would be a lie. Amber, actionable,
-  // and specific: the fix is a re-pair from the gear menu, nothing else.
+  // and specific: the fix is verifying the screen, nothing else.
   if (variant === 'repair-required') {
     return (
       <span
@@ -126,7 +126,7 @@ export function RenderTrustChip({
         title={t('screens.trust.repairTitle')}
       >
         <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
-        Re-pair required{verifiedAgo ? ` · showing content ${verifiedAgo}` : ''}
+        {t('screens.status.repairRequired')}{verifiedAgo ? ` · showing content ${verifiedAgo}` : ''}
       </span>
     );
   }

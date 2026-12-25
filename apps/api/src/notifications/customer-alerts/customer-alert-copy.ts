@@ -114,7 +114,7 @@ const T = {
           ? `VenueOS: ${one} is showing content again at ${loc}`
           : `VenueOS: ${n} screens showing content again at ${loc}`,
       REPAIR_REQUIRED: (one: string | null, n: number, loc: string) =>
-        one ? `VenueOS: ${one} at ${loc} needs to be re-paired` : `VenueOS: ${n} screens at ${loc} need to be re-paired`,
+        one ? `VenueOS: ${one} at ${loc} needs verifying` : `VenueOS: ${n} screens at ${loc} need verifying`,
       REPAIR_RESTORED: (one: string | null, n: number, loc: string) =>
         one ? `VenueOS: ${one} at ${loc} is connected again` : `VenueOS: ${n} screens at ${loc} are connected again`,
     },
@@ -132,7 +132,7 @@ const T = {
       NO_CONTENT: (m?: number, unavailable?: boolean) =>
         unavailable ? 'showing "Content unavailable" (its scheduled files could not be loaded)' : m ? `no picture confirmed for ${T.en.min(m)}` : 'no picture confirmed',
       CONTENT_RESTORED: () => 'showing content',
-      REPAIR_REQUIRED: (m?: number) => (m ? `needs re-pairing for ${T.en.min(m)}, still playing` : 'needs re-pairing, still playing'),
+      REPAIR_REQUIRED: (m?: number) => (m ? `needs verifying for ${T.en.min(m)}, still playing` : 'needs verifying, still playing'),
       REPAIR_RESTORED: () => 'connected again',
     },
     outro: {
@@ -142,7 +142,7 @@ const T = {
           : 'Common causes: the screen was unplugged or switched off at the wall, or its network is down.',
       NO_CONTENT: () => 'Restarting the screen from the Screens page usually fixes this.',
       REPAIR_REQUIRED: () =>
-        'Nothing is wrong on the screen right now. Open the Screens page and choose "Restore trust" on the screen, or pair it again with a new code, so it can report what it is showing again.',
+        'Nothing is wrong on the screen right now. Open the Screens page, open the screen and choose "Verify this screen" (you will need to type the code shown on the screen), or pair it again with a new code, so it can report what it is showing again.',
     },
     later: {
       OFFLINE: 'We will email you again when they are back online.',
@@ -152,7 +152,7 @@ const T = {
     digestSubj: (n: number, org: string) => `VenueOS: ${n} screen updates for ${org}`,
     digestIntro: (org: string) =>
       `We held back some alerts so your inbox would not fill up. Here is what happened at ${org}:`,
-    digestKind: { OFFLINE: 'Offline', BACK_ONLINE: 'Back online', NO_CONTENT: 'Not showing content', CONTENT_RESTORED: 'Showing content again', REPAIR_REQUIRED: 'Needs re-pairing', REPAIR_RESTORED: 'Connected again' },
+    digestKind: { OFFLINE: 'Offline', BACK_ONLINE: 'Back online', NO_CONTENT: 'Not showing content', CONTENT_RESTORED: 'Showing content again', REPAIR_REQUIRED: 'Needs verifying', REPAIR_RESTORED: 'Connected again' },
     missed: {
       subj: (one: string | null, n: number, loc: string, time: string) =>
         one ? `VenueOS: ${one} at ${loc} didn't come back on at ${time}` : `VenueOS: ${n} screens at ${loc} didn't come back on at ${time}`,
@@ -189,7 +189,7 @@ const T = {
           ? `VenueOS: ${one} vuelve a mostrar contenido en ${loc}`
           : `VenueOS: ${n} pantallas vuelven a mostrar contenido en ${loc}`,
       REPAIR_REQUIRED: (one: string | null, n: number, loc: string) =>
-        one ? `VenueOS: ${one} en ${loc} debe emparejarse de nuevo` : `VenueOS: ${n} pantallas en ${loc} deben emparejarse de nuevo`,
+        one ? `VenueOS: ${one} en ${loc} necesita verificación` : `VenueOS: ${n} pantallas en ${loc} necesitan verificación`,
       REPAIR_RESTORED: (one: string | null, n: number, loc: string) =>
         one ? `VenueOS: ${one} en ${loc} está conectada de nuevo` : `VenueOS: ${n} pantallas en ${loc} están conectadas de nuevo`,
     },
@@ -211,7 +211,7 @@ const T = {
             ? `sin imagen confirmada desde hace ${T.es.min(m)}`
             : 'sin imagen confirmada',
       CONTENT_RESTORED: () => 'mostrando contenido',
-      REPAIR_REQUIRED: (m?: number) => (m ? `debe emparejarse de nuevo desde hace ${T.es.min(m)}, sigue mostrando contenido` : 'debe emparejarse de nuevo, sigue mostrando contenido'),
+      REPAIR_REQUIRED: (m?: number) => (m ? `necesita verificación desde hace ${T.es.min(m)}, sigue mostrando contenido` : 'necesita verificación, sigue mostrando contenido'),
       REPAIR_RESTORED: () => 'conectada de nuevo',
     },
     outro: {
@@ -221,7 +221,7 @@ const T = {
           : 'Causas comunes: la pantalla se desenchufó o se apagó en la pared, o su red no funciona.',
       NO_CONTENT: () => 'Reiniciar la pantalla desde la página Pantallas suele resolverlo.',
       REPAIR_REQUIRED: () =>
-        'Ahora mismo no hay ningún problema en la pantalla. Abre la página Pantallas y elige "Restaurar confianza" en la pantalla, o emparéjala de nuevo con un código nuevo, para que pueda volver a informar qué está mostrando.',
+        'Ahora mismo no hay ningún problema en la pantalla. Abre la página Pantallas, abre la pantalla y elige "Verificar esta pantalla" (tendrás que escribir el código que muestra la pantalla), o emparéjala de nuevo con un código nuevo, para que pueda volver a informar qué está mostrando.',
     },
     later: {
       OFFLINE: 'Te escribiremos de nuevo cuando vuelvan a estar en línea.',
@@ -231,7 +231,7 @@ const T = {
     digestSubj: (n: number, org: string) => `VenueOS: ${n} novedades de pantallas en ${org}`,
     digestIntro: (org: string) =>
       `Agrupamos algunas alertas para no llenar tu bandeja de entrada. Esto es lo que pasó en ${org}:`,
-    digestKind: { OFFLINE: 'Sin conexión', BACK_ONLINE: 'De nuevo en línea', NO_CONTENT: 'Sin mostrar contenido', CONTENT_RESTORED: 'Vuelve a mostrar contenido', REPAIR_REQUIRED: 'Debe emparejarse de nuevo', REPAIR_RESTORED: 'Conectada de nuevo' },
+    digestKind: { OFFLINE: 'Sin conexión', BACK_ONLINE: 'De nuevo en línea', NO_CONTENT: 'Sin mostrar contenido', CONTENT_RESTORED: 'Vuelve a mostrar contenido', REPAIR_REQUIRED: 'Necesita verificación', REPAIR_RESTORED: 'Conectada de nuevo' },
     missed: {
       subj: (one: string | null, n: number, loc: string, time: string) =>
         one
@@ -266,7 +266,7 @@ const T = {
       CONTENT_RESTORED: (one: string | null, n: number, loc: string) =>
         one ? `VenueOS：${loc} 的 ${one} 已恢复显示内容` : `VenueOS：${loc} 有 ${n} 块屏幕已恢复显示内容`,
       REPAIR_REQUIRED: (one: string | null, n: number, loc: string) =>
-        one ? `VenueOS：${loc} 的 ${one} 需要重新配对` : `VenueOS：${loc} 有 ${n} 块屏幕需要重新配对`,
+        one ? `VenueOS：${loc} 的 ${one} 需要验证` : `VenueOS：${loc} 有 ${n} 块屏幕需要验证`,
       REPAIR_RESTORED: (one: string | null, n: number, loc: string) =>
         one ? `VenueOS：${loc} 的 ${one} 已重新连接` : `VenueOS：${loc} 有 ${n} 块屏幕已重新连接`,
     },
@@ -284,7 +284,7 @@ const T = {
       NO_CONTENT: (m?: number, unavailable?: boolean) =>
         unavailable ? '显示“内容不可用”（排定的文件无法加载）' : m ? `已有 ${T.zh.min(m)} 未确认画面` : '未确认画面',
       CONTENT_RESTORED: () => '正在显示内容',
-      REPAIR_REQUIRED: (m?: number) => (m ? `已有 ${T.zh.min(m)} 需要重新配对，仍在播放` : '需要重新配对，仍在播放'),
+      REPAIR_REQUIRED: (m?: number) => (m ? `已有 ${T.zh.min(m)} 需要验证，仍在播放` : '需要验证，仍在播放'),
       REPAIR_RESTORED: () => '已重新连接',
     },
     outro: {
@@ -293,7 +293,7 @@ const T = {
           ? '这些屏幕几乎同时掉线，通常说明现场的网络或电源出现了问题。'
           : '常见原因：屏幕被拔掉电源或在墙上关闭，或其网络中断。',
       NO_CONTENT: () => '在“屏幕”页面重启该屏幕通常可以解决。',
-      REPAIR_REQUIRED: () => '屏幕目前没有任何问题。请打开“屏幕”页面，对该屏幕选择“恢复信任”，或使用新的配对码重新配对，以便它重新上报正在显示的内容。',
+      REPAIR_REQUIRED: () => '屏幕目前没有任何问题。请打开“屏幕”页面，打开该屏幕并选择“验证此屏幕”（需要输入屏幕上显示的代码），或使用新的配对码重新配对，以便它重新上报正在显示的内容。',
     },
     later: {
       OFFLINE: '屏幕恢复在线后，我们会再发邮件通知您。',
@@ -302,7 +302,7 @@ const T = {
     },
     digestSubj: (n: number, org: string) => `VenueOS：${org} 的 ${n} 条屏幕动态`,
     digestIntro: (org: string) => `为避免邮件过多，我们合并了部分提醒。以下是 ${org} 的情况：`,
-    digestKind: { OFFLINE: '离线', BACK_ONLINE: '恢复在线', NO_CONTENT: '未显示内容', CONTENT_RESTORED: '恢复显示内容', REPAIR_REQUIRED: '需要重新配对', REPAIR_RESTORED: '已重新连接' },
+    digestKind: { OFFLINE: '离线', BACK_ONLINE: '恢复在线', NO_CONTENT: '未显示内容', CONTENT_RESTORED: '恢复显示内容', REPAIR_REQUIRED: '需要验证', REPAIR_RESTORED: '已重新连接' },
     missed: {
       subj: (one: string | null, n: number, loc: string, time: string) =>
         one ? `VenueOS：${loc} 的 ${one} 未在 ${time} 按时开机` : `VenueOS：${loc} 有 ${n} 块屏幕未在 ${time} 按时开机`,

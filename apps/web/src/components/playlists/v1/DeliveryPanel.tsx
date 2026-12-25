@@ -215,7 +215,7 @@ export function DeliveryPanel(props: DeliveryPanelProps) {
                         <p className={`text-[13px] font-bold ${INK}`}>{t.name}</p>
                         {t.locationName && <p className={`text-[12px] ${INK_3}`}>{t.locationName}</p>}
                         {sc?.authState === 'REPAIR_REQUIRED' && (
-                          <p className="text-[11px] text-rose-700 font-semibold">Re-pair required</p>
+                          <p className="text-[11px] text-rose-700 font-semibold">{tr('screens.status.repairRequired')}</p>
                         )}
                       </td>
                       <td className="px-3 py-2.5">
