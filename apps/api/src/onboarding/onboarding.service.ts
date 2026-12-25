@@ -17,6 +17,7 @@ import { assertSupportReach } from '../support-access/support-access.context';
 import { emailOwnershipProofRequired } from '../auth/setup-email-verification';
 import { isValidEmail } from '../common/is-valid-email';
 import { assertSignupOpen } from './signup-switch';
+import { assertNoOtherLocations } from '../users/manageable-target';
 
 export const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;     // 1 hour
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;    // 7 days
@@ -582,6 +583,11 @@ export class OnboardingService {
     // PENDING user who lives in tenant B, then accept it themselves and own
     // that person's account.
     assertExistingUserIsReusable(existing, input.tenantId, inviter.role);
+    // Someone still waiting who was already given another location: a new link
+    // signs in to both, so it is an organisation admin's to send.
+    if (existing) {
+      await assertNoOtherLocations(this.prisma.client, { role: inviter.role, tenantId: input.tenantId }, existing.id);
+    }
 
     const token = generateToken();
     const tokenHash = hashToken(token);
@@ -832,6 +838,11 @@ export class OnboardingService {
     // for free), that was a one-request takeover of any pending invitee in
     // the product. See `assertExistingUserIsReusable`.
     assertExistingUserIsReusable(existing, input.tenantId, inviter.role);
+    // Same rule as createInvite: a temporary password is a way in to every
+    // location the person was given.
+    if (existing) {
+      await assertNoOtherLocations(this.prisma.client, { role: inviter.role, tenantId: input.tenantId }, existing.id);
+    }
 
     const passwordHash = await this.authService.hashPassword(input.password);
 
