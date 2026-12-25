@@ -29,6 +29,7 @@ import {
 } from './designer-structures';
 import { formatExemplarsForPrompt, type DesignerExemplar } from './designer-exemplars';
 import { documentIncompleteness, DesignerHtmlIncompleteError } from './designer-document-completeness';
+import { removeAttr, rewriteHtml, setAttrValue, type TagVisitor } from '../common/html-tag-walker';
 
 export type { DesignerPurpose, DesignerStructure };
 export { designerStructuresFor, normalizeDesignerPurpose };
@@ -882,15 +883,31 @@ const GUESSED_PHOTO_HOST_RE =
  */
 export function stripGuessedStockPhotos(html: string): string {
   if (typeof html !== 'string' || !html) return html;
-  return html
-    // <img ... src="<stock>" ...> → drop the src attribute (keep the tag + data-*)
-    .replace(/(<img\b[^>]*?)\s+src\s*=\s*("|')(?:[^"']*)\2/gi, (m, pre: string, q: string) => {
-      return GUESSED_PHOTO_HOST_RE.test(m) ? pre : m;
-    })
-    // inline style background-image:url(<stock>) → neutralize the url()
-    .replace(/background(-image)?\s*:\s*url\(([^)]*)\)/gi, (m: string) =>
-      GUESSED_PHOTO_HOST_RE.test(m) ? 'background-image:none' : m,
-    );
+  // <img ... src="<stock>" ...> → drop the src attribute (keep the tag + data-*)
+  const { html: out } = rewriteHtml(html, (tag) => {
+    if (tag.name !== 'img') return;
+    for (const attr of tag.attrs) {
+      if (attr.name === 'src' && attr.value && GUESSED_PHOTO_HOST_RE.test(attr.value)) removeAttr(attr);
+    }
+  });
+  return dropGuessedBackgrounds(out);
+}
+
+/** background-image:url(<stock>), in a stylesheet or a style attribute → neutralize the url(). */
+function dropGuessedBackgrounds(html: string): string {
+  const open = /background(?:-image)?\s*:\s*url\(/gi;
+  let out = '';
+  let from = 0;
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    const close = html.indexOf(')', open.lastIndex);
+    if (close < 0) break;
+    if (GUESSED_PHOTO_HOST_RE.test(html.slice(m.index, close + 1))) {
+      out += html.slice(from, m.index) + 'background-image:none';
+      from = close + 1;
+    }
+    open.lastIndex = close + 1;
+  }
+  return out + html.slice(from);
 }
 
 /**
@@ -903,6 +920,49 @@ export function stripGuessedStockPhotos(html: string): string {
 export function designerKillSwitchOn(): boolean {
   const v = String(process.env.AI_DESIGNER_DISABLED || '').trim().toLowerCase();
   return v === '1' || v === 'true' || v === 'yes';
+}
+
+/** Elements a model-authored board may not carry, content included. */
+const DROPPED_ELEMENTS = new Set(['script', 'iframe', 'object', 'embed']);
+
+/** What `sanitizeDesignerHtml` does to each tag. */
+const cleanDesignerTag: TagVisitor = (tag) => {
+  if (!tag.closing) {
+    if (DROPPED_ELEMENTS.has(tag.name)) return 'drop-element';
+    if (tag.name === 'base') return 'drop';
+    // (No http-equiv keyword is written with an entity.)
+    if (tag.name === 'meta' && tag.attrs.some((a) => a.name === 'http-equiv' && /^\s*refresh|&/i.test(a.value ?? ''))) return 'drop';
+  }
+  for (const attr of tag.attrs) {
+    if (attr.value === null) continue;
+    if (/^on[a-z]/.test(attr.name)) removeAttr(attr);
+    // href, src, action — and formaction, xlink:href, data-href…
+    else if (/(?:href|src|action)$/.test(attr.name) && isScriptUrl(attr.value)) setAttrValue(attr, '#');
+  }
+};
+
+/** A `javascript:` / `vbscript:` address as a browser reads it: entities decoded, white space and control characters ignored. */
+function isScriptUrl(value: string): boolean {
+  const url = value
+    .replace(/&#(?:x0*([0-9a-f]{1,6})|0*([0-9]{1,7}));?/gi, (_m, hex?: string, dec?: string) => {
+      const code = hex ? parseInt(hex, 16) : Number(dec);
+      return code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&(?:Tab|NewLine);/g, '')
+    .replace(/&colon;/g, ':')
+    .replace(/[\u0000-\u0020\s]+/g, '');
+  return /^(?:javascript|vbscript):/i.test(url);
+}
+
+/** Takes off the markdown fence a model sometimes wraps around its answer. */
+function stripMarkdownFence(raw: string, language: 'html' | 'json'): string {
+  let text = raw.trim();
+  if (text.startsWith('```')) {
+    text = text.slice(3);
+    if (text.slice(0, language.length).toLowerCase() === language) text = text.slice(language.length);
+  }
+  if (text.endsWith('```')) text = text.slice(0, -3);
+  return text.trim();
 }
 
 /** Result of sanitizing AI-authored board HTML. */
@@ -931,9 +991,7 @@ export interface SanitizedDesignerHtml {
  */
 export function sanitizeDesignerHtml(raw: unknown): SanitizedDesignerHtml {
   if (typeof raw !== 'string') throw new Error('Designer HTML must be a string.');
-  let html = raw.trim();
-  // Strip accidental markdown fences the model sometimes wraps around the doc.
-  html = html.replace(/^```(?:html)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  let html = stripMarkdownFence(raw, 'html');
   // If the model prepended prose, cut to the first doctype/<html>/<!-- so we keep
   // only the document.
   const docStart = html.search(/<!doctype html|<html[\s>]/i);
@@ -950,39 +1008,18 @@ export function sanitizeDesignerHtml(raw: unknown): SanitizedDesignerHtml {
   // SECURITY (W0-02): drop EVERY script (inline included), event-handler
   // attribute, javascript: URL, meta refresh, <base>, and nested-framing
   // vector the model authored. Trusted runtimes are injected AFTER this.
-  // Looped to a fixpoint (CodeQL js/incomplete-multi-character-sanitization,
-  // 2026-10-22): one removal can EXPOSE a new match — `<scr<script></script>ipt>`
-  // collapses to `<script>` — and an end tag may carry junk (`</script foo>`),
-  // which the HTML parser accepts as the end tag. The render-time wrapper
+  // One walk, linear in the size of the document (common/html-tag-walker.ts):
+  // what it leaves holds no tag it did not read, so taking a piece out cannot
+  // put a new tag together (CodeQL js/incomplete-multi-character-sanitization,
+  // 2026-10-22: `<scr<script></script>ipt>`), and an end tag may carry junk
+  // (`</script foo>`), as the HTML parser allows. The render-time wrapper
   // (designer-safe-srcdoc / designer-render-document) strips again under a
   // nonce CSP, so this is defence in depth, not the barrier.
-  {
-    let prev = '';
-    let guard = 0;
-    while (html !== prev && guard < 10) {
-      prev = html;
-      html = html
-        .replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, '')
-        .replace(/<script\b[^>]*\/?>/gi, '')
-        .replace(/<(iframe|object|embed)\b[\s\S]*?<\/\1\b[^>]*>/gi, '')
-        .replace(/<(iframe|object|embed)\b[^>]*\/?>/gi, '')
-        .replace(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh[^>]*>/gi, '')
-        .replace(/<base\b[^>]*>/gi, '')
-        .replace(/((?:href|src|action|formaction|xlink:href)\s*=\s*)(['"]?)\s*javascript:[^'">\s]*(\2)/gi, '$1$2#$3');
-      guard++;
-    }
-  }
-  // on* handler attributes — looped: removing one can expose another match.
-  {
-    const onAttr = /(<[a-zA-Z][^>]*?)\s+on[a-zA-Z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/g;
-    let prev = '';
-    let guard = 0;
-    while (html !== prev && guard < 10) {
-      prev = html;
-      html = html.replace(onAttr, '$1');
-      guard++;
-    }
-  }
+  html = rewriteHtml(html, cleanDesignerTag).html;
+  // A tag that never ends takes the rest of the page with it, as it does in a
+  // browser. Close the document again: a kept board is cleaned a second time,
+  // and must be as complete then as it is now.
+  if (documentIncompleteness(html)) html += '</body></html>';
   // IMAGERY GUARD (2026-06-29 "sunset on a Domino's board"): the model cannot
   // know what an opaque stock-photo ID actually depicts, so any hand-written
   // stock URL resolves to a RANDOM, usually-wrong image. Strip the src from any
@@ -991,6 +1028,51 @@ export function sanitizeDesignerHtml(raw: unknown): SanitizedDesignerHtml {
   // until then the on-palette gradient behind it shows (intentional, never wrong).
   html = stripGuessedStockPhotos(html);
   return { html, taurusWarnings: auditDesignerHtmlTaurus(html) };
+}
+
+/** The text of every <style>, comments left out. */
+function styleSheets(html: string): string {
+  const sheets: string[] = [];
+  const open = /<style\b/gi;
+  const close = /<\/style>/gi;
+  while (open.exec(html)) {
+    const start = html.indexOf('>', open.lastIndex) + 1;
+    if (!start) break;
+    close.lastIndex = start;
+    const end = close.exec(html);
+    if (!end) break;
+    sheets.push(html.slice(start, end.index));
+    open.lastIndex = close.lastIndex;
+  }
+  const css = sheets.join('\n');
+  let out = '';
+  let from = 0;
+  for (let at = css.indexOf('/*'); at >= 0; at = css.indexOf('/*', from)) {
+    const end = css.indexOf('*/', at + 2);
+    if (end < 0) break;
+    out += css.slice(from, at);
+    from = end + 2;
+  }
+  return out + css.slice(from);
+}
+
+/** Every innermost `selector { declarations }`. */
+function cssRules(css: string): Array<{ sel: string; body: string }> {
+  const rules: Array<{ sel: string; body: string }> = [];
+  /** Where the text before the next brace starts, and the "{" waiting for its "}". */
+  let from = 0;
+  let open = -1;
+  for (const { 0: brace, index } of css.matchAll(/[{}]/g)) {
+    if (brace === '{') {
+      if (open >= 0) from = open + 1;
+      open = index;
+      continue;
+    }
+    if (open > from) rules.push({ sel: css.slice(from, open).trim(), body: css.slice(open + 1, index) });
+    from = index + 1;
+    open = -1;
+  }
+  return rules;
 }
 
 /**
@@ -1008,8 +1090,7 @@ export function sanitizeDesignerHtml(raw: unknown): SanitizedDesignerHtml {
 function flexGapUsed(html: string): boolean {
   const FLEX_RE = /(?:^|[;{\s])display\s*:\s*(?:inline-)?flex\b/i;
   const GAP_RE = /(?:^|[;{\s])(?:row-|column-)?gap\s*:/i;
-  const css = Array.from(html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi), (m) => m[1]).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
-  const rules = Array.from(css.matchAll(/([^{}]+)\{([^{}]*)\}/g)).map((m) => ({ sel: m[1].trim(), body: m[2] }));
+  const rules = cssRules(styleSheets(html));
   const flexSelectors = new Set(rules.filter((r) => FLEX_RE.test(r.body)).map((r) => r.sel));
   for (const r of rules) {
     if (!GAP_RE.test(r.body)) continue;
@@ -1119,9 +1200,7 @@ export function buildBriefExtractionUserPrompt(opts: { prompt: string; vertical?
  */
 export function parseDesignerBrief(raw: unknown): DesignerBrief | null {
   if (typeof raw !== 'string' || !raw.trim()) return null;
-  let text = raw.trim();
-  // Strip accidental markdown fences.
-  text = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  let text = stripMarkdownFence(raw, 'json');
   // If the model prepended/appended prose, cut to the outermost {...}.
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
