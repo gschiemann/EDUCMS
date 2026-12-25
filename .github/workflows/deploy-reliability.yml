@@ -230,7 +230,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [changes]
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.code == 'true' }}
-    timeout-minutes: 8
+    # 15 since 2026-12-25 (was 8): the API suite has grown to 16,700 tests and
+    # needs five to seven minutes of its own. A run on master ended nine seconds
+    # before the old limit; the next one was cancelled with every test passed.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4

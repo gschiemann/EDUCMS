@@ -118,6 +118,7 @@ const BOARDS = [
   // 2026-12-25: the Guest Essentials, one per design, and the bar's hours board drawn with them.
   '/templates/signage/essentials/hospitality/the-guest-edit.html',
   '/templates/signage/essentials/corporate/easy-days.html',
+  '/templates/signage/essentials/gym/easy-days.html',
   '/templates/signage/essentials/healthcare/city-guide.html',
   '/templates/signage/bar/09-hours-location.html',
 
