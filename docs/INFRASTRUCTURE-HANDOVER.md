@@ -253,8 +253,8 @@ testing the platform we left and reporting green.
   every other check green. `venueos-handover verify` performs a real upgrade for this
   reason.
 - Outbound HTTPS to the database, storage, `api.github.com` and `github.com` (the update
-  catalogue), Resend, Stripe, Sentry and the AI providers. If GitHub is unreachable the
-  API tells every screen it is up to date (§10, R6), so check egress before, not after.
+  catalogue), Resend, Stripe, Sentry and the AI providers. If GitHub is unreachable
+  for more than two hours no screen is offered an update (§10, R6), so check egress before, not after.
 - Memory: the API image carries Chromium and ffmpeg; the renderer wants 1–2 GB. 8 GB for
   API, renderer and Redis together is a working figure, not a measurement.
 - A way to set `GIT_COMMIT_SHA` at deploy time.
@@ -498,14 +498,14 @@ operators are let back in, and keep the old database untouched and running until
       and paint proof are present.** A live alert is never triggered to test a move.
 - [ ] Fleet check-in count an hour later is what it was an hour before.
 - [ ] `node scripts/ops-sweep.mjs` — after the hardcoded URLs of §5.4 have been updated.
-- [ ] The update catalogue answers: `update-check` for a bench screen returns the real
-      latest version, not a default "up to date".
+- [ ] The update catalogue answers: `/api/v1/health` shows `"updates":"ok"` under `checks`, and
+      `update-check` for a bench screen returns the real latest version.
 
 ---
 
 ## 9. Code changes a move needs first
 
-Items 3, 4, 5 (the code), 6 and 9 (the tool) were done on 2026-12-24 and 25. The others are listed so
+Items 3, 4, 5 (the code), 6, 7 and 9 (the tool) were done on 2026-12-24 and 25. The others are listed so
 they can be scoped: each touches a class of change that needs the owner's written go (and,
 for the player and the emergency path, a different vendor's review and an on-glass check).
 
@@ -517,7 +517,7 @@ for the player and the emergency path, a different vendor's review and an on-gla
 | 4 | **Done.** A web container: `apps/web/Dockerfile`, notes in `docs/WEB-CONTAINER.md`, one build per environment. GitHub Actions builds it, starts it and asks it for the main pages whenever the container changes (`.github/workflows/web-container.yml`). Not yet run behind a real proxy or in front of a real screen. | move B | CI/CD |
 | 5 | Storage. **If the new storage speaks the same REST dialect (§14.3 — the open-source storage server does; proven), the API needs no code change**: `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are variables. What does need a release: the storage host is a constant in the APK (`SharedVideoPolicy.kt`) and in the web player (`nativeMediaHosts.ts`), and in the customer firewall page in three languages. **The code now accepts `storage.venue-os.app` beside today's host (PR #422); no player release carries it yet**, and the firewall page is still to do. Only if the receiving team insists on plain S3 with nothing in front: a storage interface (three clients, 28 importers), an S3 implementation and a replacement for the image transform (22 call sites) — weeks. | move D | player, release |
 | 6 | **Done.** `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGINS`, `SKIP_MIGRATE`, the web app's and the renderer's settings are declared, and the check that catches an undeclared setting covers the API, the web app, the renderer and the start script. | any move (hygiene) | configuration |
-| 7 | The update check answers "up to date" when GitHub cannot be reached. Make it say "unknown". | a platform with restricted egress | fleet |
+| 7 | **Done.** When the release list cannot be read, the last good one stands in for two hours. After that no screen is offered an update, every screen keeps its version, and the update check and the dashboard say "could not check". `checks.updates` on `/api/v1/health` says "unknown" from the first failed read; the owner is mailed after two hours (`UPDATE_LIST_ALARM_DISABLED` turns the mail off). Updates still need egress to GitHub. | a platform with restricted egress | fleet |
 | 8 | A first-administrator bootstrap. An empty database has no way to create a `SUPER_ADMIN` except a manual database update. | a fresh installation only — a migrated database already has one | auth |
 | 9 | Back up the storage buckets. **The tool exists** (`scripts/storage-copy.mjs`, `docs/STORAGE-BACKUP.md`); no backup has been taken and it has not been run against a real server. | move D; arguably now | operations |
 
@@ -532,7 +532,7 @@ for the player and the emergency path, a different vendor's review and an on-gla
 | R3 | A carried secret is regenerated "to be safe". | It is what a careful engineer does on a new platform. Here it bricks the fleet or the encrypted data. | `env compare`; the rule is in §5.1; rotation is a separate, later procedure (`docs/SECRET-ROTATION.md`). |
 | R4 | The keystore or `BACKUP_ENC_KEY` does not survive a change of repository or CI. | Actions secrets cannot be read back. | Prove the offline copies before anything else (§5.1). |
 | R5 | A customer's firewall blocks the new API. | The host list was published to IT departments. | Publish first, switch later (§8.1, step 5); the gateway fallback through `venue-os.app` softens it but is a fallback, not a home (`docs/COST.md`). |
-| R6 | Screens are told they are up to date when the catalogue is unreachable. | `player-ota.controller.ts`; logged at warn only. | Check egress to GitHub in `preflight`; item 7 of §9. |
+| R6 | When the release list cannot be read for more than two hours, no screen gets an update. | The API reads GitHub's release list. Without egress, without `GH_TOKEN` on a private repository, or with an expired token, there is none. Screens keep playing and alerts are not affected, so nothing else looks wrong. | `/api/v1/health` must show `"updates":"ok"` under `checks` (absent for about 90 seconds after a start). On "unknown", the owner console (Player updates) names the cause and since when. Check egress to GitHub in `preflight` before a move, and put the token's expiry date in the calendar. |
 | R7 | The storage buckets have no scheduled backup. | `scripts/storage-copy.mjs` can take one by hand; nothing runs it, and it is unproven against the real server. | Take one, restore one bucket to prove it, then weekly (`docs/STORAGE-BACKUP.md`). |
 | R8 | Production differs from what the migrations build. | Row-level security on every table and `rls_auto_enable`, created outside the migrations; one migration recorded as rolled back. | Dump-and-restore carries it; a rebuild from migrations does not. Decide which is wanted (§8.4). |
 | R9 | `commit: "dev"` on the new platform. | Railway injects the commit; nobody else does. | `GIT_COMMIT_SHA` in the deploy step; `verify` fails without it. |
@@ -851,7 +851,7 @@ from, runs the backups, and gates every merge. **The step-by-step guide is
 | Thing | Does a plain `git push` to a new repository carry it? | What to do |
 |---|---|---|
 | Code and history | yes | — |
-| Releases (`player-v*`, with the APK files) | **no** | Screens ask the API for updates; the API reads the releases of `PLAYER_APK_GITHUB_REPO` (default: the current repository). With no releases there, screens are told they are up to date forever (R6). Use GitHub's **Transfer ownership**, which keeps releases, issues, pull requests and redirects — or re-publish the current release and set the variable. |
+| Releases (`player-v*`, with the APK files) | **no** | Screens ask the API for updates; the API reads the releases of `PLAYER_APK_GITHUB_REPO` (default: the current repository). With no releases there, no screen is ever offered an update and the dashboard shows the latest version as unknown. Use GitHub's **Transfer ownership**, which keeps releases, issues, pull requests and redirects — or re-publish the current release and set the variable. |
 | Actions secrets | **no** (they can never be read back) | Re-enter each from the owner's offline copy. Two cannot be regenerated: the Android signing keystore (a new key means every screen must be re-installed by hand) and `BACKUP_ENC_KEY` (a new key cannot open old backups). Prove the offline copies exist **before** anything else. |
 | The merge ruleset and required checks | no | Recreate from `docs/governance/decisions/2026-10-31-required-checks-ruleset.md`. |
 | Railway / Vercel deploy hooks | no | They follow the repository connection in each platform; reconnect or replace. |
@@ -942,7 +942,6 @@ This is the whole list.
 
 **Open — small**
 
-- The update check says "up to date" when it cannot reach GitHub (§9, item 7).
 - The storage host and the old API hostname are constants in the players (§9, items 2 and 5).
 - The Windows build of the kit has not been run on Windows.
 

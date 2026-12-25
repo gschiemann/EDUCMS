@@ -68,7 +68,7 @@
     { "name": "GEMINI_API_KEY", "move": "carry", "why": "AI features.", "ifChanged": "AI features answer 503." },
     { "name": "GOOGLE_AI_API_KEY", "move": "carry", "why": "AI features.", "ifChanged": "AI features answer 503." },
     { "name": "PEXELS_API_KEY", "move": "carry", "why": "Stock imagery.", "ifChanged": "Stock search is empty." },
-    { "name": "GH_TOKEN", "move": "carry", "why": "Reads the player release catalogue on GitHub without the anonymous rate limit.", "ifChanged": "Update checks can be rate-limited, and a failed lookup tells screens they are up to date." },
+    { "name": "GH_TOKEN", "move": "carry", "why": "Reads the player release catalogue on GitHub without the anonymous rate limit.", "ifChanged": "Update checks can be rate-limited. When the release list cannot be read for two hours, no screen is offered an update." },
     { "name": "GITHUB_TOKEN", "move": "carry", "why": "Same purpose as GH_TOKEN.", "ifChanged": "See GH_TOKEN." },
 
     { "name": "DATABASE_URL", "move": "host", "critical": true,
