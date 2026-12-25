@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { allClearEmergency } from '@/actions/trigger-emergency';
+import { allClearEmergency } from '@/lib/emergency-send';
 import { useOverlayLock } from '@/hooks/use-overlay-lock';
 import { useTenantStatus } from '@/hooks/use-api';
 import { canSendAllClear, hasPanicAuthority } from '@/lib/emergency-capability';
@@ -21,6 +21,8 @@ import {
   type ActiveAlert,
 } from '@/lib/emergency-target';
 import { EmergencyTriggerModal } from '@/components/emergency/EmergencyTriggerModal';
+import { useEmergencyAnnouncer } from '@/components/emergency/EmergencyLiveRegion';
+import { AlertDeliveryLine } from '@/components/emergency/AlertDeliveryLine';
 
 /**
  * A stable key for one live alert. EMG-01 review round 2: a tenant-wide entry
@@ -63,6 +65,11 @@ export function EmergencyOverlay() {
   const [isPending, startTransition] = useTransition();
   const [clearError, setClearError] = useState<string | null>(null);
   const [sendAnotherOpen, setSendAnotherOpen] = useState(false);
+  // "Alert sent" for "Send another alert" (2026-12-02). The trigger modal
+  // closes the moment the server confirms, taking its own live region with
+  // it; this region stays mounted in the overlay, so the confirmation is
+  // still spoken.
+  const { announce: announceSendAnother, region: sendAnotherRegion } = useEmergencyAnnouncer();
 
   // ── WHICH alerts are live (alert targeting, 2026-10-05) ──────────────
   // An operator can now aim an alert at all screens, one group or one
@@ -419,6 +426,7 @@ export function EmergencyOverlay() {
             ? t('emergency.overlay.srAlert')
             : t('emergency.overlay.srAlertScoped')}
       </div>
+      {sendAnotherRegion}
       {/* Flashing global indicator — clamped by the
           @media (prefers-reduced-motion: reduce) rule in globals.css
           so users with vestibular / photosensitive sensitivity
@@ -482,6 +490,13 @@ export function EmergencyOverlay() {
                         </span>
                       )}
                     </button>
+                    {/* 2026-12-02 — how far this alert got, from the same list
+                        read (no request of its own): sent to N, X confirmed. */}
+                    <AlertDeliveryLine
+                      alert={a}
+                      testId="emergency-alert-delivery"
+                      className={`block mt-1 px-1 text-sm font-medium ${tone.hint}`}
+                    />
                   </li>
                 );
               })}
@@ -572,6 +587,7 @@ export function EmergencyOverlay() {
           <button
             type="button"
             onClick={() => setSendAnotherOpen(true)}
+            data-testid="emergency-overlay-send-another"
             className={`min-h-[44px] px-5 rounded-lg border text-sm font-bold focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${tone.link}`}
           >
             {t('emergency.overlay.sendAnother')}
@@ -580,6 +596,7 @@ export function EmergencyOverlay() {
       </div>
       {sendAnotherOpen && (
         <EmergencyTriggerModal
+          announceOutcome={announceSendAnother}
           onClose={() => {
             setSendAnotherOpen(false);
             void activeQuery.refetch();

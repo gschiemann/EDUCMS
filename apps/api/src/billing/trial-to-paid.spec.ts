@@ -70,6 +70,8 @@ function fakePrisma(opts: { licenses?: Lic[]; paired?: number; users?: Lic[]; te
     screen: { count: async () => opts.paired ?? 0 },
     user: { findMany: async () => opts.users ?? [] },
     tenant: {
+      findMany: async ({ where }: any) =>
+        (opts.tenants ?? []).filter((x) => (where?.parentId?.in ?? []).includes(x.parentId)).map((x) => ({ id: x.id, license: licenses.find((l) => l.tenantId === x.id) ?? null })),
       findUnique: async ({ where }: any) => {
         const t = (opts.tenants ?? [{ id: where.id, parentId: null }]).find((x) => x.id === where.id);
         if (!t) return null;

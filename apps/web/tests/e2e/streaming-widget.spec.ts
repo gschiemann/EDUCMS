@@ -26,6 +26,12 @@
  * on PRs alike, a third-party CDN failing a check about OUR player. It now
  * plays local fixtures (fixtures/hls/README.md says how they were made).
  *
+ * 2026-12-14 found why that engine stalled: Playwright's Linux WebKit presents
+ * no frames of H.264 that has B-frames AND its audio in the same segments
+ * (docs/handoffs/2026-12-14-broader-ci-red-specs.md). The fixtures are Baseline
+ * and video-only — keep them so. That muxed B-frame shape is therefore not
+ * played by this test in any engine.
+ *
  * Screenshots: STREAM_SHOTS=1 writes 1325×758 and 390×844 shots of the editor
  * and the player render to STREAM_SHOT_DIR (default
  * docs/research/2026-11-07-streaming-widget/, which is gitignored).

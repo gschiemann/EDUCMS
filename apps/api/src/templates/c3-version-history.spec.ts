@@ -76,12 +76,16 @@ describe('C3 — version history (snapshot-on-save, cap-at-5, restore-snapshots-
           deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
           findFirst: jest.fn().mockResolvedValue(null),
         },
+        // 2026-12-12 — a version records the template's pages (snapshotVersion reads them).
+        templateScene: { findMany: jest.fn().mockResolvedValue([]) },
         auditLog: { create: jest.fn().mockResolvedValue({}) },
         // snapshotVersion (C3) now runs create+findMany+deleteMany inside an
         // INTERACTIVE $transaction(async tx => ...) so the cap-eviction is
         // atomic (see snapshotVersion's doc comment); restoreVersion's own
         // apply-old-version step still uses the ARRAY form. Dispatch on
         // argument type so both shapes work against the one mock below.
+        // The row lock a version write takes first (SELECT … FOR UPDATE, 2026-12-14).
+        $queryRaw: jest.fn().mockResolvedValue([]),
         $transaction: jest.fn().mockImplementation((opsOrFn: any) =>
           typeof opsOrFn === 'function' ? opsOrFn(prismaService.client) : Promise.all(opsOrFn),
         ),
@@ -124,17 +128,22 @@ describe('C3 — version history (snapshot-on-save, cap-at-5, restore-snapshots-
       expect(result).toBeTruthy(); // save still succeeded
     });
 
+    // 2026-12-14 — retention reads every version id of the template (newest
+    // first) and removes all but five (versionIdsToEvict, which can spare the
+    // version a "Save, then restore" names); it used to read only the rows
+    // past the fifth (`skip: 5`). Same rule, now also scoped to the tenant.
     it('cap-at-5: deletes rows beyond the 5 most recent for this template in the same operation', async () => {
       prismaService.client.templateVersion.findMany.mockResolvedValueOnce([
+        { id: 'ver-new' }, { id: 'keep-2' }, { id: 'keep-3' }, { id: 'keep-4' }, { id: 'keep-5' },
         { id: 'stale-1' },
         { id: 'stale-2' },
       ]);
       await controller.replaceZones(req, 'tpl1', { zones: [zone] } as any);
       expect(prismaService.client.templateVersion.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { templateId: 'tpl1' }, orderBy: { createdAt: 'desc' }, skip: 5 }),
+        expect.objectContaining({ where: { templateId: 'tpl1', tenantId: 't1' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }),
       );
       expect(prismaService.client.templateVersion.deleteMany).toHaveBeenCalledWith({
-        where: { id: { in: ['stale-1', 'stale-2'] } },
+        where: { templateId: 'tpl1', tenantId: 't1', id: { in: ['stale-1', 'stale-2'] } },
       });
     });
 
@@ -145,7 +154,10 @@ describe('C3 — version history (snapshot-on-save, cap-at-5, restore-snapshots-
     // calls go through Prisma's INTERACTIVE $transaction (a callback, not
     // an array), so they share one transaction and can't partially land.
     it('atomicity: create+findMany+deleteMany all run inside ONE interactive $transaction callback', async () => {
-      prismaService.client.templateVersion.findMany.mockResolvedValueOnce([{ id: 'stale-1' }]);
+      // Six versions after the create (newest first): one is over the limit.
+      prismaService.client.templateVersion.findMany.mockResolvedValueOnce([
+        { id: 'ver-new' }, { id: 'k2' }, { id: 'k3' }, { id: 'k4' }, { id: 'k5' }, { id: 'stale-1' },
+      ]);
       await controller.replaceZones(req, 'tpl1', { zones: [zone] } as any);
       // replaceZones's own zone-replace uses the ARRAY form; snapshotVersion's
       // cap-eviction must be the OTHER call — the interactive (function) form.
@@ -161,7 +173,9 @@ describe('C3 — version history (snapshot-on-save, cap-at-5, restore-snapshots-
     });
 
     it('atomicity: if the transaction throws partway through (e.g. deleteMany fails), snapshotVersion still swallows it — no version write escapes the transaction to corrupt state, and the underlying save is unaffected', async () => {
-      prismaService.client.templateVersion.findMany.mockResolvedValueOnce([{ id: 'stale-1' }]);
+      prismaService.client.templateVersion.findMany.mockResolvedValueOnce([
+        { id: 'ver-new' }, { id: 'k2' }, { id: 'k3' }, { id: 'k4' }, { id: 'k5' }, { id: 'stale-1' },
+      ]);
       prismaService.client.templateVersion.deleteMany.mockRejectedValueOnce(new Error('cap-eviction db hiccup'));
       const result = await controller.replaceZones(req, 'tpl1', { zones: [zone] } as any);
       expect(result).toBeTruthy(); // the save itself must still succeed
@@ -219,15 +233,19 @@ describe('C3 — version history (snapshot-on-save, cap-at-5, restore-snapshots-
 
     it('applies the target version zones/meta via the standard transaction path', async () => {
       await controller.restoreVersion(req, 'tpl1', 'ver-old');
-      // restoreVersion fires $transaction TWICE: once inside snapshotVersion's
-      // pre-restore safety snapshot (INTERACTIVE/function form, atomic since
-      // 2026-07-03 — see the "atomicity" tests above), and once for the
-      // actual apply-old-version write (ARRAY form). Find the array-form call
-      // specifically rather than assuming it's the only/first call.
-      const arrayCall = prismaService.client.$transaction.mock.calls.find((c: any) => Array.isArray(c[0]));
-      expect(arrayCall).toBeTruthy();
-      const ops = arrayCall[0];
-      expect(ops.length).toBeGreaterThanOrEqual(3); // update + deleteMany + N creates + findUnique
+      // 2026-12-14 — the safety snapshot and the apply-old-version write are
+      // ONE interactive transaction (a restore that fails leaves the history
+      // as it was). Exactly one transaction runs, and inside it: the revision
+      // write, the safety snapshot, the zone delete, one create per zone of
+      // the version, and the read-back — in that order.
+      expect(prismaService.client.$transaction).toHaveBeenCalledTimes(1);
+      expect(typeof prismaService.client.$transaction.mock.calls[0][0]).toBe('function');
+      const order = (fn: jest.Mock) => fn.mock.invocationCallOrder[0];
+      expect(order(prismaService.client.template.update)).toBeLessThan(order(prismaService.client.templateVersion.create));
+      expect(order(prismaService.client.templateVersion.create)).toBeLessThan(order(prismaService.client.templateZone.deleteMany));
+      expect(order(prismaService.client.templateZone.deleteMany)).toBeLessThan(order(prismaService.client.templateZone.create));
+      expect(order(prismaService.client.templateZone.create)).toBeLessThan(order(prismaService.client.template.findUnique));
+      expect(prismaService.client.templateZone.create).toHaveBeenCalledTimes(oldZones.length);
     });
 
     it('404s when the version does not belong to this template', async () => {
@@ -305,10 +323,13 @@ describe('C3 — version history (snapshot-on-save, cap-at-5, restore-snapshots-
       const result = await controller.restoreVersion(req, 'tpl1', 'ver-old', { expectedUpdatedAt: NOW.toISOString() });
       expect(result).toBeTruthy();
       expect(prismaService.client.$transaction).toHaveBeenCalled();
-      // The restore's apply-old-version transaction is the ARRAY form (not
-      // the snapshotVersion interactive form) — find it by shape.
-      const arrayCall = prismaService.client.$transaction.mock.calls.find((c: any) => Array.isArray(c[0]));
-      expect(arrayCall).toBeTruthy();
+      // 2026-12-14 — the restore (with its safety snapshot) is one
+      // interactive transaction, and the guarded revision write ran in it.
+      const call = prismaService.client.$transaction.mock.calls.find((c: any) => typeof c[0] === 'function');
+      expect(call).toBeTruthy();
+      expect(prismaService.client.template.update).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ id: 'tpl1', tenantId: 't1', updatedAt: NOW }) }),
+      );
     });
 
     it('(2) restore with a STALE expectedUpdatedAt 409s TEMPLATE_STALE and NEVER runs the destructive restore transaction', async () => {

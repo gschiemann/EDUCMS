@@ -22,17 +22,17 @@ describe('effectiveMfaEnforced — the tri-state column', () => {
     expect(effectiveMfaEnforced(false)).toBe(false);
   });
 
-  it('null ("never stated") resolves to the NEW-CUSTOMER default: optional', () => {
-    expect(effectiveMfaEnforced(null)).toBe(false);
-    expect(effectiveMfaEnforced(undefined)).toBe(false);
+  it('null ("never stated") resolves to the default: ENFORCED', () => {
+    expect(effectiveMfaEnforced(null)).toBe(true);
+    expect(effectiveMfaEnforced(undefined)).toBe(true);
   });
 
-  it('the default is OPTIONAL, and it is named so a change is one reviewed line', () => {
-    // If this constant ever flips, every tenant created since the migration
-    // starts enforcing at its members' next sign-in. That is a deliberate
-    // product decision, not a tidy-up — the assertion is here to make anyone
-    // changing it read the header.
-    expect(DEFAULT_MFA_ENFORCED).toBe(false);
+  it('the default is ENFORCED, and it is named so a change is one reviewed line', () => {
+    // Owner's decision, 2026-12-20: an organization that never chose gets the
+    // second factor for its admins. Lowering this makes every new customer's
+    // admin password a single factor for their screens — the assertion is here
+    // to make anyone changing it read the header.
+    expect(DEFAULT_MFA_ENFORCED).toBe(true);
   });
 
   it('EXISTING tenants do not ride the default — the migration backfilled them', () => {

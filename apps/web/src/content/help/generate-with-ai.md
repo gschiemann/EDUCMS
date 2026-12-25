@@ -41,19 +41,17 @@ Text fields in the template builder have a sparkle button that writes or rewrite
 
 ## Generate an image
 
-In **Assets**, click **Generate with AI**, describe the image, and choose square, landscape or portrait. The result is saved into your media library like any other upload, and your brand colors and voice are woven into the prompt. On the **VenueOS + AI** plan (and during your free trial) images run on VenueOS's AI, and the dialog shows **how many images you have left**. With your own key, images need an **OpenAI or Google** key — Anthropic keys can write text but cannot make images.
+In **Assets**, click **Generate with AI**, describe the image, and choose square, landscape or portrait. The result is saved into your media library like any other upload, and your brand colors and voice are woven into the prompt. On the **VenueOS + AI** option, images run on VenueOS's AI, and the dialog shows **how many images you have left**. With your own key, images need an **OpenAI or Google** key — Anthropic keys can write text but cannot make images.
 
 ## How AI keys and limits work
 
-**VenueOS + AI.** AI on VenueOS's own AI is part of the **VenueOS + AI** plan — **$25 per screen per month** (or $250 a year), $5 more than VenueOS without AI. It includes, for every paid screen, each month:
+**VenueOS + AI.** AI on VenueOS's own AI is optional and is included when your agreement covers it. The monthly amount, for every paid screen, is:
 
 - **10 AI board designs** and **20 AI images**, plus writing help (sparkle copy, rewrite, translate).
 - Locations in the same organization draw from **one shared pool**. The dialog shows **how many you have left this month** and when they reset.
-- If you run out, add your own AI key (below), buy more boards, or contact us for more.
+- If you run out, add your own AI key (below), or contact us for more.
 
-**Free trial.** Every 14-day trial includes AI so you can try it: **2 board designs and 2 images** for the whole trial.
-
-**Without the AI plan**, AI buttons offer **Add AI** (Settings → Plan & billing — one click, prorated) or your own key. You can turn AI on or off on the Billing page at any time.
+**Without AI in your agreement**, use your own key (below) or ask us to add it: billing@venue-os.app.
 
 **Or bring your own key.** An Admin or Super Admin can add a key under **Settings → Connections → AI**:
 

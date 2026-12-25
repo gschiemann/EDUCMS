@@ -461,6 +461,9 @@ export const SETTINGS_JOBS: readonly SettingsJobDefinition[] = [
   { id: 'getPlayerApp', area: 'screens', href: 'settings/screens#player-app', keywords: ['apk', 'download', 'android', 'install', 'installer', 'player', 'player app', 'app', 'pair', 'tv box', 'media player', 'fire tv', 'new screen', 'set up a screen', 'sideload'], roles: ADMIN_ROLES },
   { id: 'screenUpdates', area: 'screens', href: 'settings/screens#screen-updates', keywords: ['update', 'updates', 'software', 'version', 'upgrade player', 'firmware', 'auto-update'], roles: ADMIN_ROLES },
   { id: 'usbCopy', area: 'playlists', href: 'playlists', keywords: ['usb', 'offline', 'export', 'no internet', 'thumb drive', 'flash drive', 'usb stick'], roles: ADMIN_ROLES },
+  // Sponsor and ad tools are not built. The search answers that plainly
+  // instead of returning nothing, and lands on the line in Connections.
+  { id: 'sponsorAds', area: 'connections', href: 'settings/integrations#connections-sponsors', keywords: ['ads', 'advertising', 'sponsor', 'sponsors', 'sponsorship', 'monetize', 'monetization', 'revenue'], roles: ADMIN_ROLES },
   { id: 'sportsData', area: 'sports', href: 'sports', keywords: ['sports', 'scoreboard', 'score', 'game', 'game day', 'schedule', 'team'], roles: ADMIN_ROLES, verticals: ['K12', 'SPORTS'] },
   { id: 'my2Step', area: 'account', href: 'account#sec-mfa', keywords: ['2fa', 'mfa', 'two-step', '2-step', '2 step', 'two-factor', 'authenticator', 'authenticator app', 'totp', 'code'], roles: ALL_ROLES },
   { id: 'myPassword', area: 'account', href: 'account#sec-password', keywords: ['password', 'change password'], roles: ALL_ROLES },

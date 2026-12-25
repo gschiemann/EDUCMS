@@ -70,6 +70,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslations } from 'next-intl';
+import { AddTemplateSlideButton, SortableTemplateSlideRow, TemplateSlidePicker, type SlideTemplate } from './TemplateSlideParts';
 import { clampItemSeconds, MAX_ITEM_SECONDS, MIN_ITEM_SECONDS } from '@/lib/duration-clamp';
 import {
   X,
@@ -106,6 +107,7 @@ import {
   useCreatePlaylist,
   useReorderPlaylistItems,
   useCreateSchedule,
+  type ScheduleCreateBody,
   useCreateSubmission,
   useSetPlaylistSync,
   useSetScreenFaceMode,
@@ -113,6 +115,10 @@ import {
   usePublishToFleet,
 } from '@/hooks/use-api';
 import { WizardMediaUpload } from '@/components/playlists/WizardMediaUpload';
+import {
+  DEFAULT_IMAGE_TRANSITION, TRANSITION_LABEL_KEY, WIZARD_TRANSITIONS, isWizardTransition, itemTransitionToSave, takesTransition,
+  type WizardTransition,
+} from '@/components/playlists/wizardTransitions';
 import type { CompletedAsset } from '@/lib/direct-upload';
 import { LocationFilter } from '@/components/screens/LocationFilter';
 // 2026-09-16 — double-sided displays. The API models one face as one Screen
@@ -162,6 +168,15 @@ import { appConfirm, appAlert } from '@/components/ui/app-dialog';
 // rather than growing a fourth hand-rolled copy of it.
 import { describeScreenConflicts, findScreenConflicts, isTimeLimited } from '@/components/playlists/v1/playlistOps';
 import { askScreenConflicts } from '@/components/playlists/v1/conflictPrompt';
+import {
+  allKnown,
+  confirmedIdsFor,
+  conflictsFromRefusal,
+  knownFromQuery,
+  predictDisplaced,
+  sendReplacingRules,
+  type Known,
+} from '@/components/playlists/v1/replacingRules';
 import { useOverlayLock } from '@/hooks/use-overlay-lock';
 import { transformedImageUrl } from '@/lib/asset-image';
 import { websitePreviewUrl } from '@/lib/website-preview';
@@ -211,7 +226,8 @@ interface WizardScreenGroup {
 // showed blank, its saving it but not refreshing the window."
 export interface PlaylistCreatedItem {
   id: string;
-  assetId: string;
+  /** A file item's asset; null for a template slide (2026-12-11). */
+  assetId: string | null;
   durationMs: number;
   sequenceOrder: number;
   asset: {
@@ -219,7 +235,10 @@ export interface PlaylistCreatedItem {
     fileUrl: string;
     mimeType: string;
     originalName: string;
-  };
+  } | null;
+  /** A template slide (templates mixed into playlists, 2026-12-11). */
+  templateId?: string | null;
+  template?: SlideTemplate | null;
 }
 
 interface Props {
@@ -240,18 +259,22 @@ interface Props {
   /**
    * Every playlist + EVERY playlist's rules, for the one-screen-two-playlists
    * warning on Step 3 (Greg, 2026-09-16: it must catch "building a new
-   * playlist", not just adding screens to an existing one). Optional: without
-   * both, the wizard creates without warning rather than warning wrongly.
+   * playlist", not just adding screens to an existing one).
+   *
+   * KNOWN values, required: a list that has not loaded (or failed to) is not
+   * an empty list. Until both have really arrived the wizard publishes to no
+   * screen — it used to treat "omitted" and "not loaded" as "nothing plays
+   * there" and replace in silence.
    */
-  playlists?: Array<{ id: string; name?: string | null }>;
-  allSchedules?: Array<{
+  playlists: Known<Array<{ id: string; name?: string | null }>>;
+  allSchedules: Known<Array<{
     id: string; playlistId: string;
     screenId?: string | null; screenGroupId?: string | null; isActive?: boolean | null;
     daysOfWeek?: string | null; timeStart?: string | null; timeEnd?: string | null;
     // 2026-10-24 (U15) — the fallback tier (always-on at a negative priority)
     // is never a conflict, and only replace-mode always-on rules are kept.
     priority?: number | null; mode?: string | null;
-  }>;
+  }>>;
 }
 
 /**
@@ -502,13 +525,23 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
   // of { assetId, durationMs }. A derived Set drives the picker's
   // selection check; the array drives the new "Selected media" panel
   // below the picker grid (reorder + duration controls + remove).
-  type WizardItem = { assetId: string; durationMs: number };
+  //
+  // 2026-12-11 — `transitionType` is a per-image OVERRIDE of the playlist's
+  // "Image transition" default (wizardTransitions.ts); undefined = follow it.
+  //
+  // 2026-12-11 — templates mixed into playlists: a row may be a TEMPLATE
+  // slide. Its `assetId` is then only the row key (`template:<id>:<n>`, never
+  // sent) and `templateId` names the template — so reorder, seconds and
+  // remove, which all key on `assetId`, work for a slide unchanged.
+  type WizardItem = { assetId: string; durationMs: number; transitionType?: WizardTransition; templateId?: string };
   const [selectedAssetItems, setSelectedAssetItems] = useState<WizardItem[]>([]);
+  const [imageTransition, setImageTransition] = useState<WizardTransition>(DEFAULT_IMAGE_TRANSITION);
   const selectedAssetIds = useMemo(
     () => new Set(selectedAssetItems.map((i) => i.assetId)),
     [selectedAssetItems],
   );
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
+  const [showTemplateSlidePicker, setShowTemplateSlidePicker] = useState(false);
   const [assetSearch, setAssetSearch] = useState('');
   const [assetFilter, setAssetFilter] = useState<'all' | 'images' | 'videos' | 'audio' | 'urls'>('all');
   // 2026-05-26 — operator: "when i get to step two you need to show
@@ -564,13 +597,19 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
   const assets = useMemo(() => [...new Map([...uploadedAssets, ...(fetchedAssets ?? [])].map(asset => [asset.id, asset])).values()], [fetchedAssets, uploadedAssets]);
   const { data: folders } = useAssetFolders();
   const { data: templates } = useTemplates();
-  const { data: localScreens } = useScreens();
-  const { data: localGroups } = useScreenGroups();
+  // The wizard stays mounted while closed; its screen/group reads poll only
+  // while it is open (closed, they read the host page's cache). 2026-12-09.
+  const localScreensQuery = useScreens({ enabled: open });
+  const localGroupsQuery = useScreenGroups({ enabled: open });
+  const { data: localScreens } = localScreensQuery;
+  const { data: localGroups } = localGroupsQuery;
   const user = useUIStore((s) => s.user);
   const canPublishCompany = user?.role === 'SUPER_ADMIN' || user?.role === 'DISTRICT_ADMIN';
   const tc = useTranslations('companyPublish');
   // The "one screen, two playlists" question, in the operator's language.
   const tConflict = useTranslations('playlistConflict');
+  const tDialogs = useTranslations('playlistDialogs');
+  const tPl = useTranslations('playlistsPage');
   const fleetQuery = useFleetOperations({ enabled: open && canPublishCompany });
   const publishToFleet = usePublishToFleet();
   // Never reuse a previous tenant's cached company payload during a switch.
@@ -633,6 +672,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
     setName('');
     setKind(null);
     setSelectedAssetItems([]);
+    setImageTransition(DEFAULT_IMAGE_TRANSITION);
     setUploadedAssets([]);
     setUploadBusy(false);
     setSelectedTemplateId(null);
@@ -985,6 +1025,13 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
       return [...prev, { assetId: id, durationMs: isAV ? 30000 : 10000 }];
     });
 
+  // A template as one slide among the media (2026-12-11), 10 s like an image.
+  const addTemplateSlide = (template: SlideTemplate) =>
+    setSelectedAssetItems((prev) => [
+      ...prev,
+      { assetId: `template:${template.id}:${prev.length}-${Math.random().toString(36).slice(2, 7)}`, templateId: template.id, durationMs: 10_000 },
+    ]);
+
   const moveAssetItem = (assetId: string, dir: -1 | 1) =>
     setSelectedAssetItems((prev) => {
       const idx = prev.findIndex((i) => i.assetId === assetId);
@@ -1124,6 +1171,8 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
     // (the default — the always-on one fills the other hours) or "Replace
     // everything".
     let replaceAlwaysOn = false;
+    /** The active rules the operator was shown and agreed to switch off. */
+    let confirmedDisplaced: string[] = [];
     const ask = async (...args: Parameters<typeof askScreenConflicts>) => {
       setAskingConflict(true);
       try {
@@ -1147,17 +1196,45 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
         { cancelLabel: tConflict('cancel') },
       );
       if (!answer.proceed) { setCreating(false); return; }
-    } else if ((selectedScreenIds.size > 0 || selectedGroupIds.size > 0) && playlists && allSchedules) {
+    } else if (selectedScreenIds.size > 0 || selectedGroupIds.size > 0) {
+      // Every list the question reads must really have arrived. Unknown is
+      // not "nothing plays there": say so, refetch what failed, write nothing.
+      const known = allKnown({
+        playlists,
+        schedules: allSchedules,
+        screens: companyScope ? knownFromQuery(fleetQuery, () => screens) : knownFromQuery(localScreensQuery, () => screens),
+        groups: companyScope ? knownFromQuery(fleetQuery, () => screenGroups) : knownFromQuery(localGroupsQuery, () => screenGroups),
+      });
+      if (known.state !== 'ready') {
+        if (known.state === 'failed') known.retry();
+        setCreating(false);
+        await appAlert({
+          title: tDialogs('wizardUncheckedTitle'),
+          message: known.state === 'failed' ? tDialogs('checkFailed') : tDialogs('checking'),
+          tone: 'warn',
+        });
+        return;
+      }
       const conflicts = findScreenConflicts({
         targetScreenIds: [...coveredScreenIds, ...Array.from(selectedScreenIds)],
         windows: [ruleWindow],
         limited: isTimeLimited({ ...ruleWindow, startTime: ruleStartTime, endTime: ruleEndTime ?? null }),
         excludePlaylistId: NEW_PLAYLIST_ID,
-        playlists: playlists as never,
-        schedules: allSchedules as never,
+        playlists: known.data.playlists as never,
+        schedules: known.data.schedules as never,
         screens: (screens || []) as never,
         groups: (screenGroups || []) as never,
       });
+      confirmedDisplaced = confirmedIdsFor(conflicts, predictDisplaced({
+        targets: [
+          ...Array.from(selectedGroupIds).map((screenGroupId) => ({ screenGroupId })),
+          ...Array.from(selectedScreenIds).filter((id) => !coveredScreenIds.has(id)).map((screenId) => ({ screenId })),
+        ],
+        window: { daysOfWeek: null, timeStart: null, timeEnd: null, ...ruleWindow },
+        schedules: known.data.schedules as never,
+        screens: (screens || []) as never,
+        groups: (screenGroups || []) as never,
+      }));
       const answer = await ask(
         describeScreenConflicts(conflicts, name.trim() || 'this playlist', 'add-screens', { t: tConflict }),
         // An Editor's publish is a draft; its approval always keeps the
@@ -1195,11 +1272,18 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
       //     it because a follow-up setting did not stick would be the worse
       //     outcome. A sync that silently failed is recoverable in one click
       //     from the playlist's Screens tab; a discarded playlist is not.
-      if (syncPlayback && !fleetPublish) {
+      //
+      //     2026-12-11 — but never SILENTLY. This used to end at console.error,
+      //     so an operator who ticked the switch and hit a 403 / 5xx saw a
+      //     playlist with sync off and every reason to think he had forgotten
+      //     to tick it. The failure is now said, once the rest is saved.
+      let syncDidNotSave = false;
+      if (syncPlayback && !fleetPublish && !isContributor) {
         try {
           await setPlaylistSync.mutateAsync({ id: playlistId, sync: true });
         } catch (e) {
           console.error('[wizard] keep-screens-in-sync did not save:', e);
+          syncDidNotSave = true;
         }
       }
 
@@ -1215,6 +1299,20 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
       let editorItems: PlaylistCreatedItem[] = [];
       if (kind === 'media' && selectedAssetItems.length > 0) {
         const items = selectedAssetItems.map((sel, i) => {
+          // A template slide: its template, the slide's seconds, and the
+          // playlist's image transition (unless the row changed it).
+          if (sel.templateId) {
+            return {
+              templateId: sel.templateId,
+              durationMs: sel.durationMs,
+              sequenceOrder: i,
+              daysOfWeek: null,
+              timeStart: null,
+              timeEnd: null,
+              transitionType: itemTransitionToSave(null, sel.transitionType, imageTransition),
+              muted: true,
+            };
+          }
           const a = (assets || []).find((x: any) => x.id === sel.assetId);
           return {
             assetId: sel.assetId,
@@ -1223,7 +1321,10 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
             daysOfWeek: null,
             timeStart: null,
             timeEnd: null,
-            transitionType: null,
+            // Images: the row's own choice, else the playlist's "Image
+            // transition". Video and audio: null, as before — the player
+            // never transitions a normal-playlist video (wizardTransitions.ts).
+            transitionType: itemTransitionToSave(a?.mimeType, sel.transitionType, imageTransition),
             muted: a?.mimeType?.startsWith('video/') ? true : true,
           };
         });
@@ -1235,7 +1336,19 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
         // Operator: "it showed blank, its saving it but not refreshing
         // the window."
         editorItems = selectedAssetItems
-          .map((sel, i) => {
+          .map((sel, i): PlaylistCreatedItem | null => {
+            if (sel.templateId) {
+              const tpl = (templates || []).find((x: any) => x.id === sel.templateId) ?? null;
+              return {
+                id: `pending-${i}-${sel.templateId}`,
+                assetId: null,
+                asset: null,
+                templateId: sel.templateId,
+                template: tpl,
+                durationMs: sel.durationMs,
+                sequenceOrder: i,
+              };
+            }
             const a = (assets || []).find((x: any) => x.id === sel.assetId);
             if (!a) return null;
             return {
@@ -1340,8 +1453,41 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
         // gate); capture their ids to bundle into the review submission.
         // The "one screen, two playlists" question was asked before the
         // playlist was created (launch QA U14) — see the top of handleCreate.
-        const createdScheds = await Promise.all(schedules.map((s) => createSchedule.mutateAsync(s)));
-        draftScheduleIds = createdScheds.map((s: any) => s?.id).filter(Boolean);
+        // Each rule carries the ids the operator agreed to; a rule the server
+        // finds would switch off something else is put back to them with the
+        // server's own list, and is not sent unless they agree.
+        const outcome = await sendReplacingRules<(typeof schedules)[number], ScheduleCreateBody>({
+          targets: schedules,
+          confirmed: confirmedDisplaced,
+          create: (body) => createSchedule.mutateAsync(body),
+          bodyFor: (rule, ids) => ({ ...rule, confirmedDisplacedScheduleIds: ids }),
+          askAgain: async (displaced) => (await ask(
+            describeScreenConflicts(
+              conflictsFromRefusal(displaced, (screens || []) as never, (screenGroups || []) as never),
+              name.trim() || 'this playlist', 'add-screens', { t: tConflict },
+            ),
+            { cancelLabel: tConflict('cancel') },
+          )).proceed,
+        });
+        draftScheduleIds = outcome.added
+          .map((a) => (a.result as { id?: string } | null)?.id)
+          .filter((id): id is string => typeof id === 'string');
+        if (outcome.failed.length > 0 || outcome.declined.length > 0) {
+          // Honest about each target: which went on, which did not, and why.
+          const nameOf = (rule: { screenId?: string; screenGroupId?: string }) =>
+            rule.screenGroupId
+              ? (screenGroups || []).find((g) => g.id === rule.screenGroupId)?.name || rule.screenGroupId
+              : (screens || []).find((sc) => sc.id === rule.screenId)?.name || rule.screenId || '';
+          const notAdded = [
+            ...outcome.failed.map((f) => `${nameOf(f.target)} (${(f.error as { message?: string } | null)?.message || tDialogs('genericError')})`),
+            ...outcome.declined.map((d) => `${nameOf(d)} (${tDialogs('rowDeclined')})`),
+          ];
+          throw new Error(tDialogs('wizardPartial', {
+            added: outcome.added.length,
+            total: schedules.length,
+            names: notAdded.join('; '),
+          }));
+        }
       }
 
       // 3b. Editor (CONTRIBUTOR) publishing → Submit for Review instead of
@@ -1396,6 +1542,14 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
         } catch (usbErr) {
           await appAlert({ title: tUsb('destinationTitle'), message: usbFailureLabel(tUsb, usbErr), tone: 'danger' });
         }
+      }
+
+      if (syncDidNotSave) {
+        await appAlert({
+          title: tPl('syncNotSavedTitle'),
+          message: tPl('syncNotSaved', { name: created.name || name.trim() }),
+          tone: 'warn',
+        });
       }
 
       // 5. Hand the operator back to the dashboard with the new playlist
@@ -1525,6 +1679,21 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
               onEnter={() => {
                 if (canAdvanceFromStep1) goNext();
               }}
+            />
+          )}
+          {step === 2 && kind === 'media' && (
+            // Templates mixed into playlists (2026-12-11): a template can sit
+            // among the media as one slide.
+            <div className="flex items-center justify-end gap-2 mb-2" data-testid="wizard-add-template-slide">
+              <span className="text-[11px] text-slate-500 hidden sm:inline">{tPl('addTemplateSlideHint')}</span>
+              <AddTemplateSlideButton onClick={() => setShowTemplateSlidePicker(true)} />
+            </div>
+          )}
+          {step === 2 && kind === 'media' && showTemplateSlidePicker && (
+            <TemplateSlidePicker
+              templates={templates as SlideTemplate[] | undefined}
+              onPick={addTemplateSlide}
+              onClose={() => setShowTemplateSlidePicker(false)}
             />
           )}
           {step === 2 && kind === 'media' && (
@@ -1679,7 +1848,10 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
               screens dialog's picker, where there is no new playlist to sync.
               Only offered once at least one screen is picked: syncing nothing
               is a setting with no subject. */}
-          {step === 3 && !fleetPublish && selectedScreenIds.size + selectedGroupIds.size > 0 && (
+          {/* Not offered to an Editor (CONTRIBUTOR), 2026-12-11: PUT
+              /playlists/:id/sync is admin-only, so the switch could only ever
+              be refused — the admin who approves the draft turns it on. */}
+          {step === 3 && !fleetPublish && !isContributor && selectedScreenIds.size + selectedGroupIds.size > 0 && (
             <div className="mt-4 rounded-xl border border-slate-200 p-3.5 flex items-start justify-between gap-4">
               <div className="min-w-0">
                 <p className="text-sm font-bold text-slate-800">Keep screens in sync</p>
@@ -1794,10 +1966,21 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
           <SelectedMediaDrawer
             items={selectedAssetItems}
             allAssets={assets || []}
+            allTemplates={(templates as SlideTemplate[] | undefined) || []}
             onReorder={reorderAssets}
             onRemove={removeAssetItem}
             onDuration={setAssetDuration}
             onSetAll={setAllDurations}
+            imageTransition={imageTransition}
+            onImageTransition={(value) => {
+              // The default applies to EVERY image, like "Set all": a row's
+              // own pick is cleared so the list never disagrees with the menu
+              // the operator just changed. A row can be changed again after.
+              setImageTransition(value);
+              setSelectedAssetItems((prev) => prev.map((i) => ({ assetId: i.assetId, durationMs: i.durationMs })));
+            }}
+            onItemTransition={(assetId, value) =>
+              setSelectedAssetItems((prev) => prev.map((i) => (i.assetId === assetId ? { ...i, transitionType: value } : i)))}
           />
         )}
 
@@ -2284,17 +2467,27 @@ function Step2Media({
 export function SelectedMediaDrawer({
   items,
   allAssets,
+  allTemplates = [],
   onReorder,
   onRemove,
   onDuration,
   onSetAll,
+  imageTransition = DEFAULT_IMAGE_TRANSITION,
+  onImageTransition,
+  onItemTransition,
 }: {
-  items: Array<{ assetId: string; durationMs: number }>;
+  items: Array<{ assetId: string; durationMs: number; transitionType?: WizardTransition; templateId?: string }>;
   allAssets: any[];
+  /** Templates mixed into playlists (2026-12-11): what a slide row draws from. */
+  allTemplates?: SlideTemplate[];
   onReorder: (event: DragEndEvent) => void;
   onRemove: (assetId: string) => void;
   onDuration: (assetId: string, seconds: number) => void;
   onSetAll: (seconds: number) => void;
+  /** The playlist's default for images (2026-12-11). Omitted → no transition controls. */
+  imageTransition?: WizardTransition;
+  onImageTransition?: (value: WizardTransition) => void;
+  onItemTransition?: (assetId: string, value: WizardTransition) => void;
 }) {
   // Bulk-set input state. Default 10 (image default); operator can
   // type any value 1-600 then hit Apply.
@@ -2309,6 +2502,14 @@ export function SelectedMediaDrawer({
     return r.seconds;
   };
   const onRowDuration = (assetId: string, raw: number) => onDuration(assetId, noteClamp(raw));
+  // The transition menu is offered only when at least one picked item is a
+  // still slide — a videos-only playlist has nothing it would apply to.
+  const anyStill = items.some((sel) => {
+    if (sel.templateId) return true; // a template slide takes the image transition
+    const a = (allAssets as Array<{ id?: string; mimeType?: string }>).find((x) => x.id === sel.assetId);
+    return !!a && takesTransition(a.mimeType);
+  });
+  const showTransitions = !!onImageTransition && !!onItemTransition && anyStill;
 
   // Sensors mirror the main editor (page.tsx:1069). 2026-05-29 — this used
   // to be a single PointerSensor, which on iOS loses the race against
@@ -2375,6 +2576,23 @@ export function SelectedMediaDrawer({
         </div>
       </div>
 
+      {showTransitions && (
+        <div className="flex items-center gap-2 mb-2 flex-wrap" data-testid="wizard-image-transition">
+          <label htmlFor="wizard-image-transition" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+            {tDur('imageTransition')}
+          </label>
+          <select
+            id="wizard-image-transition"
+            value={imageTransition}
+            onChange={(e) => { if (isWizardTransition(e.target.value)) onImageTransition!(e.target.value); }}
+            className="min-h-9 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-md px-2 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-300"
+          >
+            {WIZARD_TRANSITIONS.map((k) => <option key={k} value={k}>{tDur(TRANSITION_LABEL_KEY[k])}</option>)}
+          </select>
+          <span className="text-[11px] text-slate-500 leading-snug min-w-0 flex-1">{tDur('imageTransitionHelp')}</span>
+        </div>
+      )}
+
       {clampNote && (
         <p role="status" data-testid="duration-clamp-note" className="mb-1.5 text-[11px] font-semibold text-amber-700">
           {clampNote}
@@ -2387,6 +2605,18 @@ export function SelectedMediaDrawer({
         <SortableContext items={itemIds} strategy={verticalListSortingStrategy}>
           <ol className="space-y-1.5 max-h-32 sm:max-h-44 overflow-y-auto pr-1">
             {items.map((sel, idx) => {
+              if (sel.templateId) {
+                return (
+                  <SortableTemplateSlideRow
+                    key={sel.assetId}
+                    index={idx}
+                    item={sel}
+                    template={allTemplates.find((x) => x.id === sel.templateId) ?? null}
+                    onDuration={onRowDuration}
+                    onRemove={onRemove}
+                  />
+                );
+              }
               const a = allAssets.find((x: any) => x.id === sel.assetId);
               if (!a) return null;
               return (
@@ -2398,6 +2628,9 @@ export function SelectedMediaDrawer({
                   onDuration={onRowDuration}
                   onRemove={onRemove}
                   onPreview={() => setPreviewId(a.id)}
+                  slideTransition={showTransitions && takesTransition(a.mimeType)
+                    ? { value: sel.transitionType ?? imageTransition, onChange: (v) => onItemTransition!(sel.assetId, v) }
+                    : undefined}
                 />
               );
             })}
@@ -2430,6 +2663,7 @@ function SortableMediaRow({
   onDuration,
   onRemove,
   onPreview,
+  slideTransition,
 }: {
   index: number;
   item: { assetId: string; durationMs: number };
@@ -2437,7 +2671,10 @@ function SortableMediaRow({
   onDuration: (assetId: string, seconds: number) => void;
   onRemove: (assetId: string) => void;
   onPreview: () => void;
+  /** Still slides only; never passed for a video or audio row. */
+  slideTransition?: { value: WizardTransition; onChange: (value: WizardTransition) => void };
 }) {
+  const tRow = useTranslations('playlistsPage');
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: item.assetId,
   });
@@ -2509,6 +2746,19 @@ function SortableMediaRow({
         </div>
         {/* 2026-10-05 — screens skip a video that is converting / can't play. */}
         <ScreenReadinessPill asset={asset} className="mt-0.5" />
+        {/* 2026-12-11 — this slide's transition: the playlist's "Image
+            transition" unless changed here. Under the name so it fits the
+            row on a phone. Never rendered for video or audio. */}
+        {slideTransition && (
+          <select
+            value={slideTransition.value}
+            onChange={(e) => { if (isWizardTransition(e.target.value)) slideTransition.onChange(e.target.value); }}
+            aria-label={tRow('itemTransitionAria', { name: asset.originalName || asset.title || 'item' })}
+            className="mt-0.5 max-w-full text-[11px] font-medium text-slate-600 bg-white border border-slate-200 rounded px-1 py-0.5 focus:outline-none focus:ring-2 focus:ring-indigo-300"
+          >
+            {WIZARD_TRANSITIONS.map((k) => <option key={k} value={k}>{tRow(TRANSITION_LABEL_KEY[k])}</option>)}
+          </select>
+        )}
       </div>
       <div className="flex items-center mr-1">
         {isAV ? (

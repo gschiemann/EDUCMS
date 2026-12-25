@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { NotFoundCopy } from '@/components/layout/NotFoundCopy';
 
 export const metadata = {
   title: 'Page not found — VenueOS',
@@ -18,16 +19,16 @@ export default function NotFound() {
     >
       <div className="text-7xl font-extrabold leading-none text-indigo-500">404</div>
       <h1 className="mt-4 text-2xl font-semibold text-slate-100">
-        This page doesn&rsquo;t exist
+        <NotFoundCopy part="title" />
       </h1>
       <p className="mt-2 max-w-md text-sm text-slate-400">
-        The page you&rsquo;re looking for may have moved, or the link was mistyped.
+        <NotFoundCopy part="body" />
       </p>
       <Link
         href="/"
         className="mt-6 inline-flex items-center rounded-lg bg-indigo-600 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-indigo-700"
       >
-        Back to VenueOS
+        <NotFoundCopy part="back" />
       </Link>
     </div>
   );

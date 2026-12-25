@@ -467,8 +467,7 @@ export function SettingsOrganizationPage() {
                     autoFocus
                     onClick={() => commitVertical(pendingVertical)}
                     disabled={verticalBusy}
-                    className="min-h-[44px] px-3.5 rounded-[10px] text-[13px] font-medium text-[var(--brand-primary-ink)] disabled:opacity-60"
-                    style={{ background: 'var(--brand-primary)' }}
+                    className="min-h-[44px] px-3.5 rounded-[10px] text-[13px] font-medium bg-[var(--settings-primary,var(--brand-primary))] text-[var(--settings-primary-ink,var(--brand-primary-ink))] disabled:opacity-60"
                   >
                     {verticalBusy ? t('settings.common.saving') : t('settings.cc.organization.industryConfirmCta')}
                   </button>

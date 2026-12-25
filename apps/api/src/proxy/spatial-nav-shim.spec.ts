@@ -1,4 +1,7 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import {
+  REMOTE_OK_CORE_JS,
   buildSpatialNavShim,
   resolveParentOrigins,
   VOSNAV_COMMANDS,
@@ -20,7 +23,9 @@ import {
 describe('resolveParentOrigins', () => {
   it('normalises and de-dupes ALLOWED_ORIGINS entries', () => {
     expect(
-      resolveParentOrigins('https://app.example.com/, https://app.example.com , https://b.example.com'),
+      resolveParentOrigins(
+        'https://app.example.com/, https://app.example.com , https://b.example.com',
+      ),
     ).toEqual(['https://app.example.com', 'https://b.example.com']);
   });
 
@@ -31,11 +36,16 @@ describe('resolveParentOrigins', () => {
   });
 
   it('falls back to the local dev origins when ALLOWED_ORIGINS is unset/empty', () => {
-    expect(resolveParentOrigins('')).toEqual(['http://localhost:3000', 'http://127.0.0.1:3000']);
+    expect(resolveParentOrigins('')).toEqual([
+      'http://localhost:3000',
+      'http://127.0.0.1:3000',
+    ]);
   });
 
   it('never returns an empty allowlist (an empty list would silently disable nav)', () => {
-    expect(resolveParentOrigins('garbage, also-garbage').length).toBeGreaterThan(0);
+    expect(
+      resolveParentOrigins('garbage, also-garbage').length,
+    ).toBeGreaterThan(0);
   });
 });
 
@@ -73,11 +83,16 @@ describe('buildSpatialNavShim', () => {
     // The 2026-06-08 "every menu click needs two clicks" fire was the shim
     // auto-focusing inside dashboard preview iframes. The MutationObserver and
     // the initial focus timer must both live inside arm().
-    const armBody = shim.slice(shim.indexOf('function arm()'), shim.indexOf('function disarm()'));
+    const armBody = shim.slice(
+      shim.indexOf('function arm()'),
+      shim.indexOf('function disarm()'),
+    );
     expect(armBody).toContain('MutationObserver');
     expect(armBody).toContain('focusFirstIfIdle');
     // and the keydown handler must be a no-op while disarmed
-    expect(shim).toContain("document.addEventListener('keydown',function(e){if(!armed)return;");
+    expect(shim).toContain(
+      "document.addEventListener('keydown',function(e){if(!armed)return;",
+    );
   });
 
   it('is ES5 / Chromium-83 safe (Taurus LED controllers)', () => {
@@ -104,5 +119,81 @@ describe('OPAQUE_STORAGE_POLYFILL', () => {
   it('is ES5 safe', () => {
     expect(OPAQUE_STORAGE_POLYFILL).not.toMatch(/=>/);
     expect(OPAQUE_STORAGE_POLYFILL).not.toMatch(/\b(const|let)\s/);
+  });
+});
+
+describe('the remote OK core — one behaviour in both shims', () => {
+  const BEGIN = '/*VOS-REMOTE-OK-CORE:BEGIN*/';
+  const END = '/*VOS-REMOTE-OK-CORE:END*/';
+  const KT = path.resolve(
+    __dirname,
+    '../../../player/app/src/main/java/com/educms/player/SpatialNavigation.kt',
+  );
+  const body = (src: string) =>
+    src
+      .slice(src.indexOf(BEGIN) + BEGIN.length, src.indexOf(END))
+      .split('\n')
+      .map((l) => l.trim());
+
+  it('the APK overlay shim carries the same core, line for line', () => {
+    const kt = fs.readFileSync(KT, 'utf8');
+    expect(kt.split(BEGIN).length).toBe(2);
+    expect(body(kt)).toEqual(body(REMOTE_OK_CORE_JS));
+  });
+
+  it('the proxy shim carries the core once and installs it gated on arm', () => {
+    const shim = buildSpatialNavShim(['https://app.example.com']);
+    expect(shim.split(BEGIN).length).toBe(2);
+    expect(shim).toContain('vosOk.install(function(){return armed;});');
+  });
+
+  it('the in-frame key listener never cancels or clicks an OK on a focused control', () => {
+    const shim = buildSpatialNavShim(['https://app.example.com']);
+    const listener = shim.slice(
+      shim.indexOf("document.addEventListener('keydown'"),
+      shim.indexOf("window.addEventListener('message'"),
+    );
+    const okArm = listener.slice(listener.indexOf('vosOk.okCode(e)'));
+    // preventDefault only on the "nothing focused" arm, never a click.
+    expect(okArm).toContain(
+      'if(!ae||ae===document.body||ae===document.documentElement)',
+    );
+    expect(okArm).not.toContain('.click(');
+  });
+
+  it('is ES5 and holds nothing a Kotlin raw string or a template would mangle', () => {
+    expect(REMOTE_OK_CORE_JS).not.toMatch(/=>/);
+    expect(REMOTE_OK_CORE_JS).not.toMatch(/\$/);
+    expect(REMOTE_OK_CORE_JS).not.toMatch(/`/);
+    expect(REMOTE_OK_CORE_JS).not.toMatch(/"""/);
+    expect(REMOTE_OK_CORE_JS).not.toMatch(/<\/script/i);
+  });
+
+  it("accepts the same OK keys as the player's own isRemoteOkKey", () => {
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval, @typescript-eslint/no-unsafe-call
+    const vosOk = new Function(REMOTE_OK_CORE_JS + '\nreturn vosOk;')() as {
+      okCode: (e: object) => number;
+    };
+    const ok = [
+      { key: 'Enter' },
+      { key: 'NumpadEnter' },
+      { key: 'Select' },
+      { key: 'Accept' },
+      { key: ' ' },
+      { key: 'Spacebar' },
+      { key: 'Enter', keyCode: 23 },
+      { key: 'Unidentified', keyCode: 23 },
+      { keyCode: 13 },
+      { key: 'Unidentified', keyCode: 66 },
+    ];
+    const notOk = [
+      { key: 'ArrowUp' },
+      { key: 'Escape' },
+      { key: 'a' },
+      { key: 'Unidentified', keyCode: 4 },
+      { keyCode: 32 },
+    ];
+    for (const e of ok) expect(vosOk.okCode(e)).toBeGreaterThan(0);
+    for (const e of notOk) expect(vosOk.okCode(e)).toBe(0);
   });
 });

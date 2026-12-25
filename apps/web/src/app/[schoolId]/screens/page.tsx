@@ -32,6 +32,10 @@ import { CompanyScreenAtlas } from '@/components/screens/CompanyScreenAtlas';
 import { LocationFilter } from '@/components/screens/LocationFilter';
 import { ScreenLocationAtlas } from '@/components/screens/ScreenLocationAtlas';
 import { ReturnToFleetBanner } from '@/components/screens/ReturnToFleetBanner';
+import { PairReturnBanner } from '@/components/screens/PairReturnBanner';
+import { PAIR_PARAM, RETURN_PARAM, goBackAfterPair, safeReturnTo } from '@/lib/pair-return';
+import { useParams } from 'next/navigation';
+import { ScreenPinPrompt } from '@/components/screens/ScreenPinPrompt';
 import { ScreenLocationModal } from '@/components/screens/ScreenLocationModal';
 import type { DisplayScheduleTargetRef } from '@/components/screens/DisplayScheduleModal';
 import { ScreenOperationsV3, type ScreensViewMode } from '@/components/screens/v3/ScreenOperationsV3';
@@ -217,6 +221,31 @@ export default function ScreensPage() {
   const [pairError, setPairError] = useState('');
   // 2026-10-11 — a billing limit on pairing (full plan / trial) gets a one-tap fix inline.
   const [pairBillingError, setPairBillingError] = useState<PairBillingError | null>(null);
+  // 2026-12-11 — arrived from "Put on a screen" with no screen paired
+  // (lib/pair-return.ts): open the pair dialog, and go back to finish once a
+  // screen is paired. Read once from the URL on mount; only a same-location
+  // path is honoured.
+  const pageParams = useParams<{ schoolId?: string }>();
+  const [pairReturnTo, setPairReturnTo] = useState<string | null>(null);
+  const [pairRequested, setPairRequested] = useState(false);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const q = new URLSearchParams(window.location.search);
+    const back = safeReturnTo(q.get(RETURN_PARAM), pageParams?.schoolId || '');
+    if (back) setPairReturnTo(back);
+    if (q.get(PAIR_PARAM) === '1') setPairRequested(true);
+    // Once, on arrival — a later param change is not a new arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // The pair dialog opens only for a role that can pair here (the same gate
+  // as the page's own Pair buttons): a CONTRIBUTOR who followed the link
+  // gets the banner's way back, never a dialog the API answers with 403.
+  // Waits for the role to load; opens once.
+  useEffect(() => {
+    if (!pairRequested || !canControlDisplay || companyMode) return;
+    setPairRequested(false);
+    setShowPairModal(true);
+  }, [pairRequested, canControlDisplay, companyMode]);
   const [showQrForScan, setShowQrForScan] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
   useEffect(() => {
@@ -258,6 +287,7 @@ export default function ScreensPage() {
       setPairCode('');
       setPairName('');
       setPairGroupId('');
+      if (pairReturnTo) { goBackAfterPair(pairReturnTo); return; }
       refetchAll();
     } catch (e: any) {
       if (isPairBillingError(e)) setPairBillingError({ code: e.code, body: e.body });
@@ -286,19 +316,22 @@ export default function ScreensPage() {
     <>
       {/* Child location → one click back up to the parent's fleet view. */}
       <ReturnToFleetBanner />
+      {pairReturnTo && <PairReturnBanner returnTo={pairReturnTo} canPair={canControlDisplay && !companyMode} />}
+      {/* 2026-12-05 — no screen PIN set: ask an org admin to set one. */}
+      <ScreenPinPrompt />
 
       <ScreenOperationsV3
         key={companyMode ? 'company' : 'local'}
         scopeSlot={isCorporate || companyMode ? (
           <div className="flex flex-wrap items-center gap-3">
-            <div className="inline-flex bg-slate-100 rounded-xl p-1 border border-slate-200" role="group" aria-label="Screen scope">
+            <div className="inline-flex bg-slate-100 rounded-xl p-1 border border-slate-200" role="group" aria-label={t('screensOps.scopeAria')}>
               {(['local', 'company'] as const).map((value) => <button key={value} type="button" aria-pressed={scope === value}
                 onClick={() => changeScope(value)}
                 className={`px-3 py-2 text-xs font-bold rounded-lg ${scope === value ? 'bg-white shadow-sm text-slate-800' : 'text-slate-500'}`}>
-                {value === 'local' ? 'Local screens' : 'All company screens'}
+                {value === 'local' ? t('screensOps.scopeLocal') : t('screensOps.scopeCompany')}
               </button>)}
             </div>
-            {companyMode && <p className="text-xs text-slate-500">Company view is read-only</p>}
+            {companyMode && <p className="text-xs text-slate-500">{t('screensOps.companyReadOnly')}</p>}
             {companyMode && <LocationFilter locations={companyFleet?.locations ?? fleetQuery.data?.locations ?? []} value={locationIds} onChange={changeLocation} />}
           </div>
         ) : null}
@@ -308,11 +341,12 @@ export default function ScreensPage() {
         playlists={companyMode ? companyFleet?.operations.playlists ?? [] : (playlistsQuery.data as any[]) ?? []}
         deployedSha={deployed.sha}
         deployedBundleId={deployed.bundleId}
+        deployedHistory={deployed.history}
         isLoading={companyMode ? companyQuery.isLoading : screensQuery.isLoading || groupsQuery.isLoading}
         isError={companyMode ? companyQuery.isError : screensQuery.isError || groupsQuery.isError}
         onRetry={refetchAll}
         canControl={canControlDisplay && !companyMode}
-        controlDisabledReason={companyMode ? "Company view is read-only. Manage corporate screens in Local screens." : undefined}
+        controlDisabledReason={companyMode ? t('screensOps.companyReadOnlyReason') : undefined}
         viewMode={viewMode}
         onViewMode={setViewMode}
         deepLinkGroupId={deepLinkGroupId}
@@ -330,16 +364,16 @@ export default function ScreensPage() {
         buildPreviewHref={buildPreviewHref}
         renderMap={(visible, navigation) => companyMode && !companyFleet ? (
           <div role="status" className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500">
-            {companyQuery.isError ? <>Couldn’t load company screens. <button type="button" onClick={refetchAll} className="font-bold underline">Try again</button></> : 'Loading company locations…'}
+            {companyQuery.isError ? <>{t('screensOps.companyLoadError')} <button type="button" onClick={refetchAll} className="font-bold underline">{t('screensOps.tryAgain')}</button></> : t('screensOps.companyLoading')}
           </div>
         ) : companyMode && companyFleet ? (
           <CompanyScreenAtlas fleet={companyFleet} locations={companyLocations} screens={visible} rows={navigation.rows} isFiltered={navigation.isFiltered}
-            logoUrl={branding?.logoUrl ?? null} deployedSha={deployed.sha} deployedBundleId={deployed.bundleId}
+            logoUrl={branding?.logoUrl ?? null} deployedSha={deployed.sha} deployedBundleId={deployed.bundleId} deployedHistory={deployed.history}
             onOpenScreen={navigation.onOpenScreen} onLocationList={(id) => { changeLocation([id]); navigation.onList(); }} />
         ) : (
           <ScreenLocationAtlas screens={visible} rows={navigation.rows} groups={groups}
             logoUrl={branding?.logoUrl ?? null} onOpenScreen={navigation.onOpenScreen} onList={navigation.onList}
-            deployedSha={deployed.sha} deployedBundleId={deployed.bundleId}
+            deployedSha={deployed.sha} deployedBundleId={deployed.bundleId} deployedHistory={deployed.history}
             locationName={ownReadiness?.name ?? branding?.displayName ?? ''}
             emergencyGap={emergencyGapOf(ownReadiness?.verdict, screens.length > 0)} />
         )}
@@ -447,9 +481,9 @@ export default function ScreensPage() {
               {showQrForScan && qrDataUrl && (
                 <div className="flex flex-col items-center gap-2 border border-slate-200 rounded-xl p-4" data-testid="pair-qr-container">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={qrDataUrl} alt="QR code to pair screen with phone" width={220} height={220} />
+                  <img src={qrDataUrl} alt={t('screensOps.pairQrAlt')} width={220} height={220} />
                   <p className="text-xs text-slate-500 text-center">
-                    On your phone, open <code className="font-mono">/pair</code> and scan this code.
+                    {t.rich('screensOps.pairQrHint', { code: (chunks) => <code className="font-mono">{chunks}</code> })}
                   </p>
                 </div>
               )}

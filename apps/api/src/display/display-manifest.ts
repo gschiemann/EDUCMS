@@ -61,6 +61,7 @@ import {
 
 import { vendorBacklightFlagFor } from './vendor-backlight-flag';
 import { alertWatchWatchdogModeFor } from './alert-watch-watchdog-flag';
+import { webpageFitFlagFor } from './webpage-fit-flag';
 
 const logger = new Logger('DisplayManifest');
 
@@ -285,6 +286,9 @@ function assembleBlock(
   // discipline as the key above: deterministic, omitted for everyone else.
   const alertWatchWatchdog = alertWatchWatchdogModeFor(screenId, env);
   if (alertWatchWatchdog) block.alertWatchWatchdog = alertWatchWatchdog;
+  // The native web overlay's fit-to-width KILL SWITCH, present (exactly
+  // `false`) only for a screen `PLAYER_WEBPAGE_FIT` names. Same discipline.
+  if (webpageFitFlagFor(screenId, env) === false) block.webpageFit = false;
   return block;
 }
 

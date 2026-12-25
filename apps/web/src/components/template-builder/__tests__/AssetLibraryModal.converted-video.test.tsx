@@ -50,7 +50,7 @@ jest.mock('@/lib/screen-version', () => {
   return { ...actual, waitForScreenVersion: (...a: unknown[]) => waitForScreenVersion(...a) };
 });
 
-import { AssetLibraryModal } from '../PropertiesPanel';
+import { AssetLibraryModal } from '../AssetLibraryModal';
 
 const fileInput = () => document.querySelector('input[type="file"]') as HTMLInputElement;
 async function choose(file: File) {

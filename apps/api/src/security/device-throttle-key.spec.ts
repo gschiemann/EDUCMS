@@ -32,6 +32,7 @@ import {
   isDeviceThrottledRoute,
   verifiedDeviceSubject,
 } from './device-throttle-key';
+import { DEVICE_TOKEN_AUD_BOOTSTRAP } from '../screens/device-auth';
 
 const SECRET = 'dev_only_device_jwt_secret_CHANGE_ME';
 const SCREEN_ID = 'screen-throttle-001';
@@ -197,8 +198,10 @@ describe('verifiedDeviceSubject — the token must actually verify', () => {
 
 describe('deviceThrottleTracker — the composition', () => {
   it('keys a device route + a valid credential on the SCREEN', () => {
+    // 2026-11-27: the key also carries the token's credential epoch and class
+    // (`deviceBucketOf`). This token has no `ep` (epoch 0) and no tenant claim.
     expect(deviceThrottleTracker(req(`Bearer ${token()}`), REV)).toBe(
-      `${DEVICE_TRACKER_PREFIX}${SCREEN_ID}`,
+      `${DEVICE_TRACKER_PREFIX}${SCREEN_ID}|e0|n`,
     );
   });
 
@@ -232,8 +235,67 @@ describe('deviceThrottleTracker — the composition', () => {
   it('a device key can never collide with an IP key', () => {
     // The IP tracker is a bare address; the device tracker is prefixed.
     expect(deviceThrottleTracker(req(`Bearer ${token({ sub: '203.0.113.9' })}`), REV)).toBe(
-      'dev:203.0.113.9',
+      'dev:203.0.113.9|e0|n',
     );
+  });
+});
+
+describe('deviceThrottleTracker — one bucket per credential class and epoch (2026-11-27)', () => {
+  const key = (claims: Record<string, unknown>, opts: jwt.SignOptions = {}) =>
+    deviceThrottleTracker(req(`Bearer ${token(claims, opts)}`), REV);
+  const paired = { tenantId: 'tenant-1', ep: 4 };
+
+  it('names the class and epoch from the verified payload', () => {
+    expect(key(paired)).toBe(`dev:${SCREEN_ID}|e4|p`);
+    expect(key({ ep: 4 })).toBe(`dev:${SCREEN_ID}|e4|n`);
+    expect(key({ ep: 4, unproven: true })).toBe(`dev:${SCREEN_ID}|e4|b`);
+    // Either marker alone is the bootstrap class, as in the shared admission.
+    expect(key({ ep: 4, aud: DEVICE_TOKEN_AUD_BOOTSTRAP })).toBe(`dev:${SCREEN_ID}|e4|b`);
+    expect(key({ ep: 4, aud: ['x', DEVICE_TOKEN_AUD_BOOTSTRAP] })).toBe(`dev:${SCREEN_ID}|e4|b`);
+  });
+
+  it('a bootstrap credential never shares the paired credential bucket, whatever else it claims', () => {
+    expect(key({ ...paired, unproven: true })).toBe(`dev:${SCREEN_ID}|e4|b`);
+    expect(key({ ...paired, unproven: true })).not.toBe(key(paired));
+  });
+
+  it('an earlier epoch is a different bucket from the current one', () => {
+    expect(key({ ...paired, ep: 3 })).toBe(`dev:${SCREEN_ID}|e3|p`);
+    expect(key({ ...paired, ep: 3 })).not.toBe(key(paired));
+  });
+
+  it('a malformed epoch reads as 0, exactly as device-auth reads it', () => {
+    expect(key({ tenantId: 'tenant-1', ep: 'x' })).toBe(`dev:${SCREEN_ID}|e0|p`);
+    expect(key({ tenantId: 'tenant-1', ep: -5 })).toBe(`dev:${SCREEN_ID}|e0|p`);
+    expect(key({ tenantId: 'tenant-1', ep: 2.9 })).toBe(`dev:${SCREEN_ID}|e2|p`);
+  });
+
+  it('an empty or non-string tenant claim is not the paired class', () => {
+    expect(key({ tenantId: '', ep: 4 })).toBe(`dev:${SCREEN_ID}|e4|n`);
+    expect(key({ tenantId: 7, ep: 4 })).toBe(`dev:${SCREEN_ID}|e4|n`);
+  });
+
+  it('two tokens of one class and epoch are one bucket (a renewal is not a new bucket)', () => {
+    expect(key(paired, { expiresIn: '10d' })).toBe(key(paired, { expiresIn: '20d' }));
+  });
+
+  it('the memo returns the same bucket on a repeat call', () => {
+    const t = `Bearer ${token(paired)}`;
+    expect(deviceThrottleTracker(req(t), REV)).toBe(`dev:${SCREEN_ID}|e4|p`);
+    expect(deviceThrottleTracker(req(t), REV)).toBe(`dev:${SCREEN_ID}|e4|p`);
+  });
+
+  it('the status-poll bypass still sees only the subject', () => {
+    expect(verifiedDeviceSubject(req(`Bearer ${token(paired)}`))).toBe(SCREEN_ID);
+    expect(verifiedDeviceSubject(req(`Bearer ${token({ unproven: true })}`))).toBe(SCREEN_ID);
+  });
+
+  it("a subject cannot forge another screen's bucket", () => {
+    // The separator is not valid inside the epoch or class, and the subject
+    // comes first: a screen id that contains the separator still yields a key
+    // that starts with that whole id.
+    expect(key({ sub: 'screen-a|e4|p', ep: 4 })).toBe('dev:screen-a|e4|p|e4|n');
+    expect(key({ sub: 'screen-a|e4|p', ep: 4 })).not.toBe(key({ sub: 'screen-a', ...paired }));
   });
 });
 

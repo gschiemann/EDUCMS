@@ -447,6 +447,8 @@ export class AnalyticsController {
     for (const pl of playlists) {
       const plCount = byPlaylist.get(pl.id) || 0;
       for (const item of pl.items) {
+        // A template slide (2026-12-11) has no asset to credit.
+        if (!item.assetId) continue;
         byAsset.set(item.assetId, (byAsset.get(item.assetId) || 0) + plCount);
       }
     }

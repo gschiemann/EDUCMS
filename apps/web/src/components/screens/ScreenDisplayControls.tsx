@@ -309,6 +309,7 @@ export function ScreenDisplayControls({
   readOnly,
   onOpenSchedule,
   browserPlayer,
+  beforeRestart,
 }: {
   screen: DisplayControlScreen;
   /** RESTRICTED_VIEWER — read-only, every control inert. */
@@ -326,6 +327,12 @@ export function ScreenDisplayControls({
    * A capability report, if one ever arrives, overrides this hint.
    */
   browserPlayer?: boolean;
+  /**
+   * Rows the Settings tab's Screen group places after the schedule and
+   * before Restart (2026-12-11): which way it faces and the LED size, so
+   * Restart — the one disruptive control — stays last.
+   */
+  beforeRestart?: React.ReactNode;
 }) {
   const t = useTranslations();
   const control = useDisplayControl();
@@ -760,6 +767,9 @@ export function ScreenDisplayControls({
       <div className="flex items-center gap-3">
         <CalendarClock className="w-4 h-4 text-slate-400 shrink-0" />
         <span className="flex-1 min-w-0 text-[13px] font-semibold text-slate-700">
+          <span className="block text-[11px] font-bold text-slate-500" data-testid="schedule-heading">
+            {t('screens.display.scheduleHeading')}
+          </span>
           {scheduleText}
           {sourceNote && !scheduleQ.isLoading && (
             <span className="block text-[11px] font-normal text-slate-500" data-testid="schedule-source">
@@ -853,9 +863,10 @@ export function ScreenDisplayControls({
   return (
     <div data-testid="quick-controls">
       {sleepAwakeRow}
-      {volumeRow}
       {brightnessRow}
+      {volumeRow}
       {scheduleRow}
+      {beforeRestart}
       {restartRow}
       {statusRow}
     </div>

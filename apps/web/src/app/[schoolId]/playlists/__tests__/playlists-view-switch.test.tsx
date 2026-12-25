@@ -50,6 +50,8 @@ jest.mock('@/hooks/use-api', () => ({
   useFleetOperations: query(undefined),
   useCreatePlaylist: mutation,
   useReorderPlaylistItems: mutation,
+  // The card's "Stop playing on <screen>" action calls this unconditionally.
+  useRemovePlaylistScreen: mutation,
 }));
 
 const push = jest.fn();

@@ -1,0 +1,1018 @@
+Board text sweep — full corpus, after the change (branch claude/visible-text-answers-its-click), both engines.
+Produced by: BOARD_TEXT_SWEEP=all BOARD_TEXT_SWEEP_REPORT=<file> pnpm exec playwright test -c playwright.sandbox.config.ts tests/e2e/board-text-click-sweep.spec.ts --project=<engine>
+  (against next dev on :3100), then: node apps/web/tools/summarize-board-text-sweep.cjs <file> --fields
+Linux container fonts; the spec blocks external font requests; machine clock, 2026-12-14.
+zero-size fields (no box: display:none rows, directory pages not shown, config spans) are counted per board, not listed one by one.
+
+================ chromium ================
+boards 330 · text fields 15028 · asserted 11246 (centre 11162, visible words 84 with 802 points clicked, 8 of them shared) · excused 3782 · misses 0
+  excused hidden: 59
+  excused not-painted: 86
+  excused off-screen: 157
+  excused zero-size: 3480
+  fields read with the board's animations paused (their words never held still): 8
+
+points on two fields' painted words (board  key  point -> the field that answered):
+  templates/signage/retail/08-wayfinding-monolith.html  destination.codeGhost  (1510,300) -> signal.value (on top)
+  templates/signage/retail/08-wayfinding-monolith.html  destination.codeGhost  (1627,300) -> signal.value (on top)
+  templates/signage/retail/08-wayfinding-monolith.html  destination.codeGhost  (1666,300) -> signal.value (on top)
+  templates/signage/retail/08-wayfinding-monolith.html  destination.codeGhost  (1707,300) -> signal.value (ink)
+  templates/signage/retail/08-wayfinding-monolith.html  destination.codeGhost  (1742,300) -> signal.value (on top)
+  templates/signage/retail/08-wayfinding-monolith.html  destination.codeGhost  (1783,300) -> signal.value (on top)
+  templates/signage/retail/08-wayfinding-monolith.html  destination.codeGhost  (1817,300) -> signal.value (ink)
+  templates/signage/retail/08-wayfinding-monolith.html  destination.codeGhost  (1900,300) -> signal.value (on top)
+
+points not asserted because an empty picture slot is on top and answered (board  key  point):
+  templates/school/elem-news-mailroom.html  school.initials  (102,102) answered school.logo, an empty picture slot on top
+  templates/school/elem-news-mailroom.html  school.initials  (116,97) answered school.logo, an empty picture slot on top
+  templates/school/elem-news-mailroom.html  school.initials  (124,101) answered school.logo, an empty picture slot on top
+  templates/school/elem-news-mailroom.html  school.initials  (87,98) answered school.logo, an empty picture slot on top
+  templates/school/elem-news-storybook.html  school.initials  (106,87) answered school.logo, an empty picture slot on top
+  templates/school/elem-news-storybook.html  school.initials  (117,92) answered school.logo, an empty picture slot on top
+  templates/school/elem-news-storybook.html  school.initials  (133,91) answered school.logo, an empty picture slot on top
+  templates/school/elem-news-tv-cart.html  school.initials  (105,91) answered school.logo, an empty picture slot on top
+  templates/school/elem-news-tv-cart.html  school.initials  (120,85) answered school.logo, an empty picture slot on top
+  templates/school/elem-news-tv-cart.html  school.initials  (129,89) answered school.logo, an empty picture slot on top
+  templates/school/elem-news-tv-cart.html  school.initials  (88,87) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-locker-channel.html  school.initials  (113,91) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-locker-channel.html  school.initials  (130,88) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-locker-channel.html  school.initials  (143,89) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-locker-channel.html  school.initials  (157,87) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-notebook-cut.html  school.initials  (112,84) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-notebook-cut.html  school.initials  (121,78) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-notebook-cut.html  school.initials  (135,82) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-notebook-cut.html  school.initials  (98,81) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-studio-switcher.html  school.initials  (105,80) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-studio-switcher.html  school.initials  (73,82) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-studio-switcher.html  school.initials  (83,84) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-studio-switcher.html  school.initials  (96,79) answered school.logo, an empty picture slot on top
+
+points not asserted because the board moved over them (board  key  point):
+  templates/hs/caf-today.html  ticker.tag  (27,1058) answered ticker.message; on a second look the words were not visible there
+  templates/signage/qsr/11-dominos-pizza-board.html  sand.2.desc  (1148,556) answered sand.2.price; on a second look the words were not visible there
+
+excused fields (reason  board  key):
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.0.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.0.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.0.price
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.1.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.1.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.1.price
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.2.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.2.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.2.price
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.3.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.3.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.3.price
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  cat.bread.title
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  cat.pizza.title
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  cat.wing.title
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.0.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.0.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.0.price_lg
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.0.price_md
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.0.price_sm
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.1.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.1.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.1.price_lg
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.1.price_md
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.1.price_sm
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.2.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.2.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.2.price_lg
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.2.price_md
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.2.price_sm
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.3.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.3.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.3.price_lg
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.3.price_md
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.3.price_sm
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.0.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.0.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.0.price
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.1.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.1.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.1.price
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.2.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.2.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.2.price
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.3.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.3.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.3.price
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.1.desc
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.1.index
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.1.kicker
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.1.label
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.1.name
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.1.price
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.2.desc
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.2.index
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.2.kicker
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.2.label
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.2.name
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.2.price
+  not-painted  templates/fitness/gym-media-pulsecast-portrait.html  program.eyebrow
+  not-painted  templates/fitness/gym-media-pulsecast.html  program.eyebrow
+  not-painted  templates/hs/caf-today.html  spot.harvest.ic
+  not-painted  templates/hs/caf-today.html  spot.harvest.label
+  not-painted  templates/hs/caf-today.html  spot.harvest.m0k
+  not-painted  templates/hs/caf-today.html  spot.harvest.m0v
+  not-painted  templates/hs/caf-today.html  spot.harvest.m1k
+  not-painted  templates/hs/caf-today.html  spot.harvest.m1v
+  not-painted  templates/hs/caf-today.html  spot.harvest.m2k
+  not-painted  templates/hs/caf-today.html  spot.harvest.m2v
+  not-painted  templates/hs/caf-today.html  spot.harvest.t1
+  not-painted  templates/hs/caf-today.html  spot.harvest.t2
+  not-painted  templates/hs/caf-today.html  spot.tomorrow.ic
+  not-painted  templates/hs/caf-today.html  spot.tomorrow.label
+  not-painted  templates/hs/caf-today.html  spot.tomorrow.m0k
+  not-painted  templates/hs/caf-today.html  spot.tomorrow.m0v
+  not-painted  templates/hs/caf-today.html  spot.tomorrow.m1k
+  not-painted  templates/hs/caf-today.html  spot.tomorrow.m1v
+  not-painted  templates/hs/caf-today.html  spot.tomorrow.m2k
+  not-painted  templates/hs/caf-today.html  spot.tomorrow.m2v
+  not-painted  templates/hs/caf-today.html  spot.tomorrow.t1
+  not-painted  templates/hs/caf-today.html  spot.tomorrow.t2
+  not-painted  templates/school/campus-pulse/01-campus-magazine.html  feature.label
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  brand.tagline
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  col.0.h
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  col.1.h
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.0.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.0.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.0.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.1.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.1.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.1.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.10.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.10.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.10.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.11.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.11.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.11.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.12.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.12.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.12.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.13.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.13.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.13.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.14.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.14.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.14.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.15.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.15.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.15.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.2.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.2.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.2.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.3.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.3.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.3.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.4.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.4.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.4.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.5.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.5.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.5.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.6.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.6.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.6.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.7.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.7.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.7.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.8.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.8.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.8.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.9.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.9.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.9.status
+  not-painted  templates/signage/gym/02-leaderboard.html  champ.tag
+  not-painted  templates/signage/hospitality/05-dining-tonight.html  hero.avail
+  not-painted  templates/signage/hospitality/05-dining-tonight.html  hero.pitch
+  not-painted  templates/signage/hospitality/05-dining-tonight.html  hero.price
+  not-painted  templates/signage/hospitality/05-dining-tonight.html  hero.times
+  not-painted  templates/signage/museum/01-today-flagship.html  feat.pill
+  not-painted  templates/signage/real-estate/01-availability-flagship.html  feat.tag
+  not-painted  templates/signage/retail/02-storefront-aperture.html  hours.saturday
+  not-painted  templates/signage/retail/02-storefront-aperture.html  hours.saturdayLabel
+  not-painted  templates/signage/retail/02-storefront-aperture.html  hours.sunday
+  not-painted  templates/signage/retail/02-storefront-aperture.html  hours.sundayLabel
+  not-painted  templates/signage/retail/04-endcap-object-study.html  product.modelGhost
+  off-screen  templates/hs/ath-biggame.html  ticker.message2
+  off-screen  templates/hs/ath-broadcast.html  ticker.message2
+  off-screen  templates/hs/ath-gameday.html  ticker.message2
+  off-screen  templates/hs/ath-standings.html  ticker.message2
+  off-screen  templates/hs/blueprint.html  ticker.message2
+  off-screen  templates/hs/broadcast.html  ticker.message2
+  off-screen  templates/hs/caf-counter.html  ticker.message2
+  off-screen  templates/hs/caf-market.html  ticker.message2
+  off-screen  templates/hs/caf-today.html  ticker.message
+  off-screen  templates/hs/caf-week.html  ticker.message2
+  off-screen  templates/hs/gallery.html  ticker.message
+  off-screen  templates/hs/gallery.html  ticker.message2
+  off-screen  templates/hs/gallery.html  ticker.message3
+  off-screen  templates/hs/gallery.html  ticker.message4
+  off-screen  templates/hs/gallery.html  ticker.message4
+  off-screen  templates/hs/hall-bulletin.html  ticker.message2
+  off-screen  templates/hs/terminal.html  ticker.message2
+  off-screen  templates/hs/varsity.html  ticker.message2
+  off-screen  templates/hs/yearbook.html  ticker.message2
+  off-screen  templates/hs/zine.html  ticker.message2
+  off-screen  templates/kiosk/bar-jukebox.html  vibe.chill.desc
+  off-screen  templates/kiosk/bar-jukebox.html  vibe.chill.name
+  off-screen  templates/kiosk/bar-jukebox.html  vibe.country.desc
+  off-screen  templates/kiosk/bar-jukebox.html  vibe.country.name
+  off-screen  templates/kiosk/bar-jukebox.html  vibe.hiphop.desc
+  off-screen  templates/kiosk/bar-jukebox.html  vibe.hiphop.name
+  off-screen  templates/kiosk/food-nutrition.html  dish.brussels.carbs
+  off-screen  templates/kiosk/food-nutrition.html  dish.brussels.fat
+  off-screen  templates/kiosk/food-nutrition.html  dish.brussels.kcal
+  off-screen  templates/kiosk/food-nutrition.html  dish.brussels.name
+  off-screen  templates/kiosk/food-nutrition.html  dish.brussels.protein
+  off-screen  templates/kiosk/food-nutrition.html  dish.citrus.carbs
+  off-screen  templates/kiosk/food-nutrition.html  dish.citrus.fat
+  off-screen  templates/kiosk/food-nutrition.html  dish.citrus.kcal
+  off-screen  templates/kiosk/food-nutrition.html  dish.citrus.name
+  off-screen  templates/kiosk/food-nutrition.html  dish.citrus.protein
+  off-screen  templates/kiosk/food-nutrition.html  dish.crispy.carbs
+  off-screen  templates/kiosk/food-nutrition.html  dish.crispy.fat
+  off-screen  templates/kiosk/food-nutrition.html  dish.crispy.protein
+  off-screen  templates/kiosk/food-nutrition.html  dish.fries.carbs
+  off-screen  templates/kiosk/food-nutrition.html  dish.fries.fat
+  off-screen  templates/kiosk/food-nutrition.html  dish.fries.kcal
+  off-screen  templates/kiosk/food-nutrition.html  dish.fries.name
+  off-screen  templates/kiosk/food-nutrition.html  dish.fries.protein
+  off-screen  templates/kiosk/food-nutrition.html  dish.green.carbs
+  off-screen  templates/kiosk/food-nutrition.html  dish.green.fat
+  off-screen  templates/kiosk/food-nutrition.html  dish.green.kcal
+  off-screen  templates/kiosk/food-nutrition.html  dish.green.name
+  off-screen  templates/kiosk/food-nutrition.html  dish.green.protein
+  off-screen  templates/kiosk/food-nutrition.html  dish.smash.carbs
+  off-screen  templates/kiosk/food-nutrition.html  dish.smash.fat
+  off-screen  templates/kiosk/food-nutrition.html  dish.smash.protein
+  off-screen  templates/kiosk/food-nutrition.html  dish.soup.carbs
+  off-screen  templates/kiosk/food-nutrition.html  dish.soup.fat
+  off-screen  templates/kiosk/food-nutrition.html  dish.soup.kcal
+  off-screen  templates/kiosk/food-nutrition.html  dish.soup.name
+  off-screen  templates/kiosk/food-nutrition.html  dish.soup.protein
+  off-screen  templates/kiosk/food-nutrition.html  dish.wrap.carbs
+  off-screen  templates/kiosk/food-nutrition.html  dish.wrap.fat
+  off-screen  templates/kiosk/food-nutrition.html  dish.wrap.protein
+  off-screen  templates/kiosk/gym-workout.html  focus.core.desc
+  off-screen  templates/kiosk/gym-workout.html  focus.core.name
+  off-screen  templates/kiosk/gym-workout.html  focus.legs.desc
+  off-screen  templates/kiosk/gym-workout.html  focus.legs.name
+  off-screen  templates/kiosk/gym-workout.html  focus.pull.desc
+  off-screen  templates/kiosk/gym-workout.html  focus.pull.name
+  off-screen  templates/kiosk/gym.html  class.lift.coach
+  off-screen  templates/kiosk/gym.html  class.lift.room
+  off-screen  templates/kiosk/gym.html  class.lift.time
+  off-screen  templates/kiosk/museum.html  poi.biolum.era
+  off-screen  templates/kiosk/museum.html  poi.biolum.short
+  off-screen  templates/kiosk/museum.html  poi.biolum.title
+  off-screen  templates/kiosk/museum.html  poi.explore.era
+  off-screen  templates/kiosk/museum.html  poi.explore.short
+  off-screen  templates/kiosk/museum.html  poi.explore.title
+  off-screen  templates/kiosk/museum.html  poi.squid.era
+  off-screen  templates/kiosk/museum.html  poi.squid.short
+  off-screen  templates/kiosk/museum.html  poi.squid.title
+  off-screen  templates/kiosk/museum.html  poi.vents.era
+  off-screen  templates/kiosk/museum.html  poi.vents.short
+  off-screen  templates/kiosk/museum.html  poi.vents.title
+  off-screen  templates/kiosk/museum.html  poi.whalefall.era
+  off-screen  templates/kiosk/museum.html  poi.whalefall.short
+  off-screen  templates/kiosk/museum.html  poi.whalefall.title
+  off-screen  templates/kiosk/qsr-pickup.html  home.note
+  off-screen  templates/kiosk/qsr-pickup.html  home.recent.label
+  off-screen  templates/kiosk/qsr.html  cat.deals.name
+  off-screen  templates/kiosk/qsr.html  cat.shakes.name
+  off-screen  templates/kiosk/qsr.html  cat.sides.name
+  off-screen  templates/kiosk/qsr.html  item.bbq.desc
+  off-screen  templates/kiosk/qsr.html  item.bbq.name
+  off-screen  templates/kiosk/qsr.html  item.bbq.price
+  off-screen  templates/kiosk/qsr.html  item.double.desc
+  off-screen  templates/kiosk/qsr.html  item.double.name
+  off-screen  templates/kiosk/qsr.html  item.double.price
+  off-screen  templates/kiosk/qsr.html  item.single.desc
+  off-screen  templates/kiosk/qsr.html  item.single.name
+  off-screen  templates/kiosk/qsr.html  item.single.price
+  off-screen  templates/kiosk/qsr.html  item.veg.desc
+  off-screen  templates/kiosk/qsr.html  item.veg.name
+  off-screen  templates/kiosk/qsr.html  item.veg.price
+  off-screen  templates/kiosk/real-estate-models.html  model.belmont.baths
+  off-screen  templates/kiosk/real-estate-models.html  model.belmont.beds
+  off-screen  templates/kiosk/real-estate-models.html  model.belmont.collection
+  off-screen  templates/kiosk/real-estate-models.html  model.belmont.garage
+  off-screen  templates/kiosk/real-estate-models.html  model.belmont.name
+  off-screen  templates/kiosk/real-estate-models.html  model.belmont.price
+  off-screen  templates/kiosk/real-estate-models.html  model.belmont.sqft
+  off-screen  templates/kiosk/real-estate-models.html  model.carraway.baths
+  off-screen  templates/kiosk/real-estate-models.html  model.carraway.beds
+  off-screen  templates/kiosk/real-estate-models.html  model.carraway.collection
+  off-screen  templates/kiosk/real-estate-models.html  model.carraway.garage
+  off-screen  templates/kiosk/real-estate-models.html  model.carraway.name
+  off-screen  templates/kiosk/real-estate-models.html  model.carraway.price
+  off-screen  templates/kiosk/real-estate-models.html  model.carraway.sqft
+  off-screen  templates/kiosk/real-estate-models.html  model.donovan.baths
+  off-screen  templates/kiosk/real-estate-models.html  model.donovan.beds
+  off-screen  templates/kiosk/real-estate-models.html  model.donovan.collection
+  off-screen  templates/kiosk/real-estate-models.html  model.donovan.garage
+  off-screen  templates/kiosk/real-estate-models.html  model.donovan.name
+  off-screen  templates/kiosk/real-estate-models.html  model.donovan.price
+  off-screen  templates/kiosk/real-estate-models.html  model.donovan.sqft
+  off-screen  templates/kiosk/real-estate-models.html  model.everett.baths
+  off-screen  templates/kiosk/real-estate-models.html  model.everett.beds
+  off-screen  templates/kiosk/real-estate-models.html  model.everett.collection
+  off-screen  templates/kiosk/real-estate-models.html  model.everett.garage
+  off-screen  templates/kiosk/real-estate-models.html  model.everett.name
+  off-screen  templates/kiosk/real-estate-models.html  model.everett.price
+  off-screen  templates/kiosk/real-estate-models.html  model.everett.sqft
+  off-screen  templates/kiosk/real-estate-models.html  model.fairview.baths
+  off-screen  templates/kiosk/real-estate-models.html  model.fairview.beds
+  off-screen  templates/kiosk/real-estate-models.html  model.fairview.collection
+  off-screen  templates/kiosk/real-estate-models.html  model.fairview.garage
+  off-screen  templates/kiosk/real-estate-models.html  model.fairview.name
+  off-screen  templates/kiosk/real-estate-models.html  model.fairview.price
+  off-screen  templates/kiosk/real-estate-models.html  model.fairview.sqft
+  off-screen  templates/kiosk/real-estate.html  space.1801.blurb
+  off-screen  templates/kiosk/real-estate.html  space.1801.image.label
+  off-screen  templates/kiosk/real-estate.html  space.1801.name
+  off-screen  templates/kiosk/real-estate.html  space.1801.rate
+  off-screen  templates/kiosk/real-estate.html  space.1801.sqft
+  off-screen  templates/kiosk/real-estate.html  space.1801.type
+  off-screen  templates/kiosk/school.html  ann.0.body
+  off-screen  templates/kiosk/school.html  ann.0.tag
+  off-screen  templates/kiosk/school.html  ann.0.title
+  off-screen  templates/kiosk/school.html  ann.1.body
+  off-screen  templates/kiosk/school.html  ann.1.tag
+  off-screen  templates/kiosk/school.html  ann.1.title
+  off-screen  templates/kiosk/school.html  ann.2.body
+  off-screen  templates/kiosk/school.html  ann.2.tag
+  off-screen  templates/kiosk/school.html  ann.2.title
+  off-screen  templates/kiosk/vet.html  home.comfort
+  off-screen  templates/school/ms-lobby-v1.html  ticker.message2
+  off-screen  templates/school/ms-lobby-v3.html  ticker.message2
+  off-screen  templates/signage/qsr/11-dominos-pizza-board.html  ticker.1
+  off-screen  templates/signage/qsr/11-dominos-pizza-board.html  ticker.2
+  off-screen  templates/signage/qsr/11-dominos-pizza-board.html  ticker.3
+
+zero-size, per board:
+        9 templates/custom/brookfield/01-welcome-cinematic.html
+        9 templates/custom/brookfield/02-welcome-editorial.html
+       12 templates/custom/brookfield/03-welcome-gallery.html
+        9 templates/custom/brookfield/04-home-plan.html
+       15 templates/custom/brookfield/05-home-availability.html
+        9 templates/custom/brookfield/06-community-story.html
+       13 templates/custom/brookfield/07-tour-takeaway.html
+        9 templates/custom/brookfield/portrait/01-welcome-cinematic.html
+        9 templates/custom/brookfield/portrait/02-welcome-editorial.html
+       13 templates/custom/brookfield/portrait/03-welcome-gallery.html
+        9 templates/custom/brookfield/portrait/04-home-plan.html
+       15 templates/custom/brookfield/portrait/05-home-availability.html
+        9 templates/custom/brookfield/portrait/06-community-story.html
+       13 templates/custom/brookfield/portrait/07-tour-takeaway.html
+        3 templates/hs/bell-schedule-ledger.html
+        3 templates/hs/bell-schedule-orbit.html
+        3 templates/hs/bell-schedule.html
+        5 templates/hs/caf-market.html
+       10 templates/hs/caf-week.html
+        2 templates/hs/class-nownext.html
+       12 templates/hs/class-subday.html
+        3 templates/hs/hall-wayfinder-campus-grid.html
+        3 templates/hs/hall-wayfinder-signal-stack.html
+        3 templates/hs/hall-wayfinder.html
+       12 templates/hs/morning-news-daily-cut.html
+       12 templates/hs/morning-news-rundown-desk.html
+       12 templates/hs/morning-news.html
+        9 templates/school/campus-pulse/01-campus-magazine.html
+        7 templates/school/campus-pulse/02-digital-signal.html
+        8 templates/school/campus-pulse/03-neo-yearbook.html
+        8 templates/school/campus-pulse/04-varsity-broadcast.html
+        8 templates/school/campus-pulse/05-metro-wayfinding.html
+        8 templates/school/campus-pulse/06-aurora-fold.html
+        3 templates/school/commencement-guest-guide.html
+        3 templates/school/elem-bell-color-hop.html
+       10 templates/school/elem-bell-daybook.html
+        3 templates/school/elem-bell-sun-clock.html
+        4 templates/school/elem-lunch-v2.html
+        4 templates/school/elem-lunch-v3.html
+        1 templates/school/elem-lunch-v4-service-ticket.html
+       25 templates/school/elem-lunch-v5-fresh-counter.html
+        2 templates/school/elem-lunch-v6-menu-lab.html
+        4 templates/school/elem-lunch-v7-counter-windows.html
+       12 templates/school/elem-news-mailroom.html
+       12 templates/school/elem-news-storybook.html
+       12 templates/school/elem-news-tv-cart.html
+        3 templates/school/elem-wayfinder-color-trail.html
+        3 templates/school/elem-wayfinder-mascot-signpost.html
+        3 templates/school/elem-wayfinder-neighborhood.html
+       10 templates/school/ms-bell-agenda-flip.html
+        3 templates/school/ms-bell-locker-line.html
+        3 templates/school/ms-bell-rotation-radar.html
+       27 templates/school/ms-lunch-campus-lineup.html
+       25 templates/school/ms-lunch-poster-loop.html
+       23 templates/school/ms-lunch-signal-deck.html
+       12 templates/school/ms-news-locker-channel.html
+       12 templates/school/ms-news-notebook-cut.html
+       12 templates/school/ms-news-studio-switcher.html
+        3 templates/school/ms-wayfinder-courtline.html
+        3 templates/school/ms-wayfinder-locker-compass.html
+        3 templates/school/ms-wayfinder-patchboard.html
+       16 templates/signage/bar/01-tap-list-flagship.html
+        4 templates/signage/bar/04-happy-hour.html
+       65 templates/signage/bar/redesign-tap-list-v1-copper-manifold.html
+      218 templates/signage/bar/redesign-tap-list-v2-cellar-index.html
+      138 templates/signage/bar/redesign-tap-list-v3-draft-lab.html
+        4 templates/signage/corporate/04-new-hires.html
+        1 templates/signage/corporate/06-all-hands.html
+        9 templates/signage/corporate/11-corporate-signal.html
+       12 templates/signage/corporate/12-signal-ribbon.html
+       62 templates/signage/corporate/directory/atrium-register-landscape.html
+       62 templates/signage/corporate/directory/atrium-register-portrait.html
+       62 templates/signage/corporate/directory/brutalist-poster-landscape.html
+       62 templates/signage/corporate/directory/brutalist-poster-portrait.html
+      102 templates/signage/corporate/directory/building-index-landscape.html
+      102 templates/signage/corporate/directory/building-index-portrait.html
+       74 templates/signage/corporate/directory/campus-grid-landscape.html
+       74 templates/signage/corporate/directory/campus-grid-portrait.html
+       62 templates/signage/corporate/directory/care-atlas-landscape.html
+       62 templates/signage/corporate/directory/care-atlas-portrait.html
+       62 templates/signage/corporate/directory/departures-board-landscape.html
+       62 templates/signage/corporate/directory/departures-board-portrait.html
+       62 templates/signage/corporate/directory/elevator-stack-landscape.html
+       62 templates/signage/corporate/directory/elevator-stack-portrait.html
+       62 templates/signage/corporate/directory/foundry-atlas-landscape.html
+       62 templates/signage/corporate/directory/foundry-atlas-portrait.html
+       62 templates/signage/corporate/directory/glass-facade-landscape.html
+       62 templates/signage/corporate/directory/glass-facade-portrait.html
+       61 templates/signage/corporate/directory/luxury-concierge-landscape.html
+       61 templates/signage/corporate/directory/luxury-concierge-portrait.html
+       62 templates/signage/corporate/directory/maison-residence-landscape.html
+       62 templates/signage/corporate/directory/maison-residence-portrait.html
+       68 templates/signage/corporate/directory/metropolitan-ledger-landscape.html
+       68 templates/signage/corporate/directory/metropolitan-ledger-portrait.html
+       74 templates/signage/corporate/directory/night-exchange-landscape.html
+       74 templates/signage/corporate/directory/night-exchange-portrait.html
+       63 templates/signage/corporate/directory/pacific-editorial-landscape.html
+       63 templates/signage/corporate/directory/pacific-editorial-portrait.html
+       63 templates/signage/corporate/directory/swiss-wayfinding-landscape.html
+       63 templates/signage/corporate/directory/swiss-wayfinding-portrait.html
+       62 templates/signage/corporate/directory/tropical-modernist-landscape.html
+       62 templates/signage/corporate/directory/tropical-modernist-portrait.html
+       11 templates/signage/corporate/homebuilder/01-welcome-cinematic.html
+        9 templates/signage/corporate/homebuilder/02-welcome-editorial.html
+       12 templates/signage/corporate/homebuilder/03-welcome-gallery.html
+        9 templates/signage/corporate/homebuilder/04-home-plan.html
+       15 templates/signage/corporate/homebuilder/05-home-availability.html
+        9 templates/signage/corporate/homebuilder/06-community-story.html
+       13 templates/signage/corporate/homebuilder/07-tour-takeaway.html
+       11 templates/signage/corporate/homebuilder/portrait/01-welcome-cinematic.html
+        9 templates/signage/corporate/homebuilder/portrait/02-welcome-editorial.html
+       13 templates/signage/corporate/homebuilder/portrait/03-welcome-gallery.html
+        9 templates/signage/corporate/homebuilder/portrait/04-home-plan.html
+       15 templates/signage/corporate/homebuilder/portrait/05-home-availability.html
+        9 templates/signage/corporate/homebuilder/portrait/06-community-story.html
+       13 templates/signage/corporate/homebuilder/portrait/07-tour-takeaway.html
+        1 templates/signage/fashion/01-lookbook-flagship.html
+        1 templates/signage/fashion/02-editorial.html
+        2 templates/signage/fashion/03-sale.html
+        1 templates/signage/fashion/05-event-trunkshow.html
+        6 templates/signage/healthcare/05-hours-closures.html
+        1 templates/signage/healthcare/07-mychart-signup.html
+        1 templates/signage/hospitality/03-events-board.html
+        1 templates/signage/hospitality/06-wayfinder.html
+        1 templates/signage/hospitality/08-checkin-status.html
+        1 templates/signage/hospitality/09-outlook.html
+        1 templates/signage/hospitality/lobby-v2-resort-current-landscape.html
+        2 templates/signage/qsr/08-rewards.html
+        2 templates/signage/qsr/10-now-hiring.html
+        1 templates/signage/qsr/24-super-taco-flagship.html
+        1 templates/signage/qsr/25-super-taco-tacos.html
+        1 templates/signage/qsr/26-super-taco-burritos.html
+        2 templates/signage/qsr/27-super-taco-combos.html
+       12 templates/signage/qsr/redesign-drive-thru-v1-lane-one.html
+       33 templates/signage/qsr/redesign-sushi-ramen-after-dark.html
+        5 templates/signage/retail/01-storefront-gallery-threshold.html
+        9 templates/signage/retail/02-storefront-aperture.html
+       13 templates/signage/retail/03-endcap-kinetic.html
+       14 templates/signage/retail/04-endcap-object-study.html
+       15 templates/signage/retail/05-endcap-drop-signal.html
+       18 templates/signage/retail/06-wayfinding-signal.html
+       17 templates/signage/retail/07-wayfinding-daylight.html
+       14 templates/signage/retail/08-wayfinding-monolith.html
+        1 templates/signage/worship/sermon-v2-field-notes.html
+        8 templates/signage/worship/verse-v1-daybreak.html
+        9 templates/signage/worship/verse-v2-word-stands.html
+        8 templates/signage/worship/verse-v3-open-sky.html
+        3 templates/signage/worship/welcome-v1-common-ground.html
+        1 templates/signage/worship/welcome-v2-sacred-light.html
+
+================ webkit ================
+boards 330 · text fields 15028 · asserted 11251 (centre 11145, visible words 106 with 1013 points clicked, 20 of them shared) · excused 3777 · misses 0
+  excused hidden: 59
+  excused not-painted: 83
+  excused off-screen: 155
+  excused zero-size: 3480
+  fields read with the board's animations paused (their words never held still): 12
+
+points on two fields' painted words (board  key  point -> the field that answered):
+  templates/school/campus-pulse/02-digital-signal.html  announcement.message  (334,708) -> hero.deck (ink)
+  templates/school/campus-pulse/02-digital-signal.html  announcement.message  (439,709) -> hero.deck (on top)
+  templates/school/campus-pulse/02-digital-signal.html  announcement.message  (493,708) -> hero.deck (ink)
+  templates/school/campus-pulse/02-digital-signal.html  announcement.message  (544,707) -> hero.deck (ink)
+  templates/school/campus-pulse/02-digital-signal.html  announcement.message  (596,706) -> hero.deck (ink)
+  templates/school/campus-pulse/02-digital-signal.html  announcement.message  (650,707) -> hero.deck (ink)
+  templates/school/campus-pulse/02-digital-signal.html  announcement.message  (711,707) -> hero.deck (on top)
+  templates/school/campus-pulse/02-digital-signal.html  announcement.message  (754,707) -> hero.deck (on top)
+  templates/school/campus-pulse/02-digital-signal.html  announcement.message  (810,707) -> hero.deck (ink)
+  templates/signage/fashion/05-event-trunkshow.html  brand.tag  (149,121) -> ev.t (ink)
+  templates/signage/fashion/05-event-trunkshow.html  brand.tag  (163,120) -> ev.t (ink)
+  templates/signage/fashion/05-event-trunkshow.html  brand.tag  (176,120) -> ev.t (ink)
+  templates/signage/fashion/05-event-trunkshow.html  brand.tag  (207,120) -> ev.t (on top)
+  templates/signage/fashion/05-event-trunkshow.html  brand.tag  (241,120) -> ev.t (on top)
+  templates/signage/fashion/05-event-trunkshow.html  brand.tag  (279,120) -> ev.t (on top)
+  templates/signage/fashion/05-event-trunkshow.html  brand.tag  (298,120) -> ev.t (on top)
+  templates/signage/fashion/05-event-trunkshow.html  brand.tag  (315,121) -> ev.t (on top)
+  templates/signage/retail/08-wayfinding-monolith.html  destination.codeGhost  (1603,300) -> signal.value (on top)
+  templates/signage/retail/08-wayfinding-monolith.html  destination.codeGhost  (1645,300) -> signal.value (on top)
+  templates/signage/retail/08-wayfinding-monolith.html  destination.codeGhost  (1772,300) -> signal.value (on top)
+
+points not asserted because an empty picture slot is on top and answered (board  key  point):
+  templates/school/elem-news-mailroom.html  school.initials  (102,100) answered school.logo, an empty picture slot on top
+  templates/school/elem-news-mailroom.html  school.initials  (110,100) answered school.logo, an empty picture slot on top
+  templates/school/elem-news-mailroom.html  school.initials  (122,100) answered school.logo, an empty picture slot on top
+  templates/school/elem-news-mailroom.html  school.initials  (88,100) answered school.logo, an empty picture slot on top
+  templates/school/elem-news-storybook.html  school.initials  (105,90) answered school.logo, an empty picture slot on top
+  templates/school/elem-news-storybook.html  school.initials  (118,90) answered school.logo, an empty picture slot on top
+  templates/school/elem-news-storybook.html  school.initials  (131,90) answered school.logo, an empty picture slot on top
+  templates/school/elem-news-tv-cart.html  school.initials  (101,89) answered school.logo, an empty picture slot on top
+  templates/school/elem-news-tv-cart.html  school.initials  (114,88) answered school.logo, an empty picture slot on top
+  templates/school/elem-news-tv-cart.html  school.initials  (126,89) answered school.logo, an empty picture slot on top
+  templates/school/elem-news-tv-cart.html  school.initials  (90,89) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-locker-channel.html  school.initials  (116,88) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-locker-channel.html  school.initials  (128,87) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-locker-channel.html  school.initials  (143,87) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-locker-channel.html  school.initials  (156,86) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-notebook-cut.html  school.initials  (112,82) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-notebook-cut.html  school.initials  (124,82) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-notebook-cut.html  school.initials  (136,81) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-notebook-cut.html  school.initials  (97,82) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-studio-switcher.html  school.initials  (109,82) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-studio-switcher.html  school.initials  (73,83) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-studio-switcher.html  school.initials  (84,83) answered school.logo, an empty picture slot on top
+  templates/school/ms-news-studio-switcher.html  school.initials  (97,83) answered school.logo, an empty picture slot on top
+
+points not asserted because the board moved over them (board  key  point):
+  templates/hs/caf-today.html  ticker.tag  (24,1058) answered ticker.message; on a second look the words were not visible there
+
+fields whose centre answered as another field, then judged by their visible words:
+  templates/school/elem-bell-color-hop.html  next.value  centre -> (nothing); then 11 visible points clicked
+
+excused fields (reason  board  key):
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.0.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.0.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.0.price
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.1.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.1.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.1.price
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.2.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.2.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.2.price
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.3.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.3.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  bread.3.price
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  cat.bread.title
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  cat.pizza.title
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  cat.wing.title
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.0.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.0.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.0.price_lg
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.0.price_md
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.0.price_sm
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.1.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.1.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.1.price_lg
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.1.price_md
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.1.price_sm
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.2.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.2.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.2.price_lg
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.2.price_md
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.2.price_sm
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.3.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.3.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.3.price_lg
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.3.price_md
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  items.3.price_sm
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.0.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.0.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.0.price
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.1.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.1.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.1.price
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.2.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.2.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.2.price
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.3.desc
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.3.name
+  hidden  templates/signage/qsr/11-dominos-pizza-board.html  wing.3.price
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.1.desc
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.1.index
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.1.kicker
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.1.label
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.1.name
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.1.price
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.2.desc
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.2.index
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.2.kicker
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.2.label
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.2.name
+  hidden  templates/signage/qsr/27-super-taco-combos.html  combo.2.price
+  not-painted  templates/fitness/gym-media-pulsecast-portrait.html  program.eyebrow
+  not-painted  templates/hs/caf-today.html  spot.harvest.ic
+  not-painted  templates/hs/caf-today.html  spot.harvest.label
+  not-painted  templates/hs/caf-today.html  spot.harvest.m0k
+  not-painted  templates/hs/caf-today.html  spot.harvest.m0v
+  not-painted  templates/hs/caf-today.html  spot.harvest.t1
+  not-painted  templates/hs/caf-today.html  spot.harvest.t2
+  not-painted  templates/hs/caf-today.html  spot.tomorrow.ic
+  not-painted  templates/hs/caf-today.html  spot.tomorrow.label
+  not-painted  templates/hs/caf-today.html  spot.tomorrow.m0k
+  not-painted  templates/hs/caf-today.html  spot.tomorrow.m0v
+  not-painted  templates/hs/caf-today.html  spot.tomorrow.m1k
+  not-painted  templates/hs/caf-today.html  spot.tomorrow.t1
+  not-painted  templates/hs/caf-today.html  spot.tomorrow.t2
+  not-painted  templates/hs/gallery.html  lab.2.a
+  not-painted  templates/hs/gallery.html  lab.3.a
+  not-painted  templates/hs/gallery.html  lab.3.n
+  not-painted  templates/hs/gallery.html  lab.3.t
+  not-painted  templates/school/campus-pulse/01-campus-magazine.html  feature.label
+  not-painted  templates/school/campus-pulse/01-campus-magazine.html  hero.deck
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  brand.tagline
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  col.0.h
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  col.1.h
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.0.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.0.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.0.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.1.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.1.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.1.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.10.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.10.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.10.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.11.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.11.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.11.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.12.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.12.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.12.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.13.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.13.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.13.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.14.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.14.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.14.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.15.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.15.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.15.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.2.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.2.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.2.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.3.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.3.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.3.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.4.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.4.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.4.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.5.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.5.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.5.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.6.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.6.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.6.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.7.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.7.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.7.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.8.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.8.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.8.status
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.9.m
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.9.r
+  not-painted  templates/signage/bar/redesign-tap-list-v3-draft-lab.html  t.9.status
+  not-painted  templates/signage/gym/02-leaderboard.html  champ.tag
+  not-painted  templates/signage/hospitality/05-dining-tonight.html  hero.avail
+  not-painted  templates/signage/hospitality/05-dining-tonight.html  hero.pitch
+  not-painted  templates/signage/hospitality/05-dining-tonight.html  hero.price
+  not-painted  templates/signage/hospitality/05-dining-tonight.html  hero.times
+  not-painted  templates/signage/museum/01-today-flagship.html  feat.pill
+  not-painted  templates/signage/real-estate/01-availability-flagship.html  feat.tag
+  not-painted  templates/signage/retail/02-storefront-aperture.html  hours.saturday
+  not-painted  templates/signage/retail/02-storefront-aperture.html  hours.saturdayLabel
+  not-painted  templates/signage/retail/02-storefront-aperture.html  hours.sunday
+  not-painted  templates/signage/retail/02-storefront-aperture.html  hours.sundayLabel
+  not-painted  templates/signage/retail/04-endcap-object-study.html  product.modelGhost
+  off-screen  templates/hs/ath-biggame.html  ticker.message2
+  off-screen  templates/hs/ath-broadcast.html  ticker.message2
+  off-screen  templates/hs/ath-gameday.html  ticker.message2
+  off-screen  templates/hs/ath-standings.html  ticker.message2
+  off-screen  templates/hs/blueprint.html  ticker.message2
+  off-screen  templates/hs/broadcast.html  ticker.message2
+  off-screen  templates/hs/caf-counter.html  ticker.message2
+  off-screen  templates/hs/caf-market.html  ticker.message2
+  off-screen  templates/hs/caf-week.html  ticker.message2
+  off-screen  templates/hs/gallery.html  ticker.message
+  off-screen  templates/hs/gallery.html  ticker.message2
+  off-screen  templates/hs/gallery.html  ticker.message3
+  off-screen  templates/hs/gallery.html  ticker.message4
+  off-screen  templates/hs/hall-bulletin.html  ticker.message2
+  off-screen  templates/hs/terminal.html  ticker.message2
+  off-screen  templates/hs/varsity.html  ticker.message2
+  off-screen  templates/hs/yearbook.html  ticker.message2
+  off-screen  templates/hs/zine.html  ticker.message2
+  off-screen  templates/kiosk/bar-jukebox.html  vibe.chill.desc
+  off-screen  templates/kiosk/bar-jukebox.html  vibe.chill.name
+  off-screen  templates/kiosk/bar-jukebox.html  vibe.country.desc
+  off-screen  templates/kiosk/bar-jukebox.html  vibe.country.name
+  off-screen  templates/kiosk/bar-jukebox.html  vibe.hiphop.desc
+  off-screen  templates/kiosk/bar-jukebox.html  vibe.hiphop.name
+  off-screen  templates/kiosk/food-nutrition.html  dish.brussels.carbs
+  off-screen  templates/kiosk/food-nutrition.html  dish.brussels.fat
+  off-screen  templates/kiosk/food-nutrition.html  dish.brussels.kcal
+  off-screen  templates/kiosk/food-nutrition.html  dish.brussels.name
+  off-screen  templates/kiosk/food-nutrition.html  dish.brussels.protein
+  off-screen  templates/kiosk/food-nutrition.html  dish.citrus.carbs
+  off-screen  templates/kiosk/food-nutrition.html  dish.citrus.fat
+  off-screen  templates/kiosk/food-nutrition.html  dish.citrus.kcal
+  off-screen  templates/kiosk/food-nutrition.html  dish.citrus.name
+  off-screen  templates/kiosk/food-nutrition.html  dish.citrus.protein
+  off-screen  templates/kiosk/food-nutrition.html  dish.crispy.carbs
+  off-screen  templates/kiosk/food-nutrition.html  dish.crispy.fat
+  off-screen  templates/kiosk/food-nutrition.html  dish.crispy.protein
+  off-screen  templates/kiosk/food-nutrition.html  dish.fries.carbs
+  off-screen  templates/kiosk/food-nutrition.html  dish.fries.fat
+  off-screen  templates/kiosk/food-nutrition.html  dish.fries.kcal
+  off-screen  templates/kiosk/food-nutrition.html  dish.fries.name
+  off-screen  templates/kiosk/food-nutrition.html  dish.fries.protein
+  off-screen  templates/kiosk/food-nutrition.html  dish.green.carbs
+  off-screen  templates/kiosk/food-nutrition.html  dish.green.fat
+  off-screen  templates/kiosk/food-nutrition.html  dish.green.kcal
+  off-screen  templates/kiosk/food-nutrition.html  dish.green.name
+  off-screen  templates/kiosk/food-nutrition.html  dish.green.protein
+  off-screen  templates/kiosk/food-nutrition.html  dish.smash.carbs
+  off-screen  templates/kiosk/food-nutrition.html  dish.smash.fat
+  off-screen  templates/kiosk/food-nutrition.html  dish.smash.protein
+  off-screen  templates/kiosk/food-nutrition.html  dish.soup.carbs
+  off-screen  templates/kiosk/food-nutrition.html  dish.soup.fat
+  off-screen  templates/kiosk/food-nutrition.html  dish.soup.kcal
+  off-screen  templates/kiosk/food-nutrition.html  dish.soup.name
+  off-screen  templates/kiosk/food-nutrition.html  dish.soup.protein
+  off-screen  templates/kiosk/food-nutrition.html  dish.wrap.carbs
+  off-screen  templates/kiosk/food-nutrition.html  dish.wrap.fat
+  off-screen  templates/kiosk/food-nutrition.html  dish.wrap.protein
+  off-screen  templates/kiosk/gym-workout.html  focus.core.desc
+  off-screen  templates/kiosk/gym-workout.html  focus.core.name
+  off-screen  templates/kiosk/gym-workout.html  focus.legs.desc
+  off-screen  templates/kiosk/gym-workout.html  focus.legs.name
+  off-screen  templates/kiosk/gym-workout.html  focus.pull.desc
+  off-screen  templates/kiosk/gym-workout.html  focus.pull.name
+  off-screen  templates/kiosk/gym.html  class.lift.coach
+  off-screen  templates/kiosk/gym.html  class.lift.room
+  off-screen  templates/kiosk/gym.html  class.lift.time
+  off-screen  templates/kiosk/museum.html  poi.biolum.era
+  off-screen  templates/kiosk/museum.html  poi.biolum.short
+  off-screen  templates/kiosk/museum.html  poi.biolum.title
+  off-screen  templates/kiosk/museum.html  poi.explore.era
+  off-screen  templates/kiosk/museum.html  poi.explore.short
+  off-screen  templates/kiosk/museum.html  poi.explore.title
+  off-screen  templates/kiosk/museum.html  poi.squid.era
+  off-screen  templates/kiosk/museum.html  poi.squid.short
+  off-screen  templates/kiosk/museum.html  poi.squid.title
+  off-screen  templates/kiosk/museum.html  poi.vents.era
+  off-screen  templates/kiosk/museum.html  poi.vents.short
+  off-screen  templates/kiosk/museum.html  poi.vents.title
+  off-screen  templates/kiosk/museum.html  poi.whalefall.era
+  off-screen  templates/kiosk/museum.html  poi.whalefall.short
+  off-screen  templates/kiosk/museum.html  poi.whalefall.title
+  off-screen  templates/kiosk/qsr-pickup.html  home.note
+  off-screen  templates/kiosk/qsr-pickup.html  home.recent.label
+  off-screen  templates/kiosk/qsr.html  cat.deals.name
+  off-screen  templates/kiosk/qsr.html  cat.shakes.name
+  off-screen  templates/kiosk/qsr.html  cat.sides.name
+  off-screen  templates/kiosk/qsr.html  item.bbq.desc
+  off-screen  templates/kiosk/qsr.html  item.bbq.name
+  off-screen  templates/kiosk/qsr.html  item.bbq.price
+  off-screen  templates/kiosk/qsr.html  item.double.desc
+  off-screen  templates/kiosk/qsr.html  item.double.name
+  off-screen  templates/kiosk/qsr.html  item.double.price
+  off-screen  templates/kiosk/qsr.html  item.single.desc
+  off-screen  templates/kiosk/qsr.html  item.single.name
+  off-screen  templates/kiosk/qsr.html  item.single.price
+  off-screen  templates/kiosk/qsr.html  item.veg.desc
+  off-screen  templates/kiosk/qsr.html  item.veg.name
+  off-screen  templates/kiosk/qsr.html  item.veg.price
+  off-screen  templates/kiosk/real-estate-models.html  model.belmont.baths
+  off-screen  templates/kiosk/real-estate-models.html  model.belmont.beds
+  off-screen  templates/kiosk/real-estate-models.html  model.belmont.collection
+  off-screen  templates/kiosk/real-estate-models.html  model.belmont.garage
+  off-screen  templates/kiosk/real-estate-models.html  model.belmont.name
+  off-screen  templates/kiosk/real-estate-models.html  model.belmont.price
+  off-screen  templates/kiosk/real-estate-models.html  model.belmont.sqft
+  off-screen  templates/kiosk/real-estate-models.html  model.carraway.baths
+  off-screen  templates/kiosk/real-estate-models.html  model.carraway.beds
+  off-screen  templates/kiosk/real-estate-models.html  model.carraway.collection
+  off-screen  templates/kiosk/real-estate-models.html  model.carraway.garage
+  off-screen  templates/kiosk/real-estate-models.html  model.carraway.name
+  off-screen  templates/kiosk/real-estate-models.html  model.carraway.price
+  off-screen  templates/kiosk/real-estate-models.html  model.carraway.sqft
+  off-screen  templates/kiosk/real-estate-models.html  model.donovan.baths
+  off-screen  templates/kiosk/real-estate-models.html  model.donovan.beds
+  off-screen  templates/kiosk/real-estate-models.html  model.donovan.collection
+  off-screen  templates/kiosk/real-estate-models.html  model.donovan.garage
+  off-screen  templates/kiosk/real-estate-models.html  model.donovan.name
+  off-screen  templates/kiosk/real-estate-models.html  model.donovan.price
+  off-screen  templates/kiosk/real-estate-models.html  model.donovan.sqft
+  off-screen  templates/kiosk/real-estate-models.html  model.everett.baths
+  off-screen  templates/kiosk/real-estate-models.html  model.everett.beds
+  off-screen  templates/kiosk/real-estate-models.html  model.everett.collection
+  off-screen  templates/kiosk/real-estate-models.html  model.everett.garage
+  off-screen  templates/kiosk/real-estate-models.html  model.everett.name
+  off-screen  templates/kiosk/real-estate-models.html  model.everett.price
+  off-screen  templates/kiosk/real-estate-models.html  model.everett.sqft
+  off-screen  templates/kiosk/real-estate-models.html  model.fairview.baths
+  off-screen  templates/kiosk/real-estate-models.html  model.fairview.beds
+  off-screen  templates/kiosk/real-estate-models.html  model.fairview.collection
+  off-screen  templates/kiosk/real-estate-models.html  model.fairview.garage
+  off-screen  templates/kiosk/real-estate-models.html  model.fairview.name
+  off-screen  templates/kiosk/real-estate-models.html  model.fairview.price
+  off-screen  templates/kiosk/real-estate-models.html  model.fairview.sqft
+  off-screen  templates/kiosk/real-estate.html  space.1801.blurb
+  off-screen  templates/kiosk/real-estate.html  space.1801.image.label
+  off-screen  templates/kiosk/real-estate.html  space.1801.name
+  off-screen  templates/kiosk/real-estate.html  space.1801.rate
+  off-screen  templates/kiosk/real-estate.html  space.1801.sqft
+  off-screen  templates/kiosk/real-estate.html  space.1801.type
+  off-screen  templates/kiosk/school.html  ann.0.body
+  off-screen  templates/kiosk/school.html  ann.0.tag
+  off-screen  templates/kiosk/school.html  ann.0.title
+  off-screen  templates/kiosk/school.html  ann.1.body
+  off-screen  templates/kiosk/school.html  ann.1.tag
+  off-screen  templates/kiosk/school.html  ann.1.title
+  off-screen  templates/kiosk/school.html  ann.2.body
+  off-screen  templates/kiosk/school.html  ann.2.tag
+  off-screen  templates/kiosk/school.html  ann.2.title
+  off-screen  templates/kiosk/vet.html  home.comfort
+  off-screen  templates/school/ms-lobby-v1.html  ticker.message2
+  off-screen  templates/school/ms-lobby-v3.html  ticker.message2
+  off-screen  templates/signage/qsr/11-dominos-pizza-board.html  ticker.1
+  off-screen  templates/signage/qsr/11-dominos-pizza-board.html  ticker.2
+  off-screen  templates/signage/qsr/11-dominos-pizza-board.html  ticker.3
+
+zero-size, per board:
+        9 templates/custom/brookfield/01-welcome-cinematic.html
+        9 templates/custom/brookfield/02-welcome-editorial.html
+       12 templates/custom/brookfield/03-welcome-gallery.html
+        9 templates/custom/brookfield/04-home-plan.html
+       15 templates/custom/brookfield/05-home-availability.html
+        9 templates/custom/brookfield/06-community-story.html
+       13 templates/custom/brookfield/07-tour-takeaway.html
+        9 templates/custom/brookfield/portrait/01-welcome-cinematic.html
+        9 templates/custom/brookfield/portrait/02-welcome-editorial.html
+       13 templates/custom/brookfield/portrait/03-welcome-gallery.html
+        9 templates/custom/brookfield/portrait/04-home-plan.html
+       15 templates/custom/brookfield/portrait/05-home-availability.html
+        9 templates/custom/brookfield/portrait/06-community-story.html
+       13 templates/custom/brookfield/portrait/07-tour-takeaway.html
+        3 templates/hs/bell-schedule-ledger.html
+        3 templates/hs/bell-schedule-orbit.html
+        3 templates/hs/bell-schedule.html
+        5 templates/hs/caf-market.html
+       10 templates/hs/caf-week.html
+        2 templates/hs/class-nownext.html
+       12 templates/hs/class-subday.html
+        3 templates/hs/hall-wayfinder-campus-grid.html
+        3 templates/hs/hall-wayfinder-signal-stack.html
+        3 templates/hs/hall-wayfinder.html
+       12 templates/hs/morning-news-daily-cut.html
+       12 templates/hs/morning-news-rundown-desk.html
+       12 templates/hs/morning-news.html
+        9 templates/school/campus-pulse/01-campus-magazine.html
+        7 templates/school/campus-pulse/02-digital-signal.html
+        8 templates/school/campus-pulse/03-neo-yearbook.html
+        8 templates/school/campus-pulse/04-varsity-broadcast.html
+        8 templates/school/campus-pulse/05-metro-wayfinding.html
+        8 templates/school/campus-pulse/06-aurora-fold.html
+        3 templates/school/commencement-guest-guide.html
+        3 templates/school/elem-bell-color-hop.html
+       10 templates/school/elem-bell-daybook.html
+        3 templates/school/elem-bell-sun-clock.html
+        4 templates/school/elem-lunch-v2.html
+        4 templates/school/elem-lunch-v3.html
+        1 templates/school/elem-lunch-v4-service-ticket.html
+       25 templates/school/elem-lunch-v5-fresh-counter.html
+        2 templates/school/elem-lunch-v6-menu-lab.html
+        4 templates/school/elem-lunch-v7-counter-windows.html
+       12 templates/school/elem-news-mailroom.html
+       12 templates/school/elem-news-storybook.html
+       12 templates/school/elem-news-tv-cart.html
+        3 templates/school/elem-wayfinder-color-trail.html
+        3 templates/school/elem-wayfinder-mascot-signpost.html
+        3 templates/school/elem-wayfinder-neighborhood.html
+       10 templates/school/ms-bell-agenda-flip.html
+        3 templates/school/ms-bell-locker-line.html
+        3 templates/school/ms-bell-rotation-radar.html
+       27 templates/school/ms-lunch-campus-lineup.html
+       25 templates/school/ms-lunch-poster-loop.html
+       23 templates/school/ms-lunch-signal-deck.html
+       12 templates/school/ms-news-locker-channel.html
+       12 templates/school/ms-news-notebook-cut.html
+       12 templates/school/ms-news-studio-switcher.html
+        3 templates/school/ms-wayfinder-courtline.html
+        3 templates/school/ms-wayfinder-locker-compass.html
+        3 templates/school/ms-wayfinder-patchboard.html
+       16 templates/signage/bar/01-tap-list-flagship.html
+        4 templates/signage/bar/04-happy-hour.html
+       65 templates/signage/bar/redesign-tap-list-v1-copper-manifold.html
+      218 templates/signage/bar/redesign-tap-list-v2-cellar-index.html
+      138 templates/signage/bar/redesign-tap-list-v3-draft-lab.html
+        4 templates/signage/corporate/04-new-hires.html
+        1 templates/signage/corporate/06-all-hands.html
+        9 templates/signage/corporate/11-corporate-signal.html
+       12 templates/signage/corporate/12-signal-ribbon.html
+       62 templates/signage/corporate/directory/atrium-register-landscape.html
+       62 templates/signage/corporate/directory/atrium-register-portrait.html
+       62 templates/signage/corporate/directory/brutalist-poster-landscape.html
+       62 templates/signage/corporate/directory/brutalist-poster-portrait.html
+      102 templates/signage/corporate/directory/building-index-landscape.html
+      102 templates/signage/corporate/directory/building-index-portrait.html
+       74 templates/signage/corporate/directory/campus-grid-landscape.html
+       74 templates/signage/corporate/directory/campus-grid-portrait.html
+       62 templates/signage/corporate/directory/care-atlas-landscape.html
+       62 templates/signage/corporate/directory/care-atlas-portrait.html
+       62 templates/signage/corporate/directory/departures-board-landscape.html
+       62 templates/signage/corporate/directory/departures-board-portrait.html
+       62 templates/signage/corporate/directory/elevator-stack-landscape.html
+       62 templates/signage/corporate/directory/elevator-stack-portrait.html
+       62 templates/signage/corporate/directory/foundry-atlas-landscape.html
+       62 templates/signage/corporate/directory/foundry-atlas-portrait.html
+       62 templates/signage/corporate/directory/glass-facade-landscape.html
+       62 templates/signage/corporate/directory/glass-facade-portrait.html
+       61 templates/signage/corporate/directory/luxury-concierge-landscape.html
+       61 templates/signage/corporate/directory/luxury-concierge-portrait.html
+       62 templates/signage/corporate/directory/maison-residence-landscape.html
+       62 templates/signage/corporate/directory/maison-residence-portrait.html
+       68 templates/signage/corporate/directory/metropolitan-ledger-landscape.html
+       68 templates/signage/corporate/directory/metropolitan-ledger-portrait.html
+       74 templates/signage/corporate/directory/night-exchange-landscape.html
+       74 templates/signage/corporate/directory/night-exchange-portrait.html
+       63 templates/signage/corporate/directory/pacific-editorial-landscape.html
+       63 templates/signage/corporate/directory/pacific-editorial-portrait.html
+       63 templates/signage/corporate/directory/swiss-wayfinding-landscape.html
+       63 templates/signage/corporate/directory/swiss-wayfinding-portrait.html
+       62 templates/signage/corporate/directory/tropical-modernist-landscape.html
+       62 templates/signage/corporate/directory/tropical-modernist-portrait.html
+       11 templates/signage/corporate/homebuilder/01-welcome-cinematic.html
+        9 templates/signage/corporate/homebuilder/02-welcome-editorial.html
+       12 templates/signage/corporate/homebuilder/03-welcome-gallery.html
+        9 templates/signage/corporate/homebuilder/04-home-plan.html
+       15 templates/signage/corporate/homebuilder/05-home-availability.html
+        9 templates/signage/corporate/homebuilder/06-community-story.html
+       13 templates/signage/corporate/homebuilder/07-tour-takeaway.html
+       11 templates/signage/corporate/homebuilder/portrait/01-welcome-cinematic.html
+        9 templates/signage/corporate/homebuilder/portrait/02-welcome-editorial.html
+       13 templates/signage/corporate/homebuilder/portrait/03-welcome-gallery.html
+        9 templates/signage/corporate/homebuilder/portrait/04-home-plan.html
+       15 templates/signage/corporate/homebuilder/portrait/05-home-availability.html
+        9 templates/signage/corporate/homebuilder/portrait/06-community-story.html
+       13 templates/signage/corporate/homebuilder/portrait/07-tour-takeaway.html
+        1 templates/signage/fashion/01-lookbook-flagship.html
+        1 templates/signage/fashion/02-editorial.html
+        2 templates/signage/fashion/03-sale.html
+        1 templates/signage/fashion/05-event-trunkshow.html
+        6 templates/signage/healthcare/05-hours-closures.html
+        1 templates/signage/healthcare/07-mychart-signup.html
+        1 templates/signage/hospitality/03-events-board.html
+        1 templates/signage/hospitality/06-wayfinder.html
+        1 templates/signage/hospitality/08-checkin-status.html
+        1 templates/signage/hospitality/09-outlook.html
+        1 templates/signage/hospitality/lobby-v2-resort-current-landscape.html
+        2 templates/signage/qsr/08-rewards.html
+        2 templates/signage/qsr/10-now-hiring.html
+        1 templates/signage/qsr/24-super-taco-flagship.html
+        1 templates/signage/qsr/25-super-taco-tacos.html
+        1 templates/signage/qsr/26-super-taco-burritos.html
+        2 templates/signage/qsr/27-super-taco-combos.html
+       12 templates/signage/qsr/redesign-drive-thru-v1-lane-one.html
+       33 templates/signage/qsr/redesign-sushi-ramen-after-dark.html
+        5 templates/signage/retail/01-storefront-gallery-threshold.html
+        9 templates/signage/retail/02-storefront-aperture.html
+       13 templates/signage/retail/03-endcap-kinetic.html
+       14 templates/signage/retail/04-endcap-object-study.html
+       15 templates/signage/retail/05-endcap-drop-signal.html
+       18 templates/signage/retail/06-wayfinding-signal.html
+       17 templates/signage/retail/07-wayfinding-daylight.html
+       14 templates/signage/retail/08-wayfinding-monolith.html
+        1 templates/signage/worship/sermon-v2-field-notes.html
+        8 templates/signage/worship/verse-v1-daybreak.html
+        9 templates/signage/worship/verse-v2-word-stands.html
+        8 templates/signage/worship/verse-v3-open-sky.html
+        3 templates/signage/worship/welcome-v1-common-ground.html
+        1 templates/signage/worship/welcome-v2-sacred-light.html

@@ -38,7 +38,8 @@ import { WebsitePreviewThumb } from '@/components/assets/WebsitePreviewThumb';
 import { websitePreviewUrl } from '@/lib/website-preview';
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { LOCALE_HTML_LANG, isAppLocale } from '@/i18n/config';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { appConfirm, appAlert } from '@/components/ui/app-dialog';
@@ -47,7 +48,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   useAssets, useAddWebUrl, useDeleteAsset, useAssetFolders, useCreateAssetFolder,
   useRenameAssetFolder, useDeleteAssetFolder, useMoveAsset, useGenerateAltText,
-  useUpdateAltText, useAssetUsage, normalizeAssetList, assetUsageQueryKey, fetchAssetUsage, useCheckAssetPlayback, useAssetStorageSummary,
+  useUpdateAltText, useUpdateWebRefresh, useAssetUsage, normalizeAssetList, assetUsageQueryKey, fetchAssetUsage, useCheckAssetPlayback, useAssetStorageSummary,
   useAssetStorageUsage,
   type AssetUsage,
 } from '@/hooks/use-api';
@@ -60,9 +61,17 @@ import { AnchoredMenu } from '@/components/ui/anchored-menu';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { formatMediaBytes as fmtSize } from '@/lib/media-bytes';
 import { useLibraryUploads } from '@/hooks/use-library-uploads';
+import { useZipAwareUploads } from '@/hooks/use-zip-import';
 import { useFilePicker } from '@/hooks/use-file-picker';
 import type { UploadPhase } from '@/lib/upload-job-store';
 import { PdfHoverThumb } from '@/components/assets/PdfHoverThumb';
+import { AssetThumbImage } from '@/components/assets/AssetThumbImage';
+import { useUploadAutoDismiss, uploadsSettled } from '@/hooks/use-upload-auto-dismiss';
+import { clearUploadJobs } from '@/lib/upload-job-store';
+import {
+  ORIENTATION_FILTERS, FOLDER_ORDERS, matchesOrientation, readFolderActivity, recordFolderActivity, sortFolders,
+  type OrientationFilter, type FolderOrder, type FolderActivity,
+} from '@/lib/asset-library-view';
 import { AssetActionsMenu, buildAssetMenuActions } from '@/components/assets/AssetActionsMenu';
 import { AssetSelectionToolbar, AssetSelectionDock } from '@/components/assets/AssetSelectionActions';
 import { MediaTypeTabs } from '@/components/assets/MediaTypeTabs';
@@ -85,7 +94,7 @@ import { useVideoOptimizationStatus, optimizationOf } from '@/hooks/use-video-op
 import { VideoOptimizationNote } from '@/components/assets/VideoOptimizationNote';
 import { PdfPagesNote } from '@/components/assets/PdfPagesNote';
 import { screenReadinessOf } from '@/lib/screen-readiness-copy';
-import { LIBRARY_ACCEPT, uploadFormatsCopy } from '@/lib/upload-accept';
+import { LIBRARY_ZIP_ACCEPT, uploadFormatsCopy } from '@/lib/upload-accept';
 import { formatStorageBytes } from '@/lib/storage-bytes';
 
 // Match the server limit (apps/api/src/assets/assets.controller.ts).
@@ -120,6 +129,15 @@ import { formatStorageBytes } from '@/lib/storage-bytes';
 // footer always says how much of the library that is. Opening a folder,
 // searching or filtering widens the window to FULL_SCAN_TAKE first (see
 // the effect below) so those views are never answered from a partial list.
+// 2026-12-11 — how often a web-URL asset reloads on screen. The API accepts
+// exactly these (apps/api/src/assets/web-refresh.ts); null = never.
+const WEB_REFRESH_CHOICES = [
+  { minutes: null, labelKey: 'assetsLib.webRefreshNever' },
+  { minutes: 30, labelKey: 'assetsLib.webRefresh30' },
+  { minutes: 120, labelKey: 'assetsLib.webRefresh120' },
+  { minutes: 1440, labelKey: 'assetsLib.webRefresh1440' },
+] as const;
+
 const PAGE_SIZE = 50;
 const FULL_SCAN_TAKE = 500;
 
@@ -198,28 +216,30 @@ function typeBadge(mime: string, opts?: { onImage?: boolean }) {
 }
 
 
-function fmtDate(d: string) {
-  return new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+function fmtDate(d: string, locale?: string) {
+  return new Date(d).toLocaleDateString(locale, { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
 /** "Updated 2 days ago" for the folder cards (§9). Unknown → null, never a fake date. */
-function fmtRelative(iso: string | null | undefined): string | null {
+function fmtRelative(iso: string | null | undefined, locale: string, justNow: string): string | null {
   if (!iso) return null;
   const then = new Date(iso).getTime();
   if (!Number.isFinite(then)) return null;
   const secs = Math.max(0, Math.round((Date.now() - then) / 1000));
-  if (secs < 90) return 'just now';
+  if (secs < 90) return justNow;
+  // The operator's UI language, not the browser's (2026-12-05).
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'always' });
   const mins = Math.round(secs / 60);
-  if (mins < 60) return `${mins} min ago`;
+  if (mins < 60) return rtf.format(-mins, 'minute');
   const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`;
+  if (hours < 24) return rtf.format(-hours, 'hour');
   const days = Math.round(hours / 24);
-  if (days < 7) return `${days} day${days === 1 ? '' : 's'} ago`;
+  if (days < 7) return rtf.format(-days, 'day');
   const weeks = Math.round(days / 7);
-  if (weeks < 5) return `${weeks} week${weeks === 1 ? '' : 's'} ago`;
+  if (weeks < 5) return rtf.format(-weeks, 'week');
   const months = Math.round(days / 30);
-  if (months < 12) return `${months} month${months === 1 ? '' : 's'} ago`;
-  return `${Math.round(days / 365)} year${days >= 730 ? 's' : ''} ago`;
+  if (months < 12) return rtf.format(-months, 'month');
+  return rtf.format(-Math.max(1, Math.round(days / 365)), 'year');
 }
 
 // Detect image dimensions client-side for the detail panel
@@ -292,6 +312,8 @@ function statusBadge(a: any): { label: string; className: string } | null {
 
 export default function AssetsPage() {
   const t = useTranslations();
+  const uiLocale = useLocale();
+  const dateLocale = isAppLocale(uiLocale) ? LOCALE_HTML_LANG[uiLocale] : 'en';
   const isMobile = useIsMobile();
   // Sticky toolbar: shadow only once it is actually stuck (desktop).
   const [toolbarEl, setToolbarEl] = useState<HTMLDivElement | null>(null);
@@ -334,10 +356,15 @@ export default function AssetsPage() {
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [filter, setFilter] = useState<FilterType>('all');
   const [sort, setSort] = useState<SortKey>('newest');
+  // 2026-12-11 — shape filter (server-measured dimensions; an unmeasured file
+  // matches no shape). Combines with the type tabs and the search box.
+  const [orientation, setOrientation] = useState<OrientationFilter>('all');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [showUrlForm, setShowUrlForm] = useState(false);
   const [webUrl, setWebUrl] = useState('');
+  // 2026-12-11 — how often the new web page reloads on screen (null = never).
+  const [webUrlRefresh, setWebUrlRefresh] = useState<number | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<any>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectingAll, setSelectingAll] = useState(false);
@@ -384,7 +411,7 @@ export default function AssetsPage() {
   // its own overlay lock, so it's not gated here.)
   useOverlayLock(!!selectedAsset || !!inUseBlock);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const picker = useFilePicker(fileInputRef);
+  const picker = useFilePicker(fileInputRef, LIBRARY_ZIP_ACCEPT);
   const urlInputRef = useRef<HTMLInputElement>(null);
   const newFolderInputRef = useRef<HTMLInputElement>(null);
   const addMenuRef = useRef<HTMLDivElement>(null);
@@ -435,6 +462,7 @@ export default function AssetsPage() {
   // Audit P1-2 (2026-05-28) — AI alt-text generator + manual override.
   const generateAltText = useGenerateAltText();
   const updateAltText = useUpdateAltText();
+  const updateWebRefresh = useUpdateWebRefresh();
   // Local edit buffer for the alt-text field — keeps typing snappy
   // without re-running the parent's mutation on every keystroke.
   const [altTextDraft, setAltTextDraft] = useState<string>('');
@@ -471,6 +499,10 @@ export default function AssetsPage() {
 
   const encodeTarget = useEncodeTarget();
   const { uploads, setUploads, start: startUploads, retry: retryUpload, clear: clearUploads } = useLibraryUploads(encodeTarget);
+  const startUploadsOrZips = useZipAwareUploads(startUploads); // a .zip is unpacked in the browser first
+  // 2026-12-11 — a batch that all went through tidies itself away a few
+  // seconds later; one failure keeps the window (and its close button) up.
+  useUploadAutoDismiss(uploads, clearUploadJobs);
   // 2026-09-23 — videos still being optimized for screens: polled (visible
   // tab only) until they finish, then the list refetches once.
   const liveOptimization = useVideoOptimizationStatus(assets);
@@ -499,7 +531,7 @@ export default function AssetsPage() {
   // from a 50-row window, or an operator opens a folder full of files and is
   // told it is empty. Widen once, to the size this page always used to load.
   const needsFullScan =
-    currentFolderId !== null || filter !== 'all' || (!!debouncedSearch && !serverSearched);
+    currentFolderId !== null || filter !== 'all' || orientation !== 'all' || (!!debouncedSearch && !serverSearched);
   useEffect(() => {
     if (needsFullScan) setWindowSize((w) => (w < FULL_SCAN_TAKE ? FULL_SCAN_TAKE : w));
   }, [needsFullScan]);
@@ -518,7 +550,26 @@ export default function AssetsPage() {
 
   // Folder helpers
   const allFolders: any[] = useMemo(() => folders || [], [folders]);
-  const currentFolderChildren = allFolders.filter((f: any) => f.parentId === currentFolderId);
+  // 2026-12-11 — folders most recently opened or touched come first by
+  // default. "Touched" on the server = renamed, or content uploaded / moved
+  // in (the API bumps `updatedAt`); "opened" is this user's own, kept in
+  // this browser (localStorage, guarded — lib/asset-library-view.ts).
+  const [folderOrder, setFolderOrder] = useState<FolderOrder>('recent');
+  const [folderActivity, setFolderActivity] = useState<FolderActivity>({});
+  const activityUserId = useUIStore((s) => s.user?.id);
+  const activityTenantId = useUIStore((s) => s.user?.tenantId);
+  useEffect(() => {
+    setFolderActivity(readFolderActivity(activityUserId, activityTenantId));
+  }, [activityUserId, activityTenantId]);
+  const noteFolderActivity = useCallback((folderId: string | null) => {
+    if (!folderId) return;
+    setFolderActivity((prev) => recordFolderActivity(activityUserId, activityTenantId, folderId, prev));
+  }, [activityUserId, activityTenantId]);
+  useEffect(() => { noteFolderActivity(currentFolderId); }, [currentFolderId, noteFolderActivity]);
+  const currentFolderChildren = useMemo(
+    () => sortFolders(allFolders.filter((f: any) => f.parentId === currentFolderId), folderOrder, folderActivity),
+    [allFolders, currentFolderId, folderOrder, folderActivity],
+  );
   const currentFolder = currentFolderId ? allFolders.find((f: any) => f.id === currentFolderId) : null;
 
   // Build breadcrumb trail
@@ -604,6 +655,7 @@ export default function AssetsPage() {
   };
 
   const handleMoveAssetToFolder = async (assetId: string, folderId: string | null) => {
+    noteFolderActivity(folderId);
     await moveAsset.mutateAsync({ id: assetId, folderId });
   };
 
@@ -733,6 +785,7 @@ export default function AssetsPage() {
   // the old flat dropdown that stopped being usable past ~20 folders.
   const handleBulkMove = async (targetFolderId: string | null) => {
     if (selectedIds.length === 0) return;
+    noteFolderActivity(targetFolderId);
     await Promise.all(
       selectedIds.map((id) => moveAsset.mutateAsync({ id, folderId: targetFolderId }).catch((e) => clog.error('upload', 'Move failed', { id, msg: e?.message }))),
     );
@@ -777,7 +830,9 @@ export default function AssetsPage() {
 
   const handleFiles = (files: FileList | File[] | null, targetFolderIdOverride?: string | null) => {
     if (!files) return;
-    startUploads(Array.from(files), targetFolderIdOverride === undefined ? currentFolderId : targetFolderIdOverride);
+    const destination = targetFolderIdOverride === undefined ? currentFolderId : targetFolderIdOverride;
+    noteFolderActivity(destination);
+    startUploadsOrZips(Array.from(files), destination);
   };
 
   const handleAddUrl = async () => {
@@ -804,8 +859,9 @@ export default function AssetsPage() {
     // Route to the current folder so the newly-added URL appears
     // where the operator is standing, not at root (the old behavior
     // made the asset "vanish" for anyone inside a folder).
-    await addWebUrl.mutateAsync({ url: webUrl.trim(), folderId: currentFolderId });
+    await addWebUrl.mutateAsync({ url: webUrl.trim(), folderId: currentFolderId, webRefreshMinutes: webUrlRefresh });
     setWebUrl('');
+    setWebUrlRefresh(null);
     setShowUrlForm(false);
   };
 
@@ -847,6 +903,7 @@ export default function AssetsPage() {
   const filtered = useMemo(() => {
     const rows = folderAssets.filter((a: any) => {
       if (filter !== 'all' && getAssetType(a.mimeType) !== filter) return false;
+      if (!matchesOrientation(a, orientation)) return false;
       return matchesSearch(a);
     });
     const byName = (a: any) => (a.originalName || a.fileUrl || '').toLowerCase();
@@ -861,7 +918,7 @@ export default function AssetsPage() {
     else if (sort === 'smallest') sorted.sort((a, b) => bySize(a) - bySize(b));
     return sorted;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assets, currentFolderId, filter, sort, searchLower, folderNameById]);
+  }, [assets, currentFolderId, filter, orientation, sort, searchLower, folderNameById]);
 
   // Leaving the view a "Select all" was made in drops that selection too
   // (2026-10-04): it covers every matching file, including pages never loaded,
@@ -875,7 +932,7 @@ export default function AssetsPage() {
     if (allSelectedRef.current) setSelectedIds([]);
     setAllSelected(false);
     setSelectingAll(false);
-  }, [currentFolderId, filter, searchLower]);
+  }, [currentFolderId, filter, orientation, searchLower]);
 
   // ── Selection (2026-10-04: one pattern across the app — see
   // components/common/SelectionCheckbox.tsx) ────────────────────────────────
@@ -937,7 +994,7 @@ export default function AssetsPage() {
       for (;;) {
         const result = normalizeAssetList(await apiFetch(`/assets?take=1000&skip=${skip}`));
         for (const asset of result.assets) {
-          if ((currentFolderId === null || asset.folderId === currentFolderId) && (filter === 'all' || getAssetType(asset.mimeType) === filter) && matchesSearch(asset)) ids.add(asset.id);
+          if ((currentFolderId === null || asset.folderId === currentFolderId) && (filter === 'all' || getAssetType(asset.mimeType) === filter) && matchesOrientation(asset, orientation) && matchesSearch(asset)) ids.add(asset.id);
         }
         skip += result.assets.length;
         if (!result.assets.length || (result.total !== null ? skip >= result.total : result.assets.length < 1000)) break;
@@ -1219,7 +1276,7 @@ export default function AssetsPage() {
 
   // §10 — "Recent files" for the default Newest view; a neutral heading or
   // the active filter's label once anything is narrowing the list.
-  const narrowed = filter !== 'all' || !!search;
+  const narrowed = filter !== 'all' || orientation !== 'all' || !!search;
   const filesHeading =
     filter !== 'all'
       ? t(`assetsLib.filter${filter.charAt(0).toUpperCase() + filter.slice(1)}` as any)
@@ -1242,6 +1299,23 @@ export default function AssetsPage() {
   const showFolderSection = currentFolderChildren.length > 0;
   const visibleFolders = showAllFolders ? currentFolderChildren : currentFolderChildren.slice(0, FOLDERS_PREVIEW_LIMIT);
 
+  // The shape filter, beside Sort: one native select (phone-friendly, no new chrome).
+  const renderOrientation = (mobile: boolean) => (
+    <select
+      value={orientation}
+      onChange={(e) => setOrientation(e.target.value as OrientationFilter)}
+      aria-label={t('assetsLibV2.orientation')}
+      data-testid="orientation-filter"
+      className={mobile
+        ? 'min-h-11 max-w-[7.5rem] bg-transparent border-0 px-1 text-sm font-semibold text-slate-700 outline-none'
+        : 'bg-transparent border-0 py-1 pr-1 text-xs font-semibold text-slate-800 outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-indigo-500 rounded'}
+    >
+      {ORIENTATION_FILTERS.map((k) => (
+        <option key={k} value={k}>{t(`assetsLibV2.orientation${k.charAt(0).toUpperCase() + k.slice(1)}` as never)}</option>
+      ))}
+    </select>
+  );
+
   // ONE search box, placed by width: its own row on a phone, inside the
   // toolbar row on desktop. Rendering both (CSS-hidden) duplicated the control
   // for assistive tech and for every test that finds it by label.
@@ -1252,7 +1326,7 @@ export default function AssetsPage() {
         value={search}
         onChange={e => setSearch(e.target.value)}
         onKeyDown={e => { if (e.key === 'Escape') { setSearch(''); } }}
-        aria-label="Search the media library"
+        aria-label={t('assetsLib.searchAria')}
         placeholder={t('assetsLib.searchPlaceholder')}
         className={mobile
           ? 'w-full min-h-11 pl-9 pr-9 bg-white border border-slate-200 rounded-lg text-sm text-slate-800 placeholder-slate-400 outline-none focus:ring-2 focus:ring-indigo-500'
@@ -1262,7 +1336,7 @@ export default function AssetsPage() {
         <button
           type="button"
           onClick={() => setSearch('')}
-          aria-label="Clear search"
+          aria-label={t('assetsLib.clearSearch')}
           className="absolute right-1 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100"
         >
           <X className="w-3.5 h-3.5" />
@@ -1325,7 +1399,7 @@ export default function AssetsPage() {
               the tooltip, and the drop overlay appears only while dragging. */}
           {!isViewer && (
             <p
-              className="hidden md:block text-xs text-slate-400 mt-1"
+              className="hidden md:block text-xs text-slate-500 mt-1"
               data-testid="upload-hint"
               title={t('assetsLib.supportedCopy', { video: formatUploadCap(videoUploadLimitBytes()), ...uploadFormatsCopy() })}
             >
@@ -1383,11 +1457,11 @@ export default function AssetsPage() {
                     type="button"
                     role="menuitem"
                     onClick={() => { setAddMenuOpen(false); setAiImageOpen(true); }}
-                    title="Generate a custom image with AI"
+                    title={t('assetsLib.aiImageTitle')}
                     className="w-full px-3 py-2 min-h-11 sm:min-h-0 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2"
                     data-testid="ai-image-generate-button"
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-violet-500" /> Generate image with AI
+                    <Sparkles className="w-3.5 h-3.5 text-violet-500" /> {t('assetsLib.aiImage')}
                   </button>
                 )}
               </div>
@@ -1398,7 +1472,7 @@ export default function AssetsPage() {
             multiple
             className="hidden"
             ref={fileInputRef}
-            accept={LIBRARY_ACCEPT}
+            accept={LIBRARY_ZIP_ACCEPT}
             onChange={e => {
               // The FolderPicker stashes the chosen destination on a
               // data attribute before popping the file chooser:
@@ -1441,18 +1515,29 @@ export default function AssetsPage() {
             ref={urlInputRef}
             value={webUrl}
             onChange={e => setWebUrl(e.target.value)}
-            aria-label="Web page address"
+            aria-label={t('assetsLib.webAddressAria')}
             placeholder="https://docs.google.com/presentation/d/..."
             className="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-indigo-500"
             onKeyDown={e => { if (e.key === 'Enter') handleAddUrl(); if (e.key === 'Escape') setShowUrlForm(false); }}
           />
+          <select
+            value={webUrlRefresh ?? ''}
+            onChange={e => setWebUrlRefresh(e.target.value === '' ? null : Number(e.target.value))}
+            aria-label={t('assetsLib.webRefresh')}
+            title={t('assetsLib.webRefreshHint')}
+            className="px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            {WEB_REFRESH_CHOICES.map(c => (
+              <option key={c.labelKey} value={c.minutes ?? ''}>{t('assetsLib.webRefresh')}: {t(c.labelKey)}</option>
+            ))}
+          </select>
           <button
             onClick={handleAddUrl}
             disabled={addWebUrl.isPending || isViewer}
             title={isViewer ? readOnlyReason : undefined}
             className="px-4 py-2 min-h-11 sm:min-h-0 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold rounded-lg"
           >{addWebUrl.isPending ? t('assetsLib.adding') : t('assetsLib.addUrl')}</button>
-          <button onClick={() => setShowUrlForm(false)} aria-label="Close" className="px-2 text-slate-400 hover:text-slate-600"><X className="w-4 h-4" /></button>
+          <button onClick={() => setShowUrlForm(false)} aria-label={t('assetsLib.close')} className="px-2 text-slate-400 hover:text-slate-600"><X className="w-4 h-4" /></button>
         </div>
       )}
 
@@ -1486,6 +1571,17 @@ export default function AssetsPage() {
             <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">{t('assetsLib.uploads')}</span>
             <button onClick={() => setUploads(p => p.filter(u => u.phase === 'uploading' || u.phase === 'processing' || u.phase === 'idle'))} className="text-[11px] text-indigo-700 hover:text-indigo-900 font-bold">{t('assetsLib.clearDone')}</button>
             <button type="button" onClick={clearUploads} className="min-h-11 text-[11px] font-bold text-slate-600">{t('assetsLib.clearFiles')}</button>
+            {uploadsSettled(uploads) && (
+              <button
+                type="button"
+                onClick={clearUploads}
+                aria-label={t('assetsLibV2.closeUploads')}
+                data-testid="upload-queue-close"
+                className="min-h-11 min-w-11 -mr-2 flex items-center justify-center text-slate-500 hover:text-slate-800"
+              >
+                <X className="w-4 h-4" aria-hidden />
+              </button>
+            )}
           </div>
           <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto" aria-live="polite">
             {uploads.map(u => {
@@ -1606,6 +1702,7 @@ export default function AssetsPage() {
         >
           {isMobile && <div className="flex gap-2 items-center">
             {renderSearch(true)}
+            {renderOrientation(true)}
             <select
               value={sort}
               onChange={(e) => setSort(e.target.value as SortKey)}
@@ -1644,6 +1741,7 @@ export default function AssetsPage() {
                   <MediaTypeTabs value={filter} onChange={setFilter} counts={typeCounts} showCounts={allLoaded} />
                 </div>
                 {!isMobile && renderSearch(false)}
+                {!isMobile && renderOrientation(false)}
                 {!isMobile && <label className="flex items-center gap-1 text-xs text-slate-500 shrink-0">
                   <span>{t('assetsLibV2.sort')}:</span>
                   <select
@@ -1667,12 +1765,12 @@ export default function AssetsPage() {
 
       {/* ── Breadcrumb + New folder (§8) ─────────────────────────────── */}
       <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
-        <nav aria-label="Folder path" className="flex items-center gap-1 text-xs flex-wrap">
+        <nav aria-label={t('assetsLib.folderPath')} className="flex items-center gap-1 text-xs flex-wrap">
           {crumbsToRender.map((bc, i) =>
             bc === 'ellipsis' ? (
               <span key="ellipsis" className="flex items-center gap-1 text-slate-400">
                 <ChevronRight className="w-3 h-3" aria-hidden />
-                <ChevronsRight className="w-3 h-3" aria-label="Skipped folders" />
+                <ChevronsRight className="w-3 h-3" aria-label={t('assetsLib.skippedFolders')} />
               </span>
             ) : (
               <span key={bc.id ?? 'root'} className="flex items-center gap-1">
@@ -1714,7 +1812,7 @@ export default function AssetsPage() {
             ref={newFolderInputRef}
             value={newFolderName}
             onChange={e => setNewFolderName(e.target.value)}
-            aria-label="New folder name"
+            aria-label={t('assetsLib.newFolderAria')}
             placeholder={t('assetsLib.folderNamePlaceholder')}
             className="flex-1 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-indigo-400"
             onKeyDown={e => { if (e.key === 'Enter') handleCreateFolder(); if (e.key === 'Escape') { setShowNewFolder(false); setNewFolderName(''); } }}
@@ -1725,9 +1823,9 @@ export default function AssetsPage() {
             title={isViewer ? readOnlyReason : undefined}
             className="px-3 py-1.5 min-h-11 sm:min-h-0 bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {createFolder.isPending ? 'Creating...' : 'Create'}
+            {createFolder.isPending ? t('assetsLib.creating') : t('assetsLib.create')}
           </button>
-          <button onClick={() => { setShowNewFolder(false); setNewFolderName(''); }} aria-label="Cancel new folder" className="p-1 text-slate-400 hover:text-slate-600"><X className="w-4 h-4" /></button>
+          <button onClick={() => { setShowNewFolder(false); setNewFolderName(''); }} aria-label={t('assetsLib.cancelNewFolder')} className="p-1 text-slate-400 hover:text-slate-600"><X className="w-4 h-4" /></button>
         </div>
       )}
 
@@ -1760,15 +1858,26 @@ export default function AssetsPage() {
         <section className="space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-              Folders <span className="text-slate-400 font-semibold">{currentFolderChildren.length}</span>
+              {t('assetsLib.folders')} <span className="text-slate-400 font-semibold">{currentFolderChildren.length}</span>
             </h2>
+            <select
+              value={folderOrder}
+              onChange={(e) => setFolderOrder(e.target.value as FolderOrder)}
+              aria-label={t('assetsLibV2.folderOrder')}
+              data-testid="folder-order"
+              className="ml-auto mr-3 min-h-11 sm:min-h-0 bg-transparent border-0 py-1 pr-1 text-xs font-semibold text-slate-700 outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
+            >
+              {FOLDER_ORDERS.map((k) => (
+                <option key={k} value={k}>{t(`assetsLibV2.folderOrder${k.charAt(0).toUpperCase() + k.slice(1)}` as never)}</option>
+              ))}
+            </select>
             {currentFolderChildren.length > FOLDERS_PREVIEW_LIMIT && (
               <button
                 onClick={() => setShowAllFolders(v => !v)}
                 aria-expanded={showAllFolders}
                 className="min-h-11 sm:min-h-0 px-2 -mr-2 text-xs font-bold text-indigo-700 hover:text-indigo-900 flex items-center gap-1"
               >
-                {showAllFolders ? 'Show fewer folders' : 'View all folders'}
+                {showAllFolders ? t('assetsLib.showFewerFolders') : t('assetsLib.viewAllFolders')}
                 <ChevronRight className="w-3 h-3" aria-hidden />
               </button>
             )}
@@ -1787,7 +1896,7 @@ export default function AssetsPage() {
             }`}
           >
             {visibleFolders.map((f: any) => {
-              const updated = fmtRelative(f.updatedAt);
+              const updated = fmtRelative(f.updatedAt, dateLocale, t('assetsLib.justNow'));
               return (
                 // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
                 <li
@@ -1807,7 +1916,7 @@ export default function AssetsPage() {
                     <button
                       className="flex items-center gap-2.5 flex-1 min-w-0 text-left"
                       onClick={() => setCurrentFolderId(f.id)}
-                      aria-label={`Open folder ${f.name}`}
+                      aria-label={t('assetsLib.openFolder', { name: f.name })}
                     >
                       <FolderOpen className="w-7 h-7 text-amber-400 shrink-0" aria-hidden />
                       <span className="flex-1 min-w-0 block">
@@ -1816,7 +1925,7 @@ export default function AssetsPage() {
                             value={renameValue}
                             onChange={e => setRenameValue(e.target.value)}
                             onBlur={() => handleRenameFolder(f.id)}
-                            aria-label={`Rename folder ${f.name}`}
+                            aria-label={t('assetsLib.renameFolder', { name: f.name })}
                             onKeyDown={e => { if (e.key === 'Enter') handleRenameFolder(f.id); if (e.key === 'Escape') setRenamingFolder(null); }}
                             className="w-full px-1 py-0.5 text-xs font-semibold bg-indigo-50 border border-indigo-300 rounded outline-none"
                             onClick={e => e.stopPropagation()}
@@ -1825,9 +1934,9 @@ export default function AssetsPage() {
                           <span className="block text-[13px] font-semibold text-slate-800 truncate">{f.name}</span>
                         )}
                         <span className="block text-[11px] text-slate-500 mt-0.5">
-                          {f._count?.assets ?? 0} files{f._count?.children ? ` · ${f._count.children} folders` : ''}
+                          {t('assetsLib.filesCount', { count: f._count?.assets ?? 0 })}{f._count?.children ? ` · ${t('assetsLib.foldersCount', { count: f._count.children })}` : ''}
                         </span>
-                        {updated && <span className="block text-[11px] text-slate-400">Updated {updated}</span>}
+                        {updated && <span className="block text-[11px] text-slate-400">{t('assetsLib.updatedAgo', { ago: updated })}</span>}
                       </span>
                     </button>
                     {/* Folder context menu */}
@@ -1836,7 +1945,7 @@ export default function AssetsPage() {
                         onClick={e => { e.stopPropagation(); setFolderMenuOpen(folderMenuOpen === f.id ? null : f.id); }}
                         aria-haspopup="menu"
                         aria-expanded={folderMenuOpen === f.id}
-                        aria-label={`Folder actions for ${f.name}`}
+                        aria-label={t('assetsLib.folderActions', { name: f.name })}
                         /* 44px tap target on touch (§19), compact once a
                            pointer is available. */
                         className="w-11 h-11 sm:w-7 sm:h-7 flex items-center justify-center rounded-md opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100 hover:bg-slate-100 text-slate-500 hover:text-slate-800 transition-all"
@@ -1844,7 +1953,7 @@ export default function AssetsPage() {
                         <MoreVertical className="w-3.5 h-3.5" />
                       </button>
                       {folderMenuOpen === f.id && (
-                        <div role="menu" tabIndex={-1} aria-label={`Folder actions for ${f.name}`} className="absolute right-0 top-7 z-20 bg-white border border-slate-200 rounded-lg shadow-lg py-1 min-w-[140px]" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
+                        <div role="menu" tabIndex={-1} aria-label={t('assetsLib.folderActions', { name: f.name })} className="absolute right-0 top-7 z-20 bg-white border border-slate-200 rounded-lg shadow-lg py-1 min-w-[140px]" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
                           <button
                             role="menuitem"
                             onClick={() => { setRenamingFolder(f.id); setRenameValue(f.name); setFolderMenuOpen(null); }}
@@ -1852,7 +1961,7 @@ export default function AssetsPage() {
                             title={isViewer ? readOnlyReason : undefined}
                             className="w-full px-3 py-1.5 min-h-11 sm:min-h-0 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                           >
-                            <Pencil className="w-3 h-3" /> Rename
+                            <Pencil className="w-3 h-3" /> {t('assetsLib.rename')}
                           </button>
                           <button
                             role="menuitem"
@@ -1861,7 +1970,7 @@ export default function AssetsPage() {
                             title={!canDelete ? deleteDeniedReason : undefined}
                             className="w-full px-3 py-1.5 min-h-11 sm:min-h-0 text-left text-xs text-rose-700 hover:bg-rose-50 flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                           >
-                            <Trash2 className="w-3 h-3" /> Delete folder
+                            <Trash2 className="w-3 h-3" /> {t('assetsLib.deleteFolder')}
                           </button>
                         </div>
                       )}
@@ -1905,7 +2014,7 @@ export default function AssetsPage() {
       {isLoading ? (
         // §20 — thumbnail-card skeletons matching the final grid, not a
         // page-swallowing spinner.
-        <ul className="grid grid-cols-2 min-[768px]:grid-cols-3 min-[1200px]:grid-cols-4 min-[1440px]:grid-cols-5 gap-4 list-none p-0 m-0" aria-busy="true" aria-label="Loading assets">
+        <ul className="grid grid-cols-2 min-[768px]:grid-cols-3 min-[1200px]:grid-cols-4 min-[1440px]:grid-cols-5 gap-4 list-none p-0 m-0" aria-busy="true" aria-label={t('assetsLib.loadingAria')}>
           {Array.from({ length: 10 }).map((_, i) => (
             <li key={i} className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
               <div className="aspect-square bg-slate-100 animate-pulse motion-reduce:animate-none" />
@@ -1922,25 +2031,25 @@ export default function AssetsPage() {
            like a tenant with no assets. */
         <div className="text-center py-16 bg-white rounded-2xl border border-slate-200">
           <AlertCircle className="w-10 h-10 text-rose-500 mx-auto mb-3" aria-hidden />
-          <p className="text-sm font-bold text-slate-800">Couldn&apos;t load the Media Library</p>
-          <p className="text-xs text-slate-600 mt-1">Check your connection and try again.</p>
+          <p className="text-sm font-bold text-slate-800">{t('assetsLib.loadErrorTitle')}</p>
+          <p className="text-xs text-slate-600 mt-1">{t('assetsLib.loadErrorBody')}</p>
           <button
             onClick={() => refetch()}
             className="mt-4 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center gap-1.5"
           >
-            <RefreshCw className="w-4 h-4" /> Retry
+            <RefreshCw className="w-4 h-4" /> {t('assetsLib.retry')}
           </button>
         </div>
       ) : filtered.length === 0 ? (
         <EmptyState
           searching={!!search}
-          filtered={filter !== 'all'}
+          filtered={filter !== 'all' || orientation !== 'all'}
           inFolder={!!currentFolderId}
           allLoaded={allLoaded}
           loadedCount={assets.length}
           onUpload={openUploadPicker}
           onAddUrl={() => setShowUrlForm(true)}
-          onClearFilters={() => { setSearch(''); setFilter('all'); }}
+          onClearFilters={() => { setSearch(''); setFilter('all'); setOrientation('all'); }}
           onLoadMore={() => setWindowSize((w) => w + FULL_SCAN_TAKE)}
           disabled={isViewer}
         />
@@ -1992,7 +2101,7 @@ export default function AssetsPage() {
 
                 <button
                   onClick={(e) => openDetail(a, e.currentTarget)}
-                  aria-label={`View details for ${name}`}
+                  aria-label={t('assetsLib.viewDetails', { name })}
                   className="w-full text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500"
                 >
                   {/* Square media box + object-contain: every image shows in
@@ -2016,18 +2125,16 @@ export default function AssetsPage() {
                     ) : a.mimeType === 'text/html' && a.fileUrl ? (
                       <WebsitePreviewThumb url={a.fileUrl} name={name} className="w-full h-full" />
                     ) : thumb ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
+                      // A failed load retries a few times and then falls back
+                      // to the type icon, and a NEW url is a fresh attempt —
+                      // it used to hide the node for good, so a tile that
+                      // first saw a pre-optimization URL mid-upload stayed
+                      // blank until a remount (2026-12-11, AssetThumbImage).
+                      <AssetThumbImage
                         src={thumb}
-                        alt=""
                         loading="lazy"
-                        decoding="async"
                         className="w-full h-full object-contain"
-                        // mshots sometimes returns an image that fails to
-                        // decode on a brand-new URL (the service hasn't
-                        // generated the shot yet). Fall back to the type icon
-                        // so the tile never renders broken (§11).
-                        onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+                        fallback={typeIcon(a.mimeType, 'w-8 h-8')}
                       />
                     ) : isPdf(a) ? (
                       // PDF tile: a real first-page preview, mounted once the
@@ -2090,7 +2197,7 @@ export default function AssetsPage() {
         // ── List view (§12) ────────────────────────────────────────
         <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
           <table className="w-full min-w-[720px] text-left border-collapse">
-            <caption className="sr-only">Media library files</caption>
+            <caption className="sr-only">{t('assetsLib.tableCaption')}</caption>
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/70">
                 {/* The select-all box — the Playlists table's header box, in this
@@ -2109,13 +2216,13 @@ export default function AssetsPage() {
                     />
                   </span>
                 </th>
-                <th scope="col" className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">File</th>
-                <th scope="col" className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">Type</th>
-                <th scope="col" className="hidden lg:table-cell px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">Folder</th>
-                <th scope="col" className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">Size</th>
-                <th scope="col" className="hidden md:table-cell px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">Uploaded</th>
-                <th scope="col" className="hidden xl:table-cell px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">Uploader</th>
-                <th scope="col" className="w-12 px-3 py-2"><span className="sr-only">Actions</span></th>
+                <th scope="col" className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">{t('assetsLib.colFile')}</th>
+                <th scope="col" className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">{t('assetsLib.colType')}</th>
+                <th scope="col" className="hidden lg:table-cell px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">{t('assetsLib.colFolder')}</th>
+                <th scope="col" className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">{t('assetsLib.colSize')}</th>
+                <th scope="col" className="hidden md:table-cell px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">{t('assetsLib.colUploaded')}</th>
+                <th scope="col" className="hidden xl:table-cell px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">{t('assetsLib.colUploader')}</th>
+                <th scope="col" className="w-12 px-3 py-2"><span className="sr-only">{t('assetsLib.colActions')}</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -2142,7 +2249,7 @@ export default function AssetsPage() {
                     <td className="px-3 py-2 max-w-[340px]">
                       <button
                         onClick={(e) => openDetail(a, e.currentTarget)}
-                        aria-label={`View details for ${name}`}
+                        aria-label={t('assetsLib.viewDetails', { name })}
                         className="flex items-center gap-3 w-full min-w-0 text-left"
                       >
                         <span className="w-11 h-11 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
@@ -2151,8 +2258,7 @@ export default function AssetsPage() {
                           ) : a.mimeType === 'text/html' && a.fileUrl ? (
                             <WebsitePreviewThumb url={a.fileUrl} name={name} className="w-full h-full" />
                           ) : thumb ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={thumb} alt="" className="w-full h-full object-cover" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
+                            <AssetThumbImage src={thumb} className="w-full h-full object-cover" fallback={typeIcon(a.mimeType)} />
                           ) : typeIcon(a.mimeType)}
                         </span>
                         <span className="min-w-0">
@@ -2164,7 +2270,7 @@ export default function AssetsPage() {
                     </td>
                     <td className="px-3 py-2">{typeBadge(a.mimeType)}</td>
                     <td className="hidden lg:table-cell px-3 py-2 text-[11px] text-slate-600 truncate max-w-[160px]">
-                      {a.folder?.name || (a.folderId ? folderNameById.get(a.folderId) : null) || 'All files'}
+                      {a.folder?.name || (a.folderId ? folderNameById.get(a.folderId) : null) || t('assetsLib.allFiles')}
                     </td>
                     <td className="px-3 py-2 text-[11px] text-slate-600 whitespace-nowrap">
                       {fmtSize(a.fileSize)}
@@ -2182,7 +2288,7 @@ export default function AssetsPage() {
                         <PdfPagesNote asset={a} variant="row" />
                       </span>
                     </td>
-                    <td className="hidden md:table-cell px-3 py-2 text-[11px] text-slate-600 whitespace-nowrap">{fmtRelative(a.createdAt) || '—'}</td>
+                    <td className="hidden md:table-cell px-3 py-2 text-[11px] text-slate-600 whitespace-nowrap">{fmtRelative(a.createdAt, dateLocale, t('assetsLib.justNow')) || '—'}</td>
                     <td className="hidden xl:table-cell px-3 py-2 text-[11px] text-slate-600 truncate max-w-[180px]">{a.uploadedBy?.email || '—'}</td>
                     <td className="px-3 py-2">
                       <AssetActionsMenu assetName={name} actions={menuActionsFor(a)} />
@@ -2222,7 +2328,7 @@ export default function AssetsPage() {
             ref={detailRef}
             role="dialog"
             aria-modal="true"
-            aria-label={`Asset details: ${assetName(selectedAsset)}`}
+            aria-label={t('assetsLib.detailsAria', { name: assetName(selectedAsset) })}
             className="m-auto w-full h-full md:h-[86vh] md:max-w-[1060px] bg-white shadow-2xl relative z-10 flex flex-col md:flex-row overflow-hidden md:rounded-2xl"
           >
             {/* Preview stage */}
@@ -2245,7 +2351,7 @@ export default function AssetsPage() {
                 // `allow-same-origin` blocks document.cookie / localStorage.
                 <iframe
                   src={selectedAsset.fileUrl}
-                  title={`Preview of ${assetName(selectedAsset)}`}
+                  title={t('assetsLib.previewOf', { name: assetName(selectedAsset) })}
                   sandbox="allow-scripts"
                   className="w-full h-full border-0 bg-white"
                 />
@@ -2255,7 +2361,7 @@ export default function AssetsPage() {
                 // hover-only — see PdfHoverThumb).
                 <iframe
                   src={`${absoluteUrl(selectedAsset)}#view=Fit&navpanes=0`}
-                  title={`Preview of ${assetName(selectedAsset)}`}
+                  title={t('assetsLib.previewOf', { name: assetName(selectedAsset) })}
                   className="w-full h-full border-0 bg-white"
                 />
               ) : (
@@ -2265,7 +2371,7 @@ export default function AssetsPage() {
 
             <button
               onClick={closeDetail}
-              aria-label="Close"
+              aria-label={t('assetsLib.close')}
               data-detail-initial-focus
               className="absolute top-3 right-3 z-20 w-11 h-11 sm:w-9 sm:h-9 bg-slate-900/60 hover:bg-slate-900/80 rounded-full flex items-center justify-center text-white transition-colors"
             >
@@ -2276,7 +2382,7 @@ export default function AssetsPage() {
             <div className="flex-1 md:flex-none md:w-[400px] md:border-l md:border-slate-200 overflow-y-auto p-6 space-y-5">
               <div>
                 <h2 className="text-base font-bold text-slate-900 break-all">{assetName(selectedAsset)}</h2>
-                <p className="text-xs text-slate-500 mt-1">{t('assetsLib.uploadedAt', { date: fmtDate(selectedAsset.createdAt) })}</p>
+                <p className="text-xs text-slate-500 mt-1">{t('assetsLib.uploadedAt', { date: fmtDate(selectedAsset.createdAt, dateLocale) })}</p>
               </div>
 
               {/* 3. Usage and impact — before any destructive control. */}
@@ -2321,7 +2427,7 @@ export default function AssetsPage() {
                     <Clock className="w-3 h-3 text-slate-400" aria-hidden />
                     <span className="text-[10px] font-bold text-slate-500 uppercase">{t('assetsLib.labelUploaded')}</span>
                   </div>
-                  <p className="text-xs font-semibold text-slate-800">{fmtDate(selectedAsset.createdAt)}</p>
+                  <p className="text-xs font-semibold text-slate-800">{fmtDate(selectedAsset.createdAt, dateLocale)}</p>
                 </div>
               </div>
 
@@ -2378,7 +2484,7 @@ export default function AssetsPage() {
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-semibold text-slate-700 flex items-center gap-1">
                     <Folder className="w-3 h-3 text-amber-400" aria-hidden />
-                    {selectedAsset.folder?.name || (selectedAsset.folderId ? folderNameById.get(selectedAsset.folderId) : null) || 'All files'}
+                    {selectedAsset.folder?.name || (selectedAsset.folderId ? folderNameById.get(selectedAsset.folderId) : null) || t('assetsLib.allFiles')}
                   </span>
                   <button
                     onClick={() => { setMoveTargetId(selectedAsset.id); setShowFolderPicker('single-move'); }}
@@ -2386,7 +2492,7 @@ export default function AssetsPage() {
                     title={isViewer ? readOnlyReason : undefined}
                     className="min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 px-3 sm:px-0 text-[10px] text-indigo-700 hover:text-indigo-900 font-bold disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    Move
+                    {t('assetsLib.move')}
                   </button>
                 </div>
               </div>
@@ -2396,7 +2502,7 @@ export default function AssetsPage() {
                   {selectedAsset.uploadedBy?.email?.substring(0, 2).toUpperCase() || '??'}
                 </div>
                 <div>
-                  <p className="text-xs font-semibold text-slate-800">{selectedAsset.uploadedBy?.email || 'System'}</p>
+                  <p className="text-xs font-semibold text-slate-800">{selectedAsset.uploadedBy?.email || t('assetsLib.system')}</p>
                   <p className="text-[10px] text-slate-500">{t('assetsLib.labelUploader')}</p>
                 </div>
               </div>
@@ -2505,13 +2611,45 @@ export default function AssetsPage() {
                         disabled={isViewer || updateAltText.isPending}
                         className="px-3 py-1.5 min-h-11 sm:min-h-0 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-bold rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        Save
+                        {t('assetsLib.save')}
                       </button>
                     )}
                   </div>
                   <p className="text-[10px] text-slate-500 leading-relaxed">
-                    Screen-reader description. Keep it under 125 characters and skip &quot;image of&quot; — just describe the content.
+                    {t('assetsLib.altTextHint')}
                   </p>
+                </div>
+              )}
+
+              {/* 7b. Web page refresh (2026-12-11). Only for web-URL assets:
+                  how often screens reload the page while it stays on screen. */}
+              {selectedAsset.mimeType === 'text/html' && (
+                <div className="bg-slate-50 rounded-lg p-3 space-y-2">
+                  <label htmlFor="asset-web-refresh" className="text-[10px] font-bold text-slate-500 uppercase">{t('assetsLib.webRefresh')}</label>
+                  <select
+                    id="asset-web-refresh"
+                    value={selectedAsset.webRefreshMinutes ?? ''}
+                    disabled={isViewer || updateWebRefresh.isPending}
+                    title={isViewer ? readOnlyReason : undefined}
+                    onChange={async (e) => {
+                      const next = e.target.value === '' ? null : Number(e.target.value);
+                      const prev = selectedAsset.webRefreshMinutes ?? null;
+                      setSelectedAsset({ ...selectedAsset, webRefreshMinutes: next });
+                      try {
+                        await updateWebRefresh.mutateAsync({ id: selectedAsset.id, webRefreshMinutes: next });
+                      } catch (err: any) {
+                        setSelectedAsset((cur: any) => (cur?.id === selectedAsset.id ? { ...cur, webRefreshMinutes: prev } : cur));
+                        clog.error('upload', 'web-refresh save failed', { msg: err?.message });
+                        toast.error(t('assetsLib.webRefreshSaveFailed'));
+                      }
+                    }}
+                    className="w-full px-2 py-2 min-h-11 sm:min-h-0 bg-white border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
+                  >
+                    {WEB_REFRESH_CHOICES.map(c => (
+                      <option key={c.labelKey} value={c.minutes ?? ''}>{t(c.labelKey)}</option>
+                    ))}
+                  </select>
+                  <p className="text-[10px] text-slate-500 leading-relaxed">{t('assetsLib.webRefreshHint')}</p>
                 </div>
               )}
 
@@ -2522,7 +2660,7 @@ export default function AssetsPage() {
                     onClick={() => downloadAsset(selectedAsset)}
                     className="flex-1 px-4 py-2.5 min-h-11 sm:min-h-0 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-lg text-center flex items-center justify-center gap-1.5 transition-colors"
                   >
-                    <Download className="w-3.5 h-3.5" /> Download
+                    <Download className="w-3.5 h-3.5" /> {t('assetsLib.download')}
                   </button>
                   {isUrl(selectedAsset) ? (
                     <a
@@ -2531,14 +2669,14 @@ export default function AssetsPage() {
                       rel="noopener noreferrer"
                       className="flex-1 px-4 py-2.5 min-h-11 sm:min-h-0 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-lg text-center flex items-center justify-center gap-1.5 transition-colors"
                     >
-                      <ExternalLink className="w-3.5 h-3.5" /> Open URL
+                      <ExternalLink className="w-3.5 h-3.5" /> {t('assetsLib.openUrl')}
                     </a>
                   ) : (
                     <button
                       onClick={() => void copyAssetLink(selectedAsset)}
                       className="flex-1 px-4 py-2.5 min-h-11 sm:min-h-0 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-lg text-center flex items-center justify-center gap-1.5 transition-colors"
                     >
-                      <Link2 className="w-3.5 h-3.5" /> Copy link
+                      <Link2 className="w-3.5 h-3.5" /> {t('assetsLib.copyLink')}
                     </button>
                   )}
                 </div>
@@ -2548,7 +2686,7 @@ export default function AssetsPage() {
                   title={isViewer ? readOnlyReason : undefined}
                   className="w-full px-4 py-2.5 min-h-11 sm:min-h-0 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <ListPlus className="w-3.5 h-3.5" /> Create playlist
+                  <ListPlus className="w-3.5 h-3.5" /> {t('assetsLib.createPlaylist')}
                 </button>
                 <div className="pt-2 border-t border-slate-200">
                   <button
@@ -2557,7 +2695,7 @@ export default function AssetsPage() {
                     title={!canDelete ? deleteDeniedReason : undefined}
                     className="w-full px-4 py-2.5 min-h-11 sm:min-h-0 bg-white border border-rose-200 hover:bg-rose-50 text-rose-700 text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    <Trash2 className="w-3.5 h-3.5" /> Delete asset
+                    <Trash2 className="w-3.5 h-3.5" /> {t('assetsLib.deleteAsset')}
                   </button>
                 </div>
               </div>
@@ -2571,7 +2709,7 @@ export default function AssetsPage() {
       {/* ── In-use deletion warning (§16) ────────────────────────────── */}
       {inUseBlock && (
         <div className="fixed top-0 right-0 bottom-0 left-0 z-[60] flex items-center justify-center p-4">
-          <button aria-label="Cancel" className="absolute top-0 right-0 bottom-0 left-0 bg-slate-900/50 cursor-default" onClick={() => setInUseBlock(null)} />
+          <button aria-label={t('assetsLib.cancel')} className="absolute top-0 right-0 bottom-0 left-0 bg-slate-900/50 cursor-default" onClick={() => setInUseBlock(null)} />
           <div className="relative z-10 w-full max-w-md">
             <AssetInUseBlock
               assetName={assetName(inUseBlock.asset)}
@@ -2666,19 +2804,20 @@ function LibraryFooter({
   busy: boolean;
   onLoadMore: () => void;
 }) {
+  const t = useTranslations('assetsLib');
   const main =
     total !== null
       ? allLoaded
-        ? `All ${total} ${total === 1 ? 'asset' : 'assets'} loaded`
-        : `Showing ${loaded} of ${total} assets`
+        ? t('footerAllLoaded', { count: total })
+        : t('footerShowing', { loaded, total })
       : allLoaded
-      ? `All ${loaded} ${loaded === 1 ? 'asset' : 'assets'} loaded`
-      : `${loaded} assets loaded so far`;
+      ? t('footerAllLoaded', { count: loaded })
+      : t('footerSoFar', { count: loaded });
   return (
     <div className="flex flex-col items-center gap-2 pt-2 pb-1" data-testid="library-footer">
       <p className="text-[11px] text-slate-500">
         {main}
-        {narrowed && <span> · {visible} match the current filter</span>}
+        {narrowed && <span> · {t('footerMatch', { count: visible })}</span>}
       </p>
       {!allLoaded && (
         <button
@@ -2687,7 +2826,7 @@ function LibraryFooter({
           disabled={busy}
           className="min-h-11 sm:min-h-0 px-5 py-2 rounded-lg bg-white border border-slate-300 hover:border-indigo-300 text-slate-700 text-xs font-bold shadow-sm disabled:opacity-60"
         >
-          {busy ? 'Loading…' : 'Load more'}
+          {busy ? t('loadingMore') : t('loadMore')}
         </button>
       )}
     </div>

@@ -1056,6 +1056,15 @@ describe('AiService — Slice 1b brand voice + add/delete intent', () => {
     expect(system).toContain('plainspoken and warm');
   });
 
+  it('a quote for a school is written for the school — the base prompt names no gym', async () => {
+    dispatchMock.mockResolvedValue({ raw: JSON.stringify([{ text: 'Hi' }]) });
+    const { service } = buildService(makeFakeRedisClient());
+    await service.generate({ tenantId: 't1', intent: 'quote', context: 'theme: kindness', vertical: 'K12' } as any);
+    const system = String(dispatchMock.mock.calls[0][1].system);
+    expect(system).toContain('K-12 school');
+    expect(system).not.toMatch(/gym|fitness|wellness/i);
+  });
+
   it('omits the brand-voice clause when the tenant has none set', async () => {
     dispatchMock.mockResolvedValue({ raw: JSON.stringify([{ text: 'Hi' }]) });
     const { service } = buildService(makeFakeRedisClient());
@@ -3077,6 +3086,16 @@ describe('AiService — our key: failover + the truth when our key is the proble
     expect(err.getStatus()).toBe(503);
     expect(err.getResponse()).toMatchObject({ code: 'AI_PLATFORM_UNAVAILABLE' });
     expect(JSON.stringify(err.getResponse())).not.toMatch(/credit balance|platform\.openai\.com|ChatGPT/i);
+  });
+
+  it('our key out of credit tells the owner (PlatformAiKeyAlert), not only the log', async () => {
+    delete process.env.ANTHROPIC_API_KEY;
+    dispatchMock.mockImplementation(async (_p: any, input: any) => (input.maxTokens === 500 ? { raw: '{}', model: input.model } : creditGone));
+    const { service } = buildService(makeFakeRedisClient());
+    const report = jest.fn(() => true);
+    (service as any).platformKeyAlert = { report };
+    await service.generateDesignerBoardCandidates({ tenantId: 't1', prompt: 'coffee menu' }).catch((e) => e);
+    expect(report).toHaveBeenCalledWith('openai', 'out-of-credit', 'AI generation');
   });
 
   it('a TENANT key never fails over to another vendor — their vendor, their choice', async () => {

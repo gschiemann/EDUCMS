@@ -30,6 +30,7 @@
 import { useEffect, useState } from 'react';
 import { HsStage } from '../hs/HsStage';
 import { sceneCss } from '../scene-css';
+import { DEFAULTS } from './FitnessTelemetryWidget.defaults';
 
 export interface FitnessTelemetryConfig {
   // Gym logo — optional image that replaces the text logo in the top bar
@@ -119,89 +120,7 @@ export interface FitnessTelemetryConfig {
 }
 
 /* eslint-disable @typescript-eslint/quotes */
-export const DEFAULTS: Record<string, string> = {
-  // Gym logo image upload (optional — falls back to text logo)
-  'gymLogoUrl':       '',
-  // Athlete photo upload (optional — falls back to initials)
-  'athletePhotoUrl':  '',
-  'top.t1':       'tele',
-  'top.t2':       '_metry',
-  'top.crumbs':   '▸ LAB 04 · TEST VO2_MAX_RAMP · OPERATOR DR. OKAFOR',
-  'top.clk':      '06:14:22',
-
-  'ath.lab':      '▸ ATHLETE_PROFILE',
-  'ath.id':       'SUBJ_0488 · CLEARED',
-  'ath.ini':      'JT',
-  'ath.t1':       'JOSE_',
-  'ath.t2':       'TRAN',
-  'ath.meta':     '▸ AGE 27 · SEX M · 178cm · 71.4kg | ▸ EVENT 5K · CLUB NORTHGATE TC | ▸ LAST_TEST 2024-11-08 · NOTES Z2 BUILD WK 7/12',
-  'ath.l1':       'RESTING_HR',
-  'ath.v1':       '42',
-  'ath.u1':       'BPM',
-  'ath.l2':       'LACTATE_THR',
-  'ath.v2':       '168',
-  'ath.u2':       'BPM @ 4mmol',
-  'ath.l3':       'VO2_MAX',
-  'ath.v3':       '62.4',
-  'ath.u3':       'ml/kg/min',
-  'ath.l4':       'FTP',
-  'ath.v4':       '298',
-  'ath.u4':       'W',
-  'ath.l5':       '5K_PR',
-  'ath.v5':       '17:08',
-  'ath.u5':       '2024-08',
-  'ath.l6':       'SLEEP_AVG',
-  'ath.v6':       '7.4',
-  'ath.u6':       'HR · 7D',
-
-  'live.l1':      '▸ HEART_RATE · LIVE',
-  'live.v1':      '164',
-  'live.u1':      'BPM · ZONE 4 · CLIMBING',
-  'live.l2':      '▸ POWER · 30S_AVG',
-  'live.v2':      '312',
-  'live.u2':      'W · 1.05 IF · STAGE 7/10',
-  'live.l3':      '▸ CADENCE',
-  'live.v3':      '94',
-  'live.u3':      'RPM · TARGET 90–95',
-  'live.l4':      '▸ VO2 · LIVE',
-  'live.v4':      '58.7',
-  'live.u4':      'ml/kg/min · 94% PEAK',
-
-  'zones.t1':     'TRAINING_',
-  'zones.t2':     'ZONES.',
-  'zones.meta':   '▸ HR_BASED · MAX 192 BPM · UPDATED 2024-11-08',
-  'zones.l1':     'Z1 · RECOVERY',
-  'zones.n1':     'EASY',
-  'zones.r1':     '96–115',
-  'zones.l2':     'Z2 · ENDURANCE',
-  'zones.n2':     'AEROBIC',
-  'zones.r2':     '115–138',
-  'zones.l3':     'Z3 · TEMPO',
-  'zones.n3':     'STEADY',
-  'zones.r3':     '138–158',
-  'zones.l4':     'Z4 · THRESHOLD',
-  'zones.n4':     'HARD',
-  'zones.r4':     '158–175',
-  'zones.l5':     'Z5 · VO2 MAX',
-  'zones.n5':     'MAX',
-  'zones.r5':     '175–192',
-  'zones.now':    '▸ NOW',
-  'zones.key':    '▸ TIME-IN-ZONE · TODAY · Z1 8m / Z2 12m / Z3 18m / Z4 11m / Z5 4m',
-
-  'log.h':        '▸ EVENT_LOG · LAST_60_MIN',
-  'log.t1':       '06:11:42',
-  'log.m1':       'stage_8 → RAMP+25W',
-  'log.t2':       '06:09:18',
-  'log.m2':       'lactate sample 4 · 3.8 mmol',
-  'log.t3':       '06:06:55',
-  'log.m3':       'RPE prompt → subj 16/20',
-  'log.t4':       '06:04:01',
-  'log.m4':       'stage_7 → RAMP+25W',
-  'log.t5':       '06:00:30',
-  'log.m5':       'mask seal verified · OK',
-  'log.t6':       '05:58:12',
-  'log.m6':       'test_start → VO2_RAMP',
-};
+export { DEFAULTS };
 /* eslint-enable @typescript-eslint/quotes */
 
 function pick(cfg: FitnessTelemetryConfig | undefined, key: keyof typeof DEFAULTS): string {

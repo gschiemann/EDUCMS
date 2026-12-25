@@ -67,6 +67,7 @@ function screens(p: Persona) {
   const names = {
     k12: ['Main Office Lobby', 'Cafeteria Menu', 'Gym Entrance'],
     restaurant: ['Drive-thru Menu', 'Counter Menu Left', 'Counter Menu Right'],
+    sports: ['Main Scoreboard', 'Concourse Menu', 'Ticket Gate'],
   }[p.customer.key];
   return names.map((n, i) => ({
     id: `${p.customer.key}-screen-${i}`, name: n, tenantId: base[i % base.length].id, status: i === 2 ? 'OFFLINE' : 'ONLINE',
@@ -179,8 +180,10 @@ function body(p: Persona, method: string, path: string, url: URL): { status?: nu
   // ── sports / privacy ───────────────────────────────────────────
   if (path === '/sports/student-privacy') {
     const k12 = c.vertical === 'K12';
+    // A sports venue that has said it serves minors: the controls apply.
+    const minors = c.vertical === 'SPORTS';
     const view = { allowed: false, own: null, source: null, needsReconfirm: false };
-    return { json: { applies: k12, appliesBecause: k12 ? 'k12' : null, servesMinors: k12 ? null : false, names: view, photos: view,
+    return { json: { applies: k12 || minors, appliesBecause: k12 ? 'k12' : minors ? 'serves-minors' : null, servesMinors: k12 ? null : minors, names: view, photos: view,
       attestation: { version: '2026-09-27', text: { names: 'We have permission to show these names on public screens.', photos: 'We have photo releases on file for everyone shown.' } }, canChange: p.role !== 'RESTRICTED_VIEWER' && p.role !== 'CONTRIBUTOR' } };
   }
   if (path === '/sports/games') return { json: [] };

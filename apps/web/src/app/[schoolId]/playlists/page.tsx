@@ -38,21 +38,24 @@ import { Usb } from 'lucide-react';
 import { normalizeVertical } from '@cms/api-types';
 import {
   useCreatePlaylist, useDeletePlaylist, useDeletePlaylistsBatch, useFleet, usePlaylists, usePlaylistSummary,
-  useReorderPlaylistItems, useSchedules, useScreenGroups, useScreens, useSetPlaylistActive,
+  SLOW_POLL_MS, useRemovePlaylistScreen, useReorderPlaylistItems, useSchedules, useScreenGroups, useScreens,
+  useSetPlaylistActive,
   useTemplates,
 } from '@/hooks/use-api';
 import { useUIStore } from '@/store/ui-store';
-import { appAlert, appConfirm } from '@/components/ui/app-dialog';
+import { appAlert, appChoose, appConfirm } from '@/components/ui/app-dialog';
 import { PlaylistCreateWizard } from '@/components/playlists/PlaylistCreateWizard';
 import { PublishToLocationsModal } from '@/components/playlists/PublishToLocationsModal';
 import { useUsbExport, UsbExportToast } from '@/components/playlists/UsbExport';
 import { PlaylistGalleryV2 } from '@/components/playlists/v2/PlaylistGalleryV2';
+import { planStopOnScreen } from '@/components/playlists/v2/stopOnScreen';
 import type { TemplateLookupEntry } from '@/components/playlists/PlaylistPreviewThumb';
 import {
   buildPlaylistRow, describeRemoveManyOutcome, pauseEverywhereCopy, removePlaylistCopy, removePlaylistCopyFromServer,
   removePlaylistsCopy,
   type OpsGroupRef, type OpsScheduleRef, type OpsScreenRef, type PlaylistSummaryRow,
 } from '@/components/playlists/v1/playlistOps';
+import { knownFromQuery } from '@/components/playlists/v1/replacingRules';
 
 /**
  * "USB moved here" note. An old /settings/usb or /settings/player/offline
@@ -90,6 +93,11 @@ export default function PlaylistsPage() {
   const currentUser = useUIStore((s) => s.user);
   const isViewer = currentUser?.role === 'RESTRICTED_VIEWER';
   const canFleetPublish = currentUser?.role === 'SUPER_ADMIN' || currentUser?.role === 'DISTRICT_ADMIN';
+  // The roles DELETE /playlists/:id/screens/:screenId accepts — the card's
+  // "Stop playing on <screen>" is not offered to anyone the server refuses.
+  const canChangeScreens = currentUser?.role === 'SUPER_ADMIN' || currentUser?.role === 'DISTRICT_ADMIN'
+    || currentUser?.role === 'SCHOOL_ADMIN';
+  const t = useTranslations();
   // USB has no on/off setting any more (2026-10-22): "Download to USB" always
   // works for anyone who can open the menu; the API signs the package itself.
 
@@ -151,8 +159,11 @@ export default function PlaylistsPage() {
   // ── data (all existing endpoints; the two new ones degrade to null) ──
   const playlistsQuery = usePlaylists();
   const schedulesQuery = useSchedules();
-  const screensQuery = useScreens();
-  const groupsQuery = useScreenGroups();
+  // Rows only summarise reach and delivery, so the fleet reads poll at the
+  // slower shell cadence (30s, paused while the tab is hidden; refetch on
+  // return) instead of the Screens page's live 10s (2026-12-09).
+  const screensQuery = useScreens({ refetchInterval: SLOW_POLL_MS });
+  const groupsQuery = useScreenGroups({ refetchInterval: SLOW_POLL_MS });
   const templatesQuery = useTemplates();
   const summaryQuery = usePlaylistSummary();
   const fleetQuery = useFleet({ enabled: canFleetPublish });
@@ -424,6 +435,70 @@ export default function PlaylistsPage() {
     }
   }, [setPlaylistActive, schedules]);
 
+  /**
+   * "Stop playing on <screen>" from the card's "On <screen>" panel — the same
+   * confirmation and the same request as the playlist's Screens tab trash
+   * button, without the three clicks to get there. Two things the Screens tab
+   * says are said here too: a 1080p copy being prepared is cancelled with it,
+   * and a group rule that is still preparing holds every member until it
+   * finishes. One thing more, because a card cannot show it: when another
+   * schedule already wins on that screen, stopping this playlist changes
+   * nothing on the glass — the dialog says so and offers that schedule.
+   */
+  const removeScreen = useRemovePlaylistScreen();
+  const handleStopOnScreen = useCallback(async (row: PlaylistSummaryRow, screen: { id: string; name: string }) => {
+    const plan = planStopOnScreen({
+      playlistId: row.id, screenId: screen.id, schedules, screens, groups, playlists, now: Date.now(),
+    });
+    if (plan.groupLocked) {
+      await appAlert({
+        title: t('playlistsPage.removeScreenTitle', { name: screen.name }),
+        message: t('playlistsPage.groupPreparingLocked', { group: plan.groupName || screen.name }),
+        tone: 'warn',
+      });
+      return;
+    }
+    const message = [
+      t('playlistsPage.removeScreenMessage', { name: screen.name })
+        + (plan.preparing ? ` ${t('playlistsPage.removeScreenCancelsCopy')}` : ''),
+      plan.outrankedBy
+        ? t(plan.outrankedBy.viaGroup ? 'playlistsPage.removeScreenOutrankedGroup' : 'playlistsPage.removeScreenOutranked',
+          { name: screen.name, other: plan.outrankedBy.playlistName })
+        : null,
+    ].filter(Boolean).join('\n\n');
+    const base = {
+      title: t('playlistsPage.removeScreenTitle', { name: screen.name }),
+      message,
+      confirmLabel: t('playlistsPage.removeScreenConfirm'),
+      cancelLabel: t('screens.cancel'),
+      tone: 'danger' as const,
+    };
+    let go: boolean;
+    if (plan.outrankedBy) {
+      const choice = await appChoose({
+        ...base,
+        alternateLabel: t('playlistsPage.openOutrankingSchedule', { other: plan.outrankedBy.playlistName }),
+      });
+      if (choice === 'alternate') {
+        openWorkspace(plan.outrankedBy.playlistId, 'schedule');
+        return;
+      }
+      go = choice === 'confirm';
+    } else {
+      go = await appConfirm(base);
+    }
+    if (!go) return;
+    try {
+      await removeScreen.mutateAsync({ playlistId: row.id, screenId: screen.id });
+    } catch (err: unknown) {
+      await appAlert({
+        title: t('playlistsPage.removeScreenFailedTitle'),
+        message: (err as { message?: string } | null)?.message || t('playlistsPage.refreshTryAgain'),
+        tone: 'danger',
+      });
+    }
+  }, [schedules, screens, groups, playlists, removeScreen, openWorkspace, t]);
+
   return (
     <>
       {usbMovedHint && (
@@ -458,6 +533,7 @@ export default function PlaylistsPage() {
         onRemoveMany={handleRemoveMany}
         onPublishToLocations={isHQ ? (id: string) => { setPublishToLocationsId(id); setPublishToLocationsOpen(true); } : undefined}
         onSetActive={(row, next) => { void handleSetActive(row, next); }}
+        onStopOnScreen={canChangeScreens ? (row, screen) => { void handleStopOnScreen(row, screen); } : undefined}
         isViewer={isViewer}
       />
 
@@ -474,8 +550,9 @@ export default function PlaylistsPage() {
         initialAssetIds={pendingAssetIds}
         // So Step 3 can warn before a new playlist takes a screen another one
         // is already on at the same time.
-        playlists={playlists}
-        allSchedules={schedules}
+        // KNOWN values: not loaded is not "nothing plays there".
+        playlists={knownFromQuery(playlistsQuery, (d) => d as never)}
+        allSchedules={knownFromQuery(schedulesQuery, (d) => d as never)}
       />
 
       {/* Keyed by playlist: the modal returns null AFTER its hooks, so it stays

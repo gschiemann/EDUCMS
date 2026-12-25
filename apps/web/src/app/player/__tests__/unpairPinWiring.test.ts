@@ -22,23 +22,33 @@ function body(startMarker: string, endMarker: string): string {
 describe('handleUnpair', () => {
   const fn = () => body('const handleUnpair = async (pin?: string) => {', "if (nativeFire('unpair')) return;");
 
-  it('with NO PIN known keeps today’s order: invalidate before the server await, teardown regardless of the answer', () => {
+  // 2026-12-05 — three modes (unpairPin.ts `unpairMode`): `pin`, the no-PIN
+  // default `server-first`, and `legacy` (only the API's kill switch).
+  it('the mode comes from the known PIN and the manifest’s kill-switch flag; only legacy is ungated', () => {
     const b = fn();
-    const invalidateFirst = b.indexOf('if (!pinKnown) deviceTokenSession.invalidate();');
+    expect(b).toContain('const mode = unpairMode(pinKnown, unpairDefaultOffRef.current);');
+    expect(b).toContain("const gated = mode !== 'legacy';");
+    expect(b.indexOf('const gated')).toBeLessThan(b.indexOf('await requestServerUnpair('));
+  });
+
+  it('legacy (kill switch) keeps the old order: invalidate before the server await, teardown regardless of the answer', () => {
+    const b = fn();
+    const invalidateFirst = b.indexOf('if (!gated) deviceTokenSession.invalidate();');
     const request = b.indexOf('await requestServerUnpair(');
     const teardown = b.indexOf("localStorage.removeItem('edu_device_token')");
     expect(invalidateFirst).toBeGreaterThan(-1);
     expect(invalidateFirst).toBeLessThan(request);
     expect(request).toBeLessThan(teardown);
+    expect(b).toContain('decideUnpairAnswer(answer, gated)');
   });
 
-  it('with a PIN known it asks first and tears nothing down until the server says yes', () => {
+  it('gated (a PIN, or no PIN by default): the keypad asks first with a PIN, and nothing is torn down until the server says yes', () => {
     const b = fn();
-    const ask = b.indexOf("if (pinKnown && pin === undefined) {");
+    const ask = b.indexOf("if (mode === 'pin' && pin === undefined) {");
     const open = b.indexOf("dispatchPinPad({ type: 'open' });");
     const request = b.indexOf('await requestServerUnpair(');
     const refusedReturn = b.indexOf("if (decision.kind !== 'proceed') {");
-    const lateInvalidate = b.indexOf('if (pinKnown) deviceTokenSession.invalidate();');
+    const lateInvalidate = b.indexOf('if (gated) deviceTokenSession.invalidate();');
     const teardown = b.indexOf("localStorage.removeItem('edu_device_token')");
     expect(ask).toBeGreaterThan(-1);
     expect(ask).toBeLessThan(open);
@@ -48,13 +58,21 @@ describe('handleUnpair', () => {
     expect(lateInvalidate).toBeLessThan(teardown);
   });
 
-  it('a refusal returns before any local teardown, and restores the credential only when it was retired', () => {
+  it('a refusal returns before any local teardown, restores the credential only when it was retired, and a no-PIN refusal shows the notice', () => {
     const b = fn();
-    const refused = b.slice(b.indexOf("if (decision.kind !== 'proceed') {"), b.indexOf('if (pinKnown) deviceTokenSession.invalidate();'));
-    expect(refused).toContain('if (!pinKnown) deviceTokenSession.restore(token);');
+    const refused = b.slice(b.indexOf("if (decision.kind !== 'proceed') {"), b.indexOf('if (gated) deviceTokenSession.invalidate();'));
+    expect(refused).toContain('if (!gated) deviceTokenSession.restore(token);');
+    expect(refused).toMatch(/showUnpairBlocked\(blocked\);\s*return;/);
     expect(refused).toMatch(/return;\s*\}\s*$/);
     expect(refused).not.toContain('removeItem');
     expect(refused).not.toContain("nativeFire('unpair')");
+  });
+
+  it('the notice hands the remote back to the control that asked', () => {
+    const answer = body('remoteDialogAnswerRef.current = (outcome: RemoteDialogOutcome) => {', 'requestAnimationFrame(');
+    expect(answer).toMatch(/unpairOpenerRef\.current = opener;\s*void handleUnpair\(\);/);
+    const show = body('const showUnpairBlocked = (reason: UnpairBlockedReason) => {', '};');
+    expect(show).toContain("openRemoteDialog('unpair-blocked', opener && opener.isConnected ? opener : null)");
   });
 
   it('the PIN goes to the server call (body), never into a URL', () => {
@@ -110,5 +128,6 @@ describe('what stays ungated', () => {
 
   it('the manifest flag is read through the emergency-safe reader only', () => {
     expect(SRC).toContain('readManifestUnpairPin(unpairPinRequiredRef.current, manifest)');
+    expect(SRC).toContain('readManifestUnpairDefaultOff(unpairDefaultOffRef.current, manifest)');
   });
 });

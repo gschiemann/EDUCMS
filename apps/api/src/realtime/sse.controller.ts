@@ -4,7 +4,7 @@ import { SseService } from './sse.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from './redis.service';
 import { verifyStreamTicket } from '../screens/stream-ticket';
-import { admitDeviceCredential } from '../screens/device-auth';
+import { admitDeviceCredential, isEpochAcceptable } from '../screens/device-auth';
 
 /**
  * SSE realtime endpoint — Sprint 11 Phase B.
@@ -153,10 +153,26 @@ export class SseController {
         res.status(401).json({ error: 'invalid ticket' });
         return;
       }
+      // The credential that asked for the ticket (2026-12-04). Inside the
+      // rotation window that is the previous epoch; it must still be
+      // acceptable now, and the stream is held under it so the sweep closes
+      // the stream when that window ends.
+      if (
+        !isEpochAcceptable(verdict.heldEpoch, {
+          credentialEpoch: liveEpoch,
+          credentialEpochRotatedAt: screen.credentialEpochRotatedAt ?? null,
+        })
+      ) {
+        this.logger.warn(
+          `[SSE] ticket rejected: held epoch ${verdict.heldEpoch} not acceptable at live ${liveEpoch} (screen ${verdict.screenId})`,
+        );
+        res.status(401).json({ error: 'invalid ticket' });
+        return;
+      }
       deviceId = verdict.screenId;
       tenantId = screen.tenantId;
       groupId = screen.screenGroupId ?? null;
-      credentialEpoch = liveEpoch;
+      credentialEpoch = verdict.heldEpoch;
     } else if (token) {
       // ── Legacy device-JWT admission (see the file header) ──────────────
       if (!this.warnedLegacyToken) {
@@ -205,7 +221,11 @@ export class SseController {
       // this stream in real time instead of only via the manifest poll.
       tenantId = admitted.tenantId;
       groupId = admitted.screenGroupId;
-      credentialEpoch = admitted.credentialEpoch;
+      // 2026-12-02 — the epoch the TOKEN carries, not the live row's. The
+      // sweep judges this stream by it, so a stream admitted through the
+      // rotation window closes when that window does instead of being
+      // re-based onto the current epoch at the door.
+      credentialEpoch = admitted.presentedEpoch;
     } else {
       res.status(401).json({ error: 'ticket required' });
       return;

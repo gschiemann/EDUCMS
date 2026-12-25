@@ -8,7 +8,9 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 jest.mock('next-intl', () => ({
   // Render the key path itself so assertions do not depend on copy.
   useTranslations: () => (k: string, vals?: any) => (vals ? `${k}:${JSON.stringify(vals)}` : k),
+  useLocale: () => 'en',
 }));
+jest.mock('next/navigation', () => ({ useParams: () => ({ schoolId: 'lincoln' }) }));
 
 const apiFetch = jest.fn();
 jest.mock('@/lib/api-client', () => ({
@@ -16,7 +18,7 @@ jest.mock('@/lib/api-client', () => ({
 }));
 jest.mock('@/components/ui/app-dialog', () => ({ appConfirm: jest.fn(async () => true) }));
 
-import { AiKeyCard } from '../AiKeyCard';
+import { AiKeyCard, aiKeyBanner, preferredProvider } from '../AiKeyCard';
 
 const catalog = {
   providers: [
@@ -52,11 +54,83 @@ describe('AiKeyCard — a location covered by its organisation\'s key', () => {
     expect(screen.queryByText('settings.ai.addKeyBanner')).toBeNull();
   });
 
-  it('a location with no key anywhere still shows the free-trial banner (unchanged)', async () => {
-    mockStatus({ ...notConfigured, inheritedFrom: null });
+  it('a location in a free trial with no key anywhere still shows the free-trial banner', async () => {
+    mockStatus({ ...notConfigured, inheritedFrom: null, usage: { source: 'platform', plan: 'trial' } });
     render(<AiKeyCard />);
     await waitFor(() => expect(screen.getByText('settings.ai.freeTrialBanner')).toBeTruthy());
     expect(screen.queryByText(/settings\.ai\.inheritedBanner/)).toBeNull();
+  });
+});
+
+// The line an organisation with no key of its own reads is worded for its plan: "free trial" is
+// said only to an organisation that is in one.
+describe('AiKeyCard — the no-key banner says what is true for the plan', () => {
+  beforeEach(() => apiFetch.mockReset());
+
+  const TRIAL = 'settings.ai.freeTrialBanner';
+  const INCLUDED = 'settings.ai.planIncludedBanner';
+  const PLATFORM = 'settings.ai.platformKeyBanner';
+  const ADD_KEY = 'settings.ai.addKeyBanner';
+  const PLAN_REQUIRED = /^settings\.ai\.planRequiredBanner/;
+  const ALL = [TRIAL, INCLUDED, PLATFORM, ADD_KEY, PLAN_REQUIRED];
+
+  /** Every text node in the card that is exactly one of the banner lines. */
+  function linesShown(): Array<string | RegExp> {
+    const card = screen.getByTestId('ai-key-section');
+    const texts: string[] = [];
+    const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) texts.push(n.textContent || '');
+    return ALL.filter((line) => texts.some((t) => (typeof line === 'string' ? t === line : line.test(t))));
+  }
+
+  async function shows(status: Record<string, unknown>, only: string | RegExp) {
+    mockStatus({ ...notConfigured, inheritedFrom: null, ...status });
+    render(<AiKeyCard />);
+    // Wait for the status read to land (some banner line appears), then require exactly the one.
+    await waitFor(() => expect(linesShown().length).toBeGreaterThan(0));
+    expect(linesShown().map(String)).toEqual([String(only)]);
+    return screen.getByTestId('ai-key-section');
+  }
+
+  it('free trial → the trial sentence', async () => {
+    await shows({ usage: { source: 'platform', plan: 'trial' } }, TRIAL);
+  });
+
+  it('VenueOS + AI plan → "included in your plan", never "free trial"', async () => {
+    await shows({ usage: { source: 'platform', plan: 'ai' } }, INCLUDED);
+  });
+
+  it('a plan without AI → the price and a link to the plans, never "free trial"', async () => {
+    const card = await shows(
+      { usage: { source: 'none', plan: 'none', planRequired: true, aiAddonMonthlyCents: 500 } },
+      PLAN_REQUIRED,
+    );
+    expect(card.textContent).toContain('settings.ai.planRequiredBanner:{"price":"$5"}');
+    const link = screen.getByText('settings.ai.planRequiredLink').closest('a');
+    expect(link?.getAttribute('href')).toBe('/lincoln/settings/billing#bill-plans');
+  });
+
+  it('our key, plan not reported → says AI works, with no plan or trial wording', async () => {
+    await shows({ usage: { source: 'platform' } }, PLATFORM);
+  });
+
+  it('no usage in the answer at all → the same plan-free sentence', async () => {
+    await shows({}, PLATFORM);
+  });
+
+  it('no key of ours on this deploy → add a key', async () => {
+    await shows({ platformFallbackAvailable: false, usage: { source: 'none' } }, ADD_KEY);
+  });
+
+  it('a key of ours exists but none serves this organisation → add a key, not "AI works"', async () => {
+    await shows({ usage: { source: 'none' } }, ADD_KEY);
+  });
+
+  it('an organisation with its own key, or covered by the one above it, gets no banner', () => {
+    const base = { ...notConfigured, usage: { source: 'platform' as const, plan: 'trial' as const } };
+    expect(aiKeyBanner({ ...base, configured: true })).toBeNull();
+    expect(aiKeyBanner({ ...base, inheritedFrom: { tenantName: 'District', provider: 'openai', model: 'm' } })).toBeNull();
+    expect(aiKeyBanner(null)).toBeNull();
   });
 });
 
@@ -97,5 +171,51 @@ describe('AiKeyCard — tells the page a key changed', () => {
     await waitFor(() => expect(screen.getByText('That key was rejected by the provider.')).toBeTruthy());
     await waitFor(() => expect(screen.getByText('settings.ai.testAndSave')).toBeTruthy()); // settled
     expect(onKeyChanged).not.toHaveBeenCalled();
+  });
+});
+
+// The form never starts on Anthropic (2026-12-05): an Anthropic key has no image model and would put
+// board design on Claude. It starts on a vendor that keeps every feature, and says what each enables.
+describe('AiKeyCard — which vendor the form starts on', () => {
+  beforeEach(() => apiFetch.mockReset());
+
+  const model = (id: string) => ({ id, label: id, tagline: '', inputPer1M: 1, outputPer1M: 5, estCostPerCallUsd: 0.01 });
+  const threeVendors = {
+    providers: [
+      { id: 'anthropic', label: 'Anthropic', description: '', getKeyUrl: '', models: [model('claude-x')] },
+      { id: 'openai', label: 'OpenAI', description: '', getKeyUrl: '', models: [model('gpt-6-sol')] },
+      { id: 'google', label: 'Google', description: '', getKeyUrl: '', models: [model('gem-x')] },
+    ],
+  };
+  const radio = (id: string) => screen.getByDisplayValue(id) as HTMLInputElement;
+
+  it('preferredProvider: OpenAI, then Google, never Anthropic first', () => {
+    expect(preferredProvider(threeVendors.providers as any)).toBe('openai');
+    expect(preferredProvider([{ id: 'anthropic' }, { id: 'google' }])).toBe('google');
+    expect(preferredProvider([])).toBe('openai');
+  });
+
+  it('with no key saved, OpenAI is selected and each card says what its key turns on', async () => {
+    apiFetch.mockImplementation(async (path: string) => {
+      if (path === '/ai/key/catalog') return threeVendors;
+      if (path === '/ai/key') return { ...notConfigured, inheritedFrom: null };
+      return {};
+    });
+    render(<AiKeyCard />);
+    await waitFor(() => expect(radio('openai').checked).toBe(true));
+    expect(radio('anthropic').checked).toBe(false);
+    expect(screen.getByTestId('ai-provider-enables-anthropic').textContent).toBe('settings.ai.enables.anthropic');
+    expect(screen.getByTestId('ai-provider-enables-openai').textContent).toBe('settings.ai.enables.openai');
+    expect(screen.getByTestId('ai-provider-enables-google').textContent).toBe('settings.ai.enables.google');
+  });
+
+  it('a saved Anthropic key stays selected when it is replaced', async () => {
+    apiFetch.mockImplementation(async (path: string) => {
+      if (path === '/ai/key/catalog') return threeVendors;
+      if (path === '/ai/key') return { ...notConfigured, provider: 'anthropic', model: 'claude-x', inheritedFrom: null };
+      return {};
+    });
+    render(<AiKeyCard />);
+    await waitFor(() => expect(radio('anthropic').checked).toBe(true));
   });
 });

@@ -787,6 +787,12 @@ export class RealtimeGateway
             expectedScreenId: ctx.deviceId,
             allowUnpaired: true,
             credentialMaxAgeMs: DEVICE_IDENTITY_CREDENTIAL_MAX_AGE_MS,
+            // 2026-12-02 — an expired token is not by itself a reason to
+            // close a live socket, but it must not hide the other answers
+            // either. Without this the first check to fail on an expired
+            // token was its expiry ("inconclusive — socket kept"), so the
+            // epoch, tenant and class checks below never ran again for it.
+            revalidatingOpenConnection: true,
           },
         );
       } catch (e) {

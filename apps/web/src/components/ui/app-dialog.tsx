@@ -32,6 +32,9 @@ interface BaseRequest {
 
 interface ConfirmRequest extends BaseRequest {
   kind: 'confirm';
+  /** Which button has focus on open (Enter presses it). Default: Confirm,
+   *  except a `danger` confirmation, which parks on Cancel. */
+  initialFocus?: 'confirm' | 'cancel';
   resolve: (ok: boolean) => void;
 }
 interface AlertRequest extends BaseRequest {
@@ -91,6 +94,8 @@ export function appConfirm(opts: {
   tone?: DialogTone;
   confirmLabel?: string;
   cancelLabel?: string;
+  /** Focus Cancel on open when Enter must not take the action. */
+  initialFocus?: 'confirm' | 'cancel';
 }): Promise<boolean> {
   return new Promise(resolve => {
     push({
@@ -100,6 +105,7 @@ export function appConfirm(opts: {
       tone: opts.tone || 'default',
       confirmLabel: opts.confirmLabel,
       cancelLabel: opts.cancelLabel,
+      initialFocus: opts.initialFocus,
       resolve,
     } as Omit<ConfirmRequest, 'id'>);
   });
@@ -264,7 +270,9 @@ export function AppDialogHost() {
     // hits Enter on reflex should not have deleted live signage; every
     // other tone keeps the fast path on Confirm.
     const initial =
-      current.kind === 'confirm' && current.tone === 'danger'
+      current.kind === 'confirm' && ((current as ConfirmRequest).initialFocus
+        ? (current as ConfirmRequest).initialFocus === 'cancel'
+        : current.tone === 'danger')
         ? cancelBtnRef.current || confirmBtnRef.current
         : confirmBtnRef.current;
     requestAnimationFrame(() => { (initial || confirmBtnRef.current)?.focus(); });

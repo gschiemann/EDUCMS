@@ -32,19 +32,23 @@ async function prepare(page: Page) {
   });
 }
 
-test('getting started connects a screen, uploads an asset, then creates a playlist', async ({ page }, info) => {
+test('getting started walks a new admin from a first board to a paired screen to publishing', async ({ page }, info) => {
   await prepare(page);
   await page.goto(`/${TENANT.id}/dashboard`);
-  await expect(page.getByRole('heading', { name: 'Getting started', exact: true })).toBeVisible();
-  const steps = page.locator('a').filter({ has: page.locator('h3') });
-  const setup = steps.filter({ hasText: /^(1\.|2\.|3\.)/ });
-  await expect(setup).toHaveCount(3);
-  await expect(setup.nth(0)).toContainText('Connect a Screen');
-  await expect(setup.nth(0)).toHaveAttribute('href', `/${TENANT.id}/screens`);
-  await expect(setup.nth(1)).toContainText('Upload an asset');
-  await expect(setup.nth(1)).toHaveAttribute('href', `/${TENANT.id}/assets`);
-  await expect(setup.nth(2)).toContainText('Create a playlist');
-  await expect(setup.nth(2)).toHaveAttribute('href', `/${TENANT.id}/playlists`);
+  await expect(page.getByRole('heading', { name: 'Getting started' })).toBeVisible();
+  const setup = page.getByTestId('dashboard-setup');
+  // The onramp's own order (components/dashboard/onramp.ts): an optional brand
+  // step first, then the board, the screen and publishing — each a real link.
+  // This admin has no name on file, so the list ends with "Add your name and
+  // language" (My account) — the step added on purpose on 2026-12-09 (PR #417).
+  const ids = await setup.locator('[data-testid^="onramp-step-"]').evaluateAll(
+    (els) => els.map((el) => (el.getAttribute('data-testid') ?? '').replace('onramp-step-', '')),
+  );
+  expect(ids.filter((id) => id !== 'brand')).toEqual(['board', 'pair', 'publish', 'profile']);
+  await expect(setup.getByTestId('onramp-step-board')).toHaveAttribute('href', `/${TENANT.id}/templates`);
+  await expect(setup.getByTestId('onramp-step-pair')).toHaveAttribute('href', `/${TENANT.id}/screens`);
+  await expect(setup.getByTestId('onramp-step-publish')).toHaveAttribute('href', `/${TENANT.id}/playlists`);
+  await expect(setup.getByTestId('onramp-step-profile')).toHaveAttribute('href', `/${TENANT.id}/account`);
   await page.screenshot({ path: info.outputPath('getting-started-order.png'), fullPage: true });
 });
 

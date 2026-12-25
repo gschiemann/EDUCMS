@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PosService } from './pos.service';
 import { getConnector } from './providers/registry';
 import { LEASE, LeaderLeaseService, leadThisTick } from '../realtime/leader-lease.service';
+import { isPosErrorRetryDue, posSyncStatuses } from './pos-sync-retry';
 
 /**
  * POS delta-sync cron. Toast checks menu publication metadata every five
@@ -11,6 +12,11 @@ import { LEASE, LeaderLeaseService, leadThisTick } from '../realtime/leader-leas
  * Real-time updates come through the webhook receiver in
  * pos-oauth.controller.ts — this cron is the safety net for tenants
  * whose webhook delivery failed, or for legacy auths that don't push.
+ *
+ * A connection whose last sync failed (ERROR) is retried on the hourly run
+ * with a backoff, never faster than hourly; one that needs the customer to
+ * reconnect (EXPIRED / REVOKED) is not polled. See pos-sync-retry.ts.
+ * `POS_ERROR_RETRY_DISABLED=1` polls ACTIVE connections only.
  *
  * Same pattern as clever-sync.cron.ts: no @nestjs/schedule dep; a
  * setInterval that checks the wall clock each minute and dedupes by
@@ -67,14 +73,34 @@ export class PosSyncCron implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async runDue(hourlyDue: boolean, toastDue: boolean): Promise<void> {
+  /**
+   * Cross-tenant by design: the schedule walks every tenant's connections,
+   * and each sync below is scoped to the row's own tenantId.
+   */
+  private async loadPollable(): Promise<any[]> {
+    const statuses = posSyncStatuses();
     const all = await (this.prisma.client as any).posProviderConnection.findMany({
-      where: { status: 'ACTIVE' },
+      where: { status: statuses.length === 1 ? statuses[0] : { in: statuses } },
     });
-    const conns = all.filter((c: any) => getConnector(c.providerId));
+    // Only poll providers with a registered connector (square, clover,
+    // shopify, lightspeed, toast). custom-webhook connections push their own
+    // catalog and have no poll handler — skip them.
+    return all.filter((c: any) => getConnector(c.providerId));
+  }
+
+  private async runDue(hourlyDue: boolean, toastDue: boolean): Promise<void> {
+    const conns = await this.loadPollable();
     for (const conn of conns) {
       try {
-        if (conn.providerId === 'toast') {
+        if (conn.status === 'ERROR') {
+          // A failed connection is only ever considered on the hourly run, so
+          // a failure can slow the polling of a provider down but never speed
+          // it up. Toast gets a full sync here: its five-minute metadata check
+          // compares against lastSyncedAt and would not clear every failure.
+          if (hourlyDue && isPosErrorRetryDue(conn, Date.now())) {
+            await this.svc.syncConnection(conn.tenantId, conn, null);
+          }
+        } else if (conn.providerId === 'toast') {
           if (toastDue) await this.svc.syncToastIfChanged(conn);
         } else if (hourlyDue) {
           await this.svc.syncConnection(conn.tenantId, conn, null);
@@ -85,15 +111,12 @@ export class PosSyncCron implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Public so admins can invoke via scripts. */
+  /**
+   * Public so admins can invoke via scripts. An explicit run, so it tries
+   * failed connections without waiting for their backoff.
+   */
   async runAll(): Promise<void> {
-    const all = await (this.prisma.client as any).posProviderConnection.findMany({
-      where: { status: 'ACTIVE' },
-    });
-    // Only poll providers with a registered connector (square, clover,
-    // shopify, lightspeed). custom-webhook connections push their own
-    // catalog and have no poll handler — skip them.
-    const conns = all.filter((c: any) => getConnector(c.providerId));
+    const conns = await this.loadPollable();
     if (conns.length === 0) return;
     this.logger.log(`POS hourly delta starting for ${conns.length} connection(s).`);
     for (const conn of conns) {

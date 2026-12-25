@@ -1,6 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { E2E_ORIGIN } from './helpers/e2e-origin';
-import { emptyDistrictReadiness, emptyScreenEvents, unknownPlaybackCapability } from '../fixtures/api-contract';
+import { emptyDistrictReadiness, emptyScreenDiagnostics, emptyScreenEvents, unknownPlaybackCapability } from '../fixtures/api-contract';
 
 const TENANT = 'e2e-preview';
 const USER = { id: 'preview-user', role: 'SCHOOL_ADMIN', email: 'preview@example.test', tenantId: TENANT };
@@ -45,6 +45,9 @@ async function setup(page: Page, command = false, kind: Kind = 'template', websi
       // `capability.*` off playback-capability (2026-10-11): `[]` crashes both.
       '/emergency/readiness/district': emptyDistrictReadiness(),
       '/screens/display/playback-capability': unknownPlaybackCapability('display'),
+      // The redesigned drawer (PR #444) reads the diagnostics view when it opens; the real route
+      // answers an object, and `[]` takes the drawer down.
+      '/screens/display/diagnostics': emptyScreenDiagnostics(),
     };
     return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify(bodies[path] ?? []) });
   });

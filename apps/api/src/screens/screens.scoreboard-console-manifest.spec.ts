@@ -17,6 +17,7 @@ import {
   setDeviceCredentialSharedStore,
 } from './device-auth';
 import { clearDisplayManifestCache } from '../display/display-manifest';
+import { bumpManifestContentRev, invalidateManifestCache, invalidateManifestPreamble } from './manifest-hot-cache';
 
 jest.mock('../security/required-secret', () => ({
   requireSecret: (_name: string, opts?: { devFallback?: string }) =>
@@ -343,5 +344,38 @@ describe('every other screen pays nothing', () => {
     );
     expect(res.body.isEmergency).toBe(true);
     expect(res.body).not.toHaveProperty('scoreboardConsole');
+  });
+});
+
+describe('the restore code request rides every manifest body (2026-12-04)', () => {
+  it.each([
+    ['the live-board body', () => row({ activeBoardGameId: 'game-hoops', activeBoardSurface: 'BOARD' }), {}, true],
+    ['the normal body', () => row({ config: BOUND_CONFIG }), { scheduled: true }, true],
+    // The empty body carries no ETag: every poll of it is a full 200.
+    ['the "nothing scheduled" body', () => row({ config: BOUND_CONFIG }), {}, false],
+  ])('in %s, as a stable value that moves the ETag only when an operator asks', async (_n, make, opts, etagged) => {
+    const screen: any = make();
+    const controller = harness(screen, opts as any);
+    const initial: any = await manifest(controller);
+    expect(initial.statusCode).toBe(200);
+    expect(initial.body.restoreCodeShownAt).toBeNull();
+
+    const value = nowMs - 2000;
+    screen.trustRestoreCodeShownAt = new Date(value);
+    // What the Prisma write hook does for a non-telemetry Screen column.
+    bumpManifestContentRev();
+    invalidateManifestPreamble();
+    invalidateManifestCache();
+    const asked: any = await manifest(controller, initial.headers.etag);
+    expect(asked.statusCode).toBe(200);
+    expect(asked.body.restoreCodeShownAt).toBe(value);
+    if (!etagged) {
+      expect(initial.headers.etag).toBeUndefined();
+      expect(((await manifest(controller)) as any).body.restoreCodeShownAt).toBe(value);
+      return;
+    }
+    expect(asked.headers.etag).not.toBe(initial.headers.etag);
+    // Unchanged on the next poll: a 304, never a per-request value.
+    expect(((await manifest(controller, asked.headers.etag)) as any).statusCode).toBe(304);
   });
 });

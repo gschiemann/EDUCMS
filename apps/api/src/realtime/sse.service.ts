@@ -342,7 +342,13 @@ export class SseService {
       // tenant we are validating would defeat the check.
       row = await db.screen.findUnique({ // ten-ok: identity-derived — deviceId is an admitted stream's verified credential; the sweep must read current epoch/status
         where: { id: client.deviceId },
-        select: { status: true, credentialEpoch: true, credentialEpochRotatedAt: true } as any,
+        select: {
+          status: true,
+          credentialEpoch: true,
+          credentialEpochRotatedAt: true,
+          tenantId: true,
+          screenGroupId: true,
+        } as any,
       });
     } catch {
       return null; // fail-open on a DB blip, same posture as the Redis leg
@@ -360,6 +366,17 @@ export class SseService {
       credentialEpochRotatedAt: row.credentialEpochRotatedAt ?? null,
     })) {
       return 'screen credential rotated';
+    }
+    // 2026-12-02 — same two answers the WebSocket sweep gives. A stream is
+    // scoped to the tenant its screen had at admission; when the live row no
+    // longer has that tenant (unpaired, or claimed elsewhere) the stream is
+    // closed, never re-scoped. A group move inside the tenant is a routing
+    // update: keep the stream and follow the live row.
+    // A row double that carries no `tenantId` key says nothing either way.
+    if (client.tenantId != null && 'tenantId' in row) {
+      const liveTenant = typeof row.tenantId === 'string' && row.tenantId ? row.tenantId : null;
+      if (liveTenant !== client.tenantId) return 'screen tenant changed';
+      client.groupId = typeof row.screenGroupId === 'string' && row.screenGroupId ? row.screenGroupId : null;
     }
     return null;
   }

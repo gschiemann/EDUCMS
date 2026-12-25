@@ -37,14 +37,11 @@ describe('public legal pages', () => {
     }
   });
 
-  it('terms state the real pricing and put purchase orders on Enterprise plans', () => {
+  it('terms publish no price or trial: 12-month terms, invoiced, as quoted', () => {
     const t = text(TermsPage);
-    // 2026-10-12 pricing: VenueOS $20 / $200, VenueOS + AI $25 / $250 per Screen.
-    expect(t).toMatch(/\$20 per Screen per month/);
-    expect(t).toMatch(/\$200 per Screen per year/);
-    expect(t).toMatch(/\$25 per Screen per month/);
-    expect(t).toMatch(/\$250 per Screen per year/);
-    expect(t).toMatch(/Purchase orders, invoicing[\s\S]*Enterprise/);
+    expect(t).not.toMatch(/\$\d|free trial|cancel at any time/i);
+    expect(t).toMatch(/each term is 12 months, invoiced in advance/);
+    expect(t).toMatch(/Billing status is never checked before an emergency alert is sent/);
   });
 
   it('entity name and address come from ONE constant and are filled in', () => {

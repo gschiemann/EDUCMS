@@ -70,7 +70,7 @@ export const METRICS: MetricDef[] = [
   },
   {
     key: 'paired_screens',
-    label: 'Paired screens',
+    label: 'Active screens (seen in 7 days)',
     unit: 'count',
     limitKey: 'pairedScreens',
     action: 'Fleet is large for Micro compute: Supabase -> Compute size: Small (+$5/mo) or Medium (+$50/mo). Re-run the load test in scripts/loadtest first.',

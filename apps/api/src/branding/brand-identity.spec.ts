@@ -76,6 +76,9 @@ describe('deriveInitials / identityFromBrand', () => {
       initials: null,
       monogram: null,
       logoUrl: null,
+      // A whitespace-only name was cleared; a null tagline was never set.
+      nameCleared: true,
+      taglineCleared: false,
     });
     expect(identityFromBrand(NEW)).toEqual({
       name: 'Buena Park Academy',
@@ -83,6 +86,8 @@ describe('deriveInitials / identityFromBrand', () => {
       initials: 'BPA',
       monogram: 'B',
       logoUrl: 'https://cdn.example/new-logo.png',
+      nameCleared: false,
+      taglineCleared: false,
     });
   });
 
@@ -218,7 +223,7 @@ describe('patchZoneIdentity — EXTERNAL_HTML boards', () => {
     };
     const r = patchZoneIdentity(
       board(cfg),
-      { displayName: null, tagline: '', logoUrl: null },
+      { displayName: null, tagline: null, logoUrl: null },
       OLD,
       'override',
     );

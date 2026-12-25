@@ -125,10 +125,13 @@ describe('toast design — a white dashboard card, never a tinted (yellow) slab'
     };
     const phoneBottom = step(/^bottom-(\d+)$/);
     const desktopBottom = step(/^md:bottom-(\d+)$/);
-    const height = step(/^h-(\d+)$/);
+    // Each breakpoint against the button's own size there (44px touch on a
+    // phone, md:h-* on desktop; the phone size when no md: size is set).
+    const phoneHeight = step(/^h-(\d+)$/);
+    const desktopHeight = tokens.some((x) => /^md:h-\d+$/.test(x)) ? step(/^md:h-(\d+)$/) : phoneHeight;
     const AIR = 8;
-    expect(TOAST_STACK_BOTTOM_PX).toBeGreaterThanOrEqual(desktopBottom + height + AIR);
-    expect(TOAST_STACK_BOTTOM_MOBILE_PX).toBeGreaterThanOrEqual(phoneBottom + height + AIR);
+    expect(TOAST_STACK_BOTTOM_PX).toBeGreaterThanOrEqual(desktopBottom + desktopHeight + AIR);
+    expect(TOAST_STACK_BOTTOM_MOBILE_PX).toBeGreaterThanOrEqual(phoneBottom + phoneHeight + AIR);
   });
 
   it('wires those offsets into the toaster', async () => {

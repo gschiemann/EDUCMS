@@ -1,0 +1,59 @@
+/**
+ * Which roles the People page offers and lists, for the signed-in caller.
+ *
+ * Pure helpers so the rules are unit-tested without rendering the editor.
+ *
+ * ── Offered roles (invite form, per-row role menu) ───────────────────────
+ * The API lets a caller assign only roles strictly below their own rank
+ * (`apps/api/src/auth/role-assignment.ts`, enforced on every invite,
+ * direct-create and role change). The pickers used to list every tenant role,
+ * so an organization owner could pick their own rank and get a refusal. The
+ * pickers now offer exactly what the server will accept, through the client
+ * mirror in `@/lib/role-assignment`. This is not a security boundary: the
+ * server check is unchanged and still decides.
+ *
+ * ── Listed roles (role filter, "Roles and capabilities") ────────────────
+ * `SUPER_ADMIN` is the platform operator's role, not a customer's. It is
+ * listed only to a caller who holds it, or when a member of that role is
+ * actually in the list being shown.
+ */
+import { tenantRoleOptions } from '@/lib/role-assignment';
+
+/** Every role, highest rank first. */
+export const ALL_ROLES = ['SUPER_ADMIN', 'DISTRICT_ADMIN', 'SCHOOL_ADMIN', 'CONTRIBUTOR', 'RESTRICTED_VIEWER'] as const;
+
+const PLATFORM_ROLE = 'SUPER_ADMIN';
+
+/** Roles the invite / add-user form may offer this caller. */
+export function inviteRoleOptions(callerRole: string | null | undefined): string[] {
+  return tenantRoleOptions(callerRole);
+}
+
+/**
+ * Roles a member's row menu may offer. The row's current role is always kept
+ * so the menu shows its own value, even on a row the caller cannot change
+ * (that menu is disabled).
+ */
+export function rowRoleOptions(callerRole: string | null | undefined, rowRole: string): string[] {
+  return tenantRoleOptions(callerRole, rowRole);
+}
+
+/** Roles the filter and the read-only roles list show to this caller. */
+export function listedRoles(
+  callerRole: string | null | undefined,
+  memberRoles: Iterable<string | null | undefined>,
+): string[] {
+  const present = new Set(memberRoles);
+  const showPlatform = callerRole === PLATFORM_ROLE || present.has(PLATFORM_ROLE);
+  return ALL_ROLES.filter((r) => r !== PLATFORM_ROLE || showPlatform);
+}
+
+/**
+ * True when an API error is the role-rank refusal (403 from
+ * `assertCallerCanAssignRole`). Its text names internal role ids, so the page
+ * shows its own translated sentence instead.
+ */
+export function isRoleRankRefusal(err: unknown): boolean {
+  const e = err as { status?: unknown; message?: unknown } | null | undefined;
+  return e?.status === 403 && typeof e.message === 'string' && /cannot assign role/i.test(e.message);
+}

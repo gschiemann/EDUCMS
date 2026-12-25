@@ -76,6 +76,7 @@ import {
   alertLocaleOf,
   renderDigestEmail,
   renderEmergencyEmail,
+  renderScreenUnpairedEmail,
   renderScreenAlertEmail,
   type AlertLocale,
   type RenderedEmail,
@@ -222,6 +223,15 @@ export interface CustomerAlertTickResult {
   platformIncident: boolean;
 }
 
+/** A screen unpaired from its own on-screen menu (2026-12-05, screens/device-unpair-notice.ts). */
+export interface ScreenUnpairedRecordInput {
+  /** The location the screen belonged to before the unpair. */
+  tenantId: string;
+  screenId: string;
+  screenName: string | null;
+  atMs: number;
+}
+
 export interface EmergencyRecordInput {
   event: 'TRIGGERED' | 'CLEARED';
   overrideId: string;
@@ -314,6 +324,59 @@ export class CustomerAlertEmailsService {
     } catch {
       /* never let bookkeeping touch the emergency path */
     }
+  }
+
+  /**
+   * Queue the record copy of a screen unpaired AT THE SCREEN (2026-12-05).
+   * Called after the unpair committed. Synchronous, returns nothing, never
+   * throws; follows the same mode as every customer alert email (shadow by
+   * default: the would-be email goes to the platform owner only). One copy per
+   * screen per unpair stamp.
+   */
+  recordScreenUnpaired(input: ScreenUnpairedRecordInput): void {
+    try {
+      if (resolveAlertMode() === 'off' || !input.tenantId) return;
+      const key = `unpair:${input.screenId}:${input.atMs}`;
+      if (this.emergencySeen.has(key)) return;
+      if (this.emergencySeen.size > 1_000) this.emergencySeen.clear();
+      this.emergencySeen.set(key, Date.now());
+      setImmediate(() => {
+        this.sendScreenUnpairedRecord(input).catch((e) =>
+          this.logger.warn(`[alert-email] screen-unpaired copy failed: ${(e as Error)?.message ?? e}`),
+        );
+      });
+    } catch {
+      /* never let bookkeeping touch the unpair */
+    }
+  }
+
+  /** The body of `recordScreenUnpaired` (exported for tests). */
+  async sendScreenUnpairedRecord(input: ScreenUnpairedRecordInput): Promise<number> {
+    const mode = resolveAlertMode();
+    if (mode === 'off' || !input.tenantId) return 0;
+    const tenants = await this.loadTenants([input.tenantId]);
+    const t = tenants.get(input.tenantId);
+    if (!t || t.archivedAt) return 0;
+    const orgId = this.rootOf(input.tenantId, tenants);
+    const at = new Date(input.atMs);
+    const zone = alertZoneForLocation(input.tenantId, tenants);
+    const sent = await this.deliver({
+      orgId,
+      tenants,
+      tenantIds: [input.tenantId],
+      kind: 'SCREEN_UNPAIRED',
+      mode,
+      itemCount: 1,
+      render: (locale, covered, r) => {
+        if (!covered.includes(input.tenantId)) return null;
+        return renderScreenUnpairedEmail(
+          locale,
+          { screenName: input.screenName, locationName: t.name ?? '—', at, zone },
+          { screensUrl: this.url(`/${t.slug ?? r.homeSlug}/screens`), manageUrl: this.manageUrl(r) },
+        );
+      },
+    });
+    return sent ? 1 : 0;
   }
 
   /** The body of `recordEmergency` (exported for tests; never call it from the emergency path). */

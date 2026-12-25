@@ -2,7 +2,7 @@
 
 import { EditorSection, StatusPill } from '@/components/settings/shell/primitives';
 import { cn } from '@/lib/utils';
-import { settingsButtonClass, settingsControlClass } from '@/components/settings/shell/kit';
+import { settingsButtonClass, settingsControlClass, IconButton } from '@/components/settings/shell/kit';
 import { useEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import {
@@ -465,12 +465,12 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
         )}
 
         {atLimit && supported && (
-          <p className="text-[12px] text-slate-400">{t('passkeys.atLimit', { max })}</p>
+          <p className="text-[12px] text-slate-500">{t('passkeys.atLimit', { max })}</p>
         )}
 
         {/* ── The list ─────────────────────────────────────────────── */}
         {isLoading ? (
-          <div className="flex items-center gap-2 text-xs text-slate-400">
+          <div className="flex items-center gap-2 text-xs text-slate-500">
             <Loader2 className="w-4 h-4 animate-spin" /> {t('passkeys.loading')}
           </div>
         ) : hasPasskeys ? (
@@ -491,32 +491,27 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
                       </p>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        aria-label={t('passkeys.renameAria', { name: pk.label || t('passkeys.unnamed') })}
+                      <IconButton
+                        icon={Pencil}
+                        label={t('passkeys.renameAria', { name: pk.label || t('passkeys.unnamed') })}
                         onClick={() => {
                           setRenameId(pk.id);
                           setRenameValue(pk.label || '');
                           setRemoveId(null);
                           setError(null);
                         }}
-                        className="p-2 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-slate-100 transition-colors"
-                      >
-                        <Pencil className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={t('passkeys.removeAria', { name: pk.label || t('passkeys.unnamed') })}
+                      />
+                      <IconButton
+                        icon={Trash2}
+                        tone="danger"
+                        label={t('passkeys.removeAria', { name: pk.label || t('passkeys.unnamed') })}
                         onClick={() => {
                           setRemoveId(pk.id);
                           setRemovePassword('');
                           setRenameId(null);
                           setError(null);
                         }}
-                        className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      />
                     </div>
                   </div>
 
@@ -592,7 +587,7 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
             })}
           </ul>
         ) : supported === false ? null : (
-          <p className="text-[12px] text-slate-400">{t('passkeys.emptyState')}</p>
+          <p className="text-[12px] text-slate-500">{t('passkeys.emptyState')}</p>
         )}
 
         {/* Once a passkey exists the authenticator app is optional. Say so —
@@ -603,7 +598,7 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
             the operator's own deliberate click (MfaCard, below, still owns
             that control). */}
         {hasPasskeys && totpOn && (
-          <p className="text-[12px] text-slate-400 leading-relaxed">
+          <p className="text-[12px] text-slate-500 leading-relaxed">
             {t('passkeys.mayDisableTotp')}
           </p>
         )}

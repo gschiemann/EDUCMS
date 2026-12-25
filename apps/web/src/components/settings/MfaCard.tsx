@@ -2,7 +2,7 @@
 
 import { EditorSection, StatusPill } from '@/components/settings/shell/primitives';
 import { cn } from '@/lib/utils';
-import { settingsButtonClass, settingsControlClass, settingsLabelClass } from '@/components/settings/shell/kit';
+import { settingsButtonClass, settingsControlClass, settingsLabelClass, IconButton } from '@/components/settings/shell/kit';
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import QRCode from 'qrcode';
@@ -255,14 +255,11 @@ export function MfaCard() {
                   <code className="text-xs text-slate-700 select-all break-all flex-1 bg-slate-50 rounded-lg px-2.5 py-2 font-mono">
                     {enroll.secret}
                   </code>
-                  <button
-                    type="button"
+                  <IconButton
+                    icon={Copy}
                     onClick={() => { navigator.clipboard?.writeText(enroll.secret); }}
-                    aria-label={t('mfaCard.copySetupKey')}
-                    className="text-slate-400 hover:text-indigo-500 transition-colors shrink-0"
-                  >
-                    <Copy className="w-4 h-4" />
-                  </button>
+                    label={t('mfaCard.copySetupKey')}
+                  />
                 </div>
                 <p className="text-[12px] text-slate-400 mt-2">
                   {t('mfaCard.account')} <span className="font-medium text-slate-500">{enroll.label}</span>

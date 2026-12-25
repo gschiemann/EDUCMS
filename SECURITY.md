@@ -18,13 +18,7 @@ the same commitments; change them together.
 
 ## Reporting a vulnerability
 
-Report privately, through either channel:
-
-- **Email: security@venue-os.app**
-- **GitHub private vulnerability reporting** — on this repository's
-  **Security** tab, choose **Report a vulnerability**
-  (<https://github.com/gschiemann/EDUCMS/security/advisories/new>). Only you
-  and the maintainers can see the report.
+Report privately by email: **security@venue-os.app**
 
 Please include, as far as you have it:
 
@@ -36,8 +30,8 @@ Please include, as far as you have it:
   [Rules of engagement](#rules-of-engagement))
 
 **Never report a vulnerability in a public issue, pull request or
-discussion.** This repository is public: anything posted there is readable by
-everyone, including anyone who could exploit the issue before a fix ships.
+discussion.** Other people can read it there, including anyone who could
+exploit the issue before a fix ships.
 
 ### What to expect
 
@@ -232,14 +226,12 @@ claims and only the first is answerable from source code.
   whether Clever credentials are set are per-deployment and per-tenant state,
   not code. If you need the posture of a specific environment, ask us and we
   will check it rather than guess.
-- **The source is public, but it is not open source.** This repository is
-  publicly readable on GitHub under a source-available, all-rights-reserved
-  notice ([`LICENSE`](./LICENSE)): you may view and clone it to evaluate,
-  audit or report issues in it, and it grants no other right — no production
-  or commercial use, no copying, modification or redistribution. Source review
-  is therefore a control you can exercise yourself, alongside the CI gates
-  above. Because every commit is world-readable, credentials, customer names
-  and personal data never belong in it; the gitleaks gate below is the
+- **The source is not open source.** It is under a source-available,
+  all-rights-reserved notice ([`LICENSE`](./LICENSE)). If you have been given
+  access to it, you may read and clone it to evaluate, audit or report issues,
+  and nothing more: no production or commercial use, no copying, modification
+  or redistribution. Credentials, customer names and personal data never belong
+  in a commit, whoever can read the repository; the gitleaks gate below is the
   mechanical floor.
 - **We do not claim the git history has never held a secret.** gitleaks runs on
   every pull-request diff and over full history on every push to master, and
@@ -250,4 +242,4 @@ claims and only the first is answerable from source code.
 
 ---
 
-*Last reviewed: 2026-10-24*
+*Last reviewed: 2026-12-24*

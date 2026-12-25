@@ -261,8 +261,7 @@ export function SettingsLocationsPage() {
                     type="button"
                     onClick={submit}
                     disabled={submitting || !name.trim()}
-                    className="min-h-[44px] md:min-h-[38px] px-3 rounded-[9px] text-[13px] font-medium text-[var(--brand-primary-ink)] disabled:opacity-60 inline-flex items-center gap-1.5"
-                    style={{ background: 'var(--brand-primary)' }}
+                    className="min-h-[44px] md:min-h-[38px] px-3 rounded-[9px] text-[13px] font-medium bg-[var(--settings-primary,var(--brand-primary))] text-[var(--settings-primary-ink,var(--brand-primary-ink))] disabled:opacity-60 inline-flex items-center gap-1.5"
                   >
                     {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />}
                     {t('settings.cc.locations.create')}

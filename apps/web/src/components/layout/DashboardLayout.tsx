@@ -21,6 +21,7 @@ import { AppDialogHost } from '@/components/ui/app-dialog';
 import { BrandStyleInjector } from '@/components/branding/BrandStyleInjector';
 import { TrialStatusBar } from '@/components/billing/TrialStatusBar';
 import { installSpellcheckDefault } from '@/lib/spellcheck-default';
+import { useDashboardTitle } from '@/hooks/use-dashboard-title';
 
 export function DashboardLayout({ children }: { children: React.ReactNode }) {
   const t = useTranslations();
@@ -28,6 +29,8 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
   const setEmergencyActive = useAppStore((state) => state.setEmergencyActive);
   const { data: tenant } = useTenantStatus();
   const pathname = usePathname() || '';
+  // "<Page> · <Organisation> · VenueOS" in the browser tab (WCAG 2.4.2).
+  useDashboardTitle(pathname);
 
   // Spell check by default on every free-text field of the dashboard (owner,
   // 2026-11-23: "even when I'm typing the screen group names"). One
@@ -85,16 +88,20 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
             </a>
           </div>
         </div>
-        <div className="hidden lg:block">
+        {/* The builder's one main landmark: the root layout renders a plain
+            wrapper on tenant routes (RootContentFrame) so this is not nested. */}
+        <main data-dashboard-chrome="" className="hidden lg:block">
           {children}
           <AppDialogHost />
-        </div>
+        </main>
       </>
     );
   }
 
   return (
-    <div className="flex h-dvh w-full bg-slate-50 overflow-hidden text-slate-900 font-sans relative">
+    // data-dashboard-chrome scopes the forced-colors (high-contrast) rules in
+    // globals.css to the dashboard; /panic and the player never carry it.
+    <div data-dashboard-chrome="" className="flex h-dvh w-full bg-slate-50 overflow-hidden text-slate-900 font-sans relative">
       {/* AuthExpirationGuard redirects to /login when the session 401s
           or the user is explicitly logged out. Mounted high in the tree
           so every dashboard page is protected. */}

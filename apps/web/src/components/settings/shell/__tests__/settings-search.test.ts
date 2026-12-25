@@ -145,6 +145,17 @@ describe('search respects who is asking', () => {
     expect(findJobs('sports data', 'en', 'DISTRICT_ADMIN', 'RESTAURANT')).not.toContain('sportsData');
   });
 
+  it('ads, sponsor and monetization find the line that says they are not built yet', () => {
+    for (const q of ['ads', 'sponsor', 'monetization', 'revenue']) {
+      expect(findJobs(q, 'en', 'SCHOOL_ADMIN', 'K12')).toContain('sponsorAds');
+    }
+    expect(findJobs('patrocinio', 'es', 'SCHOOL_ADMIN', 'RESTAURANT')).toContain('sponsorAds');
+    expect(findJobs('广告', 'zh', 'SCHOOL_ADMIN', 'SPORTS')).toContain('sponsorAds');
+    expect(findJobs('ads', 'en', 'CONTRIBUTOR', 'K12')).not.toContain('sponsorAds');
+    const job = SETTINGS_JOBS.find((j) => j.id === 'sponsorAds');
+    expect(job?.href).toBe('settings/integrations#connections-sponsors');
+  });
+
   it('every scoped synonym group is translated in all three languages', () => {
     for (const locale of Object.keys(CATALOGS)) {
       const areas = CATALOGS[locale].settings.shell.areas as Record<string, { scoped?: Record<string, string> }>;

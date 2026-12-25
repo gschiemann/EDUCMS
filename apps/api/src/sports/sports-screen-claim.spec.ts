@@ -263,3 +263,37 @@ describe('K12-F35 — release', () => {
     ).toHaveLength(1);
   });
 });
+
+describe('a screen that came from another organisation (2026-12-02)', () => {
+  // A screen keeps its row when it is unpaired and claimed elsewhere. A row
+  // claimed before the claim cleared `activeBoardGameId` can still name a
+  // game of the organisation it came from; the console must not label it
+  // with that game.
+  it("never labels a screen with another organisation's game", async () => {
+    const { service, screen, game } = setup();
+    const mine: any = await newGame(service, 'basketball');
+    game.rows.push({
+      id: 'game-of-previous-owner',
+      tenantId: 'tenant-previous-owner',
+      sport: 'football',
+      homeTeam: 'Previous Home',
+      awayTeam: 'Previous Away',
+      status: 'LIVE',
+    });
+    screen.rows.push(freeScreen('s-moved', 'Moved', 'game-of-previous-owner', 'BOARD'));
+
+    const [row] = await service.listGameScreens(TENANT, mine.id);
+    expect(row.id).toBe('s-moved');
+    expect(JSON.stringify(row)).not.toContain('Previous');
+    expect(row.otherGame).toBe('another game');
+  });
+
+  it('still labels a screen with a game of its own organisation', async () => {
+    const { service, screen } = setup();
+    const a: any = await newGame(service, 'basketball');
+    const b: any = await newGame(service, 'volleyball');
+    screen.rows.push(freeScreen('s1', 'Gym', a.id, 'BOARD'));
+    const [row] = await service.listGameScreens(TENANT, b.id);
+    expect(row.otherGame).toBe(`${a.homeTeam} vs ${a.awayTeam}`);
+  });
+});

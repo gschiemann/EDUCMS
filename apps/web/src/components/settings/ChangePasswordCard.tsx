@@ -143,7 +143,7 @@ export function ChangePasswordCard() {
               onChange={(e) => setNewPassword(e.target.value)}
               aria-describedby="cp-new-help"
             />
-            <p id="cp-new-help" className="mt-1.5 text-[12px] text-slate-400">
+            <p id="cp-new-help" className="mt-1.5 text-[12px] text-slate-500">
               {t('changePassword.newHelp', { min: MIN_LEN })}
             </p>
           </div>
@@ -174,7 +174,7 @@ export function ChangePasswordCard() {
               t('changePassword.submit')
             )}
           </button>
-          <p className="text-[12px] text-slate-400">{t('changePassword.revokeNote')}</p>
+          <p className="text-[12px] text-slate-500">{t('changePassword.revokeNote')}</p>
         </form>
       </div>
     </EditorSection>

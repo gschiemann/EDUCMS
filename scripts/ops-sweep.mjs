@@ -19,6 +19,8 @@
  * fails silently, in one run, and exits non-zero on any red:
  *   1. every GitHub workflow's latest run (scheduled ones especially), and
  *      whether a failure is a BILLING refusal (0 steps) or a real one;
+ *      and, for the scheduled ones, whether the schedule is still firing
+ *      (newest scheduled run older than twice its period is red);
  *   2. the age of the newest successful encrypted DB backup artifact;
  *   3. production liveness, readiness and the emergency-path probe;
  *   4. the Vercel keepwarm cron's last pings, via the Keep API warm workflow.
@@ -76,6 +78,34 @@ try {
   if (billingRefusals) say('red', 'actions', `${billingRefusals} workflow(s) refused for billing — every push's CI is blocked too, while Railway still deploys the push. DO NOT PUSH until it is lifted.`);
 } catch (e) {
   say('red', 'actions', `could not list workflows: ${String(e.message || e).slice(0, 160)}`);
+}
+
+// ── 1b. Scheduled workflows that have stopped running ──────────────────
+// (2026-12-05) The loop above reads each workflow's latest run of ANY event,
+// so a scheduled job that silently stops firing still shows its last green
+// push or PR run as "ok". Here only `event=schedule` runs count, and a
+// workflow whose newest scheduled run is older than twice its period is red.
+// The DB Backup has its own stricter check in section 2.
+// GitHub delays and drops scheduled runs under load: the keep-warm cron says
+// every 5 minutes but has run about 1 to 4 times a day since 2026-11, so its
+// period here is what GitHub delivers (a day), not what the cron asks for.
+const SCHEDULED = [
+  { file: 'db-restore-drill.yml', name: 'DB Restore Drill', periodH: 24 * 7 },
+  { file: 'emergency-path.yml', name: 'Emergency Path', periodH: 24 },
+  { file: 'prod-smoke.yml', name: 'Prod Smoke', periodH: 24 },
+  { file: 'keep-warm.yml', name: 'Keep API warm', periodH: 24 },
+  { file: 'ops-sweep.yml', name: 'Ops sweep', periodH: 24 },
+];
+for (const s of SCHEDULED) {
+  const limitH = 2 * s.periodH;
+  try {
+    const runs = ghJson(['api', `repos/${REPO}/actions/workflows/${s.file}/runs?event=schedule&per_page=1`, '-q', '.workflow_runs']);
+    if (!runs[0]) { say('red', 'schedule', `${s.name}: no scheduled run on record. Threshold ${limitH}h.`); continue; }
+    const age = hoursAgo(runs[0].created_at);
+    say(age > limitH ? 'red' : 'ok', 'schedule', `${s.name}: newest scheduled run started ${age.toFixed(0)}h ago (${runs[0].created_at.slice(0, 16)}Z, ${runs[0].conclusion ?? runs[0].status}). Threshold ${limitH}h.`);
+  } catch (e) {
+    say('red', 'schedule', `${s.name}: could not read scheduled runs: ${String(e.message || e).slice(0, 160)}`);
+  }
 }
 
 // ── 2. Newest successful encrypted DB backup ───────────────────────────

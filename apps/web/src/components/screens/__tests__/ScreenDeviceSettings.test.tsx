@@ -86,8 +86,8 @@ describe('ScreenDeviceSettings — what reaches the DOM', () => {
     renderSection(READY);
     await open();
     expect(apiFetchMock).toHaveBeenCalledWith('/screens/s1/device-settings');
-    expect(rtl.getByLabelText('Brightness')).toBeInTheDocument();
-    expect(rtl.getByLabelText('Volume')).toBeInTheDocument();
+    expect(rtl.getByLabelText(/^Brightness/)).toBeInTheDocument();
+    expect(rtl.getByLabelText(/^Volume/)).toBeInTheDocument();
     expect(rtl.getByLabelText('Screen timeout')).toBeInTheDocument();
     // No control for the three time settings: the install command was never run.
     for (const label of ['Automatic date & time', 'Automatic time zone']) {
@@ -118,13 +118,13 @@ describe('ScreenDeviceSettings — what reaches the DOM', () => {
     renderSection(READY);
     await open();
     await act(async () => {
-      fireEvent.change(rtl.getByLabelText('Brightness'), { target: { value: '80' } });
+      fireEvent.change(rtl.getByLabelText(/^Brightness/), { target: { value: '80' } });
     });
     const put = apiFetchMock.mock.calls.find((c) => c[1]?.method === 'PUT');
     expect(put![0]).toBe('/screens/s1/device-settings');
     expect(JSON.parse(put![1].body)).toEqual({ brightness: 80 });
     await act(async () => {
-      fireEvent.change(rtl.getByLabelText('Volume'), { target: { value: '' } });
+      fireEvent.change(rtl.getByLabelText(/^Volume/), { target: { value: '' } });
     });
     const last = apiFetchMock.mock.calls.filter((c) => c[1]?.method === 'PUT').pop();
     expect(JSON.parse(last![1].body)).toEqual({ volume: null });
@@ -183,8 +183,8 @@ describe('ScreenDeviceSettings — what reaches the DOM', () => {
   it('read-only roles see every value and can change none', async () => {
     renderSection(READY, { readOnly: true });
     await open();
-    expect(rtl.getByLabelText('Brightness')).toBeDisabled();
-    expect(rtl.getByLabelText('Volume')).toBeDisabled();
+    expect(rtl.getByLabelText(/^Brightness/)).toBeDisabled();
+    expect(rtl.getByLabelText(/^Volume/)).toBeDisabled();
   });
 
   it('heat and load are facts with no controls', async () => {

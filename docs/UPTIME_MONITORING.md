@@ -1,8 +1,8 @@
 # UptimeRobot Free Tier Monitoring Setup
 
-**Last verified against code:** 2026-11-09 (endpoint behaviour, below, checked against `apps/api/src/health/health.controller.ts`, `docs/DEPLOY.md` and `.github/workflows/keep-warm.yml`). UptimeRobot plan limits and carrier email-to-SMS gateways are vendor facts that this repository cannot prove: unverified. Whether the monitors are actually provisioned for the live hosts is also unverified (`docs/SLO_AND_ONCALL.md` marks it "operator-provisioned, confirm").
+**Last verified against code:** 2026-11-09 (endpoint behaviour, below, checked against `apps/api/src/health/health.controller.ts`, `docs/DEPLOY.md` and `.github/workflows/keep-warm.yml`). UptimeRobot plan limits and carrier email-to-SMS gateways are vendor facts that this repository cannot prove: unverified. **Whether the monitors are actually provisioned for the live hosts, and whether an alert reaches a phone, is unconfirmed as of 2026-12-05: an owner action** (`docs/SLO_AND_ONCALL.md` §3). Once confirmed, record the date there.
 
-Independent of UptimeRobot, `.github/workflows/keep-warm.yml` (GitHub Actions, every 5 minutes) already pings `/api/v1/health` (body must contain `"db":"ok"`), `/api/v1/health/ready` and `/api/v1/health/emergency-path` and fails if any does not answer.
+**Keep-warm is not a substitute.** `.github/workflows/keep-warm.yml` pings `/api/v1/health` (body must contain `"db":"ok"`), `/api/v1/health/ready` and `/api/v1/health/emergency-path` and fails if any does not answer. Its cron says every 5 minutes, but GitHub delays and drops scheduled runs, and it actually runs about 1 to 4 times a day (run history, 2026-11-15 to 2026-12-04). It is best-effort warmth: a full outage can sit unseen by it for most of a day. The in-app `PLATFORM_ALERT_EMAILS` alerts (confirmed set on the Railway api service, 2026-12-05) cover a degraded database, Redis or signer, but a dead process cannot send them. Only an external monitor catches "the API is entirely down" within minutes.
 
 ## Why UptimeRobot
 

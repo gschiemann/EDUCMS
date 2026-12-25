@@ -129,6 +129,8 @@ export const TITLE_RULES: readonly Rule[] = [
   // telemetry/playlist-fallback.ts — a screen is on its backup playlist, and back.
   { kinds: INFO, re: /^A screen is showing its backup playlist$/, key: 'backupPlaylist' },
   { kinds: INFO, re: /^A screen is back on its scheduled playlist$/, key: 'backupPlaylistEnded' },
+  // screens/device-unpair-notice.ts — a screen unpaired from its own menu.
+  { kinds: INFO, re: /^A screen was unpaired from its on-screen menu$/, key: 'deviceUnpaired' },
 ];
 
 /** Every body sentence the API writes. Free text (notes, reasons) is never matched on its own. */
@@ -251,6 +253,19 @@ export const BODY_RULES: readonly Rule[] = [
     re: /^(.+) is back on its scheduled playlist “(.+)”\.$/,
     key: 'backupPlaylistEndedBody',
     params: (m) => ({ screen: m[1], playlist: m[2] }),
+  },
+  // screens/device-unpair-notice.ts. The unnamed form first: "A screen" is
+  // the server's stand-in, not a screen called that.
+  {
+    kinds: INFO,
+    re: /^A screen was unpaired from its on-screen menu\. It no longer receives emergency alerts or content until it is paired again from Screens\.$/,
+    key: 'deviceUnpairedBodyNoScreen',
+  },
+  {
+    kinds: INFO,
+    re: /^(.+) was unpaired from its on-screen menu\. It no longer receives emergency alerts or content until it is paired again from Screens\.$/,
+    key: 'deviceUnpairedBody',
+    params: (m) => ({ screen: m[1] }),
   },
   // screen-diagnostics/storage-health.ts — the pre-degradation warning.
   { kinds: INFO, re: /^New content may not download\. Remove unused media from its playlists or free space on the device\.$/, key: 'storageAlmostFullBody' },

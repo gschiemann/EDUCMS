@@ -4,7 +4,7 @@ import { LicenseService } from '../license/license.service';
 import { CustomerConsoleService } from './customer-console.service';
 import { OrgSuspensionGate } from './org-suspension.interceptor';
 import { FakeDb } from './customer-console.fakedb-spec';
-import { parseListQuery, STARTER_EMAIL_DOMAIN } from './customer-console.policy';
+import { addMonthsUtc, parseListQuery, STARTER_EMAIL_DOMAIN } from './customer-console.policy';
 
 /**
  * CustomerConsoleService against an in-memory database that commits / rolls back like a real
@@ -223,6 +223,75 @@ describe('CustomerConsoleService invoices', () => {
     // TENANT ISOLATION: ORG_B's URL cannot touch ORG_A's invoice.
     expect(await code(svc.updateInvoice(ORG_B, inv.id, { status: 'VOID' }, SUPER))).toEqual({ status: 404, code: 'INVOICE_NOT_FOUND' });
     expect(db.s.invoices.find((i) => i.id === inv.id)!.status).toBe('PAID');
+  });
+});
+
+describe('CustomerConsoleService.markPaidYear', () => {
+  const now = new Date('2026-12-24T18:00:00Z');
+  const lic = (db: FakeDb, id = ORG_A) => db.s.licenses.find((l) => l.tenantId === id)!;
+
+  it('turns the account on for 12 months, settles the invoice, and audits both', async () => {
+    const { svc, db, gate } = setup();
+    Object.assign(lic(db), { status: 'SUSPENDED', suspendedAt: now, suspendReason: 'Unpaid', tier: 'PILOT' });
+    const inv = db.addInvoice({ tenantId: ORG_A, number: 'ARC-9' });
+    const r = await svc.markPaidYear(ORG_A, { currentRenewalDate: null, invoiceId: inv.id }, SUPER, now);
+    expect(r).toMatchObject({ termStart: '2026-12-24T18:00:00.000Z', termEnd: '2027-12-24T18:00:00.000Z' });
+    expect(lic(db)).toMatchObject({ status: 'ACTIVE', suspendedAt: null, suspendReason: null, tier: 'ANNUAL', billingMode: 'INVOICE', seatLimit: 5 });
+    expect(lic(db).expiresAt).toEqual(lic(db).renewalDate);
+    expect(db.s.invoices[0]).toMatchObject({ status: 'PAID', paidAt: now, periodStart: now });
+    expect(db.s.audit.map((a) => a.action)).toEqual(['CUSTOMER_INVOICE_UPDATED', 'CUSTOMER_PAID_YEAR']);
+    expect(gate.invalidate).toHaveBeenCalled();
+  });
+
+  it('renewing early adds the year to the end; renewing after it lapsed starts today', async () => {
+    const { svc, db } = setup();
+    const end = new Date('2027-02-01T00:00:00Z');
+    Object.assign(lic(db), { renewalDate: end, expiresAt: end });
+    expect((await svc.markPaidYear(ORG_A, { currentRenewalDate: end.toISOString() }, SUPER, now)).termEnd).toBe('2028-02-01T00:00:00.000Z');
+    const lapsed = new Date('2026-06-01T00:00:00Z');
+    Object.assign(lic(db, ORG_B), { renewalDate: lapsed, expiresAt: lapsed });
+    expect((await svc.markPaidYear(ORG_B, { currentRenewalDate: lapsed.toISOString() }, SUPER, now)).termEnd).toBe('2027-12-24T18:00:00.000Z');
+    expect(lic(db, ORG_B).billingMode).toBe('PURCHASE_ORDER');
+  });
+
+  it('a second click with the same date is refused, so one payment never buys two years', async () => {
+    const { svc, db } = setup();
+    await svc.markPaidYear(ORG_A, { currentRenewalDate: null }, SUPER, now);
+    expect(await code(svc.markPaidYear(ORG_A, { currentRenewalDate: null }, SUPER, now))).toEqual({ status: 409, code: 'CUSTOMER_TERM_CHANGED' });
+    expect(lic(db).renewalDate.toISOString()).toBe('2027-12-24T18:00:00.000Z');
+  });
+
+  it('refuses card, complimentary and unlicensed customers', async () => {
+    const { svc, db } = setup();
+    expect(await code(svc.markPaidYear(ORG_CARD, { currentRenewalDate: null }, SUPER))).toEqual({ status: 409, code: 'CUSTOMER_CARD_SUBSCRIPTION_ACTIVE' });
+    lic(db).billingMode = 'COMP';
+    expect(await code(svc.markPaidYear(ORG_A, { currentRenewalDate: null }, SUPER))).toEqual({ status: 409, code: 'CUSTOMER_COMPLIMENTARY' });
+    db.s.licenses = db.s.licenses.filter((l) => l.tenantId !== ORG_B);
+    expect(await code(svc.markPaidYear(ORG_B, { currentRenewalDate: null }, SUPER))).toEqual({ status: 409, code: 'CUSTOMER_NO_LICENSE' });
+    expect(await code(svc.markPaidYear(ORG_A, {}, SUPER))).toEqual({ status: 400, code: 'CUSTOMER_TERM_REQUIRED' });
+  });
+
+  it('another customer’s invoice, or one already paid, rolls the whole thing back', async () => {
+    const { svc, db } = setup();
+    const other = db.addInvoice({ tenantId: ORG_B, number: 'B-1' });
+    const paid = db.addInvoice({ tenantId: ORG_A, number: 'A-1', status: 'PAID' });
+    expect(await code(svc.markPaidYear(ORG_A, { currentRenewalDate: null, invoiceId: other.id }, SUPER))).toEqual({ status: 404, code: 'INVOICE_NOT_FOUND' });
+    expect(await code(svc.markPaidYear(ORG_A, { currentRenewalDate: null, invoiceId: paid.id }, SUPER))).toEqual({ status: 409, code: 'INVOICE_NOT_OPEN' });
+    expect(lic(db).renewalDate).toBeNull();
+    expect(db.s.audit).toHaveLength(0);
+  });
+
+  it('moving the renewal date by hand moves the end of a paid term with it, and only then', async () => {
+    const { svc, db } = setup();
+    await svc.markPaidYear(ORG_A, { currentRenewalDate: null }, SUPER, now);
+    await svc.updateLicense(ORG_A, { renewalDate: '2028-01-31T00:00:00Z' }, SUPER);
+    expect(lic(db).expiresAt.toISOString()).toBe('2028-01-31T00:00:00.000Z');
+    await svc.updateLicense(ORG_B, { renewalDate: '2028-01-31T00:00:00Z' }, SUPER);
+    expect(lic(db, ORG_B).expiresAt).toBeNull();
+  });
+
+  it('ends a leap-day term on Feb 28', () => {
+    expect(addMonthsUtc(new Date('2028-02-29T12:00:00Z'), 12).toISOString()).toBe('2029-02-28T12:00:00.000Z');
   });
 });
 

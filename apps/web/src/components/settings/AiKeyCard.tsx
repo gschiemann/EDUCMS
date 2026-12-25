@@ -13,7 +13,7 @@
  *   - Configured — show provider + masked key + when/by whom.
  *     "Replace" or "Disconnect."
  *
- * Provider options for v1: Anthropic, OpenAI. Adding more is a
+ * Providers come from GET /ai/key/catalog (OpenAI, Google, Anthropic). Adding more is a
  * three-line change in apps/api/src/ai/ai-providers.ts.
  *
  * Test-before-save: the backend POST /ai/key endpoint fires a tiny
@@ -23,11 +23,14 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { settingsButtonClass, settingsControlClass, settingsLabelClass } from '@/components/settings/shell/kit';
+import { settingsButtonClass, settingsControlClass, settingsLabelClass, IconButton, Tile } from '@/components/settings/shell/kit';
 import { useEffect, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { useLocale, useTranslations } from 'next-intl';
 import { useSettingsSave } from '@/components/settings/shell/SettingsShellContext';
 import { apiFetch } from '@/lib/api-client';
+import { aiAddonPrice, billingPlansHref } from '@/lib/ai-plan';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { Sparkles, Key, Loader2, Check, AlertCircle, Trash2, Eye, EyeOff } from 'lucide-react';
 
@@ -43,7 +46,57 @@ interface AiKeyStatus {
   platformFallbackAvailable: boolean;
   /** No key saved on this location, but its organisation's key covers it (who saved it + vendor/model). */
   inheritedFrom?: { tenantName: string | null; provider: string | null; model: string | null } | null;
+  /** Whose key AI runs on here and, on ours, which plan covers it (GET /ai/key `usage`). */
+  usage?: {
+    source?: 'tenant' | 'platform' | 'none';
+    plan?: 'ai' | 'trial' | 'none';
+    planRequired?: boolean;
+    aiAddonMonthlyCents?: number;
+  } | null;
 }
+
+/**
+ * Which sentence the card shows an organisation that has no key of its own. Each one states only
+ * what the status read proves:
+ *
+ *   planRequired  our key exists, but AI on it is not on this organisation's plan
+ *   included      the VenueOS + AI plan covers it
+ *   trial         a free trial covers it
+ *   platform      AI runs on our key and the API did not say which plan (no plan wording at all)
+ *   addKey        nothing covers it: a key is the way to turn AI on
+ *
+ * Null when the organisation (or the organisation above it) has a key, or before the read lands.
+ */
+export type AiKeyBanner = 'planRequired' | 'included' | 'trial' | 'platform' | 'addKey';
+export function aiKeyBanner(status: AiKeyStatus | null | undefined): AiKeyBanner | null {
+  if (!status || status.configured || status.inheritedFrom) return null;
+  const usage = status.usage;
+  if (usage?.planRequired || usage?.plan === 'none') return 'planRequired';
+  if (!status.platformFallbackAvailable || usage?.source === 'none') return 'addKey';
+  if (usage?.plan === 'ai') return 'included';
+  if (usage?.plan === 'trial') return 'trial';
+  return 'platform';
+}
+
+/**
+ * The vendor the key form starts on when nothing is saved (2026-12-05). OpenAI, then Google: either
+ * key keeps every AI feature working — copy, board design and AI images. An Anthropic key writes
+ * copy and chats, but has no image model, and board design is never steered toward Claude, so the
+ * form never pre-selects it; the customer can still choose it, with what it enables said on its card.
+ */
+export function preferredProvider(providers: ReadonlyArray<{ id: ProviderId }> | null | undefined): ProviderId {
+  const ids = (providers ?? []).map((p) => p.id);
+  if (ids.includes('openai')) return 'openai';
+  if (ids.includes('google')) return 'google';
+  return ids.find((id) => id !== 'anthropic') ?? 'openai';
+}
+
+/** What a key from each vendor turns on — the line under its card in the form. */
+const PROVIDER_ENABLES_KEY: Record<ProviderId, string> = {
+  openai: 'settings.ai.enables.openai',
+  google: 'settings.ai.enables.google',
+  anthropic: 'settings.ai.enables.anthropic',
+};
 
 interface AiModelInfo {
   id: string;
@@ -79,10 +132,13 @@ export function AiKeyCard({
   onKeyChanged?: () => void;
 } = {}) {
   const t = useTranslations();
+  const locale = useLocale();
+  const params = useParams<{ schoolId?: string | string[] }>();
+  const schoolId = Array.isArray(params?.schoolId) ? params.schoolId[0] : params?.schoolId;
   const [status, setStatus] = useState<AiKeyStatus | null>(null);
   const [catalog, setCatalog] = useState<AiProviderInfo[] | null>(null);
   const [loading, setLoading] = useState(true);
-  const [provider, setProvider] = useState<ProviderId>('anthropic');
+  const [provider, setProvider] = useState<ProviderId>('openai');
   const [model, setModel] = useState<string>('');
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
@@ -103,14 +159,14 @@ export function AiKeyCard({
       ]);
       setStatus(s);
       setCatalog(c.providers);
-      if (s.provider) setProvider(s.provider);
+      setProvider(s.provider || preferredProvider(c.providers));
       // Saved model wins; otherwise pick the provider's default
       // (marked in the catalog) so the form lands on a known-good
       // cheap tier instead of an empty select.
       if (s.model) {
         setModel(s.model);
       } else {
-        const initialProvider = s.provider || 'anthropic';
+        const initialProvider = s.provider || preferredProvider(c.providers);
         const p = c.providers.find((x) => x.id === initialProvider);
         const def = p?.models.find((m) => m.default) || p?.models[0];
         if (def) setModel(def.id);
@@ -327,18 +383,41 @@ export function AiKeyCard({
           </div>
         );
       })()}
-      {/* 2026-05-25 — slimmed both banners to one line each, no jargon. */}
-      {!status?.configured && !status?.inheritedFrom && status?.platformFallbackAvailable && (
-        <div className="rounded-lg border border-violet-200 bg-violet-50/50 px-4 py-3 text-xs text-violet-800">
-          {t('settings.ai.freeTrialBanner')}
-        </div>
-      )}
-      {!status?.configured && !status?.inheritedFrom && !status?.platformFallbackAvailable && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50/50 px-4 py-3 text-xs text-amber-900 flex items-start gap-2">
-          <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-          <div>{t('settings.ai.addKeyBanner')}</div>
-        </div>
-      )}
+      {/* One line for an organisation with no key of its own, worded for its plan (`aiKeyBanner`). */}
+      {(() => {
+        const banner = aiKeyBanner(status);
+        if (!banner) return null;
+        if (banner === 'addKey') {
+          return (
+            <div data-testid="ai-key-banner" data-banner={banner} className="rounded-lg border border-amber-200 bg-amber-50/50 px-4 py-3 text-xs text-amber-900 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+              <div>{t('settings.ai.addKeyBanner')}</div>
+            </div>
+          );
+        }
+        if (banner === 'planRequired') {
+          return (
+            <div data-testid="ai-key-banner" data-banner={banner} className="rounded-lg border border-violet-200 bg-violet-50/50 px-4 py-3 text-xs text-violet-800">
+              {t('settings.ai.planRequiredBanner', { price: aiAddonPrice(status?.usage, locale) })}{' '}
+              <Link
+                href={billingPlansHref(schoolId)}
+                className="font-semibold underline underline-offset-2 hover:text-violet-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 rounded-sm"
+              >
+                {t('settings.ai.planRequiredLink')}
+              </Link>
+            </div>
+          );
+        }
+        return (
+          <div data-testid="ai-key-banner" data-banner={banner} className="rounded-lg border border-violet-200 bg-violet-50/50 px-4 py-3 text-xs text-violet-800">
+            {banner === 'included'
+              ? t('settings.ai.planIncludedBanner')
+              : banner === 'trial'
+              ? t('settings.ai.freeTrialBanner')
+              : t('settings.ai.platformKeyBanner')}
+          </div>
+        );
+      })()}
 
       {/* FORM (always shown when not configured, or when "Replace" is hit) */}
       {(!status?.configured || editing) && (
@@ -347,35 +426,42 @@ export function AiKeyCard({
               FE picks up new providers (e.g. Google added 2026-05-25)
               without a redeploy of this card. */}
           <div>
-            <label className={settingsLabelClass}>{t('settings.ai.providerLabel')}</label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <span id="ai-provider-label" className={settingsLabelClass}>{t('settings.ai.providerLabel')}</span>
+            <div role="radiogroup" aria-labelledby="ai-provider-label" className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {(catalog || []).map((p) => (
-                <label
+                <Tile
                   key={p.id}
-                  className={`flex flex-col gap-1 rounded-lg border p-3 cursor-pointer transition-colors ${
-                    provider === p.id ? 'border-violet-400 bg-violet-50/40 ring-2 ring-violet-200' : 'border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="ai-provider"
-                    value={p.id}
-                    checked={provider === p.id}
-                    onChange={() => onProviderChange(p.id)}
-                    className="sr-only"
-                  />
-                  <div className="text-sm font-semibold text-slate-900">{p.label}</div>
-                  <div className="text-[12px] text-slate-500 leading-snug">{p.description}</div>
-                  <a
-                    href={p.getKeyUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center min-h-[44px] md:min-h-0 text-[12px] text-violet-600 hover:text-violet-700 font-medium mt-auto"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {t('settings.ai.getKey')}
-                  </a>
-                </label>
+                  kind="radio"
+                  name="ai-provider"
+                  value={p.id}
+                  checked={provider === p.id}
+                  onChange={() => onProviderChange(p.id)}
+                  title={p.label}
+                  description={
+                    <>
+                      {p.description}
+                      {PROVIDER_ENABLES_KEY[p.id] && (
+                        <span
+                          data-testid={`ai-provider-enables-${p.id}`}
+                          className={`mt-1 block text-[12px] leading-snug ${p.id === 'anthropic' ? 'text-amber-700' : 'text-emerald-700'}`}
+                        >
+                          {t(PROVIDER_ENABLES_KEY[p.id])}
+                        </span>
+                      )}
+                    </>
+                  }
+                  testId={`ai-provider-${p.id}`}
+                  footer={
+                    <a
+                      href={p.getKeyUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center min-h-[44px] md:min-h-[32px] text-[12px] text-indigo-700 hover:underline font-medium"
+                    >
+                      {t('settings.ai.getKey')}
+                    </a>
+                  }
+                />
               ))}
             </div>
           </div>
@@ -427,15 +513,14 @@ export function AiKeyCard({
                 spellCheck={false}
               />
               <Key className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <button
-                type="button"
+              <IconButton
+                icon={showKey ? EyeOff : Eye}
                 onClick={() => setShowKey((s) => !s)}
                 data-testid="ai-show-key"
-                className="absolute right-0 top-1/2 -translate-y-1/2 grid place-items-center w-11 h-11 text-slate-400 hover:text-slate-600"
-                aria-label={showKey ? t('settings.ai.hideKey') : t('settings.ai.showKey')}
-              >
-                {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
+                aria-pressed={showKey}
+                className="absolute right-0 top-1/2 -translate-y-1/2"
+                label={showKey ? t('settings.ai.hideKey') : t('settings.ai.showKey')}
+              />
             </div>
             <p className="text-[12px] text-slate-500 mt-1.5">
               {t('settings.ai.testBeforeSave')}
@@ -449,7 +534,6 @@ export function AiKeyCard({
               onClick={() => { void handleSave().catch(() => {}); }}
               disabled={saving || !apiKey.trim()}
               className={settingsButtonClass('primary', 'flex-1')}
-              style={{ background: 'var(--brand-primary)' }}
             >
               {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
               {saving ? t('settings.ai.testingKey') : t('settings.ai.testAndSave')}

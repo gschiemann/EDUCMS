@@ -55,6 +55,7 @@ const STATUS_BADGE: Record<string, string> = {
 const TEAM_COLORS = ['#4f46e5', '#dc2626', '#0891b2', '#16a34a', '#d97706', '#7c3aed', '#db2777', '#0f172a'];
 
 export default function SportsPage() {
+  const tHub = useTranslations('sportsHub');
   return (
     <RoleGate
       // 2026-06-09 — operator: "lock viewer out of the sports, only admin and
@@ -62,7 +63,7 @@ export default function SportsPage() {
       allowedRoles={['SUPER_ADMIN', 'DISTRICT_ADMIN', 'SCHOOL_ADMIN', 'CONTRIBUTOR']}
       fallback={
         <div className="text-center py-24 text-sm text-slate-500">
-          You don&rsquo;t have permission to view game day.
+          {tHub('noPermission')}
         </div>
       }
     >
@@ -72,6 +73,7 @@ export default function SportsPage() {
 }
 
 function SportsHub() {
+  const tHub = useTranslations('sportsHub');
   const params = useParams();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -111,10 +113,10 @@ function SportsHub() {
 
   const handleDelete = async (id: string, label: string) => {
     const ok = await appConfirm({
-      title: 'Delete game?',
-      message: `"${label}" and its event log will be permanently removed.`,
+      title: tHub('deleteTitle'),
+      message: tHub('deleteMessage', { label }),
       tone: 'danger',
-      confirmLabel: 'Delete',
+      confirmLabel: tHub('delete'),
     });
     if (ok) deleteGame.mutate(id);
   };
@@ -145,9 +147,9 @@ function SportsHub() {
             <Trophy className="h-6 w-6" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-slate-900">Game Day</h1>
+            <h1 className="text-xl font-bold text-slate-900">{tHub('title')}</h1>
             <p className="text-sm text-slate-500">
-              Live scoreboards, clocks, and celebration cues for every venue.
+              {tHub('subtitle')}
             </p>
           </div>
         </div>
@@ -158,11 +160,11 @@ function SportsHub() {
             onClick={() => router.push(`/${schoolId}/sports/sponsors`)}
           >
             <BadgeDollarSign className="h-4 w-4" />
-            Sponsors
+            {tHub('sponsors')}
           </Button>
           <Button onClick={() => setCreating(true)} className="gap-1.5">
             <Plus className="h-4 w-4" />
-            New game
+            {tHub('newGame')}
           </Button>
         </div>
       </div>
@@ -173,15 +175,15 @@ function SportsHub() {
 
       {/* game list — LIVE first, then upcoming, then a collapsed Past section */}
       {isLoading ? (
-        <div className="text-center py-24 text-sm text-slate-400">Loading games…</div>
+        <div className="text-center py-24 text-sm text-slate-400">{tHub('loading')}</div>
       ) : list.length === 0 ? (
         <div className="text-center py-24 rounded-2xl border-2 border-dashed border-slate-200">
           <Trophy className="h-10 w-10 mx-auto text-slate-300" />
-          <p className="mt-3 text-sm font-medium text-slate-600">No games yet</p>
-          <p className="text-sm text-slate-400">Create your first game to start running a scoreboard.</p>
+          <p className="mt-3 text-sm font-medium text-slate-600">{tHub('emptyTitle')}</p>
+          <p className="text-sm text-slate-400">{tHub('emptyBody')}</p>
           <Button onClick={() => setCreating(true)} className="mt-4 gap-1.5">
             <Plus className="h-4 w-4" />
-            New game
+            {tHub('newGame')}
           </Button>
         </div>
       ) : (
@@ -222,7 +224,7 @@ function SportsHub() {
             <details className="group rounded-2xl border border-slate-200 bg-white/60">
               <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-semibold text-slate-600 select-none">
                 <ChevronDown className="h-4 w-4 text-slate-400 transition-transform group-open:rotate-180" />
-                Past games ({past.length})
+                {tHub('pastGames', { count: past.length })}
               </summary>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 px-4 pb-4 pt-1">
                 {past.map((g) => (
@@ -278,6 +280,7 @@ function GameCard({
   const isLive = g.status === 'LIVE' || g.status === 'HALFTIME';
   const when = g.scheduledAt ? formatGameWhen(g.scheduledAt) : '';
   const tResult = useTranslations('sportsResult');
+  const tHub = useTranslations('sportsHub');
   // K12-F18 — a FINAL card shows the sport's RESULT: a volleyball match's
   // sets (its rally columns end 0–0), a dual's team points.
   const result = g.status === 'FINAL' ? gameResult(g) : null;
@@ -302,9 +305,9 @@ function GameCard({
                 {g.autoPushAt && g.status !== 'FINAL' && (
                   <span
                     className="inline-flex items-center text-[9px] font-black tracking-widest text-indigo-700 bg-indigo-50 border border-indigo-200 px-1 py-px rounded"
-                    title="Schedule game mode — the board goes up automatically 10 minutes before start"
+                    title={tHub('autoTitle')}
                   >
-                    AUTO
+                    {tHub('auto')}
                   </span>
                 )}
               </div>
@@ -322,14 +325,14 @@ function GameCard({
               <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-red-600" />
             </span>
           )}
-          {g.status === 'PRE_GAME' ? 'PRE-GAME' : g.status}
+          {STATUS_BADGE[g.status] ? tHub('status.' + g.status) : g.status}
         </span>
       </div>
 
       <div className="mt-4 flex items-center justify-between">
         <div className="flex-1">
           <div className="text-base font-bold text-slate-900 truncate">{g.homeTeam}</div>
-          <div className="text-xs text-slate-400">Home</div>
+          <div className="text-xs text-slate-400">{tHub('home')}</div>
         </div>
         <div className="px-4 text-center">
           <div className="text-3xl font-black text-slate-900 tabular-nums">
@@ -343,7 +346,7 @@ function GameCard({
         </div>
         <div className="flex-1 text-right">
           <div className="text-base font-bold text-slate-900 truncate">{g.awayTeam}</div>
-          <div className="text-xs text-slate-400">Away</div>
+          <div className="text-xs text-slate-400">{tHub('away')}</div>
         </div>
       </div>
 
@@ -354,7 +357,7 @@ function GameCard({
           onClick={() => router.push(`/${schoolId}/sports/${g.id}`)}
         >
           <Radio className="h-3.5 w-3.5" />
-          Control
+          {tHub('control')}
         </Button>
         <Button
           size="sm"
@@ -363,15 +366,15 @@ function GameCard({
           onClick={() => window.open(`/board/${g.id}`, '_blank')}
         >
           <ExternalLink className="h-3.5 w-3.5" />
-          Scoreboard
+          {tHub('scoreboard')}
         </Button>
         <Button
           size="icon-sm"
           variant="ghost"
           disabled={duplicatingId === g.id}
           onClick={() => onDuplicate(g.id)}
-          aria-label="Duplicate game (clone its content into a new game)"
-          title="Duplicate — clone this game's content into a fresh game"
+          aria-label={tHub('duplicateAria')}
+          title={tHub('duplicateTitle')}
         >
           <Copy className={`h-4 w-4 text-slate-400 ${duplicatingId === g.id ? 'animate-pulse' : ''}`} />
         </Button>
@@ -380,7 +383,7 @@ function GameCard({
             size="icon-sm"
             variant="ghost"
             onClick={() => onDelete(g.id, `${g.homeTeam} vs ${g.awayTeam}`)}
-            aria-label="Delete game"
+            aria-label={tHub('deleteAria')}
           >
             <Trash2 className="h-4 w-4 text-slate-400" />
           </Button>

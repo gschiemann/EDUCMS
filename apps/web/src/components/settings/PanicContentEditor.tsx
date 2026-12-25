@@ -184,7 +184,7 @@ export function PanicContentEditor({ kind, label, accent, hint, mode = 'live' }:
           </div>
           <span
             data-testid={`alert-status-${kind}`}
-            className={`text-[10px] font-bold uppercase tracking-wider shrink-0 flex items-center gap-1 ${anyConfigured || showStandard ? 'text-emerald-600' : 'text-slate-500'}`}
+            className={`text-[10px] font-bold uppercase tracking-wider shrink-0 flex items-center gap-1 ${anyConfigured || showStandard ? 'text-emerald-700' : 'text-slate-500'}`}
           >
             <ShieldCheck className="w-3 h-3" aria-hidden />
             {anyConfigured
@@ -236,7 +236,7 @@ export function PanicContentEditor({ kind, label, accent, hint, mode = 'live' }:
           }`}
         >
           <Monitor className="w-3 h-3 shrink-0" /><span className="min-w-0 truncate">{t('landscape')}</span>
-          <span className={`shrink-0 px-1 rounded ${landscapeCount > 0 ? (orientation === 'landscape' ? 'bg-white/20' : 'bg-emerald-100 text-emerald-700') : 'bg-slate-100 text-slate-400'}`}>{landscapeCount}</span>
+          <span className={`shrink-0 px-1 rounded ${landscapeCount > 0 ? (orientation === 'landscape' ? 'bg-white/20' : 'bg-emerald-100 text-emerald-700') : 'bg-slate-100 text-slate-600'}`}>{landscapeCount}</span>
         </button>
         <button
           type="button"
@@ -250,7 +250,7 @@ export function PanicContentEditor({ kind, label, accent, hint, mode = 'live' }:
           }`}
         >
           <Smartphone className="w-3 h-3 shrink-0" /><span className="min-w-0 truncate">{t('portrait')}</span>
-          <span className={`shrink-0 px-1 rounded ${portraitCount > 0 ? (orientation === 'portrait' ? 'bg-white/20' : 'bg-emerald-100 text-emerald-700') : 'bg-slate-100 text-slate-400'}`}>{portraitCount}</span>
+          <span className={`shrink-0 px-1 rounded ${portraitCount > 0 ? (orientation === 'portrait' ? 'bg-white/20' : 'bg-emerald-100 text-emerald-700') : 'bg-slate-100 text-slate-600'}`}>{portraitCount}</span>
         </button>
       </div>
 
@@ -308,7 +308,7 @@ export function PanicContentEditor({ kind, label, accent, hint, mode = 'live' }:
               {u.phase === 'error' && (
                 <button
                   onClick={() => setUploads(prev => prev.filter(x => x.id !== u.id))}
-                  className="text-[10px] font-bold text-slate-400 hover:text-slate-600 px-1"
+                  className="text-[10px] font-bold text-slate-500 hover:text-slate-600 px-1"
                   aria-label={t('dismiss')}
                 >
                   ×
@@ -323,7 +323,7 @@ export function PanicContentEditor({ kind, label, accent, hint, mode = 'live' }:
       {isLoading ? (
         <Loader2 className="w-4 h-4 animate-spin text-slate-400 mx-auto" />
       ) : items.length === 0 ? (
-        <p className="text-[11px] text-slate-400 text-center py-0.5">{mode === 'drill' ? t('emptyDrill') : t('emptyLive')}</p>
+        <p className="text-[11px] text-slate-500 text-center py-0.5">{mode === 'drill' ? t('emptyDrill') : t('emptyLive')}</p>
       ) : (
         <ul className="space-y-1">
           {items.map(item => {
@@ -344,7 +344,7 @@ export function PanicContentEditor({ kind, label, accent, hint, mode = 'live' }:
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="text-[11px] font-bold text-slate-700 truncate">{item.asset.originalName || item.asset.fileUrl?.split('/').pop()}</div>
-                  <div className="text-[10px] text-slate-400">{(item.durationMs / 1000).toFixed(0)}s · {item.asset.mimeType?.split('/')[0]}</div>
+                  <div className="text-[10px] text-slate-500">{(item.durationMs / 1000).toFixed(0)}s · {item.asset.mimeType?.split('/')[0]}</div>
                 </div>
                 {/* Always visible: a hover-only control cannot be reached on a phone. */}
                 <button

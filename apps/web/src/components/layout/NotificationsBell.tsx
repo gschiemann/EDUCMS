@@ -94,7 +94,7 @@ export function NotificationsBell() {
       <button
         onClick={() => { if (!goToInbox()) setOpen((v) => !v); }}
         aria-label={unread ? t('bell.labelUnread', { count: unread }) : t('inbox.title')}
-        className="relative w-9 h-9 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 flex items-center justify-center text-slate-600 transition-all"
+        className="relative w-11 h-11 md:w-9 md:h-9 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 flex items-center justify-center text-slate-600 transition-all"
       >
         <Bell className="w-4 h-4" />
         {unread > 0 && (

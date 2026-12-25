@@ -91,6 +91,7 @@ export function MobileFleetCommand(props: MobileFleetCommandProps) {
         screens: fleet.screens as never,
         deployedSha,
         deployedBundleId,
+        history: deployed.history,
         rollupInput: {
           locations: fleet.locations,
           rootId: fleet.root?.id ?? null,
@@ -99,7 +100,7 @@ export function MobileFleetCommand(props: MobileFleetCommandProps) {
           approvals: props.approvals as never,
         },
       }),
-    [fleet, deployedSha, deployedBundleId, props.readiness, props.approvals],
+    [fleet, deployedSha, deployedBundleId, deployed.history, props.readiness, props.approvals],
   );
 
   const vertical = normalizeVertical(fleet.root?.vertical ?? null);

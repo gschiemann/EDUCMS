@@ -139,3 +139,41 @@ describe('Onboarding /onboarding/apps — Concierge auto-fill (task #265)', () =
     expect(apiFetch).not.toHaveBeenCalledWith('/integrations/discover', expect.anything());
   });
 });
+
+// 2026-12-05 — a restaurant whose site shows Toast and OpenTable is offered "Connect Toast" (the
+// POS settings page, Toast's form) and told plainly that OpenTable has no connection yet — not only
+// "Add your YouTube".
+describe('Onboarding /onboarding/apps — detected business systems are actionable', () => {
+  beforeEach(() => {
+    useUIStore.setState({ user: { id: 'test-user', tenantId: 'tenant-1' } as never });
+    apiFetch.mockReset();
+    window.localStorage.clear();
+  });
+
+  it('links a connectable system to its settings page and names one with no connection honestly', async () => {
+    const restaurant = {
+      ...DISCOVER_RESULT,
+      candidates: [
+        { id: 'toast', name: 'Toast', category: 'pos', confidence: 0.9, blurb: '', matchedSignals: [], status: 'AVAILABLE', connectHref: '/settings/pos' },
+        { id: 'opentable', name: 'OpenTable', category: 'reservations', confidence: 0.8, blurb: '', matchedSignals: [], status: 'COMING_SOON', connectHref: null },
+        ...DISCOVER_RESULT.candidates,
+      ],
+    };
+    apiFetch.mockImplementation((path: string) => {
+      if (path === '/branding/me') return Promise.resolve(BRANDING);
+      if (path === '/integrations/discover') return Promise.resolve(restaurant);
+      return Promise.resolve(null);
+    });
+
+    await act(async () => { renderPage(); });
+
+    const connect = await screen.findByTestId('concierge-connect-toast');
+    expect(connect).toHaveTextContent('Connect Toast');
+    expect(connect.getAttribute('href')).toBe('/acme-schools/settings/pos?connect=toast');
+    expect(screen.getByTestId('concierge-no-connection-opentable')).toHaveTextContent(
+      'OpenTable: VenueOS has no direct connection for it yet.',
+    );
+    // The app suggestion is still there beside them.
+    expect(screen.getByText(/Add your YouTube/i)).toBeInTheDocument();
+  });
+});

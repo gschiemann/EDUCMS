@@ -27,6 +27,7 @@ import {
   type BeaconReplayRedis,
   type BeaconScreenCheck,
 } from './beacon-capability';
+import { SlidingWindowLimiter } from './sliding-window-limiter';
 import { makeBeaconScreenCheck } from './beacon-screen-liveness';
 
 /**
@@ -125,9 +126,19 @@ export class SponsorsController {
   // headroom while capping a flood from a single known game id. Sliding
   // 10s window. Memory-only (per-replica) — acceptable: it bounds DB-write
   // amplification per pod, and the value is informational, not life-safety.
-  private readonly impressionHits = new Map<string, number[]>();
+  //
+  // 2026-12-21 — the table is bounded (sliding-window-limiter.ts). It used to
+  // be a Map keyed by the request's `gameId` that never dropped a key, so an
+  // anonymous caller could grow it without limit.
   private static readonly IMPRESSION_WINDOW_MS = 10_000;
   private static readonly IMPRESSION_MAX_PER_WINDOW = 80;
+  /** A game id is a UUID; anything longer than this is not one. */
+  private static readonly GAME_ID_MAX_LENGTH = 64;
+  private readonly impressionLimiter = new SlidingWindowLimiter({
+    windowMs: SponsorsController.IMPRESSION_WINDOW_MS,
+    max: SponsorsController.IMPRESSION_MAX_PER_WINDOW,
+    maxKeyLength: SponsorsController.GAME_ID_MAX_LENGTH,
+  });
 
   @Get()
   @UseGuards(JwtAuthGuard, RbacGuard)
@@ -199,19 +210,17 @@ export class SponsorsController {
       throw new HttpException({ code: 'SPONSOR_GAME_ID_REQUIRED', message: 'gameId is required' }, HttpStatus.BAD_REQUEST);
     }
 
+    if (body.gameId.length > SponsorsController.GAME_ID_MAX_LENGTH) {
+      throw new HttpException({ code: 'SPONSOR_GAME_ID_INVALID', message: 'gameId is not valid' }, HttpStatus.BAD_REQUEST);
+    }
+
     // Per-game sliding-window rate limit. Keyed by game id (the natural
     // proof-of-play unit) so one busy game can't starve another, and a leaked
-    // game id can't be used to flood the DB. Prune-then-check-then-record.
+    // game id can't be used to flood the DB.
     const now = Date.now();
-    const recent = (this.impressionHits.get(body.gameId) || []).filter(
-      (t) => t > now - SponsorsController.IMPRESSION_WINDOW_MS,
-    );
-    if (recent.length >= SponsorsController.IMPRESSION_MAX_PER_WINDOW) {
-      this.impressionHits.set(body.gameId, recent);
+    if (!this.impressionLimiter.hit(body.gameId, now)) {
       throw new HttpException({ code: 'SPONSOR_IMPRESSION_RATE_LIMITED', message: 'Impression rate limit exceeded' }, HttpStatus.TOO_MANY_REQUESTS);
     }
-    recent.push(now);
-    this.impressionHits.set(body.gameId, recent);
 
     // 'stream' is the broadcast stream-overlay surface (/overlay + /scorebug
     // sponsor strap) — kept distinct from 'scorebug' so the per-surface

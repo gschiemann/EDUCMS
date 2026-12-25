@@ -1,7 +1,7 @@
 ---
 title: Emergency broadcasts and staff SOS
 category: Emergency System
-updated: 2026-10-28
+updated: 2026-12-05
 excerpt: Put an urgent message over whatever your screens are showing — text, or pictures, video and sound — and learn who can send and end it, what screens show and what the audit log records.
 ---
 
@@ -49,7 +49,7 @@ The text shrinks to fit portrait, ribbon and small LED screens instead of being 
 
 ## Staff SOS and voice notes
 
-A staff SOS is a full-screen call for help from a member of staff, and it can carry a recorded voice note. Screens can show one, and an active SOS appears under **Active broadcasts** like any other message — but there is no button yet, in the dashboard or on `/panic`, to send an SOS or record a voice note. To raise the alarm from a phone today, open `/panic`, sign in and hold the alert that fits; see the [emergency system overview](/help/emergency-system).
+A staff SOS is a full-screen call for help from a member of staff, and it can carry a recorded voice note. Sending one is turned off: the server refuses every request to send an SOS, and there is no button for it in the dashboard or on `/panic`. Screens still show an SOS that was sent before, and it appears under **Active broadcasts** until it ends. To raise the alarm from a phone, open `/panic`, sign in and hold the alert that fits; see the [emergency system overview](/help/emergency-system).
 
 The **Voice on** / **Silent** switch at the top of `/panic` only makes your phone read alert status out loud. It doesn't record or send anything.
 
@@ -85,7 +85,7 @@ Every send and every clear adds an entry to the audit log, kept for the life of 
 |---|---|
 | `BROADCAST_TEXT` | Who sent it and when, where it went, the severity, the length of the message, the duration and how many locations it reached |
 | `MEDIA_ALERT` | Who sent it and when, where it went, the severity, how many media files, whether it had sound and how many locations it reached |
-| `SOS_TRIGGER` | Who sent it and when, the place they typed and whether a voice note was attached |
+| `SOS_TRIGGER` | Who sent it and when, the place they typed and whether a voice note was attached (entries from before sending an SOS was turned off) |
 | `CLEAR_EMERGENCY_MESSAGE` | Who ended which message, and when |
 
 The log keeps the length of a text broadcast, not its words. Alerts and drills have entries of their own: `TRIGGER_EMERGENCY`, `CLEAR_EMERGENCY`, `TRIGGER_EMERGENCY_DRILL` and `CLEAR_EMERGENCY_DRILL`.

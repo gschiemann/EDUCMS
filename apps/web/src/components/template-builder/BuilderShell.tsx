@@ -1,17 +1,17 @@
 "use client";
 
 import { isAutomaticPublicData } from '../widgets/widget-data-capabilities';
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef, useMemo, useId } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
 import { FAN_CAM_TITLE_NOT_SCHOOL_SAFE } from '@cms/api-types';
 import {
-  Plus, Layers, Settings2, Keyboard, Undo2, Redo2, ZoomIn, ZoomOut, Grid3x3, Magnet, Ruler,
+  Plus, Layers, Settings2, MoreHorizontal, Keyboard, Undo2, Redo2, ZoomIn, ZoomOut, Grid3x3, Magnet, Ruler,
   Palette, Image as ImageIcon, X, Paintbrush,
   Copy, Lock, Unlock, ChevronUp, ChevronDown, Trash2,
   AlignLeft, AlignCenter, AlignRight, AlignJustify,
-  Bold, Italic, Underline, Strikethrough, Eye, EyeOff,
+  Bold, Italic, Underline, Strikethrough, Eye, EyeOff, Type as TypeIcon,
   RefreshCw, Maximize2, Clock, Thermometer, Gauge, Calendar, Globe, MousePointer,
   Layers3, Sparkles, AppWindow,
   // Wave C (2026-07-02) — draft-recovery bar, save-conflict bar. The
@@ -21,18 +21,24 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { AssetLibraryModal, measureZoneFontSize } from './PropertiesPanel';
+import { measureZoneFontSize } from './PropertiesPanel';
 import { DndContext, DragOverlay, DragEndEvent, pointerWithin, PointerSensor, KeyboardSensor, useSensor, useSensors } from '@dnd-kit/core';
-import { getZoneColor } from './constants';
+import { getZoneColor, MIN_ZONE_SIZE } from './constants';
+import { pastedZoneGeometry } from './zone-geometry';
 import { useBuilderStore, seedDefaultConfig } from './useBuilderStore';
+import { beginDesignWork, designStillOpen, noteCarriedToCopy, noteDesignClosed, type CopyCarry } from './upload-intent';
 import { OPEN_WIDGET_LIBRARY_EVENT, type OpenWidgetLibraryDetail } from './make-it-live';
 // Wave B / editor-crush B6a (2026-07-02) — smart drop sizes for palette
 // drags (shared with VariantPicker.handlePick's click-add path).
 import { resolveDropSize } from './drop-sizes';
-import { defaultTapActionFor } from './pages';
+import { configWithPageLinksRemapped, copyPagesToTemplate, defaultTapActionFor, fitZonesToPages, touchActionRemapped } from './pages';
 import { BuilderToolbar } from './BuilderToolbar';
 import { BuilderCanvas } from './BuilderCanvas';
 import { ExternalBoardFieldBridge, deleteSelectedBoardField, nudgeSelectedBoardField } from './ExternalBoardFieldBridge';
+import { BUILDER_SHORTCUTS, designEditingLocked, isSaveShortcut, isTypingTarget, overlayLocksDesignEditing, overlayLocksSave, topmostOverlay } from './builder-shortcuts';
+import { textWidgetAlignment, textWidgetAlignmentPatch } from '@/components/widgets/text-alignment';
+import { nextToggleValue, supportsTextFormatShortcut, textFormatShortcut } from './text-format-shortcuts';
+import { groupNudgeDelta } from './group-nudge';
 import { CanvasContextMenu } from './CanvasContextMenu';
 // WidgetPalette.tsx deleted 2026-05-12 — was imported but never rendered.
 // The widgets-panel tab renders VariantPicker (see line where panel ===
@@ -43,6 +49,7 @@ import { CanvasContextMenu } from './CanvasContextMenu';
 import { VariantPicker } from './VariantPicker';
 import { MediaInsertPicker } from './MediaInsertPicker';
 import { openMediaPicker } from './media-sizing';
+import { carouselFitPatch, resolveCarouselFit } from '../widgets/carousel-fit';
 import { BoardMediaControls, MediaQuickControls, RotationControls } from './SelectionControls';
 // App Library (Phase 1, 2026-06-30) — curated "Apps" tab. Each app is a
 // thin config-form wrapper that produces a standard zone config for a
@@ -67,17 +74,35 @@ import { BackgroundPanel } from './BackgroundPanel';
 // Preview opens when its chunk has arrived (it is fetched as the builder mounts).
 const BrandKitPanel = dynamic(() => import('./BrandKitPanel').then((m) => ({ default: m.BrandKitPanel })), { ssr: false, loading: () => null });
 const TemplatePreviewModal = dynamic(() => import('./TemplatePreviewModal').then((m) => ({ default: m.TemplatePreviewModal })), { ssr: false, loading: () => null });
-import { useUpdateTemplate, useUpdateTemplateZones, useCreateTemplate, useTemplateVersions, useRestoreTemplateVersion } from '@/hooks/use-api';
+import { useUpdateTemplate, useUpdateTemplateZones, useSaveTemplateDocument, useCreateTemplate, useDeleteTemplate, useTemplateVersions, useRestoreTemplateVersion, useTemplateUsageSummary } from '@/hooks/use-api';
 import { apiFetch } from '@/lib/api-client';
-import { appConfirm, appPrompt } from '@/components/ui/app-dialog';
+import { appConfirm, appPrompt, appChoose } from '@/components/ui/app-dialog';
 import { DateField } from '@/components/ui/date-field';
 // Wave C / editor-crush C1+C2 (2026-07-02) — local draft autosave +
 // recovery, and the shared timestamp-parsing helper for the staleness
 // conflict bar. See autosave-draft.ts for the full contract.
-import { readDraft, clearDraft, isDraftNewer, createAutosaveScheduler, formatDraftAge, type BuilderDraft } from './autosave-draft';
+import { createAutosaveScheduler, formatDraftAge } from './autosave-draft';
+// 2026-12-12 — drafts belong to one writing session and name the saved copy
+// they were based on; see draft-sessions.ts.
+import {
+  newSessionId, writeSessionDraft, writeKeptCopy, clearSessionDraft, offerableDrafts, readDraftByKey,
+  removeDraftByKey, pruneDrafts, markDraftPassedOver, restampSessionDraft, createTabPresence, saveBaselineFor, type SessionDraft, type DraftOffer, type TabPresence,
+  draftStanding, type StoredDraft, type DraftStoreProblem,
+  draftsIdFor, draftsIdsToRead, draftOwner, sessionDraftKey,
+} from './draft-sessions';
+import { useAppStore } from '@/lib/store';
+// 2026-12-14 — a copy kept on this device is verified before anything is
+// replaced, a failed autosave is said, and everything kept is listable.
+import { askWhenCopyFails } from './recovery-copy';
+import { BackupFailedNotice, KeptOnDeviceDialog, useKeptCount } from './KeptOnDevice';
+import { newIdempotencyKey } from '@/lib/copy-idempotency';
+import { afterAnswer, afterCreate, answerFromChoice, CopyChangedElsewhere, designMatches, judgeRetry, newCopyOp, pagesUnchanged, revisionOf, sameRevision, sameSentDesign, settingsMatch, staleRefusal, type CopyOp, type PageRef, type SentDesign } from '@/lib/copy-operation';
+import { judgeUnanswered, staleError, writeGuarded, WriteUnconfirmed } from '@/lib/guarded-write';
 // E3 (CRUSH Wave E, 2026-07-03) — "Put on a screen" express lane, shared
 // with the gallery's GalleryCard action (see lib/put-on-screen.ts).
 import { usePutOnScreen } from '@/lib/put-on-screen';
+import { putOnScreenFromEditor } from './put-on-screen-from-editor';
+import { deriveTemplateUsage } from '@/components/templates/template-usage';
 import {
   isHolidayStyleToggleActive,
   mergeHolidayTextStyleMaps,
@@ -85,7 +110,12 @@ import {
 } from '@/components/widgets/holiday-style-contract';
 import type { Template, Zone } from './types';
 import { isFromDocumentFrame } from '@/lib/board-message-source';
+import { dropBoardClick, holdBoardClick, type BoardFieldClick } from './board-click-handoff';
 import { registerUnsavedWork } from '@/lib/unsaved-work';
+import { commitPendingFieldEdits } from './pending-field-commit';
+import { saveHasWork, saveRequestBody, designSaveBody, savedCopyKey, type SaveRequest } from './save-request';
+import { BurstInput } from './edit-burst';
+import { useHeldTextField } from './held-text-field';
 
 interface Props {
   template: Template;
@@ -97,6 +127,54 @@ type PanelKey = 'widgets' | 'apps' | 'background' | 'layers' | 'scenes' | 'prope
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
 const AUTO_SAVE_IDLE_MS = 15_000;
+
+
+/** No pages: page links are cleared (see handleSaveAs). */
+const NO_PAGES: ReadonlyMap<string, string> = new Map();
+
+/**
+ * 2026-12-13 (owner-reported bug: edits made while a copy was being saved were
+ * missing from the copy) — a zone of the source board as it goes onto the
+ * copy: on the copy's page, every page link pointed at the copy's pages (one
+ * whose page the copy did not get is cleared, and the zone becomes shared,
+ * never a bogus id: the API refuses a page id that is not the template's).
+ */
+function zoneOnCopy<T extends Pick<Zone, 'defaultConfig' | 'sceneId'> & { touchAction?: unknown }>(z: T, pageIds: ReadonlyMap<string, string>): T {
+  return {
+    ...z,
+    defaultConfig: configWithPageLinksRemapped(z.defaultConfig, pageIds),
+    touchAction: touchActionRemapped((z.touchAction ?? null) as any, pageIds),
+    sceneId: z.sceneId ? pageIds.get(z.sceneId) ?? null : null,
+  };
+}
+
+/**
+ * The hand-over from a finished copy to the builder opening it. The copy's
+ * design was written from the editor's state at edit revision `rev`; an edit
+ * that lands after that (while the route is switching to the copy) would be
+ * wiped when the copy opens from the server. The opening builder carries it
+ * over as unsaved work instead. Module scope: the builder can remount on the
+ * way. Consumed once, by the copy it names.
+ */
+let copyHandoff: {
+  sourceId: string; copyId: string; rev: number; name: string; pageIds: ReadonlyMap<string, string>;
+  /** What the opening builder took from the source, kept so a second run of
+   *  its effect (React Strict Mode runs each effect twice as it mounts) takes
+   *  the same — by then the store already shows the copy. */
+  taken?: { edits: CopyEdits | null; pending: PendingCarry | null };
+} | null = null;
+type CopyEdits = { zones: Zone[]; meta: ReturnType<typeof useBuilderStore.getState>['meta']; isTouchEnabled: boolean; idleResetMs: number | undefined };
+type PendingCarry = { from: CopyCarry['from']; sourceZoneIds: string[] };
+
+/** "Not looked yet" — told apart from "looked, nothing to offer" by identity. */
+/** What a draft records about the design's pages (draft-sessions.ts `pages`). */
+const draftPages = (scenes: ReadonlyArray<{ id: string; name: string }> | null | undefined) =>
+  (scenes || []).map((p) => ({ id: p.id, name: p.name }));
+
+const INITIAL_OFFERS: DraftOffer[] = [];
+/** The recovery bar lists this many drafts; the rest stay stored, are counted
+ *  on the bar and are listed under "Kept on this device". */
+const MAX_OFFERS_SHOWN = 3;
 
 export function BuilderShell({ template, onBack, onSaved }: Props) {
   // Atomic selectors (per-key) — destructuring subscribes the whole
@@ -131,12 +209,51 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // reach the server and never race the response.
   const saveInFlightRef = useRef(false);
   const saveRequestedRef = useRef<{ overwrite?: boolean } | null>(null);
+  // 2026-12-12 — Save-as (and the starter "Save to my templates") is one
+  // request at a time, and the error bar's "Try again" repeats whichever
+  // save operation failed last.
+  const saveAsInFlightRef = useRef(false);
+  // A "Save as copy" is ONE operation however many times it is retried: `key`
+  // is the idempotency key the API dedupes on, `copyId` the template the
+  // first attempt made (so a retry finishes THAT copy even against an API
+  // that predates the key).
+  const lastSaveOpRef = useRef<{ kind: 'save' } | CopyOp>({ kind: 'save' });
+  // The copy that has not finished yet. It outlives a dismissed error bar and
+  // a plain Save in between, so asking for the same copy again continues it.
+  const unfinishedCopyRef = useRef<CopyOp | null>(null);
+  // The latest handleSaveAs: an answer to "the copy was changed somewhere
+  // else" starts the operation again (a separate copy, or the replace).
+  const handleSaveAsRef = useRef<((autoName?: string, resume?: CopyOp) => Promise<void>) | null>(null);
   const [saveError, setSaveError] = useState<string>();
+  // 2026-12-15 (a defect found in review) — a save whose write got no answer
+  // and could not be read back: the editor cannot tell whether it landed, so
+  // it says exactly that (never "changed somewhere else") and offers to check
+  // again. `unconfirmedSaveRef` is the plain Save in question; the next Save
+  // (or "Check again") reads the template back and judges it first.
+  // Both name the design they were for: another design opened in this
+  // builder never shows or judges them.
+  // 2026-12-19 — `restore`: a version restore that got no answer and could
+  // not be judged (see handleRestoreVersion). `named` is the revision it named.
+  const [saveUnconfirmed, setSaveUnconfirmed] = useState<null | { templateId: string; kind: 'save' } | { templateId: string; kind: 'copy'; copyId: string; name: string } | { templateId: string; kind: 'restore'; versionId: string; named: string }>(null);
+  const unconfirmedSaveRef = useRef<{ templateId: string; named: string; sent: SentDesign; sentKey: string; revAtStart: number } | null>(null);
   // K-12 launch, lane B3 — a refused save names what to fix, in the
   // operator's language, when the API says why (the Fan Cam's words where
   // students are on screen; templates/fan-cam-guard.ts). Anything else keeps
   // the server's own message.
   const tSports = useTranslations('sportsTemplates');
+  const tSave = useTranslations('builderSave');
+  const tRecovery = useTranslations('builderRecovery');
+  /** "5 minutes ago", in the operator's language (the recovery bar). */
+  const ageText = useCallback((ts: number): string => {
+    const sec = Math.floor(Math.max(0, Date.now() - ts) / 1000);
+    if (sec < 60) return tRecovery('ageJustNow');
+    const min = Math.floor(sec / 60);
+    if (min < 60) return tRecovery('ageMinutes', { count: min });
+    const hr = Math.floor(min / 60);
+    if (hr < 24) return tRecovery('ageHours', { count: hr });
+    return tRecovery('ageDays', { count: Math.floor(hr / 24) });
+  }, [tRecovery]);
+  const savedCopyAt = useBuilderStore((s) => s.serverUpdatedAt);
   const saveErrorText = useCallback(
     (err: unknown): string => {
       const e = err as { code?: string; body?: { titles?: unknown } } | null;
@@ -144,19 +261,78 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         const titles = Array.isArray(e.body?.titles) ? e.body.titles : [];
         return tSports('venue.camSaveRefused', { text: String(titles[0] ?? '') });
       }
+      // 2026-12-12 (owner-reported) — the geometry refusals a paste used to
+      // trigger, and the read-only refusal for a starter template, in words.
+      if (e?.code === 'TEMPLATE_ZONE_OVERFLOWS_CANVAS') return tSave('zoneOverflows');
+      if (e?.code === 'TEMPLATE_ZONE_DIMENSIONS_INVALID') return tSave('zoneInvalid');
+      if (e?.code === 'TEMPLATE_SYSTEM_READ_ONLY') return tSave('starterReadOnly');
       return err instanceof Error ? err.message : String(err);
     },
-    [tSports],
+    [tSports, tSave],
   );
   const tTouch = useTranslations('touchBuild');
+  const tPagesCopy = useTranslations('builderPages');
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [clipboard, setClipboard] = useState<Zone[] | null>(null);
   const [activeDragType, setActiveDragType] = useState<string | null>(null);
-  // C1 — a local draft found on open that's newer than the server's
-  // last save. null = nothing to offer / already dismissed this session.
-  const [recoverableDraft, setRecoverableDraft] = useState<BuilderDraft | null>(null);
+  // C1 — local drafts worth offering back (draft-sessions.ts offerableDrafts):
+  // what an earlier session of this template left unsaved, and what a version
+  // restore replaced. Empty = nothing to offer / all answered.
+  const [draftOffers, setDraftOffers] = useState<DraftOffer[]>([]);
+  // 2026-12-14 — why the autosave could not store the unsaved changes on this
+  // device (a standing notice while it lasts), and the full "Kept on this
+  // device" list (from the bar or from History).
+  const [backupProblem, setBackupProblem] = useState<DraftStoreProblem | null>(null);
+  const [keptListOpen, setKeptListOpen] = useState(false);
+  // "Save as copy" and the restore's own "Save, then restore", offered from the
+  // questions asked when no copy could be kept: those callbacks are declared
+  // further down, so the questions reach them through `handleSaveAsRef`
+  // (declared above, with the copy operation) and this one.
+  const restoreVersionRef = useRef<((versionId: string, opts?: { overwrite?: boolean; confirmed?: boolean; answer?: 'confirm'; checkAgain?: string }) => Promise<void>) | null>(null);
+  // This mount's writing session: the key its own draft is stored under. A
+  // reload is a new session, so it never writes over what the last one left.
+  const [writingSessionId] = useState(newSessionId);
+  const sessionIdRef = useRef(writingSessionId);
+  const presenceRef = useRef<TabPresence | null>(null);
+  // The edit revision when the offers appeared: a Restore pressed after more
+  // editing says so before it replaces that newer work.
+  const offersRevRef = useRef(0);
+  // 2026-12-13 — a restore that changed WHICH pages the design has started a
+  // fresh undo history (Undo cannot bring a page back). Said in a bar until
+  // dismissed; `kept` = unsaved edits were kept in a copy on this device.
+  const [restorePagesNotice, setRestorePagesNotice] = useState<{ kept: boolean } | null>(null);
+  const draftsTemplateIdRef = useRef<string | null>(null);
+  // Where this session's own draft was last written: its id and owner.
+  const draftsWrittenUnderRef = useRef<{ templateId?: string; id: string; owner: string | null } | null>(null);
+  // Where this design's drafts are kept on this device: its id, and for a
+  // starter (one id for every account) also the person signed in.
+  // A starter's id is the same for every account, so its drafts are kept
+  // under the tenant and the person too; every draft says whose it is, and
+  // another person's is never offered, listed or counted here. The tenant is
+  // the signed-in account's own id (one spelling); the route's first segment
+  // may be a slug, an old slug or an id, so it is used only to find drafts
+  // made before the person was known (draftsIdsToRead).
+  const routeParams = useParams<{ schoolId: string }>();
+  const draftUserId = useAppStore((s) => s.user?.id ?? null);
+  const draftTenantId = useAppStore((s) => s.user?.tenantId ?? null);
+  const draftTenantSlug = useAppStore((s) => s.user?.tenantSlug ?? null);
+  const draftReader = { tenantId: draftTenantId, userId: draftUserId, tenantLabels: [routeParams?.schoolId, draftTenantSlug] };
+  const draftsId = draftsIdFor(template.id, { isSystem: !!template.isSystem, ...draftReader });
+  const draftsReadKey = draftsIdsToRead(template.id, { isSystem: !!template.isSystem, ...draftReader }).join('\n');
+  const draftsReadIds = useMemo(() => draftsReadKey.split('\n'), [draftsReadKey]);
+  const draftOwnerId = draftOwner(draftTenantId, draftUserId);
+  // The same, for work that runs later than this render (the autosave timer).
+  const draftsTargetRef = useRef({ id: draftsId, owner: draftOwnerId });
+  draftsTargetRef.current = { id: draftsId, owner: draftOwnerId };
+  // The same template open in another tab of this browser (BroadcastChannel).
+  const [otherTabs, setOtherTabs] = useState(0);
+  // The writing sessions behind that count: the "Kept on this device" list
+  // names their entries and gives them no buttons (found in review).
+  const [liveElsewhere, setLiveElsewhere] = useState<ReadonlySet<string>>(() => new Set<string>());
+  const [savedElsewhere, setSavedElsewhere] = useState(false);
+  const [otherTabNoticeDismissed, setOtherTabNoticeDismissed] = useState(false);
   // C2 — set when a Save 409s (someone else saved since we loaded).
   // Carries the server's current updatedAt so "Overwrite" can retry
   // without the guard, and "Reload theirs" can show what changed.
@@ -170,17 +346,38 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // fires a versions request the operator didn't ask for.
   const [historyOpen, setHistoryOpen] = useState(false);
   const [restoringVersionId, setRestoringVersionId] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  // "Reload theirs" / Discard: the saved copy is being fetched (the conflict
+  // bar says so and its buttons wait), or the fetch failed (nothing changed).
+  const [reloadingSaved, setReloadingSaved] = useState(false);
+  const reloadingSavedRef = useRef(false);
+  const [reloadFailed, setReloadFailed] = useState(false);
 
   const router = useRouter();
-  const routeParams = useParams<{ schoolId: string }>();
 
-  const updateTemplate = useUpdateTemplate();
-  const updateZonesApi = useUpdateTemplateZones();
-  const createTemplate = useCreateTemplate();
+  // Every save failure is reported by the editor's own bar (or the conflict
+  // bar), so these never also raise the global error toast: one message.
+  const updateTemplate = useUpdateTemplate({ suppressGlobalError: true });
+  const updateZonesApi = useUpdateTemplateZones({ suppressGlobalError: true });
+  // 2026-12-12 — Save is ONE request (PUT /templates/:id/document). The web and
+  // the API deploy separately: when the API answers that the route does not
+  // exist, this session saves with the two requests above instead.
+  const saveDocumentApi = useSaveTemplateDocument({ suppressGlobalError: true });
+  const documentRouteMissingRef = useRef(false);
+  // Work still running on the source, to be carried onto the copy once it has
+  // opened (see the carry effect and upload-intent.ts CopyCarry).
+  const pendingCarryRef = useRef<PendingCarry | null>(null);
+  // Edits carried onto a copy that is being opened (see copyHandoff).
+  const copyCarryRef = useRef<CopyEdits | null>(null);
+  const createTemplate = useCreateTemplate({ suppressGlobalError: true });
+  // Removes a half-made "Save as copy" (a page it could not get); the save
+  // reports the failure itself, so no global toast.
+  const deleteTemplateApi = useDeleteTemplate({ suppressGlobalError: true });
   // C3 — version history. isSystem templates never save, so they never
   // have versions; skip the request entirely for them.
   const versionsQuery = useTemplateVersions(template.id, { enabled: historyOpen && !template.isSystem });
-  const restoreVersion = useRestoreTemplateVersion();
+  // A failed or blocked restore is reported in the history panel / the conflict bar.
+  const restoreVersion = useRestoreTemplateVersion({ suppressGlobalError: true });
   // E3 (CRUSH Wave E, 2026-07-03) — the same express-lane hook the gallery
   // uses (see lib/put-on-screen.ts). `disabled` is always false here:
   // system templates already hide the CTA in BuilderToolbar (isSystem
@@ -188,8 +385,46 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // — a RESTRICTED_VIEWER never reaches BuilderShell at all (openInBuilder
   // / the V2 route both bounce viewers before mount).
   const { putOnScreen, puttingOnScreenId } = usePutOnScreen(routeParams?.schoolId);
+  // 2026-12-11 — "Active · N screens" beside Save. The gallery's own usage
+  // summary (one request, cached a minute, never polled): only PROVEN
+  // schedule reach counts ('live'); unknown or merely in a playlist shows
+  // nothing. It counts schedules, not what is on the glass.
+  const usageSummary = useTemplateUsageSummary();
+  const usage = template.isSystem ? null : deriveTemplateUsage(usageSummary.data, template.id);
+  const scheduledScreens = usage?.kind === 'live' ? usage.screens : null;
 
   useEffect(() => {
+    // 2026-12-13 (owner-reported bug) — opening the copy a "Save as copy" just
+    // made: an edit made after the copy's last write is still only in the
+    // store, and init() below replaces the store with the copy as saved.
+    // Take it first; the effect after the autosave puts it back as unsaved work.
+    const handoff = copyHandoff && copyHandoff.copyId === template.id ? copyHandoff : null;
+    if (handoff) copyHandoff = null;
+    const before = useBuilderStore.getState();
+    if (handoff && !handoff.taken) {
+      const fromSource = before.templateId === handoff.sourceId;
+      handoff.taken = {
+        edits: fromSource && before.editRev !== handoff.rev
+          ? {
+              zones: before.zones.map((z) => zoneOnCopy(z, handoff.pageIds)),
+              meta: { ...before.meta, name: handoff.name },
+              isTouchEnabled: before.isTouchEnabled,
+              idleResetMs: before.idleResetMs,
+            }
+          : null,
+        // 2026-12-14 — work still running on the source (an upload) follows
+        // the unsaved work onto the copy (upload-intent.ts, CopyCarry): the
+        // source's counters as it is left, recorded once the copy has opened.
+        pending: fromSource
+          ? {
+              from: { templateId: before.templateId, loadEpoch: before.loadEpoch, bgIntent: before.bgIntent, zoneIntent: { ...before.zoneIntent } },
+              sourceZoneIds: before.zones.map((z) => z.id),
+            }
+          : null,
+      };
+    }
+    copyCarryRef.current = handoff?.taken?.edits ?? null;
+    pendingCarryRef.current = handoff?.taken?.pending ?? null;
     init({
       id: template.id,
       isSystem: !!template.isSystem,
@@ -224,13 +459,8 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         bgColor: template.bgColor || '',
         bgGradient: template.bgGradient || '',
         bgImage: template.bgImage || '',
-        // Phase 1 field-mapping: dataSource persisted in template defaultConfig
-        // (no schema migration required — stored in existing JSONB column).
-        dataSource: ((template as any).dataSource || 'NONE') as 'NONE' | 'CTS' | 'POS' | 'CUSTOM',
-        // Phase 3 — generic "Custom data" feed config, threaded the same way
-        // as dataSource (additive, no migration; the API cast allows extras).
-        dataUrl: (template as any).dataUrl || '',
-        dataFormat: (((template as any).dataFormat as 'json' | 'csv') || 'json'),
+        // Live data is not a template setting: it lives on the widgets
+        // (lib/live-data/template-live-data.ts derives the picker from them).
       },
       // Phase D — thread the touch toggle + idle timer through init so
       // AI-generated templates (which ship isTouchEnabled=true) open
@@ -268,6 +498,14 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     // save/reload-theirs (setServerUpdatedAt) — a concurrent edit from
     // another device is still caught at Save time regardless of whether
     // this effect re-fires on a same-id refetch.
+    // React Strict Mode runs this effect a second time at once: the hand-off
+    // is offered to that run, and dropped on the next tick otherwise (a real
+    // unmount — leaving the copy — must not carry anything onto a later open).
+    return () => {
+      if (!handoff) return;
+      copyHandoff = handoff;
+      setTimeout(() => { if (copyHandoff === handoff) copyHandoff = null; }, 0);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [template.id, init]);
 
@@ -276,16 +514,73 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // object identity change, which can happen from React Query refetches
   // that don't actually change which template is open) so re-fetching
   // the same template mid-session doesn't re-pop a bar the operator
-  // already dismissed. Skipped for system presets — those never Save
-  // in place, so "restore your edits" would dangle with no Save target.
+  // already dismissed. A starter (system template) is included: its edits
+  // are unsaved work until "Save to my templates" has made the copy, and a
+  // restored draft is saved the same way (as the operator's own copy).
+  //
+  // 2026-12-12 (owner-reported) — what is offered is decided against the saved
+  // copy the draft was BASED on, not only two clocks, and a draft another open
+  // tab is still writing is that tab's, never offered here (and re-checked as
+  // the other tabs answer).
   useEffect(() => {
-    if (template.isSystem) return;
-    const draft = readDraft(template.id);
-    if (isDraftNewer(draft, template.updatedAt ?? null)) {
-      setRecoverableDraft(draft);
+    setRestorePagesNotice(null);
+    // 2026-12-13 — the route can move to another template without this
+    // component remounting ("Restore as a copy" opens the copy). That is a
+    // new writing session: otherwise the draft left on the FIRST template
+    // would count as this session's own when it is reopened, and never be
+    // offered back.
+    if (draftsTemplateIdRef.current !== null && draftsTemplateIdRef.current !== template.id) sessionIdRef.current = newSessionId();
+    draftsTemplateIdRef.current = template.id;
+    const sessionId = sessionIdRef.current;
+    // The person became known during this session (a remembered sign-in
+    // restores the account after the first render): this session's draft so
+    // far was written under no person. It moves to the person's own id and
+    // owner — written and read back first, the old copy removed only then —
+    // so the work is theirs and is never left where nobody is offered it.
+    const writtenUnder = draftsWrittenUnderRef.current;
+    draftsWrittenUnderRef.current = { id: draftsId, owner: draftOwnerId };
+    if (writtenUnder && writtenUnder.templateId === template.id && draftOwnerId && (writtenUnder.id !== draftsId || !writtenUnder.owner)) {
+      const fromKey = sessionDraftKey(writtenUnder.id, sessionId);
+      const earlier = readDraftByKey(fromKey);
+      if (earlier && !earlier.owner) {
+        const moved = writeSessionDraft({ ...earlier, templateId: draftsId, owner: draftOwnerId, sessionId });
+        if (moved.ok && fromKey !== sessionDraftKey(draftsId, sessionId)) removeDraftByKey(fromKey);
+      }
     }
+    if (draftsWrittenUnderRef.current) draftsWrittenUnderRef.current = { ...draftsWrittenUnderRef.current, templateId: template.id };
+    pruneDrafts();
+    const refresh = (live: string[]) => {
+      const serverUpdatedAt = useBuilderStore.getState().serverUpdatedAt ?? template.updatedAt ?? null;
+      setDraftOffers((prev) => {
+        const next = offerableDrafts(draftsReadIds, serverUpdatedAt, { ownSessionId: sessionId, liveSessionIds: live, owner: draftOwnerId });
+        // Once shown, an offer only ever goes away (answered, or its tab turned
+        // out to be alive): nothing new appears under the operator's pointer.
+        return prev === INITIAL_OFFERS ? next : prev.filter((o) => next.some((n) => n.key === o.key));
+      });
+    };
+    offersRevRef.current = useBuilderStore.getState().editRev;
+    setDraftOffers(INITIAL_OFFERS);
+    const presence = createTabPresence(draftsId, sessionId, {
+      change: (others) => { setOtherTabs(others.length); setLiveElsewhere(new Set(others)); refresh(others); },
+      savedElsewhere: () => setSavedElsewhere(true),
+    });
+    presenceRef.current = presence;
+    refresh(presence.others());
+    const onVisible = () => { if (document.visibilityState === 'visible') presence.ping(); };
+    const onPageHide = () => presence.close();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('pagehide', onPageHide);
+      presence.close();
+      presenceRef.current = null;
+      setOtherTabs(0);
+      setLiveElsewhere(new Set<string>());
+      setSavedElsewhere(false);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [template.id]);
+  }, [template.id, draftsId, draftOwnerId, draftsReadKey]);
 
   // C1 — the autosave scheduler: a debounced (~3s idle) + max-interval
   // (~30s under continuous activity) local-only mirror of the dirty
@@ -297,37 +592,125 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // when the open template changes; disposed on unmount/template swap
   // so no stale timer outlives the builder session.
   useEffect(() => {
-    if (template.isSystem) return; // nothing to autosave into — system presets have no Save target
-    const scheduler = createAutosaveScheduler((): BuilderDraft | null => {
+    // A starter is mirrored too: until its copy exists on the server with the
+    // edits in it, this device is the only place they are kept.
+    const scheduler = createAutosaveScheduler((): SessionDraft | null => {
       const s = useBuilderStore.getState();
       // 2026-12-02 — nothing unsaved, nothing to keep. A write armed by an
       // edit used to fire AFTER the Save that covered it (Save clears the
       // draft, the 3 s timer then wrote a fresh one), so the next open showed
       // "unsaved changes … tab closed or crashed" over a fully saved template.
       if (!s.isDirty) return null;
+      // 2026-12-13 (owner-reported) — text still being typed on the canvas is
+      // part of the draft, so a reload or a crash offers it back.
+      const typing = s.textInProgress?.zoneId && s.textInProgress.config ? s.textInProgress : null;
       return {
-        templateId: s.templateId,
+        templateId: draftsTargetRef.current.id, owner: draftsTargetRef.current.owner ?? undefined,
         savedAt: Date.now(),
-        zones: s.zones,
+        zones: typing ? s.zones.map((z) => (z.id === typing.zoneId ? { ...z, defaultConfig: typing.config as Record<string, unknown> } : z)) : s.zones,
         meta: s.meta,
         isTouchEnabled: s.isTouchEnabled,
         idleResetMs: s.idleResetMs,
+        // 2026-12-12 — whose draft this is, and which saved copy it sits on.
+        sessionId: sessionIdRef.current,
+        baseUpdatedAt: s.serverUpdatedAt,
+        pages: draftPages(s.scenes),
       };
+    }, (draft: SessionDraft) => {
+      // 2026-12-14 (an owner-reported defect) — a write that could not be kept
+      // is said while it matters (a standing notice), and a later one that
+      // lands takes the notice away.
+      const result = writeSessionDraft(draft);
+      setBackupProblem(result.ok ? null : result.reason);
+      return result; // a write that was not kept is written again on page-leave
     });
     // Fire on every store change, but only actually schedule a write
     // when there are real unsaved edits (isDirty) — a clean template
     // sitting open shouldn't churn localStorage on selection/zoom/pan
     // changes, none of which touch isDirty.
     const unsub = useBuilderStore.subscribe((state, prev) => {
-      if (state.isDirty && (state.zones !== prev.zones || state.meta !== prev.meta || state.isTouchEnabled !== prev.isTouchEnabled || state.idleResetMs !== prev.idleResetMs)) {
+      if (state.isDirty && (state.zones !== prev.zones || state.meta !== prev.meta || state.isTouchEnabled !== prev.isTouchEnabled || state.idleResetMs !== prev.idleResetMs || (state.textInProgress !== prev.textInProgress && !!(state.textInProgress?.config || prev.textInProgress?.config)))) {
         scheduler.notifyChange();
       }
+      // Typing that was cancelled (Escape) and was the only unsaved thing:
+      // its draft goes too, so a reopen does not offer text that was undone.
+      if (prev.textInProgress && !state.textInProgress && prev.isDirty && !state.isDirty) {
+        clearSessionDraft(draftsTargetRef.current.id, sessionIdRef.current);
+      }
+      // 2026-12-15 (defect found in review) — Undo or Redo landed on the saved
+      // copy: nothing is unsaved, so this session keeps no draft of it (the
+      // work it held is in the redo stack; a reopen must not offer it as
+      // unsaved). A pending timer writes nothing for a clean design.
+      if (state.cleanByHistory !== prev.cleanByHistory && !state.isDirty) {
+        clearSessionDraft(draftsTargetRef.current.id, sessionIdRef.current);
+      }
+      // Nothing unsaved any more (saved, or the last change undone): nothing
+      // is waiting to be backed up.
+      if (prev.isDirty && !state.isDirty) setBackupProblem(null);
     });
+    // 2026-12-14 — the page going away (a reload, a closed tab) writes the
+    // unsaved design at once: work that landed in the last three seconds (a
+    // late upload included) is what a reload offers back, never the older
+    // draft before it. 2026-12-15 — and when the last timed write failed (a
+    // full store), written again even though no timer is pending.
+    const onPageHide = () => scheduler.flushPending();
+    window.addEventListener('pagehide', onPageHide);
+    // 2026-12-14 (found by the seeded lost-work hunt) — and so does the tab
+    // going to the background. A phone that switches apps sends no `pagehide`,
+    // and the system may close the tab later without any event at all: this
+    // is the last moment the page is sure to run. Nothing pending and the last
+    // write kept, nothing written — coming back and going away again costs no
+    // write.
+    const onHidden = () => { if (document.visibilityState === 'hidden') scheduler.flushPending(); };
+    document.addEventListener('visibilitychange', onHidden);
     return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      document.removeEventListener('visibilitychange', onHidden);
       unsub();
       scheduler.dispose();
+      setBackupProblem(null);
     };
-  }, [template.id, template.isSystem]);
+    // Not re-made when the person becomes known: a write already pending
+    // would be dropped with the old scheduler. It reads where to write, and
+    // whose it is, at the moment it writes (draftsTargetRef).
+  }, [template.id]);
+
+  // 2026-12-13 (owner-reported bug) — the edits made while a copy was being
+  // opened go onto the copy as UNSAVED work: dirty (the next Save writes them,
+  // guarded by the copy's revision), one undo step back to the copy as saved,
+  // and kept as this session's draft by the autosave above (declared first, so
+  // it is already listening).
+  useEffect(() => {
+    const carry = copyCarryRef.current;
+    copyCarryRef.current = null;
+    if (carry) useBuilderStore.getState().replaceDocument(carry);
+    const pending = pendingCarryRef.current;
+    pendingCarryRef.current = null;
+    if (pending) {
+      // The copy's widgets: the source's own ids when the edits were carried
+      // over (replaceDocument above keeps them), else the copy as saved — the
+      // same widgets in the same order (the copy was written in that order).
+      const now = useBuilderStore.getState();
+      const saved = carry ? null : [...(template.zones || [])].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)).map((z) => z.id);
+      const zoneIds = new Map<string, string>();
+      if (carry) {
+        for (const id of pending.sourceZoneIds) if (now.zones.some((z) => z.id === id)) zoneIds.set(id, id);
+      } else if (saved && saved.length === pending.sourceZoneIds.length) {
+        pending.sourceZoneIds.forEach((id, i) => { if (saved[i]) zoneIds.set(id, saved[i] as string); });
+      }
+      noteCarriedToCopy({
+        from: pending.from,
+        to: { templateId: now.templateId, loadEpoch: now.loadEpoch, bgIntent: now.bgIntent, zoneIntent: { ...now.zoneIntent } },
+        zoneIds,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [template.id]);
+
+  // 2026-12-14 — the builder stops showing this design (it left the builder,
+  // or opened another design): nothing still running may write into it
+  // (upload-intent.ts). A copy opened by "Save as copy" takes its share above.
+  useEffect(() => () => noteDesignClosed(template.id), [template.id]);
 
   // "Browse all widgets instead" on the Properties panel's Make-it-live control
   // (template-import Package D, 2026-09-15). The curated six live widgets must
@@ -411,90 +794,142 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     });
   }, []);
 
-  const handleSave = useCallback(async (opts?: { overwrite?: boolean }) => {
+  const handleSave = useCallback(async (opts?: SaveRequest) => {
+    commitPendingFieldEdits(); // a focused field's typed value is part of this save
     if (saveInFlightRef.current) { saveRequestedRef.current = opts ?? {}; return; }
+    // 2026-12-15 (a defect found in review) — a save whose write got no answer
+    // and could not be read back is judged before anything else is sent:
+    // "Check again", or the next Save, reads the template back first (below).
+    // The conflict bar's "Overwrite" is the operator's informed choice: it goes.
+    if (opts?.overwrite) { unconfirmedSaveRef.current = null; setSaveUnconfirmed(null); }
+    const unconfirmed = unconfirmedSaveRef.current?.templateId === template.id ? unconfirmedSaveRef.current : null;
+    // 2026-12-14 (owner-reported defect) — nothing unsaved, nothing sent: a
+    // save of an unchanged design used to cost a version every time, and five
+    // Ctrl+S replaced the whole history with copies (save-request.ts). The key
+    // press still gets its answer: the same "Saved" a save that went shows.
+    if (!unconfirmed && !saveHasWork(useBuilderStore.getState(), opts)) {
+      setSaveStatus('saved');
+      setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 2500);
+      return;
+    }
     saveInFlightRef.current = true;
+    lastSaveOpRef.current = { kind: 'save' };
     setSaveStatus('saving');
     setSaveError(undefined);
     setSaveConflict(null);
+    setSaveUnconfirmed(null);
+    // The design this save is for. If another design is open by the time it
+    // answers (or the builder left it), the answer is not written into that
+    // one: neither its clean state nor its save baseline (upload-intent.ts).
+    const design = beginDesignWork();
+    // The revision this save is a snapshot OF, and exactly what it sent (set
+    // below, by the write or by the unconfirmed save it turns out to be).
+    let revAtStart = 0;
+    let sentKey = '';
+    // This save's guarded write, for "could not confirm" if it gets no answer.
+    let pending: { templateId: string; named: string; sent: SentDesign; sentKey: string; revAtStart: number } | null = null;
     try {
-      const state = useBuilderStore.getState();
-      // The revision this save is a snapshot OF. Edits that land while the two
-      // requests are in flight advance it, and then this save must not mark the
-      // template clean or throw away the draft (see markClean(rev)).
-      const revAtStart = state.editRev;
-      const orientation = state.meta.screenHeight > state.meta.screenWidth ? 'PORTRAIT' : 'LANDSCAPE';
-      // C2 — the guard the client sends back. "Overwrite" (the explicit
-      // choice on the conflict bar) omits it entirely so the retry
-      // behaves exactly like a pre-C2 client: a deliberate, informed
-      // blind write, not a silent one.
-      const expectedUpdatedAt = opts?.overwrite ? undefined : (state.serverUpdatedAt ?? undefined);
-      const metaResult = await updateTemplate.mutateAsync({
-        id: template.id,
-        name: state.meta.name,
-        description: state.meta.description || undefined,
-        orientation,
-        screenWidth: state.meta.screenWidth,
-        screenHeight: state.meta.screenHeight,
-        bgColor: state.meta.bgColor || null,
-        bgGradient: state.meta.bgGradient || null,
-        bgImage: state.meta.bgImage || null,
-        // Phase D — persist the touch toggle + idle-reset. Without
-        // these, toggling touch mode in the builder was purely local;
-        // refresh restored the DB value and the operator's change
-        // was silently discarded (Functional audit #2).
-        isTouchEnabled: state.isTouchEnabled,
-        idleResetMs: state.idleResetMs,
-        // Phase 1 field-mapping — persist the template-level data source.
-        // Stored in the template's top-level dataSource column (additive,
-        // no migration; the API cast already allows extra fields via (as any)).
-        dataSource: state.meta.dataSource || 'NONE',
-        // Phase 3 — persist the generic Custom-data feed config alongside it
-        // (same additive path; only meaningful when dataSource === 'CUSTOM').
-        dataUrl: state.meta.dataUrl || null,
-        dataFormat: state.meta.dataFormat || 'json',
-        expectedUpdatedAt,
-      } as any);
-      const result = await updateZonesApi.mutateAsync({
-        id: template.id,
-        zones: state.zones.map((z, i) => ({
-          name: z.name,
-          widgetType: z.widgetType,
-          x: Math.round(z.x * 100) / 100,
-          y: Math.round(z.y * 100) / 100,
-          width: Math.round(z.width * 100) / 100,
-          height: Math.round(z.height * 100) / 100,
-          zIndex: z.zIndex,
-          sortOrder: i,
-          defaultConfig: z.defaultConfig,
-          // Phase D1 + D2.5 — persist the touch action + scene
-          // assignment along with the zone geometry. Without these
-          // fields in the PUT body the API atomic-replace silently
-          // wiped them on every save — a regression that pre-shipped
-          // the multi-scene model.
-          touchAction: z.touchAction ?? null,
-          sceneId: z.sceneId ?? null,
-          // M0-7 (2026-09-12) — persist the lock. Same class of omission as
-          // touchAction/sceneId above: this PUT is a delete-all-and-recreate,
-          // so a field missing from the body is a field ERASED on every save.
-          // That is why locking a zone never survived a reload.
-          locked: !!z.locked,
-        })),
-        // C2 FIX (2026-07-03) — do NOT re-send the staleness guard here. The
-        // metadata PUT above already (a) ran assertNotStale against the SAME
-        // expectedUpdatedAt and (b) bumped the row's @updatedAt to a newer
-        // value; re-sending the pre-save timestamp would make the server's
-        // now-newer updatedAt always exceed it, self-409ing EVERY save on this
-        // (destructive delete-all-and-recreate) zones write. The guard only
-        // needs to fire ONCE, at the first PUT — a genuine concurrent edit is
-        // caught there BEFORE this write ever runs, so nothing is unprotected.
-        // 2026-09-13 (Codex T10): …except in the window BETWEEN the two writes.
-        // The metadata PUT returns the row's NEW updatedAt; guarding the zones
-        // write with that value cannot self-409 (it is what the server holds)
-        // and turns another tab's write landing in between into a 409 instead
-        // of a silent interleave. Falls back to unguarded if it is absent.
-        expectedUpdatedAt: typeof (metaResult as any)?.updatedAt === 'string' ? (metaResult as any).updatedAt : undefined,
-      });
+      let result: any;
+      let saved = false;
+      if (unconfirmed) {
+        // 2026-12-15 — the earlier save got no answer and could not be read
+        // back. Read now and judge it before anything is sent (guarded-write.ts):
+        // still at the revision it named → it did not land, this save goes as
+        // usual; moved and holding exactly what it sent → it landed, the read is
+        // its answer; moved and different → the conflict bar; unreadable → still
+        // cannot tell.
+        let now: unknown;
+        try {
+          now = await apiFetch(`/templates/${template.id}`);
+        } catch {
+          throw new WriteUnconfirmed();
+        }
+        const verdict = judgeUnanswered(unconfirmed.named, now, (n) => designMatches(n, unconfirmed.sent));
+        if (verdict.kind === 'unknown') throw new WriteUnconfirmed();
+        unconfirmedSaveRef.current = null;
+        if (verdict.kind === 'changed') throw staleError(verdict.revision);
+        if (verdict.kind === 'landed') {
+          result = now;
+          saved = true;
+          revAtStart = unconfirmed.revAtStart;
+          sentKey = unconfirmed.sentKey;
+        } else if (!saveHasWork(useBuilderStore.getState(), opts)) {
+          // It did not land, and nothing is unsaved now: nothing to send.
+          setSaveStatus('idle');
+          return;
+        }
+      }
+      if (!saved) {
+        const state = useBuilderStore.getState();
+        // The revision this save is a snapshot OF. Edits that land while the save
+        // is in flight advance it, and then this save must not mark the
+        // template clean or throw away the draft (see markClean(rev)).
+        revAtStart = state.editRev;
+        // C2 — the guard the client sends back. "Overwrite" (the explicit
+        // choice on the conflict bar) omits it entirely so the retry
+        // behaves exactly like a pre-C2 client: a deliberate, informed
+        // blind write, not a silent one.
+        const expectedUpdatedAt = opts?.overwrite ? undefined : (state.serverUpdatedAt ?? undefined);
+        // Exactly what is sent is what the saved copy records (save-request.ts):
+        // Undo or Redo that lands back on it is "nothing unsaved".
+        const body = designSaveBody(state);
+        sentKey = savedCopyKey(state);
+        const settings = { id: template.id, ...body.settings };
+        const zones = body.zones;
+        const sent: SentDesign = { settings, zones };
+        if (expectedUpdatedAt) pending = { templateId: template.id, named: expectedUpdatedAt, sent, sentKey, revAtStart };
+        // 2026-12-15 (a defect found in review) — a write that names the
+        // revision is never sent again blind: when it gets no answer, the
+        // template is read back and judged (guarded-write.ts). It used to be
+        // resent with the old revision; when the first had landed the server
+        // refused it as stale and the conflict bar said somebody else had saved.
+        const readBack = () => apiFetch(`/templates/${template.id}`);
+        const write = <T,>(named: string | undefined, send: () => Promise<T>, holds: (now: unknown) => boolean): Promise<T | unknown> => (named
+          ? writeGuarded({ named, send, readBack, holds, unansweredBefore: !!unconfirmed }).then((r) => r.answer)
+          : send());
+        // 2026-12-12 (owner-reported) — settings and layout in ONE request, one
+        // transaction, one revision, guarded at commit. A failure writes nothing,
+        // so "Try again" re-sends the same baseline safely, and there is no
+        // half-saved template for a second editor to open into.
+        if (!documentRouteMissingRef.current) {
+          try {
+            result = await write(expectedUpdatedAt, () => saveDocumentApi.mutateAsync({ ...settings, zones, expectedUpdatedAt, ...saveRequestBody(opts) } as any), (n) => designMatches(n, sent));
+            saved = true;
+          } catch (err: any) {
+            // An API older than the route (deploy skew): a 404/405 that is not
+            // the template's own "not found". Anything else is this save's answer.
+            const missingRoute = (err?.status === 404 || err?.status === 405) && err?.code !== 'TEMPLATE_NOT_FOUND';
+            if (!missingRoute) throw err;
+            documentRouteMissingRef.current = true;
+          }
+        }
+        if (!saved) {
+          // The two-request save, for an API without the document route.
+          const metaResult: any = await write(expectedUpdatedAt, () => updateTemplate.mutateAsync({ ...settings, expectedUpdatedAt } as any), (n) => settingsMatch(n, settings));
+          const settingsAt = typeof metaResult?.updatedAt === 'string' ? metaResult.updatedAt : undefined;
+          if (settingsAt && designStillOpen(design)) {
+            // The server now holds THIS session's settings: that revision is the
+            // baseline from here on, so a "Try again" after a failed layout write
+            // is not a conflict with ourselves (owner-reported), and this
+            // session's draft sits on it (a reopen offers it as unsaved work).
+            setServerUpdatedAt(settingsAt);
+            restampSessionDraft(draftsId, sessionIdRef.current, settingsAt);
+          }
+          if (settingsAt) pending = { templateId: template.id, named: settingsAt, sent, sentKey, revAtStart };
+          // Guarded with the revision the settings write returned: it cannot
+          // self-409, and another tab's write landing in between is a 409
+          // instead of a silent interleave (Codex T10, 2026-09-13).
+          result = await write(settingsAt, () => updateZonesApi.mutateAsync({ id: template.id, zones, expectedUpdatedAt: settingsAt }), (n) => designMatches(n, sent));
+        }
+      }
+      if (!designStillOpen(design)) {
+        // Saved — for a design no longer on screen: nothing is written into
+        // the one open now. (Its draft, if any, is left: reopening it offers
+        // the same work, never less.)
+        setSaveStatus('idle');
+        onSaved(result);
+        return;
+      }
       const editsDuringSave = useBuilderStore.getState().editRev !== revAtStart;
       if (editsDuringSave) {
         // Newer edits exist: the template stays dirty, the draft stays, and a
@@ -503,22 +938,54 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       } else {
         markClean(revAtStart);
       }
-      setSaveStatus('saved');
+      // 2026-12-12 (owner-reported) — "Saved" means the server holds exactly
+      // what is on screen. With newer edits waiting for the follow-up save
+      // the chip stays on "Saving…"; it used to flash "Saved" here.
+      setSaveStatus(editsDuringSave ? 'saving' : 'saved');
       setLastSavedAt(Date.now());
       // C1 — the server now has this state; the local safety net for
       // it is stale the instant Save succeeds. Clearing here (not just
       // on unmount) means a crash 1ms later has nothing wrong to
       // "recover" back into. (Not while newer edits exist — see editsDuringSave.)
-      if (!editsDuringSave) clearDraft(template.id);
+      // 2026-12-12 (owner-reported) — only THIS session's draft: another tab's
+      // unsaved work on the same template is not this save's to delete.
+      if (!editsDuringSave) clearSessionDraft(draftsId, sessionIdRef.current);
+      // A recovery offer still on screen was made against the copy this save
+      // just replaced: it is withdrawn (its Restore would put older work over
+      // the save). What a version restore kept stays until it is answered.
+      // 2026-12-14 (an owner-reported defect) — only the offers the operator
+      // actually had in front of them (on the bar with buttons) are passed
+      // over. One that was never shown stays offered, now older than this save.
+      setDraftOffers((prev) => {
+        const shown = new Set(prev.slice(0, MAX_OFFERS_SHOWN).map((o) => o.key));
+        for (const o of prev) if (shown.has(o.key) && o.draft.kind !== 'replaced') markDraftPassedOver(o.key);
+        return prev
+          .filter((o) => o.draft.kind === 'replaced' || !shown.has(o.key))
+          .map((o) => (o.draft.kind === 'replaced' ? o : { ...o, standing: 'diverged' as const }));
+      });
+      presenceRef.current?.announceSaved();
       // C2 — this save's result is the new baseline for the NEXT
       // save's guard (and for isDraftNewer, if a fresh draft starts
       // accumulating right after).
       if (result && typeof (result as any).updatedAt === 'string') {
         setServerUpdatedAt((result as any).updatedAt);
       }
+      // The server now holds what this save sent. If the canvas is no longer
+      // that (an Undo landed while the save was out), it is unsaved again.
+      useBuilderStore.getState().noteSavedCopy(sentKey, useBuilderStore.getState().serverUpdatedAt);
       onSaved(result);
-      setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 2500);
+      if (!editsDuringSave) setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 2500);
     } catch (err: any) {
+      // 2026-12-15 — no answer, and the template could not be read back: the
+      // editor cannot tell whether this save landed. It says so (never that
+      // somebody else saved), sends nothing more, and the next Save or "Check
+      // again" judges it first.
+      if (err instanceof WriteUnconfirmed) {
+        unconfirmedSaveRef.current = unconfirmed ?? pending;
+        setSaveStatus('idle');
+        setSaveUnconfirmed(unconfirmedSaveRef.current ? { templateId: template.id, kind: 'save' } : null);
+        return;
+      }
       // C2 — a 409 from either PUT means someone else saved since we
       // loaded/last-saved. Surface the conflict bar instead of the
       // generic error chip so the operator gets an actionable choice
@@ -536,7 +1003,223 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       const again = saveRequestedRef.current;
       if (again) { saveRequestedRef.current = null; void handleSaveRef.current?.(again); }
     }
-  }, [template.id, updateTemplate, updateZonesApi, markClean, onSaved, setServerUpdatedAt, saveErrorText]);
+  }, [template.id, draftsId, updateTemplate, updateZonesApi, saveDocumentApi, markClean, onSaved, setServerUpdatedAt, saveErrorText]);
+
+  // C1 — the operator's response to the draft-recovery bar.
+  //
+  // 2026-12-12 (owner-reported) — restoring a draft is ONE undoable step
+  // (replaceDocument): it used to reset the undo history, so work done since
+  // the editor reopened was replaced with no way back. It also re-reads the
+  // draft (an offer whose draft is gone restores nothing), and says so first
+  // when the design changed after the offer appeared.
+  const handleRestoreDraft = useCallback(async (offer: DraftOffer) => {
+    const draft = readDraftByKey(offer.key);
+    if (!draft) {
+      setDraftOffers((prev) => prev.filter((o) => o.key !== offer.key));
+      return;
+    }
+    const before = useBuilderStore.getState();
+    if (before.isDirty || before.editRev !== offersRevRef.current) {
+      const ok = await appConfirm({
+        title: tRecovery('replaceNewerTitle'),
+        message: tRecovery('replaceNewerBody'),
+        tone: 'warn',
+        confirmLabel: tRecovery('restore'),
+        cancelLabel: tRecovery('keepEditing'),
+      });
+      if (!ok) return;
+    }
+    // 2026-12-12 (owner-reported) — the restored draft carries the revision
+    // it was BASED on as the save baseline. It used to keep the copy just
+    // loaded, so a `diverged` draft's next ordinary Save passed the stale-write
+    // check and replaced the newer saved work unseen; now that Save is refused
+    // and the conflict bar asks (Overwrite, or Reload theirs). Undo puts the
+    // loaded copy's baseline back with the loaded copy.
+    const baseline = saveBaselineFor(draft, before.serverUpdatedAt);
+    // 2026-12-13 — the copy may name pages that are gone (deleted, or removed
+    // by a version restore) or that were made again under a new id. Nothing is
+    // dropped and nothing moves without a word: what goes where is said first.
+    const fit = fitZonesToPages(draft.zones as Zone[], draft.pages, before.scenes);
+    const said = [
+      fit.rejoined > 0 ? tRecovery('draftPagesRejoin', { count: fit.rejoined, names: fit.rejoinedNames.join(', ') }) : '',
+      fit.toShared > 0
+        ? (fit.goneNames.length > 0
+          ? tRecovery('draftPagesShared', { count: fit.toShared, names: fit.goneNames.join(', ') })
+          : tRecovery('draftPagesSharedUnnamed', { count: fit.toShared }))
+        : '',
+      fit.linksCleared > 0 ? tRecovery('draftLinksCleared', { count: fit.linksCleared }) : '',
+    ].filter(Boolean);
+    if (said.length > 0) {
+      const ok = await appConfirm({
+        title: tRecovery('draftPagesTitle'),
+        message: said.join(' '),
+        tone: 'warn',
+        confirmLabel: tRecovery('draftPagesConfirm'),
+        cancelLabel: tRecovery('keepEditing'),
+      });
+      if (!ok) return;
+    }
+    // 2026-12-14 (a sibling of an owner-reported defect) — unsaved work on the
+    // canvas is kept on this device, verified, before the restored changes
+    // replace it; if it cannot be kept, nothing is replaced unless the
+    // operator says, in so many words, to lose it.
+    const current = useBuilderStore.getState();
+    let keptCurrent: StoredDraft | null = null;
+    if (current.isDirty) {
+      const copy = writeKeptCopy({
+        templateId: draftsId, owner: draftOwnerId ?? undefined, savedAt: Date.now(), zones: current.zones, meta: current.meta,
+        isTouchEnabled: current.isTouchEnabled, idleResetMs: current.idleResetMs,
+        sessionId: sessionIdRef.current, baseUpdatedAt: current.serverUpdatedAt, replacedBy: 'draft',
+        pages: draftPages(current.scenes),
+      });
+      if (copy.ok) keptCurrent = { key: copy.key, draft: copy.draft };
+      else {
+        const answer = await askWhenCopyFails(tRecovery, 'draft', copy.reason);
+        if (answer === 'confirm') void handleSaveAsRef.current?.();
+        if (answer !== 'alternate') return;
+      }
+    }
+    useBuilderStore.getState().replaceDocument({
+      zones: fit.zones.map((z) => ({ ...z })),
+      meta: draft.meta as Partial<ReturnType<typeof useBuilderStore.getState>['meta']>,
+      isTouchEnabled: draft.isTouchEnabled,
+      idleResetMs: draft.idleResetMs,
+    }, baseline === before.serverUpdatedAt ? undefined : { serverUpdatedAt: baseline, undoBaseline: before.serverUpdatedAt });
+    // The restored work is this session's unsaved work now: written under this
+    // session's key FIRST, then the old entry goes — never a moment with neither.
+    const now = useBuilderStore.getState();
+    const adopted = writeSessionDraft({
+      templateId: draftsId, owner: draftOwnerId ?? undefined,
+      savedAt: Date.now(),
+      zones: now.zones,
+      meta: now.meta,
+      isTouchEnabled: now.isTouchEnabled,
+      idleResetMs: now.idleResetMs,
+      sessionId: sessionIdRef.current,
+      baseUpdatedAt: now.serverUpdatedAt,
+      pages: draftPages(now.scenes),
+    });
+    if (adopted.ok) removeDraftByKey(offer.key);
+    offersRevRef.current = now.editRev;
+    const keptOffer = keptCurrent ? { ...keptCurrent, standing: draftStanding(keptCurrent.draft, before.serverUpdatedAt) } : null;
+    setDraftOffers((prev) => [...(keptOffer ? [keptOffer] : []), ...prev.filter((o) => o.key !== offer.key)]);
+  }, [template.id, draftsId, draftOwnerId, tRecovery]);
+
+  const handleDiscardDraft = useCallback((offer: DraftOffer) => {
+    removeDraftByKey(offer.key);
+    setDraftOffers((prev) => prev.filter((o) => o.key !== offer.key));
+  }, []);
+
+  // 2026-12-14 — Discard from the full "Kept on this device" list. It is the
+  // only thing that deletes a kept draft, and for one the operator has never
+  // been shown it asks first.
+  const handleDiscardKept = useCallback(async (offer: DraftOffer, opts: { neverShown: boolean }) => {
+    if (opts.neverShown) {
+      const ok = await appConfirm({
+        title: tRecovery('discardUnseenTitle'),
+        message: tRecovery('discardUnseenBody', { age: ageText(offer.draft.savedAt) }),
+        tone: 'warn',
+        confirmLabel: tRecovery('discardUnseenConfirm'),
+        cancelLabel: tRecovery('keepEditing'),
+      });
+      if (!ok) return false;
+    }
+    handleDiscardDraft(offer);
+    return true;
+  }, [tRecovery, ageText, handleDiscardDraft]);
+  // How many entries this device keeps for the design (a key count): shown on
+  // the bar's "Show everything" and in History. Re-counted when either opens
+  // and when the offers change.
+  const keptCount = useKeptCount(draftsReadIds, draftOffers, historyOpen, keptListOpen, draftOwnerId);
+
+  // C2 — "Reload theirs": pull the current server row and adopt it,
+  // replacing the operator's local edits (they explicitly chose this over
+  // Overwrite). Also Discard's second half (`discard: true`).
+  //
+  // 2026-12-12 (owner-reported: a slow reload replaced words typed after the
+  // click, cleared the draft, and Undo did not bring them back) —
+  //   - the bar says the saved copy is loading and its buttons wait;
+  //   - edits made while the request was out are not replaced without asking;
+  //   - the replacement is ONE undo step (replaceDocument, not init), and Undo
+  //     also puts back the save baseline those edits were made on, so the next
+  //     ordinary Save cannot replace the copy just loaded unseen;
+  //   - from the conflict bar, the unsaved work is first kept on this device
+  //     and offered back (Discard means "throw it away": Undo only);
+  //   - this session's draft goes only once that work is held elsewhere;
+  //   - a failed request changes nothing and says so.
+  const handleReloadTheirs = useCallback(async (opts?: { discard?: boolean }) => {
+    if (reloadingSavedRef.current) return;
+    reloadingSavedRef.current = true;
+    setReloadingSaved(true);
+    setReloadFailed(false);
+    const revAtClick = useBuilderStore.getState().editRev;
+    // The saved copy replaces THIS design only — never another design opened
+    // while it was being fetched, or one the builder left (upload-intent.ts).
+    const design = beginDesignWork();
+    try {
+      const fresh = await apiFetch<Template>(`/templates/${template.id}`);
+      if (!designStillOpen(design)) return;
+      if (useBuilderStore.getState().editRev !== revAtClick) {
+        const ok = await appConfirm({
+          title: tRecovery('reloadEditedTitle'),
+          message: tRecovery('reloadEditedBody'),
+          tone: 'warn',
+          confirmLabel: tRecovery('reloadReplace'),
+          cancelLabel: tRecovery('keepEditing'),
+        });
+        if (!ok || !designStillOpen(design)) return;
+      }
+      // 2026-12-14 (an owner-reported defect) — the unsaved work is replaced
+      // only once a copy of it is verified on this device (written and read
+      // back), or the operator says, in so many words, to lose it. A copy that
+      // cannot be kept changes nothing and asks why-and-what-now.
+      let store = useBuilderStore.getState();
+      let kept: StoredDraft | null = null;
+      let discarded = !!opts?.discard;
+      if (!opts?.discard && store.isDirty) {
+        const copy = writeKeptCopy({
+          templateId: draftsId, owner: draftOwnerId ?? undefined, savedAt: Date.now(), zones: store.zones, meta: store.meta,
+          isTouchEnabled: store.isTouchEnabled, idleResetMs: store.idleResetMs,
+          sessionId: sessionIdRef.current, baseUpdatedAt: store.serverUpdatedAt, replacedBy: 'saved-copy',
+          pages: draftPages(store.scenes),
+        });
+        if (copy.ok) kept = { key: copy.key, draft: copy.draft };
+        else {
+          const answer = await askWhenCopyFails(tRecovery, 'reload', copy.reason);
+          if (answer === 'confirm') void handleSaveAsRef.current?.();
+          if (answer !== 'alternate' || !designStillOpen(design)) return;
+          discarded = true;
+          store = useBuilderStore.getState();
+        }
+      }
+      // The saved copy's pages come with it, in the same step (replaceDocument
+      // starts a fresh history if the set of pages changed: see there).
+      store.replaceDocument({
+        zones: (fresh.zones || []).map((z) => ({ ...z, locked: !!z.locked })), // M0-7: adopt the server's lock, don't clear it
+        meta: {
+          name: fresh.name,
+          description: fresh.description || '',
+          screenWidth: fresh.screenWidth,
+          screenHeight: fresh.screenHeight,
+          bgColor: fresh.bgColor || '',
+          bgGradient: fresh.bgGradient || '',
+          bgImage: fresh.bgImage || '',
+        },
+        isTouchEnabled: !!(fresh as any).isTouchEnabled,
+        idleResetMs: (fresh as any).idleResetMs ?? undefined,
+      }, { clean: true, serverUpdatedAt: fresh.updatedAt ?? null, undoBaseline: store.serverUpdatedAt, ...(Array.isArray(fresh.scenes) ? { scenes: fresh.scenes } : {}) });
+      if (kept || discarded || !store.isDirty) clearSessionDraft(draftsId, sessionIdRef.current);
+      offersRevRef.current = useBuilderStore.getState().editRev;
+      if (kept) setDraftOffers((prev) => [{ ...kept, standing: 'diverged' as const }, ...prev]);
+      setSaveConflict(null);
+    } catch {
+      // Nothing was replaced: the canvas, the draft and the conflict bar stay.
+      setReloadFailed(true);
+    } finally {
+      reloadingSavedRef.current = false;
+      setReloadingSaved(false);
+    }
+  }, [template.id, draftsId, draftOwnerId, tRecovery]);
 
   // E3 (CRUSH Wave E, 2026-07-03) — "Put on a screen" from inside the
   // editor. The template ALWAYS has a real server id by the time
@@ -551,79 +1234,12 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // didn't (409 conflict / network error), in which case publishing a
   // stale server copy would be wrong and we bail with the same conflict
   // bar already on screen.
-  const handlePutOnScreen = useCallback(async () => {
-    if (useBuilderStore.getState().isDirty) {
-      await handleSave();
-      if (useBuilderStore.getState().isDirty) return; // save didn't land — conflict/error banner is already showing
-    }
-    await putOnScreen({ id: template.id, name: useBuilderStore.getState().meta.name || template.name });
-  }, [handleSave, putOnScreen, template.id, template.name]);
-
-  // C1 — the operator's response to the draft-recovery bar.
-  const handleRestoreDraft = useCallback(() => {
-    if (!recoverableDraft) return;
-    // A deliberate, one-time, user-initiated state replacement — not
-    // something autosave itself does. Mirrors what init() already sets
-    // on a fresh load, so the canvas/undo model comes up exactly as if
-    // the operator had made these edits themselves just now: history
-    // is reset (there's nothing to "undo back to" a moment ago that
-    // predates the crash) and isDirty is true (the restored state
-    // still needs an explicit Save to reach the server — restoring
-    // does not silently persist anything, same "explicit Save is the
-    // live step" principle the whole feature is built around).
-    useBuilderStore.setState({
-      zones: recoverableDraft.zones.map((z) => ({ ...(z as Zone) })),
-      meta: { ...useBuilderStore.getState().meta, ...recoverableDraft.meta },
-      isTouchEnabled: recoverableDraft.isTouchEnabled ?? useBuilderStore.getState().isTouchEnabled,
-      idleResetMs: recoverableDraft.idleResetMs ?? useBuilderStore.getState().idleResetMs,
-      past: [],
-      future: [],
-      isDirty: true,
-    });
-    setRecoverableDraft(null);
-  }, [recoverableDraft]);
-
-  const handleDiscardDraft = useCallback(() => {
-    clearDraft(template.id);
-    setRecoverableDraft(null);
-  }, [template.id]);
-
-  // C2 — "Reload theirs": pull the current server row and re-init the
-  // store on it, discarding the operator's local edits (they explicitly
-  // chose this over Overwrite). Uses a raw GET rather than useTemplate's
-  // query object so this file doesn't need to thread a refetch callback
-  // through — same apiFetch this file already imports for save-as's
-  // scene bookkeeping.
-  const handleReloadTheirs = useCallback(async () => {
-    try {
-      const fresh = await apiFetch<Template>(`/templates/${template.id}`);
-      init({
-        id: fresh.id,
-        isSystem: !!fresh.isSystem,
-        zones: (fresh.zones || []).map((z) => ({ ...z, locked: !!z.locked })), // M0-7: adopt the server's lock, don't clear it
-        meta: {
-          name: fresh.name,
-          description: fresh.description || '',
-          screenWidth: fresh.screenWidth,
-          screenHeight: fresh.screenHeight,
-          bgColor: fresh.bgColor || '',
-          bgGradient: fresh.bgGradient || '',
-          bgImage: fresh.bgImage || '',
-        },
-        isTouchEnabled: !!(fresh as any).isTouchEnabled,
-        idleResetMs: (fresh as any).idleResetMs ?? undefined,
-        scenes: fresh.scenes ?? [],
-        updatedAt: fresh.updatedAt ?? null,
-      });
-      clearDraft(template.id); // their version supersedes any local draft too
-      setSaveConflict(null);
-    } catch (err) {
-      // Reload failing (network blip) shouldn't lose the conflict
-      // banner — the operator can retry Reload or fall back to
-      // Overwrite. Surface it the same way a save error would.
-      setSaveError(err instanceof Error ? err.message : String(err));
-    }
-  }, [template.id, init]);
+  // 2026-12-14 — and the publish names the revision on the canvas; a design
+  // saved elsewhere is shown before it can be published (put-on-screen-from-editor.ts).
+  const tPutOnScreen = useTranslations('putOnScreen');
+  const handlePutOnScreen = useCallback(() => putOnScreenFromEditor({
+    template, save: () => handleSave(), reloadTheirs: () => handleReloadTheirs(), putOnScreen, t: tPutOnScreen,
+  }), [handleSave, handleReloadTheirs, putOnScreen, template, tPutOnScreen]);
 
   // C3 — restore one of the last 5 saved versions. The server snapshots
   // the CURRENT state first (never destructive — see the controller's
@@ -640,17 +1256,164 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // theirs / Overwrite buttons) rather than inventing a second UI.
   // `saveConflict.restoreVersionId` records which version was in flight so
   // handleOverwrite (below) knows to retry THIS restore, not a plain Save.
-  const handleRestoreVersion = useCallback(async (versionId: string, opts?: { overwrite?: boolean }) => {
+  //
+  // 2026-12-12 (owner-reported: "version restore silently destroys unsaved
+  // edits") — with unsaved edits a restore now asks first (save them, keep a
+  // copy of them, or keep editing); the edits are written to this device
+  // BEFORE the request, in a copy no save clears; and the restore itself is
+  // one undoable step (replaceDocument, not init), so Ctrl+Z brings back
+  // exactly what was on the canvas. A failed or blocked restore changes
+  // nothing: the canvas, the dirty flag and the draft all stay.
+  //
+  // 2026-12-19 (the sibling of the 2026-12-15 defect found in review) — a
+  // restore that names the revision is never sent again blind (use-api.ts
+  // `guardedWrite`). When it gets no answer, the template is read back with
+  // whether it holds the version (`GET …/versions/:vid/held`) and judged
+  // (guarded-write.ts): still at the revision it named → sent once more;
+  // moved and holding the version → it landed, and the read is its answer;
+  // moved and holding something else → the conflict bar; unreadable → "We
+  // could not confirm…" with Check again (`checkAgain`: the revision the
+  // unconfirmed restore named), which reads and judges before it sends.
+  const handleRestoreVersion = useCallback(async (versionId: string, opts?: { overwrite?: boolean; confirmed?: boolean; answer?: 'confirm'; checkAgain?: string }): Promise<void> => {
+    const design = beginDesignWork();
+    if (useBuilderStore.getState().isDirty && !opts?.confirmed) {
+      // `answer` — the operator already chose "Save, then restore" in the
+      // question asked when no copy could be kept (below): that answer takes
+      // this same path, not a second copy of it.
+      const choice = opts?.answer ?? await appChoose({
+        title: tRecovery('restoreDirtyTitle'),
+        message: tRecovery('restoreDirtyBody'),
+        tone: 'warn',
+        confirmLabel: tRecovery('saveThenRestore'),
+        alternateLabel: tRecovery('restoreKeepCopy'),
+        cancelLabel: tRecovery('keepEditing'),
+      });
+      if (choice === 'cancel') return;
+      if (choice === 'confirm') {
+        // 2026-12-14 (owner-reported defect) — the save names the version about
+        // to be restored, so its own new version never pushes that one out of
+        // the five kept (it was the oldest: the restore then found nothing).
+        await handleSave({ keepVersionId: versionId });
+        // The save did not land (refused, offline, a conflict): its own bar
+        // says why, and nothing is restored over edits that are still unsaved.
+        if (useBuilderStore.getState().isDirty) return;
+      }
+    }
+    // Still dirty here = "restore and keep a copy" (or the conflict bar's
+    // Overwrite): the unsaved state goes to this device first.
+    //
+    // 2026-12-14 (an owner-reported defect) — and the restore goes ahead only
+    // once that copy is verified (written and read back). A copy that could
+    // not be kept used to be ignored: the restore ran, and after one that
+    // changed the pages Undo could not bring the work back. Now nothing
+    // changes and nothing is sent; the operator is told why and chooses:
+    // save first (the same "Save, then restore" path as above), keep
+    // editing, or — said in so many words — restore and lose the changes.
+    const before = useBuilderStore.getState();
+    let kept: StoredDraft | null = null;
+    let discarded = false;
+    if (before.isDirty) {
+      const copy = writeKeptCopy({
+        templateId: draftsId, owner: draftOwnerId ?? undefined,
+        savedAt: Date.now(),
+        zones: before.zones,
+        meta: before.meta,
+        isTouchEnabled: before.isTouchEnabled,
+        idleResetMs: before.idleResetMs,
+        sessionId: sessionIdRef.current,
+        baseUpdatedAt: before.serverUpdatedAt,
+        pages: draftPages(before.scenes),
+      });
+      if (copy.ok) kept = { key: copy.key, draft: copy.draft };
+      else {
+        const answer = await askWhenCopyFails(tRecovery, 'restore', copy.reason);
+        if (answer !== 'alternate') {
+          if (answer === 'confirm') return restoreVersionRef.current?.(versionId, { overwrite: opts?.overwrite, answer: 'confirm' });
+          return;
+        }
+        discarded = true;
+      }
+    }
+    // Only now does anything on screen change (found in review): a restore
+    // that stopped above because no copy could be kept leaves the conflict bar,
+    // an earlier restore's error and the pages notice exactly as they were.
     setRestoringVersionId(versionId);
     setSaveConflict(null);
+    setSaveUnconfirmed(null);
+    setRestoreError(null);
+    setRestorePagesNotice(null);
+    const expectedUpdatedAt = opts?.overwrite ? undefined : (opts?.checkAgain ?? before.serverUpdatedAt ?? undefined);
     try {
-      const state = useBuilderStore.getState();
-      const expectedUpdatedAt = opts?.overwrite ? undefined : (state.serverUpdatedAt ?? undefined);
-      const restored = await restoreVersion.mutateAsync({ id: template.id, versionId, expectedUpdatedAt });
+      const send = () => restoreVersion.mutateAsync({ id: template.id, versionId, expectedUpdatedAt });
+      const readBack = () => apiFetch(`/templates/${template.id}/versions/${versionId}/held`);
+      const holds = (now: unknown) => (now as { holdsVersion?: unknown } | null | undefined)?.holdsVersion === true;
+      let restored: unknown;
+      if (!expectedUpdatedAt) {
+        // The explicit Overwrite names no revision: it goes, as before.
+        restored = await send();
+      } else if (opts?.checkAgain) {
+        // An earlier restore got no answer and could not be judged: read
+        // first, and send only when it is proven not to have landed.
+        let now: unknown;
+        try {
+          now = await readBack();
+        } catch {
+          throw new WriteUnconfirmed();
+        }
+        const verdict = judgeUnanswered(expectedUpdatedAt, now, holds);
+        if (verdict.kind === 'unknown') throw new WriteUnconfirmed();
+        if (verdict.kind === 'changed') throw staleError(verdict.revision);
+        restored = verdict.kind === 'landed'
+          ? now
+          : (await writeGuarded({ named: expectedUpdatedAt, send, readBack, holds, unansweredBefore: true })).answer;
+      } else {
+        restored = (await writeGuarded({ named: expectedUpdatedAt, send, readBack, holds })).answer;
+      }
+      // Restored on the server; adopted here only if this design is still the
+      // one open (upload-intent.ts) — another design is never replaced by it.
+      if (!designStillOpen(design)) return;
       const fresh = restored as unknown as Template;
-      init({
-        id: fresh.id,
-        isSystem: !!fresh.isSystem,
+      const store = useBuilderStore.getState();
+      // 2026-12-12 (owner-reported) — what is kept is what is on the canvas
+      // NOW, including anything typed while the restore was out (the copy
+      // above was taken at the click). A guarded restore that landed proves
+      // nobody saved since that work's base, so the copy is rebased on the
+      // restored revision: restoring it later is plain unsaved work, not a
+      // conflict with this restore. After an Overwrite it keeps its old base.
+      //
+      // 2026-12-14 (an owner-reported defect) — that second copy is verified
+      // too. When it cannot be kept and there is work newer than the first
+      // copy, the canvas is NOT replaced (it used to fall back to the older
+      // copy, and the newer work was gone): the version is restored on the
+      // server, the work stays on screen, and the operator chooses.
+      let keptNow = kept;
+      if (store.isDirty && !discarded) {
+        const again = writeKeptCopy({
+          templateId: draftsId, owner: draftOwnerId ?? undefined, savedAt: kept?.draft.savedAt ?? Date.now(), zones: store.zones, meta: store.meta,
+          isTouchEnabled: store.isTouchEnabled, idleResetMs: store.idleResetMs, sessionId: sessionIdRef.current,
+          baseUpdatedAt: opts?.overwrite ? before.serverUpdatedAt : (fresh.updatedAt ?? before.serverUpdatedAt),
+          pages: draftPages(store.scenes),
+        });
+        if (again.ok) keptNow = { key: again.key, draft: again.draft };
+        else if (!kept || store.editRev !== before.editRev) {
+          const answer = await askWhenCopyFails(tRecovery, 'late', again.reason);
+          if (answer !== 'alternate' || !designStillOpen(design)) {
+            // Nothing on the canvas changes. Its save baseline stays the copy
+            // the work was made on, so the next Save asks before it replaces
+            // the restored version (the conflict bar).
+            presenceRef.current?.announceSaved();
+            setHistoryOpen(false);
+            if (answer === 'confirm') void handleSaveAsRef.current?.();
+            return;
+          }
+        }
+      }
+      // 2026-12-13 — a restore brings the version's PAGES too (it removes the
+      // ones the version did not have and makes the ones it did, under new
+      // ids). They are adopted in the same step as the widgets, and when the
+      // set of pages changed the undo history starts again: a step back would
+      // put widgets on a page that no longer exists, or empty one just made.
+      const { undoable } = store.replaceDocument({
         zones: (fresh.zones || []).map((z) => ({ ...z, locked: !!z.locked })), // M0-7: adopt the server's lock, don't clear it
         meta: {
           name: fresh.name,
@@ -663,34 +1426,126 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         },
         isTouchEnabled: !!(fresh as any).isTouchEnabled,
         idleResetMs: (fresh as any).idleResetMs ?? undefined,
-        scenes: fresh.scenes ?? [],
-        updatedAt: fresh.updatedAt ?? null,
-      });
-      // The restore itself IS a save server-side (it wrote a fresh
-      // updatedAt) — clear any local draft so a stale autosave copy
-      // doesn't later look "newer" than the row and pop a bogus
-      // restore-draft bar.
-      clearDraft(template.id);
+      }, { clean: true, serverUpdatedAt: fresh.updatedAt ?? null, ...(Array.isArray(fresh.scenes) ? { scenes: fresh.scenes } : {}) });
+      setRestorePagesNotice(undoable ? null : { kept: !!kept });
+      // The restore IS a save server-side, and the canvas now equals it: this
+      // session's autosave draft is of a state that is no longer on screen.
+      // The copy kept above holds it, and is offered back right here.
+      if (keptNow || discarded || !store.isDirty) clearSessionDraft(draftsId, sessionIdRef.current);
+      offersRevRef.current = useBuilderStore.getState().editRev;
+      // 2026-12-14 (found by the seeded lost-work hunt) — a restore from
+      // History is not an answer to the recovery offers on the bar. Every one
+      // stays, an ordinary draft now marked as made before the saved copy on
+      // screen (restoring it carries its own base, so the next Save asks).
+      // This used to drop every ordinary offer, shown or never shown, without
+      // marking any: with none left the bar and its "show everything" link
+      // were gone until the design was opened again. Only a save passes an
+      // offer over (handleSave), and only one that had its buttons.
+      const offer = keptNow;
+      setDraftOffers((prev) => [
+        ...(offer ? [{ ...offer, standing: 'diverged' as const }] : []),
+        ...prev
+          .filter((o) => o.key !== offer?.key)
+          .map((o) => (o.draft.kind === 'replaced' ? o : { ...o, standing: 'diverged' as const })),
+      ]);
+      presenceRef.current?.announceSaved();
       setHistoryOpen(false);
       onSaved(fresh);
     } catch (err: any) {
+      // Nothing was replaced, so there is nothing "kept": the unsaved edits
+      // are still on the canvas and in this session's own draft.
+      // 2026-12-14 — the kept copy goes only once the session's draft holds
+      // the same work (a refused write leaves the copy where it is).
+      if (kept) {
+        const now = useBuilderStore.getState();
+        const back = writeSessionDraft({
+          templateId: draftsId, owner: draftOwnerId ?? undefined, savedAt: Date.now(), zones: now.zones, meta: now.meta,
+          isTouchEnabled: now.isTouchEnabled, idleResetMs: now.idleResetMs,
+          sessionId: sessionIdRef.current, baseUpdatedAt: now.serverUpdatedAt, pages: draftPages(now.scenes),
+        });
+        if (back.ok) removeDraftByKey(kept.key);
+        // 2026-12-15 (found by the seeded lost-work hunt) — the session's draft
+        // could not take the work back, so the kept copy stays on this device:
+        // it goes on the recovery bar, never stored and unmentioned. (Its work
+        // is also still on the canvas; after more edits it is the older state.)
+        else {
+          const offer = { ...kept, standing: draftStanding(kept.draft, now.serverUpdatedAt) };
+          setDraftOffers((prev) => [offer, ...prev.filter((o) => o.key !== offer.key)]);
+        }
+      }
+      // 2026-12-19 — no answer, and the template could not be judged: the
+      // editor cannot tell whether the version was restored. It says so (never
+      // that somebody else saved), sends nothing more, and Check again reads
+      // and judges first. The canvas is left exactly as it was.
+      if (err instanceof WriteUnconfirmed && expectedUpdatedAt) {
+        setSaveUnconfirmed({ templateId: template.id, kind: 'restore', versionId, named: expectedUpdatedAt });
+        setHistoryOpen(false);
+        return;
+      }
       // Same 409 handling as handleSave: surface the shared conflict bar
-      // (Reload theirs / Overwrite) instead of a bare error chip. The
-      // history panel stays open underneath it so the operator can still
-      // see/retry other versions after resolving the conflict.
+      // (Reload theirs / Overwrite) instead of a bare error chip.
+      // 2026-12-12 — the history panel closes: it sits ON TOP of that bar's
+      // right-hand end (found in WebKit and Chromium alike), so "Overwrite"
+      // could not be clicked while it stayed open.
       if (err?.status === 409 && err?.code === 'TEMPLATE_STALE') {
         const serverUpdatedAt = err?.body?.serverUpdatedAt;
         setSaveConflict({
           serverUpdatedAt: typeof serverUpdatedAt === 'string' ? serverUpdatedAt : new Date().toISOString(),
           restoreVersionId: versionId,
         });
+        setHistoryOpen(false);
         return;
       }
-      setSaveError(saveErrorText(err));
+      // 2026-12-12 (owner-reported bug) — a version saved before versions kept
+      // their pages, whose widgets or links need a page deleted since. The
+      // server changed nothing; show the impact and offer a separate copy
+      // instead of piling that page's widgets onto the start page.
+      if (err?.status === 409 && err?.code === 'TEMPLATE_VERSION_PAGES_MISSING') {
+        const impact = err?.body?.impact ?? {};
+        const ok = await appConfirm({
+          title: tPagesCopy('restoreMissingTitle'),
+          message: tPagesCopy('restoreMissingBody', {
+            pages: Number(impact.missingPages) || 0,
+            widgets: Number(impact.widgetsOnMissingPages) || 0,
+            links: Number(impact.linksToMissingPages) || 0,
+          }),
+          confirmLabel: tPagesCopy('restoreAsCopy'),
+        });
+        if (!ok) return;
+        try {
+          const copy = (await restoreVersion.mutateAsync({ id: template.id, versionId, asCopy: true })) as { id?: string } | undefined;
+          setHistoryOpen(false);
+          const schoolId = routeParams?.schoolId;
+          if (copy?.id && schoolId) router.push(`/${schoolId}/templates/builder/${copy.id}`);
+        } catch (copyErr: any) {
+          // The version left the history while the question was open: say
+          // that (the lines below), not "the copy could not be made".
+          if (copyErr?.status === 404 && copyErr?.code === 'TEMPLATE_VERSION_NOT_FOUND') {
+            setRestoreError(tRecovery(useBuilderStore.getState().isDirty ? 'restoreVersionGoneUnsaved' : 'restoreVersionGone'));
+            void versionsQuery.refetch();
+          } else {
+            setRestoreError(tPagesCopy('restoreCopyFailed'));
+          }
+        }
+        return;
+      }
+      // 2026-12-14 (owner-reported defect) — the version left the history (a
+      // save in another tab pushed it out of the five kept, or an API one
+      // deploy behind did it during "Save, then restore"). Nothing changed on
+      // the server; the canvas is untouched; the list is read again so it
+      // shows what History really holds now.
+      if (err?.status === 404 && err?.code === 'TEMPLATE_VERSION_NOT_FOUND') {
+        setRestoreError(
+          useBuilderStore.getState().isDirty ? tRecovery('restoreVersionGoneUnsaved') : tRecovery('restoreVersionGone'),
+        );
+        void versionsQuery.refetch();
+        return;
+      }
+      setRestoreError(saveErrorText(err));
     } finally {
       setRestoringVersionId(null);
     }
-  }, [template.id, init, restoreVersion, onSaved, saveErrorText]);
+  }, [template.id, draftsId, draftOwnerId, restoreVersion, onSaved, saveErrorText, tRecovery, handleSave, tPagesCopy, routeParams, router, versionsQuery]);
 
   // C2 — "Overwrite": the operator has seen the conflict and explicitly
   // chooses to blind-write their version anyway. Retries handleSave
@@ -703,16 +1558,24 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // always assuming Save.
   const handleOverwrite = useCallback(() => {
     const restoreVersionId = saveConflict?.restoreVersionId;
-    setSaveConflict(null);
     if (restoreVersionId) {
-      void handleRestoreVersion(restoreVersionId, { overwrite: true });
+      // They answered the conflict bar; the unsaved edits are still kept.
+      // The bar is taken down by the restore itself, at the moment it goes
+      // ahead (found in review): when no copy of the unsaved work can be kept
+      // and the operator keeps editing, the conflict is still there to answer.
+      void handleRestoreVersion(restoreVersionId, { overwrite: true, confirmed: true });
     } else {
+      setSaveConflict(null);
       void handleSave({ overwrite: true });
     }
   }, [handleSave, saveConflict, handleRestoreVersion]);
 
-  const handleSaveAs = useCallback(async (autoName?: string) => {
+  const handleSaveAs = useCallback(async (autoName?: string, resume?: CopyOp): Promise<void> => {
     const state = useBuilderStore.getState();
+    // The design being copied. Edits made to it while the copy is written go
+    // into the copy (below); a DIFFERENT design opened meanwhile never does
+    // (upload-intent.ts) — the copy then holds this design as it was asked for.
+    const design = beginDesignWork();
     const defaultName = `${state.meta.name || 'Untitled template'} copy`;
     // `autoName` skips the prompt — used by the one-click "Save to my
     // templates" fork on starter/system templates.
@@ -723,9 +1586,35 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       confirmLabel: 'Create copy',
     });
     if (!name || !name.trim()) return;
+    // One copy per request: a held Ctrl+S (or a double click) must not fork
+    // the template twice.
+    if (saveAsInFlightRef.current) return;
+    saveAsInFlightRef.current = true;
+    // 2026-12-12 (owner-reported: "Try again" after a failed copy made a
+    // second template) — one operation per user action. A retry (the error
+    // bar's "Try again", or asking for the same copy again after it failed)
+    // CONTINUES the operation: same idempotency key, same template.
+    //
+    // 2026-12-14 (a defect found in review: "Try again" wrote this tab's design
+    // over work another tab had saved into the copy) — the operation writes
+    // over its copy only on a revision the server gave IT, in answer to its own
+    // create or design write (copy-operation.ts). A retry first checks the copy
+    // is as this operation left it; if not, nothing is written and the
+    // operator is asked (below the try).
+    const unfinished = unfinishedCopyRef.current;
+    const op: CopyOp = { ...(resume ?? (unfinished && unfinished.name === name.trim()
+      ? unfinished
+      : newCopyOp(name.trim(), newIdempotencyKey()))) };
+    unfinishedCopyRef.current = op;
+    lastSaveOpRef.current = op;
+    let changedElsewhere: CopyChangedElsewhere | null = null;
+    // The copy's pages as the API has them now.
+    const pagesOf = async (copyId: string, read?: object): Promise<Array<{ id?: string; name?: string }>> =>
+      Array.isArray((read as { scenes?: unknown } | undefined)?.scenes) ? ((read as { scenes: Array<{ id?: string; name?: string }> }).scenes) : ((await apiFetch<Array<{ id?: string; name?: string }>>(`/templates/${copyId}/scenes`)) || []);
 
     setSaveStatus('saving');
     setSaveError(undefined);
+    setSaveUnconfirmed(null);
     try {
       const orientation = state.meta.screenHeight > state.meta.screenWidth ? 'PORTRAIT' : 'LANDSCAPE';
       // Save-as creates a fresh template via POST /templates which
@@ -735,7 +1624,53 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       // the zones via PUT /:id/zones. Without this, duplicating a
       // multi-scene template lost ALL scene assignments + touch
       // actions (Functional audit #1).
-      const created = await createTemplate.mutateAsync({
+      // The copy an earlier attempt of THIS operation made, if it is still
+      // there: the retry finishes it instead of starting another — but only
+      // when it is as this operation left it (same revision and pages, or
+      // field for field what it last sent: its own write whose answer was
+      // lost). Anything else is someone else's work: nothing is written.
+      let resumed: { id?: string; name?: string } | null = null;
+      if (op.copyId) {
+        try {
+          resumed = await apiFetch<{ id?: string; name?: string }>(`/templates/${op.copyId}`);
+        } catch (err) {
+          if ((err as { status?: number } | null)?.status !== 404) {
+            // Not known to be gone: "Try again" checks again later. A write of
+            // this operation that got no answer is still unconfirmed, not failed.
+            if (op.unanswered) throw new WriteUnconfirmed();
+            throw err;
+          }
+          resumed = null;
+        }
+        if (!resumed?.id) {
+          // Gone (a copy that could not get its pages is removed): made again
+          // below under the same key, as a new record nobody has written.
+          op.copyId = undefined;
+          op.ownedRevision = undefined;
+          op.lastSent = undefined;
+          op.holds = undefined;
+          op.unanswered = false;
+          op.knownPages = undefined;
+          op.unansweredPages = undefined;
+        } else {
+          const pages = await pagesOf(resumed.id, resumed);
+          const verdict = judgeRetry(op, resumed, pages);
+          if (verdict.kind === 'changed') throw new CopyChangedElsewhere(verdict.revision, pages, resumed.name);
+          op.ownedRevision = verdict.revision;
+          // 2026-12-15 — its last write landed (the answer was lost): the copy
+          // holds it, and the same design is not written again (below).
+          if (verdict.kind === 'landed') {
+            op.holds = op.lastSent;
+            op.unanswered = false;
+          }
+        }
+      }
+      // A create this operation already sent (its answer lost, or its copy
+      // since removed): the API answers with the copy AS IT IS NOW.
+      const repeatedCreate = !resumed?.id && !!op.createSent;
+      if (!resumed?.id) op.createSent = true;
+      const created = resumed?.id ? resumed : await createTemplate.mutateAsync({
+        idempotencyKey: op.key,
         name: name.trim(),
         description: state.meta.description || undefined,
         orientation,
@@ -750,102 +1685,285 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           height: Math.round(z.height * 100) / 100,
           zIndex: z.zIndex,
           sortOrder: i,
-          defaultConfig: z.defaultConfig,
+          // The copy has no pages yet, so this first write carries no page
+          // link (they would be the SOURCE board's ids, and stay there if the
+          // zones PUT below fails). The PUT writes them, pointed at the copy.
+          defaultConfig: configWithPageLinksRemapped(z.defaultConfig, NO_PAGES),
         })),
       });
       const newId = (created as { id?: string })?.id;
-      if (newId && (state.meta.bgColor || state.meta.bgGradient || state.meta.bgImage)) {
-        await updateTemplate.mutateAsync({
-          id: newId,
-          bgColor: state.meta.bgColor || null,
-          bgGradient: state.meta.bgGradient || null,
-          bgImage: state.meta.bgImage || null,
-          isTouchEnabled: state.isTouchEnabled,
-          idleResetMs: state.idleResetMs,
-        } as any);
+      op.copyId = newId;
+      if (!resumed?.id && newId) {
+        const verdict = afterCreate(created, repeatedCreate);
+        // A repeated create is this operation's copy only while nobody has
+        // written it since it was made — its pages included.
+        const pages = repeatedCreate ? await pagesOf(newId) : [];
+        if (verdict.kind === 'changed' || (repeatedCreate && !pagesUnchanged(pages, op))) {
+          throw new CopyChangedElsewhere(verdict.kind === 'changed' ? verdict.revision : revisionOf(created), pages, (created as { name?: string })?.name);
+        }
+        op.ownedRevision = verdict.revision;
       }
+      let writtenRev: number | null = null;
+      let pageIdsForHandoff: ReadonlyMap<string, string> = NO_PAGES;
       // Recreate scenes on the new template (if the source had any
       // beyond the auto-created default) and persist zone-level
       // touchAction + sceneId via the zones PUT (which DOES accept
       // both, unlike POST /templates).
       if (newId) {
-        const sceneNameToNewId = new Map<string, string>();
-        // The POST handler creates a "Main" default scene implicitly;
-        // we map the source's default scene name to that. For any
-        // additional source scenes, POST /scenes to create them.
-        const srcScenes = state.scenes.slice();
-        const srcDefault = srcScenes.find((s) => s.isDefault) || srcScenes[0];
-        if (srcDefault) sceneNameToNewId.set(srcDefault.id, '__will-resolve-after__');
-        // Fetch the new template's auto-created default scene id.
-        try {
-          const newScenes: any[] = await apiFetch<any[]>(`/templates/${newId}/scenes`);
-          const newDefault = (newScenes || []).find((s) => s.isDefault) || newScenes?.[0];
-          if (srcDefault && newDefault) sceneNameToNewId.set(srcDefault.id, newDefault.id);
-          // Create extras + capture their new ids.
-          for (const s of srcScenes) {
-            if (sceneNameToNewId.has(s.id)) continue;
-            const made = await apiFetch<any>(`/templates/${newId}/scenes`, {
-              method: 'POST',
-              body: JSON.stringify({ name: s.name }),
-            });
-            if (made?.id) sceneNameToNewId.set(s.id, made.id);
-          }
-        } catch {
-          // Scenes are best-effort on save-as; if anything breaks,
-          // the new template still has its auto-created default
-          // and every zone falls back to "shared." Operator sees
-          // the copy and can iterate.
-        }
-        // Re-issue zones with the resolved sceneId + touchAction
-        // payload that POST /templates couldn't accept.
-        await updateZonesApi.mutateAsync({
-          id: newId,
-          zones: state.zones.map((z, i) => ({
-            name: z.name,
-            widgetType: z.widgetType,
-            x: Math.round(z.x * 100) / 100,
-            y: Math.round(z.y * 100) / 100,
-            width: Math.round(z.width * 100) / 100,
-            height: Math.round(z.height * 100) / 100,
-            zIndex: z.zIndex,
-            sortOrder: i,
-            defaultConfig: z.defaultConfig,
-            touchAction: z.touchAction ?? null,
-            // M0-7 (2026-09-12) — carry the lock into the copy, for the same
-            // reason touchAction is here: POST /templates cannot express it,
-            // so this follow-up zones PUT is where it lands.
-            locked: !!z.locked,
-            // 2026-06-09 — THE real "editor save failed" bug (RBAC was already
-            // fixed; this is a separate frontend leak). srcDefault is seeded
-            // with the '__will-resolve-after__' sentinel before the new
-            // template's scenes are fetched; if that resolution doesn't
-            // complete (new template had no scene to map, or the scenes
-            // fetch threw — it's in a best-effort try/catch), the sentinel
-            // would leak into this PUT and the zones endpoint 400s with
-            // "Zones reference scene ids that don't belong to this template".
-            // Guard it: an unresolved/sentinel scene falls back to null
-            // ("shared"), never a bogus id.
-            sceneId: (() => {
-              if (!z.sceneId) return null;
-              const mapped = sceneNameToNewId.get(z.sceneId);
-              return mapped && mapped !== '__will-resolve-after__' ? mapped : null;
-            })(),
-          })),
+        // Source page id → the copy's page id. POST /templates writes no page,
+        // so normally the copy has none yet: every source page is created
+        // here, in strip order, and the copy of the source's start page is
+        // marked as the start page. (An earlier version assumed the POST made
+        // a default "Main" page; it does not, so the start page was never
+        // copied and every link to it was lost.)
+        //
+        // 2026-12-12 (owner-reported bug) — a page the copy did not get is no
+        // longer skipped silently (its widgets used to become shared and every
+        // link to it was cleared, and the copy opened as if it were whole).
+        // The half-made copy is removed and the save fails, saying which pages.
+        //
+        // What this operation knows of the copy's pages afterwards (pages do not
+        // move the revision, so a retry compares them separately): the pages
+        // it found, the ones it made, and the ones it asked for without an answer.
+        let pagesFound: PageRef[] | null = null;
+        const pagesMade: PageRef[] = [];
+        const pagesUnanswered: string[] = [];
+        const { pageIds, missing } = await copyPagesToTemplate(state.scenes || [], {
+          listPages: async () => {
+            const list = await apiFetch<Array<{ id?: string; name?: string; isDefault?: boolean }>>(`/templates/${newId}/scenes`);
+            pagesFound = (list || []).filter((p): p is PageRef => !!p?.id).map((p) => ({ id: p.id, name: p.name ?? '' }));
+            return list;
+          },
+          createPage: async (pageName) => {
+            let made: { id?: string } | null | undefined;
+            try {
+              made = await apiFetch<{ id?: string }>(`/templates/${newId}/scenes`, {
+                method: 'POST',
+                body: JSON.stringify({ name: pageName }),
+              });
+            } catch (err) {
+              pagesUnanswered.push(pageName);
+              throw err;
+            }
+            if (made?.id) pagesMade.push({ id: made.id, name: pageName });
+            return made;
+          },
+          markStart: (pageId) => apiFetch(`/templates/${newId}/scenes/${pageId}`, {
+            method: 'PUT',
+            body: JSON.stringify({ isDefault: true }),
+          }),
         });
+        pageIdsForHandoff = pageIds;
+        const found: PageRef[] = pagesFound ?? op.knownPages ?? [];
+        op.knownPages = [...found, ...pagesMade.filter((m) => !found.some((f) => f.id === m.id))];
+        op.unansweredPages = pagesFound ? pagesUnanswered : [...(op.unansweredPages ?? []), ...pagesUnanswered];
+        if (missing.length > 0) {
+          // The half-made copy is removed only while it is exactly as this
+          // operation left it: same revision, pages it knows. A copy someone
+          // else has written into since is never deleted.
+          let outcome: 'removed' | 'kept' | 'changed' = 'kept';
+          try {
+            const now = await apiFetch<{ id?: string; updatedAt?: string; scenes?: unknown }>(`/templates/${newId}`);
+            const unchanged = sameRevision(revisionOf(now), op.ownedRevision) && pagesUnchanged(await pagesOf(newId, now ?? undefined), op);
+            if (!unchanged) outcome = 'changed';
+            else {
+              await deleteTemplateApi.mutateAsync(newId);
+              outcome = 'removed';
+              op.copyId = undefined; // gone: a retry makes the copy again (same key, same id)
+              op.ownedRevision = undefined;
+              op.lastSent = undefined;
+              op.holds = undefined;
+              op.unanswered = false;
+              op.knownPages = undefined;
+              op.unansweredPages = undefined;
+            }
+          } catch {
+            // Not checked, or not removed: it stays, and the operator is told.
+          }
+          const pages = missing.map((n) => `“${n}”`).join(', ');
+          throw new Error(outcome === 'removed'
+            ? tPagesCopy('copyMissingPages', { count: missing.length, pages })
+            : outcome === 'changed'
+              ? tSave('copyMissingPagesChanged', { count: missing.length, pages, name: name.trim() })
+              : tPagesCopy('copyMissingPagesKept', { count: missing.length, pages, name: name.trim() }));
+        }
+        // The copy's design: its settings (touch mode and the idle reset
+        // included, so a kiosk does not come out as passive signage) and
+        // every zone with the resolved page and page links POST /templates
+        // could not carry, plus the lock (M0-7). One request, one transaction
+        // (PUT /templates/:id/document); an older API gets the two-request
+        // write. See zoneOnCopy for the page links.
+        //
+        // 2026-12-13 (owner-reported bug: edits made while a copy was being
+        // saved were missing from the copy) — written from the editor's state
+        // AS IT IS NOW, not as it was when the copy started, and written again
+        // while edits keep landing during the write (the edit revision at the
+        // start of each write, as handleSave does). The copy opens only once
+        // it holds what is on screen; an edit that still lands after the last
+        // write is carried onto the opened copy as unsaved work (copyHandoff).
+        const writeCopyDesign = async (s: ReturnType<typeof useBuilderStore.getState>) => {
+          const settings = {
+            id: newId,
+            name: name.trim(),
+            description: s.meta.description ?? '',
+            orientation: s.meta.screenHeight > s.meta.screenWidth ? 'PORTRAIT' : 'LANDSCAPE',
+            screenWidth: s.meta.screenWidth,
+            screenHeight: s.meta.screenHeight,
+            bgColor: s.meta.bgColor || null,
+            bgGradient: s.meta.bgGradient || null,
+            bgImage: s.meta.bgImage || null,
+            isTouchEnabled: s.isTouchEnabled,
+            idleResetMs: s.idleResetMs,
+          };
+          const zones = s.zones.map((z, i) => {
+            const onCopy = zoneOnCopy(z, pageIds);
+            return {
+              name: z.name,
+              widgetType: z.widgetType,
+              x: Math.round(z.x * 100) / 100,
+              y: Math.round(z.y * 100) / 100,
+              width: Math.round(z.width * 100) / 100,
+              height: Math.round(z.height * 100) / 100,
+              zIndex: z.zIndex,
+              sortOrder: i,
+              defaultConfig: onCopy.defaultConfig,
+              touchAction: onCopy.touchAction ?? null,
+              locked: !!z.locked,
+              sceneId: onCopy.sceneId ?? null,
+            };
+          });
+          const sent: SentDesign = { settings, zones };
+          // The copy already holds exactly this design (this operation's own
+          // write, recognised after its answer was lost): nothing to send.
+          if (op.ownedRevision && sameSentDesign(op.holds, sent)) return null;
+          // Remembered BEFORE it is sent: if the answer is lost, a retry can
+          // still recognise this design as the operation's own (judgeRetry).
+          op.lastSent = sent;
+          // 2026-12-15 (a defect found in review) — a write that gets no answer
+          // is never sent again blind: the copy is read back and judged
+          // (guarded-write.ts). It used to be resent with the old revision;
+          // the first had landed, the server refused the second as stale, and
+          // the operator was told somebody else had changed the copy.
+          const readCopy = async () => {
+            const now = await apiFetch<{ scenes?: unknown } & Record<string, unknown>>(`/templates/${newId}`);
+            return now && !Array.isArray(now.scenes) ? { ...now, scenes: await pagesOf(newId) } : now;
+          };
+          const holdsAll = (now: unknown) => pagesUnchanged(((now as { scenes?: Array<{ id?: string; name?: string }> })?.scenes) ?? [], op) && designMatches(now, sent);
+          const guarded = { readBack: readCopy, unansweredBefore: !!op.unanswered, onUnanswered: () => { op.unanswered = true; } };
+          // Every design write is guarded on the revision this operation owns,
+          // and owns the revision its answer gives.
+          if (!documentRouteMissingRef.current) {
+            try {
+              const { answer: result } = await writeGuarded({ ...guarded, named: op.ownedRevision, holds: holdsAll, send: () => saveDocumentApi.mutateAsync({ ...settings, zones, expectedUpdatedAt: op.ownedRevision } as any) });
+              op.ownedRevision = revisionOf(result);
+              op.holds = sent;
+              op.unanswered = false;
+              return result;
+            } catch (err: any) {
+              const missingRoute = (err?.status === 404 || err?.status === 405) && err?.code !== 'TEMPLATE_NOT_FOUND';
+              if (!missingRoute) throw err;
+              documentRouteMissingRef.current = true;
+            }
+          }
+          // The two-request write: the layout on the revision the settings
+          // write returned (without one, on the revision before it — which the
+          // API then refuses, and the operator is asked).
+          const { answer: settingsResult } = await writeGuarded({ ...guarded, named: op.ownedRevision, holds: (now) => settingsMatch(now, settings), send: () => updateTemplate.mutateAsync({ ...settings, expectedUpdatedAt: op.ownedRevision } as any) });
+          op.ownedRevision = revisionOf(settingsResult) ?? op.ownedRevision;
+          op.unanswered = false;
+          const { answer: result } = await writeGuarded({ ...guarded, unansweredBefore: false, named: op.ownedRevision, holds: holdsAll, send: () => updateZonesApi.mutateAsync({ id: newId, zones, expectedUpdatedAt: op.ownedRevision }) });
+          op.ownedRevision = revisionOf(result);
+          op.holds = sent;
+          op.unanswered = false;
+          return result;
+        };
+        let snap = designStillOpen(design) ? useBuilderStore.getState() : state;
+        for (let round = 0; ; round += 1) {
+          const revAtWrite = snap.editRev;
+          try {
+            await writeCopyDesign(snap);
+          } catch (err) {
+            // Refused as stale: someone else wrote the copy since this
+            // operation last did. Nothing of ours went over it — ask.
+            const stale = staleRefusal(err);
+            if (stale) throw new CopyChangedElsewhere(stale.revision, undefined, undefined);
+            throw err;
+          }
+          writtenRev = revAtWrite;
+          // An answer that names no revision cannot guard another write: the
+          // rest goes onto the opened copy as unsaved work (copyHandoff).
+          if (!op.ownedRevision) break;
+          if (!designStillOpen(design)) break;
+          const now = useBuilderStore.getState();
+          // Nothing new, or edits keep coming (the rest go over as unsaved work).
+          if (now.editRev === revAtWrite || round >= 4) break;
+          snap = now;
+        }
       }
       setSaveStatus('saved');
       setLastSavedAt(Date.now());
+      // A starter's edits were kept on this device as unsaved work until a
+      // copy held them. The copy now holds every edit up to the last write;
+      // only then does the starter's draft go. Edits that landed after it
+      // still go over as unsaved work (copyHandoff), and the starter's draft
+      // stays until the copy has them too.
+      if (template.isSystem && writtenRev !== null && designStillOpen(design) && useBuilderStore.getState().editRev === writtenRev) {
+        clearSessionDraft(draftsId, sessionIdRef.current);
+      }
+      // Done: the next "Save as copy" is a new operation and a new template.
+      unfinishedCopyRef.current = null;
+      lastSaveOpRef.current = { kind: 'save' };
       setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 2500);
 
       const schoolId = routeParams?.schoolId;
       if (newId && schoolId) {
+        if (writtenRev !== null) {
+          copyHandoff = { sourceId: template.id, copyId: newId, rev: writtenRev, name: name.trim(), pageIds: pageIdsForHandoff };
+        }
         router.push(`/${schoolId}/templates/builder/${newId}`);
       }
     } catch (err) {
-      setSaveStatus('error');
-      setSaveError(saveErrorText(err));
+      if (err instanceof CopyChangedElsewhere) {
+        changedElsewhere = err;
+      } else if (err instanceof WriteUnconfirmed && op.copyId) {
+        // 2026-12-15 — no answer, and the copy could not be read back: the
+        // editor cannot tell whether the copy holds this work. It says so
+        // (never "changed somewhere else"), sends nothing more, and offers to
+        // check again or to open the copy. The operation stays unfinished.
+        setSaveStatus('idle');
+        setSaveUnconfirmed({ templateId: template.id, kind: 'copy', copyId: op.copyId, name: op.name });
+      } else {
+        setSaveStatus('error');
+        setSaveError(saveErrorText(err));
+      }
+    } finally {
+      saveAsInFlightRef.current = false;
     }
-  }, [createTemplate, updateTemplate, updateZonesApi, router, routeParams, saveErrorText]);
+    if (!changedElsewhere) return;
+    // The copy was changed elsewhere: nothing more is written until the
+    // operator says what to do. Their design stays open and unsaved work stays
+    // unsaved whatever they answer.
+    setSaveStatus('idle');
+    setSaveError(undefined);
+    const answer = answerFromChoice(await appChoose({
+      title: tSave('copyChangedTitle'),
+      message: tSave('copyChangedMessage', { name: changedElsewhere.copyName || op.name }),
+      tone: 'warn',
+      confirmLabel: tSave('copyChangedSeparate'),
+      alternateLabel: tSave('copyChangedReplace'),
+      cancelLabel: tSave('copyChangedKeep'),
+    }));
+    // "Separate": a new operation and a new record; the changed copy is left
+    // as it is. "Replace": the same copy, still guarded — on the revision the
+    // question was asked about, so a third change asks again. "Keep editing"
+    // (or a design no longer on screen): nothing is written.
+    const next = designStillOpen(design) ? afterAnswer(op, answer, changedElsewhere, newIdempotencyKey) : null;
+    if (!next) return;
+    unfinishedCopyRef.current = next;
+    lastSaveOpRef.current = next;
+    return handleSaveAsRef.current?.(next.name, next);
+  }, [template.id, template.isSystem, draftsId, createTemplate, updateTemplate, updateZonesApi, saveDocumentApi, deleteTemplateApi, router, routeParams, saveErrorText, tPagesCopy, tSave]);
+  useEffect(() => { handleSaveAsRef.current = handleSaveAs; }, [handleSaveAs]);
 
   // Starter/system templates can't be overwritten — editing them forks the
   // operator's OWN editable copy (carrying every in-progress edit from the
@@ -858,22 +1976,35 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     void handleSaveAs(base);
   }, [handleSaveAs]);
 
+  // 2026-12-12 — the save-error bar's "Try again": the same operation again.
+  const handleRetrySave = useCallback(() => {
+    // 2026-12-19 — "Check again" on an unconfirmed version restore judges
+    // that restore (it reads first), not a Save.
+    if (saveUnconfirmed?.kind === 'restore' && saveUnconfirmed.templateId === template.id) {
+      void handleRestoreVersion(saveUnconfirmed.versionId, { confirmed: true, checkAgain: saveUnconfirmed.named });
+      return;
+    }
+    const op = lastSaveOpRef.current;
+    if (op.kind === 'saveAs') void handleSaveAs(op.name, op);
+    else void handleSave();
+  }, [handleSave, handleSaveAs, handleRestoreVersion, saveUnconfirmed, template.id]);
+
   const handleSaveRef = useRef(handleSave);
   const saveStatusRef = useRef(saveStatus);
   useEffect(() => { handleSaveRef.current = handleSave; }, [handleSave]);
   useEffect(() => { saveStatusRef.current = saveStatus; }, [saveStatus]);
+  // 2026-12-14 — kept current for the questions asked when no copy could be
+  // kept (`handleSaveAsRef` is kept current right after `handleSaveAs`).
+  useEffect(() => { restoreVersionRef.current = handleRestoreVersion; }, [handleRestoreVersion]);
 
   // Auto-save was making changes "stick" without an explicit Save action — confusing
   // because the user expects nothing to persist until they click Save. Disabled.
   // (Keeping the constant + scaffolding in case we add a per-template opt-in later.)
 
   const handleBack = useCallback(async () => {
-    // System presets open in draft mode — nothing is persisted to the
-    // preset itself, so "unsaved changes" is misleading (there's
-    // nothing to save, only Save-as-copy). Skip the prompt for system
-    // presets so Back exits silently. For custom templates, the prompt
-    // still protects real in-progress edits.
-    if (template.isSystem) { onBack(); return; }
+    // A starter's edits are unsaved work like any other until "Save to my
+    // templates" has made the copy: Back asks for them too (it used to leave
+    // a starter silently, and a failed copy's edits went with it).
     if (isDirty) {
       const ok = await appConfirm({
         title: 'Unsaved changes',
@@ -894,17 +2025,17 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       markClean();
       // They chose to leave without saving: do not offer those same edits
       // back as a "crash recovery" the next time this template opens.
-      clearDraft(template.id);
+      clearSessionDraft(draftsId, sessionIdRef.current);
     }
     onBack();
-  }, [isDirty, onBack, template.isSystem, template.id, markClean]);
+  }, [isDirty, onBack, draftsId, markClean]);
 
   // 2026-12-02 — "Discard" means "throw away what I have not saved". It used
   // to DELETE THE TEMPLATE (even one playing on a screen) from a red button
   // beside Save. Deleting a template is the gallery card's own action, where
   // it says which playlists and screens use it.
   const handleDiscard = useCallback(async () => {
-    if (template.isSystem) { onBack(); return; }
+    // A starter too: "Discard" puts the starter back as it is published.
     if (!useBuilderStore.getState().isDirty) return;
     const ok = await appConfirm({
       title: tTouch('discardTitle'),
@@ -914,8 +2045,8 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       cancelLabel: tTouch('keepEditing'),
     });
     if (!ok) return;
-    await handleReloadTheirs();
-  }, [template.isSystem, onBack, tTouch, handleReloadTheirs]);
+    await handleReloadTheirs({ discard: true });
+  }, [tTouch, handleReloadTheirs]);
 
   // Paste the zone clipboard onto the canvas (+3/+3 offset, one undo
   // step). Shared by the ⌘V keyboard shortcut AND the A6 right-click
@@ -928,15 +2059,27 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     for (const src of clipboard) {
       const nid = crypto.randomUUID();
       newIds.push(nid);
+      // 2026-12-12 (owner-reported) — the copy stays inside the canvas. The
+      // old `Math.min(95, x + 3)` ignored the width, so a full-width zone
+      // pasted at x=3,w=100 and the API refused the whole Save
+      // (TEMPLATE_ZONE_OVERFLOWS_CANVAS). See pastedZoneGeometry.
+      const minSize = ['IMAGE', 'VIDEO', 'LOGO'].includes(src.widgetType) ? 0.1 : MIN_ZONE_SIZE;
+      const geometry = pastedZoneGeometry(src, minSize);
       useBuilderStore.setState((s) => ({
         zones: [...s.zones, {
           ...src,
           id: nid,
-          name: `${src.name} copy`,
-          x: Math.min(95, src.x + 3),
-          y: Math.min(95, src.y + 3),
+          // The API caps a zone name at 200 characters; a copy of a copy of a
+          // copy must not grow past it.
+          name: `${src.name} copy`.slice(0, 200),
+          ...geometry,
           zIndex: s.zones.reduce((m, z) => Math.max(m, z.zIndex), 0) + 1,
           sortOrder: s.zones.length,
+          // 2026-12-12 (owner-reported) — the copy belongs to the page being
+          // edited (null = the Shared view), exactly like a newly added
+          // widget. `...src` used to carry the SOURCE page's sceneId, so a
+          // copy from Home pasted on Events landed, invisible, on Home.
+          sceneId: s.activeSceneId,
           // Deliberate (unchanged by M0-7): a PASTED copy always lands
           // unlocked, even when its source was locked — the operator is
           // about to position it, and a copy that refuses to move is a
@@ -954,15 +2097,76 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     select(newIds);
   }, [clipboard, select]);
 
+  // Owner-reported bug (2026-12-12): editing shortcuts acted behind an open
+  // dialog / menu / popover. Whether an overlay owns the key is read in the
+  // CAPTURE phase, before any overlay's own listener runs: an overlay that
+  // closes itself on Escape (app confirm, right-click menu) is gone from the
+  // DOM by the time this bubble handler runs in a real browser — React flushes
+  // the close between listeners — and the Escape would then ALSO deselect.
+  // Registered once, at mount, so it precedes every overlay's listener.
+  const keyOverlaySnapshot = useRef<{ event: KeyboardEvent | null; locked: boolean; saveLocked: boolean; top: Element | null }>({ event: null, locked: false, saveLocked: false, top: null });
+  useEffect(() => {
+    const snap = (e: KeyboardEvent) => {
+      keyOverlaySnapshot.current = { event: e, locked: overlayLocksDesignEditing(e), saveLocked: overlayLocksSave(), top: topmostOverlay() };
+    };
+    window.addEventListener('keydown', snap, true);
+    return () => window.removeEventListener('keydown', snap, true);
+  }, []);
+
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement;
-      const inInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(t?.tagName) || t?.isContentEditable;
+      const inInput = isTypingTarget(e.target);
       const mod = e.metaKey || e.ctrlKey;
 
-      if (mod && e.key.toLowerCase() === 's') {
-        e.preventDefault();
+      // Ctrl/Cmd+S and Ctrl/Cmd+Shift+S: always swallowed — the browser's own
+      // "Save page" dialog is never what the operator means inside the editor
+      // — but acted on only below the two locks, like every other shortcut.
+      const saveKey = isSaveShortcut(e);
+      if (saveKey) e.preventDefault();
+
+      // While Preview is showing (the fullscreen modal or the store's
+      // previewMode) no shortcut may change the design or send it — delete,
+      // nudge, duplicate, copy/paste, undo/redo, save, save as copy — and a
+      // selection carried into Preview is never acted on. Read the store
+      // fresh so a stale closure cannot miss a just-flipped flag. The modal
+      // owns Escape. After Preview closes the design is still unsaved and
+      // Save works.
+      if (designEditingLocked({ previewMode: useBuilderStore.getState().previewMode, previewOpen })) return;
+
+      // While a dialog, menu or popover owns the key — it was pressed inside
+      // one, focus is inside one, or a blocking overlay is open anywhere — no
+      // shortcut may edit the design (delete, nudge, duplicate, copy/paste,
+      // undo/redo, text format). Escape belongs to the TOPMOST overlay: the
+      // shell closes it only when it is one of the shell's own (Keyboard
+      // shortcuts, Version history); it never also deselects behind it.
+      const snapshot = keyOverlaySnapshot.current.event === e
+        ? keyOverlaySnapshot.current
+        : { locked: overlayLocksDesignEditing(e), saveLocked: overlayLocksSave(), top: topmostOverlay() };
+      // 2026-12-15 (defect found in review) — the save keys are held only by a
+      // MODAL overlay. Pressed while typing in an editing tool that floats over
+      // the design (a popover, a colour picker, the right-click menu's fields)
+      // they save, and what is typed there is committed first.
+      const saveHeld = saveKey && snapshot.saveLocked;
+      if (saveHeld || (!saveKey && snapshot.locked) || (e.key === 'Escape' && snapshot.top)) {
+        const own = snapshot.top?.getAttribute('data-builder-overlay-id') ?? null;
+        if (e.key === 'Escape' && !e.defaultPrevented) {
+          if (own === 'shortcuts') { e.preventDefault(); setShowShortcuts(false); }
+          else if (own === 'history') { e.preventDefault(); setHistoryOpen(false); }
+        } else if (own === 'shortcuts' && ((e.key === '?' && !mod) || (mod && e.key === '/'))) {
+          e.preventDefault();
+          setShowShortcuts(false);
+        }
+        return;
+      }
+
+      if (saveKey) {
+        if (e.repeat) return;
+        commitPendingFieldEdits(); // also before Save As / Save to my templates
         if (e.shiftKey) handleSaveAs();
+        // A starter (system) template has no in-place Save: the API refuses
+        // it (403 TEMPLATE_SYSTEM_READ_ONLY). Ctrl+S does what the toolbar's
+        // "Save to my templates" button does.
+        else if (template.isSystem) handleCustomize();
         else handleSave();
         return;
       }
@@ -983,6 +2187,24 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
 
       if (inInput) return;
 
+      // Owner-reported bug (2026-12-12): Ctrl/Cmd+B / I / U and
+      // Ctrl/Cmd+Shift+X were advertised (Shortcuts dialog, button tooltips)
+      // but did nothing. Each now does what its bottom-bar button does on the
+      // selected text widget(s): one undoable step, template marked dirty.
+      // Typing in a field or on the canvas returned above (inInput), so the
+      // browser keeps its own behaviour there; Preview returned before that.
+      const formatToggle = textFormatShortcut(e);
+      if (formatToggle) {
+        const state = useBuilderStore.getState();
+        const targets = state.zones.filter((z) => state.selectedIds.includes(z.id) && supportsTextFormatShortcut(z.widgetType));
+        if (targets.length === 0) return;
+        e.preventDefault();
+        if (e.repeat) return;
+        const value = nextToggleValue(targets.map((z) => z.defaultConfig as Record<string, unknown> | undefined), formatToggle);
+        updateZones(targets.map((z) => z.id), (z) => ({ defaultConfig: { ...(z.defaultConfig || {}), [formatToggle]: value } }), true);
+        return;
+      }
+
       // `?` (existing) AND Cmd/Ctrl+/ (Canva-standard) both toggle
       // the shortcuts modal. Cmd+/ is the discoverable form because
       // operators expect it from every modern design tool.
@@ -993,6 +2215,9 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       }
 
       if (e.key === 'Escape') {
+        // A canvas gesture cancelled by this Escape (BuilderCanvas) has
+        // claimed it: cancelling a drag must not also drop the selection.
+        if (e.defaultPrevented) return;
         if (showShortcuts) { setShowShortcuts(false); return; }
         select(null);
         return;
@@ -1007,7 +2232,8 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       if (mod && e.key.toLowerCase() === 'd' && selectedIds.length > 0) {
         e.preventDefault();
         if (useBuilderStore.getState().activeMediaField) return;
-        selectedIds.forEach(id => duplicateZone(id));
+        // One edit for the whole selection: one undo, every copy selected.
+        useBuilderStore.getState().duplicateZones(selectedIds);
         return;
       }
 
@@ -1031,15 +2257,27 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
         if (nudgeSelectedBoardField(dx, dy)) return;
         const state = useBuilderStore.getState();
+        // 2026-12-12 (owner-reported) — move the selection as ONE block: a
+        // single delta, clamped by the group's collective bounds, so relative
+        // offsets survive. Clamping each zone separately at the canvas edge
+        // let the far zone stop while the near one kept going (two 15 %-wide
+        // widgets at 50 % and 85 % ended at 80 % and 85 %).
+        // Rotated members limit the block by their visible corners
+        // (2026-12-13), measured on the template's own aspect.
+        const delta = groupNudgeDelta(
+          state.zones.filter((z) => selectedIds.includes(z.id)), dx, dy,
+          { width: state.meta.screenWidth, height: state.meta.screenHeight },
+        );
+        if (!delta) return;
         state.beginTransaction();
-        updateZones(selectedIds, (z) => ({ x: z.x + dx, y: z.y + dy }));
+        updateZones(selectedIds, (z) => ({ x: z.x + delta.dx, y: z.y + delta.dy }));
         state.endTransaction();
         return;
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [selectedIds, clipboard, undo, redo, select, removeSelected, duplicateZone, updateZones, handleSave, handleSaveAs, showShortcuts, pasteClipboard]);
+  }, [selectedIds, clipboard, undo, redo, select, removeSelected, duplicateZone, updateZones, handleSave, handleSaveAs, handleCustomize, template.isSystem, showShortcuts, pasteClipboard, previewOpen]);
 
   useEffect(() => {
     // beforeunload is the LAST line of defence against losing unsaved
@@ -1049,26 +2287,27 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     // with our themed AppDialog. Every OTHER confirm/alert in the app
     // uses appConfirm/appAlert; this one's the documented exception.
     //
-    // Auto-save is disabled, so this prompt protects any explicit-save
-    // work when the operator refreshes or closes the tab. To keep the
-    // surface area tight we ALSO skip when previewMode is on (no edits
-    // are happening) and when isSystem (system presets aren't editable
-    // — anything they typed is in a draft copy that opens elsewhere).
-    if (template.isSystem || previewMode) return;
+    // It depends on unsaved work ALONE. It used to be skipped while Preview
+    // was showing ("no edits happen there") — but edits made before Preview
+    // are still unsaved — and for a starter (system template), whose edits
+    // are unsaved until "Save to my templates" has made the copy: a refresh
+    // after a failed copy lost them without a word.
     const warn = (e: BeforeUnloadEvent) => {
-      if (isDirty) {
+      // Read at the moment of leaving, not from this render: a save that lands
+      // just before a navigation ("Put on a screen") has not re-rendered yet.
+      if (useBuilderStore.getState().isDirty) {
         e.preventDefault();
         e.returnValue = '';
       }
     };
     window.addEventListener('beforeunload', warn);
     // Same answer for the unsaved-work registry (StaleBundleWatcher).
-    const unregister = registerUnsavedWork(() => isDirty);
+    const unregister = registerUnsavedWork(() => useBuilderStore.getState().isDirty);
     return () => {
       window.removeEventListener('beforeunload', warn);
       unregister();
     };
-  }, [isDirty, template.isSystem, previewMode]);
+  }, []);
 
   // 2026-10-12 (owner) — Scenes are "Pages", and they only exist for an
   // interactive (touch) template: the Pages tab and the page strip under the
@@ -1077,6 +2316,10 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   const tPages = useTranslations('builderPages');
   const interactive = useBuilderStore((s) => isInteractiveTemplate(s));
   const scenesForPreview = useBuilderStore((s) => s.scenes);
+  // Preview follows the stored Touch setting, not `interactive` (which also
+  // keeps the Pages tab open for a multi-page board): a touch-off screen
+  // plays its pages in turn, and Preview has to show that (2026-12-12).
+  const touchForPreview = useBuilderStore((s) => s.isTouchEnabled);
   useEffect(() => {
     if (!interactive && panel === 'scenes') setPanel('widgets');
   }, [interactive, panel]);
@@ -1207,24 +2450,54 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   // while the PROPERTIES tab is open. So an operator sitting on Widgets,
   // Apps or Brand could click straight at the thing they wanted to change
   // and nothing whatsoever would happen; the affordance existed one tab
-  // away from where they were looking. Switch to Properties and replay the
-  // message once that panel has mounted.
+  // away from where they were looking. Switch to Properties and HOLD the
+  // click for the editor that will answer it (board-click-handoff.ts).
+  //
+  // No timer guesses when that editor is ready. Until 2026-12-14 the click
+  // was replayed once, 60 ms after the switch: the panel, its on-demand
+  // editor chunk and that editor's read of the board all had to finish
+  // inside those 60 ms, and when they did not the first click did nothing.
+  // The click is held whatever tab is open — Properties may be showing
+  // another object, or an editor that has not listed its rows yet — and
+  // anything else the operator does in the builder ends the wait, so a late
+  // answer never takes the caret from where they have gone on to type.
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
       // H-9 (2026-10-11): a board click comes from a board iframe in this
       // document — never from another window.
       if (!isFromDocumentFrame(e)) return;
-      const d = e.data as { type?: string; __replayed?: boolean } | null;
+      const d = e.data as { type?: string; key?: unknown } | null;
       if (!d || typeof d !== 'object') return;
-      if (d.type !== 'educms-field-click' || d.__replayed) return;
-      if (panel === 'properties') return; // already mounted; it handles its own
-      setPanel('properties');
-      window.setTimeout(() => {
-        try { window.postMessage({ ...d, __replayed: true }, '*'); } catch { /* ignore */ }
-      }, 60);
+      if (d.type !== 'educms-field-click' || typeof d.key !== 'string') return;
+      const frames = document.querySelectorAll<HTMLIFrameElement>('[data-zone-id] iframe');
+      let zoneId: string | null = null;
+      for (let i = 0; i < frames.length; i++) {
+        if (frames[i].contentWindow === e.source) { zoneId = frames[i].closest<HTMLElement>('[data-zone-id]')?.dataset.zoneId ?? null; break; }
+      }
+      holdBoardClick(d as BoardFieldClick, zoneId);
+      // The row lives in the editor of the board that was clicked, so that
+      // board has to be the selection. A board with movable texts and a click
+      // on a photo already select their zone (ExternalBoardFieldBridge); a
+      // menu board's text did not, and with another object or nothing
+      // selected the click opened Properties on something else.
+      // (Not a locked board: a lock keeps an object out of the selection on
+      // the canvas, and two zones showing the same board can both be armed.)
+      const store = useBuilderStore.getState();
+      const clicked = zoneId ? store.zones.find((z) => z.id === zoneId) : undefined;
+      if (clicked && !clicked.locked && !store.previewMode && !store.selectedIds.includes(clicked.id)) store.select(clicked.id);
+      if (panel !== 'properties') setPanel('properties');
     };
+    // A press or a key in the builder itself (a board's own events stay in
+    // its frame) is the operator going on to something else.
+    const onOtherGesture = () => dropBoardClick();
     window.addEventListener('message', onMsg);
-    return () => window.removeEventListener('message', onMsg);
+    window.addEventListener('pointerdown', onOtherGesture, true);
+    window.addEventListener('keydown', onOtherGesture, true);
+    return () => {
+      window.removeEventListener('message', onMsg);
+      window.removeEventListener('pointerdown', onOtherGesture, true);
+      window.removeEventListener('keydown', onOtherGesture, true);
+    };
   }, [panel]);
 
 
@@ -1261,41 +2534,134 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         onSave={handleSave}
         onSaveAs={() => handleSaveAs()}
         onCustomize={handleCustomize}
-        onDiscard={template.isSystem ? undefined : handleDiscard}
+        onDiscard={handleDiscard}
         onPreview={() => setPreviewOpen(true)}
         saveStatus={saveStatus}
         saveError={saveError}
+        // The bar below this toolbar already says what failed, with "Try
+        // again": the chip must not announce the same failure a second time.
+        saveErrorInBar={saveStatus === 'error' && !!saveError && !saveConflict}
         lastSavedAt={lastSavedAt}
         onOpenHistory={() => setHistoryOpen(true)}
         onPutOnScreen={handlePutOnScreen}
         puttingOnScreenBusy={puttingOnScreenId === template.id}
+        scheduledScreens={scheduledScreens}
       />
 
-      {/* C1 — draft-recovery bar. One bar, two buttons, no new settings
-          (Greg's law). Only shown when a local draft is strictly newer
-          than the server's last save — see the effect above that sets
-          recoverableDraft on open via isDraftNewer(). */}
-      {recoverableDraft && (
-        <div className="shrink-0 flex items-center gap-3 px-4 py-2.5 bg-indigo-50 border-b border-indigo-200">
-          <RefreshCw className="w-4 h-4 shrink-0 text-indigo-500" aria-hidden />
-          <p className="text-xs font-medium text-indigo-900 flex-1 min-w-0">
-            You have unsaved changes from {formatDraftAge(recoverableDraft.savedAt)} — this browser tab closed or crashed before you hit Save.
+      {/* The same template open in another tab of this browser: said once,
+          plainly, before two tabs save over each other. */}
+      {otherTabs > 0 && !otherTabNoticeDismissed && (
+        <div data-testid="other-tab-notice" role="status" className="shrink-0 flex items-center gap-3 px-4 py-2 bg-amber-50 border-b border-amber-200">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" aria-hidden />
+          <p className="text-xs font-medium text-amber-900 flex-1 min-w-0">
+            {savedElsewhere ? tRecovery('savedInOtherTab') : tRecovery('openInOtherTab')}
           </p>
           <button
             type="button"
-            onClick={handleDiscardDraft}
-            className="shrink-0 px-3 py-1.5 bg-white border border-indigo-200 hover:bg-indigo-100 text-indigo-700 text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400"
+            onClick={() => setOtherTabNoticeDismissed(true)}
+            className="shrink-0 px-3 py-1.5 bg-white border border-amber-200 hover:bg-amber-100 text-amber-800 text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-amber-400"
           >
-            Discard
-          </button>
-          <button
-            type="button"
-            onClick={handleRestoreDraft}
-            className="shrink-0 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400"
-          >
-            Restore
+            {tSave('dismiss')}
           </button>
         </div>
+      )}
+
+      {/* 2026-12-13 — a restore that changed which pages the design has:
+          Undo starts again from here, and this is where the rest still is. */}
+      {restorePagesNotice && (
+        <div data-testid="restore-pages-notice" role="status" className="shrink-0 flex items-center gap-3 px-4 py-2 bg-amber-50 border-b border-amber-200">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" aria-hidden />
+          <p className="text-xs font-medium text-amber-900 flex-1 min-w-0">
+            {tRecovery('restoreFreshUndo')}
+            {restorePagesNotice.kept ? <>{' '}{tRecovery('restoreFreshUndoKept')}</> : null}
+          </p>
+          <button
+            type="button"
+            onClick={() => setRestorePagesNotice(null)}
+            className="shrink-0 px-3 py-1.5 bg-white border border-amber-200 hover:bg-amber-100 text-amber-800 text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-amber-400"
+          >
+            {tSave('dismiss')}
+          </button>
+        </div>
+      )}
+
+      {/* C1 — draft-recovery bar. One row per draft (newest first), each with
+          what it is, how old it is and how it stands against the saved copy,
+          so the choice is between two named things. 2026-12-12: several
+          sessions can each have left one; "Restore" is one undo step. */}
+      {/* 2026-12-14 — the autosave could not store the unsaved changes on this
+          device: said while it matters, until a later autosave lands or the
+          design is saved. */}
+      {backupProblem && (
+        <BackupFailedNotice
+          reason={backupProblem}
+          // A starter has no in-place Save: its Save is "Save to my templates".
+          onSave={() => void (template.isSystem ? handleCustomize() : handleSave())}
+          onSaveAs={() => void handleSaveAs()}
+        />
+      )}
+
+      {draftOffers.length > 0 && (
+        <div data-testid="draft-recovery-bar" className="shrink-0 bg-indigo-50 border-b border-indigo-200">
+          {draftOffers.slice(0, MAX_OFFERS_SHOWN).map((offer) => (
+            <div key={offer.key} data-testid="draft-offer" data-draft-key={offer.key} data-draft-kind={offer.draft.kind} data-draft-standing={offer.standing} className="flex items-center gap-3 px-4 py-2.5">
+              <RefreshCw className="w-4 h-4 shrink-0 text-indigo-500" aria-hidden />
+              <p className="text-xs font-medium text-indigo-900 flex-1 min-w-0">
+                {offer.draft.kind === 'replaced'
+                  ? tRecovery(offer.draft.replacedBy === 'saved-copy' ? 'keptBeforeReload' : offer.draft.replacedBy === 'draft' ? 'keptBeforeDraftRestore' : 'keptBeforeRestore', { age: ageText(offer.draft.savedAt), count: offer.draft.zones.length })
+                  : tRecovery('unsavedFromEarlier', { age: ageText(offer.draft.savedAt), count: offer.draft.zones.length })}
+                {' '}
+                {offer.draft.kind !== 'replaced' && offer.standing === 'diverged' && savedCopyAt
+                  ? <span className="font-bold">{tRecovery('savedCopyChanged', { age: ageText(Date.parse(savedCopyAt)) })}</span>
+                  : offer.draft.kind !== 'replaced' && savedCopyAt
+                    ? tRecovery('savedCopyFrom', { age: ageText(Date.parse(savedCopyAt)) })
+                    : null}
+              </p>
+              <button
+                type="button"
+                onClick={() => handleDiscardDraft(offer)}
+                className="shrink-0 px-3 py-1.5 bg-white border border-indigo-200 hover:bg-indigo-100 text-indigo-700 text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              >
+                {tRecovery('discard')}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleRestoreDraft(offer)}
+                className="shrink-0 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              >
+                {tRecovery('restore')}
+              </button>
+            </div>
+          ))}
+          <div className="flex items-center gap-3 px-4 pb-2">
+            <p className="flex-1 min-w-0 text-[11px] text-indigo-700">
+              {draftOffers.length > MAX_OFFERS_SHOWN ? tRecovery('moreDrafts', { count: draftOffers.length - MAX_OFFERS_SHOWN }) : null}
+            </p>
+            {/* 2026-12-14 — everything kept on this device for the design. */}
+            <button
+              type="button"
+              onClick={() => setKeptListOpen(true)}
+              className="shrink-0 text-[11px] font-bold text-indigo-700 underline hover:text-indigo-900 rounded focus:outline-none focus:ring-2 focus:ring-indigo-400"
+            >
+              {tRecovery('showAll', { count: keptCount })}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {keptListOpen && (
+        <KeptOnDeviceDialog
+          templateId={draftsReadIds}
+          owner={draftOwnerId}
+          serverUpdatedAt={savedCopyAt ?? template.updatedAt ?? null}
+          isOwnSession={(id) => id === sessionIdRef.current}
+          liveElsewhere={liveElsewhere}
+          shownKeys={new Set(draftOffers.slice(0, MAX_OFFERS_SHOWN).map((o) => o.key))}
+          ageText={ageText}
+          onRestore={(offer) => void handleRestoreDraft(offer)}
+          onDiscard={handleDiscardKept}
+          onClose={() => setKeptListOpen(false)}
+        />
       )}
 
       {/* C2 — save-conflict bar. Shown when a Save 409s because the row
@@ -1306,24 +2672,104 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           bar (see handleRestoreVersion); only the verb in the copy
           changes based on which operation was blocked. */}
       {saveConflict && (
-        <div className="shrink-0 flex items-center gap-3 px-4 py-2.5 bg-rose-50 border-b border-rose-200">
+        <div data-testid="save-conflict-bar" className="shrink-0 flex items-center gap-3 px-4 py-2.5 bg-rose-50 border-b border-rose-200">
           <AlertTriangle className="w-4 h-4 shrink-0 text-rose-500" aria-hidden />
           <p className="text-xs font-medium text-rose-900 flex-1 min-w-0">
-            Someone saved this template {formatDraftAge(Date.parse(saveConflict.serverUpdatedAt))} — your {saveConflict.restoreVersionId ? 'Restore' : 'Save'} was blocked so you don&apos;t overwrite their work.
+            {reloadingSaved
+              ? tRecovery('reloadingSaved')
+              : tRecovery(saveConflict.restoreVersionId ? 'conflictRestore' : 'conflictSave', { age: ageText(Date.parse(saveConflict.serverUpdatedAt)) })}
           </p>
           <button
             type="button"
-            onClick={handleReloadTheirs}
-            className="shrink-0 px-3 py-1.5 bg-white border border-rose-200 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-rose-400"
+            onClick={() => void handleReloadTheirs()}
+            disabled={reloadingSaved}
+            className="disabled:opacity-50 shrink-0 px-3 py-1.5 bg-white border border-rose-200 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-rose-400"
           >
-            Reload theirs
+            {tRecovery('conflictReload')}
           </button>
           <button
             type="button"
             onClick={handleOverwrite}
+            disabled={reloadingSaved}
+            className="disabled:opacity-50 shrink-0 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-rose-400"
+          >
+            {tRecovery('conflictOverwrite')}
+          </button>
+        </div>
+      )}
+
+      {reloadFailed && (
+        <div data-testid="reload-error" role="alert" className="shrink-0 flex items-center gap-3 px-4 py-2 bg-rose-50 border-b border-rose-200">
+          <p className="text-xs font-medium text-rose-900 flex-1 min-w-0">{tRecovery('reloadFailed')}</p>
+          <button type="button" onClick={() => setReloadFailed(false)} className="shrink-0 px-3 py-1.5 bg-white border border-rose-200 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-lg">
+            {tSave('dismiss')}
+          </button>
+        </div>
+      )}
+
+      {/* 2026-12-12 (owner-reported) — a refused save, in words. It used to
+          show only as a 10px "Save failed" chip with the reason in a hover
+          tooltip, so a paste that broke saving looked like nothing at all.
+          "Try again" repeats the operation that failed (Save, or the
+          starter template's "Save to my templates"). */}
+      {saveStatus === 'error' && saveError && !saveConflict && (
+        <div data-testid="save-error-bar" role="alert" className="shrink-0 flex items-center gap-3 px-4 py-2.5 bg-rose-50 border-b border-rose-200">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-rose-500" aria-hidden />
+          <p className="text-xs font-medium text-rose-900 flex-1 min-w-0">
+            <span className="font-bold">{tSave('notSaved')}</span> {saveError}
+          </p>
+          <button
+            type="button"
+            onClick={handleRetrySave}
             className="shrink-0 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-rose-400"
           >
-            Overwrite
+            {tSave('retry')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSaveStatus('idle')}
+            className="shrink-0 px-3 py-1.5 bg-white border border-rose-200 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-rose-400"
+          >
+            {tSave('dismiss')}
+          </button>
+        </div>
+      )}
+
+      {/* 2026-12-15 (a defect found in review) — a save whose write got no
+          answer and could not be read back. The editor cannot tell whether it
+          landed, so it says exactly that — never "changed somewhere else" —
+          and nothing is sent until the operator checks again (which reads the
+          template back and judges it first) or opens the copy to look. */}
+      {saveUnconfirmed && saveUnconfirmed.templateId === template.id && !saveConflict && (
+        <div data-testid="save-unconfirmed-bar" role="alert" className="shrink-0 flex items-center gap-3 px-4 py-2.5 bg-amber-50 border-b border-amber-200">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" aria-hidden />
+          <p className="text-xs font-medium text-amber-900 flex-1 min-w-0">
+            {saveUnconfirmed.kind === 'copy'
+              ? tSave('copyUnconfirmed', { name: saveUnconfirmed.name })
+              : saveUnconfirmed.kind === 'restore' ? tSave('restoreUnconfirmed') : tSave('saveUnconfirmed')}
+          </p>
+          <button
+            type="button"
+            onClick={handleRetrySave}
+            className="shrink-0 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-amber-400"
+          >
+            {tSave('checkAgain')}
+          </button>
+          {saveUnconfirmed.kind === 'copy' && routeParams?.schoolId && (
+            <button
+              type="button"
+              onClick={() => router.push(`/${routeParams.schoolId}/templates/builder/${saveUnconfirmed.copyId}`)}
+              className="shrink-0 px-3 py-1.5 bg-white border border-amber-200 hover:bg-amber-100 text-amber-800 text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-amber-400"
+            >
+              {tSave('openCopy')}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setSaveUnconfirmed(null)}
+            className="shrink-0 px-3 py-1.5 bg-white border border-amber-200 hover:bg-amber-100 text-amber-800 text-xs font-bold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-amber-400"
+          >
+            {tSave('dismiss')}
           </button>
         </div>
       )}
@@ -1344,6 +2790,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           <div
             role="dialog"
             aria-label="Version history"
+            data-builder-overlay-id="history"
             className="absolute right-4 top-16 z-[1001] w-80 max-h-[70vh] overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-xl"
           >
             <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
@@ -1360,6 +2807,11 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
             <div className="p-2">
               {versionsQuery.isLoading && (
                 <p className="text-xs text-slate-400 px-2 py-3 text-center">Loading&hellip;</p>
+              )}
+              {restoreError && (
+                <p data-testid="restore-error" role="alert" className="text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 mb-2">
+                  <span className="font-bold">{tRecovery('restoreFailed')}</span> {restoreError}
+                </p>
               )}
               {versionsQuery.isError && (
                 <p className="text-xs text-rose-500 px-2 py-3 text-center">Couldn&apos;t load version history.</p>
@@ -1395,6 +2847,17 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
                   </button>
                 </div>
               ))}
+              {/* 2026-12-14 — after the saved versions, what this device keeps:
+                  reachable even when the recovery bar is not showing. */}
+              {!template.isSystem && (
+                <button
+                  type="button"
+                  onClick={() => { setHistoryOpen(false); setKeptListOpen(true); }}
+                  className="w-full mt-1 border-t border-slate-100 px-2 py-2 text-left text-xs font-semibold text-indigo-700 hover:bg-indigo-50 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                >
+                  {tRecovery('historyKept', { count: keptCount })}
+                </button>
+              )}
             </div>
           </div>
         </>
@@ -1416,6 +2879,20 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
             This is a <strong>starter template</strong>. Edit anything you like — then click{' '}
             <strong>Save to my templates</strong> in the top bar to keep your changes as your own editable copy.
           </p>
+          {/* A starter has no History panel, where "Kept on this device" lives
+              for other designs: everything this device keeps for the starter
+              (its maker's drafts, passed over or kept before a restore) is
+              reachable here whenever there is any (invariant 8). */}
+          {keptCount > 0 && (
+            <button
+              type="button"
+              data-testid="starter-kept-on-device"
+              onClick={() => setKeptListOpen(true)}
+              className="shrink-0 text-[11px] font-bold text-amber-900 underline hover:text-amber-950 rounded focus:outline-none focus:ring-2 focus:ring-amber-400"
+            >
+              {tRecovery('historyKept', { count: keptCount })}
+            </button>
+          )}
         </div>
       )}
 
@@ -1601,7 +3078,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         bgImage={meta.bgImage || undefined}
         templateName={meta.name}
         scenes={scenesForPreview}
-        interactive={interactive}
+        touchEnabled={touchForPreview}
       />
     </div>
     </DndContext>
@@ -1647,7 +3124,20 @@ function BuilderBottomBar() {
 
   const [urlOpen,      setUrlOpen]      = useState(false);
   const [dateOpen,     setDateOpen]     = useState(false);
-  const [assetOpen,    setAssetOpen]    = useState(false);
+  // 2026-12-11 — with a widget selected, zoom / grid / snap / guides sit
+  // behind one "View" button so the bar stays ONE row at 1440 px
+  // (with a Text widget selected it wrapped to two). Nothing selected: inline.
+  const [viewOpen,     setViewOpen]     = useState(false);
+  // Styling one text field (a Button label, a board field) adds a dozen
+  // field controls; rotation and the layer / lock / delete actions then sit
+  // behind one "More" button so the bar still fits one row at 1440 px.
+  const [arrangeOpen,  setArrangeOpen]  = useState(false);
+  // …and the brand colors, line height and reset of that field sit behind
+  // one "Brand colors, line height and reset" button for the same reason.
+  const [textOpen,     setTextOpen]     = useState(false);
+  // Each popover's id, named by its button's aria-controls (a disclosure).
+  const popoverIdBase = useId();
+  const popoverId = (name: 'text' | 'arrange' | 'view' | 'date' | 'url') => `${popoverIdBase}-${name}`;
   // Which control the COUNTDOWN target-date popover draws. Coarse pointer
   // (phone / tablet) keeps the NATIVE input — the OS wheel is the right
   // control there. Read once, lazily; the builder mounts client-side only.
@@ -1657,16 +3147,16 @@ function BuilderBottomBar() {
 
   // Close all popovers on Escape
   useEffect(() => {
-    if (!urlOpen && !dateOpen && !assetOpen) return;
+    if (!urlOpen && !dateOpen && !viewOpen && !arrangeOpen && !textOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setUrlOpen(false);
-        setDateOpen(false); setAssetOpen(false);
+        setUrlOpen(false); setViewOpen(false); setArrangeOpen(false); setTextOpen(false);
+        setDateOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [urlOpen, dateOpen, assetOpen]);
+  }, [urlOpen, dateOpen, viewOpen, arrangeOpen, textOpen]);
 
   // 2026-06-01 — operator: "none of the fields are editable." Every
   // EXTERNAL_HTML signage / menu board is a single full-bleed "Scene" zone,
@@ -1889,12 +3379,18 @@ function BuilderBottomBar() {
   // ── Small btn (32px) for zone-context controls ───────────────────
   // `disabled` added 2026-09-12 (M0-7) so the Delete button can say "locked"
   // instead of firing a removeSelected() the store correctly refuses.
-  const smallBtn = (label: string, onClick: () => void, icon: React.ReactNode, danger = false, active = false, disabled = false) => (
+  // `opens`: the button shows a popover. It is a disclosure — aria-expanded
+  // says whether the popover is open and aria-controls names it. Not
+  // aria-haspopup: that announces a menu (or a dialog), and these popovers
+  // are plain groups of controls with neither one's keyboard behaviour.
+  const smallBtn = (label: string, onClick: () => void, icon: React.ReactNode, danger = false, active = false, disabled = false, opens?: { open: boolean; id: string }) => (
     <button
       type="button"
       aria-label={label}
       title={label}
       disabled={disabled}
+      aria-expanded={opens ? opens.open : undefined}
+      aria-controls={opens?.open ? opens.id : undefined}
       onClick={(e) => { e.stopPropagation(); onClick(); }}
       className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors ${
         disabled
@@ -1911,11 +3407,13 @@ function BuilderBottomBar() {
   );
 
   // ── Larger btn (36px) for canvas controls ────────────────────────
-  const groupBtn = (on: boolean, label: string, onClick: () => void, icon: React.ReactNode, disabled = false) => (
+  const groupBtn = (on: boolean, label: string, onClick: () => void, icon: React.ReactNode, disabled = false, opens?: { open: boolean; id: string }) => (
     <button
       type="button"
       aria-label={label}
-      aria-pressed={on || undefined}
+      aria-pressed={opens ? undefined : (on || undefined)}
+      aria-expanded={opens ? opens.open : undefined}
+      aria-controls={opens?.open ? opens.id : undefined}
       title={label}
       onClick={onClick}
       disabled={disabled}
@@ -1962,11 +3460,52 @@ function BuilderBottomBar() {
     </>
   ) : null;
 
+  const viewControls = (
+    <>
+      {/* Zoom — preset levels */}
+      {(() => {
+        const PRESETS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+        const currIdx = (() => {
+          let best = 0;
+          let bestDiff = Math.abs(PRESETS[0] - zoom);
+          for (let i = 1; i < PRESETS.length; i++) {
+            const d = Math.abs(PRESETS[i] - zoom);
+            if (d < bestDiff) { best = i; bestDiff = d; }
+          }
+          return best;
+        })();
+        const stepDown = () => setZoom(PRESETS[Math.max(0, currIdx - 1)]);
+        const stepUp   = () => setZoom(PRESETS[Math.min(PRESETS.length - 1, currIdx + 1)]);
+        return (
+          <>
+            {groupBtn(false, 'Zoom out (preset)', stepDown, <ZoomOut className="w-4 h-4" />, currIdx === 0)}
+            <button
+              type="button"
+              aria-label="Reset zoom to 100%"
+              title="Click to reset to 100%"
+              onClick={() => setZoom(1)}
+              className="px-2 h-9 rounded-lg text-xs font-mono font-semibold text-slate-700 hover:bg-slate-100 min-w-[52px]"
+            >
+              {zoomPct}%
+            </button>
+            {groupBtn(false, 'Zoom in (preset)', stepUp, <ZoomIn className="w-4 h-4" />, currIdx === PRESETS.length - 1)}
+          </>
+        );
+      })()}
+      <div className="w-px h-5 bg-slate-200 mx-1" />
+
+      {/* View toggles */}
+      {groupBtn(showGrid,    'Show grid',             () => setShowGrid(!showGrid),   <Grid3x3 className="w-4 h-4" />)}
+      {groupBtn(snapEnabled, 'Snap to elements',      () => setSnap(!snapEnabled),    <Magnet className="w-4 h-4" />)}
+      {groupBtn(showGuides,  'Show alignment guides', () => setGuides(!showGuides),   <Ruler className="w-4 h-4" />)}
+    </>
+  );
+
   return (
     // data-builder-bottom-bar: BuilderCanvas measures this element to
     // reserve room across selection changes. Keep the attribute if the
     // bar is restyled — without it the canvas falls back to a constant.
-    <div data-builder-bottom-bar className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 w-max max-w-[calc(100%_-_24px)] bg-white border border-slate-200 rounded-2xl shadow-lg flex flex-wrap justify-center items-center gap-1 px-2 py-1.5">
+    <div data-builder-bottom-bar className={`absolute bottom-3 left-1/2 -translate-x-1/2 z-30 w-max max-w-[calc(100%_-_24px)] bg-white border border-slate-200 rounded-2xl shadow-lg flex flex-wrap justify-center items-center ${selectedZone ? 'gap-0.5' : 'gap-1'} px-2 py-1.5`}>
 
       {/* ══ LEFT: zone-context section ══════════════════════════════ */}
       {selectedZone ? (
@@ -1979,7 +3518,7 @@ function BuilderBottomBar() {
               applies the resulting rules. */}
           {isPerFieldText && (
             <>
-              <span className="px-2 text-[10px] font-semibold uppercase tracking-widest text-indigo-500 max-w-[140px] truncate" title={`Editing field: ${activeFieldName}`}>
+              <span className="px-1 text-[10px] font-semibold uppercase tracking-widest text-indigo-500 max-w-[80px] truncate" title={`Editing field: ${activeFieldName}`}>
                 {activeFieldName}
               </span>
 
@@ -1989,7 +3528,7 @@ function BuilderBottomBar() {
                 value={curFieldStyle.fontFamily || ''}
                 onChange={(e) => setFieldStyleProp('fontFamily', e.target.value || undefined)}
                 style={{ fontFamily: curFieldStyle.fontFamily || 'inherit' }}
-                className="h-8 px-2 text-xs rounded-md bg-white border border-slate-200 hover:border-slate-300 focus:outline-none focus:ring-1 focus:ring-indigo-400 cursor-pointer min-w-[110px]"
+                className="h-8 w-[112px] px-2 text-xs rounded-md bg-white border border-slate-200 hover:border-slate-300 focus:outline-none focus:ring-1 focus:ring-indigo-400 cursor-pointer"
               >
                 <option value="">Default</option>
                 {BOTTOM_BAR_FONTS.map((f) => (
@@ -2002,7 +3541,8 @@ function BuilderBottomBar() {
                   const cur = (typeof curFieldStyle.fontSize === 'number' ? curFieldStyle.fontSize : fieldMeasured) || 16;
                   setFieldStyleProp('fontSize', Math.max(8, cur - 2));
                 }, <span className="text-base leading-none font-semibold">−</span>)}
-                <input
+                {/* One visit = one Undo step (edit-burst.tsx). */}
+                <BurstInput
                   type="number"
                   aria-label="Font size"
                   title="Font size in pixels"
@@ -2094,33 +3634,6 @@ function BuilderBottomBar() {
                 fieldHiddenOn,
               )}
 
-              {/* Brand-color presets — resolve to the per-template brand kit
-                  (BuilderCanvas scopes --brand-primary / --brand-accent to
-                  [data-template-canvas]). Stored as the literal CSS var string
-                  so a brand recolor live-updates every field that picked it.
-                  Satisfies the Editability Standard's "Brand primary / accent"
-                  requirement on every color field. */}
-              {smallBtn(
-                'Brand primary color',
-                () => setFieldStyleProp('color', 'var(--brand-primary)'),
-                <span
-                  className="w-3.5 h-3.5 rounded-full border border-slate-300"
-                  style={{ background: 'var(--brand-primary, #4f46e5)' }}
-                />,
-                false,
-                curFieldStyle.color === 'var(--brand-primary)',
-              )}
-              {smallBtn(
-                'Brand accent color',
-                () => setFieldStyleProp('color', 'var(--brand-accent)'),
-                <span
-                  className="w-3.5 h-3.5 rounded-full border border-slate-300"
-                  style={{ background: 'var(--brand-accent, #ec4899)' }}
-                />,
-                false,
-                curFieldStyle.color === 'var(--brand-accent)',
-              )}
-
               <div className="w-px h-5 bg-slate-200 mx-0.5" />
 
               {/* Text alignment — cycles left → center → right → justify.
@@ -2143,38 +3656,83 @@ function BuilderBottomBar() {
                 !!curFieldStyle.textAlign,
               )}
 
-              {/* Line-height — steps 1.0 → 2.0 in 0.1 increments. */}
-              <div className="flex items-center ml-0.5" title="Line height">
-                {smallBtn('Tighter line height', () => {
-                  const cur = typeof curFieldStyle.lineHeight === 'number' ? curFieldStyle.lineHeight : 1.4;
-                  const next = Math.round(Math.max(1, cur - 0.1) * 10) / 10;
-                  setFieldStyleProp('lineHeight', next === 1.4 ? undefined : next);
-                }, <span className="text-base leading-none font-semibold">−</span>)}
-                <span className="h-8 w-8 px-1 text-[10px] flex items-center justify-center rounded-md bg-white border border-slate-200 tabular-nums" aria-label="Line height value">
-                  {typeof curFieldStyle.lineHeight === 'number' ? curFieldStyle.lineHeight.toFixed(1) : '1.4'}
-                </span>
-                {smallBtn('Looser line height', () => {
-                  const cur = typeof curFieldStyle.lineHeight === 'number' ? curFieldStyle.lineHeight : 1.4;
-                  const next = Math.round(Math.min(2, cur + 0.1) * 10) / 10;
-                  setFieldStyleProp('lineHeight', next === 1.4 ? undefined : next);
-                }, <span className="text-base leading-none font-semibold">+</span>)}
+              {/* 2026-12-11 — the brand colors, line height and reset sit
+                  behind one "Brand colors, line height and reset" button so the bar stays ONE
+                  row at 1440 px with a styled field selected (with them inline
+                  it wrapped for every widget whose text is styled field by
+                  field — measured in touch-template-from-scratch.spec.ts). */}
+              <div className="relative">
+                {smallBtn(tB('textOptions'), () => { setTextOpen((v) => !v); setArrangeOpen(false); setViewOpen(false); }, <TypeIcon className="w-3.5 h-3.5" />, false, textOpen, false, { open: textOpen, id: popoverId('text') })}
+                {textOpen && (
+                  <div
+                    role="group"
+                    aria-label={tB('textOptions')}
+                    data-builder-overlay="popover"
+                    data-builder-text-options
+                    id={popoverId('text')}
+                    className="absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-xl shadow-xl px-2 py-1.5 flex items-center gap-1 whitespace-nowrap"
+                  >
+                    {/* Brand-color presets — resolve to the per-template brand kit
+                        (BuilderCanvas scopes --brand-primary / --brand-accent to
+                        [data-template-canvas]). Stored as the literal CSS var string
+                        so a brand recolor live-updates every field that picked it.
+                        Satisfies the Editability Standard's "Brand primary / accent"
+                        requirement on every color field. */}
+                    {smallBtn(
+                      'Brand primary color',
+                      () => setFieldStyleProp('color', 'var(--brand-primary)'),
+                      <span
+                        className="w-3.5 h-3.5 rounded-full border border-slate-300"
+                        style={{ background: 'var(--brand-primary, #4f46e5)' }}
+                      />,
+                      false,
+                      curFieldStyle.color === 'var(--brand-primary)',
+                    )}
+                    {smallBtn(
+                      'Brand accent color',
+                      () => setFieldStyleProp('color', 'var(--brand-accent)'),
+                      <span
+                        className="w-3.5 h-3.5 rounded-full border border-slate-300"
+                        style={{ background: 'var(--brand-accent, #ec4899)' }}
+                      />,
+                      false,
+                      curFieldStyle.color === 'var(--brand-accent)',
+                    )}
+                    {/* Line-height — steps 1.0 → 2.0 in 0.1 increments. */}
+                    <div className="flex items-center ml-0.5" title="Line height">
+                      {smallBtn('Tighter line height', () => {
+                        const cur = typeof curFieldStyle.lineHeight === 'number' ? curFieldStyle.lineHeight : 1.4;
+                        const next = Math.round(Math.max(1, cur - 0.1) * 10) / 10;
+                        setFieldStyleProp('lineHeight', next === 1.4 ? undefined : next);
+                      }, <span className="text-base leading-none font-semibold">−</span>)}
+                      <span className="h-8 w-8 px-1 text-[10px] flex items-center justify-center rounded-md bg-white border border-slate-200 tabular-nums" aria-label="Line height value">
+                        {typeof curFieldStyle.lineHeight === 'number' ? curFieldStyle.lineHeight.toFixed(1) : '1.4'}
+                      </span>
+                      {smallBtn('Looser line height', () => {
+                        const cur = typeof curFieldStyle.lineHeight === 'number' ? curFieldStyle.lineHeight : 1.4;
+                        const next = Math.round(Math.min(2, cur + 0.1) * 10) / 10;
+                        setFieldStyleProp('lineHeight', next === 1.4 ? undefined : next);
+                      }, <span className="text-base leading-none font-semibold">+</span>)}
+                    </div>
+
+                    {Object.keys(curFieldStyle).length > 0 && smallBtn(
+                      'Reset field overrides',
+                      () => {
+                        if (!activeFieldName) return;
+                        const next = { ...fieldStyles };
+                        delete next[activeFieldName];
+                        setCfg(wt === 'HOLIDAY'
+                          ? { _styles: next, __styles: {} }
+                          : { _styles: next });
+                      },
+                      <span className="text-[10px] font-bold">↺</span>,
+                      true,
+                    )}
+                  </div>
+                )}
               </div>
 
-              {Object.keys(curFieldStyle).length > 0 && smallBtn(
-                'Reset field overrides',
-                () => {
-                  if (!activeFieldName) return;
-                  const next = { ...fieldStyles };
-                  delete next[activeFieldName];
-                  setCfg(wt === 'HOLIDAY'
-                    ? { _styles: next, __styles: {} }
-                    : { _styles: next });
-                },
-                <span className="text-[10px] font-bold">↺</span>,
-                true,
-              )}
-
-              <div className="w-px h-5 bg-slate-300 mx-1" />
+              <div className="w-px h-5 bg-slate-300 mx-0.5" />
             </>
           )}
 
@@ -2194,7 +3752,7 @@ function BuilderBottomBar() {
                 value={cfg.fontFamily || ''}
                 onChange={(e) => setCfg({ fontFamily: e.target.value })}
                 style={{ fontFamily: cfg.fontFamily || 'inherit' }}
-                className="h-8 px-2 text-xs rounded-md bg-white border border-slate-200 hover:border-slate-300 focus:outline-none focus:ring-1 focus:ring-indigo-400 cursor-pointer min-w-[110px]"
+                className="h-8 w-[112px] px-2 text-xs rounded-md bg-white border border-slate-200 hover:border-slate-300 focus:outline-none focus:ring-1 focus:ring-indigo-400 cursor-pointer"
               >
                 <option value="">Theme font</option>
                 {BOTTOM_BAR_FONTS.map((f) => (
@@ -2207,7 +3765,8 @@ function BuilderBottomBar() {
                   const cur = (typeof cfg.fontSize === 'number' ? cfg.fontSize : measured) || 16;
                   setCfg({ fontSize: Math.max(8, cur - 2) });
                 }, <span className="text-base leading-none font-semibold">−</span>)}
-                <input
+                {/* One visit = one Undo step (edit-burst.tsx). */}
+                <BurstInput
                   type="number"
                   aria-label="Font size"
                   title="Font size in pixels"
@@ -2248,20 +3807,28 @@ function BuilderBottomBar() {
                 />
               </label>
 
-              {smallBtn(
-                `Align: ${cfg.textAlign || cfg.align || 'left'} (click to cycle)`,
-                () => {
-                  const cur = cfg.textAlign || cfg.align || 'left';
-                  const next = cur === 'left' ? 'center' : cur === 'center' ? 'right' : 'left';
-                  // Write both keys: text widgets read textAlign, sport elements read align.
-                  setCfg({ textAlign: next, align: next });
-                },
-                (cfg.textAlign || cfg.align) === 'center'
-                  ? <AlignCenter className="w-3.5 h-3.5" />
-                  : (cfg.textAlign || cfg.align) === 'right'
-                    ? <AlignRight className="w-3.5 h-3.5" />
-                    : <AlignLeft className="w-3.5 h-3.5" />,
-              )}
+              {(() => {
+                // Owner-reported bug (2026-12-12): for the plain Text widget this
+                // button and the Properties "Alignment" select wrote different
+                // keys and disagreed. Both now read textWidgetAlignment() and
+                // write every alias (text-alignment.ts). Ticker and sport
+                // elements keep their own textAlign / align pair, unchanged.
+                const curAlign = isText ? textWidgetAlignment(cfg) : (cfg.textAlign || cfg.align || 'left');
+                return smallBtn(
+                  `Align: ${curAlign} (click to cycle)`,
+                  () => {
+                    const next = curAlign === 'left' ? 'center' : curAlign === 'center' ? 'right' : 'left';
+                    if (isText) setCfg(textWidgetAlignmentPatch(next));
+                    // Write both keys: text widgets read textAlign, sport elements read align.
+                    else setCfg({ textAlign: next, align: next });
+                  },
+                  curAlign === 'center'
+                    ? <AlignCenter className="w-3.5 h-3.5" />
+                    : curAlign === 'right'
+                      ? <AlignRight className="w-3.5 h-3.5" />
+                      : <AlignLeft className="w-3.5 h-3.5" />,
+                );
+              })()}
 
               <div className="w-px h-5 bg-slate-200 mx-0.5" />
             </>
@@ -2270,6 +3837,14 @@ function BuilderBottomBar() {
           {/* IMAGE / IMAGE_CAROUSEL / LOGO */}
           {activeMediaField && <BoardMediaControls zone={selectedZone} field={activeMediaField} />}
           {isPlainMedia && <MediaQuickControls key={selectedZone.id} zone={selectedZone} />}
+          {/* IMAGE_CAROUSEL (IMAGE and LOGO are plain media, above).
+              Owner-reported bugs: Replace wrote `assetUrl`, which the carousel
+              never plays, and opened its chooser inside this transformed bar
+              (below the screen); Fit wrote `objectFit`/`fit`, which nothing
+              drew. Replace now asks the shell's viewport-level picker to swap
+              one photo of the list (carousel-photos.ts); Fit reads and writes
+              `fitMode` through the reader every renderer and Properties use
+              (widgets/carousel-fit.ts). */}
           {isImage && !isPlainMedia && (
             <>
               <div className="relative">
@@ -2277,21 +3852,23 @@ function BuilderBottomBar() {
                   type="button"
                   aria-label="Replace image"
                   title="Replace image"
-                  onClick={(e) => { e.stopPropagation(); setAssetOpen((v) => !v); setUrlOpen(false); setDateOpen(false); }}
+                  onClick={(e) => { e.stopPropagation(); setUrlOpen(false); setDateOpen(false); openMediaPicker({ kind: 'image', zoneId: selectedZone!.id, carouselPhoto: 'ask' }); }}
                   className="w-8 h-8 rounded-md flex items-center justify-center transition-colors text-slate-600 hover:bg-slate-100"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                 </button>
               </div>
-              {smallBtn(
-                `Fit: ${cfg.objectFit || cfg.fit || 'cover'} (click to cycle)`,
-                () => {
-                  const cur = cfg.objectFit || cfg.fit || 'cover';
-                  const next = cur === 'cover' ? 'contain' : cur === 'contain' ? 'fill' : 'cover';
-                  setCfg({ objectFit: next, fit: next });
-                },
-                <Maximize2 className="w-3.5 h-3.5" />,
-              )}
+              {(() => {
+                const curFit = resolveCarouselFit(cfg);
+                // Properties offers cover and contain; the bar toggles the
+                // same two (a legacy 'fill' board reports itself and leaves on
+                // the next click).
+                return smallBtn(
+                  `Fit: ${curFit} (click to cycle)`,
+                  () => setCfg(carouselFitPatch(curFit === 'cover' ? 'contain' : 'cover')),
+                  <Maximize2 className="w-3.5 h-3.5" />,
+                );
+              })()}
               <div className="w-px h-5 bg-slate-200 mx-0.5" />
             </>
           )}
@@ -2353,7 +3930,9 @@ function BuilderBottomBar() {
                   type="button"
                   aria-label="Set target date"
                   title="Set target date"
-                  onClick={(e) => { e.stopPropagation(); setDateOpen((v) => !v); setUrlOpen(false); setAssetOpen(false); }}
+                  aria-expanded={dateOpen}
+                  aria-controls={dateOpen ? popoverId('date') : undefined}
+                  onClick={(e) => { e.stopPropagation(); setDateOpen((v) => !v); setUrlOpen(false); }}
                   className="w-8 h-8 rounded-md flex items-center justify-center transition-colors text-slate-600 hover:bg-slate-100"
                 >
                   <Calendar className="w-3.5 h-3.5" />
@@ -2364,7 +3943,7 @@ function BuilderBottomBar() {
                   // the 176px the bare native input sat in. Its CALENDAR is
                   // portaled to <body> at fixed coordinates, so this popover's
                   // own box and z-index never clip it.
-                  <div className={`absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-lg shadow-xl p-2 ${coarsePointer ? 'w-44' : 'w-60'}`}>
+                  <div id={popoverId('date')} data-builder-overlay="popover" className={`absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-lg shadow-xl p-2 ${coarsePointer ? 'w-44' : 'w-60'}`}>
                     {/* a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control */}
                     <label htmlFor="bs-target-date-popover" className="block text-[10px] font-semibold text-slate-500 mb-1">Target date</label>
                     {coarsePointer ? (
@@ -2382,6 +3961,7 @@ function BuilderBottomBar() {
                         onChange={(v) => setCfg({ targetDate: v })}
                         ariaLabel="Target date"
                         placeholder="Target date"
+                        useHeldDraft={useHeldTextField}
                       />
                     )}
                   </div>
@@ -2399,22 +3979,21 @@ function BuilderBottomBar() {
                   type="button"
                   aria-label="Edit URL"
                   title="Edit URL"
-                  onClick={(e) => { e.stopPropagation(); setUrlOpen((v) => !v); setDateOpen(false); setAssetOpen(false); }}
+                  aria-expanded={urlOpen}
+                  aria-controls={urlOpen ? popoverId('url') : undefined}
+                  onClick={(e) => { e.stopPropagation(); setUrlOpen((v) => !v); setDateOpen(false); }}
                   className="w-8 h-8 rounded-md flex items-center justify-center transition-colors text-slate-600 hover:bg-slate-100"
                 >
                   <Globe className="w-3.5 h-3.5" />
                 </button>
                 {urlOpen && (
-                  <div className="absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-lg shadow-xl p-2 w-56">
+                  <div id={popoverId('url')} data-builder-overlay="popover" className="absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-lg shadow-xl p-2 w-56">
                     {/* a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control */}
                     <label htmlFor="bs-page-url-popover" className="block text-[10px] font-semibold text-slate-500 mb-1">Page URL</label>
-                    <input
+                    <PageUrlField
                       id="bs-page-url-popover"
-                      type="url"
-                      defaultValue={cfg.url || ''}
-                      placeholder="https://…"
-                      onBlur={(e) => setCfg({ url: e.target.value })}
-                      className="w-full h-7 px-2 text-xs rounded border border-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-400"
+                      value={String(cfg.url || '')}
+                      onCommit={(url) => setCfg({ url })}
                     />
                   </div>
                 )}
@@ -2430,12 +4009,33 @@ function BuilderBottomBar() {
             </>
           )}
 
-          {wt !== 'EMPTY' && wt !== 'EXTERNAL_HTML' && !activeMediaField && <RotationControls zone={selectedZone} />}
-          {/* Generic zone actions — always when a zone is selected */}
-          {zoneActions}
+          {isPerFieldText ? (
+            <div className="relative">
+              {smallBtn(tB('arrangeOptions'), () => { setArrangeOpen((v) => !v); setViewOpen(false); setTextOpen(false); }, <MoreHorizontal className="w-3.5 h-3.5" />, false, arrangeOpen, false, { open: arrangeOpen, id: popoverId('arrange') })}
+              {arrangeOpen && (
+                <div
+                  role="group"
+                  aria-label={tB('arrangeOptions')}
+                  data-builder-overlay="popover"
+                  data-builder-arrange-options
+                  id={popoverId('arrange')}
+                  className="absolute z-40 bottom-full mb-2 right-0 bg-white border border-slate-200 rounded-xl shadow-xl px-2 py-1.5 flex items-center gap-1 whitespace-nowrap"
+                >
+                  {wt !== 'EMPTY' && wt !== 'EXTERNAL_HTML' && !activeMediaField && <RotationControls zone={selectedZone} />}
+                  {zoneActions}
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              {wt !== 'EMPTY' && wt !== 'EXTERNAL_HTML' && !activeMediaField && <RotationControls zone={selectedZone} />}
+              {/* Generic zone actions — always when a zone is selected */}
+              {zoneActions}
+            </>
+          )}
 
           {/* Divider between zone-context and canvas-controls sections */}
-          <div className="w-px h-5 bg-slate-300 mx-1.5" />
+          <div className="w-px h-5 bg-slate-300 mx-0.5" />
         </>
       ) : (
         /* No zone selected — static placeholder so the bar width is stable */
@@ -2447,45 +4047,32 @@ function BuilderBottomBar() {
       {/* Undo / Redo */}
       {groupBtn(false, 'Undo (Ctrl/⌘+Z)', undo, <Undo2 className="w-4 h-4" />, !canUndo)}
       {groupBtn(false, 'Redo (Ctrl/⌘+Y)', redo, <Redo2 className="w-4 h-4" />, !canRedo)}
-      <div className="w-px h-5 bg-slate-200 mx-1" />
+      {/* With a widget selected the bar is tighter (2 px gaps, no dividers
+          around View) so it stays one row at 1440 px — measured in
+          touch-template-from-scratch.spec.ts. */}
+      {!selectedZone && <div className="w-px h-5 bg-slate-200 mx-1" />}
 
-      {/* Zoom — preset levels */}
-      {(() => {
-        const PRESETS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3];
-        const currIdx = (() => {
-          let best = 0;
-          let bestDiff = Math.abs(PRESETS[0] - zoom);
-          for (let i = 1; i < PRESETS.length; i++) {
-            const d = Math.abs(PRESETS[i] - zoom);
-            if (d < bestDiff) { best = i; bestDiff = d; }
-          }
-          return best;
-        })();
-        const stepDown = () => setZoom(PRESETS[Math.max(0, currIdx - 1)]);
-        const stepUp   = () => setZoom(PRESETS[Math.min(PRESETS.length - 1, currIdx + 1)]);
-        return (
-          <>
-            {groupBtn(false, 'Zoom out (preset)', stepDown, <ZoomOut className="w-4 h-4" />, currIdx === 0)}
-            <button
-              type="button"
-              aria-label="Reset zoom to 100%"
-              title="Click to reset to 100%"
-              onClick={() => setZoom(1)}
-              className="px-2 h-9 rounded-lg text-xs font-mono font-semibold text-slate-700 hover:bg-slate-100 min-w-[52px]"
+      {/* Zoom and the view toggles: inline with nothing selected; behind one
+          "View" button while a widget is selected (one row at 1440 px). Add
+          an image stays on the bar: it is content, not a view setting. */}
+      {selectedZone ? (
+        <div className="relative">
+          {groupBtn(viewOpen, tB('viewOptions'), () => { setViewOpen((v) => !v); setArrangeOpen(false); setTextOpen(false); setUrlOpen(false); setDateOpen(false); }, <Settings2 className="w-4 h-4" />, false, { open: viewOpen, id: popoverId('view') })}
+          {viewOpen && (
+            <div
+              role="group"
+              aria-label={tB('viewOptions')}
+              data-builder-overlay="popover"
+              data-builder-view-options
+              id={popoverId('view')}
+              className="absolute z-40 bottom-full mb-2 right-0 bg-white border border-slate-200 rounded-xl shadow-xl px-2 py-1.5 flex items-center gap-1 whitespace-nowrap"
             >
-              {zoomPct}%
-            </button>
-            {groupBtn(false, 'Zoom in (preset)', stepUp, <ZoomIn className="w-4 h-4" />, currIdx === PRESETS.length - 1)}
-          </>
-        );
-      })()}
-      <div className="w-px h-5 bg-slate-200 mx-1" />
-
-      {/* View toggles */}
-      {groupBtn(showGrid,    'Show grid',             () => setShowGrid(!showGrid),   <Grid3x3 className="w-4 h-4" />)}
-      {groupBtn(snapEnabled, 'Snap to elements',      () => setSnap(!snapEnabled),    <Magnet className="w-4 h-4" />)}
-      {groupBtn(showGuides,  'Show alignment guides', () => setGuides(!showGuides),   <Ruler className="w-4 h-4" />)}
-      <div className="w-px h-5 bg-slate-200 mx-1" />
+              {viewControls}
+            </div>
+          )}
+        </div>
+      ) : viewControls}
+      {!selectedZone && <div className="w-px h-5 bg-slate-200 mx-1" />}
 
       {/* Add an image — owner 2026-10-12: this button used to open a "Canvas
           backdrop" modal. Rendered INSIDE this bar, whose `-translate-x-1/2`
@@ -2494,45 +4081,52 @@ function BuilderBottomBar() {
           this button now adds a picture through the SAME media picker the
           Image tile uses (library or upload), sized to the picture. */}
       {groupBtn(false, tB('addImage'), () => openMediaPicker({ kind: 'image' }), <ImageIcon className="w-4 h-4" />)}
-
-      {/* Asset picker modal — outside bar stacking context */}
-      {assetOpen && selectedZone && (
-        <AssetLibraryModal
-          kind="image"
-          onPick={(url) => {
-            setCfg({ assetUrl: url, imageUrl: undefined });
-            setAssetOpen(false);
-          }}
-          onClose={() => setAssetOpen(false)}
-        />
-      )}
     </div>
   );
 }
 
+/**
+ * The web page address in the bottom bar's popover. It writes only what was
+ * typed, and only if it differs: leaving it untouched used to write the empty
+ * address of a page that had none (unsaved, one Undo step, for a look). While
+ * a typed address differs from the stored one the design counts as unsaved,
+ * and a save started with the caret still here carries it
+ * (held-text-field.ts).
+ */
+function PageUrlField({ id, value, onCommit }: { id: string; value: string; onCommit: (url: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const draftRef = useRef<string | null>(null);
+  const set = (v: string | null) => { draftRef.current = v; setDraft(v); };
+  const commit = () => {
+    const typed = draftRef.current;
+    set(null);
+    if (typed !== null && typed !== value) onCommit(typed);
+  };
+  useHeldTextField(draft !== null && draft !== value, commit);
+  return (
+    <input
+      id={id}
+      type="url"
+      value={draft ?? value}
+      placeholder="https://…"
+      onChange={(e) => set(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => { if (e.key === 'Enter') commit(); }}
+      className="w-full h-7 px-2 text-xs rounded border border-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-400"
+    />
+  );
+}
+
 function ShortcutsModal({ onClose }: { onClose: () => void }) {
-  const rows: Array<[string, string]> = [
-    ['Ctrl / \u2318 + S', 'Save template'],
-    ['Ctrl / \u2318 + Shift + S', 'Save as copy'],
-    ['Ctrl / \u2318 + Z', 'Undo'],
-    ['Ctrl / \u2318 + Y  (or Shift+Z)', 'Redo'],
-    ['Ctrl / \u2318 + D', 'Duplicate selected'],
-    ['Ctrl / \u2318 + C / V', 'Copy / paste zones'],
-    ['Ctrl / \u2318 + B / I / U', 'Bold / italic / underline (text widget)'],
-    ['Ctrl / \u2318 + Shift + X', 'Strikethrough (text widget)'],
-    ['Delete / Backspace', 'Remove selected'],
-    ['Arrow keys', 'Nudge 1% (Shift = 10%, Alt = 0.1%)'],
-    ['Shift-click / Ctrl-click zone', 'Multi-select'],
-    ['Drag empty canvas', 'Marquee select'],
-    ['Escape', 'Deselect'],
-    ['?  or  Ctrl / ⌘ + /', 'Toggle this dialog'],
-  ];
+  // One list for the dialog and the key handler's tests (builder-shortcuts.ts).
+  const rows = BUILDER_SHORTCUTS.map((sc): [string, string] => [sc.keys, sc.label]);
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="shortcuts-title"
+      data-builder-overlay-id="shortcuts"
       className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[1000] flex items-center justify-center p-4"
     >
       <button

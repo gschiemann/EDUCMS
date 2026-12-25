@@ -19,14 +19,14 @@ import {
   ScreenGroupAssignScreensSchema, type ScreenGroupAssignScreensInput,
 } from '@cms/api-types';
 
-// Same staleness threshold as screens.controller.ts list() — keep in
-// sync. Source of truth is the screens controller; this duplicate
-// exists because the dashboard's Screens page renders from
-// /screen-groups (not /screens), and the stored `status` column only
-// updates on register/pair/ping and never back to OFFLINE. Without
-// this derivation a screen that silently dies shows ONLINE forever in
-// the grouped list.
-const STALE_MS = 35 * 1000;
+// The grouped list derives each screen's status at read time with the one
+// fleet rule (`telemetry/online-grace.ts`), the same window GET /screens uses.
+// The stored `status` column only updates on register/pair/ping and never back
+// to OFFLINE, so without this a screen that silently dies shows ONLINE forever.
+// It carried its own 35 s window until 2026-12: shorter than the 60 s telemetry
+// cadence, so healthy screens flickered OFFLINE here while every other page
+// said ONLINE.
+import { liveScreenStatus } from '../telemetry/online-grace';
 
 @Controller('api/v1/screen-groups')
 @UseGuards(JwtAuthGuard, RbacGuard)
@@ -117,6 +117,9 @@ export class ScreenGroupsController {
             // Adding all 3 here so they're propagated to the list.
             orientation: true,
             canvasW: true, canvasH: true, repeats: true,
+            // 2026-12-11 — the Foldable LED (same bug class: the LED canvas
+            // control reads it off group.screens[N]).
+            canvasFold: true,
             // 2026-07-28 — frame-locked sync. Dashboard renders the
             // per-screen "SYNC ±Xms" badge + trim input from
             // group.screens[N] (NOT useScreens()) — same bug class as
@@ -167,13 +170,7 @@ export class ScreenGroupsController {
     const now = Date.now();
     return groups.map((g) => {
       const screens = g.screens.map((s) => {
-        let liveStatus: string = s.status;
-        if (s.status !== 'REVOKED') {
-          const last = s.lastPingAt ? new Date(s.lastPingAt).getTime() : 0;
-          const isAlive = last && (now - last) < STALE_MS;
-          if (isAlive && s.tenantId) liveStatus = 'ONLINE';
-          else if (s.status === 'ONLINE' || s.tenantId) liveStatus = 'OFFLINE';
-        }
+        const liveStatus = liveScreenStatus(s, now) ?? s.status;
         // Keep the 10-min rule in sync with screens.controller list()/fleet().
         const pushChannel = (s as any).lastPushConnectedAt
           ? (now - new Date((s as any).lastPushConnectedAt).getTime() < 10 * 60_000 ? 'live' : 'stale')

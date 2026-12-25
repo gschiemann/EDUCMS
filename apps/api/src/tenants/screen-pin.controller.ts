@@ -14,7 +14,10 @@
  *    manifest reads. The PIN and its hash are never returned, logged or put in
  *    an audit row — only the fact of the change.
  *  - Every change writes an `AuditLog` row in the same transaction.
- *  - Clearing is the kill switch: no row = today's behaviour on every screen.
+ *  - Clearing returns the location to the no-PIN default (2026-12-05): its
+ *    screens can be unpaired on the glass only in their first 24 h after
+ *    pairing (`screen-pin.ts`); the env kill switch
+ *    `SCREEN_UNPAIR_PIN_DEFAULT_DISABLED` restores the ungated no-PIN unpair.
  */
 import { Body, Controller, Delete, Get, HttpException, HttpStatus, Put, Request, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';

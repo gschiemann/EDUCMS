@@ -111,8 +111,6 @@ export const LEGACY_SPLASH_CSS: string = [
   '.kiosk-code-tile+.kiosk-code-tile{margin-left:18px}',
   '.kiosk-code-tile{width:140px;height:196px}',
   '.kiosk-code-char{font-size:100px}',
-  '.kiosk-qr-hint{margin-bottom:22px}',
-  '.kiosk-qr-hint>*+*{margin-left:10px}',
   '.kiosk-orient-label{font-size:13px}',
   '.kiosk-orient-btn{font-size:15px}',
   // The orientation pills compute to zero padding/margin on this engine

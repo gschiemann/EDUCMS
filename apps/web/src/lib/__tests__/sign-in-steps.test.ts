@@ -8,10 +8,12 @@
 import {
   fetchSignInOptions,
   INITIAL_SIGN_IN_STEP,
+  leaveForSingleSignOn,
   normalizeEmail,
   parseSignInOptions,
   RESET_EMAIL_HANDOFF_KEY,
   SIGN_IN_OPTIONS_TIMEOUT_MS,
+  SSO_FLOW_START_TIMEOUT_MS,
   signInStepReducer,
   ssoLoginUrl,
   stashEmailForReset,
@@ -254,6 +256,57 @@ describe('ssoLoginUrl', () => {
   });
 });
 
+describe('leaveForSingleSignOn — the flow is marked before the browser leaves', () => {
+  const realFetch = global.fetch;
+  // jsdom cannot navigate, so the navigation is handed in.
+  const assign = jest.fn();
+  const URL_ = 'https://api.example/api/v1/auth/sso/northfield/oidc/login';
+
+  beforeEach(() => {
+    assign.mockReset();
+  });
+  afterEach(() => {
+    (global as unknown as { fetch: unknown }).fetch = realFetch;
+    jest.useRealTimers();
+  });
+
+  it('asks this origin to mark the flow, and leaves only once that has answered', async () => {
+    let answer: (v: unknown) => void = () => undefined;
+    const fetchMock = jest.fn(() => new Promise((resolve) => { answer = resolve; }));
+    (global as unknown as { fetch: unknown }).fetch = fetchMock;
+    leaveForSingleSignOn(URL_, assign);
+    await Promise.resolve();
+    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe('/api/session/sso-start');
+    expect(assign).not.toHaveBeenCalled();
+    answer({ ok: true, status: 200, json: async () => ({ started: true }) });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledWith(URL_);
+  });
+
+  it('still leaves when the mark fails — the landing refuses, the page never hangs', async () => {
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(() => Promise.reject(new TypeError('offline')));
+    leaveForSingleSignOn(URL_, assign);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(assign).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves after the bounded wait when the mark never answers, and only once', async () => {
+    jest.useFakeTimers();
+    let answer: (v: unknown) => void = () => undefined;
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(() => new Promise((resolve) => { answer = resolve; }));
+    leaveForSingleSignOn(URL_, assign);
+    jest.advanceTimersByTime(SSO_FLOW_START_TIMEOUT_MS - 1);
+    expect(assign).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    expect(assign).toHaveBeenCalledTimes(1);
+    answer({ ok: true, status: 200, json: async () => ({}) });
+    jest.useRealTimers();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(assign).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('the "Forgot password?" hand-off', () => {
   beforeEach(() => {
     sessionStorage.clear();
@@ -284,6 +337,121 @@ describe('the "Forgot password?" hand-off', () => {
     } finally {
       set.mockRestore();
       get.mockRestore();
+    }
+  });
+});
+
+// ───────────────────────────────────────────────────────────────────────
+// The passkey step (2026-12-11): chosen by THIS DEVICE, never by the server.
+describe('the passkey step — this device remembers a passkey for the address', () => {
+  it('no single sign-on + a remembered passkey → the passkey step, password form closed', () => {
+    const step = run([
+      { type: 'CONTINUE', email: 'pat@elsewhere.example' },
+      { type: 'OPTIONS', email: 'pat@elsewhere.example', options: NO_SSO, passkeyOnDevice: true },
+    ]);
+    expect(step).toStrictEqual({
+      name: 'method',
+      email: 'pat@elsewhere.example',
+      sso: null,
+      passwordAllowed: true,
+      passwordOpen: false,
+      passkey: true,
+    });
+    // "Use your password instead" opens the password form.
+    expect(signInStepReducer(step, { type: 'USE_PASSWORD' })).toStrictEqual({ ...step, passwordOpen: true });
+    // Back / Change returns to step 1.
+    expect(signInStepReducer(step, { type: 'CHANGE' })).toEqual({ name: 'email' });
+  });
+
+  it('a failed lookup still allows the passkey step (the lookup can never block; the password is one tap away)', () => {
+    expect(
+      run([
+        { type: 'CONTINUE', email: 'pat@elsewhere.example' },
+        { type: 'OPTIONS', email: 'pat@elsewhere.example', options: null, passkeyOnDevice: true },
+      ]),
+    ).toMatchObject({ passkey: true, passwordOpen: false, passwordAllowed: true });
+  });
+
+  it('single sign-on wins: the domain answer is unchanged whatever this device remembers', () => {
+    expect(
+      run([
+        { type: 'CONTINUE', email: 'pat@northfield.example' },
+        { type: 'OPTIONS', email: 'pat@northfield.example', options: WITH_SSO, passkeyOnDevice: true },
+      ]),
+    ).toStrictEqual({ name: 'method', email: 'pat@northfield.example', sso: SSO, passwordAllowed: true, passwordOpen: false });
+  });
+
+  it('not remembered (or not passed at all) → exactly the step shape there was before', () => {
+    const before = { name: 'method', email: 'pat@elsewhere.example', sso: null, passwordAllowed: true, passwordOpen: true };
+    for (const passkeyOnDevice of [false, undefined]) {
+      expect(
+        run([
+          { type: 'CONTINUE', email: 'pat@elsewhere.example' },
+          { type: 'OPTIONS', email: 'pat@elsewhere.example', options: NO_SSO, passkeyOnDevice },
+        ]),
+      ).toStrictEqual(before);
+    }
+  });
+});
+
+// ───────────────────────────────────────────────────────────────────────
+// 2026-12-15 — the owner: "if you had a passkey it skipped password and just
+// asked for passkey". The lookup now says whether the ACCOUNT has a passkey.
+describe('the passkey step — or the server says the account has a passkey', () => {
+  it('reads `passkey` only when it is exactly a boolean; absent stays absent', () => {
+    expect(parseSignInOptions({ password: true, sso: null, passkey: true })).toStrictEqual({ ...NO_SSO, passkey: true });
+    expect(parseSignInOptions({ password: true, sso: null, passkey: false })).toStrictEqual({ ...NO_SSO, passkey: false });
+    for (const passkey of [undefined, null, 'true', 1, {}]) {
+      expect(parseSignInOptions({ password: true, sso: null, passkey })).toStrictEqual(NO_SSO);
+    }
+    // Carried beside single sign-on too (the step machine lets SSO win).
+    expect(parseSignInOptions({ password: true, sso: { tenantSlug: 'northfield', provider: 'oidc', label: 'Google' }, passkey: true }))
+      .toStrictEqual({ ...WITH_SSO, passkey: true });
+  });
+
+  it('the account has a passkey and this device has no note → the passkey step, marked as known from the account', () => {
+    const step = run([
+      { type: 'CONTINUE', email: 'pat@elsewhere.example' },
+      { type: 'OPTIONS', email: 'pat@elsewhere.example', options: { ...NO_SSO, passkey: true }, passkeyAccount: true },
+    ]);
+    expect(step).toStrictEqual({
+      name: 'method',
+      email: 'pat@elsewhere.example',
+      sso: null,
+      passwordAllowed: true,
+      passwordOpen: false,
+      passkey: true,
+      passkeyFrom: 'account',
+    });
+    expect(signInStepReducer(step, { type: 'USE_PASSWORD' })).toStrictEqual({ ...step, passwordOpen: true });
+  });
+
+  it('both the note and the account → the device step exactly as before (the note is the stronger claim)', () => {
+    expect(
+      run([
+        { type: 'CONTINUE', email: 'pat@elsewhere.example' },
+        { type: 'OPTIONS', email: 'pat@elsewhere.example', options: NO_SSO, passkeyOnDevice: true, passkeyAccount: true },
+      ]),
+    ).toStrictEqual({ name: 'method', email: 'pat@elsewhere.example', sso: null, passwordAllowed: true, passwordOpen: false, passkey: true });
+  });
+
+  it('single sign-on still wins over the account answer', () => {
+    expect(
+      run([
+        { type: 'CONTINUE', email: 'pat@northfield.example' },
+        { type: 'OPTIONS', email: 'pat@northfield.example', options: { ...WITH_SSO, passkey: true }, passkeyAccount: true },
+      ]),
+    ).toStrictEqual({ name: 'method', email: 'pat@northfield.example', sso: SSO, passwordAllowed: true, passwordOpen: false });
+  });
+
+  it('no note and no account answer → the password form, the shape there was before', () => {
+    for (const passkeyAccount of [false, undefined]) {
+      expect(
+        run([
+          { type: 'CONTINUE', email: 'pat@elsewhere.example' },
+          { type: 'OPTIONS', email: 'pat@elsewhere.example', options: NO_SSO, passkeyAccount },
+        ]),
+      ).toStrictEqual({ name: 'method', email: 'pat@elsewhere.example', sso: null, passwordAllowed: true, passwordOpen: true });
     }
   });
 });

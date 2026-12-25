@@ -63,7 +63,7 @@ export function TouchPropertyEditor({ cfg, setField }: {
         <p className="text-xs leading-relaxed text-slate-600">Describe the prospect’s brand and workplace to create concept artwork through your CMS AI service. Your reference image stays in its own slot.</p>
         <AiImageGenerateButton onGenerated={asset => {
           if (asset.status !== 'PUBLISHED') {
-            setImageError('This image needs approval in the media library before it can be used.');
+            setImageError('This image needs approval in Assets before it can be used.');
             return;
           }
           setImageError('');

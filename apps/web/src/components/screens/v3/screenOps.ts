@@ -52,7 +52,8 @@ import {
   type ContentDownload,
   type OpsMessage,
 } from '../contentDownload';
-import { deriveBundleSkew, type BundleSkewVariant } from '../bundleSkew';
+import { ageParts, statusCopy } from './statusCopy';
+import { deriveBundleSkew, missedBundleUpdateSinceMs, type BundleHistory, type BundleSkewVariant } from '../bundleSkew';
 import { contentBehindCause, PUSH_CONFIRM_GRACE_MS } from '@/components/dashboard/district/fleetCommand';
 import { isWindowOpen } from '@/app/player/scheduleWindow';
 import { desiredOnAt } from '@/app/player/softSchedule';
@@ -262,7 +263,7 @@ export const STATUS_ORDER = [
   'content-behind', // an update was SENT and the screen has not confirmed it
   'backup-playlist', // playing — but the BACKUP playlist: the scheduled one cannot play on it
   'syncing', // an update was sent moments ago; inside the normal confirmation window
-  'app-updating', // newer web build available; activation waits for idle/operator
+  'update-missed', // still on a web build replaced longer ago than its update window (2026-12-11)
   'pending', // paired but has never checked in
   'confirming', // brief self-healing render gap
   'downloading', // nothing on glass yet: the new file is downloading
@@ -365,6 +366,9 @@ export interface DeriveStatusInput {
    *  identity the player actually reloads on; preferred over the SHA when
    *  both sides report one. */
   deployedBundleId?: string | null;
+  /** When each recent build was replaced (2026-12-11, `useDeployedBundle`).
+   *  Without it a pending web update is never a status — quiet, not a guess. */
+  deployedHistory?: BundleHistory | null;
   /** On/off schedule rows — lets a scheduled-off screen read "Sleeping". */
   displaySchedules?: DisplayScheduleRow[] | null;
   now: number;
@@ -440,7 +444,7 @@ function storedBackupPlaylist(screen: OpsScreen): BackupPlaylist | null {
  *   3. Offline
  *   4. Credential repair required
  *   5. Content behind / push channel degraded
- *   6. Web player update available
+ *   6. Missed web player update (a pending one is not a status — 2026-12-11)
  *   7. Healthy (and the calm not-an-alarm states)
  *
  * Credential repair precedes delivery and build skew: a refused device
@@ -465,6 +469,7 @@ export function deriveScreenStatus({
   screen,
   deployedSha,
   deployedBundleId,
+  deployedHistory,
   displaySchedules,
   now,
 }: DeriveStatusInput): StatusDescriptor {
@@ -504,6 +509,10 @@ export function deriveScreenStatus({
       needsAttention: true,
       detail:
         'This screen is holding an emergency alert it has not been able to re-confirm with the server. Holding is correct — but an all-clear cannot reach it until it reconnects.',
+      messages: {
+        label: statusCopy('screens.status.alertUnconfirmed').message,
+        detail: statusCopy('screens.status.alertUnconfirmedDetail').message,
+      },
     };
   }
 
@@ -527,6 +536,7 @@ export function deriveScreenStatus({
       needsAttention: true,
       detail:
         'The screen is answering, but it has not confirmed a picture for over five minutes. Send it a resync; if that does not help, someone should look at the panel.',
+      messages: { label: { key: 'screens.status.notPainting' }, detail: { key: 'screens.status.notPaintingDetail' } },
     };
   }
   if (grade === 'media-stalled') {
@@ -539,6 +549,7 @@ export function deriveScreenStatus({
       needsAttention: true,
       detail:
         'The screen is alive, but its current video has not advanced. The player is recovering on its own — reload, then skip the item.',
+      messages: { label: { key: 'screens.status.mediaStalled' }, detail: { key: 'screens.status.mediaStalledDetail' } },
     };
   }
   // 2026-09-27 — the player's "Content unavailable" card (`idle:content-
@@ -569,6 +580,7 @@ export function deriveScreenStatus({
       action: 'View',
       needsAttention: false,
       detail: 'This screen’s access was revoked. Pair it again to bring it back.',
+      messages: { label: { key: 'screens.status.revoked' }, detail: { key: 'screens.status.revokedDetail' } },
     };
   }
   if (status === 'PENDING') {
@@ -579,6 +591,7 @@ export function deriveScreenStatus({
       action: 'Set up',
       needsAttention: false,
       detail: 'This screen is paired but has not checked in yet. Finish setup on the device.',
+      messages: { label: { key: 'screens.status.pending' }, detail: { key: 'screens.status.pendingDetail' } },
     };
   }
   if (status !== 'ONLINE') {
@@ -594,6 +607,12 @@ export function deriveScreenStatus({
       detail: words
         ? `This screen last answered ${words} ago. Check its power and network at the site — it will pick up everything waiting the moment it comes back.`
         : 'This screen is not answering. Check its power and network at the site.',
+      messages: {
+        label: { key: 'screens.status.offline' },
+        detail: words
+          ? { key: 'screens.status.offlineDetail', values: ageParts(pingMs, now) }
+          : { key: 'screens.status.offlineDetailNoAge' },
+      },
     };
   }
 
@@ -603,12 +622,13 @@ export function deriveScreenStatus({
     return {
       key: 'repair-required',
       tone: 'warn',
-      label: 'Device trust needs repair',
+      label: 'Needs verifying',
       action: 'Re-pair',
       needsAttention: true,
       detail:
-        'The screen is using a temporary credential, so the server cannot accept its picture reports or update acknowledgements. ' +
-        'Open Actions and tap Restore trust. The screen must prove its credential on its next check-in before recovery is confirmed.',
+        'The screen keeps playing, but until it is verified the server cannot accept its picture reports or update acknowledgements. ' +
+        'Open it and tap Verify this screen. The screen confirms on its next check-in.',
+      messages: { label: { key: 'screens.status.repairRequired' }, detail: { key: 'screens.status.repairRequiredDetail' } },
     };
   }
 
@@ -679,6 +699,11 @@ export function deriveScreenStatus({
       action: 'Resync',
       needsAttention: true,
       detail: `An update was sent ${wordyAge(pendingMs, now) ?? 'a moment'} ago and this screen has not confirmed it yet.`,
+      messages: {
+        label: { key: 'screens.status.contentBehind' },
+        evidence: { key: 'screens.status.contentBehindEvidence' },
+        detail: { key: 'screens.status.contentBehindDetail', values: ageParts(pendingMs, now) },
+      },
     };
   }
   // 4b ── (2026-11-13) playing, but the BACKUP playlist. The screen could play
@@ -705,34 +730,61 @@ export function deriveScreenStatus({
     };
   }
   if (cause === 'stale-bundle') {
-    // NOT an exception. `needsAttention` is false on purpose: this screen is
-    // showing its assigned content right now, and the only difference from a
-    // green row is which web build is drawing it. New builds activate while
-    // playback is idle or after an explicit operator refresh; continuous live
-    // content must never be interrupted just to advance a build number.
+    // ── A WAITING UPDATE IS NOT A STATUS (2026-12-11) ──────────────────────
+    // This used to be 'app-updating' — "Web player update available", muted,
+    // on EVERY row from the moment a web build deployed until each screen's
+    // next off-hours window. After a day of deploys the whole Screens page
+    // wore it, and the owner: "I want to make sure our web player is
+    // auto-updating. I should never even see the status that the player
+    // needs an update." Production agreed with him: every running screen
+    // took the previous build in its own window (display-off minutes after
+    // the deploy, 03:00 local for the rest; screen_events `update-applied`,
+    // all converged). A newer build waiting for tonight IS the auto-update
+    // working, so such a row falls through to its real state below, and the
+    // drawer's Player app fact carries the quiet line.
     //
-    // NO ACTION ON THE ROW (2026-09-21). This used to offer Resync "for an
-    // operator who does not want to wait". Every web deploy puts the WHOLE
-    // fleet in this state for the length of that window, so on a day with a
-    // few deploys every row on the Screens page carried a Resync button —
-    // the operator, from his phone: "why does every screen say resync on
-    // it…our app needs to self heal not … be asking me to do shit all the
-    // time". A state that heals itself must not look like a request. The
-    // drawer keeps its Resync button for the rare operator who wants it now.
+    // What stays visible is the case that is NOT self-healing: a screen still
+    // on a build that was replaced longer ago than its window allows
+    // (`UPDATE_MISSED_AFTER_MS`, measured from when its own build was
+    // replaced — `/api/build-info?history=1`). That is the panel stuck on old
+    // code (the 2026-06-27 launch blocker), which is why silent-always was
+    // rejected; it is an exception, with plain words and the remedy.
     //
-    // Keeping it visible but calm is the whole point: silent would hide a panel
-    // genuinely stuck on old code (the 2026-06-27 launch blocker), and red sent
-    // Greg hunting a delivery fault that was never there.
-    return {
-      key: 'app-updating',
-      tone: 'muted',
-      label: 'Web player update available',
-      evidence: 'Content is playing on the previous player build',
-      action: 'View',
-      needsAttention: false,
-      detail:
-        'A newer web player is available. It applies when playback is idle or an operator refreshes this screen. Live content keeps playing. This is separate from the installed Android app version.',
-    };
+    // Resync is the row action again (it was removed on 2026-09-21 because
+    // every row carried it after every deploy); it is offered now only to a
+    // screen that has demonstrably not updated on its own.
+    const missedSince = missedBundleUpdateSinceMs(
+      {
+        status,
+        reportedSha: screen.lastBundleSha ?? null,
+        deployedSha,
+        reportedBundleId: screen.lastBundleId ?? null,
+        deployedBundleId,
+        history: deployedHistory,
+      },
+      now,
+    );
+    if (missedSince !== null) {
+      const words = wordyAge(missedSince, now) ?? 'a while';
+      return {
+        key: 'update-missed',
+        tone: 'warn',
+        label: 'Hasn’t taken the last player update',
+        age: compactAge(missedSince, now),
+        evidence: 'Still on an older web player build',
+        action: 'Resync',
+        needsAttention: true,
+        detail:
+          `The web player this screen runs was replaced ${words} ago and the screen has not updated since. ` +
+          'Screens update on their own when the display is off, when nothing is playing, or overnight. ' +
+          'Check that its time zone and on/off schedule are right, or tap Resync to update it now — the picture reloads once.',
+        messages: {
+          label: { key: 'screens.status.updateMissed' },
+          evidence: { key: 'screens.status.updateMissedEvidence' },
+          detail: { key: 'screens.status.updateMissedDetail', values: ageParts(missedSince, now) },
+        },
+      };
+    }
   }
 
   // 5 ── (2026-10-22) a silent live channel is NOT a status any more. It used
@@ -757,6 +809,7 @@ export function deriveScreenStatus({
       needsAttention: false,
       detail:
         'The screen paused its picture check-ins a moment ago — usually a reload or an update in progress. This becomes an alert only if it stays quiet past five minutes.',
+      messages: { label: { key: 'screens.status.confirming' }, detail: { key: 'screens.status.confirmingDetail' } },
     };
   }
   if (grade === 'stale-chronic') {
@@ -769,6 +822,7 @@ export function deriveScreenStatus({
       needsAttention: false,
       detail:
         'This screen has not confirmed a picture in over 48 hours. Long-idle screens and older player versions both land here — worth a look when convenient.',
+      messages: { label: { key: 'screens.status.notPainting' }, detail: { key: 'screens.status.staleChronicDetail' } },
     };
   }
   if (grade === 'paused') {
@@ -785,6 +839,7 @@ export function deriveScreenStatus({
       needsAttention: false,
       detail:
         'Someone paused playback on the screen itself (remote: Back, then Stop). The scheduled content is still assigned and plays again as soon as Resume is pressed on the screen.',
+      messages: { label: { key: 'screens.status.paused' }, detail: { key: 'screens.status.pausedDetail' } },
     };
   }
 
@@ -862,6 +917,7 @@ export function deriveScreenStatus({
       action: 'View',
       needsAttention: false,
       detail: 'The screen is on and working — there is just no content scheduled for it yet.',
+      messages: { label: { key: 'screens.status.idle' }, detail: { key: 'screens.status.idleDetail' } },
     };
   }
   if (grade === 'unknown') {
@@ -873,6 +929,7 @@ export function deriveScreenStatus({
       needsAttention: false,
       detail:
         'This screen’s player app is too old to confirm its picture, or it just paired. Not a failure — update the player app to get picture confirmations.',
+      messages: { label: { key: 'screens.status.unknown' }, detail: { key: 'screens.status.unknownDetail' } },
     };
   }
   // The new content is on glass and another of its files is still
@@ -883,7 +940,12 @@ export function deriveScreenStatus({
     tone: 'ok',
     label: 'Current',
     age: compactAge(msOf(screen.lastRenderedAt), now),
-    ...(background ? { evidence: background.en, messages: { evidence: background.message } } : {}),
+    ...(background ? { evidence: background.en } : {}),
+    messages: {
+      label: { key: 'screens.status.current' },
+      ...(background ? { evidence: background.message } : {}),
+      detail: { key: 'screens.status.currentDetail' },
+    },
     action: 'View',
     needsAttention: false,
     // 2026-09-01 (Codex truth audit): this used to say "confirmed the
@@ -1254,7 +1316,7 @@ export interface ReportedContent {
   /** Secondary evidence, when there is any. */
   detail?: string;
   /** The player APP's version — a separate fact, never dressed up as content. */
-  app: { state: 'current' | 'updating' | 'unknown'; line: string | null };
+  app: { state: 'current' | 'updating' | 'missed' | 'unknown'; line: string | null };
   /** The line / detail as catalogue references, on the states added 2026-09-27. */
   messages?: { line?: OpsMessage; detail?: OpsMessage };
   /**
@@ -1271,15 +1333,25 @@ function deriveAppVersion(
   screen: OpsScreen,
   deployedSha: string | null,
   deployedBundleId?: string | null,
+  deployedHistory?: BundleHistory | null,
+  now: number = Date.now(),
 ): ReportedContent['app'] {
-  const skew: BundleSkewVariant = deriveBundleSkew({
+  const input = {
     status: screen.status,
     reportedSha: screen.lastBundleSha ?? null,
     deployedSha,
     reportedBundleId: screen.lastBundleId ?? null,
     deployedBundleId,
-  });
-  if (skew === 'stale') return { state: 'updating', line: 'Web player: update available — applies when idle or refreshed by an operator.' };
+  };
+  const skew: BundleSkewVariant = deriveBundleSkew(input);
+  if (skew === 'stale') {
+    // 2026-12-11: waiting for the off-hours window is the normal case — one
+    // calm line in the drawer, never a warning. Only a MISSED window warns.
+    if (missedBundleUpdateSinceMs({ ...input, history: deployedHistory }, now) !== null) {
+      return { state: 'missed', line: 'Web player: has not taken the last update — tap Resync to update it now.' };
+    }
+    return { state: 'updating', line: 'Web player: a newer build installs itself at the next quiet moment.' };
+  }
   if (skew === 'unknown') return { state: 'unknown', line: null };
   return { state: 'current', line: 'Web player: current build.' };
 }
@@ -1290,8 +1362,9 @@ export function deriveReportedContent(
   now: number,
   deployedBundleId?: string | null,
   expected?: ExpectedContent | null,
+  deployedHistory?: BundleHistory | null,
 ): ReportedContent {
-  const app = deriveAppVersion(screen, deployedSha, deployedBundleId);
+  const app = deriveAppVersion(screen, deployedSha, deployedBundleId, deployedHistory, now);
   // DEV-004: a screen whose credential the server refused cannot report what
   // it shows — its last proof is from before, however recent it looks. Say
   // that, instead of replaying stale proof as "current content".
@@ -1554,12 +1627,13 @@ export function deriveDelivery(screen: OpsScreen, status: StatusDescriptor, now:
     return { state: 'pending', line: line.en, message: line.message };
   }
   // A screen on an older app build is still showing its content and still
-  // confirming pictures; the app updates itself, so that is not a delivery gap.
+  // confirming pictures; that is not a delivery gap (even when it missed an
+  // update — the status says that).
   const confirmed =
     renderedMs != null &&
     // 'backup-playlist': the picture IS confirmed and nothing is waiting to be
     // delivered — what is wrong is which playlist, and the status says that.
-    (status.key === 'current' || status.key === 'idle' || status.key === 'paused' || status.key === 'app-updating' || status.key === 'backup-playlist');
+    (status.key === 'current' || status.key === 'idle' || status.key === 'paused' || status.key === 'update-missed' || status.key === 'backup-playlist');
   if (confirmed) {
     return { state: 'ok', line: `Nothing waiting. The screen confirmed its picture ${wordyAge(renderedMs, now) ?? 'just now'} ago.` };
   }
@@ -1914,25 +1988,27 @@ export function buildScreenOps(input: {
   deployedSha: string | null;
   /** Deployed client-bundle identity (2026-09-21) — see `DeriveStatusInput`. */
   deployedBundleId?: string | null;
+  /** When each recent build was replaced (2026-12-11) — see `DeriveStatusInput`. */
+  deployedHistory?: BundleHistory | null;
   displaySchedules?: DisplayScheduleRow[] | null;
   /** Keeps the selected screen's group open even when it is healthy (§8). */
   selectedScreenId?: string | null;
   now: number;
 }): ScreenOps {
-  const { screens, schedules, playlists, deployedSha, deployedBundleId, displaySchedules, now } = input;
+  const { screens, schedules, playlists, deployedSha, deployedBundleId, deployedHistory, displaySchedules, now } = input;
 
   const playlistById = new Map<string, OpsPlaylist>();
   for (const p of playlists) if (p?.id) playlistById.set(p.id, p);
 
   const rows: OpsRow[] = screens.map((screen) => {
-    const status = deriveScreenStatus({ screen, deployedSha, deployedBundleId, displaySchedules, now });
+    const status = deriveScreenStatus({ screen, deployedSha, deployedBundleId, deployedHistory, displaySchedules, now });
     const expected = deriveExpectedContent(screen, schedules, playlistById, now);
     return {
       screen,
       status,
       expected,
       // Matched against the schedule, so a row can say "Playing <name>".
-      reported: deriveReportedContent(screen, deployedSha, now, deployedBundleId, expected),
+      reported: deriveReportedContent(screen, deployedSha, now, deployedBundleId, expected, deployedHistory),
       video: deriveVideoPlayback(screen, now),
       download: deriveContentDownload(screen, now),
       rank: STATUS_RANK[status.key],
@@ -2055,7 +2131,7 @@ export function matchesFilter(row: OpsRow, filter: FilterKey): boolean {
     case 'attention':
       return row.status.needsAttention;
     case 'content-behind':
-      // Deliberately NOT app-updating: that screen is not behind on content.
+      // Deliberately NOT update-missed: that screen is not behind on content.
       // It is reachable through "All", and it is not an exception.
       return row.status.key === 'content-behind';
     case 'push-delayed':
@@ -2306,15 +2382,15 @@ export function deriveDeviceFacts(screen: OpsScreen, app: ReportedContent['app']
 
   if (screen.resolution) {
     const portrait = (screen.orientation ?? '').toLowerCase() === 'portrait';
-    out.push({ key: 'panel', label: 'Panel', value: `${prettyResolution(screen.resolution)}${portrait ? ' · portrait' : ''}` });
+    out.push({ key: 'panel', label: 'Panel', labelMsg: { key: 'screens.facts.panel' }, value: `${prettyResolution(screen.resolution)}${portrait ? ' · portrait' : ''}` });
   }
 
   const model = hardwareLabel(screen.hardwareModel);
   if (model || screen.osInfo) {
-    out.push({ key: 'device', label: 'Hardware', value: [model, screen.osInfo].filter(Boolean).join(' · ') });
+    out.push({ key: 'device', label: 'Hardware', labelMsg: { key: 'screens.facts.hardware' }, value: [model, screen.osInfo].filter(Boolean).join(' · ') });
   }
 
-  if (screen.browserInfo) out.push({ key: 'browser', label: 'Browser', value: prettyBrowser(screen.browserInfo) });
+  if (screen.browserInfo) out.push({ key: 'browser', label: 'Browser', labelMsg: { key: 'screens.facts.browser' }, value: prettyBrowser(screen.browserInfo) });
 
   // The APK versions when the box reported them, and the web bundle's state
   // either way — a browser-only player has no APK, but "update pending" is
@@ -2323,18 +2399,22 @@ export function deriveDeviceFacts(screen: OpsScreen, app: ReportedContent['app']
     .filter(Boolean)
     .join(' · ');
   const build =
-    app.state === 'updating'
-      ? 'Web update available — applies when idle or refreshed by an operator'
-      : app.state === 'current'
-        ? 'Current build'
-        : null;
+    app.state === 'missed'
+      ? 'Has not taken the last web update — Resync updates it now'
+      : app.state === 'updating'
+        ? 'Newer web build installs itself at the next quiet moment'
+        : app.state === 'current'
+          ? 'Current build'
+          : null;
   if (versions || build) {
     out.push({
       key: 'player',
       label: 'Player app',
+      labelMsg: { key: 'screens.facts.playerApp' },
       value: versions || (build as string),
       hint: versions && build ? build : undefined,
-      tone: app.state === 'updating' ? 'warn' : undefined,
+      // Only a MISSED update is worth a colour (2026-12-11); waiting is normal.
+      tone: app.state === 'missed' ? 'warn' : undefined,
     });
   }
 
@@ -2348,6 +2428,7 @@ export function deriveDeviceFacts(screen: OpsScreen, app: ReportedContent['app']
     out.push({
       key: 'network',
       label: 'Network',
+      labelMsg: { key: 'screens.facts.network' },
       value: [screen.ipAddress, push].filter(Boolean).join(' · '),
       tone: screen.pushChannel === 'stale' ? 'warn' : undefined,
     });
@@ -2356,12 +2437,12 @@ export function deriveDeviceFacts(screen: OpsScreen, app: ReportedContent['app']
   const pingMs = msOf(screen.lastPingAt);
   if (pingMs != null) {
     const age = wordyAge(pingMs, now);
-    out.push({ key: 'contact', label: 'Last contact', value: age ? `${age} ago` : 'just now' });
+    out.push({ key: 'contact', label: 'Last contact', labelMsg: { key: 'screens.facts.lastContact' }, value: age ? `${age} ago` : 'just now' });
   }
 
   const pairedMs = msOf(screen.pairedAt);
   if (pairedMs != null) {
-    out.push({ key: 'paired', label: 'Paired', value: new Date(pairedMs).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) });
+    out.push({ key: 'paired', label: 'Paired', labelMsg: { key: 'screens.facts.paired' }, value: new Date(pairedMs).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) });
   }
 
   const cache = screen.lastCacheReport;
@@ -2370,14 +2451,14 @@ export function deriveDeviceFacts(screen: OpsScreen, app: ReportedContent['app']
     // An old report is not the device's current cache state. In particular,
     // a service-worker timeout must never leave a permanent "0 files" fact.
     if (cacheAt == null || now - cacheAt > 5 * 60_000) {
-      out.push({ key: 'cache', label: 'Cached on device', value: 'Status unavailable — waiting for the player', tone: 'warn' });
+      out.push({ key: 'cache', label: 'Cached on device', labelMsg: { key: 'screens.facts.cached' }, value: 'Status unavailable — waiting for the player', valueMsg: { key: 'screens.facts.cachedUnavailable' }, tone: 'warn' });
     } else {
       const tier = (t: { count?: number; bytes?: number } | undefined) =>
         t && typeof t.count === 'number' ? `${t.count} ${t.count === 1 ? 'file' : 'files'} (${fmtBytes(t.bytes ?? 0)})` : null;
       const playlist = tier(cache.playlist);
       const emergency = tier(cache.emergency);
       const value = [playlist ? `Content ${playlist}` : null, emergency ? `Alerts ${emergency}` : null].filter(Boolean).join(' · ');
-      if (value) out.push({ key: 'cache', label: 'Cached on device', value });
+      if (value) out.push({ key: 'cache', label: 'Cached on device', labelMsg: { key: 'screens.facts.cached' }, value });
     }
   }
 
@@ -2387,7 +2468,7 @@ export function deriveDeviceFacts(screen: OpsScreen, app: ReportedContent['app']
     const what = [screen.lastCrashVersion ? `v${screen.lastCrashVersion}` : null, screen.lastCrashMessage ? screen.lastCrashMessage.slice(0, 120) : null]
       .filter(Boolean)
       .join(' — ');
-    out.push({ key: 'crash', label: 'Last crash', value: `${age ? `${age} ago` : 'just now'}${what ? ` · ${what}` : ''}`, tone: 'warn' });
+    out.push({ key: 'crash', label: 'Last crash', labelMsg: { key: 'screens.facts.lastCrash' }, value: `${age ? `${age} ago` : 'just now'}${what ? ` · ${what}` : ''}`, tone: 'warn' });
   }
 
   return out;

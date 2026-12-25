@@ -468,11 +468,11 @@ function PricingTeaser() {
     <section className="py-8 md:py-12">
       <div className="max-w-3xl mx-auto px-6 text-center">
         <h2 className="text-3xl md:text-4xl font-semibold tracking-tight text-slate-900">
-          Simple per-screen pricing.
+          Priced by the screen.
         </h2>
         <p className="mt-3 text-base md:text-lg text-slate-600">
-          $20 per screen per month, or $200 a year — $25 / $250 with AI. Signage and
-          emergency alerts on every plan, unlimited users.
+          12-month agreements, billed by invoice. Tell us how many screens you run and
+          we’ll send you a quote.
         </p>
         <div className="mt-7">
           <Link

@@ -19,7 +19,7 @@ import { TemplateEmbed } from './TemplateEmbed';
 import { VERTICAL_ICONS } from '@/lib/vertical-icons';
 import { SIGNUP_OPEN, signupHref } from '@/lib/signup-gate';
 
-interface Industry {
+export interface Industry {
   vertical: Vertical;
   emoji: string;
   name: string;
@@ -37,7 +37,7 @@ const STAR = { label: '★ New', cls: 'bg-amber-400 text-amber-950' };
 // K-12 first (flagship), Sports second (the featured new vertical),
 // then the rest. Each maps to a real Tenant.vertical with its own
 // template pack.
-const INDUSTRIES: Industry[] = [
+export const INDUSTRIES: Industry[] = [
   {
     vertical: 'K12',
     emoji: '🎓',

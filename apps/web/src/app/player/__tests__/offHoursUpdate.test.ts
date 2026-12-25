@@ -11,6 +11,10 @@ import {
   CONVERGENCE_HOLD_MS,
   NIGHTLY_JITTER_MAX_MS,
   PREPARE_MAX_ATTEMPTS,
+  UPDATE_OVERDUE_AFTER_MS,
+  UPDATE_PENDING_SINCE_KEY,
+  readPendingSince,
+  updateOverdue,
   buildUpdateEvidence,
   convergenceHoldUntil,
   decideUpdateApply,
@@ -359,5 +363,84 @@ describe('convergence hold + evidence', () => {
     expect(buildUpdateEvidence({ ...record, coverAtMs: undefined, contentAtMs: undefined }, 'aaaa')).toMatchObject({
       blankMs: null, coverMs: null, converged: false,
     });
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════
+// 2026-12-11 — an update cannot wait forever (UPDATE_OVERDUE_AFTER_MS)
+// ═══════════════════════════════════════════════════════════════════
+describe('decideUpdateApply — overdue fallback', () => {
+  const NIGHT = chicago('2026-10-11T03:30:00-05:00');
+  const DAY = chicago('2026-10-11T14:00:00-05:00');
+  const unknown = { verified: false as const, reason: 'never-measured' as const };
+  const longAgo = NIGHT - UPDATE_OVERDUE_AFTER_MS;
+  const recently = NIGHT - (UPDATE_OVERDUE_AFTER_MS - 60_000);
+
+  it('not overdue: an unmeasured clock and an unprepared shell still wait, exactly as before', () => {
+    expect(decideUpdateApply(base({ clock: unknown, pendingSinceMs: recently }))).toEqual({ action: 'wait', reason: 'clock-unverified' });
+    expect(decideUpdateApply(base({ prepared: false, prepareAttempts: 1, pendingSinceMs: recently }))).toEqual({ action: 'wait', reason: 'not-prepared' });
+    expect(decideUpdateApply(base({ clock: unknown, pendingSinceMs: null }))).toEqual({ action: 'wait', reason: 'clock-unverified' });
+  });
+
+  it('overdue + clock never measured → the nightly window on the DEVICE clock, at an item boundary', () => {
+    expect(decideUpdateApply(base({ clock: unknown, pendingSinceMs: longAgo }))).toEqual({ action: 'apply', window: 'nightly', boundary: 'item' });
+    // …and still never in the daytime.
+    expect(decideUpdateApply(base({ clock: unknown, nowMs: DAY, pendingSinceMs: longAgo }))).toEqual({ action: 'wait', reason: 'outside-window' });
+  });
+
+  it('overdue + a preparation that never finished (attempt wedged at 1/3) → applies network-served', () => {
+    expect(decideUpdateApply(base({ prepared: false, prepareAttempts: 1, pendingSinceMs: longAgo }))).toEqual({ action: 'apply', window: 'nightly', boundary: 'item' });
+  });
+
+  it('a verified server clock still wins when overdue (a skewed box is not moved back onto its own clock)', () => {
+    // Device reads 03:30 but is 4 h fast: true time 23:30 → outside the window.
+    expect(decideUpdateApply(base({ clock: { verified: true, offsetMs: -4 * 3600_000 }, pendingSinceMs: longAgo }))).toEqual({ action: 'wait', reason: 'outside-window' });
+  });
+
+  it('every NEVER still holds an overdue update', () => {
+    const o = { clock: unknown, prepared: false, prepareAttempts: 1, pendingSinceMs: longAgo };
+    expect(decideUpdateApply(base({ ...o, emergency: true }))).toEqual({ action: 'wait', reason: 'emergency' });
+    expect(decideUpdateApply(base({ ...o, evidence: { ...playing, emergency: true } }))).toEqual({ action: 'wait', reason: 'emergency' });
+    expect(decideUpdateApply(base({ ...o, largeDownload: true }))).toEqual({ action: 'wait', reason: 'downloading' });
+    expect(decideUpdateApply(base({ ...o, paused: true }))).toEqual({ action: 'wait', reason: 'paused' });
+    expect(decideUpdateApply(base({ ...o, syncActive: true }))).toEqual({ action: 'wait', reason: 'sync-locked' });
+    expect(decideUpdateApply(base({ ...o, lastReloadAtMs: NIGHT - 60_000 }))).toEqual({ action: 'wait', reason: 'reload-floor' });
+  });
+
+  it('a device clock that went backwards is never overdue', () => {
+    expect(updateOverdue({ pendingSinceMs: NIGHT + 3600_000, nowMs: NIGHT })).toBe(false);
+    expect(updateOverdue({ pendingSinceMs: 0, nowMs: NIGHT })).toBe(false);
+    expect(updateOverdue({ pendingSinceMs: Number.NaN, nowMs: NIGHT })).toBe(false);
+  });
+});
+
+describe('readPendingSince — the overdue clock survives reloads, not identities', () => {
+  const mem = () => {
+    const m = new Map<string, string>();
+    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m };
+  };
+
+  it('first sighting stores now; a later document of the SAME bundle keeps the first sighting', () => {
+    const st = mem();
+    expect(readPendingSince(st, 'bundle-a', 1000)).toBe(1000);
+    expect(readPendingSince(st, 'bundle-a', 9000)).toBe(1000);
+    expect(JSON.parse(st.m.get(UPDATE_PENDING_SINCE_KEY)!)).toEqual({ mine: 'bundle-a', at: 1000 });
+  });
+
+  it('a different own bundle starts its own clock', () => {
+    const st = mem();
+    readPendingSince(st, 'bundle-a', 1000);
+    expect(readPendingSince(st, 'bundle-b', 5000)).toBe(5000);
+  });
+
+  it('a stored time in the future, garbage, or throwing storage → now (never overdue on a guess)', () => {
+    const st = mem();
+    st.m.set(UPDATE_PENDING_SINCE_KEY, JSON.stringify({ mine: 'bundle-a', at: 99_999 }));
+    expect(readPendingSince(st, 'bundle-a', 5000)).toBe(5000);
+    st.m.set(UPDATE_PENDING_SINCE_KEY, '{nope');
+    expect(readPendingSince(st, 'bundle-a', 6000)).toBe(6000);
+    const throwing = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
+    expect(readPendingSince(throwing, 'bundle-a', 7000)).toBe(7000);
+    expect(readPendingSince(null, 'bundle-a', 8000)).toBe(8000);
   });
 });

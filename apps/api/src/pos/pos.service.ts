@@ -19,7 +19,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { POS_PROVIDERS, getPosProvider, type PosConnectionDto } from '@cms/api-types';
 import { sealCredentials, openCredentials } from '../streaming/creds-cipher';
 import { type CatalogSnapshot } from './providers/square';
-import { getConnector, type PosConnector } from './providers/registry';
+import { getConnector, posOAuthConfigured, posOAuthSandbox, type PosConnector } from './providers/registry';
+import { isPosCredentialRejection, isPosRefreshRejection, posReconnectReason } from './pos-sync-retry';
 import { MenuService } from './menu.service';
 import { discoverToastRestaurants, parseToastCredentials, toastMenusChanged } from './providers/toast';
 import {
@@ -56,23 +57,33 @@ export class PosService {
 
   // ─── Catalog ──────────────────────────────────────────────────────
   listProviders() {
-    return POS_PROVIDERS.map((p) => ({
-      id: p.id,
-      name: p.name,
-      scope: p.scope,
-      integrationTier: p.integrationTier,
-      blurb: p.blurb,
-      iconEmoji: p.iconEmoji,
-      iconUrl: p.iconUrl,
-      auth: p.auth,
-      docsUrl: p.docsUrl,
-      websiteUrl: p.websiteUrl,
-      pricingNote: p.pricingNote,
-      bestFor: p.bestFor,
-      capabilities: p.capabilities,
-      salesLedOnly: p.salesLedOnly,
-      tierReason: p.tierReason,
-    }));
+    return POS_PROVIDERS.map((p) => {
+      // Self-serve sign-in is real only when this deploy holds the provider's
+      // OAuth app (and, for Square / Clover, points at the live service). The
+      // tile reads these instead of promising "Set up yourself" regardless.
+      const connector = getConnector(p.id);
+      const selfServeOAuth = p.auth === 'oauth2' && p.integrationTier === 'DIRECT' && !!connector;
+      return {
+        id: p.id,
+        name: p.name,
+        scope: p.scope,
+        integrationTier: p.integrationTier,
+        blurb: p.blurb,
+        iconEmoji: p.iconEmoji,
+        iconUrl: p.iconUrl,
+        auth: p.auth,
+        docsUrl: p.docsUrl,
+        websiteUrl: p.websiteUrl,
+        pricingNote: p.pricingNote,
+        bestFor: p.bestFor,
+        capabilities: p.capabilities,
+        salesLedOnly: p.salesLedOnly,
+        tierReason: p.tierReason,
+        ...(selfServeOAuth && connector
+          ? { oauthConfigured: posOAuthConfigured(connector.envPrefix), oauthSandbox: posOAuthSandbox(p.id) }
+          : {}),
+      };
+    });
   }
 
   /**
@@ -577,7 +588,11 @@ export class PosService {
     // connector.refreshable is false and we skip).
     const expiresAtMs = conn.expiresAt ? new Date(conn.expiresAt).getTime() : 0;
     const refreshWindowMs = 60 * 60 * 1000;
-    if (connector.refreshable && expiresAtMs && expiresAtMs - Date.now() < refreshWindowMs && refreshToken) {
+    const canRefresh = Boolean(connector.refreshable && refreshToken);
+    // 'rejected' = the provider refused the refresh token; 'failed' = the
+    // refresh could not be completed for a reason that may clear by itself.
+    let refreshOutcome: 'none' | 'ok' | 'rejected' | 'failed' = 'none';
+    const refreshTokens = async (): Promise<void> => {
       try {
         const refreshed = await connector.refreshAccessToken(refreshToken, storeId);
         accessToken = refreshed.accessToken;
@@ -598,10 +613,15 @@ export class PosService {
             expiresAt: refreshed.expiresAt ? new Date(refreshed.expiresAt) : null,
           },
         });
+        refreshOutcome = 'ok';
       } catch (err: any) {
+        refreshOutcome = isPosRefreshRejection(err) ? 'rejected' : 'failed';
         this.logger.warn(`${providerName} token refresh failed for conn=${conn.id}: ${err?.message || err}`);
         // Continue with the old token — it might still be valid.
       }
+    };
+    if (canRefresh && expiresAtMs && expiresAtMs - Date.now() < refreshWindowMs) {
+      await refreshTokens();
     }
 
     // Sync provider locations (multi-location chains) so the operator can
@@ -619,11 +639,38 @@ export class PosService {
       this.logger.warn(`${providerName} location sync failed for conn=${conn.id}: ${err?.message || err}`);
     }
 
-    let snapshot: CatalogSnapshot;
+    let snapshot: CatalogSnapshot | undefined;
+    let fetchError: any;
     try {
       snapshot = await connector.fetchCatalog(accessToken, { storeId, credentials: creds });
     } catch (err: any) {
-      const msg = `${providerName} catalog fetch failed: ${err?.message || err}`;
+      fetchError = err;
+    }
+    // A rejected access token gets one refresh and one more fetch before the
+    // connection is declared in need of a reconnect — the stored expiry can be
+    // missing or wrong, so the proactive refresh above may not have run.
+    if (!snapshot && isPosCredentialRejection(fetchError) && canRefresh && refreshOutcome === 'none') {
+      await refreshTokens();
+      if ((refreshOutcome as string) === 'ok') {
+        try {
+          snapshot = await connector.fetchCatalog(accessToken, { storeId, credentials: creds });
+        } catch (err: any) {
+          fetchError = err;
+        }
+      }
+    }
+    if (!snapshot) {
+      // Rejected credentials cannot recover by themselves: mark the connection
+      // EXPIRED, which the scheduled sync does not retry, and say what fixes
+      // it. The exception is a refresh that failed for a transient reason —
+      // the next scheduled attempt may complete it.
+      if (isPosCredentialRejection(fetchError) && (refreshOutcome as string) !== 'failed') {
+        const message = posReconnectReason(providerName, fetchError);
+        this.logger.warn(`${providerName} rejected credentials for conn=${conn.id}: ${fetchError?.message || fetchError}`);
+        await this.markConnectionError(tenantId, conn.id, message, 'EXPIRED');
+        return { status: 'error', itemCount: 0, categoryCount: 0, message };
+      }
+      const msg = `${providerName} catalog fetch failed: ${fetchError?.message || fetchError}`;
       await this.markConnectionError(tenantId, conn.id, msg);
       return { status: 'error', itemCount: 0, categoryCount: 0, message: msg };
     }
@@ -785,12 +832,13 @@ export class PosService {
   }
 
   /** Persist a sync-failure on the connection so the UI shows a useful
-   *  badge instead of silently going stale. */
-  private async markConnectionError(tenantId: string, id: string, message: string) {
+   *  badge instead of silently going stale. ERROR is retried by the scheduled
+   *  sync (pos-sync-retry.ts); EXPIRED waits for the customer to reconnect. */
+  private async markConnectionError(tenantId: string, id: string, message: string, status: 'ERROR' | 'EXPIRED' = 'ERROR') {
     try {
       await (this.prisma.client as any).posProviderConnection.update({
         where: { id, tenantId },
-        data: { status: 'ERROR', statusReason: message.slice(0, 250) },
+        data: { status, statusReason: message.slice(0, 250) },
       });
     } catch (err: any) {
       this.logger.warn(`markConnectionError failed for ${id}: ${err?.message || err}`);

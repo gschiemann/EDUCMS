@@ -135,6 +135,9 @@ function makeController(rows: Row[]) {
     },
   };
 
+  // create() runs its writes in one interactive transaction; the fake hands the
+  // same in-memory client to the callback.
+  prisma.client.$transaction = jest.fn(async (fn: any) => fn(prisma.client));
   const controller = new SchedulesController(
     prisma,
     { publish: jest.fn().mockResolvedValue(undefined) } as any,

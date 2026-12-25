@@ -16,6 +16,7 @@
 
 import * as jwt from 'jsonwebtoken';
 import { ScreensController, _registerFpCooldown } from './screens.controller';
+import { hashRestoreCode } from './trust-restore-code';
 import {
   CREDENTIAL_ROTATION_MIN_INTERVAL_MS,
   rotatedWithinRotationWindow,
@@ -271,9 +272,13 @@ describe('what the window does NOT change', () => {
       credentialEpochRotatedAt: new Date(Date.now() - 5_000),
       authState: 'PROVEN',
     });
+    // 2026-12-02 — the operator typed the restore code this screen shows,
+    // and the screen's temporary credential carries it.
+    (t.state as Record<string, unknown>).trustRestoreCodeHash = hashRestoreCode(SCREEN, 'RST0R3');
     const unprovenPrePair = tokenAt(4, {
       unproven: true,
       aud: 'venueos:device-bootstrap',
+      rc: 'RST0R3',
     });
     const restored = await t.register(unprovenPrePair);
     expect(restored.requiresRePair).toBe(false);

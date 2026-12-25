@@ -171,15 +171,7 @@ export async function displaceCompetingActiveSchedules(
   // one indexed read on an already-narrow target set, on a publish path that
   // runs once per operator click — not a hot path.
   if (incoming) {
-    const candidates = await tx.schedule.findMany({
-      where,
-      select: {
-        id: true, daysOfWeek: true, timeStart: true, timeEnd: true, priority: true,
-      },
-    });
-    const doomed = (candidates ?? [])
-      .filter((c: any) => shouldDisplace(c, incoming))
-      .map((c: any) => c.id);
+    const doomed = (await selectDisplacedByWindow(tx, where, incoming)).map((c) => c.id);
     if (!doomed.length) return 0;
     const res = await tx.schedule.updateMany({
       where: { id: { in: doomed } },
@@ -190,4 +182,137 @@ export async function displaceCompetingActiveSchedules(
 
   const res = await tx.schedule.updateMany({ where, data: { isActive: false } });
   return res?.count ?? 0;
+}
+
+/** A rule the window-aware displacement would switch off. */
+export interface DisplacedRule {
+  id: string;
+  playlistId: string;
+  screenId: string | null;
+  screenGroupId: string | null;
+}
+
+/** The window-aware candidate read — shared by the write and the preview. */
+async function selectDisplacedByWindow(
+  tx: any,
+  where: any,
+  incoming: WindowFields & { priority?: number | null },
+): Promise<DisplacedRule[]> {
+  const candidates = await tx.schedule.findMany({
+    where,
+    select: {
+      id: true, playlistId: true, screenId: true, screenGroupId: true,
+      daysOfWeek: true, timeStart: true, timeEnd: true, priority: true,
+    },
+  });
+  return (candidates ?? [])
+    .filter((c: any) => shouldDisplace(c, incoming))
+    .map((c: any) => ({
+      id: c.id,
+      playlistId: c.playlistId,
+      screenId: c.screenId ?? null,
+      screenGroupId: c.screenGroupId ?? null,
+    }));
+}
+
+/**
+ * READ-ONLY: exactly the rows `displaceCompetingActiveSchedules` (window-aware
+ * path) would switch off, if it ran now in the same transaction. POST
+ * /schedules uses it to refuse a publish whose operator was not shown a rule
+ * it would switch off (`confirmedDisplacedScheduleIds`). Run it AFTER
+ * `keepAlwaysOnAsFallback` in the same transaction, so a rule kept as the
+ * fallback (and therefore exempt) is not listed.
+ */
+export async function previewCompetingDisplacement(
+  tx: any,
+  opts: {
+    tenantId: string;
+    screenId: string | null;
+    screenGroupId: string | null;
+    incoming: WindowFields & { priority?: number | null };
+  },
+): Promise<DisplacedRule[]> {
+  const { tenantId, screenId, screenGroupId, incoming } = opts;
+  const replaceOr = await competingTargetOr(tx, tenantId, screenId, screenGroupId);
+  if (!replaceOr.length) return [];
+  return selectDisplacedByWindow(tx, { tenantId, isActive: true, OR: replaceOr }, incoming);
+}
+
+/** Namespace (first key) of the advisory locks taken below. Arbitrary, fixed. */
+export const SCHEDULE_TARGET_LOCK_NAMESPACE = 7_310_524;
+
+/**
+ * SERIALISE GO-LIVES ON ONE SCREEN (2026-12-14).
+ *
+ * Every door that switches a rule live in replace mode reads the competing
+ * active rules, switches them off and then activates its own. Two of those
+ * running at once each read the other's rule before it existed, and both
+ * stayed on: measured on a real Postgres, two concurrent POST /schedules for
+ * one screen left TWO active replacing rules in 24 of 25 rounds.
+ *
+ * Call this FIRST inside the transaction. It takes a transaction-scoped
+ * advisory lock per screen the go-live can reach (the screen itself; for a
+ * group, the group and every member screen), in one statement and in sorted
+ * order so two callers can never deadlock. Advisory locks touch no table row:
+ * the fleet's 25–30 s heartbeat UPDATE on `screens` is never blocked by a
+ * publish. They are released at COMMIT or ROLLBACK. A wait is bounded by the
+ * caller's `lock_timeout`.
+ *
+ * A client that cannot run raw SQL (a unit-test fake) has no database to lock;
+ * the helper is then a no-op.
+ */
+export async function lockScheduleTargets(
+  tx: any,
+  opts: {
+    tenantId: string;
+    screenId?: string | null;
+    screenGroupId?: string | null;
+    /** Several targets locked together (the approval path) — one sorted statement, no deadlock. */
+    targets?: Array<{ screenId: string | null; screenGroupId: string | null }>;
+    /**
+     * Sets `lock_timeout` for the rest of the transaction first, so a wait —
+     * on these locks or on a row lock later — fails fast instead of queueing.
+     */
+    lockTimeoutMs?: number;
+  },
+): Promise<void> {
+  if (typeof tx?.$executeRawUnsafe !== 'function') return;
+  const { tenantId } = opts;
+  if (opts.lockTimeoutMs && Number.isInteger(opts.lockTimeoutMs) && opts.lockTimeoutMs > 0) {
+    // SET does not take bind parameters; the value is a validated integer.
+    await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = ${opts.lockTimeoutMs}`);
+  }
+  const targets = [
+    ...(opts.targets ?? []),
+    ...(opts.screenId || opts.screenGroupId
+      ? [{ screenId: opts.screenId ?? null, screenGroupId: opts.screenGroupId ?? null }]
+      : []),
+  ];
+  const keys = new Set<string>();
+  const groupIds = new Set<string>();
+  for (const t of targets) {
+    if (t.screenId) keys.add(`s:${t.screenId}`);
+    if (t.screenGroupId) {
+      keys.add(`g:${t.screenGroupId}`);
+      groupIds.add(t.screenGroupId);
+    }
+  }
+  if (groupIds.size) {
+    const members = await tx.screen.findMany({
+      where: { tenantId, screenGroupId: { in: [...groupIds] } },
+      select: { id: true },
+    });
+    for (const m of members ?? []) keys.add(`s:${m.id}`);
+  }
+  if (!keys.size) return;
+  // The sorted sub-select fixes the acquisition order inside one round trip.
+  // The order is that of the lock numbers themselves, each taken once: two
+  // names that hash to one number are one lock, and ordering by the names
+  // could then have two requests take the same pair in opposite orders.
+  await tx.$executeRawUnsafe(
+    `SELECT pg_advisory_xact_lock($1::int, h)
+       FROM (SELECT DISTINCT hashtext(k) AS h FROM unnest($2::text[]) AS k ORDER BY h) AS ordered`,
+    SCHEDULE_TARGET_LOCK_NAMESPACE,
+    [...keys],
+  );
 }

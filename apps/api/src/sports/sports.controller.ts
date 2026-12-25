@@ -11,6 +11,7 @@ import {
   UseGuards,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RbacGuard } from '../auth/rbac.guard';
@@ -20,6 +21,27 @@ import { SportsService } from './sports.service';
 import { SponsorsService } from './sponsors.service';
 import { userActor, userCommand } from './game-command';
 import { CONSOLE_SCOPES, isConsoleScope } from './sports-console-token';
+import { actorNeedsApprovalToEditLiveContent } from '../submissions/live-content-gate';
+
+/**
+ * Putting a scoreboard ONTO screens is an admin's decision (a defect found
+ * in review). A game carries free-form text — team names, ribbon lines,
+ * overlays — and the lowest editing role's playlists and schedules are always
+ * staged for an admin, yet `show` and arming `auto-push` let that same role
+ * put a board on any screen in the organization, unreviewed. There is no
+ * review queue for a board, so this refuses rather than stages. Same
+ * fail-closed role test as the live-content gate: anything that is not one of
+ * the three admin roles is refused. Running the game on screens an admin has
+ * given it, taking a board down and disarming stay with the operator.
+ */
+function assertMayPutBoardOnScreens(req: any): void {
+  if (!actorNeedsApprovalToEditLiveContent(req?.user)) return;
+  throw new ForbiddenException({
+    code: 'SPORTS_SCREEN_PUSH_REQUIRES_ADMIN',
+    message:
+      'Only an admin can put a scoreboard on screens. Ask an admin to show this game on the screens, then run it from here.',
+  });
+}
 
 /** Editable fields for one roster player. The service sanitizes every
  *  value — the photo URL is produced by the existing /assets/upload. */
@@ -1116,6 +1138,7 @@ export class SportsController {
       takeover?: Record<string, string>;
     },
   ) {
+    assertMayPutBoardOnScreens(req);
     return this.sports.showOnScreens(
       req.user.tenantId,
       id,
@@ -1187,6 +1210,8 @@ export class SportsController {
     @Param('id') id: string,
     @Body() body: { armed?: boolean; screenIds?: string[]; surface?: string; holdMin?: number },
   ) {
+    // Arming is a push that lands later; disarming and the hold are not.
+    if (body?.armed === true) assertMayPutBoardOnScreens(req);
     return this.sports.setAutoPush(req.user.tenantId, id, body ?? {}, userActor(req));
   }
 

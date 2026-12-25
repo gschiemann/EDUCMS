@@ -29,7 +29,8 @@
  * `verifyDeviceForScreen` inventory in `screens/device-route-inventory.spec.ts`
  * plus the `JwtAuthGuard` + `DeviceIdentityInterceptor` manifest path), so on
  * those routes — AND ONLY THOSE — the throttle key becomes the screen id out
- * of the presented device JWT.
+ * of the presented device JWT (since 2026-11-27 together with the token's
+ * credential epoch and class — see `deviceBucketOf`).
  *
  * Everything else is untouched, deliberately. `/auth/login`, `/screens/pair`,
  * `/screens/register` (anonymous bootstrap), `/signup`, `/password-reset/*`
@@ -52,8 +53,9 @@
  * not consult the revocation list, `Screen.status`, the credential epoch or the
  * `unproven` marker. A revoked screen may briefly be throttled per-device and
  * is then refused 401 by the route's real device auth (`device-auth.ts`), which
- * is unchanged. Keying a revoked credential per-device costs nothing: its
- * requests fail anyway, and it is still bounded.
+ * is unchanged. A revoked credential is still bounded, and because a
+ * revocation bumps the credential epoch it is counted in a bucket of its own
+ * (`deviceBucketOf`), not in the one the screen's current credential uses.
  *
  * COST: one HMAC verify per request on the listed routes, memoised per token
  * string for 60 s, so a screen polling every 5 s pays it about once a minute.
@@ -62,6 +64,7 @@
 import { createHash } from 'crypto';
 import type { ExecutionContext } from '@nestjs/common';
 import { verifyDeviceJwt } from './device-jwt';
+import { epochFromClaim, isUnprovenDeviceClaim } from '../screens/device-auth';
 
 /**
  * Per-device, per-route ceiling, per 60 s.
@@ -185,6 +188,8 @@ export function isDeviceThrottledRoute(context: ExecutionContext | undefined): b
 
 interface MemoEntry {
   sub: string;
+  /** Which of the screen's buckets this token counts in. See `deviceBucketOf`. */
+  bucket: string;
   /** Wall-clock ms after which this entry is re-verified. */
   until: number;
 }
@@ -215,27 +220,79 @@ function bearerToken(req: Record<string, any> | undefined): string | null {
 }
 
 /**
- * The verified screen id behind this request's device credential, or `null`.
+ * ── ONE BUCKET PER CREDENTIAL CLASS AND EPOCH (2026-11-27) ───────────────
  *
- * Verification is the whole point — see the header. Never returns a subject
- * from an unverified payload.
+ * The limiter runs before a route's own device auth and reads only the token.
+ * Keyed on the subject alone, every validly signed token that NAMES a screen
+ * counted in that screen's one bucket — including three the routes themselves
+ * refuse or restrict:
+ *
+ *   • a bootstrap credential (`unproven`), which `POST /screens/register`
+ *     issues for a paired screen from its device fingerprint alone;
+ *   • a credential from an earlier credential epoch — superseded by a
+ *     rotation, or retired by a revocation (a revocation IS an epoch bump);
+ *   • a credential issued while the screen had no tenant.
+ *
+ * So requests made with any of them were counted against the screen's own
+ * revision and manifest polls, which are the polling backstop for an alert,
+ * and revoking a credential did not stop it spending the screen's budget.
+ *
+ * The bucket is now the subject, the token's epoch and its class, all read
+ * from the VERIFIED payload:
+ *
+ *     dev:<screenId>|e<ep>|p     a tenant-bound credential (a paired screen)
+ *     dev:<screenId>|e<ep>|n     no tenant claim (issued while unpaired)
+ *     dev:<screenId>|e<ep>|b     bootstrap (`isUnprovenDeviceClaim`)
+ *
+ * WHAT THIS CANNOT DO. It only ever SPLITS a bucket. A screen's requests on
+ * one credential land in one bucket with the same ceiling as before, so no
+ * request that was admitted before is refused now. And each of the other
+ * credentials keeps the same ceiling in its own bucket, so none of them is
+ * admitted more often than it already was.
+ *
+ * WHAT IT DOES NOT COVER. A copy of the screen's CURRENT credential is
+ * indistinguishable from the screen here and shares its bucket; the remedy is
+ * the existing one, revoke the screen's credentials (an epoch bump), after
+ * which the copy is in its own bucket. A token-string revocation with no epoch
+ * bump leaves the token in the bucket of its epoch. A paired screen that is
+ * itself on a bootstrap credential shares the `b` bucket with any other
+ * bootstrap credential for it, as before.
+ *
+ * Still not an authorization decision: the epoch and class are whatever the
+ * token says, never compared with the live row. That comparison stays in
+ * `device-auth.ts`.
  */
-export function verifiedDeviceSubject(req: Record<string, any> | undefined): string | null {
+function deviceBucketOf(sub: string, decoded: unknown): string {
+  const claims = (decoded ?? {}) as { tenantId?: unknown };
+  const cls = isUnprovenDeviceClaim(decoded)
+    ? 'b'
+    : typeof claims.tenantId === 'string' && claims.tenantId
+      ? 'p'
+      : 'n';
+  return `${sub}|e${epochFromClaim(decoded)}|${cls}`;
+}
+
+/** The verified subject and bucket behind this request's device credential. */
+function verifiedDeviceCredential(req: Record<string, any> | undefined): MemoEntry | null {
   const token = bearerToken(req);
   if (!token) return null;
 
   const now = Date.now();
   const fingerprint = createHash('sha256').update(token).digest('base64url');
   const hit = subjectMemo.get(fingerprint);
-  if (hit && hit.until > now) return hit.sub;
+  if (hit && hit.until > now) return hit;
 
   let sub: string | null = null;
+  let bucket = '';
   try {
     // Same explicit allowlist device-auth.ts uses (DT-12): jsonwebtoken's
     // default is a library default, not our guarantee. Verified against the
     // DEVICE_JWT_SECRET ring (primary, then previous) — security/device-jwt.ts.
     const decoded = verifyDeviceJwt<any>(token, { algorithms: ['HS256'] });
-    if (decoded?.kind === 'device' && plausibleScreenId(decoded?.sub)) sub = decoded.sub;
+    if (decoded?.kind === 'device' && plausibleScreenId(decoded?.sub)) {
+      sub = decoded.sub as string;
+      bucket = deviceBucketOf(sub, decoded);
+    }
   } catch {
     // Expired, forged, wrong kind, wrong secret — all the same answer: this
     // request has no device identity, so it keeps the per-IP key.
@@ -247,8 +304,19 @@ export function verifiedDeviceSubject(req: Record<string, any> | undefined): str
   // interchangeable and the map is a pure optimisation, so the cheapest bound
   // is the right one (same shape as device-auth's credential cache).
   if (subjectMemo.size >= MEMO_MAX_ENTRIES) subjectMemo.clear();
-  subjectMemo.set(fingerprint, { sub, until: now + MEMO_TTL_MS });
-  return sub;
+  const entry: MemoEntry = { sub, bucket, until: now + MEMO_TTL_MS };
+  subjectMemo.set(fingerprint, entry);
+  return entry;
+}
+
+/**
+ * The verified screen id behind this request's device credential, or `null`.
+ *
+ * Verification is the whole point — see the header. Never returns a subject
+ * from an unverified payload.
+ */
+export function verifiedDeviceSubject(req: Record<string, any> | undefined): string | null {
+  return verifiedDeviceCredential(req)?.sub ?? null;
 }
 
 /**
@@ -264,6 +332,6 @@ export function deviceThrottleTracker(
   context: ExecutionContext | undefined,
 ): string | null {
   if (!isDeviceThrottledRoute(context)) return null;
-  const sub = verifiedDeviceSubject(req);
-  return sub ? `${DEVICE_TRACKER_PREFIX}${sub}` : null;
+  const credential = verifiedDeviceCredential(req);
+  return credential ? `${DEVICE_TRACKER_PREFIX}${credential.bucket}` : null;
 }

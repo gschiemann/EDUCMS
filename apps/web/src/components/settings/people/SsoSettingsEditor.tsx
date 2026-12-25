@@ -40,7 +40,7 @@
  *     submit, with every typed value preserved
  */
 import { cn } from '@/lib/utils';
-import { settingsButtonClass, settingsControlClass, settingsLabelClass } from '@/components/settings/shell/kit';
+import { settingsButtonClass, settingsControlClass, settingsLabelClass, IconButton } from '@/components/settings/shell/kit';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useParams } from 'next/navigation';
@@ -119,8 +119,8 @@ function CopyField({ label, value }: { label: string; value: string }) {
       <p className="text-[12px] font-medium tracking-[.06em] uppercase text-slate-500 mb-1">{label}</p>
       <div className="flex items-center gap-2">
         <code className="flex-1 text-[12px] text-slate-700 select-all break-all">{value}</code>
-        <button
-          type="button"
+        <IconButton
+          icon={copied ? CheckCircle2 : Copy}
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(value);
@@ -128,11 +128,9 @@ function CopyField({ label, value }: { label: string; value: string }) {
               setTimeout(() => setCopied(false), 1200);
             } catch { /* clipboard unavailable — the value is selectable */ }
           }}
-          className="shrink-0 w-11 h-11 grid place-items-center rounded-[8px] text-slate-400 hover:text-slate-900 hover:bg-white"
-          aria-label={`${t('settings.common.copy')} ${label}`}
-        >
-          {copied ? <CheckCircle2 className="w-4 h-4 text-emerald-500" aria-hidden /> : <Copy className="w-4 h-4" aria-hidden />}
-        </button>
+          className={copied ? 'text-emerald-600 hover:bg-white' : 'hover:bg-white'}
+          label={`${t('settings.common.copy')} ${label}`}
+        />
       </div>
     </div>
   );

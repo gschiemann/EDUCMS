@@ -228,7 +228,7 @@ export function InlineRewriteChips({
 
       {/* Translate language submenu */}
       {langOpen && (
-        <div role="menu" aria-label="Translate to" className="mt-1.5 flex flex-wrap gap-1" style={{ contain: 'layout paint' }}>
+        <div role="menu" aria-label="Translate to" data-overlay-inline className="mt-1.5 flex flex-wrap gap-1" style={{ contain: 'layout paint' }}>
           {LANGS.map(([code, label]) => (
             <button
               key={code}
@@ -284,6 +284,7 @@ export function InlineRewriteChips({
         <div
           role="dialog"
           aria-label="AI rewrite suggestions"
+          data-overlay-inline
           className="mt-1.5 rounded-lg border border-violet-200 bg-white shadow-lg p-1.5 space-y-1"
           // mobile-perf: no backdrop-blur; contain the repaint to this card.
           style={{ contain: 'layout paint' }}

@@ -57,6 +57,8 @@ jest.mock('@/hooks/use-api', () => ({
   useCreatePlaylist: mutation,
   useDeletePlaylistsBatch: () => ({ mutateAsync: (arg: BatchArg) => batchImpl(arg), mutate: jest.fn(), isPending: false }),
   useReorderPlaylistItems: mutation,
+  // The card's "Stop playing on <screen>" action calls this unconditionally.
+  useRemovePlaylistScreen: mutation,
 }));
 
 jest.mock('next/navigation', () => ({

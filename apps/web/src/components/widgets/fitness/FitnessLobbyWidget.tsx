@@ -21,6 +21,7 @@
 import { HsStage } from '../hs/HsStage';
 import { sanitizeWidgetHtml } from '@/lib/sanitize-html';
 import { sceneCss } from '../scene-css';
+import { DEFAULTS } from './FitnessLobbyWidget.defaults';
 
 export interface FitnessLobbyConfig {
   // Gym logo — optional image that replaces the text logo in the header
@@ -115,96 +116,7 @@ export interface FitnessLobbyConfig {
 }
 
 /* eslint-disable @typescript-eslint/quotes */
-export const DEFAULTS: Record<string, string> = {
-  // Gym logo image upload (optional — falls back to text logo below)
-  'gymLogoUrl':   '',
-  'head.t1':      'The ',
-  'head.t2':      'Lounge.',
-  'head.lab':     '★ TUESDAY · MARCH 18 · 6:14 AM',
-  'head.v':       'Sunrise on the deck at 7:14.',
-
-  'greet.pre':    '▸ NOW WELCOMING',
-  'greet.t1':     'Good morning, ',
-  'greet.t2':     'Eleanor.',
-  'greet.body':   'Your reformer at <b>6:30 AM</b> is locked at station 04 with Annika. The infrared sauna is held for you at <b>7:45</b>. A double oat flat white will be at the bar after class — same as Tuesday.',
-  'greet.l1':     '▸ STREAK',
-  'greet.v1':     '42',
-  'greet.u1':     'DAYS · BEST 51',
-  'greet.l2':     '▸ TIER',
-  'greet.v2':     'PLATINUM',
-  'greet.u2':     'RENEWS 12·14',
-  'greet.l3':     '▸ CREDITS',
-  'greet.v3':     '7',
-  'greet.u3':     'RECOVERY · MAR',
-
-  'rec.lab':      '▸ RECOVERY ROOMS · TODAY',
-  'rec.t1':       'Hold a ',
-  'rec.t2':       'slot.',
-
-  'rec.r1n':      'Infrared Sauna',
-  'rec.r1m':      'DECK 2 · 30 MIN BLOCKS · 6A–10P',
-  'rec.r1s1':     '6:30',
-  'rec.r1s2':     '7:00',
-  'rec.r1s3':     '7:45',
-  'rec.r1s4':     '8:30',
-  'rec.r1s5':     '9:00',
-  'rec.r1s6':     '9:30',
-  'rec.r1stat':   '▸ HELD FOR YOU',
-
-  'rec.r2n':      'Cold Plunge',
-  'rec.r2m':      'DECK 1 · 50°F · 10 MIN MAX',
-  'rec.r2s1':     '6:30',
-  'rec.r2s2':     '7:00',
-  'rec.r2s3':     '7:30',
-  'rec.r2s4':     '8:00',
-  'rec.r2s5':     '8:30',
-  'rec.r2s6':     '9:00',
-  'rec.r2stat':   '▸ 4 OPEN',
-
-  'rec.r3n':      'Massage Suite',
-  'rec.r3m':      'DECK 3 · 30/60/90 MIN',
-  'rec.r3s1':     '8:00',
-  'rec.r3s2':     '9:30',
-  'rec.r3s3':     '11:00',
-  'rec.r3s4':     '1:00',
-  'rec.r3s5':     '2:30',
-  'rec.r3s6':     '4:00',
-  'rec.r3stat':   '▸ 3 OPEN',
-
-  'rec.r4n':      'Cryo Chamber',
-  'rec.r4m':      'DECK 1 · 3 MIN · −220°F',
-  'rec.r4s1':     '6:30',
-  'rec.r4s2':     '7:00',
-  'rec.r4s3':     '10:00',
-  'rec.r4s4':     '10:30',
-  'rec.r4s5':     '11:00',
-  'rec.r4s6':     '11:30',
-  'rec.r4stat':   '▸ MAINT 6–10A',
-
-  'news.lab':     '▸ ON THE DECK',
-  'news.t1':      'Tea ',
-  'news.t2':      'service.',
-  'news.body':    'The hot bar is pouring <b>matcha</b>, <b>jasmine</b>, and <b>genmaicha</b> until 11. Cold-press greens at the juice counter all morning.',
-  'news.meta':    '▸ COMP TO PLATINUM · ALL DAY',
-
-  'event.lab':    '▸ THIS EVENING',
-  'event.t1':     "Founders' ",
-  'event.t2':     'Salon.',
-  'event.body':   'A conversation with our head of programming on the Q3 retreat. Wine + small plates from Hearth. RSVP at the desk.',
-  'event.meta':   '▸ TUE 7:00 PM · LIBRARY · 24 SEATS',
-
-  'valet.lab':    '▸ VALET / TRANSIT',
-  'valet.t1':     'Easy ',
-  'valet.t2':     'exit.',
-  'valet.body':   "Black SUV at the front circle whenever you're ready. Northbound express train every <b>8 minutes</b> from the corner.",
-  'valet.meta':   '▸ ASK AT THE DESK · < 4 MIN',
-
-  'foot.l1':      '★ FRONT DESK <b>X1</b>',
-  'foot.l2':      'CONCIERGE <b>X2</b>',
-  'foot.l3':      'SPA <b>X3</b>',
-  'foot.l4':      'RIDE HAIL <b>QR · LEFT</b>',
-  'foot.l5':      'WIFI <b>LOUNGE-GUEST</b>',
-};
+export { DEFAULTS };
 /* eslint-enable @typescript-eslint/quotes */
 
 function pick(cfg: FitnessLobbyConfig | undefined, key: keyof typeof DEFAULTS): string {

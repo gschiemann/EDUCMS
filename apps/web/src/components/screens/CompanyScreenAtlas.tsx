@@ -8,9 +8,10 @@ import { buildFleetCommand, locationTone } from '@/components/dashboard/district
 import type { OpsRow, OpsScreen } from './v3/screenOps';
 import type { LocationPin } from './ScreenMap';
 import { LocationMapSurface } from './LocationMapSurface';
+import type { BundleHistory } from './bundleSkew';
 
 /** Company locations use the dashboard's pins, coordinates and health grading. */
-export function CompanyScreenAtlas({ fleet, locations, screens, rows, isFiltered, logoUrl, deployedSha, deployedBundleId, onOpenScreen, onLocationList }: {
+export function CompanyScreenAtlas({ fleet, locations, screens, rows, isFiltered, logoUrl, deployedSha, deployedBundleId, deployedHistory = null, onOpenScreen, onLocationList }: {
   fleet: FleetOperationsResponse;
   locations: FleetLocation[];
   screens: OpsScreen[];
@@ -19,6 +20,8 @@ export function CompanyScreenAtlas({ fleet, locations, screens, rows, isFiltered
   logoUrl: string | null;
   deployedSha: string | null;
   deployedBundleId: string | null;
+  /** When each recent build was replaced — only a MISSED update is counted. */
+  deployedHistory?: BundleHistory | null;
   onOpenScreen: (id: string) => void;
   onLocationList: (id: string) => void;
 }) {
@@ -29,9 +32,9 @@ export function CompanyScreenAtlas({ fleet, locations, screens, rows, isFiltered
     return isFiltered ? locations.filter((l) => ids.has(l.id)) : locations;
   }, [locations, screens, isFiltered]);
   const command = useMemo(() => buildFleetCommand({
-    screens: fleet.screens, deployedSha, deployedBundleId,
+    screens: fleet.screens, deployedSha, deployedBundleId, history: deployedHistory,
     rollupInput: { locations: visibleLocations, rootId: fleet.root?.id, screens: fleet.screens, readiness: null, approvals: null },
-  }), [fleet, visibleLocations, deployedSha, deployedBundleId]);
+  }), [fleet, visibleLocations, deployedSha, deployedBundleId, deployedHistory]);
   const locationMeta = useMemo(() => new Map(visibleLocations.map((l) => [l.id, l])), [visibleLocations]);
   const locationGeo = useMemo(() => {
     const geo = new Map<string, { lat: number; lng: number }>();

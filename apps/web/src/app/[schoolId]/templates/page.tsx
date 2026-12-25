@@ -4,6 +4,7 @@
 /* eslint-disable jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions, jsx-a11y/label-has-associated-control, jsx-a11y/no-autofocus */
 "use client";
 
+import { CANVAS_SIZE_MAX, CANVAS_SIZE_MIN, clampCanvasSize } from '@/lib/canvas-size';
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import '@/components/widgets/variants-register'; // Boot-time registration for custom themes
@@ -132,9 +133,10 @@ import { isFeatureEnabled, FLAGS } from '@/lib/feature-flags';
 import { useUIStore } from '@/store/ui-store';
 import { useTenantCopy } from '@/hooks/use-tenant-copy';
 import { getAiTemplatePrompts } from '@cms/api-types';
-import { appAlert } from '@/components/ui/app-dialog';
+import { appAlert, appConfirm } from '@/components/ui/app-dialog';
 import { DateField } from '@/components/ui/date-field';
-import { getAiStatusSource } from '@/components/ai/AiGenerateButton';
+import { getAiStatusSource, aiStatusPlanRequired, aiStatusAddonCents } from '@/components/ai/AiGenerateButton';
+import { AiPlanUpsellDialog, aiEntryAction } from '@/components/ai/AiPlanUpsellDialog';
 import { useOverlayLock } from '@/hooks/use-overlay-lock';
 import { usePhoneWidth } from '@/lib/use-phone-width';
 import { TabRow } from '@/components/ui/tab-row';
@@ -1195,19 +1197,19 @@ export default function TemplatesPage() {
   // and open ON the guided wizard ("What's this screen for?"), which is the
   // surface that was built, working, and unreachable from the create path.
   // Both are applied AFTER resetAiModal(), which defaults intake to chat.
+  const [aiEntryBlocked, setAiEntryBlocked] = useState<'upsell' | 'notEnabled' | null>(null);
+  const closeAiEntryBlocked = useCallback(() => setAiEntryBlocked(null), []);
   const openAiGenerate = useCallback(async (opts?: {
     intakeMode?: 'chat' | 'wizard';
     canvas?: { w: number; h: number };
   }) => {
     setAiError(null);
     const src = await getAiStatusSource();
-    if (src === 'none') {
-      await appAlert({
-        title: 'AI isn’t enabled yet',
-        message:
-          'This account doesn’t have an AI provider set up. Ask your administrator to enable AI in Settings → Connections → AI, then try again.',
-        tone: 'info',
-      });
+    // 2026-12-05 — our key held back only by the plan opens the same AiPlanUpsell every other
+    // AI surface shows (Add AI · Connect my own key); no key at all points at Settings → AI.
+    const action = aiEntryAction(src, aiStatusPlanRequired());
+    if (action !== 'open') {
+      setAiEntryBlocked(action);
       return;
     }
     resetAiModal();
@@ -1842,7 +1844,27 @@ export default function TemplatesPage() {
   // same handler (see usePutOnScreen above) from the in-editor toolbar too.
   // The AI generation flow itself no longer publishes-to-screen directly
   // (operators always tweak first, 2026-06-30).
-  const putOnScreen = putOnScreenShared;
+  //
+  // 2026-12-14 — the publish names the revision this row shows (its
+  // `updatedAt`). When the design was saved since (another tab, another
+  // operator), the API creates nothing; the row is refreshed and the operator
+  // is offered the CURRENT version to look at — publishing happens from that
+  // preview, with its revision. Neither answer here publishes.
+  const tPutOnScreen = useTranslations('putOnScreen');
+  const putOnScreen = useCallback(async (t: Template) => {
+    const outcome = await putOnScreenShared(t);
+    if (outcome.kind !== 'changed') return;
+    const refreshed = await refetchTemplates();
+    const fresh = ((refreshed.data as Template[] | undefined) ?? []).find((row) => row.id === t.id) ?? null;
+    const look = await appConfirm({
+      title: tPutOnScreen('changedTitle'),
+      message: tPutOnScreen('galleryChangedBody'),
+      tone: 'warn',
+      confirmLabel: tPutOnScreen('showCurrent'),
+      cancelLabel: tPutOnScreen('notNow'),
+    });
+    if (look && fresh) setPreviewTemplate(fresh);
+  }, [putOnScreenShared, refetchTemplates, tPutOnScreen]);
 
   // Phase 2 — persist ONE candidate as a real template WITHOUT discarding the
   // set (2026-06-30). The operator can save any/all of the 3; each saved board
@@ -2455,8 +2477,12 @@ export default function TemplatesPage() {
     if (tplBulkBusy) return;
     setTplBulkBusy(true);
     try {
-      for (const t of selectedTpls) await duplicateTemplate.mutateAsync({ id: t.id });
-      setTplSelected(new Set());
+      // 2026-12-12 — each template leaves the selection as its copy lands, so
+      // running this again after a failure part-way copies only the rest.
+      for (const t of selectedTpls) {
+        await duplicateTemplate.mutateAsync({ id: t.id });
+        setTplSelected((prev) => { const next = new Set(prev); next.delete(t.id); return next; });
+      }
     } finally { setTplBulkBusy(false); }
   }
   async function bulkExportTpls() {
@@ -2623,6 +2649,9 @@ export default function TemplatesPage() {
           straight into the V2 builder so they can iterate. Failure
           surfaces inline in the modal (rate-limit, no-AI-key, AI
           returned garbage) instead of bouncing them to a toast. */}
+      {aiEntryBlocked && (
+        <AiPlanUpsellDialog mode={aiEntryBlocked} addonCents={aiStatusAddonCents()} onClose={closeAiEntryBlocked} />
+      )}
       {showAiGenerate && (
         <div
           role="dialog"
@@ -2655,21 +2684,17 @@ export default function TemplatesPage() {
                     {aiPhase === 'history'
                       ? tAi('history.title')
                       : aiPhase === 'pick'
-                      ? (aiSetMode ? 'Your signage set is ready' : 'Pick your favorite')
-                      : 'Generate a template with AI'}
+                      ? (aiSetMode ? tAi('dialog.setReadyTitle') : tAi('dialog.pickTitle'))
+                      : tAi('dialog.generateTitle')}
                   </h2>
                   <p className="text-xs text-slate-500">
                     {aiPhase === 'history'
                       ? tAi('history.subtitle')
                       : aiPhase === 'pick'
-                      ? (aiSetMode
-                          ? 'A cohesive multi-board loop that plays itself — open it to fine-tune any board.'
-                          : 'Three takes on your idea — tap any to preview full-screen, then save the ones you like.')
+                      ? (aiSetMode ? tAi('dialog.setReadySub') : tAi('dialog.pickSub'))
                       : aiPhase === 'confirm'
-                        ? 'One quick check — confirm what I heard before I design your boards.'
-                        : (aiIntakeMode === 'chat'
-                          ? 'Chat with the Concierge — share a website or a photo of a look you like, and it designs it with you.'
-                          : 'Answer a few quick questions — Claude drafts it for you, on-brand for your venue.')}
+                        ? tAi('dialog.confirmSub')
+                        : (aiIntakeMode === 'chat' ? tAi('dialog.chatSub') : tAi('guidedSubtitle'))}
                   </p>
                 </div>
               </div>
@@ -3491,8 +3516,8 @@ export default function TemplatesPage() {
                     type="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search templates..."
-                    aria-label="Search templates"
+                    placeholder={tTpl('searchPlaceholder')}
+                    aria-label={tTpl('searchAria')}
                     className="min-h-11 w-full md:w-48 lg:w-56 rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm placeholder:text-slate-400 focus:border-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-200 md:min-h-9"
                   />
                 </div>
@@ -3562,7 +3587,7 @@ export default function TemplatesPage() {
         // single centered spinner for the whole page is what §10.1
         // explicitly rules out.
         <div aria-busy="true" aria-live="polite" className="space-y-3">
-          <span className="sr-only">Loading templates…</span>
+          <span className="sr-only">{tTpl('loading')}</span>
           <div className="h-4 w-32 animate-pulse rounded bg-slate-200 motion-reduce:animate-none" />
           <div className={GALLERY_GRID_CLASS}>
             {Array.from({ length: 8 }).map((_, i) => (
@@ -3585,15 +3610,15 @@ export default function TemplatesPage() {
           <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-rose-50">
             <Cloud className="h-5 w-5 text-rose-500" aria-hidden />
           </div>
-          <p className="text-sm font-bold text-slate-700">Templates couldn’t be loaded</p>
-          <p className="mt-1 text-xs text-slate-500">Your templates are still safe. Check your connection and try again.</p>
+          <p className="text-sm font-bold text-slate-700">{tTpl('loadErrorTitle')}</p>
+          <p className="mt-1 text-xs text-slate-500">{tTpl('loadErrorBody')}</p>
           <button
             type="button"
             onClick={() => { void refetchTemplates(); }}
             className="mt-4 inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3.5 text-[13px] font-bold text-white"
             style={{ backgroundColor: 'var(--brand-primary, #4f46e5)' }}
           >
-            <RotateCcw className="h-3.5 w-3.5" /> Try again
+            <RotateCcw className="h-3.5 w-3.5" /> {tTpl('tryAgain')}
           </button>
         </div>
       ) : (systemTemplates.length === 0 && customTemplates.length === 0 && anyFilterActive) ? (
@@ -3619,13 +3644,15 @@ export default function TemplatesPage() {
               <>
                 <p className="text-sm font-bold text-slate-700">
                   {searchTrim
-                    ? `No templates match “${searchTrim}”`
-                    : `No ${filterBits.join(' ').toLowerCase() || 'matching'} templates yet`}
+                    ? tTpl('noMatchSearch', { query: searchTrim })
+                    : filterBits.length > 0
+                      ? tTpl('noMatchFilters', { filters: filterBits.join(' · ') })
+                      : tTpl('noMatchAny')}
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
                   {searchTrim && filterBits.length > 0
-                    ? `Filtered to ${filterBits.join(' · ')}. Clear your filters, try another search, or generate a new design.`
-                    : 'Clear your filters, try another search, or generate a new design.'}
+                    ? tTpl('filteredToHint', { filters: filterBits.join(' · ') })
+                    : tTpl('noMatchHint')}
                 </p>
               </>
             );
@@ -3636,7 +3663,7 @@ export default function TemplatesPage() {
               onClick={clearAllFilters}
               className="inline-flex min-h-9 items-center rounded-lg border border-slate-200 bg-white px-3.5 text-[13px] font-semibold text-slate-600 hover:border-slate-300"
             >
-              Clear search &amp; filters
+              {tTpl('clearSearchFilters')}
             </button>
             {isAdmin && (
               <button
@@ -3685,7 +3712,7 @@ export default function TemplatesPage() {
                   onClick={() => setShowAllCustom(true)}
                   className="inline-flex items-center gap-1 text-[13px] font-semibold text-indigo-600 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-indigo-500 rounded"
                 >
-                  View all <ChevronRight className="h-3.5 w-3.5" />
+                  {tTpl('viewAll')} <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               )}
             </div>
@@ -3698,8 +3725,8 @@ export default function TemplatesPage() {
               // remove all that"). With a filter active and nothing of their
               // own matching, the section is skipped entirely (guard above).
               <p className="rounded-xl border border-dashed border-slate-200 bg-white px-5 py-4 text-sm" data-testid="own-templates-empty">
-                <span className="font-bold text-slate-700">No templates of your own yet</span>
-                <span className="text-slate-500"> — pick a ready-made design below, generate one with AI, or start a new template.</span>
+                <span className="font-bold text-slate-700">{tTpl('ownEmptyTitle')}</span>
+                <span className="text-slate-500"> — {tTpl('ownEmptyBody')}</span>
               </p>
             ) : viewMode === 'list' ? (
               // §9.3 — list view is for management at scale. It renders the
@@ -3711,7 +3738,7 @@ export default function TemplatesPage() {
                 usageFor={(t) => deriveTemplateUsage(usageByTemplate, t.id)}
                 onPreview={(t) => setPreviewTemplate(t)}
                 onPrimary={isViewer ? undefined : (t) => openTemplate(t)}
-                primaryLabel={isViewer ? 'Preview' : 'Edit'}
+                primaryLabel={isViewer ? tTpl('preview') : tTpl('edit')}
                 // Your templates only — the ready-made list below passes none.
                 selection={canSelectTpls ? {
                   selected: tplSelected,
@@ -3826,7 +3853,7 @@ export default function TemplatesPage() {
                     className="inline-flex min-h-9 items-center rounded-lg border border-slate-200 bg-white px-4 text-[13px] font-semibold text-slate-600 hover:border-slate-300"
                   >
                     {tTpl('showMore', { count: Math.min(hiddenPresets, SECTION_PAGE_SIZE) })}
-                    <span className="ml-1.5 text-slate-500 tabular-nums">({hiddenPresets} left)</span>
+                    <span className="ml-1.5 text-slate-500 tabular-nums">{tTpl('leftCount', { count: hiddenPresets })}</span>
                   </button>
                 </div>
               )}
@@ -3985,6 +4012,7 @@ export function TemplateListView({
   onPrimary?: (t: Template) => void;
   primaryLabel: string;
 }) {
+  const tTpl = useTranslations('templatesPage');
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
       <ul className="divide-y divide-slate-100">
@@ -4021,7 +4049,7 @@ export function TemplateListView({
               <button
                 type="button"
                 onClick={() => onPreview(t)}
-                aria-label={`Preview of ${t.name} template`}
+                aria-label={tTpl('previewOf', { name: t.name })}
                 className="relative h-10 w-[72px] shrink-0 overflow-hidden rounded-md border border-slate-200 bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                 style={(t.zones?.length ?? 0) > 0 ? undefined : {
                   backgroundColor: t.bgColor || '#f1f5f9',
@@ -4064,7 +4092,7 @@ export function TemplateListView({
                 className="inline-flex min-h-9 shrink-0 items-center rounded-lg border px-3 text-[13px] font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-indigo-500"
                 style={{ borderColor: 'var(--brand-primary, #4f46e5)', color: 'var(--brand-primary, #4f46e5)' }}
               >
-                {onPrimary ? primaryLabel : 'Preview'}
+                {onPrimary ? primaryLabel : tTpl('preview')}
               </button>
             </li>
           );
@@ -4595,6 +4623,7 @@ export function TemplatePreviewModal({
   /** Names of the playlists this template is bound to, when known. */
   usagePlaylists?: Array<{ id: string; name: string }>;
 }) {
+  const tTpl = useTranslations('templatesPage');
   // Live viewport size — recomputed on resize so the template scales
   // to fill the available area instead of a once-at-mount snapshot.
   //
@@ -4717,8 +4746,8 @@ export function TemplatePreviewModal({
         <div className="pointer-events-auto min-w-0">
           <div className="truncate text-base font-bold text-white drop-shadow">{active.name}</div>
           <div className="text-[11px] text-white/60 drop-shadow">
-            {sw}×{sh} · {canvasBadgeLabel(active)} · {(active.zones || []).length} zones
-            <span className="hidden sm:inline"> · Esc to close</span>
+            {sw}×{sh} · {canvasBadgeLabel(active)} · {tTpl('zonesCount', { count: (active.zones || []).length })}
+            <span className="hidden sm:inline"> · {tTpl('escToClose')}</span>
           </div>
         </div>
         <div className="pointer-events-auto flex shrink-0 items-center gap-2">
@@ -4726,7 +4755,7 @@ export function TemplatePreviewModal({
               artwork. Here it costs nothing and is exactly where an
               operator deciding between the two variants is looking. */}
           {portraitSibling && (
-            <div className="flex items-center overflow-hidden rounded-full bg-white/10 p-0.5 ring-1 ring-white/20" role="group" aria-label="Orientation">
+            <div className="flex items-center overflow-hidden rounded-full bg-white/10 p-0.5 ring-1 ring-white/20" role="group" aria-label={tTpl('orientation')}>
               <button
                 type="button"
                 onClick={() => setShowPortrait(false)}
@@ -4735,7 +4764,7 @@ export function TemplatePreviewModal({
                   !showPortrait ? 'bg-white text-slate-900' : 'text-white/80 hover:text-white'
                 }`}
               >
-                <Monitor className="h-3 w-3" /> Landscape
+                <Monitor className="h-3 w-3" /> {tTpl('landscape')}
               </button>
               <button
                 type="button"
@@ -4745,7 +4774,7 @@ export function TemplatePreviewModal({
                   showPortrait ? 'bg-white text-slate-900' : 'text-white/80 hover:text-white'
                 }`}
               >
-                <Smartphone className="h-3 w-3" /> Portrait
+                <Smartphone className="h-3 w-3" /> {tTpl('portrait')}
               </button>
             </div>
           )}
@@ -4754,9 +4783,9 @@ export function TemplatePreviewModal({
             type="button"
             onClick={onClose}
             className="flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-bold text-slate-900 shadow-lg transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 motion-reduce:transition-none"
-            aria-label="Close preview"
+            aria-label={tTpl('closePreview')}
           >
-            <X className="h-4 w-4" /> Close
+            <X className="h-4 w-4" /> {tTpl('close')}
           </button>
         </div>
       </div>
@@ -4768,7 +4797,7 @@ export function TemplatePreviewModal({
           className="pointer-events-auto absolute left-4 top-16 max-w-[15rem] rounded-xl bg-slate-900/80 p-3 text-white shadow-lg ring-1 ring-white/10 backdrop-blur-sm max-sm:hidden"
           onClick={(e) => e.stopPropagation()}
         >
-          <p className="text-[10px] font-bold uppercase tracking-wider text-white/50">Where this is used</p>
+          <p className="text-[10px] font-bold uppercase tracking-wider text-white/50">{tTpl('whereUsed')}</p>
           {statusPill && (
             <p className={`mt-1 text-[12px] font-bold ${usage?.kind === 'live' ? 'text-emerald-300' : 'text-white/70'}`}>
               {statusPill}
@@ -4778,7 +4807,7 @@ export function TemplatePreviewModal({
           {usagePlaylists && usagePlaylists.length > 0 && (
             <ul className="mt-1.5 space-y-0.5">
               {usagePlaylists.slice(0, 5).map((p) => (
-                <li key={p.id} className="truncate text-[11px] text-white/60">{p.name || 'Untitled'}</li>
+                <li key={p.id} className="truncate text-[11px] text-white/60">{p.name || tTpl('untitled')}</li>
               ))}
             </ul>
           )}
@@ -4801,7 +4830,7 @@ export function TemplatePreviewModal({
                 className="rounded-full px-4 py-2 text-xs font-bold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
                 style={{ backgroundColor: 'var(--brand-primary, #4f46e5)' }}
               >
-                Edit template
+                {tTpl('editTemplate')}
               </button>
             )}
             {onCustomize && (
@@ -4811,7 +4840,7 @@ export function TemplatePreviewModal({
                 className="flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
                 style={{ backgroundColor: 'var(--brand-primary, #4f46e5)' }}
               >
-                <Pencil className="h-3.5 w-3.5" /> Use this template
+                <Pencil className="h-3.5 w-3.5" /> {tTpl('useTemplate')}
               </button>
             )}
             {/* SECONDARY */}
@@ -4821,7 +4850,7 @@ export function TemplatePreviewModal({
                 onClick={onPutOnScreen}
                 className="flex items-center gap-1.5 rounded-full border border-white/20 px-4 py-2 text-xs font-bold text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
               >
-                <MonitorPlay className="h-3.5 w-3.5" /> Put on a screen
+                <MonitorPlay className="h-3.5 w-3.5" /> {tTpl('putOnScreen')}
               </button>
             )}
             {!onPutOnScreen && onAdaptForLED && (
@@ -4830,7 +4859,7 @@ export function TemplatePreviewModal({
                 onClick={onAdaptForLED}
                 className="flex items-center gap-1.5 rounded-full border border-white/20 px-4 py-2 text-xs font-bold text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
               >
-                <Settings2 className="h-3.5 w-3.5" /> Adapt to a screen
+                <Settings2 className="h-3.5 w-3.5" /> {tTpl('adaptToScreen')}
               </button>
             )}
             {onUseForGame && (
@@ -4839,13 +4868,13 @@ export function TemplatePreviewModal({
                 onClick={onUseForGame}
                 className="flex items-center gap-1.5 rounded-full border border-amber-300/40 bg-amber-400/10 px-4 py-2 text-xs font-bold text-amber-200 hover:bg-amber-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
               >
-                <Trophy className="h-3.5 w-3.5" /> Use for a game
+                <Trophy className="h-3.5 w-3.5" /> {tTpl('useForGame')}
               </button>
             )}
             {trayMenu.length > 0 && (
               <TemplateOverflowMenu
                 items={trayMenu}
-                label={`More actions for ${active.name}`}
+                label={tTpl('moreActionsFor', { name: active.name })}
                 buttonClassName="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/20 text-white/80 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
               />
             )}
@@ -4939,8 +4968,8 @@ function AdaptForLedModal({
   const resolveCanvas = (): { screenWidth: number; screenHeight: number; orientation: 'LANDSCAPE' | 'PORTRAIT' } => {
     if (mode === 'PORTRAIT') return { screenWidth: 1080, screenHeight: 1920, orientation: 'PORTRAIT' };
     if (mode === 'LANDSCAPE') return { screenWidth: 1920, screenHeight: 1080, orientation: 'LANDSCAPE' };
-    const w = Math.max(100, Math.min(15360, Math.round(numW)));
-    const h = Math.max(100, Math.min(15360, Math.round(numH)));
+    const w = clampCanvasSize(numW);
+    const h = clampCanvasSize(numH);
     return {
       screenWidth: w,
       screenHeight: h,
@@ -5012,8 +5041,8 @@ function AdaptForLedModal({
               <div className="flex items-center gap-3">
                 <input
                   type="number"
-                  min={100}
-                  max={15360}
+                  min={CANVAS_SIZE_MIN}
+                  max={CANVAS_SIZE_MAX}
                   value={customW}
                   onChange={(e) => setCustomW(e.target.value)}
                   className="flex-1 px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-300"
@@ -5022,8 +5051,8 @@ function AdaptForLedModal({
                 <span className="text-slate-400 text-xs font-bold">×</span>
                 <input
                   type="number"
-                  min={100}
-                  max={15360}
+                  min={CANVAS_SIZE_MIN}
+                  max={CANVAS_SIZE_MAX}
                   value={customH}
                   onChange={(e) => setCustomH(e.target.value)}
                   className="flex-1 px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-300"

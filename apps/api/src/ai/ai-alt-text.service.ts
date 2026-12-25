@@ -63,6 +63,7 @@ import { AiUsageMeterService } from './ai-usage-meter.service';
 import { AiAllowanceService } from './ai-allowance.service';
 import { aiWindowCount, aiRecordEvent, resolveAiHourlyCap } from './ai-hourly-cap';
 import { menuFromPhotoReading, type ExtractedMenu } from './menu-extractor';
+import { PlatformAiKeyAlert } from './platform-ai-key-alert.service';
 
 /** Providers whose vision API alt-text supports. All three of the
  *  catalog providers are now covered (OpenAI + Anthropic via platform
@@ -217,6 +218,17 @@ export class AiAltTextQuotaError extends Error {
   }
 }
 
+/**
+ * Kill switch for AUTOMATIC alt text on upload: AI_AUTO_ALT_TEXT_DISABLED=1|true|yes.
+ * Unset (the default) = today's behaviour: every uploaded image is described in the
+ * background. Set = no uploaded image is sent to an AI vendor automatically; the
+ * operator-triggered "Generate alt text" button is unaffected. Failure direction:
+ * closed for the vendor call (nothing is sent), open for the upload (it never fails).
+ */
+export function isAutoAltTextDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return /^(1|true|yes)$/i.test((env.AI_AUTO_ALT_TEXT_DISABLED || '').trim());
+}
+
 @Injectable()
 export class AiAltTextService {
   private readonly logger = new Logger(AiAltTextService.name);
@@ -230,6 +242,8 @@ export class AiAltTextService {
     // AiService. @Optional so the specs that construct this by hand keep compiling.
     @Optional() private readonly meter?: AiUsageMeterService,
     @Optional() private readonly allowance?: AiAllowanceService,
+    // 2026-12-05 — owner email when OUR key is out of credit (see PlatformAiKeyAlert).
+    @Optional() private readonly platformKeyAlert?: PlatformAiKeyAlert,
   ) {}
 
   /**
@@ -557,6 +571,7 @@ export class AiAltTextService {
           // OUR key is out of credit — never show a tenant the vendor's "add credits to your
           // account" steps for an account they do not own. Log it loudly for us instead.
           this.logger.error(`PLATFORM AI KEY PROBLEM: our ${resolved.provider} key is out of credit (alt text)`);
+          this.platformKeyAlert?.report(resolved.provider, 'out-of-credit', 'image alt text');
           throw new AiAltTextQuotaError(
             resolved.provider,
             e.statusCode,

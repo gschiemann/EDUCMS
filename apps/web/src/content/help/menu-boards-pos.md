@@ -1,7 +1,7 @@
 ---
 title: Menu boards + POS pricing
 category: Integrations
-updated: 2026-10-26
+updated: 2026-12-05
 excerpt: Put a designed menu on screen in minutes — and bind it to your point-of-sale so prices update themselves (and sold-out items, where your POS reports them).
 ---
 
@@ -18,7 +18,9 @@ No POS? Stop here — edit prices right in the panel and you still have a beauti
 ## Connect your point-of-sale
 
 1. Open **Settings → Connections → Point of sale** and click **Connect**.
-2. Choose your provider — **Toast**, Square, or **Clover** — and approve the connection in that provider's own sign-in window.
+2. Choose your provider:
+   - **Square, Clover, Lightspeed or Shopify** — click **Sign in with…** and approve the connection in that provider's own sign-in window, then you come straight back. (If a tile says **Not available yet** or **Test mode**, sign-in for that provider is not switched on for your account yet — contact support.)
+   - **Toast** — Toast has no sign-in window. It needs **Toast API credentials**: a client ID and client secret that Toast issues to your restaurant group when you request API access from Toast (ask your Toast representative, or see Toast's developer documentation). Allow time for Toast to approve the request. Paste both into the Toast form; VenueOS finds your stores, or asks for each store's restaurant GUID if your Toast account does not allow that.
 3. VenueOS pulls your menu catalog. You'll see it listed with a healthy/attention status right on the settings card.
 
 ## Bind the board to live data

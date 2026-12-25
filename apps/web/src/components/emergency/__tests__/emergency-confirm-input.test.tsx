@@ -23,7 +23,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const broadcastEmergency = jest.fn();
 const allClearEmergency = jest.fn();
-jest.mock('@/actions/trigger-emergency', () => ({
+jest.mock('@/lib/emergency-send', () => ({
   broadcastEmergency: (...args: unknown[]) => broadcastEmergency(...args),
   allClearEmergency: (...args: unknown[]) => allClearEmergency(...args),
 }));

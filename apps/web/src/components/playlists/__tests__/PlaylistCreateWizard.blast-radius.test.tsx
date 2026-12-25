@@ -79,10 +79,11 @@ jest.mock('@/store/ui-store', () => ({
 // the stubs. This is the REAL component under test — nothing about it is
 // mocked, only the data hooks it reads from.
 import { PlaylistCreateWizard } from '../PlaylistCreateWizard';
+import { readyKnown } from '@/components/playlists/v1/replacingRules';
 
 /** Drive the wizard from Step 1 to Step 5 with a media playlist. */
 function openToReview(opts: { pickGroup?: boolean; windowed?: boolean; clearDays?: boolean } = {}) {
-  render(<PlaylistCreateWizard open onClose={() => {}} onCreated={() => {}} />);
+  render(<PlaylistCreateWizard open onClose={() => {}} onCreated={() => {}} playlists={readyKnown([])} allSchedules={readyKnown([])} />);
 
   // Step 1 — name + type
   fireEvent.change(rtl.getByPlaceholderText(/e\.g\.|name/i), { target: { value: 'Fall Assembly' } });
@@ -156,7 +157,7 @@ describe('PlaylistCreateWizard — blast radius on Review', () => {
   });
 
   it('D. Step 4 shows the reach it is about to schedule, resolved not raw', () => {
-    render(<PlaylistCreateWizard open onClose={() => {}} onCreated={() => {}} />);
+    render(<PlaylistCreateWizard open onClose={() => {}} onCreated={() => {}} playlists={readyKnown([])} allSchedules={readyKnown([])} />);
     fireEvent.change(rtl.getByPlaceholderText(/e\.g\.|name/i), { target: { value: 'Fall Assembly' } });
     fireEvent.click(rtl.getByText('Media Playlist'));
     fireEvent.click(rtl.getByRole('button', { name: /^Next/ }));

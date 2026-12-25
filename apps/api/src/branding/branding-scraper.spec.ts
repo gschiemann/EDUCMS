@@ -13,6 +13,8 @@
  */
 import {
   pickBrandSegment,
+  isGenericPageTitle,
+  firstBrandName,
   sanitizeFontFamilyName,
   backgroundishColorDemotion,
   BrandingScraperService,
@@ -296,5 +298,21 @@ describe('condenseTagline', () => {
     const raw = 'Signage, wayfinding, menus, and emergency alerts for schools, venues, restaurants, and retail locations';
     const out = condenseTagline(raw)!;
     expect(out).not.toMatch(/[,;:]…$/);
+  });
+});
+
+describe('the scanned name never settles on a generic page title', () => {
+  it('treats "Homepage", "Home" and "Welcome" as generic, and a real name as not', () => {
+    expect(isGenericPageTitle('Homepage')).toBe(true);
+    expect(isGenericPageTitle('Home Page')).toBe(true);
+    expect(isGenericPageTitle('welcome!')).toBe(true);
+    expect(isGenericPageTitle('Kodak Alaris')).toBe(false);
+    expect(isGenericPageTitle(null)).toBe(false);
+  });
+
+  it('skips generic and empty candidates and falls through to the next real one', () => {
+    expect(firstBrandName(null, '  ', 'Homepage', 'Kodakalaris')).toBe('Kodakalaris');
+    expect(firstBrandName('Kodak Alaris', 'Kodakalaris')).toBe('Kodak Alaris');
+    expect(firstBrandName('Home', undefined)).toBeNull();
   });
 });

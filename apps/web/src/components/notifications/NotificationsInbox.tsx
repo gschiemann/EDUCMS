@@ -221,7 +221,7 @@ export function NotificationsInbox({
       </div>
 
       {/* §16 — the honest footnote. Nothing here promises a buzzing phone. */}
-      <p className="mt-4 px-1 text-[11.5px] leading-snug text-slate-400">{tr('footnote')}</p>
+      <p className="mt-4 px-1 text-[11.5px] leading-snug text-slate-500">{tr('footnote')}</p>
     </div>
   );
 }

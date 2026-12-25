@@ -83,3 +83,30 @@ export function isScreenOnline(
   const last = new Date(screen.lastPingAt).getTime();
   return Number.isFinite(last) && nowMs - last < SCREEN_ONLINE_GRACE_MS;
 }
+
+/**
+ * The status a dashboard should SHOW for a screen, derived at read time.
+ *
+ * The stored `Screen.status` column is written when a screen registers,
+ * pairs or pings, and nothing writes it back when a player goes quiet — so a
+ * route that hands the column straight to the dashboard keeps a dead screen
+ * ONLINE forever. Every route that returns a screen's status passes it
+ * through here (the `GET /screens` list applies the same rule inline):
+ *
+ *   - REVOKED stays REVOKED;
+ *   - a screen that belongs to a tenant and pinged within the grace is ONLINE;
+ *   - a stale screen that was ONLINE, or that belongs to a tenant, is OFFLINE;
+ *   - anything else (an unpaired PENDING row) keeps its stored value.
+ *
+ * Read-time only: no job, no write, so the manifest cache is untouched.
+ */
+export function liveScreenStatus(
+  screen: { lastPingAt?: Date | string | null; status?: string | null; tenantId?: string | null },
+  nowMs: number = Date.now(),
+): string | null {
+  const stored = screen.status ?? null;
+  if (stored === 'REVOKED') return stored;
+  if (isScreenOnline(screen, nowMs)) return 'ONLINE';
+  if (stored === 'ONLINE' || screen.tenantId) return 'OFFLINE';
+  return stored;
+}

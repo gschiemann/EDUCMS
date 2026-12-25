@@ -226,7 +226,7 @@ export function LogRow({ run, t, locale, retentionDays, onDownload, downloading 
   );
 }
 
-function DiagnosticsCard({ screenId, canControl }: { screenId: string; canControl: boolean }) {
+function DiagnosticsCard({ screenId, canControl, part }: { screenId: string; canControl: boolean; part?: 'check' | 'logs' }) {
   const t = useTranslations('screens.diagnostics') as unknown as T;
   const locale = useLocale();
   const q = useScreenDiagnostics(screenId, true);
@@ -257,23 +257,26 @@ function DiagnosticsCard({ screenId, canControl }: { screenId: string; canContro
   const busy = !!v && ((v.selfTest && (v.selfTest.status === 'pending' || v.selfTest.status === 'running')) || v.logs.some((l) => l.status === 'pending' || l.status === 'running'));
 
   return (
-    <section data-testid="screen-diagnostics">
-      <div className="mb-2">
-        <h3 className="text-[10px] font-black uppercase tracking-wider text-slate-400">{t('title')}</h3>
-        <p className="text-[11px] font-semibold text-slate-400 mt-0.5">{t('hint')}</p>
-      </div>
+    <section data-testid={part ? `screen-diagnostics-${part}` : 'screen-diagnostics'} className={part ? 'px-3.5 pt-1' : undefined}>
+      {!part && (
+        <div className="mb-2">
+          <h3 className="text-[10px] font-black uppercase tracking-wider text-slate-400">{t('title')}</h3>
+          <p className="text-[11px] font-semibold text-slate-400 mt-0.5">{t('hint')}</p>
+        </div>
+      )}
       {q.isError ? (
         <p className="text-[12px] font-semibold text-amber-700" role="status">{t('loadFailed')}</p>
       ) : !v ? (
         <Loader2 className="w-4 h-4 text-slate-300 animate-spin" aria-label={t('loading')} />
       ) : (
         <div className="flex flex-col gap-3">
-          <div className="rounded-xl border border-slate-200 p-3.5">
+          {part !== 'logs' && (<>
+          <div className="rounded-xl border border-slate-200 p-3.5 bg-white">
             <p className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-slate-400"><HardDrive className="w-3.5 h-3.5" aria-hidden />{t('storageTitle')}</p>
             <StorageBlock storage={v.storage} t={t} />
           </div>
 
-          <div className="rounded-xl border border-slate-200 p-3.5">
+          <div className="rounded-xl border border-slate-200 p-3.5 bg-white">
             <div className="flex items-center justify-between gap-2">
               <p className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-slate-400"><Stethoscope className="w-3.5 h-3.5" aria-hidden />{t('selfTestTitle')}</p>
               <Button size="sm" onClick={() => run('SELF_TEST')} disabled={!canControl || !v.enabled || !!busy || req.isPending} data-testid="diag-run-selftest">
@@ -287,8 +290,10 @@ function DiagnosticsCard({ screenId, canControl }: { screenId: string; canContro
             )}
           </div>
 
-          {v.canRequestLogs && (
-            <div className="rounded-xl border border-slate-200 p-3.5" data-testid="diag-logs">
+          </>)}
+
+          {part !== 'check' && v.canRequestLogs && (
+            <div className="rounded-xl border border-slate-200 p-3.5 bg-white" data-testid="diag-logs">
               <p className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-slate-400"><FileText className="w-3.5 h-3.5" aria-hidden />{t('logsTitle')}</p>
               <p className="mt-0.5 text-[11px] font-semibold text-slate-400 leading-snug">{t('logsHint', { days: v.retentionDays })}</p>
               <div className="mt-2 flex items-center gap-2">
@@ -316,6 +321,7 @@ function DiagnosticsCard({ screenId, canControl }: { screenId: string; canContro
               )}
             </div>
           )}
+          {part === 'logs' && !v.canRequestLogs && <p className="text-[12px] font-semibold text-slate-500">{t('logsNotAllowed')}</p>}
           {error && <p className="text-[12px] font-semibold text-rose-700" role="alert" data-testid="diag-error">{error}</p>}
         </div>
       )}
@@ -323,11 +329,21 @@ function DiagnosticsCard({ screenId, canControl }: { screenId: string; canContro
   );
 }
 
-export function ScreenDiagnosticsSection({ screenId, enabled, canControl }: { screenId: string; enabled: boolean; canControl: boolean }) {
+export function ScreenDiagnosticsSection({ screenId, enabled, canControl, part }: {
+  screenId: string;
+  enabled: boolean;
+  canControl: boolean;
+  /**
+   * 2026-12-11 — the Settings tab's Support tools show this as two rows:
+   * `check` ("Check this screen": storage and the self-test) and `logs`
+   * ("Collect logs for support"). Omitted = the whole card, as before.
+   */
+  part?: 'check' | 'logs';
+}) {
   if (!enabled) return null;
   return (
     <RoleGate allowedRoles={ADMIN_ROLES} fallback={null}>
-      <DiagnosticsCard screenId={screenId} canControl={canControl} />
+      <DiagnosticsCard screenId={screenId} canControl={canControl} part={part} />
     </RoleGate>
   );
 }

@@ -1,3 +1,4 @@
+import { createCopyKeyRing } from '@/lib/copy-idempotency';
 import { deleteAssetsInBatches, isBulkAssetDelete, type BulkAssetDeleteTarget } from '@/lib/asset-bulk-delete';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -54,7 +55,11 @@ import type {
 } from '@cms/api-types';
 
 // ─── Tenant Status ──────────────────────────────────────────────
-export function useTenantStatus() {
+/** The slower fleet-status cadence: the shell's tenant poll, pending assets,
+ *  and (2026-12-09) the Playlists list's screens/groups reads. */
+export const SLOW_POLL_MS = 30_000;
+
+export function useTenantStatus(opts?: { poll?: boolean }) {
   return useQuery({
     queryKey: ['tenant-status'],
     queryFn: () => apiFetch('/tenants'),
@@ -62,7 +67,13 @@ export function useTenantStatus() {
     // messages (the load-bearing path). This poll is a FALLBACK for the
     // rare case a client loses WS. 5s was overkill and was hammering the
     // API on every page because this hook mounts in the global shell.
-    refetchInterval: 30_000,
+    //
+    // 2026-12-09 — TanStack Query runs ONE interval timer PER OBSERVER, so
+    // every component calling this hook with an interval added its own 30s
+    // poll of the same URL. A component mounted next to a poller (the
+    // DashboardLayout shell) passes `poll: false`: it still reads the shared
+    // cache, which the shell's poll keeps fresh, and still refetches on focus.
+    refetchInterval: opts?.poll === false ? false : SLOW_POLL_MS,
     // 2026-06-16 mobile-perf: do NOT poll while the tab/app is backgrounded —
     // it's pure main-thread + battery drain on a phone the operator isn't even
     // looking at, and a poll landing as they tap back in queues the tap. WS is
@@ -75,7 +86,7 @@ export function useTenantStatus() {
 
 // ─── Screen Groups ──────────────────────────────────────────────
 
-export function useScreenGroups(opts?: { enabled?: boolean }) {
+export function useScreenGroups(opts?: { enabled?: boolean; refetchInterval?: number }) {
   return useQuery({
     queryKey: ['screen-groups'],
     enabled: opts?.enabled ?? true,
@@ -87,7 +98,9 @@ export function useScreenGroups(opts?: { enabled?: boolean }) {
     // over to the actual screen to turn it off) still flips the pill
     // without requiring a hard refresh or window-focus event. staleTime
     // 0 so every interval hits the network — fleet state changes fast.
-    refetchInterval: 10_000,
+    // A page that only summarises the fleet passes a slower interval
+    // (Playlists: SLOW_POLL_MS); the default stays 10s.
+    refetchInterval: opts?.refetchInterval ?? 10_000,
     // 2026-06-16 mobile-perf: stop polling a backgrounded tab (drain + tap-
     // queue jank on mobile). The documented "pill flips while the tab isn't
     // focused" intent is preserved by refetchOnWindowFocus — on return we
@@ -188,7 +201,7 @@ export function useUpdateScreenGroup() {
 
 // ─── Screens (individual devices) ───────────────────────────────
 
-export function useScreens(opts?: { enabled?: boolean }) {
+export function useScreens(opts?: { enabled?: boolean; refetchInterval?: number }) {
   return useQuery({
     queryKey: ['screens'],
     enabled: opts?.enabled ?? true,
@@ -204,7 +217,11 @@ export function useScreens(opts?: { enabled?: boolean }) {
     // wire (API-side staleness threshold is 45s). Combined worst case:
     // device dies → server marks OFFLINE on next list call → dashboard
     // picks it up within 10s = ~55s total lag.
-    refetchInterval: 10_000,
+    // A page that only summarises the fleet passes a slower interval
+    // (Playlists: SLOW_POLL_MS); the default stays 10s. Interval timers are
+    // per observer, so a page that mounts with the default elsewhere keeps
+    // its own 10s cadence.
+    refetchInterval: opts?.refetchInterval ?? 10_000,
     // 2026-06-16 mobile-perf: no background-tab polling (see useScreenGroups).
     // Visible = 10s live fleet status; backgrounded = paused; on return =
     // immediate refetch via refetchOnWindowFocus.
@@ -275,16 +292,18 @@ export function useSetScreenOrientation() {
 export function useSetScreenCanvas() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, canvasW, canvasH, repeats, reason }: {
+    mutationFn: ({ id, canvasW, canvasH, repeats, canvasFold, reason }: {
       id: string;
       canvasW: number | null;
       canvasH: number | null;
       repeats?: number;
+      /** 2026-12-11 — the Foldable LED. Omitted = unchanged; null = flat. */
+      canvasFold?: 'MIRRORED' | null;
       reason?: string;
     }) =>
       apiFetch(`/screens/${id}/canvas`, {
         method: 'PUT',
-        body: JSON.stringify({ canvasW, canvasH, repeats, reason }),
+        body: JSON.stringify({ canvasW, canvasH, repeats, reason, ...(canvasFold !== undefined ? { canvasFold } : {}) }),
       }),
     // 2026-05-26 — patch BOTH ['screens'] AND ['screen-groups'] caches.
     // The dashboard's /screens page reads from useScreenGroups (the
@@ -292,7 +311,7 @@ export function useSetScreenCanvas() {
     // original screens-only optimistic update never lit up the button.
     // Operator: "i click 1 but it doesnt switch from off". Same fix
     // class as the orientation hook below.
-    onMutate: async ({ id, canvasW, canvasH, repeats }) => {
+    onMutate: async ({ id, canvasW, canvasH, repeats, canvasFold }) => {
       await Promise.all([
         qc.cancelQueries({ queryKey: ['screens'] }),
         qc.cancelQueries({ queryKey: ['screen-groups'] }),
@@ -300,7 +319,7 @@ export function useSetScreenCanvas() {
       const prevScreens = qc.getQueryData<any>(['screens']);
       const prevGroups = qc.getQueryData<any>(['screen-groups']);
       const apply = (s: any) =>
-        s?.id === id ? { ...s, canvasW, canvasH, ...(repeats !== undefined ? { repeats } : {}) } : s;
+        s?.id === id ? { ...s, canvasW, canvasH, ...(repeats !== undefined ? { repeats } : {}), ...(canvasFold !== undefined ? { canvasFold } : {}) } : s;
       qc.setQueryData<any>(['screens'], (old: any) => {
         if (Array.isArray(old)) return old.map(apply);
         if (Array.isArray(old?.screens)) return { ...old, screens: old.screens.map(apply) };
@@ -1164,10 +1183,13 @@ export function usePlaylistDelivery(playlistId: string | null | undefined, opts?
   });
 }
 
-export function useCreatePlaylist() {
+export function useCreatePlaylist(opts: { suppressGlobalError?: boolean } = {}) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: { name: string; templateId?: string }) =>
+    // "Put on a screen" reports its own failures (and a changed design is a
+    // question for the operator, not an error toast).
+    meta: opts.suppressGlobalError ? { suppressGlobalError: true } : undefined,
+    mutationFn: (data: { name: string; templateId?: string; expectedTemplateUpdatedAt?: string }) =>
       apiFetch('/playlists', { method: 'POST', body: JSON.stringify(data) }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['playlists'] }),
   });
@@ -1178,7 +1200,8 @@ export function useReorderPlaylistItems() {
   return useMutation({
     mutationFn: ({ playlistId, items }: {
       playlistId: string;
-      items: Array<{ assetId: string; durationMs: number; sequenceOrder: number; daysOfWeek?: string | null; timeStart?: string | null; timeEnd?: string | null; transitionType?: string | null; muted?: boolean }>;
+      // An item is a file (assetId) OR a template slide (templateId), never both (2026-12-11).
+      items: Array<{ assetId?: string | null; templateId?: string | null; durationMs: number; sequenceOrder: number; daysOfWeek?: string | null; timeStart?: string | null; timeEnd?: string | null; transitionType?: string | null; muted?: boolean }>;
     }) =>
       apiFetch(`/playlists/${playlistId}/items`, {
         method: 'PUT',
@@ -1423,6 +1446,9 @@ export function useSchedules(opts?: { enabled?: boolean }) {
   });
 }
 
+/** The body of a schedule create, exactly as `useCreateSchedule` sends it. */
+export type ScheduleCreateBody = Parameters<ReturnType<typeof useCreateSchedule>['mutateAsync']>[0];
+
 export function useCreateSchedule() {
   const qc = useQueryClient();
   const tCopy = useTranslations('playbackCopy');
@@ -1452,8 +1478,27 @@ export function useCreateSchedule() {
       // switch off an always-on playlist on these screens instead of keeping
       // it as the fallback outside this rule's hours (the default).
       replaceAlwaysOn?: boolean;
-    }) =>
-      apiFetch('/schedules', { method: 'POST', body: JSON.stringify(data) }).then((res: unknown) => {
+      /**
+       * The ids of the active rules the operator was SHOWN and agreed to switch
+       * off; `[]` means "I was shown that nothing is displaced". The server
+       * refuses (409 SCHEDULE_DISPLACEMENT_UNCONFIRMED, nothing written) a
+       * create that would switch off a rule not in this list.
+       */
+      confirmedDisplacedScheduleIds?: string[];
+    }) => {
+      // A rule that can replace (not append, not a draft) is never sent
+      // without the list: a caller that skipped the "who plays there now"
+      // question — or could not ask it because the schedules were unknown —
+      // must not switch another playlist off in silence. Fails closed, before
+      // the network. Standing test: __tests__/replacing-rule-callers.test.ts.
+      if (data.mode !== 'append' && data.isActive !== false && !Array.isArray(data.confirmedDisplacedScheduleIds)) {
+        const err: Error & { code?: string } = new Error(
+          'This publish was stopped before it was sent: the screens it would replace were not checked first. Reopen it and try again.',
+        );
+        err.code = 'DISPLACEMENT_NOT_CHECKED';
+        return Promise.reject(err);
+      }
+      return apiFetch('/schedules', { method: 'POST', body: JSON.stringify(data) }).then((res: unknown) => {
         // The video gate (2026-10-12): the publish went through; say which
         // screen(s) a video may stutter on, in plain words.
         return res;
@@ -1461,7 +1506,8 @@ export function useCreateSchedule() {
         // A refused publish names the files it could not prepare (2026-10-05);
         // every caller shows err.message, so the words change here once.
         throw withPlaybackGateText(tGate, withPlaybackCopyText(tCopy, e));
-      }),
+      });
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['schedules'] });
       qc.invalidateQueries({ queryKey: ['playlists'] });
@@ -1732,7 +1778,7 @@ export function usePendingAssets(enabled: boolean = true) {
 export function useAddWebUrl() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: { url: string; name?: string; folderId?: string | null }) =>
+    mutationFn: (data: { url: string; name?: string; folderId?: string | null; webRefreshMinutes?: number | null }) =>
       apiFetch('/assets/url', { method: 'POST', body: JSON.stringify(data) }),
     onSuccess: () => invalidateAssetLibrary(qc),
   });
@@ -1930,6 +1976,33 @@ export function useUpdateAltText() {
       await qc.cancelQueries({ queryKey: ['assets'] });
       const prev = patchAssetCaches(qc, (assets) =>
         assets.map((a: any) => (a?.id === id ? { ...a, altText } : a)),
+      );
+      return { prev };
+    },
+    onError: (_e, _vars, ctx) => {
+      restoreAssetCaches(qc, ctx?.prev as any);
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ['assets'] }),
+  });
+}
+
+/**
+ * How often a web-URL asset reloads on screen (2026-12-11): null = never, else
+ * 30 / 120 / 1440 minutes (`PUT /assets/:id/web-refresh`). Optimistic, like
+ * the alt-text edit; the server's answer is the truth on settle.
+ */
+export function useUpdateWebRefresh() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, webRefreshMinutes }: { id: string; webRefreshMinutes: number | null }) =>
+      apiFetch(`/assets/${id}/web-refresh`, {
+        method: 'PUT',
+        body: JSON.stringify({ webRefreshMinutes }),
+      }),
+    onMutate: async ({ id, webRefreshMinutes }) => {
+      await qc.cancelQueries({ queryKey: ['assets'] });
+      const prev = patchAssetCaches(qc, (assets) =>
+        assets.map((a: any) => (a?.id === id ? { ...a, webRefreshMinutes } : a)),
       );
       return { prev };
     },
@@ -2168,10 +2241,15 @@ export function useTemplateBackdrops() {
   });
 }
 
-export function useCreateTemplate() {
+export function useCreateTemplate(opts: { suppressGlobalError?: boolean } = {}) {
   const qc = useQueryClient();
   return useMutation({
+    // The builder reports a failed "Save as copy" in its own bar (one message).
+    meta: opts.suppressGlobalError ? { suppressGlobalError: true } : undefined,
     mutationFn: (data: {
+      /** One per user action, re-sent on a retry of it: the API then returns
+       *  the copy the first attempt made instead of making another. */
+      idempotencyKey?: string;
       name: string;
       description?: string;
       category?: string;
@@ -2206,9 +2284,17 @@ export function useCreateFromPreset() {
   });
 }
 
+/** Pending "Duplicate" actions → their idempotency key (module-wide: the
+ *  gallery and the adapt dialog share it). */
+const duplicateKeys = createCopyKeyRing();
+
 export function useDuplicateTemplate() {
   const qc = useQueryClient();
   return useMutation({
+    // 2026-12-12 (owner-reported: retrying a failed copy made a second copy).
+    // One key per user action; a retry of the same duplicate — after an error,
+    // or after a response that never arrived — re-sends it and the API returns
+    // the copy it already made (lib/copy-idempotency.ts).
     // 2026-05-13 — gained optional screenWidth / screenHeight /
     // orientation so the "Adapt for LED" flow can pick a new canvas size
     // when duplicating. Zones inherit their %-based positions; widgets
@@ -2222,15 +2308,33 @@ export function useDuplicateTemplate() {
     }) =>
       apiFetch(`/templates/${id}/duplicate`, {
         method: 'POST',
-        body: JSON.stringify({ name, screenWidth, screenHeight, orientation }),
+        body: JSON.stringify({
+          name, screenWidth, screenHeight, orientation,
+          idempotencyKey: duplicateKeys.keyFor(JSON.stringify([id, name ?? null, screenWidth ?? null, screenHeight ?? null, orientation ?? null])),
+        }),
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['templates'] }),
+    onSuccess: (_, v) => {
+      duplicateKeys.settle(JSON.stringify([v.id, v.name ?? null, v.screenWidth ?? null, v.screenHeight ?? null, v.orientation ?? null]));
+      return qc.invalidateQueries({ queryKey: ['templates'] });
+    },
   });
 }
 
-export function useUpdateTemplate() {
+/**
+ * A design write that names the revision it was given is never sent again by
+ * apiFetch itself (a defect found in review, 2026-12-15): when it gets no
+ * answer, the caller reads the template back and judges whether it landed
+ * (lib/guarded-write.ts). An unguarded write (the explicit "Overwrite")
+ * keeps apiFetch's network retry.
+ */
+function guardedWrite(expectedUpdatedAt: string | null | undefined): { _noRetry?: true } {
+  return expectedUpdatedAt ? { _noRetry: true } : {};
+}
+
+export function useUpdateTemplate(opts: { suppressGlobalError?: boolean } = {}) {
   const qc = useQueryClient();
   return useMutation({
+    meta: opts.suppressGlobalError ? { suppressGlobalError: true } : undefined,
     mutationFn: ({ id, ...data }: {
       id: string;
       name?: string;
@@ -2259,7 +2363,7 @@ export function useUpdateTemplate() {
        * unchanged unless they opt in.
        */
       expectedUpdatedAt?: string | null;
-    }) => apiFetch(`/templates/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    }) => apiFetch(`/templates/${id}`, { method: 'PUT', body: JSON.stringify(data), ...guardedWrite(data.expectedUpdatedAt) }),
     onSuccess: (_, vars) => {
       qc.invalidateQueries({ queryKey: ['templates', vars.id] });
       qc.invalidateQueries({ queryKey: ['templates'] });
@@ -2291,9 +2395,10 @@ export function useRegenerateBoardImage() {
   });
 }
 
-export function useUpdateTemplateZones() {
+export function useUpdateTemplateZones(opts: { suppressGlobalError?: boolean } = {}) {
   const qc = useQueryClient();
   return useMutation({
+    meta: opts.suppressGlobalError ? { suppressGlobalError: true } : undefined,
     mutationFn: ({ id, zones, expectedUpdatedAt }: {
       id: string;
       zones: Array<{
@@ -2322,7 +2427,28 @@ export function useUpdateTemplateZones() {
        *  not the zones write (BuilderShell's handleSave sends it to
        *  both — see its comment for why). */
       expectedUpdatedAt?: string | null;
-    }) => apiFetch(`/templates/${id}/zones`, { method: 'PUT', body: JSON.stringify({ zones, expectedUpdatedAt }) }),
+    }) => apiFetch(`/templates/${id}/zones`, { method: 'PUT', body: JSON.stringify({ zones, expectedUpdatedAt }), ...guardedWrite(expectedUpdatedAt) }),
+    onSuccess: (_, vars) => {
+      qc.invalidateQueries({ queryKey: ['templates', vars.id] });
+      qc.invalidateQueries({ queryKey: ['templates'] });
+    },
+  });
+}
+
+/**
+ * 2026-12-12 — the editor's whole Save in ONE request: the settings of
+ * useUpdateTemplate plus the complete layout of useUpdateTemplateZones, written
+ * by the API in one transaction under one new revision (PUT
+ * /templates/:id/document). `expectedUpdatedAt` is checked at commit; omit it
+ * for the explicit "Overwrite".
+ */
+export function useSaveTemplateDocument(opts: { suppressGlobalError?: boolean } = {}) {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: opts.suppressGlobalError ? { suppressGlobalError: true } : undefined,
+    mutationFn: ({ id, ...doc }: Parameters<ReturnType<typeof useUpdateTemplate>['mutateAsync']>[0] & {
+      zones: Parameters<ReturnType<typeof useUpdateTemplateZones>['mutateAsync']>[0]['zones'];
+    }) => apiFetch(`/templates/${id}/document`, { method: 'PUT', body: JSON.stringify(doc), ...guardedWrite(doc.expectedUpdatedAt) }),
     onSuccess: (_, vars) => {
       qc.invalidateQueries({ queryKey: ['templates', vars.id] });
       qc.invalidateQueries({ queryKey: ['templates'] });
@@ -2362,12 +2488,33 @@ export function useTemplateVersions(id: string | undefined, opts?: { enabled?: b
  * same backward-compat contract: omit it and the server behaves
  * exactly like before this fix.
  */
-export function useRestoreTemplateVersion() {
+/** Pending "restore as a separate copy" actions → their idempotency key. */
+const restoreCopyKeys = createCopyKeyRing();
+
+export function useRestoreTemplateVersion(opts: { suppressGlobalError?: boolean } = {}) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, versionId, expectedUpdatedAt }: { id: string; versionId: string; expectedUpdatedAt?: string | null }) =>
-      apiFetch(`/templates/${id}/versions/${versionId}/restore`, { method: 'POST', body: JSON.stringify({ expectedUpdatedAt }) }),
+    meta: opts.suppressGlobalError ? { suppressGlobalError: true } : undefined,
+    // `asCopy` (2026-12-12, owner-reported bug): restore the version as a NEW
+    // template and leave this one untouched — offered when a plain restore is
+    // refused with TEMPLATE_VERSION_PAGES_MISSING (a version saved before
+    // versions kept their pages, whose widgets or links need a deleted page).
+    //
+    // 2026-12-19 (the siblings of the 2026-12-15 defect found in review):
+    //  - the copy carries one idempotency key per user action, like
+    //    "Duplicate": a resend after a lost answer (apiFetch's own, or the
+    //    operator asking again) gets the copy already made, never a second.
+    //  - the in-place restore names the revision, so apiFetch never resends
+    //    it by itself (`guardedWrite`): BuilderShell reads back and judges.
+    mutationFn: ({ id, versionId, expectedUpdatedAt, asCopy }: { id: string; versionId: string; expectedUpdatedAt?: string | null; asCopy?: boolean }) =>
+      asCopy
+        ? apiFetch(`/templates/${id}/versions/${versionId}/restore-copy`, {
+          method: 'POST',
+          body: JSON.stringify({ idempotencyKey: restoreCopyKeys.keyFor(JSON.stringify([id, versionId])) }),
+        })
+        : apiFetch(`/templates/${id}/versions/${versionId}/restore`, { method: 'POST', body: JSON.stringify({ expectedUpdatedAt }), ...guardedWrite(expectedUpdatedAt) }),
     onSuccess: (_, vars) => {
+      if (vars.asCopy) restoreCopyKeys.settle(JSON.stringify([vars.id, vars.versionId]));
       qc.invalidateQueries({ queryKey: ['templates', vars.id] });
       qc.invalidateQueries({ queryKey: ['templates', vars.id, 'versions'] });
       qc.invalidateQueries({ queryKey: ['templates'] });
@@ -2775,6 +2922,9 @@ export function useConciergeChat() {
         method: 'POST',
         body: JSON.stringify(body),
       }),
+    // 2026-12-05 — the Concierge renders the failure inline; a toast too said it twice and, on a
+    // phone, covered the reply box's controls.
+    meta: { suppressGlobalError: true },
   });
 }
 
@@ -2796,6 +2946,7 @@ export function useConciergeUrlReference(canvas?: { w: number; h: number } | nul
           ),
         ),
       }),
+    meta: { suppressGlobalError: true }, // inline error in the Concierge (see useConciergeChat)
   });
 }
 
@@ -2814,6 +2965,7 @@ export function useConciergeImageReference() {
         body: fd,
       });
     },
+    meta: { suppressGlobalError: true }, // inline error in the Concierge (see useConciergeChat)
   });
 }
 
@@ -2940,13 +3092,35 @@ export function useUpdateScene(templateId: string) {
 
 export function useDeleteScene(templateId: string) {
   const qc = useQueryClient();
-  return useMutation<{ success: boolean }, Error, string>({
-    mutationFn: (sceneId) =>
+  return useMutation<
+    { ok?: boolean; success?: boolean; updatedAt?: string },
+    Error,
+    string | { sceneId: string; expectZones: number; expectedUpdatedAt?: string | null }
+  >({
+    // usePages answers every failure itself (a refused count is not an outage).
+    meta: { suppressGlobalError: true },
+    mutationFn: (vars) => {
+      const sceneId = typeof vars === 'string' ? vars : vars.sceneId;
       // `zones=delete` (2026-12-02): a deleted page takes its widgets with
-      // it instead of piling them onto the start page.
-      apiFetch<{ success: boolean }>(`/templates/${templateId}/scenes/${sceneId}?zones=delete`, {
+      // it instead of piling them onto the start page. `expectZones`
+      // (2026-12-12): how many widgets the operator was told it holds — the
+      // server deletes only when that is what it stores. `expectedUpdatedAt`
+      // (2026-12-12): the template revision the editor holds; the delete is a
+      // design revision, refused (TEMPLATE_STALE) when someone saved since,
+      // and it answers with the new revision for the editor to adopt.
+      const expect = typeof vars === 'string' ? '' : `&expectZones=${vars.expectZones}`;
+      const rev = typeof vars !== 'string' && vars.expectedUpdatedAt
+        ? `&expectedUpdatedAt=${encodeURIComponent(vars.expectedUpdatedAt)}`
+        : '';
+      // 2026-12-19 — a delete that names the revision is never resent by
+      // apiFetch (`guardedWrite`): the API checks the revision before it
+      // looks for the page, so a resend after a delete that landed was
+      // refused as stale. usePages reads back and judges instead.
+      return apiFetch<{ ok?: boolean; success?: boolean; updatedAt?: string }>(`/templates/${templateId}/scenes/${sceneId}?zones=delete${expect}${rev}`, {
         method: 'DELETE',
-      }),
+        ...guardedWrite(typeof vars === 'string' ? undefined : vars.expectedUpdatedAt),
+      });
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['templates', templateId] });
     },
@@ -3965,6 +4139,14 @@ export interface AlertEmailPrefs {
   locale: 'en' | 'es' | 'zh' | null;
   /** Only administrators receive alert emails. */
   eligible: boolean;
+  /**
+   * The sender's resolved mode (2026-12-05). Only `on` emails customers; in
+   * `shadow` (the default) and `off` nobody on the customer side gets one.
+   * Optional so an API that predates the field still parses — the card reads
+   * a missing `live` as not live.
+   */
+  mode?: 'off' | 'shadow' | 'on';
+  live?: boolean;
 }
 
 export function useAlertEmailPrefs() {

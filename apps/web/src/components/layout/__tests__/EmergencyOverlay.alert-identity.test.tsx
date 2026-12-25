@@ -24,7 +24,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const allClearEmergency = jest.fn();
-jest.mock('@/actions/trigger-emergency', () => ({
+jest.mock('@/lib/emergency-send', () => ({
   broadcastEmergency: jest.fn(),
   allClearEmergency: (...args: unknown[]) => allClearEmergency(...args),
 }));

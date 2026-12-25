@@ -594,7 +594,6 @@ function CurrentPlanCard({
             disabled={managing}
             data-testid="billing-manage"
             className={settingsButtonClass('primary')}
-            style={{ background: 'var(--brand-primary)' }}
           >
             {managing ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : <ExternalLink className="w-4 h-4" aria-hidden />}
             {t('billingCommerce.manageBilling')}
@@ -841,8 +840,7 @@ function TierTile({
     >
       {tier.recommended && !isCurrent && (
         <div
-          className="absolute -top-2.5 left-4 px-2 py-0.5 text-[12px] font-medium rounded-full inline-flex items-center gap-1 text-[var(--brand-primary-ink)]"
-          style={{ background: 'var(--brand-primary)' }}
+          className="absolute -top-2.5 left-4 px-2 py-0.5 text-[12px] font-medium rounded-full inline-flex items-center gap-1 bg-[var(--settings-primary,var(--brand-primary))] text-[var(--settings-primary-ink,var(--brand-primary-ink))]"
         >
           <Star className="w-2.5 h-2.5" aria-hidden /> {t('billingCommerce.bestValue')}
         </div>
@@ -878,7 +876,6 @@ function TierTile({
           onClick={() => onChoose(period)}
           disabled={busy !== null}
           className={settingsButtonClass('primary', 'w-full')}
-          style={{ background: 'var(--brand-primary)' }}
         >
           {busy === period && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />}
           {t('billingCommerce.chooseTier', { name: copy.name })}

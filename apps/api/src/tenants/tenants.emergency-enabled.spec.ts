@@ -148,3 +148,36 @@ describe('TenantsController.getTenantInfo — emergency enablement fields', () =
     expect(res.emergencyEnabledLocked).toBe(true);
   });
 });
+
+describe('TenantsController.getTenantInfo — which alert types have content', () => {
+  // The dashboard chrome decides "trigger or Set up alerts" from this read. It
+  // used to carry Lockdown, Weather and Evacuate (landscape) only.
+  const FIELDS = ['Hold', 'Secure', 'Lockdown', 'Evacuate', 'Weather', 'Medical'].flatMap((type) => [
+    `panic${type}PlaylistId`,
+    `panic${type}PortraitPlaylistId`,
+  ]);
+
+  it('selects all six types and their portrait twins, for this tenant only', async () => {
+    const { controller, tenant } = makeController();
+    tenant.findUnique.mockResolvedValue({ id: 't1', name: 'Springfield High', vertical: 'K12' });
+
+    await controller.getTenantInfo(req);
+
+    const args = tenant.findUnique.mock.calls[0][0];
+    expect(args.where).toEqual({ id: 't1' });
+    for (const field of FIELDS) expect(args.select[field]).toBe(true);
+  });
+
+  it('returns them as stored', async () => {
+    const { controller, tenant } = makeController();
+    tenant.findUnique.mockResolvedValue({
+      id: 't1', name: 'Springfield High', vertical: 'K12',
+      panicHoldPlaylistId: 'hold-1', panicMedicalPortraitPlaylistId: 'med-p',
+    });
+
+    const res: any = await controller.getTenantInfo(req);
+
+    expect(res.panicHoldPlaylistId).toBe('hold-1');
+    expect(res.panicMedicalPortraitPlaylistId).toBe('med-p');
+  });
+});

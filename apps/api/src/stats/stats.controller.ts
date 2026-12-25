@@ -4,6 +4,17 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RbacGuard } from '../auth/rbac.guard';
 import { RequireRoles } from '../auth/roles.decorator';
 import { AppRole } from '@cms/database';
+import { screenOnlineCutoff } from '../telemetry/online-grace';
+
+/** The `where` that counts a tenant's online screens: not revoked, pinged
+ *  within the grace. Exported for its spec. */
+export function onlineScreensWhere(tenantId: string, nowMs: number) {
+  return {
+    tenantId,
+    status: { not: 'REVOKED' as const },
+    lastPingAt: { gt: screenOnlineCutoff(nowMs) },
+  };
+}
 
 @Controller('api/v1/stats')
 @UseGuards(JwtAuthGuard, RbacGuard)
@@ -23,7 +34,11 @@ export class StatsController {
     // Supabase pooler RTT).
     const [totalScreens, onlineScreens, activePlaylists, tenant] = await Promise.all([
       this.prisma.client.screen.count({ where: { tenantId } }),
-      this.prisma.client.screen.count({ where: { tenantId, status: 'ONLINE' } }),
+      // Online = pinged within the fleet grace, derived at read time — the same
+      // rule as every screen list (telemetry/online-grace.ts). The stored
+      // `status` column never flips back to OFFLINE, so counting it reported
+      // a dead screen as online forever.
+      this.prisma.client.screen.count({ where: onlineScreensWhere(tenantId, Date.now()) }),
       this.prisma.client.playlist.count({ where: { tenantId } }),
       this.prisma.client.tenant.findUnique({
         where: { id: tenantId },

@@ -47,7 +47,7 @@ export const ALERT_CHANGED_CODE = 'ALERT_CHANGED';
 /** Audit action of an all-clear refused because the alert changed. */
 export const CLEAR_REFUSED_ACTION = 'CLEAR_EMERGENCY_REFUSED';
 
-/** Prefix of the id a client mints when it does not know the alert (apps/web/src/actions/trigger-emergency.ts). */
+/** Prefix of the id a client mints when it does not know the alert (apps/web/src/lib/emergency-send.ts). */
 const SYNTHETIC_CLEAR_PREFIX = 'clear_';
 /** The literal every all-clear carried before emergency-002 (2026-05). */
 const LEGACY_GLOBAL_CLEAR = 'global_clear';

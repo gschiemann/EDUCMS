@@ -104,13 +104,37 @@ export const SUPERSEDED_PRESET_IDS: ReadonlySet<string> = new Set<string>([
   'worship-giving-board', // -> Worship · Giving
   'worship-verse-of-the-day', // -> Worship · Verse of the Day
   'worship-lobby-hub', // -> Worship · Lobby Hub
-  'qsr-drive-thru-menu', // -> QSR · Drive-Thru (Lane One / Market Board / Order Logic)
-  'qsr-counter-order', // -> QSR · Counter Order (Pass / Mosaic / Folio)
-  'qsr-coffee-shop-menu', // -> QSR · Coffee Shop (Ledger / Window / Ceramic)
-  'qsr-pizza-shop-menu', // -> QSR · Pizza Shop (Slice / Oven No. 7 / House Press)
-  // qsr-artisan-pizza + qsr-specialty-coffee are KEPT — different boards, not
-  // part of the 4 replaced menu studies.
-  // retail-holiday-seasonal is KEPT — no codex replacement (Seasonal category).
+  'qsr-drive-thru-menu', // -> Drive-Thru Menu (Lane One / Market Board / Order Logic)
+  'qsr-counter-order', // -> Counter Menu (Pass / Mosaic / Folio)
+  'qsr-coffee-shop-menu', // -> Coffee Menu (Ledger / Window / Ceramic)
+  'qsr-pizza-shop-menu', // -> Pizza Menu (Slice / Oven No. 7 / House Press)
+  // 2026-12-05 — the widget-built restaurant and retail presets on a 3840×2160
+  // canvas. Their RESTAURANT_* / RETAIL_* widgets cap type at small pixel
+  // sizes (a menu item name tops out at 26px, about 1% of the canvas height)
+  // and their menu zones carry no sample rows, so a tenant without a POS saw
+  // a near-blank board with tiny text in the gallery and in the builder.
+  // Retired from the gallery until the widgets scale type to the canvas and
+  // the presets carry sample rows; restore one by deleting its line here.
+  // The HTML menu boards (Menu · Wine List, Brunch Menu, Daily Specials, the
+  // pizza / coffee / counter / drive-thru redesigns, Super Taco) cover the
+  // same uses. widget-built-preset-retirement.spec.ts keeps this list whole.
+  'qsr-daily-specials-promo',
+  'qsr-loyalty-rewards-board',
+  'qsr-wait-time-display',
+  'qsr-live-pos-menu',
+  'qsr-modern-burger',
+  'qsr-artisan-pizza',
+  'qsr-specialty-coffee',
+  'qsr-ramen-fusion',
+  'qsr-mexican-cantina',
+  'qsr-bakery-patisserie',
+  'qsr-sports-bar-grill',
+  'qsr-brunch-spot',
+  'qsr-food-truck',
+  'qsr-fine-dining-wine',
+  // The only Seasonal retail board; retired for the same reason. Restoring it
+  // (or commissioning an HTML successor) is an open catalogue decision.
+  'retail-holiday-seasonal',
 ]);
 
 /** URLs on the denylist that matched NO preset — a typo/stale-path guard for

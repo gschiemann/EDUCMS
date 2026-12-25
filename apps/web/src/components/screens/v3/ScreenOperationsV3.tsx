@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { OpsMessage } from '../contentDownload';
+import { ACTION_KEYS, FILTER_KEYS } from './statusCopy';
 import {
   useCreateScreenGroup, useDeleteScreenGroup, useForceApkUpdate, useRefreshWeb,
   useUpdateScreenGroup, useUploadFloorPlan,
@@ -57,6 +58,8 @@ import { FilterMenu } from '@/components/ui/filter-menu';
 import { PageToolbar } from '@/components/ui/page-toolbar';
 import { ActionDock, SelectionToolbar, type SelectionBarProps } from '@/components/ui/selection-toolbar';
 import { Power, PowerOff } from 'lucide-react';
+import { registerBugReportSlot } from '@/components/bug-reporter/report-slot';
+import type { BundleHistory } from '../bundleSkew';
 
 /**
  * "Full settings" — the SAME popover the classic Screens page has always shown
@@ -81,11 +84,11 @@ export type ScreensViewMode = 'list' | 'map' | 'floor';
 function statusToneClasses(tone: string) {
   switch (tone) {
     case 'bad':
-      return 'text-rose-600';
+      return 'text-rose-700';
     case 'warn':
-      return 'text-amber-600';
+      return 'text-amber-700';
     case 'ok':
-      return 'text-emerald-600';
+      return 'text-emerald-700';
     case 'neutral':
       return 'text-sky-600';
     default:
@@ -115,11 +118,17 @@ function fullDateTime(ms: number) {
 }
 
 /** §8 last-contact cell: wall clock while fresh, relative age once stale. */
-function lastContact(row: OpsRow, now: number, sleepingLabel?: string): { primary: string; secondary: string; title: string } {
+function lastContact(
+  row: OpsRow,
+  now: number,
+  t: (key: string, values?: Record<string, string | number>) => string,
+): { primary: string; secondary: string; title: string } {
   const ms = msOf(row.screen.lastPingAt);
   const online = row.screen.status === 'ONLINE';
-  const secondary = online ? (row.status.key === 'sleeping' && sleepingLabel ? sleepingLabel : 'Online') : row.screen.status === 'PENDING' ? 'Checking' : 'Offline';
-  if (ms == null) return { primary: 'Never', secondary, title: 'This screen has never checked in.' };
+  const secondary = online
+    ? t(row.status.key === 'sleeping' ? 'screens.contentState.sleeping' : 'screensOps.contactOnline')
+    : t(row.screen.status === 'PENDING' ? 'screensOps.contactChecking' : 'screensOps.contactOffline');
+  if (ms == null) return { primary: t('screensOps.lastContactNever'), secondary, title: t('screensOps.lastContactNeverTitle') };
   const age = now - ms;
   if (online && age >= 0 && age < FRESH_CONTACT_MS) {
     return {
@@ -130,10 +139,10 @@ function lastContact(row: OpsRow, now: number, sleepingLabel?: string): { primar
   }
   const sec = Math.max(0, Math.floor(age / 1000));
   const primary =
-    sec < 60 ? `${sec}s ago`
-      : sec < 3600 ? `${Math.floor(sec / 60)}m ago`
-        : sec < 86400 ? `${Math.floor(sec / 3600)}h ago`
-          : `${Math.floor(sec / 86400)}d ago`;
+    sec < 60 ? t('screensOps.agoSeconds', { count: sec })
+      : sec < 3600 ? t('screensOps.agoMinutes', { count: Math.floor(sec / 60) })
+        : sec < 86400 ? t('screensOps.agoHours', { count: Math.floor(sec / 3600) })
+          : t('screensOps.agoDays', { count: Math.floor(sec / 86400) });
   return { primary, secondary, title: fullDateTime(ms) };
 }
 
@@ -161,6 +170,9 @@ export interface ScreenOperationsV3Props {
    *  actually reloads on. Graded against in preference to the SHA, which
    *  moves on every commit and made a healthy fleet read "behind" forever. */
   deployedBundleId?: string | null;
+  /** When each recent build was replaced (2026-12-11) — tells an update still
+   *  waiting for its window (shown as nothing) from a MISSED one. */
+  deployedHistory?: BundleHistory | null;
   isLoading: boolean;
   isError: boolean;
   onRetry: () => void;
@@ -249,7 +261,7 @@ const GROUP_ROW_STYLE = {
 const GROUP_CARD_CLASS = 'rounded-2xl border border-slate-200 bg-white overflow-hidden';
 export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
   const {
-    screens, groups, schedules, playlists, deployedSha, deployedBundleId,
+    screens, groups, schedules, playlists, deployedSha, deployedBundleId, deployedHistory,
     isLoading, isError, onRetry, canControl, controlDisabledReason, viewMode, onViewMode,
     renderMap, floorSlot, scopeSlot, connectSlot, onPairScreen, onSetScreenLocation, onSetGroupLocation, onOpenDisplaySchedule, onOpenScheduledRestart,
     onChanged, buildPreviewHref,
@@ -271,6 +283,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
   const [filter, setFilter] = useState<FilterKey>(deepLinkFilter ?? 'all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('overview');
+  const [drawerVerify, setDrawerVerify] = useState(false);
   const [manualExpand, setManualExpand] = useState<Record<string, boolean>>({});
   const [rowMenu, setRowMenu] = useState<string | null>(null);
   const [groupMenu, setGroupMenu] = useState<string | null>(null);
@@ -363,12 +376,12 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
   const { data: displaySchedules } = useAllDisplaySchedules();
   const ops = useMemo(
     () => buildScreenOps({
-      screens, schedules, playlists, deployedSha, deployedBundleId, displaySchedules,
+      screens, schedules, playlists, deployedSha, deployedBundleId, deployedHistory, displaySchedules,
       selectedScreenId: selectedId, now,
     }),
     // `now` is deliberately in the deps: a new render instant is a new
     // derivation, and every age on one paint must come from one instant.
-    [screens, schedules, playlists, deployedSha, deployedBundleId, displaySchedules, selectedId, now],
+    [screens, schedules, playlists, deployedSha, deployedBundleId, deployedHistory, displaySchedules, selectedId, now],
   );
 
   // ── one-shot deep links ────────────────────────────────────────
@@ -534,18 +547,20 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
         { screenId: row.screen.id },
         {
           onSuccess: () => {
-            setToast(`Update sent to “${row.screen.name ?? 'this screen'}”. Waiting for it to confirm.`);
+            setToast(t('screensOps.toastUpdateSent', { name: row.screen.name ?? t('screensOps.thisScreen') }));
             onChanged();
           },
-          onError: (e: any) => setToast(`Couldn’t send the update: ${e?.message || 'unknown error'}`),
+          onError: (e: any) => setToast(t('screensOps.toastUpdateFailed', { error: e?.message || t('screensOps.unknownError') })),
         },
       );
       return;
     }
-    // Troubleshoot / Re-pair / Set up / View all open the drawer — on the tab
-    // that carries the fix.
+    // Troubleshoot / Verify (verb id 'Re-pair') / Set up / View all open the
+    // drawer — where the fix is. Verify opens the Overview's three steps
+    // (2026-12-11); Set up lands on Settings.
     setSelectedId(row.screen.id);
-    setDrawerTab(verb === 'Re-pair' || verb === 'Set up' ? 'actions' : 'overview');
+    setDrawerTab(verb === 'Set up' ? 'actions' : 'overview');
+    setDrawerVerify(verb === 'Re-pair');
   };
 
   const saveGroupName = (id: string) => {
@@ -619,7 +634,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
         <button type="button" disabled={!canControl}
           onClick={() => { setGroupMenu(null); setEditingGroup(g.id); setGroupDraft(g.name); }}
           className={item}>
-          Rename group
+          {t('screensOps.renameGroup')}
         </button>
         <button type="button" disabled={!canControl}
           onClick={() => { setGroupMenu(null); onSetGroupLocation({ id: g.id, name: g.name, address: src?.address ?? null }); }}
@@ -629,7 +644,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
         <button type="button" disabled={!canControl}
           onClick={() => { setGroupMenu(null); onPairScreen(g.id); }}
           className={`${item} border-t border-slate-100`}>
-          Pair a screen here…
+          {t('screensOps.pairHere')}
         </button>
         {groupScreenIds(g.id).length > 0 && (
           <>
@@ -648,12 +663,12 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
         <button type="button" disabled={!canControl}
           onClick={() => { setGroupMenu(null); setAddTo({ id: g.id, name: g.name }); }}
           className={item}>
-          Add screens…
+          {t('screensOps.addScreens')}
         </button>
         <button type="button"
           onClick={() => { setGroupMenu(null); onOpenDisplaySchedule({ kind: 'group', id: g.id, name: g.name }); }}
           className={`${item} border-t border-slate-100`}>
-          On/off schedule
+          {t('screensOps.onOffSchedule')}
         </button>
         {onOpenScheduledRestart && (
           <button type="button"
@@ -666,13 +681,13 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
           <a href={`/${schoolSlug}/screens/sync-calibrate?groupId=${g.id}`}
             title={t('screens.ops.calibrateTitle')}
             className={`block ${item} border-t border-slate-100`}>
-            Calibrate sync…
+            {t('screensOps.calibrateSync')}
           </a>
         )}
         <button type="button" disabled={!canControl}
           onClick={() => { setGroupMenu(null); void removeGroup(g); }}
           className="w-full px-3.5 py-2.5 text-[12.5px] font-bold text-rose-600 hover:bg-rose-50 text-left border-t border-slate-100 disabled:opacity-50 disabled:cursor-not-allowed">
-          Delete group
+          {t('screensOps.deleteGroup')}
         </button>
       </>
     );
@@ -776,7 +791,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
               />
             </label>
             <label htmlFor="new-group-address" className="grid gap-1">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{t('screensOps.address')} <span className="normal-case tracking-normal font-semibold text-slate-400">{t('screensOps.addressHint')}</span></span>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{t('screensOps.address')} <span className="normal-case tracking-normal font-semibold text-slate-500">{t('screensOps.addressHint')}</span></span>
               <AddressAutocomplete
                 id="new-group-address"
                 value={newGroupAddress}
@@ -789,7 +804,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
             </label>
           </div>
           <label className="grid gap-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{t('screensOps.floorMap')} <span className="normal-case tracking-normal font-semibold text-slate-400">{t('screensOps.floorMapHint')}</span></span>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{t('screensOps.floorMap')} <span className="normal-case tracking-normal font-semibold text-slate-500">{t('screensOps.floorMapHint')}</span></span>
             <input
               type="file"
               accept="image/png,image/jpeg,image/webp"
@@ -849,7 +864,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                     onChange={setFilter}
                     ariaLabel={t('screensOps.filterAria')}
                     testId="screens-filter-tabs"
-                    tabs={statusView.tabs.map((c) => ({ key: c.key, label: c.label, count: c.count }))}
+                    tabs={statusView.tabs.map((c) => ({ key: c.key, label: t(FILTER_KEYS[c.key]), count: c.count }))}
                   />
                 }
                 search={
@@ -887,7 +902,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                       id: 'status',
                       label: t('screensOps.filterStatus'),
                       type: 'single',
-                      options: statusView.menu.map((c) => ({ value: c.key, label: c.label, count: c.count, disabled: c.disabled })),
+                      options: statusView.menu.map((c) => ({ value: c.key, label: t(FILTER_KEYS[c.key]), count: c.count, disabled: c.disabled })),
                     }]}
                     value={{ status: filter === 'all' ? '' : filter }}
                     onChange={(_g, next) => setFilter(((next as string) || 'all') as FilterKey)}
@@ -911,7 +926,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
               {isMobile && selectable && <ActionDock {...bulkBarProps} />}
 
           {/* Map view — the same rows the list would show, as pins (§5). */}
-          {viewMode === 'map' && renderMap?.(visibleGroups.flatMap((g) => g.rows.map((r) => r.screen)), { rows: visibleGroups.flatMap(g => g.rows), isFiltered: filtering, onOpenScreen: id => { setSelectedId(id); setDrawerTab('overview'); }, onList: () => onViewMode('list') })}
+          {viewMode === 'map' && renderMap?.(visibleGroups.flatMap((g) => g.rows.map((r) => r.screen)), { rows: visibleGroups.flatMap(g => g.rows), isFiltered: filtering, onOpenScreen: id => { setSelectedId(id); setDrawerTab('overview'); setDrawerVerify(false); }, onList: () => onViewMode('list') })}
 
           {/* ─── The fleet (§8) ──────────────────────────────── */}
           {viewMode === 'list' && (
@@ -973,7 +988,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                   onClick={() => { setQuery(''); setFilter('all'); }}
                   className="mt-4 px-4 py-2 rounded-lg border border-slate-200 text-sm font-bold text-slate-600 hover:bg-slate-50"
                 >
-                  Clear filters
+                  {t('screensOps.clearFilters')}
                 </button>
               </div>
             ) : (
@@ -1028,7 +1043,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                               )}
                             </div>
                             <span className={`inline-flex items-center gap-1.5 text-[12.5px] font-semibold shrink-0 ${
-                              g.attention > 0 ? 'text-rose-600' : 'text-emerald-600'
+                              g.attention > 0 ? 'text-rose-700' : 'text-emerald-700'
                             }`}>
                               {g.attention > 0
                                 ? <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden />
@@ -1044,7 +1059,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                                 <button
                                   type="button"
                                   ref={(el) => { groupKebabRefs.current[g.id] = el; }}
-                                  aria-label={`More actions for ${g.name}`}
+                                  aria-label={t('screensOps.moreActionsFor', { name: g.name })}
                                   aria-expanded={groupMenu === g.id}
                                   data-popover-trigger
                                   onClick={(e) => { e.stopPropagation(); setGroupMenu(groupMenu === g.id ? null : g.id); }}
@@ -1056,7 +1071,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                                   anchorRef={{ current: groupKebabRefs.current[g.id] ?? null }}
                                   open={groupMenu === g.id}
                                   width={224}
-                                  ariaLabel={`Actions for ${g.name}`}
+                                  ariaLabel={t('screensOps.actionsFor', { name: g.name })}
                                 >
                                     {groupMenuItems({ id: g.id, name: g.name, rows: g.rows })}
                                 </AnchoredMenu>
@@ -1075,24 +1090,24 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                             <thead>
                               <tr className="border-t border-slate-100">
                                 {selectable && <th scope="col" className="w-10 pl-5 pt-2.5 pb-1.5"><span className="sr-only">{t('screens.bulk.barLabel')}</span></th>}
-                                <th scope="col" className={`text-left text-[10.5px] font-bold uppercase tracking-wider text-slate-400 ${selectable ? 'px-3' : 'px-5'} pt-2.5 pb-1.5 w-[26%]`}>{t('screensOps.colScreen')}</th>
-                                <th scope="col" className="text-left text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 pt-2.5 pb-1.5 w-[24%] hidden xl:table-cell">{t('screensOps.colContent')}</th>
-                                <th scope="col" className="text-left text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 pt-2.5 pb-1.5 w-[22%]">{t('screensOps.colStatus')}</th>
-                                <th scope="col" className="text-left text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-3 pt-2.5 pb-1.5 w-[15%]">{t('screensOps.colLastContact')}</th>
-                                <th scope="col" className="text-right text-[10.5px] font-bold uppercase tracking-wider text-slate-400 px-5 pt-2.5 pb-1.5 w-[13%]">{t('screensOps.colAction')}</th>
+                                <th scope="col" className={`text-left text-[10.5px] font-bold uppercase tracking-wider text-slate-500 ${selectable ? 'px-3' : 'px-5'} pt-2.5 pb-1.5 w-[26%]`}>{t('screensOps.colScreen')}</th>
+                                <th scope="col" className="text-left text-[10.5px] font-bold uppercase tracking-wider text-slate-500 px-3 pt-2.5 pb-1.5 w-[24%] hidden xl:table-cell">{t('screensOps.colContent')}</th>
+                                <th scope="col" className="text-left text-[10.5px] font-bold uppercase tracking-wider text-slate-500 px-3 pt-2.5 pb-1.5 w-[22%]">{t('screensOps.colStatus')}</th>
+                                <th scope="col" className="text-left text-[10.5px] font-bold uppercase tracking-wider text-slate-500 px-3 pt-2.5 pb-1.5 w-[15%]">{t('screensOps.colLastContact')}</th>
+                                <th scope="col" className="text-right text-[10.5px] font-bold uppercase tracking-wider text-slate-500 px-5 pt-2.5 pb-1.5 w-[13%]">{t('screensOps.colAction')}</th>
                               </tr>
                             </thead>
                             <tbody>
                         {g.rows.map((row) => {
                           const s = row.screen;
                           const selected = selectedId === s.id;
-                          const lc = lastContact(row, now, t('screens.contentState.sleeping'));
+                          const lc = lastContact(row, now, t);
                           const actionable = row.status.action === 'Resync' || row.status.action === 'Retry';
                           return (
                             <tr
                               key={s.id}
                               ref={(el) => { rowRefs.current[s.id] = el; }}
-                              onClick={() => { setSelectedId(s.id); setDrawerTab('overview'); }}
+                              onClick={() => { setSelectedId(s.id); setDrawerTab('overview'); setDrawerVerify(false); }}
                               className={`border-t border-slate-100 cursor-pointer hover:bg-slate-50/70 ${selected ? 'bg-slate-50' : ''}`}
                               style={selected ? { boxShadow: 'inset 3px 0 0 0 var(--brand-primary, #4f46e5)' } : undefined}
                             >
@@ -1108,13 +1123,13 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                                   <span className="min-w-0">
                                     <button
                                       type="button"
-                                      onClick={(e) => { e.stopPropagation(); setSelectedId(s.id); setDrawerTab('overview'); }}
+                                      onClick={(e) => { e.stopPropagation(); setSelectedId(s.id); setDrawerTab('overview'); setDrawerVerify(false); }}
                                       className="block text-[13.5px] leading-5 font-bold text-slate-900 truncate text-left hover:underline"
                                     >
-                                      {s.name || 'Unnamed screen'}
+                                      {s.name || t('screensOps.unnamedScreen')}
                                     </button>
-                                    <span className="block text-[11.5px] font-semibold text-slate-400 truncate">
-                                      {s.hardwareModel || (s.osInfo ? s.osInfo : 'Screen')}
+                                    <span className="block text-[11.5px] font-semibold text-slate-500 truncate">
+                                      {s.hardwareModel || (s.osInfo ? s.osInfo : t('screensOps.screenFallback'))}
                                     </span>
                                   </span>
                                 </div>
@@ -1124,13 +1139,13 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                                   <ExpectedThumb expected={row.expected} className="w-[72px] h-[42px] shrink-0" />
                                   <span className="min-w-0">
                                     <span className="block text-[12.5px] font-bold text-slate-700 truncate">
-                                      {row.expected.name ?? 'Nothing scheduled'}
+                                      {row.expected.name ?? t('screensOps.nothingScheduled')}
                                     </span>
                                     {row.expected.name && (
-                                      <span className="block text-[11.5px] font-semibold text-slate-400 truncate">
+                                      <span className="block text-[11.5px] font-semibold text-slate-500 truncate">
                                         {row.expected.game
                                           ? t('screens.contentState.liveGameAssigned')
-                                          : `Scheduled${row.expected.viaGroup ? ' for the group' : ''}`}
+                                          : t(row.expected.viaGroup ? 'screensOps.scheduledForGroup' : 'screensOps.scheduled')}
                                       </span>
                                     )}
                                   </span>
@@ -1144,7 +1159,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                                       {text(row.status.label, row.status.messages?.label)}{row.status.age ? ` · ${row.status.age}` : ''}
                                     </span>
                                     {row.status.evidence && (
-                                      <span className="block text-[11.5px] font-semibold text-slate-400 truncate">
+                                      <span className="block text-[11.5px] font-semibold text-slate-500 truncate">
                                         {text(row.status.evidence, row.status.messages?.evidence)}
                                       </span>
                                     )}
@@ -1153,7 +1168,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                               </td>
                               <td className="px-3 py-3.5" title={lc.title}>
                                 <span className="block text-[12.5px] font-semibold text-slate-600">{lc.primary}</span>
-                                <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-slate-400">
+                                <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-slate-500">
                                   <span className={`w-1.5 h-1.5 rounded-full ${s.status === 'ONLINE' ? 'bg-emerald-500' : 'bg-slate-400'}`} aria-hidden />
                                   {lc.secondary}
                                 </span>
@@ -1171,13 +1186,13 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                                     }`}
                                     style={actionable ? brand : undefined}
                                   >
-                                    {row.status.action}
+                                    {t(ACTION_KEYS[row.status.action])}
                                   </button>
                                   <div className="relative">
                                     <button
                                       type="button"
                                       ref={(el) => { rowKebabRefs.current[s.id] = el; }}
-                                      aria-label={`More actions for ${s.name ?? 'this screen'}`}
+                                      aria-label={t('screensOps.moreActionsFor', { name: s.name ?? t('screensOps.thisScreen') })}
                                       aria-expanded={rowMenu === s.id}
                                       data-popover-trigger
                                       onClick={(e) => {
@@ -1191,17 +1206,17 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                                     <AnchoredMenu
                                       anchorRef={{ current: rowKebabRefs.current[s.id] ?? null }}
                                       open={rowMenu === s.id}
-                                      ariaLabel={`Actions for ${s.name ?? 'this screen'}`}
+                                      ariaLabel={t('screensOps.actionsFor', { name: s.name ?? t('screensOps.thisScreen') })}
                                     >
                                         <button type="button"
-                                          onClick={(e) => { e.stopPropagation(); setRowMenu(null); setSelectedId(s.id); setDrawerTab('overview'); }}
+                                          onClick={(e) => { e.stopPropagation(); setRowMenu(null); setSelectedId(s.id); setDrawerTab('overview'); setDrawerVerify(false); }}
                                           className="w-full px-3.5 py-2.5 text-[12.5px] font-bold text-slate-700 hover:bg-slate-50 text-left">
-                                          Open details
+                                          {t('screensOps.openDetails')}
                                         </button>
                                         <button type="button"
-                                          onClick={(e) => { e.stopPropagation(); setRowMenu(null); setSelectedId(s.id); setDrawerTab('actions'); }}
+                                          onClick={(e) => { e.stopPropagation(); setRowMenu(null); setSelectedId(s.id); setDrawerTab('actions'); setDrawerVerify(false); }}
                                           className="w-full px-3.5 py-2.5 text-[12.5px] font-bold text-slate-700 hover:bg-slate-50 text-left border-t border-slate-100">
-                                          Settings
+                                          {t('screensOps.settings')}
                                         </button>
                                         {buildPreviewHref(s) && <a
                                           href={buildPreviewHref(s) ?? undefined}
@@ -1210,7 +1225,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                                           onClick={(e) => { e.stopPropagation(); setRowMenu(null); }}
                                           className="block w-full px-3.5 py-2.5 text-[12.5px] font-bold text-slate-700 hover:bg-slate-50 text-left border-t border-slate-100"
                                         >
-                                          Open live preview
+                                          {t('screensOps.openLivePreview')}
                                         </a>}
                                     </AnchoredMenu>
                                   </div>
@@ -1233,14 +1248,14 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                           <h3 id={`screen-group-${g.id}-name`} className="text-[13.5px] font-bold text-slate-800 truncate">{groupLabel(g)}</h3>
                           <GroupAddress address={groups.find(group => group.id === g.id)?.address} />
                         </div>
-                        <span className="text-[12.5px] font-semibold text-slate-400 shrink-0">{t('screensOps.noScreensYet')}</span>
+                        <span className="text-[12.5px] font-semibold text-slate-500 shrink-0">{t('screensOps.noScreensYet')}</span>
                           {/* 2026-09-14 (Greg): "just hide pair and add screen under the dots". */}
                           <div className="inline-flex items-center gap-1">
                             <div className="relative inline-block">
                               <button
                                 type="button"
                                 ref={(el) => { groupKebabRefs.current[g.id] = el; }}
-                                aria-label={`More actions for ${g.name}`}
+                                aria-label={t('screensOps.moreActionsFor', { name: g.name })}
                                 aria-expanded={groupMenu === g.id}
                                 data-popover-trigger
                                 onClick={(e) => { e.stopPropagation(); setGroupMenu(groupMenu === g.id ? null : g.id); }}
@@ -1248,7 +1263,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                               >
                                 <MoreVertical className="w-4 h-4" aria-hidden />
                               </button>
-                              <AnchoredMenu anchorRef={{ current: groupKebabRefs.current[g.id] ?? null }} open={groupMenu === g.id} width={224} ariaLabel={`Actions for ${g.name}`}>
+                              <AnchoredMenu anchorRef={{ current: groupKebabRefs.current[g.id] ?? null }} open={groupMenu === g.id} width={224} ariaLabel={t('screensOps.actionsFor', { name: g.name })}>
                                 {groupMenuItems({ id: g.id, name: g.name, rows: [] })}
                               </AnchoredMenu>
                             </div>
@@ -1276,8 +1291,8 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                         >
                           {expanded ? <ChevronDown className="w-4 h-4 text-slate-400" aria-hidden /> : <ChevronRight className="w-4 h-4 text-slate-400" aria-hidden />}
                           <span className="flex-1 min-w-0"><span className="block text-[13.5px] font-bold text-slate-800 truncate">{groupLabel(g)}</span><GroupAddress address={groups.find(group => group.id === g.id)?.address} /></span>
-                          <span className={`text-[11.5px] font-bold ${g.attention > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                            {g.attention > 0 ? `${g.attention} need${g.attention === 1 ? 's' : ''} action` : 'All good'}
+                          <span className={`text-[11.5px] font-bold ${g.attention > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                            {g.attention > 0 ? t('screensOps.groupNeedAction', { count: g.attention }) : t('screensOps.allGood')}
                           </span>
                         </button>
                         {/* 2026-11-08 — the group ⋮ on a phone for a group WITH screens too
@@ -1287,7 +1302,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                           <button
                             type="button"
                             ref={(el) => { groupKebabRefs.current[`m-${g.id}`] = el; }}
-                            aria-label={`More actions for ${g.name}`}
+                            aria-label={t('screensOps.moreActionsFor', { name: g.name })}
                             aria-expanded={groupMenu === `m-${g.id}`}
                             data-popover-trigger
                             data-testid="mobile-group-kebab"
@@ -1296,7 +1311,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                           >
                             <MoreVertical className="w-4 h-4" aria-hidden />
                           </button>
-                          <AnchoredMenu anchorRef={{ current: groupKebabRefs.current[`m-${g.id}`] ?? null }} open={groupMenu === `m-${g.id}`} width={224} ariaLabel={`Actions for ${g.name}`}>
+                          <AnchoredMenu anchorRef={{ current: groupKebabRefs.current[`m-${g.id}`] ?? null }} open={groupMenu === `m-${g.id}`} width={224} ariaLabel={t('screensOps.actionsFor', { name: g.name })}>
                             {groupMenuItems(g)}
                           </AnchoredMenu>
                         </div>
@@ -1305,7 +1320,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                           <ul>
                             {g.rows.map((row) => {
                               const s = row.screen;
-                              const lc = lastContact(row, now, t('screens.contentState.sleeping'));
+                              const lc = lastContact(row, now, t);
                               const actionable = row.status.action === 'Resync' || row.status.action === 'Retry';
                               return (
                                 <li
@@ -1314,33 +1329,39 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                                   className={`border-t border-slate-100 ${selectable ? 'flex items-start' : ''}`}
                                 >
                                   {selectable && <div className="pl-1.5 pt-1">{rowBox(s, false, '-m')}</div>}
-                                  <div
-                                    role="button"
-                                    tabIndex={0}
-                                    onClick={() => { setSelectedId(s.id); setDrawerTab('overview'); }}
-                                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedId(s.id); setDrawerTab('overview'); } }}
-                                    className={`${selectable ? 'flex-1 min-w-0 pl-1 pr-4' : 'px-4'} py-3 flex items-start gap-3`}
-                                  >
-                                    <Monitor className={`w-4 h-4 mt-0.5 shrink-0 ${s.status === 'ONLINE' ? 'text-emerald-500' : 'text-slate-400'}`} aria-hidden />
-                                    <div className="min-w-0 flex-1">
-                                      <p className="text-[14px] font-bold text-slate-900 truncate">{s.name || 'Unnamed screen'}</p>
-                                      <p className={`mt-0.5 text-[12.5px] font-bold ${statusToneClasses(row.status.tone)}`}>
-                                        {text(row.status.label, row.status.messages?.label)}{row.status.age ? ` · ${row.status.age}` : ''}
-                                      </p>
-                                      <p className="mt-0.5 text-[11.5px] font-semibold text-slate-400 truncate">
-                                        {row.expected.name ?? 'Nothing scheduled'} · {lc.primary}
-                                      </p>
-                                    </div>
+                                  {/* The row is a plain container: the screen's own button opens the
+                                      drawer and the action button sits BESIDE it, never inside it (a
+                                      role="button" row holding a button is two controls in one, and the
+                                      inner one is unreachable to a screen reader). Same split as the
+                                      desktop table, where the screen name is the open action. */}
+                                  <div className={`${selectable ? 'flex-1 min-w-0 pl-1 pr-4' : 'px-4'} py-3 flex items-start gap-3`}>
                                     <button
                                       type="button"
-                                      onClick={(e) => { e.stopPropagation(); runRowAction(row); }}
+                                      data-testid="mobile-screen-open"
+                                      onClick={() => { setSelectedId(s.id); setDrawerTab('overview'); setDrawerVerify(false); }}
+                                      className="min-w-0 flex-1 flex items-start gap-3 text-left"
+                                    >
+                                      <Monitor className={`w-4 h-4 mt-0.5 shrink-0 ${s.status === 'ONLINE' ? 'text-emerald-500' : 'text-slate-400'}`} aria-hidden />
+                                      <span className="block min-w-0 flex-1">
+                                        <span className="block text-[14px] font-bold text-slate-900 truncate">{s.name || t('screensOps.unnamedScreen')}</span>
+                                        <span className={`block mt-0.5 text-[12.5px] font-bold ${statusToneClasses(row.status.tone)}`}>
+                                          {text(row.status.label, row.status.messages?.label)}{row.status.age ? ` · ${row.status.age}` : ''}
+                                        </span>
+                                        <span className="block mt-0.5 text-[11.5px] font-semibold text-slate-500 truncate">
+                                          {row.expected.name ?? t('screensOps.nothingScheduled')} · {lc.primary}
+                                        </span>
+                                      </span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => runRowAction(row)}
                                       disabled={actionable && (!canControl || refreshWeb.isPending)}
                                       className={`min-h-11 px-3 rounded-lg text-[12px] font-bold border shrink-0 disabled:opacity-50 ${
                                         actionable ? 'border-transparent text-white' : 'border-slate-200 text-slate-600'
                                       }`}
                                       style={actionable ? brand : undefined}
                                     >
-                                      {row.status.action}
+                                      {t(ACTION_KEYS[row.status.action])}
                                     </button>
                                   </div>
                                 </li>
@@ -1358,12 +1379,12 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                     <li key={g.id} style={GROUP_ROW_STYLE} className={`${GROUP_CARD_CLASS} px-4 py-3 flex items-center gap-2`} data-testid="empty-group">
                       <Building2 className="w-4 h-4 text-slate-400 shrink-0" aria-hidden />
                       <span className="flex-1 min-w-0"><span className="block text-[13.5px] font-bold text-slate-800 truncate">{groupLabel(g)}</span><GroupAddress address={groups.find(group => group.id === g.id)?.address} /></span>
-                      <span className="text-[11.5px] font-semibold text-slate-400">{t('screensOps.noScreensYet')}</span>
+                      <span className="text-[11.5px] font-semibold text-slate-500">{t('screensOps.noScreensYet')}</span>
                       <div className="relative inline-block">
                         <button
                           type="button"
                           ref={(el) => { groupKebabRefs.current[`m-${g.id}`] = el; }}
-                          aria-label={`More actions for ${g.name}`}
+                          aria-label={t('screensOps.moreActionsFor', { name: g.name })}
                           aria-expanded={groupMenu === `m-${g.id}`}
                           data-popover-trigger
                           onClick={(e) => { e.stopPropagation(); setGroupMenu(groupMenu === `m-${g.id}` ? null : `m-${g.id}`); }}
@@ -1371,7 +1392,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                         >
                           <MoreVertical className="w-4 h-4" aria-hidden />
                         </button>
-                        <AnchoredMenu anchorRef={{ current: groupKebabRefs.current[`m-${g.id}`] ?? null }} open={groupMenu === `m-${g.id}`} width={224} ariaLabel={`Actions for ${g.name}`}>
+                        <AnchoredMenu anchorRef={{ current: groupKebabRefs.current[`m-${g.id}`] ?? null }} open={groupMenu === `m-${g.id}`} width={224} ariaLabel={t('screensOps.actionsFor', { name: g.name })}>
                           {groupMenuItems({ id: g.id, name: g.name, rows: [] })}
                         </AnchoredMenu>
                       </div>
@@ -1384,11 +1405,18 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
           )}
 
           {viewMode === 'list' && !isLoading && !isError && ops.rows.length > 0 && (
-            <p className="text-[12px] font-semibold text-slate-400 px-1">
+            <p className="text-[12px] font-semibold text-slate-500 px-1">
               {filtering
                 ? t('screensOps.showingOf', { shown: visibleCount, count: ops.totals.screens })
                 : t('screensOps.totalAcross', { count: ops.totals.screens, groups: ops.groups.length })}
             </p>
+          )}
+          {/* On a phone the floating "Report a problem" button sat on top of
+              the right-aligned row actions. While this slot is mounted the
+              button is drawn here, under the list, and nothing floats. Phone
+              only: the desktop button sits clear of the table. */}
+          {isMobile && (
+            <div ref={registerBugReportSlot} data-testid="screens-report-slot" className="flex justify-center pt-2 empty:hidden" />
           )}
         </>
       )}
@@ -1409,7 +1437,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
           group={addTo}
           screens={screens}
           onClose={() => setAddTo(null)}
-          onAdded={(n) => { setToast(`${n} screen${n === 1 ? '' : 's'} moved to “${addTo.name}”.`); onChanged(); }}
+          onAdded={(n) => { setToast(t('screensOps.toastMoved', { count: n, name: addTo.name })); onChanged(); }}
         />
       )}
 
@@ -1418,15 +1446,15 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="How to connect a screen"
+          aria-label={t('screensOps.howToConnect')}
           className="fixed top-0 right-0 bottom-0 left-0 z-50 bg-black/50 flex items-start justify-center p-4 overflow-y-auto"
         >
-          <button type="button" aria-label="Close dialog" onClick={() => setHowToOpen(false)} className="absolute top-0 right-0 bottom-0 left-0 cursor-default" />
+          <button type="button" aria-label={t('screensOps.closeDialog')} onClick={() => setHowToOpen(false)} className="absolute top-0 right-0 bottom-0 left-0 cursor-default" />
           <div className="relative w-full max-w-3xl mt-6 mb-10">
             <button
               type="button"
               onClick={() => setHowToOpen(false)}
-              aria-label="Close dialog"
+              aria-label={t('screensOps.closeDialog')}
               className="absolute -top-3 -right-3 z-10 w-9 h-9 rounded-full bg-white border border-slate-200 shadow flex items-center justify-center text-slate-500 hover:text-slate-800"
             >
               <X className="w-4 h-4" aria-hidden />
@@ -1446,7 +1474,8 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
           groups={groups}
           now={now}
           initialTab={drawerTab}
-          onClose={() => setSelectedId(null)}
+          openVerify={drawerVerify}
+          onClose={() => { setSelectedId(null); setDrawerVerify(false); }}
           onChanged={onChanged}
           onOpenDisplaySchedule={() =>
             onOpenDisplaySchedule({ kind: 'screen', id: selectedRow.screen.id, name: selectedRow.screen.name ?? 'Screen' })}
@@ -1459,19 +1488,19 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
             forceApk.mutate({ screenId: id }, {
               onSuccess: () => {
                 markPushed(id, prior);
-                setToast(`Update request sent to “${selectedRow.screen.name ?? 'this screen'}”. The device installs it on its next check-in.`);
+                setToast(t('screensOps.toastApkSent', { name: selectedRow.screen.name ?? t('screensOps.thisScreen') }));
                 onChanged();
               },
-              onError: (e: any) => setToast(`Push failed: ${e?.message || 'unknown error'}`),
+              onError: (e: any) => setToast(t('screensOps.toastPushFailed', { error: e?.message || t('screensOps.unknownError') })),
             });
           }}
           onRefreshWeb={() => {
             refreshWeb.mutate({ screenId: selectedRow.screen.id }, {
               onSuccess: () => {
-                setToast(`Refresh sent to “${selectedRow.screen.name ?? 'this screen'}”. Its player page reloads in a few seconds.`);
+                setToast(t('screensOps.toastRefreshSent', { name: selectedRow.screen.name ?? t('screensOps.thisScreen') }));
                 onChanged();
               },
-              onError: (e: any) => setToast(`Couldn’t send the refresh: ${e?.message || 'unknown error'}`),
+              onError: (e: any) => setToast(t('screensOps.toastRefreshFailed', { error: e?.message || t('screensOps.unknownError') })),
             });
           }}
           refreshWebPending={refreshWeb.isPending}

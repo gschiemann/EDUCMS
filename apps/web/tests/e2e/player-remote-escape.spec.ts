@@ -173,7 +173,7 @@ test.describe('remote escape — Back always reaches an actionable surface', () 
 
     await page.goto(`/player?fp=${FAKE_FINGERPRINT}`);
     // The registering splash is up (register 500s forever; the loop retries).
-    await expect(page.getByText('Connecting to your CMS')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('Connecting to VenueOS')).toBeVisible({ timeout: 30_000 });
     // ⚠️ HYDRATION GATE (webkit caught this): the splash text above exists in
     // the SSR HTML BEFORE React attaches the Back listener — dispatching the
     // event then is swallowed. The "Display" resolution chip is
@@ -228,7 +228,7 @@ test.describe('remote escape — Back always reaches an actionable surface', () 
     await page.goto(`/player?fp=${FAKE_FINGERPRINT}`);
     // Paired instantly, manifest 401s forever → the connecting hero.
     await expect(
-      page.getByRole('heading', { name: 'Connecting to your CMS' }),
+      page.getByRole('heading', { name: 'Connecting to VenueOS' }),
     ).toBeVisible({ timeout: 30_000 });
 
     // THE TRAP: `phase === 'connecting'` used to beat `playbackStopped` in
@@ -236,14 +236,14 @@ test.describe('remote escape — Back always reaches an actionable surface', () 
     await pressBack(page);
     await expect(page.getByRole('button', { name: /Resume/ })).toBeVisible({ timeout: 5_000 });
     await expect(
-      page.getByRole('heading', { name: 'Connecting to your CMS' }),
+      page.getByRole('heading', { name: 'Connecting to VenueOS' }),
     ).toHaveCount(0);
 
     // Back again resumes the connecting hero (toggle contract).
     await settle(page);
     await pressBack(page);
     await expect(
-      page.getByRole('heading', { name: 'Connecting to your CMS' }),
+      page.getByRole('heading', { name: 'Connecting to VenueOS' }),
     ).toBeVisible({ timeout: 5_000 });
   });
 

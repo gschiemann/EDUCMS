@@ -31,7 +31,7 @@ import { bootMockPlayer, ok, playerIds, playerManifest } from './helpers/mock-pl
 test.use({ serviceWorkers: 'block' });
 
 const SLIDES = 'img[data-slide-id]';
-const SPLASH = /Connecting to your CMS/;
+const SPLASH = /Connecting to VenueOS/;
 
 type TestWindow = Window & {
   preservedDocument?: string;

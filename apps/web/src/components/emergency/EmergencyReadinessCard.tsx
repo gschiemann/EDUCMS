@@ -22,6 +22,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { ShieldCheck, ShieldAlert, ShieldOff, CheckCircle2, AlertTriangle, XCircle, RefreshCw, Loader2 } from 'lucide-react';
 import { apiFetch } from '@/lib/api-client';
+import { displayedReadinessVerdict } from './readinessVerdict';
+
+export { displayedReadinessVerdict } from './readinessVerdict';
 
 export type ReadinessStatus = 'ok' | 'warn' | 'missing';
 export interface ReadinessItem {
@@ -174,11 +177,12 @@ export function EmergencyReadinessCard() {
     );
   }
 
-  const meta = VERDICT_META[data.verdict];
+  const verdict = displayedReadinessVerdict(data);
+  const meta = VERDICT_META[verdict];
   const VerdictIcon = meta.icon;
   // No score and no checklist for a capability that is off — there is
   // nothing to add up.
-  const off = data.verdict === 'DISABLED';
+  const off = verdict === 'DISABLED';
 
   return (
     <section aria-label={t('emergencyReadiness.scoreLabel')} className={`rounded-xl border shadow-sm ${meta.wrap}`}>
@@ -188,8 +192,8 @@ export function EmergencyReadinessCard() {
             <VerdictIcon className={`w-5 h-5 ${meta.ink}`} aria-hidden="true" />
           </div>
           <div className="min-w-0">
-            <div className={`text-sm font-bold ${meta.ink}`}>{t(`emergencyReadiness.verdict.${data.verdict}.title`)}</div>
-            <div className={`text-xs ${meta.sub}`}>{t(`emergencyReadiness.verdict.${data.verdict}.blurb`)}</div>
+            <div className={`text-sm font-bold ${meta.ink}`}>{t(`emergencyReadiness.verdict.${verdict}.title`)}</div>
+            <div className={`text-xs ${meta.sub}`}>{t(`emergencyReadiness.verdict.${verdict}.blurb`)}</div>
           </div>
         </div>
         <div className="flex items-center gap-3 shrink-0">

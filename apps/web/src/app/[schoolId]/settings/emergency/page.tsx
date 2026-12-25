@@ -48,7 +48,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import {
@@ -85,6 +84,7 @@ import { PanicContentEditor } from '@/components/settings/PanicContentEditor';
 // Drill log pairing (pure; a page file may export nothing but its page).
 import { drillDuration, pairDrillLog, type AuditRow, type DrillLogEntry } from '@/lib/drill-log';
 import { EmergencyReadinessCard, useEmergencyReadiness } from '@/components/emergency/EmergencyReadinessCard';
+import { displayedReadinessVerdict, type ReadinessVerdict } from '@/components/emergency/readinessVerdict';
 import { AlertTypeRail } from '@/components/emergency/AlertTypeRail';
 import { EmbeddedFloorPlanView } from '@/components/floor-plans/EmbeddedFloorPlanView';
 import { selectionAfterPlans } from '@/components/floor-plans/plan-selection';
@@ -103,6 +103,7 @@ import {
   type SettingsSearchItem,
 } from '@/components/settings/shell';
 import { appAlert, appConfirm } from '@/components/ui/app-dialog';
+import { Button, Field, SelectInput } from '@/components/settings/shell/kit';
 
 const CONFIG_ROLES = new Set(['SUPER_ADMIN', 'DISTRICT_ADMIN', 'SCHOOL_ADMIN']);
 /** Roles allowed to see the raw delivery-path health report (§7.5 rail). */
@@ -208,7 +209,7 @@ function EmergencyEditor({ schoolId }: { schoolId: string }) {
       setSectionStatus('emergency', null);
       return;
     }
-    const verdict = readiness.data.verdict;
+    const verdict = displayedReadinessVerdict(readiness.data);
     setSectionStatus(
       'emergency',
       verdict === 'NOT_CONFIGURED' ? 'error' : verdict === 'NEEDS_ATTENTION' ? 'attention' : null,
@@ -226,11 +227,18 @@ function EmergencyEditor({ schoolId }: { schoolId: string }) {
         description={t('settings.cc.emergency.editorDescription')}
       />
 
+      {/* Alerts off (a non-K-12 organization): the on/off card leads, so the
+          state, one sentence and the one action come first. It is the same
+          keyed element in both places, so turning alerts on moves it without
+          remounting it (its saved-confirmation line stays). */}
+      {!enablement.isLoading && !capabilityOn && <EnablementSection key="enablement" />}
+
       {/* 0 — Ready in two steps (2026-10-26) */}
-      <SetupSteps schoolId={schoolId} capabilityOn={capabilityOn} loading={enablement.isLoading} readiness={readiness.data} readinessLoading={readiness.isLoading} />
+      <SetupSteps key="setup" schoolId={schoolId} capabilityOn={capabilityOn} loading={enablement.isLoading} readiness={readiness.data} readinessLoading={readiness.isLoading} />
 
       {/* 1 — Readiness summary */}
       <EditorSection
+        key="readiness"
         id={ANCHORS.readiness}
         title={t('settings.cc.emergency.readiness.title')}
         description={t('settings.cc.emergency.readiness.desc')}
@@ -245,7 +253,7 @@ function EmergencyEditor({ schoolId }: { schoolId: string }) {
       </EditorSection>
 
       {/* 2 — Capability enabled/configured state */}
-      <EnablementSection />
+      {(enablement.isLoading || capabilityOn) && <EnablementSection key="enablement" />}
 
       {/* 3, 4 (Live | Drill), 5 */}
       {capabilityOn && <DeliveryAndContent schoolId={schoolId} />}
@@ -258,14 +266,13 @@ function EmergencyEditor({ schoolId }: { schoolId: string }) {
           title={t('settings.cc.emergency.practice.title')}
           description={t('settings.cc.emergency.practice.desc')}
         >
-          <Link
+          <Button
             href={`/panic?schoolId=${encodeURIComponent(schoolId)}`}
             data-testid="emergency-practice-link"
-            className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-[10px] border border-indigo-200 bg-indigo-50 text-[13px] font-medium text-indigo-800 hover:bg-indigo-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+            icon={FlaskConical}
           >
-            <FlaskConical className="w-4 h-4" aria-hidden />
             {t('settings.cc.emergency.practice.action')}
-          </Link>
+          </Button>
         </EditorSection>
       )}
 
@@ -275,13 +282,9 @@ function EmergencyEditor({ schoolId }: { schoolId: string }) {
         title={t('settings.cc.emergency.history.title')}
         description={t('settings.cc.emergency.history.desc')}
       >
-        <Link
-          href={`/${schoolId}/audit`}
-          className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-[9px] border border-slate-200 bg-white text-[13px] font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
-        >
-          <History className="w-4 h-4" aria-hidden />
+        <Button href={`/${schoolId}/audit`} icon={History}>
           {t('settings.cc.emergency.history.link')}
-        </Link>
+        </Button>
       </EditorSection>
     </>
   );
@@ -311,7 +314,7 @@ function SetupSteps({
   schoolId: string;
   capabilityOn: boolean;
   loading: boolean;
-  readiness: { items?: Array<{ key: string; status: string; params?: Record<string, number> }> } | undefined;
+  readiness: { verdict?: ReadinessVerdict; items?: Array<{ key: string; status: string; params?: Record<string, number> }> } | undefined;
   readinessLoading: boolean;
 }) {
   const t = useTranslations();
@@ -321,6 +324,11 @@ function SetupSteps({
   const step1Done = capabilityOn;
   const step2Done = capabilityOn && staff?.status === 'ok';
   const allDone = step1Done && step2Done;
+  // 2026-12-02 — "Your alerts are ready." only on the READY verdict, read the
+  // way the readiness card reads it: senders alone never make it ready while
+  // no screen is online to receive an alert.
+  const ready = allDone && !!readiness?.verdict
+    && displayedReadinessVerdict({ verdict: readiness.verdict, items: readiness.items }) === 'READY';
   const step2Body = !capabilityOn
     ? t('settings.cc.emergency.setup.step2None')
     : readinessLoading || !staff
@@ -339,12 +347,17 @@ function SetupSteps({
     >
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <h3 id={`${ANCHORS.setup}-heading`} className="text-[14px] font-semibold text-slate-900">
-          {allDone ? t('settings.cc.emergency.setup.ready') : t('settings.cc.emergency.setup.title')}
+          {ready ? t('settings.cc.emergency.setup.ready') : t('settings.cc.emergency.setup.title')}
         </h3>
-        {allDone && (
+        {ready && (
           <span className="inline-flex items-center gap-1 text-[12px] font-medium text-emerald-700">
             <CheckCircle2 className="w-4 h-4" aria-hidden />
             {t('settings.cc.emergency.setup.readyHint')}
+          </span>
+        )}
+        {allDone && !ready && !readinessLoading && (
+          <span data-testid="emergency-setup-steps-done" className="text-[12px] font-medium text-slate-600">
+            {t('settings.cc.emergency.setup.stepsDone')}
           </span>
         )}
       </div>
@@ -364,15 +377,15 @@ function SetupSteps({
           testId="emergency-setup-step-senders"
           action={
             capabilityOn && !step2Done && staff ? (
-              <Link
+              <Button
                 href={`/${schoolId}/settings/people`}
-                className="mt-2 inline-flex items-center gap-1.5 min-h-[40px] px-3 rounded-[10px] text-[13px] font-medium text-[var(--brand-primary-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
-                style={{ background: 'var(--brand-primary)' }}
+                variant="primary"
+                icon={Users}
+                className="mt-2"
               >
-                <Users className="w-4 h-4" aria-hidden />
                 {t('settings.cc.emergency.setup.step2Action')}
                 <ArrowRight className="w-4 h-4" aria-hidden />
-              </Link>
+              </Button>
             ) : null
           }
         />
@@ -569,7 +582,7 @@ function EnablementSection() {
             <div className="flex flex-wrap gap-2">
             {includesLocations && enabled && (
               <button type="button" onClick={() => apply(true, true)} disabled={setEnabled.isPending}
-                className="min-h-[44px] px-3.5 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-700 disabled:opacity-60">
+                className="min-h-[44px] pointer-fine:md:min-h-[36px] px-3.5 rounded-[10px] border border-slate-200 bg-white text-[13px] font-medium text-slate-700 disabled:opacity-60">
                 {t('settings.cc.emergency.enablement.applyAllAction')}
               </button>
             )}
@@ -578,7 +591,7 @@ function EnablementSection() {
                 type="button"
                 onClick={() => apply(!enabled, !enabled && applyToAllLocations)}
                 disabled={setEnabled.isPending}
-                className={`shrink-0 inline-flex items-center gap-2 min-h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium disabled:opacity-60 ${
+                className={`shrink-0 inline-flex items-center gap-2 min-h-[44px] pointer-fine:md:min-h-[36px] px-3.5 rounded-[10px] text-[13px] font-medium disabled:opacity-60 ${
                   enabled
                     ? 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                     : 'bg-rose-600 text-white hover:bg-rose-700'
@@ -765,7 +778,7 @@ function DeliveryAndContent({ schoolId }: { schoolId: string }) {
                 aria-selected={on}
                 data-testid={`emergency-content-tab-${m}`}
                 onClick={() => setContentMode(m)}
-                className={`min-h-[34px] px-4 rounded-[8px] flex items-center justify-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 ${
+                className={`min-h-[44px] pointer-fine:md:min-h-[34px] px-4 rounded-[8px] flex items-center justify-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 ${
                   // One selected style for both tabs (2026-10-12) — the type
                   // colour lives on the icon only, like the cards' dots.
                   on
@@ -968,15 +981,11 @@ function LocationCoverage({ schoolId }: { schoolId: string }) {
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <p className="text-[12px] text-slate-500">{t('settings.cc.emergency.coverage.pinHint')}</p>
-        <button
-          type="button"
-          onClick={() => setAddPlanOpen((v) => !v)}
-          className="inline-flex items-center min-h-[32px] px-2.5 rounded-lg border border-slate-200 bg-white text-[12px] font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
-        >
+        <Button onClick={() => setAddPlanOpen((v) => !v)} aria-expanded={addPlanOpen}>
           {addPlanOpen
             ? t('settings.cc.emergency.coverage.cancelAdd')
             : t('settings.cc.emergency.coverage.addPlan')}
-        </button>
+        </Button>
       </div>
 
       {addPlanOpen && (
@@ -986,26 +995,26 @@ function LocationCoverage({ schoolId }: { schoolId: string }) {
       )}
 
       {floorPlans.length > 1 && (
-        <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-2">
-          {floorPlans.map((p) => {
-            const isActive = p.id === activePlanId;
-            const sub = [p.buildingLabel, p.floorLabel].filter(Boolean).join(' · ');
-            return (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => setActivePlanId(p.id)}
-                aria-pressed={isActive}
-                className={`inline-flex items-center gap-1.5 min-h-[32px] px-2.5 rounded-lg border text-[12px] font-medium ${
-                  isActive ? 'border-slate-300 bg-slate-100 text-slate-900' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1`}
+        <div className="max-w-md border-b border-slate-200 pb-3">
+          <Field label={t('settings.cc.emergency.coverage.planSelect')}>
+            {(field) => (
+              <SelectInput
+                {...field}
+                value={activePlanId ?? ''}
+                onChange={(event) => setActivePlanId(event.target.value)}
+                data-testid="emergency-floor-plan-select"
               >
-                <Building2 className="w-3.5 h-3.5" aria-hidden />
-                <span>{p.name}</span>
-                {sub && <span className="font-normal opacity-70">· {sub}</span>}
-              </button>
-            );
-          })}
+                {floorPlans.map((p) => {
+                  const sub = [p.buildingLabel, p.floorLabel].filter(Boolean).join(' · ');
+                  return (
+                    <option key={p.id} value={p.id}>
+                      {sub ? `${p.name} · ${sub}` : p.name}
+                    </option>
+                  );
+                })}
+              </SelectInput>
+            )}
+          </Field>
         </div>
       )}
 

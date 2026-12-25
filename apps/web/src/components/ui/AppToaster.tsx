@@ -64,8 +64,8 @@ import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react'
 
 /** Desktop: the bug button's 24px bottom + its 36px + 12px of air. */
 export const TOAST_STACK_BOTTOM_PX = 72;
-/** Phone: the bug button's 96px bottom (above the 56px tab bar) + 36px + 12px. */
-export const TOAST_STACK_BOTTOM_MOBILE_PX = 144;
+/** Phone: the bug button's 96px bottom (above the 56px tab bar) + its 44px touch size + 12px. */
+export const TOAST_STACK_BOTTOM_MOBILE_PX = 152;
 
 /**
  * Keep the SHARED `toast` class free of any colour utility. Tailwind emits

@@ -7,7 +7,6 @@ import {
   EyeOff,
   FileSearch,
   ListChecks,
-  LockKeyhole,
   Mail,
   Scale,
   ShieldCheck,
@@ -20,15 +19,11 @@ import { SECURITY_POLICY_TEXT, type SecurityPolicyText } from './policy-text';
 /** Shown as "Last updated" on /security. Keep in step with security.txt and SECURITY.md. */
 export const SECURITY_POLICY_UPDATED = '2026-10-24';
 
-/** GitHub private vulnerability reporting (enabled on the public repo, 2026-10-22). */
-export const GITHUB_PRIVATE_REPORT_URL = 'https://github.com/gschiemann/EDUCMS/security/advisories/new';
-
 /** The machine-readable twin of this page (RFC 9116), served from `public/`. */
 export const SECURITY_TXT_PATH = '/.well-known/security.txt';
 
 const LINKS: Record<string, (c: string) => ReactNode> = {
   mail: (c) => <a href={`mailto:${LEGAL_CONTACTS.security}`}>{c}</a>,
-  github: (c) => <a href={GITHUB_PRIVATE_REPORT_URL}>{c}</a>,
   overview: (c) => <Link href="/help/it-security-overview">{c}</Link>,
   network: (c) => <Link href="/help/network-requirements">{c}</Link>,
   dpa: (c) => <Link href="/dpa#subprocessors">{c}</Link>,
@@ -90,7 +85,7 @@ function Policy({ t, lang }: { t: SecurityPolicyText; lang: string }) {
   const email = LEGAL_CONTACTS.security;
   return (
     <div lang={lang} data-testid="security-report-page">
-      {/* ── Hero: what this is, and the two private ways in ─────────── */}
+      {/* ── Hero: what this is, and the private way in ─────────── */}
       {/* sRGB hex stops on purpose: Tailwind 4's `bg-gradient-to-b` interpolates
           in oklab, which WebKit painted as bright yellow scan lines across this
           hero (seen in Playwright WebKit, 2026-10-24). */}
@@ -117,13 +112,6 @@ function Policy({ t, lang }: { t: SecurityPolicyText; lang: string }) {
             >
               <Mail className="h-[18px] w-[18px]" aria-hidden />
               {email}
-            </a>
-            <a
-              href={GITHUB_PRIVATE_REPORT_URL}
-              className={`inline-flex items-center justify-center gap-2.5 rounded-xl border border-slate-300 bg-white px-5 py-3.5 text-[15px] font-semibold text-slate-800 transition-colors hover:border-slate-400 hover:bg-slate-50 ${FOCUS}`}
-            >
-              <LockKeyhole className="h-4 w-4" aria-hidden />
-              {t.githubCta}
             </a>
           </div>
           <p className="mt-4 flex max-w-2xl items-start gap-2 text-sm leading-relaxed text-slate-500">

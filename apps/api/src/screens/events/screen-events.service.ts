@@ -119,9 +119,20 @@ export class ScreenEventsService {
    * One screen's ledger over the last `hours`: the summary (exact, from one
    * grouped count and one drill count) and the newest rows.
    */
-  async window(screenId: string, hours: number, nowMs: number = Date.now()): Promise<ScreenLedgerWindow> {
+  async window(
+    screenId: string,
+    hours: number,
+    nowMs: number = Date.now(),
+    /** The organisations the caller may read; events recorded under any other are left out. */
+    tenantIds?: readonly string[],
+  ): Promise<ScreenLedgerWindow> {
     const since = new Date(nowMs - hours * 60 * 60_000);
-    const where = { screenId, kind: { in: LEDGER_KIND_LIST }, createdAt: { gte: since } };
+    const where = {
+      screenId,
+      ...(tenantIds ? { tenantId: { in: [...tenantIds] } } : {}),
+      kind: { in: LEDGER_KIND_LIST },
+      createdAt: { gte: since },
+    };
     const db = this.prisma.client as any;
     const [groups, drillStarts, rows] = await Promise.all([
       db.screenEvent.groupBy({ by: ['kind', 'cause'], where, _count: { _all: true } }),

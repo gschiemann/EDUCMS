@@ -4,7 +4,7 @@
  * Renders into the React tree; on mount (and on every branding update
  * event) writes the tenant's palette into `document.documentElement`
  * CSS custom properties and loads the Google Fonts stylesheet. Also
- * swaps the favicon + document title to the tenant's displayName.
+ * swaps the favicon to the tenant's (the title is useDashboardTitle's).
  *
  * We deliberately do this on the client (not SSR) because the tenant
  * isn't known until after auth — layout.tsx runs before the user's
@@ -237,11 +237,10 @@ function applyBranding(b: TenantBranding | null) {
   // default instead of keeping the previous tenant's icon.
   setBrandFavicon(b.faviconUrl || DEFAULT_FAVICON);
 
-  // Document title prefix
-  if (b.displayName) {
-    const base = document.title.split(' · ')[0];
-    document.title = `${base} · ${b.displayName}`;
-  }
+  // The document title ("<Page> · <Organisation> · VenueOS") is owned by
+  // useDashboardTitle in DashboardLayout, which reads the same branding cache.
+  // Writing it here too made the two race: whichever ran last dropped either
+  // the page name or the organisation.
 }
 
 /**

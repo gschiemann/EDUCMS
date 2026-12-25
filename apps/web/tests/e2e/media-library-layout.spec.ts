@@ -113,7 +113,7 @@ test.describe('Media Library layout (2026-11-02 redesign)', () => {
     await expect(page.getByTestId('upload-strip')).toHaveCount(0);
     await expect(page.getByTestId('upload-hint')).toBeVisible();
     await expect(page.getByRole('tab', { name: /All/ })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByLabel('Search the media library')).toHaveCount(1);
+    await expect(page.getByLabel('Search assets')).toHaveCount(1);
     const toolbar = page.getByTestId('library-toolbar');
     const before = await toolbar.boundingBox();
     await shot(page, '05-v2-desktop.png');
@@ -155,7 +155,7 @@ test.describe('Media Library layout (2026-11-02 redesign)', () => {
 
   test('iPhone: bottom selection bar with Delete visible; Move/Download under ⋯', async ({ page }) => {
     await open(page, { mobile: true });
-    await expect(page.getByLabel('Search the media library')).toHaveCount(1);
+    await expect(page.getByLabel('Search assets')).toHaveCount(1);
     await shot(page, '09-v2-iphone.png');
     await selectThree(page);
     const dock = page.locator('[data-testid="asset-bulk-bar"][data-placement="dock"]');

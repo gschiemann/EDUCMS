@@ -71,6 +71,15 @@ function setup(row: { tenantId: string | null; resolution: string | null }) {
           Object.assign(state, data);
           return { ...state };
         }),
+        // 2026-12-02 — the unpaired branch writes with a compare on the
+        // epoch it read (and moves it when the caller is a new holder).
+        updateMany: jest.fn(async ({ data }: { data: any }) => {
+          writes.push(data);
+          const { credentialEpoch, ...rest } = data;
+          if (credentialEpoch?.increment) state.credentialEpoch += credentialEpoch.increment;
+          Object.assign(state, rest);
+          return { count: 1 };
+        }),
       },
       auditLog: { create: jest.fn(async () => ({})) },
       screenEvent: { create: jest.fn(async () => ({})) },

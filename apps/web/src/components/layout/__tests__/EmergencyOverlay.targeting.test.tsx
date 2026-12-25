@@ -4,7 +4,7 @@
  *   • every live alert is listed with its target — "Lockdown — Gym group,
  *     6 screens" — separately;
  *   • the all-clear ends EXACTLY the chosen alert: its id and its scope go to
- *     the server action, the typed CLEAR gate is unchanged;
+ *     the all-clear send, the typed CLEAR gate is unchanged;
  *   • a failed all-clear keeps the lock up and says so (the old overlay
  *     ignored the action's failure result and closed anyway).
  */
@@ -12,7 +12,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const allClearEmergency = jest.fn();
-jest.mock('@/actions/trigger-emergency', () => ({
+jest.mock('@/lib/emergency-send', () => ({
   broadcastEmergency: jest.fn(),
   allClearEmergency: (...args: unknown[]) => allClearEmergency(...args),
 }));
@@ -143,7 +143,7 @@ describe('EmergencyOverlay — several alerts, each with its own all-clear', () 
     expect(list).toHaveTextContent('Lockdown — Gym group, 6 screens');
     expect(list).toHaveTextContent('Medical — Lobby, 1 screen');
     // Scoped alerts only: the copy does not claim every screen is locked.
-    expect(screen.getByText('Some screens are showing an emergency alert. The others play their normal schedule.')).toBeInTheDocument();
+    expect(screen.getByText('An emergency alert was sent to some screens. The others play their normal schedule.')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Lockdown — Gym group, 6 screens/ }));
     expect(screen.getByTestId('emergency-overlay-ending')).toHaveTextContent('Ending: Lockdown — Gym group, 6 screens');

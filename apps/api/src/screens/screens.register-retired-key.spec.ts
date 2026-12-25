@@ -32,6 +32,7 @@
 import * as jwt from 'jsonwebtoken';
 import { ScreensController, _registerFpCooldown } from './screens.controller';
 import { keyIdOf } from '../security/key-ring';
+import { hashRestoreCode } from './trust-restore-code';
 
 const NEW_KEY = 'retired_key_spec_new_primary_0123456789abcdef0123456789abcdef';
 const OLD_KEY = 'retired_key_spec_old_retired_0123456789abcdef0123456789abcdef';
@@ -291,11 +292,17 @@ describe('register with a prior signed by a RETIRED key (window closed)', () => 
     const fingerprintOnly = setup();
     const b = await fingerprintOnly.register();
 
-    // Everything but the clock claims must be identical.
+    // Everything but the clock claims must be identical — and, since
+    // 2026-12-02, the restore code: each temporary credential carries its
+    // own (it selects a credential, it grants nothing), so both have one and
+    // the two differ.
+    expect(claimsOf(a.deviceToken).rc).toMatch(/^[A-Z0-9]{6,8}$/);
+    expect(claimsOf(b.deviceToken).rc).toMatch(/^[A-Z0-9]{6,8}$/);
     const strip = (tok: string) => {
       const rest = { ...claimsOf(tok) };
       delete rest.iat;
       delete rest.exp;
+      delete rest.rc;
       return rest;
     };
     expect(strip(a.deviceToken)).toEqual(strip(b.deviceToken));
@@ -318,10 +325,16 @@ describe('register with a prior signed by a RETIRED key (window closed)', () => 
     const t = setup();
     const downgraded = await t.register(mintUnder(OLD_KEY));
 
-    // POST /screens/:id/restore-trust — exactly its credential writes.
+    // POST /screens/:id/restore-trust — exactly its credential writes,
+    // including (2026-12-02) the hash of the restore code the operator read
+    // off this screen's glass: the code the downgraded credential carries.
     t.state.credentialEpoch += 1;
     t.state.credentialEpochRotatedAt = new Date();
     t.state.authState = 'PROVEN';
+    (t.state as Record<string, unknown>).trustRestoreCodeHash = hashRestoreCode(
+      t.state.id,
+      String(claimsOf(downgraded.deviceToken).rc),
+    );
 
     const healed = await t.register(downgraded.deviceToken);
     expect(healed.requiresRePair).toBeUndefined();

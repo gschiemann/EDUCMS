@@ -133,6 +133,279 @@ export const OPAQUE_STORAGE_POLYFILL =
   '}catch(e){}})();</script>';
 
 /**
+ * The remote's OK — ONE behaviour, shared by this shim and the native web
+ * overlay's shim in the APK
+ * (apps/player/app/src/main/java/com/educms/player/SpatialNavigation.kt, raw
+ * string `SHIM_JS`). The text between the BEGIN/END markers is identical in
+ * both files; `spatial-nav-shim.spec.ts` fails on any drift.
+ *
+ * Owner (2026-12-14): a page's "No thanks" took the focus ring but "when you
+ * click OK, nothing ever happens." That control listens to keypress only; the
+ * shims cancelled the OK keydown (so the browser never sent the keypress) and
+ * called `el.click()`. The core lets the page's own key handling run, sends a
+ * synthetic keypress only when no trusted one followed, and clicks only when
+ * nothing shows the page handled the key. Design and the Chromium source it
+ * relies on: docs/handoffs/2026-12-15-remote-ok-presses-page-buttons.md.
+ *
+ * ES5, no dollar sign, no backtick (it is also a Kotlin raw string).
+ */
+export const REMOTE_OK_CORE_JS = String.raw`/*VOS-REMOTE-OK-CORE:BEGIN*/
+// The remote's OK, one behaviour for every web page on our screens.
+// The page's own key handling runs first: a real OK keydown on a page control
+// is never cancelled (a cancelled keydown means the browser sends no keypress,
+// and some controls listen to keypress only). When no trusted keypress follows,
+// one synthetic keypress goes to the focused element. A click is the last
+// resort, only when nothing shows the page handled the key. Native controls
+// take the browser's own activation. Text fields are never touched.
+// ES5 only (Chromium 83 / old system WebViews). No dollar sign, no backtick.
+var vosOk = (function () {
+  var NAMED = { 'Enter': 13, 'NumpadEnter': 13, 'Select': 13, 'Accept': 13, ' ': 32, 'Spacebar': 32 };
+  var cyc = null;
+  var mo = null;
+  var enabled = function () { return true; };
+  var DECIDE_MS = 800;
+
+  function okCode(e) {
+    if (!e) return 0;
+    var k = e.key;
+    var c = e.keyCode || e.which || 0;
+    if (k && Object.prototype.hasOwnProperty.call(NAMED, k)) return NAMED[k];
+    if (!k || k === 'Unidentified') {
+      if (c === 13 || c === 23 || c === 66) return 13;
+    }
+    return 0;
+  }
+
+  // text: never touched. select: the browser's own. check: toggled once by us.
+  // native: the browser activates it on Enter. custom: everything else.
+  function kind(el) {
+    if (!el || el.nodeType !== 1) return 'none';
+    if (el.isContentEditable) return 'text';
+    var tag = (el.tagName || '').toLowerCase();
+    if (tag === 'textarea') return 'text';
+    if (tag === 'select') return 'select';
+    if (tag === 'input') {
+      var t = (el.getAttribute('type') || 'text').toLowerCase();
+      if (t === 'checkbox' || t === 'radio') return 'check';
+      if (t === 'button' || t === 'submit' || t === 'reset' || t === 'image') return 'native';
+      return 'text';
+    }
+    if (tag === 'button' || tag === 'summary') return 'native';
+    if ((tag === 'a' || tag === 'area') && el.hasAttribute('href')) return 'native';
+    return 'custom';
+  }
+
+  function isOurs(node) {
+    var n = node;
+    while (n && n.nodeType !== 1) n = n.parentNode;
+    return !!(n && n.id && String(n.id).indexOf('__edu-cms-') === 0);
+  }
+
+  // A DOM change made while the page handled the key is evidence it acted.
+  // Class, style and data-* changes are not: focus-visible helpers make them
+  // on every keydown.
+  function significant(records) {
+    for (var i = 0; i < records.length; i++) {
+      var r = records[i];
+      if (isOurs(r.target)) continue;
+      if (r.type === 'attributes') {
+        var a = r.attributeName || '';
+        if (a === 'class' || a === 'style' || a.indexOf('data-') === 0) continue;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  // Records reach the observer's callback at each microtask checkpoint (after
+  // every page listener), so the callback keeps them until we look.
+  var seen = [];
+  function drain() {
+    var out = seen;
+    seen = [];
+    try { if (mo) out = out.concat(mo.takeRecords()); } catch (e) {}
+    return out;
+  }
+  function discard() { drain(); }
+  function collect(c) {
+    try { if (significant(drain())) c.mutated = true; } catch (e) {}
+  }
+
+  function handled(c) {
+    if (c.down && (c.down.defaultPrevented || !c.downReached)) return true;
+    if (c.press && (c.press.defaultPrevented || !c.pressReached)) return true;
+    if (c.up && (c.up.defaultPrevented || !c.upReached)) return true;
+    if (c.synthPrevented || c.mutated || c.clicked || c.navigated) return true;
+    if (!c.el.isConnected) return true;
+    if (document.activeElement !== c.el) return true;
+    if (String(location.href) !== c.href) return true;
+    return false;
+  }
+
+  // Keep our bubble listeners last on window, so a page listener added after
+  // ours still runs before we look.
+  function relast(type, fn) {
+    window.removeEventListener(type, fn, false);
+    window.addEventListener(type, fn, false);
+  }
+
+  function makeKey(type, code) {
+    var key = code === 32 ? ' ' : 'Enter';
+    var ev;
+    try {
+      ev = new KeyboardEvent(type, { key: key, code: code === 32 ? 'Space' : 'Enter', bubbles: true, cancelable: true, view: window });
+    } catch (e) {
+      ev = document.createEvent('Event');
+      ev.initEvent(type, true, true);
+      try { ev.key = key; } catch (e2) {}
+    }
+    var props = { keyCode: code, which: code, charCode: type === 'keypress' ? code : 0 };
+    for (var p in props) {
+      try { Object.defineProperty(ev, p, { get: (function (v) { return function () { return v; }; })(props[p]) }); } catch (e3) {}
+    }
+    return ev;
+  }
+
+  function finish(c) {
+    if (!c || c.done) return;
+    c.done = true;
+    if (c.timer) { clearTimeout(c.timer); c.timer = null; }
+    if (cyc === c) cyc = null;
+    collect(c);
+    if (c.kind === 'check') return;
+    if (!handled(c)) {
+      try { c.el.click(); } catch (e) {}
+    }
+  }
+
+  function afterDown(c) {
+    if (c.done || c.press || c.kind !== 'custom') return;
+    if (handled(c)) return;
+    // No trusted keypress followed the keydown: deliver one.
+    var ev = makeKey('keypress', c.code);
+    discard();
+    c.synth = true;
+    try { if (!c.el.dispatchEvent(ev)) c.synthPrevented = true; } catch (e) {}
+    c.synth = false;
+    collect(c);
+  }
+
+  function onDownBubble(e) { if (cyc && e === cyc.down) { cyc.downReached = true; collect(cyc); } }
+  function onPressBubble(e) { if (cyc && e === cyc.press) { cyc.pressReached = true; collect(cyc); } }
+  function onUpBubble(e) {
+    if (cyc && e === cyc.up) {
+      cyc.upReached = true;
+      collect(cyc);
+      var c = cyc;
+      setTimeout(function () { finish(c); }, 0);
+    }
+  }
+
+  function onKeydown(e) {
+    if (!e.isTrusted || !enabled()) return;
+    var code = okCode(e);
+    if (!code) return;
+    var el = document.activeElement;
+    if (!el || el === document.body || el === document.documentElement) return;
+    var k = kind(el);
+    if (k === 'text' || k === 'select' || k === 'none') return;
+    if (e.repeat) {
+      if (cyc && cyc.kind === 'check') e.preventDefault();
+      return;
+    }
+    if (cyc) finish(cyc);
+    var c = { el: el, kind: k, code: code, down: e, href: String(location.href) };
+    cyc = c;
+    if (k === 'check') {
+      // Enter on a checkbox would submit its form; the remote's OK means toggle.
+      e.preventDefault();
+      try { el.click(); } catch (e1) {}
+      c.timer = setTimeout(function () { finish(c); }, DECIDE_MS);
+      return;
+    }
+    discard();
+    relast('keydown', onDownBubble);
+    relast('keypress', onPressBubble);
+    relast('keyup', onUpBubble);
+    setTimeout(function () { afterDown(c); }, 0);
+    c.timer = setTimeout(function () { finish(c); }, DECIDE_MS);
+  }
+
+  function onKeypress(e) {
+    if (!cyc || cyc.synth || !e.isTrusted || cyc.press || cyc.kind === 'check') return;
+    if (!okCode(e) && e.charCode !== 13 && e.charCode !== 32) return;
+    cyc.press = e;
+    discard();
+    relast('keypress', onPressBubble);
+  }
+
+  function onKeyup(e) {
+    if (!cyc || !e.isTrusted || !okCode(e)) return;
+    if (cyc.kind === 'check') {
+      e.preventDefault();
+      finish(cyc);
+      return;
+    }
+    cyc.up = e;
+    collect(cyc);
+    discard();
+    relast('keyup', onUpBubble);
+  }
+
+  function onClick() { if (cyc && !cyc.done) cyc.clicked = true; }
+  function onLeave() { if (cyc) cyc.navigated = true; }
+
+  // The OK forwarded by a parent page (no real key event reached this
+  // document): the same evidence rules, with synthetic key events.
+  function command() {
+    var el = document.activeElement;
+    if (!el || el === document.body || el === document.documentElement) return false;
+    var k = kind(el);
+    if (k === 'text' || k === 'select' || k === 'none') return false;
+    if (cyc) finish(cyc);
+    if (k === 'native' || k === 'check') {
+      try { el.click(); } catch (e) {}
+      return true;
+    }
+    var c = { el: el, kind: k, code: 13, href: String(location.href), downReached: true, pressReached: true, upReached: true };
+    cyc = c;
+    discard();
+    c.synth = true;
+    var types = ['keydown', 'keypress', 'keyup'];
+    for (var i = 0; i < types.length; i++) {
+      try { if (!el.dispatchEvent(makeKey(types[i], 13))) c.synthPrevented = true; } catch (e2) {}
+      collect(c);
+      if (handled(c)) break;
+    }
+    c.synth = false;
+    setTimeout(function () { finish(c); }, 0);
+    return true;
+  }
+
+  function install(isEnabled) {
+    if (typeof isEnabled === 'function') enabled = isEnabled;
+    try {
+      mo = new MutationObserver(function (records) {
+        if (cyc && seen.length < 500) seen = seen.concat(records);
+      });
+      mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
+    } catch (e) { mo = null; }
+    window.addEventListener('keydown', onKeydown, true);
+    window.addEventListener('keypress', onKeypress, true);
+    window.addEventListener('keyup', onKeyup, true);
+    window.addEventListener('keydown', onDownBubble, false);
+    window.addEventListener('keypress', onPressBubble, false);
+    window.addEventListener('keyup', onUpBubble, false);
+    window.addEventListener('click', onClick, true);
+    window.addEventListener('beforeunload', onLeave, true);
+    window.addEventListener('pagehide', onLeave, true);
+  }
+
+  return { install: install, okCode: okCode, kind: kind, command: command };
+})();
+/*VOS-REMOTE-OK-CORE:END*/`;
+
+/**
  * Build the spatial-nav shim <script> for a given parent-origin allowlist.
  *
  * The allowlist is baked in as a JSON literal — it is server-controlled, never
@@ -147,7 +420,9 @@ export function buildSpatialNavShim(parentOrigins: string[]): string {
   return (
     '<script>/*VOS-SPATIAL-NAV*/(function(){' +
     'if(window.__eduCmsSpatialNav)return;window.__eduCmsSpatialNav=true;' +
-    'try{' +
+    'try{\n' +
+    REMOTE_OK_CORE_JS +
+    '\n' +
     'var NS=' + nsJson + ';' +
     'var PARENTS=' + originsJson + ';' +
     'var CMDS=' + cmdsJson + ';' +
@@ -215,11 +490,11 @@ export function buildSpatialNavShim(parentOrigins: string[]): string {
     'var sc=score(curR,list[i].getBoundingClientRect(),dir);if(sc<bestScore){bestScore=sc;best=list[i];}}' +
     "if(best){best.focus();best.scrollIntoView({block:'nearest',inline:'nearest'});return true;}" +
     'return scrollInDir(dir);}' +
+    // The OK forwarded by the parent (no key event reached this document):
+    // nothing focused → focus the first control; otherwise the OK core.
     'function activate(){var el=document.activeElement;' +
-    'if(!el||el===document.body){var first=pickInitial();if(first){first.focus();return true;}return false;}' +
-    "var tag=(el.tagName||'').toLowerCase();" +
-    "if(tag==='input'||tag==='textarea'||el.isContentEditable)return false;" +
-    'try{el.click();}catch(e){}return true;}' +
+    'if(!el||el===document.body||el===document.documentElement){var first=pickInitial();if(first){first.focus();return true;}return false;}' +
+    'return vosOk.command();}' +
     // ── the FIXED command table. No dynamic dispatch, no eval. ───────────
     'function run(cmd){' +
     "if(cmd==='up')return move('up');" +
@@ -231,6 +506,7 @@ export function buildSpatialNavShim(parentOrigins: string[]): string {
     'function focusFirstIfIdle(){var ae=document.activeElement;' +
     'if(!ae||ae===document.body){var first=pickInitial();if(first)first.focus();}}' +
     // ── arm / disarm ─────────────────────────────────────────────────────
+    'vosOk.install(function(){return armed;});' +
     'function arm(){if(armed)return;armed=true;ring();' +
     'var settle=null;' +
     'try{mo=new MutationObserver(function(){if(settle)clearTimeout(settle);' +
@@ -251,7 +527,9 @@ export function buildSpatialNavShim(parentOrigins: string[]): string {
     "else if(k==='ArrowDown'){if(move('down'))e.preventDefault();}" +
     "else if(k==='ArrowLeft'){if(move('left'))e.preventDefault();}" +
     "else if(k==='ArrowRight'){if(move('right'))e.preventDefault();}" +
-    "else if(k==='Enter'||k===' '){if(activate())e.preventDefault();}" +
+    // A real OK keydown on a page control is the OK core's and is never
+    // cancelled here; with nothing focused it focuses the first control.
+    'else if(vosOk.okCode(e)){if(!ae||ae===document.body||ae===document.documentElement){var first=pickInitial();if(first){first.focus();e.preventDefault();}}}' +
     '},true);' +
     // ── the hardened parent channel ──────────────────────────────────────
     "window.addEventListener('message',function(e){try{" +

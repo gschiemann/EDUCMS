@@ -317,3 +317,23 @@ describe('cookie recovery after an access-token 401', () => {
     expect(window.localStorage.getItem('edu_cms_remember')).toBeNull();
   });
 });
+
+describe('a write that gets no answer at all', () => {
+  // A write that names its revision passes `_noRetry` (hooks/use-api.ts): a
+  // network failure does not say whether it landed, so apiFetch sends it once
+  // and marks the failure `unanswered` for the caller to read back and judge
+  // (lib/guarded-write.ts; a defect found in review, 2026-12-15).
+  it('is sent once and rejected as unanswered', async () => {
+    fetchMock.mockImplementation(async () => { throw new TypeError('Failed to fetch'); });
+    const err = await apiFetch('/templates/t1/document', { method: 'PUT', body: '{}', _noRetry: true }).catch((e: unknown) => e);
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('/templates/t1/document'))).toHaveLength(1);
+    expect(err).toMatchObject({ unanswered: true });
+  });
+
+  it('an answer that is a refusal is not marked unanswered', async () => {
+    fetchMock.mockImplementation(async () => jsonRes(409, { code: 'TEMPLATE_STALE' }));
+    const err = await apiFetch('/templates/t1/document', { method: 'PUT', body: '{}', _noRetry: true }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ status: 409 });
+    expect((err as { unanswered?: unknown }).unanswered).toBeUndefined();
+  });
+});

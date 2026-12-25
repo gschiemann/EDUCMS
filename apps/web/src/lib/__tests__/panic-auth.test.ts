@@ -253,7 +253,7 @@ describe('2026-11-14 — cold-start order: panic phone → remembered session �
   });
 });
 
-describe('failedStatusOf — the status inside a server-action error', () => {
+describe('failedStatusOf — the status inside an emergency-send error', () => {
   it.each([
     ['Emergency broadcast failed: 401 — Unauthorized', 401],
     ['Emergency broadcast failed: 403', 403],

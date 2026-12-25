@@ -438,6 +438,15 @@ export const SCREEN_TELEMETRY_ONLY_FIELDS = new Set([
     // reaches a polling-only screen.)
     'authState',
     'authStateChangedAt',
+    // The restore code's hash (2026-12-02, trust-restore-code.ts). Written by
+    // "Restore trust", the renewal that consumes it and the pair; never part
+    // of any manifest.
+    'trustRestoreCodeHash',
+    // The request value the screen acknowledged painting its restore code for
+    // (2026-12-11, restore-code-ack in @cms/api-types). Written by register,
+    // read only by the fleet dashboard; never part of any manifest. (Its
+    // partner `trustRestoreCodeShownAt` IS manifest content and stays off.)
+    'trustRestoreCodeShownAck',
     // Sticky OTA failure signal (2026-08-03, OTA-02). Written in the same
     // statement as `lastOtaState` above; leaving them off this list would
     // let an ERROR report thrash the cache that `lastOtaState` was

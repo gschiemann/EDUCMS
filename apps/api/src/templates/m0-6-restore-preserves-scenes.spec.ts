@@ -142,7 +142,11 @@ describe('M0-6 — version restore keeps every zone on its scene (and stops eati
           deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
           findFirst: jest.fn().mockResolvedValue(null),
         },
+        // 2026-12-12 — a version records the template's pages (snapshotVersion reads them).
+        templateScene: { findMany: jest.fn().mockResolvedValue([]) },
         auditLog: { create: jest.fn().mockResolvedValue({}) },
+        // The row lock a version write takes first (SELECT … FOR UPDATE, 2026-12-14).
+        $queryRaw: jest.fn().mockResolvedValue([]),
         $transaction: jest.fn().mockImplementation((opsOrFn: any) =>
           typeof opsOrFn === 'function' ? opsOrFn(prismaService.client) : Promise.all(opsOrFn),
         ),
@@ -205,22 +209,56 @@ describe('M0-6 — version restore keeps every zone on its scene (and stops eati
       expect(logo.sceneId).toBeNull();
     });
 
-    it('a scene deleted since the snapshot degrades to the DEFAULT scene — never a dangling FK, never a silent collapse', async () => {
-      // Operator deleted "Map" after this version was saved.
+    // 2026-12-12 (owner-reported bug) — this used to "degrade to the DEFAULT
+    // scene": the deleted page's widgets landed on Home, on top of whatever was
+    // there, and their links kept the dead page id. A version written before
+    // versions kept their pages (this fixture: no `meta.pages`) cannot bring
+    // the page back, so the restore is now refused with the impact, BEFORE
+    // anything is written; the builder offers a separate recovery copy.
+    it('a scene deleted since an OLDER snapshot (no pages recorded): refused with the impact, nothing written', async () => {
       prismaService.client.template.findFirst.mockResolvedValue(
         baseTemplate({ scenes: liveScenes.filter((s) => s.id !== SCENE_MAP) }),
       );
-      await controller.restoreVersion(req, 'tpl1', 'ver-old');
-      const map = createdZones().find((z: any) => z.name === 'Campus map');
-      expect(map.sceneId).toBe(SCENE_WELCOME); // the isDefault scene
-      // and the surviving scenes are still exactly themselves
-      expect(createdZones().find((z: any) => z.name === 'Directory list').sceneId).toBe(SCENE_DIRECTORY);
+      await expect(controller.restoreVersion(req, 'tpl1', 'ver-old', {})).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'TEMPLATE_VERSION_PAGES_MISSING', impact: { missingPages: 1, widgetsOnMissingPages: 1 } },
+      });
+      expect(prismaService.client.templateZone.deleteMany).not.toHaveBeenCalled();
+      expect(createdZones()).toEqual([]);
+      expect(prismaService.client.templateVersion.create).not.toHaveBeenCalled(); // no safety snapshot spent either
     });
 
-    it('falls back to null (not a crash) when the template has no scenes at all', async () => {
+    it('a template with no scenes at all and an older snapshot naming scenes: refused, never a dangling FK', async () => {
       prismaService.client.template.findFirst.mockResolvedValue(baseTemplate({ scenes: [] }));
-      await controller.restoreVersion(req, 'tpl1', 'ver-old');
-      expect(createdZones().every((z: any) => z.sceneId === null)).toBe(true);
+      await expect(controller.restoreVersion(req, 'tpl1', 'ver-old', {})).rejects.toMatchObject({
+        response: { code: 'TEMPLATE_VERSION_PAGES_MISSING', impact: { missingPages: 3 } },
+      });
+      expect(createdZones()).toEqual([]);
+    });
+
+    it('a snapshot that recorded its pages brings a deleted page back (new id) with its widgets and links', async () => {
+      prismaService.client.template.findFirst.mockResolvedValue(
+        baseTemplate({ scenes: liveScenes.filter((s) => s.id !== SCENE_MAP) }),
+      );
+      (prismaService.client as any).templateScene.deleteMany = jest.fn().mockResolvedValue({ count: 0 });
+      (prismaService.client as any).templateScene.updateMany = jest.fn().mockResolvedValue({ count: 1 });
+      (prismaService.client as any).templateScene.create = jest.fn().mockImplementation(({ data }: any) => Promise.resolve(data));
+      arrangeVersions({
+        id: 'ver-old',
+        templateId: 'tpl1',
+        zones: [
+          ...multiSceneSnapshotZones,
+          snapZone({ name: 'To map', widgetType: 'TOUCH_BUTTON', sortOrder: 9, sceneId: SCENE_WELCOME, touchAction: { type: 'goto-scene', target: SCENE_MAP } }),
+        ],
+        meta: { ...snapshotMeta, pages: liveScenes.map((s, i) => ({ id: s.id, name: `Page ${i}`, sortOrder: i, isDefault: s.isDefault === true })) },
+      });
+      await controller.restoreVersion(req, 'tpl1', 'ver-old', {});
+      const made = (prismaService.client as any).templateScene.create.mock.calls.map((c: any) => c[0].data);
+      expect(made).toHaveLength(1);
+      expect(made[0].id).not.toBe(SCENE_MAP); // an id is never reused
+      expect(createdZones().find((z: any) => z.name === 'Campus map').sceneId).toBe(made[0].id);
+      expect(createdZones().find((z: any) => z.name === 'To map').touchAction).toEqual({ type: 'goto-scene', target: made[0].id });
+      expect(createdZones().find((z: any) => z.name === 'Directory list').sceneId).toBe(SCENE_DIRECTORY);
     });
 
     it('carries every other per-zone field the snapshot holds (zIndex / sortOrder / touchAction / geometry)', async () => {
@@ -320,6 +358,8 @@ describe('M0-6 — version restore keeps every zone on its scene (and stops eati
           bgImage: tpl.bgImage,
           isTouchEnabled: tpl.isTouchEnabled,
           idleResetMs: tpl.idleResetMs,
+          // 2026-12-12 — a version records the pages too (snapshotVersion).
+          pages: (tpl.scenes ?? []).map((s: any) => ({ id: s.id, name: s.name, sortOrder: s.sortOrder, isDefault: s.isDefault })),
         },
       };
     }
