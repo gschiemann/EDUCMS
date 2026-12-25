@@ -14,6 +14,8 @@
  *                 home tenant, otherwise only under an active covering grant.
  */
 
+import { trimEndOf } from '../common/linear-text';
+
 export const GRANT_KINDS = ['REQUEST', 'INVITE', 'BREAK_GLASS'] as const;
 export type GrantKind = (typeof GRANT_KINDS)[number];
 
@@ -186,7 +188,7 @@ const EXEMPT_PREFIXES = [
 const EXEMPT_EXACT = ['/api/v1/users/me', '/api/v1/tenants/accessible', '/api/v1/tenants/switch'];
 
 export function isSupportAccessExemptPath(path: string): boolean {
-  const p = (path || '').split('?')[0].replace(/\/+$/, '') || '/';
+  const p = trimEndOf((path || '').split('?')[0], '/') || '/';
   if (EXEMPT_EXACT.includes(p)) return true;
   return EXEMPT_PREFIXES.some((prefix) => p === prefix || p.startsWith(`${prefix}/`));
 }
