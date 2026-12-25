@@ -21,7 +21,7 @@
  * for an MFA-bypass mid-flight.
  */
 
-import { createHash, randomBytes } from 'crypto';
+import { randomBytes } from 'crypto';
 import type { JwtService } from '@nestjs/jwt';
 import { requireSecret } from '../security/required-secret';
 import { USER_JWT_ALGORITHMS } from './jwt-algorithms';
@@ -47,7 +47,8 @@ export function issueMfaChallengeToken(
 
 /**
  * The id a challenge is finished under. A token minted before the id existed
- * (they live five minutes) gets one from its own text, in the same shape.
+ * (they live five minutes) goes by the first half of its signature: different
+ * for every token, and in the same shape.
  */
 export function mfaChallengeId(
   payload: { jti?: unknown } | null | undefined,
@@ -55,7 +56,9 @@ export function mfaChallengeId(
 ): string {
   const jti = payload?.jti;
   if (typeof jti === 'string' && /^[0-9a-f]{32}$/.test(jti)) return jti;
-  return createHash('sha256').update(token).digest('hex').slice(0, 32);
+  return Buffer.from(token.split('.')[2] ?? '', 'base64url')
+    .subarray(0, 16)
+    .toString('hex');
 }
 
 /**
